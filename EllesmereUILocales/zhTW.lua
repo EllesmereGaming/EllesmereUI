@@ -11519,3 +11519,17 @@ L["When the mouse is over an enemy or no unit at all, this key casts the spell o
 -- == Resource Bars: Swing Timer Queued Attack Icon (WoW Forever, PR #4051) ==
 L["Queued Attack Icon"] = "佇列攻擊圖示"
 L["Shows the queued attack's icon on the Main Hand bar."] = "在主手計時條上顯示佇列攻擊的圖示。"
+-- Chat Bar: button labels (abbreviations)
+L["Say (chat bar label)"] = "說"
+L["Yell (chat bar label)"] = "喊"
+L["Emote (chat bar label)"] = "表"
+L["Party (chat bar label)"] = "隊"
+L["Instance (chat bar label)"] = "副"
+L["Raid (chat bar label)"] = "團"
+L["Raid Warning (chat bar label)"] = "警"
+L["Guild (chat bar label)"] = "會"
+L["Officer (chat bar label)"] = "幹"
+L["Roll (chat bar label)"] = "骰"
+L["Timer (chat bar label)"] = "時"
+L["Ready Check (chat bar label)"] = "準"
+L["Reload UI (chat bar label)"] = "重"

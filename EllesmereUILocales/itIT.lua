@@ -14502,3 +14502,15 @@ L["When the mouse is over an enemy or no unit at all, this key casts the spell o
 -- == Resource Bars: Swing Timer Queued Attack Icon (WoW Forever, PR #4051) ==
 L["Queued Attack Icon"] = "Icona dell'attacco in coda"
 L["Shows the queued attack's icon on the Main Hand bar."] = "Mostra l'icona dell'attacco in coda sulla barra della mano principale."
+-- Chat Bar: button labels (abbreviations)
+L["Say (chat bar label)"] = "D"
+L["Yell (chat bar label)"] = "U"
+L["Emote (chat bar label)"] = "E"
+L["Party (chat bar label)"] = "G"
+L["Instance (chat bar label)"] = "I"
+L["Raid (chat bar label)"] = "In"
+L["Raid Warning (chat bar label)"] = "AI"
+L["Guild (chat bar label)"] = "Gi"
+L["Officer (chat bar label)"] = "Uf"
+L["Roll (chat bar label)"] = "Da"
+L["Ready Check (chat bar label)"] = "AP"
