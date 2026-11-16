@@ -6103,6 +6103,7 @@ L["Arrows on zone maps point to the zone beyond."] = "Sur les cartes de zone, le
 L["Flight Points"] = "Points de vol"
 L["Includes flight points you have not found yet."] = "Inclut les points de vol que vous n'avez pas encore trouvés."
 L["Click to link it in chat."] = "Cliquez pour le lier dans le chat."
+L["Ctrl+click to place the map pin here."] = "Ctrl+clic pour placer le repère ici."
 L["Boat to %s"] = "Bateau vers %s"
 L["Zeppelin to %s"] = "Zeppelin vers %s"
 L["Skycutter to %s"] = "Aéronef vers %s"
