@@ -290,7 +290,7 @@ local function PaintWindowBorder(host, d)
     if style then
         local pixelArt = EUI._pixelArtBorders[style]
         local opacity = (d.windowItemQuality or (d.windowOpaqueBorder and WSkin.IsModeTabBorderStyle(style))) and 1 or nil
-        local pixelSampling = pixelArt and (d.windowModeTab or d.windowDividers ~= nil)
+        local pixelSampling = pixelArt and (d.windowModeTab or d.windowDividers ~= nil or d.windowPixelSampling)
         local border, size, key, color, px, texture, alpha = EUI._applyBlizzardConfiguredBorder(owner, "blizzWin", 1,
             d.windowBorderTint, opacity, d.windowModeTab and pixelArt, pixelSampling)
         if not border then return end
@@ -383,12 +383,13 @@ function WSkin.IsEmbeddedDropdownMenu(menu)
     return d and d.embeddedDropdownMenu
 end
 
-function WSkin.RegisterWindowBorder(host, defaultEdge, body, topLeft, bottomRight, paintDividers)
+function WSkin.RegisterWindowBorder(host, defaultEdge, body, topLeft, bottomRight, paintDividers, pixelSampling)
     if windowBorders[host] then return end
     local d = GetFFD(host)
     d.windowDefaultEdge, d.windowBorderBody = defaultEdge, body
     d.windowTopLeft, d.windowBottomRight = topLeft, bottomRight
     d.windowDividers = paintDividers
+    d.windowPixelSampling = pixelSampling
     windowBorders[host] = d
     if not (EllesmereUIDB and EllesmereUIDB.blizzWinBorderTexture) then return end
     if InCombatLockdown() then
@@ -398,7 +399,7 @@ function WSkin.RegisterWindowBorder(host, defaultEdge, body, topLeft, bottomRigh
     end
 end
 
-function WSkin.RegisterWindowIconBorder(host, defaultEdge, tint, corners, roundSoftBorder)
+function WSkin.RegisterWindowIconBorder(host, defaultEdge, tint, corners, roundSoftBorder, pixelSampling)
     local d = GetFFD(host)
     d.windowIconCell = true
     d.windowItemQuality = tint ~= nil
@@ -407,7 +408,7 @@ function WSkin.RegisterWindowIconBorder(host, defaultEdge, tint, corners, roundS
     d.windowModeTab = corners ~= nil
     d.windowRoundSoftIconBorder = roundSoftBorder
     d.windowOpaqueBorder = true
-    WSkin.RegisterWindowBorder(host, defaultEdge)
+    WSkin.RegisterWindowBorder(host, defaultEdge, nil, nil, nil, nil, pixelSampling)
 end
 
 function WSkin.SetWindowBorderTint(host, color)

@@ -75,6 +75,8 @@ local function CategoryColor(categoryName)
     return 1, 1, 1
 end
 
+ns.ForeverStatCategoryColor = CategoryColor
+
 -- The category a stat element belongs to: the data provider lists a header
 -- then its rows, so it is the last header ahead of the element.
 local function CategoryOf(box, elementData)
@@ -223,6 +225,7 @@ function EllesmereUI._refreshCharacterSheetColors()
             box.ScrollBox:ForEachFrame(function(frame, elementData) SkinElement(box, frame, elementData) end)
         end
     end
+    if ns.RefreshForeverWeaponSkillColors then ns.RefreshForeverWeaponSkillColors() end
 end
 
 --------------------------------------------------------------------------------
@@ -2386,23 +2389,29 @@ function ns.ForeverSkinSheetList(tab)
     return d.statsHover
 end
 
+function ns.ForeverCreateSheetDivider(host)
+    local line = host:CreateTexture(nil, "ARTWORK")
+    local theme = ns.WSkin.Theme
+    line:SetColorTexture(theme.brdR, theme.brdG, theme.brdB, theme.brdA)
+    line:SetHeight(OnePixel(host))
+    return line
+end
+
 function ns.ForeverSkinSheetDetailDivider(detail)
     local stock = detail.Divider
     if not stock then return end
     local d = GetFFD(detail)
-    if d.detailDivider then return end
+    if d.detailDivider then return d.detailDivider end
 
     stock:SetAlpha(0)
-    local line = detail:CreateTexture(nil, "ARTWORK")
+    local line = ns.ForeverCreateSheetDivider(detail)
     d.detailDivider = line
-    local theme = ns.WSkin.Theme
-    line:SetColorTexture(theme.brdR, theme.brdG, theme.brdB, theme.brdA)
-    line:SetHeight(OnePixel(detail))
     line:SetPoint("LEFT", stock, "LEFT", 8, 0)
     line:SetPoint("RIGHT", stock, "RIGHT", -8, 0)
     hooksecurefunc(stock, "Show", function() line:Show() end)
     hooksecurefunc(stock, "Hide", function() line:Hide() end)
     line:SetShown(stock:IsShown())
+    return line
 end
 
 local equipmentBorderColor = {}
@@ -3739,7 +3748,9 @@ local function SkinFrame()
                 title:ClearAllPoints()
                 title:SetPoint("CENTER", topBar)
             end
-            if frame.activeSubframe == "ReputationFrame" or frame.activeSubframe == "SkillsFrame" then
+            if frame.activeSubframe == "ReputationFrame" or frame.activeSubframe == "SkillsFrame"
+                or frame.activeSubframe == "PVPRankFrame" or frame.activeSubframe == "TokenFrame"
+                or frame.activeSubframe == "StatisticsFrame" then
                 WSkin.White(title)
                 return
             end

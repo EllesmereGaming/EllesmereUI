@@ -5347,7 +5347,7 @@ WSkin.RegisterWindow({
 end
 
 -------------------------------------------------------------------------------
---  Reputation, Skills & Currency tabs (CharacterFrame sub-panes). Uses the
+--  Reputation, Skills, PvP, Currency & Statistics tabs. Uses the
 --  charsheet style key and skins the content inside those tabs (page
 --  chrome/backdrops belong to CharacterSheet). Taint: currency transfer log
 --  toggle never restyled (breaks transfers); scrollbar work is texture-only.
@@ -5375,6 +5375,7 @@ local function RCCollapsedIn(t)
 end
 
 local function RCRowCollapsed(row)
+    if row.treeNode then return row.treeNode:IsCollapsed() end
     local c = RCCollapsedIn(row.elementData)
     if c ~= nil then return c end
     if not row.GetElementData then return nil end
@@ -5408,6 +5409,7 @@ local function PaintSheetCategory(row, d)
     end
     if d.bannerFaction ~= faction then
         banner:SetTexture(RC_FACTION_MEDIA .. faction .. ".png")
+        banner:SetTexCoord(0, 1, 0, 1)
         d.bannerFaction = faction
     end
 end
@@ -5438,7 +5440,7 @@ local function SkinForeverSheetProgressBar(bar, keepColor)
     borderHost:SetFrameLevel(bar:GetFrameLevel())
     WSkin.AddBorder(borderHost)
     local pp = EllesmereUI.PanelPP or EllesmereUI.PP
-    WSkin.RegisterWindowBorder(borderHost, pp.GetBorders(borderHost))
+    WSkin.RegisterWindowBorder(borderHost, pp.GetBorders(borderHost), nil, nil, nil, nil, true)
     RCWhiteTextsIn(bar)
 end
 
@@ -5454,8 +5456,17 @@ local function SquareSheetRowHighlight(highlight)
     middle:SetAllPoints(highlight)
 end
 
+local function CreateSheetIconBorder(parent, icon, size)
+    local border = CreateFrame("Frame", nil, parent)
+    if icon then border:SetAllPoints(icon) else border:SetSize(size, size) end
+    WSkin.AddBorder(border, nil, nil, nil, nil, "OVERLAY", 7)
+    local pp = EllesmereUI.PanelPP or EllesmereUI.PP
+    WSkin.RegisterWindowIconBorder(border, pp.GetBorders(border), nil, nil, true, true)
+    return border
+end
+
 local function SkinSheetListRow(child, onHover)
-    if not child or child:IsForbidden() then return end
+    if not child or child:IsForbidden() or child:IsProtected() then return end
     local d = GetFFD(child)
     local stateIcon = EllesmereUI.IS_FOREVER and child.StateIcon
     if stateIcon and not d.rcSkinned then
@@ -5582,9 +5593,17 @@ local function SkinSheetListRow(child, onHover)
     RCWhiteTextsIn(child)
     local content = child.Content
     if content then
-        RCWhiteTextsIn(content)
         local icon = content.CurrencyIcon
-        if icon then WSkin.SquareIcon(icon) end
+        if icon then
+            -- Currency counts use Blizzard's disabled color when the balance is zero.
+            WSkin.Font(content.Name)
+            WSkin.Font(content.Count)
+            WSkin.SetIconCrop(icon, 0.08)
+            local border = CreateSheetIconBorder(content, icon)
+            WSkin.RegisterWindowIcon(icon, border)
+        else
+            RCWhiteTextsIn(content)
+        end
         local rb = content.ReputationBar
         if EllesmereUI.IS_FOREVER then
             SquareSheetRowHighlight(content.BackgroundHighlight)
@@ -5611,14 +5630,14 @@ end
 local function HookSheetListRows(box, onHover)
     if not box or not box.ForEachFrame then return end
     local d = GetFFD(box)
-    local skin = function(row) SkinSheetListRow(row, onHover) end
     if EllesmereUI.IS_FOREVER and ScrollUtil and ScrollUtil.AddInitializedFrameCallback then
         if d.rowHook then return end
         d.rowHook = true
-        ScrollUtil.AddInitializedFrameCallback(box, function(_, row) skin(row) end, nil, false)
-        box:ForEachFrame(skin)
+        ScrollUtil.AddInitializedFrameCallback(box, function(_, row) SkinSheetListRow(row, onHover) end, nil, false)
+        box:ForEachFrame(function(row) SkinSheetListRow(row, onHover) end)
         return
     end
+    local skin = function(row) SkinSheetListRow(row, onHover) end
     pcall(box.ForEachFrame, box, skin)
     if box.Update and not d.rowHook then
         d.rowHook = true
@@ -5630,7 +5649,7 @@ end
 
 local function SkinForeverSheetDetail(detail, bar, keepColor)
     RCWhiteTextsIn(detail)
-    ns.ForeverSkinSheetDetailDivider(detail)
+    local divider = ns.ForeverSkinSheetDetailDivider(detail)
     local description = detail.Description
     if description and description.GetFontString then
         WSkin.Font(description:GetFontString())
@@ -5638,11 +5657,277 @@ local function SkinForeverSheetDetail(detail, bar, keepColor)
     local d = GetFFD(detail)
     if detail.Title and detail.SetPaneTitleColor and not d.detailTitleHook then
         d.detailTitleHook = true
-        local function WhitenTitle(pane) pane.Title:SetVertexColor(1, 1, 1) end
-        hooksecurefunc(detail, "SetPaneTitleColor", WhitenTitle)
-        WhitenTitle(detail)
+        local standingFill = keepColor and bar and bar.Fill
+        local function PaintTitle(pane)
+            pane.Title:SetVertexColor(1, 1, 1)
+            if standingFill and pane.Subtitle then
+                local r, g, b = standingFill:GetVertexColor()
+                pane.Subtitle:SetVertexColor(r, g, b)
+            end
+        end
+        hooksecurefunc(detail, "SetPaneTitleColor", PaintTitle)
+        PaintTitle(detail)
     end
     SkinForeverSheetProgressBar(bar, keepColor)
+    return divider
+end
+
+local function SkinForeverReputationLabels(detail)
+    local watch = detail.WatchFactionCheckbox
+    if watch then WSkin.White(watch.Label) end
+
+    local inactive = detail.MakeInactiveCheckbox
+    local label = inactive and inactive.Label
+    if not label then return end
+    local d = GetFFD(inactive)
+    if not d.whiteLabelHook then
+        d.whiteLabelHook = true
+        -- Blizzard reapplies yellow or disabled gray when the faction changes.
+        local yellow = NORMAL_FONT_COLOR
+        hooksecurefunc(label, "SetTextColor", function(self, r, g, b)
+            if r == yellow.r and g == yellow.g and b == yellow.b then WSkin.White(self) end
+        end)
+    end
+    if inactive:IsEnabled() then WSkin.White(label) end
+end
+
+local WEAPON_SKILL_WHITE = "|c[fF][fF][fF][fF][fF][fF][fF][fF]"
+
+local function StatColorCode(category)
+    local r, g, b = ns.ForeverStatCategoryColor(category)
+    return ("|cff%02x%02x%02x"):format(r * 255 + 0.5, g * 255 + 0.5, b * 255 + 0.5)
+end
+
+local function PaintForeverWeaponSkillRows(detail, topDivider)
+    local _, titleSize = detail.Title:GetFont()
+    local dividerWidth = topDivider and topDivider:GetWidth()
+    local dividerTop = topDivider and topDivider:GetTop()
+    local titleBottom = detail.Title:GetBottom()
+    local dividerOffset = dividerTop and titleBottom and (dividerTop - titleBottom) or -4
+    local modifiers = StatColorCode(STAT_CATEGORY_MODIFIERS)
+    local defense = StatColorCode(STAT_CATEGORY_DEFENSE)
+    local attack = StatColorCode(STAT_CATEGORY_WEAPONS)
+    local fallback = StatColorCode()
+    local pools = detail.rowPools
+    for row in pools:EnumerateActiveByTemplate("CharacterFrameSidePaneCategoryTemplate") do
+        if not row:IsForbidden() and not row:IsProtected() then
+            local label = row.Label
+            local d = GetFFD(row)
+            if dividerWidth and not d.skillDivider then
+                row.Background:SetAlpha(0)
+                label:ClearAllPoints()
+                label:SetPoint("LEFT", row, "LEFT", 0, 1)
+                label:SetPoint("RIGHT", row, "RIGHT", 0, 1)
+                d.skillDivider = ns.ForeverCreateSheetDivider(row)
+            end
+            if d.skillDivider then
+                d.skillDivider:SetWidth(dividerWidth)
+                d.skillDivider:SetPoint("TOP", label, "BOTTOM", 0, dividerOffset)
+            end
+            WSkin.Font(label, 1, 1, 1, titleSize)
+        end
+    end
+    for row in pools:EnumerateActiveByTemplate("CharacterFrameSidePaneWrappedRowTemplate") do
+        if not row:IsForbidden() and not row:IsProtected() then
+            local label = row.Label
+            local text = label:GetText()
+            if text and text ~= "" then
+                local d = GetFFD(row)
+                WSkin.Font(label, 1, 1, 1)
+                -- Use Blizzard's highlight order so the localized phrases stay intact.
+                if text ~= d.skillPaintedText then d.skillStockText = text end
+                local count, index = 0, 0
+                for _ in d.skillStockText:gmatch(WEAPON_SKILL_WHITE) do count = count + 1 end
+                d.skillPaintedText = d.skillStockText:gsub(WEAPON_SKILL_WHITE, function()
+                    index = index + 1
+                    if count == 2 then return modifiers end -- Ranged: Hit, Crit.
+                    if count == 4 or count == 5 then
+                        if index == 2 or index == 3 then return defense end -- Dodge, Parry.
+                        if index == 5 then return attack end -- Glancing blows.
+                        return modifiers
+                    end
+                    return fallback
+                end)
+                if text ~= d.skillPaintedText then label:SetText(d.skillPaintedText) end
+                row:SetHeight(math.max(1, label:GetStringHeight()))
+            end
+        end
+    end
+end
+
+local function SkinForeverWeaponSkillRows(detail, topDivider)
+    local d = GetFFD(detail)
+    if d.weaponSkillRowsHook then return end
+    d.weaponSkillRowsHook = true
+    local function PaintRows() PaintForeverWeaponSkillRows(detail, topDivider) end
+    hooksecurefunc(detail, "AddWeaponSkillRows", PaintRows)
+    EllesmereUI.RegAccent({ type = "callback", fn = PaintRows })
+    ns.RefreshForeverWeaponSkillColors = PaintRows
+    PaintRows()
+    detail:LayoutRows()
+end
+
+local function SkinForeverPvPMain(frame)
+    local main = frame.MainInfoFrame
+    WSkin.Font(frame.SeasonTimerField)
+    if not main then return end
+
+    local season = main.CurrentSeasonField
+    if season then
+        WSkin.Font(season, 1, 1, 1)
+        local accent = EllesmereUI.ELLESMERE_GREEN
+        season:SetVertexColor(accent.r, accent.g, accent.b)
+        EllesmereUI.RegAccent({ type = "vertex", obj = season })
+    end
+    WSkin.Font(main.CurrentRankField)
+    WSkin.Font(main.CurrentRankProgressField, 0.7, 0.7, 0.7)
+    local progress = main.RankProgressBarDisplay
+    local reward = progress and progress.NextRewardLevel
+    if reward then WSkin.Font(reward.LevelLabel) end
+end
+
+local function SkinForeverPvPDetail(detail)
+    SkinForeverSheetDetail(detail)
+    local d = GetFFD(detail)
+    if not d.pvpRowsHook then
+        d.pvpRowsHook = true
+        -- Match the localized cap label with any weekly amount.
+        local capPattern = PVP_RANK_WEEKLY_CAP_INCREASE:format(987654321)
+            :gsub("(%W)", "%%%1"):gsub("987654321", "%%d+")
+        capPattern = "^" .. capPattern .. "$"
+        local function PaintRows()
+            local accent = EllesmereUI.ELLESMERE_GREEN
+            local faction = UnitFactionGroup("player") == "Horde" and "horde" or "alliance"
+            local pools = detail.rowPools
+            for row in pools:EnumerateActiveByTemplate("CharacterFrameSidePaneCategoryTemplate") do
+                if not row:IsForbidden() and not row:IsProtected() then
+                    local rowData = GetFFD(row)
+                    local banner = rowData.pvpRewardBanner
+                    if not banner then
+                        row.Background:SetAlpha(0)
+                        banner = row:CreateTexture(nil, "BACKGROUND")
+                        banner:SetPoint("LEFT", row.Background, "LEFT")
+                        banner:SetPoint("RIGHT", row.Background, "RIGHT")
+                        banner:SetHeight(28) -- Match the Reputation header row.
+                        banner:SetAlpha(0.3)
+                        rowData.pvpRewardBanner = banner
+                    end
+                    if rowData.pvpRewardFaction ~= faction then
+                        banner:SetTexture(RC_FACTION_MEDIA .. faction .. ".png")
+                        -- Fit the 840x78 artwork to the 195x28 banner with the crest on the right.
+                        banner:SetTexCoord(0.19, 0.837, 0, 1)
+                        rowData.pvpRewardFaction = faction
+                    end
+                    WSkin.Font(row.Label, 1, 1, 1)
+                end
+            end
+            for row in pools:EnumerateActiveByTemplate("CharacterFrameSidePaneIconRowTemplate") do
+                if not row:IsForbidden() and not row:IsProtected() then
+                    local rowData = GetFFD(row)
+                    local icon = row.Icon
+                    WSkin.SetIconCrop(icon, 0.08)
+                    if not rowData.pvpRewardBorder then
+                        row.IconSlot:SetAlpha(0)
+                        local border = CreateSheetIconBorder(row, icon)
+                        WSkin.RegisterWindowIcon(icon, border)
+                        rowData.pvpRewardBorder = border
+                    end
+                    WSkin.Font(row.Label, accent.r, accent.g, accent.b)
+                    row:SetHeight(math.max(row.IconSlot:GetHeight(), row.Label:GetStringHeight()))
+                end
+            end
+            for row in pools:EnumerateActiveByTemplate("CharacterFrameSidePaneWrappedRowTemplate") do
+                if not row:IsForbidden() and not row:IsProtected() then
+                    local label = row.Label
+                    local text = label:GetText()
+                    if text and text ~= "" then
+                        if text:match(capPattern) then
+                            WSkin.Font(label, 0.7, 0.7, 0.7)
+                        else
+                            WSkin.Font(label, 1, 1, 1)
+                        end
+                        row:SetHeight(math.max(1, label:GetStringHeight()))
+                    end
+                end
+            end
+        end
+        hooksecurefunc(detail, "AddNextRewardRows", PaintRows)
+        EllesmereUI.RegAccent({ type = "callback", fn = PaintRows })
+        PaintRows()
+        detail:LayoutRows()
+    end
+end
+
+local function SkinForeverCurrencyDetail(detail)
+    if detail:IsForbidden() or detail:IsProtected() then return end
+    SkinForeverSheetDetail(detail)
+    if detail.DescriptionScrollBar then WSkin.ScrollBar(detail.DescriptionScrollBar) end
+    for _, checkbox in ipairs({ detail.InactiveCheckbox, detail.BackpackCheckbox }) do
+        if not checkbox:IsForbidden() and not checkbox:IsProtected() then
+            SkinGuildCheck(checkbox)
+            WSkin.Font(checkbox.Label, 1, 1, 1)
+        end
+    end
+
+    local d = GetFFD(detail)
+    local subtitle = detail.Subtitle
+    if subtitle and not d.paintCurrencyIcon then
+        local iconSize = 16 -- Blizzard's inline currency icon in the centered subtitle.
+        local border = CreateSheetIconBorder(detail, nil, iconSize)
+        d.paintCurrencyIcon = function()
+            local text = subtitle:IsShown() and subtitle:GetText() or ""
+            local file, dimensions, suffix = text:match("^|T(%d+):([^|]+)|t(.*)$")
+            if not file or file == "0" then
+                border:Hide()
+                return
+            end
+            if dimensions == "16:16:0:0" then
+                local icon = CreateTextureMarkup(file, 64, 64, iconSize, iconSize, 0.125, 0.875, 0.125, 0.875)
+                subtitle:SetText(icon .. suffix)
+            end
+            border:SetPoint("CENTER", subtitle, "CENTER", (iconSize - subtitle:GetStringWidth()) / 2, 0)
+            border:Show()
+        end
+        hooksecurefunc(detail, "SetPaneTitle", d.paintCurrencyIcon)
+    end
+    if d.paintCurrencyIcon then d.paintCurrencyIcon() end
+
+    if not d.currencyRowsHook then
+        d.currencyRowsHook = true
+        local function PaintRows(pane)
+            local accent = EllesmereUI.ELLESMERE_GREEN
+            local pools = pane.rowPools
+            for row in pools:EnumerateActiveByTemplate("CharacterFrameSidePaneRowTemplate") do
+                if not row:IsForbidden() and not row:IsProtected() then
+                    if row.Label:GetText() == CURRENCY_DETAIL_TOTAL_CAP_LABEL then
+                        WSkin.Font(row.Label, accent.r, accent.g, accent.b)
+                    else
+                        WSkin.Font(row.Label, 1, 1, 1)
+                    end
+                    WSkin.Font(row.Value, 1, 1, 1)
+                end
+            end
+            local resized
+            for row in pools:EnumerateActiveByTemplate("CharacterFrameSidePaneWrappedRowTemplate") do
+                if not row:IsForbidden() and not row:IsProtected() then
+                    local label = row.Label
+                    local text = label:GetText()
+                    if text and text ~= "" then
+                        WSkin.Font(label)
+                        local height = math.max(1, label:GetStringHeight())
+                        if height ~= row:GetHeight() then
+                            row:SetHeight(height)
+                            resized = true
+                        end
+                    end
+                end
+            end
+            if resized then pane.Content:Layout() end
+        end
+        hooksecurefunc(detail, "LayoutRows", PaintRows)
+        EllesmereUI.RegAccent({ type = "callback", fn = function() PaintRows(detail) end })
+        PaintRows(detail)
+    end
 end
 
 local function Skin_CharacterTabs()
@@ -5651,13 +5936,16 @@ local function Skin_CharacterTabs()
     if ns.CharSheetStock and ns.CharSheetStock() then return end
     local rep = _G.ReputationFrame
     local skills = EllesmereUI.IS_FOREVER and _G.SkillsFrame
-    if EllesmereUI.IS_FOREVER and (rep or skills) and InCombatLockdown() then
+    local pvp = EllesmereUI.IS_FOREVER and _G.PVPRankFrame
+    local statistics = EllesmereUI.IS_FOREVER and _G.StatisticsFrame
+    local tok = _G.TokenFrame
+    if EllesmereUI.IS_FOREVER and (rep or skills or pvp or tok or statistics) and InCombatLockdown() then
         ns.CombatQueue.Defer("ForeverCharacterTabsSkin", Skin_CharacterTabs)
         return
     end
     if rep then
         if rep.filterDropdown then WSkin.Dropdown(rep.filterDropdown) end
-        WSkin.ScrollBarsIn(rep)
+        if not EllesmereUI.IS_FOREVER then WSkin.ScrollBarsIn(rep) end
         local onHover = EllesmereUI.IS_FOREVER and ns.ForeverSkinSheetList(rep)
         HookSheetListRows(rep.ScrollBox, onHover)
         local det = rep.ReputationDetailFrame
@@ -5675,6 +5963,7 @@ local function Skin_CharacterTabs()
                     if EllesmereUI.IS_FOREVER and cb.Label then WSkin.Font(cb.Label) end
                 end
             end
+            if EllesmereUI.IS_FOREVER then SkinForeverReputationLabels(det) end
             if det.ViewRenownButton then WSkin.Button(det.ViewRenownButton) end
             local scrollbar = det.DescriptionScrollBar or det.ScrollingDescriptionScrollBar
             if scrollbar then WSkin.ScrollBar(scrollbar) end
@@ -5685,16 +5974,27 @@ local function Skin_CharacterTabs()
         HookSheetListRows(skills.ScrollBox, ns.ForeverSkinSheetList(skills))
         local detail = skills.SkillDetailFrame
         if detail then
-            SkinForeverSheetDetail(detail, detail.RankBar)
+            local divider = SkinForeverSheetDetail(detail, detail.RankBar)
+            SkinForeverWeaponSkillRows(detail, divider)
             if detail.DescriptionScrollBar then WSkin.ScrollBar(detail.DescriptionScrollBar) end
         end
     end
+    if pvp then
+        SkinForeverPvPMain(pvp)
+        if pvp.DetailFrame then SkinForeverPvPDetail(pvp.DetailFrame) end
+    end
+    if statistics then
+        HookSheetListRows(statistics.ScrollBox, ns.ForeverSkinSheetList(statistics))
+    end
 
-    local tok = _G.TokenFrame
     if tok then
         if tok.filterDropdown then WSkin.Dropdown(tok.filterDropdown) end
-        WSkin.ScrollBarsIn(tok)
-        -- Currency rows keep their stock art to avoid tainting warband transfers.
+        if EllesmereUI.IS_FOREVER then
+            HookSheetListRows(tok.ScrollBox, ns.ForeverSkinSheetList(tok))
+            if tok.DetailFrame then SkinForeverCurrencyDetail(tok.DetailFrame) end
+        else
+            WSkin.ScrollBarsIn(tok)
+        end
         -- NOTHING IN THE CURRENCY-TRANSFER PATH GETS SKINNED: not the entry
         -- buttons (tok.CurrencyTransferLogToggleButton, pop.CurrencyTransferToggleButton),
         -- not the CurrencyTransferMenu window. Any write taints the protected
@@ -5753,11 +6053,10 @@ WSkin.RegisterWindow({
     key = "charsheet",
     apply = Skin_CharacterTabs,
 })
--- Second pass for clients where TokenFrame/TokenFramePopup arrive with the
--- load-on-demand Blizzard_TokenUI rather than at login. Idempotent.
+-- Repeat when Blizzard loads a separate Currency or Statistics addon.
 WSkin.RegisterWindow({
     key = "charsheet",
-    addons = { Blizzard_TokenUI = true },
+    addons = { Blizzard_TokenUI = true, Blizzard_Statistics = true },
     apply = Skin_CharacterTabs,
 })
 end
