@@ -2055,14 +2055,16 @@ function WSkin.ApplyBarFill(bar, flat)
     PaintStatusFill(bar, flat, BarTexture(), WSkin.BarFillColor())
 end
 
-local function PaintFillTexture(tex, path, r, g, b, a)
+local function PaintFillTexture(tex, path, r, g, b, a, keepColor)
     tex:SetTexture(path or flatFill)
-    tex:SetVertexColor(r, g, b, a)
+    if not keepColor then tex:SetVertexColor(r, g, b, a) end
 end
 
-function WSkin.ApplyBarFillTexture(tex)
-    _fillTextures[tex] = true
-    PaintFillTexture(tex, BarTexture(), WSkin.BarFillColor())
+-- Some fills, such as reputation, get their color from the standing they show.
+function WSkin.ApplyBarFillTexture(tex, keepColor)
+    _fillTextures[tex] = keepColor or false
+    local r, g, b, a = WSkin.BarFillColor()
+    PaintFillTexture(tex, BarTexture(), r, g, b, a, keepColor)
 end
 
 function WSkin.RegisterAccentUnderline(tex)
@@ -2088,8 +2090,8 @@ function WSkin.RefreshLooks()
     for bar, flat in pairs(_fillBars) do
         if not bar:IsForbidden() then PaintStatusFill(bar, flat, path, br, bgr, bb, ba) end
     end
-    for tex in pairs(_fillTextures) do
-        if not tex:IsForbidden() then PaintFillTexture(tex, path, br, bgr, bb, ba) end
+    for tex, keepColor in pairs(_fillTextures) do
+        if not tex:IsForbidden() then PaintFillTexture(tex, path, br, bgr, bb, ba, keepColor) end
     end
     for _, fn in ipairs(_lookCallbacks) do pcall(fn) end
 end

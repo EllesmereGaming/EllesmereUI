@@ -5347,8 +5347,8 @@ WSkin.RegisterWindow({
 end
 
 -------------------------------------------------------------------------------
---  Reputation & Currency tabs (CharacterFrame sub-panes). Rides the charsheet
---  style key but touches ONLY content inside ReputationFrame/TokenFrame (page
+--  Reputation, Skills & Currency tabs (CharacterFrame sub-panes). Uses the
+--  charsheet style key and skins the content inside those tabs (page
 --  chrome/backdrops belong to CharacterSheet). Taint: currency transfer log
 --  toggle never restyled (breaks transfers); scrollbar work is texture-only.
 -------------------------------------------------------------------------------
@@ -5375,10 +5375,12 @@ local function RCCollapsedIn(t)
 end
 
 local function RCRowCollapsed(row)
+    local c = RCCollapsedIn(row.elementData)
+    if c ~= nil then return c end
     if not row.GetElementData then return nil end
     local ok, dt = pcall(row.GetElementData, row)
     if not ok or type(dt) ~= "table" then return nil end
-    local c = RCCollapsedIn(dt)
+    c = RCCollapsedIn(dt)
     if c == nil then c = RCCollapsedIn(dt.factionData) end
     if c == nil then c = RCCollapsedIn(dt.data) end
     return c
@@ -5386,14 +5388,79 @@ end
 
 local RC_STRIP_KEYS = { "Left", "Middle", "HighlightLeft", "HighlightMiddle",
                         "HighlightRight" }
-local function SkinRCRow(child, isCurrency)
+local RC_FACTION_MEDIA = "Interface\\AddOns\\EllesmereUI\\media\\friends\\"
+
+local function PaintSheetCategory(row, d)
+    local banner = d.factionBanner
+    if not banner then
+        banner = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+        banner:SetAllPoints(row)
+        banner:SetAlpha(0.3)
+        d.factionBanner = banner
+    end
+    local data = row.elementData
+    local name = data and data.name
+    local faction = "neutral"
+    if name and name == _G.FACTION_ALLIANCE then
+        faction = "alliance"
+    elseif name and name == _G.FACTION_HORDE then
+        faction = "horde"
+    end
+    if d.bannerFaction ~= faction then
+        banner:SetTexture(RC_FACTION_MEDIA .. faction .. ".png")
+        d.bannerFaction = faction
+    end
+end
+
+-- Forever's ColoredProgressBar sizes and colors its fill in place.
+local function SkinForeverSheetProgressBar(bar, keepColor)
+    if not bar or bar:IsForbidden() or not (bar.Fill and bar.FillArea) then return end
+    local d = GetFFD(bar)
+    if d.sheetBarSkinned then return end
+    d.sheetBarSkinned = true
+
+    local fill = bar.Fill
+    WSkin.FadeRegions(bar, { [fill] = true })
+    if bar.Mask then fill:RemoveMaskTexture(bar.Mask) end
+    WSkin.ApplyBarFillTexture(fill, keepColor)
+    if not keepColor and bar.UpdateBarColor then
+        -- Skills restores its blue atlas and vertex color on every rank refresh.
+        hooksecurefunc(bar, "UpdateBarColor", function() WSkin.ApplyBarFillTexture(fill) end)
+    end
+
+    local trough = bar:CreateTexture(nil, "BACKGROUND", nil, -1)
+    trough:SetColorTexture(0.12, 0.12, 0.12, 0.85)
+    trough:SetPoint("LEFT", bar.FillArea, "LEFT")
+    trough:SetPoint("RIGHT", bar.FillArea, "RIGHT")
+    trough:SetHeight(fill:GetHeight())
+    local borderHost = CreateFrame("Frame", nil, bar)
+    borderHost:SetAllPoints(trough)
+    borderHost:SetFrameLevel(bar:GetFrameLevel())
+    WSkin.AddBorder(borderHost)
+    local pp = EllesmereUI.PanelPP or EllesmereUI.PP
+    WSkin.RegisterWindowBorder(borderHost, pp.GetBorders(borderHost))
+    RCWhiteTextsIn(bar)
+end
+
+local function SquareSheetRowHighlight(highlight)
+    if not (highlight and highlight.Middle) then return end
+    if highlight.Left then highlight.Left:SetAlpha(0) end
+    if highlight.Right then highlight.Right:SetAlpha(0) end
+    -- Keep the middle in Blizzard's tint and opacity updates.
+    local middle = highlight.Middle
+    middle:SetTexture("Interface\\Buttons\\WHITE8X8")
+    middle:SetTexCoord(0, 1, 0, 1)
+    middle:ClearAllPoints()
+    middle:SetAllPoints(highlight)
+end
+
+local function SkinSheetListRow(child, onHover)
     if not child or child:IsForbidden() then return end
-    -- Currency (TokenFrame) rows stay 100% STOCK. ANY skinning, even the
-    -- band-strip fade, taints warband currency transfer (forbidding the
-    -- protected RequestCurrencyFromAccountCharacter) and blanks currency
-    -- column headers. Reputation rows are fine.
-    if isCurrency then return end
     local d = GetFFD(child)
+    local stateIcon = EllesmereUI.IS_FOREVER and child.StateIcon
+    if stateIcon and not d.rcSkinned then
+        WSkin.FadeRegions(child)
+    end
     -- Per-pass: pooled rows get re-initialized by Blizzard, so header band fades must re-assert on every list update.
     for _, k in ipairs(RC_STRIP_KEYS) do
         local t = child[k]
@@ -5459,18 +5526,14 @@ local function SkinRCRow(child, isCurrency)
             bd.repaint()
         end
     end
-    -- Rep-style header rows carry the boxed +/- directly in the Right texture
-    -- slot (Options_ListExpand atlases): hide that art and drive the spellbook
-    -- max/min glyph in its place (rows with a ToggleCollapseButton get theirs
-    -- from the handler above). Per pass, since collapse toggles rebuild rows
-    -- without always re-setting the atlas.
-    local chev = child.Right
+    -- Top-level rows paint their +/- on StateIcon in Forever and Right in Retail.
+    local chev = stateIcon or child.Right
     if chev and chev.GetAtlas then
         local cd = GetFFD(chev)
         if not cd.styleRight then
             cd.styleRight = function()
                 local a = chev:GetAtlas()
-                local isExpandArt = a == "Options_ListExpand_Right"
+                local isExpandArt = stateIcon or a == "Options_ListExpand_Right"
                     or a == "Options_ListExpand_Right_Expanded"
                 chev:SetAlpha(0)
                 if not isExpandArt or child.ToggleCollapseButton then
@@ -5486,7 +5549,7 @@ local function SkinRCRow(child, isCurrency)
                 end
                 local collapsed = RCRowCollapsed(child)
                 if collapsed == nil then
-                    collapsed = a == "Options_ListExpand_Right"
+                    collapsed = a == "Options_ListExpand_Right" or a == "common-button-list-plus"
                 end
                 g:SetAtlas(collapsed and "UI-QuestTrackerButton-Secondary-Expand"
                     or "UI-QuestTrackerButton-Secondary-Collapse", false)
@@ -5498,11 +5561,17 @@ local function SkinRCRow(child, isCurrency)
         end
         cd.styleRight()
     end
+    if EllesmereUI.IS_FOREVER and (stateIcon or child.Middle or tcb) then
+        PaintSheetCategory(child, d)
+    end
     if d.rcSkinned then return end
     d.rcSkinned = true
-    -- Header rows (those carrying the band art) get a subtle house plate and a
-    -- white hover in place of the faded highlight band.
-    if child.Middle and not d.plate then
+    if onHover then
+        child:HookScript("OnEnter", onHover)
+        child:HookScript("OnLeave", onHover)
+    end
+    -- The flat plate and hover replace the stock band when there is no faction banner.
+    if child.Middle and not d.factionBanner then
         local plate = SolidTex(child, "BACKGROUND", 1, 1, 1, 0.05)
         plate:SetAllPoints(child)
         d.plate = plate
@@ -5517,7 +5586,10 @@ local function SkinRCRow(child, isCurrency)
         local icon = content.CurrencyIcon
         if icon then WSkin.SquareIcon(icon) end
         local rb = content.ReputationBar
-        if rb and rb.GetStatusBarTexture then
+        if EllesmereUI.IS_FOREVER then
+            SquareSheetRowHighlight(content.BackgroundHighlight)
+            SkinForeverSheetProgressBar(rb or content.SkillsBar, rb ~= nil)
+        elseif rb and rb.GetStatusBarTexture then
             local keep = {}
             local fill = rb:GetStatusBarTexture()
             if fill then keep[fill] = true end
@@ -5536,11 +5608,18 @@ local function SkinRCRow(child, isCurrency)
     end
 end
 
-local function HookRCScrollBox(box, isCurrency)
+local function HookSheetListRows(box, onHover)
     if not box or not box.ForEachFrame then return end
-    local skin = function(row) SkinRCRow(row, isCurrency) end
-    pcall(box.ForEachFrame, box, skin)
     local d = GetFFD(box)
+    local skin = function(row) SkinSheetListRow(row, onHover) end
+    if EllesmereUI.IS_FOREVER and ScrollUtil and ScrollUtil.AddInitializedFrameCallback then
+        if d.rowHook then return end
+        d.rowHook = true
+        ScrollUtil.AddInitializedFrameCallback(box, function(_, row) skin(row) end, nil, false)
+        box:ForEachFrame(skin)
+        return
+    end
+    pcall(box.ForEachFrame, box, skin)
     if box.Update and not d.rowHook then
         d.rowHook = true
         hooksecurefunc(box, "Update", function(b)
@@ -5549,32 +5628,65 @@ local function HookRCScrollBox(box, isCurrency)
     end
 end
 
-local function Skin_RepCurrency()
+local function SkinForeverSheetDetail(detail, bar, keepColor)
+    RCWhiteTextsIn(detail)
+    ns.ForeverSkinSheetDetailDivider(detail)
+    local description = detail.Description
+    if description and description.GetFontString then
+        WSkin.Font(description:GetFontString())
+    end
+    local d = GetFFD(detail)
+    if detail.Title and detail.SetPaneTitleColor and not d.detailTitleHook then
+        d.detailTitleHook = true
+        local function WhitenTitle(pane) pane.Title:SetVertexColor(1, 1, 1) end
+        hooksecurefunc(detail, "SetPaneTitleColor", WhitenTitle)
+        WhitenTitle(detail)
+    end
+    SkinForeverSheetProgressBar(bar, keepColor)
+end
+
+local function Skin_CharacterTabs()
     -- The character sheet's Blizz Default keeps Blizzard's whole sheet,
     -- these tabs included.
     if ns.CharSheetStock and ns.CharSheetStock() then return end
     local rep = _G.ReputationFrame
-    -- WoW Forever keeps the list, its filter and the detail pane Blizzard's on
-    -- the sheet's backdrop, like that client's other character tabs (Skills,
-    -- PvP, Currency); only the list's scroll bar takes the house style, as
-    -- the Currency and stats lists' do.
-    if rep and EllesmereUI.IS_FOREVER then
-        if rep.ScrollBar then WSkin.ScrollBar(rep.ScrollBar) end
-    elseif rep then
+    local skills = EllesmereUI.IS_FOREVER and _G.SkillsFrame
+    if EllesmereUI.IS_FOREVER and (rep or skills) and InCombatLockdown() then
+        ns.CombatQueue.Defer("ForeverCharacterTabsSkin", Skin_CharacterTabs)
+        return
+    end
+    if rep then
         if rep.filterDropdown then WSkin.Dropdown(rep.filterDropdown) end
         WSkin.ScrollBarsIn(rep)
-        HookRCScrollBox(rep.ScrollBox)
+        local onHover = EllesmereUI.IS_FOREVER and ns.ForeverSkinSheetList(rep)
+        HookSheetListRows(rep.ScrollBox, onHover)
         local det = rep.ReputationDetailFrame
         if det then
-            SkinGuildPopup(det)
+            if EllesmereUI.IS_FOREVER then
+                SkinForeverSheetDetail(det, det.StandingBar, true)
+            else
+                SkinGuildPopup(det)
+            end
             for _, k in ipairs({ "AtWarCheckbox", "MakeInactiveCheckbox",
                                  "WatchFactionCheckbox" }) do
-                if det[k] then SkinGuildCheck(det[k]) end
+                local cb = det[k]
+                if cb then
+                    SkinGuildCheck(cb)
+                    if EllesmereUI.IS_FOREVER and cb.Label then WSkin.Font(cb.Label) end
+                end
             end
             if det.ViewRenownButton then WSkin.Button(det.ViewRenownButton) end
-            if det.ScrollingDescriptionScrollBar then
-                WSkin.ScrollBar(det.ScrollingDescriptionScrollBar)
-            end
+            local scrollbar = det.DescriptionScrollBar or det.ScrollingDescriptionScrollBar
+            if scrollbar then WSkin.ScrollBar(scrollbar) end
+        end
+    end
+
+    if skills then
+        HookSheetListRows(skills.ScrollBox, ns.ForeverSkinSheetList(skills))
+        local detail = skills.SkillDetailFrame
+        if detail then
+            SkinForeverSheetDetail(detail, detail.RankBar)
+            if detail.DescriptionScrollBar then WSkin.ScrollBar(detail.DescriptionScrollBar) end
         end
     end
 
@@ -5582,7 +5694,7 @@ local function Skin_RepCurrency()
     if tok then
         if tok.filterDropdown then WSkin.Dropdown(tok.filterDropdown) end
         WSkin.ScrollBarsIn(tok)
-        HookRCScrollBox(tok.ScrollBox, true)  -- currency rows: band-fade only, no collapse/content skin (taints transfer)
+        -- Currency rows keep their stock art to avoid tainting warband transfers.
         -- NOTHING IN THE CURRENCY-TRANSFER PATH GETS SKINNED: not the entry
         -- buttons (tok.CurrencyTransferLogToggleButton, pop.CurrencyTransferToggleButton),
         -- not the CurrencyTransferMenu window. Any write taints the protected
@@ -5639,14 +5751,14 @@ end
 
 WSkin.RegisterWindow({
     key = "charsheet",
-    apply = Skin_RepCurrency,
+    apply = Skin_CharacterTabs,
 })
 -- Second pass for clients where TokenFrame/TokenFramePopup arrive with the
 -- load-on-demand Blizzard_TokenUI rather than at login. Idempotent.
 WSkin.RegisterWindow({
     key = "charsheet",
     addons = { Blizzard_TokenUI = true },
-    apply = Skin_RepCurrency,
+    apply = Skin_CharacterTabs,
 })
 end
 

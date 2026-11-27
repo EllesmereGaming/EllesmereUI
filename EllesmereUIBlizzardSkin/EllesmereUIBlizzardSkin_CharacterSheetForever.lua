@@ -1688,23 +1688,53 @@ local function SetBottomTabBounceTiming(press, release)
     release:SetOrder(2)
 end
 
-local function AddBottomTabBounce(animation, target, point, y)
+local function AddBottomTabBounce(animation, tab)
     local press = animation:CreateAnimation("Scale")
-    press:SetTarget(target)
-    press:SetOrigin(point, 0, y)
+    press:SetTarget(tab)
+    press:SetOrigin("TOP", 0, 0)
     press:SetScaleFrom(1, 1)
     press:SetScaleTo(1, 1 + BOTTOM_TAB_GROWTH)
     local release = animation:CreateAnimation("Scale")
-    release:SetTarget(target)
-    release:SetOrigin(point, 0, y)
+    release:SetTarget(tab)
+    release:SetOrigin("TOP", 0, 0)
     release:SetScaleFrom(1, 1 + BOTTOM_TAB_GROWTH)
     release:SetScaleTo(1, 1)
     SetBottomTabBounceTiming(press, release)
 end
 
-local function BuildBottomTabFeedback(tab, WSkin, art)
+local function BuildBottomTabAccentBounce(tab, art, padding)
+    -- One moving edge for the fill, label and underline, with a fixed underline stroke.
+    local visual = CreateFrame("Frame", nil, tab)
+    visual:SetPoint("TOPLEFT", tab)
+    visual:SetPoint("TOPRIGHT", tab)
+    local height = tab:GetHeight()
+    visual:SetHeight(height)
+    art.bg:SetAllPoints(visual)
+    art.activeHL:SetAllPoints(visual)
+    art.label:ClearAllPoints()
+    art.label:SetPoint("LEFT", visual, "LEFT", padding, 0)
+    art.underline:ClearAllPoints()
+    art.underline:SetPoint("BOTTOMLEFT", visual)
+    art.underline:SetPoint("BOTTOMRIGHT", visual)
+
+    local animation = visual:CreateAnimationGroup()
+    local press = animation:CreateAnimation()
+    local release = animation:CreateAnimation()
+    SetBottomTabBounceTiming(press, release)
+    local function Grow(progress)
+        visual:SetHeight(height * (1 + BOTTOM_TAB_GROWTH * progress))
+    end
+    press:SetScript("OnUpdate", function(self) Grow(self:GetSmoothProgress()) end)
+    release:SetScript("OnUpdate", function(self) Grow(1 - self:GetSmoothProgress()) end)
+    local function Reset() Grow(0) end
+    animation:SetScript("OnFinished", Reset)
+    animation:SetScript("OnStop", Reset)
+    return animation
+end
+
+local function BuildBottomTabFeedback(tab, WSkin, art, padding)
     local animation = tab:CreateAnimationGroup()
-    AddBottomTabBounce(animation, tab, "TOP", 0)
+    AddBottomTabBounce(animation, tab)
     local accentBounce, playing
     local function StopBounce()
         if playing then playing:Stop() end
@@ -1723,20 +1753,7 @@ local function BuildBottomTabFeedback(tab, WSkin, art)
         playing = animation
         if art.underline:IsShown() then
             if not accentBounce then
-                accentBounce = tab:CreateAnimationGroup()
-                local height = tab:GetHeight()
-                AddBottomTabBounce(accentBounce, art.bg, "TOP", 0)
-                AddBottomTabBounce(accentBounce, art.activeHL, "TOP", 0)
-                AddBottomTabBounce(accentBounce, art.label, "CENTER", height / 2)
-                -- Move the underline with the edge without scaling its stroke.
-                local distance = height * BOTTOM_TAB_GROWTH
-                local down = accentBounce:CreateAnimation("Translation")
-                down:SetTarget(art.underline)
-                down:SetOffset(0, -distance)
-                local up = accentBounce:CreateAnimation("Translation")
-                up:SetTarget(art.underline)
-                up:SetOffset(0, distance)
-                SetBottomTabBounceTiming(down, up)
+                accentBounce = BuildBottomTabAccentBounce(tab, art, padding)
             end
             playing = accentBounce
         end
@@ -1815,7 +1832,7 @@ local function BuildBottomModeTabs(frame, WSkin)
         label:SetJustifyH("LEFT")
         label:SetJustifyV("MIDDLE")
         tab:SetHeight(height)
-        BuildBottomTabFeedback(tab, WSkin, art)
+        BuildBottomTabFeedback(tab, WSkin, art, padding)
         local selected = tab.SelectedTexture:IsShown()
         WSkin.SetTabSelection(tab, selected)
         hooksecurefunc(tab, "SetChecked", function(self, checked)
@@ -2245,7 +2262,7 @@ function ns.ForeverSkinSheetScrollBar(bar, WSkin, nativeArt)
     return bg, fill
 end
 
-local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent)
+local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent, hoverArea)
     local scroll = box and box.ScrollBox
     local bar = box and box.ScrollBar
     if not (scroll and bar) then return end
@@ -2255,7 +2272,9 @@ local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent)
     local enabled, stockAlpha = not nativeArt, bar:GetAlpha()
     local function UpdateHover()
         if enabled then
-            bar:SetAlpha(box:IsVisible() and box:IsMouseOver() and scroll:HasScrollableExtent() and 1 or 0)
+            local hovered = box:IsMouseOver()
+            if hoverArea then hovered = hoverArea:IsMouseOver() or bar:IsMouseOver() end
+            bar:SetAlpha(box:IsVisible() and hovered and scroll:HasScrollableExtent() and 1 or 0)
         end
     end
     GetFFD(box).statsHover = UpdateHover
@@ -2267,7 +2286,8 @@ local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent)
     box:HookScript("OnHide", function() if enabled then bar:SetAlpha(0) end end)
 
     local UpdateFade
-    if not nativeArt or fadeContent then
+    if fadeContent == nil then fadeContent = not nativeArt end
+    if fadeContent then
         local fade, clear = CreateVector2D(0, 16), CreateVector2D(0, 0)
         local fading
         UpdateFade = function()
@@ -2310,6 +2330,79 @@ local function SkinStatsScroll(box, WSkin)
     scroll:SetPoint("TOPLEFT", box, "TOPLEFT", LIST_INSET, LIST_Y)
     scroll:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -LIST_INSET, 30)
     SkinSheetScroll(box, WSkin)
+end
+
+local function FadeSheetListRows(scroll)
+    local fadeLength = 45
+    local top, bottom, topFade, bottomFade
+    local function FadeRow(row)
+        if row:IsForbidden() then return end
+        local alpha = 1
+        if topFade > 0 or bottomFade > 0 then
+            local _, y = row:GetCenter()
+            if y then
+                if topFade > 0 then alpha = math.min(alpha, (top - y) / topFade) end
+                if bottomFade > 0 then alpha = math.min(alpha, (y - bottom) / bottomFade) end
+                alpha = math.max(0, alpha)
+            end
+        end
+        if row:GetAlpha() ~= alpha then row:SetAlpha(alpha) end
+    end
+    local function Update()
+        top, bottom = scroll:GetTop(), scroll:GetBottom()
+        topFade, bottomFade = 0, 0
+        if top and bottom and scroll:HasScrollableExtent() then
+            local upper, lower = scroll:CalculateEdgeFade()
+            topFade, bottomFade = fadeLength * upper, fadeLength * lower
+        end
+        scroll:ForEachFrame(FadeRow)
+    end
+
+    -- Fade the row itself so its text and textures inherit the same alpha.
+    scroll:ClearEdgeFade()
+    if scroll.Shadows then scroll.Shadows:SetAlpha(0) end
+    scroll:RegisterCallback(ScrollBoxListMixin.Event.OnUpdate, Update, scroll)
+    Update()
+end
+
+function ns.ForeverSkinSheetList(tab)
+    local frame, scroll = _G.CharacterFrame, tab.ScrollBox
+    local pane = frame and frame.LeftPaneHost
+    if not (pane and scroll and tab.ScrollBar) then return end
+    local d = GetFFD(tab)
+    if d.statsHover then return d.statsHover end
+
+    FadeChildren(scroll, function(child)
+        for _, region in ipairs({ child:GetRegions() }) do
+            if region.GetAtlas and region:GetAtlas() == "UI-Character-Info-ScrollLine-Long" then
+                region:SetAlpha(0)
+            end
+        end
+    end)
+    scroll:SetPoint("TOPLEFT", pane, "TOPLEFT", LIST_INSET, -LIST_INSET)
+    scroll:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -LIST_INSET, LIST_INSET)
+    SkinSheetScroll(tab, ns.WSkin, nil, false, scroll)
+    FadeSheetListRows(scroll)
+    return d.statsHover
+end
+
+function ns.ForeverSkinSheetDetailDivider(detail)
+    local stock = detail.Divider
+    if not stock then return end
+    local d = GetFFD(detail)
+    if d.detailDivider then return end
+
+    stock:SetAlpha(0)
+    local line = detail:CreateTexture(nil, "ARTWORK")
+    d.detailDivider = line
+    local theme = ns.WSkin.Theme
+    line:SetColorTexture(theme.brdR, theme.brdG, theme.brdB, theme.brdA)
+    line:SetHeight(OnePixel(detail))
+    line:SetPoint("LEFT", stock, "LEFT", 8, 0)
+    line:SetPoint("RIGHT", stock, "RIGHT", -8, 0)
+    hooksecurefunc(stock, "Show", function() line:Show() end)
+    hooksecurefunc(stock, "Hide", function() line:Hide() end)
+    line:SetShown(stock:IsShown())
 end
 
 local equipmentBorderColor = {}
@@ -3645,6 +3738,10 @@ local function SkinFrame()
             if topBar then
                 title:ClearAllPoints()
                 title:SetPoint("CENTER", topBar)
+            end
+            if frame.activeSubframe == "ReputationFrame" or frame.activeSubframe == "SkillsFrame" then
+                WSkin.White(title)
+                return
             end
             if not isCharacter then return end
             local color = EllesmereUI.GetRawClassColor(class)
