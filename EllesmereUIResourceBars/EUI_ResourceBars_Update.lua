@@ -2885,6 +2885,13 @@ if EllesmereUI.SpellCostPrediction then
     }
 end
 
+-- A frame turned protected (something secure anchored to it) cannot Show in
+-- combat. It is already shown by the pass at PLAYER_REGEN_DISABLED (bars hide
+-- by alpha), and the pass at PLAYER_REGEN_ENABLED runs again.
+local function ShowFrame(f)
+    if not (InCombatLockdown() and f:IsProtected()) then f:Show() end
+end
+
 local function UpdateVisibility()
     -- Swing timer (Forever only) rides every visibility edge this module sees;
     -- a no-op until the feature is on.
@@ -2892,7 +2899,7 @@ local function UpdateVisibility()
     if not mainFrame then return end
 
     -- Main frame always shown
-    mainFrame:Show()
+    ShowFrame(mainFrame)
     mainFrame:SetAlpha(1)
 
     local inVehicle = ERB._inVehicle
@@ -2927,7 +2934,7 @@ local function UpdateVisibility()
         end
         if missing then vis = true end
         if vis == true then
-            healthBar:Show()
+            ShowFrame(healthBar)
             EllesmereUI.SetElementVisibility(healthBar, true)
             healthBar:SetAlpha(ns.ERB_MissingBarAlpha(healthBar, hp))
         else
@@ -2977,7 +2984,7 @@ local function UpdateVisibility()
         end
         if hostMode or primaryBar._missHost then ns.ERB_MissingHost(primaryBar, pp, hostMode, hostLift) end
         if vis == true then
-            primaryBar:Show()
+            ShowFrame(primaryBar)
             EllesmereUI.SetElementVisibility(primaryBar, true)
             primaryBar:SetAlpha(ns.ERB_MissingBarAlpha(primaryBar, pp))
         else
@@ -3033,7 +3040,7 @@ local function UpdateVisibility()
             end
         end
         if vis == true and not artOn then
-            secondaryFrame:Show()
+            ShowFrame(secondaryFrame)
             EllesmereUI.SetElementVisibility(secondaryFrame, true)
             secondaryFrame:SetAlpha(ns.ResolveBarAlpha(sp))
         else
