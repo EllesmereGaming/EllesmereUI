@@ -174,6 +174,8 @@ do
         if not (threshold and threshold >= 1 and style and style >= 1) then
             if st and st.threshold then
                 st.threshold = nil
+                ns._stackGlowN = (ns._stackGlowN or 0) - 1
+                if ns.SetBarGlowTargetAuras then ns.SetBarGlowTargetAuras(ns._bgWantTargetAuras) end
                 StopStackGlow(st)
                 ns._btDirty = true
                 if ns.ArmBuffTicker then ns.ArmBuffTicker() end
@@ -221,6 +223,11 @@ do
             or st.thickness ~= thickness or st.speed ~= speed
             or st.background ~= background or st.bgR ~= bgR
             or st.bgG ~= bgG or st.bgB ~= bgB
+        -- Target debuff stacks (e.g. Sunder Armor) change with no player aura edge.
+        if not st.threshold then
+            ns._stackGlowN = (ns._stackGlowN or 0) + 1
+            if ns.SetBarGlowTargetAuras then ns.SetBarGlowTargetAuras(ns._bgWantTargetAuras) end
+        end
         st.threshold, st.operator, st.style = threshold, operator, style
         st.r, st.g, st.b = r, g, b
         st.lines, st.thickness, st.speed = lines, thickness, speed

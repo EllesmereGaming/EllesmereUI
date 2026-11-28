@@ -967,7 +967,8 @@ function ns.SetupViewerHooks()
         -- ns._bgWantTargetAuras in case it runs before this block), so glows on
         -- your own buffs never pay for target (raid boss) aura churn.
         ns.SetBarGlowTargetAuras = function(want)
-            want = want and true or false
+            -- Icon Stack Text and Glows on a target debuff needs the same edge.
+            want = (want or (ns._stackGlowN or 0) > 0) and true or false
             if want == ns._bgTargetAuras then return end
             ns._bgTargetAuras = want
             if want then
