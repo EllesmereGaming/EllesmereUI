@@ -212,10 +212,10 @@ local function TotemSlot(e)
     return TOTEM_SLOT_FALLBACK[e]
 end
 
-local timers = {}          -- element -> our cooldown frame on its slot
+local countdowns = {}      -- element -> our cooldown frame on its slot
 local totemOut = {}        -- element -> its totem is counted down now
-local timerEvents
-local timersOn = false
+local durationEvents
+local durationsOn = false
 
 local function SpellNumbersHidden(c, e)
     return (not c.showTimer) or (totemOut[e] == true)
@@ -249,7 +249,7 @@ local function Plain(v, kind)
 end
 
 -- Totem button -> hidden cooldown mirroring its spell's cooldown.
-local trackers = {}
+local trackers = setmetatable({}, { __mode = "k" })
 
 local function ActionOf(btn)
     local action = btn:GetAttribute("action") or btn.action
@@ -307,7 +307,6 @@ local function RepaintGreys()
     for i = 1, #ACT do Grey(ACT[i], not totemOut[ElementOf(i)]) end
 end
 
--- Feeds element e's timer; returns whether its totem is counted down.
 -- Spell on element e's button of the shown flyout page (nil: none or
 -- unreadable).
 local function ShownSpell(e)
@@ -346,8 +345,9 @@ local function TotemMatches(spellID, name, icon, totemSpell)
     return not checked
 end
 
-local function FeedTimer(e)
-    local cd = timers[e]
+-- Feeds element e's countdown; returns whether its totem is counted down.
+local function FeedCountdown(e)
+    local cd = countdowns[e]
     if not cd then return false end
     local slot = TotemSlot(e)
     local have, name, start, dur, icon, _, totemSpell = GetTotemInfo(slot)
@@ -369,7 +369,7 @@ local function FeedTimer(e)
 end
 
 local function UpdateElement(e)
-    totemOut[e] = FeedTimer(e) or nil
+    totemOut[e] = FeedCountdown(e) or nil
     local c = P()
     if not c then return end
     local hide = SpellNumbersHidden(c, e)
@@ -382,7 +382,7 @@ local function UpdateElement(e)
 end
 
 local function OnTotemEvent(_, event, slot)
-    if not timersOn then return end
+    if not durationsOn then return end
     if event == "ACTIONBAR_SLOT_CHANGED" then
         for e = 1, 4 do UpdateElement(e) end
     elseif event == "SPELL_UPDATE_COOLDOWN" or event == "ACTIONBAR_UPDATE_COOLDOWN" then
@@ -396,11 +396,11 @@ local function OnTotemEvent(_, event, slot)
     end
 end
 
--- Out of combat: makes the timers on first use and counts down what is out.
-local function StartTimers()
+-- Out of combat: makes the countdowns on first use, counts down what is out.
+local function StartTotemDurations()
     for e = 1, 4 do
         local slot = SLOT[e]
-        local cd = timers[e]
+        local cd = countdowns[e]
         if not cd then
             cd = CreateFrame("Cooldown", nil, slot, "CooldownFrameTemplate")
             cd:SetAllPoints(slot)
@@ -410,18 +410,18 @@ local function StartTimers()
             cd:SetHideCountdownNumbers(false)
             if cd.SetMinimumCountdownDuration then cd:SetMinimumCountdownDuration(0) end
             if cd.SetCountdownFont then cd:SetCountdownFont(FONT_NAME) end
-            timers[e] = cd
+            countdowns[e] = cd
         end
         -- Above every page's button of this element and its border frame.
         local lvl = slot:GetFrameLevel()
         for i = e, #ACT, 4 do lvl = math.max(lvl, ACT[i]:GetFrameLevel()) end
         cd:SetFrameLevel(lvl + 5)
         cd:Show()
-        totemOut[e] = FeedTimer(e) or nil
+        totemOut[e] = FeedCountdown(e) or nil
     end
-    if not timerEvents then
-        timerEvents = CreateFrame("Frame")
-        timerEvents:SetScript("OnEvent", OnTotemEvent)
+    if not durationEvents then
+        durationEvents = CreateFrame("Frame")
+        durationEvents:SetScript("OnEvent", OnTotemEvent)
         for i = 1, #ACT do
             local btn = ACT[i]
             local t = CreateFrame("Cooldown", nil, holder)
@@ -431,33 +431,30 @@ local function StartTimers()
             t:SetDrawEdge(false)
             t:SetDrawBling(false)
             t:SetHideCountdownNumbers(true)
-            local function Recheck()
-                if timersOn then Grey(btn, not totemOut[ElementOf(i)]) end
-            end
             t:SetScript("OnCooldownDone", function()
-                C_Timer.After(0, Recheck)
-                C_Timer.After(0.3, Recheck)
+                local icon = btn.icon
+                if durationsOn and icon and greyed[icon] then icon:SetDesaturation(0) end
             end)
             trackers[btn] = t
         end
     end
-    if not timersOn then
-        timersOn = true
-        timerEvents:RegisterEvent("PLAYER_TOTEM_UPDATE")
-        timerEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
-        timerEvents:RegisterEvent("SPELL_UPDATE_COOLDOWN")
-        timerEvents:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
-        timerEvents:RegisterEvent("ACTIONBAR_UPDATE_COOLDOWN")
+    if not durationsOn then
+        durationsOn = true
+        durationEvents:RegisterEvent("PLAYER_TOTEM_UPDATE")
+        durationEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+        durationEvents:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+        durationEvents:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
+        durationEvents:RegisterEvent("ACTIONBAR_UPDATE_COOLDOWN")
     end
 end
 
-local function StopTimers()
-    if timersOn then
-        timersOn = false
-        timerEvents:UnregisterAllEvents()
+local function StopTotemDurations()
+    if durationsOn then
+        durationsOn = false
+        durationEvents:UnregisterAllEvents()
     end
     for e = 1, 4 do
-        local cd = timers[e]
+        local cd = countdowns[e]
         if cd then
             cd:Clear()
             cd:Hide()
@@ -481,7 +478,7 @@ local function SkinAll(c)
     local hide = not c.showTimer
     if SUMMON then SkinButton(SUMMON, c, hide) end
     if RECALL then SkinButton(RECALL, c, hide) end
-    local durations = timersOn
+    local durations = durationsOn
     for i = 1, #ACT do
         local e = ElementOf(i)
         SkinButton(ACT[i], c, SpellNumbersHidden(c, e))
@@ -759,7 +756,7 @@ Refresh = function()
     local c = P()
     if not (owned and c) then return end
     Layout(c)
-    if c.showTimer and c.showTotemDuration then StartTimers() else StopTimers() end
+    if c.showTimer and c.showTotemDuration then StartTotemDurations() else StopTotemDurations() end
     SkinAll(c)
 end
 
@@ -767,7 +764,7 @@ local function Release()
     if not owned then return end
     if Blocked() then Queue("CTApply", ns.CT_Apply); return end
     owned = false
-    StopTimers()
+    StopTotemDurations()
     UnskinAll()
     RestoreLayout()
     ReleaseSelection()
