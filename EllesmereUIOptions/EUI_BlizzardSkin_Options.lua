@@ -1967,16 +1967,17 @@ initFrame:SetScript("OnEvent", function(self)
         if EllesmereUI.IS_FOREVER then
             local tabsRow
             tabsRow, h = W:DualRow(parent, y,
-                csGate({ type="toggle", text="Bottom Tabs",
-                  tooltip="Move the Character Sheet tabs to the bottom of the window.",
+                csGate({ type="toggle", text="Forever Tabs",
+                  tooltip="Move the Character Sheet tabs to the side of the window.",
                   disabled=function()
-                      return not ns.ForeverBottomTabsSupported(EllesmereUIDB and EllesmereUIDB.blizzWinBorderTexture)
+                      return not ns.WSkin.IsModeTabBorderStyle(EllesmereUIDB and EllesmereUIDB.blizzWinBorderTexture)
                   end,
-                  disabledTooltip="Glow and Shadow use the Character Sheet's side tabs.",
-                  getValue=function() return EllesmereUIDB and EllesmereUIDB.charSheetBottomTabs == true end,
+                  disabledTooltip="The EllesmereUI border style always uses bottom tabs.",
+                  rawTooltip=true,
+                  getValue=ns.ForeverSideTabsEnabled,
                   setValue=function(v)
                       if not EllesmereUIDB then EllesmereUIDB = {} end
-                      EllesmereUIDB.charSheetBottomTabs = v
+                      EllesmereUIDB.charSheetForeverTabs = v
                       PromptForCharacterTabsReload()
                   end }),
                 { type="toggle", text="Show Average Item Level",
@@ -5336,7 +5337,7 @@ initFrame:SetScript("OnEvent", function(self)
                     "themedCharacterSheet", "themedInspectSheet", "statCategoryUseColor",
                     "showItemLevel", "showUpgradeTrack", "showGems", "showEnchants",
                     "charSheetSocketPanel", "charSheetIconZoom", "charSheetEnchantNames",
-                    "charSheetEnchantSize", "charSheetBottomTabs", "inspectShowEnchants", "inspectShowItemLevel",
+                    "charSheetEnchantSize", "charSheetForeverTabs", "inspectShowEnchants", "inspectShowItemLevel",
                     "inspectShowUpgradeTrack", "merchantShowAsList", "merchantListRowHeight",
                     "merchantShowItemLevel", "merchantBulkBuy", "merchantExpand", "merchantCols", "merchantRows",
                     "merchantMarkOwned", "merchantHideKnown",

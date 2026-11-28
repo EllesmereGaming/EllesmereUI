@@ -1666,18 +1666,15 @@ local function BuildModeTabSkin(frame, WSkin, inspect)
     end, host
 end
 
-function ns.ForeverBottomTabsSupported(style)
-    return style ~= "glow" and style ~= "shadow"
+function ns.ForeverSideTabsEnabled()
+    local db = EllesmereUIDB
+    return db ~= nil and db.charSheetForeverTabs == true
+        and ns.WSkin.IsModeTabBorderStyle(db.blizzWinBorderTexture)
 end
 
 local bottomTabsInstalled
-local function WantsBottomTabs()
-    return EllesmereUIDB ~= nil and EllesmereUIDB.charSheetBottomTabs == true
-        and ns.ForeverBottomTabsSupported(EllesmereUIDB.blizzWinBorderTexture)
-end
-
 function ns.ForeverBottomTabsNeedReload()
-    return bottomTabsInstalled ~= nil and Enabled() and bottomTabsInstalled ~= WantsBottomTabs()
+    return bottomTabsInstalled ~= nil and Enabled() and bottomTabsInstalled ~= (not ns.ForeverSideTabsEnabled())
 end
 
 local BOTTOM_TAB_GROWTH = 0.10
@@ -3804,7 +3801,7 @@ local function SkinFrame()
     local modelBg = ns.ForeverModelBackdrop(frame, topBar, _G.PaperDollFrame, frame.LeftPaneHost)
     local sidebarBg = SidebarPanel(frame, topBar)
     local bottomTabs
-    if WantsBottomTabs() then bottomTabs = BuildBottomModeTabs(frame, WSkin) end
+    if not ns.ForeverSideTabsEnabled() then bottomTabs = BuildBottomModeTabs(frame, WSkin) end
     bottomTabsInstalled = bottomTabs ~= nil
     local dividers = ns.ForeverBuildDividers(frame, topBar, modelBg, sidebarBg, nil, nil, bottomTabs)
     local equipment = HookEquipmentSkin(WSkin, frame)
