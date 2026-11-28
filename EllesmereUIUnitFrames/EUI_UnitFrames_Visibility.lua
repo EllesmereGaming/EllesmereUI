@@ -173,30 +173,49 @@ function ns.SyncHealthVisibilityEvents()
     end
 end
 
+-- A companion mini frame has no visibility of its own: it follows its parent, so a
+-- hover on it resolves as a hover on the parent, which reveals the mini with it.
+-- Returns the frame, unit key and settings the hover handlers should act on.
+local function HoverVisSource(self, unitKey, s)
+    for parentKey, miniKey in pairs(ns.UF_MINI_OF or {}) do
+        if miniKey == unitKey then
+            local parent = frames[parentKey]
+            -- Always Show Pet Frame opts the pet out of the inheritance.
+            if parent and not ns.VisUnitDisabled(db.profile, parentKey)
+               and not (parentKey == "player" and s and s.alwaysShow) then
+                return parent, parentKey, db.profile[parentKey]
+            end
+            break
+        end
+    end
+    return self, unitKey, s
+end
+
 local function UnitFrame_OnEnter(self)
     local unit = self._euiUnit
     if not unit then return end
     local unitKey = unit:match("^boss%d$") and "boss" or unit
     local s = db and db.profile and db.profile[unitKey]
-    if s and s.showWhenHealthMissing then self._healthVisHovered = true end
-    if ns.VisMouseoverWired(s) then
+    local vf, vKey, vs = HoverVisSource(self, unitKey, s)
+    if vs and vs.showWhenHealthMissing then vf._healthVisHovered = true end
+    if ns.VisMouseoverWired(vs) then
         -- Reveal only what is actually hover-gated right now. Under Any the frame may
         -- already be shown on another passing disjunct, in which case there is nothing to
         -- reveal and OnLeave must not undo anything either -- both handlers read the same
         -- resting verdict so they cannot disagree.
-        local _, hoverGated = ns.ResolveVisRestingLive(s, self)
+        local _, hoverGated = ns.ResolveVisRestingLive(vs, vf)
         if hoverGated then
-            local a = ns.ResolveFrameAlpha(s, InCombatLockdown())
-            if s.showWhenHealthMissing then a = ns.HealthVisibilityAlpha(s, self, a) end
-            ;(self._visWrap or self):SetAlpha(a)
+            local a = ns.ResolveFrameAlpha(vs, InCombatLockdown())
+            if vs.showWhenHealthMissing then a = ns.HealthVisibilityAlpha(vs, vf, a) end
+            ;(vf._visWrap or vf):SetAlpha(a)
             -- 3D models don't inherit parent alpha: reveal the portrait too
-            local bd3d = self.Portrait and self.Portrait.backdrop and self.Portrait.backdrop._3d
+            local bd3d = vf.Portrait and vf.Portrait.backdrop and vf.Portrait.backdrop._3d
             if bd3d then ns.UF_SetModelAlpha(bd3d, a) end
             -- Mini-frame inheritance: the companion frame reveals with us.
             -- Always Show Pet Frame opts the pet out (it is already visible
             -- and must not pick up the player's fade alpha).
-            local mini = ns.UF_MINI_OF and frames[ns.UF_MINI_OF[unitKey]]
-            if mini and not (unitKey == "player" and db.profile.pet and db.profile.pet.alwaysShow) then
+            local mini = ns.UF_MINI_OF and frames[ns.UF_MINI_OF[vKey]]
+            if mini and not (vKey == "player" and db.profile.pet and db.profile.pet.alwaysShow) then
                 mini:SetAlpha(a)
             end
         end
@@ -229,25 +248,27 @@ local function UnitFrame_OnLeave(self)
     if not unit then return end
     local unitKey = unit:match("^boss%d$") and "boss" or unit
     local s = db and db.profile and db.profile[unitKey]
-    if ns.VisMouseoverWired(s) then
+    local vf, vKey, vs = HoverVisSource(self, unitKey, s)
+    vf._healthVisHovered = nil
+    if ns.VisMouseoverWired(vs) then
         -- Return to the resting alpha the visibility pass would paint, never a hardcoded
         -- 0: under Any a passing disjunct keeps the frame visible with no hover involved,
         -- and hiding it here would leave it wrong until the next visibility event fires.
-        local leaveAlpha, _, hiddenByOpts = ns.ResolveVisRestingLive(s, self)
-        if s.showWhenHealthMissing and not hiddenByOpts then
-            leaveAlpha = ns.HealthVisibilityAlpha(s, self, leaveAlpha)
+        local leaveAlpha, _, hiddenByOpts = ns.ResolveVisRestingLive(vs, vf)
+        if vs.showWhenHealthMissing and not hiddenByOpts then
+            leaveAlpha = ns.HealthVisibilityAlpha(vs, vf, leaveAlpha)
         else
-            self._healthVisLive = nil
+            vf._healthVisLive = nil
         end
-        ;(self._visWrap or self):SetAlpha(leaveAlpha)
+        ;(vf._visWrap or vf):SetAlpha(leaveAlpha)
         -- 3D models don't inherit parent alpha: hide/dim the portrait too
-        local bd3d = self.Portrait and self.Portrait.backdrop and self.Portrait.backdrop._3d
+        local bd3d = vf.Portrait and vf.Portrait.backdrop and vf.Portrait.backdrop._3d
         if bd3d then ns.UF_SetModelAlpha(bd3d, leaveAlpha) end
         -- Mini-frame inheritance: the companion frame hides/dims with us.
         -- Always Show Pet Frame opts the pet out (a leave alpha of 0 would
         -- hide a pet frame that must stay visible).
-        local mini = ns.UF_MINI_OF and frames[ns.UF_MINI_OF[unitKey]]
-        if mini and not (unitKey == "player" and db.profile.pet and db.profile.pet.alwaysShow) then
+        local mini = ns.UF_MINI_OF and frames[ns.UF_MINI_OF[vKey]]
+        if mini and not (vKey == "player" and db.profile.pet and db.profile.pet.alwaysShow) then
             mini:SetAlpha(leaveAlpha)
         end
     end
