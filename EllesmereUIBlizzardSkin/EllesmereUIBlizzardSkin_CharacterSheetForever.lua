@@ -1,6 +1,6 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -- Forever paper doll, equipment pane, and shared inspect-slot artwork.
--- Blizz Default keeps the native sheet with optional slot text and durability.
+-- Blizz Default keeps the native sheet with optional slot text, item level, and durability.
 local ADDON_NAME, ns = ...
 local EllesmereUI = _G.EllesmereUI
 if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
@@ -3652,50 +3652,64 @@ end
 --  equipped average on a line of its own above the player's stats list. A
 --  child of that list, so it shows only with it (never over the equipment
 --  manager, the titles or the pet stats), and the list's rows start under it
---  while it shows. Its two events are registered only while the sheet is
---  shown; nothing is built when the client has no average item level.
+--  while it shows. Both looks, behind Show Average Item Level. Its two events
+--  are registered only while the sheet is shown and the option is on; nothing
+--  is built while it is off or when the client has no average item level.
 --------------------------------------------------------------------------------
 local AVG_H = 24               -- the line's room above the rows
-local avg                      -- { host, text, events, shown }
+local avg
 
 local function UpdateAverage()
     local a = avg
-    local _, equipped = _G.GetAverageItemLevel()
-    local shown = type(equipped) == "number"
-        and not (issecretvalue and issecretvalue(equipped)) and equipped > 0
-    if shown then a.text:SetFormattedText("%.2f", equipped) end
+    local shown = false
+    if ns.CharSheetShowAvgIlvl() then
+        local _, equipped = _G.GetAverageItemLevel()
+        shown = type(equipped) == "number" and not (issecretvalue and issecretvalue(equipped)) and equipped > 0
+        if shown then a.text:SetFormattedText("%.2f", equipped) end
+    end
     if a.shown ~= shown then
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer("ForeverSheetAverage", UpdateAverage)
+            return
+        end
         a.shown = shown
         a.host:SetShown(shown)
         -- The rows make room for the line, and take it back with no level to show.
         local box = a.host:GetParent()
-        box.ScrollBox:SetPoint("TOPLEFT", box, "TOPLEFT", LIST_INSET, shown and (LIST_Y - AVG_H) or LIST_Y)
+        box.ScrollBox:SetPoint("TOPLEFT", box, "TOPLEFT", a.inset, shown and (LIST_Y - AVG_H) or LIST_Y)
     end
 end
 
 local function WatchAverage()
     local a = avg
-    if _G.CharacterFrame:IsShown() then
+    if _G.CharacterFrame:IsShown() and ns.CharSheetShowAvgIlvl() then
         a.events:RegisterEvent("PLAYER_AVG_ITEM_LEVEL_UPDATE")
         a.events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
-        UpdateAverage()
     else
         a.events:UnregisterAllEvents()
     end
+    UpdateAverage()
 end
 
-local function BuildAverage(frame)
-    local box = _G.CharacterStatsPaneScrollBox
-    if avg or not (box and box.ScrollBox and _G.GetAverageItemLevel) then return end
+-- Both looks; built on first use while Show Average Item Level is on.
+local function BuildAverage()
+    local frame, box = _G.CharacterFrame, _G.CharacterStatsPaneScrollBox
+    if avg or not ns.CharSheetShowAvgIlvl() then return end
+    if not (frame and box and box.ScrollBox and _G.GetAverageItemLevel) then return end
+    local styled = Enabled()
+    if styled and not GetFFD(frame).done then return end
+    local inset = styled and LIST_INSET or 10
     local host = CreateFrame("Frame", nil, box)
-    host:SetPoint("TOPLEFT", box, "TOPLEFT", LIST_INSET, LIST_Y + 2)
-    host:SetPoint("TOPRIGHT", box, "TOPRIGHT", -LIST_INSET, LIST_Y + 2)
+    host:SetPoint("TOPLEFT", box, "TOPLEFT", inset, LIST_Y + 2)
+    host:SetPoint("TOPRIGHT", box, "TOPRIGHT", styled and -LIST_INSET or -30, LIST_Y + 2)
     host:SetHeight(AVG_H)
     host:Hide()
     local text = host:CreateFontString(nil, "OVERLAY")
     EllesmereUI.ApplyModuleFont(text, nil, 18, "blizzardSkin")
     text:SetPoint("CENTER", host, "CENTER", 0, 0)
-    text:SetTextColor(0.6, 0.2, 1, 1)  -- the retail sheet's and the inspect sheet's
+    -- Blizz Default's Blizzard UI Color: Blizzard's yellow, else the retail sheet's purple.
+    local blz = ns.CharSheetBlizzColor()
+    if blz then text:SetTextColor(blz.r, blz.g, blz.b, 1) else text:SetTextColor(0.6, 0.2, 1, 1) end
     host:EnableMouse(true)
     host:SetScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, "Equipped Item Level") end)
     host:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
@@ -3706,10 +3720,16 @@ local function BuildAverage(frame)
     end
     local events = CreateFrame("Frame")
     events:SetScript("OnEvent", UpdateAverage)
-    avg = { host = host, text = text, events = events, shown = false }
+    avg = { host = host, text = text, events = events, shown = false, inset = inset }
     frame:HookScript("OnShow", WatchAverage)
     frame:HookScript("OnHide", WatchAverage)
     WatchAverage()
+end
+
+-- The options toggle: builds on first enable, else re-syncs.
+function EllesmereUI._refreshCharSheetAvgIlvl()
+    if not TextEnabled() then return end
+    if avg then WatchAverage() else BuildAverage() end
 end
 
 local function SkinFrame()
@@ -3727,8 +3747,7 @@ local function SkinFrame()
     d.done = true
 
     -- The ordinary window treatment: shell, border, top bar, house close
-    -- button, title centred on the bar. explicitControls keeps the engine
-    -- away from the stats scrollbar, which stays Blizzard's.
+    -- button, title centred on the bar. The stats scrollbars are styled below.
     WSkin.Shell("charsheet", frame)
     if WSkin.CommonChrome then WSkin.CommonChrome(frame, "CharacterFrame", true) end
     if WSkin.RemovePortrait then WSkin.RemovePortrait(frame) end
@@ -3822,16 +3841,16 @@ local function SkinFrame()
     SkinStatsScroll(_G.CharacterStatsPanePetScrollBox, WSkin)
     HookStatsList(_G.CharacterStatsPaneScrollBox)
     HookStatsList(_G.CharacterStatsPanePetScrollBox)
-    BuildAverage(frame)
+    BuildAverage()
     return true
 end
 
--- Blizz Default: the slot text alone, built at the slots' first show;
--- every later show returns at once.
+-- Blizz Default builds the slot text and item level at the slots' first show.
 local function BuildStockText()
     if itemWatch then return end
     BuildSlotText()
     HookSlotUpdates()
+    BuildAverage()
 end
 
 -- Show Item Durability: the weakest item's percent above the model, both

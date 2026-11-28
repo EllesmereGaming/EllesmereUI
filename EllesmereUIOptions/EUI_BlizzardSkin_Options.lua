@@ -1979,7 +1979,16 @@ initFrame:SetScript("OnEvent", function(self)
                       EllesmereUIDB.charSheetBottomTabs = v
                       PromptForCharacterTabsReload()
                   end }),
-                EllesmereUI.BlankRowCfg());  y = y - h
+                { type="toggle", text="Show Average Item Level",
+                  tooltip="Show your average equipped item level at the top of the character sheet's stats.",
+                  disabled=themedOff, disabledTooltip="Character Sheet",
+                  getValue=function() return not (EllesmereUIDB and EllesmereUIDB.charSheetShowAvgIlvl == false) end,
+                  setValue=function(v)
+                      if not EllesmereUIDB then EllesmereUIDB = {} end
+                      EllesmereUIDB.charSheetShowAvgIlvl = v
+                      if EllesmereUI._refreshCharSheetAvgIlvl then EllesmereUI._refreshCharSheetAvgIlvl() end
+                  end }
+            );  y = y - h
             AttachDisabledOverlay(tabsRow)
         end
 
@@ -2314,6 +2323,13 @@ initFrame:SetScript("OnEvent", function(self)
                     "Show each item's main and secondary stat (or its armor) and each weapon's damage per second beside its slot.",
                     "inspectShowItemStats", "_refreshInspectSlotLabels", true,
                     function() LevelIntoIcon("inspectShowItemLevel", "inspectItemLevelPos") end)
+            );  y = y - h
+            -- The inspected player's average item level (retail always shows it).
+            _, h = W:DualRow(parent, y,
+                InspectLabelToggle("Show Average Item Level",
+                    "Show the inspected player's average equipped item level at the top of the inspect sheet.",
+                    "inspectShowAvgIlvl", "_refreshInspectAverageItemLevelVisibility"),
+                EllesmereUI.BlankRowCfg()
             );  y = y - h
         else
             _, h = W:DualRow(parent, y,
@@ -5312,6 +5328,8 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.inspectItemLevelPos = nil
                 EllesmereUIDB.charSheetShowItemStats = nil
                 EllesmereUIDB.inspectShowItemStats = nil
+                EllesmereUIDB.charSheetShowAvgIlvl = nil
+                EllesmereUIDB.inspectShowAvgIlvl = nil
                 -- The rest of what the export bundle carries for these two tabs
                 -- (BLIZZ_SKIN_GLOBAL_KEYS): card and tooltip settings, defaults too.
                 for _, k in ipairs({
