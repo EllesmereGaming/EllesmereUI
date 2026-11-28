@@ -79,6 +79,16 @@ local function GetCooldownNumberFS(cd)
     return nil
 end
 
+-- Countdown number -> its font object before a Font Outline primed a shadow
+-- (false: none); restored by EUI Global Default and the hand-back.
+local _timerFontObj = setmetatable({}, { __mode = "k" })
+local function RestoreTimerFontObj(fs)
+    local obj = _timerFontObj[fs]
+    if obj == nil then return end
+    _timerFontObj[fs] = nil
+    if obj then fs:SetFontObject(obj) end
+end
+
 local function LayoutTotemBar()
     if not totemBarFrame or not TotemFrame then return end
     local tb = GetTotemSettings()
@@ -155,7 +165,7 @@ local function LayoutTotemBar()
     local timerSize = tb.timerSize or 11
     local scaledTimerSize = math.max(6, math.floor(timerSize / iconScale + 0.5))
     local fontPath = GetRBFont()
-    local outlineMode = EllesmereUI.GetFontOutlineFlag("resourceBars")
+    local outlineMode, timerShadow = ns.TotemTimerOutline(tb.timerOutline)
 
     wipe(_totemActiveSet)
     for i, btn in ipairs(buttons) do
@@ -232,6 +242,16 @@ local function LayoutTotemBar()
             if tb.showTimer then
                 local cdText = GetCooldownNumberFS(cd)
                 if cdText then
+                    -- A chosen outline primes the shadow (a font object
+                    -- carries it); EUI Global Default keeps the number's own.
+                    if timerShadow ~= nil then
+                        if _timerFontObj[cdText] == nil then
+                            _timerFontObj[cdText] = cdText:GetFontObject() or false
+                        end
+                        EllesmereUI.PrimeFontShadow(cdText, timerShadow)
+                    else
+                        RestoreTimerFontObj(cdText)
+                    end
                     cdText:SetFont(fontPath, scaledTimerSize, outlineMode)
                     cdText:SetTextColor(1, 1, 1, 1)
                 end
@@ -301,6 +321,8 @@ local function RestoreTotemButtons()
             end
             local cd = icon.Cooldown
             if cd then
+                local cdText = GetCooldownNumberFS(cd)
+                if cdText then RestoreTimerFontObj(cdText) end
                 cd:SetHideCountdownNumbers(true)
                 cd:SetSwipeColor(0, 0, 0, 0.65)
                 if circle then

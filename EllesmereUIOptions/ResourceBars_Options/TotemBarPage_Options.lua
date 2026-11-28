@@ -19,6 +19,14 @@ function ns.ERB_HasCallTotemSection()
     return (EllesmereUI.IS_FOREVER and select(2, UnitClass("player")) == "SHAMAN") and true or false
 end
 
+local TIMER_OUTLINE_VALUES = {
+    ["__global"] = { text = "EUI Global Default" },
+    ["none"]     = { text = "Drop Shadow" },
+    ["outline"]  = { text = "Outline" },
+    ["thick"]    = { text = "Thick Outline" },
+}
+local TIMER_OUTLINE_ORDER = { "__global", "none", "outline", "thick" }
+
 -- One totem bar section. S: title, key (the profile table), unlockKey, off()
 -- (the section's controls grey while it returns true) with its disabled
 -- tooltip (req, raw), and enableRow(y, sizeCfg, RefreshTotem) -> row, h: the
@@ -105,6 +113,37 @@ local function BuildTotemSection(parent, y, S)
               EllesmereUI:RefreshPage()
           end }
     );  y = y - h
+
+    -- Timer Settings cog on Show Timer
+    do
+        local rows = {
+            { type = "dropdown", label = "Font Outline",
+              tooltip = "Outline style of the timer numbers. EUI Global Default follows the Resource Bars font outline.",
+              values = TIMER_OUTLINE_VALUES, order = TIMER_OUTLINE_ORDER,
+              get = function() local t = T(); return t and t.timerOutline or "__global" end,
+              set = function(v)
+                  local t = T(); if not t then return end
+                  t.timerOutline = v; RefreshTotem()
+              end },
+        }
+        if S.totemDurationCog then
+            rows[#rows + 1] = { type = "toggle", label = "Show Totem Duration",
+                tooltip = "Each element slot shows how long its totem has left instead of the spell's cooldown. Once the totem is gone, the cooldown shows again and the icon turns grey until it ends.",
+                get = function() local t = T(); return t and t.showTotemDuration == true or false end,
+                set = function(v)
+                    local t = T(); if not t then return end
+                    t.showTotemDuration = v and true or false
+                    RefreshTotem(); EllesmereUI:RefreshPage()
+                end }
+        end
+        EllesmereUI.BuildInlineCog(timerRow._rightRegion, {
+            title = "Timer Settings",
+            disabled = timerOff,
+            disabledTooltip = function() return totemOff() and req or "Show Timer" end,
+            rawTooltip = function() return totemOff() and raw or false end,
+            rows = rows,
+        })
+    end
 
     -- Row 3: Border Style | Border Size (+ inline swatch + offset cog)
     do
@@ -433,6 +472,7 @@ function ns.ERB_BuildTotemBarPage(pageName, parent, yOffset)
             key = "callTotemBar", unlockKey = "ERB_CallTotemBar",
             mapIcon = "callTotemIcon", mapTimer = "callTotemTimer",
             flyoutCog = true,
+            totemDurationCog = true,
             off = function()
                 local p = DB()
                 local c = p and p.callTotemBar
