@@ -844,7 +844,7 @@ local defaults = {
         partyAutoResizeTrackedBuffs = true,
         -- Party portrait (Party tab PORTRAIT section, EUI_RaidFrames_Portrait.lua):
         -- party only, one value under every style. Off by default.
-        partyPortraitStyle       = "none",      -- "none" | "attached" | "detached"
+        partyPortraitStyle       = "none",      -- "none" | "attached" | "detached" | "barOverlay"
         partyPortraitMode        = "2d",        -- Art Style: "2d" | "3d" | "class"
         partyPortraitClassStyle  = "modern",    -- class art set
         partyPortraitSide        = "left",      -- left|right|top|insideleft|insideright|insidecenter
@@ -857,8 +857,10 @@ local defaults = {
         partyPortraitBorderOpacity = 100,       -- 0..100
         partyPortraitBorderSize  = 7,           -- 1..7
         partyPortraitArtScale    = 100,         -- 2D Zoom 50..100
-        partyPortrait3dZoom      = 100,         -- 3D Zoom 100..500 (above 300: whole character)
+        partyPortrait3dZoom      = 100,         -- 3D Zoom 30..500 (above 300: whole character)
         partyPortraitCharScale   = 100,         -- Character Size % 50..200 (Inside, 3D)
+        partyPortraitOverlayOpacity = 25,       -- 5..100 (Health Bar Overlay, 3D)
+        partyPortraitOverlayOffsetZ = 0,        -- -50..50 (Health Bar Overlay, 3D)
     }
 }
 

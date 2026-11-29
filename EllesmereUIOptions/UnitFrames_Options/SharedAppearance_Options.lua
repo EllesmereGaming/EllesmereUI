@@ -1393,29 +1393,40 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
           end,
           setValue=function(v)
               -- Any mode change flips row visibility below (Size/Position and the
-              -- dragon row hidden at None, Shape detached-only), so a real
+              -- dragon row hidden at None/BarOverlay, Shape detached-only), so a real
               -- change forces a rebuild.
               local prevStyle = SVal("portraitStyle", "attached")
-              SSet("portraitStyle", v)
-              -- Auto-set shape to "none" when entering detached + 3D
-              if v == "detached" and SVal("portraitMode", "2d") == "3d" then
-                  UNIT_DB_MAP[optState.selectedUnit]().detachedPortraitShape = "none"
-              end
-              -- Reset detached-only settings when leaving detached mode
-              if v ~= "detached" then
-                  UNIT_DB_MAP[optState.selectedUnit]().portraitSize = 0
-                  local side = UNIT_DB_MAP[optState.selectedUnit]().portraitSide
-                  if side == "top" or side == "insideleft" or side == "insideright" or side == "insidecenter" then
-                      UNIT_DB_MAP[optState.selectedUnit]().portraitSide = "left"
+              local function ApplyStyle()
+                  local d = UNIT_DB_MAP[optState.selectedUnit]()
+                  if v == "barOverlay" then
+                      d.portraitMode = "3d"
                   end
+                  SSet("portraitStyle", v)
+                  -- Auto-set shape to "none" when entering detached + 3D
+                  if v == "detached" and SVal("portraitMode", "2d") == "3d" then
+                      d.detachedPortraitShape = "none"
+                  end
+                  -- Reset detached-only settings when leaving detached mode
+                  if v ~= "detached" then
+                      d.portraitSize = 0
+                      local side = d.portraitSide
+                      if side == "top" or side == "insideleft" or side == "insideright" or side == "insidecenter" then
+                          d.portraitSide = (optState.selectedUnit == "player") and "left" or "right"
+                      end
+                  end
+                  d.showPortrait = (v ~= "none")
+                  ReloadAndUpdate(); UpdatePreview()
+                  if v ~= prevStyle then
+                      EllesmereUI:RefreshPage(true)
+                      return
+                  end
+                  C_Timer.After(0, function() local rl = EllesmereUI._widgetRefreshList; if rl then for i = 1, #rl do rl[i]() end end end)
               end
-              UNIT_DB_MAP[optState.selectedUnit]().showPortrait = (v ~= "none")
-              UpdatePreview()
-              if v ~= prevStyle then
-                  EllesmereUI:RefreshPage(true)
+              if v == "barOverlay" and SVal("portraitMode", "2d") ~= "3d"
+                  and ns.UF_Ask3DPortraits(ApplyStyle) then
                   return
               end
-              C_Timer.After(0, function() local rl = EllesmereUI._widgetRefreshList; if rl then for i = 1, #rl do rl[i]() end end end)
+              ApplyStyle()
           end }),
         { type="dropdown", text="Art Style", undoDeep=true, values=portraitArtValues, order=portraitArtOrder,
           -- Blizzard Style renders the portrait whatever the saved mode says.
@@ -1444,7 +1455,12 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                       settings.detachedPortraitShape = "none"
                   end
                   -- 3D-only options: reset when leaving 3D
+                  local leftBarOverlay = false
                   if v ~= "3d" then
+                      if settings.portraitStyle == "barOverlay" then
+                          settings.portraitStyle = "attached"
+                          leftBarOverlay = true
+                      end
                       if settings.detachedPortraitShape == "none" then
                           settings.detachedPortraitShape = "portrait"
                       end
@@ -1454,6 +1470,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                       end
                   end
                   ReloadAndUpdate(); UpdatePreview()
+                  if leftBarOverlay then EllesmereUI:RefreshPage(true) end
               end
               local function ConfirmArt()
                   ApplyArt()
@@ -1478,6 +1495,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                     if key ~= optState.selectedUnit then
                         UNIT_DB_MAP[key]().portraitStyle = v
                         UNIT_DB_MAP[key]().showPortrait = (v ~= "none")
+                        if v == "barOverlay" then UNIT_DB_MAP[key]().portraitMode = "3d" end
                     end
                 end
                 ReloadAndUpdate(); EllesmereUI:RefreshPage()
@@ -1499,6 +1517,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                     for _, key in ipairs(checkedKeys) do
                         UNIT_DB_MAP[key]().portraitStyle = v
                         UNIT_DB_MAP[key]().showPortrait = (v ~= "none")
+                        if v == "barOverlay" then UNIT_DB_MAP[key]().portraitMode = "3d" end
                     end
                     ReloadAndUpdate(); EllesmereUI:RefreshPage()
                 end,
@@ -1672,10 +1691,32 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
     end
     end   -- close Non-Player Portrait opt-in gate
 
-    -- Row 2: Size + Position. HIDDEN entirely while Portrait Mode is None
+    -- Row 2 (Health Bar Overlay): Overlay Opacity + 3D Zoom (+ cog for Vertical Offset).
+    if not EllesmereUI.BlizzStyle.Get("unitframes") and SVal("portraitStyle", "attached") == "barOverlay" then
+        local overlayRow
+        overlayRow, h = W:DualRow(parent, y,
+            { type="slider", text="Overlay Opacity", min=5, max=100, step=1,
+              tooltip="Opacity of the 3D face rendered inside the filled portion of the health bar.",
+              getValue=function() return SVal("portraitOverlayOpacity", 25) end,
+              setValue=function(v) SSet("portraitOverlayOpacity", v); UpdatePreview() end },
+            { type="slider", text="3D Zoom", min=30, max=300, step=1,
+              tooltip="Camera distance for the 3D portrait (lower values zoom closer onto the face).",
+              getValue=function() return SVal("portrait3dZoom", 100) end,
+              setValue=function(v) SSet("portrait3dZoom", v); UpdatePreview() end });  y = y - h
+        EllesmereUI.BuildInlineCog(overlayRow._rightRegion, {
+            title = "3D Framing",
+            rows = {
+                { type="slider", label="Vertical Offset", min=-50, max=50, step=1,
+                  get=function() return SVal("portraitOverlayOffsetZ", 0) end,
+                  set=function(v) SSet("portraitOverlayOffsetZ", v); UpdatePreview() end },
+            },
+        })
+    end
+
+    -- Row 2: Size + Position. HIDDEN entirely while Portrait Mode is None or Health Bar Overlay
     -- (the mode dropdown's setValue forces the rebuild on any mode change).
     -- Blizzard Style always shows the portrait, so the row stays.
-    if EllesmereUI.BlizzStyle.Get("unitframes") or SVal("portraitStyle", "attached") ~= "none" then
+    if EllesmereUI.BlizzStyle.Get("unitframes") or (SVal("portraitStyle", "attached") ~= "none" and SVal("portraitStyle", "attached") ~= "barOverlay") then
     local portraitLocationValues = {
         ["left"] = "Left", ["right"] = "Right", ["top"] = "Top",
         ["insideleft"] = "Inside Left", ["insideright"] = "Inside Right", ["insidecenter"] = "Inside Center",
@@ -1754,7 +1795,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                 { type="slider", label="2D Zoom", min=50, max=100, step=1,
                   get=function() return SVal("portraitArtScale", 100) end,
                   set=function(v) SSet("portraitArtScale", v); UpdatePreview() end },
-                { type="slider", label="3D Zoom", min=100, max=300, step=1,
+                { type="slider", label="3D Zoom", min=30, max=300, step=1,
                   get=function() return SVal("portrait3dZoom", 100) end,
                   set=function(v) SSet("portrait3dZoom", v); UpdatePreview() end },
                 { type="slider", label="Class Zoom", min=50, max=200, step=1,
@@ -2187,7 +2228,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
     -- a stock style gates both slots, which drops the row. Values read through
     -- ns.UF_DragonSettings (the "wingless" Elite/Rare style shows its own
     -- values); every setter pins that view first (ns.UF_PinLegacyDragon).
-    if SVal("portraitStyle", "attached") ~= "none" then
+    if SVal("portraitStyle", "attached") ~= "none" and SVal("portraitStyle", "attached") ~= "barOverlay" then
         local playerDragon = optState.selectedUnit == "player"
         local dragonName = playerDragon and "Player Frame Dragon" or "Elite Enemy Dragon"
         local function DVal(k) return ns.UF_DragonSettings(optState.selectedUnit, SDB())[k] end

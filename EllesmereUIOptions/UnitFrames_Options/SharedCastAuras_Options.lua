@@ -619,11 +619,16 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                       if EllesmereUI.BlizzStyle.Get("unitframes") or not GetShowIcon() then return true end
                       local s = UNIT_DB_MAP[optState.selectedUnit]()
                       return (s.portraitStyle or db.profile.portraitStyle or "attached") == "none"
+                          or (ns.UF_IsPortraitBarOverlay and ns.UF_IsPortraitBarOverlay(s, optState.selectedUnit))
                           or s.showPortrait == false
                           or (s.portraitMode or db.profile.portraitMode or "2d") == "none"
                   end,
                   disabledTooltip = function()
                       if EllesmereUI.BlizzStyle.Get("unitframes") then return EllesmereUI.BlizzStyle.Label("unitframes") end
+                      local s = UNIT_DB_MAP[optState.selectedUnit]()
+                      if ns.UF_IsPortraitBarOverlay and ns.UF_IsPortraitBarOverlay(s, optState.selectedUnit) then
+                          return "Unavailable in Health Bar Overlay mode."
+                      end
                       return "This option requires a visible Portrait and Show Icon."
                   end,
                   rawTooltip = function() return not EllesmereUI.BlizzStyle.Get("unitframes") end,

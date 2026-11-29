@@ -1983,11 +1983,12 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- Portrait mode dropdown values; "none" hides the portrait entirely.
     local portraitModeValues2 = {
-        ["none"]     = "None",
-        ["attached"] = "Attached",
-        ["detached"] = "Detached",
+        ["none"]       = "None",
+        ["attached"]   = "Attached",
+        ["detached"]   = "Detached",
+        ["barOverlay"] = "Health Bar Overlay",
     }
-    local portraitModeOrder2 = { "none", "attached", "detached" }
+    local portraitModeOrder2 = { "none", "attached", "detached", "barOverlay" }
 
     -- Detached portrait shape dropdown values
     local detPortraitShapeValues = {

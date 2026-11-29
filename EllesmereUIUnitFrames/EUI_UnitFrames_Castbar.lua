@@ -71,6 +71,7 @@ function ns.UF_CastIconOnPortrait(unit, s)
     if s[key] ~= true or ns.UF_Blizz() or not CastIconShown(unit, s) then return false end
     local p = db.profile
     if (s.portraitStyle or p.portraitStyle or "attached") == "none" or s.showPortrait == false then return false end
+    if ns.UF_IsPortraitBarOverlay and ns.UF_IsPortraitBarOverlay(s, unit) then return false end
     return (s.portraitMode or p.portraitMode or "2d") ~= "none"
 end
 

@@ -593,7 +593,7 @@ local function StyleFullFrame(frame, unit)
     local targetFrameHeight = playerTargetHeight + btbExtra
     local totalWidth = 0
     local portraitHeight = playerTargetHeight
-    local pStyle = settings.portraitStyle or db.profile.portraitStyle or "attached"
+    local pStyle = ns.UF_EffectivePortraitStyle(settings, unit)
     local showPortrait = pStyle ~= "none" and settings.showPortrait ~= false
     local isAttached = pStyle == "attached"
 
@@ -716,6 +716,7 @@ local function StyleFullFrame(frame, unit)
     CreateUnifiedBorder(frame, unit)
     UpdateBordersForScale(frame, unit)
     ReparentBarsToClip(frame, ns.UF_PowerPos(settings), settings)
+    ns.UF_ApplyPortraitBarOverlay(frame, unit, settings)
 
     -- Raid target marker icon -- oUF's RaidTargetIndicator element manages
     -- visibility via RAID_TARGET_UPDATE. We only assign the element when
@@ -835,7 +836,7 @@ local function StyleFocusFrame(frame, unit)
     local focusFrameHeight = focusBarHeight + btbExtra
     local totalWidth = 0
     local portraitHeight = 0
-    local pStyle = settings.portraitStyle or db.profile.portraitStyle or "attached"
+    local pStyle = ns.UF_EffectivePortraitStyle(settings, unit)
     local showPortrait = pStyle ~= "none" and settings.showPortrait ~= false
     local isAttached = pStyle == "attached"
     local pSide = settings.portraitSide or "right"
@@ -892,6 +893,7 @@ local function StyleFocusFrame(frame, unit)
     CreateUnifiedBorder(frame, unit)
     UpdateBordersForScale(frame, unit)
     ReparentBarsToClip(frame, ns.UF_PowerPos(settings), settings)
+    ns.UF_ApplyPortraitBarOverlay(frame, unit, settings)
 
     -- Raid target marker icon
     do
@@ -1151,10 +1153,10 @@ local function StyleBossFrame(frame, unit)
     local bossBarHeight = settings.healthHeight + powerHeight
     local totalWidth = 0
     local portraitHeight = 0
-    local pStyle = settings.portraitStyle or db.profile.portraitStyle or "attached"
-    if pStyle == "detached" then pStyle = "attached" end
+    local pStyle = ns.UF_EffectivePortraitStyle(settings, unit)
     local showPortrait = pStyle ~= "none" and settings.showPortrait ~= false
-    if not showPortrait then
+    local isAttached = pStyle == "attached"
+    if not (showPortrait and isAttached) then
         totalWidth = settings.frameWidth
     else
         totalWidth = bossBarHeight + settings.frameWidth
@@ -1162,7 +1164,7 @@ local function StyleBossFrame(frame, unit)
 
     PP.Size(frame, totalWidth, bossBarHeight)
     local pSide = settings.portraitSide or "right"
-    local healthRightInset = (showPortrait and pSide == "right") and bossBarHeight or 0
+    local healthRightInset = (showPortrait and isAttached and pSide == "right") and bossBarHeight or 0
     frame.Health = CreateHealthBar(frame, unit, settings.healthHeight, portraitHeight, settings, healthRightInset)
     frame.Power = CreatePowerBar(frame, unit, settings)
     -- Always create the absorb bar (visibility gated at render time). Boss frames
@@ -1177,7 +1179,7 @@ local function StyleBossFrame(frame, unit)
         frame.Portrait.backdrop:Hide()
     end
     -- Re-anchor health bar to portrait's actual snapped width (eliminates sub-pixel gap)
-    if frame.Portrait and frame.Portrait.backdrop and showPortrait and frame.Health then
+    if frame.Portrait and frame.Portrait.backdrop and showPortrait and isAttached and frame.Health then
         local snappedPortW = frame.Portrait.backdrop:GetWidth()
         local powerAboveOff = (bPpPos == "above") and (settings.powerHeight or 6) or 0
         frame.Health:ClearAllPoints()
@@ -1206,6 +1208,7 @@ local function StyleBossFrame(frame, unit)
     CreateUnifiedBorder(frame, unit)
     UpdateBordersForScale(frame, unit)
     ReparentBarsToClip(frame, ns.UF_PowerPos(settings), settings)
+    ns.UF_ApplyPortraitBarOverlay(frame, unit, settings)
 
     -- Raid target marker icon (boss frames) -- anchored outside the LEFT edge
     do

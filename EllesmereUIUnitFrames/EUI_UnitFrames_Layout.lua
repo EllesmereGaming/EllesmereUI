@@ -627,8 +627,7 @@ local function UpdateBordersForScale(frame, unit)
     local btbIsAtt = (btbPos == "top" or btbPos == "bottom")
     local btbH = (settings.bottomTextBar and btbIsAtt) and (settings.bottomTextBarHeight or 16) or 0
 
-    local pStyle = settings.portraitStyle or db.profile.portraitStyle or "attached"
-    if isMini and pStyle == "detached" then pStyle = "attached" end
+    local pStyle = ns.UF_EffectivePortraitStyle(settings, unit)
     local showPortrait = pStyle ~= "none" and settings.showPortrait ~= false
     local isAttached = pStyle == "attached"
     -- Use the side the frame was actually built with, so frames like the pet that
@@ -824,9 +823,7 @@ local function GetFrameDimensions(unit, settingsOnly)
         if G then return G.w, G.h end
     end
     local settings = GetSettingsForUnit(unit)
-    local pStyle = settings.portraitStyle or db.profile.portraitStyle or "attached"
-    local miniUnit = unit == "pet" or unit == "targettarget" or unit == "focustarget" or (unit and unit:match("^boss%d$"))
-    if miniUnit and pStyle == "detached" then pStyle = "attached" end
+    local pStyle = ns.UF_EffectivePortraitStyle(settings, unit)
     local showPortrait = pStyle ~= "none" and settings.showPortrait ~= false
     local isAttached = pStyle == "attached"
     local pSizeAdj = settings.portraitSize or 0
