@@ -159,6 +159,18 @@ do
         if st then StopStackGlow(st) end
     end
 
+    -- Icons whose Glow at Stacks watches a target aura: stack changes there
+    -- fire no player UNIT_AURA, so the buff ticker adds the target unit
+    -- while any exist.
+    local targetStackIcons = {}
+    local function SetTargetStackIcon(icon, want)
+        want = want or nil
+        if targetStackIcons[icon] == want then return end
+        targetStackIcons[icon] = want
+        ns._sgWantTargetAuras = next(targetStackIcons) ~= nil
+        if ns.SetBarGlowTargetAuras then ns.SetBarGlowTargetAuras(ns._bgWantTargetAuras) end
+    end
+
     -- (Re)configure or retire an icon's threshold controller. Called from
     -- RefreshCDMIconAppearance with everything pre-resolved; called with only
     -- the icon to tear down (toggle off, frame pooled onto a non-buff spell).
@@ -175,6 +187,7 @@ do
             if st and st.threshold then
                 st.threshold = nil
                 StopStackGlow(st)
+                SetTargetStackIcon(icon, false)
                 ns._btDirty = true
                 if ns.ArmBuffTicker then ns.ArmBuffTicker() end
             end
@@ -266,6 +279,10 @@ do
         if not active then
             StopStackGlow(st)
             return
+        end
+        local unit = icon.auraDataUnit
+        if not (issecretvalue and issecretvalue(unit)) and unit then
+            SetTargetStackIcon(icon, unit == "target")
         end
         local applications = ReadBuffApplications(icon)
         local secret = issecretvalue and issecretvalue(applications)
