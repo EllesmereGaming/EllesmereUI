@@ -620,6 +620,25 @@ function WSkin.White(fs, r, g, b)
     if fs and fs.SetTextColor then fs:SetTextColor(r or 1, g or 1, b or 1) end
 end
 
+function WSkin.CenteredWindowHeader(frame, topBar, title)
+    title:ClearAllPoints()
+    title:SetPoint("CENTER", topBar, "CENTER")
+    title:SetJustifyH("CENTER")
+    if ns.ForeverBuildDividers then
+        local paint, divider = ns.ForeverBuildDividers(frame, topBar, nil, nil, nil, true)
+        WSkin.SetWindowBorderDetails(frame, nil, paint, true)
+        return divider
+    end
+end
+
+function WSkin.FlatRowHighlight(button, highlight)
+    if not highlight then return end
+    highlight:SetColorTexture(1, 1, 1, 0.08)
+    highlight:SetBlendMode("BLEND")
+    highlight:ClearAllPoints()
+    highlight:SetAllPoints(button)
+end
+
 -- Generic action button -> flat dark block with a subtle white hover.
 -- keepKeys preserves named regions (e.g. {"Icon"}).
 local function ApplyButton(btn, d, keepKeys)

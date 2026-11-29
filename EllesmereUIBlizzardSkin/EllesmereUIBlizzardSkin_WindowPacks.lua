@@ -8113,13 +8113,8 @@ local function SkinMerchantPageButton(btn, glyph, extraX)
 end
 
 local function SkinMerchantItemHover(button)
-    local highlight, pushed = button.HighlightTexture, button.PushedTexture
-    if highlight then
-        highlight:SetColorTexture(1, 1, 1, 0.08)
-        highlight:SetBlendMode("BLEND")
-        highlight:ClearAllPoints()
-        highlight:SetAllPoints(button)
-    end
+    WSkin.FlatRowHighlight(button, button.HighlightTexture)
+    local pushed = button.PushedTexture
     if pushed then
         pushed:SetColorTexture(1, 1, 1, 0.04)
         pushed:ClearAllPoints()
@@ -10464,7 +10459,6 @@ end
 do
 local function SkinGossipOption(btn)
     if not btn or btn:IsForbidden() then return end
-    -- Recolor ONLY: gossip text keeps Blizzard's native font (color-only widget font policy). Never WSkin.Font here.
     if btn.GreetingText then WSkin.White(btn.GreetingText); RecolorDarkText(btn.GreetingText) end
     local fs = btn.GetFontString and btn:GetFontString()
     if fs then WSkin.White(fs); RecolorDarkText(fs) end
@@ -10476,10 +10470,74 @@ local function SkinGossipOption(btn)
     WhitenTextIn(btn)
 end
 
+local function SkinGossipText(row)
+    if row:IsForbidden() then return end
+    local label = row.GreetingText or (row.GetFontString and row:GetFontString())
+    if not label then return end
+    WSkin.Font(label, 1, 1, 1)
+    RecolorDarkText(label)
+    RecolorLinks(label)
+    if row.GetHighlightTexture then WSkin.FlatRowHighlight(row, row:GetHighlightTexture()) end
+end
+
+local function StyleGossipMeasurements(sb)
+    if EllesmereUI.GetBlizzWindowStyle("gossip") ~= "eui" then return end
+    local provider = sb:GetDataProvider()
+    if not provider then return end
+    -- Blizzard reuses one measuring frame per row type before laying out the visible rows.
+    local previous
+    for _, data in provider:EnumerateEntireRange() do
+        local row = data.greetingTextFrame or data.titleOptionButton or data.activeQuestButton or data.availableQuestButton
+        if row and row ~= previous and not row:IsForbidden() then
+            WSkin.Font(row.GreetingText or row:GetFontString())
+            previous = row
+        end
+    end
+end
+
+local function ApplyGossipLayout(f)
+    if EllesmereUI.GetBlizzWindowStyle("gossip") ~= "eui" then return end
+    local d = GetFFD(f)
+    if d.gossipLayout or f:IsForbidden() then return end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("GossipLayout", function() ApplyGossipLayout(f) end)
+        return
+    end
+    local gp = f.GreetingPanel
+    local title = (f.TitleContainer and f.TitleContainer.TitleText) or _G.GossipFrameTitleText
+    if not (title and gp and gp.ScrollBox and gp.GoodbyeButton and d.topBar) then return end
+    d.gossipLayout = true
+    WSkin.CenteredWindowHeader(f, d.topBar, title)
+    if ns.ForeverSkinClose then
+        ns.ForeverSkinClose(f.CloseButton or (f.TitleContainer and f.TitleContainer.CloseButton)
+            or f.ClosePanelButton or _G.GossipFrameCloseButton, d.topBar)
+    end
+    local goodbye = gp.GoodbyeButton
+    goodbye:ClearAllPoints()
+    goodbye:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 10)
+    WSkin.Font(goodbye:GetFontString(), 1, 1, 1)
+
+    local sb = gp.ScrollBox
+    sb:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 40)
+    sb:RegisterCallback(ScrollBoxListMixin.Event.OnDataProviderReassigned, StyleGossipMeasurements, sb)
+    if sb:GetView() and sb:HasDataProvider() then
+        sb:Rebuild(ScrollBoxConstants.RetainScrollPosition)
+    end
+end
+
+local function RefreshGossipRows()
+    local f = _G.GossipFrame
+    local sb = f.GreetingPanel.ScrollBox
+    if not sb:IsVisible() then return end
+    local style = EllesmereUI.GetBlizzWindowStyle("gossip")
+    if style == "off" then return end
+    sb:ForEachFrame(style == "eui" and GetFFD(f).gossipLayout and SkinGossipText or SkinGossipOption)
+end
+
 local _gossipHooked = false
 local function Skin_Gossip()
     local f = _G.GossipFrame
-    if not f then return end
+    if not f or f:IsForbidden() or WSkin.GetStyle("gossip") == "off" then return end
     WSkin.Shell("gossip", f)
     WSkin.RemovePortrait(f)
     WSkin.CommonChrome(f, "GossipFrame")   -- close + scrollbar
@@ -10519,12 +10577,11 @@ local function Skin_Gossip()
         end
         local sb = gp.ScrollBox
         if sb then
-            if sb.ForEachFrame and sb:IsVisible() then sb:ForEachFrame(SkinGossipOption) end
+            ApplyGossipLayout(f)
+            RefreshGossipRows()
             if not GetFFD(sb).rowHook then
                 GetFFD(sb).rowHook = true
-                hooksecurefunc(sb, "Update", WSkin.Debounce(function()
-                    if sb.ForEachFrame and sb:IsVisible() then sb:ForEachFrame(SkinGossipOption) end
-                end))
+                hooksecurefunc(sb, "Update", WSkin.Debounce(RefreshGossipRows))
             end
         end
     end
@@ -15802,17 +15859,6 @@ WSkin.RegisterWindow({
 -- Merchant purchase dialogs. StackSplitFrame also serves bags, so its purchase
 -- layout is applied only while a merchant item owns it.
 -------------------------------------------------------------------------------
-function ns.SkinMerchantPurchaseHeader(frame, topBar, title)
-    title:ClearAllPoints()
-    title:SetPoint("CENTER", topBar, "CENTER")
-    title:SetJustifyH("CENTER")
-    if EllesmereUI.IS_FOREVER then
-        local paint, divider = ns.ForeverBuildDividers(frame, topBar, nil, nil, nil, true)
-        WSkin.SetWindowBorderDetails(frame, nil, paint, true)
-        return divider
-    end
-end
-
 function ns.PaintMerchantPurchaseTitle(title)
     local merchant = MerchantFrame
     local source = (merchant.TitleContainer and merchant.TitleContainer.TitleText) or _G.MerchantNameText
@@ -15852,7 +15898,7 @@ function HP.CreateMerchantPurchaseHeader(frame)
     header:SetPoint("TOPRIGHT", frame)
     header:SetHeight(25)
     local title = header:CreateFontString(nil, "OVERLAY")
-    local divider = ns.SkinMerchantPurchaseHeader(frame, GetFFD(frame).topBar, title)
+    local divider = WSkin.CenteredWindowHeader(frame, GetFFD(frame).topBar, title)
     ns.PaintMerchantPurchaseTitle(title)
     title:SetText(EllesmereUI.L("Purchase"))
     return header, title, divider

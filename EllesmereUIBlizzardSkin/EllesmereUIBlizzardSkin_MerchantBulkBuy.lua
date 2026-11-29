@@ -354,7 +354,7 @@ local function CreateDialog()
               point = "BOTTOMRIGHT", onClick = BuyOrSnap, primary = true },
         },
     })
-    ns.SkinMerchantPurchaseHeader(d, WSkin.GetFFD(d).topBar, d._title)
+    WSkin.CenteredWindowHeader(d, WSkin.GetFFD(d).topBar, d._title)
     d._item, d._itemIcon, d._itemName, d._stackSizeLabel = ns.CreateMerchantPurchaseItem(d)
     ns.CreateMerchantQuantityLabels(d, d, d._maxLbl)
 
