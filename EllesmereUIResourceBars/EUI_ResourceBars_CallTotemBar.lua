@@ -30,10 +30,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --   totems    (Show Totem Duration) each element slot counts down its
 --             active totem instead of the spell's cooldown, and greys while
 --             the spell is on cooldown with no totem out
--- On a secure button it changes texture alpha, masks and texcoords, the
--- cooldown's countdown numbers and font, and (out of combat) its anchor;
--- nothing is written onto a Blizzard frame (every saved value lives in the
--- weak tables here). Off hands every piece back.
+-- On a secure button it changes texture alpha, masks and texcoords, the icon's
+-- desaturation, the cooldown's countdown numbers and font, and (out of combat)
+-- its anchor; nothing is written onto a Blizzard frame (every saved value
+-- lives in the weak tables here). Off hands every piece back.
 -- Off by default: nothing is hooked or changed until it is first turned on.
 -- Shamans only: no other class has call totem spells.
 -- Limits: a combat /reload or an in-combat bar update (a flyout page switch)
@@ -42,7 +42,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- is snapped to another system in Edit Mode, resetting, reverting or hiding
 -- that system re-pins the bar here, but Edit Mode records the bar's current
 -- spot as its own, so saving the layout then keeps it for when this is
--- turned off.
+-- turned off. In combat the active totem cannot be read: Show Totem Duration
+-- counts it on its slot while the slot shows the spell it showed when the
+-- totem went down, so a totem dropped from another bar while the slot shows
+-- a different one is counted there.
 
 local _, ns = ...
 local EllesmereUI = _G.EllesmereUI
@@ -203,17 +206,16 @@ end
 --  Totem durations (Show Totem Duration)
 -------------------------------------------------------------------------------
 
--- Totem slot of element slot e (Earth, Fire, Water, Air).
-local TOTEM_SLOT_FALLBACK = { 2, 1, 3, 4 }
+-- Totem slot Blizzard stores on slot button e (0 while hidden).
 local function TotemSlot(e)
-    local pri = _G.TOTEM_PRIORITIES
-    local s = type(pri) == "table" and pri[e]
-    if type(s) == "number" then return s end
-    return TOTEM_SLOT_FALLBACK[e]
+    local id = SLOT[e]:GetID()
+    if type(id) ~= "number" or issecretvalue(id) or id == 0 then return nil end
+    return id
 end
 
 local countdowns = {}      -- element -> our cooldown frame on its slot
 local totemOut = {}        -- element -> its totem is counted down now
+local placedSpell = {}     -- element -> its slot's spell as its totem went down
 local durationEvents
 local durationsOn = false
 
@@ -251,9 +253,15 @@ end
 -- Totem button -> hidden cooldown mirroring its spell's cooldown.
 local trackers = setmetatable({}, { __mode = "k" })
 
-local function ActionOf(btn)
+local function ButtonAction(btn)
     local action = btn:GetAttribute("action") or btn.action
-    if type(action) ~= "number" or issecretvalue(action) or not HasAction(action) then return nil end
+    if type(action) ~= "number" or issecretvalue(action) then return nil end
+    return action
+end
+
+local function ActionOf(btn)
+    local action = ButtonAction(btn)
+    if not (action and HasAction(action)) then return nil end
     return action
 end
 
@@ -268,7 +276,7 @@ local function CooldownGrey(btn)
     local action = ActionOf(btn)
     if not action then return 0 end
     local info = C_ActionBar.GetActionCooldown(action)
-    if not (info and info.isActive) then return 0 end
+    if not (info and Plain(info.isActive, "boolean") and info.isActive) then return 0 end
     local obj = C_ActionBar.GetActionCooldownDuration(action)
     if t then
         if obj and t.SetCooldownFromDurationObject then
@@ -281,7 +289,8 @@ local function CooldownGrey(btn)
     local total, any = Curves()
     if total and obj.EvaluateTotalDuration then
         return obj:EvaluateTotalDuration(total, 0) or 0
-    elseif any and obj.EvaluateRemainingDuration and not info.isOnGCD then
+    elseif any and obj.EvaluateRemainingDuration and Plain(info.isOnGCD, "boolean")
+        and not info.isOnGCD then
         return obj:EvaluateRemainingDuration(any, 0) or 0
     end
     return 0
@@ -303,8 +312,11 @@ local function Grey(btn, on)
     end
 end
 
+-- Buttons of the other flyout pages are repainted by SkinAll on a page switch.
 local function RepaintGreys()
-    for i = 1, #ACT do Grey(ACT[i], not totemOut[ElementOf(i)]) end
+    for i = 1, #ACT do
+        if ACT[i]:IsVisible() then Grey(ACT[i], not totemOut[ElementOf(i)]) end
+    end
 end
 
 -- Spell on element e's button of the shown flyout page (nil: none or
@@ -345,14 +357,37 @@ local function TotemMatches(spellID, name, icon, totemSpell)
     return not checked
 end
 
+-- Whether element e's active totem is the spell its slot shows. In combat the
+-- totem cannot be read, so the slot must still show the spell it showed when
+-- the totem went down (dropped: this update is a totem change, recorded).
+local function TotemIsShown(e, dropped, have, name, icon, totemSpell)
+    local shown = ShownSpell(e)
+    if issecretvalue(have) then
+        if dropped then placedSpell[e] = shown end
+        local placed = placedSpell[e]
+        return placed == nil or placed == shown
+    end
+    local match = TotemMatches(shown, name, icon, totemSpell)
+    if match then
+        placedSpell[e] = shown
+    elseif dropped then
+        placedSpell[e] = false
+    end
+    return match
+end
+
 -- Feeds element e's countdown; returns whether its totem is counted down.
-local function FeedCountdown(e)
+local function FeedCountdown(e, dropped)
     local cd = countdowns[e]
     if not cd then return false end
     local slot = TotemSlot(e)
+    if not slot then
+        cd:Clear()
+        return false
+    end
     local have, name, start, dur, icon, _, totemSpell = GetTotemInfo(slot)
     local out = false
-    if (issecretvalue(have) or have) and TotemMatches(ShownSpell(e), name, icon, totemSpell) then
+    if TotemIsShown(e, dropped, have, name, icon, totemSpell) and (issecretvalue(have) or have) then
         local getDur = _G.GetTotemDuration
         local obj = getDur and cd.SetCooldownFromDurationObject and getDur(slot)
         if obj then
@@ -368,8 +403,8 @@ local function FeedCountdown(e)
     return out
 end
 
-local function UpdateElement(e)
-    totemOut[e] = FeedCountdown(e) or nil
+local function UpdateElement(e, dropped)
+    totemOut[e] = FeedCountdown(e, dropped) or nil
     local c = P()
     if not c then return end
     local hide = SpellNumbersHidden(c, e)
@@ -377,22 +412,33 @@ local function UpdateElement(e)
     for i = e, #ACT, 4 do
         local cd = ACT[i].cooldown
         if cd then cd:SetHideCountdownNumbers(hide) end
-        Grey(ACT[i], idle)
+        -- Other pages are greyed when shown (the page switch updates the bar).
+        if ACT[i]:IsVisible() then Grey(ACT[i], idle) end
     end
 end
 
 local function OnTotemEvent(_, event, slot)
     if not durationsOn then return end
     if event == "ACTIONBAR_SLOT_CHANGED" then
-        for e = 1, 4 do UpdateElement(e) end
-    elseif event == "SPELL_UPDATE_COOLDOWN" or event == "ACTIONBAR_UPDATE_COOLDOWN" then
+        if type(slot) ~= "number" or issecretvalue(slot) then return end
+        if slot == 0 then
+            for e = 1, 4 do UpdateElement(e) end
+            return
+        end
+        for i = 1, #ACT do
+            if ButtonAction(ACT[i]) == slot then
+                UpdateElement(ElementOf(i))
+                return
+            end
+        end
+    elseif event == "ACTIONBAR_UPDATE_COOLDOWN" then
         RepaintGreys()
     elseif event == "PLAYER_TOTEM_UPDATE" and type(slot) == "number" and not issecretvalue(slot) then
         for e = 1, 4 do
-            if TotemSlot(e) == slot then UpdateElement(e) end
+            if TotemSlot(e) == slot then UpdateElement(e, true) end
         end
     else
-        for e = 1, 4 do UpdateElement(e) end
+        for e = 1, 4 do UpdateElement(e, true) end
     end
 end
 
@@ -403,7 +449,7 @@ local function StartTotemDurations()
         local cd = countdowns[e]
         if not cd then
             cd = CreateFrame("Cooldown", nil, slot, "CooldownFrameTemplate")
-            cd:SetAllPoints(slot)
+            cd:SetAllPoints(ACT[e])
             cd:SetDrawSwipe(false)
             cd:SetDrawEdge(false)
             cd:SetDrawBling(false)
@@ -417,7 +463,7 @@ local function StartTotemDurations()
         for i = e, #ACT, 4 do lvl = math.max(lvl, ACT[i]:GetFrameLevel()) end
         cd:SetFrameLevel(lvl + 5)
         cd:Show()
-        totemOut[e] = FeedCountdown(e) or nil
+        totemOut[e] = FeedCountdown(e, true) or nil
     end
     if not durationEvents then
         durationEvents = CreateFrame("Frame")
@@ -442,7 +488,6 @@ local function StartTotemDurations()
         durationsOn = true
         durationEvents:RegisterEvent("PLAYER_TOTEM_UPDATE")
         durationEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
-        durationEvents:RegisterEvent("SPELL_UPDATE_COOLDOWN")
         durationEvents:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
         durationEvents:RegisterEvent("ACTIONBAR_UPDATE_COOLDOWN")
     end
@@ -482,7 +527,9 @@ local function SkinAll(c)
     for i = 1, #ACT do
         local e = ElementOf(i)
         SkinButton(ACT[i], c, SpellNumbersHidden(c, e))
-        Grey(ACT[i], durations and not totemOut[e])
+        if not durations or ACT[i]:IsVisible() then
+            Grey(ACT[i], durations and not totemOut[e])
+        end
     end
     for i = 1, 4 do Fade(SLOT[i].overlayTex) end
 end
@@ -638,7 +685,13 @@ end
 
 local function OnBarUpdate()
     if not owned then return end
-    if Blocked() then Queue("CTRefresh", Refresh); return end
+    if Blocked() then
+        if durationsOn then
+            for e = 1, 4 do UpdateElement(e) end
+        end
+        Queue("CTRefresh", Refresh)
+        return
+    end
     Refresh()
 end
 
