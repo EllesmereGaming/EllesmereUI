@@ -2151,9 +2151,119 @@ end
 -- engine's event registration (12.1 and WoW Forever), which holds UNIT_AURA
 -- only while the container has content and is visible. Unit Frames binds
 -- every element at build and declares an element's groups only once it is on.
+-- WoW Forever: an aura replaced by a new copy (range swap, another caster's
+-- rank) can skip its removal and leave a stale cell; re-parse only then.
+local FvWatchPlayer
+do
+    local containers, watch, stale
+    local byName, nameOf = {}, {} -- name -> { [instanceID] = true }, instanceID -> name
+
+    local function Reparse()
+        for c in pairs(containers) do c:UpdateAllAuras() end
+    end
+
+    local function Remember(iid, name)
+        nameOf[iid] = name
+        local set = byName[name]
+        if not set then set = {}; byName[name] = set end
+        set[iid] = true
+    end
+
+    local function Forget(iid)
+        local name = nameOf[iid]
+        if name == nil then return end
+        nameOf[iid] = nil
+        local set = byName[name]
+        if set then
+            set[iid] = nil
+            if next(set) == nil then byName[name] = nil end
+        end
+    end
+
+    -- One scan of the player's auras; false while auras are restricted.
+    local function Seed()
+        byName, nameOf = {}, {}
+        if AK.AurasRestricted() then return false end
+        for _, filter in ipairs({ "HELPFUL", "HARMFUL" }) do
+            for i = 1, 255 do
+                local a = C_UnitAuras.GetAuraDataByIndex("player", i, filter)
+                if not a then break end
+                local iid, name = a.auraInstanceID, a.name
+                if issecretvalue(iid) or issecretvalue(name) then return false end
+                Remember(iid, name)
+            end
+        end
+        return true
+    end
+
+    -- Unreadable payloads are skipped; the lift reseeds and re-parses once.
+    local function OnAura(info)
+        if stale then return end
+        if not info or issecretvalue(info) or AK.AurasRestricted() then stale = true return end
+        local full = info.isFullUpdate
+        if issecretvalue(full) then stale = true return end
+        if full then
+            if not Seed() then stale = true end
+            return
+        end
+        local removed = info.removedAuraInstanceIDs
+        if removed then
+            if issecretvalue(removed) then stale = true return end
+            for i = 1, #removed do
+                local iid = removed[i]
+                if issecretvalue(iid) then stale = true return end
+                Forget(iid)
+            end
+        end
+        local added = info.addedAuras
+        if not added then return end
+        if issecretvalue(added) then stale = true return end
+        local ghost = false
+        for i = 1, #added do
+            local a = added[i]
+            if issecretvalue(a) then stale = true return end
+            local iid, name = a.auraInstanceID, a.name
+            if issecretvalue(iid) or issecretvalue(name) then stale = true return end
+            local set = byName[name]
+            if set then
+                for old in pairs(set) do
+                    if old ~= iid and not C_UnitAuras.GetAuraDataByAuraInstanceID("player", old) then
+                        ghost = true
+                        Forget(old)
+                    end
+                end
+            end
+            Remember(iid, name)
+        end
+        if ghost then Reparse() end
+    end
+
+    FvWatchPlayer = function(container, unitToken)
+        if EllesmereUI.IS_FOREVER ~= true then return end
+        if unitToken ~= "player" then
+            if containers then containers[container] = nil end
+            return
+        end
+        if not watch then
+            containers = setmetatable({}, { __mode = "k" })
+            watch = CreateFrame("Frame")
+            watch:RegisterUnitEvent("UNIT_AURA", "player")
+            watch:SetScript("OnEvent", function(_, _, _, info) OnAura(info) end)
+            AK.OnRestrictionLift(function()
+                if not stale or not Seed() then return end
+                stale = nil
+                Reparse()
+            end)
+            if not Seed() then stale = true end
+        end
+        containers[container] = true
+    end
+end
+
 function AK.FinishContainer(container, unitToken)
     container:SetUnit(unitToken)
     container:UpdateAllAuras()
+    FvWatchPlayer(container, unitToken)
 end
 
 function AK.CreateContainer(parent, unitToken, spec)
