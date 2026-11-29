@@ -2274,7 +2274,7 @@ do
         -- The per-look window slots ride with the enables they describe.
         "windowSkinStyleSlots",
         "blizzWindowSkinStyles", "blizzWindowModernDefault", "blizzWindowBackground",
-        "blizzWindowLegacyBackgrounds", "blizzWinCornerRadius", "blizzWinIconCornerRadius", "blizzWinBorderSizes",
+        "blizzWindowLegacyBackgrounds", "blizzWinBorderSizes",
         "blizzWinAccentBar", "blizzWinBarFill", "blizzWinLinks",
         "thirdPartySkinsOff", "thirdPartySkinAddons",
     })

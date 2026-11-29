@@ -3084,7 +3084,6 @@ local function SkinCharacterSheet()
             EllesmereUI.PanelPP.CreateBorder(slot, borderR, borderG, borderB, 1, 2, "OVERLAY", 1)
             local bdrFrame = EllesmereUI.PanelPP.GetBorders(slot)
             if bdrFrame then bdrFrame:SetFrameLevel(slot:GetFrameLevel()) end
-            ns.WSkin.RegisterWindowIcon(slot.icon, slot, GetFFD(slot).slotBg)
         end
     end
 
@@ -3843,7 +3842,6 @@ local function SkinCharacterSheet()
                 end
                 if EllesmereUI and EllesmereUI.PanelPP then
                     EllesmereUI.PanelPP.SetBorderColor(slot, borderR, borderG, borderB, 1)
-                    EllesmereUI.RoundedBorderColor(slot, borderR, borderG, borderB, 1)
                 end
             end
         end

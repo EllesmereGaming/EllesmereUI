@@ -35,7 +35,7 @@ local ICONS = "Interface\\AddOns\\EllesmereUI\\media\\icons\\"
 local SIDE_ARROW = ICONS .. "right-arrow.png"
 local SIDE_ARROW_ALPHA = 0.75
 
-ns.ForeverIconZoomDefault = 0.14
+ns.ForeverIconZoomDefault = 0.07
 
 local function Zoom()
     return (EllesmereUIDB and EllesmereUIDB.charSheetIconZoom) or ns.ForeverIconZoomDefault
@@ -173,7 +173,6 @@ local function SkinResistanceIcon(frame, d, atlas)
     if d.resistanceAtlas ~= atlas then
         icon:SetAtlas(atlas)
         WSkin.SetIconCrop(icon, 0.18)
-        if not d.resistanceAtlas then WSkin.RegisterWindowIcon(icon, icon:GetParent()) end
         d.resistanceAtlas = atlas
     end
     stock:SetAlpha(0)
@@ -346,7 +345,6 @@ local function ColorSlotBorder(slot, border, unit)
         EllesmereUI.SetBorderStyleColor(d.windowCustomBorder, r, g, b, 1)
     end
     PanelPP.SetBorderColor(border, r, g, b, 1)
-    EllesmereUI.RoundedBorderColor(border, r, g, b, 1)
 end
 
 --------------------------------------------------------------------------------
@@ -1032,11 +1030,6 @@ local function OnSlotUpdate(slot)
     -- SetItemButtonTexture can restore the full texture during a slot refresh.
     if icon then
         if math.abs(icon:GetTexCoord() - d.crop) > 0.0001 then ns.WSkin.SetIconCrop(icon, d.crop) end
-        local db = EllesmereUIDB
-        local style = db and db.blizzWinBorderTexture
-        if style and EllesmereUI.RoundedStyleOK(style) and (db.blizzWinIconCornerRadius or 0) > 0 and icon:GetNumMaskTextures() == 0 then
-            ns.WSkin.RegisterWindowIcon(icon)
-        end
     end
     if d.border then ColorSlotBorder(slot, d.border, unit) end
     if d.stats then PaintSlotText(slot) end
@@ -1097,7 +1090,7 @@ local function DressSlot(slot, slotName, Fade, inspectUnit)
     local bg = slot:CreateTexture(nil, "BACKGROUND", nil, -5)
     bg:SetAllPoints(slot)
     bg:SetColorTexture(0.5, 0.5, 0.5, 0.7)
-    local hover, flash = BuildSlotHover(slot, icon)
+    local hover = BuildSlotHover(slot, icon)
     if not inspectUnit then
         local glow = slot:CreateTexture(nil, "OVERLAY")
         glow:SetAllPoints(hover)
@@ -1120,7 +1113,6 @@ local function DressSlot(slot, slotName, Fade, inspectUnit)
         local r, g, b = SlotBorderColor(slot, inspectUnit)
         PanelPP.SetBorderColor(host, r, g, b, 1)
         WSkin.RegisterWindowIconBorder(host, borders, { r = r, g = g, b = b })
-        WSkin.RegisterWindowIcon(icon, host, bg, hover, nil, nil, { flash, d.altFlyoutGlow })
     end
 end
 
@@ -1470,10 +1462,10 @@ local STRATA_ORDER = {
     FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8,
 }
 
-local function BuildModeTabEffects(tab, WSkin, icon, mask, squareMask)
+local function BuildModeTabEffects(tab, WSkin, icon, mask)
     local border = CreateFrame("Frame", nil, tab)
     border:SetAllPoints(icon)
-    WSkin.RegisterWindowIconBorder(border, nil, nil, 2 + 8) -- top right and bottom right
+    WSkin.RegisterWindowIconBorder(border, nil, nil, true)
 
     local effect = tab:CreateTexture(nil, "OVERLAY")
     effect:SetAllPoints(icon)
@@ -1481,7 +1473,6 @@ local function BuildModeTabEffects(tab, WSkin, icon, mask, squareMask)
     effect:SetVertexColor(GLOW_GOLD.r, GLOW_GOLD.g, GLOW_GOLD.b)
     effect:AddMaskTexture(mask)
     effect:Hide()
-    WSkin.RegisterWindowIcon(icon, border, nil, effect, mask, squareMask)
 
     local enabled, configured, hovered, current, goldBorder
     local function Paint()
@@ -1516,6 +1507,15 @@ local function BuildModeTabEffects(tab, WSkin, icon, mask, squareMask)
     tab:HookScript("OnHide", ClearHover)
     hooksecurefunc(tab, "SetChecked", Paint)
     return function(on, hasConfiguredBorder)
+        if mask == tab.Mask and configured ~= hasConfiguredBorder then
+            if hasConfiguredBorder then
+                icon:RemoveMaskTexture(mask)
+                effect:RemoveMaskTexture(mask)
+            elseif configured then
+                icon:AddMaskTexture(mask)
+                effect:AddMaskTexture(mask)
+            end
+        end
         enabled, configured = on, hasConfiguredBorder
         Paint()
     end
@@ -1530,7 +1530,7 @@ local function ModeTabArtwork(frame, tab, WSkin, inspect)
         native:AddMaskTexture(mask)
     end
     local icon = tab:CreateTexture(nil, "ARTWORK", nil, 1)
-    local useNative
+    local useNative, portraitMask
     local function PaintPortrait()
         if useNative then
             CropNative()
@@ -1538,8 +1538,10 @@ local function ModeTabArtwork(frame, tab, WSkin, inspect)
             local unit = "player"
             if inspect then unit = frame.unit end
             if not unit then return end
+            if portraitMask then icon:RemoveMaskTexture(portraitMask) end
             SetPortraitTexture(icon, unit, true)
             WSkin.SetIconCrop(icon, 0.045)
+            if portraitMask then icon:AddMaskTexture(portraitMask) end
         end
     end
     local function SetStyle(house, configured)
@@ -1565,7 +1567,7 @@ local function ModeTabArtwork(frame, tab, WSkin, inspect)
     SetStyle(not style, WSkin.IsModeTabBorderStyle(style))
     if not portrait then
         icon:AddMaskTexture(mask)
-        return icon, mask, nil, SetStyle
+        return icon, mask, SetStyle
     end
     hooksecurefunc(frame, "UpdateCharacterModeTabPortrait", PaintPortrait)
     local square = tab:CreateMaskTexture()
@@ -1576,7 +1578,8 @@ local function ModeTabArtwork(frame, tab, WSkin, inspect)
     square:SetPoint("TOPLEFT", icon, "TOPLEFT", -insetX, insetY)
     square:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", insetX, -insetY)
     icon:AddMaskTexture(square)
-    return icon, square, square, SetStyle
+    portraitMask = square
+    return icon, square, SetStyle
 end
 
 local function BuildModeTabSkin(frame, WSkin, inspect)
@@ -1609,9 +1612,9 @@ local function BuildModeTabSkin(frame, WSkin, inspect)
             local x = maskExtension / tab:GetScale()
             mask:SetWidth(mask:GetWidth() + x)
             mask:SetPoint("CENTER", tab, "CENTER", -x / 2, 0)
-            local icon, nativeMask, squareMask, setStyle = ModeTabArtwork(frame, tab, WSkin, inspect)
+            local icon, nativeMask, setStyle = ModeTabArtwork(frame, tab, WSkin, inspect)
             artwork[tab] = setStyle
-            effects[tab] = BuildModeTabEffects(tab, WSkin, icon, nativeMask, squareMask)
+            effects[tab] = BuildModeTabEffects(tab, WSkin, icon, nativeMask)
         end
     end
     local function Layout()
@@ -1669,7 +1672,6 @@ end
 function ns.ForeverSideTabsEnabled()
     local db = EllesmereUIDB
     return db ~= nil and db.charSheetForeverTabs == true
-        and ns.WSkin.IsModeTabBorderStyle(db.blizzWinBorderTexture)
 end
 
 local bottomTabsInstalled
@@ -2533,16 +2535,6 @@ local function HookEquipmentFlyout(pane, WSkin)
         region:SetAlpha(0)
     end
 
-    local function PaintTileCorners(tile, style)
-        local softOwner = (style == "glow" or style == "shadow") and tile.host
-        local border = (softOwner or style == "solid") and tile.border
-        local st = WSkin.PaintIconCorners(tile.art, tile, style, border, softOwner)
-        if st then
-            EllesmereUI.MaskRoundedIconLayer(st, tile.hover)
-            EllesmereUI.MaskRoundedIconLayer(st, tile.flash)
-        end
-    end
-
     local function RestoreFlyout(restoreSize)
         SetModifierFeedback()
         if not stockWidth then return end
@@ -2550,11 +2542,9 @@ local function HookEquipmentFlyout(pane, WSkin)
         wipe(hidden)
         for button, tile in pairs(tiles) do
             if tile.points and not button:IsProtected() then
-                PaintTileCorners(tile)
                 tile.hover:Hide()
                 tile.flash:Hide()
                 if tile.specialIcon then tile.specialIcon:Hide() end
-                tile.art = tile.icon
                 button:ClearAllPoints()
                 button:SetPoint(unpack(tile.points, 1, 5))
                 button:SetSize(tile.width, tile.height)
@@ -2590,14 +2580,10 @@ local function HookEquipmentFlyout(pane, WSkin)
             tile.specialIcon = icon
         end
         local art = special and tile.specialIcon or native
-        if art ~= tile.art or (special and special ~= tile.specialTexture) then
-            EllesmereUI.RoundAuraCorners(button, tile, tile.art, nil, false, 0)
-            tile.art = art
-            if special ~= tile.specialTexture and special then
-                art:SetTexture(special)
-                WSkin.SetIconCrop(art, 0.1)
-                tile.specialTexture = special
-            end
+        if special and special ~= tile.specialTexture then
+            art:SetTexture(special)
+            WSkin.SetIconCrop(art, 0.1)
+            tile.specialTexture = special
         end
         if special then
             HideArt(native)
@@ -2619,7 +2605,7 @@ local function HookEquipmentFlyout(pane, WSkin)
             local host = CreateFrame("Frame", nil, button)
             host:SetAllPoints()
             local hover, flash = BuildSlotHover(button, icon)
-            tile = { host = host, iconBounds = button, icon = icon, art = icon, hover = hover, flash = flash, color = {} }
+            tile = { host = host, icon = icon, hover = hover, flash = flash, color = {} }
             tiles[button] = tile
         end
         local mask = button.Mask
@@ -2659,14 +2645,11 @@ local function HookEquipmentFlyout(pane, WSkin)
         end
         SetTileArtwork(button, tile, special)
         if not special and math.abs(icon:GetTexCoord() - 0.1) > 0.0001 then
-            EllesmereUI.RoundAuraCorners(button, tile, icon, nil, false, 0)
             WSkin.SetIconCrop(icon, 0.1)
         end
         local color = tile.color
         color.r, color.g, color.b = r, g, b
-        local border, size = PaintEquipmentBorder(tile.host, style, WSkin, r and color)
-        tile.border = size and size > 0 and border or nil
-        PaintTileCorners(tile, style)
+        PaintEquipmentBorder(tile.host, style, WSkin, r and color)
     end
 
     local function PaintFlyout(nativeUpdate)
@@ -2739,16 +2722,6 @@ local function HookEquipmentFlyout(pane, WSkin)
         local source = flyout.button
         if enabled and flyout:IsShown() and sources[source] then SetModifierFeedback(source) end
     end)
-    hooksecurefunc(WSkin, "RefreshIconCorners", function()
-        if not (enabled and stockWidth and flyout:IsShown()) or InCombatLockdown() then return end
-        local style = EllesmereUIDB.blizzWinBorderTexture
-        for button, tile in pairs(tiles) do
-            if tile.points and button:IsShown() and not button:IsProtected() then
-                PaintTileCorners(tile, style)
-            end
-        end
-    end)
-
     EllesmereUI.RegAccent({ type = "callback", fn = function()
         if enabled and flyout:IsShown() then PaintFlyout(false) end
     end })
@@ -2952,12 +2925,8 @@ local function HookEquipmentSkin(WSkin, sheet)
         surface.host:SetShown(active)
         surface.fill:SetShown(active)
         local footerDivider = surface.footerDivider
-        -- The mask owner must contain both the background and the hover textures.
-        local maskOwner = surface.row or surface.button or surface.host
         if not active then
             if footerDivider then footerDivider:Hide() end
-            EllesmereUI.RoundCorners(maskOwner, 0)
-            if surface.icon then EllesmereUI.RoundAuraCorners(maskOwner, surface, surface.icon, nil, false, 0) end
             return
         end
         if surface.row and not surface.row:IsVisible() then
@@ -2984,21 +2953,6 @@ local function HookEquipmentSkin(WSkin, sheet)
             footerDivider:SetShown(show)
         end
         if not border then return end
-        local radius = style and not surface.square and db.blizzWinCornerRadius or 0
-        EllesmereUI.RoundCorners(maskOwner, radius, {
-            rect = surface.host, border = border, style = texture, roots = {}, textures = surface.body or { surface.fill },
-        })
-        local icon = surface.icon
-        if icon then
-            -- Use the slot icon's full-texture mask; the card keeps its own outline.
-            local iconRadius = EllesmereUI.RoundedStyleOK(style) and radius or 0
-            local width, height = icon:GetSize()
-            if iconRadius == 0 or (width and height and width > 0 and height > 0) then
-                EllesmereUI.RoundAuraCorners(maskOwner, surface, icon, nil, false, iconRadius, width, height, 1 + 4)
-            else
-                surface.pendingPaint = true
-            end
-        end
         local separator = surface.separator
         if not separator then return end
         local sep, anchor = separator.texture, separator.anchor
@@ -3038,7 +2992,6 @@ local function HookEquipmentSkin(WSkin, sheet)
             local hover = host:CreateTexture(nil, "ARTWORK")
             hover:SetAllPoints()
             hover:SetColorTexture(1, 1, 1, 0.1)
-            surface.body = { fill, hover }
             hover:Hide()
             local function ShowHover()
                 hover:SetAlpha(owner:GetButtonState() == "PUSHED" and 0.5 or 1)
@@ -3261,7 +3214,6 @@ local function HookEquipmentSkin(WSkin, sheet)
         icon:SetWidth(36)
         icon:SetPoint("TOPLEFT", surface.host)
         icon:SetPoint("BOTTOMLEFT", surface.host)
-        surface.icon = icon
         local displayedTexture
         local edit, delete = row.EditButton, row.DeleteButton
         local editPoint = edit and not edit:IsProtected() and { edit:GetPoint() }
@@ -3275,7 +3227,6 @@ local function HookEquipmentSkin(WSkin, sheet)
                 if row.setID then _, setTexture = C_EquipmentSet.GetEquipmentSetInfo(row.setID) end
                 local texture = setTexture or nativeIcon:GetTexture() or "Interface\\Icons\\INV_Misc_QuestionMark"
                 if texture ~= displayedTexture then
-                    EllesmereUI.RoundAuraCorners(row, surface, icon, nil, false, 0)
                     icon:SetTexture(texture)
                     WSkin.SetIconCrop(icon, 0.08)
                     displayedTexture = texture
@@ -3312,7 +3263,6 @@ local function HookEquipmentSkin(WSkin, sheet)
         local hover = row:CreateTexture(nil, "HIGHLIGHT")
         hover:SetAllPoints(selected)
         hover:SetColorTexture(1, 1, 1, 0.08)
-        surface.body = { surface.fill, selected, hover }
         paneSkin.extras[#paneSkin.extras + 1] = hover
         local hoverScroll = GetFFD(pane).statsHover
         if hoverScroll then
@@ -3404,7 +3354,6 @@ local function HookEquipmentSkin(WSkin, sheet)
             if not surface then
                 SaveTextures(pickerSkin, button, icon)
                 surface = Box(pickerSkin, button, icon)
-                surface.square = true
                 local hover, flash = BuildSlotHover(button, icon)
                 local selected = button:CreateTexture(nil, "OVERLAY")
                 selected:SetAllPoints(icon)
@@ -3732,7 +3681,7 @@ local function SkinFrame()
     bottomTabsInstalled = bottomTabs ~= nil
     local dividers = ns.ForeverBuildDividers(frame, topBar, modelBg, sidebarBg, nil, nil, bottomTabs)
     local equipment = HookEquipmentSkin(WSkin, frame)
-    WSkin.SetWindowBorderDetails(frame, modelBg, sidebarBg, function(...)
+    WSkin.SetWindowBorderDetails(frame, modelBg, function(...)
         if dividers then dividers(...) end
         if bottomTabs then bottomTabs(...) end
         if equipment then equipment() end

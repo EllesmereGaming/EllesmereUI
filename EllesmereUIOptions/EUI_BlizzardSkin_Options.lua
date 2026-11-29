@@ -1967,19 +1967,6 @@ initFrame:SetScript("OnEvent", function(self)
         if EllesmereUI.IS_FOREVER then
             local tabsRow
             tabsRow, h = W:DualRow(parent, y,
-                csGate({ type="toggle", text="Forever Tabs",
-                  tooltip="Move the Character Sheet tabs to the side of the window.",
-                  disabled=function()
-                      return not ns.WSkin.IsModeTabBorderStyle(EllesmereUIDB and EllesmereUIDB.blizzWinBorderTexture)
-                  end,
-                  disabledTooltip="The EllesmereUI border style always uses bottom tabs.",
-                  rawTooltip=true,
-                  getValue=ns.ForeverSideTabsEnabled,
-                  setValue=function(v)
-                      if not EllesmereUIDB then EllesmereUIDB = {} end
-                      EllesmereUIDB.charSheetForeverTabs = v
-                      PromptForCharacterTabsReload()
-                  end }),
                 { type="toggle", text="Show Average Item Level",
                   tooltip="Show your average equipped item level at the top of the character sheet's stats.",
                   disabled=themedOff, disabledTooltip="Character Sheet",
@@ -1988,7 +1975,8 @@ initFrame:SetScript("OnEvent", function(self)
                       if not EllesmereUIDB then EllesmereUIDB = {} end
                       EllesmereUIDB.charSheetShowAvgIlvl = v
                       if EllesmereUI._refreshCharSheetAvgIlvl then EllesmereUI._refreshCharSheetAvgIlvl() end
-                  end }
+                  end },
+                EllesmereUI.BlankRowCfg()
             );  y = y - h
             AttachDisabledOverlay(tabsRow)
         end
@@ -2517,6 +2505,10 @@ initFrame:SetScript("OnEvent", function(self)
             return EllesmereUIDB and EllesmereUIDB.merchantShowAsList == true
         end
 
+        local function expandUnavailable()
+            if EllesmereUI.PadGamepadUI() then return "This option does not work with the Gamepad interface style." end
+            if merchantShowAsListOn() then return "This option does not work with Show As List." end
+        end
         local function setExpandSize(key, v)
             if not EllesmereUIDB then EllesmereUIDB = {} end
             EllesmereUIDB[key] = v
@@ -2548,7 +2540,7 @@ initFrame:SetScript("OnEvent", function(self)
               end },
             { type="toggle", text="Expand Merchant UI",
               tooltip="Shows more vendor items at once, in the columns and rows set in the cog.",
-              disabled=merchantShowAsListOn, disabledTooltip="This option does not work with Show As List.",
+              disabled=expandUnavailable, disabledTooltip=expandUnavailable,
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.merchantExpand == true
               end,
@@ -2563,7 +2555,7 @@ initFrame:SetScript("OnEvent", function(self)
             title = "Show As List",
             rows = {
                 { type="slider", label="Row Height", min=24, max=40, step=1,
-                  get=function() return (EllesmereUIDB and EllesmereUIDB.merchantListRowHeight) or 24 end,
+                  get=function() return (EllesmereUIDB and EllesmereUIDB.merchantListRowHeight) or 32 end,
                   set=function(v)
                       if not EllesmereUIDB then EllesmereUIDB = {} end
                       EllesmereUIDB.merchantListRowHeight = v
@@ -2580,17 +2572,16 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="slider", label="Vendor Columns", min=2, max=6, step=1,
                   get=function() return (EllesmereUIDB and EllesmereUIDB.merchantCols) or 2 end,
                   set=function(v) setExpandSize("merchantCols", v) end },
-                { type="slider", label="Vendor Rows", min=6, max=10, step=1,
-                  get=function() return math.max(6, tonumber(EllesmereUIDB and EllesmereUIDB.merchantRows) or 6) end,
+                { type="slider", label="Vendor Rows", min=5, max=10, step=1,
+                  get=function() return math.max(5, tonumber(EllesmereUIDB and EllesmereUIDB.merchantRows) or 6) end,
                   set=function(v) setExpandSize("merchantRows", v) end },
             },
             gap = 9,
             disabled = function()
-                return merchantShowAsListOn() or not (EllesmereUIDB and EllesmereUIDB.merchantExpand)
+                return expandUnavailable() or not (EllesmereUIDB and EllesmereUIDB.merchantExpand)
             end,
             disabledTooltip = function()
-                if merchantShowAsListOn() then return "This option does not work with Show As List." end
-                return "Expand Merchant UI"
+                return expandUnavailable() or "Expand Merchant UI"
             end,
         })
         AttachDisabledOverlay(row)
@@ -2601,10 +2592,7 @@ initFrame:SetScript("OnEvent", function(self)
               disabled=function() return EllesmereUI.PadGamepadUI() end,
               disabledTooltip="This option does not work with the Gamepad interface style.",
               getValue=function()
-                  local db = EllesmereUIDB
-                  if not db then return true end
-                  if db.merchantBulkBuy ~= nil then return db.merchantBulkBuy == true end
-                  return db.reskinMerchant ~= false
+                  return EllesmereUIDB and EllesmereUIDB.merchantBulkBuy == true or false
               end,
               setValue=function(v)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -2669,11 +2657,10 @@ initFrame:SetScript("OnEvent", function(self)
             _, h = W:DualRow(parent, y,
                 { type = "toggle", text = "Quality Color",
                   tooltip = "Color the window border by the highest-quality item in the loot window.",
-                  disabled = function() return lootOff() or not EllesmereUIDB.blizzWinBorderTexture end,
-                  disabledTooltip = function() return lootOff() and "Loot Window" or "a custom Border Style" end,
-                  getValue = ns.ForeverLootQualityBorder,
+                  disabled = function() return lootOff() or not ns.ForeverLootHasBorder() end,
+                  disabledTooltip = function() return lootOff() and "Loot Window" or "a configured loot or window border" end,
+                  getValue = ns.LootQualityBorderEnabled,
                   setValue = function(v)
-                      ns.AdoptForeverLootBorder()
                       EllesmereUIDB.foreverLootQualityBorder = v
                       refresh()
                   end },
@@ -3053,6 +3040,7 @@ initFrame:SetScript("OnEvent", function(self)
     local WINDOWS = {
         {
             key   = "charsheet",
+            searchText = EllesmereUI.IS_FOREVER and { "Use Side Tabs" } or nil,
             title = "Character Sheet",
             desc  = "Equipment panel with stat categories, item level, enchants, gems, and the inspect sheet.",
             reloadMsg = "Character Sheet theme setting requires a UI reload to fully apply.",
@@ -3617,7 +3605,8 @@ initFrame:SetScript("OnEvent", function(self)
             -- Remember which skin set this window uses; kept while "off" so
             -- re-enabling restores the same pick.
             if not EllesmereUIDB.blizzWindowSkinStyles then EllesmereUIDB.blizzWindowSkinStyles = {} end
-            EllesmereUIDB.blizzWindowSkinStyles[win.key] = style
+            local styles = EllesmereUIDB.blizzWindowSkinStyles
+            if style ~= "eui" or styles[win.key] ~= "modern" then styles[win.key] = style end
         end
         -- A card with no reloadMsg swaps live both ways (retail Friends List).
         local oldClass = (old == "off" and 0) or (old == "blizzard" and 1) or 2
@@ -3715,6 +3704,25 @@ initFrame:SetScript("OnEvent", function(self)
                 searchName, nil, nil, true)
         end
 
+        local layoutCog
+        if win.key == "charsheet" and EllesmereUI.IS_FOREVER then
+            hdr._sectionHeader = hdr
+            layoutCog = EllesmereUI.BuildInlineCog(hdr, {
+                title = "Character Sheet Layout",
+                disabled = function() return WSGetStyle(win) ~= "eui" or ns.CharSheetStock() end,
+                disabledTooltip = "the EllesmereUI Character Sheet",
+                rows = {
+                    { type = "toggle", label = "Use Side Tabs",
+                      tooltip = "Move the Character Sheet tabs to the side of the window.",
+                      get = ns.ForeverSideTabsEnabled,
+                      set = function(v)
+                          EllesmereUIDB.charSheetForeverTabs = v
+                          PromptForCharacterTabsReload()
+                      end },
+                },
+            })
+        end
+
         -- The index pass needs only the entry above and the card's rows, which
         -- build as their own job (one card per job, not the whole page at once).
         if EllesmereUI._prebuilding then
@@ -3778,6 +3786,10 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI:RefreshPage()
             end)
         PP.Point(dd, "RIGHT", hdr, "RIGHT", -44, 0)
+        if layoutCog then
+            layoutCog:ClearAllPoints()
+            PP.Point(layoutCog, "RIGHT", dd, "LEFT", -8, 0)
+        end
         local owner = WS_STYLE_OWNERS[win.key]
         if owner and EllesmereUI.BlizzStyle then EllesmereUI.BlizzStyle.BlockInline(owner, dd) end
 
@@ -4196,8 +4208,6 @@ initFrame:SetScript("OnEvent", function(self)
         _, h = W:SectionHeader(parent, "GLOBAL SETTINGS", y); y = y - h
         local db = EllesmereUIDB
         local function borderOff() return not db.blizzWinBorderTexture end
-        local function radiusOff() return not EllesmereUI.RoundedStyleOK(db.blizzWinBorderTexture) end
-        local radiusTooltip = "This option requires the Solid, Glow or Shadow border style."
         local function refreshBorder()
             ns.AdoptForeverLootBorder()
             ns.WSkin.RefreshBorders()
@@ -4213,43 +4223,24 @@ initFrame:SetScript("OnEvent", function(self)
                   SetWindowBorderStyle(v)
                   refreshBorder()
                   EllesmereUI:RefreshPage(true)
-                  PromptForCharacterTabsReload()
               end },
             BorderSizeSlider("blizzWin", "Border Size", borderOff, refreshBorder, "Choose a custom Border Style"))
         y = y - h
-        EllesmereUI.BuildInlineCog(borderRow._rightRegion, {
-            title = "Corner Radius", tip = "Corner Radius",
-            disabled = borderOff, disabledTooltip = "a custom Border Style",
-            rows = {
-                { type = "slider", label = "Frame Corner Radius", min = 0, max = EllesmereUI.ROUNDED_MAX_RADIUS, step = 1,
-                  disabled = radiusOff, disabledTooltip = radiusTooltip,
-                  get = function() return db.blizzWinCornerRadius or 0 end,
-                  set = function(v)
-                      db.blizzWinCornerRadius = v
-                      if ns.AdoptForeverLootBorder() then
-                          ns.WSkin.RefreshBorders()
-                      else
-                          ns.WSkin.RefreshFrameCorners()
-                      end
-                  end },
-                { type = "slider", label = "Icon Corner Radius", min = 0, max = EllesmereUI.ROUNDED_MAX_RADIUS, step = 1,
-                  disabled = radiusOff, disabledTooltip = radiusTooltip,
-                  get = function() return db.blizzWinIconCornerRadius or 0 end,
-                  set = function(v)
-                      db.blizzWinIconCornerRadius = v
-                      if ns.AdoptForeverLootBorder() then
-                          ns.WSkin.RefreshBorders()
-                      else
-                          ns.WSkin.RefreshIconCorners(false)
-                      end
-                  end },
-            },
-        })
         AttachBorderControls(borderRow, "blizzWin", borderOff, false, { apply = refreshBorder, classAndCustom = true })
 
-        local function backgroundColorOff() return db.blizzWindowBackground ~= "custom" end
+        local function backgroundStyle()
+            if db.blizzWindowBackground then return db.blizzWindowBackground end
+            if db.blizzWindowSkinStyles then
+                for _, style in pairs(db.blizzWindowSkinStyles) do
+                    if style == "modern" then return "custom" end
+                end
+            end
+            return "eui"
+        end
+        local function backgroundColorOff() return backgroundStyle() ~= "custom" end
         local function setBackgroundColor(r, g, b, a)
             db.blizzWindowModernDefault = { r = r, g = g, b = b, a = a }
+            db.blizzWindowBackground = "custom"
             db.blizzWindowLegacyBackgrounds = nil
             ns.WSkin.RefreshStyles()
         end
@@ -4258,7 +4249,7 @@ initFrame:SetScript("OnEvent", function(self)
             { type = "dropdown", text = "Background Style",
               tooltip = "Choose a background for all reskinned windows. This replaces any backgrounds preserved from Modern.",
               values = { eui = "EllesmereUI", custom = "Custom Color" }, order = { "eui", "custom" },
-              getValue = function() return db.blizzWindowBackground or "eui" end,
+              getValue = backgroundStyle,
               setValue = function(v)
                   db.blizzWindowBackground = v
                   db.blizzWindowLegacyBackgrounds = nil
@@ -5209,8 +5200,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.blizzWindowModernDefault = nil
                 EllesmereUIDB.blizzWindowBackground = nil
                 EllesmereUIDB.blizzWindowLegacyBackgrounds = nil
-                EllesmereUIDB.blizzWinCornerRadius = nil
-                EllesmereUIDB.blizzWinIconCornerRadius = nil
                 EllesmereUIDB.blizzWinBorderSizes = nil
                 EllesmereUIDB.blizzWinAccentBar = nil
                 EllesmereUIDB.blizzWinBarFill = nil

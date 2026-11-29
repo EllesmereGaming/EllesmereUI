@@ -7,7 +7,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
 if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.FriendsKit and EllesmereUI.FriendsList and EllesmereUI.CreateQuantityDialog and EllesmereUI.QuantityDialogHasLayoutControls
-    and EllesmereUI.CreateFlatCheckboxArt and EllesmereUI.NewFrameData and EllesmereUI.GetFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.SetFontObjectFace and EllesmereUI.RealmRulesetSuffix and EllesmereUI.SetBorderPixelSampling and EllesmereUI.BorderPlacement and EllesmereUI.SetRoundedBodyTexCoord and EllesmereUI.RoundCorners and EllesmereUI.MakeRoundedBorder and EllesmereUI.Chars and EllesmereUI.CharEntry and EllesmereUI.CharGUID and EllesmereUI.ForgetCharField) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (FriendsForever reads the parent's friends kit and starts its custom friends list, Merchant Bulk Buy its quantity window; the tooltip lines, chat bubbles, mail alt list, the window packs' names and mail lines and the WoW Forever friends and Looking For Group texts that show other players' writing take the parent's font families, the tooltip skin sizes Blizzard's shared tooltip font objects through its SetFontObjectFace, the mail alt list reads a WoW Forever friend's ruleset through its RealmRulesetSuffix, the engine aura tooltip's border takes the parent's border placement, and the Timer Bars reskin rounds its bars with the parent's rounded corners, the tooltip skin's Rounded Corners its outline through MakeRoundedBorder; its per-character data is in the parent's roster: Chars, CharEntry, CharGUID, ForgetCharField)
+    and EllesmereUI.CreateFlatCheckboxArt and EllesmereUI.NewFrameData and EllesmereUI.GetFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.SetFontObjectFace and EllesmereUI.RealmRulesetSuffix and EllesmereUI.SetBorderPixelSampling and EllesmereUI.BorderPlacement and EllesmereUI.RoundCorners and EllesmereUI.MakeRoundedBorder and EllesmereUI.Chars and EllesmereUI.CharEntry and EllesmereUI.CharGUID and EllesmereUI.ForgetCharField) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (FriendsForever reads the parent's friends kit and starts its custom friends list, Merchant Bulk Buy its quantity window; the tooltip lines, chat bubbles, mail alt list, the window packs' names and mail lines and the WoW Forever friends and Looking For Group texts that show other players' writing take the parent's font families, the tooltip skin sizes Blizzard's shared tooltip font objects through its SetFontObjectFace, the mail alt list reads a WoW Forever friend's ruleset through its RealmRulesetSuffix, the engine aura tooltip's border takes the parent's border placement, and the Timer Bars reskin rounds its bars with the parent's rounded corners, the tooltip skin's Rounded Corners its outline through MakeRoundedBorder; its per-character data is in the parent's roster: Chars, CharEntry, CharGUID, ForgetCharField)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 
@@ -246,44 +246,6 @@ do
         styles.charsheet = "blizzard"
     end
 
-    -- Keep the old per-window backgrounds until the first global background edit.
-    -- Inspect follows the character sheet, including its saved whole-UI looks.
-    local function MigrateWindowBackgrounds(db)
-        local legacy
-        local styles = db.blizzWindowSkinStyles
-        if type(styles) == "table" then
-            for key, style in pairs(styles) do
-                if style == "modern" then
-                    legacy = legacy or {}
-                    legacy[key] = true
-                    styles[key] = "eui"
-                end
-            end
-        end
-        if type(db.windowSkinStyleSlots) == "table" then
-            for look, slot in pairs(db.windowSkinStyleSlots) do
-                if type(slot) == "table" and slot.charsheetStyle == "modern" then
-                    legacy = legacy or {}
-                    legacy.sheetLooks = legacy.sheetLooks or {}
-                    legacy.sheetLooks[look] = true
-                    slot.charsheetStyle = "eui"
-                end
-            end
-        end
-        if legacy then
-            -- Record each existing window. A window added in a later release
-            -- has no entry and inherits the global background.
-            for key in pairs(WINDOW_ENABLE_KEYS) do
-                legacy[key] = legacy[key] == true
-            end
-            if type(styles) == "table" then
-                for key in pairs(styles) do legacy[key] = legacy[key] == true end
-            end
-            db.blizzWindowBackground = "custom"
-            db.blizzWindowLegacyBackgrounds = legacy
-        end
-    end
-
     local seedFrame = CreateFrame("Frame")
     seedFrame:RegisterEvent("ADDON_LOADED")
     -- Registered here, first among this addon's frames, so the login pass
@@ -302,7 +264,6 @@ do
         for _, batch in ipairs(BATCHES) do SeedBatch(batch.marker, batch.keys) end
         AdoptLegacyWindowLook(EllesmereUIDB)
         AdoptCharSheetCardStyle(EllesmereUIDB)
-        MigrateWindowBackgrounds(EllesmereUIDB)
         EllesmereUI.ReconcileWindowSkinLook()
     end)
 end
@@ -323,14 +284,22 @@ end
 
 function EllesmereUI.BlizzWindowCustomBackground(winKey)
     local db = EllesmereUIDB
-    if not db or db.blizzWindowBackground ~= "custom" then return false end
+    if not db then return false end
+    if winKey == "inspect" then winKey = "charsheet" end
+    if db.blizzWindowBackground == nil then
+        local styles = db.blizzWindowSkinStyles
+        return styles ~= nil and styles[winKey] == "modern"
+    end
+    if db.blizzWindowBackground ~= "custom" then return false end
     local legacy = db.blizzWindowLegacyBackgrounds
     return not legacy or legacy[winKey] ~= false
 end
 
 -- Third-party skins follow Background. Migrated mixes keep the old majority vote.
 function EllesmereUI.GetThirdPartySkinStyle()
-    if not (EllesmereUIDB and EllesmereUIDB.blizzWindowLegacyBackgrounds) then
+    if not EllesmereUIDB then return "eui" end
+    if not EllesmereUIDB.blizzWindowLegacyBackgrounds and
+        (EllesmereUIDB.blizzWindowBackground or not EllesmereUIDB.blizzWindowSkinStyles) then
         return EllesmereUI.BlizzWindowCustomBackground() and "modern" or "eui"
     end
     local eui, modern = 0, 0

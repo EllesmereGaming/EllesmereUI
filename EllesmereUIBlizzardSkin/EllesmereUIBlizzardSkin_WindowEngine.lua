@@ -263,10 +263,7 @@ function WSkin.OnStylesChanged(fn)
     _styleCallbacks[#_styleCallbacks + 1] = fn
 end
 
--- The border host follows its window's original bounds and visibility. Rounded
--- corners mask only owned shell textures, never Blizzard's child frame tree.
 local windowBorders = {}
-local noRoots = {}
 function WSkin.IsModeTabBorderStyle(style)
     return style ~= nil and (EUI._pixelArtBorders[style] or EUI.RoundedStyleOK(style))
 end
@@ -309,39 +306,19 @@ local function PaintWindowBorder(host, d)
             EUI.SetBorderStyleColor(border, color.r, color.g, color.b, opacity)
         end
         if d.windowDividers then d.windowDividers(border, texture, size, key, color, px, dock, alpha) end
-        local radius = db.blizzWinCornerRadius or 0
-        if radius > 0 and not d.windowIconCell and EUI.RoundedStyleOK(style) then
-            local dockBody = dock and FFD[dock]
-            local maskOwner = dock and d.windowBorderBody or owner
-            if d.windowRoundedOwner and d.windowRoundedOwner ~= maskOwner then
-                EUI.RoundCorners(d.windowRoundedOwner, 0)
-            end
-            EUI.RoundCorners(maskOwner, radius, {
-                rect = owner, roots = noRoots, border = border, style = style,
-                textures = { body.bg, body.bgOverlay, body.modernBg, body.topBar,
-                    dockBody and dockBody.modernBg or body.bottomBar, d.windowLeftPaneBg, d.windowRightPaneBg,
-                    dockBody and dockBody.bg, dockBody and dockBody.bgOverlay },
-            })
-            d.windowRoundedOwner = maskOwner
-            return
-        end
     else
         EUI._hideBlizzardConfiguredBorder(owner)
         if d.windowDefaultEdge then d.windowDefaultEdge:Show() end
         d.windowCustomBorder = nil
         if d.windowDividers then d.windowDividers(host, nil, nil, nil, nil, nil, dock) end
     end
-    if d.windowRoundedOwner then
-        EUI.RoundCorners(d.windowRoundedOwner, 0)
-        d.windowRoundedOwner = nil
-    end
 end
 
-function WSkin.SetWindowBorderDetails(frame, leftBg, rightBg, paintDividers, opaque)
+function WSkin.SetWindowBorderDetails(frame, leftBg, paintDividers, opaque)
     local host = GetFFD(frame).atlasBorderFrame
     local d = host and windowBorders[host]
     if not d then return end
-    d.windowLeftPaneBg, d.windowRightPaneBg, d.windowDividers = leftBg, rightBg, paintDividers
+    d.windowLeftPaneBg, d.windowDividers = leftBg, paintDividers
     d.windowOpaqueBorder = opaque
     if InCombatLockdown() then
         ns.CombatQueue.Defer("WindowSkinBorders", WSkin.RefreshBorders)
@@ -399,14 +376,11 @@ function WSkin.RegisterWindowBorder(host, defaultEdge, body, topLeft, bottomRigh
     end
 end
 
-function WSkin.RegisterWindowIconBorder(host, defaultEdge, tint, corners, roundSoftBorder, pixelSampling)
+function WSkin.RegisterWindowIconBorder(host, defaultEdge, tint, modeTab, pixelSampling)
     local d = GetFFD(host)
-    d.windowIconCell = true
     d.windowItemQuality = tint ~= nil
     d.windowBorderTint = tint
-    d.windowIconCorners = corners
-    d.windowModeTab = corners ~= nil
-    d.windowRoundSoftIconBorder = roundSoftBorder
+    d.windowModeTab = modeTab
     d.windowOpaqueBorder = true
     WSkin.RegisterWindowBorder(host, defaultEdge, nil, nil, nil, nil, pixelSampling)
 end
@@ -435,23 +409,11 @@ function WSkin.RefreshBorders()
     end
     for host, d in pairs(windowBorders) do PaintWindowBorder(host, d) end
     if WSkin.RefreshLootWindowBorder then WSkin.RefreshLootWindowBorder() end
-    WSkin.RefreshIconCorners()
     local pixelBorders = WSkin.UsesPixelBorders()
     if pixelBordersApplied ~= pixelBorders then
         pixelBordersApplied = pixelBorders
         WSkin.RefreshLooks()
     end
-end
-
-function WSkin.RefreshFrameCorners()
-    if InCombatLockdown() then
-        ns.CombatQueue.Defer("WindowFrameCorners", WSkin.RefreshFrameCorners)
-        return
-    end
-    for host, d in pairs(windowBorders) do
-        if not d.windowIconCell then PaintWindowBorder(host, d) end
-    end
-    WSkin.RefreshIconCorners(true)
 end
 
 -- Re-resolve every registered shell (style switches + Modern color edits apply
@@ -496,7 +458,7 @@ function WSkin.CoverFit(tex, w, h, aspect)
         local trim = (right - left) * (1 - ratio / aspect) / 2
         left, right = left + trim, right - trim
     end
-    EUI.SetRoundedBodyTexCoord(tex, left, right, top, bottom)
+    tex:SetTexCoord(left, right, top, bottom)
 end
 
 function WSkin.FitBackdropOnResize(frame, tex, aspect)
@@ -1093,7 +1055,7 @@ function WSkin.PagingIn(frame, depth)
 end
 
 -- 1px black frame around a texture region (squared icons).
-function WSkin.BorderRegion(parent, region, iconBorder)
+function WSkin.BorderRegion(parent, region)
     if not (parent and region) then return end
     local d = GetFFD(region)
     if d.bordered then return end
@@ -1104,179 +1066,14 @@ function WSkin.BorderRegion(parent, region, iconBorder)
         return t
     end
     local t, b, l, r = line(), line(), line(), line()
-    if iconBorder then d.iconLines = {t, b, l, r} end
     t:SetPoint("TOPLEFT", region, "TOPLEFT", -1, 1);        t:SetPoint("TOPRIGHT", region, "TOPRIGHT", 1, 1);        t:SetHeight(1)
     b:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT", -1, -1); b:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", 1, -1); b:SetHeight(1)
     l:SetPoint("TOPLEFT", region, "TOPLEFT", -1, 1);        l:SetPoint("BOTTOMLEFT", region, "BOTTOMLEFT", -1, -1);  l:SetWidth(1)
     r:SetPoint("TOPRIGHT", region, "TOPRIGHT", 1, 1);       r:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", 1, -1); r:SetWidth(1)
 end
 
--- Keep the original icon crop and border at radius zero. Only a plain
--- four-line edge needs a temporary PP ring for the aura renderer.
-local windowIcons = setmetatable({}, { __mode = "k" })
--- Flyout tiles pass their temporary artwork and border through the same painter.
-function WSkin.PaintIconCorners(icon, d, style, border, softOwner, corners)
-    local radiusKey = d.iconUsesFrameRadius and "blizzWinCornerRadius" or "blizzWinIconCornerRadius"
-    local radius = style and EUI.RoundedStyleOK(style) and EllesmereUIDB[radiusKey] or 0
-    local st = d.auraRound
-    local nativeMask, highlight = d.iconNativeMask, d.iconHighlight
-    if radius <= 0 and not (st and st.on) and not nativeMask and not d.iconSoftBorder then return end
-    if icon:IsForbidden() then return end
-    local owner = d.iconBounds or icon:GetParent()
-    if not owner or owner:IsForbidden() then return end
-    if InCombatLockdown() then
-        ns.CombatQueue.Defer("WindowIconCorners", WSkin.RefreshIconCorners)
-        return
-    end
-    if nativeMask then
-        local configured = WSkin.IsModeTabBorderStyle(style)
-        local mask = nativeMask
-        if radius > 0 then
-            mask = nil -- The aura renderer owns the rounded mask.
-        elseif configured then
-            if not d.iconSquareMask then
-                local square = owner:CreateMaskTexture()
-                square:SetBlockingLoadsRequested(true)
-                square:SetTexture("Interface\\Buttons\\WHITE8X8", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-                square:SetAllPoints(icon)
-                d.iconSquareMask = square
-            end
-            mask = d.iconSquareMask
-        end
-        local oldMask = d.iconBaseMask
-        if oldMask ~= mask then
-            if oldMask then
-                icon:RemoveMaskTexture(oldMask)
-                highlight:RemoveMaskTexture(oldMask)
-            end
-            if mask then
-                if st and st.on then EUI.RoundAuraCorners(owner, d, icon, nil, false, 0) end
-                icon:AddMaskTexture(mask)
-                highlight:AddMaskTexture(mask)
-            end
-            d.iconBaseMask = mask
-        end
-    end
-    if radius > 0 then
-        local count = icon:GetNumMaskTextures()
-        if count == 0 and st and st.on then
-            EUI.RoundAuraCorners(owner, d, icon, nil, false, 0)
-        elseif count > 0 and not (st and st.on and count == 1 and icon:GetMaskTexture(1) == st.mask) then
-            radius = 0
-        end
-    end
-    if softOwner and border and radius > 0 then
-        EUI.RoundCorners(softOwner, radius, { border = border, style = style, roots = noRoots, corners = corners })
-        d.iconSoftBorder = softOwner
-    elseif d.iconSoftBorder then
-        EUI.RoundCorners(d.iconSoftBorder, 0)
-        d.iconSoftBorder = nil
-    end
-    if softOwner then border = nil end
-    if radius > 0 and not border and d.iconLines then
-        if not d.roundIconBorder then
-            local host = CreateFrame("Frame", nil, owner)
-            host:SetPoint("TOPLEFT", icon, "TOPLEFT", -1, 1)
-            host:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 1, -1)
-            EUI.PP.CreateBorder(host, 0, 0, 0, 1, 1, "OVERLAY", 7)
-            host:Hide()
-            d.roundIconBorder = host
-        end
-        border = d.roundIconBorder
-    end
-    local w, h
-    if radius > 0 then
-        if border then
-            local ring = EUI.PP.GetBorders(border)
-            if not ring or not ring._snapEdge or ring._snapEdge <= 0 then border = nil end
-        end
-        local rect = d.iconBounds or border or icon
-        local ok
-        ok, w, h = pcall(rect.GetSize, rect)
-        if not ok or issecretvalue(w) or issecretvalue(h) or not w or not h or w <= 0 or h <= 0 then return end
-    end
-    st = EUI.RoundAuraCorners(owner, d, icon, nil, border or false, radius, w, h, corners)
-    if st then
-        if border then EUI.TrackRoundedBorderColor(st, border) end
-        EUI.MaskRoundedIconLayer(st, d.iconBackground)
-        EUI.MaskRoundedIconLayer(st, d.iconHighlight)
-        if d.iconEffects then
-            for _, effect in ipairs(d.iconEffects) do EUI.MaskRoundedIconLayer(st, effect) end
-        end
-    end
-    if d.iconLines then
-        for _, line in ipairs(d.iconLines) do line:SetShown(not st) end
-    end
-    if d.roundIconBorder then d.roundIconBorder:SetShown(st ~= nil and border == d.roundIconBorder) end
-    return st
-end
-
-local function PaintRegisteredIcon(icon)
-    local d = windowIcons[icon]
-    local style = EllesmereUIDB and EllesmereUIDB.blizzWinBorderTexture
-    local host = d.iconBorder
-    local cell = host and windowBorders[host]
-    local border, softOwner = host
-    if cell and cell.windowIconCell then
-        border = nil
-        if style == "solid" then
-            border = cell.windowCustomBorder
-        elseif (style == "glow" or style == "shadow")
-            and (cell.windowItemQuality or cell.windowModeTab or cell.windowRoundSoftIconBorder) then
-            border, softOwner = cell.windowCustomBorder, host
-        end
-    end
-    local corners = d.iconCorners or (cell and cell.windowIconCorners)
-    local st = WSkin.PaintIconCorners(icon, d, style, border, softOwner, corners)
-    if st and cell and cell.windowIconCell then
-        local owner = icon:GetParent()
-        EUI.MaskRoundedIconLayer(st, owner.GetPushedTexture and owner:GetPushedTexture())
-        EUI.MaskRoundedIconLayer(st, owner.GetDisabledTexture and owner:GetDisabledTexture())
-        EUI.MaskRoundedIconLayer(st, owner.GetHighlightTexture and owner:GetHighlightTexture())
-        if owner.Portrait ~= icon then EUI.MaskRoundedIconLayer(st, owner.Portrait) end
-    end
-end
-
-function WSkin.RefreshIconCorners(useFrameRadius)
-    if InCombatLockdown() then
-        ns.CombatQueue.Defer("WindowIconCorners", WSkin.RefreshIconCorners)
-        return
-    end
-    for icon, d in pairs(windowIcons) do
-        if useFrameRadius == nil or useFrameRadius == (d.iconUsesFrameRadius == true) then
-            PaintRegisteredIcon(icon)
-        end
-    end
-end
-
-function WSkin.RegisterWindowIcon(icon, border, background, highlight, nativeMask, squareMask, effects, useFrameRadius, corners)
-    if not (icon and icon.AddMaskTexture and icon.GetNumMaskTextures) then return end
-    local d = GetFFD(icon)
-    windowIcons[icon] = d
-    if border ~= nil then d.iconBorder = border end
-    if background then d.iconBackground = background end
-    if highlight then d.iconHighlight = highlight end
-    if effects then d.iconEffects = effects end
-    if useFrameRadius ~= nil then d.iconUsesFrameRadius = useFrameRadius end
-    if corners ~= nil then d.iconCorners = corners end
-    if nativeMask and not d.iconNativeMask then d.iconNativeMask, d.iconBaseMask = nativeMask, nativeMask end
-    if squareMask then d.iconSquareMask = squareMask end
-    PaintRegisteredIcon(icon)
-end
-
--- Some client textures reject a new crop while masked. Lift only our own
--- mask long enough to update the coordinates of a recycled icon or layer.
-function WSkin.SetIconCrop(icon, inset, sourceIcon)
-    if pcall(icon.SetTexCoord, icon, inset, 1 - inset, inset, 1 - inset) then return true end
-    local d = windowIcons[sourceIcon or icon]
-    local st = d and d.auraRound
-    if not d or icon:GetNumMaskTextures() ~= 1 then return end
-    local mask = icon:GetMaskTexture(1)
-    if mask ~= d.iconNativeMask and mask ~= d.iconSquareMask and not (st and st.on and mask == st.mask) then return end
-    icon:RemoveMaskTexture(mask)
-    local ok = pcall(icon.SetTexCoord, icon, inset, 1 - inset, inset, 1 - inset)
-    icon:AddMaskTexture(mask)
-    return ok
+function WSkin.SetIconCrop(icon, inset)
+    return pcall(icon.SetTexCoord, icon, inset, 1 - inset, inset, 1 - inset)
 end
 
 -------------------------------------------------------------------------------
@@ -1341,7 +1138,6 @@ local function PaintQuality(btn)
     -- 1px black edge, so a common drop should look like the rest of them
     -- rather than like a tile that lost its border.
     PP.SetBorderColor(host, r or 0, g or 0, b or 0, 1)
-    EUI.RoundedBorderColor(host, r or 0, g or 0, b or 0, 1)
 end
 
 -- Runs inside Blizzard's call stack, from bag and bank updates as well as ours.
@@ -1365,7 +1161,7 @@ end
 -- pooled tiles correct without any pack having to guess when Blizzard
 -- repopulates them. Pass r,g,b for surfaces that have no ring to read
 -- (the loot roll popups carry quality in an ATLAS NAME instead).
-local function ApplyQualityBorder(owner, icon, r, g, b)
+function WSkin.QualityBorder(owner, icon, r, g, b)
     if not (owner and icon) then return end
     -- Same hazard as every other frame-creating helper here: CreateFrame on a
     -- forbidden owner THROWS, and callers are pcall-isolated per WINDOW, so an
@@ -1406,7 +1202,6 @@ local function ApplyQualityBorder(owner, icon, r, g, b)
     if r then
         _qTiles[owner] = nil
         if PP.SetBorderColor then PP.SetBorderColor(host, r, g, b, 1) end
-        EUI.RoundedBorderColor(host, r, g, b, 1)
         return host
     end
     _qTiles[owner] = host
@@ -1435,12 +1230,6 @@ local function ApplyQualityBorder(owner, icon, r, g, b)
         hooksecurefunc("SetItemButtonQuality", OnItemButtonQuality)
     end
     PaintQuality(owner)
-    return host
-end
-
-function WSkin.QualityBorder(owner, icon, r, g, b)
-    local host = ApplyQualityBorder(owner, icon, r, g, b)
-    if host and windowIcons[icon] then WSkin.RegisterWindowIcon(icon, host) end
     return host
 end
 
@@ -1603,11 +1392,7 @@ function WSkin.SquareIcon(icon, parent, quality)
     -- error, e.g. the special first-catch loot toast masks its icon). Leave
     -- masked icons fully native -- no crop, and no square border drawn
     -- around what the mask renders as a shape.
-    if icon.GetNumMaskTextures and icon:GetNumMaskTextures() > 0 then
-        local d = windowIcons[icon]
-        local st = d and d.auraRound
-        if not (st and st.on and icon:GetNumMaskTextures() == 1 and icon:GetMaskTexture(1) == st.mask) then return end
-    end
+    if icon.GetNumMaskTextures and icon:GetNumMaskTextures() > 0 then return end
     -- The count sees only AddMaskTexture masks; a legacy SetMask() mask is
     -- invisible to it and still rejects SetTexCoord (field: fishing loot
     -- toast on a build that already carried the count guard). The call
@@ -1615,13 +1400,11 @@ function WSkin.SquareIcon(icon, parent, quality)
     -- native, same as the counted case.
     if not WSkin.SetIconCrop(icon, 0.08) then return end
     if btn then ItemCrop.Keep(btn, icon) end
-    local border
     if parent and quality then
-        border = ApplyQualityBorder(parent, icon)
+        WSkin.QualityBorder(parent, icon)
     elseif parent then
-        WSkin.BorderRegion(parent, icon, true)
+        WSkin.BorderRegion(parent, icon)
     end
-    WSkin.RegisterWindowIcon(icon, border)
     return true
 end
 
@@ -1656,13 +1439,11 @@ function WSkin.ItemButton(btn, opts)
         local plate = btn:CreateTexture(nil, "BACKGROUND", nil, -7)
         plate:SetColorTexture(Theme.insetR, Theme.insetG, Theme.insetB, 1)
         plate:SetAllPoints(icon)
-        GetFFD(icon).iconBackground = plate
         local ht = btn.GetHighlightTexture and btn:GetHighlightTexture()
         if ht then
             ht:SetColorTexture(1, 1, 1, 0.08)
             ht:ClearAllPoints()
             ht:SetAllPoints(icon)
-            GetFFD(icon).iconHighlight = ht
         end
     end
     WSkin.SquareIcon(icon, btn, true)

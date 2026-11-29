@@ -338,6 +338,7 @@ skin uses custom tiles or rows for **Expand Merchant UI**, **Show As List**,
 grid search or sorting, and when the six-row grid needs more than Blizzard's
 ten native vendor slots. Register here to decorate those views and keep your
 usual `MerchantFrame_UpdateMerchantInfo` hook for Blizzard's own tiles.
+Forever's Gamepad interface style uses Blizzard's native grid and pager.
 
 - `id`: your addon's folder name. One registration per id.
 - `fn(itemButton, index, tile, icon, isBuyback)`: runs for every item EUI

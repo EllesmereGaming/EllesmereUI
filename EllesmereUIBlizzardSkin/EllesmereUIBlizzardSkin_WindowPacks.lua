@@ -5444,12 +5444,12 @@ local function SquareSheetRowHighlight(highlight)
     middle:SetAllPoints(highlight)
 end
 
-local function CreateSheetIconBorder(parent, icon, size)
+local function CreateSheetIconBorder(parent, icon)
     local border = CreateFrame("Frame", nil, parent)
-    if icon then border:SetAllPoints(icon) else border:SetSize(size, size) end
+    border:SetAllPoints(icon)
     WSkin.AddBorder(border, nil, nil, nil, nil, "OVERLAY", 7)
     local pp = EllesmereUI.PanelPP or EllesmereUI.PP
-    WSkin.RegisterWindowIconBorder(border, pp.GetBorders(border), nil, nil, true, true)
+    WSkin.RegisterWindowIconBorder(border, pp.GetBorders(border), nil, nil, true)
     return border
 end
 
@@ -5581,17 +5581,7 @@ local function SkinSheetListRow(child, onHover)
     RCWhiteTextsIn(child)
     local content = child.Content
     if content then
-        local icon = content.CurrencyIcon
-        if icon then
-            -- Currency counts use Blizzard's disabled color when the balance is zero.
-            WSkin.Font(content.Name)
-            WSkin.Font(content.Count)
-            WSkin.SetIconCrop(icon, 0.08)
-            local border = CreateSheetIconBorder(content, icon)
-            WSkin.RegisterWindowIcon(icon, border)
-        else
-            RCWhiteTextsIn(content)
-        end
+        RCWhiteTextsIn(content)
         local rb = content.ReputationBar
         if EllesmereUI.IS_FOREVER then
             SquareSheetRowHighlight(content.BackgroundHighlight)
@@ -5816,9 +5806,7 @@ local function SkinForeverPvPDetail(detail)
                     WSkin.SetIconCrop(icon, 0.08)
                     if not rowData.pvpRewardBorder then
                         row.IconSlot:SetAlpha(0)
-                        local border = CreateSheetIconBorder(row, icon)
-                        WSkin.RegisterWindowIcon(icon, border)
-                        rowData.pvpRewardBorder = border
+                        rowData.pvpRewardBorder = CreateSheetIconBorder(row, icon)
                     end
                     WSkin.Font(row.Label, accent.r, accent.g, accent.b)
                     row:SetHeight(math.max(row.IconSlot:GetHeight(), row.Label:GetStringHeight()))
@@ -5843,78 +5831,6 @@ local function SkinForeverPvPDetail(detail)
         EllesmereUI.RegAccent({ type = "callback", fn = PaintRows })
         PaintRows()
         detail:LayoutRows()
-    end
-end
-
-local function SkinForeverCurrencyDetail(detail)
-    if detail:IsForbidden() or detail:IsProtected() then return end
-    SkinForeverSheetDetail(detail)
-    if detail.DescriptionScrollBar then WSkin.ScrollBar(detail.DescriptionScrollBar) end
-    for _, checkbox in ipairs({ detail.InactiveCheckbox, detail.BackpackCheckbox }) do
-        if not checkbox:IsForbidden() and not checkbox:IsProtected() then
-            SkinGuildCheck(checkbox)
-            WSkin.Font(checkbox.Label, 1, 1, 1)
-        end
-    end
-
-    local d = GetFFD(detail)
-    local subtitle = detail.Subtitle
-    if subtitle and not d.paintCurrencyIcon then
-        local iconSize = 16 -- Blizzard's inline currency icon in the centered subtitle.
-        local border = CreateSheetIconBorder(detail, nil, iconSize)
-        d.paintCurrencyIcon = function()
-            local text = subtitle:IsShown() and subtitle:GetText() or ""
-            local file, dimensions, suffix = text:match("^|T(%d+):([^|]+)|t(.*)$")
-            if not file or file == "0" then
-                border:Hide()
-                return
-            end
-            if dimensions == "16:16:0:0" then
-                local icon = CreateTextureMarkup(file, 64, 64, iconSize, iconSize, 0.125, 0.875, 0.125, 0.875)
-                subtitle:SetText(icon .. suffix)
-            end
-            border:SetPoint("CENTER", subtitle, "CENTER", (iconSize - subtitle:GetStringWidth()) / 2, 0)
-            border:Show()
-        end
-        hooksecurefunc(detail, "SetPaneTitle", d.paintCurrencyIcon)
-    end
-    if d.paintCurrencyIcon then d.paintCurrencyIcon() end
-
-    if not d.currencyRowsHook then
-        d.currencyRowsHook = true
-        local function PaintRows(pane)
-            local accent = EllesmereUI.ELLESMERE_GREEN
-            local pools = pane.rowPools
-            for row in pools:EnumerateActiveByTemplate("CharacterFrameSidePaneRowTemplate") do
-                if not row:IsForbidden() and not row:IsProtected() then
-                    if row.Label:GetText() == CURRENCY_DETAIL_TOTAL_CAP_LABEL then
-                        WSkin.Font(row.Label, accent.r, accent.g, accent.b)
-                    else
-                        WSkin.Font(row.Label, 1, 1, 1)
-                    end
-                    WSkin.Font(row.Value, 1, 1, 1)
-                end
-            end
-            local resized
-            for row in pools:EnumerateActiveByTemplate("CharacterFrameSidePaneWrappedRowTemplate") do
-                if not row:IsForbidden() and not row:IsProtected() then
-                    local label = row.Label
-                    local text = label:GetText()
-                    if text and text ~= "" then
-                        WSkin.Font(label)
-                        local height = math.max(1, label:GetStringHeight())
-                        if height ~= row:GetHeight() then
-                            row:SetHeight(height)
-                            resized = true
-                        end
-                    end
-                end
-            end
-            if resized then pane.Content:Layout() end
-        end
-        hooksecurefunc(detail, "LayoutRows", PaintRows)
-        EllesmereUI.RegAccent({ type = "callback", fn = function() PaintRows(detail) end })
-        PaintRows(detail)
     end
 end
 
@@ -5975,14 +5891,12 @@ local function Skin_CharacterTabs()
         HookSheetListRows(statistics.ScrollBox, ns.ForeverSkinSheetList(statistics))
     end
 
-    if tok then
+    if tok and EllesmereUI.IS_FOREVER then
+        -- The surrounding character sheet supplies the chrome. Transfer rows and details stay native.
+        if tok.ScrollBar then WSkin.ScrollBar(tok.ScrollBar) end
+    elseif tok then
         if tok.filterDropdown then WSkin.Dropdown(tok.filterDropdown) end
-        if EllesmereUI.IS_FOREVER then
-            HookSheetListRows(tok.ScrollBox, ns.ForeverSkinSheetList(tok))
-            if tok.DetailFrame then SkinForeverCurrencyDetail(tok.DetailFrame) end
-        else
-            WSkin.ScrollBarsIn(tok)
-        end
+        WSkin.ScrollBarsIn(tok)
         -- NOTHING IN THE CURRENCY-TRANSFER PATH GETS SKINNED: not the entry
         -- buttons (tok.CurrencyTransferLogToggleButton, pop.CurrencyTransferToggleButton),
         -- not the CurrencyTransferMenu window. Any write taints the protected
@@ -7490,10 +7404,10 @@ local MICRO_INSET = 1
 local MICRO_GAP   = 2
 local MICRO_BG_A  = 0.45
 
-local function TrimMicroTex(tex, box, icon)
+local function TrimMicroTex(tex, box)
     if not tex or not tex.SetTexCoord then return end
     if tex.SetDrawLayer then tex:SetDrawLayer("ARTWORK") end
-    if MICRO_TRIM > 0 then WSkin.SetIconCrop(tex, MICRO_TRIM, icon) end
+    if MICRO_TRIM > 0 then WSkin.SetIconCrop(tex, MICRO_TRIM) end
     tex:ClearAllPoints()
     tex:SetPoint("TOPLEFT", box, "TOPLEFT", MICRO_INSET, -MICRO_INSET)
     tex:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -MICRO_INSET, MICRO_INSET)
@@ -7514,8 +7428,6 @@ local function SkinMicroButtonInner(btn)
             bg:SetPoint("TOPLEFT", box, "TOPLEFT", 0, 0)
             bg:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", 0, 0)
             WSkin.AddBorder(box)
-            GetFFD(box).bg = bg
-            GetFFD(box).windowIconCell = true
             WSkin.RegisterWindowBorder(box, (EllesmereUI.PanelPP or EllesmereUI.PP).GetBorders(box))
             d.box, d.bg = box, bg
             local hl = btn.GetHighlightTexture and btn:GetHighlightTexture()
@@ -7528,12 +7440,10 @@ local function SkinMicroButtonInner(btn)
             end
         end
         local normal = btn.GetNormalTexture and btn:GetNormalTexture()
-        local icon = normal or btn.Portrait
-        TrimMicroTex(normal, d.box, icon)
-        if btn.GetPushedTexture then TrimMicroTex(btn:GetPushedTexture(), d.box, icon) end
-        if btn.GetDisabledTexture then TrimMicroTex(btn:GetDisabledTexture(), d.box, icon) end
-        if btn.Portrait then TrimMicroTex(btn.Portrait, d.box, icon) end
-        WSkin.RegisterWindowIcon(icon, d.box, d.bg)
+        TrimMicroTex(normal, d.box)
+        if btn.GetPushedTexture then TrimMicroTex(btn:GetPushedTexture(), d.box) end
+        if btn.GetDisabledTexture then TrimMicroTex(btn:GetDisabledTexture(), d.box) end
+        if btn.Portrait then TrimMicroTex(btn.Portrait, d.box) end
 end
 
 -- Named wrapper so the hot UpdateMicroButtons path allocates no closure per call (13 buttons x every fire = real GC churn otherwise).
@@ -7910,7 +7820,7 @@ end
 local LIST_INSET, LIST_PAD, LIST_HEADER_HEIGHT = 12, 4, 22
 local LIST_ICON_INSET, LIST_ICON_PAD, LIST_NAME_GAP = 7, 6, 7
 local LIST_SEARCH_HEIGHT, LIST_SEARCH_GAP = 22, 4
-local LIST_DEFAULT_ROW_HEIGHT, LIST_MONEY_BASE_HEIGHT, LIST_FADE_HEIGHT = 24, 32, 12
+local LIST_DEFAULT_ROW_HEIGHT, LIST_MONEY_BASE_HEIGHT, LIST_FADE_HEIGHT = 32, 32, 12
 
 local function MerchantListBaseFontSize()
     local bagsDB = EllesmereUI._bagsDB
@@ -7931,9 +7841,10 @@ local function LayoutMerchantScrollList(sf, parent)
     if filterBottom and top then top = math.min(top, filterBottom) end
     local parentTop = parent:GetTop()
     local topInset = parentTop and top and parentTop - top or 25
-    if sf.topInset == topInset then return end
-    sf.topInset = topInset
-    local controlsHeight = LIST_HEADER_HEIGHT + LIST_SEARCH_HEIGHT + LIST_SEARCH_GAP
+    local controlsHeight = LIST_HEADER_HEIGHT
+    if not sf.searchBox or sf.searchBox:IsShown() then controlsHeight = controlsHeight + LIST_SEARCH_HEIGHT + LIST_SEARCH_GAP end
+    if sf.topInset == topInset and sf.controlsHeight == controlsHeight then return end
+    sf.topInset, sf.controlsHeight = topInset, controlsHeight
     sf:SetPoint("TOPLEFT", parent, "TOPLEFT", LIST_INSET - LIST_PAD, -topInset - LIST_INSET + LIST_PAD - controlsHeight)
 end
 
@@ -8273,7 +8184,7 @@ local function PaintMerchantItemQuality(row, icon, quality, restricted)
         tint = { r = r, g = g, b = b }
         d.merchantItemTint = tint
         local pp = EllesmereUI.PanelPP or EllesmereUI.PP
-        WSkin.RegisterWindowIconBorder(border, pp.GetBorders(border), tint, nil, nil, true)
+        WSkin.RegisterWindowIconBorder(border, pp.GetBorders(border), tint, nil, true)
     elseif tint.r ~= r or tint.g ~= g or tint.b ~= b then
         tint.r, tint.g, tint.b = r, g, b
         WSkin.SetWindowBorderTint(border, tint)
@@ -8885,8 +8796,7 @@ local function SkinMerchantIconButton(btn, itemIcon)
     if not btn or btn:IsForbidden() then return end
     local d = GetFFD(btn)
     local icon = btn.Icon or btn.icon or select(1, btn:GetRegions())
-    local firstPaint = not d.bg
-    if firstPaint then
+    if not d.bg then
         local fill = btn:CreateTexture(nil, "BACKGROUND", nil, -8)
         fill:SetColorTexture(Theme.bgR, Theme.bgG, Theme.bgB, Theme.bgA)
         fill:SetAllPoints(btn)
@@ -8907,16 +8817,13 @@ local function SkinMerchantIconButton(btn, itemIcon)
                     icon:SetTexCoord(left + dx, right - dx, top + dy, bottom - dy)
                 end
                 WSkin.AddBorder(btn, nil, nil, nil, nil, "OVERLAY", 7)
-                WSkin.RegisterWindowIconBorder(btn, (EllesmereUI.PanelPP or EllesmereUI.PP).GetBorders(btn), nil, nil, true)
+                WSkin.RegisterWindowIconBorder(btn, (EllesmereUI.PanelPP or EllesmereUI.PP).GetBorders(btn))
             end
         end
     end
-    if icon and icon.ClearAllPoints and EllesmereUI.IS_FOREVER and (firstPaint or itemIcon) then
-        if itemIcon then
-            WSkin.RemoveStockItemMask(btn, icon)
-            WSkin.SetIconCrop(icon, 0.09)
-        end
-        WSkin.RegisterWindowIcon(icon, btn, d.bg, d.hover, nil, nil, nil, false)
+    if itemIcon and icon and icon.ClearAllPoints and EllesmereUI.IS_FOREVER then
+        WSkin.RemoveStockItemMask(btn, icon)
+        WSkin.SetIconCrop(icon, 0.09)
     end
     for _, g in ipairs({ "GetNormalTexture", "GetPushedTexture",
                          "GetDisabledTexture", "GetHighlightTexture" }) do
@@ -9159,19 +9066,21 @@ local EX_NATIVE_PER_PAGE = EX_NATIVE_COLS * EX_NATIVE_ROWS
 local EX_TILES = EX_NATIVE_COLS * EX_BUYBACK_ROWS
 local EX_MAX_COLS, EX_MAX_ROWS = 6, 10
 local EX_PREFIX = "EUI_MerchantPage"
-local ex = { page = 1, tiles = {}, buttons = {}, entries = {}, matches = {}, perPage = 0 }
+local ex = { page = 1, tiles = {}, buttons = {}, entries = {}, matches = {}, perPage = 0,
+    pendingItems = {}, loadedItems = {} }
 
 local function ExGrid()
     local db = EllesmereUIDB
     local cols = math.floor(tonumber(db and db.merchantCols) or EX_NATIVE_COLS)
     local rows = math.floor(tonumber(db and db.merchantRows) or GRID_DEFAULT_ROWS)
     return math.min(EX_MAX_COLS, math.max(EX_NATIVE_COLS, cols)),
-           math.min(EX_MAX_ROWS, math.max(GRID_DEFAULT_ROWS, rows))
+           math.min(EX_MAX_ROWS, math.max(EX_NATIVE_ROWS, rows))
 end
 
 local function ExpandOn()
     local db = EllesmereUIDB
     return db and db.merchantExpand == true and not db.merchantShowAsList and db.reskinMerchant ~= false
+        and not EllesmereUI.PadGamepadUI()
 end
 
 local function ExpandActive()
@@ -9196,11 +9105,9 @@ local function EX_GetTile(i)
     return tile
 end
 
-local function ReadMerchantGridEntry(index, isBuyback, search, hidingOwned)
+local function ReadMerchantGridEntry(index, isBuyback)
     local name, texture, price, quantity, stock, purchasable, usable, extended, bound, quest =
         ReadMerchantItem(index, isBuyback)
-    if not name or (search and not strlower(name):find(search, 1, true)) then return end
-    if hidingOwned and owned.isKnown(index) then return end
     local entry = ex.entries[index]
     if not entry then
         entry = { listIndex = index }
@@ -9214,16 +9121,15 @@ local function ReadMerchantGridEntry(index, isBuyback, search, hidingOwned)
         link = GetMerchantItemLink(index)
         itemID = GetMerchantItemID(index)
     end
+    entry.itemID = itemID
     entry.listName, entry.texture, entry.price, entry.quantity, entry.stock = name, texture, price, quantity, stock
     entry.link, entry.extended, entry.bound, entry.quest = link, extended, bound, quest
-    entry.listPrice = (not extended or price > 0) and price or nil
+    entry.listPrice = price and (not extended or price > 0) and price or nil
     entry.listQuality = link and select(3, C_Item.GetItemInfo(link))
     entry.listRestricted, entry.dimmed, entry.known = MerchantItemRestrictions(itemID, isBuyback, usable, purchasable, stock)
-    if link and entry.listQuality == nil then ex.pendingQuality = true end
-    return entry
+    if itemID and (not name or not link or entry.listQuality == nil) then ex.pendingItems[itemID] = true end
+    if name then return entry end
 end
-
-local EX_Update
 
 -- Close the merchant's split before moving or hiding its item button.
 local function EX_ReleaseSplit(view)
@@ -9239,14 +9145,13 @@ local function EX_ReleaseSplit(view)
 end
 
 local function EX_Flip(dir)
-    if not ex.matchesReady then EX_Update() end
-    if not ex.matchesReady then return end
+    if not ex.matchesReady or EllesmereUI.PadGamepadUI() then return end
     local want = math.min(math.max(ex.page + dir, 1), EX_NumPages())
     if want == ex.page then return end
     if not EX_ReleaseSplit() then return end
     ex.page = want
     PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-    ex.paintPage()
+    ex.updateSoon()
 end
 
 local function EX_MakePageButton(f, kind, glyph)
@@ -9354,13 +9259,13 @@ local function UpdateNativeMerchantGrid(view, isBuyback, cols, rows, count)
     end
 end
 
-local function EX_FillMatches(isBuyback, count, mode, search, expanded)
+local function EX_FillMatches(count, mode, search, hidingOwned)
     local matches = ex.matches
     wipe(matches)
-    local hidingOwned = expanded and owned.on and EllesmereUIDB.merchantHideKnown
     for index = 1, count do
-        local entry = ReadMerchantGridEntry(index, isBuyback, search, hidingOwned)
-        if entry then
+        local entry = ex.entries[index]
+        if entry.listName and (not search or strlower(entry.listName):find(search, 1, true))
+            and not (hidingOwned and owned.isKnown(index)) then
             matches[#matches + 1] = entry
         end
     end
@@ -9384,12 +9289,13 @@ function ex.refreshOverlays()
     if EllesmereUI._Merchant_BulkBuyRepaint then EllesmereUI._Merchant_BulkBuyRepaint() end
 end
 
-function ex.paintPage()
+function ex.paintPage(refreshItems)
     local view, page, perPage = ex.view, ex.page, ex.perPage
     local pages = EX_NumPages()
     local base = (page - 1) * perPage
     for slot = 1, perPage do
         local entry = ex.matches[base + slot]
+        if entry and refreshItems then entry = ReadMerchantGridEntry(entry.listIndex, ex.buyback) end
         if entry then
             local tile = EX_GetTile(slot)
             GetFFD(tile).gridSlot = slot
@@ -9403,7 +9309,7 @@ function ex.paintPage()
     ex.refreshOverlays()
 end
 
-EX_Update = function()
+local function EX_Update()
     local f = _G.MerchantFrame
     local d = f and FFD[f]
     local view = d and d.merchantGrid
@@ -9411,17 +9317,36 @@ EX_Update = function()
 
     local isBuyback = f.selectedTab == 2
     local count = isBuyback and GetNumBuybackItems() or GetMerchantNumItems()
-    local mode = MerchantListSortMode()
-    local search = view.searchQuery
+    local gamepad = EllesmereUI.PadGamepadUI()
+    local mode = gamepad and "default" or MerchantListSortMode()
+    local search = not gamepad and view.searchQuery or nil
     if search == "" then search = nil end
     local expanded = ExpandActive()
-    local custom = expanded or search ~= nil or mode ~= "default" or (not isBuyback and count > EX_NATIVE_PER_PAGE)
+    local custom = not gamepad and (expanded or search ~= nil or mode ~= "default" or (not isBuyback and count > EX_NATIVE_PER_PAGE))
+    view.searchBox:SetShown(not gamepad)
+    view.sortButton:SetShown(not gamepad)
     local cols, rows = EX_NATIVE_COLS, isBuyback and EX_BUYBACK_ROWS or GRID_DEFAULT_ROWS
+    if gamepad and not isBuyback then rows = EX_NATIVE_ROWS end
     if expanded then cols, rows = ExGrid() end
     local perPage = cols * rows
-
-    ex.pendingQuality, ex.matchesReady = false, false
-    if custom then EX_FillMatches(isBuyback, count, mode, search, expanded) end
+    local filter = not isBuyback and GetMerchantFilter and GetMerchantFilter()
+    local hidingOwned = expanded and owned.on and EllesmereUIDB.merchantHideKnown
+    local reload = custom and (ex.count ~= count or ex.buyback ~= isBuyback or ex.filter ~= filter)
+    if reload then
+        wipe(ex.pendingItems)
+        for index = 1, count do ReadMerchantGridEntry(index, isBuyback) end
+    elseif custom and next(ex.loadedItems) then
+        for index = 1, count do
+            if ex.loadedItems[ex.entries[index].itemID] then ReadMerchantGridEntry(index, isBuyback) end
+        end
+    end
+    if custom and (reload or next(ex.loadedItems) or not ex.matchesReady or mode ~= ex.mode
+        or search ~= ex.search or hidingOwned ~= ex.hidingOwned) then
+        EX_FillMatches(count, mode, search, hidingOwned)
+    end
+    wipe(ex.loadedItems)
+    ex.count = custom and count or nil
+    ex.mode, ex.search, ex.filter, ex.hidingOwned = mode, search, filter, hidingOwned
     local pages = custom and math.max(1, math.ceil(#ex.matches / perPage)) or 1
     local page = ex.buyback ~= isBuyback and 1 or math.min(ex.page, pages)
     if EX_WouldMoveSplit(custom, isBuyback, page, perPage) and not EX_ReleaseSplit() then return end
@@ -9447,22 +9372,22 @@ EX_Update = function()
         ex.active = true
         for _, control in ipairs(ex.pager) do control:Hide() end
         ex.cols, ex.rows, ex.matchesReady = cols, rows, true
-        ex.paintPage()
+        ex.paintPage(not reload)
     else
+        ex.matchesReady = false
+        wipe(ex.pendingItems)
         EX_Deactivate(f)
         UpdateNativeMerchantGrid(view, isBuyback, cols, rows, count)
         ex.refreshOverlays()
     end
-    if ex.pendingQuality then view:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    if ex.footerQuality then
+        ex.footerQuality = nil
+        RefreshMerchantBuybackQuality(d.merchantListFooter)
+    end
+    if next(ex.pendingItems) then view:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     else view:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end
 end
-do
-    local repaint = WSkin.Debounce(EX_Update)
-    function ex.updateSoon()
-        ex.matchesReady = false
-        repaint()
-    end
-end
+ex.updateSoon = WSkin.Debounce(EX_Update)
 
 local function EnsureExpand(view)
     if ex.hooked then return end
@@ -9485,26 +9410,47 @@ local function EnsureExpand(view)
     SkinMerchantPageButton(_G.MerchantPrevPageButton, "<")
     SkinMerchantPageButton(_G.MerchantNextPageButton, ">", 2)
 
-    view:SetScript("OnEvent", ex.updateSoon)
+    view:SetScript("OnEvent", function(_, event, itemID, success)
+        if event == "GET_ITEM_INFO_RECEIVED" then
+            if not ex.pendingItems[itemID] then return end
+            ex.pendingItems[itemID] = nil
+            if success then ex.loadedItems[itemID] = true end
+        else
+            ex.count, ex.matchesReady = nil, false
+        end
+        ex.updateSoon()
+    end)
+    local function OpenGrid()
+        ex.page, ex.count, ex.matchesReady = 1, nil, false
+        view:RegisterEvent("MERCHANT_UPDATE")
+        if C_EventUtils and C_EventUtils.IsEventValid("MERCHANT_FILTER_ITEM_UPDATE") then
+            view:RegisterEvent("MERCHANT_FILTER_ITEM_UPDATE")
+        end
+        if EllesmereUI.IS_FOREVER then EllesmereUI.WatchPad(view, ex.updateSoon) end
+        ex.updateSoon()
+    end
+    view:SetScript("OnShow", OpenGrid)
+    view:SetScript("OnHide", function(self)
+        self:UnregisterAllEvents()
+        if EllesmereUI.IS_FOREVER then EllesmereUI.UnwatchPad(self) end
+    end)
     view:SetScript("OnSizeChanged", ex.updateSoon)
-    view:SetScript("OnHide", function(self) self:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end)
-    -- Restore Blizzard's tile and price anchors before the native page can render.
+    if view:IsVisible() then OpenGrid() end
     ex.nativePaintHooks = {}
     for tab, update in ipairs({ "MerchantFrame_UpdateMerchantInfo", "MerchantFrame_UpdateBuybackInfo" }) do
         if type(_G[update]) == "function" then
             ex.nativePaintHooks[tab] = true
-            hooksecurefunc(update, EX_Update)
+            hooksecurefunc(update, ex.updateSoon)
         end
     end
     if type(_G.MerchantFrame_UpdateItemQualityBorders) == "function" then
-        hooksecurefunc("MerchantFrame_UpdateItemQualityBorders", WSkin.Debounce(function()
+        hooksecurefunc("MerchantFrame_UpdateItemQualityBorders", function()
             if not f:IsVisible() then return end
-            RefreshMerchantBuybackQuality(FFD[f].merchantListFooter)
-            EX_Update()
-        end))
+            ex.footerQuality = true
+            ex.updateSoon()
+        end)
     end
     if StackSplitFrame then StackSplitFrame:HookScript("OnHide", ex.updateSoon) end
-    f:HookScript("OnShow", function() ex.page, ex.matchesReady = 1, false end)
     f:HookScript("OnMouseWheel", function(_, delta)
         if ex.active then EX_Flip(delta > 0 and -1 or 1) end
     end)
@@ -9514,7 +9460,7 @@ end
 EllesmereUI._Merchant_RefreshExpand = function()
     local f = _G.MerchantFrame
     if not f or not f:IsShown() then return end   -- the next show picks it up
-    EX_Update()
+    ex.updateSoon()
 end
 
 -------------------------------------------------------------------------------
@@ -9729,7 +9675,7 @@ local function OwnedRedraw()
     if d and d.merchantList then
         UpdateCustomMerchantList(d.merchantList, d.merchantListChild)
     elseif d and d.merchantGrid then
-        EX_Update()
+        ex.updateSoon()
     else
         MarkOwnedNative()
     end
@@ -9790,7 +9736,7 @@ ownedEvents:SetScript("OnEvent", function(self, event, itemID, success)
         pendingOwnedItems = nil
         return
     end
-    ex.matchesReady = false
+    if ex.hidingOwned then ex.matchesReady = false end
     ownedRedrawSoon()
 end)
 
@@ -9986,12 +9932,11 @@ local function BuildMerchantTabs(frame)
 end
 
 local function WireMerchantControls(frame, view, repaint)
-    local refreshSoon = WSkin.Debounce(function()
-        if frame:IsVisible() then repaint() end
-    end)
-    local function refresh()
-        if view == ex.view then ex.matchesReady = false end
-        refreshSoon()
+    local refresh = repaint
+    if view.rows then
+        refresh = WSkin.Debounce(function()
+            if frame:IsVisible() then repaint() end
+        end)
     end
     PaintMerchantListSort(view.sortButton, MerchantListSortMode())
     EllesmereUI.RegAccent({ type = "callback", fn = function()
@@ -10033,7 +9978,7 @@ local function Skin_Merchant()
         if EllesmereUI.IS_FOREVER then
             local topBar = d.topBar
             local paintHeader = ns.ForeverBuildDividers(f, topBar, nil, nil, nil, true)
-            WSkin.SetWindowBorderDetails(f, nil, nil, function(...)
+            WSkin.SetWindowBorderDetails(f, nil, function(...)
                 paintHeader(...)
                 if paintTabs then paintTabs(...) end
             end, true)
@@ -10090,13 +10035,13 @@ local function Skin_Merchant()
             local view = CreateMerchantGridViewport(f, d.merchantListFooter)
             d.merchantGrid = view
             view.resetScroll = function() ex.page = 1 end
-            WireMerchantControls(f, view, EX_Update)
+            WireMerchantControls(f, view, ex.updateSoon)
             EnsureExpand(view)
         end
     end
 
     for _, name in ipairs(LIST_FOOTER_ACTIONS) do SkinMerchantIconButton(_G[name]) end
-    if d.merchantGrid then EX_Update() end
+    if d.merchantGrid then ex.updateSoon() end
 
     if not _merchantHooked then
         _merchantHooked = true
@@ -13153,6 +13098,11 @@ local function UsesLegacyLootBorder(db)
         or db.lootWindowBorderQualityColor or db.lootIconBorder ~= nil)
 end
 
+function ns.ForeverLootHasBorder()
+    local db = EllesmereUIDB
+    return db.blizzWinBorderTexture or (UsesLegacyLootBorder(db) and db.lootWindowBorderTexture)
+end
+
 function ns.AdoptForeverLootBorder()
     if forever and UsesLegacyLootBorder(EllesmereUIDB) then
         EllesmereUIDB.foreverLootGlobalBorder = true
@@ -13160,9 +13110,9 @@ function ns.AdoptForeverLootBorder()
     end
 end
 
-function ns.ForeverLootQualityBorder()
+function ns.LootQualityBorderEnabled()
     local db = EllesmereUIDB
-    if db.foreverLootQualityBorder ~= nil then return db.foreverLootQualityBorder end
+    if forever and db.foreverLootQualityBorder ~= nil then return db.foreverLootQualityBorder end
     return db.lootWindowBorderColorMode == "quality"
 end
 
@@ -13193,7 +13143,7 @@ end
 local function LootWindowColor()
     local db = EllesmereUIDB
     if not db or not (db.blizzWinBorderTexture or db.lootWindowBorderTexture) then return end
-    if db.lootWindowBorderColorMode == "quality" then return LootQualityColor(nil) end
+    if ns.LootQualityBorderEnabled() then return LootQualityColor(nil) end
     return ns.ConfiguredBorderColor(db, db.blizzWinBorderTexture and "blizzWin" or "lootWindow")
 end
 
@@ -13236,7 +13186,7 @@ ApplyLootBorder = function(f)
             EllesmereUI._hideBlizzardConfiguredBorder(f)
             d.lootBorderOn = nil
         end
-        local quality = db.blizzWinBorderTexture and ns.ForeverLootQualityBorder()
+        local quality = db.blizzWinBorderTexture and ns.LootQualityBorderEnabled()
         local override
         if quality then
             lootPaintedBest = BestLootQuality()
@@ -13253,7 +13203,7 @@ ApplyLootBorder = function(f)
         WSkin.SetWindowBorderTint(d.atlasBorderFrame, nil)
     end
     if db and (db.blizzWinBorderTexture or db.lootWindowBorderTexture) then
-        local quality = db.lootWindowBorderColorMode == "quality"
+        local quality = ns.LootQualityBorderEnabled()
         local override
         if quality then
             lootPaintedBest = BestLootQuality()
@@ -13316,7 +13266,6 @@ local function PaintForeverLootIcon(row, item, icon, pp, data)
             end)
         end
     end
-    WSkin.RegisterWindowIcon(icon, host)
 end
 
 local function Skin_Loot()
@@ -13330,7 +13279,7 @@ local function Skin_Loot()
         local d = GetFFD(f)
         if not d.lootHeader then
             d.lootHeader = ns.ForeverBuildDividers(f, d.topBar, nil, nil, nil, true)
-            WSkin.SetWindowBorderDetails(f, nil, nil, d.lootHeader, true)
+            WSkin.SetWindowBorderDetails(f, nil, d.lootHeader, true)
             local close = f.CloseButton or (f.TitleContainer and f.TitleContainer.CloseButton)
                 or f.ClosePanelButton or _G.LootFrameCloseButton
             local cross = close and GetFFD(close).x
@@ -13451,8 +13400,6 @@ local function Skin_Loot()
                 else
                     PPb.SetBorderColor(idd.qBorder, qr, qg, qb, 1)
                 end
-                local solid = not db or not db.lootIconBorder or (db.lootIconBorderTexture or "solid") == "solid"
-                WSkin.RegisterWindowIcon(icon, solid and idd.qBorder or false)
             end
         end
         for _, host in ipairs({ row, item }) do
@@ -15861,7 +15808,7 @@ function ns.SkinMerchantPurchaseHeader(frame, topBar, title)
     title:SetJustifyH("CENTER")
     if EllesmereUI.IS_FOREVER then
         local paint, divider = ns.ForeverBuildDividers(frame, topBar, nil, nil, nil, true)
-        WSkin.SetWindowBorderDetails(frame, nil, nil, paint, true)
+        WSkin.SetWindowBorderDetails(frame, nil, paint, true)
         return divider
     end
 end

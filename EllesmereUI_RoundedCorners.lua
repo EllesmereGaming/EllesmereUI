@@ -76,8 +76,6 @@ local MEDIA = "Interface\\AddOns\\EllesmereUI\\media\\rounded\\"
 local GLOW_EDGE = "Interface\\AddOns\\EllesmereUI\\media\\borders\\glow-border"
 local MAX_RADIUS = 16 -- rounded-1.tga .. rounded-16.tga
 local ALL_CORNERS = 15
-local LEFT_CORNERS = 1 + 4
-local RIGHT_CORNERS = 2 + 8
 -- Glow corner art (the generator's constants match these): glow-corner-1..NA
 -- for a radius of at least half the glow width E, by f = band width / radius
 -- in even log steps from FMIN to 2; glow-tight-1..NB below that, by
@@ -201,17 +199,6 @@ local function RemoveMask(tex, m)
     pcall(tex.RemoveMaskTexture, tex, m)
 end
 
--- A body texture can reject crop changes while its rounding mask is attached.
-function EllesmereUI.SetRoundedBodyTexCoord(tex, left, right, top, bottom)
-    local count = tex:GetNumMaskTextures()
-    local mask = count == 1 and tex:GetMaskTexture(1)
-    if count > 0 and not ownTex[mask] then return end
-    if mask then tex:RemoveMaskTexture(mask) end
-    local ok = pcall(tex.SetTexCoord, tex, left, right, top, bottom)
-    if mask then tex:AddMaskTexture(mask) end
-    return ok
-end
-
 local function SetRounded(obj, radius, corners, wrap)
     obj:SetTexture(ROUNDED[radius * 16 + corners], wrap, wrap)
     obj:SetTextureSliceMargins(radius, radius, radius, radius)
@@ -303,7 +290,6 @@ local function MaskBody(st, roots, singles, radius, cont, skip)
     local m = st.mask
     if not m then
         m = st.owner:CreateMaskTexture()
-        ownTex[m] = true
         st.mask = m
         st.kRadius = nil
     end
@@ -340,10 +326,10 @@ local function StripInterior(mask, cont)
     mask:SetPoint("BOTTOMRIGHT", cont._right, "BOTTOMLEFT", 0, 0)
 end
 
-local function Inset(mask, rect, edge, left, right)
+local function Inset(mask, rect, edge)
     mask:ClearAllPoints()
-    mask:SetPoint("TOPLEFT", rect, "TOPLEFT", left or edge, -edge)
-    mask:SetPoint("BOTTOMRIGHT", rect, "BOTTOMRIGHT", right or -edge, edge)
+    mask:SetPoint("TOPLEFT", rect, "TOPLEFT", edge, -edge)
+    mask:SetPoint("BOTTOMRIGHT", rect, "BOTTOMRIGHT", -edge, edge)
 end
 
 local function SolidOff(st)
@@ -519,48 +505,40 @@ local function ClearAuraCorners(st, owner, icon, cd)
 end
 
 -- AuraKit calls this on a style pass, with public layout dimensions. Touch
--- only the icon, swipe and PP ring. Pass false for a borderless icon to fit
--- the same full-texture mask directly to its artwork.
-function EllesmereUI.RoundAuraCorners(owner, d, icon, cd, border, radius, w, h, corners)
+-- only the icon, swipe and PP ring. The button can own other engine regions.
+function EllesmereUI.RoundAuraCorners(owner, d, icon, cd, border, radius, w, h)
     local st = d.auraRound
-    local cont = radius and radius > 0 and border and EllesmereUI.PP.GetBorders(border)
-    local artworkOnly = border == false and icon and radius and radius > 0
-    local rect = border or icon
+    local cont = radius and radius > 0 and EllesmereUI.PP.GetBorders(border)
     -- The caller selects an active solid border from public style settings.
     -- Even its owned child frames can return secret visibility on a pooled aura.
     local edge = cont and cont._snapEdge
-    if artworkOnly then
-        edge = 0
-    elseif not edge or edge <= 0 then
+    if not edge or edge <= 0 then
         if st and st.on then ClearAuraCorners(st, owner, icon, cd) end
         return
     end
     local cap = max(0, (min(w, h) - 1) / 2)
-    if cont and cont._scaleDecoupled then
+    if cont._scaleDecoupled then
         local scale = border:GetEffectiveScale()
         if scale > 0 then edge = edge * cont:GetEffectiveScale() / scale end
     end
     edge = min(edge, cap)
     radius = min(MAX_RADIUS, max(1, floor(radius + 0.5)), max(1, floor(cap)))
-    corners = corners or ALL_CORNERS
     if not st then
-        st = { rect = rect, corners = corners, aura = true }
+        st = { rect = border, corners = ALL_CORNERS, aura = true }
         if icon then
             st.mask = owner:CreateMaskTexture()
             st.mask:SetBlockingLoadsRequested(true)
         end
         d.auraRound = st
     end
-    if st.on and st.rect ~= rect then ClearAuraCorners(st, owner, icon, cd) end
-    local color = cont and cont._bdColor
-    if st.on and st.radius == radius and st.edge == edge and st.w == w and st.h == h
-        and st.cont == cont and st.corners == corners then
+    local color = cont._bdColor
+    if st.on and st.radius == radius and st.edge == edge and st.w == w and st.h == h and st.cont == cont then
         if color and (st.r ~= color[1] or st.g ~= color[2] or st.b ~= color[3] or st.a ~= color[4]) then
             st.solid.fill:SetVertexColor(unpack(color))
         end
     else
         local inner = max(1, floor(radius - edge + 0.5))
-        st.rect, st.auraInset = rect, edge
+        st.rect, st.auraInset = border, edge
         if icon then
             if st.on then icon:RemoveMaskTexture(st.mask) end
             if st.cover then st.cover:RemoveMaskTexture(st.mask) end
@@ -575,15 +553,8 @@ function EllesmereUI.RoundAuraCorners(owner, d, icon, cd, border, radius, w, h, 
             if shape > 1 and (shape - 1) * min(bodyW, bodyH) / 32 >= radius - 3 * edge then
                 shape = shape - 1
             end
-            local left, right
-            if corners == RIGHT_CORNERS or corners == LEFT_CORNERS then
-                -- Stretch the square side past the artwork's edge.
-                shape = max(1, shape - 1)
-                local extension = bodyW * shape / (32 - shape)
-                if corners == RIGHT_CORNERS then left = edge - extension else right = extension - edge end
-            end
             EllesmereUI.SetAuraIconMask(st.mask, shape)
-            Inset(st.mask, rect, edge, left, right)
+            Inset(st.mask, border, edge)
             if not AddMask(icon, st.mask) then
                 if st.on then ClearAuraCorners(st, owner, icon, cd) end
                 return
@@ -597,10 +568,10 @@ function EllesmereUI.RoundAuraCorners(owner, d, icon, cd, border, radius, w, h, 
             st.swipeEnd = { x = right, y = bottom }
             if cd then EllesmereUI.ApplyRoundedIconSwipe(cd, st) end
         end
-        st.on, st.corners = true, corners
-        if cont then SolidOn(st, cont, radius, inner) else SolidOff(st) end
+        st.on = true
+        SolidOn(st, cont, radius, inner)
         if not st.poolCleanup and POOL.Gen and POOL.Gen(owner) then
-            st.poolCleanup = POOL.Attach(owner, cont and st.solid.fill or st.mask, nil, function()
+            st.poolCleanup = POOL.Attach(owner, st.solid.fill, nil, function()
                 if st.on then ClearAuraCorners(st, owner, icon, cd) end
             end)
         end

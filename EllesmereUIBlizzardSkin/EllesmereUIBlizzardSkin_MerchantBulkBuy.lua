@@ -36,10 +36,7 @@ local limits = {}      -- MaxBundles' breakdown, read by the button tooltips
 local TIP_OPTS = { justify = "LEFT" }
 
 local function Enabled()
-    local db = EllesmereUIDB
-    if not db then return false end
-    if db.merchantBulkBuy ~= nil then return db.merchantBulkBuy == true end
-    return db.reskinMerchant ~= false
+    return EllesmereUIDB and EllesmereUIDB.merchantBulkBuy == true
 end
 
 -- Free room for the item in the bags it may go into: empty slots in bags of

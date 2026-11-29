@@ -2946,18 +2946,6 @@ EllesmereUI.RegisterMigration({
 })
 
 EllesmereUI.RegisterMigration({
-    id          = "merchant_list_keep_row_height_v1",
-    scope       = "global",
-    description = "Preserve the previous 32px default for existing merchant lists that have no saved height.",
-    body        = function(ctx)
-        local db = ctx.db
-        if db.merchantShowAsList and db.merchantListRowHeight == nil then
-            db.merchantListRowHeight = 32
-        end
-    end,
-})
-
-EllesmereUI.RegisterMigration({
     id          = "blizzskin_widget_bars_seed_v1",
     scope       = "global",
     description = "Seed the new Reskin Widget Bars toggle from existing chrome preferences: on only when Reskin Tooltips AND Reskin Popups and Menus are both on, so accounts that turned those off do not get newly skinned HUD bars.",
