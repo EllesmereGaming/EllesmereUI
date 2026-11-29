@@ -59,6 +59,7 @@ local WINDOW_ENABLE_KEYS = {
     craftorders     = "reskinCraftOrders",
     trainer         = "reskinTrainer",
     gossip          = "reskinGossip",
+    itemtext        = "reskinItemText",
     quest           = "reskinQuest",
     inspectrecipe   = "reskinInspectRecipe",
     delves          = "reskinDelves",
@@ -124,6 +125,7 @@ do
         { marker = "queueChoiceTradeStyleSeeded",
           keys = { "queuestatus", "delvepicker", "playerchoice", "trade" } },
         { marker = "bnetToastStyleSeeded", keys = { "bnettoast" } },
+        { marker = "itemTextStyleSeeded", keys = { "itemtext" } },
     }
     -- Retail only: this shipment is when the Friends List card started
     -- skinning retail's friends window. WoW Forever's card has driven its own
