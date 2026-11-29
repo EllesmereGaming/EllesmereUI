@@ -3047,7 +3047,9 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                   if s > 0 then return base .. " (" .. s .. "s)" end
                                   return base
                               end,
-                              tooltip = "With Show When Missing, also show the buff for its last seconds. Buffs whose timers are hidden from addons in instances stay hidden there.",
+                              tooltip = EllesmereUI.IS_FOREVER
+                                  and "With Show When Missing, also show the buff for its last seconds. Buff timers are hidden from addons in combat, so a buff that reaches its last seconds in combat shows once combat ends."
+                                  or "With Show When Missing, also show the buff for its last seconds. Buffs whose timers are hidden from addons in instances stay hidden there.",
                               toggleGet = function() return (tonumber(ss.missingShowBelow) or 0) > 0 end,
                               applyKeys = { "missingShowBelow" },
                               applyWrite = function(t, v)
