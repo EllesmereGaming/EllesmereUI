@@ -1126,7 +1126,8 @@ local intellectConsumables = {
     label = "Intellect", dismissKey = "forever:intellect", iconSpell = 1459,
     setting = "intellectConsumableByClass", family = "ai",
     items = {
-        { 9179, 25, 11396 }, { 250328, 25, 1250918 }, { 13447, 18, 17535 }, { 10308, 16, 12176 },
+        { 9179, 25, 11396 }, { 250328, 25, 1250918 }, { 250337, 25, 1250940 }, { 13447, 18, 17535 },
+        { 10308, 16, 12176 },
         { 4419, 12, 8098 }, { 250354, 10, 1250989 }, { 2290, 8, 8097 }, { 250353, 6, 1250988 },
         { 955, 4, 8096 }, { 3383, 3, 3166 },
     },
@@ -1213,6 +1214,26 @@ local elixirConsumables = {
         label = "Attack Power", dismissKey = "forever:attackPower", iconSpell = 17038,
         setting = "attackPowerConsumableByClass",
         items = { { 246948, 35, 17038 }, { 12820, 35, 17038 } },
+    },
+    {
+        label = "Shadow Power", dismissKey = "forever:shadowPower", iconSpell = 11474,
+        setting = "shadowPowerConsumableByClass", items = { { 9264, 40, 11474 } },
+    },
+    {
+        label = "Fire Power", dismissKey = "forever:firePower", iconSpell = 7844,
+        setting = "firePowerConsumableByClass", items = { { 6373, 10, 7844 } },
+    },
+    {
+        label = "Frost Power", dismissKey = "forever:frostPower", iconSpell = 21920,
+        setting = "frostPowerConsumableByClass", items = { { 17708, 15, 21920 } },
+    },
+    {
+        label = "Nature Power", dismissKey = "forever:naturePower", iconSpell = 1250972,
+        setting = "naturePowerConsumableByClass", items = { { 250343, 40, 1250972 } },
+    },
+    {
+        label = "Holy Power", dismissKey = "forever:holyPower", iconSpell = 1310077,
+        setting = "holyPowerConsumableByClass", items = { { 21546, 40, 1310077 } },
     },
 }
 local statReminderGroups = {
