@@ -27,9 +27,6 @@ If you change `.tools/guardrails.py`, run its tests as well: `python3 .tools/tes
 | Do not compare, index, or do arithmetic on secret values (12.x combat aura and unit data). Pass them straight to the widget API that accepts them. | Judgment only. No reliable mechanical check. |
 | For frames positioned by a StatusBar fill, show the bar and set its value before reanchoring those frames to the fill. Reanchor after each value change; do not hide the clipping frame on every active refresh. | Judgment only. No reliable mechanical check. |
 | Do not write to protected Blizzard frames or call protected functions from insecure code, and do not do it in combat. Hook with `hooksecurefunc` and keep the work cosmetic. | Judgment only. No reliable mechanical check. |
-| Merchant Bulk Buy requires an explicit opt-in. Keep new defaults separate from valid saved values in both options and rendering. Resolve legacy styles and borders where they are used. Changing a tint or layout preference must preserve the player's other choices. | Review with a fresh profile and a profile containing legacy settings. |
-| Cache the merchant grid's catalogue across bag and currency updates. Repaint the visible page once per frame and yield paging to Blizzard under Forever's Gamepad interface style. | Count catalogue reads while buying and page forward and back with a controller. |
-| Keep scripted border hosts out of the SendMailFrame subtree. On Forever, keep currency rows, details and transfer controls native. Currency transfer taint can surface on the second transfer in one session. | In-game frame inspection and a taint log across repeated transfers. |
 
 ## Exceptions
 
