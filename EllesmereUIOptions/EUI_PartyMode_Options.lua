@@ -183,6 +183,7 @@ do
                 { key = "power",      label = "Power Bars" },
                 { key = "partyFrames", label = "Party Frames" },
                 { key = "raidFrames",  label = "Raid Frames" },
+                { key = "waypointArrow", label = "Waypoint Arrow" },
             }
             local spinRow
             spinRow, h = W:DualRow(parent, y,
@@ -322,6 +323,15 @@ do
                 local rl = EllesmereUI._widgetRefreshList
                 if rl then for i = 1, #rl do rl[i]() end end
             end }
+        local waypointCheckbox = { type = "checkbox", text = "Waypoint Arrival",
+            getValue = TriggerGet("partyModeTriggerWaypoint"),
+            setValue = function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.partyModeTriggerWaypoint = v
+                if EllesmereUI_UpdatePartyModeWaypointListener then EllesmereUI_UpdatePartyModeWaypointListener() end
+                local rl = EllesmereUI._widgetRefreshList
+                if rl then for i = 1, #rl do rl[i]() end end
+            end }
 
         if EllesmereUI.IS_FOREVER then
             -- WoW Forever has no keystones, no rated PvP, no Sated or Exhaustion
@@ -329,7 +339,7 @@ do
             -- Finder difficulties, and its vanilla raids report difficulty 9 or
             -- 148, which no boss kill trigger maps. Show only what can fire there.
             _, h = W:TripleRow(parent, y,
-                randomlyCheckbox, levelUpCheckbox, nil,
+                randomlyCheckbox, levelUpCheckbox, waypointCheckbox,
                 CB_SPLITS
             );  y = y - h
         else
@@ -357,9 +367,9 @@ do
                 CB_SPLITS
             );  y = y - h
 
-            -- Row 4: Bloodlust | Level Up
+            -- Row 4: Bloodlust | Level Up | Waypoint Arrival
             _, h = W:TripleRow(parent, y,
-                bloodlustCheckbox, levelUpCheckbox, nil,
+                bloodlustCheckbox, levelUpCheckbox, waypointCheckbox,
                 CB_SPLITS
             );  y = y - h
         end
@@ -388,6 +398,7 @@ do
                     or EllesmereUIDB.partyModeTriggerRatedBG
                     or EllesmereUIDB.partyModeTriggerRatedArena
                     or EllesmereUIDB.partyModeTriggerLevelUp
+                    or EllesmereUIDB.partyModeTriggerWaypoint
                     or EllesmereUIDB.partyModeTriggerRandom
                     or false
             end
@@ -765,6 +776,7 @@ do
                 EllesmereUIDB.partyModeTriggerMythic0 = nil
                 EllesmereUIDB.partyModeTriggerBloodlust = nil
                 EllesmereUIDB.partyModeTriggerLevelUp = nil
+                EllesmereUIDB.partyModeTriggerWaypoint = nil
                 EllesmereUIDB.partyModeTriggerRatedBG = nil
                 EllesmereUIDB.partyModeTriggerRatedArena = nil
                 EllesmereUIDB.partyModeTriggerRandom = nil
@@ -786,9 +798,10 @@ do
             EllesmereUI_UpdateAfkScreen()
             -- Stop random trigger timer
             EllesmereUI_StopRandomTrigger()
-            -- Drop the Bloodlust and Level Up event listeners with their keys
+            -- Drop the Bloodlust, Level Up and Waypoint Arrival event listeners with their keys
             if EllesmereUI_UpdatePartyModeLustListener then EllesmereUI_UpdatePartyModeLustListener() end
             if EllesmereUI_UpdatePartyModeLevelUpListener then EllesmereUI_UpdatePartyModeLevelUpListener() end
+            if EllesmereUI_UpdatePartyModeWaypointListener then EllesmereUI_UpdatePartyModeWaypointListener() end
             -- Clear any override bindings
             if EllesmereUIPartyModeBindBtn then
                 ClearOverrideBindings(EllesmereUIPartyModeBindBtn)
