@@ -211,6 +211,7 @@ if EABR.FOREVER then
         healthRegenConsumableByClass = {},
         healingDoneConsumableByClass = {},
         attackPowerConsumableByClass = {},
+        flaskConsumableByClass = {},
         statConsumableLowRank = false,
         statConsumableShowBelow = 0,
         statConsumableSeparateReminders = false,
@@ -219,6 +220,7 @@ if EABR.FOREVER then
         elixirConsumableShowBelow = 0,
         elixirConsumableSeparateReminders = false,
         elixirConsumableShowUpgrades = false,
+        flaskConsumableShowBelow = 0,
         gather = false,     -- gathering tracking reminder; opt-in, it shows while no tracker is up
         gatherClassTrack = true,  -- an active class tracking also hides it
         hunterTracking = false, -- Hunter: match creature tracking to the current hostile target in combat

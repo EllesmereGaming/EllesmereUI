@@ -1215,6 +1215,17 @@ local elixirConsumables = {
         items = { { 246948, 35, 17038 }, { 12820, 35, 17038 } },
     },
 }
+-- Flasks exclude each other, so any active flask covers the reminder.
+local flaskConsumables = {
+    {
+        label = "Flask", dismissKey = "forever:flask", iconSpell = 17628,
+        setting = "flaskConsumableByClass",
+        items = {
+            { 13512, 1, 17628 }, { 13511, 1, 17627 }, { 13510, 1, 17626 }, { 13513, 1, 17629 },
+            { 274274, 1, 1293741 }, { 274273, 1, 1293740 }, { 274275, 1, 1293742 }, { 274276, 1, 1293743 },
+        },
+    },
+}
 local statReminderGroups = {
     {
         stats = statConsumables, dismissKey = "forever:scrollsAndElixirs",
@@ -1227,6 +1238,12 @@ local statReminderGroups = {
         separateKey = "elixirConsumableSeparateReminders", upgradeKey = "elixirConsumableShowUpgrades",
         rankKey = "elixirConsumableLowRank", expiryKey = "elixirConsumableShowBelow",
         pickerKey = "elixirConsumablePickerByClass",
+    },
+    {
+        stats = flaskConsumables, dismissKey = "forever:flask",
+        separateKey = "flaskConsumableSeparateReminders", upgradeKey = "flaskConsumableShowUpgrades",
+        rankKey = "flaskConsumableLowRank", expiryKey = "flaskConsumableShowBelow",
+        pickerKey = "flaskConsumablePickerByClass",
     },
 }
 local statConsumableMacros
