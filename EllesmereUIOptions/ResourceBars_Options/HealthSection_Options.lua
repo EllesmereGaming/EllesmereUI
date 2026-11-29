@@ -918,7 +918,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
     healthSettingsBtn = BuildThresholdSettingsButton({
         parentRgn = healthColorRow._rightRegion,
         getBarData = function() return cfg() end,
-        pageParent = parent, pageTopY = _advTop, pageBotY = function() return y end,
+        pageParent = parent, pageHdr = hdr, pageTopY = _advTop, pageBotY = function() return y end, pageBotExtra = 50,
         refreshFn = function() RefreshHealth(); SmoothRefresh() end,
         rebuildFn = function() RebuildHealth() end,
         disabledFn = healthOff,

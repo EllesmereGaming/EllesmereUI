@@ -1065,13 +1065,24 @@ initFrame:SetScript("OnEvent", function(self)
     --  WoW Forever consumables: two per-class dropdowns with independent reminder settings.
     ---------------------------------------------------------------------------
     local SCROLL_STAT_KEYS = { "intellect", "strength", "agility", "stamina", "spirit", "protection" }
-    local ELIXIR_STAT_KEYS = { "spellPower", "manaRegen", "healthRegen", "healingDone", "attackPower" }
+    local ELIXIR_STAT_KEYS = { "spellPower", "manaRegen", "healthRegen", "healingDone", "attackPower",
+        "shadowPower", "firePower", "frostPower", "naturePower", "holyPower" }
+    local STAT_CLASSES = {
+        shadowPower = { PRIEST = true, WARLOCK = true }, firePower = { MAGE = true, WARLOCK = true },
+        frostPower = { MAGE = true }, naturePower = { DRUID = true, SHAMAN = true },
+        holyPower = { PALADIN = true, PRIEST = true },
+    }
     local function StatTicked(f, class, key, locks)
         if locks and locks[key] and locks[key]() then return false end
+        if STAT_CLASSES[key] and not STAT_CLASSES[key][class] then return false end
         local picks = f[key .. "ConsumableByClass"]
         return picks and picks[class] == true or false
     end
     local function AttachStatDropdown(rgn, class, slotCfg, items, locks)
+        for i = #items, 1, -1 do
+            local only = STAT_CLASSES[items[i].key]
+            if only and not only[class] then table.remove(items, i) end
+        end
         local profile = FDB()
         local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 170, rgn:GetFrameLevel() + 2, items,
             function(key)
@@ -1152,6 +1163,11 @@ initFrame:SetScript("OnEvent", function(self)
                 { key = "attackPower", label = EllesmereUI.L("Attack Power"),
                   tooltip = EllesmereUI.L("Distilled Firewater") .. "\n" .. EllesmereUI.L("Winterfall Firewater")
                       .. "\n\n" .. EllesmereUI.L("Can stack with Blessing of Might and Battle Shout.") },
+                { key = "shadowPower", label = EllesmereUI.L("Shadow Power"), tooltip = EllesmereUI.L("Elixir of Shadow Power") },
+                { key = "firePower", label = EllesmereUI.L("Fire Power"), tooltip = EllesmereUI.L("Elixir of Fire Power") },
+                { key = "frostPower", label = EllesmereUI.L("Frost Power"), tooltip = EllesmereUI.L("Elixir of Frost Power") },
+                { key = "naturePower", label = EllesmereUI.L("Nature Power"), tooltip = EllesmereUI.L("Elixir of Nature Power") },
+                { key = "holyPower", label = EllesmereUI.L("Holy Power"), tooltip = EllesmereUI.L("Elixir of Holy Power") },
             })
         end
         BuildStatReminderCog(rgn, class, slotCfg.text, ELIXIR_STAT_KEYS, "elixirConsumable")
@@ -2223,6 +2239,8 @@ initFrame:SetScript("OnEvent", function(self)
                 if class == "HUNTER" then
                     items[#items + 1] = { key = "hunterTracking", label = "Target Tracking",
                         tooltip = "In combat, shows the tracking that matches your hostile target's creature type." }
+                    items[#items + 1] = { key = "huntersMark", label = "Hunter's Mark",
+                        tooltip = "Out of combat, reminds you to mark your hostile target. Hides in combat." }
                 end
                 local isOn = _G._EABR_FvClassBuffOn
                 local rgn = selfRegions[classIdx]
@@ -2231,12 +2249,15 @@ initFrame:SetScript("OnEvent", function(self)
                     function(key)
                         local f = FDB()
                         if key == "hunterTracking" then return f and f.hunterTracking == true end
+                        if key == "huntersMark" then return f and f.huntersMark == true end
                         return isOn(byKey[key], f and f.classBuffPicks)
                     end,
                     function(key, v)
                         local f = FDB(); if not f then return end
                         if key == "hunterTracking" then
                             f.hunterTracking = v and true or false
+                        elseif key == "huntersMark" then
+                            f.huntersMark = v and true or false
                         else
                             f.classBuffPicks = f.classBuffPicks or {}
                             f.classBuffPicks[key] = v and true or false

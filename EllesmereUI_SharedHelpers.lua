@@ -86,9 +86,12 @@ end
 -------------------------------------------------------------------------------
 function EllesmereUI.SetElementVisibility(frame, visible)
     if not frame then return end
+    -- A frame turned protected (something secure anchored to it) cannot
+    -- toggle its mouse in combat; the alpha still applies.
+    local mouseOK = not (InCombatLockdown() and frame:IsProtected())
     if visible then
         frame:SetAlpha(EllesmereUI._GetFFD(frame).restoreAlpha or 1)
-        frame:EnableMouse(EllesmereUI._GetFFD(frame).restoreMouse or false)
+        if mouseOK then frame:EnableMouse(EllesmereUI._GetFFD(frame).restoreMouse or false) end
     else
         local a = frame:GetAlpha()
         if not issecretvalue(a) and a > 0 then
@@ -96,7 +99,7 @@ function EllesmereUI.SetElementVisibility(frame, visible)
         end
         EllesmereUI._GetFFD(frame).restoreMouse = frame:IsMouseEnabled()
         frame:SetAlpha(0)
-        frame:EnableMouse(false)
+        if mouseOK then frame:EnableMouse(false) end
     end
 end
 

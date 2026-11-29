@@ -4,6 +4,12 @@ EllesmereUIUnitFrames/Libs/
 
 .release/
 
+# IDE files
+.idea/
+.vscode/
+.vs/
+*.sublime-*
+
 # Kiro workspace files
 .kiro/
 .DS_Store

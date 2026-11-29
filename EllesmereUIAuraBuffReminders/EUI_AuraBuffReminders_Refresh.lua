@@ -367,13 +367,17 @@ local function HunterTrackingState()
     return needed, EABR._fvHunterMatchMask
 end
 
-function EABR.CollectHunterTracking(missing)
+local function HasLivingHostileTarget()
     local exists = UnitExists("target")
     if isSecret(exists) or not exists then return end
     local attackable = UnitCanAttack("player", "target")
     if isSecret(attackable) or not attackable then return end
     local dead = UnitIsDeadOrGhost("target")
-    if isSecret(dead) or dead then return end
+    return not isSecret(dead) and not dead
+end
+
+function EABR.CollectHunterTracking(missing)
+    if not HasLivingHostileTarget() then return end
     local _, creatureTypeID = UnitCreatureType("target")
     local restricted = isSecret(creatureTypeID)
     if not restricted and (type(creatureTypeID) ~= "number"
@@ -403,6 +407,19 @@ function EABR.FvSpellEntry(missing, id, dismissKey, label)
     e.cat = "forever"; e.dismissKey = dismissKey; e.fvSelf = true
     missing[#missing+1] = e
     return e
+end
+
+function EABR.CollectHuntersMark(missing)
+    if InCombat() or not HasLivingHostileTarget() then return end
+    if EllesmereUI.AuraKit.AurasRestricted() then return end
+    local name = SpellName(1130)
+    local info = name and C_Spell.GetSpellInfo(name)
+    local id = info and info.spellID
+    if not id or not Known(id) or not EABR.IsRuntimeNonSecret(id) then return end
+    local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "target", name, "HARMFUL")
+    if not ok or isSecret(aura) or aura then return end
+    local entry = EABR.FvSpellEntry(missing, id, "forever:huntersmark")
+    entry.unit = "target"
 end
 
 -- Whether the player's own aura of a spell is up: true, false (absent or
@@ -1126,7 +1143,8 @@ local intellectConsumables = {
     label = "Intellect", dismissKey = "forever:intellect", iconSpell = 1459,
     setting = "intellectConsumableByClass", family = "ai",
     items = {
-        { 9179, 25, 11396 }, { 250328, 25, 1250918 }, { 13447, 18, 17535 }, { 10308, 16, 12176 },
+        { 9179, 25, 11396 }, { 250328, 25, 1250918 }, { 250337, 25, 1250940 }, { 13447, 18, 17535 },
+        { 10308, 16, 12176 },
         { 4419, 12, 8098 }, { 250354, 10, 1250989 }, { 2290, 8, 8097 }, { 250353, 6, 1250988 },
         { 955, 4, 8096 }, { 3383, 3, 3166 },
     },
@@ -1213,6 +1231,26 @@ local elixirConsumables = {
         label = "Attack Power", dismissKey = "forever:attackPower", iconSpell = 17038,
         setting = "attackPowerConsumableByClass",
         items = { { 246948, 35, 17038 }, { 12820, 35, 17038 } },
+    },
+    {
+        label = "Shadow Power", dismissKey = "forever:shadowPower", iconSpell = 11474,
+        setting = "shadowPowerConsumableByClass", items = { { 9264, 40, 11474 } },
+    },
+    {
+        label = "Fire Power", dismissKey = "forever:firePower", iconSpell = 7844,
+        setting = "firePowerConsumableByClass", items = { { 6373, 10, 7844 } },
+    },
+    {
+        label = "Frost Power", dismissKey = "forever:frostPower", iconSpell = 21920,
+        setting = "frostPowerConsumableByClass", items = { { 17708, 15, 21920 } },
+    },
+    {
+        label = "Nature Power", dismissKey = "forever:naturePower", iconSpell = 1250972,
+        setting = "naturePowerConsumableByClass", items = { { 250343, 40, 1250972 } },
+    },
+    {
+        label = "Holy Power", dismissKey = "forever:holyPower", iconSpell = 1310077,
+        setting = "holyPowerConsumableByClass", items = { { 21546, 40, 1310077 } },
     },
 }
 local statReminderGroups = {
@@ -1596,8 +1634,10 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     local selfShows = fo and not InCombat() and EABR.SectionShows(fo.selfWhereToShow, inInstance)
     local hunterTracking = fo and fo.hunterTracking == true and GetPlayerClass() == "HUNTER"
         and InCombat() and EABR.SectionShows(fo.selfWhereToShow, inInstance) or false
-    EABR.FvSyncHunterTrackingEvents(hunterTracking)
+    local huntersMark = selfShows and fo.huntersMark == true and GetPlayerClass() == "HUNTER" or false
+    EABR.FvSyncHunterTargetEvents(hunterTracking, huntersMark)
     if hunterTracking then EABR.CollectHunterTracking(missing) end
+    if huntersMark then EABR.CollectHuntersMark(missing) end
     -- Class trackers and Find Treasure are read from the minimap, whose event
     -- is listened to only while a reminder that reads it can show.
     EABR.FvSyncTrackingEvent(hunterTracking or (selfShows and not inPvP
@@ -2070,7 +2110,7 @@ function EABR.FvStandDown(keepSleepProgress)
     EABR.SyncForeverFoodWatch(false)
     EABR.FvSyncGroupWatch(nil, false)
     EABR.FvSyncTrackingEvent(false)
-    EABR.FvSyncHunterTrackingEvents(false)
+    EABR.FvSyncHunterTargetEvents(false, false)
     EABR.FvSyncWeaponEvents(false)
     EABR.FvSyncPetEvent(false)
     EABR.FvSyncConsumableItemEvents(false, false)

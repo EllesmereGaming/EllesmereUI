@@ -3057,6 +3057,10 @@ local function BuildNameplatePreview(parent, parentW, mode)
             -- the offset.
             local cpCenterX = xOff + barW / 2   -- health-bar center (barW is shadowed in branches)
             local castBotY  = -healthFromTop - barH + pCastY - castH
+            -- Bottom pips sit under the cast bar only when it hangs below the
+            -- health bar, as live; a raised cast bar leaves them on the health bar.
+            local cpBotFrame, cpBotY = cast, castBotY
+            if castBotY >= -healthFromTop - barH then cpBotFrame, cpBotY = health, -healthFromTop - barH end
             -- Determine pip count from player's class, using live UnitPowerMax when available
             local _, playerClass = UnitClass("player")
             local cpInfo = CP.CLASS_MAP[playerClass]
@@ -3134,10 +3138,10 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 else
                     anchorPoint    = "TOP"
                     anchorRelPoint = "BOTTOM"
-                    anchorFrame    = cast
+                    anchorFrame    = cpBotFrame
                     yDir = -1
                 end
-                local cpYShown, cpYReal, cpEdgeIn, cpDirIn = CP.Clamp(cpPos == "top", yDir, cpYOff, scaledH, -healthFromTop, castBotY)
+                local cpYShown, cpYReal, cpEdgeIn, cpDirIn = CP.Clamp(cpPos == "top", yDir, cpYOff, scaledH, -healthFromTop, cpBotY)
 
                 CP.HideEnergy()
                 local bar = CP.bar
@@ -3194,13 +3198,13 @@ local function BuildNameplatePreview(parent, parentW, mode)
                     anchorFrame    = health
                     yDir = 1
                 else
-                    -- Bottom: attach below cast bar (preview always shows cast bar)
+                    -- Bottom: below the cast bar, or the health bar when it is raised
                     anchorPoint    = "TOP"
                     anchorRelPoint = "BOTTOM"
-                    anchorFrame    = cast
+                    anchorFrame    = cpBotFrame
                     yDir = -1
                 end
-                local cpYShown, cpYReal, cpEdgeIn, cpDirIn = CP.Clamp(cpPos == "top", yDir, cpYOff, scaledH + eH + eGap, -healthFromTop, castBotY)
+                local cpYShown, cpYReal, cpEdgeIn, cpDirIn = CP.Clamp(cpPos == "top", yDir, cpYOff, scaledH + eH + eGap, -healthFromTop, cpBotY)
                 local pipY = Snap(yDir * (cpYShown + (eInner and (eH + eGap) or 0)))
 
                 local cpEmptyCol = (DB() and DB().classPowerEmptyColor) or defaults.classPowerEmptyColor
