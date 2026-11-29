@@ -586,8 +586,13 @@ pmInit:SetScript("OnEvent", function(self, event, ...)
         Celebrate(EllesmereUIDB.partyModeMPlusDuration or 30)
 
     elseif event == "NAVIGATION_DESTINATION_REACHED" then
-        -- Fires on reaching whatever is tracked: a quest, a map pin, your corpse.
+        -- Fires on reaching whatever is tracked, your corpse included: a ghost
+        -- "arrives" the moment it lands at a battleground's graveyard. Only the
+        -- living celebrate, and never for the corpse; a skipped arrival uses
+        -- nothing up.
         if _pmWaypointDone or not (EllesmereUIDB and EllesmereUIDB.partyModeTriggerWaypoint) then return end
+        if UnitIsDeadOrGhost("player")
+            or C_SuperTrack.GetHighestPrioritySuperTrackingType() == Enum.SuperTrackingType.Corpse then return end
         _pmWaypointDone = true
         Celebrate(EllesmereUIDB.partyModeMPlusDuration or 30)
 
