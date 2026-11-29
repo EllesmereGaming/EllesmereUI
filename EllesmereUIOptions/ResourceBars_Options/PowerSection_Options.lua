@@ -824,7 +824,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
     powerSettingsBtn = BuildThresholdSettingsButton({
         parentRgn = powerColorRow._rightRegion,
         getBarData = function() return cfg() end,
-        pageParent = parent, pageTopY = _advTop, pageBotY = function() return y end,
+        pageParent = parent, pageHdr = hdr, pageTopY = _advTop, pageBotY = function() return y end, pageBotExtra = 50,
         refreshFn = function() RefreshPower(); SmoothRefresh() end,
         rebuildFn = function() RebuildPower() end,
         disabledFn = powerOff,
