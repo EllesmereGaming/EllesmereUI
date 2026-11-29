@@ -1872,6 +1872,112 @@ function WSkin.Tab(tab, opts)
     UpdateTabVisual(tab)
 end
 
+local BOTTOM_TAB_GROWTH = 0.10
+
+local function SetClickBounceTiming(press, release)
+    press:SetDuration(0.065)
+    press:SetSmoothing("OUT")
+    press:SetOrder(1)
+    release:SetDuration(0.12)
+    release:SetSmoothing("IN_OUT")
+    release:SetOrder(2)
+end
+
+local function CreateScaleBounce(target, origin, x, y)
+    local animation = target:CreateAnimationGroup()
+    local press = animation:CreateAnimation("Scale")
+    press:SetTarget(target)
+    press:SetOrigin(origin, 0, 0)
+    press:SetScaleFrom(1, 1)
+    press:SetScaleTo(x, y)
+    local release = animation:CreateAnimation("Scale")
+    release:SetTarget(target)
+    release:SetOrigin(origin, 0, 0)
+    release:SetScaleFrom(x, y)
+    release:SetScaleTo(1, 1)
+    SetClickBounceTiming(press, release)
+    return animation
+end
+
+function WSkin.AddButtonClickAnimation(button, visual)
+    if button:IsForbidden() or button:IsProtected() then return end
+    visual = visual or button
+    local animation = CreateScaleBounce(visual, "CENTER", 0.94, 0.94)
+    button:HookScript("OnClick", function()
+        if not visual:IsVisible() then return end
+        animation:Stop()
+        animation:Play()
+    end)
+    visual:HookScript("OnHide", function() animation:Stop() end)
+end
+
+local function BuildBottomTabAccentBounce(tab, art, padding)
+    -- One moving edge for the fill, label and underline, with a fixed underline stroke.
+    local visual = CreateFrame("Frame", nil, tab)
+    visual:SetPoint("TOPLEFT", tab)
+    visual:SetPoint("TOPRIGHT", tab)
+    local height = tab:GetHeight()
+    visual:SetHeight(height)
+    art.bg:SetAllPoints(visual)
+    art.activeHL:SetAllPoints(visual)
+    art.label:ClearAllPoints()
+    if padding then
+        art.label:SetPoint("LEFT", visual, "LEFT", padding, 0)
+    else
+        art.label:SetPoint("CENTER", visual, "CENTER")
+    end
+    art.underline:ClearAllPoints()
+    art.underline:SetPoint("BOTTOMLEFT", visual)
+    art.underline:SetPoint("BOTTOMRIGHT", visual)
+
+    local animation = visual:CreateAnimationGroup()
+    local press = animation:CreateAnimation()
+    local release = animation:CreateAnimation()
+    SetClickBounceTiming(press, release)
+    local function Grow(progress)
+        visual:SetHeight(height * (1 + BOTTOM_TAB_GROWTH * progress))
+    end
+    press:SetScript("OnUpdate", function(self) Grow(self:GetSmoothProgress()) end)
+    release:SetScript("OnUpdate", function(self) Grow(1 - self:GetSmoothProgress()) end)
+    local function Reset() Grow(0) end
+    animation:SetScript("OnFinished", Reset)
+    animation:SetScript("OnStop", Reset)
+    return animation
+end
+
+function WSkin.AddBottomTabClickAnimation(tab, padding, useOnClick)
+    if tab:IsForbidden() or tab:IsProtected() then return end
+    local art = GetFFD(tab)
+    local animation = CreateScaleBounce(tab, "TOP", 1, 1 + BOTTOM_TAB_GROWTH)
+    local accentBounce, playing
+    local function StopBounce()
+        if playing then playing:Stop() end
+    end
+    local function PlayBounce()
+        if not tab:IsVisible() then return end
+        StopBounce()
+        playing = animation
+        if art.underline:IsShown() then
+            if not accentBounce then
+                accentBounce = BuildBottomTabAccentBounce(tab, art, padding)
+            end
+            playing = accentBounce
+        end
+        playing:Play()
+    end
+    if useOnClick then
+        -- Panel tabs disable themselves on selection during the native click.
+        tab:HookScript("OnClick", function(_, button)
+            if button == "LeftButton" then PlayBounce() end
+        end)
+    else
+        tab:HookScript("OnMouseUp", function(_, button, upInside)
+            if button == "LeftButton" and upInside then PlayBounce() end
+        end)
+    end
+    tab:HookScript("OnHide", StopBounce)
+end
+
 -- Force a row of skinned tabs to a uniform one-physical-pixel seam. Each Blizzard tab
 -- template bakes in its own transparent art padding + anchor offsets, so once the art
 -- is replaced by an edge-to-edge flat block the raw frame gaps (2-5px on some

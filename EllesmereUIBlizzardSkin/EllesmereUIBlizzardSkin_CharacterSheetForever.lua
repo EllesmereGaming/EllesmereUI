@@ -1677,68 +1677,7 @@ function ns.ForeverBottomTabsNeedReload()
     return bottomTabsInstalled ~= nil and Enabled() and bottomTabsInstalled ~= (not ns.ForeverSideTabsEnabled())
 end
 
-local BOTTOM_TAB_GROWTH = 0.10
-
-local function SetBottomTabBounceTiming(press, release)
-    press:SetDuration(0.065)
-    press:SetSmoothing("OUT")
-    press:SetOrder(1)
-    release:SetDuration(0.12)
-    release:SetSmoothing("IN_OUT")
-    release:SetOrder(2)
-end
-
-local function AddBottomTabBounce(animation, tab)
-    local press = animation:CreateAnimation("Scale")
-    press:SetTarget(tab)
-    press:SetOrigin("TOP", 0, 0)
-    press:SetScaleFrom(1, 1)
-    press:SetScaleTo(1, 1 + BOTTOM_TAB_GROWTH)
-    local release = animation:CreateAnimation("Scale")
-    release:SetTarget(tab)
-    release:SetOrigin("TOP", 0, 0)
-    release:SetScaleFrom(1, 1 + BOTTOM_TAB_GROWTH)
-    release:SetScaleTo(1, 1)
-    SetBottomTabBounceTiming(press, release)
-end
-
-local function BuildBottomTabAccentBounce(tab, art, padding)
-    -- One moving edge for the fill, label and underline, with a fixed underline stroke.
-    local visual = CreateFrame("Frame", nil, tab)
-    visual:SetPoint("TOPLEFT", tab)
-    visual:SetPoint("TOPRIGHT", tab)
-    local height = tab:GetHeight()
-    visual:SetHeight(height)
-    art.bg:SetAllPoints(visual)
-    art.activeHL:SetAllPoints(visual)
-    art.label:ClearAllPoints()
-    art.label:SetPoint("LEFT", visual, "LEFT", padding, 0)
-    art.underline:ClearAllPoints()
-    art.underline:SetPoint("BOTTOMLEFT", visual)
-    art.underline:SetPoint("BOTTOMRIGHT", visual)
-
-    local animation = visual:CreateAnimationGroup()
-    local press = animation:CreateAnimation()
-    local release = animation:CreateAnimation()
-    SetBottomTabBounceTiming(press, release)
-    local function Grow(progress)
-        visual:SetHeight(height * (1 + BOTTOM_TAB_GROWTH * progress))
-    end
-    press:SetScript("OnUpdate", function(self) Grow(self:GetSmoothProgress()) end)
-    release:SetScript("OnUpdate", function(self) Grow(1 - self:GetSmoothProgress()) end)
-    local function Reset() Grow(0) end
-    animation:SetScript("OnFinished", Reset)
-    animation:SetScript("OnStop", Reset)
-    return animation
-end
-
-local function BuildBottomTabFeedback(tab, WSkin, art, padding)
-    local animation = tab:CreateAnimationGroup()
-    AddBottomTabBounce(animation, tab)
-    local accentBounce, playing
-    local function StopBounce()
-        if playing then playing:Stop() end
-    end
+local function BuildBottomTabFeedback(tab, WSkin, padding)
     WSkin.SetTabLabelHovered(tab, false)
 
     tab:HookScript("OnEnter", function(self)
@@ -1747,21 +1686,9 @@ local function BuildBottomTabFeedback(tab, WSkin, art, padding)
         if tooltip and tooltip:IsShown() then ShowSheetTooltip(self, self.tooltipText) end
     end)
     tab:HookScript("OnLeave", function(self) WSkin.SetTabLabelHovered(self, false) end)
-    tab:HookScript("OnMouseUp", function(self, button, upInside)
-        if button ~= "LeftButton" or not upInside or not self:IsVisible() then return end
-        StopBounce()
-        playing = animation
-        if art.underline:IsShown() then
-            if not accentBounce then
-                accentBounce = BuildBottomTabAccentBounce(tab, art, padding)
-            end
-            playing = accentBounce
-        end
-        playing:Play()
-    end)
+    WSkin.AddBottomTabClickAnimation(tab, padding)
     tab:HookScript("OnHide", function(self)
         WSkin.SetTabLabelHovered(self, false)
-        StopBounce()
     end)
 end
 
@@ -1832,7 +1759,7 @@ local function BuildBottomModeTabs(frame, WSkin)
         label:SetJustifyH("LEFT")
         label:SetJustifyV("MIDDLE")
         tab:SetHeight(height)
-        BuildBottomTabFeedback(tab, WSkin, art, padding)
+        BuildBottomTabFeedback(tab, WSkin, padding)
         local selected = tab.SelectedTexture:IsShown()
         WSkin.SetTabSelection(tab, selected)
         hooksecurefunc(tab, "SetChecked", function(self, checked)
@@ -2093,7 +2020,7 @@ function ns.ForeverBuildDividers(frame, topBar, modelBg, sidebarBg, inspect, hea
         border, style, size, key, color, px, dock = outer, texture, step, thickness, tint, exact, attachment
         if skinModeTabs then skinModeTabs(style) end
         Paint()
-    end
+    end, header
 end
 
 function ns.ForeverColorLevelLabel(label)

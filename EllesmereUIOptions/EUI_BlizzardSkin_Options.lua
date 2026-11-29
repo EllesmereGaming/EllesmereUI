@@ -2513,17 +2513,21 @@ initFrame:SetScript("OnEvent", function(self)
 
         _, h = WSCardSection(parent, "MERCHANT OPTIONS", y);  y = y - h
 
-        local function merchantShowAsListOff()
-            return EllesmereUIDB and EllesmereUIDB.merchantShowAsList == false
+        local function merchantShowAsListOn()
+            return EllesmereUIDB and EllesmereUIDB.merchantShowAsList == true
+        end
+
+        local function setExpandSize(key, v)
+            if not EllesmereUIDB then EllesmereUIDB = {} end
+            EllesmereUIDB[key] = v
+            if EllesmereUI._Merchant_RefreshExpand then EllesmereUI._Merchant_RefreshExpand() end
         end
 
         local row
         row, h = W:DualRow(parent, y,
             { type="toggle", text="Show As List",
               tooltip="Shows the items as a list instead of pages.",
-              getValue=function()
-                return EllesmereUIDB and EllesmereUIDB.merchantShowAsList == true
-              end,
+              getValue=merchantShowAsListOn,
               setValue=function(v)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 local previousValue = EllesmereUIDB.merchantShowAsList
@@ -2542,16 +2546,83 @@ initFrame:SetScript("OnEvent", function(self)
                     end,
                 })
               end },
-            { type="slider", text="Row Height", min=24, max=40, step=1,
-              disabled=merchantShowAsListOff, disabledTooltip="Show As List",
-              getValue=function() return (EllesmereUIDB and EllesmereUIDB.merchantListRowHeight) or 32 end,
+            { type="toggle", text="Expand Merchant UI",
+              tooltip="Shows more vendor items at once, in the columns and rows set in the cog.",
+              disabled=merchantShowAsListOn, disabledTooltip="This option does not work with Show As List.",
+              getValue=function()
+                  return EllesmereUIDB and EllesmereUIDB.merchantExpand == true
+              end,
               setValue=function(v)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.merchantListRowHeight = v
-                  if EllesmereUI._Merchant_RefreshRowHeight then EllesmereUI._Merchant_RefreshRowHeight() end
+                  EllesmereUIDB.merchantExpand = v
+                  if EllesmereUI._Merchant_RefreshExpand then EllesmereUI._Merchant_RefreshExpand() end
+                  EllesmereUI:RefreshPage()
               end }
         ); y = y - h
+        EllesmereUI.BuildInlineCog(row._leftRegion, {
+            title = "Show As List",
+            rows = {
+                { type="slider", label="Row Height", min=24, max=40, step=1,
+                  get=function() return (EllesmereUIDB and EllesmereUIDB.merchantListRowHeight) or 24 end,
+                  set=function(v)
+                      if not EllesmereUIDB then EllesmereUIDB = {} end
+                      EllesmereUIDB.merchantListRowHeight = v
+                      if EllesmereUI._Merchant_RefreshRowHeight then EllesmereUI._Merchant_RefreshRowHeight() end
+                  end },
+            },
+            gap = 9,
+            disabled = function() return not merchantShowAsListOn() end,
+            disabledTooltip = "Show As List",
+        })
+        EllesmereUI.BuildInlineCog(row._rightRegion, {
+            title = "Expand Merchant UI Settings",
+            rows = {
+                { type="slider", label="Vendor Columns", min=2, max=6, step=1,
+                  get=function() return (EllesmereUIDB and EllesmereUIDB.merchantCols) or 2 end,
+                  set=function(v) setExpandSize("merchantCols", v) end },
+                { type="slider", label="Vendor Rows", min=6, max=10, step=1,
+                  get=function() return math.max(6, tonumber(EllesmereUIDB and EllesmereUIDB.merchantRows) or 6) end,
+                  set=function(v) setExpandSize("merchantRows", v) end },
+            },
+            gap = 9,
+            disabled = function()
+                return merchantShowAsListOn() or not (EllesmereUIDB and EllesmereUIDB.merchantExpand)
+            end,
+            disabledTooltip = function()
+                if merchantShowAsListOn() then return "This option does not work with Show As List." end
+                return "Expand Merchant UI"
+            end,
+        })
         AttachDisabledOverlay(row)
+
+        row, h = W:DualRow(parent, y,
+            { type="toggle", text="Bulk Buy",
+              tooltip="Shift-click a vendor item to buy more than one stack at a time.",
+              disabled=function() return EllesmereUI.PadGamepadUI() end,
+              disabledTooltip="This option does not work with the Gamepad interface style.",
+              getValue=function()
+                  local db = EllesmereUIDB
+                  if not db then return true end
+                  if db.merchantBulkBuy ~= nil then return db.merchantBulkBuy == true end
+                  return db.reskinMerchant ~= false
+              end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.merchantBulkBuy = v
+                  if EllesmereUI._Merchant_RefreshBulkBuy then EllesmereUI._Merchant_RefreshBulkBuy() end
+              end },
+            { type="toggle", text="Flag/Hide Owned Items",
+              tooltip="Tints vendor items you already have (known recipes, mounts, pets, toys...) red. With Show as List or Expand Merchant UI, Hide Owned appears in the merchant settings menu.",
+              getValue=function()
+                  return EllesmereUIDB and EllesmereUIDB.merchantMarkOwned == true
+              end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.merchantMarkOwned = v
+                  if EllesmereUI._Merchant_RefreshOwned then EllesmereUI._Merchant_RefreshOwned() end
+              end }
+        ); y = y - h
+        AttachDisabledOverlay(row._rightRegion)
 
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Show Item Level",
@@ -2564,79 +2635,8 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUIDB.merchantShowItemLevel = v
                   if EllesmereUI._Merchant_RefreshItemLevels then EllesmereUI._Merchant_RefreshItemLevels() end
               end },
-            { type="toggle", text="Bulk Buy",
-              tooltip="Shift-click a vendor item to buy more than one stack at a time.",
-              disabled=function() return EllesmereUI.PadGamepadUI() end,
-              disabledTooltip="This option does not work with the Gamepad interface style.",
-              getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.merchantBulkBuy == true
-              end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.merchantBulkBuy = v
-                  if EllesmereUI._Merchant_RefreshBulkBuy then EllesmereUI._Merchant_RefreshBulkBuy() end
-              end }
+            EllesmereUI.BlankRowCfg()
         ); y = y - h
-
-        -- Expand Vendor UI: a bigger grid in the vendor window. The cog sets its
-        -- size; 2 x 5 is Blizzard's own layout. Needs the Merchant skin (the
-        -- card overlay) and is not used with Show As List.
-        local function merchantShowAsListOn()
-            return EllesmereUIDB and EllesmereUIDB.merchantShowAsList == true
-        end
-        local function BuildExpandCog(rgn)
-            local function setSize(key, v)
-                if not EllesmereUIDB then EllesmereUIDB = {} end
-                EllesmereUIDB[key] = v
-                if EllesmereUI._Merchant_RefreshExpand then EllesmereUI._Merchant_RefreshExpand() end
-            end
-            EllesmereUI.BuildInlineCog(rgn, {
-                title = "Expand Vendor UI Settings",
-                rows = {
-                    { type="slider", label="Vendor Columns", min=2, max=6, step=1,
-                      get=function() return (EllesmereUIDB and EllesmereUIDB.merchantCols) or 2 end,
-                      set=function(v) setSize("merchantCols", v) end },
-                    { type="slider", label="Vendor Rows", min=5, max=10, step=1,
-                      get=function() return (EllesmereUIDB and EllesmereUIDB.merchantRows) or 5 end,
-                      set=function(v) setSize("merchantRows", v) end },
-                },
-                gap = 9,
-                disabled = function()
-                    return merchantShowAsListOn() or not (EllesmereUIDB and EllesmereUIDB.merchantExpand)
-                end,
-                disabledTooltip = function()
-                    if merchantShowAsListOn() then return "This option does not work with Show As List." end
-                    return "Expand Vendor UI"
-                end,
-            })
-        end
-
-        row, h = W:DualRow(parent, y,
-            { type="toggle", text="Expand Vendor UI",
-              tooltip="Shows more vendor items at once, in the columns and rows set in the cog.",
-              disabled=merchantShowAsListOn, disabledTooltip="This option does not work with Show As List.",
-              getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.merchantExpand == true
-              end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.merchantExpand = v
-                  if EllesmereUI._Merchant_RefreshExpand then EllesmereUI._Merchant_RefreshExpand() end
-                  EllesmereUI:RefreshPage()
-              end },
-            { type="toggle", text="Flag/Hide Owned Items",
-              tooltip="Tints red the vendor items you already have (known recipes, mounts, pets, toys...) and, with Expand Vendor UI, adds a button that hides them.",
-              getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.merchantMarkOwned == true
-              end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.merchantMarkOwned = v
-                  if EllesmereUI._Merchant_RefreshOwned then EllesmereUI._Merchant_RefreshOwned() end
-              end }
-        ); y = y - h
-        BuildExpandCog(row._leftRegion)
-        AttachDisabledOverlay(row)
 
         return y
     end
@@ -5338,7 +5338,7 @@ initFrame:SetScript("OnEvent", function(self)
                     "showItemLevel", "showUpgradeTrack", "showGems", "showEnchants",
                     "charSheetSocketPanel", "charSheetIconZoom", "charSheetEnchantNames",
                     "charSheetEnchantSize", "charSheetForeverTabs", "inspectShowEnchants", "inspectShowItemLevel",
-                    "inspectShowUpgradeTrack", "merchantShowAsList", "merchantListRowHeight",
+                    "inspectShowUpgradeTrack", "merchantShowAsList", "merchantListRowHeight", "merchantListSort",
                     "merchantShowItemLevel", "merchantBulkBuy", "merchantExpand", "merchantCols", "merchantRows",
                     "merchantMarkOwned", "merchantHideKnown",
                     "tooltipItemLevel", "tooltipItemLevelItems", "tooltipItemLevelItemsModifier",

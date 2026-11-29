@@ -2372,20 +2372,8 @@ local function SkinGuildCheck(cb)
         local t = cb[g] and cb[g](cb)
         if t and t.SetTexture then t:SetTexture("") end
     end
-    local boxF = CreateFrame("Frame", nil, cb)
-    boxF:SetSize(14, 14)
+    local boxF, tick, wash = EllesmereUI.CreateFlatCheckboxArt(cb)
     boxF:SetPoint("LEFT", cb, "LEFT", 4, 0)
-    local fill = SolidTex(boxF, "BACKGROUND", 0.02, 0.02, 0.02, 1)
-    fill:SetAllPoints(boxF)
-    WSkin.AddBorder(boxF, 0.25, 0.25, 0.25, 1)
-    local EG2 = EllesmereUI.ELLESMERE_GREEN or { r = 0.047, g = 0.824, b = 0.616 }
-    local tick = boxF:CreateTexture(nil, "OVERLAY")
-    tick:SetPoint("TOPLEFT", 3, -3)
-    tick:SetPoint("BOTTOMRIGHT", -3, 3)
-    tick:SetColorTexture(EG2.r or 0.047, EG2.g or 0.824, EG2.b or 0.616, 1)
-    local wash = SolidTex(boxF, "ARTWORK", 1, 1, 1, 0.1)
-    wash:SetAllPoints(boxF)
-    wash:Hide()
     local hovering = false
     local function updState()
         local checked = cb:GetChecked() and true or false
@@ -7919,7 +7907,21 @@ local function HideNativeMerchantGrid()
     end
 end
 
-local LIST_INSET, LIST_CARD_PAD = 12, 4
+local LIST_INSET, LIST_PAD, LIST_HEADER_HEIGHT = 12, 4, 22
+local LIST_ICON_INSET, LIST_ICON_PAD, LIST_NAME_GAP = 7, 6, 7
+local LIST_SEARCH_HEIGHT, LIST_SEARCH_GAP = 22, 4
+local LIST_DEFAULT_ROW_HEIGHT, LIST_MONEY_BASE_HEIGHT, LIST_FADE_HEIGHT = 24, 32, 12
+
+local function MerchantListBaseFontSize()
+    local bagsDB = EllesmereUI._bagsDB
+    return bagsDB and bagsDB.profile and bagsDB.profile.bagListFontSize or 11
+end
+
+local function AnchorMerchantListRow(row, child, index, rowHeight)
+    local y = -LIST_PAD - (index - 1) * rowHeight
+    row:SetPoint("TOPLEFT", child, "TOPLEFT", LIST_PAD, y)
+    row:SetPoint("TOPRIGHT", child, "TOPRIGHT", -LIST_PAD, y)
+end
 
 local function LayoutMerchantScrollList(sf, parent)
     local topBar = GetFFD(parent).topBar
@@ -7931,18 +7933,19 @@ local function LayoutMerchantScrollList(sf, parent)
     local topInset = parentTop and top and parentTop - top or 25
     if sf.topInset == topInset then return end
     sf.topInset = topInset
-    sf:SetPoint("TOPLEFT", parent, "TOPLEFT", LIST_INSET - LIST_CARD_PAD, -topInset - LIST_INSET + LIST_CARD_PAD)
+    local controlsHeight = LIST_HEADER_HEIGHT + LIST_SEARCH_HEIGHT + LIST_SEARCH_GAP
+    sf:SetPoint("TOPLEFT", parent, "TOPLEFT", LIST_INSET - LIST_PAD, -topInset - LIST_INSET + LIST_PAD - controlsHeight)
 end
 
 local function SkinMerchantListScroll(sf, child, parent)
     local bar = CreateFrame("EventFrame", nil, parent, "MinimalScrollBar")
-    local barOffset = LIST_INSET - LIST_CARD_PAD - 2
-    bar:SetPoint("TOPRIGHT", sf, "TOPRIGHT", barOffset, -LIST_CARD_PAD)
-    bar:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", barOffset, LIST_CARD_PAD)
+    local barOffset = LIST_INSET - LIST_PAD - 2
+    bar:SetPoint("TOPRIGHT", sf, "TOPRIGHT", barOffset, -LIST_PAD)
+    bar:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", barOffset, LIST_PAD)
     ns.ForeverSkinSheetScrollBar(bar, WSkin)
 
     local fade, clear = CreateVector2D(0, 16), CreateVector2D(0, 0)
-    local fadeTop, fadeBottom
+    local fadeTop
     local syncing, offset = false, 0
     local function ScrollRange()
         return math.max(0, child:GetHeight() - sf:GetHeight())
@@ -7958,14 +7961,10 @@ local function SkinMerchantListScroll(sf, child, parent)
         syncing = true
         bar:SetScrollPercentage(range > 0 and offset / range or 0, true)
         syncing = false
-        local showTop, showBottom = offset > 0.5, range - offset > 0.5
+        local showTop = offset > 0.5
         if fadeTop ~= showTop then
             fadeTop = showTop
             sf:SetAlphaGradient(0, showTop and fade or clear)
-        end
-        if fadeBottom ~= showBottom then
-            fadeBottom = showBottom
-            sf:SetAlphaGradient(1, showBottom and fade or clear)
         end
     end
     local function UpdateRange()
@@ -7986,11 +7985,9 @@ local function SkinMerchantListScroll(sf, child, parent)
     sf:SetScript("OnMouseWheel", function(_, delta) bar:OnMouseWheel(delta) end)
     sf:HookScript("OnSizeChanged", function(_, width)
         child:SetWidth(math.max(1, width))
-        for _, row in ipairs(sf.rows) do row:SetWidth(math.max(1, width - 2 * LIST_CARD_PAD)) end
-        UpdateRange()
     end)
-    sf:HookScript("OnShow", UpdateRange)
-    sf:HookScript("OnHide", function() bar:SetAlpha(0) end)
+    sf:HookScript("OnShow", function() bar:Show(); UpdateRange() end)
+    sf:HookScript("OnHide", function() bar:Hide() end)
     sf:SetMouseMotionEnabled(true)
     local track = bar.Track
     for _, region in pairs({ sf, bar, track, track and track.Thumb, bar.Back, bar.Forward }) do
@@ -8002,8 +7999,125 @@ local function SkinMerchantListScroll(sf, child, parent)
     UpdateHover()
 end
 
+local function StyleMerchantSectionTitle(text)
+    WSkin.Font(text, 0.7, 0.7, 0.7, 11)
+end
+
+local function CreateMerchantListHeader(sf, parent)
+    local header = CreateFrame("Frame", nil, parent)
+    header:SetPoint("BOTTOMLEFT", sf, "TOPLEFT", LIST_PAD, 0)
+    header:SetPoint("BOTTOMRIGHT", sf, "TOPRIGHT", -LIST_PAD, 0)
+    header:SetHeight(LIST_HEADER_HEIGHT)
+
+    local title = header:CreateFontString(nil, "OVERLAY")
+    title:SetPoint("LEFT")
+    title:SetMaxLines(1)
+    title:SetJustifyH("LEFT")
+    StyleMerchantSectionTitle(title)
+
+    local count = header:CreateFontString(nil, "OVERLAY")
+    count:SetPoint("LEFT", title, "RIGHT", 4, 0)
+    WSkin.Font(count, 0.7, 0.7, 0.7, 10)
+
+    local line = SolidTex(header, "ARTWORK", 0.7, 0.7, 0.7, 0.2)
+    line:SetHeight(EllesmereUI.PP.mult)
+    line:SetPoint("LEFT", count, "RIGHT", 6, 0)
+    line:SetPoint("RIGHT")
+
+    sf.sectionTitle, sf.sectionCount = title, count
+
+    local sort = CreateFrame("Button", nil, parent)
+    sort:SetPoint("BOTTOMRIGHT", header, "TOPRIGHT", 0, LIST_SEARCH_GAP)
+    sort:SetSize(LIST_SEARCH_HEIGHT, LIST_SEARCH_HEIGHT)
+    sort.Icon = sort:CreateTexture(nil, "ARTWORK")
+    sort.Icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\settings.png")
+    sort.Icon:SetSize(14, 14)
+    sort.Icon:SetPoint("CENTER")
+    WSkin.Button(sort, { "Icon" })
+    sort:SetScript("OnEnter", function(self)
+        EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Sort items"))
+    end)
+    sort:SetScript("OnLeave", EllesmereUI.HideWidgetTooltip)
+    sf.sortButton = sort
+
+    local search = CreateFrame("EditBox", nil, parent, "SearchBoxTemplate")
+    search:SetPoint("BOTTOMLEFT", header, "TOPLEFT", 0, LIST_SEARCH_GAP)
+    search:SetPoint("BOTTOMRIGHT", sort, "BOTTOMLEFT", -LIST_SEARCH_GAP, 0)
+    search:SetHeight(LIST_SEARCH_HEIGHT)
+    search:SetAutoFocus(false)
+    search:SetTextInsets(8, 25, 0, 0)
+    search:SetFontObject(GameFontHighlightSmall)
+    WSkin.EditBox(search)
+    WSkin.Font(search, 0.9, 0.9, 0.9, 11)
+
+    if search.searchIcon then search.searchIcon:SetAlpha(0) end
+    local instructions = search.Instructions or search.instructions
+    if instructions then instructions:SetAlpha(0) end
+    local clear = search.clearButton or search.ClearButton
+    clear:ClearAllPoints()
+    clear:SetPoint("RIGHT", search, "RIGHT", -5, 0)
+    local clearIcon = clear.texture or clear.Texture or clear:GetNormalTexture() or clear:GetRegions()
+    if clearIcon and clearIcon.SetTexture then
+        clearIcon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
+        clearIcon:SetTexCoord(0, 1, 0, 1)
+    end
+    clear:Hide()
+
+    local hint = search:CreateFontString(nil, "OVERLAY")
+    hint:SetPoint("LEFT", 8, 0)
+    WSkin.Font(hint, 0.55, 0.55, 0.55, 11)
+    hint:SetText(EllesmereUI.L("Search Items..."))
+
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnEscapePressed", function(self)
+        self:SetText("")
+        self:ClearFocus()
+    end)
+    sf.searchBox, sf.searchClear, sf.searchHint = search, clear, hint
+    parent:HookScript("OnHide", function()
+        if EllesmereUI.ContextMenuOwner() == sort then EllesmereUI.CloseContextMenu() end
+        sf.npcTitle = nil
+        search:ClearFocus()
+        search:SetText("")
+        if sf.searchEmpty then sf.searchEmpty:Hide() end
+    end)
+end
+
+local function LayoutMerchantListRows(sf, child)
+    local rowHeight, lastRow = sf.rowHeight, sf.lastRow
+    if not rowHeight then return end
+    local itemsHeight = lastRow * rowHeight
+    local viewportHeight = sf:GetHeight()
+    local emptyHeight = math.max(0, viewportHeight - LIST_PAD - itemsHeight)
+    if sf.searchEmpty and sf.searchEmpty:IsShown() then emptyHeight = 0 end
+    local emptyCount = math.ceil(emptyHeight / rowHeight)
+
+    for i = 1, emptyCount do
+        local row = sf.emptyRows[i]
+        if not row then
+            row = CreateFrame("Frame", nil, child)
+            row.stripe = SolidTex(row, "BACKGROUND", 1, 1, 1, 0.03)
+            row.stripe:SetAllPoints()
+            sf.emptyRows[i] = row
+        end
+        AnchorMerchantListRow(row, child, lastRow + i, rowHeight)
+        local height = math.min(rowHeight, emptyHeight - (i - 1) * rowHeight)
+        row:SetHeight(height)
+        row.stripe:SetShown((lastRow + i) % 2 == 0)
+        row:Show()
+    end
+    for i = emptyCount + 1, #sf.emptyRows do sf.emptyRows[i]:Hide() end
+
+    -- Placeholder rows only paint the viewport. Only merchant items add scroll range.
+    local contentHeight = LIST_PAD + itemsHeight
+    -- Leave room to scroll the final item above the footer fade.
+    local height = contentHeight > viewportHeight and contentHeight + LIST_FADE_HEIGHT or math.max(1, viewportHeight)
+    if child:GetHeight() ~= height then child:SetHeight(height) end
+    if sf.refreshRange then sf.refreshRange() end
+end
+
 -- Build the ScrollFrame (once).
-local function CreateMerchantScrollList(parent)
+local function CreateMerchantScrollList(parent, footer)
     local forever = EllesmereUI.IS_FOREVER
     local sf = CreateFrame(forever and "Frame" or "ScrollFrame", "WSkinMerchantScrollFrame", parent,
         not forever and "UIPanelScrollFrameTemplate" or nil)
@@ -8011,23 +8125,28 @@ local function CreateMerchantScrollList(parent)
         -- Clip the child directly so the viewport's alpha gradient applies to the rows.
         sf:SetClipsChildren(true)
         LayoutMerchantScrollList(sf, parent)
-        sf:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -LIST_INSET + LIST_CARD_PAD, 80)
     else
-        sf:SetPoint("TOPLEFT", parent, "TOPLEFT", 20, -70)
-        sf:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -32, 80)
+        sf:SetPoint("TOPLEFT", parent, "TOPLEFT", 20, -70 - LIST_HEADER_HEIGHT - LIST_SEARCH_HEIGHT - LIST_SEARCH_GAP)
     end
+    sf:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", forever and LIST_PAD or LIST_INSET - 32, 0)
+    sf:SetAlphaGradient(1, CreateVector2D(0, LIST_FADE_HEIGHT))
 
     local child = CreateFrame("Frame", "WSkinMerchantScrollChild", sf)
     child:SetPoint("TOPLEFT")
     child:SetSize(1, 1)
-    sf.rows = {}
+    sf.rows, sf.emptyRows, sf.visibleRows = {}, {}, {}
+    sf.moneyMeasure = child:CreateFontString(nil, "OVERLAY")
+    sf.moneyMeasure:Hide()
     if forever then
         child:SetWidth(math.max(1, sf:GetWidth()))
         SkinMerchantListScroll(sf, child, parent)
     else
         child:SetPoint("TOPRIGHT")
         sf:SetScrollChild(child)
+        sf.resetScroll = function() sf:SetVerticalScroll(0) end
     end
+    CreateMerchantListHeader(sf, parent)
+    sf:HookScript("OnSizeChanged", function() LayoutMerchantListRows(sf, child) end)
     return sf, child
 end
 
@@ -8082,65 +8201,38 @@ local function SkinMerchantPageButton(btn, glyph, extraX)
     AddMerchantBorder(btn)
 end
 
-local CreateMerchantDivider, AddMerchantCardBorder
+local function SkinMerchantItemHover(button)
+    local highlight, pushed = button.HighlightTexture, button.PushedTexture
+    if highlight then
+        highlight:SetColorTexture(1, 1, 1, 0.08)
+        highlight:SetBlendMode("BLEND")
+        highlight:ClearAllPoints()
+        highlight:SetAllPoints(button)
+    end
+    if pushed then
+        pushed:SetColorTexture(1, 1, 1, 0.04)
+        pushed:ClearAllPoints()
+        pushed:SetAllPoints(button)
+    end
+end
+
 local function SkinMerchantListItem(item)
     if not item or item:IsForbidden() then return end
 
-    local d = GetFFD(item)
-    local newRow = not d.bg
-    local forever = EllesmereUI.IS_FOREVER
-    if newRow then
-        d.bg = SolidTex(item, "BACKGROUND", Theme.bgR, Theme.bgG, Theme.bgB, Theme.bgA, -7)
-        d.bg:SetAllPoints(item)
-        if not forever then AddMerchantBorder(item) end
-    end
-
     local icon = item.SlotTexture
-    local inset = forever and 2 or 0
-    local size = item:GetHeight() - 2 * inset
+    local rowHeight = item:GetHeight()
+    local size = rowHeight - LIST_ICON_PAD
     icon:SetSize(size, size)
     icon:ClearAllPoints()
-    icon:SetPoint("LEFT", item, "LEFT", inset, 0)
-    if forever then
-        WSkin.SetIconCrop(icon, 0.08)
-    else
-        icon:SetTexCoord(0, 1, 0, 1)
-    end
+    icon:SetPoint("LEFT", item, "LEFT", LIST_ICON_INSET, 0)
 
-    -- Buy button spans the whole row in list mode.
-    if forever then
-        item.ItemButton:ClearAllPoints()
-        item.ItemButton:SetAllPoints(item)
-    else
-        item.ItemButton:SetSize(item:GetWidth(), item:GetHeight())
-    end
-    item.ItemButton.PushedTexture:SetTexture(nil)
-    item.ItemButton.NormalTexture:SetTexture(nil)
-    if forever then
-        item.ItemButton.HighlightTexture:SetAlpha(0)
-    else
-        item.highlight = item.highlight or item.ItemButton:CreateTexture(nil, "HIGHLIGHT")
-        item.highlight:SetColorTexture(1, 1, 1, 0.1)
-        item.highlight:SetAllPoints(d.bg)
-        item.ItemButton.HighlightTexture:SetTexture(item.highlight)
-    end
+    local button = item.ItemButton
+    button:ClearAllPoints()
+    button:SetAllPoints(item)
+    button.NormalTexture:SetTexture(nil)
+    SkinMerchantItemHover(button)
 
-    -- The list draws the icon in SlotTexture. Its border follows the button's native rarity ring.
-    item.ItemButton.IconBorder:SetAlpha(0)
-    local qualityBorder = WSkin.QualityBorder(item.ItemButton, icon)
-    if forever then
-        if newRow then
-            local hover, flash = ns.ForeverBuildSlotHover(item.ItemButton, icon)
-            WSkin.RegisterWindowIcon(icon, qualityBorder, nil, hover, nil, nil, { flash }, true, 1 + 4)
-            CreateMerchantDivider(item, icon, 0)
-            local edge = CreateFrame("Frame", nil, item)
-            edge:SetAllPoints(item)
-            edge:SetFrameLevel(item:GetFrameLevel() + 2)
-            GetFFD(edge).bg = d.bg
-            AddMerchantCardBorder(item, edge)
-        end
-        if not newRow then d.merchantDivider:SetHeight(item:GetHeight()) end
-    end
+    button.IconBorder:SetAlpha(0)
     item.ItemButton.IconOverlay:ClearAllPoints()
     item.ItemButton.IconOverlay:SetPoint("CENTER", item.SlotTexture, "CENTER", 0, 0)
     item.ItemButton.IconOverlay:SetSize(item.SlotTexture:GetWidth(), item.SlotTexture:GetHeight())
@@ -8151,22 +8243,114 @@ local function SkinMerchantListItem(item)
     item.ItemButton.IconQuestTexture:SetPoint("CENTER", item.SlotTexture, "CENTER", 0, 0)
     item.ItemButton.IconQuestTexture:SetSize(item.SlotTexture:GetWidth(), item.SlotTexture:GetHeight())
 
-    -- Item stack: bottom right of the icon.
-    item.ItemButton.Count:ClearAllPoints()
-    item.ItemButton.Count:SetPoint("BOTTOMRIGHT", item.SlotTexture, "BOTTOMRIGHT", -2, 2)
-
-    -- Item stock: top left of the icon.
-    item.ItemButton.Stock:ClearAllPoints()
-    item.ItemButton.Stock:SetPoint("TOPLEFT", item.SlotTexture, "TOPLEFT", 2, -2)
+    -- The stack and stock counts appear before the item name.
+    item.ItemButton.Count:SetAlpha(0)
+    item.ItemButton.Stock:SetAlpha(0)
 
     -- Item name. Its position is set dynamically in UpdateCustomMerchantList so
     -- it never collides with the money or alt-currency frame; overlong text is
     -- truncated with an ellipsis.
     _G[item:GetName().."NameFrame"]:Hide()
     item.Name:ClearAllPoints()
-    item.Name:SetPoint("LEFT", item.SlotTexture, "RIGHT", 10, 0)
+    item.Name:SetPoint("LEFT", icon, "RIGHT", LIST_NAME_GAP, 0)
     item.Name:SetMaxLines(1)
+    item.Name:SetWordWrap(false)
     item.Name:SetJustifyH("LEFT")
+end
+
+local function PaintMerchantItemQuality(row, icon, quality, restricted)
+    local color = quality and ITEM_QUALITY_COLORS[quality]
+    row.Name:SetTextColor(color and color.r or 1, color and color.g or 1, color and color.b or 1)
+    local r, g, b = color and color.r or 0.25, color and color.g or 0.25, color and color.b or 0.25
+    if restricted then
+        r, g, b = 0.8, 0.33, 0.33
+    end
+    local border = WSkin.QualityBorder(row.ItemButton, icon, r, g, b)
+    if not border then return end
+    local d = GetFFD(border)
+    local tint = d.merchantItemTint
+    if not tint then
+        tint = { r = r, g = g, b = b }
+        d.merchantItemTint = tint
+        local pp = EllesmereUI.PanelPP or EllesmereUI.PP
+        WSkin.RegisterWindowIconBorder(border, pp.GetBorders(border), tint, nil, nil, true)
+    elseif tint.r ~= r or tint.g ~= g or tint.b ~= b then
+        tint.r, tint.g, tint.b = r, g, b
+        WSkin.SetWindowBorderTint(border, tint)
+    end
+end
+
+local function PaintMerchantListQuality(row, link, isBound)
+    MerchantFrameItem_UpdateQuality(row, link, isBound)
+    local quality = link and select(3, C_Item.GetItemInfo(link))
+    PaintMerchantItemQuality(row, row.SlotTexture, quality, row.listRestricted)
+    row.listQuality = quality
+    row.pendingQuality = link and not quality
+    row.listIsBound = isBound
+end
+
+local function MerchantNPCSubtitle()
+    local data = C_TooltipInfo.GetUnit("npc")
+    if not data or issecretvalue(data) or not data.lines or issecretvalue(data.lines) then return end
+    local line = data.lines[2 + (tonumber(GetCVar("colorblindMode")) or 0)]
+    if not line or issecretvalue(line) then return end
+    local subtitle = line.leftText
+    if not subtitle or issecretvalue(subtitle) or subtitle == "" then return end
+    local kind = line.type
+    local lineTypes = Enum.TooltipDataLineType
+    if issecretvalue(kind) or kind and (kind == lineTypes.UnitLevel or kind == lineTypes.UnitType) then return end
+    local level = (UNIT_LEVEL_TEMPLATE or "Level %d"):lower():gsub("%%d", "%%d+")
+    if not subtitle:lower():match(level) then return subtitle end
+end
+
+local UpdateMerchantSection
+do
+    local function CreateSearchEmpty(view)
+        local empty = CreateFrame("Frame", nil, view:GetParent())
+        empty:SetPoint("LEFT", view, "LEFT", 12, 0)
+        empty:SetPoint("RIGHT", view, "RIGHT", -12, 0)
+        empty:SetHeight(82)
+        empty:SetFrameLevel(view:GetFrameLevel() + 2)
+
+        local title = empty:CreateFontString(nil, "OVERLAY")
+        WSkin.Font(title, 0.88, 0.88, 0.88, 14)
+        title:SetPoint("TOP")
+        title:SetText(EllesmereUI.L("No items found"))
+
+        local subtitle = empty:CreateFontString(nil, "OVERLAY")
+        WSkin.Font(subtitle, 0.58, 0.58, 0.58, 11)
+        subtitle:SetPoint("TOPLEFT", 0, -24)
+        subtitle:SetPoint("TOPRIGHT", 0, -24)
+        subtitle:SetJustifyH("CENTER")
+        subtitle:SetText(EllesmereUI.L("No items match your search."))
+
+        local button = CreateFrame("Button", nil, empty)
+        button:SetPoint("BOTTOM")
+        WSkin.Button(button)
+        local label = button:CreateFontString(nil, "OVERLAY")
+        WSkin.Font(label, 0.85, 0.85, 0.85, 11)
+        label:SetPoint("CENTER")
+        label:SetText(EllesmereUI.L("Clear search"))
+        button:SetSize(math.max(108, label:GetStringWidth() + 24), 28)
+        button:SetScript("OnClick", function()
+            view.searchBox:SetText("")
+            view.searchBox:ClearFocus()
+        end)
+        return empty
+    end
+
+    function UpdateMerchantSection(view, isBuyback, count, matches)
+        if not isBuyback and view.npcTitle == nil then view.npcTitle = MerchantNPCSubtitle() or false end
+        view.sectionTitle:SetText(isBuyback and MERCHANT_BUYBACK or view.npcTitle or UnitName("npc"))
+        if matches then
+            view.sectionCount:SetFormattedText("(%d / %d)", matches, count)
+        else
+            view.sectionCount:SetFormattedText("(%d)", count)
+        end
+        local noSearchResults = matches == 0 and (view.searchQuery or "") ~= ""
+        if noSearchResults and not view.searchEmpty then view.searchEmpty = CreateSearchEmpty(view) end
+        if view.searchEmpty then view.searchEmpty:SetShown(noSearchResults) end
+    end
 end
 
 -- Flag/Hide Owned Items (Merchant card). The code sits after the Expand Vendor UI
@@ -8178,15 +8362,204 @@ local owned = {}
 -- only while one is registered.
 local itemHooks = { list = {} }
 
+local function AnchorMerchantListCoin(button, moneyFrame, offset, numberGap)
+    local icon = not moneyFrame.colorblind and button:GetNormalTexture()
+    if icon then
+        button:GetFontString():SetPoint("RIGHT", icon, "LEFT", -numberGap, moneyFrame.vadjust or 0)
+        button:SetWidth(button:GetWidth() + numberGap)
+    end
+    button:ClearAllPoints()
+    button:SetPoint("RIGHT", moneyFrame, "RIGHT", -offset, 0)
+    return button:IsShown() and offset + button:GetWidth() or 0
+end
+
+local function MeasureMerchantListMoney(measure, fontSize)
+    WSkin.Font(measure, nil, nil, nil, fontSize)
+    if GetCVarBool("colorblindMode") then
+        measure:SetText("00" .. SILVER_AMOUNT_SYMBOL)
+        local silverWidth = measure:GetStringWidth()
+        measure:SetText("00" .. COPPER_AMOUNT_SYMBOL)
+        return math.max(silverWidth, measure:GetStringWidth())
+    end
+    measure:SetText("00")
+    return measure:GetStringWidth()
+end
+
+local function UpdateMerchantMoney(moneyFrame, price, canAfford, maxWidth, fontSize, amountWidth, forceShow)
+    local name = moneyFrame:GetName()
+    -- Blizzard's color setter assigns font objects, so style before measuring the price.
+    SetMoneyFrameColor(name, canAfford == false and "gray" or nil)
+    WSkin.Font(moneyFrame.GoldButton:GetFontString(), nil, nil, nil, fontSize)
+    WSkin.Font(moneyFrame.SilverButton:GetFontString(), nil, nil, nil, fontSize)
+    WSkin.Font(moneyFrame.CopperButton:GetFontString(), nil, nil, nil, fontSize)
+    MoneyFrame_SetMaxDisplayWidth(moneyFrame, maxWidth)
+    MoneyFrame_Update(name, price, forceShow)
+
+    local copper, silver, gold = moneyFrame.CopperButton, moneyFrame.SilverButton, moneyFrame.GoldButton
+    local scale = moneyFrame:GetScale()
+    local numberGap = (amountWidth and 2 or 1) / scale
+    local copperWidth = AnchorMerchantListCoin(copper, moneyFrame, 0, numberGap)
+    local groupGap = (amountWidth and 4 or 2) / scale
+    local silverOffset, goldOffset
+    if amountWidth then
+        local icon = not moneyFrame.colorblind and copper:GetNormalTexture()
+        -- Keep the list's denomination columns fixed.
+        silverOffset = amountWidth + (icon and icon:GetWidth() + numberGap or 0) + groupGap
+        goldOffset = 2 * silverOffset
+    else
+        silverOffset = copperWidth > 0 and copperWidth + groupGap or 0
+    end
+    local silverWidth = AnchorMerchantListCoin(silver, moneyFrame, silverOffset, numberGap)
+    local lowerWidth = math.max(copperWidth, silverWidth)
+    local goldWidth = AnchorMerchantListCoin(gold, moneyFrame,
+        goldOffset or (lowerWidth > 0 and lowerWidth + groupGap or 0), numberGap)
+    moneyFrame:SetWidth(math.max(1, copperWidth, silverWidth, goldWidth))
+end
+
+local function CompareMerchantListPrice(a, b, descending)
+    local left, right = a.listPrice, b.listPrice
+    if left == right then return 0 end
+    -- An alternate-currency-only item has no coin price to compare.
+    if not left then return 1 end
+    if not right then return -1 end
+    return descending and right - left or left - right
+end
+
+local MERCHANT_LIST_SORT = {
+    name = function(a, b) return strcmputf8i(a.listName, b.listName) end,
+    priceAsc = CompareMerchantListPrice,
+    priceDesc = function(a, b) return CompareMerchantListPrice(a, b, true) end,
+    quality = function(a, b) return (b.listQuality or -1) - (a.listQuality or -1) end,
+    usable = function(a, b) return (a.listRestricted and 1 or 0) - (b.listRestricted and 1 or 0) end,
+}
+
+local function SortMerchantItems(items, mode)
+    local compare = MERCHANT_LIST_SORT[mode]
+    if not compare then return end
+    table.sort(items, function(a, b)
+        local order = compare(a, b)
+        if order == 0 then return a.listIndex < b.listIndex end
+        return order < 0
+    end)
+end
+
+local function MerchantListSortMode()
+    local mode = EllesmereUIDB.merchantListSort
+    return MERCHANT_LIST_SORT[mode] and mode or "default"
+end
+
+local function PaintMerchantListSort(button, mode)
+    local r, g, b = 0.65, 0.65, 0.65
+    if mode ~= "default" then r, g, b = EllesmereUI.GetAccentColor() end
+    button.Icon:SetVertexColor(r, g, b)
+end
+
+local function OpenMerchantListSort(button, sf, refresh)
+    EllesmereUI.HideWidgetTooltip()
+    local current = MerchantListSortMode()
+    local function Choice(mode, text)
+        return {
+            text = text,
+            noLoc = true,
+            isActive = mode == current,
+            onClick = function()
+                if mode == current then return end
+                EllesmereUIDB.merchantListSort = mode ~= "default" and mode or nil
+                PaintMerchantListSort(button, mode)
+                sf.resetScroll()
+                refresh()
+            end,
+        }
+    end
+    local choices = {
+        Choice("default", EllesmereUI.L("Default")),
+        Choice("name", EllesmereUI.L("Name (A-Z)")),
+        Choice("priceAsc", EllesmereUI.L("Price (Low to High)")),
+        Choice("priceDesc", EllesmereUI.L("Price (High to Low)")),
+        Choice("quality", EllesmereUI.L("Item Quality")),
+        Choice("usable", EllesmereUI.L("Usable First")),
+    }
+    local ownedChoice = owned.menuChoice and owned.menuChoice(sf, refresh)
+    if ownedChoice then
+        choices[#choices + 1] = "---"
+        choices[#choices + 1] = ownedChoice
+    end
+    EllesmereUI.ShowContextMenu(button, choices, { below = true, fontKey = "blizzardSkin" })
+end
+
+local function PositionMerchantListRows(sf, child, rowHeight, mode)
+    local rows = sf.visibleRows
+    SortMerchantItems(rows, mode)
+    for position, row in ipairs(rows) do
+        if row.listPosition ~= position then
+            row.listPosition = position
+            AnchorMerchantListRow(row, child, position, rowHeight)
+            row.stripe:SetShown(position % 2 == 0)
+        end
+    end
+end
+
+local function ReadMerchantItem(index, isBuyback)
+    if isBuyback then
+        local name, texture, price, quantity, stock, usable, bound = GetBuybackItemInfo(index)
+        return name, texture, price, quantity, stock, true, usable, nil, bound
+    end
+    local info = C_MerchantFrame.GetItemInfo(index)
+    if not info then return end
+    local name, texture, stock = info.name, info.texture, info.numAvailable
+    if info.currencyID then
+        name, texture, stock = CurrencyContainerUtil.GetCurrencyContainerInfo(
+            info.currencyID, stock, name, texture, nil)
+    end
+    return name, texture, info.price, info.stackCount, stock, info.isPurchasable,
+        info.isUsable, info.hasExtendedCost, nil, info.isQuestStartItem
+end
+
+local function MerchantItemLabel(name, quantity, stock, isBuyback)
+    if not isBuyback and stock and stock >= 0 then
+        local color = stock > 0 and "|cffe6b552" or "|cff999999"
+        name = ("%s(%d)|r %s"):format(color, stock, name)
+    end
+    if quantity and quantity > 1 then name = ("|cff999999%d|r %s"):format(quantity, name) end
+    return name
+end
+
+local function MerchantItemRestrictions(itemID, isBuyback, usable, purchasable, stock)
+    local heirloom = itemID and C_Heirloom.IsItemHeirloom(itemID)
+    local known = heirloom and C_Heirloom.PlayerHasHeirloom(itemID)
+    local restricted = (usable == false and not heirloom)
+        or (not isBuyback and purchasable == false and stock ~= 0)
+    return restricted, not isBuyback and (stock == 0 or known), not isBuyback and known
+end
+
+local function TintMerchantIcon(icon, restricted, dimmed, known)
+    icon:SetDesaturated(restricted or known or false)
+    if restricted then
+        icon:SetVertexColor(0.65, 0.38, 0.38)
+    elseif dimmed then
+        icon:SetVertexColor(0.5, 0.5, 0.5)
+    else
+        icon:SetVertexColor(1, 1, 1)
+    end
+end
+
 local function UpdateCustomMerchantList(sf, child)
     local isBuyback = MerchantFrame.selectedTab == 2
     local numItems = isBuyback and GetNumBuybackItems() or GetMerchantNumItems()
 
-    local rowHeight = (EllesmereUIDB and EllesmereUIDB.merchantListRowHeight) or 32
+    local rowHeight = (EllesmereUIDB and EllesmereUIDB.merchantListRowHeight) or LIST_DEFAULT_ROW_HEIGHT
+    local rowFontSize = MerchantListBaseFontSize() * (rowHeight / LIST_DEFAULT_ROW_HEIGHT)
+    local moneyScale = rowHeight / LIST_MONEY_BASE_HEIGHT
+    local moneyFontSize = rowFontSize / moneyScale
+    local amountWidth = MeasureMerchantListMoney(sf.moneyMeasure, moneyFontSize)
+    local searchQuery = sf.searchQuery
+    local searching = searchQuery and searchQuery ~= ""
+    local hidingOwned = not isBuyback and owned.on and EllesmereUIDB.merchantHideKnown
     local forever = EllesmereUI.IS_FOREVER
-    local rowSpacing = forever and 8 or 4
-    local rowInset = forever and LIST_CARD_PAD or 0
-    local lastRow = 0
+    local sortMode = MerchantListSortMode()
+    local visibleRows = sf.visibleRows
+    wipe(visibleRows)
+    PaintMerchantListSort(sf.sortButton, sortMode)
     if forever then LayoutMerchantScrollList(sf, MerchantFrame) end
     local playerMoney = GetMoney()
     local MAX_MONEY_DISPLAY_WIDTH = 120
@@ -8195,52 +8568,30 @@ local function UpdateCustomMerchantList(sf, child)
         local row = sf.rows[i]
         if not row then
             row = CreateFrame("Button", "EUI_MerchantItem"..i, child, "MerchantItemTemplate")
-            local width = sf:GetWidth()
-            if forever then width = math.max(1, width - 2 * rowInset) end
-            row:SetSize(width, rowHeight)
-            if i == 1 then
-                row:SetPoint("TOPLEFT", child, "TOPLEFT", rowInset, -rowInset)
-            else
-                row:SetPoint("TOPLEFT", sf.rows[i - 1], "BOTTOMLEFT", 0, -rowSpacing)
-            end
+            row.listIndex = i
+            row:SetHeight(rowHeight)
+            row.stripe = SolidTex(row, "BACKGROUND", 1, 1, 1, 0.03, -7)
+            row.stripe:SetAllPoints()
 
             SkinMerchantListItem(row)
             sf.rows[i] = row
         end
 
-        local name, texture, price, quantity, numAvailable, isPurchasable, isUsable, extendedCost, isBound, isQuestStartItem
+        local name, texture, price, quantity, numAvailable, isPurchasable, isUsable, extendedCost, isBound, isQuestStartItem =
+            ReadMerchantItem(i, isBuyback)
 
-        if isBuyback then
-            name, texture, price, quantity, numAvailable, isUsable, isBound = GetBuybackItemInfo(i)
-            isPurchasable = true -- buyback items are always purchasable
-        else
-            local info = C_MerchantFrame.GetItemInfo(i)
-            if info then
-                if info.currencyID then
-                    name, texture, numAvailable = CurrencyContainerUtil.GetCurrencyContainerInfo(info.currencyID, info.numAvailable, info.name, info.texture, nil);
-                else
-                    name, texture, numAvailable = info.name, info.texture, info.numAvailable
-                end
-
-                price, quantity, isPurchasable, isUsable, extendedCost, isQuestStartItem =
-                    info.price, info.stackCount, info.isPurchasable, info.isUsable, info.hasExtendedCost, info.isQuestStartItem
-            end
-        end
-
-        if name then
-            lastRow = i
+        if name and (not searching or strlower(name):find(searchQuery, 1, true))
+            and not (hidingOwned and owned.isKnown(i)) then
+            visibleRows[#visibleRows + 1] = row
+            row.listName = name
             local itemLink = isBuyback and GetBuybackItemLink(i) or GetMerchantItemLink(i)
 
-            row.Name:SetText(name)
-            if forever then
-                local rowData = GetFFD(row)
-                if rowData.listTexture ~= texture then
-                    row.SlotTexture:SetTexture(texture)
-                    WSkin.SetIconCrop(row.SlotTexture, 0.08)
-                    rowData.listTexture = texture
-                end
-            else
+            WSkin.Font(row.Name, nil, nil, nil, rowFontSize)
+            row.Name:SetText(MerchantItemLabel(name, quantity, numAvailable, isBuyback))
+            if row.listTexture ~= texture then
                 row.SlotTexture:SetTexture(texture)
+                WSkin.SetIconCrop(row.SlotTexture, 0.08)
+                row.listTexture = texture
             end
 
             row.ItemButton:SetID(i)
@@ -8251,9 +8602,6 @@ local function UpdateCustomMerchantList(sf, child)
             row.ItemButton.extendedCost = (extendedCost and type(price) == "number") or nil
             row.ItemButton.hasItem = true
             row.ItemButton.showNonrefundablePrompt = not C_MerchantFrame.IsMerchantItemRefundable(i)
-
-            -- Text color and reagent quality overlay.
-            MerchantFrameItem_UpdateQuality(row, row.ItemButton.link, isBound)
 
             SetItemButtonCount(row.ItemButton, quantity)
             SetItemButtonStock(row.ItemButton, numAvailable)
@@ -8276,86 +8624,45 @@ local function UpdateCustomMerchantList(sf, child)
 
             -- Reset dynamic anchors to prevent layout conflicts.
             row.Name:ClearAllPoints()
-            row.Name:SetPoint("LEFT", row.SlotTexture, "RIGHT", 10, 0)
+            row.Name:SetPoint("LEFT", row.SlotTexture, "RIGHT", LIST_NAME_GAP, 0)
             moneyFrame:ClearAllPoints()
+            if moneyFrame:GetScale() ~= moneyScale then moneyFrame:SetScale(moneyScale) end
             altCurrencyFrame:ClearAllPoints()
 
-            if (extendedCost and (price <= 0)) then
-                -- Case 1: Alt currency only
-                local altCurrencyWidth = EUI_MerchantFrame_UpdateAltCurrency(i, i, canAfford)
+            local altCurrencyWidth = 0
+            local showMoney = not extendedCost or price > 0
+            row.listPrice = showMoney and price or nil
+            if extendedCost then
+                altCurrencyWidth = EUI_MerchantFrame_UpdateAltCurrency(i, i, canAfford)
                 altCurrencyFrame:SetWidth(altCurrencyWidth)
-
-                altCurrencyFrame:SetPoint("RIGHT", row, "RIGHT", -10, 0)
-
-                altCurrencyFrame:Show()
-                moneyFrame:Hide()
-
+            end
+            local priceInset = LIST_ICON_PAD / 2
+            if showMoney then
+                UpdateMerchantMoney(moneyFrame, price, canAfford,
+                    (MAX_MONEY_DISPLAY_WIDTH - altCurrencyWidth) / moneyScale, moneyFontSize, amountWidth)
+                moneyFrame:SetPoint("RIGHT", row, "RIGHT", -priceInset / moneyScale, 0)
+            end
+            moneyFrame:SetShown(showMoney)
+            altCurrencyFrame:SetShown(altCurrencyWidth > 0)
+            if altCurrencyWidth > 0 then
+                if showMoney then
+                    altCurrencyFrame:SetPoint("RIGHT", moneyFrame, "LEFT", -4, 0)
+                else
+                    altCurrencyFrame:SetPoint("RIGHT", row, "RIGHT", -priceInset, 0)
+                end
                 row.Name:SetPoint("RIGHT", altCurrencyFrame, "LEFT", -10, 0)
-            elseif (extendedCost and (price > 0)) then
-                -- Case 2: Both Money and Alt currency
-                local altCurrencyWidth = EUI_MerchantFrame_UpdateAltCurrency(i, i, canAfford)
-                altCurrencyFrame:SetWidth(altCurrencyWidth)
-
-                MoneyFrame_SetMaxDisplayWidth(moneyFrame, MAX_MONEY_DISPLAY_WIDTH - altCurrencyWidth)
-                MoneyFrame_Update(moneyFrame:GetName(), price)
-
-                local color = (canAfford == false) and "gray" or nil
-                SetMoneyFrameColor(moneyFrame:GetName(), color)
-
-                -- altCurrencyWidth can be 0 (no alt-currency cost) even when
-                -- hasExtendedCost is true: fall back to the case 3 anchors.
-                if altCurrencyWidth > 0 then
-                    -- Both exist: anchor money to alt currency.
-                    altCurrencyFrame:SetPoint("RIGHT", row, "RIGHT", -10, 0)
-                    moneyFrame:SetPoint("RIGHT", altCurrencyFrame, "LEFT", -5, 0)
-                    row.Name:SetPoint("RIGHT", altCurrencyFrame, "LEFT", -10, 0)
-                    altCurrencyFrame:Show()
-                else
-                    -- Money only: fall back to case 3.
-                    moneyFrame:SetPoint("RIGHT", row, "RIGHT", 3, 0)
-                    row.Name:SetPoint("RIGHT", moneyFrame, "LEFT", -10, 0)
-                    altCurrencyFrame:Hide()
-                end
-                moneyFrame:Show()
-            else
-                -- Case 3: Money only
-                MoneyFrame_SetMaxDisplayWidth(moneyFrame, MAX_MONEY_DISPLAY_WIDTH)
-                MoneyFrame_Update(moneyFrame:GetName(), price)
-
-                local color = (canAfford == false) and "gray" or nil
-                SetMoneyFrameColor(moneyFrame:GetName(), color)
-
-                moneyFrame:SetPoint("RIGHT", row, "RIGHT", 3, 0)
-
-                altCurrencyFrame:Hide()
-                moneyFrame:Show()
-
+            elseif showMoney then
                 row.Name:SetPoint("RIGHT", moneyFrame, "LEFT", -10, 0)
-            end
-
-            local merchantItemID = GetMerchantItemID(i)
-            local isHeirloom = merchantItemID and C_Heirloom.IsItemHeirloom(merchantItemID)
-			local isKnownHeirloom = isHeirloom and C_Heirloom.PlayerHasHeirloom(merchantItemID)
-
-            local redTint = (not isUsable and not isHeirloom) or (not isBuyback and not isPurchasable)
-
-            -- Fade if not usable / affordable / an already-known heirloom.
-            row.SlotTexture:SetDesaturated(not isBuyback and isKnownHeirloom)
-            if not isBuyback and (numAvailable == 0 or isKnownHeirloom) then
-                if redTint then
-                    row.SlotTexture:SetVertexColor(0.5, 0, 0)
-                else
-                    row.SlotTexture:SetVertexColor(0.5, 0.5, 0.5)
-                end
-            elseif redTint then
-                row.SlotTexture:SetVertexColor(1, 0, 0)
             else
-                row.SlotTexture:SetVertexColor(1, 1, 1)
+                row.Name:SetPoint("RIGHT", row, "RIGHT", -priceInset, 0)
             end
-            if owned.markRow then owned.markRow(row, i, isBuyback) end
 
-            row:Show()
-            if itemHooks.list[1] then itemHooks.Run(row.ItemButton, i, row, row.SlotTexture, isBuyback) end
+            local restricted, dimmed, known = MerchantItemRestrictions(
+                GetMerchantItemID(i), isBuyback, isUsable, isPurchasable, numAvailable)
+            row.listRestricted = restricted
+            PaintMerchantListQuality(row, itemLink, isBound)
+            TintMerchantIcon(row.SlotTexture, restricted, dimmed, known)
+            if owned.markRow then owned.markRow(row, i, isBuyback) end
         else
             row:Hide()
         end
@@ -8364,16 +8671,20 @@ local function UpdateCustomMerchantList(sf, child)
     for i = numItems + 1, #sf.rows do
         sf.rows[i]:Hide()
     end
-    if forever then
-        sf.panStep = rowHeight + rowSpacing
-        local height = math.max(1, 2 * LIST_CARD_PAD + lastRow * (rowHeight + rowSpacing) - rowSpacing)
-        if child:GetHeight() ~= height then child:SetHeight(height) end
-        if sf.buybackTab ~= isBuyback then
-            sf.buybackTab = isBuyback
-            sf.resetScroll()
-        end
-        sf.refreshRange()
+    PositionMerchantListRows(sf, child, rowHeight, sortMode)
+    for _, row in ipairs(visibleRows) do
+        row:Show()
+        if itemHooks.list[1] then itemHooks.Run(row.ItemButton, row.listIndex, row, row.SlotTexture, isBuyback) end
     end
+    local lastRow = #visibleRows
+    UpdateMerchantSection(sf, isBuyback, numItems, (searching or hidingOwned) and lastRow or nil)
+    sf.rowHeight, sf.lastRow, sf.panStep = rowHeight, lastRow, rowHeight
+    if sf.buybackTab ~= isBuyback then
+        sf.buybackTab = isBuyback
+        sf.resetScroll()
+    end
+    LayoutMerchantListRows(sf, child)
+    if EllesmereUIDB.merchantShowItemLevel then EllesmereUI._Merchant_RefreshItemLevels() end
 end
 
 -- Options toggle entry point: re-sync row height.
@@ -8384,11 +8695,12 @@ EllesmereUI._Merchant_RefreshRowHeight = function()
     local sf, child = d and d.merchantList, d and d.merchantListChild
     if not EllesmereUIDB.merchantShowAsList or not (sf and child) then return end
 
-    local rowHeight = (EllesmereUIDB and EllesmereUIDB.merchantListRowHeight) or 32
+    local rowHeight = (EllesmereUIDB and EllesmereUIDB.merchantListRowHeight) or LIST_DEFAULT_ROW_HEIGHT
     -- Rows are cached, so resize each existing one; rows created later pick up
     -- the new height by default.
     for _, row in ipairs(sf.rows) do
         row:SetHeight(rowHeight)
+        if row.listPosition then AnchorMerchantListRow(row, child, row.listPosition, rowHeight) end
         SkinMerchantListItem(row)
     end
 
@@ -8398,209 +8710,173 @@ EllesmereUI._Merchant_RefreshRowHeight = function()
     end
 end
 
-local function PaintMerchantDivider(line)
-    local item = line:GetParent():GetParent()
-    local d = GetFFD(item)
-    local es = item:GetEffectiveScale()
-    local pp = EllesmereUI.PP
-    local pixel = pp.perfect / es
-    local style, size, px = d.merchantDividerStyle, d.merchantDividerSize, d.merchantDividerPx
-    local _, icon, _, _, y = line:GetPoint(1)
-    local width, offset = pixel, pixel
-    if EllesmereUI._pixelArtBorders[style] and size > 0 then
-        local thick = EllesmereUI.BorderCompanionThickness(style, size, px, es)
-        local pixels = math.max(1, math.floor(thick / pixel + 0.5))
-        -- Align the bright texel to the first pixel after the icon gap.
-        local stroke = 5.5 / 32
-        local column = math.floor(stroke * pixels)
-        local phase = stroke - (column + 0.5) / pixels
-        offset, width = (1 - column) * pixel, pixels * pixel
-        local wrap = "CLAMPTOBLACKADDITIVE"
-        line:SetTexture(EllesmereUI.GetBorderCompanion(style, "sepV"), wrap, wrap, "NEAREST")
-        line:SetTexCoord(phase, 1 + phase, 0, 1)
-    elseif (style == "glow" or style == "shadow") and size > 0 then
-        local edge = EllesmereUI.BorderPlacement(size, style, nil, nil, nil, nil, nil, nil, px, nil, es)
-        width = math.max(pixel, pp.SnapForES(edge, es))
-        offset = pixel - pp.SnapForES(width / 2, es)
-        -- The left edge of the shared glow atlas contains the vertical falloff.
-        line:SetTexture(EllesmereUI.ResolveBorderTexture(style))
-        line:SetTexCoord(0, 1 / 8, 0, 1)
-    else
-        if style == "solid" and size > 0 then width = (px or size) * pixel end
-        line:SetColorTexture(1, 1, 1, 1)
-        line:SetTexCoord(0, 1, 0, 1)
-    end
-    local color = d.merchantDividerColor
-    if color then
-        line:SetVertexColor(color.r, color.g, color.b, size > 0 and (d.merchantDividerAlpha or 1) or 0)
-    else
-        line:SetVertexColor(Theme.brdR, Theme.brdG, Theme.brdB, Theme.brdA)
-    end
-    line:SetPoint("LEFT", icon, "RIGHT", offset, y)
-    line:SetWidth(width)
+local GRID_ICON_SIZE, GRID_ROW_HEIGHT, GRID_TEXT_GAP = 32, 46, 7
+local MERCHANT_FOOTER_DIVIDER_PAD = 9
+local GRID_PAGER_BUTTON_SIZE, GRID_PAGER_TEXT_GAP = 16, 7
+local GRID_PAGER_HEIGHT = GRID_PAGER_BUTTON_SIZE + 2 * MERCHANT_FOOTER_DIVIDER_PAD
+
+local function CreateMerchantGridViewport(parent, footer)
+    local view = CreateFrame("Frame", nil, parent)
+    LayoutMerchantScrollList(view, parent)
+    view:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", LIST_PAD, 0)
+    CreateMerchantListHeader(view, parent)
+    return view
 end
 
-CreateMerchantDivider = function(item, icon, y)
-    local host = CreateFrame("Frame", nil, item)
-    host:SetAllPoints(item)
-    local line = host:CreateTexture(nil, "OVERLAY")
-    line:SetSnapToPixelGrid(true)
-    line:SetTexelSnappingBias(0)
-    line:SetPoint("LEFT", icon, "RIGHT", 0, y)
-    line:SetHeight(item:GetHeight())
-    PaintMerchantDivider(line)
-    EllesmereUI.RegisterPxReapply(line, PaintMerchantDivider)
-    GetFFD(item).merchantDivider = line
+local function SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager)
+    local col = (slot - 1) % cols
+    local row = math.floor((slot - 1) / cols)
+    local width = view:GetWidth() - 2 * LIST_PAD
+    local height = view:GetHeight() - LIST_PAD - (hasPager and GRID_PAGER_HEIGHT or 0)
+    local scale = view:GetEffectiveScale()
+    local snap = EllesmereUI.PP.SnapForES
+    local rowHeight = math.min(GRID_ROW_HEIGHT, math.max(1, height / rows))
+    tile:ClearAllPoints()
+    local y = -LIST_PAD - snap(row * rowHeight, scale)
+    tile:SetPoint("TOPLEFT", view, "TOPLEFT", LIST_PAD + snap(col * width / cols, scale), y)
+    tile:SetPoint("TOPRIGHT", view, "TOPLEFT", LIST_PAD + snap((col + 1) * width / cols, scale), y)
+    tile:SetHeight(math.max(1, snap((row + 1) * rowHeight, scale) - snap(row * rowHeight, scale)))
 end
 
-AddMerchantCardBorder = function(item, edge)
-    if not EllesmereUI.IS_FOREVER then
-        AddMerchantBorder(edge)
-        return
-    end
-    local d = GetFFD(item)
-    local function PaintDivider(border, style, size, _, color, px, _, alpha)
-        d.merchantDividerStyle, d.merchantDividerSize = style, size
-        d.merchantDividerColor, d.merchantDividerPx, d.merchantDividerAlpha = color, px, alpha
-        local line = d.merchantDivider
-        if line then
-            local strata, level = ns.ForeverBorderLayer(border)
-            local host = line:GetParent()
-            host:SetFrameStrata(strata)
-            host:SetFrameLevel(math.max(edge:GetFrameLevel(), level) + 1)
-            PaintMerchantDivider(line)
+local function PaintMerchantGridCounts(button, icon, entry, isBuyback, fontSize)
+    local count, stock = button.Count, button.Stock
+    local scale = icon:GetEffectiveScale()
+    local snap = EllesmereUI.PP.SnapForES
+    local right, bottom, gap = snap(1, scale), snap(2, scale), snap(2, scale)
+    local showCount = count and entry.quantity and entry.quantity > 1
+    if count then
+        count:SetShown(not not showCount)
+        if showCount then
+            WSkin.Font(count, 0.95, 0.95, 0.95, fontSize)
+            count:SetJustifyH("RIGHT")
+            count:ClearAllPoints()
+            count:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", right, bottom)
         end
     end
-    local line = d.merchantDivider
-    if line then line:GetParent():SetFrameLevel(edge:GetFrameLevel() + 1) end
-    AddMerchantBorder(edge, PaintDivider)
-end
-
-local function SkinForeverMerchantTileIcon(item, btn, icon)
-    local d = GetFFD(item)
-    local buyback = item == _G.MerchantBuyBackItem
-    -- The latest buyback slot is shorter, and Blizzard reapplies its native scale.
-    if buyback or not d.merchantDivider then
-        icon:ClearAllPoints()
-        if buyback then
-            icon:SetAllPoints(btn)
-        else
-            icon:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 1)
-            icon:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 0, -2)
-        end
-    end
-    if not d.merchantDivider then
-        CreateMerchantDivider(item, buyback and btn or icon, buyback and 0 or 0.5)
-        local hover, flash = ns.ForeverBuildSlotHover(btn, icon)
-        WSkin.RegisterWindowIcon(icon, nil, nil, hover, nil, nil, { flash }, true, 1 + 4) -- top left and bottom left
-    end
-    -- The buyback button keeps its undo glyph even when there is no item.
-    d.merchantDivider:SetShown(btn:IsShown())
-    local highlight = btn:GetHighlightTexture()
-    if highlight then highlight:SetAlpha(0) end
-    local pushed = btn:GetPushedTexture()
-    if pushed then pushed:SetAlpha(0) end
-end
-
-local function LayoutMerchantBuyback(item)
-    local d = GetFFD(item)
-    if not d.buybackTrimmed then
-        item:SetHeight(item:GetHeight() - 1)
-        d.buybackTrimmed = true
-    end
-    local frame = _G.MerchantFrame
-    local repair = _G.MerchantRepairItemButton
-    local junk = _G.MerchantSellAllJunkButton
-    local windowLeft, windowBottom = frame:GetLeft(), frame:GetBottom()
-    local repairLeft = repair and repair:IsShown() and repair:GetLeft()
-    local buttonBottom = (repairLeft and repair:GetBottom()) or (junk and junk:GetBottom())
-    if not (windowLeft and windowBottom and buttonBottom) then return end
-    local inset = repairLeft and repairLeft - windowLeft or 6
-    local bottom = buttonBottom - windowBottom
-    if d.buybackInset == inset and d.buybackBottom == bottom then return end
-    item:ClearAllPoints()
-    item:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -inset, bottom)
-    d.buybackInset, d.buybackBottom = inset, bottom
-end
-
--- Vendor item tile: parchment gone, flat card, squared icon.
-local function SkinMerchantTile(item)
-    if not item or item:IsForbidden() then return end
-    local buyback = EllesmereUI.IS_FOREVER and item == _G.MerchantBuyBackItem
-    if buyback then LayoutMerchantBuyback(item) end
-    local d = GetFFD(item)
-    local newCard = not d.bg
-    if newCard then
-        local bg = item:CreateTexture(nil, "BACKGROUND", nil, -7)
-        bg:SetColorTexture(Theme.bgR, Theme.bgG, Theme.bgB, Theme.bgA)
-        bg:SetPoint("TOPLEFT", 2, -1)
-        bg:SetPoint("BOTTOMRIGHT", -2, 1)
-        d.bg = bg
-    end
-    local name = item.GetName and item:GetName()
-    -- Blizzard repaints the slot/tile art per page flip.
-    local keep = { [d.bg] = true }
-    WSkin.FadeRegions(item, keep)
-    local nameFS = item.Name or (name and _G[name .. "Name"])
-    if nameFS then
-        -- Font AND color untouched, so Blizzard's item-quality coloring holds;
-        -- only the 2-line wrap/truncate is applied.
-        if nameFS.SetWordWrap then nameFS:SetWordWrap(true) end
-        if nameFS.SetMaxLines then nameFS:SetMaxLines(2) end
-    end
-    local btn = item.ItemButton or (name and _G[name .. "ItemButton"])
-    local icon = btn and SkinMailItemButton(btn, true, buyback)
-
-    -- Center the button in the card once. Blizzard's template pins it to the top.
-    if btn and btn.SetPoint then
-        local bd = GetFFD(btn)
-        if not bd.rowCentred then
-            bd.rowCentred = true
-            btn:ClearAllPoints()
-            if buyback then
-                btn:SetPoint("TOPLEFT", item, "TOPLEFT", 1, -1)
-                btn:SetPoint("BOTTOMRIGHT", item, "BOTTOMLEFT", item:GetHeight() - 1, 1)
+    if stock then
+        local available = entry.stock
+        local showStock = not isBuyback and available and available >= 0
+        stock:SetShown(not not showStock)
+        if showStock then
+            if available == 0 then
+                WSkin.Font(stock, 0.6, 0.6, 0.6, fontSize)
             else
-                btn:SetPoint("LEFT", item, "LEFT", EllesmereUI.IS_FOREVER and 2 or 0, 0)
+                WSkin.Font(stock, 0.90, 0.71, 0.32, fontSize)
+            end
+            stock:SetFormattedText("(%d)", available)
+            stock:SetJustifyH("RIGHT")
+            stock:ClearAllPoints()
+            if showCount then
+                stock:SetPoint("BOTTOMRIGHT", count, "TOPRIGHT", 0, gap)
+            else
+                stock:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", right, bottom)
             end
         end
-        if EllesmereUI.IS_FOREVER and icon then SkinForeverMerchantTileIcon(item, btn, icon) end
     end
-    if newCard then AddMerchantCardBorder(item, item) end
 end
 
-local function SkinMerchantGridCards()
-    for i = 1, 12 do SkinMerchantTile(_G["MerchantItem" .. i]) end
-    SkinMerchantTile(_G.MerchantBuyBackItem)
-end
-
--- Lift a tile's currency display 6px above Blizzard's seat. Blizzard re-anchors
--- these inside MerchantFrame_Update (depends on price vs extended cost), wiping
--- a one-shot capture per update: hook SetPoint and re-apply relative to the
--- LIVE just-set position, SYNCHRONOUSLY (deferring a frame renders at
--- Blizzard's spot then visibly shifts). Single-anchor, so the reentry guard alone prevents a double-lift.
-local function LiftMerchantCurrency(fr)
-    if not fr or GetFFD(fr).liftHook then return end
-    GetFFD(fr).liftHook = true
-    local applying = false
-    local function Apply()
-        if applying then return end
-        local np = fr:GetNumPoints() or 0
-        local pts, ok = {}, np > 0
-        for i = 1, np do
-            local p, rel, rp, x, y = fr:GetPoint(i)
-            if not p then ok = false break end
-            pts[i] = { p, rel, rp, x or 0, (y or 0) + 6 }
-        end
-        if ok then
-            applying = true
-            fr:ClearAllPoints()
-            for i = 1, #pts do local t = pts[i]; fr:SetPoint(t[1], t[2], t[3], t[4], t[5]) end
-            applying = false
+local function SkinMerchantGridTile(tile, button)
+    local name = tile:GetName()
+    local d = GetFFD(tile)
+    if not d.gridStripe then
+        d.gridStripe = SolidTex(tile, "BACKGROUND", 1, 1, 1, 0.03, -7)
+        d.gridStripe:SetAllPoints()
+        if tile.SlotTexture then tile.SlotTexture:SetAlpha(0) end
+        local nameFrame = _G[name .. "NameFrame"]
+        if nameFrame then nameFrame:SetAlpha(0) end
+        tile.Name:SetMaxLines(1)
+        tile.Name:SetWordWrap(false)
+        tile.Name:SetJustifyH("LEFT")
+        if button and not button:IsForbidden() and not button:IsProtected() then
+            if button.NormalTexture then button.NormalTexture:SetAlpha(0) end
+            SkinMerchantItemHover(button)
         end
     end
-    hooksecurefunc(fr, "SetPoint", Apply)
-    Apply()
+    return d
+end
+
+local function PaintMerchantGridTile(tile, view, slot, cols, rows, hasPager, entry, isBuyback, custom)
+    if not tile or tile:IsForbidden() or tile:IsProtected() then return end
+    local button = tile.ItemButton
+    local icon = button and (button.icon or button.Icon)
+    if not icon or button:IsForbidden() or button:IsProtected() then return end
+    local d = SkinMerchantGridTile(tile, button)
+    SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager)
+    d.gridStripe:SetShown(math.floor((slot - 1) / cols) % 2 == 1)
+    button:ClearAllPoints()
+    button:SetAllPoints(tile)
+    icon:ClearAllPoints()
+    icon:SetPoint("LEFT", tile, "LEFT", LIST_ICON_INSET, 0)
+    local size = EllesmereUI.PP.SnapForES(math.min(GRID_ICON_SIZE, math.max(1, tile:GetHeight() - 4)),
+        tile:GetEffectiveScale())
+    icon:SetSize(size, size)
+    for _, overlay in pairs({ button.IconOverlay, button.IconQuestTexture, button.IconOverlay2 }) do
+        overlay:ClearAllPoints()
+        overlay:SetAllPoints(icon)
+    end
+
+    local index, price, extended = entry.listIndex, entry.price, entry.extended
+    if custom then
+        button:SetID(index)
+        button.name, button.link, button.texture = entry.listName, entry.link, entry.texture
+        button.price = (not extended or price > 0) and price or nil
+        button.extendedCost = extended
+        button.showNonrefundablePrompt = not isBuyback and not C_MerchantFrame.IsMerchantItemRefundable(index)
+        button.hasItem = true
+        SetItemButtonCount(button, entry.quantity)
+        SetItemButtonStock(button, entry.stock)
+        SetItemButtonTexture(button, entry.texture)
+        if button.IconQuestTexture then
+            button.IconQuestTexture:SetTexture(TEXTURE_ITEM_QUEST_BANG)
+            button.IconQuestTexture:SetShown(not not entry.quest)
+        end
+        MerchantFrameItem_UpdateQuality(tile, entry.link, entry.bound)
+    end
+    if button.IconBorder then button.IconBorder:SetAlpha(0) end
+    WSkin.RemoveStockItemMask(button, icon)
+    WSkin.SetIconCrop(icon, 0.08)
+
+    local fontSize = MerchantListBaseFontSize()
+    PaintMerchantGridCounts(button, icon, entry, isBuyback, fontSize)
+    WSkin.Font(tile.Name, nil, nil, nil, fontSize)
+    tile.Name:ClearAllPoints()
+    tile.Name:SetPoint("LEFT", icon, "RIGHT", GRID_TEXT_GAP, 7)
+    tile.Name:SetPoint("RIGHT", tile, "RIGHT", -LIST_PAD, 7)
+    tile.Name:SetText(entry.listName)
+    d.gridRestricted = entry.listRestricted
+    PaintMerchantItemQuality(tile, icon, entry.listQuality, entry.listRestricted)
+    TintMerchantIcon(icon, entry.listRestricted, entry.dimmed, entry.known)
+
+    local name = tile:GetName()
+    local money = _G[name .. "MoneyFrame"]
+    local alt = _G[name .. "AltCurrencyFrame"]
+    local canAfford = isBuyback and GetMoney() >= price or not isBuyback and CanAffordMerchantItem(index)
+    local showMoney = not extended or price > 0
+    local altWidth = extended and EUI_MerchantFrame_UpdateAltCurrency(index, slot, canAfford,
+        custom and "EUI_MerchantPage" or "MerchantItem") or 0
+    local priceWidth = tile:GetWidth() - LIST_ICON_INSET - size - GRID_TEXT_GAP - LIST_PAD
+    money:ClearAllPoints()
+    if showMoney then
+        UpdateMerchantMoney(money, price, canAfford, math.max(1, priceWidth - altWidth), fontSize)
+        money:SetPoint("LEFT", tile.Name, "LEFT", 0, -14)
+    end
+    money:SetShown(showMoney)
+    alt:ClearAllPoints()
+    if altWidth > 0 then
+        alt:SetWidth(altWidth)
+        if showMoney then
+            alt:SetPoint("LEFT", money, "RIGHT", 2, 0)
+        else
+            alt:SetPoint("LEFT", tile.Name, "LEFT", 0, -14)
+        end
+    end
+    alt:SetShown(altWidth > 0)
+    if owned.markTile then owned.markTile(tile, not isBuyback and index or nil) end
+    if custom then
+        button:Show()
+        tile:Show()
+        if itemHooks.list[1] then itemHooks.Run(button, index, tile, icon, isBuyback) end
+    end
 end
 
 -- Bottom-left icon buttons (repair item/repair all/guild repair/sell junk):
@@ -8657,96 +8933,245 @@ local function SkinMerchantIconButton(btn, itemIcon)
     end
 end
 
-local function SkinMerchantListBuyback(frame)
-    local item = _G.MerchantBuyBackItem
-    local btn = item and item.ItemButton
-    if not btn or item:IsForbidden() or item:IsProtected() or not item:IsShown() then return end
-    local d = GetFFD(item)
-    local name = item.Name or _G.MerchantBuyBackItemName
-    local money = _G.MerchantBuyBackItemMoneyFrame
-    if not d.listBuyback then
-        item:SetSize(36, 36)
-        btn:ClearAllPoints()
-        btn:SetAllPoints(item)
-        if name then
-            name:ClearAllPoints()
-            name:SetPoint("TOPLEFT", item, "TOPRIGHT", 8, -3)
-            name:SetHeight(16)
-            name:SetMaxLines(1)
-            name:SetWordWrap(false)
-            name:SetJustifyH("LEFT")
-            name:SetAlpha(1)
-        end
-        if money then
-            money:ClearAllPoints()
-            money:SetPoint("BOTTOMLEFT", item, "BOTTOMRIGHT", 21, 3)
-        end
-        d.listBuyback = true
+local LIST_FOOTER_ACTIONS = {
+    "MerchantRepairItemButton", "MerchantRepairAllButton",
+    "MerchantGuildBankRepairButton", "MerchantSellAllJunkButton",
+}
+
+local function MerchantFooterCanSkin(frame)
+    return frame and not frame:IsForbidden() and not frame:IsProtected()
+end
+
+local function CreateMerchantListBuybackArt(button)
+    local art = CreateFrame("Frame", nil, button)
+    art:SetAllPoints()
+    art:SetFrameLevel(button:GetFrameLevel() + 1)
+    local icon = art:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("TOPLEFT", 1, -1)
+    icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    WSkin.SetIconCrop(icon, 0.08)
+
+    local undo = art:CreateTexture(nil, "OVERLAY")
+    if C_Texture.GetAtlasInfo("common-icon-undo") then
+        undo:SetAtlas("common-icon-undo")
+    else
+        undo:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\undo.png")
     end
-    if money then money:SetAlpha(GetNumBuybackItems() > 0 and 1 or 0) end
-    WSkin.FadeRegions(item)
-    SkinMerchantIconButton(btn, true)
-    local repair, repairAll = _G.MerchantRepairItemButton, _G.MerchantRepairAllButton
-    local guild, junk = _G.MerchantGuildBankRepairButton, _G.MerchantSellAllJunkButton
-    local after = (junk and junk:IsShown() and junk) or (guild and guild:IsShown() and guild)
-        or (repairAll and repairAll:IsShown() and repairAll)
-    local left, right = repairAll and repairAll:GetLeft(), repair and repair:GetRight()
-    local gap = left and right and math.max(4, left - right) or 8
-    if d.listBuybackAfter ~= after or d.listBuybackGap ~= gap then
-        item:ClearAllPoints()
-        if after then
-            item:SetPoint("LEFT", after, "RIGHT", gap, 0)
+
+    local transition = art:CreateAnimationGroup()
+    local fade = transition:CreateAnimation("Alpha")
+    fade:SetFromAlpha(0.6)
+    fade:SetToAlpha(1)
+    fade:SetDuration(0.175)
+    fade:SetSmoothing("OUT")
+
+    hooksecurefunc(GameTooltip, "SetBuybackItem", function(tooltip, index)
+        if index and index > 0 and button:IsVisible() and tooltip:IsOwned(button) then
+            tooltip:AddLine(EllesmereUI.L("Click to buy back this item."), 0.8, 0.8, 0.8, true)
+            tooltip:Show()
+        end
+    end)
+    return {icon = icon, undo = undo, transition = transition}
+end
+
+local function PaintMerchantListBuyback(button, art)
+    local index = GetNumBuybackItems()
+    local link = index > 0 and GetBuybackItemLink(index)
+    local texture = index > 0 and select(2, GetBuybackItemInfo(index))
+    local active = index > 0 and texture and texture ~= ""
+    if not active then texture = nil end
+    local itemChanged = art.index ~= index or art.link ~= link or art.texture ~= texture
+    if itemChanged then
+        local animate = art.index ~= nil
+        art.index, art.link, art.texture = index, link, texture
+        art.icon:SetTexture(texture)
+        art.icon:SetShown(not not active)
+        art.undo:ClearAllPoints()
+        art.undo:SetDesaturated(not active)
+        if active then
+            art.undo:SetSize(16, 16)
+            art.undo:SetPoint("TOPRIGHT", -2, -2)
+            art.undo:SetAlpha(0.95)
+            button:Enable()
         else
-            item:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", LIST_INSET, 33)
+            art.undo:SetSize(22, 22)
+            art.undo:SetPoint("CENTER")
+            art.undo:SetAlpha(0.45)
+            button:Disable()
         end
-        d.listBuybackAfter, d.listBuybackGap = after, gap
+        if animate then
+            art.transition:Stop()
+            art.transition:Play()
+        end
     end
-    if name then
-        local frameRight, itemRight = frame:GetRight(), item:GetRight()
-        if frameRight and itemRight then name:SetWidth(math.max(1, frameRight - itemRight - LIST_INSET - 8)) end
+
+    if active then
+        local quality = link and select(3, C_Item.GetItemInfo(link))
+        if itemChanged or quality ~= art.quality or not art.border then
+            art.quality = quality
+            local color = quality and ITEM_QUALITY_COLORS[quality]
+            art.border = WSkin.QualityBorder(button, art.icon,
+                color and color.r or 0.3, color and color.g or 0.3, color and color.b or 0.3)
+        end
+    end
+    if art.border then art.border:SetShown(not not active) end
+end
+
+local function CreateMerchantListFooter(frame)
+    local footer = CreateFrame("Frame", nil, frame)
+    footer:SetHeight(42)
+
+    local rule = SolidTex(footer, "ARTWORK", 0.7, 0.7, 0.7, 0.2)
+    rule:SetHeight(EllesmereUI.PP.mult)
+    rule:SetPoint("TOPLEFT")
+    rule:SetPoint("TOPRIGHT")
+
+    local label = footer:CreateFontString(nil, "OVERLAY")
+    label:SetPoint("TOPRIGHT", 0, -MERCHANT_FOOTER_DIVIDER_PAD)
+    WSkin.Font(label, 0.55, 0.55, 0.55, MerchantListBaseFontSize())
+    label:SetText(EllesmereUI.L("Available funds"))
+
+    local funds = CreateFrame("Frame", "EUI_MerchantListFunds", footer, "SmallMoneyFrameTemplate")
+    SmallMoneyFrame_OnLoad(funds)
+    MoneyFrame_SetType(funds, "STATIC")
+    local moneyScale = LIST_DEFAULT_ROW_HEIGHT / LIST_MONEY_BASE_HEIGHT
+    funds:SetScale(moneyScale)
+    funds:SetPoint("BOTTOMRIGHT", 0, 3 / moneyScale)
+    local measure = footer:CreateFontString(nil, "OVERLAY")
+    measure:Hide()
+    local function UpdateFunds()
+        local balance = GetMoney()
+        local fontSize = MerchantListBaseFontSize()
+        WSkin.Font(label, 0.55, 0.55, 0.55, fontSize)
+        local moneyFontSize = fontSize / moneyScale
+        local amountWidth = MeasureMerchantListMoney(measure, moneyFontSize)
+        UpdateMerchantMoney(funds, balance, true, 120 / moneyScale, moneyFontSize, amountWidth, balance == 0)
+    end
+    footer:SetScript("OnEvent", UpdateFunds)
+    footer:SetScript("OnShow", function(self)
+        self:RegisterEvent("PLAYER_MONEY")
+        UpdateFunds()
+    end)
+    footer:SetScript("OnHide", function(self) self:UnregisterEvent("PLAYER_MONEY") end)
+    if footer:IsVisible() then
+        footer:RegisterEvent("PLAYER_MONEY")
+        UpdateFunds()
+    end
+
+    local divider = SolidTex(footer, "ARTWORK", 0.7, 0.7, 0.7, 0.25)
+    divider:SetSize(EllesmereUI.PP.mult, 24)
+    divider:Hide()
+    footer.buybackDivider = divider
+
+    local money = _G.MerchantMoneyFrame
+    if MerchantFooterCanSkin(money) then money:SetAlpha(0) end
+    if _G.MerchantMoneyInset then _G.MerchantMoneyInset:SetAlpha(0) end
+    if _G.MerchantMoneyBg then _G.MerchantMoneyBg:SetAlpha(0) end
+    if _G.MerchantFrameBottomLeftBorder then _G.MerchantFrameBottomLeftBorder:SetAlpha(0) end
+    return footer
+end
+
+local function UpdateMerchantListFooter(frame, footer, updateKind)
+    local currencies = _G.MerchantExtraCurrencyInset
+    local bottom = currencies and currencies:IsShown() and 32 or 9
+    if footer.bottom ~= bottom then
+        footer.bottom = bottom
+        footer:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", LIST_INSET, bottom)
+        footer:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -LIST_INSET, bottom)
+    end
+    if updateKind == "currencies" then return end
+
+    -- Blizzard anchors its repair controls to one another on every refresh.
+    local x, buttonSize, gap = 0, 30, 5
+    for _, buttonName in ipairs(LIST_FOOTER_ACTIONS) do
+        local button = _G[buttonName]
+        if MerchantFooterCanSkin(button) and button:IsShown() then
+            local point, relative, side, offsetX, offsetY = button:GetPoint(1)
+            if button:GetNumPoints() ~= 1 or point ~= "LEFT" or relative ~= footer
+                or side ~= "LEFT" or offsetX ~= x or offsetY ~= -3 then
+                button:ClearAllPoints()
+                button:SetPoint("LEFT", footer, "LEFT", x, -3)
+            end
+            if button:GetWidth() ~= buttonSize or button:GetHeight() ~= buttonSize then
+                button:SetSize(buttonSize, buttonSize)
+            end
+            SkinMerchantIconButton(button)
+            WSkin.AddBorder(button, nil, nil, nil, nil, "OVERLAY", 7)
+            local icon = button.Icon or button.icon
+            if icon then
+                icon:ClearAllPoints()
+                icon:SetPoint("CENTER")
+                icon:SetSize(23, 23)
+            end
+            x = x + buttonSize + gap
+        end
+    end
+    if updateKind == "repair" then return end
+
+    local item = _G.MerchantBuyBackItem
+    local button = item and item.ItemButton
+    local visible = MerchantFooterCanSkin(item) and MerchantFooterCanSkin(button) and item:IsShown()
+    local divider = footer.buybackDivider
+    divider:SetShown(not not (visible and x > 0))
+    if not visible then return end
+
+    if x > 0 then
+        divider:SetPoint("LEFT", footer, "LEFT", x, -3)
+        x = x + divider:GetWidth() + gap
+    end
+    item:ClearAllPoints()
+    item:SetSize(buttonSize, buttonSize)
+    item:SetPoint("LEFT", footer, "LEFT", x, -3)
+    button:ClearAllPoints()
+    button:SetAllPoints(item)
+    WSkin.FadeRegions(item)
+    local name = item.Name or _G.MerchantBuyBackItemName
+    if name then name:SetAlpha(0) end
+    local price = _G.MerchantBuyBackItemMoneyFrame
+    if MerchantFooterCanSkin(price) then price:SetAlpha(0) end
+    SkinMerchantIconButton(button, true)
+    WSkin.AddBorder(button, nil, nil, nil, nil, "OVERLAY", 7)
+    if button.icon then button.icon:SetAlpha(0) end
+    if button.Icon then button.Icon:SetAlpha(0) end
+    if button.UndoFrame then button.UndoFrame:SetAlpha(0) end
+    if button.Count then button.Count:SetAlpha(0) end
+    if button.Stock then button.Stock:SetAlpha(0) end
+
+    if not footer.buybackArt then footer.buybackArt = CreateMerchantListBuybackArt(button) end
+    PaintMerchantListBuyback(button, footer.buybackArt)
+end
+
+local function RefreshMerchantBuybackQuality(footer)
+    local item = _G.MerchantBuyBackItem
+    if footer.buybackArt and item and item:IsShown() then
+        local button = item.ItemButton
+        if MerchantFooterCanSkin(button) then PaintMerchantListBuyback(button, footer.buybackArt) end
     end
 end
 
 -------------------------------------------------------------------------------
---  Expand Vendor UI (Merchant card): the sell tab shows a grid of the chosen columns x
---  rows (EllesmereUIDB.merchantCols / merchantRows) instead of Blizzard's
---  2 x 5 page. Nothing is built or hooked until the setting is first on
---  (EnsureExpand). Blizzard's native 10-tile page stays Blizzard's and is only
---  hidden while the grid is up (the buyback tab keeps it); tiles of the same
---  template take its place, filled with MerchantFrame_UpdateMerchantInfo's
---  logic. The frame widens and grows to hold the grid, and the pager steps one
---  grid-full at a time. The native 2 x 5 size is Blizzard's own layout, so it
---  needs none of this. Excluded with Show As List.
---  "Hidden" means parked under a hidden holder rather than Hide(): the native
---  tiles stay shown to Blizzard and to addons that decorate them (price
---  displays, overlays), so they are already current when the grid comes down.
+-- The native grid stays in use in Blizzard order. Search, sorting and custom
+-- grid dimensions use the same tiles as Expand Vendor UI, with native purchase handlers.
 -------------------------------------------------------------------------------
-local EX_COL_STEP, EX_ROW_STEP = 165, 52   -- tile 153 wide + Blizzard's 12 gap; 44 tall + 8 gap
-local EX_LEFT, EX_TOP = 11, -72            -- MerchantItem1's seat after the skin's 3px shift
-local EX_NATIVE_PER_PAGE = 10
-local EX_NATIVE_COLS, EX_NATIVE_ROWS = 2, 5
+local EX_COL_STEP, EX_FRAME_PAD = 165, 6
+local EX_NATIVE_COLS, EX_NATIVE_ROWS, GRID_DEFAULT_ROWS, EX_BUYBACK_ROWS = 2, 5, 6, 6
+local EX_NATIVE_PER_PAGE = EX_NATIVE_COLS * EX_NATIVE_ROWS
+local EX_TILES = EX_NATIVE_COLS * EX_BUYBACK_ROWS
 local EX_MAX_COLS, EX_MAX_ROWS = 6, 10
-local EX_FRAME_PAD = 6                     -- native 336 wide = 2 columns + 6
 local EX_PREFIX = "EUI_MerchantPage"
-local MAX_MONEY_DISPLAY_WIDTH_EX = 120
--- buttons: the grid tiles' item buttons (a split open on one of them is the grid's).
-local ex = { page = 1, tiles = {}, buttons = {}, cols = EX_NATIVE_COLS, perPage = 0 }
+local ex = { page = 1, tiles = {}, buttons = {}, entries = {}, matches = {}, perPage = 0 }
 
 local function ExGrid()
     local db = EllesmereUIDB
     local cols = math.floor(tonumber(db and db.merchantCols) or EX_NATIVE_COLS)
-    local rows = math.floor(tonumber(db and db.merchantRows) or EX_NATIVE_ROWS)
+    local rows = math.floor(tonumber(db and db.merchantRows) or GRID_DEFAULT_ROWS)
     return math.min(EX_MAX_COLS, math.max(EX_NATIVE_COLS, cols)),
-           math.min(EX_MAX_ROWS, math.max(EX_NATIVE_ROWS, rows))
+           math.min(EX_MAX_ROWS, math.max(GRID_DEFAULT_ROWS, rows))
 end
 
 local function ExpandOn()
     local db = EllesmereUIDB
-    if not db or db.merchantExpand ~= true or db.merchantShowAsList or db.reskinMerchant == false then
-        return false
-    end
-    local cols, rows = ExGrid()
-    return cols ~= EX_NATIVE_COLS or rows ~= EX_NATIVE_ROWS
+    return db and db.merchantExpand == true and not db.merchantShowAsList and db.reskinMerchant ~= false
 end
 
 local function ExpandActive()
@@ -8756,134 +9181,57 @@ end
 EllesmereUI._Merchant_ExpandActive = ExpandActive
 EllesmereUI._Merchant_ExpandPerPage = function() return ex.perPage end
 
-local function EX_NumPages()
-    -- Owned items hidden from the grid (Flag/Hide Owned Items) do not count.
-    local list = owned.visible and owned.visible()
-    return math.max(1, math.ceil((list and #list or GetMerchantNumItems()) / math.max(1, ex.perPage)))
-end
+EllesmereUI._Merchant_CustomGridPerPage = function() return ex.active and ex.perPage or nil end
 
-local function EX_Place(t, i)
-    local f = _G.MerchantFrame
-    local col = (i - 1) % ex.cols
-    local row = math.floor((i - 1) / ex.cols)
-    t:ClearAllPoints()
-    t:SetPoint("TOPLEFT", f, "TOPLEFT", EX_LEFT + col * EX_COL_STEP, EX_TOP - row * EX_ROW_STEP)
+local function EX_NumPages()
+    return math.max(1, math.ceil(#ex.matches / math.max(1, ex.perPage)))
 end
 
 local function EX_GetTile(i)
-    local t = ex.tiles[i]
-    if t then return t end
-    local f = _G.MerchantFrame
-    t = CreateFrame("Frame", EX_PREFIX .. i, f, "MerchantItemTemplate")
-    EX_Place(t, i)
-    SkinMerchantTile(t)
-    LiftMerchantCurrency(_G[EX_PREFIX .. i .. "MoneyFrame"])
-    LiftMerchantCurrency(_G[EX_PREFIX .. i .. "AltCurrencyFrame"])
-    ex.tiles[i] = t
-    ex.buttons[t.ItemButton] = true
-    return t
+    local tile = ex.tiles[i]
+    if tile then return tile end
+    tile = CreateFrame("Frame", EX_PREFIX .. i, _G.MerchantFrame, "MerchantItemTemplate")
+    ex.tiles[i] = tile
+    ex.buttons[tile.ItemButton] = true
+    return tile
 end
 
-local function EX_FillTile(tile, slot, index, numItems)
-    local btn = tile.ItemButton
-    local money = _G[EX_PREFIX .. slot .. "MoneyFrame"]
-    local alt = _G[EX_PREFIX .. slot .. "AltCurrencyFrame"]
-    local info = index <= numItems and C_MerchantFrame.GetItemInfo(index) or nil
-    if not info then
-        btn.price = nil
-        btn.hasItem = nil
-        btn.name = nil
-        btn:SetID(0)
-        tile:Hide()
-        return
+local function ReadMerchantGridEntry(index, isBuyback, search, hidingOwned)
+    local name, texture, price, quantity, stock, purchasable, usable, extended, bound, quest =
+        ReadMerchantItem(index, isBuyback)
+    if not name or (search and not strlower(name):find(search, 1, true)) then return end
+    if hidingOwned and owned.isKnown(index) then return end
+    local entry = ex.entries[index]
+    if not entry then
+        entry = { listIndex = index }
+        ex.entries[index] = entry
     end
-
-    local itemName, texture, numAvailable = info.name, info.texture, info.numAvailable
-    if info.currencyID then
-        itemName, texture, numAvailable = CurrencyContainerUtil.GetCurrencyContainerInfo(
-            info.currencyID, info.numAvailable, info.name, info.texture, nil)
-    end
-
-    local canAfford = CanAffordMerchantItem(index)
-    local link = GetMerchantItemLink(index)
-    tile.Name:SetText(itemName)
-    SetItemButtonCount(btn, info.stackCount)
-    SetItemButtonStock(btn, numAvailable)
-    SetItemButtonTexture(btn, texture)
-
-    btn.name = itemName
-    btn.link = link
-    btn.texture = texture
-    if info.hasExtendedCost and info.price <= 0 then
-        btn.price = nil
-        btn.extendedCost = true
-        EUI_MerchantFrame_UpdateAltCurrency(index, slot, canAfford, EX_PREFIX)
-        alt:ClearAllPoints()
-        alt:SetPoint("BOTTOMLEFT", EX_PREFIX .. slot .. "NameFrame", "BOTTOMLEFT", 0, 31)
-        money:Hide()
-        alt:Show()
-    elseif info.hasExtendedCost then
-        btn.price = info.price
-        btn.extendedCost = true
-        local altWidth = EUI_MerchantFrame_UpdateAltCurrency(index, slot, canAfford, EX_PREFIX)
-        MoneyFrame_SetMaxDisplayWidth(money, MAX_MONEY_DISPLAY_WIDTH_EX - altWidth)
-        MoneyFrame_Update(money:GetName(), info.price)
-        SetMoneyFrameColor(money:GetName(), canAfford == false and "gray" or nil)
-        alt:ClearAllPoints()
-        alt:SetPoint("LEFT", money:GetName(), "RIGHT", -14, 0)
-        alt:Show()
-        money:Show()
+    local link, itemID
+    if isBuyback then
+        link = GetBuybackItemLink(index)
+        itemID = link and C_Item.GetItemInfoInstant(link)
     else
-        btn.price = info.price
-        btn.extendedCost = nil
-        MoneyFrame_SetMaxDisplayWidth(money, MAX_MONEY_DISPLAY_WIDTH_EX)
-        MoneyFrame_Update(money:GetName(), info.price)
-        SetMoneyFrameColor(money:GetName(), canAfford == false and "gray" or nil)
-        alt:Hide()
-        money:Show()
+        link = GetMerchantItemLink(index)
+        itemID = GetMerchantItemID(index)
     end
-
-    if info.isQuestStartItem then
-        btn.IconQuestTexture:SetTexture(TEXTURE_ITEM_QUEST_BANG)
-        btn.IconQuestTexture:Show()
-    else
-        btn.IconQuestTexture:Hide()
-    end
-    MerchantFrameItem_UpdateQuality(tile, link)
-
-    local itemID = GetMerchantItemID(index)
-    local isHeirloom = itemID and C_Heirloom.IsItemHeirloom(itemID)
-    local isKnownHeirloom = isHeirloom and C_Heirloom.PlayerHasHeirloom(itemID)
-    btn.showNonrefundablePrompt = not C_MerchantFrame.IsMerchantItemRefundable(index)
-    btn.hasItem = true
-    btn:SetID(index)
-    btn:Show()
-    tile:Show()
-
-    local tintRed = not info.isPurchasable or (not info.isUsable and not isHeirloom)
-    SetItemButtonDesaturated(btn, isKnownHeirloom)
-    local r, g, b = 1, 1, 1
-    if numAvailable == 0 or isKnownHeirloom then
-        if tintRed then r, g, b = 0.5, 0, 0 else r, g, b = 0.5, 0.5, 0.5 end
-    elseif tintRed then
-        r, g, b = 0.9, 0, 0
-    end
-    SetItemButtonTextureVertexColor(btn, r, g, b)
-    SetItemButtonNormalTextureVertexColor(btn, r, g, b)
-    if owned.markTile then owned.markTile(tile, index) end
-    if itemHooks.list[1] then itemHooks.Run(btn, index, tile, btn.icon, false) end
+    entry.listName, entry.texture, entry.price, entry.quantity, entry.stock = name, texture, price, quantity, stock
+    entry.link, entry.extended, entry.bound, entry.quest = link, extended, bound, quest
+    entry.listPrice = (not extended or price > 0) and price or nil
+    entry.listQuality = link and select(3, C_Item.GetItemInfo(link))
+    entry.listRestricted, entry.dimmed, entry.known = MerchantItemRestrictions(itemID, isBuyback, usable, purchasable, stock)
+    if link and entry.listQuality == nil then ex.pendingQuality = true end
+    return entry
 end
 
 local EX_Update
 
--- A split open on one of the grid's tiles would act on whatever now holds its
--- index. Close it through the shared helpers; with a key still held in it, report
--- false so the caller skips the change rather than leave the split on the wrong
--- item. A split on anything else (a bag slot) is not the grid's to close.
-local function EX_ReleaseSplit()
+-- Close the merchant's split before moving or hiding its item button.
+local function EX_ReleaseSplit(view)
     local ssf = StackSplitFrame
     local owner = ssf and ssf:IsShown() and ssf.owner
-    if owner and ex.buttons[owner] then
+    local parent = owner and view and view.rows and owner:GetParent()
+    local listOwner = parent and parent.ItemButton == owner and view.rows[parent.listIndex] == parent
+    if owner and (ex.buttons[owner] or listOwner) then
         if not EllesmereUI.StackSplitFor(owner) then return false end
         EllesmereUI.TakeStackSplit()
     end
@@ -8891,18 +9239,18 @@ local function EX_ReleaseSplit()
 end
 
 local function EX_Flip(dir)
+    if not ex.matchesReady then EX_Update() end
+    if not ex.matchesReady then return end
     local want = math.min(math.max(ex.page + dir, 1), EX_NumPages())
     if want == ex.page then return end
     if not EX_ReleaseSplit() then return end
     ex.page = want
     PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-    EX_Update()
+    ex.paintPage()
 end
 
-local function EX_MakePageButton(f, kind, glyph, point, x)
+local function EX_MakePageButton(f, kind, glyph)
     local b = CreateFrame("Button", nil, f)
-    b:SetSize(32, 32)
-    b:SetPoint("CENTER", f, point, x, 96)
     b:SetNormalTexture("Interface\\Buttons\\UI-SpellbookIcon-" .. kind .. "Page-Up")
     b:SetPushedTexture("Interface\\Buttons\\UI-SpellbookIcon-" .. kind .. "Page-Down")
     b:SetDisabledTexture("Interface\\Buttons\\UI-SpellbookIcon-" .. kind .. "Page-Disabled")
@@ -8912,51 +9260,59 @@ local function EX_MakePageButton(f, kind, glyph, point, x)
     return b
 end
 
-local function AlignMerchantPager(prev, nextButton, left, right)
-    if prev and left then
-        prev:ClearAllPoints()
-        prev:SetPoint("TOPLEFT", left, "BOTTOMLEFT", 0, -10)
+local function SeatMerchantGridPager(view, previous, following, label, page, pages)
+    if not label then return end
+    label:ClearAllPoints()
+    label:SetPoint("CENTER", view, "BOTTOM", 0, MERCHANT_FOOTER_DIVIDER_PAD + GRID_PAGER_BUTTON_SIZE / 2)
+    StyleMerchantSectionTitle(label)
+    local format = EllesmereUI.L("Page %d/%d")
+    local samplePage = tonumber(string.rep("8", #tostring(pages)))
+    label:SetFormattedText(format, samplePage, pages)
+    local width = label:GetStringWidth()
+    label:SetFormattedText(format, page, pages)
+    label:SetWidth(math.ceil(math.max(width, label:GetStringWidth())))
+
+    local function Seat(button, side, x)
+        if not button or button:IsForbidden() or button:IsProtected() then return end
+        button:ClearAllPoints()
+        button:SetSize(GRID_PAGER_BUTTON_SIZE, GRID_PAGER_BUTTON_SIZE)
+        button:SetHitRectInsets(-6, -6, -6, -6)
+        button:SetPoint(side == "LEFT" and "RIGHT" or "LEFT", label, side, x, 0)
     end
-    if nextButton and right then
-        nextButton:ClearAllPoints()
-        nextButton:SetPoint("TOPRIGHT", right, "BOTTOMRIGHT", 0, -10)
-    end
+    Seat(previous, "LEFT", -GRID_PAGER_TEXT_GAP)
+    Seat(following, "RIGHT", GRID_PAGER_TEXT_GAP)
 end
 
-local function EX_UpdatePager(f, numPages)
-    if not ex.prev then
-        ex.prev = EX_MakePageButton(f, "Prev", "<", "BOTTOMLEFT", 25)
-        ex.next = EX_MakePageButton(f, "Next", ">", "BOTTOMRIGHT", -26)
-        ex.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        ex.text:SetPoint("BOTTOM", f, "BOTTOM", 0, 86)
-        WSkin.Font(ex.text)
-        WSkin.White(ex.text)
-    end
-    if EllesmereUI.IS_FOREVER and (ex.pagerCols ~= ex.cols or ex.pagerPerPage ~= ex.perPage) then
-        ex.pagerCols, ex.pagerPerPage = ex.cols, ex.perPage
-        AlignMerchantPager(ex.prev, ex.next, ex.tiles[ex.perPage - ex.cols + 1], ex.tiles[ex.perPage])
-    end
+local function EX_UpdatePager(f, view, numPages)
     local show = numPages > 1
+    if show and not ex.prev then
+        ex.prev = EX_MakePageButton(f, "Prev", "<")
+        ex.next = EX_MakePageButton(f, "Next", ">")
+        ex.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    end
+    if not ex.prev then return end
     ex.prev:SetShown(show)
     ex.next:SetShown(show)
     ex.text:SetShown(show)
     if not show then return end
     ex.prev:SetEnabled(ex.page > 1)
     ex.next:SetEnabled(ex.page < numPages)
-    ex.text:SetFormattedText("%d / %d", ex.page, numPages)
+    SeatMerchantGridPager(view, ex.prev, ex.next, ex.text, ex.page, numPages)
 end
 
--- Move the native page under the hidden holder (park) or back to its parent.
+-- Park the native frames intact so Blizzard and native-frame integrations continue updating them.
 local function EX_ParkNative(park)
-    for i = 1, EX_NATIVE_PER_PAGE do
-        local n = _G["MerchantItem" .. i]
-        if n then
-            local parked = n:GetParent() == ex.holder
-            if park and not parked then
-                ex.nativeParent = ex.nativeParent or n:GetParent()
-                n:SetParent(ex.holder)
-            elseif not park and parked then
-                n:SetParent(ex.nativeParent)
+    for _, tile in pairs(ex.nativeTiles) do
+        if not tile:IsForbidden() and not tile:IsProtected() then
+            local parent = ex.nativeParents[tile]
+            if park then
+                if tile:GetParent() ~= ex.holder then
+                    ex.nativeParents[tile] = tile:GetParent()
+                    tile:SetParent(ex.holder)
+                end
+            elseif parent then
+                tile:SetParent(parent)
+                ex.nativeParents[tile] = nil
             end
         end
     end
@@ -8965,112 +9321,192 @@ end
 local function EX_Deactivate(f)
     if not ex.active then return end
     ex.active = false
-    for i = 1, #ex.tiles do ex.tiles[i]:Hide() end
+    for _, tile in ipairs(ex.tiles) do tile:Hide() end
     if ex.prev then ex.prev:Hide(); ex.next:Hide(); ex.text:Hide() end
-    if ex.nativeW and f:GetWidth() ~= ex.nativeW then f:SetWidth(ex.nativeW) end
-    if ex.nativeH and f:GetHeight() ~= ex.nativeH then f:SetHeight(ex.nativeH) end
-    local bb = _G.MerchantBuyBackItem
-    if bb and ex.bbPoint then
-        local pt = ex.bbPoint
-        bb:ClearAllPoints()
-        bb:SetPoint(pt[1], pt[2], pt[3], pt[4], pt[5])
-    end
     EX_ParkNative(false)
-    -- Switched off on the sell tab: show the pager the way Blizzard decides it.
-    -- Blizzard keeps its text and enabled state current while it is hidden.
-    if not ExpandOn() and f:IsShown() and (f.selectedTab or 1) == 1 and GetMerchantNumItems() > MERCHANT_ITEMS_PER_PAGE then
-        for _, c in ipairs(ex.pager) do c:Show() end
+    if (f.selectedTab or 1) == 1 and GetMerchantNumItems() > MERCHANT_ITEMS_PER_PAGE then
+        for _, control in ipairs(ex.pager) do control:Show() end
     end
-    if owned.syncButton then owned.syncButton(f, false) end
-    -- Item levels went to the grid's tiles while it was up.
+end
+
+local function UpdateNativeMerchantGrid(view, isBuyback, cols, rows, count)
+    local previous, following, label = _G.MerchantPrevPageButton, _G.MerchantNextPageButton, _G.MerchantPageText
+    local pages = math.ceil(count / MERCHANT_ITEMS_PER_PAGE)
+    local hasPager = not isBuyback and pages > 1
+    if hasPager then
+        SeatMerchantGridPager(view, previous, following, label, MerchantFrame.page or 1, pages)
+    end
+    for slot = 1, isBuyback and EX_TILES or EX_NATIVE_PER_PAGE do
+        local tile = ex.nativeTiles[slot]
+        local button = tile and tile.ItemButton
+        if tile and not tile:IsForbidden() and not tile:IsProtected() then
+            local index = button and button:IsShown() and tile:IsShown() and button:GetID()
+            local entry = index and index > 0 and ReadMerchantGridEntry(index, isBuyback)
+            if entry then
+                PaintMerchantGridTile(tile, view, slot, cols, rows, hasPager, entry, isBuyback, false)
+            else
+                local d = SkinMerchantGridTile(tile, button)
+                d.gridStripe:Hide()
+                if owned.markTile then owned.markTile(tile) end
+                SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager)
+            end
+        end
+    end
+end
+
+local function EX_FillMatches(isBuyback, count, mode, search, expanded)
+    local matches = ex.matches
+    wipe(matches)
+    local hidingOwned = expanded and owned.on and EllesmereUIDB.merchantHideKnown
+    for index = 1, count do
+        local entry = ReadMerchantGridEntry(index, isBuyback, search, hidingOwned)
+        if entry then
+            matches[#matches + 1] = entry
+        end
+    end
+    SortMerchantItems(matches, mode)
+end
+
+local function EX_WouldMoveSplit(custom, buyback, page, perPage)
+    local split = StackSplitFrame
+    local owner = split and split:IsShown() and split.owner
+    if not owner or not ex.buttons[owner] then return false end
+    if custom ~= ex.active or buyback ~= ex.buyback then return true end
+    if not custom then return false end
+    local tile = owner:GetParent()
+    local slot = tile and GetFFD(tile).gridSlot
+    local entry = slot and slot <= perPage and ex.matches[(page - 1) * perPage + slot]
+    return not entry or entry.listIndex ~= owner:GetID() or entry.link ~= owner.link
+end
+
+function ex.refreshOverlays()
     if EllesmereUIDB.merchantShowItemLevel then EllesmereUI._Merchant_RefreshItemLevels() end
+    if EllesmereUI._Merchant_BulkBuyRepaint then EllesmereUI._Merchant_BulkBuyRepaint() end
+end
+
+function ex.paintPage()
+    local view, page, perPage = ex.view, ex.page, ex.perPage
+    local pages = EX_NumPages()
+    local base = (page - 1) * perPage
+    for slot = 1, perPage do
+        local entry = ex.matches[base + slot]
+        if entry then
+            local tile = EX_GetTile(slot)
+            GetFFD(tile).gridSlot = slot
+            PaintMerchantGridTile(tile, view, slot, ex.cols, ex.rows, pages > 1, entry, ex.buyback, true)
+        elseif ex.tiles[slot] then
+            ex.tiles[slot]:Hide()
+        end
+    end
+    for slot = perPage + 1, #ex.tiles do ex.tiles[slot]:Hide() end
+    EX_UpdatePager(MerchantFrame, view, pages)
+    ex.refreshOverlays()
 end
 
 EX_Update = function()
     local f = _G.MerchantFrame
-    if not f or not ex.hooked then return end
-    if not ExpandActive() then EX_Deactivate(f) return end
-    if not f:IsShown() then return end
+    local d = f and FFD[f]
+    local view = d and d.merchantGrid
+    if not view or not f:IsVisible() or WSkin.GetStyle("merchant") == "off" then return end
 
-    ex.active = true
-    local cols, rows = ExGrid()
-    ex.perPage = cols * rows
-    if not ex.nativeW then ex.nativeW, ex.nativeH = f:GetWidth(), f:GetHeight() end
-    -- The most-recent-buyback slot hangs off MerchantItem10, which is parked and
-    -- stays at row 5; keep its native offset from the Sell All Junk button, which
-    -- rides the frame's bottom edge, so it follows the grid.
-    local bb, junk = _G.MerchantBuyBackItem, _G.MerchantSellAllJunkButton
-    if not EllesmereUI.IS_FOREVER and bb and junk then
-        if not ex.bbPoint and bb:GetNumPoints() > 0 and bb:GetLeft() and junk:GetLeft() then
-            local p, rel, rp, x, y = bb:GetPoint(1)
-            ex.bbPoint = { p, rel, rp, x or 0, y or 0 }
-            ex.bbDX = bb:GetLeft() - junk:GetLeft()
-            ex.bbDY = bb:GetTop() - junk:GetTop()
-        end
-        if ex.bbDX then
-            bb:ClearAllPoints()
-            bb:SetPoint("TOPLEFT", junk, "TOPLEFT", ex.bbDX, ex.bbDY)
-        end
+    local isBuyback = f.selectedTab == 2
+    local count = isBuyback and GetNumBuybackItems() or GetMerchantNumItems()
+    local mode = MerchantListSortMode()
+    local search = view.searchQuery
+    if search == "" then search = nil end
+    local expanded = ExpandActive()
+    local custom = expanded or search ~= nil or mode ~= "default" or (not isBuyback and count > EX_NATIVE_PER_PAGE)
+    local cols, rows = EX_NATIVE_COLS, isBuyback and EX_BUYBACK_ROWS or GRID_DEFAULT_ROWS
+    if expanded then cols, rows = ExGrid() end
+    local perPage = cols * rows
+
+    ex.pendingQuality, ex.matchesReady = false, false
+    if custom then EX_FillMatches(isBuyback, count, mode, search, expanded) end
+    local pages = custom and math.max(1, math.ceil(#ex.matches / perPage)) or 1
+    local page = ex.buyback ~= isBuyback and 1 or math.min(ex.page, pages)
+    if EX_WouldMoveSplit(custom, isBuyback, page, perPage) and not EX_ReleaseSplit() then return end
+    ex.buyback, ex.page, ex.perPage = isBuyback, page, perPage
+
+    if expanded then
+        if not ex.nativeW then ex.nativeW, ex.nativeH = f:GetWidth(), f:GetHeight() end
+        local width = cols > EX_NATIVE_COLS and cols * EX_COL_STEP + EX_FRAME_PAD or ex.nativeW
+        local height = ex.nativeH + math.max(0, rows - GRID_DEFAULT_ROWS) * GRID_ROW_HEIGHT
+        if f:GetWidth() ~= width then f:SetWidth(width) end
+        if f:GetHeight() ~= height then f:SetHeight(height) end
+    elseif ex.nativeW then
+        f:SetSize(ex.nativeW, ex.nativeH)
+        ex.nativeW, ex.nativeH = nil, nil
     end
-    local w = cols * EX_COL_STEP + EX_FRAME_PAD
-    local h = ex.nativeH + (rows - EX_NATIVE_ROWS) * EX_ROW_STEP
-    if f:GetWidth() ~= w then f:SetWidth(w) end
-    if f:GetHeight() ~= h then f:SetHeight(h) end
-    EX_ParkNative(true)
-    for _, c in ipairs(ex.pager) do c:Hide() end
+    LayoutMerchantScrollList(view, f)
 
-    if ex.cols ~= cols then
-        ex.cols = cols
-        for i = 1, #ex.tiles do EX_Place(ex.tiles[i], i) end
+    UpdateMerchantSection(view, isBuyback, count, search and #ex.matches or nil)
+    PaintMerchantListSort(view.sortButton, mode)
+
+    if custom then
+        if not ex.active then EX_ParkNative(true) end
+        ex.active = true
+        for _, control in ipairs(ex.pager) do control:Hide() end
+        ex.cols, ex.rows, ex.matchesReady = cols, rows, true
+        ex.paintPage()
+    else
+        EX_Deactivate(f)
+        UpdateNativeMerchantGrid(view, isBuyback, cols, rows, count)
+        ex.refreshOverlays()
     end
-
-    local numItems = GetMerchantNumItems()
-    local numPages = EX_NumPages()
-    if ex.page > numPages then ex.page = numPages end
-    local base = (ex.page - 1) * ex.perPage
-    -- With the owned items hidden, the slots take the next merchant indexes.
-    local list = owned.visible and owned.visible()
-    for i = 1, ex.perPage do
-        local index = list and (list[base + i] or numItems + 1) or base + i
-        EX_FillTile(EX_GetTile(i), i, index, numItems)
-    end
-    for i = ex.perPage + 1, #ex.tiles do ex.tiles[i]:Hide() end
-    EX_UpdatePager(f, numPages)
-    if owned.syncButton then owned.syncButton(f, true) end
-
-    -- Item levels read each button's ID, which a flip just changed.
-    if EllesmereUIDB.merchantShowItemLevel then EllesmereUI._Merchant_RefreshItemLevels() end
-    -- Bulk Buy closes its window once its tile shows another item; it checks on
-    -- MerchantFrame_Update, which a flip does not run.
-    if EllesmereUI._Merchant_BulkBuyRepaint then EllesmereUI._Merchant_BulkBuyRepaint() end
+    if ex.pendingQuality then view:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    else view:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end
 end
--- GET_ITEM_INFO_RECEIVED comes in a burst while a vendor's items load: one refill
--- per frame. Built here, at load, so no skin callback wraps it.
-ex.updateSoon = WSkin.Debounce(EX_Update)
+do
+    local repaint = WSkin.Debounce(EX_Update)
+    function ex.updateSoon()
+        ex.matchesReady = false
+        repaint()
+    end
+end
 
-local function EnsureExpand()
+local function EnsureExpand(view)
     if ex.hooked then return end
     local f = _G.MerchantFrame
     if not f then return end
-    ex.hooked = true
+    ex.hooked, ex.view = true, view
     ex.holder = CreateFrame("Frame", nil, f)
     ex.holder:Hide()
-    -- Blizzard re-Shows the native pager on every update; keep it down while
-    -- the grid is up (hidden, not parked: Blizzard's wheel handler pages
-    -- through a shown pager). Show hooks only, no method overwrites.
-    local function HideIfActive(self)
-        if ExpandActive() then self:Hide() end
+    ex.nativeTiles, ex.nativeParents = {}, {}
+    for i = 1, EX_TILES do
+        local tile = _G["MerchantItem" .. i]
+        ex.nativeTiles[i] = tile
+        if tile and tile.ItemButton then ex.buttons[tile.ItemButton] = true end
     end
     ex.pager = { _G.MerchantPrevPageButton, _G.MerchantNextPageButton, _G.MerchantPageText }
-    for _, c in ipairs(ex.pager) do
-        hooksecurefunc(c, "Show", HideIfActive)
+    local function HideIfActive(self)
+        if ex.active then self:Hide() end
     end
-    hooksecurefunc("MerchantFrame_Update", EX_Update)
-    -- Fires when an uncached item resolves; the native pass would only refill its own tiles.
-    hooksecurefunc("MerchantFrame_UpdateItemQualityBorders", ex.updateSoon)
-    f:HookScript("OnShow", function() ex.page = 1 end)
+    for _, control in ipairs(ex.pager) do hooksecurefunc(control, "Show", HideIfActive) end
+    SkinMerchantPageButton(_G.MerchantPrevPageButton, "<")
+    SkinMerchantPageButton(_G.MerchantNextPageButton, ">", 2)
+
+    view:SetScript("OnEvent", ex.updateSoon)
+    view:SetScript("OnSizeChanged", ex.updateSoon)
+    view:SetScript("OnHide", function(self) self:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end)
+    -- Restore Blizzard's tile and price anchors before the native page can render.
+    ex.nativePaintHooks = {}
+    for tab, update in ipairs({ "MerchantFrame_UpdateMerchantInfo", "MerchantFrame_UpdateBuybackInfo" }) do
+        if type(_G[update]) == "function" then
+            ex.nativePaintHooks[tab] = true
+            hooksecurefunc(update, EX_Update)
+        end
+    end
+    if type(_G.MerchantFrame_UpdateItemQualityBorders) == "function" then
+        hooksecurefunc("MerchantFrame_UpdateItemQualityBorders", WSkin.Debounce(function()
+            if not f:IsVisible() then return end
+            RefreshMerchantBuybackQuality(FFD[f].merchantListFooter)
+            EX_Update()
+        end))
+    end
+    if StackSplitFrame then StackSplitFrame:HookScript("OnHide", ex.updateSoon) end
+    f:HookScript("OnShow", function() ex.page, ex.matchesReady = 1, false end)
     f:HookScript("OnMouseWheel", function(_, delta)
-        if ExpandActive() then EX_Flip(delta > 0 and -1 or 1) end
+        if ex.active then EX_Flip(delta > 0 and -1 or 1) end
     end)
 end
 
@@ -9078,17 +9514,12 @@ end
 EllesmereUI._Merchant_RefreshExpand = function()
     local f = _G.MerchantFrame
     if not f or not f:IsShown() then return end   -- the next show picks it up
-    if ExpandOn() then EnsureExpand() end
     EX_Update()
 end
 
 -------------------------------------------------------------------------------
---  Item callbacks (public, EllesmereUI.RegisterMerchantItemCallback). Expand
---  Vendor UI and Show As List draw the vendor's items on tiles and rows of our
---  own, so other addons' hooks on Blizzard's ten tiles never reach what shows.
---  A callback gets each item our layouts show, after every fill (an update, a
---  page flip, the list's own refresh). Blizzard's own page runs none: the
---  addon's usual hooks cover it. Developer guide: PLUGINS_API.md.
+-- Item callbacks for the list and custom grid. Blizzard's own page still uses
+-- the native tiles and the registering addon's usual hooks. See PLUGINS_API.md.
 -------------------------------------------------------------------------------
 function itemHooks.Run(btn, index, tile, icon, isBuyback)
     local list = itemHooks.list
@@ -9108,7 +9539,7 @@ function itemHooks.RunAll()
             local t = ex.tiles[i]
             if t and t:IsShown() then
                 local btn = t.ItemButton
-                itemHooks.Run(btn, btn:GetID(), t, btn.icon, false)
+                itemHooks.Run(btn, btn:GetID(), t, btn.icon or btn.Icon, ex.buyback)
             end
         end
         return
@@ -9158,10 +9589,6 @@ local OWNED_TINT_LIT, OWNED_TINT_DIM = 0.9, 0.5   -- red channel, like Blizzard'
 local ownedWash   = setmetatable({}, { __mode = "k" })   -- tile or row -> our frame holding its red wash
 local ownedTinted = setmetatable({}, { __mode = "k" })   -- item button or row -> "btn" / "row"
 local knownCache  = {}                                   -- item ID -> true / false
-local knownList   = {}                                   -- merchant indexes the grid shows
-local ownedCount  = 0                                    -- owned items the vendor sells
-local listN, listFilter                                  -- what knownList was built for; nil: build again
-
 local function OwnedOn()
     local db = EllesmereUIDB
     return db and db.merchantMarkOwned == true and db.reskinMerchant ~= false or false
@@ -9175,13 +9602,13 @@ PET_COLLECTED = "^" .. PET_COLLECTED:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):
 -- An item the player already has: its tooltip reads "Already known" (recipe,
 -- mount, toy...) or "Collected (x/y)" (a companion pet already in the journal).
 -- Cached by item ID, since the vendor's filter re-maps the indexes with no
--- event. An item whose data has not loaded is not cached: returns false, true.
+-- event. An item whose data has not loaded is not cached: returns false and its item ID.
 local function MerchantItemKnown(index)
     local id = GetMerchantItemID(index)
     if not id then return false end
     local known = knownCache[id]
     if known ~= nil then return known end
-    if not C_Item.IsItemDataCachedByID(id) then return false, true end
+    if not C_Item.IsItemDataCachedByID(id) then return false, id end
     known = false
     local tip = C_TooltipInfo.GetMerchantItem(index)
     for _, line in ipairs(tip and tip.lines or {}) do
@@ -9193,31 +9620,6 @@ local function MerchantItemKnown(index)
     end
     knownCache[id] = known
     return known
-end
-
--- One walk over the vendor's items fills both the grid's list and the count,
--- kept until the cache, the item count or the filter changes. A walk that met
--- an item still loading is done again on the next call.
-local function BuildOwnedList()
-    local n, filter = GetMerchantNumItems(), GetMerchantFilter()
-    if n == listN and filter == listFilter then return end
-    wipe(knownList)
-    ownedCount = 0
-    local pending = false
-    for i = 1, n do
-        local known, loading = MerchantItemKnown(i)
-        if known then
-            ownedCount = ownedCount + 1
-        else
-            knownList[#knownList + 1] = i
-            if loading then pending = true end
-        end
-    end
-    if pending then
-        listN, listFilter = nil, nil
-    else
-        listN, listFilter = n, filter
-    end
 end
 
 local function SetOwnedWash(frame, on, inset)
@@ -9245,7 +9647,7 @@ end
 local function MarkOwnedTile(tile, index)
     local known = index and owned.on and MerchantItemKnown(index) or false
     SetOwnedWash(tile, known, 2)
-    if not known then return end
+    if not known or GetFFD(tile).gridRestricted then return end
     local btn = tile.ItemButton
     if not btn then return end
     local icon = btn.icon or btn.Icon
@@ -9260,7 +9662,7 @@ end
 local function MarkOwnedRow(row, index, isBuyback)
     local known = not isBuyback and owned.on and MerchantItemKnown(index) or false
     SetOwnedWash(row, known, 0)
-    if not known then return end
+    if not known or row.listRestricted then return end
     local slot = row.SlotTexture
     if slot then
         local dim = (slot:GetVertexColor()) < 0.7
@@ -9288,7 +9690,7 @@ end
 -- returns at once while the setting is off.
 local function MarkOwnedNative()
     if not owned.on then return end
-    if EllesmereUIDB.merchantShowAsList or ExpandActive() then return end
+    if EllesmereUIDB.merchantShowAsList or GetFFD(MerchantFrame).merchantGrid then return end
     local sell = (MerchantFrame.selectedTab or 1) == 1
     for i = 1, EX_NATIVE_PER_PAGE do
         local tile = _G["MerchantItem" .. i]
@@ -9300,67 +9702,34 @@ local function MarkOwnedNative()
     end
 end
 
--- The merchant indexes the grid shows with the owned items hidden; nil when they
--- are not hidden (every item shows).
-local function OwnedVisible()
-    if not (owned.on and EllesmereUIDB.merchantHideKnown) then return nil end
-    BuildOwnedList()
-    return knownList
-end
-
--- The header button (Expand Vendor UI only), anchored once: left of Blizzard's
--- filter, or the window's right edge without one.
-local function BuildOwnedButton(f)
-    local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    b:SetHeight(22)
-    WSkin.Button(b)
-    WSkin.StateButtonLabel(b)
-    local filter = f.FilterDropdown
-    if filter then
-        b:SetPoint("RIGHT", filter, "LEFT", -8, 0)
-    else
-        b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -11, -30)
+local function MerchantOwnedMenuChoice(view, refresh)
+    local function isAvailable()
+        return owned.on and (MerchantFrame.selectedTab or 1) == 1 and (view.rows or ExpandActive())
     end
-    b:SetScript("OnClick", function()
-        if not EX_ReleaseSplit() then return end
-        EllesmereUIDB.merchantHideKnown = not EllesmereUIDB.merchantHideKnown
-        ex.page = 1
-        EX_Update()
-    end)
-    b:SetScript("OnEnter", function(self)
-        EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Click to hide the items you already have, or to show them again."))
-    end)
-    b:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-    return b
-end
-
-local function SyncOwnedButton(f, active)
-    local b = owned.button
-    if not (active and owned.on) then
-        if b then b:Hide() end
-        return
-    end
-    if not b then
-        b = BuildOwnedButton(f)
-        owned.button = b
-    end
-    BuildOwnedList()
-    local hiding = EllesmereUIDB.merchantHideKnown == true
-    b:SetFormattedText(hiding and EllesmereUI.L("Show Owned (%d)") or EllesmereUI.L("Hide Owned (%d)"), ownedCount)
-    b:SetWidth(b:GetFontString():GetStringWidth() + 24)
-    b:SetEnabled(ownedCount > 0 or hiding)
-    b:Show()
+    if not isAvailable() then return end
+    return {
+        text = EllesmereUI.L("Hide Owned"),
+        noLoc = true,
+        checked = EllesmereUIDB.merchantHideKnown == true,
+        onClick = function()
+            if not isAvailable() or not EX_ReleaseSplit(view) then return end
+            EllesmereUIDB.merchantHideKnown = not EllesmereUIDB.merchantHideKnown
+            view.resetScroll()
+            refresh()
+            return EllesmereUIDB.merchantHideKnown
+        end,
+    }
 end
 
 -- Repaint whatever layout is up (the setting changed, or what is owned did).
 local function OwnedRedraw()
     local f = MerchantFrame
     if not f:IsShown() then return end
-    if ExpandActive() then
+    local d = FFD[f]
+    if d and d.merchantList then
+        UpdateCustomMerchantList(d.merchantList, d.merchantListChild)
+    elseif d and d.merchantGrid then
         EX_Update()
-    elseif EllesmereUIDB.merchantShowAsList then
-        local d = FFD[f]
-        if d and d.merchantList then UpdateCustomMerchantList(d.merchantList, d.merchantListChild) end
     else
         MarkOwnedNative()
     end
@@ -9373,6 +9742,22 @@ local ownedRedrawSoon = WSkin.Debounce(OwnedRedraw)
 -- open, also what can make an item owned. The cache lasts one visit.
 local OWNED_COLLECTION_EVENTS = { "NEW_MOUNT_ADDED", "NEW_PET_ADDED", "NEW_TOY_ADDED", "NEW_RECIPE_LEARNED" }
 local ownedEvents = CreateFrame("Frame")
+local pendingOwnedItems
+
+local function IsMerchantItemOwned(index)
+    local known, pendingID = MerchantItemKnown(index)
+    if pendingID then
+        if not pendingOwnedItems then
+            pendingOwnedItems = {}
+            ownedEvents:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+        end
+        if not pendingOwnedItems[pendingID] then
+            pendingOwnedItems[pendingID] = true
+            C_Item.RequestLoadItemDataByID(pendingID)
+        end
+    end
+    return known
+end
 
 local function WatchCollection(on)
     for _, e in ipairs(OWNED_COLLECTION_EVENTS) do
@@ -9380,17 +9765,32 @@ local function WatchCollection(on)
     end
 end
 
-ownedEvents:SetScript("OnEvent", function(_, event)
+ownedEvents:SetScript("OnEvent", function(self, event, itemID, success)
+    if event == "GET_ITEM_INFO_RECEIVED" then
+        if not pendingOwnedItems or not pendingOwnedItems[itemID] then return end
+        pendingOwnedItems[itemID] = nil
+        if not next(pendingOwnedItems) then
+            pendingOwnedItems = nil
+            self:UnregisterEvent(event)
+        end
+        if success and EllesmereUIDB.merchantHideKnown then
+            ex.matchesReady = false
+            ownedRedrawSoon()
+        end
+        return
+    end
     if event == "MERCHANT_SHOW" then
         WatchCollection(true)
         return
     end
     wipe(knownCache)
-    listN, listFilter = nil, nil
     if event == "MERCHANT_CLOSED" then
         WatchCollection(false)
+        self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+        pendingOwnedItems = nil
         return
     end
+    ex.matchesReady = false
     ownedRedrawSoon()
 end)
 
@@ -9401,7 +9801,7 @@ local function SetOwnedActive(on)
         if not owned.hooked then
             owned.hooked = true
             owned.markRow, owned.markTile = MarkOwnedRow, MarkOwnedTile
-            owned.visible, owned.syncButton = OwnedVisible, SyncOwnedButton
+            owned.menuChoice, owned.isKnown = MerchantOwnedMenuChoice, IsMerchantItemOwned
             hooksecurefunc("MerchantFrame_Update", MarkOwnedNative)
         end
         ownedEvents:RegisterEvent("MERCHANT_SHOW")
@@ -9409,8 +9809,8 @@ local function SetOwnedActive(on)
         WatchCollection(MerchantFrame:IsShown())
     else
         ownedEvents:UnregisterAllEvents()
+        pendingOwnedItems = nil
         wipe(knownCache)
-        listN, listFilter = nil, nil
         owned.clear()
     end
 end
@@ -9421,13 +9821,12 @@ EllesmereUI._Merchant_RefreshOwned = function()
     OwnedRedraw()
 end
 
-local function AlignMerchantMoney()
-    local money, inset, currencies = _G.MerchantMoneyFrame, _G.MerchantMoneyInset, _G.MerchantExtraCurrencyInset
-    if not (money and inset) or (currencies and currencies:IsShown()) then return end
-    if money:IsForbidden() or money:IsProtected() then return end
-    -- The small money frame seats the coin 13px in from its right edge.
-    money:ClearAllPoints()
-    money:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", 8, 5)
+local function RefreshMerchantFooter(updateKind)
+    local frame = _G.MerchantFrame
+    local d = frame and FFD[frame]
+    if d and d.merchantListFooter and frame:IsVisible() and WSkin.GetStyle("merchant") ~= "off" then
+        UpdateMerchantListFooter(frame, d.merchantListFooter, updateKind)
+    end
 end
 
 function ns.ForeverBottomTabBorders(frame, tabs, opts)
@@ -9578,11 +9977,41 @@ local function BuildMerchantTabs(frame)
         local tab = _G["MerchantFrameTab" .. i]
         if tab then
             WSkin.Tab(tab)
+            WSkin.AddBottomTabClickAnimation(tab, nil, true)
             tabs[#tabs + 1] = tab
         end
     end
     WSkin.NormalizeTabRow(tabs)
     if EllesmereUI.IS_FOREVER then return ns.ForeverBottomTabBorders(frame, tabs) end
+end
+
+local function WireMerchantControls(frame, view, repaint)
+    local refreshSoon = WSkin.Debounce(function()
+        if frame:IsVisible() then repaint() end
+    end)
+    local function refresh()
+        if view == ex.view then ex.matchesReady = false end
+        refreshSoon()
+    end
+    PaintMerchantListSort(view.sortButton, MerchantListSortMode())
+    EllesmereUI.RegAccent({ type = "callback", fn = function()
+        local mode = MerchantListSortMode()
+        if mode ~= "default" then PaintMerchantListSort(view.sortButton, mode) end
+    end })
+    view.sortButton:SetScript("OnClick", function(self)
+        OpenMerchantListSort(self, view, refresh)
+    end)
+    view.searchBox:SetScript("OnTextChanged", function(self)
+        local value = self:GetText() or ""
+        view.searchClear:SetShown(value ~= "")
+        view.searchHint:SetShown(value == "")
+        local query = strlower(value:match("^%s*(.-)%s*$"))
+        if query ~= view.searchQuery then
+            view.searchQuery = query
+            view.resetScroll()
+            if frame:IsVisible() then refresh() end
+        end
+    end)
 end
 
 local _merchantHooked = false
@@ -9627,83 +10056,70 @@ local function Skin_Merchant()
         local el = _G[n]
         if el then WSkin.FadeRegions(el); WSkin.Register(el, true) end
     end
-    if EllesmereUI.IS_FOREVER then AlignMerchantMoney() end
-
-    if EllesmereUIDB.merchantShowAsList then
-        HideNativeMerchantGrid()
-        if EllesmereUI.IS_FOREVER then SkinMerchantListBuyback(f) end
-
-        -- The list's frames live in the frame data, never on MerchantFrame itself.
-        if not d.merchantList then
-            local sf, child = CreateMerchantScrollList(f)
-            d.merchantList = sf
-            d.merchantListChild = child
-        end
-    else
-        -- Item tiles (10 merchant, buyback page reuses up to 12) plus the most-recent-buyback slot on the merchant tab.
-        SkinMerchantGridCards()
-        -- MerchantItem1 is the chain root, so one shift moves the grid 3px lower.
-        local it1 = _G.MerchantItem1
-        if it1 and not GetFFD(it1).shifted then
-            local np = it1:GetNumPoints() or 0
-            local pts, ok = {}, np > 0
-            for i = 1, np do
-                local p, rel, rp, x, y = it1:GetPoint(i)
-                if not p then ok = false break end
-                pts[i] = { p, rel, rp, x or 0, (y or 0) - 3 }
-            end
-            if ok then
-                GetFFD(it1).shifted = true
-                it1:ClearAllPoints()
-                for i = 1, #pts do local t = pts[i]; it1:SetPoint(t[1], t[2], t[3], t[4], t[5]) end
-            end
-        end
-        -- Currency text/icons ride 10px higher on every tile (not the buyback slot).
-        for i = 1, 12 do
-            LiftMerchantCurrency(_G["MerchantItem" .. i .. "MoneyFrame"])
-            LiftMerchantCurrency(_G["MerchantItem" .. i .. "AltCurrencyFrame"])
-        end
-
-        SkinMerchantPageButton(_G.MerchantPrevPageButton, "<")
-        SkinMerchantPageButton(_G.MerchantNextPageButton, ">", 2)
-        if EllesmereUI.IS_FOREVER and not d.merchantPagerAligned then
-            AlignMerchantPager(_G.MerchantPrevPageButton, _G.MerchantNextPageButton,
-                _G.MerchantItem9, _G.MerchantItem10)
-            d.merchantPagerAligned = true
-        end
-    end
-
-    -- Bottom-left icon buttons (guild repair only exists in a guild).
-    for _, n in ipairs({ "MerchantRepairItemButton", "MerchantRepairAllButton",
-                         "MerchantGuildBankRepairButton", "MerchantSellAllJunkButton" }) do
-        SkinMerchantIconButton(_G[n])
-    end
-    if _G.MerchantPageText then WSkin.Font(_G.MerchantPageText); WSkin.White(_G.MerchantPageText) end
+    if not d.merchantListFooter then d.merchantListFooter = CreateMerchantListFooter(f) end
+    UpdateMerchantListFooter(f, d.merchantListFooter)
 
     if OwnedOn() then SetOwnedActive(true) end
-    if ExpandOn() then
-        EnsureExpand()
-        EX_Update()
+    if EllesmereUIDB.merchantShowAsList then
+        HideNativeMerchantGrid()
+        if not d.merchantList then
+            local sf, child = CreateMerchantScrollList(f, d.merchantListFooter)
+            d.merchantList, d.merchantListChild = sf, child
+            WireMerchantControls(f, sf, function() UpdateCustomMerchantList(sf, child) end)
+            if type(_G.MerchantFrame_UpdateItemQualityBorders) == "function" then
+                hooksecurefunc("MerchantFrame_UpdateItemQualityBorders", WSkin.Debounce(function()
+                    if not f:IsVisible() then return end
+                    RefreshMerchantBuybackQuality(d.merchantListFooter)
+                    local qualityChanged = false
+                    for _, row in ipairs(sf.visibleRows) do
+                        if row.pendingQuality then
+                            local previous = row.listQuality
+                            PaintMerchantListQuality(row, row.ItemButton.link, row.listIsBound)
+                            if previous ~= row.listQuality then qualityChanged = true end
+                        end
+                    end
+                    if qualityChanged and MerchantListSortMode() == "quality" then
+                        PositionMerchantListRows(sf, child, sf.rowHeight, "quality")
+                    end
+                end))
+            end
+            if f:IsVisible() then UpdateCustomMerchantList(sf, child) end
+        end
+    else
+        if not d.merchantGrid then
+            local view = CreateMerchantGridViewport(f, d.merchantListFooter)
+            d.merchantGrid = view
+            view.resetScroll = function() ex.page = 1 end
+            WireMerchantControls(f, view, EX_Update)
+            EnsureExpand(view)
+        end
     end
+
+    for _, name in ipairs(LIST_FOOTER_ACTIONS) do SkinMerchantIconButton(_G[name]) end
+    if d.merchantGrid then EX_Update() end
 
     if not _merchantHooked then
         _merchantHooked = true
-        if EllesmereUI.IS_FOREVER and type(_G.MerchantFrame_UpdateCurrencies) == "function" then
-            hooksecurefunc("MerchantFrame_UpdateCurrencies", AlignMerchantMoney)
+        if type(_G.MerchantFrame_UpdateCurrencies) == "function" then
+            hooksecurefunc("MerchantFrame_UpdateCurrencies", function() RefreshMerchantFooter("currencies") end)
         end
-        -- Blizzard re-textures tiles on every page flip/tab swap/vendor open, so re-run the (idempotent) tile pass on its repaint.
+        if type(_G.MerchantFrame_UpdateRepairButtons) == "function" then
+            hooksecurefunc("MerchantFrame_UpdateRepairButtons", function() RefreshMerchantFooter("repair") end)
+        end
         if type(_G.MerchantFrame_Update) == "function" then
-            hooksecurefunc("MerchantFrame_Update", WSkin.Debounce(function()
+            local refreshList = d.merchantList and WSkin.Debounce(function()
                 if f:IsVisible() then
-                    local d = FFD[f]
-                    if EllesmereUIDB.merchantShowAsList and d and d.merchantList then
-                        if EllesmereUI.IS_FOREVER then SkinMerchantListBuyback(f) end
-                        UpdateCustomMerchantList(d.merchantList, d.merchantListChild)
-                    else
-                        SkinMerchantGridCards()
-                    end
+                    UpdateCustomMerchantList(d.merchantList, d.merchantListChild)
                 end
-            end))
+            end)
+            hooksecurefunc("MerchantFrame_Update", function()
+                -- Native tab and merchant refreshes can change which footer controls are shown.
+                RefreshMerchantFooter()
+                if refreshList then refreshList() end
+                if d.merchantGrid and not (ex.nativePaintHooks and ex.nativePaintHooks[f.selectedTab or 1]) then
+                    ex.updateSoon()
+                end
+            end)
         end
         WSkin.HookShow(f, WSkin.Debounce(function()
             if f:IsVisible() then Skin_Merchant() end
@@ -9738,12 +10154,13 @@ local function UpdateMerchantItemLevels()
     -- The list and grid only exist once the Merchant reskin built them; else use native tiles.
     local d = FFD[f]
     local asList = EllesmereUIDB.merchantShowAsList and d and d.merchantList
+    local customPerPage = EllesmereUI._Merchant_CustomGridPerPage()
     if asList then
         -- GetNumBuybackItems is irrelevant: text only shows on the sell tab.
         numItems = GetMerchantNumItems()
         prefix = "EUI_MerchantItem"
-    elseif EllesmereUI._Merchant_ExpandActive() and EllesmereUI._Merchant_ExpandPerPage() > 0 then
-        numItems = EllesmereUI._Merchant_ExpandPerPage()
+    elseif customPerPage then
+        numItems = customPerPage
         prefix = "EUI_MerchantPage"
     else
         numItems = 12
@@ -9756,7 +10173,7 @@ local function UpdateMerchantItemLevels()
             -- table. Read without creating, so the disabled path costs one weak-table lookup per slot.
             local fd = FFD[btn]
             local fs = fd and fd.merchantILvl
-            if not render then
+            if not render or not btn:IsVisible() then
                 if fs then fs:SetText("") end
             else
                 if not fs then
@@ -9764,7 +10181,8 @@ local function UpdateMerchantItemLevels()
                     if asList then
                         fs:SetPoint("TOPLEFT", _G["EUI_MerchantItem" .. i .. "SlotTexture"], "TOPLEFT", 1, -1)
                     else
-                        fs:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
+                        local anchor = d and d.merchantGrid and (btn.icon or btn.Icon) or btn
+                        fs:SetPoint("TOPLEFT", anchor, "TOPLEFT", 1, -1)
                     end
                     local path = (EllesmereUI.GetFontPath()) or "Fonts\\FRIZQT__.TTF"
                     local flag = (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE"
@@ -15434,121 +15852,269 @@ WSkin.RegisterWindow({
 })
 
 -------------------------------------------------------------------------------
---  Stack split popup (StackSplitFrame): the quantity box that opens over the
---  merchant window on a shift-click / right-click buy.
---
---  Registered under the MERCHANT key rather than one of its own -- it is the
---  merchant window's own popup as far as the user is concerned, and a second
---  registration on an existing key is the same shape charsheet and
---  professionsbook already use.
---
---  Blizzard swaps between two BACKGROUND textures depending on whether the item
---  is sold singly or in bundles (SingleItem vs MultiItem, chosen in ChooseFrameType), and
---  re-shows whichever it picked on each open. Both are faded every pass rather
---  than once, or the first multi-digit split brings the brass money-frame art
---  back on a window that has already been skinned.
+-- Merchant purchase dialogs. StackSplitFrame also serves bags, so its purchase
+-- layout is applied only while a merchant item owns it.
 -------------------------------------------------------------------------------
+function ns.SkinMerchantPurchaseHeader(frame, topBar, title)
+    title:ClearAllPoints()
+    title:SetPoint("CENTER", topBar, "CENTER")
+    title:SetJustifyH("CENTER")
+    if EllesmereUI.IS_FOREVER then
+        local paint, divider = ns.ForeverBuildDividers(frame, topBar, nil, nil, nil, true)
+        WSkin.SetWindowBorderDetails(frame, nil, nil, paint, true)
+        return divider
+    end
+end
+
+function ns.PaintMerchantPurchaseTitle(title)
+    local merchant = MerchantFrame
+    local source = (merchant.TitleContainer and merchant.TitleContainer.TitleText) or _G.MerchantNameText
+    local _, size
+    if source then _, size = source:GetFont() end
+    WSkin.Font(title, 1, 1, 1, size)
+end
+
+function ns.DockMerchantPurchase(frame)
+    local gap = 2 * EllesmereUI.PP.perfect / frame:GetEffectiveScale()
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", MerchantFrame, "TOPRIGHT", gap, 0)
+end
+
+function ns.CreateMerchantPurchaseDivider(frame, parent, y)
+    local line = SolidTex(parent, "BORDER", 1, 1, 1, 0.13)
+    line:SetPoint("LEFT", frame, "TOPLEFT", 12, -y)
+    line:SetPoint("RIGHT", frame, "TOPRIGHT", -12, -y)
+    line:SetHeight(EllesmereUI.PP.perfect / frame:GetEffectiveScale())
+end
+
+function ns.CreateMerchantQuantityLabels(frame, parent, maximum)
+    local quantity = parent:CreateFontString(nil, "OVERLAY")
+    WSkin.Font(quantity, 0.82, 0.82, 0.82, 11)
+    quantity:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -79)
+    quantity:SetText(EllesmereUI.L("Quantity"))
+    maximum = maximum or parent:CreateFontString(nil, "OVERLAY")
+    maximum:ClearAllPoints()
+    maximum:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, -79)
+    WSkin.Font(maximum, 0.68, 0.68, 0.68, 11)
+    return maximum
+end
+
+function HP.CreateMerchantPurchaseHeader(frame)
+    local header = CreateFrame("Frame", nil, frame)
+    header:SetPoint("TOPLEFT", frame)
+    header:SetPoint("TOPRIGHT", frame)
+    header:SetHeight(25)
+    local title = header:CreateFontString(nil, "OVERLAY")
+    local divider = ns.SkinMerchantPurchaseHeader(frame, GetFFD(frame).topBar, title)
+    ns.PaintMerchantPurchaseTitle(title)
+    title:SetText(EllesmereUI.L("Purchase"))
+    return header, title, divider
+end
+
+function ns.CreateMerchantPurchaseItem(frame)
+    local row = CreateFrame("Frame", nil, frame)
+    row:SetPoint("TOPLEFT", 12, -35)
+    row:SetPoint("TOPRIGHT", -12, -35)
+    row:SetHeight(34)
+    local icon = row:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("LEFT")
+    icon:SetSize(28, 28)
+    WSkin.SetIconCrop(icon, 0.08)
+    local name = row:CreateFontString(nil, "OVERLAY")
+    name:SetPoint("TOPLEFT", icon, "TOPRIGHT", 9, 0)
+    name:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -3)
+    name:SetJustifyH("LEFT")
+    name:SetWordWrap(false)
+    local stackSize = row:CreateFontString(nil, "OVERLAY")
+    WSkin.Font(stackSize, 0.7, 0.7, 0.7, 11)
+    stackSize:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -3)
+    return row, icon, name, stackSize
+end
+
+function ns.PaintMerchantPurchaseItem(row, icon, name, info, index)
+    row:SetShown(info ~= nil)
+    if not info then return end
+    local link = GetMerchantItemLink(index)
+    local quality = link and select(3, C_Item.GetItemInfo(link))
+    local color = quality and ITEM_QUALITY_COLORS[quality]
+    WSkin.Font(name, 0.95, 0.95, 0.95, 12)
+    name:SetText(info.name)
+    icon:SetTexture(info.texture)
+    WSkin.QualityBorder(row, icon, color and color.r or 0.25, color and color.g or 0.25, color and color.b or 0.25)
+end
+
 function HP.ApplyStackSplit()
     local f = _G.StackSplitFrame
-    if not f or f:IsForbidden() then return end
+    if not f or f:IsForbidden() or f:IsProtected() then return end
+    local left, right, okay, cancel = f.LeftButton, f.RightButton, f.OkayButton, f.CancelButton
+    local count, total = f.StackSplitText, f.StackItemCountText
+    if not (left and right and okay and cancel and count and total) then return end
+    local d = GetFFD(f)
+
+    local function CreateArrowArt(button, glyph)
+        local art = { anchor = { button:GetPoint() } }
+        art.width, art.height = button:GetSize()
+        art.normal, art.pushed, art.disabled =
+            button:GetNormalTexture(), button:GetPushedTexture(), button:GetDisabledTexture()
+        local face = CreateFrame("Frame", nil, button)
+        face:SetAllPoints()
+        art.face = face
+        SolidTex(face, "BACKGROUND", 0, 0, 0, 0.5):SetAllPoints()
+        WSkin.AddBorder(face, 1, 1, 1, 0.13)
+        local text = face:CreateFontString(nil, "OVERLAY")
+        WSkin.Font(text, 0.78, 0.78, 0.78, 14)
+        text:SetPoint("CENTER")
+        text:SetText(glyph)
+        local hover = SolidTex(button, "HIGHLIGHT", 1, 1, 1, 0.08)
+        hover:SetAllPoints()
+        art.hover = hover
+        local function PaintEnabled()
+            face:SetAlpha(button:IsEnabled() and 1 or 0.45)
+        end
+        button:HookScript("OnEnable", PaintEnabled)
+        button:HookScript("OnDisable", PaintEnabled)
+        PaintEnabled()
+        WSkin.AddButtonClickAnimation(button, face)
+        return art
+    end
+
+    local function SetArrowArt(button, art, purchase)
+        button:ClearAllPoints()
+        art.face:SetShown(purchase)
+        art.hover:SetShown(purchase)
+        if art.normal then art.normal:SetAlpha(purchase and 0 or 1) end
+        if art.pushed then art.pushed:SetAlpha(purchase and 0 or 1) end
+        if art.disabled then art.disabled:SetAlpha(purchase and 0 or 1) end
+        if purchase then
+            button:SetSize(28, 28)
+        else
+            button:SetSize(art.width, art.height)
+            button:SetPoint(unpack(art.anchor))
+        end
+    end
+
+    local function PaintQuantity()
+        if not d.purchaseHeader or not d.purchaseHeader:IsShown() then return end
+        d.purchaseQuantity:SetText(f.split)
+        d.purchaseMax:SetFormattedText(EllesmereUI.L("Max: %d"), f.maxStack or 0)
+    end
+
+    local function CreateActionLabel(button)
+        -- The native button swaps font objects on hover.
+        local label = button:CreateFontString(nil, "OVERLAY")
+        label:SetPoint("CENTER")
+        return label
+    end
 
     local function Pass()
-        HP.Shell("merchant", f, { noTopBar = true })
+        HP.Shell("merchant", f)
         HP.FadeKeys(f, HP.ART_KEYS)
-        if f.SingleItemSplitBackground then f.SingleItemSplitBackground:SetAlpha(0) end
-        if f.MultiItemSplitBackground then f.MultiItemSplitBackground:SetAlpha(0) end
-        if f.NineSlice then WSkin.FadeNineSlice(f.NineSlice) end
+        HP.Button(okay)
+        HP.Button(cancel)
+        if not d.fill then
+            d.fill = SolidTex(f, "BACKGROUND", 0.02, 0.02, 0.02, 1, -4)
+            WSkin.QualityBorder(f, d.fill, Theme.brdR or 0.2, Theme.brdG or 0.2, Theme.brdB or 0.2)
+        end
 
-        -- GIVE THE COUNT ITS FIELD BACK.
-        --
-        -- StackSplitFrame has NO EditBox -- the count is a FontString and the
-        -- frame takes digits through enableKeyboard/OnKeyDown. What made it
-        -- READ as a typeable field in Blizzard's version was
-        -- SingleItemSplitBackground, the money-frame plate behind the number,
-        -- and this pack fades that (correctly -- it is stock art). Fading it
-        -- without replacing it left the count floating between two arrows with
-        -- nothing to say it accepts input.
-        --
-        -- So the plate comes back in the house style: flat panel + 1px edge,
-        -- sized to the text rather than to the old art, which was far wider
-        -- than the number it framed.
-        if f.StackSplitText and f.LeftButton and f.RightButton then
-            local d = GetFFD(f)
-            if not d.splitField then
-                -- SPANS THE GAP BETWEEN THE ARROWS, not the text.
-                --
-                -- Anchoring to StackSplitText gave a box that hugged the digit:
-                -- the string is justifyH="RIGHT" and anchored to the frame's
-                -- RIGHT at x=-50, so its rect is narrow and sits off-centre
-                -- (right edge lands at CENTER+36 while the arrows are at
-                -- CENTER-59 and CENTER+64). A field has to be the whole gap.
-                --
-                -- Anchored to the BUTTONS rather than hardcoding those offsets,
-                -- so it still fits if Blizzard moves them, and the LEFT/RIGHT
-                -- anchors centre it vertically on the arrow row for free.
-                -- SEARCH-BOX LOOK, matched to WSkin.EditBox: a near-black
-                -- 0.02 fill under the THEMED grey border, not the flat black
-                -- edge the item tiles use. Black reads as an outline drawn
-                -- round a number; the grey edge is what makes a rectangle look
-                -- like something you can type into. Aesthetic only -- the frame
-                -- already takes digits through enableKeyboard, so there is no
-                -- EditBox to build.
-                local bg = f:CreateTexture(nil, "BACKGROUND", nil, -6)
-                bg:SetColorTexture(0.02, 0.02, 0.02, 1)
-                bg:SetPoint("LEFT", f.LeftButton, "RIGHT", 5, 0)
-                bg:SetPoint("RIGHT", f.RightButton, "LEFT", -5, 0)
-                bg:SetHeight(22)
-                d.splitField = bg
-                WSkin.QualityBorder(f, bg,
-                    Theme.brdR or 0.2, Theme.brdG or 0.2, Theme.brdB or 0.2)
-
-                if f.StackSplitText.SetJustifyH then
-                    f.StackSplitText:SetJustifyH("CENTER")
-                end
-            end
-            -- A bundle shows two lines, the stacks over the total; Blizzard's
-            -- anchors for them already straddle the arrow row. A single count
-            -- goes in the MIDDLE of the field: stock right-justifies it against
-            -- an offset that only made sense with the old money-frame plate, and
-            -- ChooseFrameType puts that anchor back on every open.
-            if f.isMultiStack then
-                d.splitField:SetHeight(44)
+        local owner = f.owner
+        local purchase = f:IsShown() and owner and not owner:IsForbidden()
+            and ((MerchantItemButton_OnEnter and owner.UpdateTooltip == MerchantItemButton_OnEnter)
+                or owner.buttonContext == "ButtonContext_MerchantItemButton")
+        d.topBar:SetShown(not not purchase)
+        if purchase then
+            if not d.purchaseHeader then
+                d.purchaseHeader, d.purchaseTitle, d.purchaseHeaderDivider = HP.CreateMerchantPurchaseHeader(f)
+                d.purchaseItem, d.purchaseIcon, d.purchaseName, d.stackSize = ns.CreateMerchantPurchaseItem(f)
+                d.purchaseMax = ns.CreateMerchantQuantityLabels(f, d.purchaseHeader)
+                d.purchaseQuantity = d.purchaseHeader:CreateFontString(nil, "OVERLAY")
+                WSkin.Font(d.purchaseQuantity, 0.98, 0.98, 0.98, 15)
+                d.purchaseQuantity:SetPoint("CENTER", d.fill)
+                ns.CreateMerchantPurchaseDivider(f, d.purchaseHeader, 141)
+                d.leftArrow = CreateArrowArt(left, "-")
+                d.rightArrow = CreateArrowArt(right, "+")
+                d.okaySize, d.cancelSize = { okay:GetSize() }, { cancel:GetSize() }
+                d.okayLabel, d.cancelLabel = CreateActionLabel(okay), CreateActionLabel(cancel)
+                hooksecurefunc(count, "SetText", PaintQuantity)
+                HP.HookMethod(f, "UpdateStackSplitFrame", PaintQuantity)
             else
-                d.splitField:SetHeight(22)
-                f.StackSplitText:ClearAllPoints()
-                f.StackSplitText:SetPoint("CENTER", d.splitField, "CENTER", 0, 0)
+                d.purchaseHeader:Show()
+                if d.purchaseHeaderDivider then d.purchaseHeaderDivider:Show() end
             end
-        end
+            SetArrowArt(left, d.leftArrow, true)
+            SetArrowArt(right, d.rightArrow, true)
+            ns.PaintMerchantPurchaseTitle(d.purchaseTitle)
+            local index = owner:GetID()
+            local info = C_MerchantFrame.GetItemInfo(index)
+            ns.PaintMerchantPurchaseItem(d.purchaseItem, d.purchaseIcon, d.purchaseName, info, index)
+            local itemID = GetMerchantItemID(index)
+            local stackSize = itemID and C_Item.GetItemMaxStackSizeByID(itemID)
+            d.stackSize:SetFormattedText(EllesmereUI.L("%d per stack"), stackSize or f.maxStack or 1)
+            f:SetSize(256, 195)
+            ns.DockMerchantPurchase(f)
+            PaintQuantity()
+            count:SetAlpha(0)
+            total:SetAlpha(0)
+            d.fill:ClearAllPoints()
+            d.fill:SetPoint("LEFT", left, "RIGHT", 6, 0)
+            d.fill:SetPoint("RIGHT", right, "LEFT", -6, 0)
+            d.fill:SetHeight(28)
+            left:SetPoint("TOPLEFT", 12, -97)
+            right:SetPoint("TOPRIGHT", -12, -97)
 
-        if f.StackSplitText then WSkin.White(f.StackSplitText) end
-        if f.StackItemCountText then WSkin.White(f.StackItemCountText) end
-        for _, k in ipairs({ "OkayButton", "CancelButton" }) do
-            local b = f[k]
-            if b then HP.Button(b) end
-        end
-        -- The two arrows are plain Buttons carrying Normal/Pushed/Disabled
-        -- money-frame textures rather than a template, so WSkin.Button has
-        -- nothing to strip. Recolor the art in place: white at rest, dimmed
-        -- when disabled, which keeps the disabled state readable.
-        for _, k in ipairs({ "LeftButton", "RightButton" }) do
-            local b = f[k]
-            if b then
-                for _, getter in ipairs({ "GetNormalTexture", "GetPushedTexture",
-                                          "GetDisabledTexture", "GetHighlightTexture" }) do
-                    local t = b[getter] and b[getter](b)
-                    if t and t.SetVertexColor then t:SetVertexColor(1, 1, 1) end
-                end
-                local dis = b.GetDisabledTexture and b:GetDisabledTexture()
-                if dis and dis.SetVertexColor then dis:SetVertexColor(0.4, 0.4, 0.4) end
+            cancel:ClearAllPoints()
+            cancel:SetSize(112, 27)
+            cancel:SetPoint("BOTTOMLEFT", 12, 12)
+            okay:ClearAllPoints()
+            okay:SetSize(112, 27)
+            okay:SetPoint("BOTTOMRIGHT", -12, 12)
+            local r, g, b = EllesmereUI.GetAccentColor()
+            GetFFD(okay).bg:SetColorTexture(r, g, b, 0.13)
+            WSkin.Font(d.okayLabel, r, g, b, 11)
+            WSkin.Font(d.cancelLabel, 0.8, 0.8, 0.8, 11)
+            d.okayLabel:SetText(okay:GetText())
+            d.cancelLabel:SetText(cancel:GetText())
+            okay:GetFontString():SetAlpha(0)
+            cancel:GetFontString():SetAlpha(0)
+            d.okayLabel:Show()
+            d.cancelLabel:Show()
+        else
+            if d.purchaseHeader and d.purchaseHeader:IsShown() then
+                d.purchaseHeader:Hide()
+                if d.purchaseHeaderDivider then d.purchaseHeaderDivider:Hide() end
+                d.purchaseItem:Hide()
+                SetArrowArt(left, d.leftArrow, false)
+                SetArrowArt(right, d.rightArrow, false)
+                okay:SetSize(unpack(d.okaySize))
+                cancel:SetSize(unpack(d.cancelSize))
+                count:SetAlpha(1)
+                total:SetAlpha(1)
+                d.okayLabel:Hide()
+                d.cancelLabel:Hide()
+                okay:GetFontString():SetAlpha(1)
+                cancel:GetFontString():SetAlpha(1)
+                GetFFD(okay).bg:SetColorTexture(Theme.bgR, Theme.bgG, Theme.bgB, Theme.bgA)
+            end
+            d.fill:ClearAllPoints()
+            d.fill:SetPoint("LEFT", left, "RIGHT", 5, 0)
+            d.fill:SetPoint("RIGHT", right, "LEFT", -5, 0)
+            d.fill:SetHeight(f.isMultiStack and 44 or 22)
+            if not f.isMultiStack then
+                count:ClearAllPoints()
+                count:SetPoint("CENTER", d.fill)
+            end
+            count:SetJustifyH("CENTER")
+            WSkin.White(count)
+            WSkin.White(total)
+            for _, button in ipairs({ left, right }) do
+                local normal, pushed, disabled = button:GetNormalTexture(), button:GetPushedTexture(), button:GetDisabledTexture()
+                if normal then normal:SetVertexColor(1, 1, 1) end
+                if pushed then pushed:SetVertexColor(1, 1, 1) end
+                if disabled then disabled:SetVertexColor(0.4, 0.4, 0.4) end
             end
         end
     end
 
     Pass()
-    -- Every open runs ChooseFrameType (both clients open the box only through
-    -- OpenStackSplitFrame), and so does a shift-click on another item while the
-    -- box is up, which fires no OnShow. It swaps the two backdrops, resizes the
-    -- frame and re-anchors the count, so the pass follows it, one frame later.
     HP.HookMethod(f, "ChooseFrameType", WSkin.Debounce(function()
         if f:IsVisible() then Pass() end
     end))
