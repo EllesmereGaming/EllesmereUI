@@ -119,6 +119,7 @@ local defaults = {
                 motw=true, bshout=true, fort=true, ai=true, bronze=true, sky=true, hmark=true,
                 -- WoW Forever's Divine Spirit (no key on retail).
                 spirit = EABR.FOREVER or nil,
+                -- Forever's Shadow Protection (shadowprot) is opt-in: absent = off.
             },
             -- Per-section "Where to Show". Stores only unchecked buckets
             -- (value false); an absent bucket = shown. Open world defaults
@@ -205,10 +206,19 @@ if EABR.FOREVER then
         staminaConsumableByClass = {},
         spiritConsumableByClass = {},
         protectionConsumableByClass = {},
+        spellPowerConsumableByClass = {},
+        manaRegenConsumableByClass = {},
+        healthRegenConsumableByClass = {},
+        healingDoneConsumableByClass = {},
+        attackPowerConsumableByClass = {},
         statConsumableLowRank = false,
         statConsumableShowBelow = 0,
         statConsumableSeparateReminders = false,
         statConsumableShowUpgrades = false,
+        elixirConsumableLowRank = false,
+        elixirConsumableShowBelow = 0,
+        elixirConsumableSeparateReminders = false,
+        elixirConsumableShowUpgrades = false,
         gather = false,     -- gathering tracking reminder; opt-in, it shows while no tracker is up
         gatherClassTrack = true,  -- an active class tracking also hides it
         hunterTracking = false, -- Hunter: match creature tracking to the current hostile target in combat
