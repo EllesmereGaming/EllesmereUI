@@ -1981,6 +1981,8 @@ function ns.MarkCDMSpellCacheDirty()
     if ns.CdBuffStacksInvalidate then ns.CdBuffStacksInvalidate() end
     -- WoW Forever: the rank families (ns.CDMRankFamily).
     if DropRankFamilies then DropRankFamilies() end
+    -- Tracking Bars: which bars are unlearned is decided again (EllesmereUICdmTbbDecimals.lua).
+    if ns.TBBDecimals_SpellsChanged then ns.TBBDecimals_SpellsChanged() end
 end
 
 local function RebuildCDMSpellCaches()
