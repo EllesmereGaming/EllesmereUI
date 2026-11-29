@@ -610,6 +610,13 @@ do
             dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.55)
             nf._dimmer = dim
             nf:SetScript("OnHide", function(self) self._dimmer:Hide() end)
+            -- Escape backs out like Cancel (consumes Escape only).
+            EllesmereUI.PopupTakeKeys(nf, nf)
+            nf:SetScript("OnKeyDown", function(self, key)
+                if InCombatLockdown() then return end
+                self:SetPropagateKeyboardInput(key ~= "ESCAPE")
+                if key == "ESCAPE" and self._ui then self._ui.cancelBtn:Click() end
+            end)
             EllesmereUI._syncConfirmFrame = nf
             -- Controller cursor: the dimmer and the panel block what is under
             -- them without being stops.
@@ -711,6 +718,19 @@ do
 
             ui.cancelBtn = MakeBtn(EllesmereUI.L("Cancel"), 0.172, 0.164, 0.156, 0.9, 0.231, 0.222, 0.215)
             ui.confirmBtn = MakeBtn(EllesmereUI.L("Sync"), 0.05, 0.52, 0.39, 0.8, 0.07, 0.62, 0.49)
+
+            -- X close (standard popup chrome), backs out like Cancel.
+            local closeBtn = CreateFrame("Button", nil, f)
+            closeBtn:SetSize(16, 16)
+            closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -8)
+            closeBtn:SetFrameLevel(f:GetFrameLevel() + 1)
+            local closeTex = closeBtn:CreateTexture(nil, "OVERLAY")
+            closeTex:SetAllPoints()
+            closeTex:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
+            closeBtn:SetAlpha(0.5)
+            closeBtn:SetScript("OnEnter", function(self) self:SetAlpha(0.9) end)
+            closeBtn:SetScript("OnLeave", function(self) self:SetAlpha(0.5) end)
+            closeBtn:SetScript("OnClick", function() ui.cancelBtn:Click() end)
         else
             ui.seedChoice = opts.defaultSeed
             if sameMembers then
@@ -866,6 +886,12 @@ do
             _syncPopup:Hide()
             EllesmereUI.TrackOverlay(_syncPopup)
             EllesmereUI.PadHint(_syncPopup, "nodepass")
+            -- Escape closes (consumes Escape only); keys taken per open below.
+            _syncPopup:SetScript("OnKeyDown", function(self, key)
+                if InCombatLockdown() then return end
+                self:SetPropagateKeyboardInput(key ~= "ESCAPE")
+                if key == "ESCAPE" then self:Hide() end
+            end)
         end
         local popup = _syncPopup
         popup._folder = folder
@@ -926,6 +952,18 @@ do
             subtitle:SetJustifyH("CENTER")
             subtitle:SetText(EllesmereUI.L("Syncing allows you to auto update all profiles whenever you change settings. This can be enabled per module."))
             ui.subtitle = subtitle
+            local closeBtn = CreateFrame("Button", nil, popup)
+            closeBtn:SetSize(16, 16)
+            -- Header right, level with the sync icon.
+            closeBtn:SetPoint("TOPRIGHT", popup, "TOPRIGHT", -PAD, -PAD - 1)
+            local closeTex = closeBtn:CreateTexture(nil, "OVERLAY")
+            closeTex:SetAllPoints()
+            closeTex:SetTexture(MEDIA_PATH .. "icons\\eui-close.png")
+            closeBtn:SetAlpha(0.5)
+            closeBtn:SetScript("OnEnter", function(self) self:SetAlpha(0.9) end)
+            closeBtn:SetScript("OnLeave", function(self) self:SetAlpha(0.5) end)
+            closeBtn:SetScript("OnClick", function() popup:Hide() end)
+            ui.closeBtn = closeBtn
         end
         local iconTex = ui.iconTex
         iconTex:ClearAllPoints()
@@ -1191,7 +1229,9 @@ do
         end)
         popup:SetScript("OnHide", function(self)
             self:SetScript("OnUpdate", nil)
+            if not InCombatLockdown() then self:EnableKeyboard(false) end
         end)
+        EllesmereUI.PopupTakeKeys(popup)
 
         -- Controller cursor: its cancel press clicks the sync icon, which
         -- toggles this popup off.
