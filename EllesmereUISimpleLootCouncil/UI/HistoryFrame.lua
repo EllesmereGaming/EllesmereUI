@@ -285,7 +285,7 @@ local function ShowRowMenu(row, entry)
     local winners = {}
     for _, name in ipairs(choices) do
         local winner = name
-        winners[#winners + 1] = { text = winner, onClick = function()
+        winners[#winners + 1] = { text = addon.Player:DisplayName(winner), onClick = function()
             addon.History:SetWinner(entry.id, winner)
         end }
     end
@@ -483,6 +483,7 @@ local function OriginMenu(window)
     S.Fill(menu, S.color.card)
     S.Border(menu, S.color.windowEdge)
     window:HookScript("OnHide", function() menu:Hide() end)
+    L.WatchCuts(menu)
 
     local region = S.ScrollRegion(menu)
     P.Point(region, "TOPLEFT", menu, "TOPLEFT", ORIGIN_PAD, -ORIGIN_PAD)
@@ -779,6 +780,23 @@ local function PasteReset()
     if pasteTicker then pasteTicker:Hide() end
 end
 
+
+
+function HistoryFrame.PasteAfter(text, imported)
+    if text:sub(1, #imported) ~= imported then return "" end
+    local rest = text:sub(#imported + 1)
+    if rest:sub(1, 1) == "\n" and imported:sub(-1) ~= "\n" then rest = rest:sub(2) end
+    return rest
+end
+
+
+
+function HistoryFrame.PasteKept(text, imported)
+    local rest = HistoryFrame.PasteAfter(text, imported)
+    if rest ~= "" and rest:sub(-1) ~= "\n" then rest = rest .. "\n" end
+    return rest
+end
+
 local function ShowPasteWindow()
     if not pasteFrame then
         local f = S.Window("SimpleLootCouncilHistoryImportFrame", "historyImport",
@@ -940,8 +958,17 @@ local function ShowPasteWindow()
                 end,
                 function(stats)
                     pasteCancel = nil
+
+                    local rest = HistoryFrame.PasteKept(PasteText(), whole)
                     PasteReset()
-                    edit:SetText("")
+                    local head = rest
+                    if rest ~= "" then
+                        pasteBuffer, pasteN = { rest }, 1
+                        if #head >= CAPTURE_BOX_BYTES then
+                            head = head:sub(1, CAPTURE_BOX_BYTES - 1):gsub("[\192-\255][\128-\191]*$", "")
+                        end
+                    end
+                    edit:SetText(head)
                     importButton:SetEnabled(true)
                     clearButton:SetEnabled(true)
 

@@ -387,7 +387,7 @@ local MAX_LINES = 8
 
 local function CandidateLine(snapshot, name, candidate)
     local S = addon.Style
-    local text = name
+    local text = addon.Player:DisplayName(name)
 
 
 

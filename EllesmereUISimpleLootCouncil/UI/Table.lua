@@ -185,6 +185,7 @@ function Table.Create(parent, columns, visibleRows, rowHeight, headerFont)
             button:SetScript("OnEnter", function() label:SetTextColor(S.Unpack(S.color.text)) end)
             button:SetScript("OnLeave", function() label:SetTextColor(rest:GetTextColor()) end)
         end
+        addon.Layout.RevealWhenTruncated(button, label)
         t.headerButtons[index] = button
 
         x = x + column.width
