@@ -1610,6 +1610,8 @@ end
 -- to the API.
 local function FriendlyPlateToken(eventUnit)
     if type(eventUnit) ~= "string" then return nil end
+    -- Arena tokens are always enemies and the API raises on them.
+    if eventUnit:find("^arena") then return nil end
     if eventUnit:find("^party") or eventUnit:find("^raid")
         or (eventUnit ~= "target" and eventUnit:find("target$")) then
         local pending = ns.pendingUnits
