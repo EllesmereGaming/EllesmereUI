@@ -143,6 +143,7 @@
 %s has not been looted yet.\n\nIt can be awarded once it reaches the Loot Master's bags.
 %s has not reached %s's bags yet, so it can be awarded once it does.
 %s is already recorded as a main, for %s
+%s is already the Loot Master.
 %s is back in %s's bags and owed to %s again - no need to re-award it.
 %s is back in your bags and owed to %s again.
 %s is back in your bags and owed to %s again. The Loot Master has been told.
@@ -154,6 +155,7 @@
 %s is now the group's Master Looter.
 %s is still in %s's bags, but its trade window has ended, so it can no longer be traded to %s - it was NOT delivered. Re-award or strike it.
 %s is still in %s's bags, but its trade window has ended, so it cannot be awarded. Right-click it in the council list to remove it from the session.
+%s is the Loot Master - to take it back, click the X beside their name.
 %s left %s's bags without a trade to %s - it was NOT delivered. Re-award or strike it.
 %s left your bags without a trade to %s. Re-award or strike it.
 %s left your bags without a trade to %s. The Loot Master has been told.
@@ -272,7 +274,7 @@ Aug
 Auto-loot to bags as Master Looter
 Auto-pass
 Auto-pass on unusable items in SLC sessions
-Auto-promotion
+Auto-promotion stored
 Automatic pass: %s.
 Automatically end session when every item is awarded
 Automatically join SLC sessions?
@@ -319,6 +321,7 @@ Clear roll on this player
 Clear rolls
 Clear rolls on this item
 Clear stored auto-promotion
+Clear the Loot Master promotion; loot goes back to the group leader
 Cleared attendance cannot be recovered. It is cleared on this client only.
 Click an item to add it to the session
 Click an item to queue it
@@ -667,6 +670,7 @@ Requires recorded attendance.
 Requires the Loot Master to use SLC for this raid.
 Requires the council to be allowed to vote for themselves.
 Requires the group leader to let council members manage the loot queue.
+Requires the loot session to be ended. Every item in it is awarded or removed, so the Loot Master can end it.
 Requires the loot session to be ended. Every item in it is awarded, so the Loot Master can end it.
 Requires you to be in a group.
 Requires you to be in a raid.

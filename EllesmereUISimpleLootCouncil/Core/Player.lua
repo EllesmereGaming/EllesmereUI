@@ -408,11 +408,11 @@ function Player:Remember(guid, fullName, classFile, className)
     local known = self:Get(guid)
     if known.guid then return known end
 
-    local name, realm = fullName:match("^([^-]+)-(.+)$")
+    local name, realm = fullName:match("^([^-]+)-(.*)$")
     local record = {
         guid = NormaliseGUID(guid),
         name = name or fullName,
-        realm = realm or ownRealm,
+        realm = (realm ~= "" and realm) or ownRealm,
         fullName = Qualify(name or fullName, realm),
         class = className,
         classFile = classFile,
@@ -492,7 +492,8 @@ function Player:Qualify(input)
         if known and known.fullName then return known.fullName end
     end
 
-    local name, realm = input:match("^([^-]+)-(.+)$")
+
+    local name, realm = input:match("^([^-]+)-(.*)$")
     if name then return Qualify(name, realm) end
     return Qualify(input, nil)
 end
@@ -503,10 +504,12 @@ function Player:CanonicalName(input)
     if type(input) ~= "string" or input == "" or IsSecret(input) then return nil end
 
     input = input:gsub("^%s*(.-)%s*$", "%1")
-    local name, realm = input:match("^([^-]+)-(.+)$")
+    local name, realm = input:match("^([^-]+)-(.*)$")
     name = name or input
-    realm = realm or ownRealm
-    if not name or name == "" or not realm or realm == "" then return nil end
+    if not realm or realm == "" then realm = ownRealm end
+    if not name or name == "" then return nil end
+
+    if (not realm or realm == "") and not Player.IS_FOREVER then return nil end
 
 
     local record = self:Get(Qualify(name, realm))
@@ -743,14 +746,14 @@ function Player:SetMain(altInput, mainInput)
     for existingAlt, existingMain in pairs(mains) do
         if NameKey(existingAlt) == mainKey then
             return false, addon.Locale.Format(T["%s is itself recorded as an alt of %s"],
-                main, existingMain)
+                self:DisplayName(main), self:DisplayName(existingMain))
         end
     end
 
     for existingAlt, existingMain in pairs(mains) do
         if NameKey(existingMain) == altKey then
             return false, addon.Locale.Format(T["%s is already recorded as a main, for %s"],
-                alt, existingAlt)
+                self:DisplayName(alt), self:DisplayName(existingAlt))
         end
     end
 

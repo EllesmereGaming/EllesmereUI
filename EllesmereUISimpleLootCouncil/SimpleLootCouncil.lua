@@ -8,6 +8,7 @@ local ADDON_NAME = ...
 SimpleLootCouncil = SimpleLootCouncil or {}
 local addon = SimpleLootCouncil
 local T = addon.Locale.Text
+local Ambiguate = addon.Ambiguate
 
 
 addon.VERSION = addon.VERSION or "dev"
@@ -507,6 +508,7 @@ end
 
 local function HandGameMasterLoot(unit, name)
     if not addon.GetGameMasterLooter() then return end
+    name = addon.Player:DisplayName(name)
     if addon.SetGameMasterLooter(unit) then
         Print(addon.Locale.Format(T["%s is now the group's Master Looter."], name))
     else
@@ -525,8 +527,30 @@ function addon.PromoteLootMaster(record)
     addon.Config:ClearShared("promotion changed")
     addon.Council:ForgetPromoteHeard()
     addon.Council:Broadcast(true)
-    Print(addon.Locale.Format(T["Loot Master set to %s for this raid"], record.fullName))
+    Print(addon.Locale.Format(T["Loot Master set to %s for this raid"],
+        addon.Player:DisplayName(record.fullName)))
     HandGameMasterLoot(addon.Player:UnitFor(record.guid), record.fullName)
+end
+
+
+
+function addon.ClearLootMasterPromotion()
+    if not addon.CanAssignMasterLooter() then
+        Print(T["only the group leader can set the Loot Master"])
+        return false
+    end
+    addon.db.lootMaster = nil
+    addon.db.lootMasterKept = nil
+    addon.InvalidateMasterLooter()
+    addon.Config:ClearShared("promotion cleared")
+    addon.Council:ForgetPromoteHeard()
+    HandGameMasterLoot("player", addon.Player:GetFullName("player") or "?")
+
+    addon.Council:Broadcast(true)
+    Print(addon.Locale.Format(T["Loot Master reset to the group leader: %s"],
+        tostring(addon.Player:DisplayName(addon.Player:GetFullName("player")
+            or addon.GetMasterLooter()))))
+    return true
 end
 
 
@@ -555,7 +579,8 @@ function addon.PromoteLootMasterByName(who)
 
 
     if not addon.GetCandidates()[record.fullName] then
-        Print(addon.Locale.Format(T["%s is not in your group"], record.fullName))
+        Print(addon.Locale.Format(T["%s is not in your group"],
+            addon.Player:DisplayName(record.fullName)))
         return false
     end
 
@@ -1016,7 +1041,8 @@ SlashCmdList["SIMPLELOOTCOUNCIL"] = function(input)
             local any = false
             for alt, main in pairs(mains) do
                 any = true
-                Print(addon.Locale.Format(T["  %s -> %s"], alt, main))
+                Print(addon.Locale.Format(T["  %s -> %s"],
+                    addon.Player:DisplayName(alt), addon.Player:DisplayName(main)))
             end
             if not any then Print(T["no alts linked"]) end
             Print(T["usage: /slc alt <Alt-Realm> <Main-Realm>  ||  /slc alt remove <Alt-Realm>"])
@@ -1036,8 +1062,8 @@ SlashCmdList["SIMPLELOOTCOUNCIL"] = function(input)
                     local ok, reason = addon.Player:SetMain(alt, main)
                     if ok then
                         Print(addon.Locale.Format(T["linked %s as an alt of %s"],
-                            addon.Player:CanonicalName(alt),
-                            addon.Player:CanonicalName(main)))
+                            addon.Player:DisplayName(addon.Player:CanonicalName(alt)),
+                            addon.Player:DisplayName(addon.Player:CanonicalName(main))))
                     else
                         Print(addon.Locale.Format(T["could not link %s to %s: %s"],
                             alt, main, reason or T["unknown"]))
@@ -1055,7 +1081,7 @@ SlashCmdList["SIMPLELOOTCOUNCIL"] = function(input)
             Print(addon.Locale.Format(addon.GetGameMasterLooter()
                 and T["Loot Master: %s (the group's Master Looter)"]
                 or addon.IsLootPromoted() and T["Loot Master: %s (promoted)"]
-                or T["Loot Master: %s (group leader)"], tostring(current)))
+                or T["Loot Master: %s (group leader)"], tostring(addon.Player:DisplayName(current))))
             Print(addon.IsForever and T["usage: /slc lootmaster <Name>  ||  /slc lootmaster clear"]
                 or T["usage: /slc lootmaster <Name-Realm>  ||  /slc lootmaster clear"])
             Print(T["a promotion is remembered after you leave - when you lead a raid with them in it, you are asked to promote again"])
@@ -1063,20 +1089,7 @@ SlashCmdList["SIMPLELOOTCOUNCIL"] = function(input)
         end
 
         if who:lower() == "clear" then
-            if not addon.CanAssignMasterLooter() then
-                Print(T["only the group leader can set the Loot Master"])
-                return
-            end
-            addon.db.lootMaster = nil
-            addon.db.lootMasterKept = nil
-            addon.InvalidateMasterLooter()
-            addon.Config:ClearShared("promotion cleared")
-            addon.Council:ForgetPromoteHeard()
-            HandGameMasterLoot("player", addon.Player:GetFullName("player") or "?")
-
-            addon.Council:Broadcast(true)
-            Print(addon.Locale.Format(T["Loot Master reset to the group leader: %s"],
-                tostring(addon.Player:GetFullName("player") or addon.GetMasterLooter())))
+            addon.ClearLootMasterPromotion()
             return
         end
 
