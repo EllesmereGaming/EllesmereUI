@@ -89,7 +89,7 @@ end
 -- What the ticks feed: true while something is on screen (a visible window, or the enabled
 -- standalone timer, whose clock lives on these tickers); "stamp" while only a hidden window
 -- on the live Current Deaths view needs them (ns._DMHiddenDeathsPass, no clock); false
--- otherwise. A hidden window's refresh only marks it stale for its OnShow catch-up.
+-- otherwise. Hidden data visibility can also catch up on session events.
 local function AnyTickViewer()
     if DB().standaloneTimer then return true end
     local stamp = false
@@ -137,7 +137,7 @@ local function SharedRefreshTick()
     end
     -- (Threat windows, WoW Forever, are painted by their own list's updates.)
     for _, w in ipairs(_windows) do
-        if w.curDMType ~= "threat" then w.Refresh() end
+        if w.curDMType ~= "threat" then w.Refresh(nil, true) end
     end
     -- Nothing on screen any more (each window above only marked itself stale): stop, and the
     -- next window to show restarts the ticks. The group-fight poll and a hidden live Deaths

@@ -400,16 +400,18 @@ end
 -- sight and the feign cache only drops a GUID it sees at 0 HP: a hidden Deaths window
 -- keeps both moving without a paint, so it reads right the moment it shows. On ns:
 -- CreateDMWindow sits at the 60-upvalue cap.
-function ns._DMHiddenDeathsPass(w)
+function ns._DMHiddenDeathsPass(w, session, feignCacheCleaned)
     if not _inCombat or w.curDMType ~= Enum.DamageMeterType.Deaths then return end
-    CleanupFeignCache()
+    if not feignCacheCleaned then CleanupFeignCache() end
     -- Only the live Current view stamps (see ns._DeathTimeText)
     if w.curSessionID or w.curSession ~= Enum.DamageMeterSessionType.Current then return end
     -- A window switched onto this view while the ticks were off (combat-start auto-Current)
     if not _sharedTicker then StartSharedTicker() end
-    local s = C_DamageMeter and C_DamageMeter.GetCombatSessionFromType
-        and C_DamageMeter.GetCombatSessionFromType(Enum.DamageMeterSessionType.Current, Enum.DamageMeterType.Deaths)
-    local srcs = s and s.combatSources
+    if session == nil then
+        session = C_DamageMeter and C_DamageMeter.GetCombatSessionFromType
+            and C_DamageMeter.GetCombatSessionFromType(Enum.DamageMeterSessionType.Current, Enum.DamageMeterType.Deaths)
+    end
+    local srcs = session and session.combatSources
     if not srcs then return end
     for i = 1, #srcs do
         local src = srcs[i]
