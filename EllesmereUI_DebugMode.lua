@@ -104,6 +104,27 @@ function EllesmereUI.ClearDebugErrors()
     kept, skip = 0, type(data) == "table" and #data or 0
 end
 
+-- Escape menu AddOns button greyed out in place, as Blizzard does in Kiosk mode,
+-- so the list is not turned back on there.
+local function DisableAddOnsButton(menu)
+    local pool = menu.buttonPool
+    if not pool or not MyList() then return end
+    for b in pool:EnumerateActive() do
+        if b:GetText() == ADDONS then b:SetEnabled(false); return end
+    end
+end
+
+-- The AddOns list, opened any other way (a macro, another addon), closes again
+-- and says why; the panel is fully shown once ShowUIPanel returns.
+local function CloseAddonList(frame)
+    if frame ~= AddonList or not frame:IsShown() or InCombatLockdown() then return end
+    local list = MyList()
+    if not list then return end
+    HideUIPanel(frame)
+    EllesmereUI.Print("|cff0cd29dEllesmereUI:|r " .. EllesmereUI.Lf(
+        "Debug Mode is on: %d other addons are turned off. Deactivate it in Global Settings > General.", #list))
+end
+
 do
     local f = CreateFrame("Frame")
     f:RegisterEvent("ADDON_LOADED")
@@ -125,6 +146,11 @@ do
         self:UnregisterAllEvents()
         local list = MyList()
         if not list then return end
+        -- Entering and leaving Debug Mode both reload, so this hook is only set while it is on.
+        if GameMenuFrame and GameMenuFrame.InitButtons then
+            hooksecurefunc(GameMenuFrame, "InitButtons", DisableAddOnsButton)
+        end
+        hooksecurefunc("ShowUIPanel", CloseAddonList)
         EllesmereUI.Print("|cff0cd29dEllesmereUI:|r " .. EllesmereUI.Lf(
             "Debug Mode is on: %d other addons are turned off. Deactivate it in Global Settings > General.", #list))
     end)
