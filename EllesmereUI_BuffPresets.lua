@@ -92,6 +92,10 @@ local function ForeverCatalogue()
                 -- Riptide (ranks 1 to 3; the heal over time lands under the rank's
                 -- own id)
                 [408521] = { class = "SHAMAN", alts = { 1239242, 1239243 } },
+                -- Light's Vigil (the cast is a dummy; the buff lands as 1310909 /
+                -- 1311593 / 1311597 for ranks 1 to 3)
+                [1310909] = { class = "PALADIN", alts = { 1311593, 1311597 } },
+                [1328548] = { class = "PALADIN" },  -- Oath of Light
             },
             offensive = {
                 [1719] = { class = "WARRIOR" },  -- Recklessness
