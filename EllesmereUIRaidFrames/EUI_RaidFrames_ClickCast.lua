@@ -1991,22 +1991,25 @@ local function DoRegisterFrame(frame)
         wrappedFrames[frame] = true
         header:WrapScript(frame, "OnEnter", [[
             -- Record the hovered EUI frame (the state-driver clear guard reads it),
-            -- run the per-frame keyboard setup, then SET the hover override binding
-            -- right now if it isn't already active -- so a keypress on arrival can
-            -- never lose the race against the binding being set.
+            -- SET the hover override binding right now if it isn't already active,
+            -- so a keypress on arrival can never lose the race against the binding
+            -- being set. The per-frame keyboard setup goes last so a frame binding
+            -- wins a key it shares with a hover one on the frame, as clicks do.
             eui_hoverframe = self
-            control:RunFor(self, control:GetAttribute("eui_setup_onenter"))
             if not eui_hoveractive then
                 control:RunAttribute("eui_hover_set")
                 eui_hoveractive = true
             end
+            control:RunFor(self, control:GetAttribute("eui_setup_onenter"))
         ]])
         header:WrapScript(frame, "OnLeave", [[
             -- Forget the hovered frame (so the guard stops protecting it) and run
             -- the per-frame keyboard teardown. The hover binding itself is left to
-            -- the guarded state driver so moving onto a non-EUI frame keeps it.
+            -- the guarded state driver so moving onto a non-EUI frame keeps it;
+            -- a hover key the teardown just cleared (shared key) is set again.
             if eui_hoverframe == self then eui_hoverframe = nil end
             control:RunFor(self, control:GetAttribute("eui_setup_onleave"))
+            if eui_hoveractive then control:RunAttribute("eui_hover_shared") end
         ]])
     end
 
@@ -2100,11 +2103,11 @@ local TIP_ENTER_BODY = [[
     local p = self:GetParent()
     if p then self:SetAttribute("unit", p:GetAttribute("unit")) end
     eui_hoverframe = self
-    control:RunFor(self, control:GetAttribute("eui_setup_onenter"))
     if not eui_hoveractive then
         control:RunAttribute("eui_hover_set")
         eui_hoveractive = true
     end
+    control:RunFor(self, control:GetAttribute("eui_setup_onenter"))
     local k = control:GetAttribute("eui_tipmod_key")
     if k and not eui_tippeeked
        and ((k == "shift" and IsShiftKeyDown())
@@ -2117,6 +2120,7 @@ local TIP_ENTER_BODY = [[
 local TIP_LEAVE_BODY = [[
     if eui_hoverframe == self then eui_hoverframe = nil end
     control:RunFor(self, control:GetAttribute("eui_setup_onleave"))
+    if eui_hoveractive then control:RunAttribute("eui_hover_shared") end
 ]]
 
 local function WrapTipEater(frame)
@@ -2448,7 +2452,16 @@ function ns.CC_ApplyBindings()
 
     local hoverSetLines = {}
     local hoverClearLines = {}
+    local hoverSharedLines = {}
     local gbName = globalBtn:GetName()
+
+    -- Keys the per-frame keyboard setup/teardown also writes on this header.
+    local frameKeys = {}
+    for _, b in ipairs(bindings) do
+        if IsFrameBinding(b) and b.key and not UsesDirectClickAttributes(ParseKeyString(b.key)) then
+            frameKeys[b.key] = true
+        end
+    end
 
     local hi = 0
     for i = 1, #plan do
@@ -2476,6 +2489,9 @@ function ns.CC_ApplyBindings()
                 hoverSetLines[#hoverSetLines + 1] = string.format(
                     [[self:SetBindingClick(true, %q, %q, %q)]],
                     r.b.key, gbName, suffix)
+                if frameKeys[r.b.key] then
+                    hoverSharedLines[#hoverSharedLines + 1] = hoverSetLines[#hoverSetLines]
+                end
                 hoverClearLines[#hoverClearLines + 1] = string.format(
                     [[self:ClearBinding(%q)]], r.b.key)
             end
@@ -2487,6 +2503,7 @@ function ns.CC_ApplyBindings()
     -- always run with self=header (owner of the override bindings).
     header:SetAttribute("eui_hover_set", table.concat(hoverSetLines, "\n"))
     header:SetAttribute("eui_hover_clear", table.concat(hoverClearLines, "\n"))
+    header:SetAttribute("eui_hover_shared", table.concat(hoverSharedLines, "\n"))
 
     -- Teardown (next rebuild): self:ClearBindings() wipes every override this
     -- header owns in one shot (safe -- they re-establish on next hover). A
@@ -2502,6 +2519,10 @@ function ns.CC_ApplyBindings()
                 if not eui_hoveractive then
                     self:RunAttribute("eui_hover_set")
                     eui_hoveractive = true
+                    -- A rebuild under the cursor wiped the hovered frame's keys too.
+                    if eui_hoverframe and eui_hoverframe:IsUnderMouse() then
+                        self:RunFor(eui_hoverframe, self:GetAttribute("eui_setup_onenter"))
+                    end
                 end
             elseif not (eui_hoverframe and eui_hoverframe:IsUnderMouse()) then
                 self:RunAttribute("eui_hover_clear")
@@ -2514,6 +2535,10 @@ function ns.CC_ApplyBindings()
         -- with tonumber(newValue) or newValue, so a "1; 0" driver would arrive as
         -- NUMBER 1 and never match quoted "1" -- leaving nameplates (whose only
         -- path is this driver) permanently unbound.
+        -- The driver only writes a CHANGED state and the teardown above cleared
+        -- the bindings without touching it: reset it so a rebuild while a unit is
+        -- moused over still delivers "on".
+        header:SetAttribute("state-eui_cc", nil)
         RegisterStateDriver(header, "eui_cc", "[@mouseover,exists] on; off")
     end
 
@@ -2865,6 +2890,7 @@ function ns.CC_Init()
     header:SetAttribute("eui_setup_onleave", "")
     header:SetAttribute("eui_hover_set", "")
     header:SetAttribute("eui_hover_clear", "")
+    header:SetAttribute("eui_hover_shared", "")
 
     -- Shell-pool adoption (ns.TakeShell, main file) so this frame's event tree
     -- bills to click-cast, not the parent addon's lifecycle dispatch.
