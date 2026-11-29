@@ -2223,6 +2223,8 @@ initFrame:SetScript("OnEvent", function(self)
                 if class == "HUNTER" then
                     items[#items + 1] = { key = "hunterTracking", label = "Target Tracking",
                         tooltip = "In combat, shows the tracking that matches your hostile target's creature type." }
+                    items[#items + 1] = { key = "huntersMark", label = "Hunter's Mark",
+                        tooltip = "Out of combat, reminds you to mark your hostile target. Hides in combat." }
                 end
                 local isOn = _G._EABR_FvClassBuffOn
                 local rgn = selfRegions[classIdx]
@@ -2231,12 +2233,15 @@ initFrame:SetScript("OnEvent", function(self)
                     function(key)
                         local f = FDB()
                         if key == "hunterTracking" then return f and f.hunterTracking == true end
+                        if key == "huntersMark" then return f and f.huntersMark == true end
                         return isOn(byKey[key], f and f.classBuffPicks)
                     end,
                     function(key, v)
                         local f = FDB(); if not f then return end
                         if key == "hunterTracking" then
                             f.hunterTracking = v and true or false
+                        elseif key == "huntersMark" then
+                            f.huntersMark = v and true or false
                         else
                             f.classBuffPicks = f.classBuffPicks or {}
                             f.classBuffPicks[key] = v and true or false
