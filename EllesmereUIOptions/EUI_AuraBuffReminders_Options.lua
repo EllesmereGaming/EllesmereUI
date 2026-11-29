@@ -2352,8 +2352,40 @@ initFrame:SetScript("OnEvent", function(self)
 
             local elixirs = ElixirsSlot()
             local elixirsRow
-            elixirsRow, h = W:DualRow(parent, y, elixirs, EllesmereUI.BlankRowCfg())
+            elixirsRow, h = W:DualRow(parent, y, elixirs,
+                { type="toggle", text="Flask",
+                  tooltip="Reminds this class when no flask buff is up and a flask is in your bags.\nClick the icon to use it.\nWith Action Picker on, right-click to choose another flask.",
+                  getValue=function()
+                      local f = FDB(); local picks = f and f.flaskConsumableByClass
+                      return class and picks and picks[class] == true or false
+                  end,
+                  setValue=function(v)
+                      local f = FDB(); if not (f and class) then return end
+                      local picks = f.flaskConsumableByClass
+                      if v then
+                          if not picks then picks = {}; f.flaskConsumableByClass = picks end
+                          picks[class] = true
+                      elseif picks then
+                          picks[class] = nil
+                      end
+                      RefreshAll()
+                      EllesmereUI:RefreshPage()
+                  end })
             DressElixirsSlot(elixirsRow._leftRegion, class, elixirs)
+            EllesmereUI.BuildInlineCog(elixirsRow._rightRegion, {
+                title = "Flask",
+                disabled = function()
+                    local f = FDB(); local picks = f and f.flaskConsumableByClass
+                    return not (class and picks and picks[class])
+                end,
+                disabledTooltip = "Flask",
+                rows = {
+                    { type="slider", label="Show Below (Minutes)", min=0, max=30, step=1,
+                      tooltip="Also reminds you this many minutes before your flask runs out. 0 = off.",
+                      get=function() local f = FDB(); return f and f.flaskConsumableShowBelow or 0 end,
+                      set=function(v) local f = FDB(); if f then f.flaskConsumableShowBelow = v; RefreshAll() end end },
+                },
+            })
             y = y - h
 
             -- No preview header here, so no click-to-scroll mappings to wire.
