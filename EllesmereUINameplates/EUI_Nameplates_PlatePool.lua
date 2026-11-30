@@ -765,9 +765,29 @@ function ns.RefreshStackingBounds()
     end
 end
 
+-- What the stacking CVar bits are derived from. nil until the first pass (login).
+local function StackingKey(db)
+    return (db.stackingEnabled ~= false and "1" or "0")
+        .. (db.showFriendlyPlayers ~= false and (db.stackingFriendly == true and "1" or "0") or "-")
+end
+local appliedStackingKey
+
+-- A profile or override flip of Nameplate Stacking (or of the Blizzard Default
+-- friendly style, which hands the friendly bit back) reaches the CVar: only the
+-- login pass and the options controls wrote it. One compare while unchanged.
+function ns.NP_SyncStackingMotion()
+    if appliedStackingKey == nil or StackingKey(p or defaults) == appliedStackingKey then return end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("NPStackingMotion", ns.NP_SyncStackingMotion)
+        return
+    end
+    ns.RefreshStackingMotion()
+end
+
 function ns.RefreshStackingMotion()
     if not (Enum and Enum.NamePlateStackType) then return end
     local db = p or defaults
+    appliedStackingKey = StackingKey(db)
     -- Enemy stacking is always EUI-owned; apply every time. Must NOT be gated on friendly
     -- players, or enemy plates stop stacking for anyone who hands friendly plates to Blizzard.
     EllesmereUI.SetCVarBitfield("nameplateStackingTypes", Enum.NamePlateStackType.Enemy, db.stackingEnabled ~= false, "EllesmereUINameplates")
@@ -1008,6 +1028,7 @@ function ns.RefreshAllSettings()
     -- Friendly Nameplate Style: a profile or override flip reaches the friendly
     -- CVars and plates (one compare while unchanged).
     if ns.NP_SyncFriendlySystem then ns.NP_SyncFriendlySystem() end
+    ns.NP_SyncStackingMotion()
 end
 
 I.frameCache, I.GetActiveKickSpell = frameCache, GetActiveKickSpell
