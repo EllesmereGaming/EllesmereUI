@@ -14659,8 +14659,6 @@ L["%1$s use %2$s, so a theme's corners and borders skip them."] = "%1$s은(는) 
 L["%1$s uses another style, so a theme's corners and borders skip it."] = "%1$s은(는) 다른 스타일을 사용하므로 테마의 모서리와 테두리가 건너뜁니다."
 L["%1$s use other styles, so a theme's corners and borders skip them."] = "%1$s은(는) 다른 스타일을 사용하므로 테마의 모서리와 테두리가 건너뜁니다."
 L["Bar textures and Dark Mode still apply; a style that keeps its own bar textures saves a theme's for EllesmereUI Style."] = "바 텍스처와 다크 모드는 그대로 적용됩니다. 자체 바 텍스처를 쓰는 스타일은 테마의 텍스처를 EllesmereUI 스타일용으로 저장해 둡니다."
-L["Every module uses %1$s. Themes are made for EllesmereUI Style, so here a theme changes only bar textures and Dark Mode; a style that keeps its own bar textures saves a theme's for EllesmereUI Style."] = "모든 모듈이 %1$s을(를) 사용합니다. 테마는 EllesmereUI 스타일용이므로 여기서는 바 텍스처와 다크 모드만 바뀝니다. 자체 바 텍스처를 쓰는 스타일은 테마의 텍스처를 EllesmereUI 스타일용으로 저장해 둡니다."
-L["Every module uses another style. Themes are made for EllesmereUI Style, so here a theme changes only bar textures and Dark Mode; a style that keeps its own bar textures saves a theme's for EllesmereUI Style."] = "모든 모듈이 다른 스타일을 사용합니다. 테마는 EllesmereUI 스타일용이므로 여기서는 바 텍스처와 다크 모드만 바뀝니다. 자체 바 텍스처를 쓰는 스타일은 테마의 텍스처를 EllesmereUI 스타일용으로 저장해 둡니다."
 L["Theme: %1$s. Changes on this tab stay with the active theme."] = "테마: %1$s. 이 탭에서 바꾼 내용은 활성 테마에 저장됩니다."
 L["Fonts are not part of a theme: switching themes leaves them as they are."] = "글꼴은 테마에 포함되지 않습니다. 테마를 바꿔도 그대로 유지됩니다."
 L["Colors are not part of a theme: switching themes leaves them as they are."] = "색상은 테마에 포함되지 않습니다. 테마를 바꿔도 그대로 유지됩니다."
@@ -14900,3 +14898,4 @@ L["This module is for buff and consumable reminders out of combat. For in-combat
 L["Left Click a reminder to apply it (out of combat). Middle Click hides it until the next loading screen."] = "알림을 좌클릭하면 적용합니다 (비전투 중). 휠 클릭하면 다음 로딩 화면까지 숨깁니다."
 L["Reminders never show in rested areas."] = "휴식 지역에서는 알림이 표시되지 않습니다."
 L["Watch everything new in 10.0"] = "10.0의 모든 새로운 기능 영상 보기"
+L["Most of your modules use another style. Themes are made for EllesmereUI Style and change very little elsewhere."] = "대부분의 모듈이 다른 스타일을 사용합니다. 테마는 EllesmereUI 스타일용이라 다른 스타일에서는 거의 바뀌지 않습니다."

@@ -3775,6 +3775,31 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
         EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
     end) then return end
 
+    -- One deep-link highlight at a time (owner 2026-11-30: a second Click to
+    -- Edit click left the first row highlighted): the last link's row lets go
+    -- of its highlight now, and a link still on its way (the timers below)
+    -- stands down. Kept on the private namespace (the main chunk is at the
+    -- 200-local cap); a highlight a page pass recycled since is no longer
+    -- active, and one taken since for another row is left alone.
+    local serial = (EUI_NS.navSerial or 0) + 1
+    EUI_NS.navSerial = serial
+    local prevHl, prevRow = EUI_NS.navHl, EUI_NS.navHlRow
+    EUI_NS.navHl, EUI_NS.navHlRow = nil, nil
+    if prevHl then
+        for i = #_searchHighlightsActive, 1, -1 do
+            if _searchHighlightsActive[i] == prevHl then
+                if prevHl:GetParent() == prevRow then
+                    prevHl:Hide()
+                    prevHl:SetScript("OnUpdate", nil)
+                    prevHl:ClearAllPoints()
+                    table.remove(_searchHighlightsActive, i)
+                    _searchHighlightPool[#_searchHighlightPool + 1] = prevHl
+                end
+                break
+            end
+        end
+    end
+
     self:Show()
     self:SelectModule(moduleName)
     self:SelectPage(pageName)
@@ -3803,6 +3828,7 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
     end
 
     C_Timer.After(0.05, function()
+        if EUI_NS.navSerial ~= serial then return end
         local cacheKey = moduleName .. "::" .. pageName
         local cached = _pageCache[cacheKey]
         if not cached or not cached.wrapper then return end
@@ -3844,9 +3870,11 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
                     local Gen = EUI_NS.PoolGen
                     local hlGen = Gen and Gen(hlTarget)
                     C_Timer.After(0.15, function()
+                        if EUI_NS.navSerial ~= serial then return end
                         if Gen and Gen(hlTarget) ~= hlGen then return end
                         local hl = GetSearchHighlight()
                         PlaySearchHighlight(hl, hlTarget)
+                        EUI_NS.navHl, EUI_NS.navHlRow = hl, hlTarget
                     end)
                 end
                 return

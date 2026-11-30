@@ -2294,6 +2294,7 @@ local function BuildFrame()
     itemLayer = CreateFrame("Frame", nil, UIParent)
     itemLayer:SetFrameStrata("LOW")
     itemLayer:SetFrameLevel(frame:GetFrameLevel() + 20)
+    EQT.CustomItemLayer = itemLayer   -- read only by Click to Edit Anything (the tracker's own layer)
     hooksecurefunc(frame, "SetAlpha", function(_, a) itemLayer:SetAlpha(a) end)
     -- Hover modes only: motion (no clicks) so hover sees the cursor over gaps.
     frame:SetMouseClickEnabled(false)

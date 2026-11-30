@@ -12373,8 +12373,6 @@ L["%1$s use %2$s, so a theme's corners and borders skip them."] = "%1$s испо
 L["%1$s uses another style, so a theme's corners and borders skip it."] = "%1$s использует другой стиль, поэтому углы и рамки темы его пропускают."
 L["%1$s use other styles, so a theme's corners and borders skip them."] = "%1$s используют другие стили, поэтому углы и рамки темы их пропускают."
 L["Bar textures and Dark Mode still apply; a style that keeps its own bar textures saves a theme's for EllesmereUI Style."] = "Текстуры полос и темный режим по-прежнему применяются; стиль со своими текстурами полос сохраняет текстуры темы для стиля EllesmereUI."
-L["Every module uses %1$s. Themes are made for EllesmereUI Style, so here a theme changes only bar textures and Dark Mode; a style that keeps its own bar textures saves a theme's for EllesmereUI Style."] = "Все модули используют %1$s. Темы рассчитаны на стиль EllesmereUI, поэтому здесь тема меняет только текстуры полос и темный режим; стиль со своими текстурами полос сохраняет текстуры темы для стиля EllesmereUI."
-L["Every module uses another style. Themes are made for EllesmereUI Style, so here a theme changes only bar textures and Dark Mode; a style that keeps its own bar textures saves a theme's for EllesmereUI Style."] = "Все модули используют другой стиль. Темы рассчитаны на стиль EllesmereUI, поэтому здесь тема меняет только текстуры полос и темный режим; стиль со своими текстурами полос сохраняет текстуры темы для стиля EllesmereUI."
 L["Theme: %1$s. Changes on this tab stay with the active theme."] = "Тема: %1$s. Изменения на этой вкладке сохраняются в активной теме."
 L["Fonts are not part of a theme: switching themes leaves them as they are."] = "Шрифты не входят в тему: при смене темы они остаются как есть."
 L["Colors are not part of a theme: switching themes leaves them as they are."] = "Цвета не входят в тему: при смене темы они остаются как есть."
@@ -12585,3 +12583,4 @@ L["This module is for buff and consumable reminders out of combat. For in-combat
 L["Left Click a reminder to apply it (out of combat). Middle Click hides it until the next loading screen."] = "ЛКМ по напоминанию — применить его (вне боя). СКМ — скрыть до следующего экрана загрузки."
 L["Reminders never show in rested areas."] = "В зонах отдыха напоминания не показываются."
 L["Watch everything new in 10.0"] = "Всё новое в 10.0 на видео"
+L["Most of your modules use another style. Themes are made for EllesmereUI Style and change very little elsewhere."] = "Большинство ваших модулей используют другой стиль. Темы рассчитаны на стиль EllesmereUI и в других стилях почти ничего не меняют."

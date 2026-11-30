@@ -37,7 +37,7 @@ local PAGE_SKYRIDING = "Dragon Riding"
 local CARDS = {
     { key = "charsheet", title = "Character Sheet",
       desc = "Equipment panel with stat categories, item level, enchants, gems, and the inspect sheet.",
-      names = { "CharacterFrame", "InspectFrame" } },
+      search = EUI.IS_FOREVER and { "Use Side Tabs" } or nil, names = { "CharacterFrame", "InspectFrame" } },
     { key = "lfg", title = EUI.IS_FOREVER and "Looking For Group (LFG)" or "LFG Menu",
       desc = EUI.IS_FOREVER and "Looking For Group window: group listing, group browser and who list, plus the group tooltip." or "Group Finder and Premade Groups window, plus browsing quality-of-life extras.",
       names = { "PVEFrame", "LFGParentFrame" } },
@@ -142,7 +142,7 @@ local CARDS = {
       names = { "ItemTextFrame" } },
     { key = "quest", title = "Quest",
       desc = "The NPC quest window: quest detail, progress, and reward panels plus the multi-quest greeting list.",
-      names = { "QuestFrame" } },
+      search = { "Modern Style" }, names = { "QuestFrame" } },
     { key = "inspectrecipe", title = "Inspect Recipe",
       desc = "The recipe preview window shown from a linked recipe or an inspected crafter.",
       names = { "InspectRecipeFrame" } },

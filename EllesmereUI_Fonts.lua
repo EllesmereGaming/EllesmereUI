@@ -1288,15 +1288,28 @@ local function RestoreHold(fs, h)
     h.on = false
     fs:SetWidth(0)
     -- The justification and the anchor go back only while they are still the
-    -- ones the hold wrote (a layout pass may have set them again since).
+    -- ones the hold wrote (a layout pass may have set them again since). The
+    -- anchor is compared with what the game handed back for the hold's own
+    -- write (h.gx, h.gy), never with the number written: the game keeps an
+    -- offset at its own precision, so the two differ (then the release left
+    -- the text on the moved anchor and the next hold moved it again: a
+    -- centred XP text crept right with every gain, tester report 2026-11-30).
     if fs:GetJustifyH() == "LEFT" then fs:SetJustifyH(h.justify) end
     if h.hx ~= h.x and fs:GetNumPoints() == 1 then
         local p, r, rp, x, y = fs:GetPoint(1)
-        if p == h.point and r == h.rel and rp == h.relPoint and x == h.hx and y == h.y then
+        if p == h.point and r == h.rel and rp == h.relPoint and x == h.gx and y == h.gy then
             fs:ClearAllPoints()
             fs:SetPoint(h.point, h.rel, h.relPoint, h.x, h.y)
         end
     end
+end
+
+-- Moves held fs's anchor to h.hx and keeps what the game reads back for it.
+local function PlaceHold(fs, h)
+    fs:ClearAllPoints()
+    fs:SetPoint(h.point, h.rel, h.relPoint, h.hx, h.y)
+    local _, _, _, gx, gy = fs:GetPoint(1)
+    h.gx, h.gy = gx, gy
 end
 
 -- Holds fs while a number in it counts from the text `from` to the text
@@ -1345,10 +1358,7 @@ function EllesmereUI.HoldCountText(fs, final, from)
     h.on, h.w, h.fx, h.hx = true, w, fx, x + (w - f) * fx
     fs:SetWidth(w)
     fs:SetJustifyH("LEFT")
-    if h.hx ~= x then
-        fs:ClearAllPoints()
-        fs:SetPoint(point, rel, relPoint, h.hx, y)
-    end
+    if h.hx ~= x then PlaceHold(fs, h) end
     return true
 end
 
@@ -1366,8 +1376,7 @@ function EllesmereUI.WriteCountText(fs, text)
     fs:SetWidth(tw)
     if h.fx ~= 0 then
         h.hx = h.hx + grow * h.fx
-        fs:ClearAllPoints()
-        fs:SetPoint(h.point, h.rel, h.relPoint, h.hx, h.y)
+        PlaceHold(fs, h)
     end
 end
 

@@ -814,7 +814,8 @@ end
 -------------------------------------------------------------------------------
 --  The style note: the modules a theme's corners and borders skip (a module
 --  that renders another style; latched for the session, so a build-time
---  decision), with Open Style.
+--  decision), with Open Style; while they are most of the modules, a warning
+--  line in its place.
 -------------------------------------------------------------------------------
 local function OpenStyle()
     EllesmereUI:NavigateToElementSettings(EllesmereUI.APPEARANCE_KEY, "Style")
@@ -848,8 +849,15 @@ function StockModules()
     return mods, loaded
 end
 
-local function BannerText()
-    local mods, loaded = StockModules()
+-- More than half of the loaded theme-owned modules render another style: the
+-- page warns in one centred line in place of the banner (owner 2026-11-30).
+local function MostOnOtherStyles(mods, loaded)
+    return loaded > 0 and #mods * 2 > loaded
+end
+
+-- The banner naming the modules on another style while they are not most of
+-- them (mods: StockModules' list), or nil when none is.
+local function BannerText(mods)
     if #mods == 0 then return nil end
     local one
     for _, m in ipairs(mods) do
@@ -859,12 +867,6 @@ local function BannerText()
     end
     -- Bar Texture reaches every style; a style that keeps its own textures
     -- per look takes the theme's into its EllesmereUI Style slot instead.
-    if #mods >= loaded then
-        if one then
-            return EllesmereUI.Lf("Every module uses %1$s. Themes are made for EllesmereUI Style, so here a theme changes only bar textures and Dark Mode; a style that keeps its own bar textures saves a theme's for EllesmereUI Style.", one)
-        end
-        return EllesmereUI.L("Every module uses another style. Themes are made for EllesmereUI Style, so here a theme changes only bar textures and Dark Mode; a style that keeps its own bar textures saves a theme's for EllesmereUI Style.")
-    end
     local names, s = {}, nil
     if one then
         for i, m in ipairs(mods) do names[i] = m.label end
@@ -902,12 +904,20 @@ function _G._EUI_BuildAppearanceThemePage(pageName, parent, yOffset)
 
     RegisterSearch()
 
-    local banner = BannerText()
-    if banner then
-        -- The shared banner row (it advances alone in the search prebuild).
-        y = EllesmereUI.BuildNoteRow(parent, y, banner,
-            { banner = true, button = { text = "Open Style", onClick = OpenStyle } })
-        y = y - 10
+    local mods, loaded = StockModules()
+    if MostOnOtherStyles(mods, loaded) then
+        -- One centred warning line right above the section title.
+        y = EllesmereUI.BuildNoteRow(parent, y,
+            EllesmereUI.L("Most of your modules use another style. Themes are made for EllesmereUI Style and change very little elsewhere."),
+            { warn = true })
+    else
+        local banner = BannerText(mods)
+        if banner then
+            -- The shared banner row (it advances alone in the search prebuild).
+            y = EllesmereUI.BuildNoteRow(parent, y, banner,
+                { banner = true, button = { text = "Open Style", onClick = OpenStyle } })
+            y = y - 10
+        end
     end
 
     -- The large preview of the active look, in the content header (painted

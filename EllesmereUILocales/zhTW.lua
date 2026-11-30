@@ -10515,8 +10515,6 @@ L["%1$s use %2$s, so a theme's corners and borders skip them."] = "%1$s 使用%2
 L["%1$s uses another style, so a theme's corners and borders skip it."] = "%1$s 使用其他樣式，因此主題的邊角與邊框會略過它。"
 L["%1$s use other styles, so a theme's corners and borders skip them."] = "%1$s 使用其他樣式，因此主題的邊角與邊框會略過它們。"
 L["Bar textures and Dark Mode still apply; a style that keeps its own bar textures saves a theme's for EllesmereUI Style."] = "長條材質與深色模式仍會套用；保留自有長條材質的樣式會把主題的材質留給 EllesmereUI 風格。"
-L["Every module uses %1$s. Themes are made for EllesmereUI Style, so here a theme changes only bar textures and Dark Mode; a style that keeps its own bar textures saves a theme's for EllesmereUI Style."] = "所有模組都使用%1$s。主題專為 EllesmereUI 風格設計，因此這裡主題只會變更長條材質與深色模式；保留自有長條材質的樣式會把主題的材質留給 EllesmereUI 風格。"
-L["Every module uses another style. Themes are made for EllesmereUI Style, so here a theme changes only bar textures and Dark Mode; a style that keeps its own bar textures saves a theme's for EllesmereUI Style."] = "所有模組都使用其他樣式。主題專為 EllesmereUI 風格設計，因此這裡主題只會變更長條材質與深色模式；保留自有長條材質的樣式會把主題的材質留給 EllesmereUI 風格。"
 L["Theme: %1$s. Changes on this tab stay with the active theme."] = "主題：%1$s。此分頁上的變更會保存在目前的主題中。"
 L["Fonts are not part of a theme: switching themes leaves them as they are."] = "字型不屬於主題：切換主題不會改變它們。"
 L["Colors are not part of a theme: switching themes leaves them as they are."] = "顏色不屬於主題：切換主題不會改變它們。"
@@ -10732,3 +10730,4 @@ L["This module is for buff and consumable reminders out of combat. For in-combat
 L["Left Click a reminder to apply it (out of combat). Middle Click hides it until the next loading screen."] = "左鍵點擊提醒即可施放（非戰鬥中）。中鍵點擊可將其隱藏至下次讀取畫面為止。"
 L["Reminders never show in rested areas."] = "提醒在休息區域內一律不顯示。"
 L["Watch everything new in 10.0"] = "觀看 10.0 的全部新內容"
+L["Most of your modules use another style. Themes are made for EllesmereUI Style and change very little elsewhere."] = "你的大多數模組使用其他樣式。主題專為 EllesmereUI 風格設計，在其他樣式下幾乎沒有變化。"

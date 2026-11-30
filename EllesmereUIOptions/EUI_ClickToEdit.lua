@@ -59,9 +59,11 @@ local K = {
     AUTO_CAP = 150,    -- regions the audit's walk keeps per element frame
     DEPTH = 8,         -- frame levels the audit's and the draw order's walks go down
     Z_CAP = 300,       -- frames the draw order's walk reads per element frame
+    OWN_UP = 16,       -- parents walked up to place the mouse focus in an item's tree
     FRAMES_CAP = 80,   -- frames read per registered element
     LEVEL = 4000,      -- the mode's frame levels (the tag at HIGH; the screen frame and banner at FULLSCREEN)
     PULSES = 6,        -- half flashes of a Show pulse
+    FADE_IN = 0.35,    -- seconds the screen frame and the card take to fade up (the windows' pace)
     -- The screen frame while the mode is on, the override glow's recipe
     -- (owner 2026-11-29): a thin line of this color round the whole screen, a
     -- soft glow from it inward (a short bright fade over a long faint one,
@@ -93,7 +95,7 @@ local WEAK = { __mode = "k" }
 -- What the parts files registered (Register, at their load): the elements,
 -- the parts by the element key they name, those whose element is a test, and
 -- the element links (by exact key, and by key prefix).
-local REG = { elements = {}, byKey = {}, fnParts = {}, linkKey = {}, linkPrefix = {}, gen = 0 }
+local REG = { elements = {}, byKey = {}, fnParts = {}, linkKey = {}, linkPrefix = {}, layers = {}, gen = 0 }
 
 -- Session state. Records are tables of ours; nothing is written on a frame.
 local S = {
@@ -172,6 +174,24 @@ function CTE.Register(folder, def)
                 elseif type(pre) == "string" and pre ~= "" then
                     REG.linkPrefix[#REG.linkPrefix + 1] = { folder = folder, nav = nav, prefix = pre, holder = l.holder == true }
                 end
+            end
+        end
+    end
+    -- layers: a frame an element draws outside its own tree (a layer of its
+    -- own under UIParent: a secure overlay, item buttons), by element key; a
+    -- frame of its tree that takes the mouse is the element's (FocusCovers).
+    local layers = def.layers
+    if type(layers) == "table" then
+        for i = 1, #layers do
+            local l = layers[i]
+            local k = type(l) == "table" and l.element
+            if (type(k) == "string" or type(k) == "number") and type(l.frame) == "function" then
+                local list = REG.layers[k]
+                if not list then
+                    list = {}
+                    REG.layers[k] = list
+                end
+                list[#list + 1] = l.frame
             end
         end
     end
@@ -777,14 +797,35 @@ ZKids = function(z, depth, ok, ...)
 end
 
 -- The top of obj's tree for record t (an element, or a detached part with
--- the frame it draws on), kept 2 s per epoch: levels rarely change.
+-- the frame it draws on), kept 2 s per epoch: levels rarely change. Never
+-- below the record's floor: a frame of its tree that took the mouse above the
+-- walk's top (FocusCovers), kept for the session.
 local Z = { rank = 0, level = 0, n = 0 }
 local function ZOf(t, obj, now)
-    if t.zEp == S.ep and now - t.zAt < 2 then return t.zr, t.zl end
-    Z.rank, Z.level, Z.n = 0, 0, 0
-    ZWalk(obj, Z, 0)
-    t.zEp, t.zAt, t.zr, t.zl = S.ep, now, Z.rank, Z.level
-    return Z.rank, Z.level
+    local r, l
+    if t.zEp == S.ep and now - t.zAt < 2 then
+        r, l = t.zr, t.zl
+    else
+        Z.rank, Z.level, Z.n = 0, 0, 0
+        ZWalk(obj, Z, 0)
+        t.zEp, t.zAt, t.zr, t.zl = S.ep, now, Z.rank, Z.level
+        r, l = Z.rank, Z.level
+    end
+    local fr = t.zFloorR
+    if fr and (fr > r or (fr == r and t.zFloorL > l)) then return fr, t.zFloorL end
+    return r, l
+end
+
+-- Whether f is root or hangs from it, K.OWN_UP parents up at most.
+local function InTree(f, root)
+    local p = f
+    for _ = 1, K.OWN_UP do
+        if p == root then return true end
+        local ok, q = pcall(GetParentOf, p)
+        if not ok or type(q) ~= "table" then return false end
+        p = q
+    end
+    return false
 end
 
 -- The frame a region draws on: a frame itself, a text's, texture's or line's
@@ -944,11 +985,42 @@ local function Excluded()
     return PanelShown() and PanelArea():IsMouseOver() == true
 end
 
+-- The record whose draw order a hovered item takes (ZOf's), the frame its
+-- tree hangs from (a detached part's own frame, else its element's), and its
+-- element's record.
+local function ZOwner(item)
+    if item.kind == "element" then return item, item.frame, item end
+    local elem = item.elem
+    if item.part.detached == true then
+        local df = DrawFrame(item.region)
+        if df then return item, df, elem end
+    end
+    return elem, elem and elem.frame, elem
+end
+
+-- Whether f is the hovered item's own: in its tree, or in a layer its
+-- element draws outside it (a parts file's layers).
+local function OwnFocus(f, root, elem)
+    if type(root) == "table" and InTree(f, root) then return true end
+    local list = elem and elem.key ~= nil and REG.layers[elem.key]
+    if not list then return false end
+    for i = 1, #list do
+        local ok, lf = pcall(list[i], elem.ctx)
+        if ok and type(lf) == "table" and InTree(f, lf) then return true end
+    end
+    return false
+end
+
 -- Whether what takes the mouse at the cursor draws above zr / zl (a window
 -- or a menu over the element): then the click is its own. Asked only with an
 -- item under the cursor and the box not there already (GetMouseFoci makes a
--- table).
-local function FocusCovers(zr, zl)
+-- table). A frame of the item's own (its tree, or a layer its element draws
+-- outside it) is the item, never a cover, even where the draw order's walk
+-- did not reach it (K.Z_CAP frames, K.DEPTH levels: a quest title's click
+-- button in Blizzard's tracker; the EUI tracker's quest overlay, on a layer
+-- under UIParent): it becomes the record's floor and the box goes above it at
+-- once (S.zr / S.zl).
+local function FocusCovers(zr, zl, item)
     local hl = F.hl
     if hl:IsShown() and hl:IsMouseMotionFocus() then return false end
     local foci = GetMouseFoci()
@@ -956,7 +1028,14 @@ local function FocusCovers(zr, zl)
     if type(f) ~= "table" or S.own[f] or f == rawget(_G, "WorldFrame") then return false end
     local r, lv = ZRank(f)
     if not r then return false end
-    return r > zr or (r == zr and lv > zl)
+    if not (r > zr or (r == zr and lv > zl)) then return false end
+    local t, root, elem = ZOwner(item)
+    if t and OwnFocus(f, root, elem) then
+        t.zFloorR, t.zFloorL = r, lv
+        S.zr, S.zl = r, lv
+        return false
+    end
+    return true
 end
 
 -- The smallest drawn element under the cursor is the top one (its parts are
@@ -1018,7 +1097,7 @@ local function HitTest(x, y)
     end
     S.zr, S.zl = zr, zl
     local item = count > 0 and stack[(S.cycle % count) + 1] or nil
-    if item and FocusCovers(zr, zl) then item = nil end
+    if item and FocusCovers(zr, zl, item) then item = nil end
     SetHover(item, now)
 end
 
@@ -1167,6 +1246,19 @@ local function OnBannerDragStop(self)
     t[1], t[2], t[3], t[4] = point, type(relPoint) == "string" and relPoint or point, x, y
 end
 
+-- The fade-up of one of the mode's frames, built once: from nothing to full
+-- at each entry, whatever the motion choice (owner 2026-11-30). An animation
+-- only: the frame's own alpha stays 1, so a stop leaves nothing to put back.
+local function FadeIn(f)
+    local g = f:CreateAnimationGroup()
+    local a = g:CreateAnimation("Alpha")
+    a:SetFromAlpha(0)
+    a:SetToAlpha(1)
+    a:SetDuration(K.FADE_IN)
+    a:SetSmoothing("OUT")
+    return g
+end
+
 local function PulseLoop(self)
     S.pulses = (S.pulses or 0) + 1
     if S.pulses >= K.PULSES then
@@ -1251,6 +1343,7 @@ local function Build()
     end
     EUI.PP.CreateBorder(sc, K.SCREEN_R, K.SCREEN_G, K.SCREEN_B, 1, K.SCREEN_EDGE, "OVERLAY", 7)
     F.screen = sc
+    F.screenFade = FadeIn(sc)
     S.own[sc] = true
 
     -- The banner: a card in the house popup style (the confirm popup's dark
@@ -1343,6 +1436,7 @@ local function Build()
         + K.CARD_LINE_GAP + hint2:GetStringHeight()
     bn:SetSize(floor(PAD + textW + K.CARD_GAP + K.CARD_BTN_W + PAD + 0.5), floor(PAD + textH + PAD + 0.5))
     F.banner = bn
+    F.bannerFade = FadeIn(bn)
     S.own[bn] = true
 
     EUI:RegisterOnShow(OnPanelShow)
@@ -1403,14 +1497,14 @@ function CTE.Enter()
     o:SetPropagateKeyboardInput(true)
     o:Show()
     o:SetScript("OnUpdate", OnUpdate)
-    -- Relaxed Animations: the screen frame and the card fade up as windows do.
+    -- The screen frame and the card fade up, with Relaxed Animations on or off.
     F.screen:Show()
-    if M then M.Arrive(F.screen, "window") end
+    F.screenFade:Play()
     -- The card at the options panel's scale (Window Scale), read at each entry.
     F.banner:SetScale(EUI.GetPopupScale())
     PlaceBanner(F.banner)
     F.banner:Show()
-    if M then M.Arrive(F.banner, "window") end
+    F.bannerFade:Play()
     F.bannerBreath:Play()
     PaintRow()
     return true
@@ -1435,11 +1529,9 @@ local function Teardown(keyed)
     F.hl:Hide()
     F.tag:Hide()
     F.banner:StopMovingOrSizing()   -- a leave in the middle of a drag (combat)
-    -- A fade-up still playing lands first, so the next entry starts clean.
-    if M then
-        M.Settle(F.screen)
-        M.Settle(F.banner)
-    end
+    -- A fade-up still playing stops, so the next entry starts clean.
+    F.screenFade:Stop()
+    F.bannerFade:Stop()
     F.bannerBreath:Stop()
     F.banner:Hide()
     F.screen:Hide()

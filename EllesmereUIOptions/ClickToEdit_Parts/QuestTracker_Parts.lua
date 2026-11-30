@@ -43,7 +43,6 @@ local type, rawget, select, pairs, pcall = type, rawget, select, pairs, pcall
 -- Blizzard Quest Tracker tab) and WoW Forever's EUI Quest Tracker.
 local PAGE = "Quest Tracker"
 local PAGE_EUI = "EUI Quest Tracker"
-local FOREVER = EllesmereUI.IS_FOREVER == true
 local BLOCKS = 30     -- quest blocks of Blizzard's tracker offered
 local LINES = 90      -- objective lines of Blizzard's tracker offered
 local CUSTOM_LINES = 90
@@ -60,12 +59,10 @@ local NAV = {
     icons    = Nav("DISPLAY", "Show Quest Icons"),
     header   = Nav("DISPLAY", "Header Text"),
     line     = Nav("DISPLAY", "Header Line"),
+    -- A quest's title and its lines open their text sizes, whatever their
+    -- state's color (owner 2026-11-30).
+    titleSize = Nav("QUEST TEXT", "Title Text Size"),
     objSize  = Nav("QUEST TEXT", "Objective Text Size"),
-    objColor = Nav("QUEST TEXT", "Color Objectives by Progress"),
-    -- WoW Forever's title color is the inline swatch of Title Difficulty Colors.
-    title    = Nav("QUEST TEXT", FOREVER and "Title Difficulty Colors" or "Title Color"),
-    done     = Nav("QUEST TEXT", "Quest Status Colors"),
-    focus    = Nav("QUEST TEXT", "Quest Status Colors"),
     hotkey   = Nav("EXTRAS", "Quest Item Hotkey"),
 }
 -- The EUI tracker's parts open its own page (WoW Forever).
@@ -74,24 +71,15 @@ local CNAV = {
     header   = NavEUI("DISPLAY", "Header Text"),
     topLine  = NavEUI("DISPLAY", "Header Line"),
     objSize  = NavEUI("QUEST TEXT", "Objective Text Size"),
-    objColor = NavEUI("QUEST TEXT", "Color Objectives by Progress"),
+    -- A recipe's title (Title Difficulty Colors' inline swatch colors it).
     title    = NavEUI("QUEST TEXT", "Title Difficulty Colors"),
-    done     = NavEUI("QUEST TEXT", "Quest Status Colors"),
-    focus    = NavEUI("QUEST TEXT", "Quest Status Colors"),
+    titleSize = NavEUI("QUEST TEXT", "Title Text Size"),
     zone     = NavEUI("QUEST LIST", "Group Quests by Zone"),
-    -- The focus buttons (always shown) take their size from the title's.
-    qFocus   = NavEUI("QUEST TEXT", "Title Text Size"),
+    -- The focus buttons draw the Quest Icons pick (owner 2026-11-30).
+    qIcons   = NavEUI("QUEST LIST", "Quest Icons"),
     qItems   = NavEUI("QUEST LIST", "Quest Item Buttons"),
     scroll   = NavEUI("LAYOUT", "Scrollbar"),
 }
--- The objective lines: on WoW Forever Color Objectives by Progress paints them.
-local function ObjNav()
-    if FOREVER then return NAV.objColor end
-    return NAV.objSize
-end
--- A done quest's line: named by the game's own string for it (the builder's
--- label; the client's translation, which L() hands back as it is).
-local TURN_IN = rawget(_G, "QUEST_WATCH_QUEST_READY") or "Ready for turn-in"
 
 local function EQT() return ns.EQT end
 local function Custom() return ns.UseCustomTracker and ns.UseCustomTracker() == true end
@@ -121,12 +109,6 @@ local BLOCK_MODULES = {
     "AchievementObjectiveTracker", "MonthlyActivitiesObjectiveTracker", "ProfessionsRecipeTracker",
     "BonusObjectiveTracker", "WorldQuestObjectiveTracker", "InitiativeTasksObjectiveTracker",
 }
--- The sections whose block ids are quest ids (a title's state is read).
-local QUEST_MODULES = {
-    CampaignQuestObjectiveTracker = true, QuestObjectiveTracker = true,
-    BonusObjectiveTracker = true, WorldQuestObjectiveTracker = true,
-}
-
 local function Module(name) return rawget(_G, name) end
 local function HeaderOf(name)
     local m = Module(name)
@@ -136,11 +118,10 @@ local function MasterHeader(frame)
     return rawget(frame, "HeaderMenu") or rawget(frame, "Header")
 end
 
--- The n-th block in use across the read sections, and its section's name.
+-- The n-th block in use across the read sections.
 local function NthBlock(n)
     for m = 1, #BLOCK_MODULES do
-        local name = BLOCK_MODULES[m]
-        local mod = Module(name)
+        local mod = Module(BLOCK_MODULES[m])
         local used = mod and rawget(mod, "usedBlocks")
         if type(used) == "table" then
             for _, byTemplate in pairs(used) do
@@ -148,7 +129,7 @@ local function NthBlock(n)
                     for _, block in pairs(byTemplate) do
                         if type(block) == "table" then
                             n = n - 1
-                            if n == 0 then return block, name end
+                            if n == 0 then return block end
                         end
                     end
                 end
@@ -157,12 +138,10 @@ local function NthBlock(n)
     end
     return nil
 end
--- The n-th objective line across those blocks, and its block and section
--- (one pass over the blocks).
+-- The n-th objective line across those blocks (one pass over the blocks).
 local function NthLine(n)
     for m = 1, #BLOCK_MODULES do
-        local name = BLOCK_MODULES[m]
-        local mod = Module(name)
+        local mod = Module(BLOCK_MODULES[m])
         local used = mod and rawget(mod, "usedBlocks")
         if type(used) == "table" then
             for _, byTemplate in pairs(used) do
@@ -173,7 +152,7 @@ local function NthLine(n)
                             for _, line in pairs(lines) do
                                 if type(line) == "table" then
                                     n = n - 1
-                                    if n == 0 then return line, block, name end
+                                    if n == 0 then return line end
                                 end
                             end
                         end
@@ -183,20 +162,6 @@ local function NthLine(n)
         end
     end
     return nil
-end
-
--- A quest's state for its title: "focus", "done" or "quest".
-local function QuestState(id)
-    if type(id) ~= "number" or IsSecret(id) then return "quest" end
-    local st = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID()
-    if st ~= nil and not IsSecret(st) and st == id then return "focus" end
-    local done = C_QuestLog and C_QuestLog.IsComplete and C_QuestLog.IsComplete(id)
-    if done == true then return "done" end
-    return "quest"
-end
-local function BlockState(block, name)
-    if not QUEST_MODULES[name] then return "quest" end
-    return QuestState(rawget(block, "id"))
 end
 -- The first of the vararg list whose object type is otype (one list read).
 local function FirstOfType(otype, ...)
@@ -274,23 +239,17 @@ Add({ id = "eqt.divider.master", label = "Header Line", element = "EQT_Tracker",
       end,
       nav = NAV.line })
 
--- Every block: its title by state, its quest icon (ours or Blizzard's POI
--- button) and its item button.
-local function TitlePart(id, label, nav, state, n)
-    Add({ id = id .. n, label = label, element = "EQT_Tracker",
-          find = function()
-              if not Skinned() then return nil end
-              local block, name = NthBlock(n)
-              if not block or BlockState(block, name) ~= state then return nil end
-              return TitleOf(block)
-          end,
-          nav = nav })
-end
+-- Every block: its title (in any state), its quest icon (ours or Blizzard's
+-- POI button) and its item button.
 for i = 1, BLOCKS do
     local n = i
-    TitlePart("eqt.title", "Title Color", NAV.title, "quest", n)
-    TitlePart("eqt.titleDone", "Quest Status Colors", NAV.done, "done", n)
-    TitlePart("eqt.titleFocus", "Quest Status Colors", NAV.focus, "focus", n)
+    Add({ id = "eqt.title" .. n, label = "Title Text Size", element = "EQT_Tracker",
+          find = function()
+              if not Skinned() then return nil end
+              local block = NthBlock(n)
+              return block and TitleOf(block)
+          end,
+          nav = NAV.titleSize })
     Add({ id = "eqt.questIcon" .. n, label = "Show Quest Icons", element = "EQT_Tracker",
           find = function()
               if not Skinned() then return nil end
@@ -311,25 +270,16 @@ for i = 1, BLOCKS do
           end,
           nav = NAV.hotkey })
 end
--- Every objective line: a done quest's line is its turn-in line.
+-- Every objective line, a done quest's turn-in line included.
 for i = 1, LINES do
     local n = i
     Add({ id = "eqt.objective" .. n, label = "Objective Text Size", element = "EQT_Tracker",
           find = function()
               if not Skinned() then return nil end
-              local line, block, name = NthLine(n)
-              if not line or BlockState(block, name) == "done" then return nil end
-              return rawget(line, "Text")
+              local line = NthLine(n)
+              return line and rawget(line, "Text")
           end,
-          nav = ObjNav })
-    Add({ id = "eqt.turnIn" .. n, label = TURN_IN, element = "EQT_Tracker",
-          find = function()
-              if not Skinned() then return nil end
-              local line, block, name = NthLine(n)
-              if not line or BlockState(block, name) ~= "done" then return nil end
-              return rawget(line, "Text")
-          end,
-          nav = NAV.done })
+          nav = NAV.objSize })
 end
 
 -- The background of the EllesmereUI look and its top line: a frame of ours
@@ -382,32 +332,14 @@ local function TrackOf(...)
     return nil
 end
 local function CustomTrack(frame) return TrackOf(frame:GetChildren()) end
--- A custom line's part kind: zone, recipe, the quest title's state (quest,
--- done, focus), or an objective (obj, or turnIn: a done quest's line). The
--- row's own kind is matched first, so the quest log is asked only for its
--- own rows.
-local RAW_KIND = { zone = "zone", recipe = "recipe", quest = "quest", done = "quest", focus = "quest",
-    obj = "obj", turnIn = "obj", questRow = "quest" }
-local function LineIs(l, want)
-    local kind = rawget(l, "kind")
-    if kind == nil or kind ~= RAW_KIND[want] then return false end
-    if want == "questRow" then return true end   -- a quest row in any state
-    if kind == "quest" then return QuestState(rawget(l, "id")) == want end
-    if kind == "obj" then
-        local id = rawget(l, "id")
-        local done = type(id) == "number" and not IsSecret(id) and id > 0 and C_QuestLog and C_QuestLog.IsComplete
-            and C_QuestLog.IsComplete(id) == true
-        return (want == "turnIn") == (done == true)
-    end
-    return true
-end
 -- Line n of the list (the scroll child's rows, in pool order) when it is of
--- the kind wanted, shown and wholly inside the scroll frame.
+-- the kind wanted (the row's own kind: zone, recipe, quest, or obj, a quest's
+-- objective or turn-in line), shown and wholly inside the scroll frame.
 local function CustomLine(frame, n, want)
     local scroll = FirstOfType("ScrollFrame", frame:GetChildren())
     local child = scroll and scroll:GetScrollChild()
     local l = child and (select(n, child:GetChildren()))
-    if not l or not LineIs(l, want) or not l:IsShown() then return nil end
+    if not l or rawget(l, "kind") ~= want or not l:IsShown() then return nil end
     local b, t = Span(l)
     local vb, vt = Span(scroll)
     if not b or not vb or b < vb - 1 or t > vt + 1 then return nil end
@@ -441,14 +373,12 @@ CustomPart("eqt.customTopLine", "Header Line", function(frame)
 end, CNAV.topLine)
 CustomPart("eqt.customScrollbar", "Scrollbar", CustomTrack, CNAV.scroll)
 
+-- A quest's title in any state and its every line open their text sizes.
 local LINE_PARTS = {
     { "zone",   "Group Quests by Zone",  CNAV.zone },
-    { "quest",  "Title Color",           CNAV.title },
+    { "quest",  "Title Text Size",       CNAV.titleSize },
     { "recipe", "Title Color",           CNAV.title },
-    { "done",   "Quest Status Colors", CNAV.done },
-    { "focus",  "Quest Status Colors", CNAV.focus },
-    { "obj",    "Objective Text Size",   CNAV.objColor },
-    { "turnIn", TURN_IN,                 CNAV.done },
+    { "obj",    "Objective Text Size",   CNAV.objSize },
 }
 for i = 1, CUSTOM_LINES do
     local n = i
@@ -460,11 +390,11 @@ for i = 1, CUSTOM_LINES do
             return l and rawget(l, "text")
         end, e[3])
     end
-    -- A quest's focus button, beside its title.
-    CustomPart("eqt.customFocus" .. n, "Title Text Size", function(frame)
-        local l = CustomLine(frame, n, "questRow")
+    -- A quest's icon, beside its title (its focus button).
+    CustomPart("eqt.customFocus" .. n, "Quest Icons", function(frame)
+        local l = CustomLine(frame, n, "quest")
         return l and rawget(l, "focus")
-    end, CNAV.qFocus)
+    end, CNAV.qIcons)
 end
 -- The item buttons: secure buttons on a layer of their own (EQT.CustomItemButtons).
 for i = 1, CUSTOM_ITEMS do
@@ -478,6 +408,14 @@ end
 
 CTE.Register(FOLDER, {
     parts = PARTS,
+    -- The EUI tracker's own layer under UIParent (its secure quest overlay,
+    -- which shows over a hovered quest, and its item buttons): the tracker's.
+    layers = {
+        { element = "EQT_Tracker", frame = function()
+            local E = EQT()
+            return E and E.CustomItemLayer
+        end },
+    },
     -- The tracker: its Background row, on the page of the tracker in use
     -- (Blizzard's under a stock look: its DISPLAY section, since only the
     -- EllesmereUI look has settings for its parts).
