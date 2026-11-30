@@ -11,42 +11,42 @@
 
 # Main Luas
 Core\EUI_BlizzardSkin_Core.lua
-Frames\Legacy\EUI_BlizzardSkin_TooltipSkin.lua
-Frames\Legacy\EUI_BlizzardSkin_Dialogs.lua
-Frames\Legacy\EUI_BlizzardSkin_TooltipAnchor.lua
-Frames\Legacy\EUI_BlizzardSkin_TooltipVisibility.lua
-Frames\Legacy\EUI_BlizzardSkin_HUD.lua
-Frames\Legacy\EllesmereUIBlizzardSkin_DiminishingReturns.lua
-Frames\Legacy\EllesmereUIBlizzardSkin_CharacterSheet.lua
-Frames\Legacy\EllesmereUIBlizzardSkin_SocketPanel.lua
-Frames\Legacy\EllesmereUIBlizzardSkin_InspectSheet.lua
-Frames\Legacy\EllesmereUIBlizzardSkin_DragonRiding.lua
-Frames\Legacy\EllesmereUIBlizzardSkin_GreatVault.lua
+Frames\Unmigrated\EUI_BlizzardSkin_TooltipSkin.lua
+Frames\Unmigrated\EUI_BlizzardSkin_Dialogs.lua
+Frames\Unmigrated\EUI_BlizzardSkin_TooltipAnchor.lua
+Frames\Unmigrated\EUI_BlizzardSkin_TooltipVisibility.lua
+Frames\Unmigrated\EUI_BlizzardSkin_HUD.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_DiminishingReturns.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_CharacterSheet.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_SocketPanel.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_InspectSheet.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_DragonRiding.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_GreatVault.lua
 # Chat bubbles: Blizzard's own bubbles stay on, we blank their chrome and draw a styled
 # frame on the frame that carries their position.
-Frames\Legacy\EllesmereUIBlizzardSkin_ChatBubbles.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_ChatBubbles.lua
 
 # Window Skins (shared engine + per-window packs)
 Core\EUI_BlizzardSkin_WindowEngine.lua
-Frames\Legacy\EllesmereUIBlizzardSkin_GroupFinder.lua
-Frames\Legacy\EllesmereUIBlizzardSkin_WindowPacks.lua
-Frames\Legacy\EllesmereUIBlizzardSkin_MerchantBulkBuy.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_GroupFinder.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_WindowPacks.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_MerchantBulkBuy.lua
 # The Mail card's Alt List beside Send Mail (WoW Forever: with Guild and Friends tabs)
-Frames\Legacy\EllesmereUIBlizzardSkin_MailAlts.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_MailAlts.lua
 # WoW Forever only: plain window treatment + stats sidebar for the character sheet
-Frames\Legacy\EllesmereUIBlizzardSkin_CharacterSheetForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_CharacterSheetForever.lua
 # WoW Forever only: the stock friends list under the standard window treatment
-Frames\Legacy\EllesmereUIBlizzardSkin_FriendsForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_FriendsForever.lua
 # WoW Forever only: the vanilla Looking For Group window (LFGParentFrame)
-Frames\Legacy\EllesmereUIBlizzardSkin_GroupFinderForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_GroupFinderForever.lua
 # WoW Forever only: the bag bar slot buttons in the house style
-Frames\Legacy\EllesmereUIBlizzardSkin_BagBarForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_BagBarForever.lua
 # WoW Forever only: the Progress Legacy window (LegacySystemFrame)
-Frames\Legacy\EllesmereUIBlizzardSkin_LegacySystemForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_LegacySystemForever.lua
 # WoW Forever only: the hunter Pet Stable window (PetStableFrame)
-Frames\Legacy\EllesmereUIBlizzardSkin_StableForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_StableForever.lua
 # WoW Forever only: the keyring window (the container frame showing bag -1)
-Frames\Legacy\EllesmereUIBlizzardSkin_KeyringForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_KeyringForever.lua
 Core\EUI_BlizzardSkin_SkinAPI.lua
 
 # Options
