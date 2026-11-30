@@ -213,6 +213,9 @@ end
 local countdowns = {}      -- element -> our cooldown frame on its totem button
 local totemOut = {}        -- element -> its totem is counted down now
 local castSpell = {}       -- element -> totem spell last cast for it
+local castAt = {}          -- element -> GetTime() of its last cast
+-- A replacing totem's update can land ~0.1s after its cast.
+local CAST_WINDOW = 0.5
 local spellElement = {}    -- totem button spell -> its element
 local durationEvents
 local durationsOn = false
@@ -235,12 +238,12 @@ local function SpellOf(btn)
     return nil
 end
 
--- Spell on element e's button of the shown flyout page.
+-- Spell on element e's button of the bar's current flyout page.
 local function ShownSpell(e)
-    for i = e, #ACT, 4 do
-        if ACT[i]:IsVisible() then return SpellOf(ACT[i]) end
-    end
-    return nil
+    local page = bar.currentPage
+    if type(page) ~= "number" or issecretvalue(page) then return nil end
+    local btn = ACT[(page - 1) * 4 + e]
+    return btn and SpellOf(btn) or nil
 end
 
 local function RebuildSpellMap()
@@ -284,6 +287,7 @@ local function OnTotemEvent(_, event, arg1, _, spellID)
         local e = spellElement[spellID]
         if e then
             castSpell[e] = spellID
+            castAt[e] = GetTime()
             UpdateElement(e)
         end
     elseif event == "ACTIONBAR_SLOT_CHANGED" then
@@ -303,7 +307,12 @@ local function OnTotemEvent(_, event, arg1, _, spellID)
     elseif event == "PLAYER_TOTEM_UPDATE" then
         if type(arg1) ~= "number" or issecretvalue(arg1) then return end
         for el = 1, 4 do
-            if TotemSlot(el) == arg1 then UpdateElement(el) end
+            if TotemSlot(el) == arg1 then
+                -- No cast of ours just now: the totem died, expired, was
+                -- recalled or was replaced by one not on the bar.
+                if GetTime() - (castAt[el] or 0) > CAST_WINDOW then castSpell[el] = nil end
+                UpdateElement(el)
+            end
         end
     else
         for el = 1, 4 do UpdateElement(el) end
