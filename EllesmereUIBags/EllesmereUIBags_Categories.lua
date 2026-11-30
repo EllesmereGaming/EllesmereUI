@@ -574,6 +574,18 @@ function CategoryManager:GetSetGearLookup()
     return _setGearLookup
 end
 
+-- Bank buttons' set name label: one lookup build per bank refresh, none while off
+function CategoryManager:PrepareSetNames()
+    if BP().bagShowSetGearName ~= true then return false end
+    BuildSetGearLookup()
+    return true
+end
+
+function CategoryManager:GetSetNameAt(bag, slot)
+    local sid = _setGearLookup[bag * 1000 + slot]
+    return sid and _setNames[sid] or nil
+end
+
 -- Manual overrides: itemID -> classID
 local ITEM_TYPE_OVERRIDES = {
     [180653] = IC_MISC,
