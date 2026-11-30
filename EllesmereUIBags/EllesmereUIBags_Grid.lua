@@ -27,6 +27,27 @@ local QUEST_BORDER_COLOR = ns.QUEST_BORDER_COLOR
 local QualityBorderColor = ns.QualityBorderColor
 local BagsItemUnusable = ns.BagsItemUnusable
 local GetFont = ns.GetFont
+
+-- Equipment set name label, bottom-center; shared by bag and bank buttons.
+-- Lazy FontString: built on the first name, cleared on nil (pooled buttons).
+function ns.PaintSetName(btn, name)
+    if not name then
+        if btn.SetNameText then btn.SetNameText:SetText("") end
+        return
+    end
+    if not btn.SetNameText then
+        local overlay = btn._textOverlay or btn
+        btn.SetNameText = overlay:CreateFontString(nil, "OVERLAY", nil, 7)
+        btn.SetNameText:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 2, 2)
+        btn.SetNameText:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
+        btn.SetNameText:SetTextColor(1, 1, 1, 1)
+        btn.SetNameText:SetJustifyH("CENTER")
+        btn.SetNameText:SetWordWrap(false)
+        btn.SetNameText:SetMaxLines(1)
+        btn.SetNameText:SetFont(GetFont(), BP().bagSetNameFontSize or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
+    end
+    btn.SetNameText:SetText(name)
+end
 local GetCatTitleSize = ns.GetCatTitleSize
 local SetBagFont = ns.SetBagFont
 local CreateInsetBorder = ns.CreateInsetBorder
@@ -386,30 +407,13 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
         -- stamping is gated on the toggle, so _setName is nil while it's off).
         -- FontString is lazy: never built while off; once built it is cleared on
         -- every render because buttons are pooled.
-        if data._setName then
+        if data._setName or btn.SetNameText then
             -- Yields when the upgrade-track rank occupies Count in the same row
             -- (mirrors the rank-display condition in the ItemLevelText block above)
-            local rankShown = data._isGear and BP().bagShowTrackRank
+            local rankShown = data._setName and data._isGear and BP().bagShowTrackRank
                 and BP().showItemlevelInBags ~= false
                 and (data._giTrackRank or "") ~= ""
-            if not rankShown then
-                if not btn.SetNameText then
-                    local overlay = btn._textOverlay or btn
-                    btn.SetNameText = overlay:CreateFontString(nil, "OVERLAY", nil, 7)
-                    btn.SetNameText:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 2, 2)
-                    btn.SetNameText:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
-                    btn.SetNameText:SetTextColor(1, 1, 1, 1)
-                    btn.SetNameText:SetJustifyH("CENTER")
-                    btn.SetNameText:SetWordWrap(false)
-                    btn.SetNameText:SetMaxLines(1)
-                    btn.SetNameText:SetFont(GetFont(), BP().bagSetNameFontSize or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
-                end
-                btn.SetNameText:SetText(data._setName)
-            elseif btn.SetNameText then
-                btn.SetNameText:SetText("")
-            end
-        elseif btn.SetNameText then
-            btn.SetNameText:SetText("")
+            ns.PaintSetName(btn, not rankShown and data._setName or nil)
         end
 
         -- Profession quality overlay: let SetItemButtonQuality decide so every item type is covered, not just guessed "profession" ones.

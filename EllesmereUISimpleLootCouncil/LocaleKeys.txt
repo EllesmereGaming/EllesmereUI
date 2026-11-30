@@ -270,6 +270,8 @@ Ask everyone to roll
 Ask to roll
 Ask to roll on all %d unawarded
 Attendance
+Attendance CSV - %d row
+Attendance CSV - %d rows
 Aug
 Auto-loot to bags as Master Looter
 Auto-pass
@@ -1030,6 +1032,7 @@ more than one guild member has that name - add their realm, for example Name-Are
 no
 no alt link found for %s
 no alts linked
+no attendance to export
 no blocked actions recorded.
 no boss yet
 no commas or semicolons in the header - a paste loses tabs, so export with commas or semicolons

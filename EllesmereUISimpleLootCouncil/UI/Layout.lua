@@ -209,8 +209,12 @@ function L.RevealWhenTruncated(owner, fs)
 end
 
 
-local cutRoots = {}
-function L.WatchCuts(frame) cutRoots[frame] = true end
+local cutRoots, onWatch = {}, nil
+function L.WatchCuts(frame)
+    if cutRoots[frame] then return end
+    cutRoots[frame] = true
+    if onWatch then onWatch(frame) end
+end
 
 
 
@@ -229,9 +233,11 @@ if addon.EDITION == "eui" and CreateFrame then
         if type(text) == "string" and text ~= "" then return text end
     end
 
-    local function IsRoot(frame)
-        if cutRoots[frame] then return true end
-        for _, w in ipairs(S.windows) do if w == frame then return true end end
+
+    local function MousedRoot()
+        for frame in pairs(cutRoots) do
+            if Plain(frame:IsVisible()) and Plain(frame:IsMouseOver()) then return true end
+        end
     end
 
     local Find
@@ -264,9 +270,9 @@ if addon.EDITION == "eui" and CreateFrame then
 
 
     local function Target()
-        if not GetMouseFoci or GameTooltip:IsShown() then return end
+        if not GetMouseFoci or GameTooltip:IsShown() or not MousedRoot() then return end
         local focus = GetMouseFoci()[1]
-        if not focus or (focus.IsForbidden and focus:IsForbidden()) or not IsRoot(S.WindowOf(focus)) then return end
+        if not focus or (focus.IsForbidden and focus:IsForbidden()) or not cutRoots[S.WindowOf(focus)] then return end
         local owner = S.TextTooltipOwner()
         if owner and owner ~= shown and Plain(owner:IsVisible()) and Plain(owner:IsMouseOver()) then return end
         local node, skip = focus, nil
@@ -282,16 +288,37 @@ if addon.EDITION == "eui" and CreateFrame then
         end
     end
 
-    CreateFrame("Frame"):SetScript("OnUpdate", function(_, elapsed)
-        waited = waited + elapsed
-        if waited < CUT_POLL then return end
-        waited = 0
-        local fs, text = Target()
+    local driver = CreateFrame("Frame")
+    driver:Hide()
+    local function Reveal(fs, text)
         if fs == shown and text == shownText then return end
         if shown and S.TextTooltipOwner() == shown then S.HideTextTooltip() end
         shown, shownText = fs, text
         if fs then S.TextTooltip(fs, text) end
+    end
+    driver:SetScript("OnUpdate", function(_, elapsed)
+        waited = waited + elapsed
+        if waited < CUT_POLL then return end
+        waited = 0
+        Reveal(Target())
     end)
+
+
+    local function Settle()
+        for frame in pairs(cutRoots) do
+            if Plain(frame:IsVisible()) then return end
+        end
+        Reveal(nil, nil)
+        driver:Hide()
+    end
+    onWatch = function(frame)
+        frame:HookScript("OnShow", function() driver:Show() end)
+        frame:HookScript("OnHide", Settle)
+        if Plain(frame:IsVisible()) then driver:Show() end
+    end
+    for frame in pairs(cutRoots) do onWatch(frame) end
+    for _, w in ipairs(S.windows) do L.WatchCuts(w) end
+    hooksecurefunc(S, "FollowWindowAlpha", L.WatchCuts)
 end
 
 

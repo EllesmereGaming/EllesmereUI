@@ -506,6 +506,22 @@ function addon.ShowHistoryCSV(scope)
 end
 
 
+function addon.ShowAttendanceCSV()
+    local text, count = addon.Attendance:ExportCSV()
+    if count == 0 then
+        Print(T["no attendance to export"])
+        return
+    end
+    local title = addon.Locale.Format(addon.Locale.Plural{
+        one = "Attendance CSV - %d row",
+        other = "Attendance CSV - %d rows",
+    }, count, count)
+    local S = addon.Style
+    if S.PrideActive() then title = S.PrideText(title) end
+    ShowDump(title, text)
+end
+
+
 local function HandGameMasterLoot(unit, name)
     if not addon.GetGameMasterLooter() then return end
     name = addon.Player:DisplayName(name)
