@@ -89,8 +89,7 @@ function ns.UF_BorderGradientSettings(settings, unitKey)
 end
 
 function ns.UF_BorderGradientPainter(settings)
-    local getPainter = EllesmereUI.GetBorderGradientPainter
-    if getPainter then return getPainter(settings.borderTexture) end
+    return EllesmereUI.GetBorderGradientPainter(settings.borderTexture)
 end
 
 function ns.UF_BorderGradientRGB(settings)
@@ -108,9 +107,20 @@ local function ActiveGradientPainter(border, settings, unitKey)
     if paint and border:IsShown() and not ns.UF_Blizz() then return paint, gradient end
 end
 
-local function PaintGradient(paint, border, settings, r, g, b, a, endR, endG, endB)
+-- unit / previewKey: read only while an End mode (borderGradientEndMode) is
+-- set, the unit its end follows; an active Elite / Rare override stays the end color.
+local function PaintGradient(paint, border, settings, r, g, b, a, endR, endG, endB, unit, previewKey)
     if issecretvalue(r) or issecretvalue(g) or issecretvalue(b) then return end
-    if not endR then endR, endG, endB = ns.UF_BorderGradientRGB(settings) end
+    if not endR then
+        endR, endG, endB = ns.UF_BorderGradientRGB(settings)
+        local endMode = settings.borderGradientEndMode
+        if endMode then
+            -- A preview follows the player, a boss preview no class at all (bosses are NPCs).
+            local endUnit = unit
+            if previewKey == "boss" then endUnit = false elseif previewKey then endUnit = nil end
+            endR, endG, endB = ns.UF_GradientEndRGB(endMode, endUnit, endUnit, endR, endG, endB)
+        end
+    end
     local direction = settings.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
     return paint(border, r, g, b, endR, endG, endB, a, direction)
 end
@@ -119,7 +129,7 @@ local function BorderTint(paint, gradientSettings, border, settings, unit, previ
     local a = settings.borderAlpha or 1
     if not paint and overrideR then return overrideR, overrideG, overrideB, a end
     local r, g, b = BaseBorderRGB(settings, unit, previewKey)
-    local gradient = paint and PaintGradient(paint, border, gradientSettings, r, g, b, a, overrideR, overrideG, overrideB)
+    local gradient = paint and PaintGradient(paint, border, gradientSettings, r, g, b, a, overrideR, overrideG, overrideB, unit, previewKey)
     if overrideR then return overrideR, overrideG, overrideB, a, gradient end
     return r, g, b, a, gradient
 end
@@ -282,12 +292,19 @@ function ns.UF_SyncBorderColor(frame, unit, source)
     end
     local channel, gradient
     if source and not ns.UF_Blizz() and (settings.borderSizeOverride or source.borderSize or 1) > 0 then
+        local gradientSettings
+        gradient, gradientSettings = ActiveGradientPainter(frame.unifiedBorder, source, unit)
         if ns.UF_ClassificationBorderEnabled(source, unit) then
             channel = "borderclassification"
         elseif source.borderClassColored then
             channel = "bordercolor"
+        elseif gradient and gradientSettings.borderGradientEndMode == "class" and not unit:match("^boss%d$")
+            and unit ~= "player" and unit ~= "pet" then
+            -- A class End mode follows the unit as Class Colored does: the same
+            -- channel (bosses are NPCs, whose end stays the picked color; the
+            -- player's class and the pet's, its owner's, never change).
+            channel = "bordercolor"
         end
-        gradient = ActiveGradientPainter(frame.unifiedBorder, source, unit)
     end
     if channel or gradient then
         frame._euiBorderColorSource = source
@@ -326,7 +343,7 @@ local function CreateUnifiedBorder(frame, unit)
 
     frame.unifiedBorder = border
     if settings.borderGradientEnabled then
-        ns.UF_ApplyBorderGradient(border, settings, unit, frame)
+        ns.UF_ApplyBorderGradient(border, settings, unit or "player", frame)
     end
 
     if size == 0 then
@@ -339,13 +356,13 @@ local function CreateUnifiedBorder(frame, unit)
     return border
 end
 
--- Cropped aura icons: the button becomes a rectangle (height = 80% of width) and the
--- texture is trimmed top/bottom so the visible art keeps its aspect ratio (no vertical
--- squish), matching the action bar "cropped" shape. Horizontal keeps the normal 0.07
--- zoom (span 0.86); vertical span derives from the button's ACTUAL width/height
--- (height = uSpan * h/w, centered) so texture width:height always equals the frame's
--- exactly, even after height rounds to whole pixels.
-local AURA_CROP_HEIGHT = 0.80
+-- Cropped aura icons: the button becomes a rectangle ((1 - 2 x Adjust Crop) of its
+-- width tall; unset = 10%, 80% of the width) and the texture is trimmed top/bottom so
+-- the visible art keeps its aspect ratio (no vertical squish), matching the action bar
+-- "cropped" shape. Horizontal keeps the normal 0.07 zoom (span 0.86); vertical span
+-- derives from the button's ACTUAL width/height (height = uSpan * h/w, centered) so
+-- texture width:height always equals the frame's exactly, even after height rounds to
+-- whole pixels.
 local AURA_ZOOM = 0.07
 -- zoom (optional) overrides the default AURA_ZOOM crop; per-unit/per-category
 -- Icon Zoom values flow in here, defaulting to AURA_ZOOM so unset = unchanged.
@@ -362,10 +379,11 @@ local function SetAuraIconCrop(icon, cropped, w, h, zoom)
     end
 end
 -- Exposed so the options live preview can apply the exact same crop math
--- (rectangular height = 80% of width + aspect-preserving texcoord trim).
+-- (rectangular height from Adjust Crop + aspect-preserving texcoord trim).
+-- pct: the element's Adjust Crop as saved (nil = 10).
 ns.SetAuraIconCrop = SetAuraIconCrop
-function ns.GetAuraCropHeight(cropped, w)
-    if cropped then return math_floor(w * AURA_CROP_HEIGHT + 0.5) end
+function ns.GetAuraCropHeight(cropped, w, pct)
+    if cropped then return EllesmereUI.CropHeight(w, pct) end
     return w
 end
 

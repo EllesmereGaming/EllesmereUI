@@ -81,14 +81,55 @@ local TIP_GROW = { rightUp = "Right and Up", rightDown = "Right and Down",
 local TIP_GROW_ORDER = { "rightUp", "rightDown", "leftUp", "leftDown" }
 local WINNER_POS = { left = "Left", center = "Center", right = "Right" }
 local WINNER_POS_ORDER = { "left", "center", "right" }
+local HIDE_ROW = { rollEnd = "After the Roll Ends", pick = "On Any Pick", pass = "On Pass" }
+local HIDE_ROW_ORDER = { "rollEnd", "pick", "pass" }
 -- Whole sentences per client, so each is one translation key (WoW Forever has no transmog
 -- roll, and its gamepad style has its own roll frame).
-local TIP_ROLL_LIST = EllesmereUI.IS_FOREVER
-    and "Hovering a roll's bar lists everyone who can roll, what they picked and what they rolled, Need first, then Greed and Pass, with those yet to pick last. Hover the icon for the item."
-    or "Hovering a roll's bar lists everyone who can roll, what they picked and what they rolled, Need first, then Greed, Transmog and Pass, with those yet to pick last. Hover the icon for the item."
+local TIP_ROLL_LIST = "Hover a roll's bar to list everyone's pick and roll."
 local TIP_ENABLE = EllesmereUI.IS_FOREVER
-    and "Shows group loot rolls as one compact list in place of Blizzard's roll popups. Turning it off takes a reload. It stands down under the Gamepad interface style, which has its own roll frame."
-    or "Shows group loot rolls as one compact list in place of Blizzard's roll popups. Turning it off takes a reload."
+    and "Replaces Blizzard's roll popups. Turning it off needs a reload. Off under the Gamepad style."
+    or "Replaces Blizzard's roll popups. Turning it off needs a reload."
+
+-- The page's writes over the lootRolls table p (LR.Cfg()). Its rows and the
+-- Appearance look controls (EUI_Appearance_Adapters_Skins.lua) call these, so
+-- a pick from either place writes the same keys.
+local Look = {}
+EllesmereUI._ModuleNS["EllesmereUIQoL"].LootRollsLook = Look
+-- A setting written as it is (the page's bound rows).
+function Look.Write(p, key, v) p[key] = v end
+-- A color mode swatch's pick, and a Custom color pick (which selects Custom).
+function Look.SetColorMode(p, modeKey, mode) p[modeKey] = mode end
+function Look.SetColor(p, modeKey, colorKey, r, g, b)
+    p[colorKey] = { r = r, g = g, b = b }
+    p[modeKey] = "custom"
+end
+-- Corner Radius (barCornerRadius, unset = square; 0 clears the key).
+function Look.Radius(p, v) p.barCornerRadius = (v and v > 0) and v or nil end
+-- A Border Style pick seeds its color and size; a set exact size clears.
+function Look.BorderStyle(p, v)
+    p.barBorderStyle = v
+    local c = EllesmereUI.GetBorderStyleSelectDefaults(v)
+    p.barBorderColor = { r = c.r, g = c.g, b = c.b }
+    p.barBorderSize = EllesmereUI.GetBorderDefaultSize(nil, v) or 1
+    if p.barBorderSizePx then p.barBorderSizePx = false end
+end
+-- Border Size in exact pixels (EllesmereUI.BorderPxSliderCfg) over
+-- barBorderSize and its barBorderSizePx companion; extra: the row's own fields.
+function Look.BorderSizeSpec(LR, extra)
+    local spec = extra or {}
+    spec.getStep = function() return LR.Get("barBorderSize") or 1 end
+    spec.setStep = function(step) local p = LR.Cfg(); if p then p.barBorderSize = step end end
+    spec.getTex = function() return LR.Get("barBorderStyle") or "solid" end
+    spec.getPx = function() return LR.Get("barBorderSizePx") end
+    spec.setPx = function(v) local p = LR.Cfg(); if p then p.barBorderSizePx = v end end
+    return spec
+end
+-- The timer bar rounds with no border drawn or on the styles bars round on.
+function Look.BarRounds(LR)
+    local style = LR.Get("barBorderStyle")
+    return not (LR.Get("barBorder") and style and (LR.Get("barBorderSize") or 1) > 0
+        and not EllesmereUI.RoundedStyleOK(style))
+end
 
 _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
     local W = EllesmereUI.Widgets
@@ -111,7 +152,7 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
         cfg.setValue = function(v)
             local p = LR.Cfg()
             if not p then return end
-            p[key] = v
+            Look.Write(p, key, v)
             if apply then apply() end
         end
         return cfg
@@ -122,33 +163,37 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
     end
     -- Custom | Accent | Quality swatches for a color mode key; the active one
     -- is bright. A click on the dim Custom swatch selects it, the next opens
-    -- the picker (the suite's multiSwatch convention).
-    local function ColorSwatches(modeKey, colorKey)
+    -- the picker (the suite's multiSwatch convention). defColor: the custom
+    -- color an unset key reads as, for keys with no default (an unset mode
+    -- then reads as Custom).
+    local function ColorSwatches(modeKey, colorKey, defColor)
         local function SetMode(mode)
             local p = LR.Cfg()
             if not p then return end
-            p[modeKey] = mode
+            Look.SetColorMode(p, modeKey, mode)
             LR.ApplyStyle()
             EllesmereUI:RefreshPage()
         end
+        local function Mode()
+            return LR.Get(modeKey) or (defColor and "custom")
+        end
         local function Bright(mode)
-            return function() return LR.Get(modeKey) == mode and 1 or 0.3 end
+            return function() return Mode() == mode and 1 or 0.3 end
         end
         return {
             { tooltip = "Custom Color", hasAlpha = false,
               getValue = function()
-                  local c = LR.Get(colorKey)
+                  local c = LR.Get(colorKey) or defColor
                   return c.r, c.g, c.b, 1
               end,
               setValue = function(r, g, b)
                   local p = LR.Cfg()
                   if not p then return end
-                  p[colorKey] = { r = r, g = g, b = b }
-                  p[modeKey] = "custom"
+                  Look.SetColor(p, modeKey, colorKey, r, g, b)
                   LR.ApplyStyle()
               end,
               onClick = function(self)
-                  if LR.Get(modeKey) ~= "custom" then SetMode("custom"); return end
+                  if Mode() ~= "custom" then SetMode("custom"); return end
                   if self._eabOrigClick then self._eabOrigClick(self) end
               end,
               refreshAlpha = Bright("custom") },
@@ -170,10 +215,91 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
     end
     -- The Custom | Accent | Quality swatches inline on a row half, left of its
     -- control (and of its three dots, when those are built first). The row's
-    -- tooltip says what they color.
-    local function Swatches(rgn, modeKey, colorKey, disabled, disabledTooltip)
-        EllesmereUI.BuildInlineSwatches(rgn, ColorSwatches(modeKey, colorKey), {
+    -- tooltip says what they color. gradient: a gradient swatch put first.
+    local function Swatches(rgn, modeKey, colorKey, disabled, disabledTooltip, gradient, defColor)
+        local list = ColorSwatches(modeKey, colorKey, defColor)
+        if gradient then table.insert(list, 1, gradient) end
+        EllesmereUI.BuildInlineSwatches(rgn, list, {
             disabled = disabled or off, disabledTooltip = disabledTooltip or "Loot Roll Frame" })
+    end
+    -- The timer bar's Gradient (the parent's gradient swatch): from the bar's
+    -- color (its Start: Custom, Accent or each roll's item quality) to its own
+    -- color. Keys barGradientEnabled / Dir / Color, unset = off. Start's chips
+    -- select the row's Accent and Item Quality modes (barColorMode) as its
+    -- swatches do; End's Accent chip is barGradientEndMode (unset = the picked
+    -- end color).
+    local function QualitySample()
+        local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[4]
+        if c then return c.r, c.g, c.b, 1 end
+        return 0.64, 0.21, 0.93, 1
+    end
+    local function BarGradient()
+        local function Apply() LR.ApplyStyle() end
+        local function BarMode(id, label, follows, color)
+            return { id = id, label = label, follows = follows, color = color,
+                on = function() return LR.Get("barColorMode") == id end,
+                set = function()
+                    local p = LR.Cfg()
+                    if not p then return end
+                    p.barColorMode = id
+                    Apply()
+                end }
+        end
+        return { tooltip = "Gradient", hasAlpha = false,
+            getValue = function()
+                local gc = LR.Get("barGradientColor")
+                if gc then return gc.r or 0.20, gc.g or 0.20, gc.b or 0.80, 1 end
+                return 0.20, 0.20, 0.80, 1
+            end,
+            setValue = function(r, g, b)
+                local p = LR.Cfg()
+                if not p then return end
+                p.barGradientColor = { r = r, g = g, b = b }
+                Apply()
+            end,
+            gradientPicker = EllesmereUI.GradientPickerKeys(LR.Cfg, "barGradientEnabled", "barGradientDir", Apply, {
+                start = function()
+                    local mode = LR.Get("barColorMode")
+                    if mode == "custom" then
+                        local c = LR.Get("barColor")
+                        return c.r or 1, c.g or 1, c.b or 1, 1
+                    elseif mode == "accent" then
+                        local r, g, b = EllesmereUI.GetAccentColor()
+                        return r, g, b, 1
+                    end
+                    -- Quality: the Item Quality Color swatch's sample (Epic).
+                    return QualitySample()
+                end,
+                setStart = function(r, g, b)
+                    local p = LR.Cfg()
+                    if not p then return end
+                    p.barColor = { r = r, g = g, b = b }
+                    p.barColorMode = "custom"
+                    Apply()
+                end,
+                startNote = function()
+                    if LR.Get("barColorMode") ~= "custom" then
+                        return "The bar's color. Picking a color switches it to Custom Color."
+                    end
+                end,
+                startModes = {
+                    BarMode("accent", "Accent", "Follows the accent color", function()
+                        local r, g, b = EllesmereUI.GetAccentColor()
+                        return r, g, b, 1
+                    end),
+                    BarMode("quality", "Quality", "Follows each roll's item quality", QualitySample),
+                },
+                startCustom = function()
+                    local c = LR.Get("barColor")
+                    return c.r or 1, c.g or 1, c.b or 1, 1
+                end,
+                endModes = (EllesmereUI.GradientEndModes(LR.Cfg, "barGradientEndMode", Apply, { "accent" })),
+                snapshot = function()
+                    local p = LR.Cfg()
+                    return p and EllesmereUI.KeySnapshot(p, Apply, "barGradientEnabled", "barGradientDir",
+                        "barGradientColor", "barColor", "barColorMode", "barGradientEndMode")
+                end,
+            }) }
     end
 
     -- A three-dot popup row bound to a setting key, like Bind.
@@ -182,7 +308,7 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
         row.set = function(v)
             local p = LR.Cfg()
             if not p then return end
-            p[key] = v
+            Look.Write(p, key, v)
             local fn = apply or LR.ApplyStyle
             fn()
         end
@@ -235,8 +361,7 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
                   })
               end
           end },
-        Bind({ type = "dropdown", text = "Grow Direction", values = GROW, order = GROW_ORDER,
-               tooltip = "Which way new rolls stack from the frame's position." }, "grow", LR.ApplyStyle)
+        Bind({ type = "dropdown", text = "Grow Direction", values = GROW, order = GROW_ORDER }, "grow", LR.ApplyStyle)
     );  y = y - h
     AddPreviewEye(enableRow._leftRegion, LR, off)
 
@@ -250,15 +375,14 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
     local row
     row, h = W:DualRow(parent, y,
         Bind({ type = "slider", text = "Width", min = 200, max = 800, step = 10 }, "width", Resized),
-        Bind({ type = "slider", text = "Icon Size", min = 24, max = 64, step = 1,
-               tooltip = "Size of each item icon. Each row is as tall as its icon. The swatches color the icon border." },
+        Bind({ type = "slider", text = "Icon Size", min = 24, max = 64, step = 1 },
             "iconSize", Resized)
     );  y = y - h
     EllesmereUI.BuildInlineCog(row._rightRegion, CogOpts("Icon Settings", {
-        CogRow({ type = "toggle", label = "Zoom Icons", tooltip = "Crops the edges of item icons." }, "iconZoom"),
-        CogRow({ type = "toggle", label = "Show Icon Border", tooltip = "Draws a border around each item icon." },
+        CogRow({ type = "toggle", label = "Zoom Icons" }, "iconZoom"),
+        CogRow({ type = "toggle", label = "Show Icon Border" },
             "iconBorder", Restyle),
-        CogRow({ type = "toggle", label = "Show Item Level", tooltip = "Shows the item level on the icon of gear." },
+        CogRow({ type = "toggle", label = "Show Item Level" },
             "showIlvl"),
     }))
     Swatches(row._rightRegion, "iconBorderColorMode", "iconBorderColor",
@@ -281,22 +405,32 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
     local function noTimer()
         return off() or LR.Get("timerPos") == "none"
     end
-    local _, textureValues, textureOrder = EllesmereUI.BuildBarTextureTables(true)
+    -- The runtime's own list (its SharedMedia textures included), never a copy.
+    local _, textureValues, textureOrder = LR.BarTextureTables()
     row, h = W:DualRow(parent, y,
-        Bind({ type = "dropdown", text = "Bar Texture", values = textureValues, order = textureOrder,
-               tooltip = "The timer bar's texture. The swatches color it." }, "barTexture", LR.ApplyStyle),
-        Bind({ type = "dropdown", text = "Timer Position", values = TIMER_POS, order = TIMER_POS_ORDER,
-               tooltip = "Where the time left to roll shows on each row. The swatches color it." },
+        Bind({ type = "dropdown", text = "Bar Texture", values = textureValues, order = textureOrder }, "barTexture", LR.ApplyStyle),
+        Bind({ type = "dropdown", text = "Timer Position", values = TIMER_POS, order = TIMER_POS_ORDER },
             "timerPos", Restyle)
     );  y = y - h
+    -- Corner Radius (barCornerRadius, unset = square; 0 clears the key).
+    local radiusRow = EllesmereUI.AuraRadiusRow(
+        function() return LR.Get("barCornerRadius") or 0 end,
+        function(v)
+            local p = LR.Cfg()
+            if not p then return end
+            Look.Radius(p, v)
+            LR.ApplyStyle()
+        end,
+        function() return not Look.BarRounds(LR) end)
+    radiusRow.disabledTooltip = "This option requires the Solid, Glow or Shadow border style."
     EllesmereUI.BuildInlineCog(row._leftRegion, CogOpts("Bar Settings", {
-        CogRow({ type = "slider", label = "Bar Height", min = 2, max = 40, step = 1,
-                 tooltip = "Height of the timer bar. It stays short enough to leave room for the roll buttons above it." },
+        CogRow({ type = "slider", label = "Bar Height", min = 2, max = 40, step = 1 },
             "barHeight"),
-        CogRow({ type = "toggle", label = "Show Bar Border", tooltip = "Draws a border around each timer bar." },
-            "barBorder"),
+        CogRow({ type = "toggle", label = "Show Bar Border" },
+            "barBorder", Restyle),
+        radiusRow,
     }))
-    Swatches(row._leftRegion, "barColorMode", "barColor")
+    Swatches(row._leftRegion, "barColorMode", "barColor", nil, nil, BarGradient())
     EllesmereUI.BuildInlineCog(row._rightRegion, CogOpts("Timer Settings", {
         CogRow({ type = "dropdown", label = "Timer Format", values = TIMER_FORMAT, order = TIMER_FORMAT_ORDER },
             "timerFormat"),
@@ -304,10 +438,32 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
     }, noTimer, "Timer Position"))
     Swatches(row._rightRegion, "timerColorMode", "timerColor", noTimer, "Timer Position")
 
+    -- The timer bar's border: its style and size, the swatches its color
+    -- (barBorderStyle / barBorderSize / barBorderSizePx / barBorderColorMode /
+    -- barBorderColor). All unset, the bar keeps its 1px black edge.
+    local function noBarBorder() return off() or not LR.Get("barBorder") end
+    local borderValues, borderOrder = EllesmereUI.GetBorderTextureDropdown()
     row, h = W:DualRow(parent, y,
-        Bind({ type = "toggle", text = "Show BoP", tooltip = "Labels items that bind on pickup. The swatches color the label." },
+        { type = "dropdown", text = "Border Style", values = borderValues, order = borderOrder,
+          disabled = noBarBorder, disabledTooltip = "Show Bar Border",
+          getValue = function() return LR.Get("barBorderStyle") or "solid" end,
+          setValue = function(v)
+              local p = LR.Cfg()
+              if not p then return end
+              Look.BorderStyle(p, v)
+              Restyle()
+          end },
+        EllesmereUI.BorderPxSliderCfg(Look.BorderSizeSpec(LR, { text = "Border Size",
+          disabled = noBarBorder, disabledTooltip = "Show Bar Border",
+          apply = LR.ApplyStyle }))
+    );  y = y - h
+    Swatches(row._rightRegion, "barBorderColorMode", "barBorderColor", noBarBorder, "Show Bar Border",
+        nil, { r = 0, g = 0, b = 0 })
+
+    row, h = W:DualRow(parent, y,
+        Bind({ type = "toggle", text = "Show BoP" },
             "showBop", Restyle),
-        Bind({ type = "toggle", text = "Show BoE", tooltip = "Labels items that bind on equip. The swatches color the label." },
+        Bind({ type = "toggle", text = "Show BoE" },
             "showBoe", Restyle)
     );  y = y - h
     Swatches(row._leftRegion, "bopColorMode", "bopColor",
@@ -327,38 +483,55 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
         LR.Apply()
         EllesmereUI:RefreshPage()
     end
+    -- Hide Row "On Any Pick" takes every row away before its roll ends: no
+    -- winner to show, no result to wait out.
+    local function leavesOnPick()
+        return LR.Get("hideRow") == "pick"
+    end
+    local PICK_TIP = "This option is unavailable while Hide Row is set to On Any Pick."
+    local function LockOnPick(cfg, requirement)
+        cfg.disabled = function() return off() or leavesOnPick() or (requirement and requirement.locked()) end
+        cfg.disabledTooltip = function()
+            if off() then return "Loot Roll Frame" end
+            if leavesOnPick() then return PICK_TIP end
+            return requirement and requirement.name
+        end
+        return cfg
+    end
+
     row, h = W:DualRow(parent, y,
-        Bind({ type = "toggle", text = "Show Winner",
-               tooltip = "When a roll ends, shows who won it and their roll on its bar." }, "showWinner", Reapply),
+        LockOnPick(Bind({ type = "toggle", text = "Show Winner" }, "showWinner", Reapply)),
         Bind({ type = "toggle", text = "Show Roll List",
                tooltip = TIP_ROLL_LIST },
                "showRollList", Reapply)
     );  y = y - h
+    local winnerLock = LockOnPick({}, { name = "Show Winner",
+        locked = function() return not LR.Get("showWinner") end })
     EllesmereUI.BuildInlineCog(row._leftRegion, CogOpts("Winner Settings", {
-        CogRow({ type = "dropdown", label = "Position", values = WINNER_POS, order = WINNER_POS_ORDER,
-                 tooltip = "Where the winner shows on the bar." }, "winnerPos"),
-        CogRow({ type = "slider", label = "Size", min = 8, max = 24, step = 1,
-                 tooltip = "Size of the winner's text and the icon of their pick." }, "winnerSize"),
-    }, function() return off() or not LR.Get("showWinner") end, "Show Winner"))
+        CogRow({ type = "dropdown", label = "Position", values = WINNER_POS, order = WINNER_POS_ORDER }, "winnerPos"),
+        CogRow({ type = "slider", label = "Size", min = 8, max = 24, step = 1 }, "winnerSize"),
+    }, winnerLock.disabled, winnerLock.disabledTooltip))
     EllesmereUI.BuildInlineCog(row._rightRegion, CogOpts("Roll List Settings", {
-        CogRow({ type = "slider", label = "Size", min = 8, max = 24, step = 1,
-                 tooltip = "Size of the names and rolls in the roll list. Its icons size with it." }, "rollListSize"),
-        CogRow({ type = "dropdown", label = "Growth", values = TIP_GROW, order = TIP_GROW_ORDER,
-                 tooltip = "Which way the roll list opens from the cursor. It follows the cursor and stays on screen." },
+        CogRow({ type = "slider", label = "Size", min = 8, max = 24, step = 1 }, "rollListSize"),
+        CogRow({ type = "dropdown", label = "Growth", values = TIP_GROW, order = TIP_GROW_ORDER },
             "tipGrow"),
     }, function() return off() or not LR.Get("showRollList") end, "Show Roll List"))
 
-    local function noResults()
-        return off() or not (LR.Get("showWinner") or LR.Get("showRollList"))
-    end
-    local delay = Bind({ type = "slider", text = "Result Delay", min = 1, max = 30, step = 1,
-        tooltip = "Seconds a finished roll stays to show its result. Hovering it keeps it up." }, "resultDelay")
-    delay.disabled, delay.disabledTooltip = noResults, "Show Winner or Show Roll List"
+    local delay = LockOnPick(Bind({ type = "slider", text = "Result Delay", min = 1, max = 30, step = 1,
+        tooltip = "Hovering a finished roll keeps it up." }, "resultDelay"))
     _, h = W:DualRow(parent, y,
-        Bind({ type = "toggle", text = "Show Roll Counts",
-               tooltip = "Shows on each roll button how many players have picked it so far." },
-            "showCounts", Reapply),
+        Bind({ type = "dropdown", text = "Hide Row", values = HIDE_ROW, order = HIDE_ROW_ORDER,
+               tooltip = "When to hide a roll after you pick.\n\nAfter the Roll Ends: Hidden once everyone has picked and the Result Delay has passed.\nOn Any Pick: Hidden as soon as you pick.\nOn Pass: Hidden as soon as you pass. Need and Greed are hidden after the roll ends." },
+            "hideRow", Reapply),
         delay
+    );  y = y - h
+
+    _, h = W:DualRow(parent, y,
+        Bind({ type = "toggle", text = "Show Roll Counts" },
+            "showCounts", Reapply),
+        Bind({ type = "toggle", text = "Hide Unavailable Roll Options",
+               tooltip = "Hides the roll buttons an item does not allow, instead of graying them out." },
+            "onlyAvailable", LR.ApplyStyle)
     );  y = y - h
 
     return math.abs(y)

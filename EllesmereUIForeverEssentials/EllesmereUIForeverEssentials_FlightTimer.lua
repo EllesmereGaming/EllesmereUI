@@ -69,6 +69,7 @@ local BAR_TEXTURES, BAR_TEXTURE_NAMES, BAR_TEXTURE_ORDER = EllesmereUI.BuildBarT
 
 local routes = EllesmereUI._FlightTimerRoutes
 local bar, events, ticker, hooked
+module.FT_Bar = function() return bar end -- read only: Click to Edit Anything's time and exit elements
 local pending   -- destination picked on the flight map, waiting for takeoff
 local flight    -- the flight in progress
 

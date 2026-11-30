@@ -13,12 +13,18 @@ local math_floor = math.floor
 local issecretvalue = issecretvalue
 local PP = EllesmereUI.PP
 local MakeBorder = EllesmereUI.MakeBorder
+-- The writer of a secret-value pip overlay's color (a status bar fill) for
+-- EllesmereUI.Gradient.
+local function SecretPipSetVC(tex, r, g, b, a) tex:GetParent():SetStatusBarColor(r, g, b, a) end
 
 local I = ns._internals
 local frames = I.frames
 local ClassPowerEntry, DruidNeedsCatForm, InCatForm = I.ClassPowerEntry, I.DruidNeedsCatForm, I.InCatForm
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
 
 -- Fixed child-born shells for the class-power event driver and castbar watcher. The
 -- class-power bar is parked and rebuilt on spec switches through the profile system,
@@ -75,6 +81,8 @@ local function DestroyCustomClassPower()
     ns._cpDriverTick.Stop()
     ns._cpWatchFn = nil
     ns._cpWatchTick.Stop()
+    -- Relaxed Animations: no parked pip is left rising in.
+    if M then for i = 1, #cpPipPool do M.Settle(cpPipPool[i]) end end
     local container = frames._customClassPower
     if container then
         container:Hide()
@@ -246,6 +254,34 @@ local function CreateCustomClassPower(playerFrame, style)
         end
     end
 
+    -- Class Resource Gradient (player classPowerGradientEnabled; unset = off),
+    -- from the pip color to classPowerGradientColor: Horizontal runs across the
+    -- row, each pip painted flat in its share (EllesmereUI.Gradient.Ramp);
+    -- Vertical runs up every pip. Painted at build and when the pip count
+    -- changes (RampPips below), never per update. The engine-slot warrior
+    -- charge overlay keeps the pip color.
+    local cpS = db.profile.player
+    local gradOn = cpS.classPowerGradientEnabled == true
+    local gradVert = gradOn and cpS.classPowerGradientDir == "VERTICAL"
+    local ger, geg, geb
+    if gradOn then
+        local gc = cpS.classPowerGradientColor
+        ger, geg, geb = (gc and gc.r) or 0.20, (gc and gc.g) or 0.20, (gc and gc.b) or 0.80
+        -- End mode (classPowerGradientEndMode; unset = the picked end color):
+        -- the player's own colors, read at build like the pip color.
+        local endMode = cpS.classPowerGradientEndMode
+        if endMode then
+            ger, geg, geb = EllesmereUI.GradientEndColor(endMode, playerClass, nil, ger, geg, geb)
+        end
+    end
+
+    -- Corner Radius (player classPowerCornerRadius, 0..16; unset = square):
+    -- each pip rounds on its own frame (it has no border of its own: the whole
+    -- pip is the shape), through the shared kit (EllesmereUI_RoundedCorners.lua),
+    -- its fill, empty color and secret-value overlay masked. The circle art is
+    -- round already. A pooled pip drops a previous build's radius in MakePip.
+    local cpRadius = (not isCircle) and tonumber(cpS.classPowerCornerRadius) or 0
+
     -- The pip at this index from the pool (built on first use), configured for
     -- this build as a new one starts: shown, fill shown, no secret overlay up.
     local function MakePip(parent, index)
@@ -289,6 +325,15 @@ local function CreateCustomClassPower(playerFrame, style)
         if sb then
             sb:SetFrameLevel(pip:GetFrameLevel() + 1)
             sb:Hide()
+            -- Its color is written again by the next secret-value update.
+            EllesmereUI.Gradient.Forget(sb:GetStatusBarTexture())
+        end
+        if cpRadius > 0 then
+            EllesmereUI.RoundCorners(pip, cpRadius)
+            pip._cpRound = true
+        elseif pip._cpRound then
+            pip._cpRound = nil
+            EllesmereUI.RoundCorners(pip, 0)
         end
         pip:Show()
         return pip
@@ -300,6 +345,47 @@ local function CreateCustomClassPower(playerFrame, style)
     -- table), so #pips is a high-water mark that stops matching a shrunk-then-
     -- regrown max and silently skips the rebuild below.
     local shownPipCount = 0
+
+    -- The Gradient on pips 1..n (gradOn only), over the flat color MakePip
+    -- gave them. Each pip keeps its share's color (_gr/_gg/_gb) for its
+    -- secret-value overlay.
+    local function RampPips(n)
+        local G = EllesmereUI.Gradient
+        for i = 1, n do
+            local pip = pips[i]
+            if pip then
+                local fill = pip._fill
+                local r, g, b = cr, cg, cb
+                if gradVert then
+                    if isCircle then
+                        G.Repaint(fill, "VERTICAL", cr, cg, cb, 1, ger, geg, geb, 1)
+                    else
+                        G.Solid(fill, "VERTICAL", cr, cg, cb, 1, ger, geg, geb, 1)
+                    end
+                else
+                    r, g, b = G.Ramp(n > 1 and (i - 1) / (n - 1) or 0, cr, cg, cb, 1, ger, geg, geb, 1)
+                    if isCircle then
+                        fill:SetVertexColor(r, g, b, 1)
+                    else
+                        fill:SetColorTexture(r, g, b, 1)
+                        fill:SetVertexColor(1, 1, 1, 1)
+                    end
+                end
+                pip._gr, pip._gg, pip._gb = r, g, b
+            end
+        end
+    end
+    -- A pip's secret-value overlay in its Gradient color (gradOn only): its
+    -- share's color, or Vertical up the overlay (memoized: an update with
+    -- nothing changed writes nothing).
+    local function SecretPipColor(pip)
+        local sb = pip._secretBar
+        if gradVert then
+            EllesmereUI.Gradient.Paint(sb:GetStatusBarTexture(), "VERTICAL", cr, cg, cb, 1, ger, geg, geb, 1, SecretPipSetVC)
+        else
+            sb:SetStatusBarColor(pip._gr or cr, pip._gg or cg, pip._gb or cb, 1)
+        end
+    end
     local staggerBar  -- set only in bar mode
     if isBarMode then
         -- Single StatusBar filling the container; color updates per-tier.
@@ -330,6 +416,7 @@ local function CreateCustomClassPower(playerFrame, style)
         for i = 1, maxPower do
             pips[i] = MakePip(container, i)
         end
+        if gradOn then RampPips(maxPower) end
         -- Pooled pips past this build's count stay hidden until a regrown max takes them.
         for i = maxPower + 1, #cpPipPool do cpPipPool[i]:Hide() end
         shownPipCount = maxPower
@@ -462,6 +549,8 @@ local function CreateCustomClassPower(playerFrame, style)
                 pips[i]:Show()
             end
             shownPipCount = max
+            -- A Horizontal gradient spreads over the new count.
+            if gradOn then RampPips(max) end
             -- Only "above" stretches the row across the health bar (see
             -- PositionClassPowerBar); every other position keeps the natural pip
             -- width laid out just above.
@@ -486,10 +575,16 @@ local function CreateCustomClassPower(playerFrame, style)
                         sb:SetStatusBarColor(cr, cg, cb, 1)
                         sb:SetFrameLevel(pips[i]:GetFrameLevel() + 1)
                         pips[i]._secretBar = sb
+                        -- A rounded pip takes its new overlay into its body.
+                        if pips[i]._cpRound then EllesmereUI.RoundCorners(pips[i], cpRadius) end
                     end
                     pips[i]._secretBar:SetMinMaxValues(i - 1, i)
                     pips[i]._secretBar:SetValue(cur)
-                    pips[i]._secretBar:SetStatusBarColor(cr, cg, cb, 1)
+                    if gradOn then
+                        SecretPipColor(pips[i])
+                    else
+                        pips[i]._secretBar:SetStatusBarColor(cr, cg, cb, 1)
+                    end
                     pips[i]._secretBar:Show()
                     -- Hide normal fill; StatusBar replaces it
                     if pips[i]._fill then pips[i]._fill:Hide() end
@@ -502,6 +597,10 @@ local function CreateCustomClassPower(playerFrame, style)
                     if pips[i]._secretBar then pips[i]._secretBar:Hide() end
                     if pips[i]._fill then
                         if i <= cur then
+                            -- Relaxed Animations: a pip filling now fades in (a
+                            -- build shows every fill first, so it never does; nor
+                            -- a pip a secret bar may have drawn filled).
+                            if M and not pips[i]._fill:IsShown() and not pips[i]._secretBar then M.Arrive(pips[i], "element") end
                             pips[i]._fill:Show()
                         else
                             pips[i]._fill:Hide()

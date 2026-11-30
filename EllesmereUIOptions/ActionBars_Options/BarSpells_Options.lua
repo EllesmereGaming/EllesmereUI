@@ -72,7 +72,7 @@ local function BuildBarSpells(parent, y)
           disabled = InCombatLockdown,
           disabledTooltip = "Unavailable in combat", rawTooltip = true },
         { type = "toggle", text = "Auto Populate", noCapture = true,
-          tooltip = "When you learn a spell, it is placed on its button on the bars you populated.",
+          tooltip = "Places newly learned spells on the bars you populated.",
           getValue = AutoGet, setValue = AutoSet,
           disabled = AutoOff,
           disabledTooltip = "This option needs a Populate first", rawTooltip = true });  y = y - h

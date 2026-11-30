@@ -300,6 +300,13 @@ do
         if hooked[btn] then return end
         hooked[btn] = true
         btn:HookScript("OnEnter", function(self)
+            -- Click to Edit Anything on: the button's tooltip goes away again.
+            if EllesmereUI._clickToEditActive then
+                local gt, lt = _G.GameTooltip, _G.LibDBIconTooltip
+                if gt and gt:IsShown() and gt:GetOwner() == self then gt:Hide() end
+                if lt and lt:IsShown() and lt:GetOwner() == self then lt:Hide() end
+                return
+            end
             repoint(_G.GameTooltip, self)
             repoint(_G.LibDBIconTooltip, self)
         end)

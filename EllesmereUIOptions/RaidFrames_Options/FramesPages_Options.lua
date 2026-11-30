@@ -344,23 +344,71 @@ local function BuildSortByControl(rgn, opts)
 end
 
 ---------------------------------------------------------------------------
+--  Frame border picks: what a Border Style or Border Color pick writes. The
+--  FRAME DISPLAY rows and the Appearance look controls
+--  (EUI_Appearance_Adapters_Frames.lua) both call these, so a pick made on
+--  either writes the same keys. Nothing here repaints.
+---------------------------------------------------------------------------
+-- Border Style through the tab's writer write(key, v) (the Party tab's goes
+-- to party_<key> on a custom section) and getPx() (the exact size the tab
+-- reads): the style, its offsets and shifts cleared, the style's color, its
+-- Show Behind, its default size and a set exact size cleared. Alpha stays.
+function ns.RFO_PickBorderStyle(write, getPx, v)
+    write("borderTexture", v)
+    write("borderTextureOffset", nil)
+    write("borderTextureOffsetY", nil)
+    write("borderTextureShiftX", nil)
+    write("borderTextureShiftY", nil)
+    local col, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
+    write("borderColor", col)
+    write("borderBehind", behind)
+    local defSz = EllesmereUI.GetBorderDefaultSize("unitframes", v)
+    if defSz then write("borderSize", defSz) end
+    if getPx() then write("borderSizePx", false) end
+end
+
+-- The Raid tab's Border Color picks (profile p), as its Border Size swatches
+-- pick them: Gradient | Custom | Class Colored, another swatch's click turning
+-- a drawn gradient off, a gradient pick writing its Start as the Start stop
+-- does. v = { mode = "custom", r, g, b, a } | { mode = "class" } |
+-- { mode = "gradient", r, g, b, a (Start), dir, er, eg, eb (End), endMode }.
+function ns.RFO_PickBorderColor(p, v)
+    if v.mode == "gradient" then
+        p.borderColor = { r = v.r, g = v.g, b = v.b }
+        if p.borderClassColored then p.borderClassColored = false end
+        p.borderGradientEnabled = true
+        p.borderGradientDir = (v.dir == "VERTICAL") and "VERTICAL" or "HORIZONTAL"
+        p.borderGradientColor = { r = v.er, g = v.eg, b = v.eb }
+        p.borderGradientEndMode = v.endMode
+        return
+    end
+    if p.borderGradientEnabled and ns.RF_BorderGradientPainter(p) then p.borderGradientEnabled = false end
+    if v.mode == "class" then
+        if not p.borderClassColored then p.borderClassColored = true end
+    else
+        if p.borderClassColored then p.borderClassColored = false end
+        p.borderColor = { r = v.r, g = v.g, b = v.b }
+        p.borderAlpha = v.a or 1
+    end
+end
+
+---------------------------------------------------------------------------
 --  Page Builder
 ---------------------------------------------------------------------------
-local BORDER_GRADIENT_STYLE_TIP = "Gradients are available for Solid, Glow, Shadow, Blizzard, Lightspark Border, Pixels and Pixels Textured."
+local BORDER_GRADIENT_STYLE_TIP = EllesmereUI.BORDER_GRADIENT_STYLES_TIP
 
--- The Border Size slot's inline swatches (Custom | Class Colored): the two pick
--- the mode, a click on the dimmed one switches to it. rgn = the slot.
+-- The Border Size slot's inline swatches (Gradient | Custom | Class Colored): the
+-- gradient swatch opens the gradient picker (EllesmereUI_Widgets_Gradient.lua); the
+-- other two pick the mode, a click on the dimmed one switches to it. rgn = the slot.
 local function BorderColorSwatches(rgn)
     local env = ns._RFO_OptEnv
     local SGet, SVal, SWrite = env.SGet, env.SVal, env.SWrite
-    local function GradientEnabled(profile)
-        return profile.borderGradientEnabled and ns.RF_BorderGradientPainter(profile)
-    end
-    local function WriteGradientColor(r, g, b)
-        local color = { r=r, g=g, b=b }
-        SWrite("borderGradientColor", color)
-        env.ReloadAndUpdate()
-        return color
+    -- The gradient is the Raid tab's (the Party tab shows it, greyed), and its writes
+    -- are for the profile this page was built for (a picker can outlive the page).
+    local profile = env.db.profile
+    local function GradientLive()
+        return env.db.profile == profile and not env.optState._partyCtx
+            and ns.RF_BorderGradientPainter(profile) ~= nil
     end
     local function IsClassColored()
         return SVal("borderClassColored", false)
@@ -372,33 +420,108 @@ local function BorderColorSwatches(rgn)
         EllesmereUI._NotifySettingWrite(rgn, snap)
         EllesmereUI:RefreshPage()
     end
+    local function ClassRGB()
+        local c = EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+        if c then return c.r, c.g, c.b end
+        return 1, 1, 1
+    end
+    -- Compact Mode's shared outlines draw neither stop in a class color (Class
+    -- Colored greys there): the picker's stops show the colors drawn, the Class
+    -- chips show the saved mode and say why it does not draw, and the Start's
+    -- Class chip is locked there as the row's Class Colored swatch is.
+    local function Compact() return ns.RF_CompactOnTab(false) end
+    -- English source text: the picker translates a chip's line itself (a built
+    -- DisabledTooltip sentence is already translated and no catalog key).
+    local function ClassFollows()
+        if Compact() then return "Not drawn while Compact Mode is on" end
+        return "Follows each unit's class color"
+    end
+    local function CustomRGB()
+        local r, g, b = ns.RF_BaseBorderColor(nil, SGet("borderColor"), 1)
+        return r, g, b, 1
+    end
+    local function ApplyBorder()
+        if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
+        env.ReloadAndUpdate()
+    end
+    -- The End stop's chips: borderGradientEndMode (unset = the picked end color),
+    -- written for the Raid tab and the profile this page was built for.
+    local endModes = EllesmereUI.GradientEndModes(function() return env.db.profile end,
+        "borderGradientEndMode", ApplyBorder, { "class" },
+        function() if GradientLive() then return profile end end, { class = ClassFollows })
+    for i = 1, #endModes do
+        local e = endModes[i]
+        local own = e.color
+        e.color = function()
+            if Compact() then return nil end
+            return own()
+        end
+    end
     return {
-        { tooltip = "Gradient End Color",
-          disabled = function() return not GradientEnabled(env.db.profile) end,
+        { tooltip = "Gradient",
+          disabled = function()
+              return (env.optState._partyCtx and true or false) or not ns.RF_BorderGradientPainter(env.db.profile)
+          end,
           disabledTooltip = function()
-              return ns.RF_BorderGradientPainter(env.db.profile) and "Enable Gradient" or BORDER_GRADIENT_STYLE_TIP
+              if env.optState._partyCtx then return "Configure gradients on the Raid Frames tab." end
+              return BORDER_GRADIENT_STYLE_TIP
           end,
           rawTooltip = true,
           getValue = function() return ns.RF_BorderGradientRGB(env.db.profile) end,
           setValue = function(r, g, b)
-              if not env.optState._partyCtx and GradientEnabled(env.db.profile) then WriteGradientColor(r, g, b) end
+              if not GradientLive() then return end
+              SWrite("borderGradientColor", { r=r, g=g, b=b })
+              env.ReloadAndUpdate()
           end,
-          bindPicker = function()
-              local profile = env.db.profile
-              local oldColor = profile.borderGradientColor
-              local lastColor
-              return function(r, g, b)
-                  if env.db.profile ~= profile or env.optState._partyCtx
-                      or not GradientEnabled(profile) then return false end
-                  lastColor = WriteGradientColor(r, g, b)
-              end, function()
-                  if profile.borderGradientColor ~= lastColor then return false end
-                  profile.borderGradientColor = oldColor
-                  if env.db.profile ~= profile then return false end
-                  if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
-                  env.ReloadAndUpdate()
-              end
-          end },
+          gradientPicker = {
+              enabled = function() return env.db.profile.borderGradientEnabled and true or false end,
+              setEnabled = function(v)
+                  if GradientLive() then env.SSet("borderGradientEnabled", v and true or false) end
+              end,
+              dir = function()
+                  return env.db.profile.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
+              end,
+              setDir = function(v)
+                  if GradientLive() then env.SSet("borderGradientDir", v) end
+              end,
+              -- As drawn: Compact Mode's outline is the custom color whatever the mode.
+              start = function()
+                  if IsClassColored() and not Compact() then return ClassRGB() end
+                  local r, g, b = ns.RF_BaseBorderColor(nil, SGet("borderColor"), 1)
+                  return r, g, b
+              end,
+              startModes = {
+                  { id = "class", label = "Class",
+                    on = function() return IsClassColored() and true or false end,
+                    set = function()
+                        if GradientLive() and not Compact() then env.SSet("borderClassColored", true) end
+                    end,
+                    color = ClassRGB, follows = ClassFollows },
+              },
+              startCustom = CustomRGB,
+              endModes = endModes,
+              setStart = function(r, g, b)
+                  if not GradientLive() then return end
+                  SWrite("borderColor", { r=r, g=g, b=b })
+                  if IsClassColored() then
+                      env.SSet("borderClassColored", false)
+                      EllesmereUI:RefreshPage()
+                  else
+                      env.ReloadAndUpdate()
+                  end
+              end,
+              startNote = function()
+                  if IsClassColored() then return "Class Colored. Picking a color switches the border to Custom Color." end
+              end,
+              snapshot = function()
+                  return EllesmereUI.KeySnapshot(profile, function()
+                      if env.db.profile ~= profile then return end
+                      if ns._BumpAbsorbGen then ns._BumpAbsorbGen() end
+                      env.ReloadAndUpdate()
+                  end, "borderGradientEnabled", "borderGradientDir", "borderGradientColor", "borderGradientEndMode",
+                      "borderColor", "borderClassColored")
+              end,
+          } },
         { tooltip = "Custom Color", hasAlpha = true,
           getValue = function() return ns.RF_BaseBorderColor(nil, SGet("borderColor"), SVal("borderAlpha", 1)) end,
           setValue = function(r, g, b, a)
@@ -435,11 +558,7 @@ local function BorderColorSwatches(rgn)
         { tooltip = "Class Colored", hasAlpha = false,
           disabled = function() return ns.RF_CompactOnTab(false) end,
           disabledTooltip = "Compact Mode", requireState = "disabled",
-          getValue = function()
-              local c = EllesmereUI.GetClassColor(EllesmereUI._playerClass)
-              if c then return c.r, c.g, c.b end
-              return 1, 1, 1
-          end,
+          getValue = ClassRGB,
           setValue = function() end,
           onClick = function()
               if not IsClassColored() then SetColorMode(true) end
@@ -471,7 +590,7 @@ local function BuildMainPage(pageName, parent, yOffset)
     -- (ns._RFGroupCentered), read through the runtime's own self-heal, which
     -- renders them as Right in merged mode. Locked in combat: the layout pass
     -- bails there and would not pick the change up afterwards.
-    local CENTER_TIP = "Keeps the shown groups centered on the raid frame area along the group growth direction, so fewer groups sit in the middle instead of starting at one edge."
+    local CENTER_TIP = "Centers the shown groups instead of starting at one edge."
     local CENTER_OFF_TIP = "This option is not available with the Down and then Right group growth."
     local CENTER_OFF_TIP_RD = "This option is not available with the Right and then Down group growth."
     local function EffectiveGroupGrowth(gg)
@@ -495,7 +614,6 @@ local function BuildMainPage(pageName, parent, yOffset)
 
     -- Groups Before Wrap (base and per-tier): only the grid flows wrap. Locked
     -- in combat like Center Groups.
-    local GRID_TIP = "How many groups fill each row or column before the next one starts."
     local GRID_OFF_TIP = "This option is only available with the Down and then Right or Right and then Down group growth."
     local function GridSizeBlocked(gg)
         if InCombatLockdown() then return true end
@@ -714,16 +832,14 @@ local function BuildMainPage(pageName, parent, yOffset)
                     -- ns._RFResolveTierOverride): lower tiers set the highest
                     -- count they cover, upper tiers the count they engage at.
                     local TIER_BOUNDS = {
-                        [10] = { key = "sizeCap", label = "Covers Up To", def = 10, min = 5,  max = 14,
-                                 tip = "Highest group size that uses this layout." },
-                        [15] = { key = "sizeCap", label = "Covers Up To", def = 15, min = 11, max = 19,
-                                 tip = "Highest group size that uses this layout." },
+                        [10] = { key = "sizeCap", label = "Covers Up To", def = 10, min = 5,  max = 14 },
+                        [15] = { key = "sizeCap", label = "Covers Up To", def = 15, min = 11, max = 19 },
                         [25] = { key = "sizeMin", label = "Switch At", def = 21, min = 21, max = 30,
-                                 tip = "Group size at which this layout takes over from the 20 Man layout." },
+                                 tip = "Group size where this replaces the 20 Man layout." },
                         [30] = { key = "sizeMin", label = "Switch At", def = 26, min = 22, max = 40,
-                                 tip = "Group size at which this layout takes over from the 25 Man layout." },
+                                 tip = "Group size where this replaces the 25 Man layout." },
                         [40] = { key = "sizeMin", label = "Switch At", def = 31, min = 31, max = 40,
-                                 tip = "Group size at which this layout takes over from the 30 Man layout." },
+                                 tip = "Group size where this replaces the 30 Man layout." },
                     }
                     local tb = TIER_BOUNDS[tier]
                     EllesmereUI.BuildInlineCog(rgn, {
@@ -778,7 +894,6 @@ local function BuildMainPage(pageName, parent, yOffset)
                               disabled=function() return CenterBlocked(TierGroupGrowth()) end,
                               disabledTooltip=CenterBlockedTip(TierGroupGrowth), rawTooltip=true },
                             { type="slider", label="Groups Before Wrap", min=1, max=7, step=1,
-                              tooltip=GRID_TIP,
                               get=function()
                                   local ovs = db.profile.raidSizeOverrides
                                   return ns._RFGridSize(ovs and ovs[tier])
@@ -860,7 +975,7 @@ local function BuildMainPage(pageName, parent, yOffset)
         if #availableTiers > 0 then
             autoResizeRow, h = W:DualRow(parent, y,
                 { type="dropdown", text="Add Custom Raid Size",
-                  tooltip="This option allows you to set custom frame sizing and positioning to different raid sizes. Note: This does NOT resize/reposition frames while in combat, if players join/leave mid combat it will resize after combat completes.",
+                  tooltip="Sets custom frame sizing for a raid size. Resizes after combat, not during it.",
                   values=availableValues, order=availableOrder,
                   getValue=function() return "_select" end,
                   setValue=function(v)
@@ -974,23 +1089,12 @@ local function BuildMainPage(pageName, parent, yOffset)
         StockGate({ type="dropdown", text="Border Style", values=bdrTexValues, order=bdrTexOrder,
           getValue=function() return SGet("borderTexture") or "solid" end,
           setValue=function(v)
-              SWrite("borderTexture", v)
-              SWrite("borderTextureOffset", nil)
-              SWrite("borderTextureOffsetY", nil)
-              SWrite("borderTextureShiftX", nil)
-              SWrite("borderTextureShiftY", nil)
-              local _bcol, _bbehind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-              SWrite("borderColor", _bcol)
-              SWrite("borderBehind", _bbehind)
-              local defSz = EllesmereUI.GetBorderDefaultSize("unitframes", v)
-              if defSz then SWrite("borderSize", defSz) end
-              -- A style pick returns the size to its step: clear a set exact size.
-              if SGetPx("borderSizePx", "borderSize") then SWrite("borderSizePx", false) end
+              ns.RFO_PickBorderStyle(SWrite, function() return SGetPx("borderSizePx", "borderSize") end, v)
               -- Rebuild: the offset row below exists only for a textured style.
               ReloadAndUpdate(); EllesmereUI:RefreshPage(true)
           end }),
         -- Exact pixel size: borderSize keeps its step, borderSizePx the pixels.
-        StockGate(EllesmereUI.BorderPxSliderCfg({
+        StockGate(EllesmereUI.BorderPxSliderCfg({ trackWidth=120,
           getStep=function() return SVal("borderSize", 1) end,
           setStep=function(v) SWrite("borderSize", v) end,
           getTex=function() return SGet("borderTexture") or "solid" end,
@@ -1032,54 +1136,17 @@ local function BuildMainPage(pageName, parent, yOffset)
     end
     do
         local rgn = borderStyleRow._rightRegion
-        local profile = db.profile
-        local function GradientUnavailable()
-            return optState._partyCtx or not ns.RF_BorderGradientPainter(profile)
-        end
-        local function SetGradientOption(key, value)
-            if db.profile ~= profile or GradientUnavailable() then return end
-            SSet(key, value)
-            EllesmereUI:RefreshPage()
-        end
-        local roundedRows = EllesmereUI.RoundedCornerRows({
+        -- Corner Radius (EllesmereUI_RoundedCorners.lua): an inline cog beside
+        -- the control, the Border swatches left of it.
+        EllesmereUI.BuildInlineCog(rgn, {
+            title = "Corner Radius", tip = "Corner Radius",
+            disabled = function() return not EllesmereUI.RoundedStyleOK(SGet("borderTexture")) end,
+            disabledTooltip = "This option requires the Solid, Glow or Shadow border style.",
+            rows = EllesmereUI.RoundedCornerRows({
                 { type = "slider", label = "Corner Radius", min = 0, max = EllesmereUI.ROUNDED_MAX_RADIUS, step = 1,
                   get = function() return SVal("cornerRadius", 0) end,
                   set = function(v) SSet("cornerRadius", v) end },
-            }, function() return SGet("cornerMask") end, function(v) SSet("cornerMask", v) end)
-        local function NotRounded() return not EllesmereUI.RoundedStyleOK(SGet("borderTexture")) end
-        for _, row in ipairs(roundedRows) do
-            local disabled, tip = row.disabled, row.disabledTooltip
-            row.disabled = function() return NotRounded() or (disabled and disabled()) end
-            row.disabledTooltip = function()
-                if NotRounded() then return "This option requires the Solid, Glow or Shadow border style." end
-                return tip
-            end
-        end
-        local function GradientTip()
-            if optState._partyCtx then return "Configure gradients on the Raid Frames tab." end
-            return BORDER_GRADIENT_STYLE_TIP
-        end
-        local gradientRows = {
-            { type = "toggle", label = "Enable Gradient",
-              tooltip = "Blends from your Custom or Class color to the Gradient End Color.",
-              disabled = GradientUnavailable, disabledTooltip = GradientTip, rawTooltip = true,
-              get = function() return profile.borderGradientEnabled end,
-              set = function(v) SetGradientOption("borderGradientEnabled", v) end },
-            { type = "dropdown", label = "Gradient Direction",
-              values = { HORIZONTAL = "Horizontal", VERTICAL = "Vertical" },
-              order = { "HORIZONTAL", "VERTICAL" },
-              disabled = GradientUnavailable, disabledTooltip = GradientTip, rawTooltip = true,
-              get = function()
-                  return profile.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
-              end,
-              set = function(v) SetGradientOption("borderGradientDir", v) end },
-        }
-        for _, row in ipairs(gradientRows) do roundedRows[#roundedRows + 1] = row end
-        EllesmereUI.BuildInlineCog(rgn, {
-            title = "Border Settings", tip = "Border Settings",
-            disabled = function() return EllesmereUI.BlizzStyle.Get("raidframes") end,
-            disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("raidframes") end,
-            rows = roundedRows,
+            }, function() return SGet("cornerMask") end, function(v) SSet("cornerMask", v) end),
         })
         EllesmereUI.BuildInlineSwatches(rgn, BorderColorSwatches(rgn))
     end
@@ -1219,7 +1286,7 @@ local function BuildMainPage(pageName, parent, yOffset)
                 end,
                 function(r, g, b, a)
                     SWrite("hoverBorderColor", { r=r, g=g, b=b }); SWrite("hoverBorderAlpha", a); ReloadAndUpdate()
-                end, true, 20)
+                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
             hoverSwatch:SetPoint("RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
             local hoverAnchor = rightRgn._lastInline or rightRgn._control  -- memo: what Hover hangs from
             rightRgn._lastInline = hoverSwatch
@@ -1234,7 +1301,7 @@ local function BuildMainPage(pageName, parent, yOffset)
                 end,
                 function(r, g, b, a)
                     SWrite("targetBorderColor", { r=r, g=g, b=b }); SWrite("targetBorderAlpha", a); ReloadAndUpdate()
-                end, true, 20)
+                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
             targetSwatch:SetPoint("RIGHT", rightRgn._lastInline, "LEFT", -8, 0)
             rightRgn._lastInline = targetSwatch
             targetSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(targetSwatch, "Target") end)
@@ -1341,7 +1408,7 @@ local function BuildMainPage(pageName, parent, yOffset)
           disabled=function() return CenterBlocked(SVal("groupGrowth", "RIGHT")) end,
           disabledTooltip=CenterBlockedTip(function() return SVal("groupGrowth", "RIGHT") end),
           rawTooltip=true },
-        { type="slider", label="Groups Before Wrap", min=1, max=7, step=1, tooltip=GRID_TIP,
+        { type="slider", label="Groups Before Wrap", min=1, max=7, step=1,
           get=function() return ns._RFGridSize(nil, db.profile) end,
           set=function(v)
               if InCombatLockdown() then return end
@@ -1412,7 +1479,7 @@ local function BuildMainPage(pageName, parent, yOffset)
             title = "Class Sorting",
             rows = {
                 { type = "toggle", label = "Prioritize Class",
-                  tooltip = "This will not override sorting by role",
+                  tooltip = "Does not override sorting by role.",
                   get = function() return db.profile.prioritizeClass end,
                   set = function(v) db.profile.prioritizeClass = v; ReloadAndUpdate() end,
                   disabled = FsOwns,
@@ -1526,19 +1593,18 @@ local function BuildMainPage(pageName, parent, yOffset)
         local cogShow
         local cogRows = {
                 { type="toggle", label="Hide Empty Groups",
-                  tooltip="Collapse subgroups that have no members so the remaining groups close ranks. For example, if only groups 1, 2, 3 and 6 have players, they show with no gaps instead of leaving empty space where groups 4 and 5 would be. Real raid frames only.",
+                  tooltip="Closes the gaps left by empty groups. Real raid frames only.",
                   get=function() return SVal("hideEmptyGroups", true) end,
                   set=function(v) SSet("hideEmptyGroups", v) end },
                 { type="toggle", label="Hide Groups 5-8 in Mythic Raid",
-                  tooltip="Mythic raids allow only 20 players (groups 1-4), so hide groups 5-8 while inside one. Groups 1-4 still follow Show Groups, and Show Groups applies as normal everywhere else.",
+                  tooltip="Hides groups 5-8 inside Mythic raids. Groups 1-4 still follow Show Groups.",
                   get=function() return SVal("mythicRaidHideGroups", false) end,
                   set=function(v) SSet("mythicRaidHideGroups", v) end },
                 { type="toggle", label="Exclude Hidden from Size",
-                  tooltip="When using custom raid sizes, don't count members in hidden groups toward the raid-size breakpoint. For example, if you hide groups 7 and 8, a full 40-man raid is sized as if it were 24-man instead of jumping to the 30-man frame size. Has no effect unless you have custom raid sizes set up.",
+                  tooltip="Members in hidden groups do not count toward custom raid sizes.",
                   get=function() return SVal("excludeHiddenGroupsFromSize", true) end,
                   set=function(v) SSet("excludeHiddenGroupsFromSize", v) end },
                 { type="toggle", label=EllesmereUI.L("Custom Group Order"),
-                  tooltip=EllesmereUI.L("Display separated raid groups in your chosen order."),
                   get=function() return db.profile.customGroupOrder == true end,
                   set=function(v)
                       if InCombatLockdown() then return end
@@ -1642,7 +1708,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
         local styleRow
         styleRow, h = W:DualRow(parent, y,
             { type="dropdown", text="Frame Style",
-              tooltip="Party Frames switches the party to the stock portrait party frames.",
+              tooltip="Party Frames uses the stock portrait party frames.",
               values={ raid = "Raid Frames", party = "Party Frames" }, order={ "raid", "party" },
               noCapture=true,
               getValue=function() return (db.profile.partyFrameStyle == "party") and "party" or "raid" end,
@@ -1769,7 +1835,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
             title = "Show When Solo",
             rows = {
                 { type = "toggle", label = "Center When Solo",
-                  tooltip = "When you are solo, center the player frame on the party frame instead of anchoring it at the top.",
+                  tooltip = "Centers your frame when solo instead of anchoring it at the top.",
                   get = function() return db.profile.partyCenterWhenSolo or false end,
                   set = function(v)
                       db.profile.partyCenterWhenSolo = v
@@ -1927,7 +1993,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
             title = "Class Sorting",
             rows = {
                 { type = "toggle", label = "Prioritize Class",
-                  tooltip = "This will not override sorting by role",
+                  tooltip = "Does not override sorting by role.",
                   get = function() return db.profile.partyPrioritizeClass end,
                   set = function(v) db.profile.partyPrioritizeClass = v; PartyReloadAndUpdate() end,
                   disabled = FsOwns,
@@ -1963,7 +2029,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
         disabled = function() return db.profile.partyHideSelf ~= true end, disabledTooltip = "Hide Self",
         rows = {
             { type="toggle", label="Hide Your Pet",
-              tooltip="Hides your own pet from the party pets while your frame is hidden.",
+              tooltip="Also hides your own pet.",
               get=function() return db.profile.partyHideSelfPet == true end,
               set=function(v)
                   db.profile.partyHideSelfPet = v
@@ -2038,7 +2104,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
     -- Frame Growth is a VIEW over the tri-state partyFlipGrowth key (false=Default, true=Reversed, "centered"=Centered), the same key the Flip Frame Growth toggle wrote, so profiles, exports and spec-override entries carry over with no migration.
     _, h = W:DualRow(parent, y,
         { type="dropdown", text="Frame Growth",
-          tooltip="Default grows down or right, Reversed grows up or left, and Centered keeps the frames centered as the party size changes.",
+          tooltip="Default grows down or right, Reversed up or left.",
           values={ default="Default", reversed="Reversed", centered="Centered" },
           order={ "default", "reversed", "centered" },
           getValue=function()
@@ -2053,7 +2119,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
               PartyReloadAndUpdate()
           end },
         { type="toggle", text="Party Frames in Small Raids",
-          tooltip="In raid groups under 10 players, show group 1 as party frames and hide everyone else. Not in battlegrounds.",
+          tooltip="Raids under 10 players show group 1 as party frames. Not in battlegrounds.",
           getValue=function() return db.profile.partySmallRaid or false end,
           setValue=function(v)
               db.profile.partySmallRaid = v

@@ -309,6 +309,8 @@ ns.BlockFactories.ldb = function(blockCfg, slot, content, barCtx)
         -- Cleared up front so every early return below leaves the LAST hover's
         -- route behind: HideTip reads this to decide whose tooltip to take away.
         tipMode = nil
+        -- No tooltip (the plugin's own included) while Click to Edit Anything is on.
+        if EllesmereUI._clickToEditActive then return end
         -- Unconfigured: the placeholder is the whole block, so the tooltip has
         -- to say where a plugin is actually picked.
         if not s.source then

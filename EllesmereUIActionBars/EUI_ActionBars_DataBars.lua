@@ -77,6 +77,27 @@ function ns.ResolveDataBarColor(s, r, g, b)
     return r, g, b
 end
 
+-- A Reputation or House Favor bar's fill: from its color (Custom, Accent or
+-- the reactive one) to its Gradient color while the bar's Gradient is on
+-- (s.gradientEnabled / gradientDir / gradientColor, off by default), else flat.
+-- The end color follows the bar's End mode (s.gradientEndMode: unset = the
+-- picked color; "accent" = the live accent, EllesmereUI.GradientEndColor;
+-- the accent callback below repaints it). Paints only where the bar already
+-- sets its color.
+local function DataBarSetColor(tex, r, g, b, a) tex:GetParent():SetStatusBarColor(r, g, b, a) end
+function ns.PaintDataBarFill(bar, s, r, g, b)
+    local tex = s and s.gradientEnabled and bar:GetStatusBarTexture()
+    if tex then
+        local c = s.gradientColor
+        local er, eg, eb = c and c.r or 0.20, c and c.g or 0.20, c and c.b or 0.80
+        local em = s.gradientEndMode
+        if em then er, eg, eb = EllesmereUI.GradientEndColor(em, nil, nil, er, eg, eb) end
+        EllesmereUI.Gradient.Repaint(tex, s.gradientDir, r, g, b, 1, er, eg, eb, 1, DataBarSetColor)
+        return
+    end
+    bar:SetStatusBarColor(r, g, b)
+end
+
 -- Accent-mode bars repaint live when the user changes the accent color.
 EllesmereUI.RegAccent({ type = "callback", fn = function()
     for _, bk in ipairs({ "XPBar", "RepBar", "FavorBar" }) do
@@ -136,6 +157,18 @@ ns.ApplyDataBarBorder = function(holder, s)
             if s.borderBehind then top = lvl end
             bd:SetFrameLevel(top)
         end
+    end
+    -- Border Gradient (s.borderGradientEnabled / borderGradientDir /
+    -- borderGradientColor, off by default): from the border color to the
+    -- Gradient color over the flat color just written, by the border gradient
+    -- engine's painter for the style (EllesmereUI.GetBorderGradientPainter); a
+    -- style it has no painter for, or no border, stays flat. The one writer.
+    local paint = s.borderGradientEnabled and sz > 0 and EllesmereUI.GetBorderGradientPainter(tex)
+    if paint then
+        local gc = s.borderGradientColor
+        paint(host, c and c.r or 0, c and c.g or 0, c and c.b or 0,
+            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, c and c.a or 1,
+            s.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
     end
     local textHost = holder._textHost
     if textHost then
@@ -284,6 +317,44 @@ function ns.StyleDataBarFrame(frame, s)
 
     -- Custom Border (one boolean read while off).
     ns.ApplyDataBarBorder(frame, s)
+
+    -- Corner Radius (one field read while unset), over the border just drawn.
+    if frame._roundOn or s.borderCornerRadius then ns.ApplyDataBarRound(frame, s) end
+end
+
+-- Corner Radius (a data bar's borderCornerRadius, 0 to 16; unset = square):
+-- the background, the fill, the rested and quest bars round inside the
+-- border, and the border is drawn round (EllesmereUI.RoundCorners): the plain
+-- line, or the Custom Border in Solid, Glow or Shadow. Never under the XP
+-- bar's frame art styles (Blizzard's art) or another Custom Border style.
+-- Our own frame and textures only, on layout passes only; the opts table is
+-- kept on the frame and refilled. The options preview's frame takes it
+-- through StyleDataBarFrame like the live bar. On ns.
+function ns.ApplyDataBarRound(frame, s)
+    local radius = s.borderCornerRadius
+    local style = s.customBorder and (s.borderTexture or "solid") or "solid"
+    if not (radius and radius > 0 and not frame._xpArtOn and EllesmereUI.RoundedStyleOK(style)) then
+        if frame._roundOn then
+            frame._roundOn = nil
+            EllesmereUI.RoundCorners(frame, 0)
+        end
+        return
+    end
+    local opts = frame._roundOpts
+    if not opts then
+        opts = { roots = {}, textures = {} }
+        frame._roundOpts = opts
+    end
+    local roots = opts.roots
+    roots[1], roots[2], roots[3], roots[4] = frame._bar, frame._restedBar, frame._questBar, frame._questDoneBar
+    opts.textures[1] = frame._bg
+    -- The readouts and their Text Background boxes (the XP bar's slots too)
+    -- sit on the text host under the bar, often past its edge: never body.
+    opts.keep = frame._textHost
+    opts.style = style
+    opts.border = s.customBorder and frame._cbHost or (frame._border and frame._border._frame) or nil
+    frame._roundOn = true
+    EllesmereUI.RoundCorners(frame, radius, opts)
 end
 
 local function ApplyDataBarLayout(barKey)
@@ -495,7 +566,7 @@ local function UpdateRepBar()
     end
 
     local color = DATA_BAR_COLORS.rep[reaction] or DATA_BAR_COLORS.rep[4]
-    bar:SetStatusBarColor(ns.ResolveDataBarColor(s, color.r, color.g, color.b))
+    ns.PaintDataBarFill(bar, s, ns.ResolveDataBarColor(s, color.r, color.g, color.b))
 
     -- Hide capped / maxed factions (Exalted with no paragon, max friendship, etc.)
     if nextReactionThreshold == math.huge or currentReactionThreshold == nextReactionThreshold then
@@ -630,7 +701,7 @@ local function UpdateFavorBar()
     if current > st.needed then current = st.needed end
     bar:SetMinMaxValues(st.base, st.needed)
     bar:SetValue(current)
-    bar:SetStatusBarColor(ns.ResolveDataBarColor(s, DATA_BAR_COLORS.favor.r, DATA_BAR_COLORS.favor.g, DATA_BAR_COLORS.favor.b))
+    ns.PaintDataBarFill(bar, s, ns.ResolveDataBarColor(s, DATA_BAR_COLORS.favor.r, DATA_BAR_COLORS.favor.g, DATA_BAR_COLORS.favor.b))
 
     local pct = ((current - st.base) / (st.needed - st.base)) * 100
     text:SetText(format(EllesmereUI.L("House Level %d: %d / %d"), st.displayLevel or 1, current, st.needed))

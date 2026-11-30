@@ -357,8 +357,9 @@ local function ApplyStyleToRegions(button, style)
     local h = style.height or style.width or 32
     local b = style.border
     local radius = b and b.cornerRadius
+    -- Icons round on the styles bars round on (Solid, Glow, Shadow).
     if radius and (radius <= 0 or (b.size or 1) <= 0 or (b.edgePx or 1) <= 0
-        or (b.texture and b.texture ~= "" and b.texture ~= "solid")
+        or (b.texture and b.texture ~= "" and not EllesmereUI.RoundedStyleOK(b.texture))
         or style.shapeMaskPath or style.blizzRoundArt or style.blizzBorder) then radius = nil end
     local wasRounded = d.auraRound and d.auraRound.on
     if (radius or wasRounded) and not d.plainCell and not AK.CanTouchButton(button) then
@@ -556,6 +557,9 @@ local function ApplyStyleToRegions(button, style)
                     else
                         local edges = d._secretBorderEdges
                         if edges then for _, tex in pairs(edges) do tex:Hide() end end
+                        -- The set is off: its drawn geometry goes with it
+                        -- (EllesmereUI.ApplySecretSafeBorderStyle's rule).
+                        d._sbEdge = nil
                     end
                     local solidPx = b.edgePx or b.size or 1
                     if PP.GetBorders(d.borderHost) then
@@ -580,7 +584,7 @@ local function ApplyStyleToRegions(button, style)
 
     local rounded
     if radius and not d.akIconShapeKey then
-        rounded = EllesmereUI.RoundAuraCorners(button, d, d.icon, d.cooldown, d.borderHost, radius, w, h)
+        rounded = EllesmereUI.RoundAuraCorners(button, d, d.icon, d.cooldown, d.borderHost, radius, w, h, b.texture)
         if not rounded and not d.plainCell and AK.AurasRestricted() then AK.DeferRestyle(d.styleKey) end
     end
 
@@ -644,7 +648,9 @@ local function ApplyStyleToRegions(button, style)
     -- drawn with) and tinted per dispel type by the engine through PreserveAsset like
     -- the strips, so white art takes the dispel color. Only beside a textured aura
     -- border of positive size (a size-0 border keeps the strips), never with the
-    -- Blizzard border or a shaped icon. Every other style pays this one nil test.
+    -- Blizzard border or a shaped icon. A rounded icon (a Corner Radius on Solid,
+    -- Glow or Shadow) draws the rounded ring instead (RoundAuraDispel, the branch
+    -- before this one). Every other style pays this one nil test.
     local ringPath
     if style.dispelBorderTexture and style.dispelBorder and not blizzBorderStyle and not shapeActive then
         local rb = style.border

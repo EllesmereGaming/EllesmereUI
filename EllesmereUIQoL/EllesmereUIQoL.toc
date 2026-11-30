@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: Lightweight quality of life tools and enhancements.
 ## Author: Ellesmere
-## Version: 9.9.6
+## Version: 10.0
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIQoLDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -21,6 +21,7 @@ EllesmereUIQoL_Keys.lua
 EllesmereUIQoL_TeleportPrompt.lua
 EllesmereUIQoL_Waypoint.lua
 EllesmereUIQoL_PasteCommands.lua
+EllesmereUIQoL_WaypointArrow.lua
 EllesmereUIQoL_Shifter.lua
 EllesmereUIQoL_MovementAlert.lua
 EllesmereUIQoL_RaidTools.lua
@@ -29,6 +30,7 @@ EllesmereUIQoL_SelfCombatText.lua
 EllesmereUIQoL_Alerts.lua
 EllesmereUIQoL_UpgradeTooltip.lua
 EllesmereUIQoL_DialogKeys.lua
+EllesmereUIQoL_LevelUp.lua
 EUI_UpgradeCalc.lua
 
 # Options

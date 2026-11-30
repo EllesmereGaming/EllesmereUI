@@ -104,15 +104,17 @@ local function Color()
     else
         bar.text:SetTextColor(1, 1, 1)
     end
+    -- The power bar's background painter, Gradient included; forced, as Layout
+    -- may have swapped the Textured Background since.
     if s.powerBgPowerColored then
         local f = EllesmereUI.GetPowerBgDarkenFactor()
-        bar.bg:SetColorTexture(r * f, g * f, b * f, 1)
+        ns.UF_PaintPowerBg(bar.bg, s, r * f, g * f, b * f, true)
     else
         local c = s.customPowerBgColor
         if c then
-            bar.bg:SetColorTexture(c.r, c.g, c.b, 1)
+            ns.UF_PaintPowerBg(bar.bg, s, c.r, c.g, c.b, true)
         else
-            bar.bg:SetColorTexture(17/255, 17/255, 17/255, 1)
+            ns.UF_PaintPowerBg(bar.bg, s, 17/255, 17/255, 17/255, true)
         end
     end
 end

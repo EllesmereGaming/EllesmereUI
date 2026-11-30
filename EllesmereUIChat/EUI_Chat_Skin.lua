@@ -197,8 +197,9 @@ local function SkinChatFrame(cf)
         bgTex._euiOwned = true
         bgTex:SetAllPoints()
         -- Unpainted under the stock styles (Blizzard's own background shows;
-        -- WoW Forever fills its own framed boxes).
-        bgTex:SetColorTexture(BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
+        -- WoW Forever fills its own framed boxes). The panel's Gradient too
+        -- (ECHAT.PaintPanelFill), so a window opened later takes it.
+        ECHAT.PaintPanelFill(bgTex, "main", BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
 
         -- NO cf:HookScript("OnShow") to mirror visibility: FCF_OpenTemporary- Window
         -- shows the pooled frame partway through (via SetShown), so on any frame
@@ -232,7 +233,7 @@ local function SkinChatFrame(cf)
 
         local sbBg = sidebar:CreateTexture(nil, "BACKGROUND")
         sbBg:SetAllPoints()
-        sbBg:SetColorTexture(BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
+        ECHAT.PaintPanelFill(sbBg, "side", BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
         if ECHAT.SB_KIT and ECHAT.SB_KIT.backdrop then ECHAT.SB_BuildBackdrop(sidebar, CFD(cf)) end
 
         sidebar:EnableMouse(true)

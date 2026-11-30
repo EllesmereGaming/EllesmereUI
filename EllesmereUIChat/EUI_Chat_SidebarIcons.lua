@@ -222,7 +222,13 @@ end
 --  state, so nothing invisible takes clicks while the icon or the sidebar is
 --  hidden. Hover and press reach the icon through the button's post-hooks
 --  (the menu opens in the button's own handler first); a Shift press opens
---  no menu, so Free Move drags the icon as usual.
+--  no menu, so Free Move drags the icon as usual. The button rides ChatFrame1,
+--  so it is hidden while another docked tab is selected: the icon then dims,
+--  takes its own clicks and says so in its tooltip (PaintTabGate, from the
+--  button's OnShow / OnHide). Under the stock looks the sidebar sits in the
+--  button's strata and would catch the click first, so hovering the icon turns
+--  the sidebar's clicks off for the moment (PassClicks), and only that hover
+--  turns them back on.
 -------------------------------------------------------------------------------
 ECHAT.CHAT_MENU_GLYPH = "Interface\\AddOns\\EllesmereUI\\media\\micromenu\\menu-options.png"
 do
@@ -261,9 +267,23 @@ do
 
     -- The button only takes clicks in its parent's strata, so a stock
     -- column (MEDIUM) catches them first: let the click fall through there.
+    -- Only a hover that turned the sidebar's clicks off turns them back on,
+    -- and only while the sidebar still takes the mouse: Sidebar Visibility
+    -- Never and a fully faded chat turn both of its mouse channels off, then
+    -- hide the icons, and must stay click-through.
+    local passing = false
     local function PassClicks(on)
         local sb = host:GetParent()
-        if sb then sb:SetMouseClickEnabled(not on) end
+        if not sb then return end
+        if on then
+            if not passing then
+                passing = true
+                sb:SetMouseClickEnabled(false)
+            end
+        elseif passing then
+            passing = false
+            if sb:IsMouseMotionEnabled() then sb:SetMouseClickEnabled(true) end
+        end
     end
 
     -- Called once, as the icon is built (only with Chat Menu on at login).

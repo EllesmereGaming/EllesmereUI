@@ -2,7 +2,7 @@
 ## Title: |cff0cd29fEllesmereUI|r
 ## Notes: Shared framework for the EllesmereUI addon suite
 ## Author: Ellesmere
-## Version: 9.9.6
+## Version: 10.0
 ## SavedVariables: EllesmereUIDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
 ## X-Curse-Project-ID: 1477613
@@ -46,14 +46,17 @@ EllesmereUI_GoldLedger.lua
 
 # Shared EllesmereUI Files
 EllesmereUI_PixelPerfect.lua
+# Relaxed Animations engine: only definitions until the setting is on; before
+# every file that appends a setter at load
+EllesmereUI_Motion.lua
 EllesmereUI.lua
 EllesmereUI_AbsorbGlow.lua
 EllesmereUI_Panel.lua
 EllesmereUI_VisibilityRules.lua
 EllesmereUI_SharedHelpers.lua
 EllesmereUI_Popups.lua
-EllesmereUI_DebugMode.lua
 EllesmereUI_IconPicker.lua
+EllesmereUI_DebugMode.lua
 EllesmereUI_TextTags.lua
 EllesmereUI_Colors.lua
 EllesmereUI_Fonts.lua
@@ -84,6 +87,9 @@ EUI_UnlockMode_PointPicker.lua
 EUI_UnlockMode_Movers.lua
 EUI_UnlockMode_Session.lua
 EUI_UnlockMode_Filter.lua
+# Click to Edit Anything, resident part (entry points, key binding labels and
+# /euiedit; the engine is in the options addon; Bindings.xml loads by itself)
+EllesmereUI_ClickToEdit.lua
 EllesmereUI_Glows.lua
 EllesmereUI_RoundedCorners.lua
 EllesmereUI_ClassicArt.lua
@@ -98,10 +104,19 @@ EllesmereUI_FriendsKit.lua
 # Custom friends list: rows of our own over the Social UI friends list, for a
 # tile height and friend groups (its hosts start it after the kit's tiles)
 EllesmereUI_FriendsList.lua
+# First-run setup wizard (suite only). The core decides at the parent's
+# ADDON_LOADED and arms the first-install handshake before the files below
+# read it; its steps follow it, then the retired pickers' aliases.
+EllesmereUI_SetupWizard.lua
+EllesmereUI_LayoutSets.lua
+EllesmereUI_SetupWizard_Layout.lua
+EllesmereUI_SetupWizard_MotionTheme.lua
+EllesmereUI_SetupWizard_Windows.lua
 EllesmereUI_FirstInstall.lua
 EllesmereUI_StyleCards.lua
 EllesmereUI_StyleChoicePopup.lua
 EllesmereUI_KickTrackerPopup.lua
+EllesmereUI_Release10Popup.lua
 EllesmereUI_VideoGuides.lua
 
 # Spec Overrides (per-spec setting overrides within a profile)

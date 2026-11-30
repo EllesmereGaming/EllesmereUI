@@ -1413,6 +1413,7 @@ local REFRESH_ADDON_STEPS = {
         if EllesmereUI._applyAnnounceGroupDeaths then EllesmereUI._applyAnnounceGroupDeaths() end
         if EllesmereUI._applyGroupDeathAlert then EllesmereUI._applyGroupDeathAlert() end
         if EllesmereUI._syncDurWarnEvents then EllesmereUI._syncDurWarnEvents() end
+        if EllesmereUI._applyWaypointArrow then EllesmereUI._applyWaypointArrow() end
     end,
     -- QoL Battle Res and Bloodlust (enable state, visibility, position;
     -- neither exists on WoW Forever)
@@ -1547,6 +1548,10 @@ local function RefreshAllAddonsTail()
     end
 end
 
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+-- Its setter is appended by the PLAYER_LOGIN handler at the end of this file.
+local M
+
 --- Trigger live refresh on all loaded addons after a profile apply.
 --- `budgeted` true runs the module steps through EllesmereUI.RunBudgeted --
 --- each step (or time-boxed slice of steps) in its own script-watchdog
@@ -1557,6 +1562,8 @@ end
 --- calls OnSpecSwitchComplete on its own clock and could otherwise apply
 --- saved positions mid-drain, before some modules have re-applied.
 function EllesmereUI.RefreshAllAddons(budgeted)
+    -- Relaxed Animations: nothing animates while the modules re-apply.
+    if M then M.Quiet(0.5) end
     -- Spec Overrides: write the current spec's override values into the live
     -- profile FIRST, so every module refresh below picks them up. This makes
     -- profile swaps and imports override-correct without their own pass.
@@ -2240,9 +2247,19 @@ do
         "popupMenuButtonBackgroundColor", "popupMenuButtonTextColorMode",
         "popupMenuButtonTextColor",
         "accentReskinElements",
+        -- The popup, menu, button and Timer Bars borders' Gradients (and End modes)
+        "popupMenuBorderGradientEnabled", "popupMenuBorderGradientDir", "popupMenuBorderGradientColor",
+        "popupMenuBorderGradientEndMode",
+        "popupMenuButtonBorderGradientEnabled", "popupMenuButtonBorderGradientDir",
+        "popupMenuButtonBorderGradientColor", "popupMenuButtonBorderGradientEndMode",
+        "timerBarsBorderGradientEnabled", "timerBarsBorderGradientDir", "timerBarsBorderGradientColor",
+        "timerBarsBorderGradientEndMode",
+        "timerBarsBgGradientEnabled", "timerBarsBgGradientDir", "timerBarsBgGradientColor",
+        -- The popup and game menu border's Corner Radius
+        "popupMenuBorderCornerRadius",
     })
     -- Shared border-editor key sets (tooltip / popup menu / popup menu button)
-    for _, prefix in ipairs({ "tooltip", "popupMenu", "popupMenuButton", "lootWindow", "lootIcon", "timerBars" }) do
+    for _, prefix in ipairs({ "tooltip", "popupMenu", "popupMenuButton", "lootWindow", "lootIcon", "timerBars", "blizzWin" }) do
         for _, suffix in ipairs({
             "BorderTexture", "BorderThickness", "BorderThicknessPx", "BorderColor",
             "BorderColorMode", "BorderOpacity", "BorderOffsetX",
@@ -2258,7 +2275,11 @@ do
         "reskinPlayerSpells", "reskinAdventureGuide", "reskinProfessionsBook",
         "reskinProfessions", "reskinWorldMap", "reskinGuild", "reskinCalendar",
         "reskinAchievements", "reskinMail", "reskinCatalyst", "reskinSocket",
-        "reskinItemUpgrade", "reskinLoot", "lootIconBorder", "lootWindowBorderQualityColor", "reskinLootToast", "lootToastQualityStrip",
+        "reskinItemUpgrade", "reskinLoot", "lootIconBorder", "lootWindowBorderQualityColor",
+        "lootWindowBorderGradientEnabled", "lootWindowBorderGradientDir", "lootWindowBorderGradientColor",
+        "lootWindowBorderGradientEndMode",
+        "reskinLootToast", "lootToastQualityStrip",
+        "foreverLootGlobalBorder", "foreverLootQualityBorder", "foreverLootQualityLabel",
         "lootToastQualityStripMoney", "lootToastScale",
         "reskinBNetToast",
         "reskinLootRoll", "reskinLootHistory", "reskinGroupInvite",
@@ -2269,11 +2290,12 @@ do
         "reskinTrainer", "reskinStable", "reskinKeyring", "reskinGossip", "reskinQuest", "reskinInspectRecipe",
         "reskinDelves", "reskinSocialUI",
         "reskinQueueStatus", "reskinDelvePicker", "reskinPlayerChoice",
-        "reskinTrade", "reskinFlagCarriers",
+        "reskinTrade", "reskinFlagCarriers", "reskinItemText",
         -- The per-look window slots ride with the enables they describe.
         "windowSkinStyleSlots",
-        "blizzWindowSkinStyles", "blizzWindowModernDefault",
-        "blizzWinAccentBar", "blizzWinBarFill", "blizzWinLinks",
+        "blizzWindowSkinStyles", "blizzWindowModernDefault", "blizzWindowBackground",
+        "blizzWindowLegacyBackgrounds", "blizzWinBorderSizes",
+        "blizzWinAccentBar", "blizzWinBarFill", "blizzWinLinks", "blizzWinCornerRadius",
         "thirdPartySkinsOff", "thirdPartySkinAddons",
     })
     -- Window Skins tab: per-window card options
@@ -2282,7 +2304,7 @@ do
         "statCategoryColors", "statCategoryUseColor", "statSectionsOrder",
         "showMythicRating", "showItemLevel", "showUpgradeTrack", "showGems",
         "showEnchants", "showPvpItemLevel", "charSheetSocketPanel", "charSheetSeasonPanel", "charSheetSeasonVault",
-        "charSheetHideSlotFlyoutArrows",
+        "charSheetHideSlotFlyoutArrows", "charSheetForeverTabs",
         "charSheetIconZoom", "charSheetEnchantNames", "charSheetEnchantSize",
         "flyoutItemLevels", "flyoutItemStats", "charSheetItemStats",
         "flyoutItemStatsTertiary", "charSheetItemStatsTertiary", "charSheetSocketPanelStats",
@@ -2299,9 +2321,10 @@ do
         "inspectShowEnchants", "inspectEnchantNames", "inspectEnchantSize",
         "inspectShowItemLevel", "inspectShowUpgradeTrack", "inspectItemLevelPos", "inspectShowItemStats",
         "inspectShowAvgIlvl",
-        -- LFG / Merchant / Mail cards
+        -- LFG / Quest / Merchant / Mail cards
         "lfgRememberRoles",
-        "merchantShowAsList", "merchantListRowHeight", "merchantShowItemLevel", "merchantBulkBuy",
+        "questModernStyle",
+        "merchantShowAsList", "merchantListRowHeight", "merchantListSort", "merchantShowItemLevel", "merchantBulkBuy",
         "merchantExpand", "merchantCols", "merchantRows",
         "merchantMarkOwned", "merchantHideKnown",
         "mailAltList", "mailAltListMax", "mailAltListMinLevel", "mailAltListSort",
@@ -2636,9 +2659,17 @@ local FULL_EXPORT_EXCLUDED = {
     debugErrors           = true, -- and the Lua errors it saved
     friendlyPlateVisSaved = true, -- friendly plates hidden in a follower dungeon
     chatTellMuted         = true, -- whisper sound Chat muted
+    -- The first-run setup wizard's own state (EllesmereUI_SetupWizard.lua):
+    -- a string carrying it would bring the wizard over the recipient's setup
+    setupWizardPending    = true,
+    setupWizardPreview    = true,
     chatClassColorWas     = true, -- the game's chatClassColorOverride before Chat's Name of Chatter hold
     -- Opened inline cogs: their notification dots stay for the importer
     cogSeen               = true,
+    -- Appearance opened once: the sidebar's NEW badge stays for the importer
+    appearanceNewSeen     = true,
+    -- Where the player dragged Click to Edit Anything's banner (this screen's)
+    clickToEditBanner     = true,
 }
 
 -- Root stores keyed by profile name describe the recipient's
@@ -2810,6 +2841,12 @@ function EllesmereUI.ImportFullAccountData(payload)
         EllesmereUIDB._migrations[fvSnapKey] = fvSnap
     end
     if otherClient then EllesmereUIDB._tbbLinkOwner = nil end
+    -- An imported account is set up: the first run is done, as after a profile
+    -- import (a pending setup wizard never opens over it).
+    EllesmereUIDB.firstInstallPopupShown = true
+    EllesmereUIDB.setupWizardPending = nil
+    EllesmereUI._firstInstallPending = nil
+    if EllesmereUI._SetupWizard then EllesmereUI._SetupWizard.Settle() end
     -- Match extras ride with their links: a string that carries links but no
     -- extras installs none, never the recipient's leftovers on its links.
     if data.unlockWidthMatch ~= nil and data.unlockWidthMatchExtra == nil then
@@ -4007,6 +4044,10 @@ function EllesmereUI.ImportProfile(importStr, profileName)
         -- popups and capture paths stay quiet from here on.
         db.firstInstallPopupShown = true
         EllesmereUI._firstInstallPending = nil
+        -- The setup wizard too (EllesmereUI_SetupWizard.lua): its pending stamp
+        -- goes, and one showing closes with nothing of its own written.
+        db.setupWizardPending = nil
+        if EllesmereUI._SetupWizard then EllesmereUI._SetupWizard.Settle() end
         -- WoW Forever: the imported profile carries its own look, so an
         -- import also settles the first-install style picker.
         if EllesmereUI.IS_FOREVER then db.styleChoicePending = nil end
@@ -4706,6 +4747,13 @@ do
         C_Timer.After(1, function()
             EllesmereUI.RestoreProfileKeybinds()
         end)
+
+        -- Relaxed Animations: this file's setter (RefreshAllAddons' quiet
+        -- window), then the engine's login boot, which does nothing while
+        -- the setting is off.
+        local Motion = EllesmereUI.Motion
+        Motion.setters[#Motion.setters + 1] = function(v) M = v end
+        Motion.Boot()
     end)
 end
 
@@ -5446,11 +5494,11 @@ end
 --  External installer registration
 --  A partner installer that owns the whole first-run experience calls this at
 --  its ADDON_LOADED (every session). While registered, the suite's own
---  first-install picker stays silent -- the picker's reload-handshake flag
---  still arms, so first-run popups stay quiet until the installer's import
---  completes (the import stamps first-install state). Fail-open: if the
---  installer never imports, the picker returns on a later login without a
---  registration.
+--  first-run setup wizard (EllesmereUI_SetupWizard.lua) stays silent -- its
+--  reload-handshake flag still arms, so first-run popups stay quiet until the
+--  installer's import completes (the import stamps first-install state and
+--  settles the wizard). Fail-open: if the installer never imports, the wizard
+--  returns on a later login without a registration.
 -------------------------------------------------------------------------------
 function EllesmereUI.RegisterExternalInstaller(displayName)
     EllesmereUI._externalInstaller = (type(displayName) == "string" and displayName ~= "")

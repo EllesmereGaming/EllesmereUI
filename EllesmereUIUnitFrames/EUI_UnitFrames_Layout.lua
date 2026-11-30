@@ -19,6 +19,9 @@ local ApplyHealthBarTexture, ApplyHealthBarAlpha = I.ApplyHealthBarTexture, I.Ap
 local ApplyClassIconTexture, ResolveRestrictedClassColor = I.ApplyClassIconTexture, I.ResolveRestrictedClassColor
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
 
 -- A main frame a mini frame can take its look from: the key of a pick
 -- ("player" always; "target" / "focus" while that frame is enabled and
@@ -945,8 +948,8 @@ local function CreateHealthBar(frame, unit, height, xOffset, settings, rightInse
     ns.ApplyHealthOrientation(health, settings)
     ApplyDarkTheme(health, unit)
 
-    -- Smooth bar interpolation (opt-in).
-    if settings.smoothBars then
+    -- Smooth bar interpolation (opt-in; Relaxed Animations' Bar Fill eases it too).
+    if settings.smoothBars or (M and M.ease) then
         health.smoothing = Enum and Enum.StatusBarInterpolation
             and Enum.StatusBarInterpolation.ExponentialEaseOut
     end

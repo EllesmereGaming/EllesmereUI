@@ -1,7 +1,7 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 local GetSpecialization = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
 local addonName, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.PadGamepadUI and EllesmereUI.SetEditModeChildInert and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.PadModeOn and EllesmereUI.UIScaledAlpha and EllesmereUI.OnUIAlphaChanged and EllesmereUI.CastChromeGeom and EllesmereUI.SetLeftClickTarget and EllesmereUI.ForeverDruidLacksCat and EllesmereUI.FitFactionArt and EllesmereUI.FactionBoxCenter and EllesmereUI.RoundAuraOverlay and EllesmereUI.AuraKit and EllesmereUI.AuraKit.DurationFmtStamp and EllesmereUI.TextTags and EllesmereUI.TextTags.UNIT.keys["classification:abbr"]) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Blizzard frame suppression hides through the parent's HideFrame, the player absorb glow line is the parent's AbsorbGlow, the player cast bar's Full Craft Time is the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, and the Name Format asks its UnitNameFormat, the [name:last] and [target:last] tags its OwnSurnameHidden, and the WoW Forever gamepad target menu keeps Blizzard's TargetFrame live through its PadGamepadUI and SetEditModeChildInert, and the frame texts take their font family through its ApplyModuleFontFamily, and the gamepad cast bar hide follows its PadModeOn, and the 3D portraits follow a faded UI through its UIScaledAlpha and OnUIAlphaChanged, and the stock cast bar art seats from its CastChromeGeom, and the unit buttons' left-click target comes from its SetLeftClickTarget, and a WoW Forever druid without Cat Form gets no combo point row through its ForeverDruidLacksCat, and the Faction/PvP Indicator sizes and centres its art through its FitFactionArt and FactionBoxCenter, and Player Aura Bars round a rounded icon's filter border through its RoundAuraOverlay, and the [classification] tags bind its TextTags schema keys)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.PadGamepadUI and EllesmereUI.SetEditModeChildInert and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.PadModeOn and EllesmereUI.UIScaledAlpha and EllesmereUI.OnUIAlphaChanged and EllesmereUI.CastChromeGeom and EllesmereUI.SetLeftClickTarget and EllesmereUI.ForeverDruidLacksCat and EllesmereUI.FitFactionArt and EllesmereUI.FactionBoxCenter and EllesmereUI.RoundAuraOverlay and EllesmereUI.AuraKit and EllesmereUI.AuraKit.DurationFmtStamp and EllesmereUI.TextTags and EllesmereUI.TextTags.UNIT.keys["classification:abbr"] and EllesmereUI.TextTags.UNIT.keys["hp:missing:abr"] and EllesmereUI.GetBorderGradientPainter and EllesmereUI.Motion and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.CropFactor and EllesmereUI.CropPercent and EllesmereUI.CropHeight and EllesmereUI.RoundedAttach) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Blizzard frame suppression hides through the parent's HideFrame, the player absorb glow line is the parent's AbsorbGlow, the player cast bar's Full Craft Time is the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, and the Name Format asks its UnitNameFormat, the [name:last] and [target:last] tags its OwnSurnameHidden, and the WoW Forever gamepad target menu keeps Blizzard's TargetFrame live through its PadGamepadUI and SetEditModeChildInert, and the frame texts take their font family through its ApplyModuleFontFamily, and the gamepad cast bar hide follows its PadModeOn, and the 3D portraits follow a faded UI through its UIScaledAlpha and OnUIAlphaChanged, and the stock cast bar art seats from its CastChromeGeom, and the unit buttons' left-click target comes from its SetLeftClickTarget, and a WoW Forever druid without Cat Form gets no combo point row through its ForeverDruidLacksCat, and the Faction/PvP Indicator sizes and centres its art through its FitFactionArt and FactionBoxCenter, and Player Aura Bars round a rounded icon's filter border through its RoundAuraOverlay, and the [classification] and [hp:missing] tags bind its TextTags schema keys, and a gradient frame border takes its painter from its GetBorderGradientPainter, and the bars, cast bars and class resource pips register for Relaxed Animations with its Motion; the bar, background, absorb, class resource, cast bar and shape border gradients paint through its Gradient, a gradient's End mode resolves through its GradientEndColor, and the aura Adjust Crop sizes its icons through its CropFactor and CropHeight, and the dispel overlay joins a rounded frame through its RoundedAttach)
 EllesmereUI._ModuleNS[addonName] = ns  -- LOD options files read this module ns via the registry
 
 local math_floor, math_ceil, math_max, math_min, math_abs =
@@ -1466,19 +1466,90 @@ local function GetCastbarColor()
     return CASTBAR_COLOR
 end
 
--- Bar gradients reuse two shared color objects to avoid per-call allocation (CreateColor
--- would allocate two tables each time). oUF re-flattens bar color every health/power
--- event so PostUpdateColor must repaint the gradient each time; SetGradient copies
--- values at call time, so one shared pair is safe across all frames.
-local _gradColorA = CreateColor(1, 1, 1, 1)
-local _gradColorB = CreateColor(1, 1, 1, 1)
-
+-- Bar gradients paint through EllesmereUI.Gradient. The bar's own color pass
+-- writes its flat color right before PostUpdateColor calls this (on color
+-- events, and on every tick of a color that follows health), so it always paints.
 local function ApplyBarGradient(ft, dir, br, bg, bb, ba, er, eg, eb, ea)
-    ft:SetVertexColor(1, 1, 1, 1)
-    _gradColorA:SetRGBA(br, bg, bb, ba)
-    _gradColorB:SetRGBA(er, eg, eb, ea)
-    ft:SetGradient(dir, _gradColorA, _gradColorB)
+    EllesmereUI.Gradient.Repaint(ft, dir, br, bg, bb, ba, er, eg, eb, ea)
 end
+
+-- The end color of a gradient whose End mode (<x>GradientEndMode: "class",
+-- "power" or "accent") is set: the picked end color r, g, b resolved through
+-- EllesmereUI.GradientEndColor with the shown unit's own class and power
+-- tokens. unit: the unit token the element shows (nil: the player; false: a
+-- unit with neither, as a boss preview). unitKey "pet" takes its owner's class,
+-- as the pet's Class Colored modes do. A unit with no class of its own (an NPC)
+-- passes false, so "class" keeps the picked color there; a secret token goes to
+-- the resolver, which keeps the picked color too (SetGradient refuses secrets).
+-- The power token is the string key, recovered from the plain integer type
+-- when the string is withheld, the player's Power Type override first. Called
+-- only while a mode is set: the unset paint never reaches it.
+do
+    local function ClassToken(unit)
+        if unit == nil or unit == "player" then return nil end
+        if unit == false then return false end
+        if not (UnitIsPlayer(unit) or (UnitInPartyIsAI and UnitInPartyIsAI(unit))) then return false end
+        local _, token = UnitClass(unit)
+        if issecretvalue(token) then return token end
+        return token or false
+    end
+    -- stash: the power bar's own token from its paint pass (element._euiPTok),
+    -- which saves the UnitPowerType call; the player's override still wins.
+    local function PowerToken(unit, stash)
+        if unit == false then return false end
+        unit = unit or "player"
+        local keys = EllesmereUI.POWER_ENUM_TO_KEY
+        if unit == "player" and EllesmereUI.GetPlayerPowerOverride then
+            local override = EllesmereUI.GetPlayerPowerOverride()
+            local key = override ~= nil and keys[override]
+            if key then return key end
+        end
+        if stash and EllesmereUI.GetPowerColor(stash) then return stash end
+        local pType, token = UnitPowerType(unit)
+        if not issecretvalue(token) and token and EllesmereUI.GetPowerColor(token) then return token end
+        if not issecretvalue(pType) then
+            local key = pType and keys[pType]
+            if key then return key end
+        end
+        return false
+    end
+    function ns.UF_GradientEndRGB(mode, unit, unitKey, r, g, b, ptok)
+        local classToken, powerToken
+        if mode == "class" then
+            classToken = ClassToken(unitKey == "pet" and "player" or unit)
+        elseif mode == "power" then
+            powerToken = PowerToken(unit, ptok)
+        end
+        local er, eg, eb = EllesmereUI.GradientEndColor(mode, classToken, powerToken, r, g, b)
+        return er, eg, eb
+    end
+end
+
+-- A health bar background (a solid color texture): from its color to the
+-- unit's background Gradient color while bgGradientEnabled is on (bgGradientDir
+-- / bgGradientColor, off by default), else its color flat. Opacity stays the
+-- texture's own (Background opacity, SetAlpha). Every writer of the
+-- background's color goes through here or EllesmereUI.Gradient.Solid. unit /
+-- unitKey: the unit the frame shows, read only while bgGradientEndMode is set
+-- (the end color follows that unit's class: ns.UF_GradientEndRGB).
+local function PaintHealthBg(bgTex, s, r, g, b, unit, unitKey)
+    if s and s.bgGradientEnabled then
+        local gc = s.bgGradientColor
+        local dir = s.bgGradientDir or "HORIZONTAL"
+        local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+        local endMode = s.bgGradientEndMode
+        if endMode then er, eg, eb = ns.UF_GradientEndRGB(endMode, unit, unitKey, er, eg, eb) end
+        EllesmereUI.Gradient.Solid(bgTex, dir, r, g, b, 1, er, eg, eb, 1)
+        -- Textured Background: the swapped paint (PaintHealth) tints the texture
+        -- layer over the background, and Solid's white left it white: the layer
+        -- takes the Gradient too.
+        local layer = rawget(bgTex, "SetColorTexture") and bgTex._euiBgTex
+        if layer then EllesmereUI.Gradient.Repaint(layer, dir, r, g, b, 1, er, eg, eb, 1) end
+    else
+        EllesmereUI.Gradient.Solid(bgTex, nil, r, g, b, 1)
+    end
+end
+ns.UF_PaintHealthBg = PaintHealthBg
 
 local SOLID_BACKDROP = { bgFile = "Interface\\Buttons\\WHITE8X8" }
 
@@ -2322,7 +2393,7 @@ local function ApplyDarkTheme(health, unit)
             AnchorHealthBg(health)
             -- Background opacity rides the texture alpha; region alpha stays 1 so
             -- the two never multiply into a double-darkened background.
-            health.bg:SetColorTexture(dbr, dbg, dbb, dba)
+            EllesmereUI.Gradient.Solid(health.bg, nil, dbr, dbg, dbb, dba)
             health.bg:SetAlpha(1)
         end
         -- Re-apply dark color after oUF's class-color attempt and re-anchor bg to the
@@ -2412,9 +2483,12 @@ local function ApplyDarkTheme(health, unit)
                 -- the gradient endpoint alphas instead of SetAlpha.
                 local ga = uSettings.healthBarOpacity or 90
                 if ga > 1.0 then ga = ga / 100 end
+                local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+                -- End mode (gradientEndMode; unset = the picked end color).
+                local endMode = uSettings.gradientEndMode
+                if endMode then er, eg, eb = ns.UF_GradientEndRGB(endMode, unit or self._euiUnit, uKey, er, eg, eb) end
                 ApplyBarGradient(self:GetStatusBarTexture(), uSettings.gradientDir or "HORIZONTAL",
-                    bR, bG, bB, ga,
-                    gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, ga)
+                    bR, bG, bB, ga, er, eg, eb, ga)
             elseif haveDyn then
                 -- Must be written explicitly: the health element painted the flat
                 -- class/reaction color a moment ago, and unlike the pet/custom
@@ -2429,31 +2503,33 @@ local function ApplyDarkTheme(health, unit)
             end
             if self.bg then
                 AnchorHealthBg(self)
+                -- The unit a Gradient End mode follows (PaintHealthBg reads it only then).
+                local bgUnit = unit or self._euiUnit or uKey
                 local bgClassOk, bgClassR, bgClassG, bgClassB
                 if bgClassColored then
-                    local classUnit = ClassColorSourceUnit(uKey, unit or self._euiUnit or uKey)
+                    local classUnit = ClassColorSourceUnit(uKey, bgUnit)
                     bgClassOk, bgClassR, bgClassG, bgClassB = ns.ResolveBgClassColor(classUnit)
                 end
                 if bgClassOk then
                     -- Full class color; opacity comes from customBgAlpha (SetAlpha).
-                    self.bg:SetColorTexture(bgClassR, bgClassG, bgClassB, 1)
+                    PaintHealthBg(self.bg, uSettings, bgClassR, bgClassG, bgClassB, bgUnit, uKey)
                 elseif cBg then
-                    self.bg:SetColorTexture(cBg.r, cBg.g, cBg.b, 1)
+                    PaintHealthBg(self.bg, uSettings, cBg.r, cBg.g, cBg.b, bgUnit, uKey)
                 elseif cFill and not classColored then
-                    self.bg:SetColorTexture(cFill.r * 0.2, cFill.g * 0.2, cFill.b * 0.2, 1)
+                    PaintHealthBg(self.bg, uSettings, cFill.r * 0.2, cFill.g * 0.2, cFill.b * 0.2, bgUnit, uKey)
                 elseif color and color.GetRGB then
                     local r, g, b = color:GetRGB()
                     -- SetColorTexture takes secrets; the multiply does not, and there is no
                     -- C-side blend to darken one with. So a restricted unit's background
                     -- degrades to the default dark rather than throwing on the tint.
                     if issecretvalue(r) then
-                        self.bg:SetColorTexture(DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B, 1)
+                        PaintHealthBg(self.bg, uSettings, DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B, bgUnit, uKey)
                     else
-                        self.bg:SetColorTexture(r * 0.2, g * 0.2, b * 0.2, 1)
+                        PaintHealthBg(self.bg, uSettings, r * 0.2, g * 0.2, b * 0.2, bgUnit, uKey)
                     end
                 else
                     -- No color source (e.g. no target): default bg.
-                    self.bg:SetColorTexture(DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B, 1)
+                    PaintHealthBg(self.bg, uSettings, DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B, bgUnit, uKey)
                 end
             end
         end
@@ -2468,14 +2544,14 @@ local function ApplyDarkTheme(health, unit)
             end
             if bgClassOk then
                 -- Full class color; PostUpdateColor keeps it correct on updates.
-                health.bg:SetColorTexture(bgClassR, bgClassG, bgClassB, 1)
+                PaintHealthBg(health.bg, unitSettings, bgClassR, bgClassG, bgClassB, unitKey, unitKey)
             elseif customBg then
-                health.bg:SetColorTexture(customBg.r, customBg.g, customBg.b, 1)
+                PaintHealthBg(health.bg, unitSettings, customBg.r, customBg.g, customBg.b, unitKey, unitKey)
             elseif customFill then
-                health.bg:SetColorTexture(customFill.r * 0.2, customFill.g * 0.2, customFill.b * 0.2, 1)
+                PaintHealthBg(health.bg, unitSettings, customFill.r * 0.2, customFill.g * 0.2, customFill.b * 0.2, unitKey, unitKey)
             else
                 -- No custom colors: default dark bg (#111).
-                health.bg:SetColorTexture(DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B, 1)
+                PaintHealthBg(health.bg, unitSettings, DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B, unitKey, unitKey)
             end
         end
         -- Converge the SETUP paint with the REPAINT paint. Everything above only

@@ -125,6 +125,9 @@ function _AC.StyleSig(bd)
         bd.borderClassColor and 1 or 0, bd.borderBehind and 1 or 0,
         bd.borderTextureOffset or 0, bd.borderTextureOffsetY or 0,
         bd.borderTextureShiftX or 0, bd.borderTextureShiftY or 0,
+        bd.borderGradientEnabled and 1 or 0, bd.borderGradientDir or "HORIZONTAL",
+        bd.borderGradientColor and bd.borderGradientColor.r or "", bd.borderGradientColor and bd.borderGradientColor.g or "",
+        bd.borderGradientColor and bd.borderGradientColor.b or "", bd.borderGradientEndMode or "",
         bd.bgR or 0.08, bd.bgG or 0.08, bd.bgB or 0.08, bd.bgA or 0.6,
         bd.swipeAlpha or 0.7, bd.onlyShowNumbers and 1 or 0,
         ns.CdmDurationTextOn(bd) and 1 or 0, bd.cooldownFontSize or 12,
@@ -245,6 +248,18 @@ function _AC.BuildStyle(bd, fixedIcon)
             edgePx = EllesmereUI.BorderPx(bd and bd.borderSizePx, brdSize, brdTex),
         }
     end
+    -- The bar's icon border Gradient (ns.CdmBorderGradient): _AC.ApplyExtra paints
+    -- it over the flat Solid border AuraKit draws from this style. Its end color
+    -- is resolved here, from the bar's End mode (borderGradientEndMode, the same
+    -- resolve as ns.CdmPaintBorderGradient; _AC.StyleSig carries the mode).
+    local brdGrad = border and ns.CdmBorderGradient(bd) or nil
+    local brdGradC = brdGrad and bd.borderGradientColor
+    local brdGradR, brdGradG, brdGradB = brdGradC and brdGradC.r or 0.20, brdGradC and brdGradC.g or 0.20,
+        brdGradC and brdGradC.b or 0.80
+    local brdGradEM = brdGrad and bd.borderGradientEndMode
+    if brdGradEM then
+        brdGradR, brdGradG, brdGradB = EllesmereUI.GradientEndColor(brdGradEM, nil, nil, brdGradR, brdGradG, brdGradB)
+    end
 
     return {
         width = SZ,
@@ -271,6 +286,9 @@ function _AC.BuildStyle(bd, fixedIcon)
             blizz = blizz or nil, classic = classic or nil,
             shape = shape, customShape = customShape,
             brdSize = brdSize, brdR = brdR, brdG = brdG, brdB = brdB, brdA = brdA,
+            brdGrad = brdGrad,
+            brdGradR = brdGradR, brdGradG = brdGradG, brdGradB = brdGradB,
+            brdGradDir = (bd and bd.borderGradientDir == "VERTICAL") and "VERTICAL" or "HORIZONTAL",
             onlyNumbers = onlyNumbers,
             bgR = (bd and bd.bgR) or 0.08, bgG = (bd and bd.bgG) or 0.08,
             bgB = (bd and bd.bgB) or 0.08, bgA = (bd and bd.bgA) or 0.6,
@@ -500,6 +518,12 @@ function _AC.ApplyExtra(button, d, style)
         else
             ring:Hide()
         end
+    end
+
+    -- The icon border Gradient over the flat Solid border AuraKit drew from this
+    -- style (that write drops a gradient a previous style left).
+    if c.brdGrad and d.borderHost then
+        c.brdGrad(d.borderHost, c.brdR, c.brdG, c.brdB, c.brdGradR, c.brdGradG, c.brdGradB, c.brdA, c.brdGradDir)
     end
 
     -- Stock styles: ring overlay sized to the button (the same geometry as

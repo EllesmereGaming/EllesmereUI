@@ -49,6 +49,7 @@ local CV = C_CooldownViewer
 
 -- cooldown frame -> our FontString
 local texts = setmetatable({}, { __mode = "k" })
+ns.CDM_BuffStackTexts = texts   -- read only: Click to Edit Anything's Charges/Stacks part
 -- buff item frames hooked once (pooled frames are rebound: the item's spell is
 -- looked up at each push, never captured)
 local hooked = setmetatable({}, { __mode = "k" })

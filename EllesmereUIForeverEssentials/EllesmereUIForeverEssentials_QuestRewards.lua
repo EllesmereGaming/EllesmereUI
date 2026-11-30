@@ -2,27 +2,25 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 -------------------------------------------------------------------------------
 --  EllesmereUIForeverEssentials_QuestRewards.lua  (WoW Forever only)
---  Most Valuable Reward: among a quest's reward choices (quest window, quest
---  log and map), a money bag (the minimap's banker icon) at the bottom right
---  of the one that sells for most, its count included.
---
---  The game lays the rewards out within QuestInfo_Display (its templates
---  hold their own reference to QuestInfo_ShowRewards, so that one cannot be
---  hooked); a hooksecurefunc on QuestInfo_Display reads the shown choice
---  buttons' item links and puts the purse on a texture of our own. Nothing of
---  Blizzard's is written. An item the client has not cached yet waits for
---  its GET_ITEM_INFO_RECEIVED, then the choices are read again once.
+--  Most Valuable Reward: marks the quest reward choice with the highest
+--  total vendor value, including quantity, in the quest window, log and map.
 -------------------------------------------------------------------------------
 local _, module = ...
 
--- Settings live in EllesmereUIDB.questRewards; unset keys read these.
-local F = module.Feature("questRewards", { enabled = false })
+local F = module.Feature("questRewards", {})
+
+local function GetMode()
+    local mode = F.Get("mode")
+    if mode == "none" or mode == "text" or mode == "icon" then return mode end
+    return F.Enabled() and "icon" or "none"
+end
 
 -- The minimap's banker icon: a money bag drawn on transparency.
 local PURSE = "Interface\\Minimap\\Tracking\\Banker"
 
 local hooked, waiter, Update
-local coins = setmetatable({}, { __mode = "k" })  -- reward button -> our coin
+local activeBadge, accentRegistered
+local badges = setmetatable({}, { __mode = "k" })
 
 -- A choice button's item and count: its link, or its item ID while the client
 -- has no link for it yet (not cached), so it still counts as missing.
@@ -36,18 +34,75 @@ local function ChoiceItem(button)
     return GetQuestItemLink("choice", i) or itemID, count or 1
 end
 
-local function Coin(button)
-    local coin = coins[button]
-    if coin then return coin end
-    local holder = CreateFrame("Frame", nil, button)
-    holder:SetAllPoints()
-    holder:SetFrameLevel(button:GetFrameLevel() + 2)
-    coin = holder:CreateTexture(nil, "OVERLAY")
-    coin:SetTexture(PURSE)
-    coin:SetSize(18, 18)
-    coin:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 2, 0)
-    coins[button] = coin
-    return coin
+local function PaintRewardBadge(holder)
+    local accent = EllesmereUI.ELLESMERE_GREEN
+    holder.label:SetTextColor(accent.r, accent.g, accent.b, 0.93)
+    holder.tint:SetColorTexture(accent.r, accent.g, accent.b, 0.15)
+    holder.strip:SetColorTexture(accent.r, accent.g, accent.b, 0.85)
+end
+
+local function RewardBadge(button, mode)
+    local holder = badges[button]
+    if not holder then
+        holder = CreateFrame("Frame", nil, button)
+        holder.euiQuestRewardBadge = true
+        holder.art = holder:CreateTexture(nil, "BACKGROUND")
+        holder.art:SetAllPoints(holder)
+        badges[button] = holder
+    end
+
+    if holder.mode == mode then return holder end
+    holder.mode = mode
+
+    holder:ClearAllPoints()
+    if mode == "text" then
+        local label = holder.label
+        if not label then
+            label = holder:CreateFontString(nil, "OVERLAY")
+            EllesmereUI.ApplyModuleFont(label, nil, 9, "essentials")
+            label:SetText(EllesmereUI.L("Best Value"))
+            label:SetPoint("CENTER", holder, "CENTER")
+            holder.label = label
+
+            holder.tint = holder:CreateTexture(nil, "BACKGROUND", nil, 1)
+            holder.tint:SetAllPoints(holder)
+            holder.strip = holder:CreateTexture(nil, "OVERLAY")
+            holder.strip:SetPoint("TOPLEFT", button, "TOPLEFT")
+            holder.strip:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT")
+            holder.strip:SetWidth(2)
+            if not accentRegistered then
+                accentRegistered = true
+                EllesmereUI.RegAccent({ type = "callback", fn = function()
+                    if activeBadge and activeBadge.mode == "text" then PaintRewardBadge(activeBadge) end
+                end })
+            end
+        end
+        holder:SetFrameLevel(button:GetFrameLevel() + 7)
+        holder:SetSize(math.ceil(label:GetStringWidth()) + 8, 11)
+        holder:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT", -6, 5)
+        holder.art:SetColorTexture(0, 0, 0, 0.5)
+        label:Show()
+        holder.tint:Show()
+        holder.strip:Show()
+    else
+        holder:SetFrameLevel(button:GetFrameLevel() + 2)
+        holder:SetSize(15, 15)
+        holder:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -3, 3)
+        holder.art:SetTexture(PURSE)
+        if holder.label then
+            holder.label:Hide()
+            holder.tint:Hide()
+            holder.strip:Hide()
+        end
+    end
+    return holder
+end
+
+local function SetActiveBadge(holder)
+    if activeBadge == holder then return end
+    if activeBadge then activeBadge:Hide() end
+    activeBadge = holder
+    if holder then holder:Show() end
 end
 
 local function WaitForItems()
@@ -63,13 +118,14 @@ local function WaitForItems()
     waiter:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 end
 
--- The coin on the shown choice that sells for most. Off, Apply has hidden
--- the coins.
 function Update()
-    if not F.Enabled() then return end
-    for _, coin in pairs(coins) do coin:Hide() end
+    local mode = GetMode()
+    if mode == "none" then return end
     local rewards = QuestInfoFrame.rewardsFrame
-    if not (rewards and rewards.RewardButtons) then return end
+    if not (rewards and rewards:IsShown() and rewards.RewardButtons) then
+        SetActiveBadge(nil)
+        return
+    end
     local best, bestValue, missing = nil, 0, false
     for _, button in ipairs(rewards.RewardButtons) do
         if button:IsShown() and button.type == "choice" and button.objectType == "item" then
@@ -85,24 +141,30 @@ function Update()
         end
     end
     if missing then WaitForItems() end
-    if best then Coin(best):Show() end
+    local holder = best and RewardBadge(best, mode)
+    if holder and mode == "text" then PaintRewardBadge(holder) end
+    SetActiveBadge(holder)
 end
 
--- The hook goes in the first time the setting is on; off, it hides the coin
--- and returns.
 local function Apply()
-    if F.Enabled() and not hooked then
+    if GetMode() == "none" then
+        if waiter then waiter:UnregisterAllEvents() end
+        SetActiveBadge(nil)
+        return
+    end
+    if not hooked then
         hooked = true
+        -- Templates capture the original ShowRewards. The item-update event calls it directly.
         hooksecurefunc("QuestInfo_Display", Update)
+        hooksecurefunc("QuestInfo_ShowRewards", Update)
     end
-    if not F.Enabled() then
-        for _, coin in pairs(coins) do coin:Hide() end
-    end
+    local rewards = QuestInfoFrame and QuestInfoFrame.rewardsFrame
+    if rewards and rewards:IsVisible() then Update() end
 end
 
 -- Options-page entry points.
 EllesmereUI._QuestRewards = {
-    Get = F.Get,
+    GetMode = GetMode,
     Cfg = F.Cfg,
     Apply = Apply,
 }

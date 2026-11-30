@@ -417,6 +417,7 @@ local movementCdFont = CreateFont("EUI_MovementAlertCdFont")
 movementCdFont:SetFont(FALLBACK_FONT, 24, "OUTLINE")
 
 local displayPool = {}
+ns.MA_Slots = displayPool -- read only: Click to Edit Anything's slot elements
 local activeSlotCount = 0
 -- Tracks which tracked (non-buffActive) spellIDs were on cooldown as of the
 -- last poll, so the "ready" TTS callout fires exactly once per cooldown

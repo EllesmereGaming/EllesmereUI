@@ -1602,7 +1602,8 @@ local function BuildWindow()
     win:Hide()
     -- Escape closes it like every other EUI window (the shared proxy, never
     -- a direct UISpecialFrames insert).
-    if EUI.RegisterEscapeClose then EUI.RegisterEscapeClose(win) end
+    -- arrive: Relaxed Animations fades it in as it opens (no code writes its alpha).
+    if EUI.RegisterEscapeClose then EUI.RegisterEscapeClose(win, { arrive = true }) end
 
     -- House window chrome (the /keys popup, Bags, the skinned Blizzard
     -- windows): the modern_blizz cover art under a black wash, a darker strip
@@ -1658,7 +1659,8 @@ local function BuildWindow()
     close.icon:SetAlpha(0.7)
     close:SetScript("OnEnter", function() close.icon:SetAlpha(0.9) end)
     close:SetScript("OnLeave", function() close.icon:SetAlpha(0.7) end)
-    close:SetScript("OnClick", function() win:Hide() end)
+    -- Fades out with Relaxed Animations on, else hides now
+    close:SetScript("OnClick", function() EUI.CloseWindow(win) end)
 
     -- Run picker: the window-skin dropdown look every skinned Blizzard
     -- window's dropdowns carry (flat block, 1px grey border, hover wash, the

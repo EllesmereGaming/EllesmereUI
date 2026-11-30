@@ -41,10 +41,12 @@ local function RegisterUFUnlockElements()
 
         local function Rebuild() ns.ReloadFrames() end
 
-        -- Which frame's Visibility governs each mover (the minis follow their
-        -- parent, and so does a class resource bar unlocked from the player frame).
-        local MOVER_VIS_OF = { pet = "player", targettarget = "target",
-                               focustarget = "focus", classPower = "player" }
+        -- Which frame's Visibility governs each mover: the minis follow their
+        -- owner (ns.UF_MINI_OWNER), and so does a class resource bar unlocked
+        -- from the player frame.
+        local function MoverVisKey(key)
+            return ns.UF_MINI_OWNER[key] or (key == "classPower" and "player") or key
+        end
         local function MakeUFElement(key, order)
             return MK({
                 key = key,
@@ -65,10 +67,8 @@ local function RegisterUFUnlockElements()
                 -- minis and an unlocked class resource bar have no Visibility of
                 -- their own and ride the frame they follow; Always Show Pet opts out.
                 isHidden = function()
-                    if key == "pet" and db.profile.pet and db.profile.pet.alwaysShow then
-                        return false
-                    end
-                    return ns.VisEffective(db.profile[MOVER_VIS_OF[key] or key]) == "never"
+                    if key == "pet" and ns.UF_PetAlwaysShown() then return false end
+                    return ns.VisEffective(db.profile[MoverVisKey(key)]) == "never"
                 end,
                 getFrame = function(k)
                     if k == "boss" then return frames["boss1"] end

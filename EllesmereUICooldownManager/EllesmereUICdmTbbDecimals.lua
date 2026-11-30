@@ -57,7 +57,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  auras are not restricted, else at the lift). The bar itself shows only its
 --  idle look under the twin (an empty bar, or nothing under Hide When
 --  Inactive), so Lua never learns whether the aura is up: an engine bar keeps
---  its slot in a group and plays no gain or loss sound. Contract (set and
+--  its slot in a group and plays no gain or loss sound (a custom-ID bar gives
+--  it up while auras are not restricted: see Classify). Contract (set and
 --  cleared ONLY here): bar._tbbEngineMode; the tick calls ns.TBBTwin_Set(bar,
 --  on) and keeps bar._tbbIdleHidden / _tbbIdleSet for the idle look.
 --------------------------------------------------------------------------------
@@ -247,14 +248,128 @@ local function ViewerReady()
     return readyVal
 end
 
--- Engine mode: an aura bar no Blizzard bar frame draws. Self-timed presets
--- (lust/potions/Time Spiral) and cooldown bars draw themselves. Such a bar is
--- drawn by its twin (see "Game-drawn bars" below); a Blizzard frame that pairs
--- later takes it back in the tick. ready: ViewerReady(), once per collect.
-local function EngineMode(cfg, ready)
-    if not ready then return false end
-    if not ((cfg.spellID and cfg.spellID > 0) or cfg.spellIDs) then return false end
-    return not (ns.FindTBBChild and ns.FindTBBChild(cfg))
+-- What a bar with no Blizzard frame is, from Blizzard's catalogue (never secret,
+-- changes only with spells): built once per spell change or rebuild, never per tick.
+local catIndex           -- nil = not built, false = every category read empty
+local classOf = setmetatable({}, { __mode = "k" })  -- cfg -> class (false = judge nothing)
+local owedSync           -- a spell change wants the twins decided again
+local tbbInUse           -- the last collect saw an enabled aura bar
+local undecided          -- the last collect left an engine bar unjudged
+
+local function ClearClasses()
+    catIndex = nil
+    wipe(classOf)
+end
+
+local function PushEntry(map, key, e)
+    if key == nil or (issecretvalue and issecretvalue(key)) then return end
+    if type(key) == "number" and key <= 0 then return end
+    local l = map[key]
+    if not l then l = {}; map[key] = l end
+    l[#l + 1] = e
+end
+
+-- The whole catalogue, unlearned included (every category, whatever viewer shows
+-- it), plus the cdIDs Blizzard arranges as Tracked Bars (nil while unbuilt).
+local function CatIndex()
+    if catIndex ~= nil then return catIndex end
+    local cv, evc = C_CooldownViewer, Enum.CooldownViewerCategory
+    local get = cv and cv.GetCooldownViewerCategorySet
+    local gci = cv and cv.GetCooldownViewerCooldownInfo
+    if not (get and gci and evc) then return false end
+    local rankOf = EllesmereUI.IS_FOREVER and ns.CDMRankName
+    local direct, linked, rank, any = {}, {}, {}, false
+    for _, cat in pairs(evc) do
+        local ok, set = pcall(get, cat, true)
+        -- Reconcile's rule: an empty set is never evidence.
+        if ok and type(set) == "table" and #set > 0 then
+            any = true
+            for k = 1, #set do
+                local cd = set[k]
+                local info = not (issecretvalue and issecretvalue(cd)) and gci(cd)
+                if info then
+                    local known = info.isKnown
+                    -- Unreadable reads as learned: only a clear false may hide a bar.
+                    if issecretvalue and issecretvalue(known) then known = true end
+                    local e = { cdID = cd, known = known ~= false }
+                    PushEntry(direct, info.spellID, e)
+                    PushEntry(direct, info.overrideSpellID, e)
+                    if rankOf then
+                        local sid = info.spellID
+                        if not (issecretvalue and issecretvalue(sid)) then PushEntry(rank, rankOf(sid), e) end
+                    end
+                    local ls = info.linkedSpellIDs
+                    if type(ls) == "table" then
+                        for j = 1, #ls do PushEntry(linked, ls[j], e) end
+                    end
+                end
+            end
+        end
+    end
+    if not any then return false end
+    local arranged
+    local bar = ns.EnumerateCDMSettingsCatalog and evc.TrackedBar
+        and ns.EnumerateCDMSettingsCatalog({ [evc.TrackedBar] = true })
+    -- An empty list is read too: no Tracked Bars arranged (the default on both
+    -- clients). Only nil (Blizzard's data not built yet) means unread.
+    if bar then
+        arranged = {}
+        for _, ce in ipairs(bar) do arranged[ce.cdID] = true end
+    end
+    local built = { direct = direct, linked = linked, rank = rankOf and rank or nil, arranged = arranged }
+    -- Kept only once the arrangement is read; until then each pass reads again.
+    if arranged then catIndex = built end
+    return built
+end
+
+local function Collect(hits, map, key)
+    local l = key ~= nil and map[key]
+    if l then
+        for k = 1, #l do hits[#hits + 1] = l[k] end
+    end
+end
+
+-- unlearned = every hit unknown; wait = learned, arranged as a Tracked Bar; custom =
+-- no hit or learned elsewhere; false = arrangement unread. Steps stop at a hit.
+local function Classify(cfg, index, idx, claims)
+    local saved = {}
+    if cfg.spellIDs then
+        for k = 1, #cfg.spellIDs do saved[#saved + 1] = cfg.spellIDs[k] end
+    end
+    saved[#saved + 1] = cfg.spellID
+    local hits = {}
+    for _, id in ipairs(saved) do Collect(hits, idx.direct, id) end
+    if #hits == 0 then
+        Collect(hits, idx.direct, cfg.baseSpellID)
+        if C_Spell and C_Spell.GetBaseSpell then
+            for _, id in ipairs(saved) do
+                local b = C_Spell.GetBaseSpell(id)
+                if type(b) == "number" and b ~= id then Collect(hits, idx.direct, b) end
+            end
+        end
+    end
+    if #hits == 0 and idx.rank then
+        for _, id in ipairs(saved) do Collect(hits, idx.rank, ns.CDMRankName(id)) end
+    end
+    if #hits == 0 then
+        -- Linked last, and never an id another bar's saved config claims.
+        for _, id in ipairs(saved) do
+            local owner = claims[id]
+            if owner == nil or owner == index then Collect(hits, idx.linked, id) end
+        end
+    end
+    if #hits == 0 then return "custom" end
+    local known, arranged = false, false
+    for _, e in ipairs(hits) do
+        if e.known then
+            known = true
+            if idx.arranged and idx.arranged[e.cdID] then arranged = true end
+        end
+    end
+    if not known then return "unlearned" end
+    if arranged then return "wait" end
+    if not idx.arranged then return false end
+    return "custom"
 end
 
 -- The twins wanted: one per enabled, aura-driven bar in engine mode (the whole
@@ -276,15 +391,53 @@ local function CollectDesired()
     local bars = tbb and tbb.bars
     if not bars then return nil end
 
-    local work
+    local work, claims, idx
     local ready = ViewerReady()
+    tbbInUse, undecided = nil, nil
     for i, cfg in ipairs(bars) do
+        local f = ns.GetTBBFrame and ns.GetTBBFrame(i)
+        local cls
         if cfg.enabled ~= false and not cfg.popularKey and cfg.trackType ~= "cooldown" then
-            local engine = EngineMode(cfg, ready)
+            tbbInUse = true
+            -- Engine mode: an aura bar no Blizzard bar frame draws; a frame that
+            -- pairs later takes it back in the tick. Unlearned ones get no twin.
+            local engine = ready and ((cfg.spellID and cfg.spellID > 0) or cfg.spellIDs)
+                and not (ns.FindTBBChild and ns.FindTBBChild(cfg)) and true or false
+            if engine then
+                cls = classOf[cfg]
+                if cls == nil then
+                    if idx == nil then idx = CatIndex() end
+                    if idx then
+                        if not claims then
+                            claims = {}
+                            for j, c in ipairs(bars) do
+                                if c.enabled ~= false and c.trackType ~= "cooldown" then
+                                    local inc = {}
+                                    AddVariants(inc, c.spellID)
+                                    AddVariants(inc, c.baseSpellID)
+                                    for k = 1, #(c.spellIDs or {}) do AddVariants(inc, c.spellIDs[k]) end
+                                    for id in pairs(inc) do
+                                        if claims[id] == nil then claims[id] = j end
+                                    end
+                                end
+                            end
+                        end
+                        cls = Classify(cfg, i, idx, claims)
+                        if cls then classOf[cfg] = cls end
+                    end
+                    if not cls then undecided = true end
+                end
+                if cls == "unlearned" then engine = false end
+            end
             if engine or cfg.timerDecimals then
                 work = work or {}
                 work[#work + 1] = { index = i, cfg = cfg, engine = engine }
             end
+        end
+        if f then
+            f._tbbUnlearned = cls == "unlearned" or nil
+            if cls ~= "custom" then f._tbbSlotUp, f._tbbSlotGen = nil, nil end
+            f._tbbCustom = cls == "custom" or nil
         end
     end
     if not work then return nil end
@@ -502,21 +655,21 @@ local function PaintTwin(rec, cfg, bar)
         clip:SetFrameLevel(base + 4)
         local gt = rec.gradTex
         gt:SetTexture(texPath)
-        gt:SetVertexColor(1, 1, 1, 1)
-        gt:SetGradient(cfg.gradientDir or "HORIZONTAL", CreateColor(fR, fG, fB, fA),
-            CreateColor(cfg.gradientR or 0.20, cfg.gradientG or 0.20, cfg.gradientB or 0.80, cfg.gradientA or 1))
+        EllesmereUI.Gradient.Repaint(gt, cfg.gradientDir or "HORIZONTAL", fR, fG, fB, fA,
+            cfg.gradientR or 0.20, cfg.gradientG or 0.20, cfg.gradientB or 0.80, cfg.gradientA or 1)
         clip:Show()
     else
         clip:Hide()
         fillTex:SetVertexColor(fR, fG, fB, fA)
     end
 
-    -- Background (the whole bar only).
+    -- Background (the whole bar only): the bar's own painter, so its Gradient
+    -- and Textured Background draw here too (EUI_CDM_BuffBarFrames.lua).
     local bg, bbg = rec.bg, rec.blizzBg
     if full and not stock then
         bg:ClearAllPoints()
         bg:SetAllPoints(sb)
-        bg:SetColorTexture(cfg.bgR or 0, cfg.bgG or 0, cfg.bgB or 0, cfg.bgA or 0.4)
+        ns.PaintTBBBackground(bg, cfg, blizzBar)
         bg:Show()
     else
         bg:Hide()
@@ -590,8 +743,11 @@ local function PaintTwin(rec, cfg, bar)
     bh:SetFrameLevel(cfg.borderBehind and (base + 1) or (base + 6))
     if bSz > 0 then
         local textureKey = cfg.borderTexture or "solid"
+        -- The bar's border color mode (ns.TBBBorderRGB); the eight-slice set
+        -- draws no Gradient, so a twin keeps the Gradient's start color.
+        local bR, bG, bB = ns.TBBBorderRGB(cfg)
         EllesmereUI.ApplySecretSafeBorderStyle(bh, rec, bSz,
-            cfg.borderR or 0, cfg.borderG or 0, cfg.borderB or 0, 1,
+            bR, bG, bB, 1,
             textureKey, cfg.borderTextureOffset, cfg.borderTextureOffsetY,
             cfg.borderTextureShiftX, cfg.borderTextureShiftY,
             "resourcebars", bSz, nil, EllesmereUI.BorderPx(cfg.borderSizePx, bSz, textureKey))
@@ -905,7 +1061,7 @@ local function BuildTwin(e, bar, cfg)
     end
     proxy:SetAlpha(0)
     proxy:Show()
-    local rec = { index = e.index, sig = e.tsig, proxy = proxy, bar = bar,
+    local rec = { index = e.index, sig = e.tsig, ids = e.ids, proxy = proxy, bar = bar,
         thr = e.thr, decimals = e.decimals, timerOnly = e.timerOnly, on = false, a = 0 }
     local init = e.timerOnly and InitTimerTwin or InitTwin
     AK.styles[TWIN_STYLE] = AK.styles[TWIN_STYLE] or { width = 1, height = 1, noRegions = true }
@@ -1049,6 +1205,15 @@ function ns.TBBTwin_Set(bar, on)
     end
 end
 
+-- A bar restyled outside the tick (an Accent Colored border after an accent
+-- change): its engine twin paints again, border included.
+function ns.TBBTwin_Restyle(bar)
+    local rec = twinOf[bar]
+    if not rec or rec.timerOnly then return end
+    rec.needPaint = true
+    Due(rec)
+end
+
 -- The tick's timer switch for a timer twin (MirrorEngineTimer, ns.TBBEngineTimerOff
 -- in EUI_CDM_BuffBarPresets.lua): on while it mirrors Blizzard's frame with the
 -- timer shown, so the engine timer shows over the bar whenever the slot has the
@@ -1083,11 +1248,60 @@ function ns.TBBDecimals_RequestSync(bar)
     C_Timer.After(0, RunRequestedSync)
 end
 
+-- Restriction edges for custom-ID bars: one wake a frame later (the probe reads the
+-- settled state there), their aura reads go stale, the tick re-reads.
+local edgeFrame, edgeQueued, liftHooked, watching
+local CHAT_RESTRICTION = Enum.AddOnRestrictionType and Enum.AddOnRestrictionType.Chat
+local function EdgeWake()
+    edgeQueued = nil
+    local any
+    for bar in pairs(twinOf) do
+        if bar._tbbCustom then
+            bar._tbbSlotGen = nil
+            any = true
+        end
+    end
+    if any and ns.WakeTBBTick then ns.WakeTBBTick() end
+end
+local function QueueEdge()
+    if edgeQueued or not watching then return end
+    edgeQueued = true
+    C_Timer.After(0, EdgeWake)
+end
+local function WatchRestriction()
+    local any
+    for bar in pairs(twinOf) do
+        if bar._tbbCustom then any = true; break end
+    end
+    if any == watching then return end
+    watching = any
+    if any then
+        if not edgeFrame then
+            edgeFrame = CreateFrame("Frame")
+            edgeFrame:SetScript("OnEvent", function(_, _, rtype)
+                if rtype ~= CHAT_RESTRICTION then QueueEdge() end
+            end)
+        end
+        edgeFrame:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+        -- A lift can come with no event above; both paths share one queued wake.
+        if not liftHooked and AK.OnRestrictionLift then
+            liftHooked = true
+            AK.OnRestrictionLift(QueueEdge)
+        end
+    elseif edgeFrame then
+        edgeFrame:UnregisterAllEvents()
+    end
+end
+
 -- requested: the tick's extra sync (above), which does not count as a rebuild.
 function ns.TBBDecimals_Sync(requested)
     AK = AK or (EllesmereUI and EllesmereUI.AuraKit)
     if not AK then return end
-    if not requested then syncGen = syncGen + 1 end
+    if not requested then
+        syncGen = syncGen + 1
+        -- A rebuild may have changed a bar's saved ids: decide every bar again.
+        ClearClasses()
+    end
 
     -- Every bar that wants one gets a twin of its own: the whole bar (engine
     -- mode) or its timer (Decimals on a bar Blizzard draws). A build combat
@@ -1096,5 +1310,40 @@ function ns.TBBDecimals_Sync(requested)
         pendingRegen = true
         ns.CombatQueue.Defer("TBBDecimalsSync", SyncAfterCombat)
     end
+    -- An unjudged bar (catalogue not answering yet) is decided on a later pass.
+    owedSync = undecided
+    WatchRestriction()
 end
 
+-- Talent, spec or level change (MarkCDMSpellCacheDirty): only marks the debt;
+-- the catalogue may still be rebuilding, so the settled reanchor pays it.
+function ns.TBBDecimals_SpellsChanged()
+    if not tbbInUse then return end
+    ClearClasses()
+    owedSync = true
+end
+
+local function PayOwed()
+    if not owedSync then return end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("TBBDecimalsOwed", PayOwed)
+        return
+    end
+    if not ViewerReady() or not CatIndex() then return end
+    owedSync = nil
+    ns.TBBDecimals_Sync(true)
+end
+ns.TBBDecimals_PayOwed = PayOwed
+
+-- Custom-ID bars (the tick, while auras are not restricted): whether the twin's
+-- own ids are up on the player. nil = no twin yet, which keeps the slot.
+function ns.TBBTwin_AuraUp(bar)
+    local rec = twinOf[bar]
+    local ids = rec and not rec.timerOnly and rec.ids
+    if not ids then return nil end
+    local get = C_UnitAuras.GetPlayerAuraBySpellID
+    for k = 1, #ids do
+        if get(ids[k]) then return true end
+    end
+    return false
+end

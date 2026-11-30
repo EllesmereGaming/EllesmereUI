@@ -27,6 +27,10 @@ I.UpdateGCDBarSetters[#I.UpdateGCDBarSetters + 1] = function(v) UpdateGCDBar = v
 
 local BuildGCDBar
 
+-- The GCD bar's RoundCorners options, reused by every pass (the call reads
+-- them only while it runs).
+local gcdRound = { roots = {}, textures = {} }
+
 -------------------------------------------------------------------------------
 --  GCD Bar
 --  Uses the same detection logic as the cursor GCD Circle
@@ -410,11 +414,13 @@ BuildGCDBar = function()
         -- Lost-rect recovery and Extend Top / Extend Bottom, see the cast bar border above
         -- (no stock style on this bar).
         ns.ERB_AnchorBorderHost(gcdBarFrame._border, gcdBarFrame, ns.ERB_BorderExtents(g))
-        EllesmereUI.ApplyBorderStyle(gcdBarFrame._border, bs,
-            g.borderR or 0, g.borderG or 0, g.borderB or 0, g.borderA or 1,
+        -- The color mode and the border Gradient (ns.ERB_BorderRGBA).
+        local br, bg, bb, ba = ns.ERB_BorderRGBA(g)
+        EllesmereUI.ApplyBorderStyle(gcdBarFrame._border, bs, br, bg, bb, ba,
             g.borderTexture or "solid", g.borderTextureOffset, g.borderTextureOffsetY,
             g.borderTextureShiftX, g.borderTextureShiftY, "resourcebars", bs,
             nil, EllesmereUI.BorderPx(g.borderSizePx, bs, g.borderTexture or "solid"))
+        ns.ERB_BorderGradient(gcdBarFrame._border, g, br, bg, bb, ba)
     end
     -- Bottom Separator above the border; none on a Solid border (no stock style
     -- on this bar; inert unless it was ever on).
@@ -461,8 +467,11 @@ BuildGCDBar = function()
         if cc then fR, fG, fB = cc[1], cc[2], cc[3] end
     end
     if g.gradientEnabled then
+        -- The end: as picked, or the color its End mode follows (gradientEndMode).
+        local eR, eG, eB, eA = g.gradientR, g.gradientG, g.gradientB, g.gradientA
+        if g.gradientEndMode then eR, eG, eB, eA = EllesmereUI.GradientEndColor(g.gradientEndMode, nil, false, eR, eG, eB, eA) end
         ApplyBarGradient(fillTex, g.gradientDir or "HORIZONTAL", fR, fG, fB, fA,
-            g.gradientR, g.gradientG, g.gradientB, g.gradientA)
+            eR, eG, eB, eA)
     else
         ApplyBarFlat(fillTex, fR, fG, fB, fA)
     end
@@ -490,6 +499,21 @@ BuildGCDBar = function()
         else
             spark:Hide()
         end
+    end
+
+    -- Corner Radius (EllesmereUI_RoundedCorners.lua; nothing at radius 0): the
+    -- clip (fill and spark) and the background are the body. The clip stays
+    -- on (the body mask reaches into it), so the fill keeps its inset.
+    local radius = g.cornerRadius or 0
+    if radius > 0 then
+        local o = gcdRound
+        o.roots[1] = clipFrame
+        o.textures[1] = gcdBarFrame._bg
+        o.border = gcdBarFrame._border
+        o.style, o.corners = g.borderTexture or "solid", g.cornerMask
+        EllesmereUI.RoundCorners(gcdBarFrame, radius, o)
+    else
+        EllesmereUI.RoundCorners(gcdBarFrame, 0)
     end
 
     -- Visibility

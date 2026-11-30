@@ -95,6 +95,7 @@ local function GetHeaderSize() return EQT.Cfg("headerFontSize")    or 13 end
 local _hookedTrackers    = setmetatable({}, { __mode = "k" })
 local _hookedBlocks      = setmetatable({}, { __mode = "k" })
 local _blockIcons        = setmetatable({}, { __mode = "k" })  -- block -> our icon texture
+EQT.BlockIcons = _blockIcons  -- read only by Click to Edit Anything (the quest icon parts)
 
 -- External weak-keyed flag tables. Every "am I in a state?" bool / number
 -- we used to write directly onto Blizzard-owned frames (block, tracker,
@@ -146,6 +147,16 @@ local function GetLineRGB()
     if c.lineShowClassColor then return GetClassColorRGB() end
     if c.lineUseAccent ~= false then return GetAccent() end
     return c.lineR or 1.0, c.lineG or 1.0, c.lineB or 1.0
+end
+
+-- The header line's opacity (Header Line's cog: lineAlpha 0..100, unset =
+-- 100), 0..1. Blizzard's tracker draws its top line and its section
+-- dividers with it, the custom tracker its header line.
+local function GetLineAlpha()
+    local a = tonumber(EQT.DB().lineAlpha)
+    if not a then return 1 end
+    if a < 0 then a = 0 elseif a > 100 then a = 100 end
+    return a / 100
 end
 
 local function GetFont()
@@ -244,6 +255,7 @@ end
 -- (Quests, Professions, etc). Follows the canonical border pattern: DisablePixelSnap +
 -- SetHeight via PP.perfect / effectiveScale.
 local _headerDividers = setmetatable({}, { __mode = "k" })
+EQT.HeaderDividers = _headerDividers  -- read only by Click to Edit Anything (the divider parts)
 local function EnsureAccentDivider(header)
     if STOCK or not header or not header.CreateTexture then return nil end
     local otf = _G.ObjectiveTrackerFrame
@@ -316,7 +328,7 @@ local function EnsureAccentDivider(header)
     local onePixel = (es and es > 0) and (perfect / es) or (PP_SEC and PP_SEC.mult) or 1
     tex:SetHeight(onePixel)
     local r, g, b = GetLineRGB()
-    tex:SetColorTexture(r, g, b, 1)
+    tex:SetColorTexture(r, g, b, GetLineAlpha())
     tex:Show()
     return tex
 end
@@ -846,7 +858,7 @@ end
 EQT.GetFont = GetFont
 EQT.GetTitleRGB, EQT.GetCompletedRGB, EQT.GetFocusRGB = GetTitleRGB, GetCompletedRGB, GetFocusRGB
 EQT.TitleDifficultyOn, EQT.QuestDifficultyRGB = TitleDifficultyOn, QuestDifficultyRGB
-EQT.GetHeaderRGB, EQT.GetLineRGB = GetHeaderRGB, GetLineRGB
+EQT.GetHeaderRGB, EQT.GetLineRGB, EQT.GetLineAlpha = GetHeaderRGB, GetLineRGB, GetLineAlpha
 
 -- Skip all skinning work when the tracker is force-hidden (M+, raid, arena).
 -- Uses the cached suppression flag only (set by ApplySuppression /

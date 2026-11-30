@@ -386,10 +386,8 @@ local function CreateMover(barKey)
     local function OnMoverWheel(_, delta) CycleOverlappingMovers(mover, delta) end
     mover:EnableMouseWheel(OverlapScrollDown())
     mover:SetScript("OnMouseWheel", OnMoverWheel)
-    mover:SetScript("OnMouseDown", function(self, button)
-        if button == "LeftButton" then _mouseHeld = true end
-    end)
-    -- OnMouseUp is set later (after link buttons are created) to also handle link drag forwarding
+    -- OnMouseDown and OnMouseUp are set later (after link buttons are created):
+    -- a press on the body arms the same press-started drag the link buttons use.
 
     -- Background (matches cogwheel dark color at 75% opacity). Elements may
     -- override the base color via their moverBg definition field; the base is
@@ -1069,34 +1067,47 @@ local function CreateMover(barKey)
     -- Forward drag from link buttons to the mover using OnMouseDown/Up instead of
     -- WoW's drag system: RegisterForDrag fires OnDragStop as soon as the button
     -- moves (happens when the hover row collapses on drag start), breaking the drag
-    -- immediately; OnMouseDown/Up bypass that. To avoid collapsing the action row on a plain click, defer drag start until the cursor moves 3px.
+    -- immediately; OnMouseDown/Up bypass that. To avoid collapsing the action row on a plain click, defer drag start until the cursor moves past a small threshold.
+    -- The mover body uses the same press start: WoW's own drag start comes only
+    -- after the cursor has travelled a while, so a body drag began late. The
+    -- press point is kept as the grab point (_pressX/_pressY, read by
+    -- OnDragStart), so the element catches up with the cursor as it starts.
     local linkDragPending = false
     local linkDragStartX, linkDragStartY = 0, 0
+    local linkDragThresh = 1
+    local BODY_DRAG_THRESH = 3  -- UIParent units: a click that wobbles stays a click
 
-    local function LinkMouseDown(btn, button)
-        if button ~= "LeftButton" then return end
+    local function ArmPressDrag(thresh)
         local sc = UIParent:GetEffectiveScale()
         linkDragStartX, linkDragStartY = GetCursorPosition()
         linkDragStartX = linkDragStartX / sc
         linkDragStartY = linkDragStartY / sc
+        linkDragThresh = thresh
         linkDragPending = true
+        mover._pressX, mover._pressY = linkDragStartX, linkDragStartY
         -- Poll for movement threshold before committing to drag
         mover:SetScript("OnUpdate", function(s)
             if not linkDragPending then return end
             local sc2 = UIParent:GetEffectiveScale()
             local mx, my = GetCursorPosition()
             mx = mx / sc2; my = my / sc2
-            if abs(mx - linkDragStartX) > 1 or abs(my - linkDragStartY) > 1 then
+            if abs(mx - linkDragStartX) > linkDragThresh or abs(my - linkDragStartY) > linkDragThresh then
                 linkDragPending = false
+                EllesmereUI.HideWidgetTooltip()
                 -- Now fire the real drag start
                 local script = mover:GetScript("OnDragStart")
                 if script then script(mover) end
             end
         end)
     end
+    local function LinkMouseDown(btn, button)
+        if button ~= "LeftButton" then return end
+        ArmPressDrag(1)
+    end
     local function LinkMouseUp(btn, button)
         if button ~= "LeftButton" then return end
         linkDragPending = false
+        mover._pressX, mover._pressY = nil, nil
         if mover._dragging then
             local script = mover:GetScript("OnDragStop")
             if script then script(mover) end
@@ -1111,15 +1122,21 @@ local function CreateMover(barKey)
     hmBtn:SetScript("OnMouseUp",   LinkMouseUp)
     atBtn:SetScript("OnMouseDown", LinkMouseDown)
     atBtn:SetScript("OnMouseUp",   LinkMouseUp)
+    mover:SetScript("OnMouseDown", function(self, button)
+        if button == "LeftButton" then
+            _mouseHeld = true
+            ArmPressDrag(BODY_DRAG_THRESH)
+        end
+    end)
     -- Also catch mouse release on the mover itself during a link-initiated drag.
     -- When the user drags far from the link button, the release happens over the
     -- mover (or nowhere), so the link button's OnMouseUp never fires.
     mover:SetScript("OnMouseUp", function(self, button)
         if button == "LeftButton" then
             _mouseHeld = false
-            if linkDragPending or self._dragging then
-                LinkMouseUp(self, button)
-            end
+            -- Ends a drag, or drops the press poll of a press that never
+            -- became one (a click, or a start refused in combat).
+            LinkMouseUp(self, button)
         end
     end)
 
@@ -1702,6 +1719,9 @@ local function CreateMover(barKey)
 
     -- Drag handlers: manual cursor-based positioning for live snap + live bar movement
     mover:SetScript("OnDragStart", function(self)
+        -- The press start (ArmPressDrag) usually begins the drag first; WoW's
+        -- own drag start for the same press comes later and is ignored.
+        if self._dragging then return end
         if InCombatLockdown() then return end
         if UM.pickMode == "pointAnchor" then return end
         if UM.PointPicker.Active() then CancelPickMode() end
@@ -1732,6 +1752,16 @@ local function CreateMover(barKey)
                 self._dragIT, self._dragIB = (t or 0) * es, (bt or 0) * es
             end
         end
+        -- Below-frame extra (see Sync), UIParent units: the mover wraps it, so
+        -- its center sits half of it below the bar's own center.
+        self._dragExtra = 0
+        if elem and elem.getBottomExtra then
+            local bEx = UM.GetBarFrame(self._barKey)
+            local ex = elem.getBottomExtra(self._barKey) or 0
+            if bEx and ex ~= 0 then
+                self._dragExtra = ex * bEx:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            end
+        end
         -- Snap links away instantly during drag (no animation -- it fights with drag positioning)
         hoverState = 0
         hoverTarget = 0
@@ -1741,10 +1771,16 @@ local function CreateMover(barKey)
         -- Record offset from cursor to mover center at drag start
         -- Use stored moverCX/moverCY (base-size center) so expanding/collapsing
         -- hover state does not corrupt the offset when dragging from a link button
+        -- The grab point is the press (ArmPressDrag) when there is one, so the
+        -- cursor's travel before the start is not lost.
         local scale = UIParent:GetEffectiveScale()
-        local curX, curY = GetCursorPosition()
-        curX = curX / scale
-        curY = curY / scale
+        local curX, curY = self._pressX, self._pressY
+        self._pressX, self._pressY = nil, nil
+        if not (curX and curY) then
+            curX, curY = GetCursorPosition()
+            curX = curX / scale
+            curY = curY / scale
+        end
         local cx = (moverCX ~= 0 or moverCY ~= 0) and moverCX or (self:GetLeft() + self:GetRight()) / 2
         local cy = (moverCX ~= 0 or moverCY ~= 0) and moverCY or (self:GetTop() + self:GetBottom()) / 2 - UIParent:GetHeight()
         cy = cy + UIParent:GetHeight()  -- convert back to screen-space Y for drag math
@@ -1758,6 +1794,15 @@ local function CreateMover(barKey)
         local halfH0 = self:GetHeight() / 2
         self._dragHalfW = halfW0
         self._dragHalfH = halfH0
+        -- A grab on the hover-expanded panel can lie outside the collapsed rect;
+        -- keep the grab point inside it so the cursor can push the bar to the edge.
+        -- The start stays the element's own center (the Shift lock holds it and
+        -- OnDragStop's moved check compares with it); the jump the clamp makes is
+        -- kept apart, so the Shift axis is picked from the cursor's own travel.
+        local offX = max(-halfW0, min(halfW0, self._dragOffX))
+        local offY = max(-halfH0, min(halfH0, self._dragOffY))
+        self._dragJumpX, self._dragJumpY = offX - self._dragOffX, offY - self._dragOffY
+        self._dragOffX, self._dragOffY = offX, offY
         local snap0X, snap0Y = SnapPosition(self._barKey, cx, cy, halfW0, halfH0)
         local bar0 = UM.GetBarFrame(self._barKey)
         if bar0 and not InCombatLockdown() then
@@ -1767,7 +1812,7 @@ local function CreateMover(barKey)
             local barHW0 = (bar0:GetWidth() or 0) * 0.5
             local barHH0 = (bar0:GetHeight() or 0) * 0.5
             local barX0 = (snap0X + (self._dragIR - self._dragIL) * 0.5) * ratio0 - barHW0
-            local barY0 = (snap0Y + (self._dragIT - self._dragIB) * 0.5 - UIParent:GetHeight() - (self._dragCenterYOff or 0)) * ratio0 + barHH0
+            local barY0 = (snap0Y + (self._dragIT - self._dragIB) * 0.5 + self._dragExtra * 0.5 - UIParent:GetHeight() - (self._dragCenterYOff or 0)) * ratio0 + barHH0
             local PPd = EllesmereUI and EllesmereUI.PP
             if PPd and PPd.SnapForES then
                 local lockX, lockY = EllesmereUI._snapAxisLocked()
@@ -1812,8 +1857,8 @@ local function CreateMover(barKey)
             -- Shift-axis-lock: constrain to one axis based on initial drag direction
             if IsShiftKeyDown() then
                 if not s._shiftAxis then
-                    local adx = abs(rawCX - s._dragStartCX)
-                    local ady = abs(rawCY - s._dragStartCY)
+                    local adx = abs(rawCX - s._dragJumpX - s._dragStartCX)
+                    local ady = abs(rawCY - s._dragJumpY - s._dragStartCY)
                     -- Determine axis once movement exceeds 3px threshold
                     if adx > 3 or ady > 3 then
                         s._shiftAxis = (adx >= ady) and "X" or "Y"
@@ -1853,7 +1898,7 @@ local function CreateMover(barKey)
                 local barHW = (bar:GetWidth() or 0) * 0.5
                 local barHH = (bar:GetHeight() or 0) * 0.5
                 local barX = (snapCX + (s._dragIR - s._dragIL) * 0.5) * ratio - barHW
-                local barY = (snapCY + (s._dragIT - s._dragIB) * 0.5 - UIParent:GetHeight() - (s._dragCenterYOff or 0)) * ratio + barHH
+                local barY = (snapCY + (s._dragIT - s._dragIB) * 0.5 + s._dragExtra * 0.5 - UIParent:GetHeight() - (s._dragCenterYOff or 0)) * ratio + barHH
                 local PPd = EllesmereUI and EllesmereUI.PP
                 if PPd and PPd.SnapForES then
                     -- When an edge snap is active, skip SnapForES on that axis.
@@ -1921,6 +1966,11 @@ local function CreateMover(barKey)
 
     mover:SetScript("OnDragStop", function(self)
         self:SetScript("OnUpdate", nil)
+        -- One stop per drag: the release reaches here from the mouse-up and,
+        -- when WoW's own drag also started, from WoW too.
+        if not self._dragging then return end
+        -- The release that ends a drag is no click (see OnClick).
+        self._dragStopTime = GetTime()
         self._dragging = false
         _mouseHeld = false
         self:SetAlpha(UM.darkOverlaysEnabled and 1 or MOVER_HOVER)
@@ -2249,6 +2299,9 @@ local function CreateMover(barKey)
 
     -- Left-click to select
     mover:SetScript("OnClick", function(self, button)
+        -- A press-started drag can end before WoW's own drag start, and WoW then
+        -- sends the release as a click: it would toggle the selection off.
+        if button == "LeftButton" and self._dragStopTime == GetTime() then return end
         if UM.PointPicker.BodyClick(self, button) then return end
         if button == "LeftButton" then
             -- Width Match / Height Match / Anchor To pick mode handling
@@ -3381,8 +3434,16 @@ local function CreateMover(barKey)
             yOff = yOff - 9
         end
 
-        -- "Element Options" -- navigate to this element's settings page (top of menu)
-        local settingsMapping = (elem and elem.elementOptions) or EllesmereUI._ELEMENT_SETTINGS_MAP[barKey]
+        -- "Element Options" -- navigate to this element's settings page (top of menu).
+        -- An element's own elementOptions (a plugin's) wins, but only in the map
+        -- entry's shape, its module and page strings: a malformed table would
+        -- raise inside the panel's navigation.
+        local ownOptions = elem and elem.elementOptions
+        if type(ownOptions) ~= "table" or type(ownOptions.module) ~= "string"
+            or type(ownOptions.page) ~= "string" then
+            ownOptions = nil
+        end
+        local settingsMapping = ownOptions or EllesmereUI._ELEMENT_SETTINGS_MAP[barKey]
         -- Cooldown Manager bars use dynamic per-bar keys ("CDM_<key>" / "TBB_<idx>"),
         -- so they miss the exact lookup; resolve them to their shared tab entry by prefix.
         if not settingsMapping then

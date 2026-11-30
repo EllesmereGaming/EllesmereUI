@@ -95,7 +95,7 @@ function EllesmereUI.MaxDurationDropdown(get, set, apply)
     }
     return {
         type = "dropdown", text = "Max Duration",
-        tooltip = "Only show debuffs whose full duration is at most this many seconds. Combines with the filters; Unlimited applies no cap.",
+        tooltip = "Hides debuffs whose full duration is longer.",
         values = values, order = { "unlimited", "custom" },
         getValue = function() return get() and "custom" or "unlimited" end,
         setValue = function(v)
@@ -168,7 +168,7 @@ function EllesmereUI.BuildSoundDropdownValues(paths, names, order)
 end
 
 -------------------------------------------------------------------------------
---  Global Settings > Fonts / Textures: shared row helpers and module card
+--  Appearance > Text, Bars and Windows: shared row helpers and module card
 -------------------------------------------------------------------------------
 
 -- Fresh table per call: DualRow configs must never be shared across rows.
@@ -179,8 +179,11 @@ function EllesmereUI.ModuleNS(folder) return EllesmereUI._ModuleNS and Ellesmere
 -- Custom link row: label on the left, an Open Settings button on the right,
 -- jumping to the module page that owns a selection-bound settings family.
 -- opts.warn: the label in the warning red, for a setting there that overrides
--- this page. Returns the next y and the row; row:Relink(label, module, page,
--- section, highlight) aims the same row at another setting.
+-- this page. opts.status: a dim line left of the button (row:SetStatus(text)
+-- writes it again; the Appearance Per module rows). opts.onClick: the
+-- button's click in place of the jump (a target read at the click). Returns
+-- the next y and the row; row:Relink(label, module, page, section,
+-- highlight) aims the same row at another setting.
 function EllesmereUI.BuildLinkRow(parent, y, label, module, page, section, highlight, opts)
     local PP = EllesmereUI.PanelPP
     local ROW_H = 40
@@ -200,12 +203,24 @@ function EllesmereUI.BuildLinkRow(parent, y, label, module, page, section, highl
     PP.Size(btn, 122, 26)
     btn:SetPoint("RIGHT", row, "RIGHT", -20, 0)
     btn:SetFrameLevel(row:GetFrameLevel() + 2)
+    local onClick = opts and opts.onClick
     EllesmereUI.MakeStyledButton(btn, "Open Settings", 11, EllesmereUI.WB_COLOURS, function()
+        if onClick then onClick() return end
         EllesmereUI:NavigateToElementSettings(module, page, section, nil, highlight)
     end)
     function row:Relink(l, m, p, s, h)
         lbl:SetText(EllesmereUI.L(l))
         module, page, section, highlight = m, p, s, h
+    end
+
+    if opts and opts.status ~= nil then
+        local st = EllesmereUI.MakeFont(row, 12, nil, 1, 1, 1, 0.45)
+        st:SetPoint("RIGHT", btn, "LEFT", -16, 0)
+        st:SetPoint("LEFT", lbl, "RIGHT", 16, 0)
+        st:SetJustifyH("RIGHT")
+        st:SetWordWrap(false)
+        st:SetText(opts.status)
+        function row:SetStatus(text) st:SetText(text or "") end
     end
 
     return y - ROW_H, row
@@ -222,7 +237,9 @@ end
 -- between items, each as wide as its text (sizeAlso { title, desc } also fits
 -- the other text a card can switch to), the texts shrinking together when the
 -- line would not fit opts.width, centred; a hero card there is a button in
--- the equal cards' boxed look. opts.footer (px, inline) leaves that much free
+-- the equal cards' boxed look. opts.slots (equal cards): the row is that many
+-- columns, the cards filling the first ones, so a grid's last row keeps its
+-- card width and lines up on the left. opts.footer (px, inline) leaves that much free
 -- under the line for the caller (a link). opts.columns (inline) wraps the
 -- items into lines of that many, each column as wide as its widest item (the
 -- others centred in it), so the dividers line up; the footer sits under the first line. Returns the new y and the card
@@ -401,7 +418,10 @@ function EllesmereUI.BuildActionCardRow(parent, y, cards, opts)
     local M = { icon = 26, iconX = 24, title = 13, titleGap = 20, titleY = 2,
                 desc = 11, descGap = 4, descA = 0.35, pad = 14 }
     local left = EllesmereUI.CONTENT_PAD + math.floor((fullW - totalW) / 2)
-    local cardW = math.floor((totalW - CARD_GAP * (n - 1)) / n)
+    -- opts.slots: the row is that many equal columns, the cards filling the
+    -- first ones from the left (a grid's short last row keeps its card width).
+    local slots = math.max(n, (opts and opts.slots) or n)
+    local cardW = math.floor((totalW - CARD_GAP * (slots - 1)) / slots)
 
     local rowFrame = CreateFrame("Frame", nil, parent)
     PP.Size(rowFrame, totalW, CARD_H)
@@ -507,10 +527,24 @@ end
 -- up to two lines), for a note the player must read before the rows below.
 -- opts.warn: a warning, one centred line in the warning red (BuildLinkRow's),
 -- a size larger than the aside, for a note at the top of a page.
+-- opts.button: { text, onClick }, a styled button at the banner's right end
+-- (the label stops short of it): the Appearance look tabs' style banner and
+-- its Open Style. The button is as wide as its label needs, 122 at least.
+-- Banner only: opts.icon, a 16 px icon at the banner's left with the label
+-- after it (the info icon of a page's top notes); opts.color { r, g, b, a },
+-- the label's and the icon's color in place of white at 0.6 (the warning red
+-- for a banner that warns); opts.maxLines (2), the lines the label may wrap
+-- to, the banner 14 taller per line past two; opts.size, the label's font size
+-- in place of 12.
+-- text may be a function returning the (translated) line,
+-- read at build and again on every page refresh: a line that names live state
+-- (the Appearance look tabs' active theme). The search prebuild never calls it.
 function EllesmereUI.BuildNoteRow(parent, y, text, opts)
     local banner = opts and opts.banner
     local warn = opts and opts.warn
-    local ROW_H = banner and 40 or 34
+    local button = banner and opts.button
+    local maxLines = banner and math.max(2, opts.maxLines or 2) or 1
+    local ROW_H = banner and (40 + (maxLines - 2) * 14) or 34
     -- The search prebuild only indexes rows: same y advance, no frames.
     if EllesmereUI._prebuilding then return y - ROW_H end
     local PP = EllesmereUI.PanelPP
@@ -519,22 +553,55 @@ function EllesmereUI.BuildNoteRow(parent, y, text, opts)
     PP.Point(row, "TOPLEFT", parent, "TOPLEFT", EllesmereUI.CONTENT_PAD, y)
     row._skipRowDivider = true
     if banner then EllesmereUI.RowBg(row, parent) end
-    local lbl = EllesmereUI.MakeFont(row, warn and 13 or 12, nil, 1, 1, 1)
+    local lbl = EllesmereUI.MakeFont(row, (banner and opts.size) or (warn and 13 or 12), nil, 1, 1, 1)
+    local live = type(text) == "function"
+    local function Paint()
+        if live then lbl:SetText(text() or "") else lbl:SetText(EllesmereUI.L(text)) end
+    end
+    if live then EllesmereUI.RegisterWidgetRefresh(Paint) end
     if warn then
         lbl:SetTextColor(0.9, 0.3, 0.3)
         lbl:SetPoint("CENTER", row, "CENTER", 0, 0)
-        lbl:SetText(EllesmereUI.L(text))
+        Paint()
         return y - ROW_H
     end
     lbl:SetAlpha(banner and 0.6 or 0.45)
-    lbl:SetPoint("LEFT", row, "LEFT", 20, 0)
+    local textLeft = 20
     if banner then
-        lbl:SetPoint("RIGHT", row, "RIGHT", -20, 0)
+        local col = opts.color
+        if col then
+            lbl:SetTextColor(col.r, col.g, col.b)
+            lbl:SetAlpha(col.a or 0.6)
+        end
+        if opts.icon then
+            local ico = row:CreateTexture(nil, "ARTWORK")
+            PP.Size(ico, 16, 16)
+            PP.Point(ico, "LEFT", row, "LEFT", 20, 0)
+            PP.DisablePixelSnap(ico)
+            ico:SetTexture(opts.icon)
+            ico:SetVertexColor(col and col.r or 1, col and col.g or 1, col and col.b or 1, lbl:GetAlpha())
+            textLeft = 20 + 16 + 10
+        end
+    end
+    lbl:SetPoint("LEFT", row, "LEFT", textLeft, 0)
+    local rightPad = 20
+    if button then
+        local btn = CreateFrame("Button", nil, row)
+        PP.Size(btn, 122, 26)
+        btn:SetPoint("RIGHT", row, "RIGHT", -20, 0)
+        btn:SetFrameLevel(row:GetFrameLevel() + 2)
+        local _, _, btnLbl = EllesmereUI.MakeStyledButton(btn, button.text, 11, EllesmereUI.WB_COLOURS, button.onClick)
+        local bw = math.max(122, math.ceil(btnLbl:GetStringWidth() or 0) + 28)
+        if bw > 122 then PP.Size(btn, bw, 26) end
+        rightPad = 20 + bw + 18
+    end
+    if banner then
+        lbl:SetPoint("RIGHT", row, "RIGHT", -rightPad, 0)
         lbl:SetJustifyH("LEFT")
         lbl:SetWordWrap(true)
-        lbl:SetMaxLines(2)
+        lbl:SetMaxLines(maxLines)
     end
-    lbl:SetText(EllesmereUI.L(text))
+    Paint()
     return y - ROW_H
 end
 
@@ -1162,7 +1229,6 @@ end
 
 function EllesmereUI.RestedIndicatorCfg()
     return { type="toggle", text="Rested Indicator",
-      tooltip="Displays a ZZZ indicator on your player frame when you are in a resting area.",
       getValue=function()
         return RestGet("showRestedIndicator") == true
       end,
@@ -1180,14 +1246,13 @@ function EllesmereUI.BuildRestedIndicatorCog(region)
         rows = {
             { type="dropdown", label="Anchor",
               values={ health="Health Bar", portrait="Portrait" }, order={ "health", "portrait" },
-              tooltip="Portrait needs a shown portrait; without one the indicator stays on the health bar.",
+              tooltip="Falls back to the health bar without a portrait.",
               get=function() return RestGet("restedIndicatorAnchor") or "health" end,
               set=function(v)
                   RestSet("restedIndicatorAnchor", v)
                   RestPlace()
               end },
             { type="toggle", label="Animated",
-              tooltip="Shows the animated rest icon from Blizzard's player frame instead of the ZZZ text.",
               get=function() return RestGet("restedIndicatorAnimated") == true end,
               set=function(v)
                   RestSet("restedIndicatorAnimated", v)

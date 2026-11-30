@@ -136,6 +136,9 @@ local function ReloadFrames(skipButtons)
                 d.power:SetHeight(powerH)
                 d.power:SetStatusBarTexture(texPath)
                 d.power:GetStatusBarTexture():SetHorizTile(false)
+                -- The fill texture was set again: the next power paint paints its
+                -- Gradient in full (ns.RF_PaintPowerFill).
+                d._pwGrad = nil
             end
         end
         if d.powerBg then

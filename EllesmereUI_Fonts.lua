@@ -1226,3 +1226,163 @@ function EllesmereUI.BuildFontDropdownData()
     end
     return values, order
 end
+
+-------------------------------------------------------------------------------
+--  Counting numbers that hold still (owner 2026-11-29: the Mythic+ timer's
+--  width pin, for every text Relaxed Animations counts). A proportional font
+--  draws "1" narrower than "8", so a number written again every frame
+--  shifts its own digits and whatever sits around it.
+-------------------------------------------------------------------------------
+local DIGITS = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" }
+
+-- The widest single digit in fs's current font, as a one-character string.
+-- Clears fs's width so the measurements are unbounded, and leaves fs's text
+-- changed: the caller writes its own text after.
+function EllesmereUI.WidestDigit(fs)
+    fs:SetWidth(0)
+    local widest, widestW = "9", 0
+    for i = 1, 10 do
+        local ch = DIGITS[i]
+        fs:SetText(ch)
+        local w = fs:GetStringWidth() or 0
+        if w > widestW then widestW, widest = w, ch end
+    end
+    return widest
+end
+
+-- text with every digit drawn as d: color codes dropped (they draw nothing),
+-- an inline texture or atlas (|T...|t, |A...|a) kept whole.
+local function DigitTemplate(text, d)
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    local out, i, n = "", 1, #text
+    while i <= n do
+        local s, e = text:find("|[TA].-|[ta]", i)
+        out = out .. (text:sub(i, (s or n + 1) - 1):gsub("%d", d))
+        if not s then break end
+        out = out .. text:sub(s, e)
+        i = e + 1
+    end
+    return out
+end
+
+-- How much of their start two texts of one length share, up to the first
+-- escape sequence: a count between two numbers of one length never changes
+-- the digits in front of the first one they differ in, so those keep their
+-- own widths. Texts of two lengths share nothing.
+local function SharedStart(a, b)
+    if #a ~= #b then return 0 end
+    local n, k = #a, 0
+    while k < n and a:byte(k + 1) == b:byte(k + 1) do k = k + 1 end
+    local bar = a:find("|", 1, true)
+    if bar and bar <= k then k = bar - 1 end
+    return k
+end
+
+-- What part of a box's growth its anchor point moves its left edge by.
+local LEFT_SHIFT = { CENTER = 0.5, TOP = 0.5, BOTTOM = 0.5, RIGHT = 1, TOPRIGHT = 1, BOTTOMRIGHT = 1 }
+
+local countHolds   -- fs -> { its own anchor and justify, the box: w, fx, hx }; made at the first hold
+
+local function RestoreHold(fs, h)
+    if not h.on then return end
+    h.on = false
+    fs:SetWidth(0)
+    -- The justification and the anchor go back only while they are still the
+    -- ones the hold wrote (a layout pass may have set them again since). The
+    -- anchor is compared with what the game handed back for the hold's own
+    -- write (h.gx, h.gy), never with the number written: the game keeps an
+    -- offset at its own precision, so the two differ (then the release left
+    -- the text on the moved anchor and the next hold moved it again: a
+    -- centred XP text crept right with every gain, tester report 2026-11-30).
+    if fs:GetJustifyH() == "LEFT" then fs:SetJustifyH(h.justify) end
+    if h.hx ~= h.x and fs:GetNumPoints() == 1 then
+        local p, r, rp, x, y = fs:GetPoint(1)
+        if p == h.point and r == h.rel and rp == h.relPoint and x == h.gx and y == h.gy then
+            fs:ClearAllPoints()
+            fs:SetPoint(h.point, h.rel, h.relPoint, h.x, h.y)
+        end
+    end
+end
+
+-- Moves held fs's anchor to h.hx and keeps what the game reads back for it.
+local function PlaceHold(fs, h)
+    fs:ClearAllPoints()
+    fs:SetPoint(h.point, h.rel, h.relPoint, h.hx, h.y)
+    local _, _, _, gx, gy = fs:GetPoint(1)
+    h.gx, h.gy = gx, gy
+end
+
+-- Holds fs while a number in it counts from the text `from` to the text
+-- `final` (one line, fs hanging from ONE anchor point, its width its
+-- text's): fs becomes a box as wide as the widest text the count shows (the
+-- start both share kept, every other digit drawn as the font's widest, plus
+-- 2 px for subpixel rounding), left-justified and placed so the final text
+-- starts where it starts unheld. The leading digits never move, nothing hung
+-- from the box moves during the count, and the count ends on the final text
+-- exactly where it stands unheld. Writes `final` on fs. Returns true when
+-- held; false (several lines, no single anchor point, or a text that is not
+-- a plain string) leaves fs as it was, `final` written. Each write of the
+-- count goes through WriteCountText; ReleaseCountText ends the hold.
+function EllesmereUI.HoldCountText(fs, final, from)
+    local h = countHolds and countHolds[fs]
+    if h then RestoreHold(fs, h) end
+    if type(final) ~= "string" or type(from) ~= "string"
+        or (issecretvalue and (issecretvalue(final) or issecretvalue(from)))
+        or final:find("\n", 1, true) or from:find("\n", 1, true) or fs:GetNumPoints() ~= 1 then
+        fs:SetText(final)
+        return false
+    end
+    local point, rel, relPoint, x, y = fs:GetPoint(1)
+    local justify = fs:GetJustifyH()
+    local d = EllesmereUI.WidestDigit(fs)
+    local k = SharedStart(final, from)
+    local head = final:sub(1, k)
+    fs:SetText(head .. DigitTemplate(final:sub(k + 1), d))
+    local w = fs:GetStringWidth() or 0
+    fs:SetText(head .. DigitTemplate(from:sub(k + 1), d))
+    local w2 = fs:GetStringWidth() or 0
+    fs:SetText(final)
+    local f = fs:GetStringWidth() or 0
+    if w2 > w then w = w2 end
+    if f > w then w = f end
+    w = w + 2
+    if not countHolds then countHolds = setmetatable({}, { __mode = "k" }) end
+    if not h then
+        h = {}
+        countHolds[fs] = h
+    end
+    -- Where the final text's left edge is unheld: the anchor's own edge, half
+    -- the text left of a centre point, the whole text left of a right one.
+    local fx = LEFT_SHIFT[point] or 0
+    h.point, h.rel, h.relPoint, h.x, h.y, h.justify = point, rel, relPoint, x, y, justify
+    h.on, h.w, h.fx, h.hx = true, w, fx, x + (w - f) * fx
+    fs:SetWidth(w)
+    fs:SetJustifyH("LEFT")
+    if h.hx ~= x then PlaceHold(fs, h) end
+    return true
+end
+
+-- A count's write on fs. While fs is held, a text wider than the box (a
+-- count that passes a longer text than both its ends, "5c" to "50c") grows
+-- the box where it starts, never cut short with "...".
+function EllesmereUI.WriteCountText(fs, text)
+    fs:SetText(text)
+    local h = countHolds and countHolds[fs]
+    if not (h and h.on) then return end
+    local tw = (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth() or 0) + 2
+    if tw <= h.w then return end
+    local grow = tw - h.w
+    h.w = tw
+    fs:SetWidth(tw)
+    if h.fx ~= 0 then
+        h.hx = h.hx + grow * h.fx
+        PlaceHold(fs, h)
+    end
+end
+
+-- fs back to its own width, justification and anchor; nothing for a fs that
+-- is not held (one table read).
+function EllesmereUI.ReleaseCountText(fs)
+    local h = countHolds and countHolds[fs]
+    if h and h.on then RestoreHold(fs, h) end
+end

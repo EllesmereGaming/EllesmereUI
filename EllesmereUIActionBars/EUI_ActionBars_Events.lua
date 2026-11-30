@@ -335,6 +335,10 @@ function ns.EnsureChargeCooldown(btn)
     chargeCd:SetFrameLevel((btn.cooldown and btn.cooldown:GetFrameLevel())
         or (btn:GetFrameLevel() + 1))
     btn.chargeCooldown = chargeCd
+    -- A rounded button (Corner Radius): its edge stays inside the round.
+    local fd = ns._eabFD[btn]
+    local round = fd and fd.auraRound
+    if round and round.on then EllesmereUI.MaskRoundedIconLayer(round, chargeCd) end
     return chargeCd
 end
 
@@ -1805,6 +1809,7 @@ do
             -- only shows during a CC), so a shape change in the options follows at
             -- the next overlay. No edge line: a square edge would sweep across a
             -- round icon, and the dark swipe is the cue.
+            local LOC_UV0, LOC_UV1 = { x = 0, y = 0 }, { x = 1, y = 1 }
             local function StyleLoC(btn, loc, fd)
                 if not fd.locStyled then
                     fd.locStyled = true
@@ -1819,8 +1824,29 @@ do
                     if mask then pcall(loc.AddMaskTexture, loc, mask) end
                     fd.locMask = mask
                 end
+                -- A rounded button (Corner Radius): the overlay takes the rounded
+                -- swipe over the round's rect, keyed on its swipe cell so a refit
+                -- carries over; leaving it puts back the cooldown's rect and the
+                -- swipe the shape branch below last wrote.
+                local round = fd.auraRound
+                local rk = round and round.on and round.swipeStart or false
+                if fd.locRound ~= rk then
+                    if rk then
+                        EllesmereUI.ApplyRoundedIconSwipe(loc, round)
+                    elseif fd.locRound then
+                        loc:ClearAllPoints()
+                        loc:SetAllPoints(btn.cooldown or btn)
+                        loc:SetTexCoordRange(LOC_UV0, LOC_UV1)
+                        pcall(loc.SetSwipeTexture, loc, fd.locTex or "")
+                    end
+                    -- Every swipe texture swap takes the overlay's tint again,
+                    -- as the shape branch below does (the white rounded swipe
+                    -- would draw untinted).
+                    if rk or fd.locRound then pcall(loc.SetSwipeColor, loc, 0.17, 0, 0, 0.64) end
+                    fd.locRound = rk
+                end
                 local tex = mask and fd.shapeMaskPath or nil
-                if fd.locTex ~= tex then
+                if not rk and fd.locTex ~= tex then
                     fd.locTex = tex
                     pcall(loc.SetSwipeTexture, loc, tex or "")
                     pcall(loc.SetSwipeColor, loc, 0.17, 0, 0, 0.64)

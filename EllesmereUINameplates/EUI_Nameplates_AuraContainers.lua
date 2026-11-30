@@ -391,28 +391,27 @@ local function ApplyNPDebuffExtra(button, d, style)
     end
 end
 
--- Custom Border on Aura Icons (auraIconCustomBorder, Border = Custom): true while the
--- aura icons wear the plate's custom border. The toggle is read first, so off it costs
--- one field read.
-local function NPIconCustomBorderOn()
-    return PVal("auraIconCustomBorder") == true and ns.IsCustomBorderEnabled()
-end
-
--- The plate's custom border as an AuraKit border table. Solid sets no texture key, so
--- it rides the plain PP lane at its size or exact px; a textured style rides the
--- eight-slice lane with the nameplate registry offsets (addonKey), its step (sizeKey)
--- and exact px. Show Behind is not carried: behind the opaque icon it would vanish.
-local function NPCustomIconBorder()
-    local tex = PVal("customBorderTexture")
-    local sz = PVal("customBorderSize") or 1
-    local col = PVal("customBorderColor")
-    local t = { col.r, col.g, col.b, PVal("customBorderAlpha") or 1, size = sz,
-        edgePx = EllesmereUI.BorderPx(PVal("customBorderSizePx"), sz, tex) }
-    if tex and tex ~= "" and tex ~= "solid" then
-        t.texture, t.sizeKey, t.addonKey = tex, sz, "nameplates"
-        t.offsetX, t.offsetY = PVal("customBorderOffset"), PVal("customBorderOffsetY")
-        t.shiftX, t.shiftY = PVal("customBorderShiftX"), PVal("customBorderShiftY")
+-- A kind's aura icon border as an AuraKit border table (ns.NP_AuraIconBorder: the
+-- kind's own Border Style, the plate's custom border under Custom Border on Aura
+-- Icons, else the plain 1px black edge; false = none), with the kind's Corner Radius.
+-- Solid sets no texture key, so it rides the plain PP lane at its size or exact px; a
+-- textured style rides the eight-slice lane with the nameplate registry offsets
+-- (addonKey), its step (sizeKey) and exact px. Show Behind is not carried: behind the
+-- opaque icon it would vanish.
+local function NPIconBorder(kind)
+    local tex, sz, px, r, g, b, a, ox, oy, sx, sy = ns.NP_AuraIconBorder(kind)
+    if tex == false then return false end
+    local t
+    if tex == nil then
+        t = { 0, 0, 0, 1, size = 1 }
+    else
+        t = { r, g, b, a, size = sz, edgePx = px }
+        if tex ~= "" and tex ~= "solid" then
+            t.texture, t.sizeKey, t.addonKey = tex, sz, "nameplates"
+            t.offsetX, t.offsetY, t.shiftX, t.shiftY = ox, oy, sx, sy
+        end
     end
+    t.cornerRadius = ns.NP_AuraIconRadius(kind)
     return t
 end
 
@@ -438,10 +437,9 @@ local function BuildNPStyle(kind, variant)
         width = size,
         height = height,
         texCoord = CropCoords(cropped, blizz and 0 or nil),
-        -- Off: the plain 1px black edge (plain lane); a per-kind Hide
-        -- Border still wins over the custom border.
-        border = (not ns.GetIconBorderEnabled or ns.GetIconBorderEnabled(kind))
-            and (NPIconCustomBorderOn() and NPCustomIconBorder() or { 0, 0, 0, 1, size = 1 }) or false,
+        -- The kind's own border, the custom border or the plain 1px black
+        -- edge (plain lane); a per-kind Hide Border wins over all of them.
+        border = NPIconBorder(kind),
         blizzRoundArt = (blizz and not classic) or nil,
         -- The WoW Forever variant keeps that client's own ring (AuraKit
         -- paints the retail one through EllesmereUI.StockAtlas otherwise).
@@ -469,7 +467,6 @@ local function BuildNPStyle(kind, variant)
         stackOffX = stk.x,
         stackOffY = stk.y,
     }
-    if style.border then style.border.cornerRadius = ns.NP_AuraCornerRadius() end
     -- variant: nil/1 = the dispellable glow group ("np" -- the Magic half
     -- while split), 2 = the non-Magic half ("np2", enrages), "plain" = the
     -- npnb remainder: identical text styling, NEVER the glow. Per-aura
@@ -1774,43 +1771,38 @@ function ns.NP_CoreChain(plate, pos)
     if pos == "left" or pos == "right" then ns.PositionArrowsOutsideAuras(plate) end
 end
 
--- The cast-lockout icon is hand-built outside AuraKit, so Custom Border on Aura Icons
+-- The cast-lockout icon is hand-built outside AuraKit, so a crowd control border other
+-- than the plain edge (the kind's own Border Style, or Custom Border on Aura Icons)
 -- reaches it through its own child frame (the icon inset drops to 0 while that draws);
--- off, the plain 1px edge. Runs on every lockout show, so the restyle is
+-- otherwise the plain 1px edge. Runs on every lockout show, so the restyle is
 -- skipped while its inputs (shown state, level, texture, size step, exact px, color,
 -- alpha, offsets, shifts) are unchanged; the child turns off through
 -- ApplyBorderStyle(frame, 0) so the UI scale re-apply cannot bring it back.
 local function NPLockoutBorder(f)
-    local on = ns.GetIconBorderEnabled("ccs")
-    local radius = on and ns.NP_AuraCornerRadius()
+    local tex, sz, px, cr, cg, cbl, a, ox, oy, sx, sy = ns.NP_AuraIconBorder("ccs")
+    local on = tex ~= false
+    local radius = on and ns.NP_AuraIconRadius("ccs")
     local cb = f._npCB
-    if on and NPIconCustomBorderOn() then
+    if tex then
         if not cb then
             cb = CreateFrame("Frame", nil, f)
             cb:SetAllPoints(f)
             cb:EnableMouse(false)
             f._npCB = cb
         end
-        local tex = PVal("customBorderTexture")
-        local sz = PVal("customBorderSize") or 1
-        local px = EllesmereUI.BorderPx(PVal("customBorderSizePx"), sz, tex)
-        local col = PVal("customBorderColor")
-        local a = PVal("customBorderAlpha") or 1
-        local ox, oy = PVal("customBorderOffset"), PVal("customBorderOffsetY")
-        local sx, sy = PVal("customBorderShiftX"), PVal("customBorderShiftY")
         -- Above the swipe, as AuraKit seats its aura borders.
         local lvl = f.cd:GetFrameLevel() + 1
         if not cb:IsShown() or cb:GetFrameLevel() ~= lvl
             or cb._sTex ~= tex or cb._sSz ~= sz or cb._sPx ~= px
-            or cb._sR ~= col.r or cb._sG ~= col.g or cb._sB ~= col.b or cb._sA ~= a
+            or cb._sR ~= cr or cb._sG ~= cg or cb._sB ~= cbl or cb._sA ~= a
             or cb._sOX ~= ox or cb._sOY ~= oy or cb._sSX ~= sx or cb._sSY ~= sy then
             cb:SetFrameLevel(lvl)
-            EllesmereUI.ApplyBorderStyle(cb, sz, col.r, col.g, col.b, a, tex, ox, oy, sx, sy,
+            EllesmereUI.ApplyBorderStyle(cb, sz, cr, cg, cbl, a, tex, ox, oy, sx, sy,
                 "nameplates", sz, nil, px)
             local PP = EllesmereUI.PP
             if PP.GetBorders(cb) then PP.CreateBorder(cb, nil, nil, nil, nil, nil, nil, nil, true) end
             cb._sTex, cb._sSz, cb._sPx = tex, sz, px
-            cb._sR, cb._sG, cb._sB, cb._sA = col.r, col.g, col.b, a
+            cb._sR, cb._sG, cb._sB, cb._sA = cr, cg, cbl, a
             cb._sOX, cb._sOY, cb._sSX, cb._sSY = ox, oy, sx, sy
         end
         if not f._npCBInset0 then
@@ -1821,8 +1813,9 @@ local function NPLockoutBorder(f)
         end
         if (radius and radius > 0) or (f.auraRound and f.auraRound.on) then
             local size = NPSize("cc")
+            -- The style rides along: RoundAuraCorners rounds Solid, Glow and Shadow.
             EllesmereUI.RoundAuraCorners(f, f, f.icon, f.cd, cb,
-                (px or sz) > 0 and (not tex or tex == "" or tex == "solid") and radius, size, NPHeight("cc", size))
+                (px or sz) > 0 and radius, size, NPHeight("cc", size), tex)
         end
         ns.ApplyFrameIconBorder(f, false)
         return
@@ -1846,7 +1839,8 @@ local function NPLockoutBorder(f)
     ns.ApplyFrameIconBorder(f, on)
     if radius or (f.auraRound and f.auraRound.on) then
         local size = NPSize("cc")
-        EllesmereUI.RoundAuraCorners(f, f, f.icon, f.cd, f, radius, size, NPHeight("cc", size))
+        -- NPHeight's second return (the crop factor) must not reach the style argument.
+        EllesmereUI.RoundAuraCorners(f, f, f.icon, f.cd, f, radius, size, (NPHeight("cc", size)))
     end
 end
 
@@ -2159,13 +2153,13 @@ local function StyleFPFor(kind, idx)
     end
     local durFP = FP(dur.size, dur.x, dur.y, dur.pos, dur.color.r, dur.color.g, dur.color.b)
     local stkFP = FP(stk.size, stk.x, stk.y, stk.pos, stk.color.r, stk.color.g, stk.color.b)
-    -- Custom Border on Aura Icons: every input of NPCustomIconBorder, folded in only
+    -- Custom Border on Aura Icons: every custom border input of NPIconBorder, folded in only
     -- while it is on (a constant "-" otherwise, so a border edit never restyles default
     -- users' icons): the toggle and Border = Custom (the gate), texture, size step, the
     -- exact-size value, color, alpha, both offsets and both shifts. Color and alpha go
     -- in as exact strings, not FP's two-decimal numbers.
     local cbFP = "-"
-    if NPIconCustomBorderOn() then
+    if PVal("auraIconCustomBorder") == true and ns.IsCustomBorderEnabled() then
         local col = PVal("customBorderColor")
         cbFP = FP(PVal("customBorderTexture"), PVal("customBorderSize"),
             tostring(PVal("customBorderSizePx")),
@@ -2178,7 +2172,9 @@ local function StyleFPFor(kind, idx)
         -- NOT `fn(kind) or true`: the getter legitimately returns false, and
         -- `false or true` would pin this fingerprint input to a constant so
         -- the toggle never restyles (the ternary-falsy trap).
-        (not ns.GetIconBorderEnabled) or ns.GetIconBorderEnabled(kind), cbFP, ns.NP_AuraCornerRadius(),
+        (not ns.GetIconBorderEnabled) or ns.GetIconBorderEnabled(kind), cbFP, ns.NP_AuraIconRadius(kind),
+        -- The kind's own Border Style / Size / Color / Corner Radius ("-" while unset).
+        ns.NP_AuraIconBorderFP(kind),
         PVal("showAuraTooltips") == true)
 end
 

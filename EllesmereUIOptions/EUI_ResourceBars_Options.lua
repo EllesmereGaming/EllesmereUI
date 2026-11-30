@@ -130,6 +130,300 @@ end
 function ns.ERB_SameBorderPx(a, b)
     return (a.borderSizePx or false) == (b.borderSizePx or false)
 end
+-- The border's color mode and Gradient (ns.ERB_BorderRGBA, EUI_ResourceBars_Frames.lua)
+-- travel with the "apply to all" border syncs, as the color does: a value the
+-- target held and the source lacks is cleared with false (as ERB_CopyBorderPx).
+local BORDER_COLOR_KEYS = { "borderColorMode", "borderGradientEnabled", "borderGradientDir", "borderGradientEndMode" }
+local BORDER_GRADIENT_DEFAULT = { r = 0.20, g = 0.20, b = 0.80 }
+function ns.ERB_CopyBorderColor(t, s)
+    for i = 1, #BORDER_COLOR_KEYS do
+        local k = BORDER_COLOR_KEYS[i]
+        local v = s[k]
+        if v == nil and t[k] ~= nil then v = false end
+        t[k] = v
+    end
+    local gc = s.borderGradientColor
+    if gc then
+        t.borderGradientColor = { r = gc.r, g = gc.g, b = gc.b }
+    elseif t.borderGradientColor ~= nil then
+        t.borderGradientColor = false
+    end
+end
+-- Two bars agree on the mode and on the Gradient as drawn (its direction, End
+-- mode and end color count only while it is on).
+function ns.ERB_SameBorderColor(a, b)
+    local ma = (a.borderColorMode == "class" or a.borderColorMode == "accent") and a.borderColorMode or "custom"
+    local mb = (b.borderColorMode == "class" or b.borderColorMode == "accent") and b.borderColorMode or "custom"
+    if ma ~= mb then return false end
+    local ga, gb = a.borderGradientEnabled and true or false, b.borderGradientEnabled and true or false
+    if ga ~= gb then return false end
+    if not ga then return true end
+    if (a.borderGradientDir == "VERTICAL") ~= (b.borderGradientDir == "VERTICAL") then return false end
+    -- Unset and a false a copy left both mean the picked color.
+    if (a.borderGradientEndMode or false) ~= (b.borderGradientEndMode or false) then return false end
+    local ca = a.borderGradientColor or BORDER_GRADIENT_DEFAULT
+    local cb = b.borderGradientColor or BORDER_GRADIENT_DEFAULT
+    return ca.r == cb.r and ca.g == cb.g and ca.b == cb.b
+end
+-------------------------------------------------------------------------------
+--  A bar's border, Corner Radius and texture picks into its settings table c
+--  (health, primary, secondary, castBar, gcdBar, swingTimer, totemBar,
+--  callTotemBar). Every bar's rows and the Appearance look controls
+--  (EUI_Appearance_Adapters_Plates.lua) write through these; the caller
+--  repaints.
+-------------------------------------------------------------------------------
+-- A Border Style pick: the style takes its own color, Show Behind and size, and
+-- the offsets and an exact size go.
+function ns.ERB_PickBorderStyle(c, v)
+    c.borderTexture = v; c.borderTextureOffset = nil; c.borderTextureOffsetY = nil; c.borderTextureShiftX = nil; c.borderTextureShiftY = nil
+    local col, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
+    c.borderR = col.r; c.borderG = col.g; c.borderB = col.b; c.borderA = 1
+    c.borderBehind = behind
+    local defSz = EllesmereUI.GetBorderDefaultSize("resourcebars", v)
+    if defSz then c.borderSize = defSz end
+    if c.borderSizePx then c.borderSizePx = false end
+end
+-- The Border Size slider's spec for EllesmereUI.BorderPxSliderCfg over the bar
+-- getC() returns (defStep: what an unset size reads); extra: the row's own
+-- fields (text, disabled, apply, ...).
+function ns.ERB_BorderSizeSpec(getC, defStep, extra)
+    local spec = {
+        getStep = function() local c = getC(); return c and (c.borderSize or defStep) or defStep end,
+        setStep = function(v) local c = getC(); if c then c.borderSize = v end end,
+        getTex = function() local c = getC(); return c and (c.borderTexture or "solid") or "solid" end,
+        getPx = function() local c = getC(); return c and c.borderSizePx end,
+        setPx = function(v) local c = getC(); if c then c.borderSizePx = v end end,
+    }
+    for k, x in pairs(extra or {}) do spec[k] = x end
+    return spec
+end
+-- Corner Radius.
+function ns.ERB_PickCornerRadius(c, v)
+    c.cornerRadius = v
+end
+-- A texture key of a bar (general.barTexture, castBar.texture, gcdBar.texture,
+-- swingTimer.texture); the health and power bars' own go through
+-- ns.ERB_SetBarTexture.
+function ns.ERB_PickBarTexture(c, key, v)
+    c[key] = v
+end
+-- The Border Color swatches' writes: the mode (borderColorMode), the Custom
+-- Color, and the Gradient's start (the Custom Color, which selects Custom).
+function ns.ERB_SetBorderMode(c, m)
+    c.borderColorMode = m
+end
+function ns.ERB_SetBorderCustom(c, r, g, b, a)
+    c.borderR, c.borderG, c.borderB, c.borderA = r, g, b, a
+end
+local function BorderMode(c)
+    local m = c and c.borderColorMode
+    return (m == "class" or m == "accent") and m or "custom"
+end
+function ns.ERB_SetBorderStart(c, r, g, b, a)
+    ns.ERB_SetBorderCustom(c, r, g, b, a)
+    if BorderMode(c) ~= "custom" then ns.ERB_SetBorderMode(c, "custom") end
+end
+function ns.ERB_SetBorderGradientEnd(c, r, g, b)
+    c.borderGradientColor = { r = r, g = g, b = b }
+end
+-- The Gradient's on switch, direction and End chip over c (the swatch's own
+-- EllesmereUI.GradientPickerKeys / GradientEndModes, nothing repainted).
+local function NoRepaint() end
+local function BorderGradientKeys(c)
+    local function T() return c end
+    local gp = EllesmereUI.GradientPickerKeys(T, "borderGradientEnabled", "borderGradientDir", NoRepaint)
+    local _, setEnd = EllesmereUI.GradientEndModes(T, "borderGradientEndMode", NoRepaint, { "class", "accent" })
+    return gp, setEnd
+end
+-- A Border Color pick as the swatches make it. v.mode "custom" / "class" /
+-- "accent": the click on that swatch (with the Gradient on and drawn, the click
+-- turns it off first, EllesmereUI.GradientSibling), a custom color then taken
+-- from v.r, v.g, v.b, v.a. "gradient": the Gradient on, its direction, its
+-- start from v.r .. v.a, its end color from v.er, v.eg, v.eb and its End chip
+-- (v.endMode, nil = the picked end color).
+function ns.ERB_PickBorderColor(c, v)
+    local gp, setEnd = BorderGradientKeys(c)
+    if v.mode == "gradient" then
+        gp.setEnabled(true)
+        gp.setDir(v.dir or "HORIZONTAL")
+        ns.ERB_SetBorderStart(c, v.r, v.g, v.b, v.a or 1)
+        ns.ERB_SetBorderGradientEnd(c, v.er or 1, v.eg or 1, v.eb or 1)
+        setEnd(v.endMode)
+        return
+    end
+    local tex = c.borderTexture
+    if gp.enabled() and EllesmereUI.GetBorderGradientPainter((tex and tex ~= "") and tex or "solid") then
+        gp.setEnabled(false)
+    end
+    if BorderMode(c) ~= v.mode then ns.ERB_SetBorderMode(c, v.mode) end
+    if v.mode == "custom" then ns.ERB_SetBorderCustom(c, v.r, v.g, v.b, v.a or 1) end
+end
+
+-- The Border Size slot's swatches of a bar (health, power, class resource, cast
+-- and GCD bars), left of its Corner Radius cog: Gradient, Custom Color, Class
+-- Colored, Accent Colored, for EllesmereUI.BuildInlineSwatches (called outside
+-- every _prebuilding guard: the search indexes the Gradient). Views over the
+-- bar's keys: the mode is borderColorMode (unset = Custom Color, the Border color
+-- as before; a click on a dimmed mode swatch selects it), the Gradient runs from
+-- the color the mode picks (borderGradientEnabled / Dir / Color). cfg() returns
+-- the bar's settings, apply() repaints the bar and the page, rgn is the slot
+-- (a mode pick is reported to Spec Overrides from it), off() / offTip the row's
+-- own lock (the Gradient names it before its style rule; offTip a string or a
+-- function returning one). ns.ERB_BorderSwatchLock builds that lock.
+function ns.ERB_BorderSwatches(cfg, apply, rgn, off, offTip)
+    local function Mode()
+        local c = cfg()
+        local m = c and c.borderColorMode
+        return (m == "class" or m == "accent") and m or "custom"
+    end
+    local function SetMode(m)
+        local c = cfg(); if not c then return end
+        local snap = EllesmereUI._SOAttribution(rgn)
+        ns.ERB_SetBorderMode(c, m)
+        apply()
+        EllesmereUI._NotifySettingWrite(rgn, snap)
+    end
+    local function Alpha(m) return function() return (Mode() == m) and 1 or 0.3 end end
+    local function Locked() return off and off() and true or false end
+    local function ClassRGB()
+        local _, cf = UnitClass("player")
+        local cc = cf and EllesmereUI.GetClassColor(cf)
+        if cc then return cc.r, cc.g, cc.b, 1 end
+        return 1, 1, 1, 1
+    end
+    local function AccentRGB()
+        local r, g, b = EllesmereUI.ResolveActiveAccent()
+        return r, g, b, 1
+    end
+    -- The Gradient's chips: Start's are the border's own modes (a pick selects it
+    -- as the row's swatch does; the picker reports the write); End's follow a
+    -- color through borderGradientEndMode (unset = the picked end color).
+    local function StartMode(id, label, follows, color)
+        return { id = id, label = label, follows = follows, color = color,
+            on = function() return Mode() == id end,
+            set = function()
+                local c = cfg(); if not c then return end
+                ns.ERB_SetBorderMode(c, id)
+                apply()
+            end }
+    end
+    return {
+        { tooltip = "Gradient", hasAlpha = false,
+          disabled = function()
+              local c = cfg()
+              local tex = c and c.borderTexture
+              return not EllesmereUI.GetBorderGradientPainter((tex and tex ~= "") and tex or "solid")
+          end,
+          disabledTooltip = function()
+              if Locked() then
+                  if type(offTip) == "function" then return offTip() end
+                  return offTip
+              end
+              return EllesmereUI.BORDER_GRADIENT_STYLES_TIP
+          end,
+          rawTooltip = function() return not Locked() end,
+          getValue = function()
+              local c = cfg()
+              local gc = c and c.borderGradientColor or BORDER_GRADIENT_DEFAULT
+              return gc.r, gc.g, gc.b, 1
+          end,
+          setValue = function(r, g, b)
+              local c = cfg(); if not c then return end
+              ns.ERB_SetBorderGradientEnd(c, r, g, b)
+              apply()
+          end,
+          gradientPicker = EllesmereUI.GradientPickerKeys(cfg, "borderGradientEnabled", "borderGradientDir", apply, {
+              -- Starts from the border color as drawn: the custom, class or accent color.
+              start = function()
+                  local c = cfg()
+                  if not c then return 0, 0, 0, 1 end
+                  return ns.ERB_BorderRGBA(c)
+              end,
+              startHasAlpha = true,
+              setStart = function(r, g, b, a)
+                  local c = cfg(); if not c then return end
+                  ns.ERB_SetBorderStart(c, r, g, b, a)
+                  apply()
+              end,
+              startNote = function()
+                  local m = Mode()
+                  if m == "class" then return "Class Colored. Picking a color switches the border to Custom Color." end
+                  if m == "accent" then return "Accent Colored. Picking a color switches the border to Custom Color." end
+              end,
+              startModes = {
+                  StartMode("class", "Class", "Follows your class color", ClassRGB),
+                  StartMode("accent", "Accent", "Follows the accent color", AccentRGB),
+              },
+              -- The Border color as stored, also while a mode draws another.
+              startCustom = function()
+                  local c = cfg()
+                  return (c and c.borderR or 0), (c and c.borderG or 0), (c and c.borderB or 0), (c and c.borderA or 1)
+              end,
+              endModes = (EllesmereUI.GradientEndModes(cfg, "borderGradientEndMode", apply, { "class", "accent" }, nil,
+                  { class = "Follows your class color" })),
+              snapshot = function()
+                  local c = cfg()
+                  return c and EllesmereUI.KeySnapshot(c, apply, "borderGradientEnabled", "borderGradientDir",
+                      "borderGradientColor", "borderR", "borderG", "borderB", "borderA", "borderColorMode",
+                      "borderGradientEndMode")
+              end,
+          }) },
+        { tooltip = "Custom Color", hasAlpha = true, refreshAlpha = Alpha("custom"),
+          getValue = function()
+              local c = cfg()
+              return (c and c.borderR or 0), (c and c.borderG or 0), (c and c.borderB or 0), (c and c.borderA or 1)
+          end,
+          setValue = function(r, g, b, a)
+              local c = cfg(); if not c then return end
+              ns.ERB_SetBorderCustom(c, r, g, b, a)
+              apply()
+          end,
+          onClick = function(self)
+              if Mode() ~= "custom" then
+                  SetMode("custom")
+              elseif self._eabOrigClick then
+                  self._eabOrigClick(self)
+              end
+          end },
+        { tooltip = "Class Colored", hasAlpha = false, refreshAlpha = Alpha("class"),
+          getValue = function()
+              local _, cf = UnitClass("player")
+              local cc = cf and EllesmereUI.GetClassColor(cf)
+              if cc then return cc.r, cc.g, cc.b, 1 end
+              return 1, 1, 1, 1
+          end,
+          setValue = function() end,
+          onClick = function() if Mode() ~= "class" then SetMode("class") end end },
+        { tooltip = "Accent Colored", hasAlpha = false, refreshAlpha = Alpha("accent"),
+          getValue = function()
+              local r, g, b = EllesmereUI.ResolveActiveAccent()
+              return r, g, b, 1
+          end,
+          setValue = function() end,
+          onClick = function() if Mode() ~= "accent" then SetMode("accent") end end },
+    }
+end
+-- The lock of a bar's border swatches: its own off() (named offTip), a stock
+-- look that draws none of our border (blizzKey: the BlizzStyle key, nil where
+-- the bar keeps its border under every look), and Border Size 0 (cfg's
+-- borderSize; defSize: what unset reads, 1 unless given). Returns off, tip
+-- for ERB_BorderSwatches and its list.
+function ns.ERB_BorderSwatchLock(cfg, off, offTip, blizzKey, defSize)
+    defSize = defSize or 1
+    local BS = EllesmereUI.BlizzStyle
+    local function Off()
+        if off and off() then return true end
+        if blizzKey and BS.Get(blizzKey) then return true end
+        local c = cfg()
+        return not c or (c.borderSize or defSize) == 0
+    end
+    local function Tip()
+        if off and off() then return offTip end
+        if blizzKey and BS.Get(blizzKey) then return EllesmereUI.DisabledTooltip(BS.Label(blizzKey), "disabled") end
+        return "This option requires a Border Size above 0."
+    end
+    return Off, Tip
+end
 -- Separator Art dropdown values / order (fresh tables, page build only):
 -- "match" (the bar's own style, see ns.ERB_SeparatorArt) first, then every
 -- built-in border style with a horizontal companion strip, named from the
@@ -480,12 +774,14 @@ initFrame:SetScript("OnEvent", function(self)
             bf:SetFrameLevel(c.borderBehind and math.max(0, bar:GetFrameLevel() - 1) or (bar:GetFrameLevel() + 1))
             -- Extend Top / Extend Bottom are power bar only, as live.
             if isHealth then ns.ERB_AnchorBorderHost(bf, bar) else ns.ERB_AnchorBorderHost(bf, bar, ns.ERB_BorderExtents(c)) end
-            EllesmereUI.ApplyBorderStyle(bf, c.borderSize or 0,
-                c.borderR or 0, c.borderG or 0, c.borderB or 0, c.borderA or 1,
+            -- The color mode and the border Gradient, as live.
+            local br, bgr, bb, ba = ns.ERB_BorderRGBA(c)
+            EllesmereUI.ApplyBorderStyle(bf, c.borderSize or 0, br, bgr, bb, ba,
                 c.borderTexture or "solid", c.borderTextureOffset, c.borderTextureOffsetY,
                 c.borderTextureShiftX, c.borderTextureShiftY, "resourcebars", c.borderSize or 0,
                 nil, EllesmereUI.BorderPx(c.borderSizePx, c.borderSize or 0, c.borderTexture or "solid"))
             bf:Show()
+            ns.ERB_BorderGradient(bf, c, br, bgr, bb, ba)
         end
 
         -- The bar's own texture counts only while splitTex is on, as live.
@@ -554,20 +850,26 @@ initFrame:SetScript("OnEvent", function(self)
         if aR and not textInstead then
             ft:SetVertexColor(aR, aG, aB, aA)
         elseif c.gradientEnabled then
+            -- The end as live: picked, or the color its End mode follows.
+            local eR, eG, eB = c.gradientR or 1, c.gradientG or 1, c.gradientB or 1
+            if c.gradientEndMode then
+                local ptok = false
+                if not isHealth then ptok = ns.ERB_PowerToken(ptype) end
+                eR, eG, eB = EllesmereUI.GradientEndColor(c.gradientEndMode, nil, ptok, eR, eG, eB)
+            end
             ft:SetVertexColor(1, 1, 1, 1)
             ft:SetGradient(c.gradientDir or "HORIZONTAL", CreateColor(fR, fG, fB, 1),
-                CreateColor(c.gradientR or 1, c.gradientG or 1, c.gradientB or 1, c.gradientA or 1))
+                CreateColor(eR, eG, eB, c.gradientA or 1))
         else
             ft:SetVertexColor(fR, fG, fB, 1)
         end
 
+        -- Background and its Gradient through the live painter (every paint writes).
         local bg = bar._bg
-        bg:SetColorTexture(c.bgR or 0, c.bgG or 0, c.bgB or 0, c.bgA or 0.75)
+        ns.ERB_PaintBarBg(bg, c.bgGradientEnabled, c.bgGradientDir, c.bgGradientColor,
+            c.bgR or 0, c.bgG or 0, c.bgB or 0, c.bgA or 0.75, g.barTextureBg and (c.fillOpacity or 100) >= 100
+                and EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, texKey, nil))
         UnsnapTex(bg)
-        if g.barTextureBg or bg._erbBgTex then
-            ns.ERB_BgTexture(bg, g.barTextureBg and (c.fillOpacity or 100) >= 100
-                and EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, texKey, nil), c.bgR, c.bgG, c.bgB, c.bgA)
-        end
 
         sb:SetValue(pct)
         -- Fill Opacity: translucent fill, background over the empty part only (as the class resource preview).
@@ -729,6 +1031,28 @@ initFrame:SetScript("OnEvent", function(self)
                 -- classColored explicitly false: custom fill color
                 pr, pg, pb = sp.fillR, sp.fillG, sp.fillB
             end
+            -- The fill Gradient (gradientEnabled / gradientDir / gradientColor), as live:
+            -- never in Dark Mode; a bar-type resource keeps its fill flat while a
+            -- threshold colors it, and Stagger keeps its own colors.
+            local pvGrad = sp.gradientEnabled and not sp.darkTheme
+            if pvGrad and isBar then
+                local tse = _G._ERB_ResolveThresholdSpecEntry and _G._ERB_ResolveThresholdSpecEntry(sp)
+                local info = _G._ERB_GetSecondaryResource and _G._ERB_GetSecondaryResource()
+                if (tse and tse.thresholdEnabled ~= false) or (info and info.power == "BREWMASTER_STAGGER")
+                    or (_G._ERB_ResolveBandConfig and _G._ERB_ResolveBandConfig(sp, tse)) then
+                    pvGrad = false
+                end
+            end
+            -- The fill Gradient's end as live: picked, or the color its End mode follows.
+            local pvGradColor = sp.gradientEndMode and ns.ERB_FillGradEnd(sp) or sp.gradientColor
+            local function pvGradEnd(a)
+                local gc = pvGradColor
+                if gc then return gc.r or 0.20, gc.g or 0.20, gc.b or 0.80, a end
+                return 0.20, 0.20, 0.80, a
+            end
+            -- Pips: a ramp along the row, or across it the whole Gradient on each pip (as live).
+            local pvEachDir, pvER, pvEG, pvEB
+            if pvGrad and not isBar then pvEachDir, pvER, pvEG, pvEB = ns.ERB_PipGradEach(sp) end
 
             local pScale = 1.0  -- static center, no y-offset interaction with preview
             local function ApplyPipTransform()
@@ -779,7 +1103,13 @@ initFrame:SetScript("OnEvent", function(self)
                     else
                         pc._barFill:SetTexture("Interface\\Buttons\\WHITE8x8")
                     end
-                    pc._barFill:SetVertexColor(pr, pg, pb, 1)
+                    if pvGrad then
+                        -- The fill Gradient along the fill (squeezed), as live.
+                        EllesmereUI.Gradient.Repaint(pc._barFill, sp.gradientDir or "HORIZONTAL", pr, pg, pb, 1,
+                            pvGradEnd(1))
+                    else
+                        pc._barFill:SetVertexColor(pr, pg, pb, 1)
+                    end
                     UnsnapTex(pc._barFill)
                     pc._barFill:Show()
                     -- Fill Opacity: translucent fill + bg over the empty portion only (mirrors the live bar)
@@ -973,7 +1303,8 @@ initFrame:SetScript("OnEvent", function(self)
                         pip:SetPoint("LEFT", pc, "LEFT", pipX[i], 0)
                     end
                     if pvPipBg then
-                        pip._bg:SetColorTexture(ns.ERB.PipBgColor(sp, true))
+                        -- The background Gradient's color at this pip, as live.
+                        pip._bg:SetColorTexture(ns.ERB.PipBgColor(sp, true, numPips > 1 and (i - 1) / (numPips - 1) or 0))
                     elseif sp.darkTheme then
                         local _dbr, _dbg, _dbb = EllesmereUI.GetDarkModeBg()
                         pip._bg:SetColorTexture(_dbr, _dbg, _dbb, 1)
@@ -1022,32 +1353,38 @@ initFrame:SetScript("OnEvent", function(self)
                             pip._borderFrame = bf
                         end
                         pip._borderFrame:SetFrameLevel(sp.borderBehind and math.max(0, pip:GetFrameLevel() - 1) or (pip:GetFrameLevel() + 2))
-                        EllesmereUI.ApplyBorderStyle(pip._borderFrame, sp.borderSize or 1,
-                            sp.borderR or 0, sp.borderG or 0, sp.borderB or 0, sp.borderA or 1,
+                        -- The color mode and the whole Gradient on each pip, as live.
+                        local sbr, sbg, sbb, sba = ns.ERB_BorderRGBA(sp)
+                        EllesmereUI.ApplyBorderStyle(pip._borderFrame, sp.borderSize or 1, sbr, sbg, sbb, sba,
                             sp.borderTexture or "solid", sp.borderTextureOffset, sp.borderTextureOffsetY,
                             sp.borderTextureShiftX, sp.borderTextureShiftY, "resourcebars", sp.borderSize or 1,
                             nil, EllesmereUI.BorderPx(sp.borderSizePx, sp.borderSize or 1, sp.borderTexture or "solid"))
                         pip._borderFrame:Show()
+                        ns.ERB_BorderGradient(pip._borderFrame, sp, sbr, sbg, sbb, sba)
                     else
                         if pip._borderFrame then pip._borderFrame:Hide() end
                     end
                     local active = i <= filledCount
-                    if active and useThresh then
-                        if not _pvBandOn and _pvPartialOnly and i < _pvThreshCount then
-                            pip._fill:SetVertexColor(pr, pg, pb, 1)
-                        else
-                            pip._fill:SetVertexColor(tr, tg, tb, 1)
-                        end
+                    -- The base color at this pip: the fill Gradient across the row, as live.
+                    local bR, bG, bB = pr, pg, pb
+                    if pvGrad and not pvEachDir then bR, bG, bB = ns.ERB_PipRamp(pvGradColor or true, i, numPips, pr, pg, pb, 1) end
+                    -- Fill Opacity: translucent fill; active pips hide their bg so the fill reveals what's behind (mirrors live pips)
+                    local _pvPipOp = (sp.fillOpacity or 100) / 100
+                    local baseFill = active and not (useThresh and not (not _pvBandOn and _pvPartialOnly and i < _pvThreshCount))
+                    if baseFill and pvEachDir then
+                        -- The whole Gradient on this pip, its ends at the fill alpha.
+                        EllesmereUI.Gradient.Repaint(pip._fill, pvEachDir, bR, bG, bB, _pvPipOp, pvER, pvEG, pvEB, _pvPipOp)
+                        pip._fill:Show()
+                    elseif baseFill then
+                        pip._fill:SetVertexColor(bR, bG, bB, 1)
                         pip._fill:Show()
                     elseif active then
-                        pip._fill:SetVertexColor(pr, pg, pb, 1)
+                        pip._fill:SetVertexColor(tr, tg, tb, 1)
                         pip._fill:Show()
                     else
                         pip._fill:Hide()
                     end
-                    -- Fill Opacity: translucent fill; active pips hide their bg so the fill reveals what's behind (mirrors live pips)
-                    local _pvPipOp = (sp.fillOpacity or 100) / 100
-                    pip._fill:SetAlpha(_pvPipOp)
+                    if not (baseFill and pvEachDir) then pip._fill:SetAlpha(_pvPipOp) end
                     pip._bg:SetAlpha((active and (_pvPipOp < 1 or pvPipBg)) and 0 or 1)
 
                     -- DK rune durations: fake cooldown numbers on unfilled pips
@@ -1204,12 +1541,13 @@ initFrame:SetScript("OnEvent", function(self)
             else
                 -- Extend Top / Extend Bottom, as the live full-bar border draws them.
                 ns.ERB_AnchorBorderHost(pc._barBorderFrame, pc, ns.ERB_BorderExtents(sp))
-                EllesmereUI.ApplyBorderStyle(pc._barBorderFrame, sp.borderSize or 1,
-                    sp.borderR or 0, sp.borderG or 0, sp.borderB or 0, sp.borderA or 1,
+                local sbr, sbg, sbb, sba = ns.ERB_BorderRGBA(sp)
+                EllesmereUI.ApplyBorderStyle(pc._barBorderFrame, sp.borderSize or 1, sbr, sbg, sbb, sba,
                     sp.borderTexture or "solid", sp.borderTextureOffset, sp.borderTextureOffsetY,
                     sp.borderTextureShiftX, sp.borderTextureShiftY, "resourcebars", sp.borderSize or 1,
                     nil, EllesmereUI.BorderPx(sp.borderSizePx, sp.borderSize or 1, sp.borderTexture or "solid"))
                 pc._barBorderFrame:Show()
+                ns.ERB_BorderGradient(pc._barBorderFrame, sp, sbr, sbg, sbb, sba)
             end
 
             -- Rounded corners, as on the live class resource (ns.ERB_RoundSecondary).
@@ -1245,7 +1583,9 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 pc._pipBarBg:ClearAllPoints()
                 pc._pipBarBg:SetAllPoints(pc)
-                pc._pipBarBg:SetColorTexture(sp.barBgR or 0, sp.barBgG or 0, sp.barBgB or 0, sp.barBgA or 0.5)
+                -- Its Gradient (barBgGradientEnabled / Dir / Color) across the row; flat in Dark Mode, as live.
+                ns.ERB_PaintBarBg(pc._pipBarBg, sp.barBgGradientEnabled and not sp.darkTheme, sp.barBgGradientDir,
+                    sp.barBgGradientColor, sp.barBgR or 0, sp.barBgG or 0, sp.barBgB or 0, sp.barBgA or 0.5)
                 pc._pipBarBg:Show()
                 -- Blizzard Style: the backdrop takes the row's bar-shape mask.
                 if pc._blizzBarMask then ns.ERB_MaskTex(pc._pipBarBg, pc._blizzBarMask) end
@@ -1731,7 +2071,6 @@ initFrame:SetScript("OnEvent", function(self)
         local DIS_TIP = EllesmereUI.L("Enable hash lines first")
         local rows = {
             { type = "toggle", label = EllesmereUI.L("Show Hash Lines"),
-              tooltip = EllesmereUI.L("Draw tick lines across the bar at positions you choose."),
               get = function() local c = getBarData(); return c and c.hashEnabled or false end,
               set = function(v) local c = getBarData(); if not c then return end
                   c.hashEnabled = v and true or false; refreshFn() end },
@@ -1857,10 +2196,7 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- Shared explainer tooltip: Multi toggle + Bands button
     local BAND_HELP_TIP =
-        "Color the bar by ranges instead of a single threshold.\n"
-        .. "Up to (<=) / From (>=)\n"
-		.. "Any remaning values outside the bands will use fill color.\n"
-        .. "|cff888888Bars can use % or actual value; pip resources use counts.|r"
+        "Colors the bar by ranges. Values outside the bands use the fill color."
 
     local BAND_REPLACES_TIP =
         "Single threshold is off while Multi-band is on.\n"
@@ -2559,15 +2895,13 @@ initFrame:SetScript("OnEvent", function(self)
         field = "buffColors", title = EllesmereUI.L("Buff Colors"), addLabel = EllesmereUI.L("+ Add Buff"),
     })
     local BUFF_HELP_TIP =
-        "Recolor the bar while you have a buff. The first active buff in the list wins, so order = priority. Overrides threshold coloring while active.\n"
-        .. "You must be tracking the buff in Blizzard CDM, added to EUI CDM, and this only works with CDM trackable buffs."
+        "Recolors the bar while a buff is up (top of list wins). The buff must be tracked in the Blizzard CDM."
 
     local ShowSpenderEditor = MakeColorListEditor({
         field = "spenderColors", title = EllesmereUI.L("Spender Colors"), addLabel = EllesmereUI.L("+ Add Spender"),
     })
     local SPENDER_HELP_TIP =
-        "Recolor the bar while a spell is castable (usable and off cooldown). The first castable spell in the list wins, so order = priority. Overrides threshold coloring while active; an active tracked buff from Buff Colors takes priority.\n"
-        .. "For an ability that turns into another spell while active, enter the original spell's ID: its current form is checked."
+        "Recolors the bar while a spell is castable. For transforming spells, enter the original ID."
 
     -- Skins a small text button of the threshold settings (Bands, Buffs, Spenders):
     -- a dark fill that lightens on hover, tip on hover. label comes localized.
@@ -2774,6 +3108,8 @@ initFrame:SetScript("OnEvent", function(self)
     --    disabledFn      -- fn() returns true while the bar is off; disabledTip names the bar for its tooltip
     --    pageParent / pageTopY / pageBotY -- (required) the section's page frame and its Y range (pageBotY is
     --                       a fn, read when the editor first opens); the editor covers that range
+    --    pageHdr         -- (required) the section header; the editor hangs below it
+    --    pageHdrGap      -- px between the header's bottom and pageTopY (a row the section puts above its content)
     --    pageBotExtra    -- px the editor also covers below pageBotY (a row the page appends after the section)
     --    defaultR/G/B/A  -- default threshold color (new entries, the swatch and the band editor)
     --    roleShortcuts   -- bool: the spec picker offers All Healers / All Tanks / All DPS
@@ -2792,6 +3128,7 @@ initFrame:SetScript("OnEvent", function(self)
     --                       the entries whose rules set barInput
     --    entryRules      -- fn(ent, rules, barData) adjusts the selected entry's rules (see RefreshDetail)
     -- Returns settingsBtn (the button frame).
+    local _openThrPage  -- the one editor page shown, across all sections
     local function BuildThresholdSettingsButton(cfg)
         local parentRgn = cfg.parentRgn
         local THR_FIELD = cfg.thresholdField or "thresholdPct"
@@ -2864,6 +3201,8 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Editor page (lazy)
         local thrPage
+        local ThrPageClosed             -- the editor's close bookkeeping (set by BuildFrame)
+        local thrGrewFrom, thrGrewTo    -- the scroll content's height before and after the open's stretch
         local specContainer
         local contentHalfSize
         local scrollTo  -- the entry list's ScrollTo (AttachSmoothScrollbar)
@@ -2974,9 +3313,13 @@ initFrame:SetScript("OnEvent", function(self)
             local botY     = cfg.pageBotY() - (cfg.pageBotExtra or 0)
 
             thrPage = CreateFrame("Frame", nil, parent)
-            PP.Point(thrPage, "TOPLEFT", parent, "TOPLEFT", CONTENT_PAD, cfg.pageTopY)
-            PP.Point(thrPage, "TOPRIGHT", parent, "TOPRIGHT", -CONTENT_PAD, cfg.pageTopY)
-            PP.Point(thrPage, "BOTTOMLEFT", parent, "TOPLEFT", CONTENT_PAD, botY)
+            -- Hung off the section header so a module search reflow carries it along
+            local gap = -(cfg.pageHdrGap or 0)
+            PP.Point(thrPage, "TOPLEFT", cfg.pageHdr, "BOTTOMLEFT", 0, gap)
+            PP.Point(thrPage, "TOPRIGHT", cfg.pageHdr, "BOTTOMRIGHT", 0, gap)
+            PP.Height(thrPage, cfg.pageTopY - botY)
+            -- Search re-anchors and re-shows page children; this opens only from its button
+            thrPage._searchIgnore = true
             -- The unlock-mode cycle can leave this lazily-built frame with an undefined rect, so capture the resolved anchors: ToggleFrame re-asserts them before every Show to force a rect recompute.
             local _thrPts = {}
             for p = 1, thrPage:GetNumPoints() do _thrPts[p] = { thrPage:GetPoint(p) } end
@@ -2996,6 +3339,32 @@ initFrame:SetScript("OnEvent", function(self)
             end, repaint = RepaintRows, gen = PoolGen(thrPage) }
             thrPage:SetScript("OnShow", function(self) ThrEditorShown(self, ed) end)
             thrPage:SetScript("OnHide", ThrEditorHidden)
+            local content = parent:GetParent()
+            thrPage:HookScript("OnShow", function(self)
+                -- One editor at a time, so the other section's rows come back
+                if _openThrPage and _openThrPage ~= self then _openThrPage:Hide() end
+                _openThrPage = self
+                -- A search-shortened page can end above the editor: stretch it while open
+                local top, hb = content:GetTop(), cfg.pageHdr:GetBottom()
+                if not (top and hb) then return end
+                local need = top - hb + (cfg.pageHdrGap or 0) + self:GetHeight() + 30
+                if need > content:GetHeight() then
+                    thrGrewFrom = content:GetHeight()
+                    content:SetHeight(need)
+                    thrGrewTo = content:GetHeight()
+                end
+            end)
+            -- Runs on the editor's own OnHide and again from the button's close hook: hidden inside
+            -- its page's own hide, the editor may get no OnHide. A second call does nothing.
+            ThrPageClosed = function()
+                if _openThrPage == thrPage then _openThrPage = nil end
+                -- Undo the stretch unless a search pass has resized the page since
+                if thrGrewTo and math.abs(content:GetHeight() - thrGrewTo) < 0.5 then
+                    content:SetHeight(thrGrewFrom)
+                end
+                thrGrewFrom, thrGrewTo = nil, nil
+            end
+            thrPage:HookScript("OnHide", ThrPageClosed)
             local obg = thrPage:CreateTexture(nil, "BACKGROUND"); obg:SetAllPoints()
             obg:SetColorTexture(13 / 255, 17 / 255, 25 / 255, 1)
             -- 1px center divider in the global BORDER style
@@ -3993,7 +4362,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- second call does nothing).
         settingsBtn:HookScript("OnHide", function()
             if thrPage and thrPage:IsShown() then thrPage:Hide() end
-            if thrPage then ThrEditorHidden(thrPage) end
+            if thrPage then ThrEditorHidden(thrPage); ThrPageClosed() end
         end)
 
         return settingsBtn
@@ -4243,10 +4612,12 @@ initFrame:SetScript("OnEvent", function(self)
             local pbpx = (not blizz) and EllesmereUI.BorderPx(cb.borderSizePx, pbs, cb.borderTexture or "solid") or nil
             -- Extend Top / Extend Bottom, as the live bar draws them (none under a stock style).
             ns.ERB_AnchorBorderHost(pf.container._border, pf.container, ns.ERB_BorderExtents((not blizz) and cb or nil))
-            EllesmereUI.ApplyBorderStyle(pf.container._border, pbs,
-                cb.borderR or 0, cb.borderG or 0, cb.borderB or 0, cb.borderA or 1,
+            -- The color mode and the border Gradient, as live (none under a stock style).
+            local br, bgr, bb, ba = ns.ERB_BorderRGBA(cb)
+            EllesmereUI.ApplyBorderStyle(pf.container._border, pbs, br, bgr, bb, ba,
                 cb.borderTexture or "solid", cb.borderTextureOffset, cb.borderTextureOffsetY,
                 cb.borderTextureShiftX, cb.borderTextureShiftY, "resourcebars", pbs, nil, pbpx)
+            if not blizz then ns.ERB_BorderGradient(pf.container._border, cb, br, bgr, bb, ba) end
         end
         -- Bottom Separator, as the live bar draws it (none under a stock style or a Solid border).
         ns.ERB_Separators(pf.container, cb, (cb.edgeSep and not blizz and ns.ERB_Textured(cb)) and true or false,
@@ -4286,7 +4657,10 @@ initFrame:SetScript("OnEvent", function(self)
             fillTex:SetVertexColor(1, 1, 1, 1)
         elseif cb.gradientEnabled then
             local dir = cb.gradientDir or "HORIZONTAL"
-            fillTex:SetGradient(dir, CreateColor(fR, fG, fB, fA * fillOp), CreateColor(cb.gradientR, cb.gradientG, cb.gradientB, cb.gradientA * fillOp))
+            -- The end as live: picked, or the color its End mode follows.
+            local eR, eG, eB = cb.gradientR, cb.gradientG, cb.gradientB
+            if cb.gradientEndMode then eR, eG, eB = EllesmereUI.GradientEndColor(cb.gradientEndMode, nil, false, eR, eG, eB) end
+            fillTex:SetGradient(dir, CreateColor(fR, fG, fB, fA * fillOp), CreateColor(eR, eG, eB, cb.gradientA * fillOp))
         else
             fillTex:SetVertexColor(fR, fG, fB, fA * fillOp)
         end
@@ -4361,8 +4735,24 @@ initFrame:SetScript("OnEvent", function(self)
             else
                 pf.iconFrame:SetPoint("TOPLEFT", pf.container, "TOPLEFT", 0, 0)
             end
-            ns.ERB_LayoutFreeCastIcon(pf.iconFrame, pf.container, cb, iconFree)
+            ns.ERB_LayoutFreeCastIcon(pf.iconFrame, pf.container, cb, iconFree, pf.icon)
             if hasIcon then pf.iconFrame:Show() else pf.iconFrame:Hide() end
+        end
+
+        -- Corner Radius, as the live bar rounds it: the bar and the icon beside
+        -- it are one shape (a floating icon rounds on its own, above); the
+        -- spark's clip stays on, as live.
+        do
+            local radius = (not blizz and cb.cornerRadius) or 0
+            if radius > 0 then
+                EllesmereUI.RoundCorners(pf.container, radius, {
+                    roots = { pf.barFrame, (hasIcon and not iconFree) and pf.iconFrame or nil },
+                    border = pf.container._border,
+                    style = cb.borderTexture or "solid", corners = cb.cornerMask,
+                })
+            else
+                EllesmereUI.RoundCorners(pf.container, 0)
+            end
         end
 
         -- Icon/bar seam divider preview: mirrors the live cast bar's onePixel
@@ -4394,7 +4784,7 @@ initFrame:SetScript("OnEvent", function(self)
                     pf.iconDivider:SetPoint("TOPLEFT", pf.iconFrame, "TOPRIGHT", 0, 0)
                     pf.iconDivider:SetPoint("BOTTOMLEFT", pf.iconFrame, "BOTTOMRIGHT", 0, 0)
                 end
-                pf.iconDivider:SetColorTexture(cb.borderR or 0, cb.borderG or 0, cb.borderB or 0, cb.borderA or 1)
+                pf.iconDivider:SetColorTexture(ns.ERB_BorderRGBA(cb))
                 pf.iconDivider:Show()
             else
                 pf.iconDivider:Hide()
@@ -4515,8 +4905,8 @@ initFrame:SetScript("OnEvent", function(self)
         bdrFrame:SetFrameLevel(container:GetFrameLevel() + 5)
         container._border = bdrFrame
         ns.ERB_AnchorBorderHost(bdrFrame, container, ns.ERB_BorderExtents((not ns.ERB_CastBlizz()) and cb or nil))
-        EllesmereUI.ApplyBorderStyle(bdrFrame, cb.borderSize or 0,
-            cb.borderR or 0, cb.borderG or 0, cb.borderB or 0, cb.borderA or 1,
+        local br, bgr, bb, ba = ns.ERB_BorderRGBA(cb)
+        EllesmereUI.ApplyBorderStyle(bdrFrame, cb.borderSize or 0, br, bgr, bb, ba,
             cb.borderTexture or "solid", cb.borderTextureOffset, cb.borderTextureOffsetY,
             cb.borderTextureShiftX, cb.borderTextureShiftY, "resourcebars", cb.borderSize or 0,
             nil, EllesmereUI.BorderPx(cb.borderSizePx, cb.borderSize or 0, cb.borderTexture or "solid"))
@@ -4563,7 +4953,9 @@ initFrame:SetScript("OnEvent", function(self)
         local fillTex = bar:GetStatusBarTexture()
         if cb.gradientEnabled then
             local dir = cb.gradientDir or "HORIZONTAL"
-            fillTex:SetGradient(dir, CreateColor(cb.fillR, cb.fillG, cb.fillB, 1), CreateColor(cb.gradientR, cb.gradientG, cb.gradientB, cb.gradientA))
+            local eR, eG, eB = cb.gradientR, cb.gradientG, cb.gradientB
+            if cb.gradientEndMode then eR, eG, eB = EllesmereUI.GradientEndColor(cb.gradientEndMode, nil, false, eR, eG, eB) end
+            fillTex:SetGradient(dir, CreateColor(cb.fillR, cb.fillG, cb.fillB, 1), CreateColor(eR, eG, eB, cb.gradientA))
         else
             fillTex:SetVertexColor(cb.fillR, cb.fillG, cb.fillB, 1)
         end
@@ -4694,7 +5086,7 @@ initFrame:SetScript("OnEvent", function(self)
     end
 
     -- Textured Background: the Texture Settings cog row, one per bar kind, shared
-    -- by the module pages and Global Settings > Textures. apply: the page's own
+    -- by the module pages and the texture cards on Appearance > Bars. apply: the page's own
     -- refresh after a write.
     local TEXBG_KINDS = {
         bars = { tbl = "general", key = "barTextureBg", tex = "barTexture",
@@ -4707,7 +5099,6 @@ initFrame:SetScript("OnEvent", function(self)
     local function TexBgRowCfg(kind, apply)
         local k = TEXBG_KINDS[kind]
         return { type = "toggle", label = "Textured Background",
-            tooltip = "Draws the bar texture on the background too.",
             disabled = function()
                 local p = DB(); local t = p and p[k.tbl]
                 if not t then return true end
@@ -4822,11 +5213,13 @@ initFrame:SetScript("OnEvent", function(self)
             local bs = g.borderSize or 0
             bdr:SetFrameLevel(g.borderBehind and math.max(0, container:GetFrameLevel() - 1) or (container:GetFrameLevel() + 5))
             ns.ERB_AnchorBorderHost(bdr, container, ns.ERB_BorderExtents(g))
-            EllesmereUI.ApplyBorderStyle(bdr, bs,
-                g.borderR or 0, g.borderG or 0, g.borderB or 0, g.borderA or 1,
+            -- The color mode and the border Gradient, as live.
+            local br, bgr, bb, ba = ns.ERB_BorderRGBA(g)
+            EllesmereUI.ApplyBorderStyle(bdr, bs, br, bgr, bb, ba,
                 g.borderTexture or "solid", g.borderTextureOffset, g.borderTextureOffsetY,
                 g.borderTextureShiftX, g.borderTextureShiftY, "resourcebars", bs,
                 nil, EllesmereUI.BorderPx(g.borderSizePx, bs, g.borderTexture or "solid"))
+            ns.ERB_BorderGradient(bdr, g, br, bgr, bb, ba)
             ns.ERB_Separators(container, g, (g.edgeSep and ns.ERB_Textured(g)) and true or false,
                 container:GetFrameLevel() + 7)
 
@@ -4858,8 +5251,11 @@ initFrame:SetScript("OnEvent", function(self)
                 if cc then fR, fG, fB = cc[1], cc[2], cc[3] end
             end
             if g.gradientEnabled then
+                -- The end as live: picked, or the color its End mode follows.
+                local eR, eG, eB = g.gradientR, g.gradientG, g.gradientB
+                if g.gradientEndMode then eR, eG, eB = EllesmereUI.GradientEndColor(g.gradientEndMode, nil, false, eR, eG, eB) end
                 fillTex:SetGradient(g.gradientDir or "HORIZONTAL", CreateColor(fR, fG, fB, fA),
-                    CreateColor(g.gradientR, g.gradientG, g.gradientB, g.gradientA or 1))
+                    CreateColor(eR, eG, eB, g.gradientA or 1))
             else
                 fillTex:SetVertexColor(fR, fG, fB, fA)
             end
@@ -4873,6 +5269,17 @@ initFrame:SetScript("OnEvent", function(self)
                 spark:Show()
             else
                 spark:Hide()
+            end
+
+            -- Corner Radius, as the live bar rounds it (the fill, spark and background).
+            local radius = g.cornerRadius or 0
+            if radius > 0 then
+                EllesmereUI.RoundCorners(container, radius, {
+                    roots = { bar }, textures = { bg }, border = bdr,
+                    style = g.borderTexture or "solid", corners = g.cornerMask,
+                })
+            else
+                EllesmereUI.RoundCorners(container, 0)
             end
         end
 
@@ -4959,10 +5366,11 @@ initFrame:SetScript("OnEvent", function(self)
         }
         local tp = { groups = {} }
 
-        -- The Call Totem Bar group shows where its section does, while it is on.
+        -- The Call Totem Bar group shows where its section does, while it is on
+        -- and Blizzard's Totem Bar is shown.
         local function CallTotemShown(p)
             local c = p and p.callTotemBar
-            return ns.ERB_HasCallTotemSection() and c and c.enabled == true
+            return ns.ERB_HasCallTotemSection() and c and c.enabled == true and c.hideBlizzard ~= true
         end
 
         -- building: the header build itself (it returns the height); any
@@ -5071,10 +5479,15 @@ initFrame:SetScript("OnEvent", function(self)
                             texKey, t.borderTextureOffset, t.borderTextureOffsetY,
                             t.borderTextureShiftX, t.borderTextureShiftY, "resourcebars", bs,
                             nil, EllesmereUI.BorderPx(t.borderSizePx, bs, texKey))
+                        -- The active totem bar's Corner Radius, as the live buttons round.
+                        if gi == 1 then
+                            EllesmereUI.PreviewAuraCorners(ic, ic._tex, nil, bdr, t.cornerRadius or 0, texKey, bs)
+                        end
                         local fs = ic._timer
                         if fs then
                             if showTimer then
-                                SetPVFont(fs, FONT_PATH, t.timerSize or 11, "resourceBars")
+                                SetPVFont(fs, FONT_PATH, t.timerSize or 11, "resourceBars",
+                                    ns.TotemTimerOutline(t.timerOutline))
                                 fs:Show()
                             else
                                 fs:Hide()
@@ -5129,6 +5542,7 @@ initFrame:SetScript("OnEvent", function(self)
                     tex:SetAllPoints()
                     tex:SetTexture(d.tex)
                     tex:SetTexCoord(def.zoom, 1 - def.zoom, def.zoom, 1 - def.zoom)
+                    ic._tex = tex
                     ic._border = CreateFrame("Frame", nil, ic)
                     ic._border:SetAllPoints(ic)
                     if d.timer then

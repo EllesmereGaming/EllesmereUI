@@ -35,6 +35,7 @@ end
 
 
 local function ResolvePending()
+    local seated = false
     for short, rank in pairs(pending) do
         local record = addon.Player:Get(short)
         if record.guid then
@@ -43,8 +44,15 @@ local function ResolvePending()
             addon.Player:SetCouncil(record.guid, true)
             if rank ~= true then activeByRank[record.fullName] = rank or true end
             addon.Log:D("Council", "seat resolved", record.fullName)
+            seated = true
         end
     end
+    return seated
+end
+
+
+local function FireResolved()
+    if addon.Callbacks then addon.Callbacks:Fire("CouncilChanged") end
 end
 
 
@@ -74,7 +82,11 @@ function Council:Contains(who)
     local record = addon.Player:Get(who)
     if not record.fullName then return false end
 
-    if not seats[record.fullName] and next(pending) then ResolvePending() end
+
+    if not seats[record.fullName] and next(pending) and ResolvePending() then
+        activeFor = nil
+        C_Timer.After(0, FireResolved)
+    end
     return seats[record.fullName] == true and Present(record.fullName)
 end
 

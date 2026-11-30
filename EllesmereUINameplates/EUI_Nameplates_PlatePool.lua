@@ -151,7 +151,8 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
             if ns.IsCustomBorderEnabled() then
                 ns.ApplyCustomBorderColor(plate)
             else
-                local cr, cg, cb = GetBorderColor()
+                -- The Basic border's color, or the unit's class color under Class Colored.
+                local cr, cg, cb = ns.NP_BaseBorderColor(plate)
                 ns.NP_BasicBorderColor(plate, cr, cg, cb, 1)
             end
         end
@@ -765,9 +766,17 @@ function ns.RefreshStackingBounds()
     end
 end
 
+-- What the stacking CVar bits are derived from.
+local function StackingKey(db)
+    return (db.stackingEnabled ~= false and "1" or "0")
+        .. (db.showFriendlyPlayers ~= false and (db.stackingFriendly == true and "1" or "0") or "-")
+end
+local appliedStackingKey -- nil until the login pass
+
 function ns.RefreshStackingMotion()
     if not (Enum and Enum.NamePlateStackType) then return end
     local db = p or defaults
+    appliedStackingKey = StackingKey(db)
     -- Enemy stacking is always EUI-owned; apply every time. Must NOT be gated on friendly
     -- players, or enemy plates stop stacking for anyone who hands friendly plates to Blizzard.
     EllesmereUI.SetCVarBitfield("nameplateStackingTypes", Enum.NamePlateStackType.Enemy, db.stackingEnabled ~= false, "EllesmereUINameplates")
@@ -776,6 +785,18 @@ function ns.RefreshStackingMotion()
     if (db.showFriendlyPlayers ~= false) then
         EllesmereUI.SetCVarBitfield("nameplateStackingTypes", Enum.NamePlateStackType.Friendly, db.stackingFriendly == true, "EllesmereUINameplates")
     end
+end
+
+-- A profile or override flip of Nameplate Stacking (or of the Blizzard Default
+-- friendly style, which hands the friendly bit back) reaches the CVar. One
+-- compare while unchanged.
+function ns.NP_SyncStackingMotion()
+    if appliedStackingKey == nil or StackingKey(p or defaults) == appliedStackingKey then return end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("NPStackingMotion", ns.NP_SyncStackingMotion)
+        return
+    end
+    ns.RefreshStackingMotion()
 end
 
 -- The click area's edges above and below the frame's centre. Hitbox Size Y scales the bar's
@@ -1004,6 +1025,14 @@ function ns.RefreshAllSettings()
     -- The away/busy tag and the target/hover events follow the profile's own
     -- switches (a no-op while they are unchanged).
     if ns.RefreshFriendlyTagWatch then ns.RefreshFriendlyTagWatch() end
+    -- Friendly Nameplate Style: a profile or override flip reaches the friendly
+    -- CVars and plates (one compare while unchanged), Nameplate Stacking and Show
+    -- Enemy Pet Nameplates their CVars; all before the marker pass, which follows
+    -- the style they leave.
+    if ns.NP_SyncFriendlySystem then ns.NP_SyncFriendlySystem() end
+    ns.NP_SyncStackingMotion()
+    ns.NP_SyncEnemyPets()
+    ns.NP_RefreshFriendlyMarkersInFront()
 end
 
 I.frameCache, I.GetActiveKickSpell = frameCache, GetActiveKickSpell

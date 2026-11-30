@@ -127,19 +127,7 @@ local function _styleTBBChargeHashFill(bar, cfg)
         -- Gradients stay mapped across the full bar and are revealed by the moving clip, matching the stock gradient path.
         fill:SetPoint("TOPLEFT", bar._bar, "TOPLEFT", 0, 0)
         fill:SetPoint("BOTTOMRIGHT", bar._bar, "BOTTOMRIGHT", 0, 0)
-        fill:SetVertexColor(1, 1, 1, 1)
-        local c1 = bar._chargeHashGradientColor1
-        local c2 = bar._chargeHashGradientColor2
-        if not c1 then
-            c1 = CreateColor(fR, fG, fB, fA)
-            c2 = CreateColor(gR, gG, gB, gA)
-            bar._chargeHashGradientColor1 = c1
-            bar._chargeHashGradientColor2 = c2
-        else
-            c1.r, c1.g, c1.b, c1.a = fR, fG, fB, fA
-            c2.r, c2.g, c2.b, c2.a = gR, gG, gB, gA
-        end
-        fill:SetGradient(gradientDir, c1, c2)
+        EllesmereUI.Gradient.Repaint(fill, gradientDir, fR, fG, fB, fA, gR, gG, gB, gA)
     else
         -- Plain/patterned StatusBar textures stretch with the visible fill.
         fill:SetAllPoints(bar._chargeHashFillClip)
@@ -699,7 +687,13 @@ local function _UpdateCooldownBar(bar, cfg)
     end
 
     local wasShown = bar:IsShown()
-    if not wasShown then bar:Show() end
+    if not wasShown then
+        bar:Show()
+        -- Relaxed Animations (ns._motion, nil while off; see the tick file):
+        -- the bar fades in, except under a Decimals timer twin.
+        local M = ns._motion
+        if M and not (bar._tbbEngineFS or bar._tbbEngineMode) then M.Arrive(bar, "element") end
+    end
     local sb = bar._bar
     if sb then
         local timerDir = Enum and Enum.StatusBarTimerDirection

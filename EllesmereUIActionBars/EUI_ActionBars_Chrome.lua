@@ -123,9 +123,10 @@ function ns.AB_CapsVal(key, k)
 end
 
 -- Whether Action Bar 1's unset sides show caps under the current look: WoW
--- Forever while foreverHideEndCaps is off; Blizzard Style and Classic WoW UI
--- while showEndCaps; the EllesmereUI style while euiEndCaps names art this
--- client draws.
+-- Forever while foreverHideEndCaps is off (the setup wizard sets it for every
+-- layout pick but Forever Classic); Blizzard Style and Classic WoW UI while
+-- showEndCaps; the EllesmereUI style while euiEndCaps names art this client
+-- draws.
 function ns.AB_CapsMainDefault(p)
     if ns.AB_Forever() then return p.foreverHideEndCaps ~= true end
     if ns.AB_Style() == "eui" then return ns.AB_CapsArtOK(p.euiEndCaps) end

@@ -1,7 +1,7 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EllesmereUIBlizzardSkin_MerchantBulkBuy.lua
---  Merchant Bulk Buy (opt-in, EllesmereUIDB.merchantBulkBuy): a shift-click on
+--  Merchant Bulk Buy (EllesmereUIDB.merchantBulkBuy): a shift-click on
 --  a vendor item opens a quantity window (EllesmereUI.CreateQuantityDialog) in
 --  place of Blizzard's split popup (an item sold one at a time, which gets no
 --  popup, opens it from the click alone) and buys any amount, one purchase of
@@ -100,16 +100,18 @@ local function MaxBundles(index, info, itemID, step, stackSize)
     return max(n, 0)
 end
 
-local function CostText(index, info, bundles)
+local function CostText(index, info, bundles, iconSize)
     local parts = costParts
     wipe(parts)
     if info.price > 0 then
-        parts[#parts + 1] = C_CurrencyInfo.GetCoinTextureString(info.price * bundles)
+        local amount = info.price * bundles
+        parts[#parts + 1] = iconSize and C_CurrencyInfo.GetCoinTextureString(amount, iconSize)
+            or C_CurrencyInfo.GetCoinTextureString(amount)
     end
     for i = 1, MAX_COSTS do
         local texture, value = GetMerchantItemCostItem(index, i)
         if texture and value and value > 0 then
-            parts[#parts + 1] = (value * bundles) .. " |T" .. texture .. ":0|t"
+            parts[#parts + 1] = (value * bundles) .. " |T" .. texture .. ":" .. (iconSize or 0) .. "|t"
         end
     end
     return table.concat(parts, "  ")
@@ -182,7 +184,8 @@ end
 -- The window's onChange: the total for the amount, Buy only with one to buy.
 local function ShowCost(qty)
     local d = dialog
-    d._extra:SetText(EllesmereUI.Lf("Total: %s", CostText(d._index, d._info, qty / d._step)))
+    d._totalQuantity:SetText(qty)
+    d._extra:SetText(CostText(d._index, d._info, qty / d._step, 12))
     local buy = d._buttons.buy
     buy:SetEnabled(qty > 0)
     buy:SetAlpha(qty > 0 and 1 or 0.3)
@@ -302,52 +305,104 @@ local function AddStack(b)
     if b:IsMouseOver() then EUI.ShowWidgetTooltip(b, StackTip, TIP_OPTS) end
 end
 
--- Blizzard Skins+' look on the shared quantity window: the theme's surface,
--- border, close button and edit box, popup buttons in the theme's font.
 local SKIN = {
     frame = function(d)
-        WSkin.SolidTex(d, "BACKGROUND", Theme.bgR, Theme.bgG, Theme.bgB, 1):SetAllPoints()
-        WSkin.AddBorder(d)
+        d:SetFrameStrata("FULLSCREEN_DIALOG")
+        WSkin.Shell("merchant", d)
     end,
     font = function(fs, size) WSkin.Font(fs, nil, nil, nil, size) end,
     button = function(parent, w, h, label)
+        local nudge = label == "-" or label == "+"
         local b = EUI.MakePopupButton(parent, "CENTER", parent, "CENTER", 0, 0,
-            1, 1, 1, 0.7, 1, 1, 1, 0.9, 1, 1, 1, 0.5, 1, 1, 1, 0.6, true)
+            1, 1, 1, 0.78, 1, 1, 1, 1, 1, 1, 1, 0.13, 1, 1, 1, 0.21, true)
         b:SetSize(w, h)
         b:ClearAllPoints()
-        WSkin.Font(b._lbl, nil, nil, nil, 12)
+        WSkin.Font(b._lbl, nil, nil, nil, nudge and 14 or 11)
         b._lbl:SetText(label)
         return b
     end,
     editBox = function(eb)
-        eb:SetFont(Theme.fontPath, 12, Theme.fontFlag or "")
+        eb:SetFont(Theme.fontPath, 15, Theme.fontFlag or "")
         WSkin.EditBox(eb)
     end,
     close = function(close)
+        local parent = close:GetParent()
         close:SetSize(18, 18)
-        close:SetPoint("TOPRIGHT", close:GetParent(), "TOPRIGHT", -4, -5)
+        close:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -5, -3)
+        close:SetFrameLevel(parent:GetFrameLevel() + 2)
         WSkin.CloseButton(close)
+        if EUI.IS_FOREVER then ns.ForeverSkinClose(close, WSkin.GetFFD(parent).topBar) end
     end,
 }
 
 local function CreateDialog()
     if not Theme.fontPath then WSkin.ResolveTheme() end
-    return EUI.CreateQuantityDialog({
-        name = "EUI_MerchantBulkBuyFrame", width = 232, height = 121,
-        title = EllesmereUI.L("Bulk Buy"), editWidth = 64, maxLetters = 6,
+    local d = EUI.CreateQuantityDialog({
+        name = "EUI_MerchantBulkBuyFrame", width = 256, height = 236,
+        title = EllesmereUI.L("Bulk Buy"), maxLetters = 6,
+        maxFormat = EllesmereUI.L("Max: %d"),
         extraLine = true, skin = SKIN,
         onChange = ShowCost, onEnter = BuyOrSnap,
         onShow = SyncEvents, onHide = SyncEvents,
         buttons = {
-            { key = "stack", label = EllesmereUI.L("+1 Stack"), width = 66, height = 27,
+            { key = "stack", label = EllesmereUI.L("+1 Stack"), width = 112, height = 27,
               point = "BOTTOMLEFT", onClick = AddStack, tooltip = StackTip, tooltipOpts = TIP_OPTS },
-            { key = "max", label = EllesmereUI.L("Max"), width = 66, height = 27,
+            { key = "max", label = EllesmereUI.L("Max"), width = 50, height = 28,
               point = "BOTTOM", onClick = function() dialog:SetValue(dialog._max) end,
               tooltip = MaxTip, tooltipOpts = TIP_OPTS },
-            { key = "buy", label = EllesmereUI.L("Buy"), width = 66, height = 27,
+            { key = "buy", label = EllesmereUI.L("Buy"), width = 112, height = 27,
               point = "BOTTOMRIGHT", onClick = BuyOrSnap, primary = true },
         },
     })
+    WSkin.CenteredWindowHeader(d, WSkin.GetFFD(d).topBar, d._title)
+    d._item, d._itemIcon, d._itemName, d._stackSizeLabel = ns.CreateMerchantPurchaseItem(d)
+    ns.CreateMerchantQuantityLabels(d, d, d._maxLbl)
+
+    local minus, plus, edit, maxButton = d._minus, d._plus, d._eb, d._buttons.max
+    minus:ClearAllPoints()
+    minus:SetPoint("TOPLEFT", 12, -97)
+    minus:SetSize(28, 28)
+    maxButton:ClearAllPoints()
+    maxButton:SetPoint("TOPRIGHT", -12, -97)
+    plus:ClearAllPoints()
+    plus:SetPoint("RIGHT", maxButton, "LEFT", -6, 0)
+    plus:SetSize(28, 28)
+    edit:ClearAllPoints()
+    edit:SetPoint("LEFT", minus, "RIGHT", 6, 0)
+    edit:SetPoint("RIGHT", plus, "LEFT", -6, 0)
+    edit:SetHeight(28)
+
+    local function SummaryRow(label, value, y)
+        local caption = d:CreateFontString(nil, "OVERLAY")
+        WSkin.Font(caption, 0.75, 0.75, 0.75, 11)
+        caption:SetPoint("LEFT", d, "TOPLEFT", 12, -y)
+        caption:SetText(label)
+        value:ClearAllPoints()
+        value:SetPoint("LEFT", caption, "RIGHT", 8, 0)
+        value:SetPoint("RIGHT", d, "TOPRIGHT", -12, -y)
+        value:SetJustifyH("RIGHT")
+        WSkin.Font(value, 0.98, 0.98, 0.98, 13)
+    end
+    d._totalQuantity = d:CreateFontString(nil, "OVERLAY")
+    SummaryRow(EllesmereUI.L("Total quantity"), d._totalQuantity, 143)
+    ns.CreateMerchantPurchaseDivider(d, d._item, 160)
+    SummaryRow(EllesmereUI.L("Total cost"), d._extra, 178)
+    d._extra:SetWordWrap(true)
+    d._extra:SetMaxLines(2)
+
+    local stack = d._buttons.stack
+    stack:ClearAllPoints()
+    stack:SetPoint("BOTTOMLEFT", 12, 12)
+    WSkin.AddButtonClickAnimation(minus)
+    WSkin.AddButtonClickAnimation(plus)
+    WSkin.AddButtonClickAnimation(stack)
+    local buy = d._buttons.buy
+    buy:ClearAllPoints()
+    buy:SetPoint("BOTTOMRIGHT", -12, 12)
+    local tint = WSkin.SolidTex(buy, "BACKGROUND", 1, 1, 1, 0.12, 1)
+    tint:SetAllPoints()
+    d._buyTint = tint
+    return d
 end
 
 local function Validate()
@@ -382,15 +437,20 @@ local function TakeOver(button)
     dialog._chunk = max(floor((maxStack or step) / step) * step, step)
     -- An item not loaded yet reads no stack size: one purchase's cap stands in.
     dialog._stackSize = max(C_Item.GetItemMaxStackSizeByID(itemID) or maxStack or step, 1)
+    dialog._stackSizeLabel:SetText(EllesmereUI.Lf("%d per stack", dialog._stackSize))
     dialog._eb:SetText(tostring(step))
+    ns.PaintMerchantPurchaseItem(dialog._item, dialog._itemIcon, dialog._itemName, info, index)
     -- Buy wears the accent, read on every open (it can change at any time).
     local b = dialog._buttons
     local EG = EUI.ELLESMERE_GREEN
-    b.buy._setColors(EG.r, EG.g, EG.b, 0.9, EG.r, EG.g, EG.b, 1, EG.r, EG.g, EG.b, 0.9, EG.r, EG.g, EG.b, 1)
+    dialog._buyTint:SetColorTexture(EG.r, EG.g, EG.b, 0.15)
+    b.buy._setColors(EG.r, EG.g, EG.b, 0.93, EG.r, EG.g, EG.b, 1, EG.r, EG.g, EG.b, 0.35, EG.r, EG.g, EG.b, 0.63)
     b.buy._resetAnim()
     b.max._resetAnim()
     b.stack._resetAnim()
-    dialog:Open(button)
+    ns.PaintMerchantPurchaseTitle(dialog._title)
+    ns.DockMerchantPurchase(dialog)
+    dialog:Show()
     Refresh()
     if dialog:IsShown() then dialog:FocusInput() end
 end

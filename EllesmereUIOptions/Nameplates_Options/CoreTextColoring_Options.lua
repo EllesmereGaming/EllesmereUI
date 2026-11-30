@@ -151,7 +151,7 @@ local function BuildCoreTextColoring(parent, y, W)
             function(r, g, b)
                 DB()[colorKey] = { r = r, g = g, b = b }
                 Apply()
-            end, nil, 20)
+            end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(custom, "RIGHT", anchor, "LEFT", gap, 0)
         custom:SetScript("OnEnter", function()
             if isToT and Mode() == "class" then
@@ -180,7 +180,7 @@ local function BuildCoreTextColoring(parent, y, W)
                         RefreshAllPlates()
                         UpdatePreview()
                         for i = 1, #npcSwatchUpdates do npcSwatchUpdates[i]() end
-                    end, nil, 20)
+                    end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(sw, "RIGHT", prev, "LEFT", prevGap, 0)
                 prev, prevGap = sw, -8
                 sw:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, tip) end)

@@ -240,7 +240,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Show Region Icons | Auto-Accept Friend Invites
         row, h = W:DualRow(parent, y,
             { type="toggle", text="Show Region Icons",
-              tooltip="Shows a map icon of the friend's region if they are not playing within your region",
+              tooltip="Only shown for friends outside your region.",
               getValue=function() local f = FriendsDB(); return f and (f.showRegionIcons ~= false) end,
               setValue=function(v)
                 local f = FriendsDB(); if not f then return end
@@ -248,7 +248,7 @@ initFrame:SetScript("OnEvent", function(self)
                 RepaintFriendRows()
               end },
             { type="toggle", text="Auto-Accept Friend Invites",
-              tooltip="Auto-accepts all group invites from people on your friends list",
+              tooltip="Accepts group invites from friends.",
               getValue=function() local f = FriendsDB(); return f and f.autoAcceptFriendInvites end,
               setValue=function(v)
                 local f = FriendsDB(); if not f then return end

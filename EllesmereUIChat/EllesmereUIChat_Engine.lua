@@ -582,6 +582,7 @@ local CCN_EVENTS = {
     CHAT_MSG_RAID = true, CHAT_MSG_RAID_LEADER = true,
     CHAT_MSG_RAID_WARNING = true,
 }
+ns._chatCCNEvents = CCN_EVENTS -- read only, for Click to Edit Anything's name parts
 
 local _ccnOn = false
 local ROSTER_LOW = {} -- lowered short name -> class colorStr ("ffrrggbb")

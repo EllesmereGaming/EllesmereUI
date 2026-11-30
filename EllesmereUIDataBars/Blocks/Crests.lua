@@ -64,6 +64,75 @@ function ns.CrestColorMode(b)
         and not b.useDynamicColor and b.color == nil
 end
 
+-- Relaxed Animations (K.CountPaint): the readout for the amounts in vals, as
+-- Refresh writes it: each segment's text before and after its amount
+-- (r.pre / r.post), the separator (r.sep) and the block's Num (r.num), all set
+-- at the paint.
+local function CrestCountText(r, vals)
+    local seg, pre, post, Num = r.seg, r.pre, r.post, r.num
+    local n = r.n
+    for j = 1, n do seg[j] = pre[j] .. Num(floor(vals[j])) .. post[j] end
+    return tconcat(seg, r.sep, 1, n)
+end
+
+-- A change of the same crests counts their amounts up or down. The segments are walked
+-- as Refresh walks them (each crest's info read again). Only while the feature
+-- is on.
+local function CrestCount(inst, fs, s, crestMode, iconSz, isSide, text, Num, GetInfo)
+    local r = K.CountRec(inst, fs)
+    local pre, post = r.pre, r.post
+    if not pre then
+        pre, post = {}, {}
+        r.pre, r.post, r.seg = pre, post, {}
+    end
+    r.num = Num
+    local seasonProg = s.showSeasonProgress == true
+    local hideEmpty = s.hideEmpty == true
+    local showIcons = s.showIcons ~= false
+    local from, to, step = 1, #CRESTS, 1
+    if s.reverse == true then from, to, step = #CRESTS, 1, -1 end
+    local n, key, v = 0, seasonProg and "s" or "q", r.v
+    for i = from, to, step do
+        local c = CRESTS[i]
+        if s[c.key] ~= false then
+            local info = GetInfo(c.id)
+            -- A crest with no info shows a bare "-": nothing counts.
+            if not info then
+                n, key = 0, nil
+                break
+            end
+            local qty = info.quantity or 0
+            if not (hideEmpty and qty <= 0) then
+                local shown, tail, cap = qty, "", info.maxQuantity
+                if seasonProg and cap and cap > 0 then
+                    if info.useTotalEarnedForMaxQty then shown = info.totalEarned or qty end
+                    tail = "/" .. Num(cap)
+                end
+                local head = ""
+                if showIcons and info.iconFileID then
+                    head = format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t", info.iconFileID, iconSz, iconSz)
+                end
+                if crestMode then
+                    head = "|cff" .. c.hex .. head
+                    tail = tail .. "|r"
+                end
+                n = n + 1
+                pre[n], post[n], v[n] = head, tail, shown
+                key = key .. "," .. c.id
+            end
+        end
+    end
+    if isSide then
+        r.sep = "\n"
+    else
+        local sep = CREST_SEPARATORS[s.separator or "slash"] or CREST_SEPARATORS.slash
+        if crestMode then sep = "|cff808080" .. sep .. "|r" end
+        r.sep = sep
+    end
+    r.n = n
+    K.CountPaint(r, key, text, CrestCountText)
+end
+
 ns.BlockFactories.crests = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
@@ -208,6 +277,8 @@ ns.BlockFactories.crests = function(blockCfg, slot, content, barCtx)
         else
             crestText:SetTextColor(BlockColorOf(blockCfg))
         end
+        -- Relaxed Animations (ns._motion): a change counts the amounts to the text above.
+        if ns._motion then CrestCount(inst, crestText, s, crestMode, iconSz, isSide, text, Num, GetInfo) end
         MaybeRelayout(inst)
     end
 

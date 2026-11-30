@@ -41,6 +41,9 @@ local classPowerType
 I.classPowerTypeSetters[#I.classPowerTypeSetters + 1] = function(v) classPowerType = v end
 local p
 I.profileSetters[#I.profileSetters + 1] = function(v) p = v end
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
 
 function NameplateFrame:UpdateName()
     local unit = self.unit
@@ -785,7 +788,14 @@ function NameplateFrame:ApplyTarget()
             local ga = ns.GetTargetGlowAlpha()
             for _, t in ipairs(self.glowTextures) do t:SetVertexColor(gc.r, gc.g, gc.b, ga) end
         end
-        self.glow:Show()
+        -- Relaxed Animations: on a target gain the glow fades in from hidden; a glow
+        -- the hover effect already shows only takes the target color.
+        if M and flip and not self.glow:IsShown() then
+            self.glow:Show()
+            M.Arrive(self.glow, "element")
+        else
+            self.glow:Show()
+        end
     elseif self.glow then
         self.glow:Hide()
     end
@@ -809,7 +819,12 @@ function NameplateFrame:ApplyTarget()
     if isTarget and ns.GetTargetGlowBorderColor() then
         if PP then
             local bc = ns.GetTargetBorderColor()
-            if ns.IsCustomBorderEnabled() then
+            -- The effect's Gradient (one field read while it is off); where it cannot
+            -- draw, the flat color below.
+            if p and p.targetBorderGradientEnabled
+                and ns.NP_PaintFxBorderGradient(self, bc, ns.GetTargetBorderGradient()) then
+                -- (drawn by the border engine)
+            elseif ns.IsCustomBorderEnabled() then
                 -- Custom border replaces the simple one; recolor with the target color,
                 -- lazy-creating it if this plate is targeted before its first ApplyBorder ran.
                 if not self._customBorder then ns.ApplyCustomBorderStyle(self) end
@@ -941,7 +956,12 @@ function ns.ApplyHoverExtras(plate)
     if ns.GetHoverGlowBorderColor() and not (isTarget and ns.GetTargetGlowBorderColor()) then
         if PP then
             local bc = ns.GetHoverBorderColor()
-            if ns.IsCustomBorderEnabled() then
+            -- The effect's Gradient, on enemy plates (the enemy mixin's ApplyTarget;
+            -- friendly plates keep the flat color): one field read while it is off.
+            if p and p.hoverBorderGradientEnabled and plate.ApplyTarget == NameplateFrame.ApplyTarget
+                and ns.NP_PaintFxBorderGradient(plate, bc, ns.GetHoverBorderGradient()) then
+                -- (drawn by the border engine)
+            elseif ns.IsCustomBorderEnabled() then
                 if not plate._customBorder then ns.ApplyCustomBorderStyle(plate) end
                 if plate._customBorder and EllesmereUI.SetBorderStyleColor then
                     EllesmereUI.SetBorderStyleColor(plate._customBorder, bc.r, bc.g, bc.b, 1)

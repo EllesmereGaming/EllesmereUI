@@ -5,6 +5,7 @@ if EUI_CLIENT_BLOCKED then return end if ... == "SimpleLootCouncil" and SimpleLo
 SimpleLootCouncil = SimpleLootCouncil or {}
 local addon = SimpleLootCouncil
 local T = addon.Locale.Text
+local Ambiguate = addon.Ambiguate
 
 local UI = addon.UI or {}
 addon.UI = UI
@@ -130,6 +131,12 @@ local function CreateRow(parent, index)
     })
     r.response:EnableMouse(false)
     P.Point(r.response, "RIGHT", r.roll, "LEFT", -CELL_GAP, 0)
+
+    local cover = CreateFrame("Frame", nil, r.response)
+    cover:SetAllPoints(r.response)
+    cover:SetMouseClickEnabled(false)
+    cover:SetMouseMotionEnabled(true)
+    addon.Layout.RevealWhenTruncated(cover, r.response.Label)
 
 
     r.name = S.Label(r, S.fontBody, "LEFT")

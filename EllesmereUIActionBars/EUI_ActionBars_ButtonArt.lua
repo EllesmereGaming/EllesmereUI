@@ -607,9 +607,99 @@ ns._eabBorderLevel = function(btn, behind, above)
     return lvl
 end
 
+-- Border Gradient (a bar's borderGradientEnabled / borderGradientDir /
+-- borderGradientColor, off by default): the button border runs from the
+-- bar's border color (Custom or Class Colored, as ApplyBordersForBar reads
+-- it) to the Gradient color, painted by the parent's border gradient engine
+-- for the bar's Border Style (EllesmereUI.GetBorderGradientPainter) right
+-- after the flat color is written; a style the engine has no painter for
+-- stays flat, and so does every button under the stock looks. Every writer
+-- of a button border's color calls it after its own write: ApplyButtonBorders,
+-- the shape pass's square border restore, the flyout skin (solid: the solid
+-- strips whatever the bar's style) and the Quick Keybind hover restore.
+-- The end color follows the bar's End mode (borderGradientEndMode: unset = the
+-- picked color; "class" = the player's class color, through
+-- EllesmereUI.GradientEndColor; ApplyButtonBorders' memo resolves it the same
+-- way). Texture color writes on our own border frames only (combat-safe). On ns.
+function ns.AB_PaintBorderGradient(btn, s, solid)
+    if not (s and s.borderGradientEnabled) or ns.AB_Style() ~= "eui" then return false end
+    local paint = EllesmereUI.GetBorderGradientPainter(s.borderTexture or "solid")
+    if not paint then return false end
+    if solid then paint = EllesmereUI.GetBorderGradientPainter("solid") end
+    local c = s.borderColor
+    local r, g, b = c and c.r or 0, c and c.g or 0, c and c.b or 0
+    if s.borderClassColor then
+        local _, ct = UnitClass("player")
+        local cc = ct and RAID_CLASS_COLORS[ct]
+        if cc then r, g, b = cc.r, cc.g, cc.b end
+    end
+    local gc = s.borderGradientColor
+    local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+    local em = s.borderGradientEndMode
+    if em then er, eg, eb = EllesmereUI.GradientEndColor(em, nil, nil, er, eg, eb) end
+    return paint(btn, r, g, b, er, eg, eb,
+        c and c.a or 1, s.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL") and true or false
+end
+
+-- Corner Radius (a bar's borderCornerRadius, ns.AB_RoundRadius): the icon,
+-- the slot and icon backgrounds, the overlays of our square art, the charge
+-- cooldown's edge and the cooldown swipe round inside the border, and the
+-- border is drawn round (EllesmereUI.RoundAuraCorners on the button's own
+-- border: the PP strips, or the textured backdrop for Glow and Shadow). Our
+-- masks, textures and frames only; the button's attributes and scripts are
+-- never touched. w, h: the button's laid-out size (its own size when nil).
+-- reswipe: the caller has just written the cooldown's square swipe (the
+-- shape pass), so a rounded button takes its rounded swipe back. Out of
+-- combat only (a combat pass defers to the regen ApplyAll). Unset: one field
+-- read, unless the button is rounded, which then comes off once. On ns: the
+-- layout and the border pass call it.
+local ROUND_LAYERS = { "HighlightTexture", "PushedTexture", "CheckedTexture", "NewActionTexture",
+    "Flash", "QuickKeybindHighlightTexture", "Border" }
+-- After a UI scale change the border strips re-snap: a rounded button refits
+-- to their new width (registered only while it is rounded).
+local function RefitRoundedButton(btn)
+    local fd = ns._eabFD[btn]
+    local bk = fd and fd.barKey
+    if bk then ns.AB_RoundButton(btn, EAB.db.profile.bars[bk]) end
+end
+function ns.AB_RoundButton(btn, s, w, h, reswipe)
+    local radius = ns.AB_RoundRadius(s)
+    local fd = ns._eabFD[btn]
+    local st = fd and fd.auraRound
+    if not radius and not (st and st.on) then return end
+    if InCombatLockdown() then ns._eabApplyDeferred = true; return end
+    fd = EFD(btn)
+    if not w then w, h = btn:GetSize() end
+    local cd = btn.cooldown
+    if cd and cd:IsForbidden() then cd = nil end
+    local was = st and st.on and st.swipeStart
+    st = EllesmereUI.RoundAuraCorners(btn, fd, btn.icon or btn.Icon, cd, btn, radius or 0, w, h,
+        s and s.borderTexture or "solid")
+    if not st then
+        if fd.roundPx then
+            fd.roundPx = nil
+            EllesmereUI.RegisterPxReapply(btn, nil)
+        end
+        return
+    end
+    if not fd.roundPx then
+        fd.roundPx = true
+        EllesmereUI.RegisterPxReapply(btn, RefitRoundedButton)
+    end
+    EllesmereUI.TrackRoundedBorderColor(st, btn)
+    local Layer = EllesmereUI.MaskRoundedIconLayer
+    Layer(st, fd.slotBG)
+    Layer(st, fd.iconBg)
+    for i = 1, #ROUND_LAYERS do Layer(st, btn[ROUND_LAYERS[i]]) end
+    local ccd = btn.chargeCooldown
+    if ccd and not ccd:IsForbidden() then Layer(st, ccd) end
+    if reswipe and cd and was == st.swipeStart then EllesmereUI.ApplyRoundedIconSwipe(cd, st) end
+end
+
 -- edgePx: the bar's exact size from ResolveBorderThickness (nil = legacy path).
 -- above: the bar's "Border Above Effects" (textured borders only).
-local function ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey, texOffset, texOffsetY, shiftX, shiftY, addonKey, sizeKey, behind, edgePx, above)
+-- gs: the bar's settings while its Border Gradient is on (nil: flat).
+local function ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey, texOffset, texOffsetY, shiftX, shiftY, addonKey, sizeKey, behind, edgePx, above, gs)
     MakeButtonSquare(btn)
     local PP = EllesmereUI and EllesmereUI.PP
     local fd = EFD(btn)
@@ -625,6 +715,17 @@ local function ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey,
         fd.borderKey = nil
     else
         local texKey = textureKey or "solid"
+        -- The Border Gradient's direction and end color (nil while off): memo
+        -- inputs of the solid cache below (the start is the flat color's).
+        local gDir, gR, gG, gB
+        if gs then
+            local gc = gs.borderGradientColor
+            gDir = gs.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
+            gR, gG, gB = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+            -- The End mode's color as painted (ns.AB_PaintBorderGradient).
+            local em = gs.borderGradientEndMode
+            if em then gR, gG, gB = EllesmereUI.GradientEndColor(em, nil, nil, gR, gG, gB) end
+        end
         if texKey ~= "solid" then
             -- Textured borders: always apply (cheap SetBackdropBorderColor call)
             fd.borderKey = nil
@@ -633,11 +734,14 @@ local function ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey,
             -- a memo input of its own: a number or nil, compared as is)
             local es = btn:GetEffectiveScale()
             local stateKey = cr * 1000000 + cg * 10000 + cb * 100 + ca + sz * 0.001 + zoom * 10000000 + es * 0.0001
-            if fd.borderKey == stateKey and fd.borderTexKey == texKey and fd.borderPxKey == edgePx then return end
+            if fd.borderKey == stateKey and fd.borderTexKey == texKey and fd.borderPxKey == edgePx
+                and fd.borderGradDir == gDir and fd.borderGradR == gR and fd.borderGradG == gG
+                and fd.borderGradB == gB then return end
             fd.borderKey = stateKey
         end
         fd.borderTexKey = texKey
         fd.borderPxKey = edgePx
+        fd.borderGradDir, fd.borderGradR, fd.borderGradG, fd.borderGradB = gDir, gR, gG, gB
         if texKey == "solid" then
             EnsureBorders(btn)
         elseif fd.borders then
@@ -662,6 +766,13 @@ local function ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey,
                 bdFrame:SetFrameLevel(ns._eabBorderLevel(btn, behind, above))
             end
         end
+        -- Corner Radius over the border just drawn, at its level, before the
+        -- Border Gradient: the gradient's paint reaches the rounded ring.
+        local bk = fd.barKey
+        if bk then ns.AB_RoundButton(btn, EAB.db.profile.bars[bk]) end
+        -- The Border Gradient over the flat color just written (the border is
+        -- shown here; a custom shape hides it below with its gradient kept).
+        if gs then ns.AB_PaintBorderGradient(btn, gs) end
         if fd.borders and fd.shapeMask and fd.shapeMask:IsShown() then
             PP.HideBorder(btn)
             if EllesmereUI._bdBorderData then
@@ -699,7 +810,8 @@ local function UnmaskFrameTextures(frame, mask)
     end
 end
 
-local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brdSize, zoom)
+-- s: the bar's settings (Adjust Crop, Corner Radius).
+local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brdSize, zoom, s)
     _quickKeybindState.art.RefreshButton(btn)
     local fd = EFD(btn)
 
@@ -797,10 +909,9 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
             icon:SetSize(0, 0)
             icon:SetAllPoints(btn)
             if shape == "cropped" then
-                local z = (zoom or 0)
-                -- 80% as tall as wide: only the top and bottom are cut, so the art keeps its
-                -- proportions (the middle 80% of the zoomed span).
-                icon:SetTexCoord(z, 1 - z, 0.1 + 0.8 * z, 0.9 - 0.8 * z)
+                -- The bar's Adjust Crop share of the width tall (80% unset): only the top
+                -- and bottom are cut, so the art keeps its proportions.
+                icon:SetTexCoord(ns.AB_CropTexCoords(zoom, s))
                 fd.cropped = true
             else
                 fd.cropped = false
@@ -828,8 +939,13 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
                         bdFrame:SetFrameLevel(ns._eabBorderLevel(btn, s.borderBehind, s.borderAboveEffects))
                     end
                 end
+                -- The restyle above wrote the flat color: the Border Gradient again.
+                ns.AB_PaintBorderGradient(btn, s)
             else
                 PP.ShowBorder(btn)
+                -- The strips keep their colors while hidden; paint the Border
+                -- Gradient now that they show (a value-memoized no-op when set).
+                if barKey and EAB.db then ns.AB_PaintBorderGradient(btn, EAB.db.profile.bars[barKey]) end
             end
         elseif fd.borders then
             PP.HideBorder(btn)
@@ -843,12 +959,22 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
         if btn.Border then
             SetSquareTexture(btn.Border, HIGHLIGHT_TEXTURES[1])
         end
+        -- A rounded button takes its rounded swipe back (the clean-up above
+        -- wrote a square one); the layout after this pass refits the rest.
+        local rst = fd.auraRound
+        if rst and rst.on and btn.cooldown and not btn.cooldown:IsForbidden() then
+            EllesmereUI.ApplyRoundedIconSwipe(btn.cooldown, rst)
+        end
         return
     end
 
     -- Custom shape
     local maskTex = SHAPE_MASKS[shape]
     if not maskTex then return end
+
+    -- A custom shape never rounds: a rounded button comes back square first
+    -- (its masks and its swipe), before the shape's own go on.
+    if fd.auraRound and fd.auraRound.on then ns.AB_RoundButton(btn, s) end
 
     if not fd.shapeMask then
         fd.shapeMask = btn:CreateMaskTexture()

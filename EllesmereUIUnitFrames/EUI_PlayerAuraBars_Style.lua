@@ -272,6 +272,15 @@ local function PAB_ApplyExtraText(button, d, style)
             SetTexturePixelSnap(tex, d.pabCenteredSnap)
         end
     end
+
+    -- The border Gradient (BuildStyle's pabBorderGradient) over the flat Solid
+    -- border AuraKit drew from this style (that write drops a gradient a
+    -- previous style left).
+    local grad = style.pabBorderGradient
+    if grad and d.borderHost then
+        local b = style.border
+        grad.paint(d.borderHost, b[1] or 0, b[2] or 0, b[3] or 0, grad.r, grad.g, grad.b, b[4] or 1, grad.dir)
+    end
 end
 
 -- Icon-text outline flag for duration/stack text. Default follows the house icon-text
@@ -347,6 +356,10 @@ local function BuildStyle(isBuff, cfg)
             -- is scale-compensated and could never pair.
             border.edgePx = cfg.borderPxOverride
                 or EllesmereUI.BorderPx(cfg.borderSizePx, textureSize, texture)
+            -- Icons round on the textured styles bars round on (Glow, Shadow).
+            if cfg.borderCornerRadius and EllesmereUI.RoundedStyleOK(texture) then
+                border.cornerRadius = cfg.borderCornerRadius
+            end
         else
             solidPx = cfg.borderPxOverride
                 or EllesmereUI.BorderPx(cfg.borderSizePx, borderSize, texture)
@@ -503,6 +516,21 @@ local function BuildStyle(isBuff, cfg)
         -- art keeps its proportions.
         local half = (1 - 2 * zoom) * (1 - 2 * style.iconCropPercent / 100) / 2
         style.texCoord = { zoom, 1 - zoom, 0.5 - half, 0.5 + half }
+    end
+
+    -- The border Gradient (borderGradientEnabled / borderGradientDir /
+    -- borderGradientColor, off by default): PAB_ApplyExtraText paints it over the
+    -- flat Solid border AuraKit draws from this style, through the parent's
+    -- border gradient painter. A textured style, a custom shape and Blizzard
+    -- Style (no border) keep the flat color; a debuff's dispel ring still draws
+    -- over it.
+    if border and not border.texture and not style.iconShape and cfg.borderGradientEnabled then
+        local gc = cfg.borderGradientColor
+        style.pabBorderGradient = {
+            paint = EllesmereUI.GetBorderGradientPainter("solid"),
+            r = gc and gc.r or 0.20, g = gc and gc.g or 0.20, b = gc and gc.b or 0.80,
+            dir = cfg.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL",
+        }
     end
 
     -- Engine dispel-type border, debuffs only (buffs have no dispel type). AK's gate

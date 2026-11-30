@@ -19,7 +19,6 @@ local IsPlayerSpell, GetInventoryItemID = IsPlayerSpell, GetInventoryItemID
 
 local CHANNEL_TICK_DATA, CLASS_COLORS, ERB = I.CHANNEL_TICK_DATA, I.CLASS_COLORS, I.ERB
 local GetRBFont, SetRBFont, SnapXY = I.GetRBFont, I.SetRBFont, I.SnapXY
-local empowerColorA, empowerColorB = I.empowerColorA, I.empowerColorB
 local GetCurrentEmpowerStage = I.GetCurrentEmpowerStage
 local GetEmpowerStageColor, SmoothBarAnimate = I.GetEmpowerStageColor, I.SmoothBarAnimate
 local CAST_BAR_TEXTURES, SPARK_TEX = I.CAST_BAR_TEXTURES, I.SPARK_TEX
@@ -32,6 +31,10 @@ local cachedClass
 I.cachedClassSetters[#I.cachedClassSetters + 1] = function(v) cachedClass = v end
 local cachedStageThresholds
 I.stageThresholdsSetters[#I.stageThresholdsSetters + 1] = function(v) cachedStageThresholds = v end
+
+-- The cast bar's RoundCorners options, reused by every pass (the call reads
+-- them only while it runs).
+local castRound = { roots = {}, textures = {} }
 
 -- Forward declarations
 local BuildCastBar
@@ -246,10 +249,12 @@ BuildCastBar = function()
         ns.ERB_AnchorBorderHost(castBarFrame._border, castBarFrame, ns.ERB_BorderExtents((not blizz) and cb or nil))
         -- Exact size only for the bar's own step: the forced 0 under the style is a substitute.
         local bpx = (not blizz) and EllesmereUI.BorderPx(cb.borderSizePx, bs, texKey) or nil
-        EllesmereUI.ApplyBorderStyle(castBarFrame._border, bs,
-            cb.borderR or 0, cb.borderG or 0, cb.borderB or 0, cb.borderA or 1,
+        -- The color mode and the border Gradient (ns.ERB_BorderRGBA): none under a stock style.
+        local br, bg, bb, ba = ns.ERB_BorderRGBA(cb)
+        EllesmereUI.ApplyBorderStyle(castBarFrame._border, bs, br, bg, bb, ba,
             texKey, cb.borderTextureOffset, cb.borderTextureOffsetY,
             cb.borderTextureShiftX, cb.borderTextureShiftY, "resourcebars", bs, nil, bpx)
+        if not blizz then ns.ERB_BorderGradient(castBarFrame._border, cb, br, bg, bb, ba) end
     end
     -- Bottom Separator: across the whole bar (icon included), above its border;
     -- none under a stock style or a Solid border (inert unless it was ever on).
@@ -270,7 +275,7 @@ BuildCastBar = function()
     end
     local iconOnRight = hasIcon and cb.iconOnRight
     local iconFree = ns.ERB_CastIconFree(cb)
-    ns.ERB_LayoutFreeCastIcon(iconFrame, castBarFrame, cb, iconFree)
+    ns.ERB_LayoutFreeCastIcon(iconFrame, castBarFrame, cb, iconFree, castBarFrame._icon)
     if portrait or iconFree then
         iconFrame:Show()
     elseif hasIcon then
@@ -324,7 +329,7 @@ BuildCastBar = function()
             iconDivider:SetPoint("TOPLEFT", iconFrame, "TOPRIGHT", 0, 0)
             iconDivider:SetPoint("BOTTOMLEFT", iconFrame, "BOTTOMRIGHT", 0, 0)
         end
-        iconDivider:SetColorTexture(cb.borderR or 0, cb.borderG or 0, cb.borderB or 0, cb.borderA or 1)
+        iconDivider:SetColorTexture(ns.ERB_BorderRGBA(cb))
         iconDivider:Show()
     else
         iconDivider:Hide()
@@ -417,11 +422,11 @@ elseif cb.gradientEnabled then
         local cc = CLASS_COLORS[cachedClass]
         if cc then fR, fG, fB = cc[1], cc[2], cc[3] end
     end
-    fillTex:SetVertexColor(1, 1, 1, 1)
-    fillTex:SetGradient(dir,
-        CreateColor(fR, fG, fB, fA * fillOp),
-        CreateColor(cb.gradientR, cb.gradientG, cb.gradientB, cb.gradientA * fillOp)
-    )
+    -- The end: as picked, or the color its End mode follows (gradientEndMode).
+    local eR, eG, eB = cb.gradientR, cb.gradientG, cb.gradientB
+    if cb.gradientEndMode then eR, eG, eB = EllesmereUI.GradientEndColor(cb.gradientEndMode, nil, false, eR, eG, eB) end
+    EllesmereUI.Gradient.Repaint(fillTex, dir, fR, fG, fB, fA * fillOp,
+        eR, eG, eB, cb.gradientA * fillOp)
 
     -- Hide the old clip-frame gradient if it exists from a prior session
     if castBarFrame._gradClip then castBarFrame._gradClip:Hide() end
@@ -558,6 +563,31 @@ end
         if castBarFrame._latencyOverlayFront then castBarFrame._latencyOverlayFront:Hide() end
         castBarFrame._latencySuffix = nil
     end
+
+    -- Corner Radius (EllesmereUI_RoundedCorners.lua; nothing at radius 0 or under
+    -- the stock styles, whose frame art is the border): the bar and the icon
+    -- beside it are one shape. A floating icon rounds on its own
+    -- (ns.ERB_LayoutFreeCastIcon); one on the player portrait keeps its shape.
+    -- The clip stays on (the body mask reaches into it), so the spark never
+    -- runs onto the icon. The Other Bars read the same Corner Radius
+    -- (EUI_ResourceBars_MirrorTimer.lua).
+    local radius = (not blizz and cb.cornerRadius) or 0
+    if radius > 0 then
+        local o = castRound
+        o.roots[1] = clipFrame
+        o.roots[2] = (hasIcon and not portrait and not iconFree) and iconFrame or nil
+        o.textures[1] = castBarFrame._bg
+        o.border = castBarFrame._border
+        o.style, o.corners = cb.borderTexture or "solid", cb.cornerMask
+        EllesmereUI.RoundCorners(castBarFrame, radius, o)
+    else
+        EllesmereUI.RoundCorners(castBarFrame, 0)
+    end
+    -- Relaxed Animations' flash is a square overlay: none on a rounded bar (a
+    -- radius with every corner toggle off draws square, so it keeps the flash).
+    local mask = cb.cornerMask
+    castBarFrame._erbRound = (radius > 0 and EllesmereUI.RoundedStyleOK(cb.borderTexture)
+        and (mask == nil or math.floor(tonumber(mask) or 15) % 16 ~= 0)) or nil
     -- Text width cap from the bar's RENDERED width, so width-matching and border
     -- insets are accounted for. Falls back to cb.width before first layout.
     local barW = bar:GetWidth()
@@ -1182,9 +1212,7 @@ SetUpdateCastBar(function(dt)
 
             -- Apply color to bar or gradient (fill alpha keeps Fill Opacity)
             if castBarFrame._gradientFullBar and castBarFrame._gradTex then
-                empowerColorA:SetRGBA(r, g, b, 1)
-                empowerColorB:SetRGBA(r, g, b, 1)
-                castBarFrame._gradTex:SetGradient("HORIZONTAL", empowerColorA, empowerColorB)
+                EllesmereUI.Gradient.Paint(castBarFrame._gradTex, "HORIZONTAL", r, g, b, 1, r, g, b, 1)
             else
                 castBarFrame._cstFillTex:SetVertexColor(r, g, b, castBarFrame._cstFillAlpha)
             end
@@ -1678,6 +1706,9 @@ local function OnCastComplete(eventCastID)
     castBarFrame._casting = false
     castBarFrame._castID = nil
     ns.ShowIdleCastBar()
+    -- Relaxed Animations: a landed cast flashes the bar Always Show keeps on
+    -- screen (not a rounded one: the flash is square).
+    if ns._motion and castBarFrame:GetAlpha() > 0 and not ns.ERB_CastBlizz() and not castBarFrame._erbRound then ns._motion.Flash(castBarFrame, "success") end
 end
 
 -- Called for UNIT_SPELLCAST_FAILED / INTERRUPTED. These fire for the spell that FAILED,
@@ -1694,6 +1725,8 @@ local function OnCastFailed(eventCastID)
     castBarFrame._casting = false
     castBarFrame._castID = nil
     ns.ShowIdleCastBar()
+    -- Relaxed Animations: a failed or interrupted cast flashes it soft red.
+    if ns._motion and castBarFrame:GetAlpha() > 0 and not ns.ERB_CastBlizz() and not castBarFrame._erbRound then ns._motion.Flash(castBarFrame, "fail") end
 end
 
 -- Called for UNIT_SPELLCAST_CHANNEL_STOP. Deliberately matches no ID: castBarID
@@ -1759,10 +1792,13 @@ ns.ERB_RestoreCastFill = function()
         local cc = CLASS_COLORS[cachedClass]
         if cc then fR, fG, fB = cc[1], cc[2], cc[3] end
     end
+    -- A gradient's end: as picked, or the color its End mode follows (gradientEndMode).
+    local eR, eG, eB
     if castBarFrame._gradientFullBar and castBarFrame._gradTex then
-        empowerColorA:SetRGBA(fR, fG, fB, fA)
-        empowerColorB:SetRGBA(cb.gradientR or fR, cb.gradientG or fG, cb.gradientB or fB, cb.gradientA or fA)
-        castBarFrame._gradTex:SetGradient(cb.gradientDir or "HORIZONTAL", empowerColorA, empowerColorB)
+        eR, eG, eB = cb.gradientR or fR, cb.gradientG or fG, cb.gradientB or fB
+        if cb.gradientEndMode then eR, eG, eB = EllesmereUI.GradientEndColor(cb.gradientEndMode, nil, false, eR, eG, eB) end
+        EllesmereUI.Gradient.Paint(castBarFrame._gradTex, cb.gradientDir or "HORIZONTAL", fR, fG, fB, fA,
+            eR, eG, eB, cb.gradientA or fA)
     elseif cb.gradientEnabled then
         -- Re-ISSUE the gradient, do not just neutralise the vertex color.
         -- SetVertexColor REPLACES a texture's gradient rather than
@@ -1776,12 +1812,10 @@ ns.ERB_RestoreCastFill = function()
         -- both endpoint alphas, matching the build path.
         local fillTex = castBarFrame._bar:GetStatusBarTexture()
         local fillOp = (cb.fillOpacity or 100) / 100
-        fillTex:SetVertexColor(1, 1, 1, 1)
-        empowerColorA:SetRGBA(fR, fG, fB, fA * fillOp)
-        empowerColorB:SetRGBA(cb.gradientR or fR, cb.gradientG or fG,
-            cb.gradientB or fB, (cb.gradientA or fA) * fillOp)
-        fillTex:SetGradient(cb.gradientDir or "HORIZONTAL",
-            empowerColorA, empowerColorB)
+        eR, eG, eB = cb.gradientR or fR, cb.gradientG or fG, cb.gradientB or fB
+        if cb.gradientEndMode then eR, eG, eB = EllesmereUI.GradientEndColor(cb.gradientEndMode, nil, false, eR, eG, eB) end
+        EllesmereUI.Gradient.Repaint(fillTex, cb.gradientDir or "HORIZONTAL", fR, fG, fB, fA * fillOp,
+            eR, eG, eB, (cb.gradientA or fA) * fillOp)
     else
         local fillTex = castBarFrame._bar:GetStatusBarTexture()
         fillTex:SetVertexColor(fR, fG, fB, fA * ((cb.fillOpacity or 100) / 100))

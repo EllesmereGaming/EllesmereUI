@@ -57,14 +57,12 @@ do
     end
 
     function ns.CropPercent(p)
-        local pct = tonumber(p and p.iconCropPercent) or 10
-        if pct < 5 then pct = 5 elseif pct > 25 then pct = 25 end
-        return pct
+        return EllesmereUI.CropPercent(p and p.iconCropPercent)
     end
 
     function ns.IconDimensions(size, p)
         if p and p.iconShape == "cropped" then
-            return size, math.floor(size * (1 - 2 * ns.CropPercent(p) / 100) + 0.5)
+            return size, EllesmereUI.CropHeight(size, p.iconCropPercent)
         end
         if ns.IconShapeMasked(p) then return size + 8, size + 8 end
         return size, size
@@ -195,6 +193,66 @@ end
 -- this path. A block local.
 do
     local POOL = EllesmereUI._Pool
+
+    ---------------------------------------------------------------------------
+    --  Corner Radius (display.borderCornerRadius, 0..16, unset = square) on the
+    --  square shapes (None, Cropped) under a Solid, Glow or Shadow border above
+    --  Border Size 0, through EllesmereUI.RoundAuraCorners on the icon's own
+    --  border frame: the icon, its hover highlight and its cooldown swipes
+    --  (the expiry and item cooldowns, made later, round as they are made).
+    --  The state lives on the icon (f.auraRound). Nothing is made, masked or
+    --  registered while the radius is unset; a masked shape keeps its ring.
+    ---------------------------------------------------------------------------
+    local UV_ZERO, UV_ONE = { x = 0, y = 0 }, { x = 1, y = 1 }
+
+    -- One cooldown frame of a rounded icon takes the rounded swipe; once the
+    -- icon is square again it gets the template's square swipe back.
+    local function RoundIconSwipe(f, cd)
+        local st = f.auraRound
+        if st and st.on then
+            if cd._eabrRoundUV ~= st.swipeStart then
+                EllesmereUI.ApplyRoundedIconSwipe(cd, st)
+                cd._eabrRoundUV = st.swipeStart
+            end
+        elseif cd._eabrRoundUV then
+            cd._eabrRoundUV = nil
+            cd:ClearAllPoints()
+            cd:SetAllPoints(f._icon)
+            cd:SetSwipeTexture("")
+            cd:SetTexCoordRange(UV_ZERO, UV_ONE)
+        end
+    end
+    EABR.RoundIconSwipe = RoundIconSwipe
+
+    -- The pixel grid moved: the border strips took new widths, so the ring is
+    -- fitted again (the border memo keeps the restyle itself from running).
+    local function RefitRoundIcon(f)
+        EABR.ApplyIconBorder(f, f._eabrRoundProtected)
+    end
+
+    local function RoundIcon(f, border, radius, texture, protectedOwner)
+        local w, h = f:GetSize()
+        local st = EllesmereUI.RoundAuraCorners(f, f, f._icon, nil, border, radius, w, h, texture)
+        if st then
+            EllesmereUI.TrackRoundedBorderColor(st, border)
+            EllesmereUI.MaskRoundedIconLayer(st, f._hl)
+            EllesmereUI.MaskRoundedIconLayer(st, f._eabrHoverTex)
+        end
+        if f._expirySwipe then RoundIconSwipe(f, f._expirySwipe) end
+        if f._itemCooldown then RoundIconSwipe(f, f._itemCooldown) end
+        -- An options page pool frame is dressed again by the pool, and the
+        -- hunter tracking cells are styled only while anchored to their owner:
+        -- neither takes the pixel grid refit (both are styled on every layout).
+        local refit = st and not f._eabrNoRefit and not (POOL.Gen and POOL.Gen(f)) and RefitRoundIcon or nil
+        if refit or f._eabrRoundRefit then
+            f._eabrRoundProtected = protectedOwner
+            if (refit and true or nil) ~= f._eabrRoundRefit then
+                EllesmereUI.RegisterPxReapply(f, refit)
+                f._eabrRoundRefit = refit and true or nil
+            end
+        end
+    end
+
     function EABR.ApplyIconBorder(f, protectedOwner)
         if not f or (protectedOwner and InCombatLockdown()) then return end
         local p = db and db.profile and db.profile.display
@@ -224,8 +282,19 @@ do
         local level = behind and max(0, f:GetFrameLevel() - 1) or (f:GetFrameLevel() + 2)
         -- Exact size companion, memoized raw: it only counts while paired with size + texture.
         local pxRaw = p and p.borderSizePx
+        -- The border Gradient (borderGradientEnabled / borderGradientDir /
+        -- borderGradientColor, off by default): from the border color to the end
+        -- color through the parent's border gradient painter, on the styles it
+        -- draws (nil for the rest, which keep the flat color).
+        local paint = p and p.borderGradientEnabled and size > 0
+            and EllesmereUI.GetBorderGradientPainter(texture) or nil
+        local gc = paint and p.borderGradientColor
+        local gr, gg, gb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+        local gDir = p and p.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
 
         if p and p.iconShape and p.iconShape ~= "none" and ns.IconShapeMasked(p) then
+            -- A masked shape keeps its own ring: a rounded square icon goes square.
+            if f.auraRound and f.auraRound.on then RoundIcon(f, border, 0, texture, protectedOwner) end
             -- Shape art has its own thickness units; never send it through the
             -- rectangular border cache, which must repaint after switching back.
             if border._eabrSize ~= nil then
@@ -245,21 +314,33 @@ do
         -- Layout refreshes can be frequent in a raid. Restyle only when an actual
         -- setting or owner-level change occurred; size changes are handled by the
         -- border frame's anchors/BackdropTemplate size hook.
-        if border._eabrSize == size and border._eabrTexture == texture and border._eabrPx == pxRaw
+        if not (border._eabrSize == size and border._eabrTexture == texture and border._eabrPx == pxRaw
             and border._eabrR == r and border._eabrG == g and border._eabrB == b and border._eabrA == a
             and border._eabrOX == ox and border._eabrOY == oy and border._eabrSX == sx and border._eabrSY == sy
-            and border._eabrBehind == behind and border._eabrLevel == level then
-            return
+            and border._eabrBehind == behind and border._eabrLevel == level
+            and border._eabrGrad == paint and (not paint or (border._eabrGR == gr and border._eabrGG == gg
+                and border._eabrGB == gb and border._eabrGDir == gDir))) then
+            border:SetFrameLevel(level)
+            -- A set Gradient stays through the restyle while it is on; off, the flat
+            -- color written here drops it.
+            EllesmereUI.ApplyBorderStyle(border, size, r, g, b, a, texture,
+                ox, oy, sx, sy, "aurabuffreminders", size, nil,
+                EllesmereUI.BorderPx(pxRaw, size, texture), paint and true or nil)
+            if paint then paint(border, r, g, b, gr, gg, gb, a, gDir) end
+            border._eabrSize, border._eabrTexture, border._eabrPx = size, texture, pxRaw
+            border._eabrR, border._eabrG, border._eabrB, border._eabrA = r, g, b, a
+            border._eabrOX, border._eabrOY, border._eabrSX, border._eabrSY = ox, oy, sx, sy
+            border._eabrBehind, border._eabrLevel = behind, level
+            border._eabrGrad, border._eabrGR, border._eabrGG, border._eabrGB, border._eabrGDir = paint, gr, gg, gb, gDir
         end
 
-        border:SetFrameLevel(level)
-        EllesmereUI.ApplyBorderStyle(border, size, r, g, b, a, texture,
-            ox, oy, sx, sy, "aurabuffreminders", size, nil,
-            EllesmereUI.BorderPx(pxRaw, size, texture))
-        border._eabrSize, border._eabrTexture, border._eabrPx = size, texture, pxRaw
-        border._eabrR, border._eabrG, border._eabrB, border._eabrA = r, g, b, a
-        border._eabrOX, border._eabrOY, border._eabrSX, border._eabrSY = ox, oy, sx, sy
-        border._eabrBehind, border._eabrLevel = behind, level
+        -- Corner Radius, on every pass (the icon's size may have changed; the
+        -- rounding keeps its own memo). The border is drawn first.
+        local radius = p and p.borderCornerRadius
+        local round = radius and radius > 0 and size > 0 and EllesmereUI.RoundedStyleOK(texture)
+        if round or (f.auraRound and f.auraRound.on) then
+            RoundIcon(f, border, round and radius or 0, texture, protectedOwner)
+        end
     end
 end
 
@@ -446,6 +527,8 @@ local function PaintHunterTargetIcon(f, entry)
         for spellID, creatureTypeID in pairs(EABR._fvHunterTrackingTypes) do
             local cell = CreateFrame("Frame", nil, clip)
             cell:EnableMouse(false)
+            -- Styled only while anchored to its owner (below): no pixel grid refit.
+            cell._eabrNoRefit = true
             cell._icon = cell:CreateTexture(nil, "ARTWORK")
             cell._icon:SetAllPoints()
             cell._icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
@@ -896,6 +979,8 @@ function EABR.AttachIconHover(f)
         hl:SetTexCoord(0.07, 0.93, 0.07, 0.93)
         hl:SetColorTexture(1, 1, 1, 0.2)
         hl:Hide()
+        -- Kept for the Corner Radius mask (a Button's highlight is f._hl).
+        f._eabrHoverTex = hl
         f:HookScript("OnEnter", function(self) if not self._hlOff then hl:Show() end end)
         f:HookScript("OnLeave", function() hl:Hide() end)
     end
@@ -1297,6 +1382,7 @@ function EABR.UpdateIconItemCooldown(btn, itemID)
                 swipe:SetDrawEdge(false)
                 swipe:SetDrawBling(false)
                 btn._itemCooldown = swipe
+                if btn.auraRound and btn.auraRound.on then EABR.RoundIconSwipe(btn, swipe) end
             end
             if swipe._itemStart ~= start or swipe._itemDuration ~= duration then
                 swipe._itemStart, swipe._itemDuration = start, duration
@@ -1331,6 +1417,7 @@ function EABR.ApplyIconExpiry(f, m)
             swipe:SetDrawEdge(false)
             swipe:SetDrawBling(false)
             f._expirySwipe = swipe
+            if f.auraRound and f.auraRound.on then EABR.RoundIconSwipe(f, swipe) end
         end
         if swipe._expiryEnd ~= expireAt or swipe._expiryTotal ~= m.expireTotal then
             swipe:SetCooldown(expireAt - m.expireTotal, m.expireTotal)
@@ -1691,6 +1778,7 @@ ShowForeverItemMenu = function(btn)
     local statItems = btn._foreverStatItems
     local automaticItem = btn._foreverStatAutomaticItem
     local statFamily = btn._foreverStatFamily
+    local statGroup = btn._foreverStatGroup
     local class = statItems and GetPlayerClass()
     local items = statItems or btn._foreverFood
     if not items then return end
@@ -1707,7 +1795,8 @@ ShowForeverItemMenu = function(btn)
         if statItems then
             if not class or GetPlayerClass() ~= class or btn._foreverStatItems ~= statItems
                 or btn._foreverStatFamily ~= statFamily or btn._foreverStatAutomaticItem ~= automaticItem
-                or (fo.statConsumableSeparateReminders == true) ~= (statFamily ~= nil) then return false end
+                or btn._foreverStatGroup ~= statGroup
+                or (fo[statGroup.separateKey] == true) ~= (statFamily ~= nil) then return false end
             local n = 0
             for id, count in pairs(statItems) do
                 if statSnapshot[id] ~= count then return false end
@@ -1735,11 +1824,11 @@ ShowForeverItemMenu = function(btn)
                 if not next(picks) then byClass[class] = nil end
                 if not next(byClass) then fo.statConsumablePickerByFamily = nil end
             else
-                local picks = fo.statConsumablePickerByClass
+                local picks = fo[statGroup.pickerKey]
                 if (picks and picks[class]) == pin then return end
-                if not picks then picks = {}; fo.statConsumablePickerByClass = picks end
+                if not picks then picks = {}; fo[statGroup.pickerKey] = picks end
                 picks[class] = pin
-                if not next(picks) then fo.statConsumablePickerByClass = nil end
+                if not next(picks) then fo[statGroup.pickerKey] = nil end
             end
             if _G._EABR_RequestRefresh then _G._EABR_RequestRefresh() end
             return
@@ -1813,6 +1902,7 @@ do
         e.foreverStatItems = nil
         e.foreverStatAutomaticItem = nil
         e.foreverStatFamily = nil
+        e.foreverStatGroup = nil
         e.fvExtra = nil
         e.stackText = nil
         return e

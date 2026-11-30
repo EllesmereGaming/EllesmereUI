@@ -1,11 +1,11 @@
 ## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
-## AllowLoadGameType: standard
+## AllowLoadGameType: standard, camelot
 ## Title: |cff0cd29fEllesmereUI|r Group Finder
 ## Category: |cff0cd29fEllesmere|rUI
 ## Group: EllesmereUI
 ## Notes: Premade Group search filters, group list, applicant list, and application tools.
 ## Author: Ellesmere
-## Version: 9.9.6
+## Version: 10.0
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIGroupFinderDB
 ## SavedVariablesPerCharacter: EllesmereUIGroupFinderCharDB
@@ -21,3 +21,4 @@ EUI_GroupFinder_Extras.lua
 EUI_GroupFinder_Expressions.lua
 EUI_GroupFinder_ResultsList.lua
 EUI_GroupFinder_ApplicantList.lua
+EUI_GroupFinder_Forever.lua

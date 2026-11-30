@@ -3,7 +3,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EllesmereUIMythicTimer.lua  --  M+ Timer overlay for EllesmereUI
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.RegisterNumberFormatCallback and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetFontFamily) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the run summary redraws through the parent's RegisterNumberFormatCallback, and the texts naming players take font families through its ApplyModuleFontFamily / SetFontFamily)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.RegisterNumberFormatCallback and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.WidestDigit and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.RoundCorners and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.CloseWindow) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the death tooltip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the run summary's close button fades it out through CloseWindow):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the run summary redraws through the parent's RegisterNumberFormatCallback, and the texts naming players take font families through its ApplyModuleFontFamily / SetFontFamily; the timer and forces bar fills and the cast bars' background paint their Gradients through its Gradient, the forces fill's End mode through its GradientEndColor; the timer, forces and cast bars round their corners through its RoundCorners)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 local EMT = EllesmereUI.Lite.NewAddon(ADDON_NAME)
@@ -36,9 +36,30 @@ local function AppendSharedMediaBarTextures()
 end
 ns.AppendSharedMediaBarTextures = AppendSharedMediaBarTextures
 
-local function ApplyBarTexture(tex, texKey, r, g, b, a)
+-- gradOn: the fill's Gradient (a fill's own <x>GradientEnabled / Dir / Color,
+-- off by default) from r, g, b to gradColor, both at alpha a, over the fill
+-- texture, which is sized to the drawn fill (the squeezed look). The painter
+-- writes only when the direction or a color changed, so the once-a-second
+-- render paints nothing for it; a fill that goes flat again leaves the
+-- painter's memo, so the next gradient paints. gradEndMode: the fill's
+-- <x>GradientEndMode (unset = gradColor as picked; "accent" = the accent
+-- color, read on every render as the fill's own Accent start is).
+local function ApplyBarTexture(tex, texKey, r, g, b, a, gradOn, gradDir, gradColor, gradEndMode)
     if not tex then return end
     local path = EllesmereUI.ResolveTexturePath(barTextures, texKey or "none", nil)
+    if gradOn then
+        if path then tex:SetTexture(path) else tex:SetColorTexture(1, 1, 1, 1) end
+        tex._emtGrad = true
+        local gc = gradColor
+        local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+        if gradEndMode then er, eg, eb = EllesmereUI.GradientEndColor(gradEndMode, nil, nil, er, eg, eb) end
+        EllesmereUI.Gradient.Paint(tex, gradDir, r, g, b, a, er, eg, eb, a)
+        return
+    end
+    if tex._emtGrad then
+        tex._emtGrad = nil
+        EllesmereUI.Gradient.Forget(tex)
+    end
     if path then
         tex:SetTexture(path)
         tex:SetVertexColor(r, g, b, a)
@@ -1366,6 +1387,87 @@ local function ApplyBorderTo(parent, anchor, key, p, size, texKey, r, g, b, a, p
     end
 end
 
+-- Rounded corners on the bar shells (EllesmereUI_RoundedCorners.lua; Corner
+-- Radius, barCornerRadius, unset = square): the timer bar (Ticks), each Gaps
+-- segment and the forces bar, their clip (background, fill, pull segments)
+-- and tick layer, inside their border carrier. The render ends in this every
+-- second, so a shell runs its pass only when one of its inputs moved: the
+-- radius, the style, its carrier shown, the border color, the border's size,
+-- exact size, offsets and shifts (ApplyBorderTo restyles the carrier with
+-- them), the shell's size, its scale and its pull segments (their count and
+-- texture: a texture change mints new fills). Nothing is made until a radius
+-- is set.
+local SHELL_OPTS = {}
+-- The border inputs of the current pass, filled by ApplyBarCorners.
+local SHELL_BORDER = {}
+local SEG_BORDER_KEYS = { "_emtSegBorderFrame1", "_emtSegBorderFrame2", "_emtSegBorderFrame3" }
+local function RoundShell(host, radius, bf, style, cr, cg, cb, ca, extra, extraTex)
+    local m = host._emtRc
+    local w, h = host:GetSize()
+    if radius > 0 then
+        -- A radius-r mask needs a shell at least 2r + 1 tall and wide.
+        local cap = floor((min(w, h) - 1) / 2)
+        if radius > cap then radius = cap end
+    end
+    if radius <= 0 then
+        if m then
+            host._emtRc = nil
+            EllesmereUI.RoundCorners(host, 0)
+        end
+        return
+    end
+    local shown = (bf and bf:IsShown()) and true or false
+    local sb = SHELL_BORDER
+    local bs, bpx, ox, oy, sx, sy = sb.size, sb.px, sb.ox, sb.oy, sb.sx, sb.sy
+    -- With no carrier shown the body rounds on its own, as Solid, and the
+    -- border's style, color and size are not its inputs.
+    if not shown then
+        style, cr, cg, cb, ca = "solid", 0, 0, 0, 0
+        bs, bpx, ox, oy, sx, sy = 0, nil, 0, 0, 0, 0
+    end
+    local es = host:GetEffectiveScale()
+    if m and m.r == radius and m.s == style and m.b == shown and m.x == extra and m.xt == extraTex and m.es == es
+        and m.w == w and m.h == h and m.cr == cr and m.cg == cg and m.cb == cb and m.ca == ca
+        and m.bs == bs and m.bpx == bpx and m.ox == ox and m.oy == oy and m.sx == sx and m.sy == sy then
+        return
+    end
+    if not m then m = {}; host._emtRc = m end
+    m.r, m.s, m.b, m.x, m.xt, m.es, m.w, m.h = radius, style, shown, extra, extraTex, es, w, h
+    m.cr, m.cg, m.cb, m.ca = cr, cg, cb, ca
+    m.bs, m.bpx, m.ox, m.oy, m.sx, m.sy = bs, bpx, ox, oy, sx, sy
+    SHELL_OPTS.border, SHELL_OPTS.style = shown and bf or nil, style
+    EllesmereUI.RoundCorners(host, radius, SHELL_OPTS)
+    SHELL_OPTS.border = nil
+end
+
+-- The timer bar rounds whole in Ticks and per segment in Gaps; the forces bar
+-- whole. Zero cost unless enabled: nothing runs while no radius was ever set.
+local function ApplyBarCorners(f, p)
+    local radius = p.barCornerRadius or 0
+    if radius <= 0 and not f._emtCornersBuilt then return end
+    f._emtCornersBuilt = true
+    local style = p.customBorderStyle and (p.borderTexture or "solid") or "solid"
+    local cr, cg, cb, ca = p.borderR or 0, p.borderG or 0, p.borderB or 0, p.borderA or 1
+    local sb = SHELL_BORDER
+    sb.size, sb.px = p.borderSize or 0, p.borderSizePx
+    sb.ox, sb.oy = p.borderTextureOffset or 0, p.borderTextureOffsetY or 0
+    sb.sx, sb.sy = p.borderTextureShiftX or 0, p.borderTextureShiftY or 0
+    local gaps = p.timerBarStyle == "SEGMENTS"
+    if f._barHost then
+        RoundShell(f._barHost, gaps and 0 or radius, f._emtBarBorderFrame, style, cr, cg, cb, ca, 0)
+    end
+    local segs = f._timerSegHosts
+    if segs then
+        for i = 1, #segs do
+            RoundShell(segs[i], gaps and radius or 0, f[SEG_BORDER_KEYS[i]], style, cr, cg, cb, ca, 0)
+        end
+    end
+    if f._enemyBarHost then
+        RoundShell(f._enemyBarHost, radius, f._emtEnemyBorderFrame, style, cr, cg, cb, ca,
+            f._pullSegs and #f._pullSegs or 0, f._pullTex)
+    end
+end
+
 ns.ApplyBorder = function()
     if not standaloneFrame or not db or not db.profile then
         return
@@ -1380,6 +1482,7 @@ ns.ApplyBorder = function()
     -- Zero cost unless enabled: if the border is off and none were ever built,
     -- skip the whole pass (no per-segment loop, no restyle calls).
     if size <= 0 and not f._emtBordersBuilt then
+        ApplyBarCorners(f, p)
         return
     end
     local texKey = p.borderTexture or "solid"
@@ -1421,6 +1524,7 @@ ns.ApplyBorder = function()
             ApplyBorderTo(f, seg, "_emtSegBorderFrame" .. i, p, segSize, texKey, r, g, b, a, segPx)
         end
     end
+    ApplyBarCorners(f, p)
 end
 
 -- Font helpers
@@ -1518,18 +1622,9 @@ end
 -- "9" template under-measures and the pinned width then ellipsizes the live clock
 -- (e.g. "33:00"). fs must already have its final font applied. Clears the width so
 -- the per-glyph measurements are unbounded. Called only when a width cache key
--- changes (font / size / scale / length), never per tick.
-local function WidestDigitChar(fs)
-    fs:SetWidth(0)
-    local widest, widestW = "9", 0
-    for d = 0, 9 do
-        local ch = tostring(d)
-        fs:SetText(ch)
-        local w = fs:GetStringWidth() or 0
-        if w > widestW then widestW = w; widest = ch end
-    end
-    return widest
-end
+-- changes (font / size / scale / length), never per tick. The suite's one
+-- measure (EllesmereUI_Fonts.lua), which every counting number shares.
+local WidestDigitChar = EllesmereUI.WidestDigit
 
 -- Set a threshold FontString's text and pin it to a stable, jitter-free width
 -- based on the widest digit in the current font, so the small +2 / +3 / remaining
@@ -1740,6 +1835,7 @@ local function StripDefeated(name)
 end
 
 local objRows = {}
+ns.MT_ObjRows = objRows  -- read only by Click to Edit Anything (the Boss Position part)
 local function GetObjRow(parent, idx)
     if objRows[idx] then return objRows[idx] end
     local nameFS = parent:CreateFontString(nil, "OVERLAY")
@@ -1846,10 +1942,10 @@ local function CreateStandaloneFrame()
     deathTT:SetFrameStrata("TOOLTIP")
     deathTT:SetFrameLevel(200)
     deathTT:Hide()
-    local ttBg = deathTT:CreateTexture(nil, "BACKGROUND")
-    ttBg:SetAllPoints()
-    ttBg:SetColorTexture(0.067, 0.067, 0.067, 0.90)
-    EllesmereUI.MakeBorder(deathTT, 1, 1, 1, 0.15, EllesmereUI.PanelPP)
+    -- The tooltip look (the game tooltip's while Blizzard Skins+ reskins it);
+    -- shown and hidden through the parent's tooltip helpers, at once with
+    -- Relaxed Animations off, faded with it on.
+    EllesmereUI.MakeTooltipLook(deathTT)
     deathTT._rows = {}
 
     local TT_PAD   = 8
@@ -1918,6 +2014,8 @@ local function CreateStandaloneFrame()
         local ttH = TT_PAD + #list * TT_ROW_H + (#list - 1) * TT_GAP + TT_PAD
 
         deathTT:SetSize(ttW, ttH)
+        -- The game tooltip's Font Size Scale, as the whole tooltip's scale.
+        deathTT:SetScale(EllesmereUI.TooltipFontScale())
 
         -- Position rows
         for i, entry in ipairs(list) do
@@ -1939,10 +2037,10 @@ local function CreateStandaloneFrame()
         else
             deathTT:SetPoint("BOTTOMLEFT", self, "TOPLEFT", 0, 4)
         end
-        deathTT:Show()
+        EllesmereUI.ShowTooltipFrame(deathTT)
     end)
     f._deathHit:SetScript("OnLeave", function()
-        deathTT:Hide()
+        EllesmereUI.HideTooltipFrame(deathTT)
     end)
     f._enemyFS = f:CreateFontString(nil, "OVERLAY")
     f._enemyFS:SetParent(f._emtTextLayer)
@@ -2546,7 +2644,8 @@ local function RenderStandalone()
             f._enemyBarFill:ClearAllPoints()
             f._enemyBarFill:SetPoint("TOPLEFT", enemyClip, "TOPLEFT", 0, 0)
             f._enemyBarFill:SetSize(eFillW, clipH)
-            ApplyBarTexture(f._enemyBarFill, p.enemyBarTexture, eR, eG, eB, 0.8)
+            ApplyBarTexture(f._enemyBarFill, p.enemyBarTexture, eR, eG, eB, 0.8,
+                p.enemyBarGradientEnabled, p.enemyBarGradientDir, p.enemyBarGradientColor, p.enemyBarGradientEndMode)
             f._enemyBarFill:Show()
             RenderPullSegments(f, enemyClip, run, enemyObj, p, clipW, clipH, eR, eG, eB)
 
@@ -2834,7 +2933,8 @@ local function RenderStandalone()
         f._barFill:SetPoint("TOPLEFT", barClip, "TOPLEFT", 0, 0)
         f._barFill:SetSize(fillW, clipH)
         local _fillA = timerInBar and (p.barFillAlphaExpanded or 0.85) or 0.85
-        ApplyBarTexture(f._barFill, p.barTexture, timerBarR, timerBarG, timerBarB, _fillA)
+        ApplyBarTexture(f._barFill, p.barTexture, timerBarR, timerBarG, timerBarB, _fillA,
+            p.timerBarGradientEnabled, p.timerBarGradientDir, p.timerBarGradientColor)
         f._barFill:Show()
 
         -- Pixel-perfect 2-physical-pixel tick markers and segment boundaries.
@@ -2930,7 +3030,9 @@ local function RenderStandalone()
                 fill:ClearAllPoints()
                 fill:SetPoint("TOPLEFT", clip, "TOPLEFT", 0, 0)
                 fill:SetSize(max(1, segClipW * segPct), segClipH)
-                ApplyBarTexture(fill, p.barTexture, timerBarR, timerBarG, timerBarB, _fillA)
+                -- The Gradient spans each segment's own drawn fill.
+                ApplyBarTexture(fill, p.barTexture, timerBarR, timerBarG, timerBarB, _fillA,
+                    p.timerBarGradientEnabled, p.timerBarGradientDir, p.timerBarGradientColor)
                 if segPct > 0 then fill:Show() else fill:Hide() end
             end
         else

@@ -24,6 +24,42 @@ local ApplyShapeToCDMIcon
 -- public slot, so nothing written to that slot later reaches the live icons.
 local POOL = EllesmereUI._Pool
 
+-------------------------------------------------------------------------------
+--  Icon border Gradient (borderGradientEnabled / borderGradientDir /
+--  borderGradientColor on the bar, off by default): the square Solid border
+--  runs from the border color (the class color too) to the end color through
+--  the parent's border gradient engine. A custom shape, a textured style and
+--  the stock styles keep the flat color, as does an active-state tint while it
+--  shows. Every writer of an icon's base border color passes
+--  ns.CdmBorderGradient(bd) as ApplyBorderStyle's keepGradient (so a bar
+--  without one clears what a previous owner left) and then paints through
+--  ns.CdmPaintBorderGradient.
+-------------------------------------------------------------------------------
+function ns.CdmBorderGradient(bd)
+    if not (bd and bd.borderGradientEnabled) then return nil end
+    local tex = bd.borderTexture or "solid"
+    if tex ~= "solid" and tex ~= "" then return nil end
+    local shape = bd.iconShape
+    if shape and shape ~= "none" and shape ~= "cropped" then return nil end
+    if ns.CdmBlizzIcons() then return nil end
+    return EllesmereUI.GetBorderGradientPainter("solid")
+end
+
+-- Paints the bar's gradient on one square border from (r, g, b, a); false when
+-- the bar has none (the caller's flat color stands). The end color follows
+-- the bar's End mode (borderGradientEndMode: unset = the picked color;
+-- "class" = the player's class color, through EllesmereUI.GradientEndColor).
+function ns.CdmPaintBorderGradient(border, bd, r, g, b, a)
+    local paint = ns.CdmBorderGradient(bd)
+    if not paint then return false end
+    local c = bd.borderGradientColor
+    local er, eg, eb = c and c.r or 0.20, c and c.g or 0.20, c and c.b or 0.80
+    local em = bd.borderGradientEndMode
+    if em then er, eg, eb = EllesmereUI.GradientEndColor(em, nil, nil, er, eg, eb) end
+    return paint(border, r, g, b, er, eg, eb, a or 1,
+        bd.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL") and true or false
+end
+
 local _inCombat = false
 I.inCombatSetters[#I.inCombatSetters + 1] = function(v) _inCombat = v end
 
@@ -46,7 +82,7 @@ function ns.FitCDMRoundedIcon(icon, fc, w, h, fromLayout)
     if not art then return end
     local cd = (fd and fd.cooldown) or icon._cooldown
     local previous = fc.auraRound and fc.auraRound.swipeStart
-    local st = EllesmereUI.RoundAuraCorners(border, fc, art, cd, border, fc.roundRadius, w, h)
+    local st = EllesmereUI.RoundAuraCorners(border, fc, art, cd, border, fc.roundRadius, w, h, fc.roundTexture)
     if st then
         if not fc.roundIcon and (not POOL.Gen or not POOL.Gen(icon)) then
             fc.roundIcon = icon
@@ -105,11 +141,14 @@ ApplyShapeToCDMIcon = function(icon, shape, barData, ssb)
     local blizzArt = ns.CdmBlizzIcons()
     if blizzArt then shape = "none"; zoom = 0 end
     local radius = barData.borderCornerRadius
+    -- Icons round on the styles bars round on (Solid, Glow, Shadow); the style
+    -- rides with the radius so every later fit draws the same art round.
     if radius and (radius <= 0 or blizzArt or barData.onlyShowNumbers or barData.chargesOnly or borderSz <= 0
         or (shape and shape ~= "none" and shape ~= "cropped")
-        or (barData.borderTexture and barData.borderTexture ~= "solid" and barData.borderTexture ~= "")) then radius = nil end
+        or (barData.borderTexture and barData.borderTexture ~= "" and not EllesmereUI.RoundedStyleOK(barData.borderTexture))) then radius = nil end
     if radius or ifc.roundRadius then
         ifc.roundRadius = radius
+        ifc.roundTexture = radius and barData.borderTexture or nil
         if not radius then ns.FitCDMRoundedIcon(icon, ifc) end
     end
     if shape == "none" or shape == "cropped" or not shape then
@@ -141,7 +180,11 @@ ApplyShapeToCDMIcon = function(icon, shape, barData, ssb)
             if fd and fd.borderFrame then
                 fd.borderFrame:SetFrameLevel(barData.borderBehind and math.max(0, icon:GetFrameLevel() - 1) or (icon:GetFrameLevel() + (EllesmereUI._pixelArtBorders[texKey] and 14 or 13)))
             end
-            EllesmereUI.ApplyBorderStyle(bdrTarget, borderSz, brdR, brdG, brdB, brdA, texKey, barData.borderTextureOffset, barData.borderTextureOffsetY, barData.borderTextureShiftX, barData.borderTextureShiftY, "cdm", barData.borderThickness or "thin", true, edgePx)
+            -- The bar's border Gradient, unless a per-icon border color stands in.
+            local grad = not (ssb and (ssb.borderR ~= nil or ssb.borderG ~= nil or ssb.borderB ~= nil))
+                and ns.CdmBorderGradient(barData) or nil
+            EllesmereUI.ApplyBorderStyle(bdrTarget, borderSz, brdR, brdG, brdB, brdA, texKey, barData.borderTextureOffset, barData.borderTextureOffsetY, barData.borderTextureShiftX, barData.borderTextureShiftY, "cdm", barData.borderThickness or "thin", true, edgePx, grad and true or nil)
+            if grad then ns.CdmPaintBorderGradient(bdrTarget, barData, brdR, brdG, brdB, brdA) end
         end
 
         -- Restore icon texture, filling the entire frame: PP.CreateBorder renders the border on top, so no inset is needed.
@@ -975,8 +1018,9 @@ local function RefreshCDMIconAppearance(barKey)
             -- Blizzard Style: no EUI border or background (ring + mask instead).
         elseif fd and fd.borderFrame or EllesmereUI.PP.GetBorders(icon) then
             local textureKey = barData.borderTexture or "solid"
+            -- A set border Gradient stays through this pass; the shape pass below repaints it.
             EllesmereUI.ApplyBorderStyle(bdrTgt, borderSize, barData.borderR or 0, barData.borderG or 0, barData.borderB or 0, barData.borderA or 1, textureKey, barData.borderTextureOffset, barData.borderTextureOffsetY, barData.borderTextureShiftX, barData.borderTextureShiftY, "cdm", barData.borderThickness or "thin", true,
-                EllesmereUI.BorderPx(barData.borderSizePx, borderSize, textureKey))
+                EllesmereUI.BorderPx(barData.borderSizePx, borderSize, textureKey), ns.CdmBorderGradient(barData) and true or nil)
         end
         -- Update background
         if bg and not blizzArt then

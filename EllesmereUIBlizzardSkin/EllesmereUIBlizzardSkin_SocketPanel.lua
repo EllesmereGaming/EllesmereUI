@@ -46,7 +46,7 @@ local CHasItem         = _G.CursorHasItem
 -- Blizzard or Classic (STOCK), before anything is built.
 local SIZE       = 28
 local PAD        = 4
-local MAX_SOCKET_ICONS = 6
+local MAX_SOCKET_ICONS = 7
 local PAGE_BUTTON_W = 12
 local EDGE_X     = 0    -- padding between the panel's edges and its first/last icon
 local ICON_Y     = 0    -- vertical offset of the icon row inside the panel
@@ -741,7 +741,7 @@ LayoutSockets = function()
     local count = #sockets
     local paged = count > MAX_SOCKET_ICONS
     -- Reserve one icon's width for the arrows. On the EllesmereUI look that
-    -- keeps the strip no wider than the six-socket layout, including on the
+    -- keeps the strip no wider than the seven-socket layout, including on the
     -- last page; the stock plate's larger arrows make its paged plate wider.
     local perPage = paged and (MAX_SOCKET_ICONS - 1) or MAX_SOCKET_ICONS
     local last = math.max(0, math.ceil(count / perPage) - 1)
@@ -791,7 +791,7 @@ LayoutSockets = function()
 
     -- Arrows (one each side when paged) + icons + edge padding. On the
     -- EllesmereUI look the two arrows fill exactly one icon slot, so this is
-    -- the original six-slot width. A plate kept wider by MIN_W centres the row.
+    -- the seven-slot width. A plate kept wider by MIN_W centres the row.
     local contentW = 2 * EDGE_X + (paged and 2 * (PAGE_BUTTON_W + PAD) or 0)
         + (paged and perPage or visible) * (SIZE + PAD) - PAD
     local panelW = math.max(MIN_W, contentW)

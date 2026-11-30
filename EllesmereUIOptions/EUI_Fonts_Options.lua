@@ -2,9 +2,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Fonts_Options.lua
 --
---  Global Settings > Fonts: the centralized fonts page.
---  Top block = the global font settings (moved from the old Fonts & Colors
---  page). Below it, one expandable card per module. Every control on this
+--  Appearance > Text, the fonts part: the centralized fonts page (the Text
+--  tab adds the Numbers section of EUI_NumberFormat_Options.lua).
+--  Top block = the global font settings (Global Font's cog holds Apply to All
+--  Game Text, Outline Icon Text and Disable Slug Outline). Below the Numbers
+--  section, ONE closed Per module line holds one expandable card per module.
+--  Every control on this
 --  page is a WRITE-THROUGH MIRROR: it reads and writes the exact same DB key
 --  as the module's own options row and calls the same apply path, so editing
 --  a value here or in the module page is identical. Settings that live behind
@@ -18,16 +21,22 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  existing profiles and exports behave identically.
 -------------------------------------------------------------------------------
 
-local PAGE_FONTS = "Fonts"
+local PAGE_TEXT = "Text"
 local GLOBAL_KEY = "_EUIGlobal"
+local APPEARANCE_KEY = EllesmereUI.APPEARANCE_KEY
 
 -- Options page pool (EllesmereUI_FramePool.lua): frames made here on a pool
 -- host are reset and dressed again by the next build instead of made anew;
 -- elsewhere this is CreateFrame.
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
--- Session-only card expand state (never saved).
+-- Session-only expand state (never saved): each module card, and the Per
+-- module line that holds them (closed until clicked; the search prebuild
+-- builds it open so the cards' headers are indexed).
 local _ftExpanded = {}
+local _pmOpen = {}
+local PM_KEY = "text"
+local ALL_OPEN = setmetatable({}, { __index = function() return true end })
 
 -------------------------------------------------------------------------------
 --  Shared helpers
@@ -94,7 +103,7 @@ local MODULE_OUTLINE_ORDER = { "__global", "none", "outline", "thick" }
 -- Per-module outline row config (left slot of each card's first row).
 local function ModuleOutlineCfg(folder, display)
     return { type = "dropdown", text = "Module Outline",
-        tooltip = "Outline style override for all " .. display .. " text. EUI Global Outline follows the global Outline Mode setting above.",
+        tooltip = "Overrides the Outline Mode setting above for this module's text.",
         values = MODULE_OUTLINE_VALUES, order = MODULE_OUTLINE_ORDER,
         getValue = function()
             local entry = FindModuleFontEntry(folder)
@@ -113,6 +122,8 @@ local function ModuleOutlineCfg(folder, display)
                 EnsureModuleFontEntry(folder, display).outline = v
             end
             FontReload()
+            -- The Per module line's sentence counts the outlines.
+            EllesmereUI:RefreshPage()
         end }
 end
 
@@ -582,7 +593,7 @@ local function TileQoL(parent, y, W, tile)
         add(blSize("Bloodlust Count Size", "countSize", 8, 20, 11))
     end
     add({ type = "slider", text = "Movement Alert Text Size", min = 8, max = 72, step = 1,
-          tooltip = "Sizes the movement alert's free text, bar number and icon countdown. Switching the alert's Display Mode re-seeds this value.",
+          tooltip = "Changing the alert's Display Mode resets this size.",
           getValue = function()
               local d = _G._EUI_MovementAlert_DB and _G._EUI_MovementAlert_DB()
               local ma = d and d.profile and d.profile.movementAlert
@@ -776,7 +787,7 @@ local function TileMythicTimer(parent, y, W, tile)
     local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
     _, h = W:DualRow(parent, y, ModuleOutlineCfg(tile.folder, tile.display),
         { type = "dropdown", text = "Timer Font",
-          tooltip = "Typeface for the M+ timer clock. Every other Mythic+ text uses the module font.",
+          tooltip = "Timer clock only. Other Mythic+ text uses the module font.",
           values = fontValues, order = fontOrder,
           getValue = function()
               local p = db()
@@ -1015,7 +1026,7 @@ local function TileQuestTracker(parent, y, W, tile)
     local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
     _, h = W:DualRow(parent, y, ModuleOutlineCfg(tile.folder, tile.display),
         { type = "dropdown", text = "Quest Tracker Font",
-          tooltip = "Typeface for the quest tracker. This module-local pick wins over the module font override above.",
+          tooltip = "Overrides the module font above.",
           values = fontValues, order = fontOrder,
           getValue = function()
               local p = db()
@@ -1038,7 +1049,7 @@ local function TileQuestTracker(parent, y, W, tile)
     if ns.UseCustomTracker and ns.UseCustomTracker() then
         _, h = W:DualRow(parent, y,
             size("Objective Font Size", "objectiveFontSize", 10),
-            size("Zone Header Font Size", "customZoneFontSize", 13));  y = y - h
+            size("Zone Text Size", "customZoneFontSize", 13));  y = y - h
     else
         _, h = W:DualRow(parent, y,
             size("Objective Font Size", "objectiveFontSize", 10), BLANK());  y = y - h
@@ -1056,7 +1067,6 @@ local function TileBlizzardSkin(parent, y, W, tile)
     _, h = W:DualRow(parent, y, ModuleOutlineCfg(tile.folder, tile.display),
         { type = "slider", text = "Tooltip Font Size Scale", min = 0.7, max = 1.5, step = 0.05,
           format = "%.0f%%", displayMul = 100,
-          tooltip = "Scales the text size of Blizzard tooltips.",
           getValue = function()
               return (EllesmereUIDB and EllesmereUIDB.tooltipFontScale) or 1.0
           end,
@@ -1234,6 +1244,8 @@ local function BuildFontCard(parent, y, W, tile)
                         EnsureModuleFontEntry(tile.folder, tile.display).font = v
                     end
                     FontReload()
+                    -- The Per module line's sentence names the fonts.
+                    EllesmereUI:RefreshPage()
                 end)
             EllesmereUI.PanelPP.Point(dd, "RIGHT", hdr, "RIGHT", -44, 0)
             -- A module whose stock style keeps Blizzard's own text: the override
@@ -1245,11 +1257,73 @@ local function BuildFontCard(parent, y, W, tile)
     })
 end
 
+-- The Per module line's sentence: which modules have a font, or an outline,
+-- of their own (an entry set to anything but the global one). FontName(key)
+-- names a font. Read only: no entry is made.
+local function PerModuleSummary(tiles, FontName)
+    local L = EllesmereUI.L
+    local fonts, outlines, firstOutline = {}, 0, nil
+    for _, tile in ipairs(tiles) do
+        local entry = tile.hasFontDD and FindModuleFontEntry(tile.folder)
+        if entry then
+            if (entry.font or "__global") ~= "__global" then
+                fonts[#fonts + 1] = { L(tile.display), FontName(entry.font) }
+            end
+            if (entry.outline or "__global") ~= "__global" then
+                outlines = outlines + 1
+                firstOutline = firstOutline or L(tile.display)
+            end
+        end
+    end
+    local s
+    if #fonts == 0 then
+        s = EllesmereUI.L("Every module uses the Global Font.")
+    elseif #fonts == 1 then
+        s = EllesmereUI.Lf("Every module uses the Global Font, except %1$s, which has %2$s.", fonts[1][1], fonts[1][2])
+    elseif #fonts <= 3 then
+        local parts = {}
+        for i, f in ipairs(fonts) do parts[i] = f[1] .. " (" .. f[2] .. ")" end
+        s = EllesmereUI.Lf("Every module uses the Global Font, except %1$s.", table.concat(parts, ", "))
+    else
+        s = EllesmereUI.Lf("%1$d modules have a font of their own; the rest use the Global Font.", #fonts)
+    end
+    if outlines == 1 then
+        s = s .. " " .. EllesmereUI.Lf("%1$s has its own outline.", firstOutline)
+    elseif outlines > 1 then
+        s = s .. " " .. EllesmereUI.Lf("%1$d modules have their own outline.", outlines)
+    end
+    return s
+end
+
 -------------------------------------------------------------------------------
---  Deep-link pre-hook: expand every card before a jump into the Fonts page,
---  so section scroll/highlight can land inside card content (same pattern as
---  the Window Skins page).
+--  Deep-link pre-hook: before a jump into the module font cards, open the
+--  Per module line and expand the card the section names (a card header), or
+--  every card (a row inside one), so section scroll/highlight can land inside
+--  card content (same pattern as the Window Skins page). A jump to a section
+--  above the line (Global Font, Numbers) leaves both as they are.
 -------------------------------------------------------------------------------
+local TOP_SECTIONS = { "GLOBAL FONT", "NUMBERS" }
+local function IsTopSection(name)
+    if type(name) ~= "string" then return false end
+    for i = 1, #TOP_SECTIONS do
+        local k = TOP_SECTIONS[i]
+        if name == k or name == EllesmereUI.L(k) then return true end
+    end
+    return false
+end
+
+-- The card whose header is the section (its search section: the module
+-- name and the card's description), else nil.
+local function CardOfSection(name)
+    if type(name) ~= "string" then return nil end
+    local L = EllesmereUI.L
+    for _, tile in ipairs(BuildTileList()) do
+        local desc = tile.desc or ""
+        if name == tile.display .. " " .. desc or name == L(tile.display) .. " " .. L(desc) then return tile.key end
+    end
+    return nil
+end
+
 do
     local origNav = EllesmereUI.NavigateToElementSettings
     function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
@@ -1257,10 +1331,18 @@ do
         if InCombatLockdown() then
             return origNav(self, moduleName, pageName, sectionName, preSelectFn, highlightText)
         end
-        if moduleName == GLOBAL_KEY and pageName == PAGE_FONTS and (sectionName or highlightText) then
+        -- An old pair (Global Settings > Fonts) lands here as the Text tab.
+        local m, p = EllesmereUI._ResolveMovedPage(moduleName, pageName)
+        if m == APPEARANCE_KEY and p == PAGE_TEXT and (sectionName or highlightText)
+           and not IsTopSection(sectionName) then
             local changed = false
+            if not _pmOpen[PM_KEY] then
+                _pmOpen[PM_KEY] = true
+                changed = true
+            end
+            local one = CardOfSection(sectionName)
             for _, tile in ipairs(BuildTileList()) do
-                if not _ftExpanded[tile.key] then
+                if (not one or tile.key == one) and not _ftExpanded[tile.key] then
                     _ftExpanded[tile.key] = true
                     changed = true
                 end
@@ -1274,13 +1356,178 @@ do
 end
 
 -------------------------------------------------------------------------------
---  Page builder (dispatched from the Global Settings module registration in
---  EUI__General_Options.lua)
+--  The Text preview: names and values, icon text, combat text, a tooltip,
+--  and Chat while it has a font of its own, each in the font its module draws
+--  with now (its per-module font and outline), the values in the Number
+--  Format. On the look engine's preview host (registered at the first page
+--  build: this file loads before the engine), built once a session and
+--  repainted only when what it shows changed. The name and chat lines take a
+--  font family (other players' writing).
+-------------------------------------------------------------------------------
+local TEXT_PV = "text"
+local pvText = { groups = {} }
+
+-- A Latin-only sample: its shadow object, then its face (repainted the same way).
+local function PlainFace(fs, path, size, flags, shadow)
+    EllesmereUI.PrimeFontShadow(fs, shadow)
+    fs:SetFont(path, size, flags or "")
+end
+
+local function TextGroup(host, text)
+    local PK = EllesmereUI._Looks.PreviewKit
+    local grp = PK.Group(host, text, {})
+    grp.label:SetText(text)
+    grp.fs = {}
+    pvText.groups[#pvText.groups + 1] = grp
+    return grp
+end
+
+-- A sample line of a group, top down from under its label.
+local function TextLine(grp, y, r, g, b, a)
+    local fs = grp.frame:CreateFontString(nil, "OVERLAY")
+    fs:SetPoint("TOPLEFT", grp.frame, "TOPLEFT", 0, y)
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(false)
+    fs:SetTextColor(r, g, b, a or 1)
+    grp.fs[#grp.fs + 1] = fs
+    return fs
+end
+
+local function BuildTextPreview(host)
+    local PP = EllesmereUI.PanelPP
+    local PK = EllesmereUI._Looks.PreviewKit
+    local top = -PK.LABEL_H - 2
+    pvText.empty = PK.Host(host)
+    local g = TextGroup(host, EllesmereUI.L("Names and values"))
+    pvText.name = TextLine(g, top, 1, 1, 1)
+    pvText.values = TextLine(g, top - 22, 1, 1, 1, 0.88)
+    pvText.names = g
+    g = TextGroup(host, EllesmereUI.L("Icon text"))
+    local icon = CreateFrame("Frame", nil, g.frame)
+    PP.Size(icon, 44, 44)
+    PP.Point(icon, "TOPLEFT", g.frame, "TOPLEFT", 0, top)
+    local art = icon:CreateTexture(nil, "ARTWORK")
+    art:SetAllPoints(icon)
+    art:SetTexture("Interface\\Icons\\Spell_Holy_HolyBolt")
+    art:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    EllesmereUI.MakeBorder(icon, 0, 0, 0, 1, PP)
+    local function IconText(point, x, y)
+        local fs = icon:CreateFontString(nil, "OVERLAY")
+        fs:SetPoint(point, icon, point, x, y)
+        fs:SetTextColor(1, 1, 1, 1)
+        return fs
+    end
+    pvText.keybind, pvText.cd, pvText.count = IconText("TOPRIGHT", -3, -2), IconText("CENTER", 0, 0), IconText("BOTTOMRIGHT", -3, 2)
+    g.w, g.h = 44, PK.LABEL_H + 2 + 44
+    pvText.icons = g
+    g = TextGroup(host, EllesmereUI.L("Combat text"))
+    pvText.hit = TextLine(g, top, 1, 0.886, 0.478)
+    pvText.hit2 = TextLine(g, top - 30, 1, 1, 1)
+    pvText.combat = g
+    g = TextGroup(host, EllesmereUI.L("Tooltip"))
+    pvText.tipTitle = TextLine(g, top, 1, 1, 1)
+    pvText.tipLine = TextLine(g, top - 18, 1, 1, 1, 0.82)
+    pvText.tip = g
+    g = TextGroup(host, EllesmereUI.Lf("%1$s (own font)", EllesmereUI.L("Chat")))
+    g.label:SetTextColor(0.91, 0.69, 0.29, 0.9)
+    pvText.chat1 = TextLine(g, top, 0.667, 0.827, 0.447)
+    pvText.chat2 = TextLine(g, top - 18, 0.247, 0.78, 0.922)
+    pvText.chatGrp = g
+end
+
+-- A group's size from its lines (the icon group keeps its own).
+local function FitTextGroup(grp, gap)
+    if grp == pvText.icons then return end
+    local PK = EllesmereUI._Looks.PreviewKit
+    local w, h = 10, PK.LABEL_H + 2
+    for i, fs in ipairs(grp.fs) do
+        w = math.max(w, math.ceil(fs:GetStringWidth() or 0))
+        local _, size = fs:GetFont()
+        h = h + (size or 12) + (i > 1 and gap or 0)
+    end
+    grp.w, grp.h = w, h
+end
+
+local paintParts = {}
+local function PaintTextPreview(host)
+    local E = EllesmereUI
+    local uf, ab, tt, chat = E.GetFontPath("unitFrames"), E.GetFontPath("actionBars"), E.GetFontPath("blizzardSkin"), E.GetFontPath("chat")
+    local global = E.GetFontPath(nil)
+    local combat = _G.DAMAGE_TEXT_FONT or global
+    local ownChat = E._ModuleNS and E._ModuleNS.EllesmereUIChat ~= nil and E.GetFontName("chat") ~= E.GetFontName(nil)
+    local values = E.AbbreviateValue(412345, "health") .. "   82%"
+    local EG = E.ELLESMERE_GREEN
+    local p = paintParts
+    wipe(p)
+    p[1], p[2], p[3], p[4], p[5], p[6] = uf, ab, tt, chat, global, combat
+    p[7], p[8], p[9] = E.GetFontOutlineFlag("unitFrames"), E.GetFontOutlineFlag("blizzardSkin"), E.GetFontOutlineFlag("chat")
+    p[10], p[11], p[12] = tostring(E.GetFontUseShadow("unitFrames")), tostring(E.GetFontUseShadow("blizzardSkin")), tostring(ownChat)
+    p[13], p[14] = values, ("%.3f,%.3f,%.3f"):format(EG.r, EG.g, EG.b)
+    local key = table.concat(p, "|")
+    local w = host:GetWidth()
+    if key == pvText.key and w == pvText.laidW then return end
+    local ufFlags, ufShadow = E.GetFontOutlineFlag("unitFrames"), E.GetFontUseShadow("unitFrames")
+    E.SetFontFamily(pvText.name, uf, 17, ufFlags, ufShadow)
+    pvText.name:SetText("Ellesmere")
+    PlainFace(pvText.values, uf, 13, ufFlags, ufShadow)
+    pvText.values:SetText(values)
+    -- The texts after the faces: a string with no font refuses SetText.
+    local iconFlags = E.OutlineFlagForMode("outline")
+    PlainFace(pvText.keybind, ab, 10, iconFlags, false)
+    PlainFace(pvText.cd, ab, 15, iconFlags, false)
+    PlainFace(pvText.count, ab, 10, iconFlags, false)
+    pvText.keybind:SetText("S1"); pvText.cd:SetText("12"); pvText.count:SetText("3")
+    PlainFace(pvText.hit, combat, 26, "OUTLINE", false)
+    PlainFace(pvText.hit2, combat, 14, "OUTLINE", false)
+    pvText.hit:SetText("4,218"); pvText.hit2:SetText("1,204")
+    local ttFlags, ttShadow = E.GetFontOutlineFlag("blizzardSkin"), E.GetFontUseShadow("blizzardSkin")
+    PlainFace(pvText.tipTitle, tt, 13, ttFlags, ttShadow)
+    pvText.tipTitle:SetTextColor(EG.r, EG.g, EG.b, 1)
+    pvText.tipTitle:SetText((C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(20473)) or "Holy Shock")
+    PlainFace(pvText.tipLine, tt, 11, ttFlags, ttShadow)
+    pvText.tipLine:SetText(SPELL_RANGE and SPELL_RANGE:format("40") or "40 yd range")
+    pvText.chatGrp.on = ownChat
+    pvText.chatGrp.frame:SetShown(ownChat)
+    if ownChat then
+        local chFlags, chShadow = E.GetFontOutlineFlag("chat"), E.GetFontUseShadow("chat")
+        E.SetFontFamily(pvText.chat1, chat, 13, chFlags, chShadow)
+        E.SetFontFamily(pvText.chat2, chat, 13, chFlags, chShadow)
+        pvText.chat1:SetText("[Tov]: pull in 5"); pvText.chat2:SetText("[Mira]: ready")
+    end
+    for _, grp in ipairs(pvText.groups) do
+        if grp ~= pvText.chatGrp then
+            grp.on = true
+            grp.frame:Show()
+        end
+        FitTextGroup(grp, 6)
+    end
+    pvText.empty:Hide()
+    E._Looks.PreviewKit.Layout(host, pvText.groups, E._Looks.PreviewKit.ROW_PAD)
+    -- Kept only once painted on a shown host (a hidden one may measure 0).
+    pvText.key = host:IsVisible() and key or nil
+    pvText.laidW = w
+end
+
+local textPreviewOn
+local function BuildTextPreviewRow(parent, y)
+    local Looks = EllesmereUI._Looks
+    if not textPreviewOn then
+        textPreviewOn = true
+        Looks.RegisterPreview(TEXT_PV, { height = 110, build = BuildTextPreview, paint = PaintTextPreview })
+    end
+    return Looks.BuildPreview(parent, y, TEXT_PV)
+end
+
+-------------------------------------------------------------------------------
+--  Page builder (dispatched from the Appearance module registration in
+--  EUI_Appearance_Options.lua): the preview, GLOBAL FONT (Global Font | Name
+--  Font, Outline Mode | Game Text Scale), then beforeModuleFonts(parent, y) ->
+--  y when given (the Text tab's Numbers), then the Per module line with the
+--  font cards.
 -------------------------------------------------------------------------------
 
-function _G._EUI_BuildFontsPage(pageName, parent, yOffset)
+function _G._EUI_BuildFontsPage(pageName, parent, yOffset, beforeModuleFonts)
     local W = EllesmereUI.Widgets
-    local PP = EllesmereUI.PanelPP
     local y = yOffset
     local _, h
 
@@ -1294,6 +1541,8 @@ function _G._EUI_BuildFontsPage(pageName, parent, yOffset)
         end
         EllesmereUI._folderToAddonKey = map
     end
+
+    y = BuildTextPreviewRow(parent, y)
 
     -------------------------------------------------------------------
     --  GLOBAL FONT section (moved from the old Fonts & Colors page)
@@ -1373,116 +1622,6 @@ function _G._EUI_BuildFontsPage(pageName, parent, yOffset)
     }
     local outlineModeOrder = { "none", "outline", "thick" }
 
-    -- Global Font (+ cog: Apply to All Game Text) | Outline Mode
-    local globalFontRow
-    globalFontRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Global Font",
-          values=fontDropValues, order=fontDropOrder,
-          getValue=function()
-              local g = EllesmereUI.GetFontsDB().global or "Expressway"
-              -- Cyrillic locales list Expressway as a normal entry, so an older
-              -- __expressway opt-in collapses onto it (same file) instead of falling
-              -- through to System Default and misreporting the active face.
-              if localeCyrillic and g == EllesmereUI.EXPRESSWAY_FORCED_KEY then return "Expressway" end
-              -- In glyph-restricted locales a stored Latin-only bundled font maps to the System Default entry; a chosen SM font shows as-is.
-              if localeRestricted and not fontDropValues[g] then return EllesmereUI.SYSTEM_FONT_KEY end
-              return g
-          end,
-          setValue=function(v)
-              EllesmereUI.GetFontsDB().global = v
-              local rl = EllesmereUI._widgetRefreshList
-              if rl then for i2 = 1, #rl do rl[i2]() end end
-              FontReload()
-          end },
-        { type="dropdown", text="Outline Mode",
-          tooltip="Controls the text rendering style used across all UI elements",
-          values=outlineModeValues, order=outlineModeOrder,
-          getValue=function()
-              local v = EllesmereUI.GetFontsDB().outlineMode or "none"
-              if v == "shadow" then v = "none" end
-              return v
-          end,
-          setValue=function(v)
-              EllesmereUI.GetFontsDB().outlineMode = v
-              local rl = EllesmereUI._widgetRefreshList
-              if rl then for i2 = 1, #rl do rl[i2]() end end
-              FontReload()
-          end });  y = y - h
-    do
-        EllesmereUI.BuildInlineCog(globalFontRow._leftRegion, {
-            title = "Global Font",
-            rows = {
-                { type="toggle", label="Apply to All Game Text",
-                  tooltip="Applies your Global Font to Blizzard's default game text (menus, tooltips, quest log, character panes, and more). Requires a UI reload.",
-                  get=function() return EllesmereUI.GetFontsDB().applyToAllGameText == true end,
-                  set=function(v)
-                      EllesmereUI.GetFontsDB().applyToAllGameText = v and true or false
-                      FontReload()
-                  end },
-            },
-        })
-    end
-
-    -- Outline Icon Text: per-module control over icon-overlay text (stack
-    -- counts, durations, keybinds). Checked (default) forces a crisp outline;
-    -- unchecked follows Outline Mode above. Left slot = per-module checkbox
-    -- dropdown, right = Disable Slug Outline: per-profile (rides profile
-    -- export/import), drops the SLUG token from every outline (body/icon/aura
-    -- text, Outline Mode itself). Off by default; needs reload.
-    local oitRow
-    oitRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Outline Icon Text",
-          tooltip="Forces a crisp outline on icon text (stack counts, durations, keybinds). Uncheck a module to make its icon text follow the Outline Mode setting above instead.",
-          values={ ["_placeholder"]="..." }, order={ "_placeholder" },
-          getValue=function() return "_placeholder" end,
-          setValue=function() end },
-        { type="toggle", text="Disable Slug Outline",
-          tooltip="Slug outline renders higher quality outlines compared to the base WoW outline mode but may make outline effects appear slightly thicker.",
-          getValue=function() return EllesmereUI.IsSlugDisabled() end,
-          setValue=function(v)
-              EllesmereUI.GetFontsDB().neverShowSlug = v and true or false
-              FontReload()
-          end }
-    );  y = y - h
-    if not EllesmereUI._prebuilding then
-        local oitItems = {
-            { key = "actionBars", label = "Action Bars Icons" },
-            { key = "unitFrames", label = "Unit Frames Icons" },
-            { key = "cdm",        label = "CDM Icons" },
-            { key = "raidFrames", label = "Raid & Party Frames Icons" },
-            { key = "bags",       label = "Bags Icons" },
-        }
-        local rgn = oitRow._leftRegion
-        if rgn._control then rgn._control:Hide() end
-        local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-            rgn, 220, rgn:GetFrameLevel() + 2,
-            oitItems,
-            function(k)
-                local f = EllesmereUI.GetFontsDB()
-                local t = (f and f.outlineIconText) or (EllesmereUIDB and EllesmereUIDB.outlineIconText)
-                return not (t and t[k] == false)
-            end,
-            function(k, v)
-                -- Per-profile (rides profile export); seed from the legacy account-global table on first write so other modules' choices carry over.
-                local f = EllesmereUI.GetFontsDB()
-                if type(f.outlineIconText) ~= "table" then
-                    local t = {}
-                    local seed = EllesmereUIDB and EllesmereUIDB.outlineIconText
-                    if type(seed) == "table" then
-                        for kk, vv in pairs(seed) do t[kk] = vv end
-                    end
-                    f.outlineIconText = t
-                end
-                f.outlineIconText[k] = v and true or false
-                -- Reload prompt from setFn, NOT an onChanged callback: a non-nil onChanged re-anchors the open CB dropdown menu absolutely (for page rebuilds), visibly shifting it.
-                FontReload()
-            end)
-        PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
-        rgn._control = cbDD
-        rgn._lastInline = nil
-        EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
-    end
-
     -- Name Font: text floating above characters/NPCs. Independent of
     -- Global Font, modelled on Combat Text Font: both drive a Blizzard global the engine reads once at login (UNIT_NAME_FONT /
     -- DAMAGE_TEXT_FONT), so both need a LOGOUT (not FontReload's reload) and treat "Blizzard Default" as leave-it-alone. Applied in EllesmereUI_Startup.lua.
@@ -1513,7 +1652,109 @@ function _G._EUI_BuildFontsPage(pageName, parent, yOffset)
         end
     end
 
-    -- Name Font | Game Text Scale. Game Text Scale multiplies Blizzard
+    -- Global Font | Name Font. Global Font's cog holds the settings that
+    -- change how it reaches the game: Apply to All Game Text, Outline Icon
+    -- Text and Disable Slug Outline.
+    local globalFontRow
+    globalFontRow, h = W:DualRow(parent, y,
+        { type="dropdown", text="Global Font",
+          values=fontDropValues, order=fontDropOrder,
+          getValue=function()
+              local g = EllesmereUI.GetFontsDB().global or "Expressway"
+              -- Cyrillic locales list Expressway as a normal entry, so an older
+              -- __expressway opt-in collapses onto it (same file) instead of falling
+              -- through to System Default and misreporting the active face.
+              if localeCyrillic and g == EllesmereUI.EXPRESSWAY_FORCED_KEY then return "Expressway" end
+              -- In glyph-restricted locales a stored Latin-only bundled font maps to the System Default entry; a chosen SM font shows as-is.
+              if localeRestricted and not fontDropValues[g] then return EllesmereUI.SYSTEM_FONT_KEY end
+              return g
+          end,
+          setValue=function(v)
+              EllesmereUI.GetFontsDB().global = v
+              local rl = EllesmereUI._widgetRefreshList
+              if rl then for i2 = 1, #rl do rl[i2]() end end
+              FontReload()
+          end },
+        { type="dropdown", text="Name Font",
+          -- Colored inline rather than via tooltipOpts.color, which would tint the explanation red along with the warning.
+          tooltip="Separate from Global Font. |cffff4d4dRequires a re-log or restart of WoW.|r",
+          values=nameFontValues, order=nameFontOrder,
+          getValue=function()
+              local n = EllesmereUI.GetFontsDB().unitNameFont
+              if not n or not nameFontValues[n] then return NAME_FONT_DEFAULT end
+              return n
+          end,
+          setValue=function(v)
+              local fdb = EllesmereUI.GetFontsDB()
+              -- nil, not the sentinel, so startup code can tell "leave Blizzard alone" without knowing the key.
+              fdb.unitNameFont = (v ~= NAME_FONT_DEFAULT) and v or nil
+              fdb.unitNameFontPath = (v ~= NAME_FONT_DEFAULT)
+                  and nameFontValues[v].font or nil
+              -- No apply call: the engine already cached the global, so the change lands next login (same as Combat Text Font).
+              EllesmereUI:ShowConfirmPopup({
+                  title       = "Logout Required",
+                  message     = "Name font changes require a logout to character select to take effect. This is a WoW engine limitation.",
+                  confirmText = "Okay",
+                  cancelText  = "Later",
+              })
+          end });  y = y - h
+
+    -- Outline Icon Text: per-module control over icon-overlay text (stack
+    -- counts, durations, keybinds). Checked (default) forces a crisp
+    -- outline; unchecked follows Outline Mode. Disable Slug Outline:
+    -- per-profile (rides profile export/import), drops the SLUG token from
+    -- every outline (body/icon/aura text, Outline Mode itself). Off by
+    -- default; both need a reload. Outside the prebuild guard: the search
+    -- pass indexes the cog's rows.
+    EllesmereUI.BuildInlineCog(globalFontRow._leftRegion, {
+        title = "Global Font",
+        rows = {
+            { type="toggle", label="Apply to All Game Text",
+              tooltip="Also changes Blizzard's own game text. Requires a UI reload.",
+              get=function() return EllesmereUI.GetFontsDB().applyToAllGameText == true end,
+              set=function(v)
+                  EllesmereUI.GetFontsDB().applyToAllGameText = v and true or false
+                  FontReload()
+              end },
+            { type="reordercheck", label="Outline Icon Text", ddWidth=190,
+              hint=EllesmereUI.L("Unchecked follows Outline Mode"),
+              items={
+                  { key = "actionBars", label = "Action Bars Icons",         fixed = true },
+                  { key = "unitFrames", label = "Unit Frames Icons",         fixed = true },
+                  { key = "cdm",        label = "CDM Icons",                 fixed = true },
+                  { key = "raidFrames", label = "Raid & Party Frames Icons", fixed = true },
+                  { key = "bags",       label = "Bags Icons",                fixed = true },
+              },
+              get=function(k)
+                  local f = EllesmereUI.GetFontsDB()
+                  local t = (f and f.outlineIconText) or (EllesmereUIDB and EllesmereUIDB.outlineIconText)
+                  return not (t and t[k] == false)
+              end,
+              set=function(k, v)
+                  -- Per-profile (rides profile export); seed from the legacy account-global table on first write so other modules' choices carry over.
+                  local f = EllesmereUI.GetFontsDB()
+                  if type(f.outlineIconText) ~= "table" then
+                      local t = {}
+                      local seed = EllesmereUIDB and EllesmereUIDB.outlineIconText
+                      if type(seed) == "table" then
+                          for kk, vv in pairs(seed) do t[kk] = vv end
+                      end
+                      f.outlineIconText = t
+                  end
+                  f.outlineIconText[k] = v and true or false
+                  FontReload()
+              end },
+            { type="toggle", label="Disable Slug Outline",
+              tooltip="Slug outlines look sharper but can look slightly thicker.",
+              get=function() return EllesmereUI.IsSlugDisabled() end,
+              set=function(v)
+                  EllesmereUI.GetFontsDB().neverShowSlug = v and true or false
+                  FontReload()
+              end },
+        },
+    })
+
+    -- Outline Mode | Game Text Scale. Game Text Scale multiplies Blizzard
     -- font-object sizes in the same login pass as Apply to All Game Text
     -- (EllesmereUI.ApplyGlobalFontToGameText) but works with or without the
     -- face swap. 100 = untouched (stored as nil); the pass runs once from
@@ -1525,31 +1766,21 @@ function _G._EUI_BuildFontsPage(pageName, parent, yOffset)
     do
         local gtsPending
         _, h = W:DualRow(parent, y,
-            { type="dropdown", text="Name Font",
-              -- Colored inline rather than via tooltipOpts.color, which would tint the explanation red along with the warning.
-              tooltip="Sets the font for the names that float above players, NPCs and enemies in the world.\n\nSeparate from Global Font - changing this does not affect the rest of the UI, and Global Font does not affect it.\n\nBlizzard Default leaves the name text completely untouched.\n\n|cffff4d4dRequires a re-log or restart of WoW to take effect.|r",
-              values=nameFontValues, order=nameFontOrder,
+            { type="dropdown", text="Outline Mode",
+              values=outlineModeValues, order=outlineModeOrder,
               getValue=function()
-                  local n = EllesmereUI.GetFontsDB().unitNameFont
-                  if not n or not nameFontValues[n] then return NAME_FONT_DEFAULT end
-                  return n
+                  local v = EllesmereUI.GetFontsDB().outlineMode or "none"
+                  if v == "shadow" then v = "none" end
+                  return v
               end,
               setValue=function(v)
-                  local fdb = EllesmereUI.GetFontsDB()
-                  -- nil, not the sentinel, so startup code can tell "leave Blizzard alone" without knowing the key.
-                  fdb.unitNameFont = (v ~= NAME_FONT_DEFAULT) and v or nil
-                  fdb.unitNameFontPath = (v ~= NAME_FONT_DEFAULT)
-                      and nameFontValues[v].font or nil
-                  -- No apply call: the engine already cached the global, so the change lands next login (same as Combat Text Font).
-                  EllesmereUI:ShowConfirmPopup({
-                      title       = "Logout Required",
-                      message     = "Name font changes require a logout to character select to take effect. This is a WoW engine limitation.",
-                      confirmText = "Okay",
-                      cancelText  = "Later",
-                  })
+                  EllesmereUI.GetFontsDB().outlineMode = v
+                  local rl = EllesmereUI._widgetRefreshList
+                  if rl then for i2 = 1, #rl do rl[i2]() end end
+                  FontReload()
               end },
             { type="slider", text="Game Text Scale", min=75, max=125, step=5,
-              tooltip="Scales the size of Blizzard's default game text (menus, tooltips, quest log, and more). Requires a UI reload.",
+              tooltip="Requires a UI reload.",
               getValue=function() return EllesmereUI.GetFontsDB().gameTextScale or 100 end,
               setValue=function(v)
                   local f = EllesmereUI.GetFontsDB()
@@ -1570,35 +1801,45 @@ function _G._EUI_BuildFontsPage(pageName, parent, yOffset)
 
     _, h = W:Spacer(parent, y, 20);  y = y - h
 
-    -------------------------------------------------------------------
-    --  MODULE FONTS -- one expandable card per module. The header dropdown
-    --  is the per-module font override; expanded content mirrors the
-    --  module's own text settings.
-    -------------------------------------------------------------------
-    -- Orientation note above the section title: everything on this page is a
-    -- write-through mirror, not a separate setting. Sized host + single
-    -- TOPLEFT point per the search framework's geometry contract (raw
-    -- parent-level regions are invisible to the search and float over
-    -- filtered results).
-    local introHost = CreateFrame("Frame", nil, parent)
-    PP.Size(introHost, parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2, 44)
-    -- 10px breathing room above; the host's slack below is trimmed the same
-    -- amount so the section title sits tighter under the text.
-    introHost:SetPoint("TOPLEFT", parent, "TOPLEFT", EllesmereUI.CONTENT_PAD, y - 10)
-    local intro = EllesmereUI.MakeFont(introHost, 14, nil, 1, 1, 1, 0.65)
-    intro:SetPoint("TOPLEFT", introHost, "TOPLEFT", 0, -2)
-    intro:SetPoint("TOPRIGHT", introHost, "TOPRIGHT", 0, -2)
-    intro:SetJustifyH("CENTER")
-    intro:SetWordWrap(true)
-    intro:SetText(EllesmereUI.L("A quick view of every font setting in one place.") .. "\n"
-        .. EllesmereUI.L("These are the same settings found on each module's own pages, not separate ones."))
-    y = y - 48
+    if beforeModuleFonts then y = beforeModuleFonts(parent, y) end
 
-    _, h = W:SectionHeader(parent, "MODULE FONTS", y);  y = y - h
-
-    for _, tile in ipairs(BuildTileList()) do
-        y = BuildFontCard(parent, y, W, tile)
+    -------------------------------------------------------------------
+    --  Per module: ONE closed line holding the module font cards, its
+    --  description the sentence saying which modules have a font or an
+    --  outline of their own. Each card's header dropdown is the per-module
+    --  font override; expanded content mirrors the module's own text
+    --  settings.
+    -------------------------------------------------------------------
+    -- A module's font by the name its card's header dropdown shows (that
+    -- list's keys, which in glyph-restricted locales differ from Global
+    -- Font's), else Global Font's. Built on the first name asked for.
+    local moduleFontValues
+    local function FontName(key)
+        moduleFontValues = moduleFontValues or EllesmereUI.BuildFontDropdownData()
+        local v = moduleFontValues[key] or fontDropValues[key]
+        if type(v) == "table" and v.text then return EllesmereUI.L(v.text) end
+        return tostring(key)
     end
+    local tiles = BuildTileList()
+    local pm = { key = PM_KEY, display = "Per module", desc = PerModuleSummary(tiles, FontName) }
+    pm.buildContent = function(par, yy, WW)
+        local _, hh = WW:SectionHeader(par, "MODULE FONTS", yy);  yy = yy - hh
+        for _, tile in ipairs(tiles) do
+            yy = BuildFontCard(par, yy, WW, tile)
+        end
+        return yy
+    end
+    y = EllesmereUI.BuildModuleCard(parent, y, W, pm, {
+        enabled = true, noSearch = true, descW = 600,
+        expanded = EllesmereUI._prebuilding and ALL_OPEN or _pmOpen,
+        glyph = EllesmereUI._Looks.PerModuleGlyph,
+    })
+    if not EllesmereUI._prebuilding and pm._descFS then
+        local fs = pm._descFS
+        EllesmereUI.RegisterWidgetRefresh(function() fs:SetText(PerModuleSummary(tiles, FontName)) end)
+    end
+
+    y = EllesmereUI.BuildNoteRow(parent, y, EllesmereUI.L("Fonts are not part of a theme: switching themes leaves them as they are."))
 
     -- Framework contract: return the positive total content height
     -- (contentFrame:SetHeight consumes it), never the final negative y.

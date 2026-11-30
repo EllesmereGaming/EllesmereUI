@@ -370,6 +370,10 @@ EllesmereUI._ModuleNS[ADDON_NAME].MinimapFvSquare = EBS._MinimapFvSquare
 EllesmereUI._ModuleNS[ADDON_NAME].MinimapShape = function()
     return EBS._MapShape(EBS.db and EBS.db.profile and EBS.db.profile.minimap)
 end
+-- Click to Edit Anything: the Instance Difficulty text (nil until built).
+EllesmereUI._ModuleNS[ADDON_NAME].MinimapDiffText = function()
+    return EBS._diffTextFS
+end
 -- Profiles (ProfileChangesStyle's `extra`, handed the incoming minimap
 -- table): true when that profile would render another square (or none) than
 -- the one latched this session (the latch above, read off `m`), so the

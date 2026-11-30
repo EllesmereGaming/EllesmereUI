@@ -275,7 +275,7 @@ initFrame:SetScript("OnEvent", function(self)
                 if _G._ECL_UpdateVisibility then _G._ECL_UpdateVisibility() end
               end },
             { type="toggle", text="Only Show When Hidden",
-              tooltip="Only shows the cursor circle while the mouse is hidden -- that is, while you hold the left and/or right mouse button to pan the camera or move your character.",
+              tooltip="Shows only while you hold a mouse button to turn the camera.",
               getValue=function() local p = DB(); return p and p.onlyWhenHidden or false end,
               setValue=function(v)
                 local p = DB(); if not p then return end
@@ -287,7 +287,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- Combat Only ---- Center Reticle
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Combat Only",
-              tooltip="Only shows the cursor circle while you are in combat.",
               getValue=function() local p = DB(); return p and p.combatOnly or false end,
               setValue=function(v)
                 local p = DB(); if not p then return end
@@ -296,7 +295,6 @@ initFrame:SetScript("OnEvent", function(self)
                 if _G._ECL_UpdateVisibility then _G._ECL_UpdateVisibility() end
               end },
             { type="toggle", text="Center Reticle",
-              tooltip="Adds a small filled dot at the center of the cursor circle. Uses the same color and opacity as the circle.",
               getValue=function() local p = DB(); return p and p.reticle or false end,
               setValue=function(v)
                 local p = DB(); if not p then return end
@@ -460,7 +458,6 @@ initFrame:SetScript("OnEvent", function(self)
                 if _G._ECL_UpdateVisibility then _G._ECL_UpdateVisibility() end
               end },
             { type="toggle", text="Combat Only",
-              tooltip="Only shows the GCD circle while you are in combat.",
               getValue=function() return GCD_DB().combatOnly or false end,
               setValue=function(v)
                 GCD_DB().combatOnly = v
@@ -641,7 +638,6 @@ initFrame:SetScript("OnEvent", function(self)
                 if _G._ECL_UpdateVisibility then _G._ECL_UpdateVisibility() end
               end },
             { type="toggle", text="Combat Only",
-              tooltip="Only shows the cast bar circle while you are in combat.",
               getValue=function() return Cast_DB().combatOnly or false end,
               setValue=function(v)
                 Cast_DB().combatOnly = v

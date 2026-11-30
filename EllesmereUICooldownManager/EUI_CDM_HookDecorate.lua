@@ -190,17 +190,23 @@ local function DecorateFrame(frame, barData)
         -- styles, above frame.Cooldown), level-1 behind it. Set BEFORE styling so the
         -- textured backdrop inherits it.
         fd.borderFrame:SetFrameLevel(barData.borderBehind and math.max(0, baseLvl - 1) or (baseLvl + (EllesmereUI._pixelArtBorders[textureKey] and 14 or 13)))
+        -- The bar's border Gradient (ns.CdmBorderGradient) stays through the restyle,
+        -- and a frame this bar took over from another drops that bar's.
+        local brdGrad = ns.CdmBorderGradient(barData)
         EllesmereUI.ApplyBorderStyle(fd.borderFrame,
             brdSize,
             brdR, brdG, brdB, barData.borderA or 1,
             textureKey, barData.borderTextureOffset, barData.borderTextureOffsetY,
             barData.borderTextureShiftX, barData.borderTextureShiftY,
             "cdm", barData.borderThickness or "thin", true,
-            EllesmereUI.BorderPx(barData.borderSizePx, brdSize, textureKey))
+            EllesmereUI.BorderPx(barData.borderSizePx, brdSize, textureKey), brdGrad and true or nil)
         -- ApplyBorderStyle always paints the bar's BASE color, so re-assert the
         -- active-state tint if engaged (fd._activeBorderOn, set by
         -- ApplyActiveOverlays off Blizzard's SetSwipeColor) or a reanchor mid-proc flashes it back to base.
-        if fd._activeBorderOn and EllesmereUI.SetBorderStyleColor then
+        -- Otherwise the base look takes the bar's Gradient when it has one.
+        if brdGrad and not fd._activeBorderOn then
+            ns.CdmPaintBorderGradient(fd.borderFrame, barData, brdR, brdG, brdB, barData.borderA or 1)
+        elseif fd._activeBorderOn and EllesmereUI.SetBorderStyleColor then
             local fcA = _ecmeFC[frame]
             local sidA, bkA = fcA and fcA.spellID, fcA and fcA.barKey
             local ss = sidA and ResolveSpellSettings(frame, sidA, ns.GetBarSpellData(bkA))

@@ -14,10 +14,36 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  shared with Cursor/BattleRes/Bloodlust: each NewDB merges its own defaults
 --  into the SAME profile table, repointed by the profile system on swap.
 -------------------------------------------------------------------------------
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI.RAID_PREP_IDS and EllesmereUI.SetFontFamily and EllesmereUI.CharData and EllesmereUI.IsZeroValue and EllesmereUI.PlainString and EllesmereUI.IsSecret) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Shifter's loot windows use the parent's frame placer; Raid Buff Check reads the parent's buff lists; the group death alert, /keys and Raid Buff Check names take the parent's font families; its per-character data is in the parent's roster: CharData; Self Combat Text's power gains read the parent's secret helpers: IsZeroValue, PlainString, IsSecret)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI.RAID_PREP_IDS and EllesmereUI.SetFontFamily and EllesmereUI.CharData and EllesmereUI.IsZeroValue and EllesmereUI.PlainString and EllesmereUI.IsSecret and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.CropHeight and EllesmereUI.CropTexCoords and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedStyleOK and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.CloseWindow) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the Raid Tools tip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the Upgrade Calculator's close fades it out through CloseWindow, and its toggle and opens ask Motion whether it is fading out):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Shifter's loot windows use the parent's frame placer; Raid Buff Check reads the parent's buff lists; the group death alert, /keys and Raid Buff Check names take the parent's font families; its per-character data is in the parent's roster: CharData; Self Combat Text's power gains read the parent's secret helpers: IsZeroValue, PlainString, IsSecret; the loot roll timer bar's fill and the Battle Res and Bloodlust shape outlines paint their Gradients through the parent's Gradient painter, their edge borders through its GetBorderGradientPainter, their End modes through its GradientEndColor; the Battle Res and Bloodlust icons take their Adjust Crop from its CropHeight and CropTexCoords and their Corner Radius from its RoundAuraCorners and TrackRoundedBorderColor; the loot roll bars round through its RoundCorners and RoundedStyleOK)
 local ns = select(2, ...)
 EllesmereUI._ModuleNS["EllesmereUIQoL"] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
+-- Relaxed Animations: the Loot Roll rows (EllesmereUIQoL_LootRolls.lua) read the
+-- engine from ns._motion (nil while off).
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) ns._motion = v end
+
+-- Ends the event toast in the top banner slot (TopBannerMgr's current banner),
+-- as its own right-click dismiss would, when it is one that hides by itself;
+-- eventType limits it to that Enum.EventToastEventType (nil = any). True when
+-- it ended one. Shared by Hide Top Screen Banners and the Level Up Toast
+-- (EllesmereUIQoL_LevelUp.lua); called only from their post-hooks.
+function ns.EndEventToast(eventType)
+    local current = TopBannerMgr and TopBannerMgr.currentBanner
+    local f = current and current.frame
+    if not f or f:GetParent() ~= EventToastManagerFrame or not f.hideAutomatically
+        or f:ShouldSuppressAnimOut() then
+        return false
+    end
+    if eventType ~= nil then
+        local info = f.toastInfo
+        if not (info and info.eventType == eventType) then return false end
+    end
+    f.showAnim:Stop()
+    f.hideAnim:Stop()
+    EventToastManagerFrame:Reset()
+    f:OnAnimatedOut()
+    return true
+end
 
 -- Unlock-mode loadPos/clearPos for a QoL element whose slice (P()) stores pos as a
 -- center offset (Battle Res, Bloodlust).
@@ -1887,12 +1913,8 @@ qolFrame:SetScript("OnEvent", function(self)
                 -- boss kill starts it fresh.
                 BossBanner_Stop(f)
                 TopBannerManager_BannerFinished()
-            elseif f:GetParent() == EventToastManagerFrame and f.hideAutomatically
-                    and not f:ShouldSuppressAnimOut() then
-                f.showAnim:Stop()
-                f.hideAnim:Stop()
-                EventToastManagerFrame:Reset()
-                f:OnAnimatedOut()
+            else
+                ns.EndEventToast()
             end
         end
 
@@ -4246,24 +4268,44 @@ do
     end
 
     local HideButtonsUnder
-    local function ScanChildren(...)
+    local function ScanChildren(depth, ...)
         for i = 1, select("#", ...) do
-            HideButtonsUnder((select(i, ...)))
+            HideButtonsUnder((select(i, ...)), depth)
         end
     end
     -- Some Blizzard frame trees refuse GetChildren from insecure code with a usage
     -- error (house editor list rows do). This walk runs inside a ShowUIPanel hooksecurefunc, so an uncaught
     -- error would abort the panel's caller. pcall per node: a refusing frame
     -- skips only its subtree, siblings still get scanned; ScanFrame is hoisted so pcall allocates nothing per node.
-    local function ScanFrame(root)
-        ScanChildren(root:GetChildren())
+    local function ScanFrame(root, depth)
+        ScanChildren(depth + 1, root:GetChildren())
     end
-    function HideButtonsUnder(root)
+    -- scanCap: the deepest level a walk enters below its window (nil: the whole tree).
+    local scanCap
+    function HideButtonsUnder(root, depth)
         if not root then return end
         local fp = GetFingerprint()
         if not fp then return end
+        depth = depth or 0
         if root.ShowTooltip == fp then HideButton(root) end
-        if root.GetChildren then pcall(ScanFrame, root) end
+        if root.GetChildren and not (scanCap and depth >= scanCap) then pcall(ScanFrame, root, depth) end
+    end
+
+    -- A window's whole tree is walked on its first open only (the talent tree and
+    -- the friends list hold thousands of frames, and the walk ran on every open).
+    -- Blizzard declares each "i" button in its window's XML, built with the window,
+    -- one or two levels below it; a later open walks those two levels alone.
+    local SHALLOW = 2
+    local scannedRoots = setmetatable({}, { __mode = "k" })
+    local function ScanPanel(frame)
+        if scannedRoots[frame] then
+            scanCap = SHALLOW
+            HideButtonsUnder(frame)
+            scanCap = nil
+        else
+            scannedRoots[frame] = true
+            HideButtonsUnder(frame)
+        end
     end
 
     local function RestoreButtons()
@@ -4272,6 +4314,8 @@ do
             btn:EnableMouse(true)
             hiddenByUs[btn] = nil
         end
+        -- Turned on again, every window is walked whole at its next open.
+        wipe(scannedRoots)
     end
 
     -- Core hooks (HelpTip + ShowUIPanel) install once, only via ApplyHideTutorials; each body also gates on Enabled().
@@ -4287,7 +4331,7 @@ do
         if ShowUIPanel then
             hooksecurefunc("ShowUIPanel", function(frame)
                 if Enabled() and frame then
-                    HideButtonsUnder(frame)
+                    ScanPanel(frame)
                     HideOpenTips()
                 end
             end)

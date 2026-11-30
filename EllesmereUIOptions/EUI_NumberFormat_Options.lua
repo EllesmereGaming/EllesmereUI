@@ -1,12 +1,12 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
---  EUI_NumberFormat_Options.lua -- Global Settings > Numbers. How large
---  numbers are shortened (EllesmereUI_NumberFormat.lua): Precision and
---  threshold per value type, picked in the page header, plus the global Unit
+--  EUI_NumberFormat_Options.lua -- the NUMBERS section of Appearance > Text.
+--  How large numbers are shortened (EllesmereUI_NumberFormat.lua): Precision
+--  and threshold per value type, picked in the section, plus the global Unit
 --  Style and Letter Case. Every value lives in the active profile's
---  numberFormat table; this page only writes it and calls RefreshNumberFormat.
---  The Global Settings module dispatches the builder, the header and the
---  search variants (one per value type) from here.
+--  numberFormat table; this section only writes it and calls
+--  RefreshNumberFormat. The Text tab builds it between the fonts and the
+--  module font cards (EUI_Appearance_Options.lua).
 --  eui-style: allow comment-budget (file header below the client gate)
 -------------------------------------------------------------------------------
 
@@ -16,35 +16,42 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
 local PREVIEW_VALUES = { 8765, 45320, 1234567, 2345678901 }
-local TYPES = EllesmereUI.NUMBER_FORMAT_TYPES
+-- The section's order: the engine's, with Power right after Health (owner
+-- 2026-11-30). The engine's own list keeps its order.
+local TYPES = {}
+for _, t in ipairs(EllesmereUI.NUMBER_FORMAT_TYPES) do
+    if t ~= "power" then
+        TYPES[#TYPES + 1] = t
+        if t == "health" then TYPES[#TYPES + 1] = "power" end
+    end
+end
 
 local TYPE_LABELS = {
     health = "Health", maxHealth = "Max Health", absorb = "Absorb",
-    bossHealth = "Boss Health", meter = "Damage Meter",
+    bossHealth = "Boss Health", power = "Power", meter = "Damage Meter",
 }
 -- One label per type, so each search hit restores its own type.
 local PRECISION_LABELS = {
     health = "Health Precision", maxHealth = "Max Health Precision",
     absorb = "Absorb Precision", bossHealth = "Boss Health Precision",
-    meter = "Damage Meter Precision",
+    power = "Power Precision", meter = "Damage Meter Precision",
 }
 local PRECISION_TIPS = {
-    health = "Current health values on Unit Frames, Raid Frames, Nameplates and the Resource Bars health bar. Standard keeps the default format. Smart shows three digits (1.23M, 12.3M, 123M).",
-    maxHealth = "Maximum health values on Unit Frames, Raid Frames, Nameplates and the Resource Bars health bar. Standard keeps the default format. Smart shows three digits (1.23M, 12.3M, 123M).",
-    absorb = "Absorb and heal absorb values on Unit Frames, Raid Frames and Nameplates. Standard keeps the default format. Smart shows three digits (1.23M, 12.3M, 123M).",
-    bossHealth = "Current and maximum health on the Unit Frames boss frames. Standard keeps the default format. Smart shows three digits (1.23M, 12.3M, 123M).",
+    health = "Current health values on Unit Frames, Raid Frames, Nameplates and the Resource Bars health bar. Smart shows three digits (1.23M, 12.3M, 123M).",
+    maxHealth = "Maximum health values on Unit Frames, Raid Frames, Nameplates and the Resource Bars health bar. Smart shows three digits (1.23M, 12.3M, 123M).",
+    absorb = "Absorb and heal absorb values on Unit Frames, Raid Frames and Nameplates. Smart shows three digits (1.23M, 12.3M, 123M).",
+    bossHealth = "Current and maximum health on the Unit Frames boss frames. Smart shows three digits (1.23M, 12.3M, 123M).",
+    power = "Current and maximum power values on Unit Frames, Raid Frames and the Resource Bars power bar. Smart shows three digits (1.23M, 12.3M, 123M).",
     -- WoW Forever has no Mythic+ run summary; its threat meter takes this type.
     meter = EllesmereUI.IS_FOREVER
-        and "Damage Meters and the threat meter. Standard keeps the Damage Meters' own format. Smart shows three digits (1.23M, 12.3M, 123M)."
-        or "Damage Meters and the Mythic+ run summary. Standard keeps the Damage Meters' own format. Smart shows three digits (1.23M, 12.3M, 123M).",
+        and "Damage Meters and the threat meter. Smart shows three digits (1.23M, 12.3M, 123M)."
+        or "Damage Meters and the Mythic+ run summary. Smart shows three digits (1.23M, 12.3M, 123M).",
 }
 
--- The type the page shows; also set by a search jump (getPrebuildVariants).
+-- The type the section shows; also set by a search jump (each type's
+-- Precision entry carries its type as selector key).
 local selectedType = TYPES[1]
 EllesmereUI._setNumberFormatType = function(valueType) selectedType = valueType end
-function _G._EUI_NumberFormatVariants()
-    return { setter = EllesmereUI._setNumberFormatType, keys = TYPES, currentKey = selectedType }
-end
 
 -------------------------------------------------------------------------------
 --  Settings access (the active profile's numberFormat; nil before it exists)
@@ -67,12 +74,10 @@ local function AllStandard()
     return true
 end
 
--- Repaints the header's preview and markers; set by the header builder.
-local headerRefresh
-
+-- The preview, the picker and the Precision row repaint through the page's
+-- widget refresh.
 local function Apply()
     EllesmereUI.RefreshNumberFormat()
-    if headerRefresh then headerRefresh() end
     EllesmereUI:RefreshPage()
 end
 
@@ -121,7 +126,11 @@ local function DMForceEnglishOn()
 end
 
 -- valueType -> active, label, module, page, section, highlight of its note
+-- (power text has no module override: never shown for it)
 local function OverrideNote(valueType)
+    if valueType == "power" then
+        return false, "", "EllesmereUIUnitFrames", "Main Frames", "DISPLAY", nil
+    end
     if valueType == "meter" then
         return DMForceEnglishOn(), "Damage Meters' Force English Units overrides the Unit Style on Damage Meters",
             "EllesmereUIDamageMeters", "Damage Meters", "BAR TEXT", "Force English Units (K/M/B)"
@@ -131,174 +140,126 @@ local function OverrideNote(valueType)
 end
 
 -------------------------------------------------------------------------------
---  Header: value type tabs, a live preview, and the type's Precision and
---  threshold
+--  The section: the value type picker over a live preview, the picked type's
+--  Precision and threshold, then the Unit Style and Letter Case every type
+--  shares. Every row reads the picked type live, so a pick only refreshes;
+--  the Precision row's label and tooltip follow it from the page's refresh.
 -------------------------------------------------------------------------------
-local INFO_ICON = [[Interface\AddOns\EllesmereUI\media\icons\eui-info.png]]
+local PICK_H = 31          -- the type picker's height
+local PREVIEW_COL_W = 130  -- one preview column per value
 
--- A header label and dropdown with the row tooltip on the label; withInfo puts
--- an (i) after the label that shares the label's tooltip.
-local function HeaderDropdown(hdr, text, tip, w, values, order, getValue, setValue, withInfo)
+local function PrecisionTip(valueType)
     local L = EllesmereUI.L
-    local lbl = EllesmereUI.MakeFont(hdr, 14, nil, 1, 1, 1, 1)
-    lbl:SetText(L(text))
-    local dd = EllesmereUI.BuildDropdownControl(hdr, w, hdr:GetFrameLevel() + 5, values, order, getValue, setValue)
-    local info
-    if withInfo then
-        info = hdr:CreateTexture(nil, "OVERLAY")
-        info:SetTexture(INFO_ICON)
-        info:SetVertexColor(1, 1, 1, 0.45)
-        EllesmereUI.PanelPP.Size(info, 12, 12)
-        info:SetPoint("LEFT", lbl, "RIGHT", 5, 0)
-    end
-    local hit = CreateFrame("Frame", nil, hdr)
-    hit:SetPoint("TOPLEFT", lbl, "TOPLEFT", 0, 0)
-    hit:SetPoint("BOTTOMRIGHT", info or lbl, "BOTTOMRIGHT", 0, 0)
-    hit:SetMouseClickEnabled(false)
-    hit:SetMouseMotionEnabled(true)
-    hit:SetScript("OnEnter", function()
-        if info then info:SetVertexColor(1, 1, 1, 0.9) end
-        EllesmereUI.ShowWidgetTooltip(lbl, tip())
-    end)
-    hit:SetScript("OnLeave", function()
-        if info then info:SetVertexColor(1, 1, 1, 0.45) end
-        EllesmereUI.HideWidgetTooltip()
-    end)
-    return lbl, dd, info
+    return L(PRECISION_TIPS[valueType]) .. "\n\n" .. EllesmereUI.L("Numbers are cut, not rounded.")
 end
 
--- Everything here reads the shown type live, so a type pick only refreshes.
-local function HeaderBuilder(hdr)
+-- Builds the section at y on the Text page and returns the y below it.
+function _G._EUI_BuildNumberFormatSection(parent, yOffset)
+    local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local L = EllesmereUI.L
-    local accent = EllesmereUI.ELLESMERE_GREEN
-    local y = -16
-
-    local labels = {}
-    for i = 1, #TYPES do labels[TYPES[i]] = TYPE_LABELS[TYPES[i]] end
-    local seg, segH, segRefresh = EllesmereUI.BuildSegmentedControl({
-        parent     = hdr,
-        keys       = TYPES,
-        labels     = labels,
-        autoWidth  = true,
-        square     = true,
-        getChecked = function(key) return key == selectedType end,
-        onToggle   = function(key)
-            if key == selectedType then return end
-            selectedType = key
-            headerRefresh()
-            EllesmereUI:RefreshPage()
-        end,
-    })
-    seg:SetFrameLevel(hdr:GetFrameLevel() + 5)
-    PP.Point(seg, "TOP", hdr, "TOP", 0, y)
-    y = y - segH - 20
-
-    -- Preview: one column per value, the raw number small above its result.
-    local COL_W = 130
-    local results = {}
-    for i = 1, #PREVIEW_VALUES do
-        local v = PREVIEW_VALUES[i]
-        local x = (i - (#PREVIEW_VALUES + 1) / 2) * COL_W
-        local raw = EllesmereUI.MakeFont(hdr, 11, nil, 1, 1, 1, 0.4)
-        raw:SetText(BreakUpLargeNumbers(v))
-        PP.Point(raw, "TOP", hdr, "TOP", x, y)
-        local res = EllesmereUI.MakeFont(hdr, 20, nil, accent.r, accent.g, accent.b, 1)
-        PP.Point(res, "TOP", hdr, "TOP", x, y - 16)
-        results[i] = res
-    end
-    y = y - 16 - 24 - 18
-
-    -- Precision (its (i) names the modules and the cut) and threshold of the
-    -- shown type, either side of the middle.
-    local pLbl, pDD, pInfo = HeaderDropdown(hdr, PRECISION_LABELS[selectedType],
-        function() return L(PRECISION_TIPS[selectedType]) .. "\n\n" .. EllesmereUI.L("Numbers are cut, not rounded.") end,
-        170, PRECISION_VALUES, PRECISION_ORDER,
-        function() return Precision(selectedType) end,
-        function(v) SetTypeField(selectedType, "precision", v) end, true)
-    PP.Point(pDD, "TOPRIGHT", hdr, "TOP", -20, y)
-    -- The label centers on the dropdown; the (i) sits 3px lower to meet the
-    -- label's optical middle.
-    pLbl:SetPoint("RIGHT", pDD, "LEFT", -(12 + 12 + 5), 0)
-    pInfo:ClearAllPoints()
-    pInfo:SetPoint("LEFT", pLbl, "RIGHT", 5, -3)
-    local tLbl, tDD = HeaderDropdown(hdr, "Start Abbreviating At", function() return L(THRESHOLD_TIP) end,
-        110, THRESHOLD_VALUES, THRESHOLD_ORDER,
-        function() return Threshold(selectedType) end,
-        function(v) SetTypeField(selectedType, "threshold", v) end)
-    tLbl:SetPoint("TOPLEFT", hdr, "TOP", 20, y - 8)
-    tDD:SetPoint("LEFT", tLbl, "RIGHT", 12, 0)
-    -- Locked while the type is on Standard: greyed, with the row lock tooltip.
-    local tLock = CreateFrame("Frame", nil, hdr)
-    tLock:SetPoint("TOPLEFT", tLbl, "TOPLEFT", 0, 0)
-    tLock:SetPoint("BOTTOMRIGHT", tDD, "BOTTOMRIGHT", 0, 0)
-    tLock:SetFrameLevel(tDD:GetFrameLevel() + 10)
-    tLock:EnableMouse(true)
-    tLock:SetScript("OnEnter", function()
-        EllesmereUI.ShowWidgetTooltip(tDD, EllesmereUI.DisabledTooltip(THRESHOLD_LOCK))
-    end)
-    tLock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-    y = y - 30 - 16
-
-    headerRefresh = function()
-        local vt = selectedType
-        pLbl:SetText(L(PRECISION_LABELS[vt]))
-        for i = 1, #PREVIEW_VALUES do results[i]:SetText(EllesmereUI.AbbreviateValue(PREVIEW_VALUES[i], vt)) end
-        local locked = Precision(vt) == "standard"
-        tLbl:SetAlpha(locked and 0.3 or 1)
-        tDD:SetAlpha(locked and 0.3 or 1)
-        tDD:EnableMouse(not locked)
-        tLock:SetShown(locked)
-        pDD._refreshLabel()
-        tDD._refreshLabel()
-        if segRefresh then segRefresh() end
-    end
-    headerRefresh()
-
-    return math.abs(y)
-end
-
-function _G._EUI_NumberFormatHeaderBuilder()
-    return HeaderBuilder
-end
-
-function _G._EUI_NumberFormatRefreshHeader()
-    if headerRefresh then headerRefresh() end
-end
-
--------------------------------------------------------------------------------
---  Page builder (dispatched from the Global Settings module registration)
--------------------------------------------------------------------------------
-function _G._EUI_BuildNumberFormatPage(pageName, parent, yOffset)
-    local W = EllesmereUI.Widgets
     local y = yOffset
     local _, h
     local vt = selectedType
 
-    EllesmereUI:SetContentHeader(HeaderBuilder)
-    -- The type's Precision and threshold sit in the header, which the search
-    -- never indexes: register them here, per type, with the type as selector
-    -- key. Their section is not on the page, so a jump selects the type and
-    -- stops there. The body rows are global and stay untagged, so a jump to
-    -- them keeps the shown type.
-    local setter = EllesmereUI._setNumberFormatType
-    local L = EllesmereUI.L
-    local module, page = EllesmereUI._buildingModule, EllesmereUI._buildingPage
-    for _, e in ipairs({ { PRECISION_LABELS[vt], PRECISION_TIPS[vt] }, { "Start Abbreviating At", THRESHOLD_TIP } }) do
-        local loc = L(e[1])
-        EllesmereUI._RegisterSearchEntry(e[1], loc ~= e[1] and loc or nil, e[2], module, page, "PRECISION", setter, vt)
-    end
-
     parent._showRowDivider = true
 
-    ---------------------------------------------------------------------------
-    --  UNITS (GLOBAL): every type
-    ---------------------------------------------------------------------------
-    _, h = W:SectionHeader(parent, "UNITS (GLOBAL)", y);  y = y - h
+    _, h = W:SectionHeader(parent, "NUMBERS", y);  y = y - h
+
+    -- Search: the Precision row shows one type at a time, so every type's label
+    -- is registered here, before the row, with its type as selector key: a jump
+    -- selects the type first. The other rows are global and stay untagged, so a
+    -- jump to them keeps the shown type.
+    local module, page = EllesmereUI._buildingModule, EllesmereUI._buildingPage
+    for i = 1, #TYPES do
+        local t = TYPES[i]
+        local label = PRECISION_LABELS[t]
+        local loc = L(label)
+        EllesmereUI._RegisterSearchEntry(label, loc ~= label and loc or nil, PRECISION_TIPS[t],
+            module, page, "NUMBERS", EllesmereUI._setNumberFormatType, t)
+    end
+
+    -- The type picker and the preview: one block of our own frames (the search
+    -- prebuild only advances y). The preview shows each value small above its
+    -- result under the picked type.
+    local BLOCK_H = 12 + PICK_H + 18 + 40 + 12
+    if not EllesmereUI._prebuilding then
+        local block = CreateFrame("Frame", nil, parent)
+        PP.Size(block, parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2, BLOCK_H)
+        PP.Point(block, "TOPLEFT", parent, "TOPLEFT", EllesmereUI.CONTENT_PAD, y)
+        block._skipRowDivider = true
+
+        local labels = {}
+        for i = 1, #TYPES do labels[TYPES[i]] = TYPE_LABELS[TYPES[i]] end
+        local seg, _, segRefresh = EllesmereUI.BuildSegmentedControl({
+            parent     = block,
+            keys       = TYPES,
+            labels     = labels,
+            autoWidth  = true,
+            square     = true,
+            getChecked = function(key) return key == selectedType end,
+            onToggle   = function(key)
+                if key == selectedType then return end
+                selectedType = key
+                EllesmereUI:RefreshPage()
+            end,
+        })
+        seg:SetFrameLevel(block:GetFrameLevel() + 5)
+        PP.Point(seg, "TOP", block, "TOP", 0, -12)
+
+        local accent = EllesmereUI.ELLESMERE_GREEN
+        local top = -(12 + PICK_H + 18)
+        local results = {}
+        for i = 1, #PREVIEW_VALUES do
+            local v = PREVIEW_VALUES[i]
+            local x = (i - (#PREVIEW_VALUES + 1) / 2) * PREVIEW_COL_W
+            local raw = EllesmereUI.MakeFont(block, 11, nil, 1, 1, 1, 0.4)
+            raw:SetText(BreakUpLargeNumbers(v))
+            PP.Point(raw, "TOP", block, "TOP", x, top)
+            local res = EllesmereUI.MakeFont(block, 20, nil, accent.r, accent.g, accent.b, 1)
+            PP.Point(res, "TOP", block, "TOP", x, top - 16)
+            results[i] = res
+        end
+        local function Repaint()
+            for i = 1, #PREVIEW_VALUES do
+                results[i]:SetText(EllesmereUI.AbbreviateValue(PREVIEW_VALUES[i], selectedType))
+            end
+            if segRefresh then segRefresh() end
+        end
+        Repaint()
+        EllesmereUI.RegisterWidgetRefresh(Repaint)
+    end
+    y = y - BLOCK_H
+
+    -- The picked type's Precision (its label names the type) and threshold.
+    local precCfg = { type = "dropdown", text = PRECISION_LABELS[vt], tooltip = PrecisionTip(vt),
+        values = PRECISION_VALUES, order = PRECISION_ORDER,
+        getValue = function() return Precision(selectedType) end,
+        setValue = function(v) SetTypeField(selectedType, "precision", v) end }
+    local precRow
+    precRow, h = W:DualRow(parent, y, precCfg,
+        { type = "dropdown", text = "Start Abbreviating At", tooltip = THRESHOLD_TIP,
+          values = THRESHOLD_VALUES, order = THRESHOLD_ORDER,
+          getValue = function() return Threshold(selectedType) end,
+          setValue = function(v) SetTypeField(selectedType, "threshold", v) end,
+          disabled = function() return Precision(selectedType) == "standard" end,
+          disabledTooltip = THRESHOLD_LOCK,
+          rawTooltip = true });  y = y - h
+    if not EllesmereUI._prebuilding and precRow then
+        local rgn = precRow._leftRegion
+        EllesmereUI.RegisterWidgetRefresh(function()
+            if not rgn then return end
+            local t = selectedType
+            -- Read at hover (the label's tip and the dropdown's own).
+            precCfg.tooltip = PrecisionTip(t)
+            if rgn._label then rgn._label:SetText(L(PRECISION_LABELS[t])) end
+            if rgn._control then rgn._control._ttText = precCfg.tooltip end
+        end)
+    end
 
     _, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Letter Case",
-          tooltip = "Upper or lower case unit letters, for every value type with a Precision other than Standard.",
+          tooltip = "Applies when Precision is not Standard.",
           values = { upper = "K M B", lower = "k m b" },
           order = { "upper", "lower" },
           getValue = function()
@@ -313,7 +274,7 @@ function _G._EUI_BuildNumberFormatPage(pageName, parent, yOffset)
           end,
           rawTooltip = true },
         { type = "dropdown", text = "Unit Style",
-          tooltip = "Client Language uses your language's own units (ten-thousand groups in Chinese and Korean). Western always uses K, M and B. Applies to every value type.",
+          tooltip = "Client Language uses your language's own units, like Chinese ten-thousands.",
           values = { auto = "Client Language", western = "Western (K, M, B)" },
           order = { "auto", "western" },
           getValue = function()
@@ -341,6 +302,7 @@ function _G._EUI_BuildNumberFormatPage(pageName, parent, yOffset)
         noteRow:SetShown(shown)
     end)
 
-    -- Framework contract: return the positive total content height.
-    return math.abs(y)
+    _, h = W:Spacer(parent, y, 20);  y = y - h
+
+    return y
 end

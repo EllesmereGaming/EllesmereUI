@@ -666,14 +666,30 @@ initFrame:SetScript("OnEvent", function(self)
                     -- repeating it.
                     or (slot.kind == "dynamicrez"
                         and "resurrection, chosen for this character")
+                    or (slot.kind == "macrotext" and "custom macro")
                     or slot.kind
             end
             text = EllesmereUI.L(name or slot.kind)
                 .. "\n|cff999999" .. EllesmereUI.L(caption) .. "|r"
-                .. EllesmereUI.L("\n|cff66ccffDrag to reorder."
+            -- Custom macros and nested menus: Shift + right-click edits.
+            if slot.kind == "palette" then
+                text = text .. EllesmereUI.L("\n|cff66ccffDrag to reorder."
+                    .. "\nRight-click to change action."
+                    .. "\nShift-right-click to change icon or label."
+                    .. "\nMiddle-click to remove."
+                    .. "\nDrop an action here to replace it.|r")
+            elseif slot.kind == "macrotext" then
+                text = text .. EllesmereUI.L("\n|cff66ccffDrag to reorder."
+                    .. "\nRight-click to change action."
+                    .. "\nShift-right-click to edit icon, label or text."
+                    .. "\nMiddle-click to remove."
+                    .. "\nDrop an action here to replace it.|r")
+            else
+                text = text .. EllesmereUI.L("\n|cff66ccffDrag to reorder."
                     .. "\nRight-click to change action."
                     .. "\nMiddle-click to remove."
                     .. "\nDrop an action here to replace it.|r")
+            end
         else
             text = EllesmereUI.L("Add an action"
                 .. "\n|cff66ccffLeft-click to pick an action from a list."
@@ -1537,6 +1553,7 @@ initFrame:SetScript("OnEvent", function(self)
             r.icon:SetSize(PICK_ROW_H - 6, PICK_ROW_H - 6)
             r.icon:SetPoint("LEFT", r, "LEFT", 6, 0)
             r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            EllesmereUI.SkipListClip(r.icon)
             r.label = EllesmereUI.MakeFont(r, 11, nil, tR, tG, tB, tA)
             r.label:SetJustifyH("LEFT")
             r.label:SetWordWrap(false)
@@ -1558,7 +1575,7 @@ initFrame:SetScript("OnEvent", function(self)
         local custom = CreateFrame("Frame", nil, menu)
         custom:SetPoint("TOPLEFT", menu.back, "BOTTOMLEFT", 7, -6)
         custom:SetPoint("TOPRIGHT", menu.back, "BOTTOMRIGHT", -7, -6)
-        custom:SetHeight(150)
+        custom:SetHeight(158)
         custom:SetFrameLevel(menu:GetFrameLevel() + 2)
         custom:Hide()
         menu.custom = custom
@@ -1585,8 +1602,62 @@ initFrame:SetScript("OnEvent", function(self)
             return box
         end
 
+        -- Icon: stored as slot.icon; none keeps the question mark.
+        local ICON_SZ = 38
+        local iconBtn = CreateFrame("Button", nil, custom)
+        iconBtn:SetSize(ICON_SZ, ICON_SZ)
+        iconBtn:SetPoint("TOPLEFT", custom, "TOPLEFT", 1, -1)
+        iconBtn:SetFrameLevel(custom:GetFrameLevel() + 1)
+        local iBg = iconBtn:CreateTexture(nil, "BACKGROUND")
+        iBg:SetAllPoints()
+        iBg:SetColorTexture(0, 0, 0, 0.4)
+        EllesmereUI.MakeRoundedBorder(iconBtn, 1, 1, 1, 0.15, iBg)
+        iconBtn.tex = iconBtn:CreateTexture(nil, "ARTWORK")
+        iconBtn.tex:SetPoint("TOPLEFT", 2, -2)
+        iconBtn.tex:SetPoint("BOTTOMRIGHT", -2, 2)
+        -- Drawn as the menu draws it, atlas tables included.
+        local function ShowIcon(icon)
+            icon = icon or QUESTION_MARK
+            ns.SetIconTexture(iconBtn.tex, icon)
+            ns.ApplyIconCrop(iconBtn.tex, icon)
+        end
+        ShowIcon(nil)
+        local function SetChosenIcon(icon)
+            custom.icon = icon
+            ShowIcon(icon)
+        end
+        custom.SetChosenIcon = SetChosenIcon
+        iconBtn:SetScript("OnEnter", function(s)
+            iBg:SetColorTexture(1, 1, 1, 0.12)
+            EllesmereUI.ShowWidgetTooltip(s, EllesmereUI.L("Choose Icon"))
+        end)
+        iconBtn:SetScript("OnLeave", function()
+            iBg:SetColorTexture(0, 0, 0, 0.4)
+            EllesmereUI.HideWidgetTooltip()
+        end)
+
+        -- The suite's icon picker: the question mark first (it clears the icon),
+        -- then every icon the game offers; a file id or an icon name typed in.
+        local QUESTION_MARK_ID = GetFileIDFromPath(QUESTION_MARK)
+        local PICK_LEAD = { QUESTION_MARK }
+        local iconPick   -- this pane's open of the shared picker
+        local function PickIcon(icon)
+            if icon == QUESTION_MARK or icon == QUESTION_MARK_ID then icon = nil end
+            SetChosenIcon(icon)
+        end
+        iconBtn:SetScript("OnClick", function()
+            local cur = custom.icon
+            iconPick = EllesmereUI.ShowIconPicker({
+                title = EllesmereUI.L("Choose Icon"),
+                -- An atlas entry (the Pings preset) is not in the picker's list.
+                current = type(cur) ~= "table" and cur or nil,
+                lead = PICK_LEAD, customID = true, customName = true,
+                onPick = PickIcon,
+            })
+        end)
+
         local nameLbl = EllesmereUI.MakeFont(custom, 10, nil, tR, tG, tB, tA)
-        nameLbl:SetPoint("TOPLEFT", custom, "TOPLEFT", 1, 0)
+        nameLbl:SetPoint("TOPLEFT", iconBtn, "TOPRIGHT", 8, 1)
         nameLbl:SetText(EllesmereUI.L("Label"))
         local nameBox = MakeInput(custom, 22, false)
         nameBox:SetPoint("TOPLEFT", nameLbl, "BOTTOMLEFT", 0, -3)
@@ -1594,7 +1665,7 @@ initFrame:SetScript("OnEvent", function(self)
         nameBox:SetMaxLetters(24)
 
         local textLbl = EllesmereUI.MakeFont(custom, 10, nil, tR, tG, tB, tA)
-        textLbl:SetPoint("TOPLEFT", nameBox, "BOTTOMLEFT", 0, -8)
+        textLbl:SetPoint("TOPLEFT", iconBtn, "BOTTOMLEFT", 0, -8)
         textLbl:SetText(EllesmereUI.L("Macro Text"))
         local textBox = MakeInput(custom, 62, true)
         textBox:SetPoint("TOPLEFT", textLbl, "BOTTOMLEFT", 0, -3)
@@ -1619,22 +1690,57 @@ initFrame:SetScript("OnEvent", function(self)
             aBg:SetColorTexture(ACCENT.r, ACCENT.g, ACCENT.b, 0.20)
         end)
         addBtn:SetScript("OnClick", function()
+            if custom.mode == "nest" then
+                -- Nested menu: only its icon and label; unset ones fall back
+                -- in SlotDisplay.
+                local palette = pickerReplaceIndex and Palette(editPalette)
+                local old = palette and palette.slots[pickerReplaceIndex]
+                if not (old and old.kind == "palette") then return end
+                local slot = {}
+                for k, v in pairs(old) do slot[k] = v end
+                local label = strtrim(nameBox:GetText() or "")
+                slot.name = label ~= "" and label or nil
+                slot.icon = custom.icon
+                AssignEntry({ slot = slot })
+                return
+            end
             local body = strtrim(textBox:GetText() or "")
             if body == "" then return end
             local label = strtrim(nameBox:GetText() or "")
             if label == "" then label = "Macro" end
-            -- No icon is stored: SlotDisplay falls back to the question mark,
-            -- which is what an unnamed custom macro looks like on an action bar
-            -- too.
-            if AssignEntry({ slot = { kind = "macrotext", macrotext = body, name = label } }) then
-                nameBox:SetText("")
-                textBox:SetText("")
+            -- No icon picked: SlotDisplay falls back to the question mark.
+            if AssignEntry({ slot = { kind = "macrotext", macrotext = body, name = label,
+                                      icon = custom.icon } }) then
+                custom.Fill(nil)
             end
         end)
+        -- slot: the entry being edited, or nil for a new macro. mode "nest":
+        -- a nested menu's icon and label only, no macro text.
+        function custom.Fill(slot, mode)
+            local nest = mode == "nest"
+            custom.mode = mode
+            nameBox:SetText(slot and slot.name or "")
+            textBox:SetText(slot and slot.macrotext or "")
+            SetChosenIcon(slot and slot.icon or nil)
+            if nest and not (slot and slot.icon) then
+                -- Show the borrowed icon without storing it.
+                ShowIcon(ns.SlotDisplay(slot))
+            end
+            textLbl:SetShown(not nest)
+            textBox:SetShown(not nest)
+            addBtn:ClearAllPoints()
+            addBtn:SetPoint("TOPRIGHT", nest and nameBox or textBox, "BOTTOMRIGHT", 0, nest and -18 or -8)
+            custom:SetHeight(nest and 96 or 158)
+            aTx:SetText(slot and EllesmereUI.L("Save") or EllesmereUI.L("Add"))
+            custom.filled = slot ~= nil
+            EllesmereUI.CloseIconPicker(iconPick)
+        end
+
         menu:SetScript("OnHide", function(m)
             m.search:ClearFocus()
             nameBox:ClearFocus()
             textBox:ClearFocus()
+            EllesmereUI.CloseIconPicker(iconPick)
             -- Replace mode ends with the menu, however it went down --
             -- committed, dismissed, or torn down by a page rebuild.
             pickerReplaceIndex = nil
@@ -1642,9 +1748,19 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Click-outside dismissal, same test the CDM picker uses. The anchor is
         -- excluded so the "+" click that toggles the menu shut is not also read
-        -- as a click outside it.
+        -- as a click outside it. While the icon picker shows, and through the
+        -- press that closes it (one on its dimmer), a click is the picker's.
         menu:SetScript("OnUpdate", function(m)
-            if IsMouseButtonDown("LeftButton") and not m:IsMouseOver()
+            local down = IsMouseButtonDown("LeftButton")
+            if EllesmereUI.IconPickerShown(iconPick) then
+                m.pickerPress = true
+                return
+            end
+            if m.pickerPress then
+                if down then return end
+                m.pickerPress = nil
+            end
+            if down and not m:IsMouseOver()
                and not (pickerAnchor and pickerAnchor:IsMouseOver()) then
                 m:Hide()
             end
@@ -1850,12 +1966,13 @@ initFrame:SetScript("OnEvent", function(self)
         menu:Show()
     end
 
-    ShowPickerCustom = function()
+    -- mode "nest": edit a nested menu entry's icon and label.
+    ShowPickerCustom = function(mode)
         local menu = EnsurePickerMenu()
         -- No cat recorded: menu.cat means "a list view is up, re-filter it on a
         -- keystroke", and there is no list here.
         menu.cat = nil
-        menu.title:SetText(EllesmereUI.L("Custom Macro"))
+        menu.title:SetText(mode == "nest" and EllesmereUI.L("Edit Menu Entry") or EllesmereUI.L("Custom Macro"))
         menu.back:Show()
         -- Restated rather than left as it was: the row is shared, and the view
         -- before this one may have been a sub-category's.
@@ -1866,6 +1983,16 @@ initFrame:SetScript("OnEvent", function(self)
         -- scroll child's children.
         menu.scroll:Hide()
         menu.catDivider:Hide()
+        -- Editing fills the pane; a new macro keeps any unsaved draft.
+        local palette = pickerReplaceIndex and Palette(editPalette)
+        local slot = palette and palette.slots[pickerReplaceIndex]
+        if mode == "nest" then
+            menu.custom.Fill(slot, "nest")
+        elseif slot and slot.kind == "macrotext" then
+            menu.custom.Fill(slot)
+        elseif menu.custom.filled or menu.custom.mode then
+            menu.custom.Fill(nil)
+        end
         menu.custom:Show()
         menu:SetHeight(PICK_HEAD_H + PICK_ROW_H + 6 + menu.custom:GetHeight() + 4)
         menu:Show()
@@ -1873,7 +2000,8 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- replaceIndex: open in replace mode on that slot (right-click on an
     -- entry); nil is the "+" append mode.
-    local function TogglePicker(widget, replaceIndex)
+    -- edit: Shift + right-click, open the entry's editor instead of the list.
+    local function TogglePicker(widget, replaceIndex, edit)
         local menu = EnsurePickerMenu()
         if menu:IsShown() and pickerAnchor == widget then
             HidePicker()
@@ -1893,7 +2021,15 @@ initFrame:SetScript("OnEvent", function(self)
         -- briefly show the wrong view.
         menu.cat = nil
         menu.search:SetText("")
-        ShowPickerCategories()
+        local palette = edit and replaceIndex and Palette(editPalette)
+        local slot = palette and palette.slots[replaceIndex]
+        if slot and slot.kind == "macrotext" then
+            ShowPickerCustom()
+        elseif slot and slot.kind == "palette" then
+            ShowPickerCustom("nest")
+        else
+            ShowPickerCategories()
+        end
     end
 
     ---------------------------------------------------------------------------
@@ -2768,7 +2904,7 @@ initFrame:SetScript("OnEvent", function(self)
             and EllesmereUI.L("Left-click to set a keybind, then press any key or\n"
                 .. "click any mouse button to use it.\n"
                 .. "Escape cancels. Right-click here to unbind.")
-            or EllesmereUI.L("Left-click to set a keybind.\nRight-click to unbind.")
+            or EllesmereUI.L("Left-click to set, right-click to unbind.")
         -- The palette's own keybind row sits under a heading that already says
         -- what the key is, but a spec-driven picker has only its label.
         if spec and spec.intro then tip = EllesmereUI.L(spec.intro) .. "\n\n" .. tip end
@@ -2900,7 +3036,12 @@ initFrame:SetScript("OnEvent", function(self)
                 if button == "MiddleButton" then
                     if self.isPlaceholder then return end
                     local palette = Palette(editPalette)
-                    if palette and ns.RemoveSlot(palette, self.index) then Refresh() end
+                    if palette and ns.RemoveSlot(palette, self.index) then
+                        -- The entries after it move up, so an open picker's
+                        -- replace index would now name another entry.
+                        HidePicker()
+                        Refresh()
+                    end
                     return
                 end
                 if button == "RightButton" then
@@ -2908,7 +3049,7 @@ initFrame:SetScript("OnEvent", function(self)
                     -- (AssignEntry). Nothing to change on the "+" -- its
                     -- left-click already opens the append picker.
                     if self.isPlaceholder then return end
-                    TogglePicker(self, self.index)
+                    TogglePicker(self, self.index, IsShiftKeyDown())
                     return
                 end
                 -- A loaded cursor still means "place this here" on every entry;
@@ -3189,7 +3330,6 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             end,
             { disabled = function() return Cfg("enabled") ~= true end, disabledTooltip = "the module" })
-        cbDD._ttText = EllesmereUI.L("Choose the specs this action menu works in.")
         EllesmereUI.RegisterWidgetRefresh(cbRefresh)
 
         local label = EllesmereUI.MakeFont(row, 14, nil, 1, 1, 1)
@@ -3253,7 +3393,6 @@ initFrame:SetScript("OnEvent", function(self)
                         onConfirm = function() CopyAllMenuSettings(srcIdx, curIdx) end,
                     })
                 end)
-            ddBtn._ttText = "Copy every setting from another action menu to this one."
             EllesmereUI.RegisterWidgetRefresh(function() ddBtn._refreshLabel() end)
             totalW = totalW + PAIR_GAP + label:GetStringWidth() + GAP + DD_W
         end
@@ -3383,9 +3522,7 @@ initFrame:SetScript("OnEvent", function(self)
             { type="toggle", text="Toggle Menu Open",
               disabled=function() return Disabled() or not HasSelectKey() end,
               disabledTooltip="a Toggled Menu Select Action keybind",
-              tooltip="Keep this menu open when you let go of its keybind.\n"
-                  .. "Point at an entry and press the Select Action key to use it.\n"
-                  .. "Press the menu's own keybind again, or Escape, to close it.",
+              tooltip="Keeps the menu open after you let go of its keybind.",
               getValue=function() return ACfg("toggleMode") == true end,
               setValue=function(v) ASet("toggleMode", v); Refresh() end })
         BuildKeybindButton(row._leftRegion, {
@@ -3575,9 +3712,7 @@ initFrame:SetScript("OnEvent", function(self)
                       return Disabled() or ACfg("gridAutoColumns") ~= false
                   end,
                   requireState="disabled", disabledTooltip="Auto Columns",
-                  tooltip=EllesmereUI.Lf("How many entries a row of the grid holds. 1 stacks "
-                      .."them into a single column; %1$s -- the most slots an "
-                      .."action menu can hold -- lays them out in a single row.", MAX_SLOTS),
+                  tooltip="1 makes a single column; the maximum makes a single row.",
                   getValue=function() return ACfg("gridColumns") or 4 end,
                   setValue=function(v) ASet("gridColumns", v); Refresh() end })
             y = y - h
@@ -3691,8 +3826,6 @@ initFrame:SetScript("OnEvent", function(self)
             nestRow, h = W:DualRow(parent, y,
                 { type="slider", text="Nest Distance",
                   disabled=Disabled, disabledTooltip="the module",
-                  tooltip="The gap between a nested menu's icons and the entry "
-                      .."that opens it.",
                   min=0, max=160, step=1,
                   getValue=function() return ACfg("nestBand") or 40 end,
                   setValue=function(v) ASet("nestBand", v); Refresh() end },
@@ -3707,12 +3840,7 @@ initFrame:SetScript("OnEvent", function(self)
                     rows = {
                         { type="dropdown", label="Nest Width",
                           disabled=Disabled, disabledTooltip="the module",
-                          tooltip="How far along the arc a nest may spread its entries."
-                              .." Contained keeps it clear of the next nest either side,"
-                              .." so two of them are never drawn on top of one another."
-                              .." Overflowing lets it use the whole of Max Nest Span."
-                              .." A nest reaches over the plain entries it passes, and"
-                              .." they only give up their angles while it is open.",
+                          tooltip="Contained keeps neighboring nests from overlapping; Overflowing uses all of Max Nest Span.",
                           values={ NONE = "Contained", MIDPOINT = "Overflowing" },
                           order={ "NONE", "MIDPOINT" },
                           get=function() return ACfg("arcChildOverflow") or "NONE" end,
@@ -3720,9 +3848,7 @@ initFrame:SetScript("OnEvent", function(self)
                         { type="slider", label="Max Nest Span",
                           min=30, max=180, step=5,
                           disabled=Disabled, disabledTooltip="the module",
-                          tooltip="The widest angle a nest's entries may spread over."
-                              .." They stay on one ring for as long as they fit inside"
-                              .." it; the rest go onto a second ring further out.",
+                          tooltip="Entries that do not fit go onto a second ring.",
                           get=function() return ACfg("arcChildMaxSpan") or 90 end,
                           set=function(v) ASet("arcChildMaxSpan", v); Refresh() end },
                     },
@@ -3779,7 +3905,6 @@ initFrame:SetScript("OnEvent", function(self)
               setValue=function(v) ASet("showCooldowns", v); Refresh() end },
             { type="toggle", text="Dim Unusable Actions",
               disabled=Disabled, disabledTooltip="the module",
-              tooltip="Dims any actions you can't use right now.",
               getValue=function() return ACfg("showUsability") ~= false end,
               setValue=function(v) ASet("showUsability", v); Refresh() end })
         y = y - h
@@ -3798,7 +3923,6 @@ initFrame:SetScript("OnEvent", function(self)
             { type="label", text="Selection Color" },
             { type="toggle", text="Show Action Text Label",
               disabled=Disabled, disabledTooltip="the module",
-              tooltip="Show the selected action's name next to the selected icon.",
               getValue=function() return ACfg("showActionText") == true end,
               setValue=function(v) ASet("showActionText", v); Refresh() end })
         if not EllesmereUI._prebuilding then
@@ -3817,7 +3941,7 @@ initFrame:SetScript("OnEvent", function(self)
                     ASet("useClassColor", false)
                     Refresh()
                 end,
-                false, 20)
+                false, EllesmereUI.INLINE_SWATCH_SIZE)
             PPQ.Point(customSwatch, "RIGHT", rgn, "RIGHT", -20, 0)
             local origClick = customSwatch:GetScript("OnClick")
             customSwatch:SetScript("OnClick", function(self2, ...)
@@ -3845,7 +3969,7 @@ initFrame:SetScript("OnEvent", function(self)
                     ASet("useClassColor", false)
                     Refresh()
                 end,
-                false, 20)
+                false, EllesmereUI.INLINE_SWATCH_SIZE)
             PPQ.Point(accentSwatch, "RIGHT", customSwatch, "LEFT", -8, 0)
             accentSwatch:SetScript("OnClick", function()
                 if Disabled() then return end
@@ -3873,7 +3997,7 @@ initFrame:SetScript("OnEvent", function(self)
                     ASet("useClassColor", true)
                     Refresh()
                 end,
-                false, 20)
+                false, EllesmereUI.INLINE_SWATCH_SIZE)
             PPQ.Point(classSwatch, "RIGHT", accentSwatch, "LEFT", -8, 0)
             classSwatch:SetScript("OnClick", function()
                 if Disabled() then return end
@@ -3915,7 +4039,6 @@ initFrame:SetScript("OnEvent", function(self)
         wmRow, h = W:DualRow(parent, y,
             { type="toggle", text="Hide Unavailable Actions",
               disabled=Disabled, disabledTooltip="the module",
-              tooltip="Hides any actions not available to this character.",
               getValue=function() return ACfg("hideUnusable") ~= false end,
               setValue=function(v) ASet("hideUnusable", v); Refresh() end },
             -- Beside the filter rather than in ACTION MENU SETUP: both of
@@ -3924,11 +4047,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- with no half of it empty.
             { type="toggle", text="Toggle World Markers",
               disabled=Disabled, disabledTooltip="the module",
-              tooltip="Use a world marker entry again to pick that marker "
-                      .."back up. Off places the marker again, at the new "
-                      .."position.\n"
-                      .."This does not change the entry that clears all world "
-                      .."markers, or the cycling entry.",
+              tooltip="Using a marker entry again picks that marker back up.",
               getValue=function() return ACfg("worldMarkerToggle") ~= false end,
               setValue=function(v) ASet("worldMarkerToggle", v); Refresh() end })
         y = y - h
@@ -3938,7 +4057,7 @@ initFrame:SetScript("OnEvent", function(self)
             title = "World Marker Entries",
             rows = {
                 { type="toggle", label="Show Placed-Marker Pips",
-                  tooltip="Mark a world marker entry whose marker is on the ground with a small corner square, so you can see whether pressing it places or picks up.",
+                  tooltip="Adds a corner square to entries whose marker is on the ground.",
                   get=function() return ACfg("worldMarkerPip") ~= false end,
                   set=function(v) ASet("worldMarkerPip", v); Refresh() end },
             },

@@ -28,6 +28,61 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
     -- Enable per-row center divider for the dual-column layout
     parent._showRowDivider = true
 
+    -- The Border Color effect's Gradient (key "target" or "hover": <key>BorderGradientEnabled /
+    -- Dir / Color, off by default; the runtime reads it through ns.GetTargetBorderGradient /
+    -- ns.GetHoverBorderGradient): a gradient swatch left of the effect's Border Color swatch,
+    -- the border running from Border Color to the Gradient color. Greyed while the effect's
+    -- Border Color is off, under Wrap Border Around Castbar and for a Custom Border style the
+    -- border engine has no gradient for. lockedTip(): the reason Border Color is locked, if any.
+    local GRADIENT_STYLE_TIP = EllesmereUI.BORDER_GRADIENT_STYLES_TIP
+    local function BorderGradientEntry(key, colorOn, getColor, lockedTip, repaint)
+        local onKey, dirKey = key .. "BorderGradientEnabled", key .. "BorderGradientDir"
+        local endKey, colorKey = key .. "BorderGradientColor", key .. "BorderColor"
+        local function Why()
+            if not colorOn() then return "off" end
+            if ns.GetWrapBorderCastbar() then return "wrap" end
+            if ns.IsCustomBorderEnabled() and not EllesmereUI.GetBorderGradientPainter(
+                    DBVal("customBorderTexture") or defaults.customBorderTexture) then
+                return "style"
+            end
+        end
+        return { tooltip = "Gradient",
+            disabled = function() return Why() ~= nil end,
+            disabledTooltip = function()
+                local why = Why()
+                if why == "wrap" then return "Wrap Border Around Castbar" end
+                if why == "style" then return GRADIENT_STYLE_TIP end
+                return lockedTip() or "Border Color"
+            end,
+            rawTooltip = function()
+                local why = Why()
+                return why == "style" or (why == "off" and lockedTip() ~= nil)
+            end,
+            requireState = function() return Why() == "wrap" and "disabled" or nil end,
+            getValue = function()
+                local c = DBVal(endKey)
+                if c then return c.r, c.g, c.b end
+                return 0.20, 0.20, 0.80
+            end,
+            setValue = function(r, g, b)
+                DB()[endKey] = { r = r, g = g, b = b }
+                repaint()
+            end,
+            gradientPicker = EllesmereUI.GradientPickerKeys(DB, onKey, dirKey, repaint, {
+                start = function()
+                    local c = getColor()
+                    return c.r, c.g, c.b
+                end,
+                setStart = function(r, g, b)
+                    DB()[colorKey] = { r = r, g = g, b = b }
+                    repaint()
+                end,
+                snapshot = function()
+                    return EllesmereUI.KeySnapshot(DB(), repaint, onKey, dirKey, endKey, colorKey)
+                end,
+            }) }
+    end
+
     -----------------------------------------------------------------------
     --  TARGET
     -----------------------------------------------------------------------
@@ -143,6 +198,8 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
                     if refreshTargetBorderSwatch then refreshTargetBorderSwatch() end
                     if refreshTargetGlowSwatch then refreshTargetGlowSwatch() end
                     if refreshTargetHighlightCog then refreshTargetHighlightCog() end
+                    -- The Border Color's Gradient swatch greys with Border Color.
+                    if k == "borderColor" then EllesmereUI:RefreshPage() end
                 end)
             PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
             leftRgn._control = cbDD
@@ -210,24 +267,40 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             refreshTargetHighlightCog = highlightCogBtn and highlightCogBtn._euiCogState
         end
 
+        -- The target border repaint: enemy plates, and friendly plates, whose Target
+        -- Border Effects take the Border Color too (never its Gradient).
+        local function RepaintTargetBorder()
+            for _, plate in pairs(plates) do plate:ApplyTarget() end
+            for _, fp in pairs(ns.friendlyPlates) do fp:ApplyTarget() end
+            UpdatePreview()
+        end
+        local targetGradient = BorderGradientEntry("target", ns.GetTargetGlowBorderColor, ns.GetTargetBorderColor,
+            function() if fvLocked() then return fvTip() end end, RepaintTargetBorder)
+        local swatch, updateSwatch
         if not EllesmereUI._prebuilding then
             -- Inline Border Color swatch: edits targetBorderColor (default white), tints the custom border; dimmed+non-interactive unless Border Color is checked.
-            local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5,
+            swatch, updateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5,
                 function() local c = ns.GetTargetBorderColor(); return c.r, c.g, c.b end,
                 function(r, g, b)
                     DB().targetBorderColor = { r = r, g = g, b = b }
-                    for _, plate in pairs(plates) do plate:ApplyTarget() end
-                    for _, fp in pairs(ns.friendlyPlates) do fp:ApplyTarget() end
-                    UpdatePreview()
-                end, nil, 20)
+                    RepaintTargetBorder()
+                end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             leftRgn._lastInline = swatch
             -- Tooltip so the swatch's purpose is clear (shown while interactive, i.e. Border Color on).
             swatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(swatch, "Border Color") end)
             swatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+        end
+        -- The Border Color's Gradient, left of its swatch (outside the prebuild guard: the
+        -- settings search finds it under the row).
+        EllesmereUI.BuildInlineSwatches(leftRgn, { targetGradient })
+        if not EllesmereUI._prebuilding then
+            -- While the Gradient draws, the Border Color swatch dims and a click on it
+            -- turns the Gradient off.
+            local borderAlpha = EllesmereUI.GradientSibling(leftRgn, swatch, {}, targetGradient)
             refreshTargetBorderSwatch = function()
                 local off = not ns.GetTargetGlowBorderColor()
-                swatch:SetAlpha(off and 0.15 or 1)
+                swatch:SetAlpha(off and 0.15 or borderAlpha())
                 swatch:EnableMouse(not off)
                 updateSwatch()
             end
@@ -241,7 +314,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
                     DB().targetGlowColor = { r = r, g = g, b = b }
                     for _, plate in pairs(plates) do plate:ApplyTarget() end
                     UpdatePreview()
-                end, nil, 20)
+                end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(glowSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             leftRgn._lastInline = glowSwatch
             glowSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(glowSwatch, "Glow Color") end)
@@ -307,7 +380,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
                 DB().targetArrowClassColor = false
                 for _, plate in pairs(plates) do plate:ApplyTarget() end
                 UpdatePreview(); refreshArrowSwatches()
-            end, nil, 20)
+            end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(customSwatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
         local origCustomClick = customSwatch:GetScript("OnClick")
         customSwatch:SetScript("OnClick", function(self, ...)
@@ -324,7 +397,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         classSwatch, updateClass = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
             function() local _, ct = UnitClass("player"); local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct); if cc then return cc.r, cc.g, cc.b end return 1, 1, 1 end,
-            function() end, nil, 20)
+            function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(classSwatch, "RIGHT", customSwatch, "LEFT", -8, 0)
         rightRgn._lastInline = classSwatch
         classSwatch:SetScript("OnClick", function()
@@ -417,7 +490,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             RefreshAllPlates()
             UpdatePreview()
         end
-        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, targetColorGet, targetColorSet, nil, 20)
+        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, targetColorGet, targetColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
         EllesmereUI.RegisterWidgetRefresh(function()
             local off = isTargetColorDisabled()
@@ -457,7 +530,6 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
                     UpdatePreview()
                   end },
                 { type="toggle", label="Don't tint (keep bar's own color)",
-                  tooltip="Tints the pattern with the bar's current color instead of the custom overlay color.",
                   get=isTargetNoTint,
                   set=function(v)
                     DB().targetOverlayNoTint = v
@@ -481,7 +553,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             RefreshAllPlates()
             UpdatePreview()
         end
-        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, targetTexColorGet, targetTexColorSet, nil, 20)
+        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, targetTexColorGet, targetTexColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
         rightRgn._lastInline = swatch
         EllesmereUI.RegisterWidgetRefresh(function()
@@ -508,10 +580,8 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
                 plate:ApplyScale()
             end
             UpdatePreview()
-          end,
-          tooltip="Scales your current target's nameplate. 100% = no change." },
+          end },
         { type="slider", text="Non-Target Opacity",
-          tooltip="Fades enemy nameplates that are not your current target or focus while you have a target. 100 = no fading.",
           min=0, max=100, step=1,
           getValue=function() return DBVal("nonTargetAlpha") or 100 end,
           setValue=function(v)
@@ -548,7 +618,6 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             title = "Non-Target Opacity",
             rows = {
                 { type="toggle", label="Keep Focus Full Opacity",
-                  tooltip="Your focus target's nameplate never fades with Non-Target Opacity or Out of Combat Opacity.",
                   get=function() return DBVal("nonTargetKeepFocus") ~= false end,
                   set=function(v)
                     DB().nonTargetKeepFocus = v
@@ -558,7 +627,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
                 { type="dropdown", label="Full Opacity While Casting",
                   values={ off = "Off", all = "All Casts", important = "Important Casts" },
                   order={ "off", "all", "important" },
-                  tooltip="A casting enemy's nameplate skips Non-Target Opacity while the cast lasts.",
+                  tooltip="Skips Non-Target Opacity while the cast lasts.",
                   disabled=function() return (DBVal("nonTargetAlpha") or 100) >= 100 end,
                   disabledTooltip="Non-Target Opacity below 100",
                   get=function()
@@ -578,7 +647,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
     local tfRangeOff = function() return DBVal("rangeTextEnabled") ~= true end
     local function hashLineOff() return not (DBVal("hashLineEnabled")) end
     local tfRangeRow
-    local RANGE_TIP = "Shows the approximate distance to your current target on its nameplate as a range bracket, e.g. 15+ when the target is 15-20 yards away."
+    local RANGE_TIP = "Shows a range bracket, such as 15+ for a target 15-20 yards away."
     SearchWords("Distance to Target Text", "TARGET", RANGE_TIP, "Distance to Target Text (Range)")
     SearchWords("Show Hash Line on Target", "TARGET", "Show Hash Line on Target at Percent",
         "Hash Line Location", "Hash Line Color")
@@ -629,7 +698,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             UpdatePreview()
         end
         local rightRgn = tfRangeRow._rightRegion
-        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, hashColorGet, hashColorSet, nil, 20)
+        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, hashColorGet, hashColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
         -- Gray out swatch when hash line is off
         EllesmereUI.RegisterWidgetRefresh(function()
@@ -685,7 +754,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             if ns.RangeText_Refresh then ns.RangeText_Refresh() end
             UpdatePreview()
         end
-        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, rangeColorGet, rangeColorSet, nil, 20)
+        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, rangeColorGet, rangeColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         EllesmereUI.RegisterWidgetRefresh(function()
@@ -788,7 +857,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             RefreshAllPlates()
             UpdatePreview()
         end
-        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, focusColorGet, focusColorSet, nil, 20)
+        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, focusColorGet, focusColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
         EllesmereUI.RegisterWidgetRefresh(function()
             local off = isFocusColorDisabled()
@@ -828,7 +897,6 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
                     UpdatePreview()
                   end },
                 { type="toggle", label="Don't tint (keep bar's own color)",
-                  tooltip="Tints the pattern with the bar's current color instead of the custom overlay color.",
                   get=isFocusNoTint,
                   set=function(v)
                     DB().focusOverlayNoTint = v
@@ -853,7 +921,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             RefreshAllPlates()
             UpdatePreview()
         end
-        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, focusTexColorGet, focusTexColorSet, nil, 20)
+        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, focusTexColorGet, focusTexColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
         rightRgn._lastInline = swatch
         EllesmereUI.RegisterWidgetRefresh(function()
@@ -888,10 +956,8 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             DB().focusCastHeight = v
             ns.RefreshAllSettings()
             UpdatePreview()
-          end,
-          tooltip="Increases the cast bar height on your focus target's nameplate. 100% = normal height." },
+          end },
         { type="dropdown", text="Focus Letter",
-          tooltip="Draws a white letter F on your current focus target's nameplate.",
           values=focusLetterVals, order=focusLetterOrder,
           getValue=function()
             local anchor = GetFocusLetterAnchor()
@@ -1001,7 +1067,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
     do
         hoverRow, h = W:DualRow(parent, y,
             { type="dropdown", text="Hover Texture",
-              tooltip="Uses the Hover Effect color and opacity. Set to None for the flat hover highlight.",
+              tooltip="None gives the flat hover highlight.",
               values=hoverOverlayValues, order=hoverOverlayOrder,
               getValue=function() return DBVal("hoverOverlayTexture") or defaults.hoverOverlayTexture end,
               setValue=function(v)
@@ -1062,6 +1128,8 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
                 if refreshHoverBorderSwatch then refreshHoverBorderSwatch() end
                 if refreshHoverGlowSwatch then refreshHoverGlowSwatch() end
                 if refreshHoverCog then refreshHoverCog() end
+                -- The Border Color's Gradient swatch greys with Border Color.
+                if k == "borderColor" then EllesmereUI:RefreshPage() end
             end)
         PP.Point(hvDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
         rightRgn._control = hvDD
@@ -1128,22 +1196,36 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             refreshHoverCog = hoverCogBtn and hoverCogBtn._euiCogState
         end
 
+        local function RepaintHoverBorder()
+            ns.RefreshHoverEffect()
+            UpdatePreview()
+        end
+        local hoverGradient = BorderGradientEntry("hover", ns.GetHoverGlowBorderColor, ns.GetHoverBorderColor,
+            function() end, RepaintHoverBorder)
+        local hvBSwatch, hvUpdateBSwatch
         if not EllesmereUI._prebuilding then
         -- Inline Border Color swatch: dimmed unless Border Color is checked.
-        local hvBSwatch, hvUpdateBSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
+        hvBSwatch, hvUpdateBSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
             function() local c = ns.GetHoverBorderColor(); return c.r, c.g, c.b end,
             function(r, g, b)
                 DB().hoverBorderColor = { r = r, g = g, b = b }
-                ns.RefreshHoverEffect()
-                UpdatePreview()
-            end, nil, 20)
+                RepaintHoverBorder()
+            end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(hvBSwatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
         rightRgn._lastInline = hvBSwatch
         hvBSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(hvBSwatch, "Border Color") end)
         hvBSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+        end
+        -- The Border Color's Gradient, left of its swatch (outside the prebuild guard: the
+        -- settings search finds it under the row).
+        EllesmereUI.BuildInlineSwatches(rightRgn, { hoverGradient })
+        if not EllesmereUI._prebuilding then
+        -- While the Gradient draws, the Border Color swatch dims and a click on it turns
+        -- the Gradient off.
+        local hvBorderAlpha = EllesmereUI.GradientSibling(rightRgn, hvBSwatch, {}, hoverGradient)
         refreshHoverBorderSwatch = function()
             local off = not ns.GetHoverGlowBorderColor()
-            hvBSwatch:SetAlpha(off and 0.15 or 1)
+            hvBSwatch:SetAlpha(off and 0.15 or hvBorderAlpha())
             hvBSwatch:EnableMouse(not off)
             hvUpdateBSwatch()
         end
@@ -1157,7 +1239,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
                 DB().hoverGlowColor = { r = r, g = g, b = b }
                 ns.RefreshHoverEffect()
                 UpdatePreview()
-            end, nil, 20)
+            end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(hvGSwatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
         rightRgn._lastInline = hvGSwatch
         hvGSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(hvGSwatch, "Glow Color") end)

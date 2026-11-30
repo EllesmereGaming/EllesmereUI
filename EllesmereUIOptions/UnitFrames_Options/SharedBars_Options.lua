@@ -56,7 +56,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
     if EllesmereUI.BlizzStyle.Get("unitframes") then
         sharedScaleRow, h = W:DualRow(parent, y,
             { type="slider", text="Frame Scale", min=50, max=200, step=5,
-              tooltip="Scales the whole frame. Blizzard Style frames are the stock size, so this stands in for Bar Width and Health Bar Height.",
+              tooltip="Stands in for Bar Width and Health Bar Height on Blizzard Style frames.",
               getValue=function() return math.floor(SVal("blizzScale", 1) * 100 + 0.5) end,
               setValue=function(v) SSet("blizzScale", v / 100) end },
             -- Reverse Fill otherwise lives in the cog on the hidden size row.
@@ -109,7 +109,6 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                 -- Vertical Fill swaps the bar's fill AXIS; Reverse Fill flips the
                 -- direction within it (bottom-to-top default, top-to-bottom reversed).
                 { type="toggle", label="Vertical Fill",
-                  tooltip="Fill the health bar bottom-to-top instead of left-to-right. Reverse Fill flips it to top-to-bottom.",
                   get=function() return SVal("healthVerticalFill", false) end,
                   -- A full rebuild: the size sliders' ranges follow Vertical Fill
                   -- (baked in at build), and the Absorbs Placement dropdowns
@@ -156,9 +155,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
     sharedHealthColorRow, h = W:DualRow(parent, y,
         { type="multiSwatch", text="Fill Color",
           swatches = {
-            { tooltip = "Gradient End Color", hasAlpha = false,
-              disabled = function() return not SVal("gradientEnabled", false) end,
-              disabledTooltip = function() return "Gradient" end,
+            { tooltip = "Gradient", hasAlpha = false,
               getValue = function()
                   local c = SGet("gradientColor")
                   if c then return c.r, c.g, c.b end
@@ -167,7 +164,81 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
               setValue = function(r, g, b)
                   UNIT_DB_MAP[optState.selectedUnit]().gradientColor = { r=r, g=g, b=b }
                   ReloadAndUpdate(); UpdatePreview()
-              end },
+              end,
+              -- The gradient runs from the fill color: the custom color, the class
+              -- color, or the color Dynamic Color picks (shown at full health; Start
+              -- cannot be picked while Dynamic Color is on).
+              gradientPicker = {
+                  enabled = function() return SVal("gradientEnabled", false) end,
+                  setEnabled = function(v) SSet("gradientEnabled", v); ReloadAndUpdate(); UpdatePreview() end,
+                  dir = function() return SVal("gradientDir", "HORIZONTAL") end,
+                  setDir = function(v) SSet("gradientDir", v); ReloadAndUpdate(); UpdatePreview() end,
+                  start = function()
+                      local mode = SVal("healthColorMode", "none")
+                      if mode == "classic" then return 0, 1, 0 end
+                      if mode == "customDynamic" then
+                          local c = SGet("dynamicColor100")
+                          if c then return c.r, c.g, c.b end
+                          return 0, 1, 0
+                      end
+                      -- The palette's class color (custom colors, Class Color
+                      -- Darken), as the bar draws it.
+                      if mode == "classReactive" or SVal("healthClassColored", true) then
+                          local _, ct = UnitClass("player")
+                          local cc = ct and EllesmereUI.GetClassColor(ct)
+                          if cc then return cc.r, cc.g, cc.b end
+                          return 1, 1, 1
+                      end
+                      local c = SGet("customFillColor")
+                      if c then return c.r, c.g, c.b end
+                      return 37/255, 193/255, 29/255
+                  end,
+                  setStart = function(r, g, b)
+                      UNIT_DB_MAP[optState.selectedUnit]().customFillColor = { r=r, g=g, b=b }
+                      local wasClass = SVal("healthClassColored", true)
+                      if wasClass then SSet("healthClassColored", false) end
+                      ReloadAndUpdate(); UpdatePreview()
+                      if wasClass then EllesmereUI:RefreshPage() end
+                  end,
+                  -- Start's chips: Class (the Class Colored swatch's mode); its
+                  -- Custom chip writes the stored custom color back.
+                  startCustom = function()
+                      local c = SGet("customFillColor")
+                      if c then return c.r, c.g, c.b end
+                      return 37/255, 193/255, 29/255
+                  end,
+                  startModes = {
+                      { id = "class", label = "Class",
+                        on = function() return SVal("healthClassColored", true) and true or false end,
+                        set = function() SSet("healthClassColored", true); UpdatePreview() end,
+                        color = function()
+                            local _, ct = UnitClass("player")
+                            local cc = ct and EllesmereUI.GetClassColor(ct)
+                            if cc then return cc.r, cc.g, cc.b end
+                            return 1, 1, 1
+                        end,
+                        follows = "Follows each unit's class or reaction color" },
+                  },
+                  -- End's chips: the end color can follow each unit's class
+                  -- (gradientEndMode; unset = the picked end color).
+                  endModes = EllesmereUI.GradientEndModes(SDB, "gradientEndMode",
+                      function() ReloadAndUpdate(); UpdatePreview() end, { "class" }),
+                  startLocked = function() return SVal("healthColorMode", "none") ~= "none" end,
+                  startNote = function()
+                      if SVal("healthColorMode", "none") ~= "none" then
+                          return "Dynamic Color is on: the gradient starts from the color it picks for the unit's health."
+                      end
+                      if SVal("healthClassColored", true) then
+                          return "Class Colored. Picking a color switches the fill to Custom Colored."
+                      end
+                  end,
+                  snapshot = function()
+                      return EllesmereUI.KeySnapshot(UNIT_DB_MAP[optState.selectedUnit](),
+                          function() ReloadAndUpdate(); UpdatePreview() end,
+                          "gradientEnabled", "gradientDir", "gradientColor", "gradientEndMode", "customFillColor",
+                          "healthClassColored")
+                  end,
+              } },
             { tooltip = "Custom Colored Fill",
               hasAlpha = false,
               -- Dynamic Color resolves the fill from health percent, so the flat
@@ -235,6 +306,75 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
           setValue=function(v) SSet("customBgAlpha", v); ReloadAndUpdate(); UpdatePreview() end });  y = y - h
     -- Inline swatches on Bar Background (right): Custom + Class pair mirroring the
     -- Bar Color picker; either toggles bgClassColored, the inactive one dims to 0.3.
+    -- The background Gradient (the parent's gradient swatch) sits left of them:
+    -- from the background color (its Start; a pick there is the custom color) to
+    -- its own color; while it is on the pair dims and a click on either turns it off.
+    local function BgRepaint() ReloadAndUpdate(); UpdatePreview() end
+    local healthBgGradient = {
+        tooltip = "Gradient", hasAlpha = false,
+        getValue = function()
+            local c = SGet("bgGradientColor")
+            if c then return c.r, c.g, c.b, 1 end
+            return 0.20, 0.20, 0.80, 1
+        end,
+        setValue = function(r, g, b)
+            SDB().bgGradientColor = { r = r, g = g, b = b }
+            BgRepaint()
+        end,
+        gradientPicker = {
+            enabled = function() return SVal("bgGradientEnabled", false) == true end,
+            setEnabled = function(v) SDB().bgGradientEnabled = v and true or false; BgRepaint() end,
+            dir = function() return SVal("bgGradientDir", "HORIZONTAL") == "VERTICAL" and "VERTICAL" or "HORIZONTAL" end,
+            setDir = function(v) SDB().bgGradientDir = v; BgRepaint() end,
+            start = function()
+                if SVal("bgClassColored", false) then
+                    -- The palette's class color, as the background draws it.
+                    local _, ct = UnitClass("player")
+                    local cc = ct and EllesmereUI.GetClassColor(ct)
+                    if cc then return cc.r, cc.g, cc.b, 1 end
+                    return 1, 1, 1, 1
+                end
+                local c = SGet("customBgColor")
+                if c then return c.r, c.g, c.b, 1 end
+                return 17/255, 17/255, 17/255, 1
+            end,
+            setStart = function(r, g, b)
+                local t = SDB()
+                t.customBgColor = { r = r, g = g, b = b }
+                t.bgClassColored = false
+                BgRepaint()
+            end,
+            startCustom = function()
+                local c = SGet("customBgColor")
+                if c then return c.r, c.g, c.b, 1 end
+                return 17/255, 17/255, 17/255, 1
+            end,
+            -- Start's Class chip: the Class Colored Background swatch's mode.
+            startModes = {
+                { id = "class", label = "Class",
+                  on = function() return SVal("bgClassColored", false) and true or false end,
+                  set = function() SSet("bgClassColored", true); BgRepaint() end,
+                  color = function()
+                      local _, ct = UnitClass("player")
+                      local cc = ct and EllesmereUI.GetClassColor(ct)
+                      if cc then return cc.r, cc.g, cc.b end
+                      return 1, 1, 1
+                  end,
+                  follows = "Follows each unit's class or reaction color" },
+            },
+            -- End's chip: the end color follows each unit's class (bgGradientEndMode).
+            endModes = EllesmereUI.GradientEndModes(SDB, "bgGradientEndMode", BgRepaint, { "class" }),
+            startNote = function()
+                if SVal("bgClassColored", false) then
+                    return "Each unit's class color (yours shown here). Picking a color switches to the custom background color."
+                end
+            end,
+            snapshot = function()
+                return EllesmereUI.KeySnapshot(SDB(), BgRepaint, "bgGradientEnabled", "bgGradientDir", "bgGradientColor",
+                    "bgGradientEndMode", "customBgColor", "bgClassColored")
+            end,
+        },
+    }
     if not EllesmereUI._prebuilding then
         local rgn = sharedHealthColorRow._rightRegion
         -- Class-colored background swatch (shows player class color; not editable).
@@ -244,7 +384,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
             if cc then return cc.r, cc.g, cc.b end
             return 1, 1, 1
         end
-        local bgClassSw, bgClassUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgClassGet, function() end, false, 20)
+        local bgClassSw, bgClassUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgClassGet, function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         bgClassSw._eabOrigClick = bgClassSw:GetScript("OnClick")
         bgClassSw:SetScript("OnClick", function()
             SSet("bgClassColored", true)
@@ -254,11 +394,13 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
         bgClassSw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         PP.Point(bgClassSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = bgClassSw
+        local bgClassAlpha = EllesmereUI.GradientSibling(rgn, bgClassSw,
+            { refreshAlpha = function() return SVal("bgClassColored", false) and 1 or 0.3 end }, healthBgGradient)
         RegisterWidgetRefresh(function()
             bgClassUpdate()
-            bgClassSw:SetAlpha(SVal("bgClassColored", false) and 1 or 0.3)
+            bgClassSw:SetAlpha(bgClassAlpha())
         end)
-        bgClassSw:SetAlpha(SVal("bgClassColored", false) and 1 or 0.3)
+        bgClassSw:SetAlpha(bgClassAlpha())
 
         -- Custom background color swatch.
         local bgSwGet = function()
@@ -270,7 +412,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
             UNIT_DB_MAP[optState.selectedUnit]().customBgColor = { r=r, g=g, b=b }
             ReloadAndUpdate(); UpdatePreview()
         end
-        local bgSw, bgSwUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgSwGet, bgSwSet, false, 20)
+        local bgSw, bgSwUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgSwGet, bgSwSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         bgSw._eabOrigClick = bgSw:GetScript("OnClick")
         bgSw:SetScript("OnClick", function(self)
             if SVal("bgClassColored", false) then
@@ -284,12 +426,16 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
         bgSw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         PP.Point(bgSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = bgSw
+        local bgAlpha = EllesmereUI.GradientSibling(rgn, bgSw,
+            { refreshAlpha = function() return SVal("bgClassColored", false) and 0.3 or 1 end }, healthBgGradient)
         RegisterWidgetRefresh(function()
             bgSwUpdate()
-            bgSw:SetAlpha(SVal("bgClassColored", false) and 0.3 or 1)
+            bgSw:SetAlpha(bgAlpha())
         end)
-        bgSw:SetAlpha(SVal("bgClassColored", false) and 0.3 or 1)
+        bgSw:SetAlpha(bgAlpha())
     end
+    -- The search finds it as "Gradient" under the row, so it is built outside the prebuild guard.
+    EllesmereUI.BuildInlineSwatches(sharedHealthColorRow._rightRegion, { healthBgGradient })
     -- Sync icon: Bar Background (right) -- background color + opacity
     if not EllesmereUI._prebuilding then
         local rgn = sharedHealthColorRow._rightRegion
@@ -298,12 +444,17 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
             local bc = src.customBgColor or { r=17/255, g=17/255, b=17/255 }
             local bgA = src.customBgAlpha or 100
             local bgClass = src.bgClassColored or false
+            local gc = src.bgGradientColor
             for _, key in ipairs(keys) do
                 if key ~= optState.selectedUnit then
                     local d = UNIT_DB_MAP[key]()
                     d.customBgColor = { r=bc.r, g=bc.g, b=bc.b }
                     d.customBgAlpha = bgA
                     d.bgClassColored = bgClass
+                    d.bgGradientEnabled = src.bgGradientEnabled
+                    d.bgGradientDir = src.bgGradientDir
+                    d.bgGradientColor = gc and { r=gc.r, g=gc.g, b=gc.b } or nil
+                    d.bgGradientEndMode = src.bgGradientEndMode
                 end
             end
             ReloadAndUpdate(); EllesmereUI:RefreshPage()
@@ -324,6 +475,10 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                     if not colEq(d.customBgColor, src.customBgColor) then return false end
                     if (d.customBgAlpha or 100) ~= (src.customBgAlpha or 100) then return false end
                     if (d.bgClassColored or false) ~= (src.bgClassColored or false) then return false end
+                    if (d.bgGradientEnabled or false) ~= (src.bgGradientEnabled or false) then return false end
+                    if (d.bgGradientDir or "HORIZONTAL") ~= (src.bgGradientDir or "HORIZONTAL") then return false end
+                    if not colEq(d.bgGradientColor, src.bgGradientColor) then return false end
+                    if d.bgGradientEndMode ~= src.bgGradientEndMode then return false end
                 end
                 return true
             end,
@@ -360,6 +515,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                     d.gradientDir = gDir
                     if gc then d.gradientColor = { r=gc.r, g=gc.g, b=gc.b }
                     else d.gradientColor = nil end
+                    d.gradientEndMode = src.gradientEndMode
                     d.healthColorMode = dynMode
                     for _, ck in ipairs(DYN_STOP_KEYS) do
                         local sc = src[ck]
@@ -387,6 +543,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                     if (d.gradientEnabled or false) ~= (src.gradientEnabled or false) then return false end
                     if not colEq(d.gradientColor, src.gradientColor) then return false end
                     if (d.gradientDir or "HORIZONTAL") ~= (src.gradientDir or "HORIZONTAL") then return false end
+                    if d.gradientEndMode ~= src.gradientEndMode then return false end
                     if (d.healthColorMode or "none") ~= (src.healthColorMode or "none") then return false end
                     for _, ck in ipairs(DYN_STOP_KEYS) do
                         if not colEq(d[ck], src[ck]) then return false end
@@ -403,11 +560,10 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
             },
         })
     end
-    -- Fill Color cog on Bar Color (left region): the two settings that decide
-    -- what color the fill actually ends up, beyond the flat swatches.
-    -- Dynamic Color and Gradient COMPOSE -- Dynamic picks the color from the
-    -- unit's health percent, Gradient then runs from that color to the
-    -- gradient end color -- so they share one popup rather than fighting.
+    -- Fill Color cog on Bar Color (left region): Dynamic Color, which decides
+    -- what color the fill ends up beyond the flat swatches. It and the gradient
+    -- swatch on this row COMPOSE -- Dynamic picks the color from the unit's
+    -- health percent, the gradient then runs from that color to its end color.
     do
         local rgn = sharedHealthColorRow._leftRegion
         EllesmereUI.BuildInlineCog(rgn, {
@@ -419,20 +575,13 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                 -- health. The 100%/50%/0% stops are swatches on the row itself
                 -- (cog popups have no color row type).
                 { type="dropdown", label="Dynamic Color",
-                  tooltip="Color the health bar by how much health is left, instead of a flat color. Classic runs green at full health through yellow to red at empty. Custom Colors blends between the three stop swatches on this row -- full (100%), half (50%) and empty (0%). Class Reactive shows the class color at full health, bleeding into the 50% and 0% colors as the unit takes damage. Off leaves the flat Fill Color swatches in charge; either way the Gradient below still applies, running from whichever color this picks.",
+                  tooltip="Colors the bar by remaining health instead of a flat color.",
                   values={ none="Off", classic="Classic",
                            customDynamic="Custom Colors", classReactive="Class Reactive" },
                   order={ "none", "classic", "customDynamic", "classReactive" },
                   get=function() return SVal("healthColorMode", "none") end,
                   -- RefreshPage re-runs the stop swatches' show/hide pass.
                   set=function(v) SSet("healthColorMode", v); ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage() end },
-                { type="toggle", label="Enable Gradient",
-                  get=function() return SVal("gradientEnabled", false) end,
-                  set=function(v) SSet("gradientEnabled", v); ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage() end },
-                { type="dropdown", label="Gradient Direction",
-                  values={ HORIZONTAL="Horizontal", VERTICAL="Vertical" }, order={ "HORIZONTAL", "VERTICAL" },
-                  get=function() return SVal("gradientDir", "HORIZONTAL") end,
-                  set=function(v) SSet("gradientDir", v); ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage() end },
             },
         })
     end
@@ -553,7 +702,6 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
     if EllesmereUI.BlizzStyle.Get("unitframes") then
         parent._ufLevelRow, h = W:DualRow(parent, y,
             { type="toggle", text="Show Level",
-              tooltip="Shows the unit's level in the frame's level circle, as the default UI does.",
               getValue=function() return SVal("blizzShowLevel", true) end,
               setValue=function(v) SSet("blizzShowLevel", v); UpdatePreview(); EllesmereUI:RefreshPage() end },
             { type="label", text="" });  y = y - h
@@ -575,7 +723,6 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                       set=function(v) SSet("blizzLevelY", v); UpdatePreview() end },
                     -- The player's own level never takes a difficulty color.
                     { type="toggle", label="Difficulty Color",
-                      tooltip="Colors an attackable unit's level by difficulty, as the default UI does.",
                       disabled=function() return optState.selectedUnit == "player" end,
                       disabledTooltip="This option does not apply to the player frame.",
                       get=function() return SVal("blizzLevelDifficultyColor", true) end,
@@ -734,7 +881,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                         if cc then return cc.r, cc.g, cc.b end
                         return 1, 1, 1
                     end,
-                    function() end, nil, 20)
+                    function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(ltClassSwatch, "RIGHT", ltAnchor, "LEFT", -8, 0)
                 ltClassSwatch:SetScript("OnClick", function()
                     if SVal("leftTextContent", "name") == "none" then return end
@@ -757,7 +904,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                     SSet("leftTextColorR", r); SSet("leftTextColorG", g); SSet("leftTextColorB", b)
                     UpdatePreview()
                 end
-                local ltSwatch, ltUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, ltSwGet, ltSwSet, nil, 20)
+                local ltSwatch, ltUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, ltSwGet, ltSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(ltSwatch, "RIGHT", ltClassSwatch, "LEFT", -8, 0)
                 leftRgn._lastInline = ltSwatch
                 local ltOrigClick = ltSwatch:GetScript("OnClick")
@@ -939,7 +1086,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                         if cc then return cc.r, cc.g, cc.b end
                         return 1, 1, 1
                     end,
-                    function() end, nil, 20)
+                    function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(rtClassSwatch, "RIGHT", rtAnchor, "LEFT", -8, 0)
                 rtClassSwatch:SetScript("OnClick", function()
                     if SVal("rightTextContent", "both") == "none" then return end
@@ -960,7 +1107,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                     SSet("rightTextColorR", r); SSet("rightTextColorG", g); SSet("rightTextColorB", b)
                     UpdatePreview()
                 end
-                local rtSwatch, rtUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, rtSwGet, rtSwSet, nil, 20)
+                local rtSwatch, rtUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, rtSwGet, rtSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(rtSwatch, "RIGHT", rtClassSwatch, "LEFT", -8, 0)
                 rightRgn._lastInline = rtSwatch
                 local rtOrigClick = rtSwatch:GetScript("OnClick")
@@ -1136,7 +1283,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                         if cc then return cc.r, cc.g, cc.b end
                         return 1, 1, 1
                     end,
-                    function() end, nil, 20)
+                    function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(ctClassSwatch, "RIGHT", ctAnchor, "LEFT", -8, 0)
                 ctClassSwatch:SetScript("OnClick", function()
                     if SVal("centerTextContent", "none") == "none" then return end
@@ -1151,7 +1298,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                     SSet("centerTextColorR", r); SSet("centerTextColorG", g); SSet("centerTextColorB", b)
                     UpdatePreview()
                 end
-                local ctSwatch, ctUpdateSwatch = EllesmereUI.BuildColorSwatch(ctrRgn, ctrRgn:GetFrameLevel() + 5, ctSwGet, ctSwSet, nil, 20)
+                local ctSwatch, ctUpdateSwatch = EllesmereUI.BuildColorSwatch(ctrRgn, ctrRgn:GetFrameLevel() + 5, ctSwGet, ctSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(ctSwatch, "RIGHT", ctClassSwatch, "LEFT", -8, 0)
                 ctrRgn._lastInline = ctSwatch
                 local ctOrigClick = ctSwatch:GetScript("OnClick")
@@ -1322,7 +1469,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                         if cc then return cc.r, cc.g, cc.b end
                         return 1, 1, 1
                     end,
-                    function() end, nil, 20)
+                    function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(etClassSwatch, "RIGHT", etAnchor, "LEFT", -8, 0)
                 etClassSwatch:SetScript("OnClick", function()
                     if SVal("extraTextContent", "none") == "none" then return end
@@ -1337,7 +1484,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                     SSet("extraTextColorR", r); SSet("extraTextColorG", g); SSet("extraTextColorB", b)
                     UpdatePreview()
                 end
-                local etSwatch, etUpdateSwatch = EllesmereUI.BuildColorSwatch(etrRgn, etrRgn:GetFrameLevel() + 5, etSwGet, etSwSet, nil, 20)
+                local etSwatch, etUpdateSwatch = EllesmereUI.BuildColorSwatch(etrRgn, etrRgn:GetFrameLevel() + 5, etSwGet, etSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(etSwatch, "RIGHT", etClassSwatch, "LEFT", -8, 0)
                 etrRgn._lastInline = etSwatch
                 local etOrigClick = etSwatch:GetScript("OnClick")
@@ -1407,7 +1554,6 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
     local powerLeftCfg
     if stockPower then
         powerLeftCfg = { type="toggle", text="Hide Power Bar",
-          tooltip="Hides the power bar and stretches the health bar over its space.",
           getValue=function() return ns.UF_StockHidesPower(SDB()) end,
           setValue=function(v)
               SSet("blizzHidePower", v and true or false)
@@ -1682,14 +1828,22 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
         })
     end
 
+    -- The player's power color as the bar draws it (the Power Type override
+    -- first, as the runtime's ResolveUnitPowerColor reads it).
+    local function PowerFillRGB()
+        local r, g, b = EllesmereUI.ResolveUnitPowerColor("player")
+        if r then return r, g, b end
+        local _, pToken = UnitPowerType("player")
+        local info = EllesmereUI.GetPowerColor(pToken or "MANA")
+        if info then return info.r, info.g, info.b end
+        return 0, 0, 1
+    end
     -- Row 3: Bar Color (multiSwatch) + Bar Background (slider + inline swatch)
     local sharedPowerRow3
     sharedPowerRow3, h = W:DualRow(parent, y,
         { type="multiSwatch", text="Fill Color",
           swatches = {
-            { tooltip = "Gradient End Color", hasAlpha = false,
-              disabled = function() return not SVal("powerGradientEnabled", false) end,
-              disabledTooltip = function() return "Gradient" end,
+            { tooltip = "Gradient", hasAlpha = false,
               getValue = function()
                   local c = SGet("powerGradientColor")
                   if c then return c.r, c.g, c.b end
@@ -1698,7 +1852,89 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
               setValue = function(r, g, b)
                   UNIT_DB_MAP[optState.selectedUnit]().powerGradientColor = { r=r, g=g, b=b }
                   ReloadAndUpdate(); UpdatePreview()
-              end },
+              end,
+              -- The gradient runs from the fill color: the custom color, the power
+              -- color or the class color.
+              gradientPicker = {
+                  enabled = function() return SVal("powerGradientEnabled", false) end,
+                  setEnabled = function(v) SSet("powerGradientEnabled", v); ReloadAndUpdate(); UpdatePreview() end,
+                  dir = function() return SVal("powerGradientDir", "HORIZONTAL") end,
+                  setDir = function(v) SSet("powerGradientDir", v); ReloadAndUpdate(); UpdatePreview() end,
+                  start = function()
+                      if SVal("powerPercentPowerColor", true) then
+                          if SVal("powerClassColored", false) then
+                              local _, ct = UnitClass("player")
+                              local cc = EllesmereUI.GetClassColor(ct)
+                              return cc.r, cc.g, cc.b
+                          end
+                          return PowerFillRGB()
+                      end
+                      local c = SGet("customPowerFillColor")
+                      if c then return c.r, c.g, c.b end
+                      return 0, 0, 1
+                  end,
+                  setStart = function(r, g, b)
+                      UNIT_DB_MAP[optState.selectedUnit]().customPowerFillColor = { r=r, g=g, b=b }
+                      local wasPower = SVal("powerPercentPowerColor", true)
+                      if wasPower then SSet("powerPercentPowerColor", false) end
+                      ReloadAndUpdate(); UpdatePreview()
+                      if wasPower then EllesmereUI:RefreshPage() end
+                  end,
+                  startCustom = function()
+                      local c = SGet("customPowerFillColor")
+                      if c then return c.r, c.g, c.b end
+                      return 0, 0, 1
+                  end,
+                  -- Start's chips: Power and Class, the Power / Class Colored
+                  -- swatches' modes (their clicks below).
+                  startModes = {
+                      { id = "power", label = "Power",
+                        on = function()
+                            return (SVal("powerPercentPowerColor", true) and not SVal("powerClassColored", false)) and true or false
+                        end,
+                        set = function()
+                            UNIT_DB_MAP[optState.selectedUnit]().powerClassColored = false
+                            SSet("powerPercentPowerColor", true)
+                            UpdatePreview()
+                        end,
+                        color = function() return PowerFillRGB() end,
+                        follows = "Follows each unit's power color" },
+                      { id = "class", label = "Class",
+                        on = function()
+                            return (SVal("powerPercentPowerColor", true) and SVal("powerClassColored", false)) and true or false
+                        end,
+                        set = function()
+                            UNIT_DB_MAP[optState.selectedUnit]().powerPercentPowerColor = true
+                            SSet("powerClassColored", true)
+                            UpdatePreview()
+                        end,
+                        color = function()
+                            local _, ct = UnitClass("player")
+                            local cc = EllesmereUI.GetClassColor(ct)
+                            return cc.r, cc.g, cc.b
+                        end,
+                        follows = "Follows each unit's class color (power color for NPCs)" },
+                  },
+                  -- End's chips: the end color follows each unit's power or class
+                  -- color (powerGradientEndMode; unset = the picked end color). The
+                  -- Power chip shows the player's as drawn: the Power Type override first.
+                  endModes = EllesmereUI.GradientEndModes(SDB, "powerGradientEndMode",
+                      function() ReloadAndUpdate(); UpdatePreview() end, { "power", "class" }, nil, nil,
+                      { power = PowerFillRGB }),
+                  startNote = function()
+                      if not SVal("powerPercentPowerColor", true) then return nil end
+                      if SVal("powerClassColored", false) then
+                          return "Class Colored. Picking a color switches the fill to Custom Colored."
+                      end
+                      return "Power Colored. Picking a color switches the fill to Custom Colored."
+                  end,
+                  snapshot = function()
+                      return EllesmereUI.KeySnapshot(UNIT_DB_MAP[optState.selectedUnit](),
+                          function() ReloadAndUpdate(); UpdatePreview() end,
+                          "powerGradientEnabled", "powerGradientDir", "powerGradientColor", "powerGradientEndMode",
+                          "customPowerFillColor", "powerPercentPowerColor", "powerClassColored")
+                  end,
+              } },
             { tooltip = "Custom Colored Fill",
               hasAlpha = false,
               getValue = function()
@@ -1723,7 +1959,7 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
               refreshAlpha = function()
                   return SVal("powerPercentPowerColor", true) and 0.3 or 1
               end },
-            { tooltip = "Power Colored Fill. Power colors can be adjusted in Global Settings -> Colors.",
+            { tooltip = "Power Colored Fill. Power colors can be adjusted in Appearance -> Colors.",
               hasAlpha = false,
               getValue = function()
                   local _, pToken = UnitPowerType("player")
@@ -1763,30 +1999,99 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
           setValue=function(v) SSet("customPowerBgAlpha", v); ReloadAndUpdate(); UpdatePreview() end });  y = y - h
     -- Inline swatches on Bar Background (right): Custom + Power Colored pair
     -- mirroring Bar Color; either toggles powerBgPowerColored, inactive dims to 0.3.
+    -- The background Gradient (the parent's gradient swatch) sits left of them:
+    -- from the background color (its Start; a pick there is the custom color) to
+    -- its own color; while it is on the pair dims and a click on either turns it off.
+    local function PwrBgRepaint() ReloadAndUpdate(); UpdatePreview() end
+    -- The player's power color darkened as the background draws it.
+    local function PwrBgPowerRGB()
+        local r, g, b = PowerFillRGB()
+        local f = EllesmereUI.GetPowerBgDarkenFactor()
+        return r * f, g * f, b * f
+    end
+    local powerBgGradient = {
+        tooltip = "Gradient", hasAlpha = false,
+        getValue = function()
+            local c = SGet("powerBgGradientColor")
+            if c then return c.r, c.g, c.b, 1 end
+            return 0.20, 0.20, 0.80, 1
+        end,
+        setValue = function(r, g, b)
+            SDB().powerBgGradientColor = { r = r, g = g, b = b }
+            PwrBgRepaint()
+        end,
+        gradientPicker = {
+            enabled = function() return SVal("powerBgGradientEnabled", false) == true end,
+            setEnabled = function(v) SDB().powerBgGradientEnabled = v and true or false; PwrBgRepaint() end,
+            dir = function() return SVal("powerBgGradientDir", "HORIZONTAL") == "VERTICAL" and "VERTICAL" or "HORIZONTAL" end,
+            setDir = function(v) SDB().powerBgGradientDir = v; PwrBgRepaint() end,
+            start = function()
+                if SVal("powerBgPowerColored", false) then
+                    local r, g, b = PwrBgPowerRGB()
+                    return r, g, b, 1
+                end
+                local c = SGet("customPowerBgColor")
+                if c then return c.r, c.g, c.b, 1 end
+                return 17/255, 17/255, 17/255, 1
+            end,
+            setStart = function(r, g, b)
+                local t = SDB()
+                local wasPower = t.powerBgPowerColored
+                t.customPowerBgColor = { r = r, g = g, b = b }
+                t.powerBgPowerColored = false
+                PwrBgRepaint()
+                if wasPower then EllesmereUI:RefreshPage() end
+            end,
+            startCustom = function()
+                local c = SGet("customPowerBgColor")
+                if c then return c.r, c.g, c.b, 1 end
+                return 17/255, 17/255, 17/255, 1
+            end,
+            -- Start's Power chip: the Power Colored Background swatch's mode.
+            startModes = {
+                { id = "power", label = "Power",
+                  on = function() return SVal("powerBgPowerColored", false) and true or false end,
+                  set = function() SSet("powerBgPowerColored", true); PwrBgRepaint() end,
+                  color = PwrBgPowerRGB,
+                  follows = "Follows each unit's power color" },
+            },
+            -- End's chip: the end color follows each unit's power color
+            -- (powerBgGradientEndMode; unset = the picked end color), the
+            -- player's shown as drawn (the Power Type override first, not darkened).
+            endModes = EllesmereUI.GradientEndModes(SDB, "powerBgGradientEndMode", PwrBgRepaint, { "power" }, nil, nil,
+                { power = PowerFillRGB }),
+            startNote = function()
+                if SVal("powerBgPowerColored", false) then
+                    return "Each unit's power color (yours shown here). Picking a color switches to the custom background color."
+                end
+            end,
+            snapshot = function()
+                return EllesmereUI.KeySnapshot(SDB(), PwrBgRepaint, "powerBgGradientEnabled", "powerBgGradientDir",
+                    "powerBgGradientColor", "powerBgGradientEndMode", "customPowerBgColor", "powerBgPowerColored")
+            end,
+        },
+    }
     if not EllesmereUI._prebuilding then
         local rgn = sharedPowerRow3._rightRegion
         -- Power-colored background swatch (shows the player's power color; not editable).
-        local bgPwrGet = function()
-            local _, pToken = UnitPowerType("player")
-            local info = EllesmereUI.GetPowerColor(pToken or "MANA")
-            local f = EllesmereUI.GetPowerBgDarkenFactor()
-            return info.r * f, info.g * f, info.b * f
-        end
-        local bgPwrSw, bgPwrUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgPwrGet, function() end, false, 20)
+        local bgPwrGet = PwrBgPowerRGB
+        local bgPwrSw, bgPwrUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgPwrGet, function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         bgPwrSw._eabOrigClick = bgPwrSw:GetScript("OnClick")
         bgPwrSw:SetScript("OnClick", function()
             SSet("powerBgPowerColored", true)
             ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage()
         end)
-        bgPwrSw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgPwrSw, "Power Colored Background. Power colors can be adjusted in Global Settings -> Colors.") end)
+        bgPwrSw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgPwrSw, "Power Colored Background. Power colors can be adjusted in Appearance -> Colors.") end)
         bgPwrSw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         PP.Point(bgPwrSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = bgPwrSw
+        local bgPwrAlpha = EllesmereUI.GradientSibling(rgn, bgPwrSw,
+            { refreshAlpha = function() return SVal("powerBgPowerColored", false) and 1 or 0.3 end }, powerBgGradient)
         RegisterWidgetRefresh(function()
             bgPwrUpdate()
-            bgPwrSw:SetAlpha(SVal("powerBgPowerColored", false) and 1 or 0.3)
+            bgPwrSw:SetAlpha(bgPwrAlpha())
         end)
-        bgPwrSw:SetAlpha(SVal("powerBgPowerColored", false) and 1 or 0.3)
+        bgPwrSw:SetAlpha(bgPwrAlpha())
 
         -- Custom background color swatch.
         local bgSwGet = function()
@@ -1798,7 +2103,7 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
             UNIT_DB_MAP[optState.selectedUnit]().customPowerBgColor = { r=r, g=g, b=b }
             ReloadAndUpdate(); UpdatePreview()
         end
-        local bgSw, bgSwUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgSwGet, bgSwSet, false, 20)
+        local bgSw, bgSwUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgSwGet, bgSwSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         bgSw._eabOrigClick = bgSw:GetScript("OnClick")
         bgSw:SetScript("OnClick", function(self)
             if SVal("powerBgPowerColored", false) then
@@ -1812,13 +2117,17 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
         bgSw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         PP.Point(bgSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = bgSw
+        local bgAlpha = EllesmereUI.GradientSibling(rgn, bgSw,
+            { refreshAlpha = function() return SVal("powerBgPowerColored", false) and 0.3 or 1 end }, powerBgGradient)
         RegisterWidgetRefresh(function()
             bgSwUpdate()
-            bgSw:SetAlpha(SVal("powerBgPowerColored", false) and 0.3 or 1)
+            bgSw:SetAlpha(bgAlpha())
         end)
-        bgSw:SetAlpha(SVal("powerBgPowerColored", false) and 0.3 or 1)
+        bgSw:SetAlpha(bgAlpha())
     end
-    -- Sync icon: Bar Background (right) -- background color + opacity
+    -- The search finds it as "Gradient" under the row, so it is built outside the prebuild guard.
+    EllesmereUI.BuildInlineSwatches(sharedPowerRow3._rightRegion, { powerBgGradient })
+    -- Sync icon: Bar Background (right) -- background color, opacity and Gradient
     if not EllesmereUI._prebuilding then
         local rgn = sharedPowerRow3._rightRegion
         local function ApplyBgTo(keys)
@@ -1826,12 +2135,17 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
             local bc = src.customPowerBgColor or { r=17/255, g=17/255, b=17/255 }
             local bgA = src.customPowerBgAlpha or 100
             local bgPwr = src.powerBgPowerColored or false
+            local gc = src.powerBgGradientColor
             for _, key in ipairs(keys) do
                 if key ~= optState.selectedUnit then
                     local d = UNIT_DB_MAP[key]()
                     d.customPowerBgColor = { r=bc.r, g=bc.g, b=bc.b }
                     d.customPowerBgAlpha = bgA
                     d.powerBgPowerColored = bgPwr
+                    d.powerBgGradientEnabled = src.powerBgGradientEnabled
+                    d.powerBgGradientDir = src.powerBgGradientDir
+                    d.powerBgGradientColor = gc and { r=gc.r, g=gc.g, b=gc.b } or nil
+                    d.powerBgGradientEndMode = src.powerBgGradientEndMode
                 end
             end
             ReloadAndUpdate(); EllesmereUI:RefreshPage()
@@ -1852,6 +2166,10 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
                     if not colEq(d.customPowerBgColor, src.customPowerBgColor) then return false end
                     if (d.customPowerBgAlpha or 100) ~= (src.customPowerBgAlpha or 100) then return false end
                     if (d.powerBgPowerColored or false) ~= (src.powerBgPowerColored or false) then return false end
+                    if (d.powerBgGradientEnabled or false) ~= (src.powerBgGradientEnabled or false) then return false end
+                    if (d.powerBgGradientDir or "HORIZONTAL") ~= (src.powerBgGradientDir or "HORIZONTAL") then return false end
+                    if not colEq(d.powerBgGradientColor, src.powerBgGradientColor) then return false end
+                    if d.powerBgGradientEndMode ~= src.powerBgGradientEndMode then return false end
                 end
                 return true
             end,
@@ -1887,6 +2205,7 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
                     d.powerGradientDir = gDir
                     if gc then d.powerGradientColor = { r=gc.r, g=gc.g, b=gc.b }
                     else d.powerGradientColor = nil end
+                    d.powerGradientEndMode = src.powerGradientEndMode
                 end
             end
             ReloadAndUpdate(); EllesmereUI:RefreshPage()
@@ -1914,6 +2233,7 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
                     if (d.powerGradientEnabled or false) ~= (src.powerGradientEnabled or false) then return false end
                     if not colEq(d.powerGradientColor, src.powerGradientColor) then return false end
                     if (d.powerGradientDir or "HORIZONTAL") ~= (src.powerGradientDir or "HORIZONTAL") then return false end
+                    if d.powerGradientEndMode ~= src.powerGradientEndMode then return false end
                 end
                 return true
             end,
@@ -1926,23 +2246,6 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
             },
         })
     end
-    -- Gradient cog on Bar Color (left region)
-    do
-        local rgn = sharedPowerRow3._leftRegion
-        EllesmereUI.BuildInlineCog(rgn, {
-            title = "Gradient Settings",
-            rows = {
-                { type="toggle", label="Enable Gradient",
-                  get=function() return SVal("powerGradientEnabled", false) end,
-                  set=function(v) SSet("powerGradientEnabled", v); ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage() end },
-                { type="dropdown", label="Gradient Direction",
-                  values={ HORIZONTAL="Horizontal", VERTICAL="Vertical" }, order={ "HORIZONTAL", "VERTICAL" },
-                  get=function() return SVal("powerGradientDir", "HORIZONTAL") end,
-                  set=function(v) SSet("powerGradientDir", v); ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage() end },
-            },
-        })
-    end
-
     -- Row 4: Text Position + Text Color
     local sharedPowerRow4
     sharedPowerRow4, h = W:DualRow(parent, y,
@@ -2106,24 +2409,7 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
           values=pbTexValues, order=pbTexOrder,
           getValue=function() return SGet("powerBorderStyle") or "solid" end,
           setValue=function(v)
-              SSet("powerBorderStyle", v)
-              SSet("powerBorderOffsetX", nil)
-              SSet("powerBorderOffsetY", nil)
-              SSet("powerBorderShiftX", nil)
-              SSet("powerBorderShiftY", nil)
-              if v ~= "solid" then
-                  -- The style's select color (Pixels grey), else white.
-                  SSet("powerBorderColor", EllesmereUI.GetBorderSelectColor(v) or { r = 1, g = 1, b = 1 })
-                  SSet("powerBorderAlpha", 1)
-              else
-                  SSet("powerBorderColor", { r = 0, g = 0, b = 0 })
-                  SSet("powerBorderAlpha", 1)
-              end
-              local defSz = EllesmereUI.GetBorderDefaultSize("unitframes", v)
-              if defSz then SSet("powerBorderSize", defSz) end
-              -- A style pick returns the bar to its legacy step; clear a set
-              -- exact size (false travels through mirror sync, nil would not).
-              if SGet("powerBorderSizePx") then SDB().powerBorderSizePx = false end
+              ns.UF_PickPowerBorderStyle(SDB(), v)
               ReloadAndUpdate()
               -- The Width / Height Offset row exists only under a textured style.
               EllesmereUI:RefreshPage(true)
@@ -2219,30 +2505,39 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
             UpdatePBCogVis()
         end
     end
-    -- Inline swatches on Border Size (right region)
-    if not EllesmereUI._prebuilding then
-        local rightRgn = sharedPowerBorderRow._rightRegion
-        local ctrl = rightRgn._lastInline or rightRgn._control
-        -- Border color swatch
-        local pbSwatch, updatePBSwatch = EllesmereUI.BuildColorSwatch(
-            rightRgn, sharedPowerBorderRow:GetFrameLevel() + 3,
-            function()
-                local c = SGet("powerBorderColor") or { r = 0, g = 0, b = 0 }
-                return c.r, c.g, c.b, SVal("powerBorderAlpha", 1)
-            end,
-            function(r, g, b, a)
-                UNIT_DB_MAP[optState.selectedUnit]().powerBorderColor = { r=r, g=g, b=b }
-                UNIT_DB_MAP[optState.selectedUnit]().powerBorderAlpha = a
-                ReloadAndUpdate()
-            end,
-            true, 20)
-        PP.Point(pbSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-        pbSwatch:SetScript("OnEnter", function()
-            EllesmereUI.ShowWidgetTooltip(pbSwatch, "Border Color")
-        end)
-        pbSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        rightRgn._lastInline = pbSwatch
-        EllesmereUI.RegisterWidgetRefresh(function() updatePBSwatch() end)
+    -- Inline swatches on Border Size (right region): the border Gradient (the
+    -- parent's gradient swatch over powerBorderGradientEnabled / Dir / Color,
+    -- from the border color, on the style the bar is painted with) and the
+    -- border color, one list, so the color dims while the gradient is on. The
+    -- search pass indexes the gradient and builds none.
+    do
+        local function PaintedStyle()
+            local pos = SVal("powerPosition", "below")
+            if pos == "above" or pos == "below" then return "solid" end
+            return SGet("powerBorderStyle") or "solid"
+        end
+        EllesmereUI.BuildInlineSwatches(sharedPowerBorderRow._rightRegion, {
+            ns.UFO_BorderGradientSwatch(SDB, "powerBorder", PaintedStyle,
+                function() return SVal("powerBorderSize", 0) end, ReloadAndUpdate,
+                function()
+                    -- The stock looks draw their own power bar, without this border.
+                    if EllesmereUI.BlizzStyle.Get("unitframes") then
+                        return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("unitframes"), "disabled")
+                    end
+                    if SVal("powerPosition", "below") == "none" then
+                        return "Border is only available when the Power Bar is shown."
+                    end
+                end),
+            { tooltip = "Border Color", hasAlpha = true,
+              getValue = function()
+                  local c = SGet("powerBorderColor") or { r = 0, g = 0, b = 0 }
+                  return c.r, c.g, c.b, SVal("powerBorderAlpha", 1)
+              end,
+              setValue = function(r, g, b, a)
+                  ns.UF_WriteBorderColor(UNIT_DB_MAP[optState.selectedUnit](), "powerBorder", r, g, b, a)
+                  ReloadAndUpdate()
+              end },
+        })
     end
 
     -- Hide Empty Power Bar (target and focus, WoW Forever only; the page
@@ -2252,7 +2547,6 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
     if EllesmereUI.IS_FOREVER == true and (optState.selectedUnit == "target" or optState.selectedUnit == "focus") then
         _, h = W:DualRow(parent, y,
             EllesmereUI.BlizzStyle.Gate("unitframes", { type="toggle", text="Hide Empty Power Bar",
-              tooltip="Hides the power bar while the unit has no power and fills its space with the health bar.",
               disabled=function()
                   local pos = SVal("powerPosition", "below")
                   return (pos ~= "below" and pos ~= "above") or SVal("powerHeight", 6) <= 0
@@ -2273,7 +2567,7 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
         local costRow
         costRow, h = W:DualRow(parent, y,
             { type="toggle", text="Spell Cost Prediction",
-              tooltip="While you cast, shows on the bar the mana the spell will cost.",
+              tooltip="Shows the mana cost of your cast on the bar.",
               getValue=function() return SVal("powerCostPrediction", false) == true end,
               setValue=function(v) SSet("powerCostPrediction", v); UpdatePreview(); EllesmereUI:RefreshPage() end },
             { type="colorpicker", text="Spell Cost Color",
@@ -2325,7 +2619,7 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
         -- Off or one of two modes: a view over manaRegenSpark (on/off) and
         -- manaRegenSparkMode (nil = 5-Second Rule), so saved choices read as before.
         local sparkCfg = { type="dropdown", text="Mana Regen Spark",
-              tooltip="5-Second Rule sweeps a spark across the bar for 5 seconds after you spend mana, until mana regen resumes. Regen Ticks then keeps sweeping every 2 seconds while mana regenerates.",
+              tooltip="Sweeps a spark across the bar after you spend mana.",
               values = { off = "Off", fsr = "5-Second Rule", ticks = "Regen Ticks" },
               order = { "off", "fsr", "ticks" },
               getValue=function()
@@ -2343,7 +2637,7 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
                 -- Mana + Form Power: Mana plus foreverFormBar (a second bar
                 -- with the form's power, EUI_UnitFrames_ForeverFormBar.lua).
                 { type="dropdown", text="Power Type",
-                  tooltip="Mana keeps the bar on Mana in Bear and Cat Form. Mana + Form Power also shows your Energy or Rage in a second bar.",
+                  tooltip="Mana + Form Power adds a second bar for Energy or Rage.",
                   values = { ["default"] = "Match Form", ["alt"] = "Mana", ["both"] = "Mana + Form Power" },
                   order = { "default", "alt", "both" },
                   getValue = function()
@@ -2522,7 +2816,7 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
                 [2] = { "Match Form",   "Mana",     0 },   -- Feral
                 [3] = { "Match Form",   "Mana",     0 },   -- Guardian
                 [4] = { "Match Form",   "Mana",     0 },   -- Restoration
-                tip = "The first choice follows your form, with Energy in Cat Form and Rage in Bear Form. Mana stays on Mana in every form, and Astral Power shows Astral Power in every form except Cat and Bear Form.",
+                tip = "The first choice follows your form: Energy in Cat Form, Rage in Bear Form.",
             },
             PRIEST = {
                 [3] = { "Mana",         "Insanity", nil },  -- Shadow (default is our Mana override)
@@ -2653,6 +2947,79 @@ function ns.UFO_BuildClassResourceSection(parent, y, ctx)
         return v
     end
 
+    -- The Fill Color's Gradient (the parent's gradient swatch, first in the
+    -- list): from the pip color (its Start; a pick there is the custom color)
+    -- to its own color, Horizontal across the pip row, Vertical up every pip.
+    -- Pip colors are set as the row is built, so every write rebuilds it.
+    local function CPDB() return UNIT_DB_MAP[optState.selectedUnit]() end
+    local function CPRebuild()
+        if ns.frames and ns.frames._toggleClassPower then ns.frames._toggleClassPower() end
+        ReloadAndUpdate(); UpdatePreview()
+    end
+    local classPowerGradient = {
+        tooltip = "Gradient", hasAlpha = false,
+        getValue = function()
+            local c = SGetSupported("classPowerGradientColor")
+            if c then return c.r, c.g, c.b, 1 end
+            return 0.20, 0.20, 0.80, 1
+        end,
+        setValue = function(r, g, b)
+            CPDB().classPowerGradientColor = { r = r, g = g, b = b }
+            CPRebuild()
+        end,
+        gradientPicker = EllesmereUI.GradientPickerKeys(CPDB, "classPowerGradientEnabled", "classPowerGradientDir", CPRebuild, {
+            start = function()
+                if SGetSupported("classPowerClassColor") ~= false then
+                    local _, ct = UnitClass("player")
+                    local cc = ct and (EllesmereUI.GetResourceColor(ct) or EllesmereUI.GetClassColor(ct))
+                    if cc then return cc.r, cc.g, cc.b, 1 end
+                    return 1, 1, 1, 1
+                end
+                local c = SGetSupported("classPowerCustomColor") or { r = 1, g = 0.82, b = 0 }
+                return c.r, c.g, c.b, 1
+            end,
+            startCustom = function()
+                local c = SGetSupported("classPowerCustomColor") or { r = 1, g = 0.82, b = 0 }
+                return c.r, c.g, c.b, 1
+            end,
+            -- Start's chip: Dynamic, the Dynamic Colored swatch's mode (the
+            -- resource color, else the class color).
+            startModes = {
+                { id = "dynamic", label = "Dynamic",
+                  on = function() return SGetSupported("classPowerClassColor") ~= false end,
+                  set = function() CPDB().classPowerClassColor = true; CPRebuild() end,
+                  color = function()
+                      local _, ct = UnitClass("player")
+                      local cc = ct and (EllesmereUI.GetResourceColor(ct) or EllesmereUI.GetClassColor(ct))
+                      if cc then return cc.r, cc.g, cc.b end
+                      return 1, 1, 1
+                  end,
+                  follows = "Follows your class resource color" },
+            },
+            -- End's chip: the end color follows your class color
+            -- (classPowerGradientEndMode; unset = the picked end color).
+            endModes = EllesmereUI.GradientEndModes(CPDB, "classPowerGradientEndMode", CPRebuild, { "class" }, nil,
+                { class = "Follows your class color" }),
+            setStart = function(r, g, b)
+                local t = CPDB()
+                local wasClass = t.classPowerClassColor ~= false
+                t.classPowerCustomColor = { r = r, g = g, b = b }
+                t.classPowerClassColor = false
+                CPRebuild()
+                if wasClass then EllesmereUI:RefreshPage() end
+            end,
+            startNote = function()
+                if SGetSupported("classPowerClassColor") ~= false then
+                    return "Dynamic Colored. Picking a color switches the fill to Custom Colored."
+                end
+            end,
+            snapshot = function()
+                return EllesmereUI.KeySnapshot(CPDB(), CPRebuild, "classPowerGradientEnabled", "classPowerGradientDir",
+                    "classPowerGradientColor", "classPowerGradientEndMode", "classPowerCustomColor", "classPowerClassColor")
+            end,
+        }),
+    }
+
     -- Row 1: Enable Class Resource + Class Colors (with inline swatch)
     sharedClassResRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Enable Class Resource", values=classPowerStyleValues, order=classPowerStyleOrder,
@@ -2717,6 +3084,7 @@ function ns.UFO_BuildClassResourceSection(parent, y, ctx)
           disabled=function() return SCPStyle() ~= "modern" end,
           disabledTooltip="Class Resource must be set to Modern", rawTooltip=true,
           swatches = {
+            classPowerGradient,
             { tooltip = "Custom Colored",
               hasAlpha = false,
               getValue = function()
@@ -2780,7 +3148,7 @@ function ns.UFO_BuildClassResourceSection(parent, y, ctx)
                     ns.frames._toggleClassPower()
                 end
                 ReloadAndUpdate(); UpdatePreview()
-            end, true, 20)
+            end, true, EllesmereUI.INLINE_SWATCH_SIZE)
         emptySwatch:SetPoint("RIGHT", ccRgn._lastInline or ccRgn._control, "LEFT", -6, 0)
         ccRgn._lastInline = emptySwatch
         local function UpdateEmptySwatch()
@@ -2904,6 +3272,16 @@ function ns.UFO_BuildClassResourceSection(parent, y, ctx)
           end });  y = y - h
     SApplySupport(row._leftRegion, "classPowerPosition")
     SApplySupport(row._rightRegion, "classPowerSize")
+    -- Corner Radius cog on Size (EllesmereUI_RoundedCorners.lua): each Modern
+    -- pip rounds on its own (classPowerCornerRadius, unset = square).
+    EllesmereUI.BuildInlineCog(row._rightRegion, EllesmereUI.AuraRadiusCogCfg(nil,
+        function() return SValSupported("classPowerCornerRadius", 0) end,
+        function(v)
+            SSetSupported("classPowerCornerRadius", v)
+            if ns.frames and ns.frames._toggleClassPower then ns.frames._toggleClassPower() end
+        end,
+        function() return SCPStyle() ~= "modern" end,
+        "This option requires Class Resource to be set to Modern."))
     -- Cog on Position for X/Y
     do
         local posRgn = row._leftRegion
@@ -3098,7 +3476,6 @@ function ns.UFO_BuildClassResourceSection(parent, y, ctx)
        and ns.UF_ComboClass() then
         _, h = W:DualRow(parent, y,
             { type="dropdown", text="Combo Points",
-              tooltip="Choose where your combo points show.",
               values={ target = "Target Frame", player = "Player Frame", never = "Never" },
               order={ "target", "player", "never" },
               disabled=function() return SCPStyle() ~= "blizzard" end,
@@ -3225,7 +3602,54 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
         { k = "healAbsorbColor",     d = { r = 0.8, g = 0.15, b = 0.15 } },
         { k = "healAbsorbEdgeMode",  d = "overlay" },
         { k = "healAbsorbBgOpacity", d = 15 },
+        { k = "healAbsorbGradientEnabled", d = false },
+        { k = "healAbsorbGradientDir",     d = "HORIZONTAL" },
+        { k = "healAbsorbGradientColor" },  -- d nil: unset copies as unset (the default color)
     }
+
+    -- The Gradient of an absorb color (the parent's gradient swatch): from the
+    -- color (its Start, colorKey / def) to its own color, <prefix>GradientColor,
+    -- on and off through <prefix>GradientEnabled / Dir (unset = off). withAlpha:
+    -- the color and the gradient's carry an alpha (the strips); without it the
+    -- gradient takes the element's opacity. disabled / disabledTooltip /
+    -- rawTooltip: while the element draws no color of its own.
+    local function ADB() return UNIT_DB_MAP[optState.selectedUnit]() end
+    local function AbsRepaint() ReloadAndUpdate(); UpdatePreview() end
+    local function AbsorbGradient(prefix, colorKey, def, withAlpha, disabled, disabledTip, rawTip)
+        local onKey, dirKey, gKey = prefix .. "GradientEnabled", prefix .. "GradientDir", prefix .. "GradientColor"
+        local function StartAlpha()
+            if not withAlpha then return 1 end
+            local c = SGetSupported(colorKey)
+            return (c and c.a) or 1
+        end
+        return {
+            tooltip = "Gradient", hasAlpha = withAlpha,
+            disabled = disabled, disabledTooltip = disabledTip, rawTooltip = rawTip,
+            getValue = function()
+                local c = SGetSupported(gKey)
+                if c then return c.r, c.g, c.b, withAlpha and (c.a or StartAlpha()) or 1 end
+                return 0.20, 0.20, 0.80, StartAlpha()
+            end,
+            setValue = function(r, g, b, a)
+                ADB()[gKey] = { r = r, g = g, b = b, a = withAlpha and a or nil }
+                AbsRepaint()
+            end,
+            gradientPicker = EllesmereUI.GradientPickerKeys(ADB, onKey, dirKey, AbsRepaint, {
+                start = function()
+                    local c = SGetSupported(colorKey) or def
+                    return c.r or def.r, c.g or def.g, c.b or def.b, StartAlpha()
+                end,
+                setStart = function(r, g, b, a)
+                    ADB()[colorKey] = { r = r, g = g, b = b, a = withAlpha and a or nil }
+                    AbsRepaint()
+                end,
+                startHasAlpha = withAlpha,
+                snapshot = function()
+                    return EllesmereUI.KeySnapshot(ADB(), AbsRepaint, onKey, dirKey, gKey, colorKey)
+                end,
+            }),
+        }
+    end
     local function _AbsSyncValEq(a, b)
         if type(a) == "table" or type(b) == "table" then
             a = a or {}; b = b or {}
@@ -3310,7 +3734,7 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
                   get=function() SyncAbsorbEdgeLabels(); return SValSupported("absorbEdgeMode", "overlay") end,
                   set=function(v) SSetSupported("absorbEdgeMode", v) end },
                 { type="dropdown", label="Show Overshield",
-                  tooltip="Overshield is the part of an absorb exceeding your empty health. Always backfills it over current health from the shield's edge; From Left grows it from the opposite end of the bar; Never hides it.",
+                  tooltip="The part of an absorb that exceeds your missing health.",
                   values = { never = "Never", always = "Always", fromleft = "From Left" },
                   order = { "never", "always", "fromleft" },
                   -- From Left only exists in the plain Overlay placement:
@@ -3338,7 +3762,7 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
                 -- None, on a vertical fill or with the placement on the edge
                 -- the health fills from.
                 { type="toggle", label="Blizzard Glow Line",
-                  tooltip="Adds the Blizzard shield glow line where the shield meets current health.",
+                  tooltip="Glow line where the shield meets current health.",
                   disabled=function()
                       if SValSupported("showPlayerAbsorb", "none") == "none" then return true end
                       if SValSupported("healthVerticalFill", false) == true then return true end
@@ -3358,7 +3782,6 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
                   get=function() return SValSupported("absorbGlowLine", false) == true end,
                   set=function(v) SSetSupported("absorbGlowLine", v and true or false) end },
                 { type="dropdown", label="Glow Line Texture",
-                  tooltip="Art used for the glow line and the overshield edge.",
                   values = { blizzard = "Blizzard", pixelsGlow = "Pixels Glow Line", pixelsOvershield = "Pixels Overshield Line" },
                   order = { "blizzard", "pixelsGlow", "pixelsOvershield" },
                   disabled=function() return SValSupported("absorbGlowLine", false) ~= true end,
@@ -3369,7 +3792,7 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
                 -- boss frames render absorbs with the TARGET frame's
                 -- absorb styling -- no per-boss customization.
                 { type="toggle", label="Show on Boss Frames",
-                  tooltip="Render absorbs on Boss Frames using the Target frame's absorb styling.",
+                  tooltip="Uses the Target frame's absorb styling.",
                   get=function() return not (db.profile.boss and db.profile.boss.showAbsorbs == false) end,
                   set=function(v)
                       local b = db.profile.boss
@@ -3407,7 +3830,7 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
             function(r, g, b)
                 UNIT_DB_MAP[optState.selectedUnit]().absorbColor = { r=r, g=g, b=b }
                 ReloadAndUpdate(); UpdatePreview()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         local function UpdateAbsorbSwatchVis()
@@ -3543,7 +3966,19 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
             end
         end)
     end
-    -- Inline color swatch for heal absorb color
+    -- Inline color swatch for heal absorb color, its Gradient left of it (the
+    -- color dims while the gradient is on, and a click on it turns it off). The
+    -- pre-colored "Large Outlined Stripes" styles take neither.
+    local healAbsorbGradient = AbsorbGradient("healAbsorb", "healAbsorbColor", { r = 0.8, g = 0.15, b = 0.15 }, false,
+        function()
+            local st = SValSupported("healAbsorbStyle", "clean")
+            return st == "none" or st == "largeOutlinedStripes" or st == "largeOutlinedStripesR"
+        end,
+        function()
+            if SValSupported("healAbsorbStyle", "clean") == "none" then return "Heal Absorb Style" end
+            return "The Large Outlined Stripes styles draw their own colors."
+        end,
+        function() return SValSupported("healAbsorbStyle", "clean") ~= "none" end)
     if not EllesmereUI._prebuilding then
         local rgn = healAbsorbRow._leftRegion
         local swatch = EllesmereUI.BuildColorSwatch(
@@ -3556,7 +3991,7 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
             function(r, g, b)
                 UNIT_DB_MAP[optState.selectedUnit]().healAbsorbColor = { r=r, g=g, b=b }
                 ReloadAndUpdate(); UpdatePreview()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         -- Blocking overlay: disabled for "none" and the pre-colored
@@ -3566,15 +4001,18 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
         swatchBlock:SetFrameLevel(swatch:GetFrameLevel() + 10)
         swatchBlock:EnableMouse(true)
         swatchBlock:Hide()
+        local haGradAlpha = EllesmereUI.GradientSibling(rgn, swatch, {}, healAbsorbGradient)
         local function UpdateHealAbsorbSwatchVis()
             local st = SValSupported("healAbsorbStyle", "clean")
             local off = (st == "none" or st == "largeOutlinedStripes" or st == "largeOutlinedStripesR")
-            swatch:SetAlpha(off and 0.3 or 1)
+            swatch:SetAlpha(off and 0.3 or haGradAlpha())
             if off then swatchBlock:Show() else swatchBlock:Hide() end
         end
         RegisterWidgetRefresh(UpdateHealAbsorbSwatchVis)
         UpdateHealAbsorbSwatchVis()
     end
+    -- The search finds it as "Gradient" under the row, so it is built outside the prebuild guard.
+    EllesmereUI.BuildInlineSwatches(healAbsorbRow._leftRegion, { healAbsorbGradient })
     -- Sync icon: Heal Absorb Style + color swatch + cog settings across all frames
     if not EllesmereUI._prebuilding then
         local rgn = healAbsorbRow._leftRegion
@@ -3616,6 +4054,9 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
           setValue=function(v) SSetSupported("absorbBarHeight", v) end });  y = y - h
     SApplySupport(absorbBarRow._leftRegion, "absorbBarPosition")
     SApplySupport(absorbBarRow._rightRegion, "absorbBarHeight")
+    -- The strip's Gradient sits left of its color, as on the bars' Fill Color.
+    local absorbBarGradient = AbsorbGradient("absorbBar", "absorbBarColor", { r = 1, g = 1, b = 1 }, true,
+        function() return SValSupported("absorbBarPosition", "none") == "none" end, "Absorb Bar")
     if not EllesmereUI._prebuilding then
         local rgn = absorbBarRow._rightRegion
         local swatch = EllesmereUI.BuildColorSwatch(
@@ -3628,15 +4069,19 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
             function(r, g, b, a)
                 UNIT_DB_MAP[optState.selectedUnit]().absorbBarColor = { r=r, g=g, b=b, a=a }
                 ReloadAndUpdate(); UpdatePreview()
-            end, true, 20)
+            end, true, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
+        local abGradAlpha = EllesmereUI.GradientSibling(rgn, swatch,
+            { refreshAlpha = function() return SValSupported("absorbBarPosition", "none") == "none" and 0.3 or 1 end },
+            absorbBarGradient)
         local function UpdateAbsorbBarSwatchVis()
-            swatch:SetAlpha(SValSupported("absorbBarPosition", "none") == "none" and 0.3 or 1)
+            swatch:SetAlpha(abGradAlpha())
         end
         RegisterWidgetRefresh(UpdateAbsorbBarSwatchVis)
         UpdateAbsorbBarSwatchVis()
     end
+    EllesmereUI.BuildInlineSwatches(absorbBarRow._rightRegion, { absorbBarGradient })
 
     -- Row 4: Heal Absorb Bar (position dropdown) | Bar Height (+ alpha swatch)
     local healAbsorbBarRow
@@ -3653,6 +4098,9 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
           setValue=function(v) SSetSupported("healAbsorbBarHeight", v) end });  y = y - h
     SApplySupport(healAbsorbBarRow._leftRegion, "healAbsorbBarPosition")
     SApplySupport(healAbsorbBarRow._rightRegion, "healAbsorbBarHeight")
+    local healAbsorbBarGradient = AbsorbGradient("healAbsorbBar", "healAbsorbBarColor",
+        { r = 200/255, g = 29/255, b = 29/255 }, true,
+        function() return SValSupported("healAbsorbBarPosition", "none") == "none" end, "Heal Absorb Bar")
     if not EllesmereUI._prebuilding then
         local rgn = healAbsorbBarRow._rightRegion
         local swatch = EllesmereUI.BuildColorSwatch(
@@ -3665,15 +4113,19 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
             function(r, g, b, a)
                 UNIT_DB_MAP[optState.selectedUnit]().healAbsorbBarColor = { r=r, g=g, b=b, a=a }
                 ReloadAndUpdate(); UpdatePreview()
-            end, true, 20)
+            end, true, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
+        local habGradAlpha = EllesmereUI.GradientSibling(rgn, swatch,
+            { refreshAlpha = function() return SValSupported("healAbsorbBarPosition", "none") == "none" and 0.3 or 1 end },
+            healAbsorbBarGradient)
         local function UpdateHealAbsorbBarSwatchVis()
-            swatch:SetAlpha(SValSupported("healAbsorbBarPosition", "none") == "none" and 0.3 or 1)
+            swatch:SetAlpha(habGradAlpha())
         end
         RegisterWidgetRefresh(UpdateHealAbsorbBarSwatchVis)
         UpdateHealAbsorbBarSwatchVis()
     end
+    EllesmereUI.BuildInlineSwatches(healAbsorbBarRow._rightRegion, { healAbsorbBarGradient })
 
     -- Max Health Style (+ eyeball, backing cog, swatch) | Max Health Opacity: Raid Frames
     -- parity; the overlay is always on the bar's far end. Boss frames use Target's.
@@ -3744,7 +4196,7 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
             function(r, g, b)
                 UNIT_DB_MAP[optState.selectedUnit]().maxHealthColor = { r=r, g=g, b=b }
                 ReloadAndUpdate(); UpdatePreview()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         local swatchBlock = CreateFrame("Frame", nil, swatch)
@@ -3767,7 +4219,6 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
     local healPredRow
     healPredRow, h = W:DualRow(parent, y,
         { type="toggle", text="Heal Prediction",
-          tooltip="Shows incoming heals past the health bar: yours, then other players'.",
           getValue=function() return SValSupported("healPrediction", false) == true end,
           setValue=function(v) SSetSupported("healPrediction", v); EllesmereUI:RefreshPage() end },
         { type="slider", text="Prediction Opacity", min=5, max=100, step=1,
@@ -3818,7 +4269,7 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
                 function(r, g, b)
                     UNIT_DB_MAP[optState.selectedUnit]()[key] = { r=r, g=g, b=b }
                     ReloadAndUpdate(); UpdatePreview()
-                end, false, 20)
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             swatch:HookScript("OnEnter", function(sw) EllesmereUI.ShowWidgetTooltip(sw, tip) end)
@@ -3855,7 +4306,7 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
     local overhealRow
     overhealRow, h = W:DualRow(parent, y,
         { type="slider", text="Overheal", min=0, max=50, step=1,
-          tooltip="How far incoming heals can extend past the end of the health bar, as a percent of its length. 0 keeps them inside the bar.",
+          tooltip="Percent of bar length heals can extend past it; 0 stays inside.",
           disabled=function() return SValSupported("healPrediction", false) ~= true end,
           disabledTooltip="Heal Prediction",
           getValue=function() return SValSupported("healPredOverheal", 0) end,

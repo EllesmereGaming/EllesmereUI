@@ -470,6 +470,97 @@ local function FormatSlots(used, total, reagent, format)
     return EllesmereUI.Lf("%d / %d Slots", used, total)
 end
 
+-------------------------------------------------------------------------------
+--  Relaxed Animations: the bag cascade. A bag window that showed in this
+--  frame (its OnShow stamps _waveAt, only while the feature is on) fades the
+--  slots it shows in as a soft wave from the top-left, together with its own
+--  arrival: about 24 ms per step of row plus column, the whole spread at most
+--  0.30 s. What fades is the holder around each item button (a frame of ours
+--  whose alpha nothing writes) and the grid's filler pads, never a secure
+--  button; the engine writes no alpha on them, counts the wave as one start
+--  and refuses it in combat. A refresh of a window already shown, a sort, a
+--  search or a view change never waves: _waveAt is the showing frame's only.
+--  A slot scrolled out of view keeps its alpha. The two arrays are built at
+--  the first wave and reused.
+-------------------------------------------------------------------------------
+local WaveSlots
+do
+    -- WAVE_AGAIN: a little over a window's arrival (0.35 s)
+    local WAVE_STEP, WAVE_SPREAD, WAVE_MAX, WAVE_AGAIN = 0.024, 0.30, 600, 0.4
+    local itemSlots = I.itemSlots
+    local frames, delays
+    local function DelayOf(i) return delays[i] end
+    local n, vTop, vBottom, waveNow = 0, nil, nil, nil
+    -- f takes part while shown and, with a view, while inside it; delays[n]
+    -- holds its distance from the top-left first (left minus top). A frame a
+    -- layout earlier in the same frame already waved is skipped before its
+    -- place is read (_mWaved: that frame's time).
+    local function Add(f)
+        if n >= WAVE_MAX or f._mWaved == waveNow or not f:IsShown() then return end
+        local top, left = f:GetTop(), f:GetLeft()
+        if not (top and left) then return end
+        if vTop and (top <= vBottom or top - f:GetHeight() >= vTop) then return end
+        n = n + 1
+        frames[n] = f
+        delays[n] = left - top
+        f._mWaved = waveNow
+    end
+    local function AddHolders(buttons)
+        if not buttons then return end
+        for i = 1, #buttons do
+            local b = buttons[i]
+            if b then Add(b:GetParent()) end
+        end
+    end
+    -- win: EUI_Bags (its scroll frame is the view) or EUI_BagsReagent
+    function WaveSlots(win)
+        local M = ns._motion
+        if not M or InCombatLockdown() then return end
+        -- Hidden at once and shown again while its own arrival still plays (the
+        -- engine lets that arrival go on): the window keeps the wave it had, so
+        -- a slot that already faded never starts over at the window's alpha.
+        -- Every layout of the showing frame still waves.
+        local now = GetTime()
+        local last = win._waveLast
+        if last and last ~= now and now - last < WAVE_AGAIN then return end
+        -- A window whose own arrival goes on from an earlier show stands at a
+        -- partial alpha: its slots would show at their own alpha under it for a
+        -- frame before the wave's hold takes them (a blink), so it keeps its
+        -- fade alone. A fresh arrival reads 0 (written before it plays), or 1
+        -- when this layout runs before the arrival starts.
+        local wa = win:GetAlpha()
+        if type(wa) == "number" and wa > 0 and wa < 1 then return end
+        win._waveLast = now
+        if not frames then frames, delays = {}, {} end
+        n, vTop, vBottom, waveNow = 0, nil, nil, now
+        if win == EUI_Bags then
+            local sf = EUI_Bags._scrollFrame
+            if not sf then return end
+            vTop, vBottom = sf:GetTop(), sf:GetBottom()
+            if not (vTop and vBottom) then return end
+            AddHolders(itemSlots)
+            AddHolders(ns.ListRows)
+            local pads = EUI_Bags._emptyPads
+            if pads then
+                for i = 1, #pads do Add(pads[i]) end
+            end
+        else
+            AddHolders(reagentSlots)
+        end
+        if n == 0 then return end
+        -- distance to delay: one step per slot pitch, the spread kept to WAVE_SPREAD
+        local lo, hi = delays[1], delays[1]
+        for i = 2, n do
+            local d = delays[i]
+            if d < lo then lo = d elseif d > hi then hi = d end
+        end
+        local k = WAVE_STEP / (SLOT_SIZE + SPACING)
+        if (hi - lo) * k > WAVE_SPREAD then k = WAVE_SPREAD / (hi - lo) end
+        for i = 1, n do delays[i] = (delays[i] - lo) * k end
+        M.Cascade(frames, n, DelayOf)
+    end
+end
+
 local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
     -- In combat the sort button's lock depends on the view just painted.
     if InCombatLockdown() and EUI_Bags._applySortEnabled then EUI_Bags._applySortEnabled() end
@@ -567,6 +658,8 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
     ns.UpdateResizeGrip(EUI_Bags, EUI_Bags.IsListMode() and _bagListGripCfg or _bagGripCfg)
     -- the offline bank panel goes over the items (bank picked, or an alt)
     if ns.OfflinePanel then ns.OfflinePanel(sidebarW) end
+    -- Relaxed Animations: the bags just showed, so their slots wave in
+    if ns._motion and EUI_Bags._waveAt == GetTime() then WaveSlots(EUI_Bags) end
 end
 
 -- A turned-off category (Enabled Categories, or Delete on a default one) shows
@@ -1257,6 +1350,8 @@ function EUI_BagsReagent:RefreshInventory()
 
     EUI_BagsReagent:SetWidth((REAGENT_COLUMNS * (SLOT_SIZE + SPACING)) + 30)
     EUI_BagsReagent:SetHeight(math.abs(startY) + (math.ceil(#tempItems / REAGENT_COLUMNS) * (SLOT_SIZE + SPACING)) + 40)
+    -- Relaxed Animations: the reagent bag just showed, so its slots wave in
+    if ns._motion and EUI_BagsReagent._waveAt == GetTime() then WaveSlots(EUI_BagsReagent) end
 end
 
 function EUI_BagsWindow:RefreshBags()

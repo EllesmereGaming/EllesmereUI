@@ -164,6 +164,9 @@ local function StartAddon()
     -- transitions as Blizzard's container frames do: a Show on an already open
     -- bag fires no OnShow, and the login pre-build never shows the frame.
     EUI_Bags:HookScript("OnShow", function(self)
+        -- Relaxed Animations: a layout in this frame fades the slots in as a
+        -- wave (EUI_Bags_Refresh.lua, WaveSlots)
+        if ns._motion then self._waveAt = GetTime() end
         self:Raise()
         self:RepinIconLevels()
         ns.SettleWindowPos(self, "bagsPosition")
@@ -191,8 +194,16 @@ local function StartAddon()
     EUI_Bags:HookScript("OnHide", function()
         PlaySound(SOUNDKIT.IG_BACKPACK_CLOSE)
         EUI_Bags._closeSoundAt = GetTime()
-        -- A tip left up without Okay must not come back with the window (in combat too)
-        if EUI_Bags._catTip then EUI_Bags._catTip:Hide() end
+        -- A tip left up without Okay must not come back with the window (in combat too).
+        -- It goes at full alpha with no fade of its own left running: with Relaxed
+        -- Animations its alpha at the window's next fade start is the one it keeps
+        -- once that fade ends (ns.ShowCategoryTip).
+        local catTip = EUI_Bags._catTip
+        if catTip then
+            catTip:Hide()
+            catTip:SetScript("OnUpdate", nil)
+            catTip:SetAlpha(1)
+        end
         if EUI_Bags._searchBox then
             EUI_Bags._searchBox:SetText("")
             EUI_Bags._searchBox:ClearFocus()
@@ -395,13 +406,18 @@ local function StartAddon()
     if not ns.SkinForeverBagWindow(EUI_BagsWindow, EUI_BagsWindow.bg) and EUI.PanelPP then
         EUI.PanelPP.CreateBorder(EUI_BagsWindow, 0.1, 0.1, 0.1, 1, 1, "OVERLAY", 7)
     end
-    EllesmereUI.RegisterEscapeClose(EUI_BagsWindow)
+    -- arrive: Relaxed Animations fades the window in as it opens (no code
+    -- writes the alpha of the bag windows); closeAtOnce: every close hides it
+    -- at once, Escape too
+    EllesmereUI.RegisterEscapeClose(EUI_BagsWindow, { arrive = true, closeAtOnce = true })
 
     EUI_BagsReagent:SetSize(320, 300)
     EUI_BagsReagent:SetPoint("BOTTOMRIGHT", EUI_Bags, "BOTTOMLEFT", -10, 0)
     EUI_BagsReagent:SetFrameStrata(EUI_Bags:GetFrameStrata())
     EUI_BagsReagent:SetToplevel(true)
     EUI_BagsReagent:HookScript("OnShow", function(self)
+        -- Relaxed Animations: its layout in this frame waves its slots in
+        if ns._motion then self._waveAt = GetTime() end
         self:Raise()
         -- Re-pins the reagent pool too
         EUI_Bags:RepinIconLevels()
@@ -421,7 +437,7 @@ local function StartAddon()
             if detach and EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
         end
     end)
-    EllesmereUI.RegisterEscapeClose(EUI_BagsReagent)
+    EllesmereUI.RegisterEscapeClose(EUI_BagsReagent, { arrive = true, closeAtOnce = true })
     -- The detached reagent bag closed on its own plays the backpack close
     -- sound. Silent when the main bag closed in the same frame (it already
     -- played) or when only its parent hid (its own shown flag is still set).
@@ -601,6 +617,8 @@ local function StartAddon()
     hooksecurefunc("OpenAllBags", function(frame)
         -- Blizzard's OpenBackpack can call ToggleBackpack first, which already
         -- flipped our window this frame: read its state from before that.
+        -- (With Relaxed Animations on, the reopen of that flip does not fade
+        -- in: the escape registry skips a window hidden in the same frame.)
         local wasVisible = EUI_Bags:IsVisible()
         if _lastToggleTime == GetTime() then wasVisible = _visibleBeforeToggle end
         local open = wasVisible or ns.BagAutoWindowOn("bagAutoOpenWindows", ns.BagAutoWindowKey(frame))
@@ -612,10 +630,11 @@ local function StartAddon()
         if open and not wasVisible then bagsOpener = frame end
         KillBlizzard()
     end)
-    -- Close with that window; frame is nil for non-window closes
+    -- Close with that window. A close that names no window (frame nil) counts
+    -- as the opener's only while the opener no longer shows: MailFrame_Hide
+    -- hides the mailbox, then passes an undefined `self` (nil). Any other nil
+    -- close leaves the bags alone.
     hooksecurefunc("CloseAllBags", function(frame)
-        -- MailFrame_Hide passes an undefined `self` (nil): an opener already
-        -- hidden is the one closing.
         if not frame and bagsOpener and not bagsOpener:IsShown() then frame = bagsOpener end
         if not frame or frame ~= bagsOpener then return end
         bagsOpener = nil
@@ -1324,7 +1343,8 @@ local function StartAddon()
                 C_Timer.After(0, PaintCooldowns)
             end
         elseif event == "CURRENCY_DISPLAY_UPDATE" then
-            SyncBagFrameToFooter()
+            -- true: a gain may count up (Relaxed Animations)
+            SyncBagFrameToFooter(true)
         end
     end)
 
@@ -1350,7 +1370,7 @@ local function StartAddon()
         end
     end)
 
-    EllesmereUI.RegisterEscapeClose(EUI_Bags)
+    EllesmereUI.RegisterEscapeClose(EUI_Bags, { arrive = true, closeAtOnce = true })
 end
 
 -------------------------------------------------------------------------------

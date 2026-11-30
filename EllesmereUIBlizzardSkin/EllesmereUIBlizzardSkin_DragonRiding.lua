@@ -15,6 +15,7 @@ local C_Timer = C_Timer
 local CreateFrame = CreateFrame
 local UnitAffectingCombat = UnitAffectingCombat
 local GetTime = GetTime
+local Gradient = EllesmereUI.Gradient
 
 -- Bar texture table (shared with options via ns); paths only -- the
 -- options file builds its own names/order pair from the same catalogue.
@@ -310,22 +311,62 @@ _G._EDR_UpdateVisibility = function()
 end
 
 -------------------------------------------------------------------------------
+--  Fill colors
+--  Each fill's Gradient (off by default): <x>GradientEnabled / <x>GradientDir /
+--  <x>GradientColor beside its color, from that color to the Gradient color
+--  across the visible fill. The charge and Second Wind pips take their alpha
+--  from the charge state (the Gradient color's own alpha is not used there);
+--  the speed bar's Speed and Thrill fills carry their colors' alphas.
+-------------------------------------------------------------------------------
+local GRAD_SKY    = { on = "skyridingGradientEnabled",  dir = "skyridingGradientDir",  color = "skyridingGradientColor" }
+local GRAD_SW     = { on = "secondWindGradientEnabled", dir = "secondWindGradientDir", color = "secondWindGradientColor" }
+local GRAD_SPEED  = { on = "speedGradientEnabled",      dir = "speedGradientDir",      color = "speedGradientColor" }
+local GRAD_THRILL = { on = "thrillGradientEnabled",     dir = "thrillGradientDir",     color = "thrillGradientColor" }
+
+local function FillSetVC(tex, r, g, b, a) tex:GetParent():SetStatusBarColor(r, g, b, a) end
+
+-- Every write of a bar's fill color goes through here (the painter's memo:
+-- an unchanged color writes nothing). PaintSet forgets each fill after its
+-- texture swap. ownAlpha: the Gradient color's alpha is the end alpha.
+local function PaintFill(bar, p, gk, c, a, ownAlpha)
+    local tex = bar:GetStatusBarTexture()
+    if p[gk.on] then
+        local gc = p[gk.color]
+        Gradient.Paint(tex, p[gk.dir], c.r, c.g, c.b, a,
+            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80,
+            ownAlpha and gc and gc.a or a, FillSetVC)
+    else
+        Gradient.Flat(tex, c.r, c.g, c.b, a, FillSetVC)
+    end
+end
+
+-- The speed bar's fill: Thrill above the threshold while Thrill Color Change
+-- is on, else Speed.
+local function PaintSpeedFill(bar, p, thrill)
+    if thrill then
+        PaintFill(bar, p, GRAD_THRILL, p.thrillColor, p.thrillColor.a or 1, true)
+    else
+        PaintFill(bar, p, GRAD_SPEED, p.normalColor, p.normalColor.a or 1, true)
+    end
+end
+
+-------------------------------------------------------------------------------
 --  OnUpdate
 -------------------------------------------------------------------------------
 local function ApplyPipRow(pips, pipCount, cur, maxC, progress,
-                            lastCur, lastProgress, filled, bgAlpha)
+                            lastCur, lastProgress, filled, bgAlpha, p, gk)
     if cur ~= lastCur then
         for i = 1, pipCount do
             local pip = pips[i]
             if i <= cur then
                 pip:SetValue(1)
-                pip:SetStatusBarColor(filled.r, filled.g, filled.b, 1)
+                PaintFill(pip, p, gk, filled, 1)
             elseif i == cur + 1 and cur < maxC then
                 pip:SetValue(progress)
-                pip:SetStatusBarColor(filled.r, filled.g, filled.b, bgAlpha)
+                PaintFill(pip, p, gk, filled, bgAlpha)
             else
                 pip:SetValue(0)
-                pip:SetStatusBarColor(filled.r, filled.g, filled.b, 1)
+                PaintFill(pip, p, gk, filled, 1)
             end
         end
         return cur, progress
@@ -439,8 +480,7 @@ function OnUpdate(self, dt)
             speedBar.text:SetText(FormatSpeedText(speedPct))
         end
         local aboveThrill = (speedPct >= (p.thrillThreshold or 0))
-        local c = (p.thrillColorToggle and aboveThrill) and p.thrillColor or p.normalColor
-        speedBar:SetStatusBarColor(c.r, c.g, c.b, c.a)
+        PaintSpeedFill(speedBar, p, p.thrillColorToggle and aboveThrill)
         lastSpeedApplied = frac
     end
     end -- speed-poll gate
@@ -464,7 +504,7 @@ function OnUpdate(self, dt)
         else
             lastSkyCur, lastSkyProgress = ApplyPipRow(
                 stackFrame.pips, SKYRIDING_PIPS, cur, maxC, progress,
-                lastSkyCur, lastSkyProgress, p.skyridingFilled, 0.4)
+                lastSkyCur, lastSkyProgress, p.skyridingFilled, 0.4, p, GRAD_SKY)
         end
         skyridingDirty = (cur < maxC)
     end
@@ -482,7 +522,7 @@ function OnUpdate(self, dt)
         end
         lastSwCur, lastSwProgress = ApplyPipRow(
             swFrame.pips, SECONDWIND_PIPS, cur, maxC, progress,
-            lastSwCur, lastSwProgress, p.secondWindFilled, 0.4)
+            lastSwCur, lastSwProgress, p.secondWindFilled, 0.4, p, GRAD_SW)
         secondWindDirty = (cur < maxC)
     end
 
@@ -1392,6 +1432,47 @@ local function LayoutSet(S, p, L)
 
 end
 
+-- Corner Radius (cornerRadius in the Skyriding profile, unset = square): the
+-- speed bar and every charge and Second Wind pip round inside their own
+-- border (EllesmereUI.RoundCorners: the border's ring on the bar itself, the
+-- fill, background and tick masked; the frames and textures are ours). The
+-- EllesmereUI look only: the Blizzard and Classic WoW UI art frames the
+-- column itself. Runs in the paint pass, after the borders; nothing is made
+-- while the radius is unset on a set never rounded.
+local roundOpts = { roots = {}, style = "solid" }
+local roundTex = {}
+-- seamed: the border is drawn, so the seam flags ApplyBordersAll set are live.
+-- A bar that dropped a side for a touching neighbor (Element or Stack Spacing
+-- 0, the icon beside it) stays square: its ring would be drawn from the
+-- hidden strip, and the touching frames read as one block.
+local function RoundBar(bar, radius, seamed)
+    if radius > 0 and seamed then
+        local edges = EllesmereUI.PP.GetBorders(bar)
+        if edges and (edges._hideLeft or edges._hideRight or edges._hideTop or edges._hideBottom) then
+            radius = 0
+        end
+    end
+    if radius <= 0 then
+        EllesmereUI.RoundCorners(bar, 0)
+        return
+    end
+    roundTex[1], roundTex[2], roundTex[3] = bar:GetStatusBarTexture(), bar.bg, bar.tick
+    roundOpts.border, roundOpts.textures = bar, roundTex
+    EllesmereUI.RoundCorners(bar, radius, roundOpts)
+    roundOpts.border, roundOpts.textures = nil, nil
+    roundTex[1], roundTex[2], roundTex[3] = nil, nil, nil
+end
+
+local function RoundBars(S, p, L)
+    local radius = (not L.chrome and tonumber(p.cornerRadius)) or 0
+    if radius <= 0 and not S.rounded then return end
+    local seamed = (p.borderThickness or 0) > 0
+    RoundBar(S.speed, radius, seamed)
+    for i = 1, SKYRIDING_PIPS do RoundBar(S.stack.pips[i], radius, seamed) end
+    for i = 1, SECONDWIND_PIPS do RoundBar(S.sw.pips[i], radius, seamed) end
+    S.rounded = radius > 0 or nil
+end
+
 -- Textures, colors, texts, borders and bevels of one set.
 local function PaintSet(S, p, L)
     -- Apply bar texture to all StatusBars
@@ -1406,8 +1487,10 @@ local function PaintSet(S, p, L)
         sw.pips[i]:SetStatusBarTexture(texPath)
     end
 
-    local c = p.normalColor
-    speed:SetStatusBarColor(c.r, c.g, c.b, c.a)
+    -- The texture swap above may have handed back a fill the painter's memo
+    -- no longer describes: each fill is painted again from here.
+    Gradient.Forget(speed:GetStatusBarTexture())
+    PaintSpeedFill(speed, p, false)
     speed.bg:SetColorTexture(p.speedBarBg.r, p.speedBarBg.g, p.speedBarBg.b, p.speedBarBg.a)
 
     local tickFrac = (p.thrillThreshold or 0) / (p.maxSpeed > 0 and p.maxSpeed or 1)
@@ -1428,13 +1511,15 @@ local function PaintSet(S, p, L)
 
     for i = 1, SKYRIDING_PIPS do
         local pip = stack.pips[i]
-        pip:SetStatusBarColor(p.skyridingFilled.r, p.skyridingFilled.g, p.skyridingFilled.b, 1)
+        Gradient.Forget(pip:GetStatusBarTexture())
+        PaintFill(pip, p, GRAD_SKY, p.skyridingFilled, 1)
         pip.bg:SetColorTexture(p.skyridingBg.r, p.skyridingBg.g, p.skyridingBg.b, p.skyridingBg.a)
     end
 
     for i = 1, SECONDWIND_PIPS do
         local pip = sw.pips[i]
-        pip:SetStatusBarColor(p.secondWindFilled.r, p.secondWindFilled.g, p.secondWindFilled.b, 1)
+        Gradient.Forget(pip:GetStatusBarTexture())
+        PaintFill(pip, p, GRAD_SW, p.secondWindFilled, 1)
         pip.bg:SetColorTexture(p.secondWindBg.r, p.secondWindBg.g, p.secondWindBg.b, p.secondWindBg.a)
     end
 
@@ -1447,6 +1532,7 @@ local function PaintSet(S, p, L)
     icon.text:SetShown(p.whirlingSurgeText.enabled ~= false)
 
     ApplyBordersAll(S, L)
+    RoundBars(S, p, L)
 
     -- Bar style bevel (the column frame is laid out by Rebuild).
     ApplyRowChrome(speed, L.chrome, p.width, p.speedHeight)
@@ -1515,9 +1601,7 @@ local function PaintSample()
     local frac = (p.maxSpeed > 0) and (SAMPLE_SPEED_PCT / p.maxSpeed) or 0
     S.speed:SetValue(max(0, min(1, frac)))
     S.speed.text:SetText(FormatSpeedText(SAMPLE_SPEED_PCT))
-    local c = (p.thrillColorToggle and SAMPLE_SPEED_PCT >= (p.thrillThreshold or 0))
-        and p.thrillColor or p.normalColor
-    S.speed:SetStatusBarColor(c.r, c.g, c.b, c.a)
+    PaintSpeedFill(S.speed, p, p.thrillColorToggle and SAMPLE_SPEED_PCT >= (p.thrillThreshold or 0))
 
     if L.classic then
         -- Still gems: no pulse, flash or swirl in the header.
@@ -1532,9 +1616,9 @@ local function PaintSample()
             cell.spark:SetShown(v > 0 and v < 1)
         end
     else
-        ApplyPipRow(S.stack.pips, SKYRIDING_PIPS, 4, SKYRIDING_PIPS, 0.5, -1, -1, p.skyridingFilled, 0.4)
+        ApplyPipRow(S.stack.pips, SKYRIDING_PIPS, 4, SKYRIDING_PIPS, 0.5, -1, -1, p.skyridingFilled, 0.4, p, GRAD_SKY)
     end
-    ApplyPipRow(S.sw.pips, SECONDWIND_PIPS, 2, SECONDWIND_PIPS, 0.6, -1, -1, p.secondWindFilled, 0.4)
+    ApplyPipRow(S.sw.pips, SECONDWIND_PIPS, 2, SECONDWIND_PIPS, 0.6, -1, -1, p.secondWindFilled, 0.4, p, GRAD_SW)
 
     local now = GetTime()
     S.icon.cd:SetCooldown(now - 8, 20)

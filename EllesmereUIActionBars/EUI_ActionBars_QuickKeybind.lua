@@ -497,6 +497,11 @@ _quickKeybindState.InitButtons = function()
                                 local fd = EFD(self)
                                 if fd.borders and PP then
                                     PP.UpdateBorder(self, nil, EG.r, EG.g, EG.b, 0.9)
+                                    -- A rounded Solid button's ring takes the hover color
+                                    -- too (the strips above are what a Solid bar shows).
+                                    if (fd.borderTexKey or "solid") == "solid" then
+                                        EllesmereUI.RoundedBorderColor(self, EG.r, EG.g, EG.b, 0.9)
+                                    end
                                     fd.borderKey = nil
                                 end
                                 local hl = self.HighlightTexture
@@ -542,6 +547,11 @@ _quickKeybindState.InitButtons = function()
                                     if px and (s.borderTexture or "solid") == "solid" then sz = px end
                                     if sz > 0 then
                                         PP.UpdateBorder(self, sz, cr, cg, cb, ca)
+                                        if (s.borderTexture or "solid") == "solid" then
+                                            EllesmereUI.RoundedBorderColor(self, cr, cg, cb, ca)
+                                        end
+                                        -- The flat write drops the bar's Border Gradient: paint it again.
+                                        ns.AB_PaintBorderGradient(self, s)
                                     else
                                         PP.HideBorder(self)
                                     end

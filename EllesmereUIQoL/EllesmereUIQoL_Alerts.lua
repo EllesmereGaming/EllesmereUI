@@ -41,6 +41,7 @@ if EUI.IS_FOREVER then
     table.insert(DEFS, 2, { id = "legacy", sizeKey = "legacyAlertTextSize", enabledKey = "legacyAlertEnabled", persistent = true })
 end
 local lines = {}
+ns.QoL_AlertLines = lines -- read only: Click to Edit Anything finds the alert texts here
 local anchor
 
 -- Defaults for the two new alerts; the options cogs read these too.

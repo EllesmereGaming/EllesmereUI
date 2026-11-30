@@ -67,8 +67,9 @@ These are enforced by EUI and cannot be worked around through the API:
   registration order.
 - **Labels are plain text.** Color codes, textures, links and line breaks are
   stripped from `label` and `title`. Labels that imitate EUI's own entries are
-  refused: EUI's section names (in any client language), "Global Settings",
-  "Profiles", "Patch Notes", and anything starting with "EllesmereUI" or "EUI".
+  refused: EUI's section names (in any client language), "Click to Edit
+  Anything", "Global Settings", "Appearance", "Profiles", "Patch Notes", and
+  anything starting with "EllesmereUI" or "EUI".
 - **Registration is a snapshot.** EUI copies what it needs when you register;
   editing your spec table afterwards has no effect.
 - **EUI's own functions and internals are off limits.** Replacing or hooking
@@ -91,13 +92,14 @@ every other module that can't be overridden.
 
 ## Reference
 
-`EllesmereUI.PLUGIN_API_VERSION` is `6`. The API only ever grows; existing
+`EllesmereUI.PLUGIN_API_VERSION` is `7`. The API only ever grows; existing
 functions and fields will not change. Version 2 added
 `EllesmereUI.GetCDMIconsForSpell`, version 3 `EllesmereUI.RequestCDMRepopulate`,
 version 4 `EllesmereUI.GetCDMRepopulateStatus`, version 5
 `EllesmereUI.RegisterQuestTrackerRow` and `EllesmereUI.RefreshQuestTrackerRows`,
 version 6 `EllesmereUI.RegisterMerchantItemCallback` and
-`EllesmereUI.RefreshMerchantItems`.
+`EllesmereUI.RefreshMerchantItems`, version 7 the `elementOptions` field of
+[Unlock Mode movers](#unlock-mode-movers-elementoptions).
 
 ### `EllesmereUI.RegisterPlugin(id, spec)` -> `boolean`
 
@@ -333,13 +335,12 @@ end
 
 ### `EllesmereUI.RegisterMerchantItemCallback(id, fn)` -> `boolean`
 
-For addons that mark vendor items (highlights, icons, overlays). When the user
-turns on **Expand Vendor UI** or **Show As List** for the Merchant window skin,
-EUI draws the vendor's items on tiles and rows of its own instead of Blizzard's
-`MerchantItem1` to `MerchantItem10`. A hook on `MerchantFrame_UpdateMerchantInfo`
-that paints those ten tiles then paints frames nobody sees, and Expand Vendor
-UI turns its pages without running any Blizzard function. Register here as
-well, and keep your usual hook for Blizzard's own page.
+For addons that mark vendor items (highlights, icons, overlays). The Merchant
+skin uses custom tiles or rows for **Expand Merchant UI**, **Show As List**,
+grid search or sorting, and when the six-row grid needs more than Blizzard's
+ten native vendor slots. Register here to decorate those views and keep your
+usual `MerchantFrame_UpdateMerchantInfo` hook for Blizzard's own tiles.
+Forever's Gamepad interface style uses Blizzard's native grid and pager.
 
 - `id`: your addon's folder name. One registration per id.
 - `fn(itemButton, index, tile, icon, isBuyback)`: runs for every item EUI
@@ -352,15 +353,14 @@ well, and keep your usual hook for Blizzard's own page.
   - `index`: the merchant item index (for `GetMerchantItemID(index)`,
     `C_MerchantFrame.GetItemInfo(index)` and so on), or the buyback slot when
     `isBuyback` is true.
-  - `tile`: the item's tile (Expand Vendor UI) or row (Show As List).
+  - `tile`: the item's custom grid tile or list row.
     `tile.Name` is the item's name text; its prices are
     `_G[tile:GetName() .. "MoneyFrame"]` and
     `_G[tile:GetName() .. "AltCurrencyFrame"]`, as on Blizzard's tiles.
   - `icon`: the texture showing the item's icon. In Show As List the item
     button spans the whole row and the icon is a texture of the row, so use
     this rather than `itemButton.icon`.
-  - `isBuyback`: `true` on the Buyback tab of Show As List. Expand Vendor UI
-    shows the Buyback tab on Blizzard's own page.
+  - `isBuyback`: `true` when an item is on the Buyback tab.
 
 Returns `true` on success, `false` for a bad argument or a taken `id`. An
 error in `fn` goes to the error handler and does not stop the others. Keep
@@ -382,8 +382,7 @@ Both functions exist only while the Blizzard Skins+ module
 (`EllesmereUIBlizzardSkin`) is loaded, on retail and WoW Forever, so test for
 them first. Your addon can load before that module: register at
 `PLAYER_LOGIN`, or list `EllesmereUIBlizzardSkin` in your TOC's
-`## OptionalDeps`. Your callback runs only while Expand Vendor UI or Show As
-List is on; Blizzard's own tiles show otherwise.
+`## OptionalDeps`. The callback runs for custom tiles and rows.
 
 ```lua
 local marks = {}
@@ -407,6 +406,59 @@ f:SetScript("OnEvent", function()
         EllesmereUI.RegisterMerchantItemCallback("MyAddon", Mark)
     end
 end)
+```
+
+### Unlock Mode movers: `elementOptions`
+
+A frame of yours gets a mover in EUI's Unlock Mode when you build an element
+with `EllesmereUI.MakeUnlockElement(opts)` and pass a list of them to
+`EllesmereUI:RegisterUnlockElements(elements)`. The required fields:
+
+| Field | Meaning |
+|---|---|
+| `key` | Unique element key. Prefix it with your addon's name. |
+| `label` | Name shown on the mover. |
+| `group` | Group name in Unlock Mode's element filter. |
+| `order` | Sort order within the group (lower first). |
+| `getFrame()` | Returns the frame the mover moves. |
+| `getSize()` | Returns the frame's width and height. |
+| `savePos(key, point, relPoint, x, y)` | Saves the position and places the frame there. |
+| `loadPos(key)` | Returns the saved `{ point = ..., relPoint = ..., x = ..., y = ... }`, or nil. |
+| `clearPos(key)` | Forgets the saved position. |
+| `applyPos(key)` | Places the frame at its saved position. |
+
+Since version 7, `elementOptions` sends the **Element Options** entry of the
+mover's cog menu to your own settings page. It is a table:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `module` | yes | Your module's full key, from `EllesmereUI.GetPluginModuleKey(id, moduleKey)`. |
+| `page` | yes | The page (tab) to open. |
+| `sectionName` | no | A section on that page to scroll to and flash: the text you passed to `W:SectionHeader`. |
+| `highlightText` | no | With `sectionName`: a row label in that section to scroll to and flash instead of the header. |
+| `preSelectFn` | no | Runs after the page is selected; the page is then built again. Use it to pick the item a selector page shows. |
+
+Without it, or while `module` or `page` is not a string, the cog menu shows
+no Element Options for your mover. Get the module key after your
+`RegisterPlugin` call: it is `nil` before.
+
+```lua
+EllesmereUI.RegisterPlugin("MyAddon", spec)
+EllesmereUI:RegisterUnlockElements({
+    EllesmereUI.MakeUnlockElement({
+        key = "MyAddon_Frame", label = "My Frame", group = "My Addon", order = 1,
+        getFrame = function() return MyAddonFrame end,
+        getSize  = function() return MyAddonFrame:GetSize() end,
+        savePos  = function(key, point, relPoint, x, y) MyAddon:SavePos(point, relPoint, x, y) end,
+        loadPos  = function(key) return MyAddon:LoadPos() end,
+        clearPos = function(key) MyAddon:ClearPos() end,
+        applyPos = function(key) MyAddon:ApplyPos() end,
+        elementOptions = {
+            module = EllesmereUI.GetPluginModuleKey("MyAddon", "General"),
+            page = "Display",
+        },
+    }),
+})
 ```
 
 ## Building pages

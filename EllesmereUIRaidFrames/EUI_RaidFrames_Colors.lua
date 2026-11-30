@@ -370,6 +370,36 @@ end
 -- fetched live at each use so settings changes show on the next refresh. Opacity honored here
 -- (RF + UF); only Resource Bars keep their own alpha.
 
+-- The status color's Gradient on a dead (offline false) or offline member's bar
+-- (statusDeadGradientEnabled / Dir / Color, statusOfflineGradient..., off by
+-- default): on, its direction and end color. Not under Textured Background,
+-- whose health layer takes the status color as a tint of its own. The state
+-- tests (UnitIsConnected, UnitIsDeadOrGhost) and the status colors are plain.
+function ns.RF_StatusGradient(s, offline)
+    if s.textureBg then return false end
+    if offline then
+        if s.statusOfflineGradientEnabled then
+            return true, s.statusOfflineGradientDir, s.statusOfflineGradientColor
+        end
+    elseif s.statusDeadGradientEnabled then
+        return true, s.statusDeadGradientDir, s.statusDeadGradientColor
+    end
+    return false
+end
+
+-- The status color over the whole bar (bg): the Gradient from the status color
+-- c to the Gradient color gCol, or the flat color; both through Gradient.Solid,
+-- so a Gradient's tint never stays under a flat color. The live bars and the
+-- options preview share it.
+function ns.RF_PaintStatusBg(bg, c, gOn, gDir, gCol)
+    if gOn then
+        ns.EllesmereUI.Gradient.Solid(bg, gDir or "HORIZONTAL", c.r, c.g, c.b, 1,
+            gCol and gCol.r or 0.20, gCol and gCol.g or 0.20, gCol and gCol.b or 0.80, 1)
+    else
+        ns.EllesmereUI.Gradient.Solid(bg, nil, c.r, c.g, c.b, 1)
+    end
+end
+
 -- Paints the health-bar background (and dims the fill) for life/connection state. Dead/offline:
 -- bg covers the FULL bar (tint reads even at full last-known health), fill dims. Alive: bg covers
 -- only the missing-health portion so it never bleeds behind the fill during the OOR fade.
@@ -404,13 +434,18 @@ function ns._ApplyHealthBg(d, health, s, unit, connected, deadOrGhost)
         -- its own state, so that fill is hidden and the status color shows undimmed.
         local hideFill = deadOrGhost and health and health._euiInv
         if hideFill then st = st + 2 end
-        if d._bgSt ~= st or d._bgR ~= c.r or d._bgG ~= c.g or d._bgB ~= c.b then
+        -- The status color's Gradient joins the stamps (the same fields the alive
+        -- path stamps its own Gradient in: a state change repaints either way).
+        local gOn, gDir, gCol = ns.RF_StatusGradient(s, not connected)
+        if d._bgSt ~= st or d._bgR ~= c.r or d._bgG ~= c.g or d._bgB ~= c.b
+            or d._bgGE ~= gOn or d._bgGD ~= gDir or d._bgGC ~= gCol then
             d._bgSt, d._bgR, d._bgG, d._bgB = st, c.r, c.g, c.b
+            d._bgGE, d._bgGD, d._bgGC = gOn, gDir, gCol
             d._bgTex, d._bgA = nil, nil
             d._hcR = nil
             if bg then
                 bg:ClearAllPoints(); bg:SetAllPoints(health)
-                bg:SetColorTexture(c.r, c.g, c.b, 1)
+                ns.RF_PaintStatusBg(bg, c, gOn, gDir, gCol)
             end
             if health then
                 if hideFill then health:SetStatusBarColor(0.3, 0.3, 0.3, 0)
@@ -465,9 +500,49 @@ function ns._ApplyHealthBg(d, health, s, unit, connected, deadOrGhost)
         -- refresh clobbers the class-colored bg.
         br, bgr, bb, ba = ns.GetBgColor(unit, s)
     end
-    if d._bgR ~= br or d._bgG ~= bgr or d._bgB ~= bb or d._bgA ~= ba then
+    -- The background Gradient (bgGradientEnabled / Dir / Color, off by default):
+    -- not in Dark Mode, and not under Textured Background, whose health layer
+    -- takes the color as a tint of its own (ns.RF_TexBgLayer).
+    local gOn = (s.bgGradientEnabled and s.healthColorMode ~= "dark" and not s.textureBg) and true or false
+    local gDir, gCol = gOn and s.bgGradientDir or nil, gOn and s.bgGradientColor or nil
+    -- Its End mode (bgGradientEndMode, unset = the picked end color; the proxies
+    -- read it false then): the occupant's class color, resolved here and stamped,
+    -- so a new occupant or a class palette push repaints as the Start's class
+    -- color does. Read only while the Gradient is on.
+    local gEM = gOn and s.bgGradientEndMode
+    local ger, geg, geb
+    if gEM then
+        ger, geg, geb = EllesmereUI.GradientEndColor(gEM, ns.RF_EndClassToken(d, unit), false,
+            gCol and gCol.r or 0.20, gCol and gCol.g or 0.20, gCol and gCol.b or 0.80)
+    end
+    if d._bgR ~= br or d._bgG ~= bgr or d._bgB ~= bb or d._bgA ~= ba
+        or d._bgGE ~= gOn or d._bgGD ~= gDir or d._bgGC ~= gCol
+        or (gOn and (gEM or d._bgER) and (d._bgER ~= ger or d._bgEG ~= geg or d._bgEB ~= geb)) then
         d._bgR, d._bgG, d._bgB, d._bgA = br, bgr, bb, ba
-        bg:SetColorTexture(br, bgr, bb, ba)
+        d._bgGE, d._bgGD, d._bgGC = gOn, gDir, gCol
+        d._bgER, d._bgEG, d._bgEB = ger, geg, geb
+        if gOn then
+            ns.EllesmereUI.Gradient.Solid(bg, gDir or "HORIZONTAL", br, bgr, bb, ba,
+                ger or (gCol and gCol.r or 0.20), geg or (gCol and gCol.g or 0.20),
+                geb or (gCol and gCol.b or 0.80), ba)
+        else
+            ns.EllesmereUI.Gradient.Solid(bg, nil, br, bgr, bb, ba)
+        end
+    end
+end
+
+-- The options preview's background: the same Gradient rule as the live one.
+-- tok: the sample member's class token (false: none), for the End mode.
+function ns.RF_PaintPreviewBg(bg, s, r, g, b, a, tok)
+    local EllesmereUI = ns.EllesmereUI
+    if s.bgGradientEnabled and s.healthColorMode ~= "dark" and not s.textureBg then
+        local gc = s.bgGradientColor
+        local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+        local em = s.bgGradientEndMode
+        if em then er, eg, eb = EllesmereUI.GradientEndColor(em, tok or false, false, er, eg, eb) end
+        EllesmereUI.Gradient.Solid(bg, s.bgGradientDir or "HORIZONTAL", r, g, b, a, er, eg, eb, a)
+    else
+        EllesmereUI.Gradient.Solid(bg, nil, r, g, b, a)
     end
 end
 
@@ -517,6 +592,51 @@ local function GetHealthColor(unit, s)
         end
         return 0.5, 0.5, 0.5
     end
+end
+
+-- The health fill in the Class and Custom color modes: the Gradient
+-- (healthGradientEnabled / Dir / Color, off by default; the start is the fill
+-- color, the end the Gradient color, both at the bar's opacity) or the flat
+-- color. The other modes paint from curves the game may keep secret, which a
+-- gradient cannot take. Callers paint only when their color changed.
+-- The Gradient's End mode (healthGradientEndMode, unset = the picked end color)
+-- follows the class of d / unit (a live button) or of tok (a preview's sample
+-- member; false: none); they are read only while an End mode is set.
+local function RF_SetBarColor(tex, r, g, b, a) tex:GetParent():SetStatusBarColor(r, g, b, a) end
+function ns.RF_PaintHealthFill(health, s, mode, r, g, b, a, d, unit, tok)
+    if s.healthGradientEnabled and (mode == "class" or mode == "custom") then
+        local tex = health:GetStatusBarTexture()
+        if tex then
+            local c = s.healthGradientColor
+            local er, eg, eb = c and c.r or 0.20, c and c.g or 0.20, c and c.b or 0.80
+            local em = s.healthGradientEndMode
+            if em then
+                if tok == nil then tok = ns.RF_EndClassToken(d, unit) end
+                er, eg, eb = ns.EllesmereUI.GradientEndColor(em, tok, false, er, eg, eb)
+            end
+            ns.EllesmereUI.Gradient.Repaint(tex, s.healthGradientDir, r, g, b, a, er, eg, eb, a, RF_SetBarColor)
+            return
+        end
+    end
+    health:SetStatusBarColor(r, g, b, a)
+end
+
+-- The class token a Gradient's End "class" mode follows on a live button: its
+-- occupant's (d._clsTok, the identity cache the class fill keeps, cleared on
+-- every reassignment, name update and reconnect), read once and cached while
+-- plain. false when there is none or it is secret, never nil (nil would read
+-- the player's class in EllesmereUI.GradientEndColor). Called only while an End
+-- mode is set.
+function ns.RF_EndClassToken(d, unit)
+    local tok = d and d._clsTok
+    if tok then return tok end
+    if not unit then return false end
+    local _, ct = UnitClass(unit)
+    if ct and not issecretvalue(ct) then
+        if d then d._clsTok = ct end
+        return ct
+    end
+    return false
 end
 
 -- UTF-8 aware character-count cap for an in-frame display name. Shared by the
@@ -1152,6 +1272,31 @@ local function GetPowerColor(unit)
     return 0.5, 0.5, 0.5
 end
 
+-- The power fill: the Gradient (powerGradientEnabled / Dir / Color, off by
+-- default) from the power color to the Gradient color on the fill texture, or
+-- the flat power color. The power color is the power type's palette color, never
+-- secret. d: a live button's state, whose fill paints through the memoized
+-- Gradient.Paint once d._pwGrad names the texture already painted (the restyle
+-- passes clear it where they swap the fill texture); without d (the previews)
+-- it always paints.
+function ns.RF_PaintPowerFill(power, s, r, g, b, d)
+    local tex = s.powerGradientEnabled and power:GetStatusBarTexture()
+    if not tex then
+        if d then d._pwGrad = nil end
+        power:SetStatusBarColor(r, g, b, 1)
+        return
+    end
+    local G = ns.EllesmereUI.Gradient
+    local paint = G.Repaint
+    if d then
+        if d._pwGrad == tex then paint = G.Paint end
+        d._pwGrad = tex
+    end
+    local c = s.powerGradientColor
+    paint(tex, s.powerGradientDir, r, g, b, 1,
+        c and c.r or 0.20, c and c.g or 0.20, c and c.b or 0.80, 1, RF_SetBarColor)
+end
+
 -- Power type + color + bounds (+ the opt-in power-colored bg) for a button's
 -- power bar: identity-class state that only moves on UNIT_DISPLAYPOWER, an
 -- occupant change or a full paint -- Blizzard's CompactUnitFrame recolors
@@ -1164,8 +1309,12 @@ ns._RFPowerTypeEdge = function(d, unit, force)
     local pr, pg, pb = GetPowerColor(unit)
     d._pwType = pType
     d.power:SetMinMaxValues(0, 100)
-    d.power:SetStatusBarColor(pr, pg, pb, 1)
     local s = d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile
+    if s.powerGradientEnabled or d._pwGrad then
+        ns.RF_PaintPowerFill(d.power, s, pr, pg, pb, d)
+    else
+        d.power:SetStatusBarColor(pr, pg, pb, 1)
+    end
     if s.powerBgPowerColored and d.powerBg then
         local f = ns.EllesmereUI.GetPowerBgDarkenFactor()
         if force or d._pwBgTintType ~= pType or d._pwBgTintF ~= f then

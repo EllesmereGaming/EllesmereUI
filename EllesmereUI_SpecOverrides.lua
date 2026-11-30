@@ -572,6 +572,12 @@ local function EnsureVisLaneBlacklist()
     _visLanesDone = true
 end
 
+-- Segments excluded in every folder: bookkeeping the panel keeps inside a
+-- module's own data, never a setting. The Appearance themes' banks of each
+-- look (_themeBank, EUI_Appearance_Themes.lua) and the Style page's per-look
+-- slots (_styleSlots) are written by a theme or Style switch, never per spec.
+local SETTING_BLACKLIST_ALL = { _themeBank = true, _styleSlots = true }
+
 -- The one predicate every capture/apply/prune gate uses: folder-blacklisted
 -- OR setting-blacklisted. Enforced in BOTH directions plus prune.
 local function BlacklistedFKey(fkey)
@@ -579,10 +585,12 @@ local function BlacklistedFKey(fkey)
     local folder, path = SplitFKey(fkey)
     if not folder then return false end
     if FOLDER_BLACKLIST[folder] then return true end
+    if not path then return false end
     local set = SETTING_BLACKLIST[folder]
-    if not set or not path then return false end
+    -- Every SETTING_BLACKLIST_ALL segment starts with "_".
+    if not set and not path:find("_", 1, true) then return false end
     for seg in path:gmatch("[^\30]+") do
-        if set[seg] then return true end
+        if SETTING_BLACKLIST_ALL[seg] or (set and set[seg]) then return true end
     end
     return false
 end

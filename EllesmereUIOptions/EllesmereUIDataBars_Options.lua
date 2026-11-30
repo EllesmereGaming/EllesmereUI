@@ -23,6 +23,49 @@ if not ns then return end  -- module disabled: no options page
 
 local PAGE_DATABARS = "DataBars"
 
+-- The bar look picks over a bar cfg (and a block for its background's
+-- radius). The BAR SETTINGS and block rows and the Appearance look controls
+-- (EUI_Appearance_Adapters_Skins.lua) call these, so a pick from either place
+-- writes the same keys.
+local Look = {}
+ns.EDB_Look = Look
+function Look.Radius(cfg, v) cfg.borderCornerRadius = v end
+function Look.BlockRadius(b, v) b.bgCornerRadius = v end
+function Look.Texture(cfg, v) cfg.barTexture = v end
+function Look.BorderColor(cfg, r, g, b, a) cfg.borderColor = { r = r, g = g, b = b, a = a } end
+-- A style pick keeps the color's alpha and takes the style's own color and
+-- size, and returns the bar to its legacy step (false travels, nil would not).
+function Look.BorderStyle(cfg, v)
+    cfg.borderTexture = v
+    local old = cfg.borderColor
+    local a = old and old.a
+    if a == nil then a = 0.8 end
+    local c = EllesmereUI.GetBorderStyleSelectDefaults(v)
+    cfg.borderColor = { r = c.r, g = c.g, b = c.b, a = a }
+    local defSize = EllesmereUI.GetBorderDefaultSize("databars", v)
+    if defSize then cfg.borderSize = defSize end
+    if cfg.borderSizePx then cfg.borderSizePx = false end
+end
+-- Border Size in exact pixels (EllesmereUI.BorderPxSliderCfg) over borderSize
+-- (a numeric step, the "databars" registry's size key) and its borderSizePx
+-- companion; extra: the row's own fields.
+function Look.BorderSizeSpec(cfg, extra)
+    local spec = extra or {}
+    spec.getStep = function() return tonumber(cfg.borderSize) or 1 end
+    spec.setStep = function(step) cfg.borderSize = step end
+    spec.getTex = function() return cfg.borderTexture or "solid" end
+    spec.getPx = function() return cfg.borderSizePx end
+    spec.setPx = function(v) cfg.borderSizePx = v end
+    return spec
+end
+-- The border style a Corner Radius has to round on: Solid while the outline
+-- is hidden, unstyled or at size 0.
+function Look.RadiusStyle(cfg)
+    if cfg.hideBorder == true or not ns.BarBorderStyled(cfg)
+        or (cfg.borderSize or 1) <= 0 then return "solid" end
+    return cfg.borderTexture or "solid"
+end
+
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
 initFrame:SetScript("OnEvent", function(self)
@@ -157,6 +200,8 @@ initFrame:SetScript("OnEvent", function(self)
         local cfg = SelectedBar()
         if _edbPreviewHost and _edbPreviewHost:IsShown() and cfg then
             ns.MakePreviewBackdrop(_edbPreviewHost, cfg.theme, not cfg.hideBorder)
+            ns.ApplyBarBorderStyle(_edbPreviewHost, cfg)
+            ns.RoundBarHost(_edbPreviewHost, cfg)
         end
     end
 
@@ -755,6 +800,8 @@ initFrame:SetScript("OnEvent", function(self)
         -- it with Bar Opacity, exactly like the live bar.
         strip._edbBorder = PP.CreateBorder(strip, 0, 0, 0, 0.8, 1, "OVERLAY", 7)
         ns.MakePreviewBackdrop(strip, cfg.theme, not cfg.hideBorder)
+        ns.ApplyBarBorderStyle(strip, cfg)
+        ns.RoundBarHost(strip, cfg)
         _edbPreviewHost = strip
 
         local stripUsable = stripLen - SEDGE * 2
@@ -1789,13 +1836,28 @@ initFrame:SetScript("OnEvent", function(self)
             -- Hide Border moved up from the section's old trailing half-row into the slot
             -- the Visibility Options dropdown left behind, so neither row is half empty.
             { type = "toggle", text = "Hide Border",
-              tooltip = "Hide the 1-pixel outline around the bar.",
               getValue = function() return cfg.hideBorder == true end,
               setValue = function(v)
                   cfg.hideBorder = v and true or false
                   ns.ApplyTheme(barId)
                   RefreshPreviewTheme()
+                  -- The Border Style row greys under it.
+                  EllesmereUI:RefreshPage()
               end });  y = y - h
+        -- Corner Radius cog on Hide Border (borderCornerRadius, 0 to 16, unset
+        -- = square; ns.RoundBarHost): the background rounds inside the outline,
+        -- which is drawn round (and fades with it under Hide Border). A Border
+        -- Style that does not round greys it while that border shows (read
+        -- at every check, so a style pick needs no rebuild). Built outside
+        -- every prebuild guard (the search reads it).
+        EllesmereUI.BuildInlineCog(visRow._rightRegion, EllesmereUI.AuraRadiusCogCfg(
+            function() return Look.RadiusStyle(cfg) end,
+            function() return cfg.borderCornerRadius or 0 end,
+            function(v)
+                Look.Radius(cfg, v)
+                ns.ApplyTheme(barId)
+                RefreshPreviewTheme()
+            end))
         -- Inline cog on the Visibility dropdown: Bar Strata. Lives here rather
         -- than as a row of its own because it answers the same question the
         -- visibility controls do -- when and where this bar shows up -- and it
@@ -1806,7 +1868,7 @@ initFrame:SetScript("OnEvent", function(self)
                 title = "Bar Layer",
                 rows = {
                     { type = "dropdown", label = "Bar Strata",
-                      tooltip = "Screen layer this bar renders on. Raise it to draw over other frames, lower it to sit behind them.",
+                      tooltip = "Higher layers draw over lower ones.",
                       values = EllesmereUI.FRAME_STRATA_LABELS,
                       order = EllesmereUI.FRAME_STRATA_ORDER_BASE,
                       get = function()
@@ -1823,11 +1885,50 @@ initFrame:SetScript("OnEvent", function(self)
             })
         end
 
+        -- Border Style | Border Size (+ the border's color): borderTexture,
+        -- borderSize (a numeric step, the "databars" registry's size key),
+        -- borderSizePx and borderColor, all unset = the 1 px black outline at
+        -- 0.8 (ns.ApplyBarBorderStyle). Greyed under Hide Border. A style pick
+        -- keeps the color's alpha and takes the style's own color and size.
+        local function BorderRepaint()
+            ns.ApplyTheme(barId)
+            RefreshPreviewTheme()
+        end
+        local function BorderHidden() return cfg.hideBorder == true end
+        local bdValues, bdOrder = EllesmereUI.GetBorderTextureDropdown()
+        local borderRow
+        borderRow, h = W:DualRow(parent, y,
+            { type = "dropdown", text = "Border Style",
+              values = bdValues, order = bdOrder,
+              disabled = BorderHidden, disabledTooltip = "Hide Border", requireState = "disabled",
+              getValue = function() return cfg.borderTexture or "solid" end,
+              setValue = function(v)
+                  Look.BorderStyle(cfg, v)
+                  BorderRepaint()
+                  EllesmereUI:RefreshPage()
+              end },
+            EllesmereUI.BorderPxSliderCfg(Look.BorderSizeSpec(cfg, { text = "Border Size",
+              disabled = BorderHidden, disabledTooltip = "Hide Border", requireState = "disabled",
+              apply = BorderRepaint })));  y = y - h
+        EllesmereUI.BuildInlineSwatches(borderRow._rightRegion, {
+            { tooltip = "Border Color", hasAlpha = true,
+              getValue = function()
+                  local c = cfg.borderColor
+                  if not c then return 0, 0, 0, 0.8 end
+                  local a = c.a
+                  if a == nil then a = 0.8 end
+                  return c.r or 0, c.g or 0, c.b or 0, a
+              end,
+              setValue = function(r, g, b2, a)
+                  Look.BorderColor(cfg, r, g, b2, a)
+                  BorderRepaint()
+              end },
+        }, { disabled = BorderHidden, disabledTooltip = "Hide Border", requireState = "disabled" })
+
         -- Orientation | Theme (inline cog = EllesmereUI Backdrop Dim)
         local themeRow
         themeRow, h = W:DualRow(parent, y,
             { type = "dropdown", text = "Orientation",
-              tooltip = "Horizontal bars lay blocks left to right; vertical bars stack them top to bottom.",
               values = { H = "Horizontal", V = "Vertical" }, order = { "H", "V" },
               getValue = function()
                   if cfg.orientation == "V" then return "V" end
@@ -1916,7 +2017,6 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local btValues, btOrder = BuildBarTexDropdown()
         local barTexCfg = { type = "dropdown", text = "Bar Texture",
-              tooltip = "Background texture for this bar, tinted by the bar's color and opacity.",
               -- Textures are a Modern-style feature; the EllesmereUI style
               -- always renders its own untextured art stack.
               disabled = function() return (theme and theme.style) ~= "modern" end,
@@ -1924,12 +2024,11 @@ initFrame:SetScript("OnEvent", function(self)
               values = btValues, order = btOrder,
               getValue = function() return cfg.barTexture or "none" end,
               setValue = function(v)
-                  cfg.barTexture = v
+                  Look.Texture(cfg, v)
                   if ns.ApplyTheme then ns.ApplyTheme(barId) end
                   Apply()
               end }
         local scaleCfg = { type = "slider", text = "Text Scale", min = 50, max = 150, step = 5,
-              tooltip = "Scales every text element on this bar.",
               getValue = function()
                   local v = cfg.fontScale
                   if v == nil then v = 100 end
@@ -1941,7 +2040,6 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         -- One bar-wide switch (was a per-block toggle).
         local hoverBlocksCfg = { type = "toggle", text = "Hover Highlight Blocks",
-              tooltip = "Shows a faint white wash over each block on mouseover.",
               getValue = function() return cfg.hoverHighlight == true end,
               setValue = function(v)
                   cfg.hoverHighlight = v and true or false
@@ -1952,7 +2050,7 @@ initFrame:SetScript("OnEvent", function(self)
         local opacityRow
         opacityRow, h = W:DualRow(parent, y,
             { type = "slider", text = "Bar Opacity", min = 0, max = 100, step = 1,
-              tooltip = "Opacity of the bar's background; the swatch picks the Modern color.",
+              tooltip = "The swatch picks the Modern background color.",
               getValue = function()
                   if theme.style == "modern" then
                       local c = theme.modernColor
@@ -1979,6 +2077,47 @@ initFrame:SetScript("OnEvent", function(self)
                   RefreshPreviewTheme()
               end },
             barTexCfg);  y = y - h
+        -- The Modern background's Gradient (the parent's gradient swatch),
+        -- left of the Modern color swatch it starts from: to its own color at
+        -- the Bar Opacity (theme.modernGradientEnabled / modernGradientDir /
+        -- modernGradientColor). While it is on the color swatch dims and a
+        -- click on it turns the gradient off. Greyed with the EllesmereUI
+        -- style, as the color is.
+        local function ThemeRepaint()
+            ns.ApplyTheme(barId)
+            RefreshPreviewTheme()
+        end
+        local function NotModern() return theme.style ~= "modern" end
+        local modernGradient = {
+            tooltip = "Gradient", hasAlpha = false,
+            disabled = NotModern,
+            getValue = function()
+                local gc = theme.modernGradientColor
+                if gc then return gc.r or 0.20, gc.g or 0.20, gc.b or 0.80, 1 end
+                return 0.20, 0.20, 0.80, 1
+            end,
+            setValue = function(r, g, b2)
+                theme.modernGradientColor = { r = r, g = g, b = b2 }
+                ThemeRepaint()
+            end,
+            gradientPicker = EllesmereUI.GradientPickerKeys(function() return theme end,
+                "modernGradientEnabled", "modernGradientDir", ThemeRepaint, {
+                start = function()
+                    local c = theme.modernColor
+                    return c and c.r or 0.067, c and c.g or 0.067, c and c.b or 0.067, 1
+                end,
+                setStart = function(r, g, b2)
+                    local c = theme.modernColor
+                    if not c then c = { a = 0.95 }; theme.modernColor = c end
+                    c.r = r; c.g = g; c.b = b2
+                    ThemeRepaint()
+                end,
+                snapshot = function()
+                    return EllesmereUI.KeySnapshot(theme, ThemeRepaint, "modernGradientEnabled",
+                        "modernGradientDir", "modernGradientColor", "modernColor")
+                end,
+            }),
+        }
         if not EllesmereUI._prebuilding then
             -- Inline Modern-background swatch: always present, disabled
             -- (house pattern) while the EllesmereUI style is active. Style
@@ -2001,8 +2140,9 @@ initFrame:SetScript("OnEvent", function(self)
                     ns.ApplyTheme(barId)
                     RefreshPreviewTheme()
                 end,
-                false, 20)
+                false, EllesmereUI.INLINE_SWATCH_SIZE)
             EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._control, "LEFT", -8, 0)
+            rgn._lastInline = swatch
             if theme.style ~= "modern" then
                 swatch:SetAlpha(0.3)
                 local blk = CreateFrame("Frame", nil, swatch)
@@ -2013,8 +2153,16 @@ initFrame:SetScript("OnEvent", function(self)
                     EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("the Modern background style"))
                 end)
                 blk:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+            else
+                local swAlpha = EllesmereUI.GradientSibling(rgn, swatch, {}, modernGradient)
+                local function SwAlpha() swatch:SetAlpha(swAlpha()) end
+                EllesmereUI.RegisterWidgetRefresh(SwAlpha)
+                SwAlpha()
             end
         end
+        -- The search finds the gradient, so its list is built outside the prebuild guard.
+        EllesmereUI.BuildInlineSwatches(opacityRow._leftRegion, { modernGradient },
+            { disabled = NotModern, disabledTooltip = "the Modern background style" })
 
         -- Full Screen Width/Height | Snap to Screen Edge, then Width +
         -- Height together on the next row. The sizing labels are PURELY a
@@ -2029,7 +2177,6 @@ initFrame:SetScript("OnEvent", function(self)
         end
         _, h = W:DualRow(parent, y,
             { type = "toggle", text = fullLabel,
-              tooltip = "Sizes the bar to the full screen extent along its axis.",
               getValue = function() return cfg.lengthMode == "full" end,
               setValue = function(v)
                   if v then cfg.lengthMode = "full" else cfg.lengthMode = "custom" end
@@ -2038,7 +2185,7 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI:RefreshPage()
               end },
             { type = "dropdown", text = "Snap to Screen Edge",
-              tooltip = "Pins the bar flush against a screen edge; moving the bar in unlock mode sets this back to None.",
+              tooltip = "Moving the bar in unlock mode resets this to None.",
               values = { none = "None", bottom = "Bottom", top = "Top", left = "Left", right = "Right" },
               order = { "none", "bottom", "top", "left", "right" },
               itemDisabled = function(v)
@@ -2066,7 +2213,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- Width | Height (length + thickness in screen terms)
         _, h = W:DualRow(parent, y,
             { type = "slider", text = lenLabel, min = 100, max = 3000, step = 10,
-              tooltip = "Size of the bar along its block axis in pixels.",
               disabled = function() return cfg.lengthMode == "full" end,
               disabledTooltip = EllesmereUI.Lf("Disabled while %1$s is enabled.", EllesmereUI.L(fullLabel)),
               rawTooltip = true,
@@ -2081,7 +2227,6 @@ initFrame:SetScript("OnEvent", function(self)
                   if _edbStripRelayout then _edbStripRelayout() end
               end },
             { type = "slider", text = thickLabel, min = 16, max = 3000, step = 1,
-              tooltip = "Size of the bar across its block axis in pixels.",
               getValue = function()
                   local v = cfg.thickness
                   if v == nil then v = 30 end
@@ -2141,7 +2286,6 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 sizingRow, h = W:DualRow(parent, y,
                     { type = "slider", text = gapLLabel, min = 0, max = 200, step = 1,
-                      tooltip = "Empty space reserved on this side of the block's content.",
                       getValue = function()
                           local l = ns.ContentGapsOf(b)
                           return l
@@ -2152,7 +2296,6 @@ initFrame:SetScript("OnEvent", function(self)
                           if _edbStripRelayout then _edbStripRelayout() end
                       end },
                     { type = "slider", text = gapRLabel, min = 0, max = 200, step = 1,
-                      tooltip = "Empty space reserved on this side of the block's content.",
                       getValue = function()
                           local _, r = ns.ContentGapsOf(b)
                           return r
@@ -2167,7 +2310,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local fillRow
                 fillRow, h = W:DualRow(parent, y,
                     { type = "toggle", text = "Set as 'Fill Remaining Space' Block",
-                      tooltip = "Stretches this block to absorb the space the sized blocks leave over; exactly one block per bar fills.",
+                      tooltip = "Stretches this block to use the leftover space.",
                       disabled = function()
                           return ns.EnsureFillBlock(cfg) == blockId
                       end,
@@ -2183,7 +2326,7 @@ initFrame:SetScript("OnEvent", function(self)
                           end
                       end },
                     { type = "toggle", text = "Force Centered",
-                      tooltip = "Pins this block's content to the exact center of the bar; blocks before it pack left, blocks after pack right. Combined with Fill Remaining, the block also absorbs the leftover space around the center.",
+                      tooltip = "Pins this block to the exact center of the bar.",
                       getValue = function()
                           return cfg.centerBlockId == blockId
                       end,
@@ -2234,7 +2377,6 @@ initFrame:SetScript("OnEvent", function(self)
                       end }
                 else
                     alignLeftCfg = { type = "dropdown", text = "Text Align",
-                      tooltip = "Where the block's content sits inside its slot.",
                       values = alignValues, order = { "LEFT", "CENTER", "RIGHT" },
                       getValue = function()
                           local a = b.align
@@ -2253,7 +2395,6 @@ initFrame:SetScript("OnEvent", function(self)
                 alignRow, h = W:DualRow(parent, y,
                     alignLeftCfg,
                     { type = "slider", text = "Content Scale", min = 50, max = 200, step = 5,
-                      tooltip = "Scales this block's content as a group inside its slot.",
                       getValue = function()
                           local v = b.scale
                           if v == nil then v = 100 end
@@ -2508,7 +2649,6 @@ initFrame:SetScript("OnEvent", function(self)
             if isSpacer then bgRightCfg = { type = "label", text = "" } else bgRightCfg = colorCfg end
             bgRow, h = W:DualRow(parent, y,
                 { type = "toggle", text = "Block Background",
-                  tooltip = "Tints this block's slot with its own color.",
                   getValue = function() return b.bg ~= nil end,
                   setValue = function(v)
                       if v then
@@ -2520,6 +2660,56 @@ initFrame:SetScript("OnEvent", function(self)
                       EllesmereUI:RefreshPage()
                   end },
                 bgRightCfg);  y = y - h
+            -- The block background's Gradient (the parent's gradient swatch),
+            -- left of the color swatch it starts from: to its own color at the
+            -- background's opacity (bgGradientEnabled / bgGradientDir /
+            -- bgGradientColor on the block). While it is on the color swatch
+            -- dims and a click on it turns it off. Greyed while Block
+            -- Background is off, as the color is.
+            local function BgOff() return b.bg == nil end
+            -- Corner Radius cog nearest the toggle (the block's bgCornerRadius,
+            -- 0 to 16, unset = square), the color swatches left of it. Built
+            -- outside every prebuild guard (the search reads it).
+            EllesmereUI.BuildInlineCog(bgRow._leftRegion, {
+                title = "Corner Radius", tip = "Corner Radius",
+                disabled = BgOff, disabledTooltip = "Enable Block Background",
+                rows = { EllesmereUI.AuraRadiusRow(
+                    function() return b.bgCornerRadius or 0 end,
+                    function(v)
+                        Look.BlockRadius(b, v)
+                        Apply()
+                    end) },
+            })
+            local blockGradient = {
+                tooltip = "Gradient", hasAlpha = false,
+                disabled = BgOff,
+                getValue = function()
+                    local gc = b.bgGradientColor
+                    if gc then return gc.r or 0.20, gc.g or 0.20, gc.b or 0.80, 1 end
+                    return 0.20, 0.20, 0.80, 1
+                end,
+                setValue = function(r, g, b2)
+                    b.bgGradientColor = { r = r, g = g, b = b2 }
+                    Apply()
+                end,
+                gradientPicker = EllesmereUI.GradientPickerKeys(function() return b end,
+                    "bgGradientEnabled", "bgGradientDir", Apply, {
+                    startHasAlpha = true,
+                    start = function()
+                        local c = b.bg
+                        if not c then return 0, 0, 0, 0.5 end
+                        return c.r or 0, c.g or 0, c.b or 0, c.a or 0.5
+                    end,
+                    setStart = function(r, g, b2, a)
+                        b.bg = { r = r, g = g, b = b2, a = a }
+                        Apply()
+                    end,
+                    snapshot = function()
+                        return EllesmereUI.KeySnapshot(b, Apply, "bgGradientEnabled", "bgGradientDir",
+                            "bgGradientColor", "bg")
+                    end,
+                }),
+            }
             if not EllesmereUI._prebuilding then
                 local rgn = bgRow._leftRegion
                 local ctrl = rgn._control
@@ -2538,8 +2728,9 @@ initFrame:SetScript("OnEvent", function(self)
                         b.bg = { r = r, g = g, b = b2, a = a }
                         Apply()
                     end,
-                    true, 20)
-                EllesmereUI.PanelPP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
+                    true, EllesmereUI.INLINE_SWATCH_SIZE)
+                EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
+                rgn._lastInline = swatch
                 local block = CreateFrame("Frame", nil, swatch)
                 block:SetAllPoints()
                 block:SetFrameLevel(swatch:GetFrameLevel() + 10)
@@ -2548,9 +2739,10 @@ initFrame:SetScript("OnEvent", function(self)
                     EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("Enable Block Background"))
                 end)
                 block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                local swAlpha = EllesmereUI.GradientSibling(rgn, swatch, {}, blockGradient)
                 local function UpdateState()
                     if b.bg then
-                        swatch:SetAlpha(1)
+                        swatch:SetAlpha(swAlpha())
                         block:Hide()
                     else
                         swatch:SetAlpha(0.3)
@@ -2560,6 +2752,9 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI.RegisterWidgetRefresh(function() updateSwatch(); UpdateState() end)
                 UpdateState()
             end
+            -- The search finds the gradient, so its list is built outside the prebuild guard.
+            EllesmereUI.BuildInlineSwatches(bgRow._leftRegion, { blockGradient },
+                { disabled = BgOff, disabledTooltip = "Enable Block Background" })
 
             -- Toggle row for a setting whose default is ON: nil has to read as
             -- true, which the `== true` of MkToggle (further down) cannot
@@ -2705,7 +2900,7 @@ initFrame:SetScript("OnEvent", function(self)
                     -- Default ON (nil = shown), so this can't use MkToggle's
                     -- `== true` read.
                     iconRowRight = { type = "toggle", text = "Show M+ Portals",
-                      tooltip = "Show the Mythic+ teleport section in the tooltip. Ready rows are click-to-teleport.",
+                      tooltip = "Lets you click ready portals in the tooltip to teleport.",
                       getValue = function() return s.clickableTeleports ~= false end,
                       setValue = function(v)
                           s.clickableTeleports = v and true or false
@@ -2716,7 +2911,6 @@ initFrame:SetScript("OnEvent", function(self)
                     -- Default ON (nil = shown), so this can't use MkToggle's
                     -- `== true` read.
                     iconRowRight = { type = "toggle", text = "Show Icon",
-                      tooltip = "Shows the audio icon next to the volume bar.",
                       getValue = function() return s.showIcon ~= false end,
                       setValue = function(v)
                           s.showIcon = v and true or false
@@ -2727,7 +2921,6 @@ initFrame:SetScript("OnEvent", function(self)
                     -- Default ON (nil = shown), so this can't use MkToggle's
                     -- `== true` read.
                     iconRowRight = { type = "toggle", text = "Show Icon",
-                      tooltip = "Shows the profession icons next to the text.",
                       getValue = function() return s.showIcon ~= false end,
                       setValue = function(v)
                           s.showIcon = v and true or false
@@ -2738,7 +2931,6 @@ initFrame:SetScript("OnEvent", function(self)
                     -- Default ON (nil = shown), so this can't use MkToggle's
                     -- `== true` read.
                     iconRowRight = { type = "toggle", text = "Show Icon",
-                      tooltip = "Shows the spec icon next to the text.",
                       getValue = function() return s.showIcon ~= false end,
                       setValue = function(v)
                           s.showIcon = v and true or false
@@ -2748,18 +2940,14 @@ initFrame:SetScript("OnEvent", function(self)
                 if b.type == "supplies" then
                     iconRowRight = MkToggleOn("Show Icon", "showIcon")
                 elseif b.type == "location" then
-                    iconRowRight = MkToggleOn("Show Icon", "showIcon",
-                        "Shows the map pin next to the zone name.")
+                    iconRowRight = MkToggleOn("Show Icon", "showIcon")
                 elseif b.type == "coords" then
-                    iconRowRight = MkToggleOn("Show Icon", "showIcon",
-                        "Shows the marker icon next to the coordinates.")
+                    iconRowRight = MkToggleOn("Show Icon", "showIcon")
                 elseif b.type == "bags" then
-                    iconRowRight = MkToggleOn("Show Icon", "showIcon",
-                        "Shows the bag icon next to the slot count.")
+                    iconRowRight = MkToggleOn("Show Icon", "showIcon")
                 end
                 if b.type == "durability" then
                     iconRowRight = { type = "toggle", text = "Show Icon",
-                      tooltip = "Shows the icon next to the durability readout.",
                       getValue = function() return s.showIcon == true end,
                       setValue = function(v)
                           s.showIcon = v and true or false
@@ -2770,7 +2958,7 @@ initFrame:SetScript("OnEvent", function(self)
                     -- The icon is one of four prefix modes, so the choice
                     -- rides the Icon Color row rather than a toggle.
                     iconRowRight = { type = "dropdown", text = "Prefix",
-                      tooltip = "What sits in front of the number. Icon shows the character icon; the color swatches on the left tint it.",
+                      tooltip = "Icon shows the character icon, tinted by the swatches.",
                       values = { none = "None", short = "ILVL",
                                  long = "Item Level", icon = "Icon" },
                       order = { "none", "short", "long", "icon" },
@@ -2783,7 +2971,6 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 if b.type == "gold" then
                     iconRowRight = { type = "toggle", text = "Show Silver and Copper",
-                      tooltip = "Shows silver and copper, not just gold.",
                       getValue = function() return s.showSmall == true end,
                       setValue = function(v)
                           s.showSmall = v and true or false
@@ -2815,7 +3002,6 @@ initFrame:SetScript("OnEvent", function(self)
             if b.type == "audio" then
                 typeRows = {
                     { type = "dropdown", text = "Audio Channel",
-                      tooltip = "Which audio channel the block's volume bar adjusts.",
                       values = { master = "Master", sfx = "Sound Effects",
                                  music = "Music", ambience = "Ambience",
                                  dialog = "Dialog" },
@@ -2832,7 +3018,6 @@ initFrame:SetScript("OnEvent", function(self)
                 -- the minimap clock); toggling stores a per-block override.
                 typeRows = {
                     { type = "toggle", text = "Local Time",
-                      tooltip = "Local computer time instead of server time.",
                       getValue = function()
                           if s.localTime == nil then
                               return GetCVar("timeMgrUseLocalTime") == "1"
@@ -2844,7 +3029,6 @@ initFrame:SetScript("OnEvent", function(self)
                           Apply()
                       end },
                     { type = "toggle", text = "24 Hour Clock",
-                      tooltip = "Use 24-hour time.",
                       getValue = function()
                           if s.twentyFour == nil then
                               return GetCVar("timeMgrUseMilitaryTime") == "1"
@@ -2855,18 +3039,16 @@ initFrame:SetScript("OnEvent", function(self)
                           s.twentyFour = v and true or false
                           Apply()
                       end },
-                    MkToggle("Mail Alert", "showMail", "Shows an envelope icon when you have unread mail."),
-                    MkToggle("Resting Icon", "showResting", "Shows a rest icon while your character is resting."),
+                    MkToggle("Mail Alert", "showMail"),
+                    MkToggle("Resting Icon", "showResting"),
                 }
             elseif b.type == "combat" then
                 typeRows = {
-                    MkToggle("Show Only In Combat", "onlyInCombat",
-                        "Shows the combat status text only while your character is in combat."),
+                    MkToggle("Show Only In Combat", "onlyInCombat"),
                 }
             elseif b.type == "ms" then
                 typeRows = {
                     { type = "dropdown", text = "Latency",
-                      tooltip = "Which latency to show: home, world, or both side by side.",
                       values = { home = "Home", world = "World", both = "Both" },
                       order = { "home", "world", "both" },
                       getValue = function() return ns.LatencyMode(s) end,
@@ -2875,7 +3057,6 @@ initFrame:SetScript("OnEvent", function(self)
                     -- their disabled state off this toggle, so it has to
                     -- rebuild the page (house pattern for inline controls).
                     { type = "toggle", text = "Show Icon",
-                      tooltip = "Shows a house or globe icon marking which latency each value is.",
                       getValue = function() return s.showIcon == true end,
                       setValue = function(v)
                           s.showIcon = v and true or false
@@ -2898,7 +3079,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local INERT_TIP = "This bar sizes its blocks itself, so the width is not this block's to choose."
                 typeRows = {
                     { type = "dropdown", text = "Width",
-                      tooltip = "Automatic follows the zone name. Manual holds the block at a fixed width and clips longer names, so it never shifts the blocks beside it.",
+                      tooltip = "Manual keeps a fixed width and clips longer names.",
                       values = { auto = "Automatic", manual = "Manual" },
                       order = { "auto", "manual" },
                       disabled = WidthInert,
@@ -2925,7 +3106,6 @@ initFrame:SetScript("OnEvent", function(self)
                           end
                       end },
                     { type = "slider", pixel = true, text = "Max Width", min = 60, max = 400, step = 5,
-                      tooltip = "How wide the block stays, whatever the zone is called.",
                       disabled = function()
                           if WidthInert() then return true end
                           return ns.LocationWidthMode(s) ~= "manual"
@@ -2948,13 +3128,11 @@ initFrame:SetScript("OnEvent", function(self)
                           _edbWidthPulse[b] = nil
                           Apply()
                       end },
-                    MkToggleOn("Zone and Subzone", "showSubZone",
-                        "Shows the zone and the subzone together instead of the subzone alone."),
+                    MkToggleOn("Zone and Subzone", "showSubZone"),
                 }
             elseif b.type == "coords" then
                 typeRows = {
                     { type = "dropdown", text = "Decimals",
-                      tooltip = "How precise the coordinates read. More decimals make the block wider.",
                       values = { [0] = "None", [1] = "One", [2] = "Two" },
                       order = { 0, 1, 2 },
                       getValue = function()
@@ -2964,28 +3142,26 @@ initFrame:SetScript("OnEvent", function(self)
                       end,
                       setValue = function(v) s.precision = v; Apply() end },
                     MkToggleOn("Hide in Instance", "hideInInstance",
-                        "Removes the block from the bar in instanced content, where player coordinates are unavailable."),
+                        "Coordinates are unavailable in instances."),
                 }
             elseif b.type == "gold" then
                 typeRows = {
-                    MkToggle("Show Icon", "showIcons", "Shows the coin icon next to the amount."),
-                    MkToggle("Show Bag Space", "showBagSpace", "Shows your free bag slots."),
+                    MkToggle("Show Icon", "showIcons"),
+                    MkToggle("Show Bag Space", "showBagSpace"),
                     -- Off (default) = the letter suffixes; on = coin textures.
                     -- Independent of Coin Colored, which tints those letters.
-                    MkToggle("Coin Icons", "coinIcons", "Uses Blizzard's coin textures instead of the letter suffixes."),
+                    MkToggle("Coin Icons", "coinIcons"),
                     -- Rides the slot next to Coin Icons; the checklist
                     -- dropdown swaps in after the loop (goldTipRow capture).
                     { type = "dropdown", text = "Show Tooltip Data",
-                      tooltip = "Which sections the gold tooltip shows.",
                       values = { __placeholder = "..." }, order = { "__placeholder" },
                       getValue = function() return "__placeholder" end,
                       setValue = function() end },
-                    MkToggle("Abbreviate Amount", "abbreviate",
-                        "Shows large amounts using K/M suffixes (284,208g becomes 284.2Kg) instead of the full grouped number. The tooltip always shows the exact amount."),
+                    MkToggle("Abbreviate Amount", "abbreviate"),
                     -- Account-wide switch shared with the Bags options (noCapture: Spec
                     -- Overrides never capture an account setting).
                     { type = "toggle", text = "Gold Tracking and History", noCapture = true,
-                      tooltip = "Track and display gold amounts from all your characters on hover.",
+                      tooltip = "Shows every character's gold on hover.",
                       getValue = function() return EllesmereUI.GetGoldLedger().IsTracking() end,
                       setValue = function(v) EllesmereUI.GetGoldLedger().SetTracking(v) end },
                 }
@@ -2995,8 +3171,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- locale already gets K/M/B, so the toggle would be a no-op.
                 -- Mirrors the Damage Meters options row (EUI_DamageMeters_Options.lua).
                 if EllesmereUI.LocaleHasNumberAbbreviation() then
-                    typeRows[#typeRows + 1] = MkToggle("Force English Units (K/M/B)", "forceEnglishUnits",
-                        "Always use K/M/B instead of localized units.")
+                    typeRows[#typeRows + 1] = MkToggle("Force English Units (K/M/B)", "forceEnglishUnits")
                 end
             elseif b.type == "profession" or b.type == "profession2" then
                 typeRows = {
@@ -3032,8 +3207,8 @@ initFrame:SetScript("OnEvent", function(self)
                 }
             elseif b.type == "spec" then
                 typeRows = {
-                    MkToggle("Show Loadout Name", "showLoadout", "Shows the active talent loadout name."),
-                    MkToggle("Uppercase Text", "useUppercase", "Renders the spec text in uppercase."),
+                    MkToggle("Show Loadout Name", "showLoadout"),
+                    MkToggle("Uppercase Text", "useUppercase"),
                 }
             elseif b.type == "travel" then
                 local function ChoiceOf(btn) return ns.TravelClickChoice(s, btn) end
@@ -3097,11 +3272,6 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 local CLICK_LABELS = { "Left Click", "Right Click", "Middle Click" }
                 local CLICK_KEYS = { "hsChoice", "hsChoiceRight", "hsChoiceMiddle" }
-                local CLICK_TIPS = {
-                    "Where left-clicking the block takes you.",
-                    "Where right-clicking the block takes you.",
-                    "Where middle-clicking the block takes you.",
-                }
                 local TEXT_LABELS = { "Left Click Text", "Right Click Text", "Middle Click Text" }
                 local TEXT_KEYS = { "textLeft", "textRight", "textMiddle" }
                 local TEXT_VALUES = { location = "Destination", smart = "Cooldown Else Destination",
@@ -3113,7 +3283,6 @@ initFrame:SetScript("OnEvent", function(self)
                     local vals, ord = BuildClickValues(btn, {}, {})
                     clickVals[btn], clickOrd[btn] = vals, ord
                     typeRows[#typeRows + 1] = { type = "dropdown", text = CLICK_LABELS[btn],
-                      tooltip = CLICK_TIPS[btn],
                       values = vals, order = ord,
                       getValue = function() return ChoiceOf(btn) end,
                       setValue = function(v)
@@ -3123,7 +3292,6 @@ initFrame:SetScript("OnEvent", function(self)
                           Apply(); EllesmereUI:RefreshPage()
                       end }
                     typeRows[#typeRows + 1] = { type = "dropdown", text = TEXT_LABELS[btn],
-                      tooltip = "What the bar shows for this click.",
                       values = TEXT_VALUES, order = TEXT_ORDER,
                       getValue = function() return ns.TravelClickTextMode(s, btn) end,
                       setValue = function(v) s[TEXT_KEYS[btn]] = v; Apply() end,
@@ -3134,7 +3302,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Last, so each click keeps its choice and text on one row.
                 if travelIconCfg then typeRows[#typeRows + 1] = travelIconCfg end
                 typeRows[#typeRows + 1] = MkToggle("Show Other Characters", "altHearths",
-                    "Lists your other characters' hearthstones in the tooltip, once each has logged in with this on.")
+                    "Other characters appear after logging in once with this on.")
                 -- A house list that arrived after the build: refill the three menus in place.
                 if not EllesmereUI._prebuilding then
                     travelClickDD = {}
@@ -3162,7 +3330,6 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 typeRows = {
                     { type = "dropdown", text = "Align Content",
-                      tooltip = "Where the icon strip sits inside its slot.",
                       values = mmAlignValues, order = { "LEFT", "CENTER", "RIGHT" },
                       getValue = function()
                           local a = b.align
@@ -3170,9 +3337,8 @@ initFrame:SetScript("OnEvent", function(self)
                           return a
                       end,
                       setValue = function(v) b.align = v; Apply() end },
-                    MkToggle("Hide Blizzard Micro Menu", "disableBlizzardMicroMenu", "Hides Blizzard's own micro menu while any bar has this on."),
+                    MkToggle("Hide Blizzard Micro Menu", "disableBlizzardMicroMenu", "Hides Blizzard's micro menu while any bar has this on."),
                     { type = "slider", pixel = true, text = "Menu Spacing", min = 0, max = 16, step = 1,
-                      tooltip = "Gap between the main menu button and the icon row.",
                       getValue = function()
                           local v = s.mainMenuSpacing
                           if v == nil then v = 4 end
@@ -3180,7 +3346,6 @@ initFrame:SetScript("OnEvent", function(self)
                       end,
                       setValue = function(v) s.mainMenuSpacing = v; Apply() end },
                     { type = "slider", pixel = true, text = "Icon Spacing", min = 0, max = 16, step = 1,
-                      tooltip = "Gap between the micro menu icons.",
                       getValue = function()
                           local v = s.iconSpacing
                           if v == nil then v = 2 end
@@ -3206,7 +3371,6 @@ initFrame:SetScript("OnEvent", function(self)
                 table.insert(cOrder, 1, 0)
                 typeRows = {
                     { type = "dropdown", text = "Currency",
-                      tooltip = "Pick any currency your character has discovered.",
                       values = cValues, order = cOrder,
                       getValue = function()
                           local id = s.currencyId
@@ -3217,8 +3381,8 @@ initFrame:SetScript("OnEvent", function(self)
                           if v == 0 then s.currencyId = nil else s.currencyId = v end
                           Apply()
                       end },
-                    MkToggle("Show Icon", "showIcon", "Shows the currency icon next to the amount."),
-                    MkToggleOn("Show Description", "showDescription", "Shows the currency's description text in the tooltip. Turn off for a compact tooltip with just the name and the amount."),
+                    MkToggle("Show Icon", "showIcon"),
+                    MkToggleOn("Show Description", "showDescription", "Turn off for a compact tooltip."),
                 }
             elseif b.type == "crests" then
                 typeRows = {
@@ -3226,12 +3390,10 @@ initFrame:SetScript("OnEvent", function(self)
                     -- after the row loop (crestListRow capture), same idiom as
                     -- the gold tooltip checklist.
                     { type = "dropdown", text = "Crests Shown",
-                      tooltip = "Which of the season's crests this block shows.",
                       values = { __placeholder = "..." }, order = { "__placeholder" },
                       getValue = function() return "__placeholder" end,
                       setValue = function() end },
                     { type = "dropdown", text = "Separator",
-                      tooltip = "What sits between the crest amounts.",
                       values = { slash = "Slash", line = "Line",
                                  dash = "Dash", space = "Space" },
                       order = { "slash", "line", "dash", "space" },
@@ -3241,14 +3403,13 @@ initFrame:SetScript("OnEvent", function(self)
                           return v
                       end,
                       setValue = function(v) s.separator = v; Apply() end },
-                    MkToggleOn("Show Icons", "showIcons", "Shows each crest's icon in front of its amount."),
+                    MkToggleOn("Show Icons", "showIcons"),
                     -- Not an addition but a SWAP: the leading number stops
                     -- being the spendable amount and becomes the season total.
                     -- The tooltip always shows both, so it stays the reference.
-                    MkToggle("Show Season Progress", "showSeasonProgress", "Replaces the spendable amount with the crests you have earned this season, out of the season cap. The tooltip lists both numbers side by side."),
-                    MkToggle("Hide Empty Crests", "hideEmpty", "Drops crests you own none of, keeping the block short early in a season. They stay listed in the tooltip."),
+                    MkToggle("Show Season Progress", "showSeasonProgress", "Shows crests earned this season, out of the cap, instead of the spendable amount."),
+                    MkToggle("Hide Empty Crests", "hideEmpty"),
                     { type = "dropdown", text = "Order",
-                      tooltip = "Which end of the crest ladder comes first.",
                       values = { asc = "Lowest First", desc = "Highest First" },
                       order = { "asc", "desc" },
                       getValue = function()
@@ -3264,16 +3425,15 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Show Icon rides the Icon Color row's right slot above.
                 typeRows = {
                     { type = "dropdown", text = "Display",
-                      tooltip = "Which slot count the block shows.",
                       values = { free = "Free", used = "Used",
                                  freeTotal = "Free / Total", usedTotal = "Used / Total" },
                       order = { "free", "used", "freeTotal", "usedTotal" },
                       getValue = function() return s.value or "free" end,
                       setValue = function(v) s.value = v; Apply() end },
-                    MkToggle("Include Reagent Bag", "reagent", "Counts the reagent bag's slots along with your regular bags."),
+                    MkToggle("Include Reagent Bag", "reagent"),
                     -- Inline color swatch built after the row loop (bagsLowRow).
                     { type = "slider", text = "Low Space Warning", min = 0, max = 50, step = 1,
-                      tooltip = "Colors the number when free slots drop below this many; the swatch picks the color. Zero turns it off.",
+                      tooltip = "Colors the count below this many free slots. 0 turns it off.",
                       getValue = function() return s.lowThreshold or 0 end,
                       setValue = function(v)
                           local wasOn = (s.lowThreshold or 0) > 0
@@ -3285,19 +3445,18 @@ initFrame:SetScript("OnEvent", function(self)
                 }
             elseif b.type == "mplussummary" then
                 typeRows = {
-                    MkToggle("Hide When Empty", "hideWhenEmpty",
-                        "Removes the block from the bar until a Mythic+ run has been recorded."),
+                    MkToggle("Hide When Empty", "hideWhenEmpty"),
                 }
             elseif b.type == "timeplayed" then
                 typeRows = {
                     MkToggle("Always Show Total", "alwaysTotal",
-                        "Shows this character's total time played instead of the time played at the current level."),
+                        "Shows total time played, not time at this level."),
                 }
             elseif b.type == "ilvl" then
                 -- Prefix rides the Icon Color row's right slot above.
                 typeRows = {
                     { type = "dropdown", text = "Item Level",
-                      tooltip = "Equipped counts your worn gear. Total also counts upgrades sitting in your bags.",
+                      tooltip = "Total also counts upgrades in your bags.",
                       values = { equipped = "Equipped", total = "Total", both = "Both" },
                       order = { "equipped", "total", "both" },
                       getValue = function()
@@ -3307,7 +3466,6 @@ initFrame:SetScript("OnEvent", function(self)
                       end,
                       setValue = function(v) s.value = v; Apply() end },
                     { type = "dropdown", text = "Decimals",
-                      tooltip = "How many decimal places the number carries.",
                       values = { [0] = "None", [1] = "One", [2] = "Two" },
                       order = { 0, 1, 2 },
                       getValue = function()
@@ -3332,10 +3490,10 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 typeRows = {
                     NameInput("Primary Name", "primaryLabel",
-                        "Your name for the primary talents (Shift + Left Click activates them). Leave it empty to show the talent tree with the most points."),
+                        "Shift + Left Click activates these talents. Empty uses the top tree's name."),
                     NameInput("Secondary Name", "secondaryLabel",
-                        "Your name for the secondary talents (Shift + Right Click activates them). Leave it empty to show the talent tree with the most points."),
-                    MkToggleOn("Show Icon", "showIcon", "Shows the icon of the active talents' leading tree."),
+                        "Shift + Right Click activates these talents. Empty uses the top tree's name."),
+                    MkToggleOn("Show Icon", "showIcon"),
                 }
             elseif b.type == "ldb" then
                 -- Rebuilt on every page draw, never cached: plugins register on
@@ -3356,24 +3514,24 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 typeRows = {
                     { type = "dropdown", text = "Plugin",
-                      tooltip = "Any LibDataBroker plugin registered right now. One block per plugin -- add the block again for a second one.",
+                      tooltip = "One plugin per block; add another block for a second.",
                       values = lValues, order = lOrder,
                       getValue = function() return s.source or "" end,
                       setValue = function(v)
                           if v == "" then s.source = nil else s.source = v end
                           Apply()
                       end },
-                    MkToggleOn("Show Icon", "showIcon", "Shows the plugin's own icon next to its text."),
+                    MkToggleOn("Show Icon", "showIcon"),
                     MkToggleOn("Show Text", "showText",
-                        "Shows the plugin's text. Off leaves an icon-only block that still carries the plugin's tooltip and clicks."),
-                    MkToggle("Show Label", "showLabel", "Prefixes the plugin's own name to its text."),
+                        "Off leaves an icon-only block."),
+                    MkToggle("Show Label", "showLabel", "Adds the plugin's name before its text."),
                     -- Default ON: broker text arrives carrying the plugin's color
                     -- codes, which would otherwise silently beat the Text Color
                     -- row above and the accent hover.
                     MkToggleOn("Strip Colors", "stripColors",
-                        "Removes the color codes the plugin writes into its own text, so this block's Text Color applies. Off keeps the plugin's colors."),
+                        "Lets this block's Text Color override the plugin's own colors."),
                     { type = "slider", pixel = true, text = "Max Width", min = 0, max = 400, step = 5,
-                      tooltip = "Holds the block at this width and clips longer text, so a plugin whose text keeps changing length never shifts the blocks beside it. Zero sizes the block to whatever the plugin currently says.",
+                      tooltip = "Clips longer text to this width. 0 fits the text.",
                       getValue = function() return s.maxWidth or 0 end,
                       setValue = function(v)
                           if v == 0 then s.maxWidth = nil else s.maxWidth = v end
@@ -3549,7 +3707,7 @@ initFrame:SetScript("OnEvent", function(self)
                         rgn, msIconRow:GetFrameLevel() + 3,
                         function() local r, g, bl = sp.get(); return r, g, bl, 1 end,
                         sp.set or function() end,
-                        false, 20)
+                        false, EllesmereUI.INLINE_SWATCH_SIZE)
                     swatch._eabOrigClick = swatch:GetScript("OnClick")
                     swatch:SetScript("OnClick", function(self) sp.click(self) end)
                     swatch:HookScript("OnEnter", function()
@@ -3599,7 +3757,7 @@ initFrame:SetScript("OnEvent", function(self)
                         s.lowColor = { r = r, g = g, b = bl }
                         Apply()
                     end,
-                    false, 20)
+                    false, EllesmereUI.INLINE_SWATCH_SIZE)
                 EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._control, "LEFT", -8, 0)
                 local blk = CreateFrame("Frame", nil, swatch)
                 blk:SetAllPoints()
@@ -3728,7 +3886,6 @@ initFrame:SetScript("OnEvent", function(self)
                 local mmRow
                 mmRow, h = W:DualRow(parent, y,
                     { type = "dropdown", text = "Menu Elements",
-                      tooltip = "Which micro menu buttons this block shows, and their order.",
                       values = { __placeholder = "..." }, order = { "__placeholder" },
                       getValue = function() return "__placeholder" end,
                       setValue = function() end },
@@ -3762,7 +3919,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local notesRow
                 notesRow, h = W:DualRow(parent, y,
                     { type = "toggle", text = "Show Guild Notes",
-                      tooltip = "Shows each online member's public note after their name in the Guild tooltip.",
+                      tooltip = "Shows members' public notes in the Guild tooltip.",
                       getValue = function() return s.showGuildNotes == true end,
                       setValue = function(v)
                           s.showGuildNotes = v and true or false
@@ -3782,7 +3939,7 @@ initFrame:SetScript("OnEvent", function(self)
                             s.guildNoteColor = { r = r, g = g, b = b2 }
                             Apply()
                         end,
-                        false, 20)
+                        false, EllesmereUI.INLINE_SWATCH_SIZE)
                     EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._control, "LEFT", -8, 0)
                     rgn._lastInline = swatch
                     local block = CreateFrame("Frame", nil, swatch)
@@ -3946,7 +4103,7 @@ initFrame:SetScript("OnEvent", function(self)
                 _edbStripRelayout()
             end
         end,
-        -- Reset EUI Module Settings' question names the one bar this reset touches.
+        -- The Reset Settings tab's question names the one bar this reset touches.
         resetMessage = function()
             local p = ns.GetProfile()
             local cfg = p and ((p.selectedBarId and ns.GetBar(p.selectedBarId)) or (p.bars and p.bars[1]))
@@ -3956,7 +4113,7 @@ initFrame:SetScript("OnEvent", function(self)
         onReset = function()
             -- Resets the SELECTED bar's appearance/behavior to defaults;
             -- keeps its id, name and blocks. Never wipes the bar list.
-            -- (Reset EUI Module Settings confirms and reloads for us.)
+            -- (The Reset Settings tab confirms and reloads for us.)
             local p = ns.GetProfile()
             if not p then return end
             local cfg = nil
@@ -3970,6 +4127,9 @@ initFrame:SetScript("OnEvent", function(self)
             cfg.fontScale = 100
             cfg.theme = { style = "eui", euiAlpha = 0.5, modernColor = { r = 0.067, g = 0.067, b = 0.067, a = 0.95 } }
             cfg.hideBorder = nil
+            -- Border Style and Corner Radius: unset = the 1 px outline, square.
+            cfg.borderTexture, cfg.borderSize, cfg.borderSizePx, cfg.borderColor = nil, nil, nil, nil
+            cfg.borderCornerRadius = nil
             cfg.visibility = "always"
             cfg.visibilityModes = nil
             cfg.visibilityMatch = nil
