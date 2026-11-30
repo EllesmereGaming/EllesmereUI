@@ -26,6 +26,7 @@ local UpdateReadyCheck, LayoutGroups = I.UpdateReadyCheck, I.LayoutGroups
 local ReloadFrames, RangeUpdate = I.ReloadFrames, I.RangeUpdate
 local UpdateVisibility, SetInCombat = I.UpdateVisibility, I.SetInCombat
 local SetReadyCheckActive = I.SetReadyCheckActive
+local UpdateDistance = I.UpdateDistance
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
@@ -446,9 +447,25 @@ local function OnEvent(self, event, arg1, ...)
                 if pt and pt._state == false then ns.RF_PtPaint(bd, arg1, "Probe") end
             end
         end
+    elseif event == "UNIT_DISTANCE_CHECK_UPDATE" then
+        local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
+        if btn then
+            if UpdateDistance(btn, arg1) then
+                UpdateReadyCheck(btn, arg1)
+            end
+        end
+    elseif event == "UNIT_OTHER_PARTY_CHANGED" then
+        local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
+        if btn then
+            UpdateReadyCheck(btn, arg1)
+        end
     elseif event == "UNIT_PHASE" then
         -- Phasing doesn't fire UNIT_IN_RANGE_UPDATE; re-evaluate all (rare).
         if ns._RangeSeedAll then ns._RangeSeedAll() end
+        local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
+        if btn then
+            UpdateReadyCheck(btn, arg1)
+        end
     elseif event == "UNIT_POWER_UPDATE" then
         -- Healer Mana Display rides the same per-unit registration: one hash
         -- lookup when off/empty, one text repaint when this unit has a row.

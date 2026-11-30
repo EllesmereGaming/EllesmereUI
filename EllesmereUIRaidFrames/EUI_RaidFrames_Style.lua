@@ -880,9 +880,26 @@ local function StyleButton(button)
     AnchorRaidMarker()
     d.AnchorRaidMarker = AnchorRaidMarker
 
-    -- Ready check icon (shared with incoming-summon / incoming-rez; above name text)
+    -- Ready check icon (shared with incoming-summon / incoming-rez / other phase / other party; above name text)
     local readyCheck = markerCarrier:CreateTexture(nil, "OVERLAY")
     readyCheck:SetSize(PixelSnap(s.readyCheckSize or 20), PixelSnap(s.readyCheckSize or 20))
+    readyCheck:SetScript("OnEnter", function(self)
+        if ns.RaidFrameTooltipAllowed(self) and self.tooltip then
+            local tooltip = GetAppropriateTooltip();
+            tooltip:SetOwner(self, "ANCHOR_RIGHT");
+            tooltip:SetText(self.tooltip, nil, nil, nil, nil, true);
+            tooltip:Show();
+        end
+
+        return true -- propagate to parent
+    end)
+    readyCheck:SetScript("OnLeave", function(self)
+        if ns.RaidFrameTooltipAllowed(self) and self.tooltip then
+            GetAppropriateTooltip():Hide();
+        end
+
+        return true -- propagate to parent
+    end)
     readyCheck:Hide()
     d.readyCheck = readyCheck
 

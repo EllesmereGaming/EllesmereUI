@@ -27,6 +27,7 @@ local allButtons, ApplyFont, GetFFD = I.allButtons, I.ApplyFont, I.GetFFD
 local IsPowerBarEnabled, PixelSnap = I.IsPowerBarEnabled, I.PixelSnap
 local unitToButton, StyleButton, UpdateButton = I.unitToButton, I.StyleButton, I.UpdateButton
 local UpdateReadyCheck, LayoutTopNameBar = I.UpdateReadyCheck, I.LayoutTopNameBar
+local UpdateDistance = I.UpdateDistance
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
@@ -442,6 +443,12 @@ XF.EnsureBuilt = function(count)
                 ns.RF_PaintThreat(d, d._isExtra and ns._scaledExtraProxy or ns._scaledProfile, unit)
             elseif event == "UNIT_IN_RANGE_UPDATE" then
                 ns._UpdateButtonRange(unit, b)
+            elseif event == "UNIT_DISTANCE_CHECK_UPDATE" then
+                if UpdateDistance(b, unit) then
+                    UpdateReadyCheck(b, unit)
+                end
+            elseif event == "UNIT_OTHER_PARTY_CHANGED" then
+                UpdateReadyCheck(b, unit)
             elseif event == "UNIT_FLAGS" then
                 ns._UpdateCombatIconFor(unit, b)
             elseif event == "READY_CHECK_CONFIRM" then
@@ -537,6 +544,12 @@ function ns.XF_Apply()
             -- UNIT_FLAGS is opt-in: extra frames mirror the raid combat-icon toggle.
             if db.profile.showCombatIndicator then
                 t:RegisterUnitEvent("UNIT_FLAGS", unit)
+            end
+            if db.profile.showInOtherPhase then
+                t:RegisterUnitEvent("UNIT_DISTANCE_CHECK_UPDATE", unit)
+            end
+            if db.profile.showInOtherParty then
+                t:RegisterUnitEvent("UNIT_OTHER_PARTY_CHANGED", unit)
             end
             -- UNIT_LEVEL is opt-in too: only while a view shows the level.
             if ns.RF_TextWanted("level") then
