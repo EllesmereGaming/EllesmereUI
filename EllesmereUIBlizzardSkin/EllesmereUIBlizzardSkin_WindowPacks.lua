@@ -732,7 +732,7 @@ end
 
 local function WhitenTextIn(frame, depth)
     depth = depth or 0
-    if not frame or depth > 9 or frame:IsForbidden() then return end
+    if not frame or depth > 9 or frame:IsForbidden() or frame.euiQuestRewardBadge then return end
     if frame.GetRegions then
         local regions = { frame:GetRegions() }
         for i = 1, #regions do
@@ -10630,7 +10630,7 @@ local function SkinReaderPageButton(button, gamepad, label, glyph)
     end
 end
 
-local function ReaderDivider(frame, anchor)
+local function TextWindowDivider(frame, anchor)
     if ns.ForeverBuildDividers then
         return ns.ForeverBuildDividers(frame, anchor, nil, nil, nil, true)
     end
@@ -10770,7 +10770,7 @@ local function Skin_ItemText()
         close:ClearAllPoints()
         close:SetPoint("CENTER", header, "RIGHT", -16, 0)
     end
-    WSkin.SetWindowBorderDetails(f, nil, ReaderDivider(f, header), true)
+    WSkin.SetWindowBorderDetails(f, nil, TextWindowDivider(f, header), true)
 
     local refreshScrollBar = SkinReaderScrollBar(ItemTextScrollFrame)
     ItemTextCurrentPage:ClearAllPoints()
@@ -10790,289 +10790,983 @@ local function Skin_ItemText()
 end
 
 WSkin.RegisterWindow({ key = "itemtext", apply = Skin_ItemText })
-end
 
 -------------------------------------------------------------------------------
---  Quest (QuestFrame): the NPC quest dialog (detail/progress/reward/greeting
---  panels). Base UI, always loaded. Matches the gossip window: dark shell,
---  faded parchment, yellow headers+white body, flat action buttons. Helpers
---  are NESTED to keep the file's chunk-local count under the Lua 5.1 cap.
+--  Quest (QuestFrame): the NPC quest dialog and its shared rewards.
 -------------------------------------------------------------------------------
 do
-local _questHooked = false
-local function Skin_Quest()
-    local f = _G.QuestFrame
-    if not f then return end
-    WSkin.Shell("quest", f)
-    WSkin.RemovePortrait(f)
-    WSkin.CommonChrome(f, "QuestFrame")   -- close button + centered title
-    if f.NineSlice then WSkin.FadeNineSlice(f.NineSlice) end
-    if f.Inset then WSkin.Inset(f.Inset) end
+local QUEST_INSET, QUEST_SCROLL_GUTTER, QUEST_GAP, QUEST_MUTED = 16, 20, 8, 0.82
+local QUEST_RULE_OFFSET, QUEST_OBJECTIVE_PAD = 12, 10
+local QUEST_SECTION_GAP = QUEST_RULE_OFFSET * 2
+local QUEST_BUTTON_HEIGHT, QUEST_FOOTER_INSET = 28, 12
+local QUEST_TITLE_SIZE, QUEST_SECTION_SIZE, QUEST_TEXT_SIZE, QUEST_SMALL_SIZE = 16, 13, 12, 11
+local QUEST_GAIN_INSET, QUEST_GAIN_AMOUNT_Y, QUEST_COIN_SIZE = 10, -21, 12
+local QUEST_ICON_CROP, QUEST_ITEM_FILL, QUEST_ITEM_HOVER = 0.10, 0.07, 0.13
 
-    -- Title bar / NPC name.
-    local title = (f.TitleContainer and f.TitleContainer.TitleText) or _G.QuestFrameTitleText
-    if title then WSkin.Font(title); WSkin.White(title) end
-    if _G.QuestFrameNpcNameText then
-        WSkin.Font(_G.QuestFrameNpcNameText); WSkin.White(_G.QuestFrameNpcNameText)
-    end
-
-    -- Panels + scroll frames: fade every parchment texture (FadeRegions alphas
-    -- Textures only, never FontStrings, so body text survives), register for restrip, slim the scrollbars.
-    for _, pn in ipairs({ "QuestFrameDetailPanel", "QuestFrameProgressPanel",
-                          "QuestFrameRewardPanel", "QuestFrameGreetingPanel" }) do
-        local p = _G[pn]
-        if p then
-            WSkin.FadeRegions(p)
-            WSkin.Register(p, true)
-            if p.NineSlice then WSkin.FadeNineSlice(p.NineSlice) end
-        end
-    end
-    for _, sn in ipairs({ "QuestDetailScrollFrame", "QuestProgressScrollFrame",
-                          "QuestRewardScrollFrame", "QuestGreetingScrollFrame",
-                          "QuestDetailScrollChildFrame", "QuestRewardScrollChildFrame" }) do
-        local s = _G[sn]
-        if s then
-            WSkin.FadeRegions(s)
-            WSkin.Register(s, true)
-            if s.ScrollBar then WSkin.ScrollBar(s.ScrollBar) end
-        end
-    end
-    -- Quest scroll viewport up 40px, 30px taller. CalReseat preserves every
-    -- anchor point (no width collapse) and is idempotent; height bump needs its
-    -- own FFD guard since SetHeight is cumulative and the skin re-runs on every show.
-    for _, sn in ipairs({ "QuestDetailScrollFrame", "QuestProgressScrollFrame",
-                          "QuestRewardScrollFrame", "QuestGreetingScrollFrame" }) do
-        local s = _G[sn]
-        if s then
-            CalReseat(s, 40)
-            local d = GetFFD(s)
-            if not d.heightBumped and s.GetHeight and s.SetHeight then
-                local h = s:GetHeight()
-                if h and h > 0 then
-                    d.heightBumped = true
-                    s:SetHeight(h + 30)
-                end
-            end
-        end
-    end
-
-    -- Action buttons: flat block + state-aware label (color-only, keeps Blizz font).
-    for _, bn in ipairs({ "QuestFrameAcceptButton", "QuestFrameDeclineButton",
-                          "QuestFrameCompleteButton", "QuestFrameGoodbyeButton",
-                          "QuestFrameCompleteQuestButton", "QuestFrameCancelButton",
-                          "QuestFrameGreetingGoodbyeButton" }) do
-        local b = _G[bn]
-        if b then WSkin.Button(b); WSkin.StateButtonLabel(b) end
-    end
-
-    -- Shared QuestInfo body/header coloring (detail+reward panels). QuestInfo*
-    -- frames are GLOBAL and reparent between the NPC window and the map, so
-    -- only recolor when displayed into THIS window; the world-map pack owns the map case (colors match either way).
-    local function StyleQuestNPCText()
-        for _, n in ipairs({ "QuestInfoTitleHeader", "QuestInfoDescriptionHeader",
-                             "QuestInfoObjectivesHeader" }) do
-            local fs = _G[n]
-            if fs and fs.SetTextColor then fs:SetTextColor(1, 0.82, 0) end
-        end
-        local rw = _G.QuestInfoRewardsFrame
-        for _, n in ipairs({ "QuestInfoDescriptionText", "QuestInfoObjectivesText",
-                             "QuestInfoGroupSize", "QuestInfoRewardText", "QuestInfoQuestType" }) do
-            local fs = _G[n]
-            if fs and fs.SetTextColor then fs:SetTextColor(1, 1, 1) end
-        end
-        if rw then
-            WhitenTextIn(rw)  -- nested spell/effect + SimpleHTML blurbs the fields below miss
-            for _, k in ipairs({ "ItemChooseText", "ItemReceiveText",
-                                 "PlayerTitleText", "SpellLearnText" }) do
-                local fs = rw[k]
-                if fs and fs.SetTextColor then fs:SetTextColor(1, 1, 1) end
-            end
-            if rw.XPFrame and rw.XPFrame.ReceiveText and rw.XPFrame.ReceiveText.SetTextColor then
-                rw.XPFrame.ReceiveText:SetTextColor(1, 1, 1)
-            end
-            -- Reward item tiles: drop the parchment name plate, white the name,
-            -- square the icon. SquareIcon carries its own masked-texture guard
-            -- (SetTexCoord on a masked texture is a hard Lua error), so a
-            -- reward that Blizzard masks is left native rather than skipped
-            -- by a test here.
-            --
-            -- Blizzard's own rings are stripped -- IconBorder is a ROUNDED
-            -- quality ring, and leaving it on defeats the square crop
-            -- underneath, which is why these tiles kept looking unchanged.
-            --
-            -- The rarity it carried comes back as a SQUARE border: the tile
-            -- gets WSkin.QualityBorder (via SquareIcon's `quality` flag), which
-            -- reads the color back off that same stripped ring and repaints
-            -- whenever SetItemButtonQuality touches the button. Alpha 0 does
-            -- not affect the read -- the ring's SHOWN state and vertex color
-            -- are what carry the quality.
-            if rw.RewardButtons then
-                for _, btn in ipairs(rw.RewardButtons) do
-                    WSkin.QuestRewardTile(btn)
-                end
-            end
-
-            -- REWARD BUTTONS ARE CREATED LAZILY, and populated AFTER creation.
-            -- QuestInfo_GetRewardButton builds RewardButtons[index] the first
-            -- time an index is needed, so a quest with an extra tile ("This
-            -- quest may have additional rewards") produces a button after this
-            -- pass has already run.
-            --
-            -- Hooked on QuestInfo_Display rather than on the accessor. The
-            -- accessor hands the button back BEFORE Blizzard fills it in, so
-            -- skinning there lands too early: the rarity border stuck (it
-            -- repaints itself off SetItemButtonQuality) but the name plate came
-            -- straight back when the tile was populated. Display runs the whole
-            -- build, so by the time it returns every tile exists AND is filled.
-            --
-            -- Both frames are walked because which one is populated has moved
-            -- between builds. Installed once.
-            if not WSkin.__questRewardHook and type(_G.QuestInfo_Display) == "function" then
-                WSkin.__questRewardHook = true
-                hooksecurefunc("QuestInfo_Display", function()
-                    WSkin.QuestRewardTiles(_G.QuestInfoRewardsFrame)
-                    WSkin.QuestRewardTiles(_G.MapQuestInfoRewardsFrame)
-                end)
-            end
-            -- The single "you will also receive" tiles (money, XP, honor and
-            -- the currency rows) are separate frames from RewardButtons.
-            -- Money / XP / honor tiles get the SAME treatment as the item
-            -- reward tiles: strip the rings, then square. Squaring alone left
-            -- the gold coin wearing its border while the currency tiles beside
-            -- it were clean.
-            --
-            -- The icon is .Icon on most of these; the money tile names it
-            -- differently on some builds, so fall back to the frame's own
-            -- texture regions and square whichever one is not the plate art.
-            for _, k in ipairs({ "MoneyFrame", "XPFrame", "HonorFrame",
-                                 "SkillPointFrame", "PlayerTitleFrame" }) do
-                local sub = rw[k]
-                if sub then
-                    for _, ak in ipairs({ "NameFrame", "IconBorder", "IconOverlay",
-                                          "IconOverlay2", "IconBorder2", "Border" }) do
-                        local t = sub[ak]
-                        if t and t.SetAlpha and t.IsObjectType and t:IsObjectType("Texture") then
-                            t:SetAlpha(0)
-                        end
-                    end
-                    if sub.Icon then
-                        WSkin.SquareIcon(sub.Icon, nil)
-                    elseif sub.GetRegions then
-                        local regs = { sub:GetRegions() }
-                        for ri = 1, #regs do
-                            local r = regs[ri]
-                            if r and r.IsObjectType and r:IsObjectType("Texture")
-                               and r:GetAlpha() > 0 then
-                                WSkin.SquareIcon(r, nil)
-                            end
-                        end
-                    end
-                end
-            end
-            if rw.Header and rw.Header.SetTextColor then rw.Header:SetTextColor(1, 0.82, 0) end
-        end
-        local of = _G.QuestInfoObjectivesFrame
-        if of and of.Objectives then
-            for _, obj in ipairs(of.Objectives) do
-                if obj and obj.SetTextColor then obj:SetTextColor(1, 1, 1) end
-            end
-        end
-    end
-
-    -- One greeting-panel quest title button: keep the icon, white the text.
-    -- Available quests bake a |cff000000 code into the string that SetTextColor cannot override, so rewrite it to white in place.
-    local function SkinQuestGreetingButton(btn)
-        if not btn or btn:IsForbidden() then return end
-        if btn.Icon and btn.Icon.SetDrawLayer then btn.Icon:SetDrawLayer("ARTWORK") end
-        local fs = btn.GetFontString and btn:GetFontString()
-        if fs then
-            WSkin.Font(fs); WSkin.White(fs)
-            local txt = fs.GetText and fs:GetText()
-            if txt and txt:find("|cff000000", 1, true) then
-                fs:SetText((txt:gsub("|cff000000", "|cffffffff")))
-            end
-        end
-    end
-    -- Greeting text + section labels + quest title buttons. Blizzard re-applies the
-    -- dark parchment material color in the greeting panel's OnShow AFTER our skin, so
-    -- re-white on every show (hooked below), not once here. The greeting paragraph's
-    -- global is the bare "GreetingText" (QuestFrame.xml), NOT QuestGreetingText.
-    local function StyleQuestGreeting()
-        if _G.GreetingText then WSkin.White(_G.GreetingText); RecolorDarkText(_G.GreetingText) end
-        for _, n in ipairs({ "CurrentQuestsText", "AvailableQuestsText" }) do
-            local fs = _G[n]
-            if fs then WSkin.White(fs); RecolorDarkText(fs) end
-        end
-        local gp = _G.QuestFrameGreetingPanel
-        if gp and gp.titleButtonPool then
-            for btn in gp.titleButtonPool:EnumerateActive() do
-                SkinQuestGreetingButton(btn)
-            end
-        end
-    end
-
-    if _G.GreetingText then WSkin.Font(_G.GreetingText) end
-    for _, n in ipairs({ "CurrentQuestsText", "AvailableQuestsText" }) do
-        local fs = _G[n]
-        if fs then WSkin.Font(fs) end
-    end
-    if _G.QuestGreetingFrameHorizontalBreak and _G.QuestGreetingFrameHorizontalBreak.SetAlpha then
-        _G.QuestGreetingFrameHorizontalBreak:SetAlpha(0)
-    end
-    StyleQuestGreeting()
-
-    -- Progress panel static text.
-    if _G.QuestProgressTitleText then
-        WSkin.Font(_G.QuestProgressTitleText); _G.QuestProgressTitleText:SetTextColor(1, 0.82, 0)
-    end
-    if _G.QuestProgressText then WSkin.Font(_G.QuestProgressText); WSkin.White(_G.QuestProgressText) end
-
-    if not _questHooked then
-        _questHooked = true
-        WSkin.HookShow(f, WSkin.Debounce(function()
-            if f:IsVisible() then Skin_Quest() end
-        end))
-        -- Greeting rows repopulate on QUEST_GREETING / QUEST_LOG_UPDATE.
-        local gp = _G.QuestFrameGreetingPanel
-        if gp then gp:HookScript("OnShow", WSkin.Debounce(StyleQuestGreeting)) end
-        if type(_G.QuestFrameGreetingPanel_OnShow) == "function" then
-            hooksecurefunc("QuestFrameGreetingPanel_OnShow", function()
-                StyleQuestGreeting()
-                if C_Timer then C_Timer.After(0, StyleQuestGreeting) end
-            end)
-        end
-        -- Body text: Blizzard re-colors on each display, so re-assert in the
-        -- hook and again next frame (objectives are colored after this).
-        if type(_G.QuestInfo_Display) == "function" then
-            hooksecurefunc("QuestInfo_Display", function(_, parentFrame)
-                if not parentFrame then return end
-                local p, isQuest = parentFrame, false
-                for _i = 1, 8 do
-                    if p == f then isQuest = true break end
-                    p = p.GetParent and p:GetParent()
-                    if not p then break end
-                end
-                if not isQuest then return end
-                StyleQuestNPCText()
-                if C_Timer then C_Timer.After(0, StyleQuestNPCText) end
-            end)
-        end
-        if type(_G.QuestFrameProgressItems_Update) == "function" then
-            hooksecurefunc("QuestFrameProgressItems_Update", function()
-                local ri = _G.QuestProgressRequiredItemsText
-                if ri and ri.SetTextColor then ri:SetTextColor(1, 0.82, 0) end
-                local rm = _G.QuestProgressRequiredMoneyText
-                if rm and rm.SetTextColor then rm:SetTextColor(1, 1, 1) end
-            end)
-        end
-    end
-    StyleQuestNPCText()
+local function QuestSkinEnabled()
+    return EllesmereUI.GetBlizzWindowStyle("quest") == "eui"
 end
 
-WSkin.RegisterWindow({
-    key = "quest",
-    apply = Skin_Quest,
-})
+local function CanSkinQuestFrame(frame)
+    return frame and not (frame.IsForbidden and frame:IsForbidden())
+        and not (frame.IsProtected and frame:IsProtected())
+end
+
+local function QuestDivider(owner, anchor, width, offset)
+    local line = SolidTex(owner, "BACKGROUND", 1, 1, 1, 0.13)
+    line:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, offset)
+    line:SetWidth(width)
+    line:SetHeight(EllesmereUI.PP.perfect / owner:GetEffectiveScale())
+    return line
+end
+
+local questButtonFonts = {}
+local function QuestButtonFont(state)
+    local font = questButtonFonts[state]
+    if not font then
+        font = CreateFont("EUIQuest" .. state .. "Font")
+        local family = EllesmereUI.GetFontFamily(Theme.fontPath, QUEST_TEXT_SIZE, Theme.fontFlag, Theme.fontShadow)
+        if family then font:SetFontObject(family)
+        else font:SetFont(Theme.fontPath, QUEST_TEXT_SIZE, Theme.fontFlag or "") end
+        questButtonFonts[state] = font
+    end
+    return font
+end
+
+local function StyleQuestButtonText(button, secondary)
+    local primary = button == QuestFrameAcceptButton or button == QuestFrameCompleteQuestButton
+    local normal = QuestButtonFont(primary and "Primary" or secondary and "Secondary" or "Normal")
+    local highlight = primary and QuestButtonFont("PrimaryHover") or normal
+    local disabled = primary and normal or QuestButtonFont("Disabled")
+    if primary then
+        local d = GetFFD(button)
+        d.bg:SetColorTexture(0, 0, 0, 0.5)
+        d.hover:SetAlpha(0)
+        local tint = SolidTex(button, "BACKGROUND", 1, 1, 1, 0, 1)
+        tint:SetAllPoints()
+        WSkin.Register(button, { [tint] = true })
+        local pp = EllesmereUI.PanelPP or EllesmereUI.PP
+        local function Paint()
+            if not QuestSkinEnabled() or not CanSkinQuestFrame(button) then return end
+            local accent = EllesmereUI.ELLESMERE_GREEN
+            local enabled = button:IsEnabled()
+            normal:SetTextColor(accent.r, accent.g, accent.b, 0.93)
+            highlight:SetTextColor(accent.r, accent.g, accent.b, 1)
+            tint:SetColorTexture(accent.r, accent.g, accent.b, 0.15)
+            pp.SetBorderColor(button, accent.r, accent.g, accent.b, enabled and button:IsMouseOver() and 0.63 or 0.35)
+            button:SetAlpha(enabled and 1 or 0.3)
+        end
+        for _, event in ipairs({ "OnEnter", "OnLeave", "OnEnable", "OnDisable", "OnShow" }) do
+            button:HookScript(event, Paint)
+        end
+        EllesmereUI.RegAccent({ type = "callback", fn = Paint })
+        Paint()
+    else
+        normal:SetTextColor(1, 1, 1, secondary and QUEST_MUTED or 1)
+        disabled:SetTextColor(0.5, 0.5, 0.5)
+    end
+    button:SetNormalFontObject(normal)
+    button:SetHighlightFontObject(highlight)
+    button:SetDisabledFontObject(disabled)
+    button:GetFontString():SetFontObject(button:IsEnabled() and (button:IsMouseOver() and highlight or normal) or disabled)
+end
+
+local function QuestActionButton(button, frame, width, secondary)
+    if not CanSkinQuestFrame(button) then return end
+    WSkin.Button(button)
+    GetFFD(button).bg:SetColorTexture(1, 1, 1, secondary and 0.02 or 0.065)
+    StyleQuestButtonText(button, secondary)
+    button:SetSize(width, QUEST_BUTTON_HEIGHT)
+    button:ClearAllPoints()
+    if secondary then
+        button:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -QUEST_SCROLL_GUTTER, QUEST_FOOTER_INSET)
+    else
+        button:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", QUEST_INSET, QUEST_FOOTER_INSET)
+    end
+end
+
+-- Quest Log's popup also borrows the NPC reward frame. Restore its template
+-- regions when the NPC panel closes, before a later display can reuse them.
+local questRegionRestores = {}
+local questRewardItems = {}
+local function RememberQuestRegion(region, ...)
+    local properties = questRegionRestores[region]
+    if not properties then
+        properties = {}
+        questRegionRestores[region] = properties
+    end
+    for i = 1, select("#", ...) do
+        local key = select(i, ...)
+        if properties[key] == nil then
+            if key == "points" then
+                local points = {}
+                for j = 1, region:GetNumPoints() do points[j] = { region:GetPoint(j) } end
+                properties.points = points
+            elseif key == "width" then properties.width = region:GetWidth()
+            elseif key == "height" then properties.height = region:GetHeight()
+            elseif key == "alpha" then properties.alpha = region:GetAlpha()
+            elseif key == "color" then properties.color = { region:GetTextColor() }
+            elseif key == "text" then properties.text = region:GetText()
+            elseif key == "font" then
+                properties.font = { region:GetFont() }
+                properties.fontObject = region:GetFontObject()
+            end
+        end
+    end
+end
+
+local function RestoreQuestRegions(reparented)
+    for region, properties in pairs(questRegionRestores) do
+        if CanSkinQuestFrame(region) then
+            if properties.points then
+                region:ClearAllPoints()
+                for _, point in ipairs(properties.points) do region:SetPoint(unpack(point)) end
+            end
+            if properties.width then region:SetWidth(properties.width) end
+            if properties.height then region:SetHeight(properties.height) end
+            if properties.alpha then region:SetAlpha(properties.alpha) end
+            if properties.texCoord then region:SetTexCoord(unpack(properties.texCoord)) end
+            if properties.text then
+                local text = region:GetText()
+                if not issecretvalue(text) and text == properties.textApplied then region:SetText(properties.text) end
+            end
+            if properties.font then
+                local r, g, b, a = region:GetTextColor()
+                local justifyH, justifyV = region:GetJustifyH(), region:GetJustifyV()
+                if properties.fontObject and region:GetFontObject() ~= properties.fontObject then
+                    region:SetFontObject(properties.fontObject)
+                end
+                local path, size, flags = region:GetFont()
+                local font = properties.font
+                if font[1] and (path ~= font[1] or size ~= font[2] or flags ~= font[3]) then
+                    region:SetFont(unpack(font))
+                end
+                region:SetJustifyH(justifyH)
+                region:SetJustifyV(justifyV)
+                region:SetTextColor(r, g, b, a)
+            end
+            if properties.color then
+                local r, g, b = region:GetTextColor()
+                if not reparented or (r == properties.colorR and g == properties.colorG and b == properties.colorB) then
+                    region:SetTextColor(unpack(properties.color))
+                end
+            end
+        end
+        questRegionRestores[region] = nil
+    end
+end
+
+local function QuestFont(label, shared, size)
+    if not CanSkinQuestFrame(label) then return end
+    local previous = label:GetFontObject()
+    -- Keep a shared string on FontObjects so its native font can be restored.
+    if shared then RememberQuestRegion(label, "font") end
+    WSkin.FontFamily(label, nil, nil, nil, size or QUEST_TEXT_SIZE)
+    return label:GetFontObject() ~= previous
+end
+
+local function QuestFontsIn(frame, shared)
+    if not CanSkinQuestFrame(frame) or frame.euiQuestRewardBadge or not frame:IsShown() then return end
+    for _, region in ipairs({ frame:GetRegions() }) do
+        if region:IsObjectType("FontString") then QuestFont(region, shared) end
+    end
+    for _, child in ipairs({ frame:GetChildren() }) do
+        if not WSkin.IsForeignFrame(child, frame) then QuestFontsIn(child, shared) end
+    end
+end
+
+local function QuestMoneyFont(money, shared)
+    if not CanSkinQuestFrame(money) or not money:IsShown() then return end
+    local changed
+    for _, coin in ipairs({ money.GoldButton, money.SilverButton, money.CopperButton }) do
+        if CanSkinQuestFrame(coin) and QuestFont(coin.Text, shared) then changed = true end
+    end
+    local amount = money.lastArgMoney
+    if changed and not issecretvalue(amount) and type(amount) == "number" then
+        MoneyFrame_Update(money, amount, money.lastArgForceShow)
+    end
+end
+
+local function QuestColor(region, r, g, b)
+    RememberQuestRegion(region, "color")
+    local properties = questRegionRestores[region]
+    g, b = g or r, b or r
+    properties.colorR, properties.colorG, properties.colorB = r, g, b
+    WSkin.White(region, r, g, b)
+end
+
+local function FormatQuestRewardHeading(label)
+    local text = label:GetText()
+    if issecretvalue(text) or not text then return end
+    local trimmed = text:gsub("%s*:%s*$", ""):gsub("%s*\239\188\154%s*$", "")
+    if trimmed == text then return end
+    RememberQuestRegion(label, "text")
+    local restore = questRegionRestores[label]
+    restore.text, restore.textApplied = text, trimmed
+    label:SetText(trimmed)
+end
+
+local function FormatQuestXP(label, isAmount)
+    local text = label:GetText()
+    if issecretvalue(text) or not text or text == "" then return end
+    local restore = questRegionRestores[label]
+    if text == restore.textApplied then return end
+    restore.text = text
+    restore.textApplied = isAmount and EllesmereUI.Lf("%s XP", text) or EllesmereUI.L("Experience")
+    label:SetText(restore.textApplied)
+end
+
+local function LayoutQuestMoney(money, card, split)
+    local offset, gap = 0, 4
+    for _, coin in ipairs({ money.GoldButton, money.SilverButton, money.CopperButton }) do
+        if CanSkinQuestFrame(coin) and coin:IsShown() then
+            local label, icon = coin.Text, not money.colorblind and coin:GetNormalTexture()
+            if CanSkinQuestFrame(label) and (not icon or CanSkinQuestFrame(icon)) then
+                local textWidth = label:GetStringWidth()
+                if issecretvalue(textWidth) then return end
+                local width = math.ceil(textWidth)
+                local coinWidth = width + (icon and QUEST_COIN_SIZE + 2 or 0)
+                RememberQuestRegion(coin, "points", "width")
+                RememberQuestRegion(label, "points", "width")
+                coin:SetWidth(coinWidth)
+                coin:ClearAllPoints()
+                coin:SetPoint("LEFT", money, "LEFT", offset, 0)
+                label:ClearAllPoints()
+                label:SetPoint("LEFT", coin, "LEFT")
+                label:SetWidth(width)
+                if icon then
+                    RememberQuestRegion(icon, "points", "width", "height")
+                    icon:ClearAllPoints()
+                    icon:SetPoint("RIGHT", coin, "RIGHT")
+                    icon:SetSize(QUEST_COIN_SIZE, QUEST_COIN_SIZE)
+                end
+                offset = offset + coinWidth + gap
+            end
+        end
+    end
+    RememberQuestRegion(money, "points", "width")
+    if offset > 0 then money:SetWidth(offset - gap) end
+    money:ClearAllPoints()
+    if split then
+        money:SetPoint("LEFT", card, "TOPLEFT", QUEST_GAIN_INSET, QUEST_GAIN_AMOUNT_Y - QUEST_TEXT_SIZE / 2)
+    else
+        money:SetPoint("RIGHT", card, "RIGHT", -QUEST_GAIN_INSET, 0)
+    end
+end
+
+local function QuestCard(owner, index, x, y, width, height, item, anchor)
+    local d = GetFFD(owner)
+    local card = d.questCards[index]
+    if not card then
+        card = SolidTex(owner, "BACKGROUND", 1, 1, 1, 0.045)
+        d.questCards[index] = card
+    end
+    card:ClearAllPoints()
+    card:SetPoint("TOPLEFT", anchor or owner, "TOPLEFT", x, -y)
+    card:SetSize(width, height)
+    card:SetColorTexture(1, 1, 1, item and QUEST_ITEM_FILL or 0.045)
+    card:Show()
+    return card
+end
+
+local function PaintQuestRewardQuality(item)
+    local icon, ring, name = item.Icon, item.IconBorder, item.Name
+    if not CanSkinQuestFrame(item) or not CanSkinQuestFrame(icon) then return end
+    local d = GetFFD(item)
+    local color = d.questRewardQuality and ITEM_QUALITY_COLORS[d.questRewardQuality]
+    local r, g, b
+    if color then r, g, b = color.r, color.g, color.b
+    elseif CanSkinQuestFrame(ring) then r, g, b = WSkin.RingQuality(ring) end
+    r, g, b = r or 1, g or 1, b or 1
+    if CanSkinQuestFrame(ring) then
+        RememberQuestRegion(ring, "alpha")
+        ring:SetAlpha(0)
+    end
+    if CanSkinQuestFrame(d.qBorder) then
+        RememberQuestRegion(d.qBorder, "alpha")
+        d.qBorder:SetAlpha(0)
+    end
+    if CanSkinQuestFrame(name) then QuestColor(name, r, g, b) end
+
+    local pp = EllesmereUI.PanelPP or EllesmereUI.PP
+    local border, tint = d.questQualityBorder, d.questQualityTint
+    if not border then
+        border = CreateFrame("Frame", nil, item)
+        border:SetAllPoints(icon)
+        border:SetFrameLevel(item:GetFrameLevel() + 6)
+        WSkin.AddBorder(border, r, g, b, 1, "OVERLAY", 7)
+        tint = { r = r, g = g, b = b }
+        d.questQualityBorder, d.questQualityTint = border, tint
+        WSkin.RegisterWindowIconBorder(border, pp.GetBorders(border), tint, nil, true)
+    elseif tint.r ~= r or tint.g ~= g or tint.b ~= b then
+        tint.r, tint.g, tint.b = r, g, b
+        pp.SetBorderColor(border, r, g, b, 1)
+        WSkin.SetWindowBorderTint(border, tint)
+    end
+    border:Show()
+end
+
+local function PaintQuestRewardHover(item, hovered)
+    local card = questRewardItems[item]
+    if card and item.type == "choice" and QuestSkinEnabled() then
+        card:SetColorTexture(1, 1, 1, hovered and QUEST_ITEM_HOVER or QUEST_ITEM_FILL)
+    end
+end
+
+local function StyleQuestRewardItem(item, width, card)
+    local icon, name, count = item.Icon, item.Name, item.Count
+    RememberQuestRegion(item.NameFrame, "alpha")
+    item.NameFrame:SetAlpha(0)
+    if CanSkinQuestFrame(icon) then
+        RememberQuestRegion(icon, "points", "width", "height")
+        icon:ClearAllPoints()
+        icon:SetPoint("LEFT", item, "LEFT", 6, 0)
+        icon:SetSize(30, 30)
+        local atlas = icon:GetAtlas()
+        if not issecretvalue(atlas) and not atlas then
+            local restore = questRegionRestores[icon]
+            local texCoord = restore.texCoord or { icon:GetTexCoord() }
+            if not issecretvalue(texCoord[1]) and WSkin.SetIconCrop(icon, QUEST_ICON_CROP) then restore.texCoord = texCoord end
+        end
+    end
+    if name then
+        RememberQuestRegion(name, "points", "width")
+        name:ClearAllPoints()
+        name:SetPoint("LEFT", item, "LEFT", 44, 0)
+        name:SetWidth(math.max(1, width - 44 - (count and count:IsShown() and 28 or 12)
+            - (item.QuestRewardContextIcon and item.QuestRewardContextIcon:IsShown() and 14 or 0)))
+    end
+    if count then
+        QuestFont(count, true, QUEST_SMALL_SIZE)
+        if count:IsShown() then
+            RememberQuestRegion(count, "points")
+            count:ClearAllPoints()
+            count:SetPoint("RIGHT", item, "RIGHT", -10, 0)
+        end
+    end
+    questRewardItems[item] = card
+    if item.type == "choice" then
+        local d = GetFFD(item)
+        if not d.questRewardHover then
+            item:HookScript("OnEnter", function(self) PaintQuestRewardHover(self, true) end)
+            item:HookScript("OnLeave", function(self) PaintQuestRewardHover(self, false) end)
+            d.questRewardHover = true
+        end
+        PaintQuestRewardHover(item, item:IsMouseOver())
+    end
+    PaintQuestRewardQuality(item)
+end
+
+local function HideQuestRewardCards(rewards)
+    local d = GetFFD(rewards)
+    if d.questCards then
+        for _, card in ipairs(d.questCards) do card:Hide() end
+    end
+    if d.questMoneyLabel then d.questMoneyLabel:Hide() end
+    d.questMoneyCard = nil
+    if d.questSelection then d.questSelection:Hide() end
+    for item, card in pairs(questRewardItems) do
+        if card:GetParent() == rewards then
+            local border = GetFFD(item).questQualityBorder
+            if border then border:Hide() end
+            questRewardItems[item] = nil
+        end
+    end
+end
+
+local function QuestRewardEntries(rewards)
+    local source = rewards.activeRewardElements
+    if source then
+        local d = GetFFD(rewards)
+        if d.questRewardSource ~= source then
+            local entries, columns = {}, {}
+            -- Each native rebuild publishes a new list. Save row partners before moving entries.
+            for _, entry in ipairs(source) do
+                if CanSkinQuestFrame(entry) and entry:IsShown() then
+                    entries[#entries + 1] = entry
+                    local point, anchor, relativePoint = entry:GetPoint()
+                    if point == "TOPLEFT" and anchor and relativePoint == "TOPRIGHT" then
+                        columns[anchor] = entry
+                    end
+                end
+            end
+            d.questRewardSource, d.questRewardEntries, d.questRewardColumns = source, entries, columns
+        end
+        return d.questRewardEntries, d.questRewardColumns
+    end
+
+    local rows, right, entries = {}, {}, {}
+    local function Collect(...)
+        for i = 1, select("#", ...) do
+            local entry = select(i, ...)
+            if CanSkinQuestFrame(entry) and entry:IsShown() then
+                local point, anchor, relativePoint = entry:GetPoint()
+                if point == "TOPLEFT" and anchor and anchor:GetParent() == rewards then
+                    if relativePoint == "BOTTOMLEFT" then rows[anchor] = entry
+                    elseif relativePoint == "TOPRIGHT" then right[anchor] = entry end
+                end
+            end
+        end
+    end
+    -- Blizzard lays each row below the previous left entry, with a second
+    -- column attached to that row's right edge.
+    Collect(rewards:GetChildren())
+    Collect(rewards:GetRegions())
+    local row = rows[rewards.Header]
+    while row do
+        entries[#entries + 1] = row
+        if right[row] then entries[#entries + 1] = right[row] end
+        row = rows[row]
+    end
+    return entries, right
+end
+
+local function StyleQuestXPCard(xp, card, compact)
+    RememberQuestRegion(xp.ReceiveText, "points")
+    RememberQuestRegion(xp.ValueText, "points")
+    FormatQuestXP(xp.ReceiveText)
+    FormatQuestXP(xp.ValueText, true)
+    QuestFont(xp.ReceiveText, true, QUEST_SMALL_SIZE)
+    QuestColor(xp.ReceiveText, QUEST_MUTED)
+    QuestColor(xp.ValueText, 1)
+    xp.ReceiveText:ClearAllPoints()
+    xp.ValueText:ClearAllPoints()
+    xp.ReceiveText:SetPoint("TOPLEFT", xp, "TOPLEFT", QUEST_GAIN_INSET, compact and -6 or -8)
+    if compact then
+        xp.ValueText:SetPoint("TOPLEFT", xp, "TOPLEFT", QUEST_GAIN_INSET, QUEST_GAIN_AMOUNT_Y)
+    else
+        xp.ValueText:SetPoint("TOPRIGHT", card, "TOPRIGHT", -QUEST_GAIN_INSET, -7)
+    end
+end
+
+local function StyleQuestMoneyCard(rewards, money, card, compact)
+    local d = GetFFD(rewards)
+    if not d.questMoneyLabel then
+        d.questMoneyLabel = rewards:CreateFontString(nil, "ARTWORK", "QuestFont")
+        d.questMoneyLabel:SetText(EllesmereUI.L("Money"))
+    end
+    WSkin.Font(d.questMoneyLabel, QUEST_MUTED, QUEST_MUTED, QUEST_MUTED, QUEST_SMALL_SIZE)
+    d.questMoneyLabel:ClearAllPoints()
+    d.questMoneyLabel:SetPoint("TOPLEFT", card, "TOPLEFT", QUEST_GAIN_INSET, compact and -6 or -8)
+    d.questMoneyLabel:Show()
+    d.questMoneyCard, d.questMoneySplit = card, compact
+    LayoutQuestMoney(money, card, compact)
+end
+
+local function LayoutQuestRewards(rewards, width)
+    local child, spacer = rewards:GetParent(), QuestInfoSpacerFrame
+    if not rewards:IsShown() then
+        HideQuestRewardCards(rewards)
+        if CanSkinQuestFrame(spacer) and select(2, spacer:GetPoint()) == rewards then
+            local body = child == QuestDetailScrollChildFrame and QuestInfoObjectivesText or QuestInfoRewardText
+            if QuestInfoGroupSize:GetParent() == child and QuestInfoGroupSize:IsShown() then
+                body = QuestInfoGroupSize
+            elseif QuestInfoSpecialObjectivesFrame:GetParent() == child and QuestInfoSpecialObjectivesFrame:IsShown() then
+                body = QuestInfoSpecialObjectivesFrame
+            end
+            spacer:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -QUEST_GAP)
+        end
+        return
+    end
+    local entries, nativeColumns = QuestRewardEntries(rewards)
+    if #entries == 0 then return end
+    HideQuestRewardCards(rewards)
+    QuestFontsIn(rewards, true)
+    QuestFont(rewards.Header, true, QUEST_SECTION_SIZE)
+    QuestColor(rewards.Header, 1)
+    local d = GetFFD(rewards)
+    d.questCards = d.questCards or {}
+    local xp, money = rewards.XPFrame, rewards.MoneyFrame
+    local showXP, showMoney = xp:IsShown(), money:IsShown()
+    local receive = rewards.ItemReceiveText
+    local choiceCount, hasReceive = 0, false
+    for _, entry in ipairs(entries) do
+        if entry.type == "choice" then choiceCount = choiceCount + 1 end
+        if entry == receive then hasReceive = true end
+    end
+    if showMoney and not CanSkinQuestFrame(money) then return end
+
+    local y, cards, rowY, rowHeight = rewards.Header:GetHeight(), 0
+    local half = (width - QUEST_GAP) / 2
+    -- Blizzard adds this heading when there are guaranteed rewards, including money or XP alone.
+    local showReceive = choiceCount > 1 and hasReceive
+    RememberQuestRegion(receive, "alpha")
+    receive:SetAlpha(showReceive and 1 or 0)
+
+    local displayEntries, cardEntries, cardCount = {}, {}, 0
+    for _, entry in ipairs(entries) do
+        if entry ~= xp and entry ~= money and (entry ~= receive or showReceive) then
+            displayEntries[#displayEntries + 1] = entry
+            if entry.largeItemButton and entry.Icon and entry.NameFrame
+                and (entry.type == "choice" or entry.type == "reward") then
+                cardEntries[entry] = true
+                cardCount = cardCount + 1
+            end
+        end
+    end
+    if showXP then
+        displayEntries[#displayEntries + 1] = xp
+        cardEntries[xp] = true
+        cardCount = cardCount + 1
+    end
+    if showMoney then
+        displayEntries[#displayEntries + 1] = money
+        cardEntries[money] = true
+        cardCount = cardCount + 1
+    end
+
+    local grid = choiceCount < 2 and cardCount > 1
+    local rightColumn, firstCard = {}
+    for _, entry in ipairs(displayEntries) do
+        if grid and cardEntries[entry] then
+            if firstCard then
+                rightColumn[firstCard] = entry
+                firstCard = nil
+            else
+                firstCard = entry
+            end
+        else
+            local partner = nativeColumns[entry]
+            if not grid or not cardEntries[partner] then rightColumn[entry] = partner end
+            firstCard = nil
+        end
+    end
+    if not grid and showXP then rightColumn[xp] = showMoney and money or nil end
+
+    local left
+    for _, entry in ipairs(displayEntries) do
+        local right = left and rightColumn[left] == entry
+        local partner = right and left or rightColumn[entry]
+        local compact = grid or partner ~= nil
+        local gain = entry == xp or entry == money
+        if entry:IsObjectType("FontString") then
+            local heading = entry == rewards.ItemChooseText or entry == receive
+            if heading then
+                QuestFont(entry, true, QUEST_SMALL_SIZE)
+                FormatQuestRewardHeading(entry)
+            end
+            QuestColor(entry, heading and 0.62 or QUEST_MUTED)
+        end
+        if not right then
+            left = entry
+            rowY, rowHeight = y + QUEST_GAP, 0
+        end
+        local x = right and half + QUEST_GAP or 0
+        if entry ~= money then
+            entry:ClearAllPoints()
+            entry:SetPoint("TOPLEFT", rewards, "TOPLEFT", x, -rowY)
+        end
+        local height = gain and (compact and 40 or 30) or entry:GetHeight()
+        if cardEntries[entry] then
+            if grid and partner then
+                local partnerHeight = (partner == xp or partner == money) and 40 or partner:GetHeight()
+                height = math.max(height, partnerHeight)
+            end
+            local cardWidth = compact and half or width
+            cards = cards + 1
+            local card = QuestCard(rewards, cards, x, rowY, cardWidth, height, not gain)
+            if entry == xp then
+                StyleQuestXPCard(xp, card, compact)
+            elseif entry == money then
+                StyleQuestMoneyCard(rewards, money, card, compact)
+            else
+                RememberQuestRegion(entry, "width")
+                entry:SetWidth(cardWidth)
+                StyleQuestRewardItem(entry, cardWidth, card)
+            end
+        elseif entry.Icon and entry.Name then
+            QuestColor(entry.Name, 1)
+        end
+        rowHeight = math.max(rowHeight, height)
+        y = rowY + rowHeight
+    end
+    rewards:SetHeight(y)
+    if CanSkinQuestFrame(spacer) and spacer:GetParent() == child then
+        spacer:ClearAllPoints()
+        spacer:SetPoint("TOPLEFT", rewards, "BOTTOMLEFT", 0, -QUEST_GAP)
+    end
+end
+
+local function ResetQuestProgressItems(child)
+    HideQuestRewardCards(child)
+    local rule = GetFFD(child).questRequiredRule
+    if rule and rule:IsShown() then
+        rule:Hide()
+        RestoreQuestRegions(false)
+    end
+end
+
+local function LayoutQuestProgressItems(child, width)
+    local header = QuestProgressRequiredItemsText
+    if not CanSkinQuestFrame(header) then return end
+    if not header:IsShown() then
+        ResetQuestProgressItems(child)
+        return
+    end
+
+    HideQuestRewardCards(child)
+    RememberQuestRegion(header, "points")
+    header:ClearAllPoints()
+    header:SetPoint("TOPLEFT", QuestProgressText, "BOTTOMLEFT", 0, -QUEST_SECTION_GAP)
+    local d = GetFFD(child)
+    if not d.questRequiredRule then
+        d.questRequiredRule = QuestDivider(child, header, width, QUEST_RULE_OFFSET)
+    end
+    d.questRequiredRule:SetWidth(width)
+    d.questRequiredRule:Show()
+    d.questCards = d.questCards or {}
+
+    local items = {}
+    for i = 1, MAX_REQUIRED_ITEMS do
+        local item = _G["QuestProgressItem" .. i]
+        if CanSkinQuestFrame(item) and item:IsShown() and item.Icon and item.NameFrame then
+            items[#items + 1] = item
+        end
+    end
+    local money = QuestProgressRequiredMoneyText
+    local above = money:IsShown() and money or header
+    for i, item in ipairs(items) do
+        local right = i % 2 == 0
+        local itemWidth = (right or i < #items) and (width - QUEST_GAP) / 2 or width
+        RememberQuestRegion(item, "points", "width")
+        item:ClearAllPoints()
+        if right then
+            item:SetPoint("TOPLEFT", items[i - 1], "TOPRIGHT", QUEST_GAP, 0)
+        else
+            item:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -QUEST_GAP)
+            above = item
+        end
+        item:SetWidth(itemWidth)
+        local quality = item.objectType == "item" and select(4, GetQuestItemInfo("required", item:GetID()))
+        GetFFD(item).questRewardQuality = not issecretvalue(quality) and quality or nil
+        local card = QuestCard(child, i, 0, 0, itemWidth, item:GetHeight(), true, item)
+        StyleQuestRewardItem(item, itemWidth, card)
+    end
+end
+
+local function LayoutQuestInfo(child, width)
+    local detail = child == QuestDetailScrollChildFrame
+    local scroll = child:GetParent()
+    if width <= 20 or not CanSkinQuestFrame(scroll) then return end
+    child:SetWidth(width)
+    local title, rewards = QuestInfoTitleHeader, QuestInfoRewardsFrame
+    title:ClearAllPoints()
+    title:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -6)
+    title:SetWidth(width)
+    QuestFont(title, true, QUEST_TITLE_SIZE)
+    QuestColor(title, 1)
+    local d = GetFFD(child)
+    if detail then
+        local description = QuestInfoDescriptionText
+        if CanSkinQuestFrame(description) then
+            local _, size, flags = description:GetFont()
+            if not issecretvalue(size) and size and not issecretvalue(flags) then
+                RememberQuestRegion(description, "font")
+                description:SetFont(Theme.fontPath, QUEST_TEXT_SIZE, flags or "")
+            end
+            QuestColor(description, QUEST_MUTED)
+        end
+        local header, objective = QuestInfoObjectivesHeader, QuestInfoObjectivesText
+        local point, relative, relativePoint, x = header:GetPoint()
+        header:SetPoint(point, relative, relativePoint, x, -QUEST_SECTION_GAP)
+        QuestFont(header, true, QUEST_SECTION_SIZE)
+        QuestFont(objective, true)
+        QuestColor(header, 1)
+        QuestColor(objective, QUEST_MUTED)
+        objective:SetWidth(width - 20)
+        objective:ClearAllPoints()
+        objective:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 10, -QUEST_GAP - QUEST_OBJECTIVE_PAD)
+        if QuestInfoGroupSize:GetParent() == child and QuestInfoGroupSize:IsShown() then
+            QuestFont(QuestInfoGroupSize, true)
+        end
+        for _, extra in ipairs({ QuestInfoSealFrame, QuestInfoSpecialObjectivesFrame }) do
+            if extra:GetParent() == child then QuestFontsIn(extra, true) end
+        end
+        -- Keep the native chain below the padded objective flush with the content.
+        for _, follower in ipairs({ QuestInfoSpecialObjectivesFrame, QuestInfoGroupSize, rewards, QuestInfoSpacerFrame }) do
+            if CanSkinQuestFrame(follower) and follower:GetParent() == child and follower:IsShown() then
+                local point, relative, relativePoint, x, y = follower:GetPoint()
+                if relative == objective then
+                    follower:SetPoint(point, relative, relativePoint, x - 10, y - QUEST_OBJECTIVE_PAD)
+                end
+            end
+        end
+        if not d.questObjectiveCard then
+            d.questObjectiveRule = QuestDivider(child, header, width, QUEST_RULE_OFFSET)
+            d.questObjectiveCard = SolidTex(child, "BACKGROUND", 1, 1, 1, 0.045)
+            d.questObjectiveCard:SetPoint("TOPLEFT", objective, "TOPLEFT", -10, QUEST_OBJECTIVE_PAD)
+            d.questObjectiveCard:SetPoint("BOTTOMRIGHT", objective, "BOTTOMRIGHT", 10, -QUEST_OBJECTIVE_PAD)
+            hooksecurefunc(header, "SetAlpha", function(region, alpha)
+                if region:GetParent() == child then d.questObjectiveRule:SetAlpha(alpha) end
+            end)
+            hooksecurefunc(objective, "SetAlpha", function(region, alpha)
+                if region:GetParent() == child then d.questObjectiveCard:SetAlpha(alpha) end
+            end)
+        end
+        d.questObjectiveRule:Show()
+        local objectiveText = objective:GetText()
+        d.questObjectiveRule:SetAlpha(header:GetAlpha())
+        d.questObjectiveCard:SetAlpha(objective:GetAlpha())
+        d.questObjectiveCard:SetShown(objectiveText ~= nil and objectiveText ~= "")
+    else
+        local body = QuestInfoRewardText
+        RememberQuestRegion(body, "width")
+        body:SetWidth(width)
+        body:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -5)
+        QuestFont(body, true)
+        QuestColor(body, QUEST_MUTED)
+    end
+    if rewards:GetParent() == child then
+        local point, relative, relativePoint, x = rewards:GetPoint()
+        local inset = relative == QuestInfoObjectivesText and QUEST_OBJECTIVE_PAD or 0
+        if rewards:IsShown() then rewards:SetPoint(point, relative, relativePoint, x, -QUEST_SECTION_GAP - inset) end
+        local r = GetFFD(rewards)
+        if not r.questTopRule then r.questTopRule = QuestDivider(rewards, rewards, width, QUEST_RULE_OFFSET) end
+        r.questTopRule:Show()
+        RememberQuestRegion(rewards, "width")
+        rewards:SetWidth(width)
+        LayoutQuestRewards(rewards, width)
+    end
+    scroll:UpdateScrollChildRect()
+end
+
+local function SkinEUIQuest(frame)
+    local header = GetFFD(frame).topBar
+    local title = frame.TitleContainer.TitleText
+    if not WSkin.CenteredWindowHeader(frame, header, title) then
+        WSkin.SetWindowBorderDetails(frame, nil, TextWindowDivider(frame, header), true)
+    end
+    if ns.ForeverSkinClose then ns.ForeverSkinClose(frame.CloseButton, header)
+    elseif CanSkinQuestFrame(frame.CloseButton) then
+        frame.CloseButton:ClearAllPoints()
+        frame.CloseButton:SetPoint("CENTER", header, "RIGHT", -16, 0)
+    end
+
+    local full = frame:GetWidth() - QUEST_INSET - QUEST_SCROLL_GUTTER
+    local main = (full - QUEST_GAP) * 2 / 3
+    local detail, progress, reward = QuestDetailScrollFrame, QuestProgressScrollFrame, QuestRewardScrollFrame
+    local greeting = QuestGreetingScrollFrame
+    QuestActionButton(QuestFrameAcceptButton, frame, QuestFrameDeclineButton:IsShown() and main or full)
+    QuestActionButton(QuestFrameDeclineButton, frame, full - main - QUEST_GAP, true)
+    QuestActionButton(QuestFrameCompleteButton, frame, main)
+    QuestActionButton(QuestFrameGoodbyeButton, frame, full - main - QUEST_GAP, true)
+    QuestActionButton(QuestFrameCompleteQuestButton, frame, full)
+    QuestFrameDetailPanel:HookScript("OnShow", function()
+        if QuestSkinEnabled() and CanSkinQuestFrame(QuestFrameAcceptButton) then
+            QuestFrameAcceptButton:SetWidth(QuestFrameDeclineButton:IsShown() and main or full)
+        end
+    end)
+    for _, scroll in ipairs({ detail, reward, progress, greeting }) do
+        if CanSkinQuestFrame(scroll) then
+            scroll:ClearAllPoints()
+            scroll:SetPoint("TOPLEFT", header, "BOTTOMLEFT", (scroll == detail or scroll == reward) and QUEST_INSET or 6, -4)
+            scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -QUEST_SCROLL_GUTTER, QUEST_FOOTER_INSET + QUEST_BUTTON_HEIGHT + QUEST_GAP)
+            local bar = scroll.ScrollBar
+            if CanSkinQuestFrame(bar) then
+                bar:ClearAllPoints()
+                bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 1, -2)
+                bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 1, 2)
+                bar:SetHideIfUnscrollable(true)
+                if ns.ForeverSkinSheetScrollBar then ns.ForeverSkinSheetScrollBar(bar, WSkin)
+                else WSkin.ScrollBar(bar) end
+            end
+        end
+    end
+    local rewards = QuestInfoRewardsFrame
+    local money = rewards.MoneyFrame
+    hooksecurefunc("MoneyFrame_Update", function(target)
+        if (target ~= money and target ~= "QuestInfoMoneyFrame") or not QuestSkinEnabled()
+            or not CanSkinQuestFrame(rewards) or not CanSkinQuestFrame(money) or not money:IsShown() then return end
+        local parent, d = rewards:GetParent(), GetFFD(rewards)
+        if d.questMoneyCard and (parent == QuestDetailScrollChildFrame or parent == QuestRewardScrollChildFrame) then
+            LayoutQuestMoney(money, d.questMoneyCard, d.questMoneySplit)
+        end
+    end)
+    hooksecurefunc("SetItemButtonQuality", function(item, quality)
+        if not item or not item.largeItemButton or item:GetParent() ~= rewards
+            or not QuestSkinEnabled() or issecretvalue(quality) then return end
+        GetFFD(item).questRewardQuality = quality
+        local parent = rewards:GetParent()
+        if questRewardItems[item] and (parent == QuestDetailScrollChildFrame or parent == QuestRewardScrollChildFrame) then
+            PaintQuestRewardQuality(item)
+        end
+    end)
+    local function OutlineRevealedDescription()
+        local outline = Theme.fontFlag
+        if not QuestSkinEnabled() or not outline or outline == "" or not QuestFrameDetailPanel:IsVisible() then return end
+        local description = QuestInfoDescriptionText
+        if not CanSkinQuestFrame(description) or description:GetParent() ~= QuestDetailScrollChildFrame then return end
+        local properties = questRegionRestores[description]
+        if not properties or not properties.font then return end
+        description:SetFont(Theme.fontPath, QUEST_TEXT_SIZE, outline)
+        if CanSkinQuestFrame(detail) then detail:UpdateScrollChildRect() end
+    end
+    -- Blizzard enables Accept when the description reveal finishes.
+    if CanSkinQuestFrame(QuestFrameAcceptButton) then
+        QuestFrameAcceptButton:HookScript("OnEnable", OutlineRevealedDescription)
+    end
+    local function Reset(reparented)
+        local d = GetFFD(rewards)
+        HideQuestRewardCards(rewards)
+        if d.questTopRule then d.questTopRule:Hide() end
+        local data = GetFFD(QuestDetailScrollChildFrame)
+        if data.questObjectiveRule then
+            data.questObjectiveRule:Hide()
+            data.questObjectiveCard:Hide()
+        end
+        RestoreQuestRegions(reparented)
+    end
+    local function ResetOnHide() Reset(false) end
+    QuestFrameDetailPanel:HookScript("OnHide", ResetOnHide)
+    QuestFrameRewardPanel:HookScript("OnHide", ResetOnHide)
+    local function StylePortrait(owner)
+        if owner ~= frame or not QuestSkinEnabled() or not CanSkinQuestFrame(QuestModelScene)
+            or not QuestModelScene:IsShown() or not CanSkinQuestFrame(QuestNPCModelTextScrollChildFrame) then return end
+        local text = QuestNPCModelText
+        local nativeHeight = text:GetHeight()
+        QuestFont(QuestNPCModelNameText, true)
+        QuestFont(text, true, QUEST_SMALL_SIZE)
+        local child = QuestNPCModelTextScrollChildFrame
+        child:SetHeight(child:GetHeight() + text:GetHeight() - nativeHeight)
+    end
+    hooksecurefunc("QuestFrame_ShowQuestPortrait", StylePortrait)
+    local function SkinGamepadFooter(owner)
+        if owner ~= frame or not QuestSkinEnabled() then return end
+        local footer = frame.gamepadFooter
+        if not CanSkinQuestFrame(footer) or GetFFD(footer).questFonts then return end
+        local function StyleFooter()
+            if QuestSkinEnabled() then QuestFontsIn(footer) end
+        end
+        footer:HookScript("OnShow", StyleFooter)
+        hooksecurefunc(footer, "Refresh", StyleFooter)
+        GetFFD(footer).questFonts = true
+        StyleFooter()
+    end
+    hooksecurefunc("QuestFrame_SetupGamepad", SkinGamepadFooter)
+    SkinGamepadFooter(frame)
+    local function Refresh(child)
+        if QuestSkinEnabled() and CanSkinQuestFrame(frame) and CanSkinQuestFrame(child)
+            and CanSkinQuestFrame(QuestInfoRewardsFrame) then
+            LayoutQuestInfo(child, full)
+        end
+    end
+    hooksecurefunc("QuestInfo_Display", function(_, child)
+        if child == QuestDetailScrollChildFrame or child == QuestRewardScrollChildFrame then
+            Refresh(child)
+        elseif not QuestFrameProgressPanel:IsVisible() and next(questRegionRestores) then
+            Reset(true)
+        end
+    end)
+    hooksecurefunc("QuestInfoItem_OnClick", function(item)
+        local highlight = rewards.ItemHighlight
+        if not QuestSkinEnabled() or item:GetParent() ~= rewards or item.type ~= "choice"
+            or (rewards:GetParent() ~= QuestRewardScrollChildFrame and rewards:GetParent() ~= QuestDetailScrollChildFrame)
+            or not CanSkinQuestFrame(highlight) or not highlight:IsShown() then return end
+        local d = GetFFD(rewards)
+        if not d.questSelection then
+            local selection = CreateFrame("Frame", nil, highlight)
+            WSkin.AddBorder(selection, 1, 1, 1, 0.42, "OVERLAY")
+            d.questSelection = selection
+        end
+        local art = highlight:GetRegions()
+        if art then
+            RememberQuestRegion(art, "alpha")
+            art:SetAlpha(0)
+        end
+        d.questSelection:ClearAllPoints()
+        d.questSelection:SetAllPoints(item)
+        d.questSelection:Show()
+    end)
+    frame:HookScript("OnEvent", function(_, event)
+        if not QuestSkinEnabled() or not frame:IsShown() or not CanSkinQuestFrame(frame) then return end
+        if event ~= "QUEST_ITEM_UPDATE" and event ~= "LEARNED_SPELL_IN_SKILL_LINE" then return end
+        local child = rewards:GetParent()
+        if (child == QuestDetailScrollChildFrame or child == QuestRewardScrollChildFrame)
+            and child:IsVisible() and CanSkinQuestFrame(rewards) and CanSkinQuestFrame(child:GetParent()) then
+            LayoutQuestRewards(rewards, full)
+            child:GetParent():UpdateScrollChildRect()
+        end
+    end)
+    if QuestFrameDetailPanel:IsVisible() and QuestInfoTitleHeader:GetParent() == QuestDetailScrollChildFrame then
+        Refresh(QuestDetailScrollChildFrame)
+        if QuestFrameAcceptButton:IsEnabled() then OutlineRevealedDescription() end
+    elseif QuestFrameRewardPanel:IsVisible() and QuestInfoTitleHeader:GetParent() == QuestRewardScrollChildFrame then
+        Refresh(QuestRewardScrollChildFrame)
+    end
+    if QuestModelScene:GetParent() == frame then StylePortrait(frame) end
+end
+
+local function Skin_Quest()
+    local frame = QuestFrame
+    if not CanSkinQuestFrame(frame) or not QuestSkinEnabled() or GetFFD(frame).questLayout then return end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("QuestLayout", Skin_Quest)
+        return
+    end
+
+    WSkin.Shell("quest", frame)
+    WSkin.RemovePortrait(frame)
+    WSkin.CommonChrome(frame, "QuestFrame", true)
+    if frame.Inset then WSkin.Inset(frame.Inset) end
+    WSkin.FontFamily(frame:GetTitleText(), 1, 1, 1, QUEST_TEXT_SIZE)
+    for _, panel in ipairs({ QuestFrameDetailPanel, QuestFrameProgressPanel, QuestFrameRewardPanel,
+                              QuestFrameGreetingPanel }) do
+        if CanSkinQuestFrame(panel) then
+            WSkin.FadeRegions(panel)
+            WSkin.Register(panel, true)
+        end
+    end
+    SkinEUIQuest(frame)
+
+    WSkin.Button(QuestFrameGreetingGoodbyeButton)
+    if CanSkinQuestFrame(QuestFrameGreetingGoodbyeButton) then StyleQuestButtonText(QuestFrameGreetingGoodbyeButton) end
+    WSkin.Font(GreetingText, nil, nil, nil, QUEST_TEXT_SIZE)
+    WSkin.Font(CurrentQuestsText, nil, nil, nil, QUEST_SECTION_SIZE)
+    WSkin.Font(AvailableQuestsText, nil, nil, nil, QUEST_SECTION_SIZE)
+    if QuestGreetingFrameHorizontalBreak then QuestGreetingFrameHorizontalBreak:SetAlpha(0) end
+    local function StyleGreeting()
+        if not QuestSkinEnabled() or not CanSkinQuestFrame(QuestFrameGreetingPanel) then return end
+        for _, label in ipairs({ GreetingText, CurrentQuestsText, AvailableQuestsText }) do
+            WSkin.White(label)
+            RecolorDarkText(label)
+        end
+        for button in QuestFrameGreetingPanel.titleButtonPool:EnumerateActive() do
+            if CanSkinQuestFrame(button) then
+                if button.Icon then button.Icon:SetDrawLayer("ARTWORK") end
+                local label = button:GetFontString()
+                WSkin.Font(label, 1, 1, 1, QUEST_TEXT_SIZE)
+                RecolorDarkText(label)
+            end
+        end
+    end
+    QuestFrameGreetingPanel:HookScript("OnShow", StyleGreeting)
+    hooksecurefunc("QuestFrameGreetingPanel_OnShow", StyleGreeting)
+    if QuestFrameGreetingPanel:IsVisible() then StyleGreeting() end
+
+    local function StyleProgress()
+        local child = QuestProgressScrollChildFrame
+        if not QuestSkinEnabled() or not CanSkinQuestFrame(QuestFrameProgressPanel)
+            or not QuestFrameProgressPanel:IsShown() or not CanSkinQuestFrame(child) then return end
+        QuestMoneyFont(QuestProgressRequiredMoneyFrame)
+        QuestFontsIn(child)
+        QuestFont(QuestProgressTitleText, false, QUEST_TITLE_SIZE)
+        QuestFont(QuestProgressRequiredItemsText, false, QUEST_SECTION_SIZE)
+        QuestFont(QuestProgressRequiredMoneyText, false, QUEST_SMALL_SIZE)
+        WSkin.White(QuestProgressTitleText)
+        WSkin.White(QuestProgressText, QUEST_MUTED, QUEST_MUTED, QUEST_MUTED)
+        WSkin.White(QuestProgressRequiredItemsText)
+        WSkin.White(QuestProgressRequiredMoneyText, QUEST_MUTED, QUEST_MUTED, QUEST_MUTED)
+        LayoutQuestProgressItems(child, frame:GetWidth() - QUEST_INSET - QUEST_SCROLL_GUTTER)
+        if CanSkinQuestFrame(QuestProgressScrollFrame) then QuestProgressScrollFrame:UpdateScrollChildRect() end
+    end
+    hooksecurefunc("QuestFrameProgressItems_Update", StyleProgress)
+    QuestFrameProgressPanel:HookScript("OnHide", function() ResetQuestProgressItems(QuestProgressScrollChildFrame) end)
+    if QuestFrameProgressPanel:IsVisible() then StyleProgress() end
+    GetFFD(frame).questLayout = true
+end
+
+WSkin.RegisterWindow({ key = "quest", apply = Skin_Quest })
+end
 end
 
 -------------------------------------------------------------------------------
