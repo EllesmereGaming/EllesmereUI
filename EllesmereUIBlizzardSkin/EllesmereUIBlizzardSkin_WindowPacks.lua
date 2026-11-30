@@ -10453,6 +10453,105 @@ WSkin.RegisterWindow({
 })
 end
 
+do
+local QUEST_INSET, QUEST_SCROLL_GUTTER, QUEST_GAP = 16, 20, 8
+local QUEST_BUTTON_HEIGHT, QUEST_TEXT_SIZE = 28, 12
+
+local function QuestSecondaryButtonWidth(frameWidth)
+    return (frameWidth - QUEST_INSET - QUEST_SCROLL_GUTTER - QUEST_GAP) / 3
+end
+
+local function CanSkinDialogFrame(frame)
+    return frame and not (frame.IsForbidden and frame:IsForbidden())
+        and not (frame.IsProtected and frame:IsProtected())
+end
+
+local questButtonFonts = {}
+local function QuestButtonFont(state)
+    local font = questButtonFonts[state]
+    if not font then
+        font = CreateFont("EUIQuest" .. state .. "Font")
+        local family = EllesmereUI.GetFontFamily(Theme.fontPath, QUEST_TEXT_SIZE, Theme.fontFlag, Theme.fontShadow)
+        if family then font:SetFontObject(family)
+        else font:SetFont(Theme.fontPath, QUEST_TEXT_SIZE, Theme.fontFlag or "") end
+        questButtonFonts[state] = font
+    end
+    return font
+end
+
+local function StyleDialogFooterButton(button, winKey, primary)
+    local d = GetFFD(button)
+    local bg = EllesmereUI.DARK_BG
+    d.bg:SetColorTexture(bg.r, bg.g, bg.b, 0.92)
+    d.hover:SetAlpha(0)
+    local pp = EllesmereUI.PanelPP or EllesmereUI.PP
+    local border = pp.GetBorders(button)
+    local font = QuestButtonFont(primary and "CloseFooter" or "ReloadFooter")
+    local label = button:GetFontString()
+    local function PaintColor()
+        if EllesmereUI.GetBlizzWindowStyle(winKey) ~= "eui" or not CanSkinDialogFrame(button) then return end
+        local accent = EllesmereUI.ELLESMERE_GREEN
+        local r, g, b = primary and accent.r or 1, primary and accent.g or 1, primary and accent.b or 1
+        font:SetTextColor(r, g, b, 1)
+        pp.SetBorderColor(button, r, g, b, 1)
+    end
+    PaintColor()
+    if primary then EllesmereUI.RegAccent({ type = "callback", fn = PaintColor }) end
+    button:SetNormalFontObject(font)
+    button:SetHighlightFontObject(font)
+    button:SetDisabledFontObject(font)
+    label:SetFontObject(font)
+
+    local textRest, textHover = primary and 0.7 or 0.5, primary and 1 or 0.7
+    local borderRest, borderHover = primary and 0.7 or 0.4, primary and 1 or 0.6
+    local lerp = EllesmereUI.lerp
+    local fade = button:CreateAnimationGroup()
+    fade:SetToFinalAlpha(true)
+    local textFade, borderFade = fade:CreateAnimation("Alpha"), fade:CreateAnimation("Alpha")
+    textFade:SetTarget(label)
+    borderFade:SetTarget(border)
+    local start, target = 0, 0
+    local function ResetHover()
+        fade:Stop()
+        start, target = 0, 0
+        label:SetAlpha(textRest)
+        border:SetAlpha(borderRest)
+    end
+    local function UpdateHover(hovered)
+        if EllesmereUI.GetBlizzWindowStyle(winKey) ~= "eui" or not CanSkinDialogFrame(button) then return end
+        local enabled = button:IsEnabled()
+        button:SetAlpha(enabled and 1 or 0.3)
+        local goal = enabled and hovered and 1 or 0
+        if goal == target then return end
+        start = fade:IsPlaying() and lerp(start, target, fade:GetProgress()) or target
+        fade:Stop()
+        target = goal
+        local textFrom, borderFrom = lerp(textRest, textHover, start), lerp(borderRest, borderHover, start)
+        label:SetAlpha(textFrom)
+        border:SetAlpha(borderFrom)
+        if start == target then return end
+        local duration = 0.1 * math.abs(target - start)
+        textFade:SetFromAlpha(textFrom)
+        textFade:SetToAlpha(lerp(textRest, textHover, target))
+        textFade:SetDuration(duration)
+        borderFade:SetFromAlpha(borderFrom)
+        borderFade:SetToAlpha(lerp(borderRest, borderHover, target))
+        borderFade:SetDuration(duration)
+        fade:Play()
+    end
+    local function RefreshHover()
+        UpdateHover(button:IsMouseOver())
+    end
+    button:HookScript("OnEnter", function() UpdateHover(true) end)
+    button:HookScript("OnLeave", function() UpdateHover(false) end)
+    for _, event in ipairs({ "OnEnable", "OnDisable", "OnShow" }) do
+        button:HookScript(event, RefreshHover)
+    end
+    button:HookScript("OnHide", ResetHover)
+    ResetHover()
+    RefreshHover()
+end
+
 -------------------------------------------------------------------------------
 --  Gossip (GossipFrame) -- NPC dialog window. Base UI, always loaded.
 -------------------------------------------------------------------------------
@@ -10513,12 +10612,18 @@ local function ApplyGossipLayout(f)
             or f.ClosePanelButton or _G.GossipFrameCloseButton, d.topBar)
     end
     local goodbye = gp.GoodbyeButton
-    goodbye:ClearAllPoints()
-    goodbye:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 10)
-    WSkin.Font(goodbye:GetFontString(), 1, 1, 1)
+    local scrollBottom = 40
+    if CanSkinDialogFrame(goodbye) then
+        local footerBottom = 10
+        goodbye:ClearAllPoints()
+        goodbye:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, footerBottom)
+        goodbye:SetSize(QuestSecondaryButtonWidth(f:GetWidth()), QUEST_BUTTON_HEIGHT)
+        StyleDialogFooterButton(goodbye, "gossip")
+        scrollBottom = footerBottom + QUEST_BUTTON_HEIGHT + QUEST_GAP
+    end
 
     local sb = gp.ScrollBox
-    sb:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, 40)
+    sb:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, scrollBottom)
     sb:RegisterCallback(ScrollBoxListMixin.Event.OnDataProviderReassigned, StyleGossipMeasurements, sb)
     if sb:GetView() and sb:HasDataProvider() then
         sb:Rebuild(ScrollBoxConstants.RetainScrollPosition)
@@ -10570,7 +10675,7 @@ local function Skin_Gossip()
     if title then WSkin.Font(title); WSkin.White(title) end
     local gp = f.GreetingPanel
     if gp then
-        if gp.GoodbyeButton then
+        if not GetFFD(f).gossipLayout and CanSkinDialogFrame(gp.GoodbyeButton) then
             WSkin.Button(gp.GoodbyeButton)
             local gfs = gp.GoodbyeButton.GetFontString and gp.GoodbyeButton:GetFontString()
             if gfs then WSkin.White(gfs) end
@@ -10795,21 +10900,17 @@ WSkin.RegisterWindow({ key = "itemtext", apply = Skin_ItemText })
 --  Quest (QuestFrame): the NPC quest dialog and its shared rewards.
 -------------------------------------------------------------------------------
 do
-local QUEST_INSET, QUEST_SCROLL_GUTTER, QUEST_GAP, QUEST_MUTED = 16, 20, 8, 0.82
+local QUEST_MUTED = 0.82
 local QUEST_RULE_OFFSET, QUEST_OBJECTIVE_PAD = 12, 10
 local QUEST_SECTION_GAP = QUEST_RULE_OFFSET * 2
-local QUEST_BUTTON_HEIGHT, QUEST_FOOTER_INSET = 28, 12
-local QUEST_TITLE_SIZE, QUEST_SECTION_SIZE, QUEST_TEXT_SIZE, QUEST_SMALL_SIZE = 16, 13, 12, 11
+local QUEST_FOOTER_INSET = 12
+local QUEST_TITLE_SIZE, QUEST_SECTION_SIZE, QUEST_SMALL_SIZE = 16, 13, 11
+local CanSkinQuestFrame = CanSkinDialogFrame
 local QUEST_GAIN_INSET, QUEST_GAIN_AMOUNT_Y, QUEST_COIN_SIZE = 10, -21, 12
 local QUEST_ICON_CROP, QUEST_ITEM_FILL, QUEST_ITEM_HOVER = 0.10, 0.07, 0.13
 
 local function QuestSkinEnabled()
     return EllesmereUI.GetBlizzWindowStyle("quest") == "eui"
-end
-
-local function CanSkinQuestFrame(frame)
-    return frame and not (frame.IsForbidden and frame:IsForbidden())
-        and not (frame.IsProtected and frame:IsProtected())
 end
 
 local function QuestDivider(owner, anchor, width, offset)
@@ -10820,51 +10921,25 @@ local function QuestDivider(owner, anchor, width, offset)
     return line
 end
 
-local questButtonFonts = {}
-local function QuestButtonFont(state)
-    local font = questButtonFonts[state]
-    if not font then
-        font = CreateFont("EUIQuest" .. state .. "Font")
-        local family = EllesmereUI.GetFontFamily(Theme.fontPath, QUEST_TEXT_SIZE, Theme.fontFlag, Theme.fontShadow)
-        if family then font:SetFontObject(family)
-        else font:SetFont(Theme.fontPath, QUEST_TEXT_SIZE, Theme.fontFlag or "") end
-        questButtonFonts[state] = font
-    end
-    return font
-end
-
-local function StyleQuestButtonText(button, secondary)
-    local primary = button == QuestFrameAcceptButton or button == QuestFrameCompleteQuestButton
-    local normal = QuestButtonFont(primary and "Primary" or secondary and "Secondary" or "Normal")
-    local highlight = primary and QuestButtonFont("PrimaryHover") or normal
-    local disabled = primary and normal or QuestButtonFont("Disabled")
-    if primary then
-        local d = GetFFD(button)
-        d.bg:SetColorTexture(0, 0, 0, 0.5)
-        d.hover:SetAlpha(0)
-        local tint = SolidTex(button, "BACKGROUND", 1, 1, 1, 0, 1)
-        tint:SetAllPoints()
-        WSkin.Register(button, { [tint] = true })
-        local pp = EllesmereUI.PanelPP or EllesmereUI.PP
-        local function Paint()
-            if not QuestSkinEnabled() or not CanSkinQuestFrame(button) then return end
-            local accent = EllesmereUI.ELLESMERE_GREEN
-            local enabled = button:IsEnabled()
-            normal:SetTextColor(accent.r, accent.g, accent.b, 0.93)
-            highlight:SetTextColor(accent.r, accent.g, accent.b, 1)
-            tint:SetColorTexture(accent.r, accent.g, accent.b, 0.15)
-            pp.SetBorderColor(button, accent.r, accent.g, accent.b, enabled and button:IsMouseOver() and 0.63 or 0.35)
-            button:SetAlpha(enabled and 1 or 0.3)
+local function StyleQuestButtonText(button)
+    local normal, highlight, disabled = QuestButtonFont("Normal"), QuestButtonFont("Hover"), QuestButtonFont("Disabled")
+    GetFFD(button).hover:SetAlpha(0)
+    normal:SetTextColor(1, 1, 1, 0.93)
+    highlight:SetTextColor(1, 1, 1, 1)
+    disabled:SetTextColor(0.5, 0.5, 0.5)
+    local pp = EllesmereUI.PanelPP or EllesmereUI.PP
+    local function Paint()
+        if not QuestSkinEnabled() or not CanSkinQuestFrame(button) then return end
+        if button:IsEnabled() and button:IsMouseOver() then
+            pp.SetBorderColor(button, 1, 1, 1, 0.4)
+        else
+            pp.SetBorderColor(button, Theme.brdR, Theme.brdG, Theme.brdB, Theme.brdA)
         end
-        for _, event in ipairs({ "OnEnter", "OnLeave", "OnEnable", "OnDisable", "OnShow" }) do
-            button:HookScript(event, Paint)
-        end
-        EllesmereUI.RegAccent({ type = "callback", fn = Paint })
-        Paint()
-    else
-        normal:SetTextColor(1, 1, 1, secondary and QUEST_MUTED or 1)
-        disabled:SetTextColor(0.5, 0.5, 0.5)
     end
+    for _, event in ipairs({ "OnEnter", "OnLeave", "OnEnable", "OnDisable", "OnShow" }) do
+        button:HookScript(event, Paint)
+    end
+    Paint()
     button:SetNormalFontObject(normal)
     button:SetHighlightFontObject(highlight)
     button:SetDisabledFontObject(disabled)
@@ -10873,9 +10948,14 @@ end
 
 local function QuestActionButton(button, frame, width, secondary)
     if not CanSkinQuestFrame(button) then return end
+    local primary = button == QuestFrameAcceptButton or button == QuestFrameCompleteQuestButton
     WSkin.Button(button)
-    GetFFD(button).bg:SetColorTexture(1, 1, 1, secondary and 0.02 or 0.065)
-    StyleQuestButtonText(button, secondary)
+    if primary or secondary then
+        StyleDialogFooterButton(button, "quest", primary)
+    else
+        GetFFD(button).bg:SetColorTexture(1, 1, 1, 0.065)
+        StyleQuestButtonText(button)
+    end
     button:SetSize(width, QUEST_BUTTON_HEIGHT)
     button:ClearAllPoints()
     if secondary then
@@ -11543,13 +11623,14 @@ local function SkinEUIQuest(frame)
     end
 
     local full = frame:GetWidth() - QUEST_INSET - QUEST_SCROLL_GUTTER
-    local main = (full - QUEST_GAP) * 2 / 3
+    local secondary = QuestSecondaryButtonWidth(frame:GetWidth())
+    local main = secondary * 2
     local detail, progress, reward = QuestDetailScrollFrame, QuestProgressScrollFrame, QuestRewardScrollFrame
     local greeting = QuestGreetingScrollFrame
     QuestActionButton(QuestFrameAcceptButton, frame, QuestFrameDeclineButton:IsShown() and main or full)
-    QuestActionButton(QuestFrameDeclineButton, frame, full - main - QUEST_GAP, true)
+    QuestActionButton(QuestFrameDeclineButton, frame, secondary, true)
     QuestActionButton(QuestFrameCompleteButton, frame, main)
-    QuestActionButton(QuestFrameGoodbyeButton, frame, full - main - QUEST_GAP, true)
+    QuestActionButton(QuestFrameGoodbyeButton, frame, secondary, true)
     QuestActionButton(QuestFrameCompleteQuestButton, frame, full)
     QuestFrameDetailPanel:HookScript("OnShow", function()
         if QuestSkinEnabled() and CanSkinQuestFrame(QuestFrameAcceptButton) then
@@ -11642,7 +11723,9 @@ local function SkinEUIQuest(frame)
         GetFFD(footer).questFonts = true
         StyleFooter()
     end
-    hooksecurefunc("QuestFrame_SetupGamepad", SkinGamepadFooter)
+    if type(_G.QuestFrame_SetupGamepad) == "function" then
+        hooksecurefunc("QuestFrame_SetupGamepad", SkinGamepadFooter)
+    end
     SkinGamepadFooter(frame)
     local function Refresh(child)
         if QuestSkinEnabled() and CanSkinQuestFrame(frame) and CanSkinQuestFrame(child)
@@ -11766,6 +11849,7 @@ local function Skin_Quest()
 end
 
 WSkin.RegisterWindow({ key = "quest", apply = Skin_Quest })
+end
 end
 end
 
