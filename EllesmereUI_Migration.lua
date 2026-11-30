@@ -3566,6 +3566,43 @@ EllesmereUI.RegisterMigration({
     end,
 })
 
+-- Loot Roll Frame: a rolled row used to stay for its result only while Show
+-- Winner or Show Roll List was on. Hide Row decides that now, and stays
+-- until the roll ends by default. A profile with both results off keeps its
+-- rows hiding as soon as you pick. GLOBAL with per-profile stamps: the
+-- default After the Roll Ends is stripped at logout, so a profile run later
+-- (a fresh install's first one) would read a deliberate choice as unset. A
+-- fresh install stamps and never runs it. Nor does a profile imported
+-- later: an older string with both results off gets After the Roll Ends.
+EllesmereUI.RegisterMigration({
+    id          = "qol_loot_rolls_hide_row_v1",
+    scope       = "global",
+    description = "Set the Loot Roll Frame's Hide Row to On Any Pick where Show Winner and Show Roll List are both off, so rolled rows still hide at once.",
+    body        = function(ctx)
+        local ID = "qol_loot_rolls_hide_row_v1"
+        local db = ctx.db
+        if not (db and type(db.profiles) == "table" and next(db.profiles)) then return end
+        for _, profData in pairs(db.profiles) do
+            if type(profData) == "table" then
+                local stamps = profData._migrations
+                if type(stamps) ~= "table" then
+                    stamps = {}
+                    profData._migrations = stamps
+                end
+                if not stamps[ID] then
+                    local qol = type(profData.addons) == "table" and profData.addons.EllesmereUIQoL
+                    local lr = type(qol) == "table" and qol.lootRolls
+                    if type(lr) == "table" and lr.hideRow == nil
+                       and lr.showWinner == false and lr.showRollList == false then
+                        lr.hideRow = "pick"
+                    end
+                    stamps[ID] = true
+                end
+            end
+        end
+    end,
+})
+
 --------------------------------------------------------------------------------
 --  AuraBuff Reminders: Talent Reminders are kept per spec (owner 2026-11-17).
 --  A reminder that names its class but no spec (a class-tree talent, or one

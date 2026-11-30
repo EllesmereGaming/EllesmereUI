@@ -14,18 +14,19 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  takes a reload; until then the list keeps showing rolls.
 --
 --  The bars are engine timers (SetTimerDuration): no Lua per frame. A row
---  leaves on CANCEL_LOOT_ROLL, at once when you roll, or, for a roll that
---  asks to confirm (bind on pickup), when you confirm it. A roll counts
---  wherever it comes from: RollOnLoot is hooked, as addons roll for you
---  (RCLootCouncil passes for the raid on the loot master's items), at times
---  before the row is built.
+--  closes on CANCEL_LOOT_ROLL, when you roll, or, for a roll that asks to
+--  confirm (bind on pickup), when you confirm it; Hide Row decides whether
+--  it then leaves at once or waits for the roll to end (below). A roll
+--  counts wherever it comes from: RollOnLoot is hooked, as addons roll for
+--  you (RCLootCouncil passes for the raid on the loot master's items), at
+--  times before the row is built.
 --
 --  Roll results: the loot history (C_LootHistory) updates a drop on every
 --  pick and once more when it has a winner. A row is matched to its drop by
 --  item link, then shows how many picked each option and, once the roll
---  ends, its winner and who rolled what. While the winner or the roll list
---  is on, a row stays after you roll until the roll ends, then for the
---  result delay; hovering it holds it.
+--  ends, its winner and who rolled what. A row stays after you roll until
+--  the roll ends, then for the result delay; hovering it holds it. Hide Row
+--  can let it go at once on any pick, or on a Pass.
 -------------------------------------------------------------------------------
 local _, ns = ...
 
@@ -65,6 +66,7 @@ local defaults = {
             boeColor      = { r = 0.4, g = 0.8, b = 1 },
             showBop       = false,
             showBoe       = true,
+            onlyAvailable = false,  -- hide the roll buttons the roll does not allow
             -- Time left: none | icon | barLeft | barRight
             timerPos       = "barRight",
             timerSize      = 12,
@@ -80,6 +82,9 @@ local defaults = {
             rollListSize = 12,     -- the popup's text; its icons follow
             tipGrow      = "rightUp", -- popup from the cursor: rightUp | rightDown | leftUp | leftDown
             resultDelay  = 10,     -- seconds a finished roll stays
+            -- When a row you rolled on leaves: rollEnd (after the roll ends) |
+            -- pick (at once) | pass (at once on a Pass, else after the roll ends)
+            hideRow      = "rollEnd",
             pos        = nil,     -- { centerX, centerY } once moved
         },
     },
@@ -110,8 +115,9 @@ local FLAT = "Interface\\Buttons\\WHITE8X8"
 local SPARK = "Interface\\CastingBar\\UI-CastingBar-Spark"
 local UNKNOWN_ICON = 134400
 
--- Right to left. Every row shows every button; the ones the roll does not
--- allow are greyed out.
+-- Right to left. Every row shows every button, the ones the roll does not
+-- allow grayed out, unless Hide Unavailable Roll Options hides those (Pass
+-- is always allowed).
 local BUTTONS = {
     { key = "pass",     rollType = 0, atlas = "lootroll-toast-icon-pass",     tip = "PASS",
       file = "Interface\\Buttons\\UI-GroupLoot-Pass" },
@@ -172,15 +178,22 @@ local function Plain(v, kind)
     if not issecretvalue(v) and type(v) == kind then return v end
 end
 
--- A finished row stays to show its result while either result is on (and
--- the client keeps a loot history to read it from).
+-- A rolled row stays until its roll ends, then for the result delay, unless
+-- Hide Row lets every row go once you pick. The loot history says when a
+-- roll ends: a client without one lets rows go at once.
 local function Lingers()
-    return HISTORY and (Get("showWinner") or Get("showRollList")) and true or false
+    return HISTORY and Get("hideRow") ~= "pick"
 end
 
--- Counts or results need the loot history.
+-- Your pick (kind) takes the row away at once.
+local function LeavesOnPick(kind)
+    local mode = Get("hideRow")
+    return mode == "pick" or (mode == "pass" and kind == "pass")
+end
+
+-- Counts, the roll list or results need the loot history.
 local function Tracking()
-    return HISTORY and (Get("showCounts") or Lingers())
+    return HISTORY and (Get("showCounts") or Get("showRollList") or Lingers())
 end
 
 -- The list runs once Blizzard's popups are closed (Suppress, when it is
@@ -675,6 +688,7 @@ local function StyleRow(r)
     Font(r.ilvl, small)
     Font(r.count, small)
 
+    -- Each button keeps its slot, shown or not, so the rows line up in columns.
     local bs = math.max(MIN_BUTTON, math.min(28, h - barH - 4))
     local prev
     for _, info in ipairs(BUTTONS) do
@@ -807,23 +821,33 @@ local function Fill(r)
         r.bind:SetText(EllesmereUI.L("BoE"))
         r.bind:SetTextColor(ModeColor("boeColorMode", "boeColor", d.quality))
     end
+    -- A button this roll does not allow is hidden when they are to hide, its
+    -- slot left empty (StyleRow). Before you roll, each one the roll allows
+    -- is bright; after, only your pick.
+    local counts = d.counts
+    local onlyAvailable = Get("onlyAvailable")
+    for _, info in ipairs(BUTTONS) do
+        local b = r.buttons[info.key]
+        local can = not info.can or d[info.can]
+        if can or not onlyAvailable then
+            if d.closed then
+                SetButton(b, false, nil, d.choice == info.key)
+            else
+                SetButton(b, can, info.reason and d[info.reason])
+            end
+            local n = counts and counts[info.key] or 0
+            b.count:SetText(n > 0 and tostring(n) or "")
+        else
+            b:Hide()
+            b.count:SetText("")  -- on the row's top layer, not the button
+        end
+    end
+
     r.bind:SetShown(bound and true or false)
     r.name:ClearAllPoints()
     r.name:SetPoint("LEFT", r.bar, "TOPLEFT", 0, r.nameY or 14)
     r.name:SetPoint("RIGHT", bound and r.bind or r.buttons.need, "LEFT", -GAP, 0)
-
-    local counts = d.counts
-    for _, info in ipairs(BUTTONS) do
-        local b = r.buttons[info.key]
-        if d.closed then
-            SetButton(b, false, nil, d.choice == info.key)
-        else
-            SetButton(b, not info.can or d[info.can], info.reason and d[info.reason])
-        end
-        local n = counts and counts[info.key] or 0
-        b.count:SetText(n > 0 and tostring(n) or "")
-    end
-    r.result:SetText((d.done and Get("showWinner")) and ResultText(d, Get("winnerSize")) or "")
+    r.result:SetText((d.done and Lingers() and Get("showWinner")) and ResultText(d, Get("winnerSize")) or "")
 end
 
 local function FormatTime(sec)
@@ -977,17 +1001,20 @@ local function ItemID(link)
     return link and link:match("item:(%d+)")
 end
 
--- One sample per quality, Artifact down to Uncommon, with a mix of button
--- states and bind labels. The quality is fixed here: Martin Fury (17) is grey
--- in today's client. The client never sends some names (Martin Fury on both
--- clients, Corrupted Ashbringer on Forever), so those are given, with an
+-- One sample per quality, Artifact down to Uncommon, with a mix of bind
+-- labels. Every roll is allowed but Greed on Corrupted Ashbringer, a slot
+-- between two buttons on both clients, so Hide Unavailable Roll Options
+-- shows the columns staying aligned, and Need on Thrash Blade. The quality
+-- is fixed here: Martin Fury (17) is gray in today's client. The client
+-- never sends some names (Martin Fury on both clients, Corrupted Ashbringer
+-- on Forever), so those are given, with an
 -- icon for when the client lacks the item and a tooltip built by hand
 -- (FakeTooltip): Martin Fury as first made, Corrupted Ashbringer from Naxx.
 -- rolls are made-up players' picks ({ name, class, kind, roll }), "waiting"
 -- for one yet to pick; a done sample shows a finished roll, its top pick the
 -- winner.
 local SAMPLES = {
-    { id = 17,    quality = 6, bop = true, canNeed = true, canGreed = true, name = "Martin Fury",
+    { id = 17,    quality = 6, bop = true, canNeed = true, canGreed = true, canTransmog = true, name = "Martin Fury",
       rolls = { { "Aelric", "WARRIOR", "need" }, { "Brenna", "PRIEST", "greed" },
                 { "Corvin", "MAGE", "pass" }, { "Dagny", "ROGUE", "need" },
                 { "Fenrick", "PALADIN", "waiting" } },
@@ -999,7 +1026,7 @@ local SAMPLES = {
           },
           charges = 100,
       } },
-    { id = 21176, quality = 5, bop = true, canNeed = true, canGreed = true,  -- Black Qiraji Resonating Crystal
+    { id = 21176, quality = 5, bop = true, canNeed = true, canGreed = true, canTransmog = true,  -- Black Qiraji Resonating Crystal
       rolls = { { "Fenrick", "PALADIN", "need" }, { "Aelric", "WARRIOR", "need" }, { "Brenna", "PRIEST", "need" },
                 { "Corvin", "MAGE", "waiting" }, { "Dagny", "ROGUE", "waiting" } } },
     { id = 22691, quality = 4, bop = true, canNeed = true, canTransmog = true,
@@ -1021,7 +1048,7 @@ local SAMPLES = {
               { "ITEM_SPELL_TRIGGER_ONPROC", "Chance on hit:", "Steals 185 to 215 life from target enemy." },
           },
       } },
-    { id = 17705, quality = 3, boe = true, canGreed = true, reasonNeed = 1,  -- Thrash Blade
+    { id = 17705, quality = 3, boe = true, canGreed = true, canTransmog = true, reasonNeed = 1,  -- Thrash Blade
       rolls = { { "Aelric", "WARRIOR", "waiting" }, { "Brenna", "PRIEST", "waiting" },
                 { "Corvin", "MAGE", "waiting" }, { "Dagny", "ROGUE", "waiting" } } },
     { id = 15211, quality = 2, boe = true, canNeed = true, canGreed = true, canTransmog = true,  -- Militant Shortsword
@@ -1215,7 +1242,7 @@ end
 local function Close(r, kind)
     local d = r.data
     if kind then d.choice = kind end
-    if not Lingers() then return RemoveRow(r) end
+    if not Lingers() or LeavesOnPick(d.choice) then return RemoveRow(r) end
     if d.done then return Finish(r) end
     d.closed = true
     Fill(r)
@@ -1561,6 +1588,12 @@ local function Apply()
                     if Active() then Rolled(rollID, KIND_OF_ROLLTYPE[rollType]) end
                 end)
             end
+        end
+        -- Hide Row or the results just changed: rolled rows that should no
+        -- longer wait leave now.
+        for i = #rows, 1, -1 do
+            local d = rows[i].data
+            if d and d.closed and (not Lingers() or LeavesOnPick(d.choice)) then RemoveRow(rows[i]) end
         end
     else
         if events then events:UnregisterAllEvents() end
