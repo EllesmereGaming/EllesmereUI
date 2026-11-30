@@ -3107,7 +3107,27 @@ function ns.RefreshFriendlyTagWatch()
     end
 end
 
+-- What the friendly system's mode and CVars are derived from.
+local function FriendlySystemKey()
+    local fp = FP()
+    if not fp then return "" end
+    return (IsFriendlyEnabled() and "b" or "-") .. (IsNameOnlyMode() and "n" or "-")
+        .. (fp.friendlyNameOnly ~= false and "1" or "0")
+        .. (fp.showFriendlyNPCs == true and "1" or "0")
+        .. tostring(ns.FriendlyNameClassCVar(fp))
+end
+local appliedSystemKey -- nil until the login pass
+
+-- A profile or override flip of the Friendly Nameplate Style (or the values
+-- beside it) reaches the CVars and the plates, which only
+-- UpdateFriendlyNameplateSystem writes. One compare while unchanged.
+function ns.NP_SyncFriendlySystem()
+    if appliedSystemKey == nil then return end
+    if FriendlySystemKey() ~= appliedSystemKey then ns.UpdateFriendlyNameplateSystem() end
+end
+
 function ns.UpdateFriendlyNameplateSystem()
+    appliedSystemKey = FriendlySystemKey()
     local shouldEnable = IsFriendlyEnabled()       -- health-bar mode
     local nameOnly     = IsNameOnlyMode()           -- name-only mode
 
