@@ -543,6 +543,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
             powerReverseFill = false,
         },
         target = {
@@ -796,6 +797,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
             powerReverseFill = false,
         },
         playerTarget = {
@@ -852,6 +854,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
             powerReverseFill = false,
         },
         targettarget = {
@@ -901,6 +904,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
         },
         -- Focus Target: independent clone of Target of Target defaults. MUST stay
         -- byte-identical to the targettarget block above (old shared totPet migrates
@@ -952,6 +956,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
         },
         pet = {
             frameWidth = 101,
@@ -1033,6 +1038,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
         },
         focus = {
             frameWidth = 160,
@@ -1253,6 +1259,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
             powerReverseFill = false,
         },
         boss = {
@@ -1406,6 +1413,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
         },
         enabledFrames = {
             player = true,

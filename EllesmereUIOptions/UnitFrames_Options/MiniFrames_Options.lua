@@ -1287,6 +1287,9 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                     { type="toggle", label="Reverse Fill",
                       get=function() return MVal("powerReverseFill", false) end,
                       set=function(v) MSet("powerReverseFill", v) end },
+                    { type="toggle", label="Smooth Power Bars",
+                      get=function() return MVal("smoothPowerBars", false) end,
+                      set=function(v) MSet("smoothPowerBars", v) end },
                 },
             })
         end
