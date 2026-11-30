@@ -765,16 +765,16 @@ function ns.RefreshStackingBounds()
     end
 end
 
--- What the stacking CVar bits are derived from. nil until the first pass (login).
+-- What the stacking CVar bits are derived from.
 local function StackingKey(db)
     return (db.stackingEnabled ~= false and "1" or "0")
         .. (db.showFriendlyPlayers ~= false and (db.stackingFriendly == true and "1" or "0") or "-")
 end
-local appliedStackingKey
+local appliedStackingKey -- nil until the login pass
 
 -- A profile or override flip of Nameplate Stacking (or of the Blizzard Default
--- friendly style, which hands the friendly bit back) reaches the CVar: only the
--- login pass and the options controls wrote it. One compare while unchanged.
+-- friendly style, which hands the friendly bit back) reaches the CVar. One
+-- compare while unchanged.
 function ns.NP_SyncStackingMotion()
     if appliedStackingKey == nil or StackingKey(p or defaults) == appliedStackingKey then return end
     if InCombatLockdown() then
