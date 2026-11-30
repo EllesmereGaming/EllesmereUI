@@ -2242,7 +2242,7 @@ do
         "accentReskinElements",
     })
     -- Shared border-editor key sets (tooltip / popup menu / popup menu button)
-    for _, prefix in ipairs({ "tooltip", "popupMenu", "popupMenuButton", "lootWindow", "lootIcon", "timerBars" }) do
+    for _, prefix in ipairs({ "tooltip", "popupMenu", "popupMenuButton", "lootWindow", "lootIcon", "timerBars", "blizzWin" }) do
         for _, suffix in ipairs({
             "BorderTexture", "BorderThickness", "BorderThicknessPx", "BorderColor",
             "BorderColorMode", "BorderOpacity", "BorderOffsetX",
@@ -2259,6 +2259,7 @@ do
         "reskinProfessions", "reskinWorldMap", "reskinGuild", "reskinCalendar",
         "reskinAchievements", "reskinMail", "reskinCatalyst", "reskinSocket",
         "reskinItemUpgrade", "reskinLoot", "lootIconBorder", "lootWindowBorderQualityColor", "reskinLootToast", "lootToastQualityStrip",
+        "foreverLootGlobalBorder", "foreverLootQualityBorder", "foreverLootQualityLabel",
         "lootToastQualityStripMoney", "lootToastScale",
         "reskinBNetToast",
         "reskinLootRoll", "reskinLootHistory", "reskinGroupInvite",
@@ -2269,10 +2270,11 @@ do
         "reskinTrainer", "reskinStable", "reskinKeyring", "reskinGossip", "reskinQuest", "reskinInspectRecipe",
         "reskinDelves", "reskinSocialUI",
         "reskinQueueStatus", "reskinDelvePicker", "reskinPlayerChoice",
-        "reskinTrade", "reskinFlagCarriers",
+        "reskinTrade", "reskinFlagCarriers", "reskinItemText",
         -- The per-look window slots ride with the enables they describe.
         "windowSkinStyleSlots",
-        "blizzWindowSkinStyles", "blizzWindowModernDefault",
+        "blizzWindowSkinStyles", "blizzWindowModernDefault", "blizzWindowBackground",
+        "blizzWindowLegacyBackgrounds", "blizzWinBorderSizes",
         "blizzWinAccentBar", "blizzWinBarFill", "blizzWinLinks",
         "thirdPartySkinsOff", "thirdPartySkinAddons",
     })
@@ -2282,7 +2284,7 @@ do
         "statCategoryColors", "statCategoryUseColor", "statSectionsOrder",
         "showMythicRating", "showItemLevel", "showUpgradeTrack", "showGems",
         "showEnchants", "showPvpItemLevel", "charSheetSocketPanel", "charSheetSeasonPanel", "charSheetSeasonVault",
-        "charSheetHideSlotFlyoutArrows",
+        "charSheetHideSlotFlyoutArrows", "charSheetForeverTabs",
         "charSheetIconZoom", "charSheetEnchantNames", "charSheetEnchantSize",
         "flyoutItemLevels", "flyoutItemStats", "charSheetItemStats",
         "flyoutItemStatsTertiary", "charSheetItemStatsTertiary", "charSheetSocketPanelStats",
@@ -2301,7 +2303,7 @@ do
         "inspectShowAvgIlvl",
         -- LFG / Merchant / Mail cards
         "lfgRememberRoles",
-        "merchantShowAsList", "merchantListRowHeight", "merchantShowItemLevel", "merchantBulkBuy",
+        "merchantShowAsList", "merchantListRowHeight", "merchantListSort", "merchantShowItemLevel", "merchantBulkBuy",
         "merchantExpand", "merchantCols", "merchantRows",
         "merchantMarkOwned", "merchantHideKnown",
         "mailAltList", "mailAltListMax", "mailAltListMinLevel", "mailAltListSort",

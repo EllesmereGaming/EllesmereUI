@@ -250,11 +250,13 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
 
     local rewardRow
     rewardRow, h = W:DualRow(parent, y,
-        { type = "toggle", text = "Most Valuable Quest Reward",
-          tooltip = "Among a quest's reward choices, a money bag marks the one that sells for most, its count included.",
-          getValue = function() return QR.Get("enabled") end,
+        { type = "dropdown", text = "Most Valuable Quest Reward",
+          tooltip = "Marks the quest reward choice with the highest total vendor price.",
+          values = { none = "None", text = "Text", icon = "Icon" },
+          order = { "none", "text", "icon" },
+          getValue = QR.GetMode,
           setValue = function(v)
-              QR.Cfg().enabled = v
+              QR.Cfg().mode = v
               QR.Apply()
           end },
         { type = "toggle", text = "Gathering Skill in Tooltips",

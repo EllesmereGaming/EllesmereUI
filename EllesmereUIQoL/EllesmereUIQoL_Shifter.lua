@@ -42,6 +42,8 @@ local PRELOADED = {
     "TabardFrame",
     "GuildRegistrarFrame",
     "SettingsPanel",          -- the game options (Blizzard_Settings_Shared, loaded at startup)
+    "PVPMatchScoreboard",     -- the battleground scoreboard (Blizzard_PVPMatch, loaded at startup)
+    "PVPMatchResults",        -- the scoreboard's end-of-match window
 }
 
 local ADDON_FRAMES = {
@@ -174,8 +176,10 @@ local DOCKING_COMPANIONS = {
 -- an insecure SetMovable, SetClampedToScreen, StartMoving, SetPoint, SetScale,
 -- strata or Raise write of ours taints the window's tree, as it did PVEFrame's,
 -- and the Guild & Communities list hands secret club data to a call allowed
--- only untainted (C_Club.SetAvatarTexture, in Mythic+ and raids).
-local SECURE_PATH = { CommunitiesFrame = true }
+-- only untainted (C_Club.SetAvatarTexture, in Mythic+ and raids). The
+-- battleground scoreboard and its end-of-match window compare scores that are
+-- secret during a match, and retail's end-of-match window lays out a widget set.
+local SECURE_PATH = { CommunitiesFrame = true, PVPMatchScoreboard = true, PVPMatchResults = true }
 
 -- Windows whose strata is never changed when lifted over a moved CharacterFrame
 -- (Raise only): a strata change leaves the Adventure Guide's boss loot list blank.

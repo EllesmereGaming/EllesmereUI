@@ -2585,6 +2585,8 @@ local function CollectAndReanchor()
     end
     -- WoW Forever: the Swing Timer swipe follows the icons this pass placed.
     if ns.CDM_SwingSweepSync then ns.CDM_SwingSweepSync() end
+    -- Tracking Bars: a spell change's owed re-sync, once Blizzard's viewers settled.
+    if ns.TBBDecimals_PayOwed then ns.TBBDecimals_PayOwed() end
 end
 
 -- Also Show Below (EllesmereUICdmHooks.lua): a deadline or the buff ticker

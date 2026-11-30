@@ -6,6 +6,7 @@ if EUI_CLIENT_BLOCKED then return end if ... == "SimpleLootCouncil" and SimpleLo
 SimpleLootCouncil = SimpleLootCouncil or {}
 local addon = SimpleLootCouncil
 local T = addon.Locale.Text
+local Ambiguate = addon.Ambiguate
 
 local Session = {}
 addon.Session = Session
@@ -362,7 +363,10 @@ local HOLD_SECONDS = 90
 local HOLD_MAX = 256
 local held, holdUntil, holdOverflowed = {}, 0, false
 
-local Seat = { WAIT = HOLD_SECONDS }
+
+
+
+local Seat = { WAIT = HOLD_SECONDS, RETRY = 12, TRIES = 3, FRESH = 5, DEFER_MAX = 120 }
 
 
 local function DropHeld(why)
@@ -1001,9 +1005,15 @@ function Seat.Pending()
 end
 
 
+
+local ROW_FRAMES = { response = true, whisper = true, note = true, response_set = true,
+    vote = true, sweep = true, roll = true, roll_own = true, rolls = true,
+    roll_clear = true, roll_one = true }
+
+
 function Seat.Record(command, args, sender, handler)
     local pending = Seat.Pending()
-    if not pending or #pending.record >= HOLD_MAX then return end
+    if not pending or not ROW_FRAMES[command] or #pending.record >= HOLD_MAX then return end
     pending.record[#pending.record + 1] =
         { command = command, args = args, sender = sender, handler = handler }
 end
@@ -1017,20 +1027,53 @@ end
 
 
 
+local function Seated()
+    local me = addon.Player:GetFullName("player")
+    return me ~= nil and addon.Council ~= nil and addon.Council:Contains(me)
+end
+
 function Seat.Check()
     if not run.active or not run.thin or addon.PlayerIsMasterLooter() then return end
-    local me = addon.Player:GetFullName("player")
-    if not me or not (addon.Council and addon.Council:Contains(me)) then
+    if not Seated() then
         if Seat.pending then addon.Log:I("Session", "seat lost before the whole run came") end
         Seat.pending = nil
         return
     end
     if Seat.Pending() or not IsInGroup() or Blocked() then return end
+    if not (addon.GetMasterLooter and addon.GetMasterLooter()) then return end
+    Seat.pending = { runId = run.id, at = GetTime(), record = {}, mine = {}, asks = 0 }
+    Seat.Ask(Seat.pending)
+end
+
+
+
+function Seat.Ask(pending)
+    if Seat.Pending() ~= pending or not run.thin then return end
+    if not Seated() then
+        addon.Log:I("Session", "seat lost before the whole run came")
+        Seat.pending = nil
+        return
+    end
     local master = addon.GetMasterLooter and addon.GetMasterLooter()
-    if not master then return end
-    Seat.pending = { runId = run.id, at = GetTime(), record = {}, mine = {} }
-    addon.Log:I("Session", "seated mid-run - asking", tostring(master), "for the whole run")
-    addon.Comms:Send("run_request", {}, master, true)
+    local deferred = pending.deferred or 0
+    if master and pending.asks > 0 and deferred < Seat.DEFER_MAX
+        and addon.Comms:Receiving(master, Seat.FRESH) then
+
+        pending.deferred, pending.at = deferred + Seat.RETRY, GetTime()
+        addon.Log:I("Session", "a message from", tostring(master), "is still arriving - not asking again yet")
+    elseif master and IsInGroup() and not Blocked() and not addon.PlayerIsMasterLooter() then
+        pending.asks, pending.at = pending.asks + 1, GetTime()
+        if pending.asks == 1 then
+            addon.Log:I("Session", "seated mid-run - asking", tostring(master), "for the whole run")
+        else
+            addon.Log:I("Session", "whole run not here yet - asking", tostring(master),
+                "again,", pending.asks, "of", Seat.TRIES)
+        end
+        addon.Comms:Send("run_request", {}, master, true)
+    end
+    if pending.asks < Seat.TRIES then
+        C_Timer.After(Seat.RETRY, function() Seat.Ask(pending) end)
+    end
 end
 
 
@@ -1046,7 +1089,7 @@ function Seat.Apply(payload, sender)
     local pending = Seat.pending
     Seat.pending = nil
     local me = addon.Player:GetFullName("player")
-    local merged = 0
+    local merged, rolls = 0, {}
     for index, entry in ipairs(payload.items) do
         local item = run.items[index]
         if item and type(entry) == "table" and entry.id == item.id
@@ -1065,6 +1108,10 @@ function Seat.Apply(payload, sender)
             end
             item.candidates = rows
             merged = merged + 1
+
+            rolls[item] = { item.rollRound, item.rollAsk and CopyMap(item.rollAsk),
+                item.rollAskAll, item.rollAskSeq }
+            item.rollRound = Bounded(entry.rollRound, 0, 2 ^ 31)
         end
     end
     for _, entry in ipairs(pending.record) do
@@ -1073,6 +1120,10 @@ function Seat.Apply(payload, sender)
             addon.Log:Bug("Session", ("replayed %s failed: %s"):format(
                 tostring(entry.command), tostring(err)))
         end
+    end
+    for item, kept in pairs(rolls) do
+        item.rollRound, item.rollAsk, item.rollAskAll, item.rollAskSeq =
+            kept[1], kept[2], kept[3], kept[4]
     end
     for _, vote in ipairs(pending.mine) do
         local item = run.items[vote[1]]
@@ -3493,6 +3544,11 @@ function Session:ApplyGone(session, runId, reason, sender, owed)
         return
     end
 
+    if item.awarded then
+        addon.Log:D("Session", "item_gone for an awarded item ignored", session)
+        return
+    end
+
     if reason == "" or reason == false then reason = nil end
     if reason ~= nil and (type(reason) ~= "string" or not GONE_TEXT[reason]) then
         return Refuse("item_gone", "unknown_reason", sender)
@@ -3913,7 +3969,8 @@ function Session:Vote(session, candidateName, voted)
         return false
     end
 
-    if not addon.Config:Vote().selfVote and candidateName == me then
+
+    if voted and not addon.Config:Vote().selfVote and candidateName == me then
         addon.Log:W("Session", "self-voting is disabled")
         return false
     end
@@ -4547,12 +4604,14 @@ function Session:Init()
         if council and addon.PlayerIsMasterLooter() and Rebuilding() then
             return HoldForRebuild(sender, args)
         end
+
         local last = answered[requester]
-        if last and last.runId == run.id and GetTime() - last.at < REANSWER_AFTER then
+        if last and last.runId == run.id and GetTime() - last.at < REANSWER_AFTER
+            and (last.council or not council) then
             addon.Log:D("Session", "run state already sent to", sender)
             return
         end
-        answered[requester] = { runId = run.id, at = GetTime() }
+        answered[requester] = { runId = run.id, at = GetTime(), council = council and true or false }
         addon.Log:D("Session", "run state requested by", sender)
 
 

@@ -78,6 +78,81 @@ local function SetWay(key, value)
     EllesmereUIDB.waypointCmd[key] = value
 end
 
+-- Waypoint Arrow: its runtime (EllesmereUIQoL_WaypointArrow.lua) reads and
+-- writes its own settings, and lists the arrow styles.
+local function ArrowGet(key)
+    local arrow = EllesmereUI._ModuleNS["EllesmereUIQoL"].WaypointArrow
+    return arrow and arrow.Get(key)
+end
+local function ArrowSet(key, value)
+    local arrow = EllesmereUI._ModuleNS["EllesmereUIQoL"].WaypointArrow
+    if arrow then arrow.Set(key, value) end
+end
+-- The dropdown's choices: None (off), then each style with its art as the
+-- row's preview.
+local function ArrowChoices()
+    local values, order = { none = "None" }, { "none" }
+    local arrow = EllesmereUI._ModuleNS["EllesmereUIQoL"].WaypointArrow
+    if not arrow then return values, order end
+    local styles = arrow.Styles
+    for _, key in ipairs(arrow.StyleOrder) do
+        values[key] = styles[key].label
+        order[#order + 1] = key
+    end
+    values._menuOpts = {
+        itemHeight = 26,
+        icon = function(key)
+            local st = styles[key]
+            return st and st.file and (arrow.StyleDir .. st.file) or nil
+        end,
+        iconAtlas = function(key)
+            local st = styles[key]
+            return st and st.atlas
+        end,
+        -- The game's art is not square: as wide as its shape asks at the icon's
+        -- height (the row's 26 less 8).
+        iconWidth = function(key)
+            local st = styles[key]
+            local info = st and st.atlas and C_Texture.GetAtlasInfo(st.atlas)
+            if info and info.height > 0 then return math.floor(18 * info.width / info.height + 0.5) end
+        end,
+    }
+    return values, order
+end
+-- The Custom | Accent swatches: what colors the arrow (your accent color by
+-- default). A click picks one; a click on the Custom swatch once it is the
+-- one picked opens its color picker.
+local function ArrowSwatches()
+    local function Bright(mode)
+        return function() return ArrowGet("colorMode") == mode and 1 or 0.3 end
+    end
+    local function SetMode(mode)
+        ArrowSet("colorMode", mode)
+        EllesmereUI:RefreshPage()
+    end
+    return {
+        { tooltip = "Custom Color", hasAlpha = false,
+          getValue = function()
+              local c = ArrowGet("color")
+              return c and c.r or 1, c and c.g or 1, c and c.b or 1, 1
+          end,
+          setValue = function(r, g, b)
+              ArrowSet("color", { r = r, g = g, b = b })
+              ArrowSet("colorMode", "custom")
+          end,
+          onClick = function(self)
+              if ArrowGet("colorMode") ~= "custom" then SetMode("custom"); return end
+              if self._eabOrigClick then self._eabOrigClick(self) end
+          end,
+          refreshAlpha = Bright("custom") },
+        { tooltip = "Accent Color", hasAlpha = false,
+          getValue = function() return EllesmereUI.GetAccentColor() end,
+          setValue = function() end,
+          onClick = function() SetMode("accent") end,
+          refreshAlpha = Bright("accent") },
+    }
+end
+
 -- Built as the tail of the Quality of Life page (chained from BuildQoLPage),
 -- not as its own tab. Lays out from yOffset and returns the height used,
 -- like every other section builder.
@@ -244,7 +319,9 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
           end }
     ); y = y - h
 
-    _, h = W:DualRow(parent, y,
+    local arrowValues, arrowOrder = ArrowChoices()
+    local macroRow
+    macroRow, h = W:DualRow(parent, y,
         { type    = "labeledButton",
           text    = "Action Bar Macro",
           buttonText = "Create Macro",
@@ -256,8 +333,46 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
           onClick = function()
               if EllesmereUI._createPasteMacro then EllesmereUI._createPasteMacro() end
           end },
-        EllesmereUI.BlankRowCfg()
+        -- Runtime in EllesmereUIQoL_WaypointArrow.lua; takes effect at once.
+        -- One control turns the arrow on and picks its style. None: off, the
+        -- default; the style last picked is kept for the next time.
+        { type    = "dropdown",
+          text    = "Waypoint Arrow",
+          tooltip = "Shows a movable arrow that points to your tracked quest or map pin, with the distance to it. Pick its style here and its color with the swatches.",
+          values  = arrowValues, order = arrowOrder,
+          getValue = function()
+              if ArrowGet("enabled") ~= true then return "none" end
+              local arrow = EllesmereUI._ModuleNS["EllesmereUIQoL"].WaypointArrow
+              return arrow and arrow.Style() or "none"
+          end,
+          setValue = function(v)
+              if v == "none" then
+                  ArrowSet("enabled", false)
+              else
+                  ArrowSet("style", v)
+                  if ArrowGet("enabled") ~= true then ArrowSet("enabled", true) end
+              end
+              EllesmereUI:RefreshPage()  -- the cog's disabled state
+          end }
     ); y = y - h
+
+    local function arrowOff() return ArrowGet("enabled") ~= true end
+    EllesmereUI.BuildInlineCog(macroRow._rightRegion, {
+        title = "Waypoint Arrow Settings",
+        rows = {
+            { type = "slider", label = "Size", min = 24, max = 96, step = 2,
+              get = function() return ArrowGet("size") or 40 end,
+              set = function(v) ArrowSet("size", v) end },
+            { type = "toggle", label = "Highlight When On Course",
+              tooltip = "The arrow is white until you face the destination, then takes its color.",
+              get = function() return ArrowGet("onCourse") == true end,
+              set = function(v) ArrowSet("onCourse", v) end },
+        },
+        gap = 9, disabled = arrowOff, disabledTooltip = "Waypoint Arrow",
+    })
+    -- Built after the three dots, so the swatches land left of them.
+    EllesmereUI.BuildInlineSwatches(macroRow._rightRegion, ArrowSwatches(),
+        { disabled = arrowOff, disabledTooltip = "Waypoint Arrow" })
 
     -- The arrival message for hand-placed pins (off by default). The runtime
     -- reads it live and listens for arrivals only while it or a /way list

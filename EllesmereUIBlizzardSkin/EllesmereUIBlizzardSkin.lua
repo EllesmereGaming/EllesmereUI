@@ -6,7 +6,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  context menu and static popup reskinning (EUI_BlizzardSkin_*.lua).
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.FriendsKit and EllesmereUI.FriendsList and EllesmereUI.CreateQuantityDialog and EllesmereUI.NewFrameData and EllesmereUI.GetFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.SetFontObjectFace and EllesmereUI.RealmRulesetSuffix and EllesmereUI.BorderPlacement and EllesmereUI.RoundCorners and EllesmereUI.MakeRoundedBorder and EllesmereUI.Chars and EllesmereUI.CharEntry and EllesmereUI.CharGUID and EllesmereUI.ForgetCharField) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (FriendsForever reads the parent's friends kit and starts its custom friends list, Merchant Bulk Buy its quantity window; the tooltip lines, chat bubbles, mail alt list, the window packs' names and mail lines and the WoW Forever friends and Looking For Group texts that show other players' writing take the parent's font families, the tooltip skin sizes Blizzard's shared tooltip font objects through its SetFontObjectFace, the mail alt list reads a WoW Forever friend's ruleset through its RealmRulesetSuffix, the engine aura tooltip's border takes the parent's border placement, and the Timer Bars reskin rounds its bars with the parent's rounded corners, the tooltip skin's Rounded Corners its outline through MakeRoundedBorder; its per-character data is in the parent's roster: Chars, CharEntry, CharGUID, ForgetCharField)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.FriendsKit and EllesmereUI.FriendsList and EllesmereUI.CreateQuantityDialog and EllesmereUI.QuantityDialogHasLayoutControls
+    and EllesmereUI.CreateFlatCheckboxArt and EllesmereUI.NewFrameData and EllesmereUI.GetFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.SetFontObjectFace and EllesmereUI.RealmRulesetSuffix and EllesmereUI.SetBorderPixelSampling and EllesmereUI.BorderPlacement and EllesmereUI.RoundCorners and EllesmereUI.MakeRoundedBorder and EllesmereUI.Chars and EllesmereUI.CharEntry and EllesmereUI.CharGUID and EllesmereUI.ForgetCharField) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (FriendsForever reads the parent's friends kit and starts its custom friends list, Merchant Bulk Buy its quantity window; the tooltip lines, chat bubbles, mail alt list, the window packs' names and mail lines and the WoW Forever friends and Looking For Group texts that show other players' writing take the parent's font families, the tooltip skin sizes Blizzard's shared tooltip font objects through its SetFontObjectFace, the mail alt list reads a WoW Forever friend's ruleset through its RealmRulesetSuffix, the engine aura tooltip's border takes the parent's border placement, and the Timer Bars reskin rounds its bars with the parent's rounded corners, the tooltip skin's Rounded Corners its outline through MakeRoundedBorder; its per-character data is in the parent's roster: Chars, CharEntry, CharGUID, ForgetCharField)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 
@@ -14,7 +15,7 @@ ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 local FFD, GetFFD = EllesmereUI.NewFrameData()
 
 -------------------------------------------------------------------------------
---  Per-window skin style ("eui"|"modern"|"blizzard"|"off"). Enable keys are
+--  Per-window skin style ("eui"|"blizzard"|"off"). Enable keys are
 --  the on/off source of truth (key false = "off"; a STOCK_WINDOWS key is "off"
 --  until it is true); blizzWindowSkinStyles only
 --  records WHICH style an enabled window uses (nil = "eui"). "blizzard" is the
@@ -58,6 +59,7 @@ local WINDOW_ENABLE_KEYS = {
     craftorders     = "reskinCraftOrders",
     trainer         = "reskinTrainer",
     gossip          = "reskinGossip",
+    itemtext        = "reskinItemText",
     quest           = "reskinQuest",
     inspectrecipe   = "reskinInspectRecipe",
     delves          = "reskinDelves",
@@ -123,6 +125,7 @@ do
         { marker = "queueChoiceTradeStyleSeeded",
           keys = { "queuestatus", "delvepicker", "playerchoice", "trade" } },
         { marker = "bnetToastStyleSeeded", keys = { "bnettoast" } },
+        { marker = "itemTextStyleSeeded", keys = { "itemtext" } },
     }
     -- Retail only: this shipment is when the Friends List card started
     -- skinning retail's friends window. WoW Forever's card has driven its own
@@ -268,8 +271,7 @@ do
 end
 
 function EllesmereUI.GetBlizzWindowStyle(winKey)
-    -- Third-party virtual keys ("tp:<AddonName>", RegisterSkin API) resolve by majority
-    -- vote and bypass the kill switch: third-party skinning is its own opt-in, so window-skin settings only pick WHICH theme, never whether it runs.
+    -- Third-party skins have their own enable switches and share the window background.
     if type(winKey) == "string" and winKey:sub(1, 3) == "tp:" then
         return EllesmereUI.GetThirdPartySkinStyle()
     end
@@ -278,18 +280,31 @@ function EllesmereUI.GetBlizzWindowStyle(winKey)
     if ek and not EnabledValue(winKey, EllesmereUIDB and EllesmereUIDB[ek]) then return "off" end
     local styles = EllesmereUIDB and EllesmereUIDB.blizzWindowSkinStyles
     local s = styles and styles[winKey]
-    if s == "modern" or s == "blizzard" then return s end
+    if s == "blizzard" then return s end
     return "eui"
 end
 
---- Style for third-party addon skins: majority vote across the user's own window
---- styles. Modern majority -> "modern"; else (EUI majority, tie, or nothing skinned,
---- incl. under the kill switch where every window reports "off") -> "eui". Never
---- returns "off": whether third-party skinning runs is decided by its own toggles in
---- the SkinAPI dispatcher (reload-bound there), so live refreshes only ever swap between the two themes.
+function EllesmereUI.BlizzWindowCustomBackground(winKey)
+    local db = EllesmereUIDB
+    if not db then return false end
+    if winKey == "inspect" then winKey = "charsheet" end
+    if db.blizzWindowBackground == nil then
+        local styles = db.blizzWindowSkinStyles
+        return styles ~= nil and styles[winKey] == "modern"
+    end
+    if db.blizzWindowBackground ~= "custom" then return false end
+    local legacy = db.blizzWindowLegacyBackgrounds
+    return not legacy or legacy[winKey] ~= false
+end
+
+-- Third-party skins follow Background. Migrated mixes keep the old majority vote.
 function EllesmereUI.GetThirdPartySkinStyle()
+    if not EllesmereUIDB then return "eui" end
+    if not EllesmereUIDB.blizzWindowLegacyBackgrounds and
+        (EllesmereUIDB.blizzWindowBackground or not EllesmereUIDB.blizzWindowSkinStyles) then
+        return EllesmereUI.BlizzWindowCustomBackground() and "modern" or "eui"
+    end
     local eui, modern = 0, 0
-    local styles = EllesmereUIDB and EllesmereUIDB.blizzWindowSkinStyles
     -- Under a stock look (windowSkinStyleSlots.active) a window still votes
     -- as it stands in the EllesmereUI look's slot, so switching the whole UI
     -- leaves the vote where it was.
@@ -305,10 +320,12 @@ function EllesmereUI.GetThirdPartySkinStyle()
             -- a window that is off.
             if s == "blizzard" then s = "off" end
             if s == "off" and not killed and euiSlot and EnabledValue(winKey, euiSlot[ek]) then
-                s = (styles and styles[winKey] == "modern") and "modern" or "eui"
+                s = "eui"
             end
-            if s == "modern" then modern = modern + 1
-            elseif s == "eui" then eui = eui + 1 end
+            if s == "eui" then
+                if EllesmereUI.BlizzWindowCustomBackground(winKey) then modern = modern + 1
+                else eui = eui + 1 end
+            end
         end
     end
     return (modern > eui) and "modern" or "eui"
@@ -407,6 +424,16 @@ function EllesmereUI.SwapWindowSkinStyle(to, dryRun, legacyStock)
     -- Classic WoW UI; on the EllesmereUI look and WoW Forever a Blizz Default
     -- goes back to the EllesmereUI skin and any other pick stays.
     local cs = saved and saved.charsheetStyle
+    local legacy = EllesmereUIDB.blizzWindowLegacyBackgrounds
+    if legacy then
+        legacy.sheetLooks = legacy.sheetLooks or {}
+        legacy.sheetLooks[from] = legacy.charsheet
+        if cs then
+            legacy.charsheet = legacy.sheetLooks[to] == true
+        elseif not LookSkinsWindows(to) or (styles and styles.charsheet == "blizzard") then
+            legacy.charsheet = false
+        end
+    end
     if cs == nil then
         if not LookSkinsWindows(to) then
             cs = "blizzard"

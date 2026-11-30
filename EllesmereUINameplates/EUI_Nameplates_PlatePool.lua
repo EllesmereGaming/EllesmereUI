@@ -1004,6 +1004,7 @@ function ns.RefreshAllSettings()
     -- The away/busy tag and the target/hover events follow the profile's own
     -- switches (a no-op while they are unchanged).
     if ns.RefreshFriendlyTagWatch then ns.RefreshFriendlyTagWatch() end
+    ns.NP_RefreshFriendlyMarkersInFront()
 end
 
 I.frameCache, I.GetActiveKickSpell = frameCache, GetActiveKickSpell

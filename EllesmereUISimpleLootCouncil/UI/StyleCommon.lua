@@ -601,6 +601,7 @@ local function DragTo(frame)
 end
 
 
+
 local function EndStuckDrag(frame)
     if addon.Log then
         addon.Log:W("UI", "drag ended without OnDragStop", tostring(frame.slcPlacementKey))
@@ -608,14 +609,57 @@ local function EndStuckDrag(frame)
     S.StopWindowDrag(frame)
 end
 
+
+
+function S.DragProbe(key)
+    local down = type(IsMouseButtonDown) == "function" and IsMouseButtonDown("LeftButton") or false
+    local pad = "n/a"
+    if type(IsGamePadCursorControlEnabled) == "function" then
+        local ok, on = pcall(IsGamePadCursorControlEnabled)
+        pad = ok and tostring(on) or "error"
+    end
+    if not addon.Log then return end
+    addon.Log:D("UI", "drag start", tostring(key), "leftDown=" .. tostring(down), "gamepadCursor=" .. pad,
+        addon.IsForever and "forever" or "retail")
+    if not down then
+        addon.Log:W("UI", "drag started with the left button reading up", tostring(key), "gamepadCursor=" .. pad)
+    end
+end
+
+local function SleepDriver()
+    drag.released = nil
+    dragFrame:UnregisterEvent("GLOBAL_MOUSE_UP")
+    dragFrame:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+    dragFrame:Hide()
+end
+
+local function WakeDriver()
+    drag.released = nil
+    dragFrame:RegisterEvent("GLOBAL_MOUSE_UP")
+    dragFrame:RegisterEvent("GLOBAL_MOUSE_DOWN")
+    dragFrame:Show()
+end
+
+dragFrame:SetScript("OnEvent", function(_, event, button)
+    if button ~= "LeftButton" then return end
+    local frame = drag.native or drag.frame
+    if not frame then return end
+
+    if event == "GLOBAL_MOUSE_DOWN" then
+        EndStuckDrag(frame)
+    else
+        drag.released = true
+    end
+end)
+
 dragFrame:SetScript("OnUpdate", function()
     local frame = drag.native or drag.frame
     if not frame or not frame:IsShown() then
         drag.native, drag.frame = nil, nil
-        dragFrame:Hide()
+        SleepDriver()
         return
     end
-    if not IsMouseButtonDown("LeftButton") then
+    if drag.released then
         EndStuckDrag(frame)
         return
     end
@@ -639,12 +683,14 @@ function P.StartDrag(frame)
 
         drag.native = frame
         frame:StartMoving()
-        dragFrame:Show()
+        S.DragProbe(frame.slcPlacementKey)
+        WakeDriver()
         return
     end
     drag.frame, drag.left, drag.bottom, drag.cx, drag.cy = frame, left, bottom, cx, cy
     drag.x, drag.y = nil, nil
-    dragFrame:Show()
+    S.DragProbe(frame.slcPlacementKey)
+    WakeDriver()
 end
 
 function P.StopDrag(frame)
@@ -655,7 +701,7 @@ function P.StopDrag(frame)
         DragTo(frame)
         drag.frame = nil
     end
-    if not drag.native and not drag.frame then dragFrame:Hide() end
+    if not drag.native and not drag.frame then SleepDriver() end
     P.AlignFrame(frame)
 end
 

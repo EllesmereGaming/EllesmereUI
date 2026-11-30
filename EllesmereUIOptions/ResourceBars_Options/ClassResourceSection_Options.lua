@@ -1153,7 +1153,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
             parentRgn = settingsRgn,
             getBarData = cfg,
             -- The page appends an "Anchor to Cursor" row after this section, so the editor covers one row more
-            pageParent = parent, pageTopY = _advTop, pageBotY = function() return y end, pageBotExtra = 50,
+            pageParent = parent, pageHdr = hdr, pageTopY = _advTop, pageBotY = function() return y end, pageBotExtra = 50,
             refreshFn = RefreshClass,
             rebuildFn = RebuildClass,
             swatchRefreshFn = SmoothRefresh,

@@ -186,6 +186,8 @@ function ns.UpdateTrackedBuffBarTimers()
     -- Resolved once per tick, not per bar: the bind-miss fallback below asks the target
     -- for a debuff the player applied, and there is no point asking with nothing targeted.
     local hasTarget = UnitExists and UnitExists("target") and true or false
+    -- Aura restriction, asked once per pass and only when a custom-ID bar needs it.
+    local auraClear
 
     -- Profile-wide smooth-fill switches, resolved once per tick for every fill site (absent buffs key = enabled; absent cooldowns key = OFF).
     local sm
@@ -296,9 +298,13 @@ function ns.UpdateTrackedBuffBarTimers()
             -- draws this aura, so the bar's game-drawn twin does, in and out of
             -- restriction. A Blizzard frame that now pairs takes the bar back.
             local engine = bar._tbbEngineMode and not blzChild
+            -- A spell Blizzard's catalogue says is unlearned: no twin, no aura read,
+            -- the inactive look below (hidden, or the empty bar with Hide When Inactive off).
+            local unlearned = bar._tbbUnlearned and not blzChild
             -- No Blizzard frame and no twin yet: have the engine file look again
             -- (once per rebuild; Blizzard's frames can come after the last one).
-            if not blzChild and not bar._tbbEngineMode and ns.TBBDecimals_RequestSync then
+            if not blzChild and not bar._tbbEngineMode and not unlearned
+               and ns.TBBDecimals_RequestSync then
                 ns.TBBDecimals_RequestSync(bar)
             end
             if bar._tbbEngineMode and not engine then
@@ -322,6 +328,21 @@ function ns.UpdateTrackedBuffBarTimers()
                 end
             end
 
+            -- Custom-ID engine bar: its twin's ids decide its group slot, read only in a
+            -- pass where auras are not restricted. Restricted or unknown keeps the slot.
+            if engine and bar._tbbCustom then
+                if auraClear == nil then
+                    local akr = EllesmereUI.AuraKit and EllesmereUI.AuraKit.AurasRestricted
+                    auraClear = not (akr and akr())
+                end
+                if not auraClear then
+                    bar._tbbSlotUp, bar._tbbSlotGen = nil, nil
+                elseif bar._tbbSlotGen ~= _tbbWake._fbPGen then
+                    bar._tbbSlotGen = _tbbWake._fbPGen
+                    bar._tbbSlotUp = ns.TBBTwin_AuraUp(bar)
+                end
+            end
+
             -- Blizzard viewer bind-miss / not-tracked-at-all fallback: covers (1) the
             -- buff-bar viewer failing to bind a freshly applied aura (auraInstanceID
             -- never set, IsActive stuck false until another bar's activation forces a
@@ -331,7 +352,7 @@ function ns.UpdateTrackedBuffBarTimers()
             -- player-aura query, no scanning), drive the bar from the aura data --
             -- reads only, our own frames only, NEVER pokes the Blizzard frame.
             local fbAura
-            if not isActive and not cfg.spellIDs
+            if not isActive and not unlearned and not cfg.spellIDs
                and cfg.spellID and cfg.spellID > 0
                and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
                 -- Each half re-queries only after its own aura edge (the wake frame
@@ -797,10 +818,15 @@ function ns.UpdateTrackedBuffBarTimers()
                 -- the aura is up, so the bar stays shown in its IDLE look (an empty
                 -- bar, or nothing at all under Hide When Inactive: the opacity pass
                 -- below) and its game-drawn twin shows the active look over it while
-                -- the aura is up. The bar keeps its group slot either way.
+                -- the aura is up. It keeps its group slot, unless it is a custom-ID bar below.
                 bar._cChild = nil
                 if _anyPandemic and bar._pandemicGlowActive then ClearPandemic(bar) end
-                if not bar:IsShown() then bar:Show() end
+                -- A custom-ID bar whose aura is known to be down gives up its slot.
+                if bar._tbbCustom and bar._tbbSlotUp == false and cfg.hideWhenInactive ~= false then
+                    if bar:IsShown() then bar:Hide() end
+                elseif not bar:IsShown() then
+                    bar:Show()
+                end
                 bar._tbbIdleHidden = cfg.hideWhenInactive ~= false
                 if not bar._tbbIdleSet then
                     bar._tbbIdleSet = true

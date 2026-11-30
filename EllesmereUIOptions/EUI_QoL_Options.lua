@@ -2854,14 +2854,16 @@ initFrame:SetScript("OnEvent", function(self)
                     EllesmereUIDB.unlockAnchors.EUI_BattleRes = nil
                     EllesmereUIDB.unlockAnchors.EUI_Bloodlust = nil
                     EllesmereUIDB.unlockAnchors.EUI_LootRolls = nil
+                    EllesmereUIDB.unlockAnchors.EUI_WaypointArrow = nil
                 end
                 EllesmereUIDB.hideTransforms = false
                 EllesmereUIDB.hideTransformItems = nil
-                -- The /keys popup, LFG Reminder, /way and /euipaste sections (the reset reloads).
+                -- The /keys popup, LFG Reminder, /way, /euipaste and Waypoint Arrow sections (the reset reloads).
                 EllesmereUIDB.keystonePopup = nil
                 EllesmereUIDB.teleportPrompt = nil
                 EllesmereUIDB.waypointCmd = nil
                 EllesmereUIDB.pasteCommands = nil
+                EllesmereUIDB.waypointArrow = nil
             end
             EllesmereUIDB.autoLogging = nil
             if _G._EUI_ResetUpgradeCalc then _G._EUI_ResetUpgradeCalc() end

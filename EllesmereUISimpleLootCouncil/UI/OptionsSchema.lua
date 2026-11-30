@@ -6,6 +6,7 @@ if EUI_CLIENT_BLOCKED then return end if ... == "SimpleLootCouncil" and SimpleLo
 SimpleLootCouncil = SimpleLootCouncil or {}
 local addon = SimpleLootCouncil
 local T = addon.Locale.Text
+local Ambiguate = addon.Ambiguate
 
 local UI = addon.UI or {}
 addon.UI = UI
@@ -264,15 +265,18 @@ end
 
 
 
+
 function Schema.GroupSuggestions(text, limit)
     local wanted = addon.Locale.Fold((text or ""):match("^%s*(.-)%s*$"))
     local n = #wanted
     local rows = {}
+    local master = addon.GetMasterLooter()
     for fullName in pairs(addon.GetCandidates()) do
-        local name = fullName:match("^([^-]+)%-.+$")
+        local name = fullName:match("^([^-]+)%-")
         name = name or fullName
-        if n == 0 or addon.Locale.Fold(name):sub(1, n) == wanted
-            or addon.Locale.Fold(fullName):sub(1, n) == wanted then
+        local excluded = addon.Player:IsSelf(fullName) or (master and addon.Player:IsSame(fullName, master))
+        if not excluded and (n == 0 or addon.Locale.Fold(name):sub(1, n) == wanted
+            or addon.Locale.Fold(fullName):sub(1, n) == wanted) then
             local record = addon.Player:Peek(fullName)
             rows[#rows + 1] = { name = name, fullName = fullName, online = true,
                 classFile = record and record.classFile }
@@ -636,7 +640,23 @@ local function LootMaster()
             suggestMinChars = 0, suggestLimit = 40, suggestRows = 5, suggestNameChars = 12,
             suggest = Schema.GroupSuggestions,
             suggestionText = Schema.SuggestionText,
-            apply = function(name) return addon.PromoteLootMasterByName(name) end,
+            apply = function(name)
+
+                local master = addon.GetMasterLooter()
+                local isSelf = addon.Player:IsSelf(name)
+                if isSelf or (master and addon.Player:IsSame(name, master)) then
+                    local shown = master and addon.Player:DisplayName(master) or T["unknown"]
+                    local gameML = addon.GetGameMasterLooter and addon.GetGameMasterLooter()
+                    if isSelf and master and not addon.Player:IsSelf(master) and not gameML then
+                        Chat("info", addon.Locale.Format(
+                            T["%s is the Loot Master - to take it back, click the X beside their name."], shown))
+                    else
+                        Chat("info", addon.Locale.Format(T["%s is already the Loot Master."], shown))
+                    end
+                    return false
+                end
+                return addon.PromoteLootMasterByName(name)
+            end,
         },
         name = function() return tostring(addon.GetMasterLooter() or T["unknown"]) end,
         fullName = function() return addon.GetMasterLooter() end,
@@ -663,11 +683,15 @@ local function LootMaster()
                 local classFile = kept.classFile or (kept.guid and addon.Player:Get(kept.guid).classFile)
                 name = paint(name, classFile)
             end
-            return T["Auto-promotion"], name
+            return T["Auto-promotion stored"], name
         end,
 
         forget = function() addon.UI.RaidPrompt:ForgetPromote() end,
         forgetTip = T["Forget the remembered Loot Master promotion"],
+
+        promoted = function() return addon.IsLootPromoted() end,
+        clear = function() return addon.ClearLootMasterPromotion() end,
+        clearTip = T["Clear the Loot Master promotion; loot goes back to the group leader"],
     }
 end
 

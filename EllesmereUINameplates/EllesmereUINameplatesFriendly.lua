@@ -957,6 +957,18 @@ local function OnTargetChangedNPCOverlays()
 end
 ns.OnTargetChangedNPCOverlays = OnTargetChangedNPCOverlays
 
+-- One deferred pass per frame, however many plate removals and target changes ask.
+local npcPassQueued
+local function RunQueuedNPCPass()
+    npcPassQueued = nil
+    OnTargetChangedNPCOverlays()
+end
+function ns.QueueNPCOverlayPass()
+    if npcPassQueued then return end
+    npcPassQueued = true
+    C_Timer.After(0, RunQueuedNPCPass)
+end
+
 -- A base that let go of its unit keeps no overlay. NAME_PLATE_UNIT_REMOVED cannot
 -- look the base up once the driver has cleared it (GetNamePlateForUnit(unit) is
 -- already nil), so the live overlays are swept instead. Bounded by the overlays in
@@ -1598,6 +1610,8 @@ end
 -- to the API.
 local function FriendlyPlateToken(eventUnit)
     if type(eventUnit) ~= "string" then return nil end
+    -- Arena tokens are always enemies and the API raises on them.
+    if eventUnit:find("^arena") then return nil end
     if eventUnit:find("^party") or eventUnit:find("^raid")
         or (eventUnit ~= "target" and eventUnit:find("target$")) then
         local pending = ns.pendingUnits
@@ -1978,8 +1992,22 @@ hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
                 AttachNameOnlyText(nameplate.UnitFrame.name, unit)
             end
         end
+        ns.NP_SyncNameOnlyMarker(nameplate, unit)
     end
 end)
+
+-- Markers In Front of Nameplates on a name-only player plate: copy Blizzard's marker
+-- above the plates; any other plate drops its copy.
+function ns.NP_SyncNameOnlyMarker(nameplate, unit)
+    local uf = nameplate and nameplate.UnitFrame
+    if uf and unit and ns.NP_FriendlyMarkersInFront() and IsNameOnlyMode()
+        and UnitIsPlayer(unit) and not UnitCanAttack("player", unit) and not UnitIsUnit(unit, "player")
+        and not uf:IsForbidden() and uf.RaidTargetFrame then
+        ns.NP_MirrorNameOnlyMarker(nameplate, unit, uf.RaidTargetFrame)
+    else
+        ns.NP_DropNameOnlyMarker(nameplate)
+    end
+end
 
 hooksecurefunc(NamePlateDriverFrame, "OnNamePlateRemoved", function(_, unit)
     -- Guard: Blizzard settings panel can fire this with "preview" which is not a valid unit
@@ -1992,6 +2020,7 @@ hooksecurefunc(NamePlateDriverFrame, "OnNamePlateRemoved", function(_, unit)
     if nameplate then
         HideNPCOverlay(nameplate)
         suppressedNPCPlates[nameplate] = nil
+        ns.NP_DropNameOnlyMarker(nameplate)
     end
     RestoreBlizzardUF(unit, nameplate)
 end)
@@ -2250,6 +2279,7 @@ function FriendlyFrame:SetUnit(unit, nameplate)
 
     -- Suppress Blizzard UF via reparenting (immediate, no OnUpdate needed)
     SuppressBlizzardUF(unit, nameplate)
+    ns.NP_DropNameOnlyMarker(nameplate)
 
     self:RegisterUnitEvent("UNIT_HEALTH", unit)
     self:RegisterUnitEvent("UNIT_NAME_UPDATE", unit)
@@ -2413,13 +2443,14 @@ end
 
 function FriendlyFrame:UpdateRaidIcon()
     if not self.unit then return end
+    local spot = ns.NP_LiftFriendlyMarker(self)
     local pos = ns.GetRaidMarkerPos()
     if pos == "none" then self.raidFrame:Hide(); return end
     local idx = GetRaidTargetIndex and GetRaidTargetIndex(self.unit)
     -- type() is taint-safe: "nil" / "number" without reading a secret index
     if type(idx) == "nil" then self.raidFrame:Hide(); return end
     SetRaidTargetIconTexture(self.raid, idx)
-    ns.NP_PlaceFriendlyRaidMarker(self.raidFrame, self.health, pos)
+    ns.NP_PlaceFriendlyRaidMarker(spot, self.health, pos)
     self.raidFrame:Show()
 end
 

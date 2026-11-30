@@ -667,6 +667,10 @@ function NameplateFrame:ApplyCastColor(uninterruptible)
         if not ns._npWhite then ns._npWhite = { r = 1, g = 1, b = 1 } end
         normalCastTint = ns._npWhite
     end
+    -- Interrupt on CD Color off: the on-CD tint is the normal tint.
+    local kickCdOn = cfg.interruptReadyColorEnabled
+    if kickCdOn == nil then kickCdOn = defaults.interruptReadyColorEnabled end
+    if not kickCdOn then kickReadyTint = normalCastTint end
     -- Important Cast Color (opt-in): a cast the game flags important shows the Important
     -- color. The flag may be SECRET, so blend per channel via EvaluateColorValueFromBoolean
     -- (ifTrue=Important, ifFalse=the tint it replaces), never branch on it. Two priorities
@@ -691,7 +695,12 @@ function NameplateFrame:ApplyCastColor(uninterruptible)
         sc.r = ev(isImp, imp.r, under.r)
         sc.g = ev(isImp, imp.g, under.g)
         sc.b = ev(isImp, imp.b, under.b)
-        if impFirst then normalCastTint = sc else kickReadyTint = sc end
+        if impFirst then
+            normalCastTint = sc
+            if not kickCdOn then kickReadyTint = sc end
+        else
+            kickReadyTint = sc
+        end
     end
     local cr, cg, cb = ComputeCastBarTint(kickReadyTint, normalCastTint)
 

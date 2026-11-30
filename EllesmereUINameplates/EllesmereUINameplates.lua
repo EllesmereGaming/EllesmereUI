@@ -277,6 +277,7 @@ local defaults = {
     dpsNoAggroOverrideCaster = false,  -- on: overrides Caster (above priority step 8); off = Casters keep own color
     dpsNoAggroOverrideBoss = true,  -- on (default, the pre-toggle behaviour): overrides Boss (step 10b); off = Bosses keep own color
     interruptReady = { r = 0.92, g = 0.35, b = 0.20 },  
+    interruptReadyColorEnabled = true,
     castBar = { r = 0.70, g = 0.40, b = 0.90 },
     interruptMidCastEnabled = false,
     interruptMidCastColor = { r = 0.318, g = 0.820, b = 0.357 },
@@ -306,6 +307,7 @@ local defaults = {
     showNPCRaidMarker = true,
     showFriendlyPlayers = true,
     friendlyClickThrough = false,
+    friendlyMarkersInFront = false,
     friendlyShowDefaultNames = false,
     classColorFriendly = true,
     friendlyNameClassColor = false,

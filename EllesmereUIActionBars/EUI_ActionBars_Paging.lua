@@ -168,6 +168,13 @@ function EAB_VTABLE.BuildPagingConditions(barKey, pagingConfig, defaultPage)
             end
         end
     end
+    -- Manual pages beat form, stealth and skyriding pages, as on Blizzard's
+    -- bar (bonus bar only on page 1); held modifiers above still win.
+    if barKey == "MainBar" then
+        for i = 2, NUM_AB_PAGES do
+            parts[#parts + 1] = "[bar:" .. i .. "] " .. i
+        end
+    end
     -- MainBar falls back to hardcoded form pages for unconfigured (nil)
     -- states so setting a modifier doesn't break forms. false = user
     -- disabled ("None"), nil = unconfigured.
@@ -200,20 +207,8 @@ function EAB_VTABLE.BuildPagingConditions(barKey, pagingConfig, defaultPage)
     -- or on bar 1 its own page unless Form Paging is off.
     local formClauses = ForeverFormClauses(pagingConfig, barKey == "MainBar" and not noForm)
     if formClauses then parts[#parts + 1] = formClauses end
-    -- Manual pages come before the skyriding clause: the engine only consults
-    -- the bonus bar while Blizzard's page is 1 (ActionBarController_UpdateAll),
-    -- so [bonusbar:5] listed first pinned the bar to the skyriding page and
-    -- swallowed every manual page change until the player dismounted.
-    -- The form clauses above deliberately keep their old precedence -- a page
-    -- picked for a specific form in the dropdowns is an explicit request, and
-    -- this path is click-routed, so the icon and the key agree either way.
-    if barKey == "MainBar" then
-        for i = 2, NUM_AB_PAGES do
-            parts[#parts + 1] = "[bar:" .. i .. "] " .. i
-        end
-        if not noSky then
-            parts[#parts + 1] = "[bonusbar:5] 11"
-        end
+    if barKey == "MainBar" and not noSky then
+        parts[#parts + 1] = "[bonusbar:5] 11"
     end
     -- Target conditions come after bonusbar/bar so dragonriding and manual
     -- page switches take priority over target-based switching.

@@ -633,6 +633,7 @@ end
 --  Opt-in item forms:
 --    "---"               a separator line
 --    isActive = true     accent label on a highlight while not hovered
+--    checked = boolean   keeps the menu open; onClick returns the new state
 --    tooltip = "..."     widget tooltip while hovered
 --    children = { ... }  a submenu of items, opened on hover (arrow on the row)
 --    isInput = true      a number box: getValue() fills it, Enter hands
@@ -706,6 +707,7 @@ local function CtxRowEnter(row)
     end
     local item = row._item
     CtxPaint(row, true)
+    if item.checked ~= nil then row._checkWash:Show() end
     if item.tooltip then
         CtxRoot(row._panel)._tip = true
         EllesmereUI.ShowWidgetTooltip(row, item.tooltip)
@@ -725,6 +727,7 @@ local function CtxRowLeave(row)
         EllesmereUI.HideWidgetTooltip()
     end
     CtxPaint(row, item.isActive)
+    if item.checked ~= nil then row._checkWash:SetShown(item.checked) end
     -- A submenu stays open while the pointer moved into it.
     local sub = row._panel._sub
     if sub and item.children and not (sub:IsShown() and sub:IsMouseOver()) then
@@ -734,7 +737,16 @@ end
 
 local function CtxRowClick(row)
     local item = row._item
-    if row._disabled or item.children then return end
+    if row._disabled or not item or item.children then return end
+    if item.checked ~= nil then
+        local checked = item.onClick and item.onClick()
+        if type(checked) == "boolean" then
+            item.checked = checked
+            row._check:SetShown(checked)
+            row._checkWash:SetShown(checked or row:IsMouseOver())
+        end
+        return
+    end
     CtxRoot(row._panel):Hide()
     if item.onClick then item.onClick() end
 end
@@ -861,7 +873,12 @@ local function CtxRow(panel, i)
     row._panel = panel
     row:SetScript("OnEnter", CtxRowEnter)
     row:SetScript("OnLeave", CtxRowLeave)
-    row:SetScript("OnClick", CtxRowClick)
+    row:SetScript("OnClick", function(self)
+        local item = self._item
+        if item and (item.checked == nil or not CtxRoot(self._panel)._pickOnDown) then
+            CtxRowClick(self)
+        end
+    end)
     row:SetScript("OnMouseDown", CtxRowDown)
     panel._items[i] = row
     return row
@@ -972,6 +989,23 @@ local function CtxIcon(row)
     return icon
 end
 
+function EllesmereUI.CreateFlatCheckboxArt(parent)
+    local box = CreateFrame("Frame", nil, parent)
+    box:SetSize(14, 14)
+    local fill = box:CreateTexture(nil, "BACKGROUND")
+    fill:SetAllPoints()
+    fill:SetColorTexture(0.02, 0.02, 0.02, 1)
+    EllesmereUI.PP.CreateBorder(box, 0.25, 0.25, 0.25, 1, 1)
+    local tick = box:CreateTexture(nil, "OVERLAY")
+    tick:SetPoint("TOPLEFT", 3, -3)
+    tick:SetPoint("BOTTOMRIGHT", -3, 3)
+    tick:SetColorTexture(ELLESMERE_GREEN.r, ELLESMERE_GREEN.g, ELLESMERE_GREEN.b, 1)
+    local wash = box:CreateTexture(nil, "ARTWORK")
+    wash:SetAllPoints()
+    wash:SetColorTexture(1, 1, 1, 0.1)
+    return box, tick, wash
+end
+
 -- the small line under a label, made on first need
 local function CtxDesc(row)
     local d = row._desc
@@ -1024,7 +1058,7 @@ local function CtxLayout(panel, items, minW, fontKey)
                 if w > widest then widest = w end
                 mfs:SetFont(fontPath, size, outline)
             end
-            if item.icon then iconW = 22 end
+            if item.icon or item.checked ~= nil then iconW = 22 end
         end
     end
     mfs:SetText("")
@@ -1053,11 +1087,13 @@ local function CtxLayout(panel, items, minW, fontKey)
         if row._arrow then row._arrow:Hide() end
         if row._box then row._box:Hide() end
         if row._icon then row._icon:Hide() end
+        if row._checkbox then row._checkbox:Hide() end
         if row._rm then row._rm:Hide() end
         if row._desc then row._desc:Hide() end
         local desc = type(item) == "table" and item.desc
-        -- The label starts past the item's icon.
-        lbl:SetPoint("LEFT", row, "LEFT", look.left + ((type(item) == "table" and item.icon) and 22 or 0), desc and 6 or 0)
+        local checkbox = type(item) == "table" and item.checked ~= nil
+        local hasIcon = checkbox or (type(item) == "table" and item.icon)
+        lbl:SetPoint("LEFT", row, "LEFT", look.left + (hasIcon and 22 or 0), desc and 6 or 0)
         lbl:SetPoint("RIGHT", row, "RIGHT", look.right, desc and 6 or 0)
         local h = desc and look.rowH + 10 or look.rowH
         if item == "---" then
@@ -1078,7 +1114,15 @@ local function CtxLayout(panel, items, minW, fontKey)
                 d:SetTextColor(1, 1, 1, (item.isDisabled and item.isDisabled()) and 0.25 or 0.5)
                 d:Show()
             end
-            if item.icon then
+            if checkbox then
+                if not row._checkbox then
+                    row._checkbox, row._check, row._checkWash = EllesmereUI.CreateFlatCheckboxArt(row)
+                end
+                row._checkbox:SetPoint("LEFT", row, "LEFT", look.left, 0)
+                row._check:SetShown(item.checked)
+                row._checkWash:SetShown(item.checked)
+                row._checkbox:Show()
+            elseif item.icon then
                 local ic = CtxIcon(row)
                 ic:SetPoint("LEFT", row, "LEFT", look.left, 0)
                 ic:SetTexture(item.icon)

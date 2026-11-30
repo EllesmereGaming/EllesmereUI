@@ -2774,6 +2774,7 @@ initFrame:SetScript("OnEvent", function(self)
     --    disabledFn      -- fn() returns true while the bar is off; disabledTip names the bar for its tooltip
     --    pageParent / pageTopY / pageBotY -- (required) the section's page frame and its Y range (pageBotY is
     --                       a fn, read when the editor first opens); the editor covers that range
+    --    pageHdr         -- (required) the section header; the editor hangs below it
     --    pageBotExtra    -- px the editor also covers below pageBotY (a row the page appends after the section)
     --    defaultR/G/B/A  -- default threshold color (new entries, the swatch and the band editor)
     --    roleShortcuts   -- bool: the spec picker offers All Healers / All Tanks / All DPS
@@ -2792,6 +2793,7 @@ initFrame:SetScript("OnEvent", function(self)
     --                       the entries whose rules set barInput
     --    entryRules      -- fn(ent, rules, barData) adjusts the selected entry's rules (see RefreshDetail)
     -- Returns settingsBtn (the button frame).
+    local _openThrPage  -- the one editor page shown, across all sections
     local function BuildThresholdSettingsButton(cfg)
         local parentRgn = cfg.parentRgn
         local THR_FIELD = cfg.thresholdField or "thresholdPct"
@@ -2974,9 +2976,12 @@ initFrame:SetScript("OnEvent", function(self)
             local botY     = cfg.pageBotY() - (cfg.pageBotExtra or 0)
 
             thrPage = CreateFrame("Frame", nil, parent)
-            PP.Point(thrPage, "TOPLEFT", parent, "TOPLEFT", CONTENT_PAD, cfg.pageTopY)
-            PP.Point(thrPage, "TOPRIGHT", parent, "TOPRIGHT", -CONTENT_PAD, cfg.pageTopY)
-            PP.Point(thrPage, "BOTTOMLEFT", parent, "TOPLEFT", CONTENT_PAD, botY)
+            -- Hung off the section header so a module search reflow carries it along
+            PP.Point(thrPage, "TOPLEFT", cfg.pageHdr, "BOTTOMLEFT", 0, 0)
+            PP.Point(thrPage, "TOPRIGHT", cfg.pageHdr, "BOTTOMRIGHT", 0, 0)
+            PP.Height(thrPage, cfg.pageTopY - botY)
+            -- Search re-anchors and re-shows page children; this opens only from its button
+            thrPage._searchIgnore = true
             -- The unlock-mode cycle can leave this lazily-built frame with an undefined rect, so capture the resolved anchors: ToggleFrame re-asserts them before every Show to force a rect recompute.
             local _thrPts = {}
             for p = 1, thrPage:GetNumPoints() do _thrPts[p] = { thrPage:GetPoint(p) } end
@@ -2996,6 +3001,29 @@ initFrame:SetScript("OnEvent", function(self)
             end, repaint = RepaintRows, gen = PoolGen(thrPage) }
             thrPage:SetScript("OnShow", function(self) ThrEditorShown(self, ed) end)
             thrPage:SetScript("OnHide", ThrEditorHidden)
+            local content = parent:GetParent()
+            thrPage:HookScript("OnShow", function(self)
+                -- One editor at a time, so the other section's rows come back
+                if _openThrPage and _openThrPage ~= self then _openThrPage:Hide() end
+                _openThrPage = self
+                -- A search-shortened page can end above the editor: stretch it while open
+                local top, hb = content:GetTop(), cfg.pageHdr:GetBottom()
+                if not (top and hb) then return end
+                local need = top - hb + self:GetHeight() + 30
+                if need > content:GetHeight() then
+                    self._grewFrom = content:GetHeight()
+                    content:SetHeight(need)
+                    self._grewTo = content:GetHeight()
+                end
+            end)
+            thrPage:HookScript("OnHide", function(self)
+                if _openThrPage == self then _openThrPage = nil end
+                -- Undo the stretch unless a search pass has resized the page since
+                if self._grewTo and math.abs(content:GetHeight() - self._grewTo) < 0.5 then
+                    content:SetHeight(self._grewFrom)
+                end
+                self._grewFrom, self._grewTo = nil, nil
+            end)
             local obg = thrPage:CreateTexture(nil, "BACKGROUND"); obg:SetAllPoints()
             obg:SetColorTexture(13 / 255, 17 / 255, 25 / 255, 1)
             -- 1px center divider in the global BORDER style
