@@ -307,6 +307,7 @@ local defaults = {
     showNPCRaidMarker = true,
     showFriendlyPlayers = true,
     friendlyClickThrough = false,
+    friendlyMarkersInFront = false,
     friendlyShowDefaultNames = false,
     classColorFriendly = true,
     friendlyNameClassColor = false,
