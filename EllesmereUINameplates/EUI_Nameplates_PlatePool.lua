@@ -1005,6 +1005,9 @@ function ns.RefreshAllSettings()
     -- switches (a no-op while they are unchanged).
     if ns.RefreshFriendlyTagWatch then ns.RefreshFriendlyTagWatch() end
     ns.NP_RefreshFriendlyMarkersInFront()
+    -- Friendly Nameplate Style: a profile or override flip reaches the friendly
+    -- CVars and plates (one compare while unchanged).
+    if ns.NP_SyncFriendlySystem then ns.NP_SyncFriendlySystem() end
 end
 
 I.frameCache, I.GetActiveKickSpell = frameCache, GetActiveKickSpell
