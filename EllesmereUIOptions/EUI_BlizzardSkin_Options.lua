@@ -3449,6 +3449,16 @@ initFrame:SetScript("OnEvent", function(self)
             end,
         },
         {
+            key   = "itemtext",
+            title = "Item Text",
+            desc  = "The reader for books, letters, and other readable items.",
+            reloadMsg = "Changing the Item Text reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
+            setEnabled = function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.reskinItemText = v
+            end,
+        },
+        {
             key   = "quest",
             title = "Quest",
             desc  = "The NPC quest window: quest detail, progress, and reward panels plus the multi-quest greeting list.",
@@ -5250,6 +5260,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinStable = nil
                 EllesmereUIDB.reskinKeyring = nil
                 EllesmereUIDB.reskinGossip = nil
+                EllesmereUIDB.reskinItemText = nil
                 EllesmereUIDB.reskinQuest = nil
                 EllesmereUIDB.reskinInspectRecipe = nil
                 EllesmereUIDB.reskinDelves = nil
