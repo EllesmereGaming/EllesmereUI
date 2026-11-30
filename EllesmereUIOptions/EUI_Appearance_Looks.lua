@@ -114,16 +114,16 @@ local TABS = {
     icons = { page = "Icons", header = "ICON LOOK",
         rows = { { "radius", "borderColor" }, { "borderStyle", "borderSize" }, { "shape", "crop" } },
         ctls = { "radius", "crop", "borderStyle", "borderSize", "borderColor", "shape" },
-        modes = { "gradient", "custom", "class", "accent" } },
+        modes = { "gradient", "custom", "class" } },
     bars = { page = "Bars", header = "BAR LOOK",
         rows = { { "radius", "borderStyle" }, { "borderSize", "borderColor" } },
         ctls = { "radius", "borderStyle", "borderSize", "borderColor", "texture" },
-        modes = { "gradient", "custom", "class", "accent" },
+        modes = { "gradient", "custom", "class" },
         cogs = { radius = "corners" } },
     windows = { page = "Windows", header = "WINDOW LOOK",
         rows = { { "radius", "borderStyle" }, { "borderSize", "borderColor" } },
         ctls = { "radius", "borderStyle", "borderSize", "borderColor" },
-        modes = { "custom", "class", "accent" } },
+        modes = { "custom", "class" } },
 }
 Looks.TABS = TABS
 
@@ -1100,6 +1100,9 @@ local function ColorSwatches(tab)
                 -- writes nothing (an unbound picker would write the color it
                 -- opened on to every module), Cancel puts back what was there.
                 bindPicker = function() return SetCustom, PickerRestore(tab) end,
+                -- With the gradient on, a click only turns it off: that already
+                -- picks Custom (its start color), so no picker opens.
+                offOnly = function() return true end,
                 onClick = function(self)
                     if not ModeIs("custom") then
                         local r, g, b, a = CustomRGBA(tab)
@@ -1118,15 +1121,6 @@ local function ColorSwatches(tab)
                 setValue = function() end,
                 onClick = function() SetColor(tab, { mode = "class" }) end,
                 refreshAlpha = function() return ModeIs("class") and 1 or 0.3 end }
-        elseif mode == "accent" then
-            out[#out + 1] = { tooltip = "Accent Colored",
-                getValue = function()
-                    local EG = EllesmereUI.ELLESMERE_GREEN
-                    return EG.r, EG.g, EG.b, 1
-                end,
-                setValue = function() end,
-                onClick = function() SetColor(tab, { mode = "accent" }) end,
-                refreshAlpha = function() return ModeIs("accent") and 1 or 0.3 end }
         end
     end
     return out

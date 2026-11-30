@@ -18,8 +18,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  confirm (bind on pickup), when you confirm it; Hide Row decides whether
 --  it then leaves at once or waits for the roll to end (below). A roll
 --  counts wherever it comes from: RollOnLoot is hooked, as addons roll for
---  you (RCLootCouncil passes for the raid on the loot master's items), at
---  times before the row is built.
+--  you (a loot council addon passes for the raid on the loot master's
+--  items), at times before the row is built.
 --
 --  Roll results: the loot history (C_LootHistory) updates a drop on every
 --  pick and once more when it has a winner. A row is matched to its drop by
@@ -1007,9 +1007,9 @@ end
 -- shows the columns staying aligned, and Need on Thrash Blade. The quality
 -- is fixed here: Martin Fury (17) is gray in today's client. The client
 -- never sends some names (Martin Fury on both clients, Corrupted Ashbringer
--- on Forever), so those are given, with an
--- icon for when the client lacks the item and a tooltip built by hand
--- (FakeTooltip): Martin Fury as first made, Corrupted Ashbringer from Naxx.
+-- on Forever), so those are given, with an icon for when the client lacks
+-- the item and a tooltip built by hand (FakeTooltip): Martin Fury as first
+-- made, Corrupted Ashbringer from Naxx.
 -- rolls are made-up players' picks ({ name, class, kind, roll }), "waiting"
 -- for one yet to pick; a done sample shows a finished roll, its top pick the
 -- winner.

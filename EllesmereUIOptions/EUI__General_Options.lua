@@ -463,6 +463,20 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 nav    = { module = "EllesmereUIQoL", page = "Shifter" },
             },
             {
+                -- The Hide Row row of ROLL RESULTS on Quality of Life's Loot page (both clients).
+                module = "Quality of Life",
+                title  = "Loot Roll Hide Row",
+                desc   = "Hide Row picks when a loot roll leaves the list after you pick: when the roll ends, at once, or at once on a Pass",
+                nav    = { module = "EllesmereUIQoL", page = "Loot", section = "ROLL RESULTS", highlight = "Hide Row" },
+            },
+            {
+                -- The Hide Unavailable Roll Options row of ROLL RESULTS on Quality of Life's Loot page (both clients).
+                module = "Quality of Life",
+                title  = "Hide Unavailable Roll Options",
+                desc   = "The Loot Roll Frame can hide the roll buttons an item does not allow instead of graying them out",
+                nav    = { module = "EllesmereUIQoL", page = "Loot", section = "ROLL RESULTS", highlight = "Hide Unavailable Roll Options" },
+            },
+            {
                 -- The Header Line row of DISPLAY: the EUI Quest Tracker page on WoW Forever, the Quest Tracker page on retail.
                 module = "Quest Tracker",
                 title  = "Header Line Opacity",
@@ -555,6 +569,7 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Nameplates", text = "Fixed a Lua error in arenas when an opponent's away/busy status or guild changed while friendly Status Tags or the guild line were on." },
             { module = "Nameplates", text = "The Friendly Nameplate Style, Nameplate Stacking and Show Enemy Pet Nameplates now follow a profile switch, an import or a Conditional Override without a reload." },
             { module = "Quality of Life", text = "The loot roll Bar Texture list now includes your SharedMedia textures." },
+            { module = "Quality of Life", text = "The Loot Roll Frame now picks up rolls another addon makes for you, such as a loot council addon passing for the raid." },
             { module = "Quality of Life", text = "With the Shifter on, a moved window opened during combat now goes to its saved spot and size once combat ends." },
             { module = "Quest Tracker", forever = true, text = "Clicking a quest in the EUI Quest Tracker always opens Quest Details; fold a quest with its arrow or Ctrl-click." },
             { module = "Quest Tracker", forever = true, text = "The EUI Quest Tracker always shows its quest focus buttons and stays on screen." },
