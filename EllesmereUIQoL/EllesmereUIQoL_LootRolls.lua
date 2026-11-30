@@ -15,7 +15,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  The bars are engine timers (SetTimerDuration): no Lua per frame. A row
 --  leaves on CANCEL_LOOT_ROLL, at once when you roll, or, for a roll that
---  asks to confirm (bind on pickup), when you confirm it.
+--  asks to confirm (bind on pickup), when you confirm it. A roll counts
+--  wherever it comes from: RollOnLoot is hooked, as addons roll for you
+--  (RCLootCouncil passes for the raid on the loot master's items), at times
+--  before the row is built.
 --
 --  Roll results: the loot history (C_LootHistory) updates a drop on every
 --  pick and once more when it has a winner. A row is matched to its drop by
@@ -245,15 +248,11 @@ local function ModeColor(modeKey, colorKey, quality)
     return c.r or 1, c.g or 1, c.b or 1
 end
 
-local Rolled  -- you picked: the row leaves, or waits for the result
-
+-- The RollOnLoot hook (OnRoll) closes the row.
 local function ButtonClick(b)
     local d = b.row.data
     if not (d and d.rollID) or d.closed then return end
-    local rollType = b.info.rollType
-    RollOnLoot(d.rollID, rollType)
-    -- Bind on pickup asks first: that pick counts once it is confirmed.
-    if rollType == ROLL_PASS or not d.bop then Rolled(d.rollID, b.info.key) end
+    RollOnLoot(d.rollID, b.info.rollType)
 end
 
 local function ButtonEnter(b)
@@ -1232,9 +1231,48 @@ local function Close(r, kind)
     end
 end
 
-Rolled = function(rollID, kind)
+-- rollID -> your pick, for a roll made before its row was built: an addon
+-- that rolls on START_LOOT_ROLL can run before us.
+local early = {}
+
+-- The roll allows this pick (the server turns away one it does not).
+local function Allows(d, kind)
+    local info = kind and BUTTON_OF[kind]
+    if not (info and info.can) then return true end
+    return d[info.can] and true or false
+end
+
+-- You picked: the row leaves, or waits for the result. A roll takes one
+-- pick, so a later call on a closed row changes nothing; a roll type with
+-- no button here (Disenchant, Transmog on WoW Forever) is turned away.
+local function Rolled(rollID, kind)
+    if not kind then return end
     local r = RowOf(rollID)
-    if r then Close(r, kind) end
+    if r then
+        if r.data.closed or not Allows(r.data, kind) then return end
+        return Close(r, kind)
+    end
+    -- Kept only for a roll still open (CANCEL_LOOT_ROLL clears it), and
+    -- only its first allowed pick, as on a row.
+    if type(rollID) ~= "number" or early[rollID] ~= nil then return end
+    local _, name, _, _, _, canNeed, canGreed, _, _, _, _, _, canTransmog = GetLootRollItemInfo(rollID)
+    if name and Allows({ canNeed = canNeed, canGreed = canGreed, canTransmog = canTransmog }, kind) then
+        early[rollID] = kind
+    end
+end
+
+-- Every roll, from the buttons or another addon. Bind on pickup asks first:
+-- a Need or Greed there counts once it is confirmed (the ConfirmLootRoll hook).
+local function OnRoll(rollID, rollType)
+    if not Active() or type(rollID) ~= "number" then return end
+    local r = RowOf(rollID)
+    local bop
+    if r then
+        bop = r.data.bop
+    else
+        bop = select(5, GetLootRollItemInfo(rollID))
+    end
+    if rollType == ROLL_PASS or not bop then Rolled(rollID, KIND_OF_ROLLTYPE[rollType]) end
 end
 
 -- A history drop's latest picks onto its row; a finished one ends the roll.
@@ -1330,6 +1368,14 @@ local function AddRoll(rollID, rollTime)
     local M = ns._motion
     if M then M.Arrive(r, "element") end
     if Tracking() then FindDrop(r) end
+    local picked = early[rollID]
+    if picked ~= nil then
+        early[rollID] = nil
+        if Allows(d, picked) then
+            Close(r, picked)
+            if r.data ~= d then return end  -- it left at once
+        end
+    end
     -- An item the client has not cached yet gets its level and bind label
     -- once it loads.
     if d.link and (not d.ilvl or d.boe == nil) then
@@ -1347,8 +1393,12 @@ local function OnEvent(_, event, a1, a2)
         -- The style can change mid-session: its own frame has the roll.
         if not PadUI() then AddRoll(a1, a2) end
     elseif event == "CANCEL_LOOT_ROLL" then
-        Rolled(a1)
+        if a1 == nil then return end
+        early[a1] = nil
+        local r = RowOf(a1)
+        if r then Close(r) end
     elseif event == "CANCEL_ALL_LOOT_ROLLS" then
+        wipe(early)
         ClearRows()
     elseif event == "LOOT_HISTORY_UPDATE_DROP" then
         OnDrop(a1, a2)
@@ -1478,7 +1528,7 @@ local function Suppress()
     end
 end
 
-local confirmHooked = false
+local rollHooked = false
 local function Apply()
     if not db then return end
     if Get("enabled") and not PadUI() then Suppress() end
@@ -1503,11 +1553,14 @@ local function Apply()
         else
             events:UnregisterEvent("LOOT_HISTORY_UPDATE_DROP")
         end
-        if not confirmHooked and type(ConfirmLootRoll) == "function" then
-            confirmHooked = true
-            hooksecurefunc("ConfirmLootRoll", function(rollID, rollType)
-                if Active() then Rolled(rollID, KIND_OF_ROLLTYPE[rollType]) end
-            end)
+        if not rollHooked then
+            rollHooked = true
+            if type(RollOnLoot) == "function" then hooksecurefunc("RollOnLoot", OnRoll) end
+            if type(ConfirmLootRoll) == "function" then
+                hooksecurefunc("ConfirmLootRoll", function(rollID, rollType)
+                    if Active() then Rolled(rollID, KIND_OF_ROLLTYPE[rollType]) end
+                end)
+            end
         end
     else
         if events then events:UnregisterAllEvents() end
