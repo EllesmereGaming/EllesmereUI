@@ -81,6 +81,8 @@ local TIP_GROW = { rightUp = "Right and Up", rightDown = "Right and Down",
 local TIP_GROW_ORDER = { "rightUp", "rightDown", "leftUp", "leftDown" }
 local WINNER_POS = { left = "Left", center = "Center", right = "Right" }
 local WINNER_POS_ORDER = { "left", "center", "right" }
+local HIDE_ROW = { rollEnd = "After the Roll Ends", pick = "On Any Pick", pass = "On Pass" }
+local HIDE_ROW_ORDER = { "rollEnd", "pick", "pass" }
 -- Whole sentences per client, so each is one translation key (WoW Forever has no transmog
 -- roll, and its gamepad style has its own roll frame).
 local TIP_ROLL_LIST = "Hover a roll's bar to list everyone's pick and roll."
@@ -481,32 +483,55 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
         LR.Apply()
         EllesmereUI:RefreshPage()
     end
+    -- Hide Row "On Any Pick" takes every row away before its roll ends: no
+    -- winner to show, no result to wait out.
+    local function leavesOnPick()
+        return LR.Get("hideRow") == "pick"
+    end
+    local PICK_TIP = "This option is unavailable while Hide Row is set to On Any Pick."
+    local function LockOnPick(cfg, requirement)
+        cfg.disabled = function() return off() or leavesOnPick() or (requirement and requirement.locked()) end
+        cfg.disabledTooltip = function()
+            if off() then return "Loot Roll Frame" end
+            if leavesOnPick() then return PICK_TIP end
+            return requirement and requirement.name
+        end
+        return cfg
+    end
+
     row, h = W:DualRow(parent, y,
-        Bind({ type = "toggle", text = "Show Winner" }, "showWinner", Reapply),
+        LockOnPick(Bind({ type = "toggle", text = "Show Winner" }, "showWinner", Reapply)),
         Bind({ type = "toggle", text = "Show Roll List",
                tooltip = TIP_ROLL_LIST },
                "showRollList", Reapply)
     );  y = y - h
+    local winnerLock = LockOnPick({}, { name = "Show Winner",
+        locked = function() return not LR.Get("showWinner") end })
     EllesmereUI.BuildInlineCog(row._leftRegion, CogOpts("Winner Settings", {
         CogRow({ type = "dropdown", label = "Position", values = WINNER_POS, order = WINNER_POS_ORDER }, "winnerPos"),
         CogRow({ type = "slider", label = "Size", min = 8, max = 24, step = 1 }, "winnerSize"),
-    }, function() return off() or not LR.Get("showWinner") end, "Show Winner"))
+    }, winnerLock.disabled, winnerLock.disabledTooltip))
     EllesmereUI.BuildInlineCog(row._rightRegion, CogOpts("Roll List Settings", {
         CogRow({ type = "slider", label = "Size", min = 8, max = 24, step = 1 }, "rollListSize"),
         CogRow({ type = "dropdown", label = "Growth", values = TIP_GROW, order = TIP_GROW_ORDER },
             "tipGrow"),
     }, function() return off() or not LR.Get("showRollList") end, "Show Roll List"))
 
-    local function noResults()
-        return off() or not (LR.Get("showWinner") or LR.Get("showRollList"))
-    end
-    local delay = Bind({ type = "slider", text = "Result Delay", min = 1, max = 30, step = 1,
-        tooltip = "Hovering a finished roll keeps it up." }, "resultDelay")
-    delay.disabled, delay.disabledTooltip = noResults, "Show Winner or Show Roll List"
+    local delay = LockOnPick(Bind({ type = "slider", text = "Result Delay", min = 1, max = 30, step = 1,
+        tooltip = "Hovering a finished roll keeps it up." }, "resultDelay"))
+    _, h = W:DualRow(parent, y,
+        Bind({ type = "dropdown", text = "Hide Row", values = HIDE_ROW, order = HIDE_ROW_ORDER,
+               tooltip = "When to hide a roll after you pick.\n\nAfter the Roll Ends: Hidden once everyone has picked and the Result Delay has passed.\nOn Any Pick: Hidden as soon as you pick.\nOn Pass: Hidden as soon as you pass. Need and Greed are hidden after the roll ends." },
+            "hideRow", Reapply),
+        delay
+    );  y = y - h
+
     _, h = W:DualRow(parent, y,
         Bind({ type = "toggle", text = "Show Roll Counts" },
             "showCounts", Reapply),
-        delay
+        Bind({ type = "toggle", text = "Hide Unavailable Roll Options",
+               tooltip = "Hides the roll buttons an item does not allow, instead of graying them out." },
+            "onlyAvailable", LR.ApplyStyle)
     );  y = y - h
 
     return math.abs(y)
