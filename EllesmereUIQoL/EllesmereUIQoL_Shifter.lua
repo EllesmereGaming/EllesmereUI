@@ -182,8 +182,10 @@ local DOCKING_COMPANIONS = {
 local SECURE_PATH = { CommunitiesFrame = true, PVPMatchScoreboard = true, PVPMatchResults = true }
 
 -- Windows whose strata is never changed when lifted over a moved CharacterFrame
--- (Raise only): a strata change leaves the Adventure Guide's boss loot list blank.
-local NO_STRATA_LIFT = { EncounterJournal = true }
+-- (Raise only): a strata change leaves the Adventure Guide's boss loot list blank,
+-- and WoW Forever's Legacy Challenges list as well (Blizzard gives that list its own
+-- strata, HIGH; reset to the window's it lands at frame level 4, under its page at 100).
+local NO_STRATA_LIFT = { EncounterJournal = true, LegacySystemFrame = true }
 
 -- Whether a hooked window takes the protected path: secure positioning and
 -- scaling, the cursor-delta drag, position-only docking, never moved in combat.
