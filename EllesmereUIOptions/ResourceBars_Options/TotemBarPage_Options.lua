@@ -128,7 +128,7 @@ local function BuildTotemSection(parent, y, S)
         }
         if S.totemDurationCog then
             rows[#rows + 1] = { type = "toggle", label = "Show Totem Duration",
-                tooltip = "Each element slot shows how long its totem has left instead of the spell's cooldown. Once the totem is gone, the cooldown shows again and the icon turns grey until it ends.",
+                tooltip = "While its totem is out, each element slot shows how long the totem has left. Once it is gone, the slot shows the spell's cooldown.",
                 get = function() local t = T(); return t and t.showTotemDuration == true or false end,
                 set = function(v)
                     local t = T(); if not t then return end

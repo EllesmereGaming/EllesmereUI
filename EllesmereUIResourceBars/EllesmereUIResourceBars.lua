@@ -50,14 +50,13 @@ local function SetRBFont(fs, font, size) EllesmereUI.ApplyModuleFont(fs, font, s
 ns.GetRBFont = GetRBFont
 ns.SetRBFont = SetRBFont
 
--- Totem timer numbers' Font Outline (.timerOutline): the font flags and whether
--- to draw a drop shadow (nil: leave it). "__global" follows the Resource Bars
--- outline.
+-- Font flags for the totem timer numbers' Font Outline (.timerOutline);
+-- "__global" follows the Resource Bars outline.
 function ns.TotemTimerOutline(mode)
     if mode == "none" or mode == "outline" or mode == "thick" then
-        return EllesmereUI.OutlineFlagForMode(mode), mode == "none"
+        return EllesmereUI.OutlineFlagForMode(mode)
     end
-    return EllesmereUI.GetFontOutlineFlag("resourceBars"), nil
+    return EllesmereUI.GetFontOutlineFlag("resourceBars")
 end
 
 -- "Hide at Zero" test for the class resource text: the leading number, so "0",

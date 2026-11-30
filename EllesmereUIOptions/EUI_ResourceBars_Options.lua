@@ -5102,10 +5102,8 @@ initFrame:SetScript("OnEvent", function(self)
                         local fs = ic._timer
                         if fs then
                             if showTimer then
-                                local mode = t.timerOutline
-                                local flags = mode and mode ~= "__global" and ns.TotemTimerOutline
-                                    and (ns.TotemTimerOutline(mode)) or nil
-                                SetPVFont(fs, FONT_PATH, t.timerSize or 11, "resourceBars", flags)
+                                SetPVFont(fs, FONT_PATH, t.timerSize or 11, "resourceBars",
+                                    ns.TotemTimerOutline(t.timerOutline))
                                 fs:Show()
                             else
                                 fs:Hide()
