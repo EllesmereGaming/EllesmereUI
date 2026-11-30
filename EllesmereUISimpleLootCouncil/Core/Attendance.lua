@@ -228,6 +228,46 @@ function Attendance.Compute(store, name, since)
     }
 end
 
+local CSV_HEADER = "week,date,start,end,player,pulls,nightPulls,kills,nightKills"
+Attendance.CSV_HEADER = CSV_HEADER
+
+
+
+function Attendance.ToCSV(store, anchor, delimiter)
+    delimiter = delimiter or ","
+    local function esc(value)
+        local text = tostring(value):gsub("[\r\n]", " ")
+        if text:find('[,";]') or text:find(delimiter, 1, true) then
+            return '"' .. text:gsub('"', '""') .. '"'
+        end
+        return text
+    end
+
+    local Fold = addon.Locale.Fold
+    local rows, count = { (CSV_HEADER:gsub(",", delimiter)) }, 0
+    for _, night in ipairs((store and store.nights) or {}) do
+        local started = night.startedAt or 0
+        local ended = night.endedAt or started
+        local week = date("%Y-%m-%d", Attendance.WeekStart(started, anchor or 0))
+        local day, from, to = date("%Y-%m-%d", started), date("%H:%M", started), date("%H:%M", ended)
+
+        local names = {}
+        for name in pairs(night.members or {}) do names[#names + 1] = name end
+        table.sort(names, function(a, b) return Fold(a) < Fold(b) end)
+
+        for _, name in ipairs(names) do
+            local kills = night.memberKills and (night.memberKills[name] or 0)
+            rows[#rows + 1] = table.concat({
+                week, day, from, to, esc(name),
+                night.members[name] or 0, night.pulls or 0,
+                kills or "", night.kills or 0,
+            }, delimiter)
+            count = count + 1
+        end
+    end
+    return table.concat(rows, "\n"), count
+end
+
 
 
 
@@ -255,6 +295,12 @@ end
 
 function Attendance:GetWeeks()
     return Attendance.Weeks(addon.db.attendance, Attendance:WeekAnchor())
+end
+
+
+function Attendance:ExportCSV()
+    return Attendance.ToCSV(addon.db.attendance, Attendance:WeekAnchor(),
+        addon.History and addon.History:Delimiter())
 end
 
 
