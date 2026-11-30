@@ -2385,7 +2385,8 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
     -- Popular Presets: the in-game browser is retired; presets live on the
     -- EllesmereUI website. The card opens the announcement-style popup with
     -- the copyable link (same one the Presets tab shows).
-    y = EllesmereUI.BuildActionCardRow(parent, y, {
+    local actionCards
+    y, actionCards = EllesmereUI.BuildActionCardRow(parent, y, {
         { icon = MEDIA .. "icons\\import.png",
           title = EllesmereUI.L("Import Profile"), desc = EllesmereUI.L("Import a profile from string."),
           onClick = function() ShowPastePage() end },
@@ -2396,8 +2397,17 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
           end },
         { icon = MEDIA .. "icons\\eui-history.png",
           title = EllesmereUI.L("Backups"), desc = EllesmereUI.L("Restore a state from before a reset or import."),
+          pulse = true,
           onClick = function() ShowBackupsPage() end },
     })
+    -- Global Settings > General > BACKUPS' "Go to Backups" lands here: the
+    -- Backups card flashes once (one fade of the card's pulse outline).
+    local backupsCard = actionCards and actionCards[3]
+    EllesmereUI._ProfilesFlashBackups = function()
+        if not (backupsCard and backupsCard.SetPulse and backupsCard:IsVisible()) then return end
+        backupsCard:SetPulse(true)
+        C_Timer.After(0.9, function() backupsCard:SetPulse(false) end)
+    end
 
     -------------------------------------------------------------------
     --  MIDDLE SECTION: Active Profile | Assign to Spec | Create New

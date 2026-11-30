@@ -2347,6 +2347,43 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI:RefreshPage(true)
               end });  y = y - h
 
+        -- Hint line: where the list lives, with a link that opens the
+        -- Profiles page and flashes its Backups card once.
+        do
+            local BPP = EllesmereUI.PanelPP
+            local HINT_H = 24
+            local hint = CreateFrame("Frame", nil, parent)
+            BPP.Size(hint, parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2, HINT_H)
+            BPP.Point(hint, "TOPLEFT", parent, "TOPLEFT", EllesmereUI.CONTENT_PAD, y - 6)
+            local hintFs = EllesmereUI.MakeFont(hint, 11, nil, 1, 1, 1, 0.45)
+            BPP.Point(hintFs, "LEFT", hint, "LEFT", 0, 0)
+            hintFs:SetText(EllesmereUI.L("Your backups are listed on Profiles & Presets."))
+            local ar, ag, ab = EllesmereUI.GetAccentColor()
+            local link = CreateFrame("Button", nil, hint)
+            local linkFs = EllesmereUI.MakeFont(link, 11, nil, ar, ag, ab, 1)
+            linkFs:SetAlpha(0.8)
+            BPP.Point(linkFs, "CENTER", link, "CENTER", 0, 0)
+            linkFs:SetText(EllesmereUI.L("Go to Backups"))
+            local line = link:CreateTexture(nil, "ARTWORK")
+            line:SetColorTexture(ar, ag, ab, 1)
+            line:SetAlpha(0.5)
+            BPP.Point(line, "TOPLEFT", linkFs, "BOTTOMLEFT", 0, -1)
+            BPP.Point(line, "TOPRIGHT", linkFs, "BOTTOMRIGHT", 0, -1)
+            BPP.Height(line, 1)
+            BPP.Size(link, linkFs:GetStringWidth() + 4, HINT_H)
+            BPP.Point(link, "LEFT", hintFs, "RIGHT", 6, 0)
+            link:SetScript("OnEnter", function() linkFs:SetAlpha(1); line:SetAlpha(1) end)
+            link:SetScript("OnLeave", function() linkFs:SetAlpha(0.8); line:SetAlpha(0.5) end)
+            link:SetScript("OnClick", function()
+                EllesmereUI:NavigateToElementSettings("_EUIProfiles", "Profiles")
+                -- After the page is shown, as the deep links do.
+                C_Timer.After(0.05, function()
+                    if EllesmereUI._ProfilesFlashBackups then EllesmereUI._ProfilesFlashBackups() end
+                end)
+            end)
+            y = y - HINT_H - 6
+        end
+
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
         -------------------------------------------------------------------
