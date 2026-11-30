@@ -5,6 +5,7 @@ if EUI_CLIENT_BLOCKED then return end if ... == "SimpleLootCouncil" and SimpleLo
 SimpleLootCouncil = SimpleLootCouncil or {}
 local addon = SimpleLootCouncil
 local T = addon.Locale.Text
+local Ambiguate = addon.Ambiguate
 
 local UI = addon.UI or {}
 addon.UI = UI
@@ -1246,7 +1247,7 @@ local function BuildColumns(forCompact)
                     cell.voteButton:SetLabel(voteLabel)
                 end
 
-                local selfBarred = row.name == me and not addon.Config:Vote().selfVote
+                local selfBarred = row.name == me and not voted and not addon.Config:Vote().selfVote
                 local voteReason = addon.Restrictions:IsBlocked()
                     and (addon.Restrictions:GetBlockReason()
                         or S.RequiresSentence(T["Requires comms to be available."]))
@@ -1603,10 +1604,11 @@ function ShowRowMenu(row, data)
         and addon.Config:Responses()[responseIndex].text
     local rolled = candidate and candidate.roll
 
+
     local function Targets(sessions)
         local targets = {
             { text = T["This player"], onClick = function()
-                addon.Roll:Ask(sessions, { data.name })
+                if Same() then addon.Roll:Ask(sessions, { data.name }) end
             end },
         }
 
@@ -1614,7 +1616,7 @@ function ShowRowMenu(row, data)
             targets[#targets + 1] = {
                 text = addon.Locale.Format(T["Everyone on %q"], responseName),
                 onClick = function()
-                    addon.Roll:Ask(sessions, addon.Roll.WithResponse(item, responseIndex))
+                    if Same() then addon.Roll:Ask(sessions, addon.Roll.WithResponse(item, responseIndex)) end
                 end,
             }
         end
@@ -1624,19 +1626,19 @@ function ShowRowMenu(row, data)
             targets[#targets + 1] = {
                 text = addon.Locale.Format(T["Everyone rolling %d"], rolled),
                 onClick = function()
-                    addon.Roll:Ask(sessions, addon.Roll.WithRoll(item, rolled))
+                    if Same() then addon.Roll:Ask(sessions, addon.Roll.WithRoll(item, rolled)) end
                 end,
             }
         end
 
 
         targets[#targets + 1] = { text = T["Everyone"], onClick = function()
-            addon.Roll:Ask(sessions, nil)
+            if Same() then addon.Roll:Ask(sessions, nil) end
         end }
         return targets
     end
 
-    items[#items + 1] = { text = T["Ask to roll"], children = Targets({ selectedSession }) }
+    items[#items + 1] = { text = T["Ask to roll"], children = Targets({ session }) }
 
     local unawarded = addon.Roll.UnawardedSessions()
     if #unawarded > 1 then
@@ -3166,7 +3168,8 @@ end
 
 function CM.SyncResponseTab()
     if not frame then return end
-    local on = CM.responseOn and CM.ResponseSeat() or false    frame.Tabs:SetTabShown("response", on)
+    local on = CM.responseOn and CM.ResponseSeat() or false
+    frame.Tabs:SetTabShown("response", on)
     if not on and CM.tab == "response" then CM.ShowTab("council") end
     if on and CM.wantResponse then
 

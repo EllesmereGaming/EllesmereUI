@@ -1040,6 +1040,18 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     end
     SearchWords("Status Tags", "FRIENDLY PLAYERS", "AFK", "Do Not Disturb", "DND", "Away", "Busy")
 
+    _, h = W:DualRow(parent, y,
+        { type="toggle", text="Markers In Front of Nameplates",
+          tooltip="Draws the raid markers on friendly players above every nameplate, so marked group members stay easy to find in a crowd of enemy nameplates.",
+          disabled=friendlyPlayersOff, disabledTooltip=STYLE_REQ, rawTooltip=true,
+          getValue=function() return DBVal("friendlyMarkersInFront") == true end,
+          setValue=function(v)
+            DB().friendlyMarkersInFront = v
+            ns.RefreshAllSettings()
+          end },
+        EllesmereUI.BlankRowCfg());  y = y - h
+    SearchWords("Markers In Front of Nameplates", "FRIENDLY PLAYERS", "Raid Marker", "Target Marker")
+
     _, h = W:Spacer(parent, y, 20);  y = y - h
 
     -----------------------------------------------------------------------

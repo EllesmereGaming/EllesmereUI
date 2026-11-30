@@ -5,6 +5,7 @@ if EUI_CLIENT_BLOCKED then return end if ... == "SimpleLootCouncil" and SimpleLo
 SimpleLootCouncil = SimpleLootCouncil or {}
 local addon = SimpleLootCouncil
 local T = addon.Locale.Text
+local Ambiguate = addon.Ambiguate
 
 local Announce = {}
 addon.Announce = Announce
@@ -46,17 +47,50 @@ local function Pump()
     local channel = Channel()
 
     if channel then
-
-        C_ChatInfo.SendChatMessage(addon.Locale.TruncateBytes(message, 255), channel)
+        C_ChatInfo.SendChatMessage(message, channel)
         lastSent = GetTime()
     end
 end
 
-local function Send(message)
+
+
+local CHAT_MAX = 255
+
+
+local function LinkAround(text, at)
+    local from = 1
+    while true do
+        local h = text:find("|H", from, true)
+        local data = h and text:find("|h", h + 2, true)
+        local close = data and text:find("|h", data + 2, true)
+        if not close then return nil end
+        local colour = text:sub(from, h - 1):match("()|c[^|]*$")
+        local first = colour and from + colour - 1 or h
+        local last = close + 1
+        if text:sub(last + 1, last + 2) == "|r" then last = last + 2 end
+        if first > at then return nil end
+        if at < last then return first, last, text:sub(data + 2, close - 1) end
+        from = last + 1
+    end
+end
+
+
+local function Fit(message, shorter)
+    if #message <= CHAT_MAX then return message end
+    local cut = addon.Locale.TruncateBytes(message, CHAT_MAX)
+    local first, last, name = LinkAround(message, #cut)
+    if not first then return cut end
+    if shorter then return Fit(shorter) end
+    return Fit(message:sub(1, first - 1) .. name .. message:sub(last + 1))
+end
+
+Announce.Fit = Fit
+
+local function Send(message, shorter)
     if not message or message == "" then return end
     if not Channel() then return end
 
-    queue[#queue + 1] = message
+    queue[#queue + 1] = Fit(message, shorter)
 
 
     if not ticker and (GetTime() - lastSent) >= SPACING then
@@ -111,16 +145,15 @@ function Announce:Init()
 
 
         local why = item.reasonText or ResponseText(session, winner)
-        if previous and why then
-            Send(addon.Locale.Format(T["%s award changed to %s (%s)"],
-                item.link, Who(winner), why))
-        elseif previous then
-            Send(addon.Locale.Format(T["%s award changed to %s"], item.link, Who(winner)))
-        elseif why then
-            Send(addon.Locale.Format(T["%s awarded to %s (%s)"],
-                item.link, Who(winner), why))
+
+        local bare = previous
+            and addon.Locale.Format(T["%s award changed to %s"], item.link, Who(winner))
+            or addon.Locale.Format(T["%s awarded to %s"], item.link, Who(winner))
+        if why then
+            Send(addon.Locale.Format(previous and T["%s award changed to %s (%s)"]
+                or T["%s awarded to %s (%s)"], item.link, Who(winner), why), bare)
         else
-            Send(addon.Locale.Format(T["%s awarded to %s"], item.link, Who(winner)))
+            Send(bare)
         end
     end)
 

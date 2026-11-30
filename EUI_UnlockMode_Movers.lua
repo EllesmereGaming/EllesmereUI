@@ -1758,6 +1758,13 @@ local function CreateMover(barKey)
         local halfH0 = self:GetHeight() / 2
         self._dragHalfW = halfW0
         self._dragHalfH = halfH0
+        -- A grab on the hover-expanded panel can lie outside the collapsed rect;
+        -- keep the grab point inside it so the cursor can push the bar to the edge.
+        local offX = max(-halfW0, min(halfW0, self._dragOffX))
+        local offY = max(-halfH0, min(halfH0, self._dragOffY))
+        self._dragStartCX = self._dragStartCX + offX - self._dragOffX
+        self._dragStartCY = self._dragStartCY + offY - self._dragOffY
+        self._dragOffX, self._dragOffY = offX, offY
         local snap0X, snap0Y = SnapPosition(self._barKey, cx, cy, halfW0, halfH0)
         local bar0 = UM.GetBarFrame(self._barKey)
         if bar0 and not InCombatLockdown() then

@@ -705,7 +705,9 @@ function Storage:ClearOwnLabel(link, kept)
     for _, exact in ipairs({ true, false }) do
         for i = #list, 1, -1 do
             local entry = list[i]
-            if type(entry) == "table" and (not kept or entry.category == Storage.KEPT and Mine(entry))
+
+            if type(entry) == "table" and (kept and entry.category == Storage.KEPT and Mine(entry)
+                    or not kept and (Mine(entry) or entry.char == nil))
                 and (exact and ItemsMatch(entry.link, link)
                     or not exact and id and ItemID(entry.link) == id) then
                 table.remove(list, i)
@@ -1028,18 +1030,21 @@ end
 
 
 
+
 local function Adopt(all, counts)
     local held, me = {}, SelfStamp()
     if not me then return false end
     for _, entry in ipairs(all) do
         local id = entry.link and ItemID(entry.link)
-        if id and Mine(entry) then held[id] = (held[id] or 0) + 1 end
+        if id and Mine(entry) and not entry.untradeable then held[id] = (held[id] or 0) + 1 end
     end
     local adopted = false
     for _, entry in ipairs(all) do
         local id = entry.link and ItemID(entry.link)
         local count = id and counts[id]
-        if entry.char == nil and count and count.tradeable + count.bound > (held[id] or 0) then
+        local have = count and (entry.category == Storage.TO_TRADE and count.tradeable
+            or count.tradeable + count.bound)
+        if entry.char == nil and have and have > (held[id] or 0) then
             entry.char, held[id], adopted = me, (held[id] or 0) + 1, true
             addon.Log:I("Storage", "ledger entry adopted by this character", entry.link)
         end
