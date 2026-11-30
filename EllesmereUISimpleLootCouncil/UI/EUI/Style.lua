@@ -22,6 +22,7 @@ local ICONS = EUI.ICONS_PATH
 local G = EUI.ELLESMERE_GREEN
 local DARK_BG, TEXT_DIM, TEXT_SECTION = EUI.DARK_BG, EUI.TEXT_DIM, EUI.TEXT_SECTION
 local BORDER = EUI.BORDER_COLOR
+local tipOwner
 
 S.color = {
     canvas       = { DARK_BG.r, DARK_BG.g, DARK_BG.b },
@@ -771,9 +772,12 @@ function S.Button(parent, text, opts)
     end
 
     local reasonShown = false
+    local reasonOwner
     local function hideReason()
         if not reasonShown then return end
         reasonShown = false
+        if tipOwner == reasonOwner then tipOwner = nil end
+        reasonOwner = nil
         EUI.HideWidgetTooltip()
     end
 
@@ -795,9 +799,11 @@ function S.Button(parent, text, opts)
     b:HookScript("OnEnter", function(self)
         if enabled or not self.slcReason then return end
         reasonShown = true
+        reasonOwner = self.slcTipUnder or self
         if self.slcTipUnder then
             S.TextTooltip(self, self.slcReason, self.slcTipUnder, true)
         else
+            tipOwner = self
             EUI.ShowWidgetTooltip(self, self.slcReason, { force = true })
         end
     end)
@@ -1541,10 +1547,15 @@ function S.TextTooltip(owner, text, under, force)
     else
         opts = { anchor = "right", justify = "LEFT", force = force }
     end
+    tipOwner = anchor
     EUI.ShowWidgetTooltip(anchor, text, opts)
 end
 
+
+function S.TextTooltipOwner() return tipOwner end
+
 function S.HideTextTooltip()
+    tipOwner = nil
     EUI.HideWidgetTooltip()
 end
 

@@ -1729,7 +1729,13 @@ local function CreateDMWindow(winIdx)
 
     end
 
-    RefreshUI = function(session)
+    local function IsDisplayableDeath(source)
+        local rid, guid = source.deathRecapID, source.sourceGUID
+        return not IsSecret(rid) and rid and rid > 0
+            and not (guid and not IsSecret(guid) and _feignDeathGUIDs[guid])
+    end
+
+    RefreshUI = function(session, feignCacheCleaned)
 
         if not frame then return end
         -- Hidden (a deferred or repopulate pass landing after a hide): no paint. The
@@ -1757,17 +1763,11 @@ local function CreateDMWindow(winIdx)
             -- Deaths: reverse to chronological (API returns most recent first) and filter feign
             -- deaths; CleanupFeignCache runs first so real deaths after Feign Death aren't hidden by the cached spell 5384 GUID
             if isDeaths then
-                CleanupFeignCache()
+                if not feignCacheCleaned then CleanupFeignCache() end
                 local rev = {}
                 for ri = #sources, 1, -1 do
                     local s = sources[ri]
-                    local rid = s.deathRecapID
-                    local sg = s.sourceGUID
-                    -- _feignDeathGUIDs[secret] throws ("cannot be indexed with secret keys"), so only
-                    -- consult the cache for a plain-string GUID; secret-GUID rows fall back to the deathRecapID-only filter
-                    local sgOk = sg and (not issecretvalue or not issecretvalue(sg))
-                    if not (issecretvalue and issecretvalue(rid)) and rid and rid > 0
-                       and not (sgOk and _feignDeathGUIDs[sg]) then
+                    if IsDisplayableDeath(s) then
                         rev[#rev + 1] = s
                     end
                 end
@@ -2029,13 +2029,39 @@ local function CreateDMWindow(winIdx)
         end
     end
 
+    local function RefreshEmptyState(session)
+        local sources = session and session.combatSources
+        local empty = not sources or #sources == 0
+        local feignCacheCleaned = not empty and W.curDMType == Enum.DamageMeterType.Deaths
+        if feignCacheCleaned then
+            CleanupFeignCache()
+            empty = true
+            for i = 1, #sources do
+                if IsDisplayableDeath(sources[i]) then empty = false; break end
+            end
+        end
+        if W._isEmpty ~= empty then
+            W._isEmpty = empty
+            W._showingFromRefresh = true
+            W.UpdateVisibility()
+            W._showingFromRefresh = nil
+        end
+        if frame:IsVisible() then return true, feignCacheCleaned end
+        W._refreshPending = true
+        if winIdx == 1 then UpdateSATimerText() end
+        ns._DMHiddenDeathsPass(W, session or false, feignCacheCleaned)
+        return false
+    end
+
     -- sync: paint in this call even past PEAK_BUDGET (the OnShow catch-up, which must
     -- never leave the pre-hide rows up for a frame).
-    function W.Refresh(sync)
+    function W.Refresh(sync, fromTicker)
         if not frame then return end
-        -- Hidden by any rule (instance rule, the hotkey, a failing global rule, between
-        -- hovers, Alt-Z): no fetch, no paint. The frame's OnShow runs one catch-up.
-        if not frame:IsVisible() then
+        W._pendingPaint = nil
+        -- The shared ticker only probes a hidden window after a session event.
+        local probeHidden = W._watchEmpty and (not fromTicker or W._visibilitySessionDirty)
+        if W._visibilitySessionDirty then W._visibilitySessionDirty = nil end
+        if not probeHidden and not frame:IsVisible() then
             W._refreshPending = true
             -- The standalone timer rides window 1's refresh and has its own visibility
             if winIdx == 1 then UpdateSATimerText() end
@@ -2050,7 +2076,8 @@ local function CreateDMWindow(winIdx)
         end
         -- WoW Forever's Threat type: Forever Essentials' list, no session fetch.
         if W.curDMType == "threat" then
-            RefreshUI(ns.DMThreatSession and ns.DMThreatSession())
+            local session = ns.DMThreatSession and ns.DMThreatSession()
+            if not W._watchEmpty or RefreshEmptyState(session) then RefreshUI(session) end
             return
         end
 
@@ -2064,13 +2091,27 @@ local function CreateDMWindow(winIdx)
         end
         local apiMs = debugprofilestop() - apiStart
 
+        local feignCacheCleaned
+        if W._watchEmpty then
+            -- Resolve visibility and paint together when data first appears.
+            local wasVisible = frame:IsVisible()
+            local visible
+            visible, feignCacheCleaned = RefreshEmptyState(session)
+            if not visible then return end
+            sync = sync or not wasVisible
+        end
+
         -- If API spiked, defer UI work to next frame so peaks don't stack
         if apiMs > PEAK_BUDGET and not sync then
-            C_Timer.After(0, function()
+            local function Paint()
+                if W._pendingPaint ~= Paint then return end
+                W._pendingPaint = nil
                 RefreshUI(session)
-            end)
+            end
+            W._pendingPaint = Paint
+            C_Timer.After(0, Paint)
         else
-            RefreshUI(session)
+            RefreshUI(session, feignCacheCleaned)
         end
 
     end
@@ -2762,6 +2803,46 @@ local function CreateDMWindow(winIdx)
     function W.UpdateVisibility()
         if not frame then return end
         local c = DB()
+        local watched = W._watchEmpty
+        local hasDataRule = c and (c.visOnlyHasData or c.visHideHasData)
+        if hasDataRule and c.visibility ~= "never" and not EUI.VisOverrideValue(c) then
+            local forced = EUI._unlockActive or ns._optionsOpen
+            local showHasData = c.visOnlyHasData and not c.visHideHasData
+            local vis = forced and true or false
+            if not forced and not ns._toggleHidden and not InstanceHidden() then
+                -- Evaluate the most permissive data state before fetching a session.
+                vis = EUI.EvalVisibility(c, showHasData and true or nil)
+            end
+            W._watchEmpty = vis and true or nil
+            if W._watchEmpty and not watched and not W._firstPaintPending and not ns._dmPreview then
+                W.Refresh(true)
+                return
+            end
+            if not W._watchEmpty then
+                W._isEmpty, W._visibilitySessionDirty = nil, nil
+                if watched and W.curDMType == "threat" then ns.DMThreatSync(W) end
+            elseif not forced then
+                local hasData = W._isEmpty == false
+                if showHasData and not hasData then
+                    vis = c.visibilityMatch == "any" and EUI.EvalVisibility(c, false) or false
+                elseif hasData and c.visHideHasData and not c.visOnlyHasData then
+                    vis = false
+                end
+            end
+            if vis ~= W._emptyVis then
+                W._emptyVis = vis
+                EUI.InvalidateMouseoverTarget(frame)
+                if vis == "mouseover" then frame:Hide() end
+            end
+            if vis == true then frame:SetAlpha(1); frame:EnableMouse(true); frame:Show()
+            elseif not vis then frame:Hide() end
+            return
+        end
+        if W._emptyVis ~= nil then
+            W._watchEmpty, W._isEmpty, W._emptyVis, W._visibilitySessionDirty = nil, nil, nil, nil
+            EUI.InvalidateMouseoverTarget(frame)
+            if watched and W.curDMType == "threat" then ns.DMThreatSync() end
+        end
         if EUI._unlockActive or ns._optionsOpen then frame:SetAlpha(1); frame:EnableMouse(true); frame:Show(); return end
         -- Hotkey toggle outranks every configured rule but yields to the two modes above
         if ns._toggleHidden then frame:Hide(); return end
@@ -2776,6 +2857,7 @@ local function CreateDMWindow(winIdx)
     -- The mouseover scan's predicate (registered here and again by W.Reapply). Hover-gated
     -- sets only reveal while their conditions pass; a legacy single "mouseover" behaves exactly as before
     local function MouseoverActive()
+        if W._emptyVis ~= nil then return W._emptyVis == "mouseover" end
         -- The mouseover scanner shows the frame without going through UpdateVisibility,
         -- so the toggle and the window's instance rules have to be refused here as well
         if ns._toggleHidden or InstanceHidden() then return false end
@@ -2791,9 +2873,10 @@ local function CreateDMWindow(winIdx)
     -- (a rule, the hotkey, a hover, the options preview, Alt-Z) repaints once, in-call,
     -- before the frame draws; then the ticks a fully hidden meter let lapse come back.
     frame:HookScript("OnShow", function()
-        -- A Threat window (WoW Forever) always repaints: its list stops while
-        -- no Threat window is on screen.
-        if W._refreshPending or W.curDMType == "threat" then
+        -- A Threat window repaints even if its feed stopped while it was hidden.
+        if W._showingFromRefresh then
+            W._refreshPending = nil
+        elseif W._refreshPending or W.curDMType == "threat" then
             W._refreshPending = nil
             W.Refresh(true)
         end
@@ -2814,10 +2897,12 @@ local function CreateDMWindow(winIdx)
     function W.Park()
         if W._parked then return end
         W._parked = true
+        W._pendingPaint = nil
         dragging = false; dragFrame:Hide()
         W.resizing = false; resizeFrame:Hide()
         W._endHover()
         frame:Hide()
+        if W._watchEmpty and W.curDMType == "threat" then ns.DMThreatSync(W) end
         EUI.UnregisterVisibilityUpdater(W.UpdateVisibility)
         EUI.UnregisterMouseoverTarget(frame)
         local parked = ns._dmParked
@@ -2889,6 +2974,7 @@ local function CreateDMWindow(winIdx)
         W.stickyGuard = false
         -- Every paint memo and the cached session: any of their inputs may differ now
         W._barCacheKey, W._stickyCacheKey, W._lastSession, W._refreshPending = nil, nil, nil, nil
+        W._isEmpty, W._pendingPaint, W._visibilitySessionDirty = nil, nil, nil
         W._stickyClassCache, W._stickySpecCache, W._stickyRankCache, W._stickyNameCache = nil, nil, nil, nil
         W._timerSec, W._fitFull, W._fitAvail, W._cachedTargets = nil, nil, nil, nil
         -- A drag or resize in flight ends here
@@ -2975,17 +3061,17 @@ local function CreateDMWindow(winIdx)
             bar.ApplyBorder(); bar.ApplyIconBorder(); bar.ApplyBg(); bar.ApplyTextOffsets()
         end
         sp.ApplyBorder(); sp.ApplyIconBorder(); sp.ApplyBg(); sp.ApplyTextOffsets()
-        W.UpdateVisibility()
         if not W._firstPaintPending then
             W._firstPaintPending = true
             C_Timer.After(0, FirstPaint)
         end
+        W.UpdateVisibility()
     end
 
+    W._firstPaintPending = true
     W.UpdateVisibility()
 
     -- Defer initial refresh off the init frame
-    W._firstPaintPending = true
     C_Timer.After(0, FirstPaint)
 
     if cfg.hdrBottomSeparator then ns.DMApplyHeaderSeparator(W) end

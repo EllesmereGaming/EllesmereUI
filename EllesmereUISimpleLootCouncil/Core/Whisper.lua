@@ -6,6 +6,7 @@ if EUI_CLIENT_BLOCKED then return end if ... == "SimpleLootCouncil" and SimpleLo
 SimpleLootCouncil = SimpleLootCouncil or {}
 local addon = SimpleLootCouncil
 local T = addon.Locale.Text
+local Ambiguate = addon.Ambiguate
 
 local Whisper = {}
 addon.Whisper = Whisper
@@ -739,9 +740,13 @@ local function Handle(text, sender)
         addon.Player:GetFullName("player"), gear)
 
     if CanReply(who) then
-        local target = (item and item.link)
-            or addon.Locale.Format(T["item %d"], session)
-        local bare = addon.Locale.Format(T["Recorded: %s on %s"], ResponseLabel(parsed), target)
+        local target = item and item.link
+        local bare = target and addon.Locale.Format(T["Recorded: %s on %s"], ResponseLabel(parsed), target)
+
+        if not bare or #bare > CHAT_MAX then
+            target = addon.Locale.Format(T["item %d"], session)
+            bare = addon.Locale.Format(T["Recorded: %s on %s"], ResponseLabel(parsed), target)
+        end
         if note then
 
             local full = addon.Locale.Format(T["Recorded: %s on %s - %s"], ResponseLabel(parsed),

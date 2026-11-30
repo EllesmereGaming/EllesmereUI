@@ -642,6 +642,26 @@ function EllesmereUI.ShowSpellBlacklistPopup(opts)
     title:SetTextColor(1, 1, 1, 0.95)
     title:SetText(EllesmereUI.L(opts.title or "Blacklist"))
 
+    -- Escape closes (consumes Escape only, other keys propagate).
+    EllesmereUI.PopupTakeKeys(popup, dimmer)
+    popup:SetScript("OnKeyDown", function(self, key)
+        if InCombatLockdown() then return end
+        self:SetPropagateKeyboardInput(key ~= "ESCAPE")
+        if key == "ESCAPE" then CloseBlacklist() end
+    end)
+
+    -- X close (standard popup chrome: borderless eui-close, top right)
+    local closeBtn = CreateFrame("Button", nil, popup)
+    closeBtn:SetSize(16, 16)
+    closeBtn:SetPoint("TOPRIGHT", popup, "TOPRIGHT", -8, -8)
+    local closeTex = closeBtn:CreateTexture(nil, "OVERLAY")
+    closeTex:SetAllPoints()
+    closeTex:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
+    closeBtn:SetAlpha(0.5)
+    closeBtn:SetScript("OnEnter", function(self) self:SetAlpha(0.9) end)
+    closeBtn:SetScript("OnLeave", function(self) self:SetAlpha(0.5) end)
+    closeBtn:SetScript("OnClick", CloseBlacklist)
+
     local hint = popup:CreateFontString(nil, "OVERLAY")
     hint:SetFont(fontPath, 11, "")
     hint:SetPoint("TOP", title, "BOTTOM", 0, -4)
@@ -787,8 +807,8 @@ function EllesmereUI.ShowSpellBlacklistPopup(opts)
 
     -- Controller in use: the popup joins the controller cursor and answers the
     -- controller's Back (registered while hidden, so it counts from this show);
-    -- the dimmer and the panel are no stops, Cancel clicks the dimmer (the popup
-    -- has no close button), and the cursor starts inside the popup.
+    -- the dimmer and the panel are no stops, Cancel clicks the dimmer, and the
+    -- cursor starts inside the popup.
     if padCP or EllesmereUI.PadNative() then
         if padCP then
             dimmer:SetScript("OnClick", CloseBlacklist)

@@ -60,15 +60,22 @@ local function Place()
 end
 
 local function EndDrag()
-    button.dragging = nil
+    button.dragging, button.released = nil, false
     button:SetScript("OnUpdate", nil)
+    button:UnregisterEvent("GLOBAL_MOUSE_UP")
+    button:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+end
+
+local function EndStuckDrag()
+    addon.Log:W("UI", "drag ended without OnDragStop", "minimap")
+    EndDrag()
 end
 
 local function DragUpdate()
 
-    if not IsMouseButtonDown("LeftButton") then
-        addon.Log:W("UI", "drag ended without OnDragStop", "minimap")
-        EndDrag()
+
+    if button.released then
+        EndStuckDrag()
         return
     end
     local mx, my = Minimap:GetCenter()
@@ -218,9 +225,21 @@ local function Build()
     button:SetScript("OnClick", OnClick)
     button:SetScript("OnDragStart", function(self)
         if Docked() then return end
-        self.dragging = true
+        self.dragging, self.released = true, false
         HideTip()
+        S.DragProbe("minimap")
+        self:RegisterEvent("GLOBAL_MOUSE_UP")
+        self:RegisterEvent("GLOBAL_MOUSE_DOWN")
         self:SetScript("OnUpdate", DragUpdate)
+    end)
+    button:SetScript("OnEvent", function(self, event, mouse)
+        if mouse ~= "LeftButton" or not self.dragging then return end
+
+        if event == "GLOBAL_MOUSE_DOWN" then
+            EndStuckDrag()
+        else
+            self.released = true
+        end
     end)
     button:SetScript("OnDragStop", EndDrag)
     Place()

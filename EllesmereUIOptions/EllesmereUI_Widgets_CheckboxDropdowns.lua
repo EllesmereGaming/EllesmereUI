@@ -335,6 +335,8 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 ico:SetPoint("LEFT", row, "LEFT", 10, 0)
             end
             ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            -- The list's clip mask blanks icons; it sits clear of the corners anyway.
+            ico._noListClip = true
             row._ico = ico
             lblAnchor = ico
         end
@@ -597,8 +599,11 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 local _, cursorY = GetCursorPosition()
                 local dragStartY = cursorY / self:GetEffectiveScale()
                 local dragStartScroll = sf:GetVerticalScroll()
+                -- Keeps the menu open while the thumb is dragged past its edge.
+                menu._ddThumbDragging = true
                 self:SetScript("OnUpdate", function(self2)
                     if not IsMouseButtonDown("LeftButton") then
+                        menu._ddThumbDragging = false
                         self2:SetScript("OnUpdate", nil)
                         return
                     end
@@ -617,6 +622,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             end)
             cbThumb:SetScript("OnMouseUp", function(self, button)
                 if button ~= "LeftButton" then return end
+                menu._ddThumbDragging = false
                 self:SetScript("OnUpdate", nil)
             end)
 
@@ -1265,7 +1271,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             -- picker is a separate popup a row swatch opens: working in it keeps the menu.
             local cp = EllesmereUI._colorPickerPopup
             if not self:IsMouseOver() and not ddBtn:IsMouseOver() and IsMouseButtonDown("LeftButton")
-                and not (cp and cp:IsShown()) then
+                and not self._ddThumbDragging and not (cp and cp:IsShown()) then
                 self:Hide()
                 return
             end

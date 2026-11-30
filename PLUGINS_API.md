@@ -333,13 +333,12 @@ end
 
 ### `EllesmereUI.RegisterMerchantItemCallback(id, fn)` -> `boolean`
 
-For addons that mark vendor items (highlights, icons, overlays). When the user
-turns on **Expand Vendor UI** or **Show As List** for the Merchant window skin,
-EUI draws the vendor's items on tiles and rows of its own instead of Blizzard's
-`MerchantItem1` to `MerchantItem10`. A hook on `MerchantFrame_UpdateMerchantInfo`
-that paints those ten tiles then paints frames nobody sees, and Expand Vendor
-UI turns its pages without running any Blizzard function. Register here as
-well, and keep your usual hook for Blizzard's own page.
+For addons that mark vendor items (highlights, icons, overlays). The Merchant
+skin uses custom tiles or rows for **Expand Merchant UI**, **Show As List**,
+grid search or sorting, and when the six-row grid needs more than Blizzard's
+ten native vendor slots. Register here to decorate those views and keep your
+usual `MerchantFrame_UpdateMerchantInfo` hook for Blizzard's own tiles.
+Forever's Gamepad interface style uses Blizzard's native grid and pager.
 
 - `id`: your addon's folder name. One registration per id.
 - `fn(itemButton, index, tile, icon, isBuyback)`: runs for every item EUI
@@ -352,15 +351,14 @@ well, and keep your usual hook for Blizzard's own page.
   - `index`: the merchant item index (for `GetMerchantItemID(index)`,
     `C_MerchantFrame.GetItemInfo(index)` and so on), or the buyback slot when
     `isBuyback` is true.
-  - `tile`: the item's tile (Expand Vendor UI) or row (Show As List).
+  - `tile`: the item's custom grid tile or list row.
     `tile.Name` is the item's name text; its prices are
     `_G[tile:GetName() .. "MoneyFrame"]` and
     `_G[tile:GetName() .. "AltCurrencyFrame"]`, as on Blizzard's tiles.
   - `icon`: the texture showing the item's icon. In Show As List the item
     button spans the whole row and the icon is a texture of the row, so use
     this rather than `itemButton.icon`.
-  - `isBuyback`: `true` on the Buyback tab of Show As List. Expand Vendor UI
-    shows the Buyback tab on Blizzard's own page.
+  - `isBuyback`: `true` when an item is on the Buyback tab.
 
 Returns `true` on success, `false` for a bad argument or a taken `id`. An
 error in `fn` goes to the error handler and does not stop the others. Keep
@@ -382,8 +380,7 @@ Both functions exist only while the Blizzard Skins+ module
 (`EllesmereUIBlizzardSkin`) is loaded, on retail and WoW Forever, so test for
 them first. Your addon can load before that module: register at
 `PLAYER_LOGIN`, or list `EllesmereUIBlizzardSkin` in your TOC's
-`## OptionalDeps`. Your callback runs only while Expand Vendor UI or Show As
-List is on; Blizzard's own tiles show otherwise.
+`## OptionalDeps`. The callback runs for custom tiles and rows.
 
 ```lua
 local marks = {}

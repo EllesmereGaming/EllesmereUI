@@ -159,6 +159,18 @@ do
         if st then StopStackGlow(st) end
     end
 
+    -- Icons whose Glow at Stacks watches a target aura: stack changes there
+    -- fire no player UNIT_AURA, so the buff ticker adds the target unit
+    -- while any exist.
+    local targetStackIcons = {}
+    local function SetTargetStackIcon(icon, want)
+        want = want or nil
+        if targetStackIcons[icon] == want then return end
+        targetStackIcons[icon] = want
+        ns._sgWantTargetAuras = next(targetStackIcons) ~= nil
+        if ns.SetBarGlowTargetAuras then ns.SetBarGlowTargetAuras(ns._bgWantTargetAuras) end
+    end
+
     -- (Re)configure or retire an icon's threshold controller. Called from
     -- RefreshCDMIconAppearance with everything pre-resolved; called with only
     -- the icon to tear down (toggle off, frame pooled onto a non-buff spell).
@@ -175,6 +187,7 @@ do
             if st and st.threshold then
                 st.threshold = nil
                 StopStackGlow(st)
+                SetTargetStackIcon(icon, false)
                 ns._btDirty = true
                 if ns.ArmBuffTicker then ns.ArmBuffTicker() end
             end
@@ -266,6 +279,10 @@ do
         if not active then
             StopStackGlow(st)
             return
+        end
+        local unit = icon.auraDataUnit
+        if not (issecretvalue and issecretvalue(unit)) and unit then
+            SetTargetStackIcon(icon, unit == "target")
         end
         local applications = ReadBuffApplications(icon)
         local secret = issecretvalue and issecretvalue(applications)
@@ -388,9 +405,25 @@ ns.FD = FD
 --  active buff, armed from the reanchor pass: at its deadline it re-checks only
 --  that icon and flips it in place (ns.MissingFlip, EUI_CDM_HookReanchor.lua);
 --  anything else that changed goes back to the full reanchor. Nothing runs in
---  between. An aura whose times read secret stays hidden.
+--  between. An aura whose times read secret stays hidden; in combat the bars
+--  re-check once it ends.
 -------------------------------------------------------------------------------
 do
+    -- Out of combat, a fresh read for an aura cached in combat (its times
+    -- stay secret until Blizzard re-caches it).
+    local function FreshAura(frame)
+        if InCombatLockdown() or not C_UnitAuras.GetPlayerAuraBySpellID then return nil end
+        local id = frame.auraSpellID
+        if issecretvalue(id) or not id then
+            local ci = frame.cooldownInfo
+            id = ci and ci.spellID
+            if issecretvalue(id) or not id then return nil end
+        end
+        local a = C_UnitAuras.GetPlayerAuraBySpellID(id)
+        if issecretvalue(a) then return nil end
+        return a
+    end
+
     -- The buff's expiration time and time rate, read the way Blizzard's
     -- GetCooldownValues reads them (a totem item's data first); nil when
     -- unknown or secret. The cached aura can itself be a SECRET TABLE:
@@ -399,8 +432,15 @@ do
     local function ReadExpiration(frame)
         local td = frame.totemData
         local src = td or frame.auraDataCached
-        if issecretvalue(src) or not src then return nil end
+        if issecretvalue(src) or not src then
+            src = not td and FreshAura(frame)
+            if not src then return nil end
+        end
         local exp = src.expirationTime
+        if issecretvalue(exp) and not td then
+            src = FreshAura(frame)
+            exp = src and src.expirationTime
+        end
         -- Secret probe first: any other test on a secret is a hard error.
         if issecretvalue(exp) or type(exp) ~= "number" or exp <= 0 then return nil end
         local rate
@@ -415,6 +455,8 @@ do
     end
 
     local Deadline
+
+    local function AfterCombat() ns.QueueReanchor() end
 
     -- One timer per icon, memoized on the aura's expiration (a new N disarms
     -- first, in ns.MissingShowBelow).
@@ -446,6 +488,8 @@ do
         local exp, rate = ReadExpiration(frame)
         if not exp then
             Disarm(fc); fc._missingLow = nil
+            -- Times read secret in combat: re-check the bars once it ends.
+            if InCombatLockdown() then ns.CombatQueue.Defer("CDMMissingBelow", AfterCombat) end
             return false
         end
         local left = (exp - GetTime()) / rate

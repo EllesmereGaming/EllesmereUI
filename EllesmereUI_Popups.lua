@@ -1765,8 +1765,9 @@ end
 --  even one step fits); Shift on -/+ moves by the range's shiftStep when set.
 --  Built once per caller, dressed by opts.skin, refilled on every use:
 --    d:SetRange(step, max[, shiftStep]), d:SetValue(n), d:Current(),
---    d:Open(owner), d:FocusInput(); d._eb, d._extra, d._buttons[key].
---  opts: name, width, height, title, editWidth, maxLetters, extraLine,
+--    d:Open(owner[, xOffset]), d:FocusInput(); d._eb, d._extra, d._buttons[key].
+--    d._title, d._minus and d._plus are available for visual layout.
+--  opts: name, width, height, title, editWidth, maxLetters, extraLine, maxFormat,
 --    buttons = { { key, label, width, height, point ("BOTTOMLEFT", "BOTTOM" or
 --    "BOTTOMRIGHT"), onClick, tooltip (text, or a function read on every
 --    hover), tooltipOpts (ShowWidgetTooltip's opts), primary } }, onEnter, onChange(n),
@@ -1811,7 +1812,11 @@ function EllesmereUI.CreateQuantityDialog(opts)
     end
     function d:SetRange(step, top, shiftStep)
         d._step, d._max, d._shiftStep = math.max(step or 1, 1), top, shiftStep
-        d._maxLbl:SetText("/ " .. top)
+        if opts.maxFormat then
+            d._maxLbl:SetFormattedText(opts.maxFormat, top)
+        else
+            d._maxLbl:SetText("/ " .. top)
+        end
     end
     local function Nudge(dir)
         d:SetValue(d:Current() + dir * ((IsShiftKeyDown() and d._shiftStep) or d._step))
@@ -1891,9 +1896,9 @@ function EllesmereUI.CreateQuantityDialog(opts)
     end)
     EllesmereUI.RegisterEscapeClose(d)
 
-    function d:Open(owner)
+    function d:Open(owner, xOffset)
         d:ClearAllPoints()
-        d:SetPoint("BOTTOMLEFT", owner, "TOPLEFT", -4, 6)
+        d:SetPoint("BOTTOMLEFT", owner, "TOPLEFT", xOffset or -4, 6)
         d:Show()
     end
     -- Keyboard on the amount, or, with a controller cursor on screen, the
@@ -1906,8 +1911,11 @@ function EllesmereUI.CreateQuantityDialog(opts)
             eb:HighlightText()
         end
     end
+    d._title, d._minus, d._plus = title, minus, plus
     return d
 end
+
+EllesmereUI.QuantityDialogHasLayoutControls = true
 
 -- Blizzard's StackSplitFrame when it is open on owner and ours to take over:
 -- returns its max. Not when a key is still held in it (its OnHide replays key

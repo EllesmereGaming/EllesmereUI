@@ -126,7 +126,7 @@ initFrame:SetScript("OnEvent", function(self)
         local visRow
         visRow, h = EllesmereUI.BuildVisibilityRow(W, parent, y,
             { getStore = DB, legacyKey = "visibility",
-              caps = { partyIncludesRaid = false, luaDragonriding = true },
+              caps = { partyIncludesRaid = false, luaDragonriding = true, meterData = true },
               onChanged = VisApply,
               onOptionChanged = VisApply },
             -- Refresh Rate moved up into the slot the Visibility Options dropdown left
@@ -2125,6 +2125,16 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
 
+    local function ShowMeterWindows()
+        for _, w in ipairs(ns._windows or {}) do
+            if w._emptyVis ~= nil then
+                w.UpdateVisibility()
+            elseif w.frame then
+                w.frame:SetAlpha(1); w.frame:EnableMouse(true); w.frame:Show()
+            end
+        end
+    end
+
     EllesmereUI:RegisterModule("EllesmereUIDamageMeters", {
         title       = "Damage Meters",
         description = "Custom damage meter using Blizzard's built-in combat data.",
@@ -2142,9 +2152,7 @@ initFrame:SetScript("OnEvent", function(self)
                 ns._optionsOpen = true
                 if ns.ShowSATimerPreview and Cfg("standaloneTimer") then ns.ShowSATimerPreview() end
                 if ns.ApplySpellHistory then ns.ApplySpellHistory() end
-                for _, w in ipairs(ns._windows or {}) do
-                    if w.frame then w.frame:SetAlpha(1); w.frame:EnableMouse(true); w.frame:Show() end
-                end
+                ShowMeterWindows()
             end
             if pageName == PAGE_SH then
                 return BuildSpellHistoryPage(pageName, p, yOffset)
@@ -2156,9 +2164,7 @@ initFrame:SetScript("OnEvent", function(self)
             ns._optionsOpen = true
             if ns.ShowSATimerPreview and Cfg("standaloneTimer") then ns.ShowSATimerPreview() end
             if ns.ApplySpellHistory then ns.ApplySpellHistory() end
-            for _, w in ipairs(ns._windows or {}) do
-                if w.frame then w.frame:SetAlpha(1); w.frame:EnableMouse(true); w.frame:Show() end
-            end
+            ShowMeterWindows()
         end,
         onReset = function()
             local d = _G._EDM_DB
@@ -2182,9 +2188,7 @@ initFrame:SetScript("OnEvent", function(self)
             SyncTestBarsButton(EllesmereUI:GetActivePage())
             if ns.ShowSATimerPreview and Cfg("standaloneTimer") then ns.ShowSATimerPreview() end
             ns._optionsOpen = true
-            for _, w in ipairs(ns._windows or {}) do
-                if w.frame then w.frame:SetAlpha(1); w.frame:EnableMouse(true); w.frame:Show() end
-            end
+            ShowMeterWindows()
             if ns.ApplySpellHistory then ns.ApplySpellHistory() end
         end
     end)

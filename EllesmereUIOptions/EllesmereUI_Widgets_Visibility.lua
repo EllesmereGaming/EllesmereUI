@@ -116,6 +116,9 @@ EllesmereUI.VIS_ROW_ITEMS = {
     { key = "partyMode", label = "Party Mode", axis = "opt",
       show = "visOnlyPartyMode", hide = "visHidePartyMode",
       tooltip = "While Party Mode is active. Party Mode can start in combat (Bloodlust); secure elements such as action bars then keep their current visibility until combat ends." },
+    { key = "meterHasData", label = "Has Data", axis = "opt", requires = "meterData",
+      show = "visOnlyHasData", hide = "visHideHasData",
+      tooltip = "While this window's selected meter type and segment have rows to display." },
 }
 
 -------------------------------------------------------------------------------
@@ -201,6 +204,7 @@ function EllesmereUI.AttachVisibilityChecklist(region, opts)
         if def.isHeader then
             items[#items + 1] = def
         elseif not (def.key == "mouseover" and caps.noMouseover)
+            and (not def.requires or caps[def.requires])
             and not (def.forever and EllesmereUI.IS_FOREVER and ForeverRowHidden(def)) then
             local item = { key = def.key, label = def.label, tooltip = def.tooltip,
                            dual = def.axis and true or nil,

@@ -32,7 +32,7 @@ EUI.IsInCombat = IsInCombat
 local DISPATCHER_CAPS = { partyIncludesRaid = false }
 
 -- Returns true = show, false = hide, "mouseover" = mouseover mode
-local function EvalVisibility(cfg)
+local function EvalVisibility(cfg, extraShow)
     if not cfg then return true end
     -- Under Any, EvalVisibilityExtended owns the whole verdict, the option HIDE veto
     -- included, so asking CheckVisibilityOptions first re-ran every set lane's probe (the
@@ -43,13 +43,13 @@ local function EvalVisibility(cfg)
     -- to exactly the chain an All store takes, veto included.
     local ext
     if cfg.visibilityMatch == "any" then
-        ext = EUI.EvalVisibilityExtended and EUI.EvalVisibilityExtended(cfg, "visibility", nil, DISPATCHER_CAPS)
+        ext = EUI.EvalVisibilityExtended and EUI.EvalVisibilityExtended(cfg, "visibility", nil, DISPATCHER_CAPS, extraShow)
         if ext ~= nil then return ext end
     end
     if EUI.CheckVisibilityOptions(cfg) then
         return false
     end
-    ext = EUI.EvalVisibilityExtended and EUI.EvalVisibilityExtended(cfg, "visibility", nil, DISPATCHER_CAPS)
+    ext = EUI.EvalVisibilityExtended and EUI.EvalVisibilityExtended(cfg, "visibility", nil, DISPATCHER_CAPS, extraShow)
     if ext ~= nil then return ext end
     local mode = cfg.visibility or "always"
     if mode == "mouseover" then return "mouseover" end
@@ -126,6 +126,16 @@ function EUI.UnregisterMouseoverTarget(frame)
     for i = #mouseoverTargets, 1, -1 do
         if mouseoverTargets[i].frame == frame then
             table.remove(mouseoverTargets, i)
+        end
+    end
+end
+
+function EUI.InvalidateMouseoverTarget(frame)
+    for i = 1, #mouseoverTargets do
+        local t = mouseoverTargets[i]
+        if t.frame == frame then
+            t._genSeen, t.visible = nil, nil
+            return
         end
     end
 end
@@ -681,7 +691,7 @@ end
 -- dispatcher event.
 local _anySel, _anySelKey = {}, nil
 
-local function EvalAnyMatch(store, legacyKey, vm, state, caps)
+local function EvalAnyMatch(store, legacyKey, vm, state, caps, extraShow)
     local sel = vm
     if not sel then
         if _anySelKey then _anySel[_anySelKey] = nil end
@@ -706,6 +716,10 @@ local function EvalAnyMatch(store, legacyKey, vm, state, caps)
         local optC, optP = EUI.TallyVisibilityOptionAxes(store)
         constrained, passed = constrained + optC, passed + optP
     end
+    if extraShow ~= nil then
+        constrained = constrained + 1
+        if extraShow then passed = passed + 1 end
+    end
     -- Nothing constrained at all reads as Always, exactly as it does under All.
     local pass = (constrained == 0) or (passed > 0)
     -- Mouseover is a disjunct in its own right under Any, not a gate on top of the
@@ -718,7 +732,8 @@ local function EvalAnyMatch(store, legacyKey, vm, state, caps)
     return pass
 end
 
-function EUI.EvalVisibilityExtended(store, legacyKey, state, caps)
+-- A caller can supply a local Show condition (nil means no additional constraint).
+function EUI.EvalVisibilityExtended(store, legacyKey, state, caps, extraShow)
     if not store then return nil end
     -- An applied override settles it alone: this is the one path every Lua consumer
     -- runs through, so the three states reach all of them without a per-module edit.
@@ -737,9 +752,10 @@ function EUI.EvalVisibilityExtended(store, legacyKey, state, caps)
         local scalar = store[legacyKey]
         if vm or scalar == nil or VIS_CONDITION_KEYS[scalar]
             or scalar == "never" or scalar == "always" or scalar == "mouseover" then
-            return EvalAnyMatch(store, legacyKey, vm, state, caps)
+            return EvalAnyMatch(store, legacyKey, vm, state, caps, extraShow)
         end
     end
+    if extraShow == false then return false end
     if not vm then
         local scalar = store[legacyKey]
         if scalar == "show_dragonriding" then

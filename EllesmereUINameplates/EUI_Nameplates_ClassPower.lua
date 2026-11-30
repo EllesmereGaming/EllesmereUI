@@ -340,7 +340,9 @@ local function UpdateClassPowerOnPlate(plate)
         anchorFrame = plate.health
         yDir = 1
     else
-        if plate.isCasting and plate.cast:IsShown() then
+        -- Dodge the cast bar only when it hangs below the health bar (a raised
+        -- cast bar would otherwise drag the pips up for every cast).
+        if plate.isCasting and plate.cast:IsShown() and (plate._castDrop or -1) < 0 then
             anchorPoint = "TOP"
             anchorRelPoint = "BOTTOM"
             anchorFrame = plate.cast

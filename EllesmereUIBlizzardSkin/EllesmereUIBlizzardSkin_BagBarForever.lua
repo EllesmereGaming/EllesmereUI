@@ -47,6 +47,7 @@ local function EnsureChrome(btn)
     bg:SetColorTexture(Theme.bgR, Theme.bgG, Theme.bgB, CELL_BG_A)
     bg:SetAllPoints(btn)
     d.bg = bg
+    WSkin.RegisterWindowBorder(box, BorderPP().GetBorders(box))
     local hl = btn.GetHighlightTexture and btn:GetHighlightTexture()
     if hl and hl.SetColorTexture then
         hl:SetColorTexture(1, 1, 1, 0.1)
