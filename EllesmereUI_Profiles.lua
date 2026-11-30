@@ -2683,8 +2683,10 @@ local FULL_EXPORT_EXCLUDED = {
     gfxBackup             = true, -- Optimize My FPS and Graphics' Restore values
     debugAddOns           = true, -- Debug Mode: the addons it turned off, per character
     debugErrors           = true, -- and the Lua errors it saved
-    profileBackups        = true, -- Automatic Backups (Profiles page): the player's own, and each holds a full export
-    profileBackupsDaily   = true, -- and its switches and daily stamp
+    profileBackups        = true, -- Backups (Profiles page): the player's own, and each holds a full export
+    profileBackupsEnabled = true, -- and its settings (Global Settings > General) and daily stamp
+    profileBackupsKeep    = true,
+    profileBackupsDaily   = true,
     profileBackupsDailyDay = true,
     profileBackupsAllProfiles = true,
     -- The recipient's own version stamps: carried, they would raise a version
@@ -3008,23 +3010,43 @@ function EllesmereUI.ImportFullAccountData(payload)
 end
 
 -------------------------------------------------------------------------------
---  AUTOMATIC BACKUPS (Profiles page > Automatic Backups)
+--  AUTOMATIC BACKUPS (Profiles page > Backups)
 --  Export strings of what a reset, import, delete or sync join replaces,
 --  plus version, daily and manual account backups, newest first in
---  EllesmereUIDB.profileBackups. Action, automatic and pinned rows rotate
---  apart; pinned rows never do. A failure never stops the action.
+--  EllesmereUIDB.profileBackups. All unpinned rows share one list of
+--  Backups to Keep; pinned rows never rotate. Only manual backups run while
+--  Enable Automatic Backups is off. A failure never stops the action.
 -------------------------------------------------------------------------------
 do
-    local MAX_BACKUPS = 8   -- action pool
-    local MAX_AUTO    = 4
+    local MAX_BACKUPS = 8   -- Backups to Keep slider max and default
+    local MAX_ALL     = 4   -- its max while Include All Profiles is on
     local MAX_PINNED  = 5
-    -- The Profiles page texts name them
+    -- The option rows and page texts name them
     EllesmereUI.PROFILE_BACKUPS_MAX        = MAX_BACKUPS
-    EllesmereUI.PROFILE_BACKUPS_MAX_AUTO   = MAX_AUTO
+    EllesmereUI.PROFILE_BACKUPS_MAX_ALL    = MAX_ALL
     EllesmereUI.PROFILE_BACKUPS_MAX_PINNED = MAX_PINNED
     local MAX_LEN = 1000000
     local CDM_FOLDER = "EllesmereUICooldownManager"
-    local AUTO_REASONS = { daily = true, version = true, manual = true }
+
+    function EllesmereUI.ProfileBackup_Enabled()
+        return type(EllesmereUIDB) == "table" and EllesmereUIDB.profileBackupsEnabled == true
+    end
+
+    -- Include All Profiles counts only while Enable Automatic Backups is on (its row
+    -- is greyed out otherwise), so Back up now holds the active profile then.
+    local function AllProfilesOn()
+        return EllesmereUI.ProfileBackup_Enabled() and EllesmereUIDB.profileBackupsAllProfiles == true
+    end
+
+    -- Backups to Keep as it applies now: a saved value above the cap of
+    -- Include All Profiles reads as the cap and stays saved as it is.
+    function EllesmereUI.ProfileBackup_Keep()
+        local db = type(EllesmereUIDB) == "table" and EllesmereUIDB or {}
+        local v = tonumber(db.profileBackupsKeep) or MAX_BACKUPS
+        v = math.max(1, math.min(MAX_BACKUPS, math.floor(v)))
+        if AllProfilesOn() then v = math.min(v, MAX_ALL) end
+        return v
+    end
     -- Account keys that change by themselves at login, logout or a rebuild:
     -- left out of the change check of the daily and version backups.
     local VOLATILE = {
@@ -3038,30 +3060,31 @@ do
         return EllesmereUIDB.profileBackups
     end
 
-    local function Pool(e)
-        if e.pinned then return "pinned" end
-        return AUTO_REASONS[e.reason] and "auto" or "action"
-    end
-
-    -- Drops the oldest unpinned rows past their pool's size. dry: changes
-    -- nothing and returns the first row it would drop.
-    local function Trim(list, dry)
-        local count = { action = 0, auto = 0 }
-        local max = { action = MAX_BACKUPS, auto = MAX_AUTO }
-        local drop
+    -- Drops the oldest unpinned rows past Backups to Keep. dry: changes
+    -- nothing and returns the oldest row it would drop. limit: drops at most
+    -- that many, oldest first (an unpin drops only the row its confirmation
+    -- names; a lowered Backups to Keep trims the rest at the next backup).
+    local function Trim(list, dry, limit)
+        local keep = EllesmereUI.ProfileBackup_Keep()
+        local count, drop = 0, nil
         for i = 1, #list do
-            local p = Pool(list[i])
-            if max[p] then
-                count[p] = count[p] + 1
-                if count[p] > max[p] then
-                    if dry then return list[i] end
+            if not list[i].pinned then
+                count = count + 1
+                if count > keep then
                     drop = drop or {}
                     drop[#drop + 1] = i
                 end
             end
         end
+        if dry then return drop and list[drop[#drop]] end
         if drop then
-            for j = #drop, 1, -1 do table.remove(list, drop[j]) end
+            -- The oldest sit at the end of the list.
+            local n = 0
+            for j = #drop, 1, -1 do
+                if limit and n >= limit then break end
+                table.remove(list, drop[j])
+                n = n + 1
+            end
         end
     end
 
@@ -3149,7 +3172,7 @@ do
     -- all: a version, daily, manual or Reset ALL backup, which holds every
     -- profile once the player turned that on (off: the active one only).
     local function AllProfiles(all)
-        return all and EllesmereUIDB.profileBackupsAllProfiles == true
+        return all and AllProfilesOn()
     end
     local function AccountPayload(raw, all)
         return BuildFullAccountPayload({ raw = raw, allProfiles = AllProfiles(all) })
@@ -3175,6 +3198,8 @@ do
     end
 
     local function Take(reason, arg, kind, profileName)
+        -- Enable Automatic Backups gates every automatic backup; Back up now always runs.
+        if reason ~= "manual" and not EllesmereUI.ProfileBackup_Enabled() then return end
         local db = GetProfilesDB()
         local name = profileName or db.activeProfile or "Default"
         if not db.profiles[name] then return end
@@ -3218,6 +3243,7 @@ do
     -- Sync join: one row per join with that module of every profile it
     -- overwrites (names: the targets that were no members, never the seed).
     local function TakeSync(folder, names)
+        if not EllesmereUI.ProfileBackup_Enabled() then return end
         BankLiveOverrides()
         local db = GetProfilesDB()
         local parts = {}
@@ -3251,6 +3277,8 @@ do
         local Lite = EllesmereUI.Lite
         if Lite and Lite.StoreFromBeforeLoad and Lite.StoreFromBeforeLoad() then return end
         if type(sv.profiles) ~= "table" or not next(sv.profiles) then return end
+        -- Off: the first load after an update costs nothing.
+        if sv.profileBackupsEnabled ~= true then return end
         local last = sv.lastLoginVersion
         local isVersion = type(last) == "string" and last ~= EllesmereUI.VERSION
         local isDaily = false
@@ -3328,7 +3356,7 @@ do
             e.pinned = true
         else
             e.pinned = nil
-            Trim(list)
+            Trim(list, false, 1)
         end
         return true
     end

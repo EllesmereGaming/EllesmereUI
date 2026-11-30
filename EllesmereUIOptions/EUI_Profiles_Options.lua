@@ -1558,7 +1558,8 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                                     and payload.data.spellAssignments ~= nil)
                                     and ("\n\n" .. EllesmereUI.L("Its Cooldown Manager spells come from the other game client and will not be imported.")) or ""),
                             disclaimer = EllesmereUI.L("This cannot be undone. Export your own profile as a backup first.")
-                                .. " " .. EllesmereUI.L("An automatic backup is usually kept on the Profiles page, but a very large account can be skipped."),
+                                .. (EllesmereUI.ProfileBackup_Enabled()
+                                    and (" " .. EllesmereUI.L("An automatic backup is usually kept on the Profiles page, but a very large account can be skipped.")) or ""),
                             typeToConfirm = "Confirm",
                             confirmText = EllesmereUI.L("Import & Reload"),
                             cancelText = EllesmereUI.L("Cancel"),
@@ -1589,7 +1590,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
     end
 
     -------------------------------------------------------------------
-    --  BACKUPS PAGE (Automatic Backups: list, restore, copy, pin, delete)
+    --  BACKUPS PAGE (Backups: list, restore, copy, pin, delete)
     --  The entries are written by EllesmereUI.ProfileBackup_Take and the
     --  load-time version and daily backups. Restore never overwrites: a
     --  profile backup opens the normal import page under a new name, an
@@ -1716,7 +1717,9 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     .. ((#shown == 1)
                         and EllesmereUI.Lf("The account-wide settings saved in this backup replace yours, including Quality of Life, HoverCast bindings, Cooldown Manager spell setups, unlock anchors, UI scale, and spec assignments. The profile comes back as a new profile named %1$s; your existing profiles are not changed.", shown[1])
                         or EllesmereUI.Lf("The account-wide settings saved in this backup replace yours, including Quality of Life, HoverCast bindings, Cooldown Manager spell setups, unlock anchors, UI scale, and spec assignments. Its profiles come back as new profiles: %1$s. Your existing profiles and sync groups are not changed; restored profiles are in no sync group.", table.concat(shown, ", "))),
-                disclaimer = EllesmereUI.Lf("A backup of your current settings is taken first. With %1$d backups, the oldest one is removed.", EllesmereUI.PROFILE_BACKUPS_MAX or 8),
+                disclaimer = EllesmereUI.ProfileBackup_Enabled()
+                    and EllesmereUI.Lf("A backup of your current settings is taken first. With %1$d backups, the oldest one is removed.", EllesmereUI.ProfileBackup_Keep())
+                    or EllesmereUI.L("Automatic backups are off, so no backup of your current settings is taken."),
                 typeToConfirm = "Confirm",
                 confirmText = EllesmereUI.L("Restore & Reload"),
                 cancelText = EllesmereUI.L("Cancel"),
@@ -1774,13 +1777,13 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             })
         end
 
-        -- What unpinning e costs: the row its full list then drops, which is
-        -- e itself when e is older than every row in that list.
+        -- What unpinning e costs: the row the full list then drops, which is
+        -- e itself when e is older than every unpinned row.
         local function DropText(drop, e)
             if drop == e then
-                return EllesmereUI.L("This backup is older than every backup in its list, so removing it from favorites deletes it.")
+                return EllesmereUI.L("This backup is older than every backup in the list, so removing it from favorites deletes it.")
             end
-            return EllesmereUI.Lf("Its list is full, so its oldest backup is deleted: %1$s, %2$s.",
+            return EllesmereUI.Lf("The list is full, so the oldest backup is deleted: %1$s, %2$s.",
                 drop.label or ReasonText(drop), date("%Y-%m-%d", drop.t or 0))
         end
 
@@ -1886,7 +1889,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
         -- Scope chips: one color per scope, apart from the kind colors.
         local ACCOUNT_C, PROFILE_C, MODULE_C = { 0.30, 0.80, 0.70 }, { 0.95, 0.55, 0.75 }, { 0.85, 0.75, 0.45 }
 
-        -- The kind of backup as the player knows it (its list): label,
+        -- The kind of backup as the player knows it: label,
         -- icon and color.
         local function Category(e)
             if e.reason == "manual" then
@@ -1920,9 +1923,10 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
 
         -- A choice menu under a row button: items { label, fn, tip }.
         local function AttachMenu(btn, items)
-            local MENU_W = 190
-            local menu = MakeDropdownMenu(btn, MENU_W)
-            menu:SetSize(MENU_W, #items * 26 + 8)
+            -- As wide as its longest label (8 px text inset each side, 4 px
+            -- row inset), never narrower than the button it opens from.
+            local menu = MakeDropdownMenu(btn, btn:GetWidth())
+            local textW = 0
             for k, it in ipairs(items) do
                 local row = CreateFrame("Button", nil, menu)
                 row:SetHeight(26)
@@ -1934,6 +1938,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 local lbl = EllesmereUI.MakeFont(row, 12, nil, 1, 1, 1, 0.8)
                 lbl:SetPoint("LEFT", row, "LEFT", 8, 0)
                 lbl:SetText(it[1])
+                textW = math.max(textW, lbl:GetStringWidth())
                 row:SetScript("OnEnter", function()
                     hl:SetAlpha(0.05)
                     if it[3] then EllesmereUI.ShowWidgetTooltip(row, it[3]) end
@@ -1947,6 +1952,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     it[2]()
                 end)
             end
+            menu:SetSize(math.max(btn:GetWidth(), math.ceil(textW) + 24), #items * 26 + 8)
             return menu
         end
 
@@ -1990,7 +1996,6 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 if def.menu then
                     -- Label and arrow sit together: the button is as wide
                     -- as both, the label moves left to make room.
-                    menu = AttachMenu(btn, def.menu)
                     local ARROW, PAD_L, PAD_R, GAP = 9, 10, 8, 5
                     for _, r in ipairs({ btn:GetRegions() }) do
                         if r:GetObjectType() == "FontString" then
@@ -2006,6 +2011,8 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     PP.Point(arrow, "RIGHT", btn, "RIGHT", -PAD_R, 0)
                     arrow:SetTexture(MEDIA .. "icons\\eui-arrow-down3.png")
                     arrow:SetAlpha(0.6)
+                    -- After the width: the menu is never narrower than the button.
+                    menu = AttachMenu(btn, def.menu)
                 end
                 PP.Point(btn, "RIGHT", rowFrame, "RIGHT", -x, 0)
                 x = x + w + BTN_GAP
@@ -2166,7 +2173,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 icon = MEDIA .. (entry.pinned and "icons\\eui-star-filled.png" or "icons\\eui-star.png"),
                 w = 14, h = 14, color = entry.pinned and ORANGE or GREY, alpha = entry.pinned and 1 or 0.6,
                 tip = entry.pinned
-                    and EllesmereUI.L("Unfavorite: the backup goes back into its list and can be deleted automatically.")
+                    and EllesmereUI.L("Unfavorite: the backup goes back into the list and can be deleted automatically.")
                     or EllesmereUI.L("Favorite: a favorite backup is never deleted automatically."),
                 onClick = function() TogglePin(entry) end }
             icons[#icons + 1] = { icon = MEDIA .. "icons\\eui-close.png", color = RED,
@@ -2235,43 +2242,90 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
 
             local titleFs = EllesmereUI.MakeFont(backupsPage, 16, nil, 1, 1, 1, 0.95)
             PP.Point(titleFs, "TOP", backupsPage, "TOP", 0, py - BACK_H / 2 + 8)
-            titleFs:SetText(pickEntry and EllesmereUI.L("Choose a Profile") or EllesmereUI.L("Automatic Backups"))
+            titleFs:SetText(pickEntry and EllesmereUI.L("Choose a Profile") or EllesmereUI.L("Backups"))
             titleFs:SetJustifyH("CENTER")
-            py = py - BACK_H - 20
+            -- The description is the title's subtitle: centered just below the
+            -- Back button row, the next row as far below as the text is tall.
+            py = py - BACK_H - 6
 
             local descFs = EllesmereUI.MakeFont(backupsPage, 11, nil, 1, 1, 1, 0.45)
-            PP.Point(descFs, "TOPLEFT", backupsPage, "TOPLEFT", PAD, py)
-            PP.Point(descFs, "RIGHT", backupsPage, "RIGHT", -PAD, 0)
-            descFs:SetJustifyH("LEFT")
+            PP.Point(descFs, "TOP", backupsPage, "TOP", 0, py)
+            PP.Width(descFs, totalW)
+            descFs:SetJustifyH("CENTER")
             descFs:SetWordWrap(true)
+            local on = EllesmereUI.ProfileBackup_Enabled()
             if pickEntry then
                 descFs:SetText(EllesmereUI.L("Restore adds the chosen profile as a new profile. Your existing profiles are not changed."))
             else
-                descFs:SetText(EllesmereUI.Lf("EllesmereUI keeps your last %1$d backups from before an import, a reset, a profile delete or a sync, and your last %2$d version, daily and other manual backups. Favorite backups (up to %3$d) are always kept. Restore adds the backup as a new profile; a full account backup also replaces your account-wide settings.",
-                    EllesmereUI.PROFILE_BACKUPS_MAX or 8, EllesmereUI.PROFILE_BACKUPS_MAX_AUTO or 4, EllesmereUI.PROFILE_BACKUPS_MAX_PINNED or 5))
+                -- When backups are taken is the status row's tooltip, what
+                -- each restore does the Restore menu's.
+                descFs:SetText(EllesmereUI.Lf("Your %1$d newest backups are kept, plus up to %2$d favorites. Restoring never overwrites your profiles.",
+                    EllesmereUI.ProfileBackup_Keep(), EllesmereUI.PROFILE_BACKUPS_MAX_PINNED or 5))
             end
-            py = py - 44
+            py = py - math.ceil(descFs:GetStringHeight()) - 16
 
             if not pickEntry then
-                local _, h = W:DualRow(backupsPage, py,
-                    { type = "toggle", text = "Daily Backup at Login",
-                      tooltip = "At the first login of a day, back up the whole account if anything changed since the last version or daily backup.",
-                      getValue = function() return EllesmereUIDB and EllesmereUIDB.profileBackupsDaily == true end,
-                      setValue = function(v)
-                          if not EllesmereUIDB then return end
-                          EllesmereUIDB.profileBackupsDaily = v and true or nil
-                          if not v then EllesmereUIDB.profileBackupsDailyDay = nil end
-                      end },
-                    { type = "toggle", text = "Include All Profiles",
-                      tooltip = "Version, daily, manual and Reset ALL backups hold every profile, with no size limit. Off: only the active profile, and a backup over 1 MB is skipped.",
-                      getValue = function() return EllesmereUIDB and EllesmereUIDB.profileBackupsAllProfiles == true end,
-                      setValue = function(v)
-                          if not EllesmereUIDB then return end
-                          EllesmereUIDB.profileBackupsAllProfiles = v and true or nil
-                      end })
-                py = py - h - 10
-                local nowBtn = EllesmereUI.BuildPopupButton(backupsPage, 140, BTN_H, EllesmereUI.L("Back up now"), BackUpNow)
+                -- One row, right-aligned: status chip, Open Settings link,
+                -- Back up now. The chip's (i) is grey while automatic
+                -- backups are off, accent while on; hovering it says what
+                -- that state means.
+                local tip = on
+                    and EllesmereUI.L("Backups are taken after an update and before a reset, an import, a profile delete or a sync.")
+                    or EllesmereUI.L("No backup after an update or before a reset, import, delete or sync. Back up now still works.")
+
+                local nowBtn = EllesmereUI.BuildPopupButton(backupsPage, 110, BTN_H, EllesmereUI.L("Back up now"), BackUpNow)
                 PP.Point(nowBtn, "TOPRIGHT", backupsPage, "TOPRIGHT", -PAD, py)
+
+                -- Open Settings as a text link in the accent color.
+                local ar, ag, ab = EllesmereUI.GetAccentColor()
+                local link = CreateFrame("Button", nil, backupsPage)
+                local linkFs = EllesmereUI.MakeFont(link, 12, nil, ar, ag, ab, 1)
+                linkFs:SetAlpha(0.8)
+                PP.Point(linkFs, "CENTER", link, "CENTER", 0, 0)
+                linkFs:SetText(EllesmereUI.L("Open Settings"))
+                local lineTex = link:CreateTexture(nil, "ARTWORK")
+                lineTex:SetColorTexture(ar, ag, ab, 1)
+                lineTex:SetAlpha(0.5)
+                PP.Point(lineTex, "TOPLEFT", linkFs, "BOTTOMLEFT", 0, -1)
+                PP.Point(lineTex, "TOPRIGHT", linkFs, "BOTTOMRIGHT", 0, -1)
+                PP.Height(lineTex, 1)
+                PP.Size(link, linkFs:GetStringWidth() + 4, BTN_H)
+                PP.Point(link, "RIGHT", nowBtn, "LEFT", -14, 0)
+                link:SetScript("OnEnter", function() linkFs:SetAlpha(1); lineTex:SetAlpha(1) end)
+                link:SetScript("OnLeave", function() linkFs:SetAlpha(0.8); lineTex:SetAlpha(0.5) end)
+                link:SetScript("OnClick", function()
+                    EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "BACKUPS", nil, "Enable Automatic Backups")
+                end)
+
+                -- Status: (i) and the state as plain text (no box, so it never
+                -- reads as a button); the frame is only the hover target.
+                local CHIP_PAD = 0
+                local chip = CreateFrame("Frame", nil, backupsPage)
+                local info = chip:CreateTexture(nil, "ARTWORK")
+                PP.Size(info, 14, 14)
+                PP.Point(info, "LEFT", chip, "LEFT", CHIP_PAD, 0)
+                info:SetTexture(MEDIA .. "icons\\eui-info.png")
+                if on then
+                    info:SetVertexColor(ar, ag, ab)
+                else
+                    info:SetVertexColor(0.75, 0.75, 0.75)
+                end
+                info:SetAlpha(0.85)
+                if info.SetSnapToPixelGrid then info:SetSnapToPixelGrid(false); info:SetTexelSnappingBias(0) end
+                local statusFs = EllesmereUI.MakeFont(chip, 12, nil, 1, 1, 1, 0.6)
+                PP.Point(statusFs, "LEFT", info, "RIGHT", 6, 0)
+                statusFs:SetText(on and EllesmereUI.L("Automatic backups: on") or EllesmereUI.L("Automatic backups: off"))
+                PP.Size(chip, CHIP_PAD * 2 + 14 + 6 + statusFs:GetStringWidth(), 24)
+                PP.Point(chip, "RIGHT", link, "LEFT", -12, 0)
+                chip:EnableMouse(true)
+                chip:SetScript("OnEnter", function()
+                    info:SetAlpha(1)
+                    EllesmereUI.ShowWidgetTooltip(info, tip)
+                end)
+                chip:SetScript("OnLeave", function()
+                    info:SetAlpha(0.85)
+                    EllesmereUI.HideWidgetTooltip()
+                end)
                 py = py - BTN_H - 12
             end
 
@@ -2323,7 +2377,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
 
 
     -------------------------------------------------------------------
-    --  TOP SECTION: Import | Popular Presets | Automatic Backups (3 action cards)
+    --  TOP SECTION: Import | Popular Presets | Backups (3 action cards)
     --  Exporting lives solely in the per-addon "Export Profile" section below -- all modules checked is the full export.
     -------------------------------------------------------------------
     _, h = W:Spacer(parent, y, 10);  y = y - h
@@ -2341,7 +2395,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
               if EllesmereUI.VideoGuides then EllesmereUI.VideoGuides.Show("presets_website") end
           end },
         { icon = MEDIA .. "icons\\eui-history.png",
-          title = EllesmereUI.L("Automatic Backups"), desc = EllesmereUI.L("Restore a state from before a reset or import."),
+          title = EllesmereUI.L("Backups"), desc = EllesmereUI.L("Restore a state from before a reset or import."),
           onClick = function() ShowBackupsPage() end },
     })
 
