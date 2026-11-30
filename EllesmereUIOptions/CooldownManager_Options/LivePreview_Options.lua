@@ -2191,7 +2191,13 @@ local function BuildCDMLivePreview(parent, yOff)
             pvBarBg:ClearAllPoints()
             pvBarBg:SetPoint("TOPLEFT", pf._gridOrigin, "TOPLEFT", startX, startY)
             pvBarBg:SetPoint("BOTTOMRIGHT", pf._gridOrigin, "TOPLEFT", startX + spellW, startY - spellH)
-            pvBarBg:SetColorTexture(bd.barBgR or 0, bd.barBgG or 0, bd.barBgB or 0, bd.barBgA or 0.5)
+            -- The background Gradient as the bar draws it (EUI_CDM_Bars.lua).
+            local bgA = bd.barBgA or 0.5
+            local gc = bd.barBgGradientEnabled and bd.barBgGradientColor
+            EllesmereUI.Gradient.Solid(pvBarBg,
+                bd.barBgGradientEnabled and (bd.barBgGradientDir or "HORIZONTAL") or nil,
+                bd.barBgR or 0, bd.barBgG or 0, bd.barBgB or 0, bgA,
+                gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, gc and gc.a or bgA)
             if pvBarBg.SetSnapToPixelGrid then pvBarBg:SetSnapToPixelGrid(false); pvBarBg:SetTexelSnappingBias(0) end
             pvBarBg:Show()
         else

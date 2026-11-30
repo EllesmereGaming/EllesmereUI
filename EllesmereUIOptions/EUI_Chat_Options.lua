@@ -9,6 +9,51 @@ local ns = EllesmereUI._ModuleNS["EllesmereUIChat"]  -- module namespace (publis
 if not ns then return end  -- module disabled: no options page
 local ECHAT = ns.ECHAT
 
+-- The panel border's look picks over the chat table t. The DISPLAY rows and
+-- the Appearance look controls (EUI_Appearance_Adapters_Skins.lua) call
+-- these, so a pick from either place writes the same keys.
+local Look = {}
+ns.ECHAT_Look = Look
+function Look.Radius(t, v) t.panelCornerRadius = v end
+-- A style pick clears the offsets and shifts; a style with a select color
+-- (Pixels grey) seeds the custom color (the color mode is kept, every other
+-- style keeps its color). It lands on the style's default step, so an exact
+-- pixel size paired with the old step is cleared (false, not nil: the clear
+-- must travel through mirror sync).
+function Look.BorderStyle(t, v)
+    t.panelBorderTexture = v
+    t.panelBorderOffsetX, t.panelBorderOffsetY = nil, nil
+    t.panelBorderShiftX, t.panelBorderShiftY = nil, nil
+    local selC = EllesmereUI.GetBorderSelectColor(v)
+    if selC then t.panelBorderColor = selC end
+    if t.panelBorderThicknessPx then t.panelBorderThicknessPx = false end
+    local defSize = EllesmereUI.GetBorderDefaultSize("chat", v)
+        or EllesmereUI.GetBorderTextureDefaultThickness(v)
+    -- Unregistered SharedMedia borders default to the NUMBER 1; this key stores labels.
+    if type(defSize) == "number" then defSize = EllesmereUI.BORDER_LABEL_OF_STEP[defSize] or "thin" end
+    if defSize then t.panelBorderThickness = defSize end
+end
+-- Border Size in exact pixels (EllesmereUI.BorderPxSliderCfg) over the
+-- panelBorderThickness label (the step the panel renders with; anything
+-- unknown = thin) and its panelBorderThicknessPx companion. get returns the
+-- chat table; extra: the row's own fields.
+function Look.BorderSizeSpec(get, extra)
+    local spec = extra or {}
+    spec.getStep = function() return EllesmereUI.BORDER_STEP_OF_LABEL[get().panelBorderThickness or "none"] or 1 end
+    spec.setStep = function(step) get().panelBorderThickness = EllesmereUI.BORDER_LABEL_OF_STEP[step] end
+    spec.getTex = function() return get().panelBorderTexture or "solid" end
+    spec.getPx = function() return get().panelBorderThicknessPx end
+    spec.setPx = function(v) get().panelBorderThicknessPx = v end
+    return spec
+end
+-- A color mode swatch's pick, and a Custom color pick (which selects Custom).
+function Look.SetBorderMode(t, mode) t.panelBorderColorMode = mode end
+function Look.SetBorderCustom(t, r, g, b, a)
+    t.panelBorderColor = { r = r, g = g, b = b }
+    t.panelBorderOpacity = a
+    t.panelBorderColorMode = "custom"
+end
+
 -- Page reuse: the frames this file builds go through the options frame pool
 -- (EllesmereUI_FramePool.lua, the options addon's first file), which hands a
 -- kept page its previous build's frames back reset to new; on any other
@@ -89,7 +134,6 @@ initFrame:SetScript("OnEvent", function(self)
               end,
               onOptionChanged = RefreshAll },
             { type="toggle", text="Lock Main Chat Size",
-              tooltip="Hides the resize handle on the main chat frame, preventing accidental resizing.",
               getValue=function() return Cfg("lockChatSize") or false end,
               setValue=function(v)
                   Set("lockChatSize", v)
@@ -128,10 +172,40 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() return Cfg("bgAlpha") or 0.65 end,
               setValue=function(v) Set("bgAlpha", v); RefreshAll() end },
             { type="dropdown", text="Background Texture",
-              tooltip="Texture drawn over the chat background color.",
               values=btValues, order=btOrder,
               getValue=function() return Cfg("bgTexture") or "none" end,
               setValue=function(v) Set("bgTexture", v); RefreshAll() end })
+        -- The background's Gradient (the parent's gradient swatch, left of the
+        -- color): from the background color to the Gradient color, both at the
+        -- Background Opacity. WoW Forever's look fills its framed boxes flat.
+        local function ApplyBg()
+            if ECHAT.ApplyBackground then ECHAT.ApplyBackground() end
+        end
+        local bgGradient = { tooltip = "Gradient",
+            disabled = STOCK and function() return true end or nil,
+            disabledTooltip = STOCK and BS.Label("chat") or nil, requireState = "disabled",
+            getValue = function()
+                local c = Cfg("bgGradientColor")
+                if c then return c.r, c.g, c.b end
+                return 0.20, 0.20, 0.80
+            end,
+            setValue = function(r, g, b)
+                Set("bgGradientColor", { r = r, g = g, b = b })
+                ApplyBg()
+            end,
+            gradientPicker = EllesmereUI.GradientPickerKeys(DB, "bgGradientEnabled", "bgGradientDir", ApplyBg, {
+                start = function()
+                    return (Cfg("bgR") or 0.03), (Cfg("bgG") or 0.045), (Cfg("bgB") or 0.05)
+                end,
+                setStart = function(r, g, b)
+                    Set("bgR", r); Set("bgG", g); Set("bgB", b)
+                    ApplyBg()
+                end,
+                snapshot = function()
+                    return EllesmereUI.KeySnapshot(DB(), ApplyBg, "bgGradientEnabled", "bgGradientDir",
+                        "bgGradientColor", "bgR", "bgG", "bgB")
+                end,
+            }) }
         if not EllesmereUI._prebuilding then
             local rgn = bgRow._leftRegion
             local ctrl = rgn._control
@@ -144,10 +218,19 @@ initFrame:SetScript("OnEvent", function(self)
                     Set("bgR", r); Set("bgG", g); Set("bgB", b)
                     RefreshAll()
                 end,
-                false, 20)
+                false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(bgSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-            EllesmereUI.RegisterWidgetRefresh(function() bgSwatchRefresh() end)
+            rgn._lastInline = bgSwatch
+            -- Dimmed while the Gradient is on; a click then turns it off.
+            local bgSwatchAlpha = EllesmereUI.GradientSibling(rgn, bgSwatch, {}, bgGradient)
+            local function RefreshBgSwatch()
+                bgSwatchRefresh()
+                bgSwatch:SetAlpha(bgSwatchAlpha())
+            end
+            EllesmereUI.RegisterWidgetRefresh(RefreshBgSwatch)
+            RefreshBgSwatch()
         end
+        EllesmereUI.BuildInlineSwatches(bgRow._leftRegion, { bgGradient })
         y = y - h
         end -- not STOCK or FV
 
@@ -170,7 +253,7 @@ initFrame:SetScript("OnEvent", function(self)
                       })
                   end },
                 { type="slider", text="Font Size",
-                  tooltip="Applies one text size to every chat window, saved with your profile. Individual windows can still be adjusted from their tab's right-click menu until the next login re-applies the profile size.",
+                  tooltip="Applies to every chat window; per-window sizes reset at next login.",
                   min = 8, max = 27, step = 1,
                   getValue=function()
                       if Cfg("chatFontSize") then return Cfg("chatFontSize") end
@@ -228,36 +311,15 @@ initFrame:SetScript("OnEvent", function(self)
                   values=texValues, order=texOrder,
                   getValue=function() return Cfg("panelBorderTexture") or "solid" end,
                   setValue=function(v)
-                      Set("panelBorderTexture", v)
-                      Set("panelBorderOffsetX", nil); Set("panelBorderOffsetY", nil)
-                      Set("panelBorderShiftX", nil); Set("panelBorderShiftY", nil)
-                      -- A style with a select color (Pixels grey) seeds the custom
-                      -- color; the color mode is kept, every other style keeps its color.
-                      local selC = EllesmereUI.GetBorderSelectColor(v)
-                      if selC then Set("panelBorderColor", selC) end
-                      -- A style pick lands on the style's default step, so an exact
-                      -- pixel size paired with the old step is cleared (false, not
-                      -- nil: the clear must travel through mirror sync).
-                      if Cfg("panelBorderThicknessPx") then Set("panelBorderThicknessPx", false) end
-                      local defSize = EllesmereUI.GetBorderDefaultSize("chat", v)
-                          or EllesmereUI.GetBorderTextureDefaultThickness(v)
-                      -- Unregistered SharedMedia borders default to the NUMBER 1; this key stores labels.
-                      if type(defSize) == "number" then defSize = EllesmereUI.BORDER_LABEL_OF_STEP[defSize] or "thin" end
-                      if defSize then Set("panelBorderThickness", defSize) end
+                      Look.BorderStyle(DB(), v)
                       if ECHAT.ApplyExtendedBackground then ECHAT.ApplyExtendedBackground() end
                       -- Rebuild: the offset row below exists only for a textured style.
                       EllesmereUI:RefreshPage(true)
                   end },
-                EllesmereUI.BorderPxSliderCfg{ text="Border Size",
-                  -- The step the panel renders with: its label as a step, anything unknown = thin.
-                  getStep=function() return EllesmereUI.BORDER_STEP_OF_LABEL[Cfg("panelBorderThickness") or "none"] or 1 end,
-                  setStep=function(step) Set("panelBorderThickness", EllesmereUI.BORDER_LABEL_OF_STEP[step]) end,
-                  getTex=function() return Cfg("panelBorderTexture") or "solid" end,
-                  getPx=function() return Cfg("panelBorderThicknessPx") end,
-                  setPx=function(v) Set("panelBorderThicknessPx", v) end,
+                EllesmereUI.BorderPxSliderCfg(Look.BorderSizeSpec(DB, { text="Border Size", trackWidth=120,
                   apply=function()
                       if ECHAT.ApplyExtendedBackground then ECHAT.ApplyExtendedBackground() end
-                  end })
+                  end })))
             y = y - h
 
             -- Width Offset | Height Offset: a textured style's outward offsets in their
@@ -284,14 +346,30 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             end
 
-            -- Border options cog on Border Style (Show Behind, shifts).
+            -- Border options cog on Border Style (Corner Radius, Show Behind,
+            -- shifts). The Corner Radius rounds the whole panel (the chat
+            -- windows, the band behind the tabs, the sidebar and the borders)
+            -- with or without a border; a style that does not round greys it.
             do
                 local rgn = borderRow._leftRegion
+                local radiusRow = EllesmereUI.AuraRadiusRow(
+                    function() return Cfg("panelCornerRadius") or 0 end,
+                    function(v)
+                        Look.Radius(DB(), v)
+                        if ECHAT.ApplyExtendedBackground then ECHAT.ApplyExtendedBackground() end
+                    end,
+                    function()
+                        local tex = Cfg("panelBorderTexture")
+                        return not EllesmereUI.RoundedStyleOK((tex == nil or tex == "") and "solid" or tex)
+                    end)
+                radiusRow.disabledTooltip = "This option requires the Solid, Glow or Shadow border style."
+                radiusRow.rawTooltip = true
                 EllesmereUI.BuildInlineCog(rgn, {
                     anchorTo = rgn._control,
                     title = "Border Options",
                     captureRegion = rgn,
                     rows = {
+                        radiusRow,
                         { type="toggle", label="Show Behind",
                           get=function() return Cfg("panelBorderBehind") or false end,
                           set=function(v)
@@ -328,24 +406,129 @@ initFrame:SetScript("OnEvent", function(self)
                 })
             end
 
+            -- The border's Gradient (the parent's gradient swatch, leftmost):
+            -- from the border color (Custom, Accent or Class) to the Gradient
+            -- color, at the border's opacity, painted by the border engine for
+            -- the styles that have one.
+            local function ApplyPanelBorder()
+                if ECHAT.ApplyExtendedBackground then ECHAT.ApplyExtendedBackground() end
+            end
+            local function PanelBorderMode() return Cfg("panelBorderColorMode") or "custom" end
+            -- Selects a color mode: the row's swatches and the picker's Start chips.
+            local function PanelBorderSetMode(mode)
+                Look.SetBorderMode(DB(), mode)
+                ApplyPanelBorder()
+                EllesmereUI:RefreshPage()
+            end
+            local function PanelBorderStart()
+                local mode = PanelBorderMode()
+                local a = Cfg("panelBorderOpacity")
+                if a == nil then a = mode == "custom" and 0.18 or 0.5 end
+                if mode == "accent" then
+                    local r, g, b = EllesmereUI.GetAccentColor()
+                    return r, g, b, a
+                elseif mode == "class" then
+                    local _, class = UnitClass("player")
+                    local c = EllesmereUI.GetClassColor(class)
+                    return c.r, c.g, c.b, a
+                end
+                local c = Cfg("panelBorderColor") or { r=1, g=1, b=1 }
+                return c.r, c.g, c.b, a
+            end
+            local function PanelBorderNoPainter()
+                local tex = Cfg("panelBorderTexture")
+                return EllesmereUI.GetBorderGradientPainter((tex ~= nil and tex ~= "") and tex or "solid") == nil
+            end
+            local function PanelBorderNoSize()
+                return (EllesmereUI.BORDER_STEP_OF_LABEL[Cfg("panelBorderThickness") or "none"] or 1) <= 0
+            end
+            local borderGradient = { tooltip = "Gradient",
+                disabled = function() return PanelBorderNoSize() or PanelBorderNoPainter() end,
+                disabledTooltip = function()
+                    if PanelBorderNoPainter() then
+                        return EllesmereUI.BORDER_GRADIENT_STYLES_TIP
+                    end
+                    return "This option requires a Border Size above 0."
+                end,
+                rawTooltip = true,
+                getValue = function()
+                    local c = Cfg("panelBorderGradientColor")
+                    if c then return c.r, c.g, c.b end
+                    return 0.20, 0.20, 0.80
+                end,
+                setValue = function(r, g, b)
+                    Set("panelBorderGradientColor", { r = r, g = g, b = b })
+                    ApplyPanelBorder()
+                end,
+                gradientPicker = EllesmereUI.GradientPickerKeys(DB, "panelBorderGradientEnabled",
+                    "panelBorderGradientDir", ApplyPanelBorder, {
+                        start = PanelBorderStart,
+                        setStart = function(r, g, b, a)
+                            local switched = PanelBorderMode() ~= "custom"
+                            Set("panelBorderColor", { r = r, g = g, b = b })
+                            -- An unset opacity reads 0.18 under Custom Color: that
+                            -- default is not written (the Custom chip passes it back).
+                            if not (Cfg("panelBorderOpacity") == nil and a and math.abs(a - 0.18) < 0.0005) then
+                                Set("panelBorderOpacity", a)
+                            end
+                            Set("panelBorderColorMode", "custom")
+                            ApplyPanelBorder()
+                            if switched then EllesmereUI:RefreshPage() end
+                        end,
+                        startHasAlpha = true,
+                        startNote = function()
+                            local mode = PanelBorderMode()
+                            if mode == "accent" then return "Accent Color. Picking a color switches the border to Custom Color." end
+                            if mode == "class" then return "Class Colored. Picking a color switches the border to Custom Color." end
+                        end,
+                        -- Start's chips: the row's Accent and Class swatches, in the row's order.
+                        startModes = {
+                            { id = "accent", label = "Accent", follows = "Follows the accent color",
+                              on = function() return PanelBorderMode() == "accent" end,
+                              set = function() PanelBorderSetMode("accent") end,
+                              color = function() return EllesmereUI.GetAccentColor() end },
+                            { id = "class", label = "Class", follows = "Follows your class color",
+                              on = function() return PanelBorderMode() == "class" end,
+                              set = function() PanelBorderSetMode("class") end,
+                              color = function()
+                                  local _, class = UnitClass("player")
+                                  local c = EllesmereUI.GetClassColor(class)
+                                  return c.r, c.g, c.b
+                              end },
+                        },
+                        -- The Custom Color as stored (its swatch's color), also while on a mode.
+                        startCustom = function()
+                            local c = Cfg("panelBorderColor") or { r=1, g=1, b=1 }
+                            return c.r, c.g, c.b, Cfg("panelBorderOpacity") or 0.18
+                        end,
+                        -- End's chips: the Gradient's end follows the same colors
+                        -- (panelBorderGradientEndMode, unset = the picked color).
+                        endModes = EllesmereUI.GradientEndModes(DB, "panelBorderGradientEndMode", ApplyPanelBorder,
+                            { "accent", "class" }, nil, { class = "Follows your class color" }),
+                        snapshot = function()
+                            return EllesmereUI.KeySnapshot(DB(), function()
+                                ApplyPanelBorder()
+                                EllesmereUI:RefreshPage()
+                            end, "panelBorderGradientEnabled", "panelBorderGradientDir", "panelBorderGradientColor",
+                                "panelBorderGradientEndMode", "panelBorderColor", "panelBorderOpacity",
+                                "panelBorderColorMode")
+                        end,
+                    }) }
+
             -- Accent, custom, and class-color selectors beside Border Size.
             if not EllesmereUI._prebuilding then
                 local rgn = borderRow._rightRegion
                 local ctrl = rgn._control
-                local function ApplyMode(mode)
-                    Set("panelBorderColorMode", mode)
-                    if ECHAT.ApplyExtendedBackground then ECHAT.ApplyExtendedBackground() end
-                    EllesmereUI:RefreshPage()
-                end
+                local ApplyMode = PanelBorderSetMode
 
                 local classSwatch, refreshClass = EllesmereUI.BuildColorSwatch(
                     rgn, borderRow:GetFrameLevel() + 3,
                     function()
                         local _, class = UnitClass("player")
-                        local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-                        return c and c.r or 1, c and c.g or 1, c and c.b or 1
+                        local c = EllesmereUI.GetClassColor(class)
+                        return c.r, c.g, c.b
                     end,
-                    function() end, false, 20)
+                    function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(classSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
                 classSwatch:SetScript("OnClick", function() ApplyMode("class") end)
                 classSwatch:SetScript("OnEnter", function()
@@ -356,7 +539,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local accentSwatch, refreshAccent = EllesmereUI.BuildColorSwatch(
                     rgn, borderRow:GetFrameLevel() + 3,
                     function() return EllesmereUI.GetAccentColor() end,
-                    function() end, false, 20)
+                    function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(accentSwatch, "RIGHT", classSwatch, "LEFT", -8, 0)
                 accentSwatch:SetScript("OnClick", function() ApplyMode("accent") end)
                 accentSwatch:SetScript("OnEnter", function()
@@ -371,12 +554,10 @@ initFrame:SetScript("OnEvent", function(self)
                         return c.r, c.g, c.b, Cfg("panelBorderOpacity") or 0.18
                     end,
                     function(r, g, b, a)
-                        Set("panelBorderColor", { r=r, g=g, b=b })
-                        Set("panelBorderOpacity", a)
-                        Set("panelBorderColorMode", "custom")
+                        Look.SetBorderCustom(DB(), r, g, b, a)
                         if ECHAT.ApplyExtendedBackground then ECHAT.ApplyExtendedBackground() end
                     end,
-                    true, 20)
+                    true, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(customSwatch, "RIGHT", accentSwatch, "LEFT", -8, 0)
                 local customClick = customSwatch:GetScript("OnClick")
                 customSwatch:SetScript("OnClick", function(self, ...)
@@ -390,17 +571,26 @@ initFrame:SetScript("OnEvent", function(self)
                     EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
                 end)
                 customSwatch:SetScript("OnLeave", EllesmereUI.HideWidgetTooltip)
+                rgn._lastInline = customSwatch
+
+                -- Dimmed while the Gradient is on; a click then turns it off.
+                local function ModeAlpha(mode)
+                    return { refreshAlpha = function() return PanelBorderMode() == mode and 1 or 0.3 end }
+                end
+                local customAlpha = EllesmereUI.GradientSibling(rgn, customSwatch, ModeAlpha("custom"), borderGradient)
+                local accentAlpha = EllesmereUI.GradientSibling(rgn, accentSwatch, ModeAlpha("accent"), borderGradient)
+                local classAlpha = EllesmereUI.GradientSibling(rgn, classSwatch, ModeAlpha("class"), borderGradient)
 
                 local function RefreshBorderSwatches()
                     refreshCustom(); refreshAccent(); refreshClass()
-                    local mode = Cfg("panelBorderColorMode") or "custom"
-                    customSwatch:SetAlpha(mode == "custom" and 1 or 0.3)
-                    accentSwatch:SetAlpha(mode == "accent" and 1 or 0.3)
-                    classSwatch:SetAlpha(mode == "class" and 1 or 0.3)
+                    customSwatch:SetAlpha(customAlpha())
+                    accentSwatch:SetAlpha(accentAlpha())
+                    classSwatch:SetAlpha(classAlpha())
                 end
                 EllesmereUI.RegisterWidgetRefresh(RefreshBorderSwatches)
                 RefreshBorderSwatches()
             end
+            EllesmereUI.BuildInlineSwatches(borderRow._rightRegion, { borderGradient })
         end -- not STOCK
 
         -- WoW Forever: the frame its kit draws round the panel, input box,
@@ -412,7 +602,7 @@ initFrame:SetScript("OnEvent", function(self)
         if FV then
             _, h = W:DualRow(parent, y,
                 { type="dropdown", text="Border Style",
-                  tooltip="WoW Forever's frame round the chat panel, input box, tabs and sidebar buttons. Slim Textured uses Blizzard's current art; a style whose art this client lacks draws Slim. Applies after a UI reload.",
+                  tooltip="Applies after a UI reload.",
                   values = { slim = "Slim", textured = "Slim Textured", heavy = "Heavy Bronze" },
                   order  = { "slim", "textured", "heavy" },
                   getValue=function()
@@ -473,7 +663,6 @@ initFrame:SetScript("OnEvent", function(self)
                   if ECHAT.ResetIdleTimer then ECHAT.ResetIdleTimer() end
               end },
             { type="dropdown", text="Also Wake On",
-              tooltip="Other chat lines that wake a faded chat.",
               values={ __placeholder = "..." }, order={ "__placeholder" },
               getValue=function()
                   local t = Cfg("idleFadeWake")
@@ -598,7 +787,6 @@ initFrame:SetScript("OnEvent", function(self)
                   if ECHAT.ApplySidebarWidth then ECHAT.ApplySidebarWidth() end
               end },
             { type="toggle", text="Separate Sidebar",
-              tooltip="Separates the sidebar from the chat panel and gives it its own background and border.",
               getValue=function() return Cfg("sidebarSeparate") or false end,
               setValue=function(v)
                   Set("sidebarSeparate", v)
@@ -729,7 +917,7 @@ initFrame:SetScript("OnEvent", function(self)
                   if ECHAT.ApplySidebarIconScale then ECHAT.ApplySidebarIconScale() end
               end },
             { type="toggle", text="Free Move Icons",
-              tooltip="When enabled, Shift+Click any sidebar icon to drag it to a custom position.",
+              tooltip="Shift+Click a sidebar icon to drag it.",
               getValue=function() return Cfg("freeMoveIcons") or false end,
               setValue=function(v)
                   Set("freeMoveIcons", v)
@@ -786,7 +974,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- Row 4: Scroll Button on Chat Panel | (empty)
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Scroll Button on Chat Panel",
-              tooltip="Anchors the Scroll to Bottom button to the bottom-right corner of the chat panel instead of the sidebar.",
               getValue=function() return Cfg("scrollButtonOnChat") == true end,
               setValue=function(v)
                   Set("scrollButtonOnChat", v)
@@ -806,7 +993,6 @@ initFrame:SetScript("OnEvent", function(self)
 
             _, h = W:DualRow(parent, y,
                 { type="toggle", text="Tabs Inside Chat Panel",
-                  tooltip="Places the tabs inside one continuous chat panel background, including the sidebar when visible.",
                   getValue=function() return Cfg("extendBgBehindTabs") or false end,
                   setValue=function(v)
                       Set("extendBgBehindTabs", v)
@@ -970,9 +1156,109 @@ initFrame:SetScript("OnEvent", function(self)
                 [false] = { r=.03, g=.045, b=.05, a=.44 },
                 [true]  = { r=.03, g=.045, b=.05, a=.65 },
             }
+            -- A tab background's Gradient (the parent's gradient swatch, first
+            -- in each list): from the background color (the active one's
+            -- Custom, Accent or Class) to the Gradient color, both at the
+            -- background's opacity (its cog).
+            local function TabBgGradient(active)
+                local key = active and "tabBackgroundColorActive" or "tabBackgroundColor"
+                local modeKey = "tabBackgroundColorActiveMode"
+                local onKey = active and "tabBackgroundActiveGradientEnabled" or "tabBackgroundGradientEnabled"
+                local dirKey = active and "tabBackgroundActiveGradientDir" or "tabBackgroundGradientDir"
+                local colorKey = active and "tabBackgroundActiveGradientColor" or "tabBackgroundGradientColor"
+                local fallback = TAB_BG_FALLBACK[active]
+                local function Apply()
+                    if ECHAT.ApplyTabAppearance then ECHAT.ApplyTabAppearance() end
+                end
+                local function Mode()
+                    return active and (Cfg(modeKey) or "custom") or "custom"
+                end
+                local snapshot, startModes, startCustom, endModes
+                if active then
+                    local endKey = "tabBackgroundActiveGradientEndMode"
+                    snapshot = function()
+                        return EllesmereUI.KeySnapshot(DB(), function() Apply(); EllesmereUI:RefreshPage() end,
+                            onKey, dirKey, colorKey, endKey, key, modeKey)
+                    end
+                    -- The selected tab's color modes, as its Accent and Class swatches pick them.
+                    local function SetMode(mode)
+                        Set(modeKey, mode)
+                        Apply()
+                        EllesmereUI:RefreshPage()
+                    end
+                    startModes = {
+                        { id = "accent", label = "Accent", follows = "Follows the accent color",
+                          on = function() return Mode() == "accent" end,
+                          set = function() SetMode("accent") end,
+                          color = function() return EllesmereUI.GetAccentColor() end },
+                        { id = "class", label = "Class", follows = "Follows your class color",
+                          on = function() return Mode() == "class" end,
+                          set = function() SetMode("class") end,
+                          color = function()
+                              local _, class = UnitClass("player")
+                              local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+                              return c and c.r or 1, c and c.g or 1, c and c.b or 1
+                          end },
+                    }
+                    -- The Custom Color as stored (its swatch's color), also while on a mode.
+                    startCustom = function()
+                        local c = Cfg(key) or fallback
+                        return c.r, c.g, c.b, c.a == nil and fallback.a or c.a
+                    end
+                    -- End's chips: the Gradient's end follows the same colors (unset = the picked color).
+                    endModes = EllesmereUI.GradientEndModes(DB, endKey, Apply, { "accent", "class" }, nil,
+                        { class = "Follows your class color" })
+                else
+                    snapshot = function()
+                        return EllesmereUI.KeySnapshot(DB(), Apply, onKey, dirKey, colorKey, key)
+                    end
+                end
+                return { tooltip = "Gradient",
+                    getValue = function()
+                        local c = Cfg(colorKey)
+                        if c then return c.r, c.g, c.b end
+                        return 0.20, 0.20, 0.80
+                    end,
+                    setValue = function(r, g, b)
+                        Set(colorKey, { r = r, g = g, b = b })
+                        Apply()
+                    end,
+                    gradientPicker = EllesmereUI.GradientPickerKeys(DB, onKey, dirKey, Apply, {
+                        start = function()
+                            local mode = Mode()
+                            if mode == "accent" then return EllesmereUI.GetAccentColor() end
+                            if mode == "class" then
+                                local _, class = UnitClass("player")
+                                local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+                                return c and c.r or 1, c and c.g or 1, c and c.b or 1
+                            end
+                            local c = Cfg(key) or fallback
+                            return c.r, c.g, c.b
+                        end,
+                        setStart = function(r, g, b)
+                            local c = Cfg(key) or fallback
+                            local a = c.a == nil and fallback.a or c.a
+                            local switched = Mode() ~= "custom"
+                            Set(key, { r = r, g = g, b = b, a = a })
+                            if active then Set(modeKey, "custom") end
+                            Apply()
+                            if switched then EllesmereUI:RefreshPage() end
+                        end,
+                        startNote = active and function()
+                            local mode = Mode()
+                            if mode == "accent" then return "Accent Color. Picking a color switches the background to Custom Color." end
+                            if mode == "class" then return "Class Colored. Picking a color switches the background to Custom Color." end
+                        end or nil,
+                        startModes = startModes,
+                        startCustom = startCustom,
+                        endModes = endModes,
+                        snapshot = snapshot,
+                    }) }
+            end
             local function InactiveTabBgSwatches()
                 local fallback = TAB_BG_FALLBACK[false]
                 return {
+                    TabBgGradient(false),
                     { tooltip="Custom Color", hasAlpha=false,
                       getValue=function()
                           local c=Cfg("tabBackgroundColor") or fallback
@@ -996,6 +1282,7 @@ initFrame:SetScript("OnEvent", function(self)
                     EllesmereUI:RefreshPage()
                 end
                 return {
+                    TabBgGradient(true),
                     { tooltip="Custom Color", hasAlpha=false,
                       getValue=function()
                           local c=Cfg(key) or fallback
@@ -1146,7 +1433,6 @@ initFrame:SetScript("OnEvent", function(self)
                       if ECHAT.ApplyTabAppearance then ECHAT.ApplyTabAppearance() end
                   end },
                 { type="dropdown", text="Tab Texture",
-                  tooltip="Texture drawn over the tab background colors.",
                   values=btValues, order=btOrder,
                   getValue=function() return Cfg("tabBackgroundTexture") or "none" end,
                   setValue=function(v)
@@ -1167,7 +1453,7 @@ initFrame:SetScript("OnEvent", function(self)
             _, h = W:SectionHeader(parent, "BORDER", y); y = y - h
             _, h = W:DualRow(parent, y,
                 { type="toggle", text="Sync Border with Chat Panel",
-                  tooltip="For tabs outside the chat panel, uses the chat panel's border style and color instead of separate tab border settings.",
+                  tooltip="Tabs outside the panel use the panel's border.",
                   disabled=function() return Cfg("extendBgBehindTabs") == true end,
                   disabledTooltip="Tabs Inside Chat Panel",
                   requireState="disabled",
@@ -1286,15 +1572,15 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 local classSw, refreshClass = EllesmereUI.BuildColorSwatch(rgn, borderRow:GetFrameLevel()+3,
                     function() local _,cl=UnitClass("player"); local c=cl and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cl]; return c and c.r or 1,c and c.g or 1,c and c.b or 1 end,
-                    function() end, false, 20)
+                    function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(classSw,"RIGHT",ctrl,"LEFT",-8,0); classSw:SetScript("OnClick",function() SetMode("class") end)
                 local accentSw, refreshAccent = EllesmereUI.BuildColorSwatch(rgn, borderRow:GetFrameLevel()+3,
-                    function() return EllesmereUI.GetAccentColor() end, function() end, false, 20)
+                    function() return EllesmereUI.GetAccentColor() end, function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(accentSw,"RIGHT",classSw,"LEFT",-8,0); accentSw:SetScript("OnClick",function() SetMode("accent") end)
                 local customSw, refreshCustom = EllesmereUI.BuildColorSwatch(rgn, borderRow:GetFrameLevel()+3,
                     function() local c=Cfg("tabBorderColor") or {r=1,g=1,b=1}; return c.r,c.g,c.b,Cfg("tabBorderOpacity") or 0.18 end,
                     function(r,g,b,a) Set("tabBorderColor",{r=r,g=g,b=b}); Set("tabBorderOpacity",a); Set("tabBorderColorMode","custom"); ECHAT.ApplyTabBorders() end,
-                    true,20)
+                    true,EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(customSw,"RIGHT",accentSw,"LEFT",-8,0)
                 local orig=customSw:GetScript("OnClick")
                 customSw:SetScript("OnClick",function(self,...)
@@ -1315,7 +1601,6 @@ initFrame:SetScript("OnEvent", function(self)
             local activeBorderRow
             activeBorderRow, h = W:DualRow(parent, y,
                 { type="toggle", text="Active Tab Border",
-                  tooltip="Gives the selected tab its own border color.",
                   disabled=tabBordersDisabled, disabledTooltip=TabBorderDisabledTip,
                   getValue=function() return Cfg("activeTabBorder") ~= false end,
                   setValue=function(v)
@@ -1336,7 +1621,7 @@ initFrame:SetScript("OnEvent", function(self)
                         Set("tabBorderColorActive", { r=r, g=g, b=b, a=a })
                         if ECHAT.ApplyTabBorders then ECHAT.ApplyTabBorders() end
                     end,
-                    true, 20)
+                    true, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
                 swatch:SetScript("OnEnter", function()
@@ -1416,7 +1701,7 @@ initFrame:SetScript("OnEvent", function(self)
         local histRow
         histRow, h = W:DualRow(parent, y,
             { type="toggle", text="Remember Last Chat Lines",
-              tooltip="Saves the most recent lines per chat tab (per character), except Blizzard's combat log window, so they reappear after /reload or relog. Stored separately from layout profiles.",
+              tooltip="Restores recent lines after a reload or relog, per character.",
               getValue=function() return Cfg("persistChatHistory") == true end,
               setValue=function(v)
                   Set("persistChatHistory", v)
@@ -1485,7 +1770,6 @@ initFrame:SetScript("OnEvent", function(self)
         extrasBorderRow, h = W:DualRow(parent, y,
             hideBordersCfg,
             { type="dropdown", text="Whisper Sound",
-              tooltip="Blizzard Default keeps the game's whisper sound. Any other sound replaces it, and None plays no sound.",
               values=whisperSoundValues, order=whisperSoundOrder,
               getValue=function() return Cfg("whisperSoundKey") or "none" end,
               setValue=function(v)
@@ -1516,14 +1800,14 @@ initFrame:SetScript("OnEvent", function(self)
                     if ECHAT.ApplyExtendedBackground then ECHAT.ApplyExtendedBackground() end
                     if ECHAT.ApplyTabSeparators then ECHAT.ApplyTabSeparators() end
                 end,
-                true, 20)
+                true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
             -- Accent mode swatch sits left of the custom one (select-mode-
             -- first convention, matching the tab border color trio).
             local accentSw, refreshAccent = EllesmereUI.BuildColorSwatch(
                 rgn, extrasBorderRow:GetFrameLevel() + 3,
                 function() return EllesmereUI.GetAccentColor() end,
-                function() end, false, 20)
+                function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(accentSw, "RIGHT", swatch, "LEFT", -8, 0)
             accentSw:SetScript("OnClick", function() SetInnerMode("accent") end)
             accentSw:SetScript("OnEnter", function()
@@ -1578,7 +1862,7 @@ initFrame:SetScript("OnEvent", function(self)
             }
             _, h = W:DualRow(parent, y,
                 { type="toggle", text="Timestamp All Messages",
-                  tooltip="Adds timestamps to system messages, loot, achievements, and addon messages, not just player chat.",
+                  tooltip="Also stamps system, loot, achievement and addon lines.",
                   disabled=function() return (Cfg("timestampFormat") or "%I:%M ") == "none" end,
                   disabledTooltip="Set a Timestamps format first",
                   getValue=function() return Cfg("timestampAll") == true end,
@@ -1608,7 +1892,7 @@ initFrame:SetScript("OnEvent", function(self)
         local abbrevRow
         abbrevRow, h = W:DualRow(parent, y,
             { type="toggle", text="Shortened Channel Names",
-              tooltip="Abbreviates channel prefixes, like [Party] to [P] and [Guild] to [G]; world channels show their number.",
+              tooltip="Shortens channel prefixes, like [Party] to [P].",
               getValue=function() return Cfg("abbreviateChannels") == true end,
               setValue=function(v)
                   Set("abbreviateChannels", v)
@@ -1617,7 +1901,6 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI:RefreshPage()
               end },
             { type="dropdown", text="Class Colored Names",
-              tooltip="Which player names are colored by class.",
               values={ __placeholder = "..." }, order={ "__placeholder" },
               getValue=function()
                   local _ = Cfg("classColorChatter"), Cfg("classColorNames")
@@ -1634,7 +1917,7 @@ initFrame:SetScript("OnEvent", function(self)
                 title = "Shortened Channel Names",
                 rows = {
                     { type="toggle", label="Use Letters",
-                      tooltip="Shows General, Trade, Local Defense, World Defense and LFG as letters instead of their channel numbers.",
+                      tooltip="Letters instead of numbers for General, Trade and similar.",
                       get=function() return Cfg("abbreviateChannelLetters") == true end,
                       set=function(v)
                           Set("abbreviateChannelLetters", v)
@@ -1648,10 +1931,9 @@ initFrame:SetScript("OnEvent", function(self)
             local rgn = abbrevRow._rightRegion
             if rgn._control then rgn._control:Hide() end
             local ccnItems = {
-                { key = "classColorChatter", label = "Name of Chatter",
-                  tooltip = "Shows the sender's name in their class color. Unticked, it takes the chat's color." },
+                { key = "classColorChatter", label = "Name of Chatter" },
                 { key = "classColorNames", label = "Names in Messages",
-                  tooltip = "Colors group and raid member names by their class when they appear in the text of Say, Yell, Party, and Raid messages." },
+                  tooltip = "Class colors names inside Say, Yell, Party and Raid text." },
             }
             local ccnDD, ccnRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2, ccnItems,

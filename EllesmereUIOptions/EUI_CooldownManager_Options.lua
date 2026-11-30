@@ -230,7 +230,7 @@ initFrame:SetScript("OnEvent", function(self)
         local labels, order = GetGlowStyleValues()
         return { type = "dropdown", text = "Default Glow Type",
                  values = labels, order = order,
-                 tooltip = "The glow type a new Bar Glow starts with. Glows you already made keep their own.",
+                 tooltip = "Applies to new Bar Glows only.",
                  getValue = DefaultBarGlowStyle,
                  setValue = function(v)
                      local p = DB()
@@ -432,7 +432,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI:InvalidateModulePageCache("EllesmereUICooldownManager")
                 local m = EllesmereUI:GetActiveModule()
                 if m == "EllesmereUICooldownManager"
-                    or (m == EllesmereUI.GLOBAL_KEY and EllesmereUI:GetActivePage() == "Glows") then
+                    or (m == EllesmereUI.APPEARANCE_KEY and EllesmereUI:GetActivePage() == "Glows") then
                     EllesmereUI:RefreshPage(true)
                 end
             end, "ECME_Options_AssistedHighlight")
@@ -558,14 +558,14 @@ initFrame:SetScript("OnEvent", function(self)
                 module = "EllesmereUICooldownManager", page = PAGE_CDM_BARS,
                 info = {
                     glyph = "icon",
-                    tooltip = "Proc Glow, Active State Glow, Max Charges Glow, Buff Glow, CD Ready Glow and Glow Effect Color can be set per icon: right-click an icon in the CDM Bars preview. Counted for the current specialization; the template never changes them.",
+                    tooltip = "Set per icon: right-click an icon in the CDM Bars preview. The template never changes them.",
                     text = function() return EllesmereUI.Lf("%d icon(s) with their own glow settings", CountPerIconGlows()) end,
                 } })
             GO.RegisterSite({ id = "cdm_bar_glows", label = "Bar Glows",
                 module = "EllesmereUICooldownManager", page = PAGE_BAR_GLOWS,
                 info = {
                     glyph = "bar",
-                    tooltip = "Glows on action bar and CDM buttons while a tracked buff is active (or missing), set per entry on the Bar Glows page. Counted for the current specialization; the template never changes them.",
+                    tooltip = "Set per entry on the Bar Glows page. The template never changes them.",
                     text = function()
                         -- Read-only: ns.GetBarGlows would create the spec's table.
                         local specKey = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
@@ -1432,7 +1432,7 @@ initFrame:SetScript("OnEvent", function(self)
                         if ns.BarGlowSwingPass then
                             _, h = W:DualRow(parent, y,
                                 { type = "toggle", text = "Glow Late in Swing",
-                                  tooltip = "Only glow during the last seconds of your main hand swing, and not while this attack is already queued for it.",
+                                  tooltip = "Glows only in the last seconds of your main hand swing.",
                                   getValue = function() return tonumber(entry.swingWindow) ~= nil end,
                                   setValue = function(v)
                                       entry.swingWindow = v and 0.5 or nil
@@ -1491,7 +1491,7 @@ initFrame:SetScript("OnEvent", function(self)
                         stackRow, h = W:DualRow(parent, y,
                             usable and ns.BarGlowResourceCfg(entry) or
                             { type = "toggle", text = "At Stacks",
-                              tooltip = "Only glow once the buff's stack count matches the comparison set via the gear.",
+                              tooltip = "Glows only when stacks match the comparison set via the gear.",
                               disabled = function() return entry.mode == "MISSING" end,
                               disabledTooltip = "Only available for a buff in Active mode",
                               getValue = function() return entry.stackEnabled == true end,
@@ -2013,7 +2013,6 @@ initFrame:SetScript("OnEvent", function(self)
                       get = function() return BD().keybindOffsetY or -2 end,
                       set = function(v) BD().keybindOffsetY = v; RefreshKeybindStyle() end },
                     { type = "colorpicker", label = "Background Color", hasAlpha = true,
-                      tooltip = "Set opacity to 0% for text without a background.",
                       get = function() return BD().keybindBackgroundR or 0, BD().keybindBackgroundG or 0,
                           BD().keybindBackgroundB or 0, BD().keybindBackgroundA or 0 end,
                       set = function(r, g, b, a)
@@ -2021,7 +2020,6 @@ initFrame:SetScript("OnEvent", function(self)
                           d.keybindBackgroundB = b; d.keybindBackgroundA = a; RefreshKeybindStyle()
                       end },
                     { type = "colorpicker", label = "Border Color", hasAlpha = true,
-                      tooltip = "Set opacity to 0% to hide the keybind badge border.",
                       get = function() return BD().keybindBorderR or 1, BD().keybindBorderG or 1,
                           BD().keybindBorderB or 1, BD().keybindBorderA or 0 end,
                       set = function(r, g, b, a)
@@ -2037,7 +2035,7 @@ initFrame:SetScript("OnEvent", function(self)
                     -- Global, not per-bar: there is one shared keybind cache
                     -- for every CDM bar, so this toggle is labelled as such.
                     { type = "toggle", label = "Keep Keys on Bar Swap (global)",
-                      tooltip = "Keep keybind text identical when your action bar swaps -- rogue stealth, druid forms, skyriding. Also covers conditional macros like \"/cast [bonusbar:1] Backstab; Shadow Dance\", where the key would otherwise jump to whichever branch is live.\n\nThe key then only changes when you actually move the ability or rebind it.\n\nOn by default. Applies to every CDM bar at once.",
+                      tooltip = "Keeps keybind text the same when your bar swaps, such as stealth or forms.",
                       get = function()
                           local p = DB()
                           return (p and p.cdmBars and p.cdmBars.stableKeybinds) == true
@@ -2062,7 +2060,7 @@ initFrame:SetScript("OnEvent", function(self)
                         BD().keybindR = r; BD().keybindG = g; BD().keybindB = b; BD().keybindA = a
                         RefreshKeybindStyle()
                     end,
-                    true, 20)
+                    true, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(kbSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = kbSwatch
 
@@ -2140,7 +2138,7 @@ initFrame:SetScript("OnEvent", function(self)
         EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ECME_RotationAssistIcon", disabled = IconOff, disabledTooltip = IconLockTip })
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Show Rotation Assist Icon",
-              tooltip="Show Blizzard's current recommendation in a separate icon. Requires Assisted Highlight to be enabled in Blizzard's options. Press the spell's normal keybind; this display never casts spells. Blizzard supplies one recommendation, not a queue of future casts.",
+              tooltip="Shows Blizzard's recommended next ability. It never casts for you.",
               -- Locked only while off: an icon left on after the highlight was
               -- switched off can always be turned off here.
               disabled=function() return not ns.RotationAssistAvailable() and Settings().enabled ~= true end,
@@ -2159,12 +2157,10 @@ initFrame:SetScript("OnEvent", function(self)
         local kbRow
         kbRow, h = W:DualRow(parent, y,
             { type="toggle", text="Only in Combat",
-              tooltip="Hide outside combat. Unlock Mode shows a placeholder when no recommendation is available.",
               disabled=IconOff, disabledTooltip=IconLockTip,
               getValue=function() return Settings().onlyInCombat == true end,
               setValue=function(v) Settings().onlyInCombat = v; Apply() end },
             { type="toggle", text="Show Keybind",
-              tooltip="Use the CDM keybind mapping. Configure the font, outline, position, background and border with the cog.",
               disabled=IconOff, disabledTooltip=IconLockTip,
               getValue=function() return Settings().showKeybind == true end,
               setValue=function(v) Settings().showKeybind = v; Apply() end }
@@ -2172,19 +2168,16 @@ initFrame:SetScript("OnEvent", function(self)
         BuildKeybindStyleControls(kbRow, Settings, Apply, IconLockTip)
         _, h = W:DualRow(parent, y,
             { type="slider", text="X Offset", min=-2000, max=2000, step=1,
-              tooltip="Horizontal screen offset. You can also drag the Rotation Assist Icon in Unlock Mode.",
               disabled=IconOff, disabledTooltip=IconLockTip,
               getValue=function() return EllesmereUI.PP.ToPixels(Position().x or 0) end,
               setValue=function(v) SetOffset("x", v) end },
             { type="slider", text="Y Offset", min=-1200, max=1200, step=1,
-              tooltip="Vertical screen offset. You can also drag the Rotation Assist Icon in Unlock Mode.",
               disabled=IconOff, disabledTooltip=IconLockTip,
               getValue=function() return EllesmereUI.PP.ToPixels(Position().y or 0) end,
               setValue=function(v) SetOffset("y", v) end }
         );  y = y - h
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Show GCD",
-              tooltip="Show the global cooldown as a swipe over the recommended ability. The swipe shows when the GCD ends; casting, channeling and ability requirements can still delay your next action.",
               disabled=IconOff, disabledTooltip=IconLockTip,
               getValue=function() return Settings().showGCD == true end,
               setValue=function(v) Settings().showGCD = v; Apply() end },
@@ -2450,7 +2443,7 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                 end
             end
-            -- No reload here: Reset EUI Module Settings reloads after this returns.
+            -- No reload here: the Reset Settings tab reloads after this returns.
         end,
     })
 

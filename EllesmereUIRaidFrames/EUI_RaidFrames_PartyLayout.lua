@@ -492,6 +492,8 @@ ns.ReloadPartyFrames = function(skipButtons)
             if d.power then
                 d.power:SetStatusBarTexture(texPath)
                 d.power:GetStatusBarTexture():SetHorizTile(false)
+                -- The next power paint paints its Gradient in full (ns.RF_PaintPowerFill).
+                d._pwGrad = nil
             end
             local u = btn:GetAttribute("unit")
             ns.RF_ApplyPartyKit(btn, d, pp, u and UnitExists(u) and u or nil)
@@ -503,6 +505,7 @@ ns.ReloadPartyFrames = function(skipButtons)
                     d.power:SetHeight(powerH)
                     d.power:SetStatusBarTexture(texPath)
                     d.power:GetStatusBarTexture():SetHorizTile(false)
+                    d._pwGrad = nil
                 end
             end
         end

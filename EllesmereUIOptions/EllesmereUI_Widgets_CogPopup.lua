@@ -89,18 +89,25 @@ local function BuildCogPopup(opts)
     end
     -- Spec Overrides capture: a cog's settings belong to its hosting slot -- ONE setting, captured whole. When the call site passes captureRegion (the DualRow half-region the cog sits in), every row with get/set joins that slot's capture group.
     -- row.noCapture opts a single row out (same flag DualRow honors): a popup can mix capturing rows with rows that must not capture (settings stored per palette rather than under a flat key).
+    -- row.captureRows: plain rows captured in place of a row the capture cannot hold (a checkbox dropdown
+    -- that is a view over settings captured before as toggles: Corner Radius Sides, EllesmereUI_RoundedCorners.lua).
     if opts.captureRegion and EllesmereUI.AddCaptureAccessor and allRows then
+        local function Capture(row)
+            EllesmereUI.AddCaptureAccessor(opts.captureRegion, {
+                type = row.type, text = row.label, getValue = row.get, setValue = row.set,
+                min = row.min, max = row.max, step = row.step,
+                values = row.values, order = row.order,
+                -- Grouping kept so the Spec Overrides page mirrors the slot 1:1 with a real inline cog.
+                fromCog = true, cogTitle = opts.title,
+            })
+        end
         for _, row in ipairs(allRows) do
-            if row.get and row.set and not row.noCapture
+            if row.captureRows and not row.noCapture then
+                for _, cr in ipairs(row.captureRows) do Capture(cr) end
+            elseif row.get and row.set and not row.noCapture
                and row.type ~= "button" and row.type ~= "reorder"
                and row.type ~= "reordercheck" then
-                EllesmereUI.AddCaptureAccessor(opts.captureRegion, {
-                    type = row.type, text = row.label, getValue = row.get, setValue = row.set,
-                    min = row.min, max = row.max, step = row.step,
-                    values = row.values, order = row.order,
-                    -- Grouping kept so the Spec Overrides page mirrors the slot 1:1 with a real inline cog.
-                    fromCog = true, cogTitle = opts.title,
-                })
+                Capture(row)
             end
         end
     end
@@ -645,6 +652,7 @@ local function BuildCogPopup(opts)
                             if row.onTail then row.onTail(k, ddBtn) end
                         end,
                         tailSelected = row.tailSelected,
+                        summaryLabel = row.summaryLabel,
                         setOrder = function(keys)
                             if row.setOrder then row.setOrder(keys) end
                         end,

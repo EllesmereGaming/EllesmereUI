@@ -32,7 +32,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         return not EllesmereUIDB or EllesmereUIDB.customTooltips ~= false
     end
     -- Popups + context menus reskin. customTooltips governs ONLY the game tooltip; reskinPopupsMenus
-    -- is seeded from it once at login then independent. BLIZZARD WINDOW RESKINS (queue popup, game menu, group finder, great vault) are independent of BOTH masters.
+    -- is seeded from it once at login then independent. BLIZZARD WINDOW RESKINS (queue popup, game menu, group finder, great vault) are independent of BOTH masters
+    -- (the game menu takes the windows' look: EllesmereUI.GameMenuWindowStyle).
     local function _pmEnabled()
         return not EllesmereUIDB or EllesmereUIDB.reskinPopupsMenus ~= false
     end
@@ -73,6 +74,27 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         return db, size, key, color, alpha
     end
 
+    -- The border Gradient of the popup, menu and button borders (Tooltips &
+    -- Menus > BLIZZARD POPUPS & GAME MENU), the Timer Bars' and the Loot
+    -- Window card's: <prefix>BorderGradientEnabled / Dir / Color, off by
+    -- default, from the border's color (a caller's override included) to the
+    -- Gradient color, or to the color its End mode follows
+    -- (<prefix>BorderGradientEndMode: unset = the picked color; "accent" /
+    -- "class" = the accent or the player's class color, read at each apply as
+    -- the border's own Accent and Class modes are). The tooltip's border has
+    -- none: its rounded outline and the engine aura tooltip's backdrop take one
+    -- color only.
+    local function _gradientKeys(prefix)
+        return { on = prefix .. "BorderGradientEnabled", dir = prefix .. "BorderGradientDir",
+            color = prefix .. "BorderGradientColor", mode = prefix .. "BorderGradientEndMode" }
+    end
+    local _borderGradientKeys = {
+        popupMenu = _gradientKeys("popupMenu"),
+        popupMenuButton = _gradientKeys("popupMenuButton"),
+        timerBars = _gradientKeys("timerBars"),
+        lootWindow = _gradientKeys("lootWindow"),
+    }
+
     local function _applyConfiguredBorder(owner, prefix, legacySize, colorOverride, opacityOverride, normalizeScale, pixelSampling)
         if not owner or not EllesmereUI.ApplyBorderStyle then return end
         -- Read the level up front: it is the first widget call this makes, so it doubles as the restriction probe (see _ttUsable).
@@ -104,9 +126,64 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             tex, db[prefix .. "BorderOffsetX"],
             db[prefix .. "BorderOffsetY"], db[prefix .. "BorderShiftX"], db[prefix .. "BorderShiftY"],
             "blizzardSkin", key, normalizeScale, px)
+        -- The Gradient over the flat color just applied (which took an earlier
+        -- one off). A style with no gradient painter keeps the flat color.
+        -- pcall'd: a frame under a restricted anchor refuses the painter's reads.
+        local gk = _borderGradientKeys[prefix]
+        if gk and size > 0 and db[gk.on] then
+            local paint = EllesmereUI.GetBorderGradientPainter(tex)
+            if paint then
+                local gc = db[gk.color]
+                local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+                local em = db[gk.mode]
+                if em then er, eg, eb = EllesmereUI.GradientEndColor(em, nil, nil, er, eg, eb) end
+                pcall(paint, data.configBorder, color.r, color.g, color.b, er, eg, eb, alpha,
+                    db[gk.dir] == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
+            end
+        end
         return data.configBorder, size, key, color, px, tex, alpha
     end
     EllesmereUI._applyBlizzardConfiguredBorder = _applyConfiguredBorder
+
+    -- Corner Radius of a configured border (<prefix>BorderCornerRadius, unset =
+    -- square), or the radius the caller passes; its users are the static popups
+    -- and Blizzard's right-click menus. The body (the caller's own textures, up to
+    -- 9, kept by the caller; no roots, so no Blizzard texture is walked) is
+    -- rounded on the frame's own outer shape, so the background runs under the
+    -- border, and the border's ring is rounded apart, on the border frame
+    -- (EllesmereUI.RoundCorners with no body), drawn over the background and
+    -- growing inward from the edge (owner 2026-11-30: "the border to be the edge
+    -- of the box over the background and then grow inward"; a body masked inside
+    -- the ring left a see-through border a pixel outside the box). A style that
+    -- does not round (only Solid, Glow and Shadow do), or no border built yet,
+    -- stays square. Runs where the caller applies the border; nothing is made
+    -- while the radius is unset on a frame never rounded.
+    local _bodyOpts = { roots = {} }
+    local _ringOpts = { roots = {} }
+    local _noTextures = {}
+    local _roundedOwners = setmetatable({}, { __mode = "k" })  -- owner -> its border frame
+    local function _roundConfiguredBorder(owner, prefix, textures, radius)
+        if not owner then return end
+        local db = EllesmereUIDB or {}
+        radius = radius or tonumber(db[prefix .. "BorderCornerRadius"]) or 0
+        local data = FFD[owner]
+        local border = data and data.configBorder
+        local style = db[prefix .. "BorderTexture"] or "solid"
+        if radius > 0 and border and EllesmereUI.RoundedStyleOK(style) then
+            _bodyOpts.textures = textures
+            EllesmereUI.RoundCorners(owner, radius, _bodyOpts)
+            _bodyOpts.textures = nil
+            _ringOpts.border, _ringOpts.style, _ringOpts.textures = border, style, _noTextures
+            EllesmereUI.RoundCorners(border, radius, _ringOpts)
+            _ringOpts.border = nil
+            _roundedOwners[owner] = border
+        elseif _roundedOwners[owner] then
+            EllesmereUI.RoundCorners(owner, 0)
+            EllesmereUI.RoundCorners(_roundedOwners[owner], 0)
+            _roundedOwners[owner] = nil
+        end
+    end
+    EllesmereUI._roundBlizzardConfiguredBorder = _roundConfiguredBorder
 
     -- Removes a border drawn by _applyConfiguredBorder for a setting that went back to its default.
     EllesmereUI._hideBlizzardConfiguredBorder = function(owner)
@@ -117,8 +194,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         border:Hide()
     end
 
-    -- Element & Text Color mode. "native" = surfaces keep original coloring (Game Menu header
-    -- stays branded green). UNSET resolves to native unless the user had the legacy Accent Colored Elements toggle on, so old choices carry forward with no migration write and a fresh install sees no change.
+    -- Element & Text Color mode. "native" = surfaces keep original coloring. UNSET resolves to native unless the user had the legacy Accent Colored Elements toggle on, so old choices carry forward with no migration write and a fresh install sees no change.
     local function _elementColorMode()
         local db = EllesmereUIDB or {}
         local mode = db.popupMenuButtonTextColorMode
@@ -140,26 +216,57 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             local c = class and RAID_CLASS_COLORS[class]
             if c then return c.r, c.g, c.b end
         end
-        -- accent AND native both land here; only the Game Menu header calls this unconditionally under native (branded green) -- others gate first.
+        -- accent AND native both land here; callers gate on the mode first.
         local c = EllesmereUI.ELLESMERE_GREEN or { r=.27, g=.86, b=.49 }
         return c.r, c.g, c.b
     end
     EllesmereUI._getPopupMenuButtonTextColor = _getElementColor
 
-    -- Rounded corners (tooltipRoundedCorners, on unless false) for a solid
-    -- border: a rounded outline in the configured color and width on our own
-    -- pixel layer, our bg masked to the same shape (state in FFD, nothing on
-    -- the tooltip). A textured style keeps its square art. Returns true while
-    -- the rounded outline stands in for the configured border.
+    -- Rounded corners for a solid border: a rounded outline in the configured
+    -- color and width on our own pixel layer, our bg masked to the same shape
+    -- (state in FFD, nothing on the tooltip). A textured style keeps its square
+    -- art. Returns true while the rounded outline stands in for the configured
+    -- border.
     local function _ttRefit(layer)
         local o = FFD[layer] and FFD[layer].outline
         if o then o:Fit() end
     end
 
+    -- The tooltip's Corner Radius, a view over tooltipRoundedCorners: unset
+    -- (or true) reads as the outline's own default radius (the one
+    -- EllesmereUI.MakeRoundedBorder draws without a radius), false as 0
+    -- (square), a number as that radius (whole, at most the rounded art's
+    -- largest).
+    local TT_DEFAULT_RADIUS = 4
+    local function _ttRadius(db)
+        local v = db.tooltipRoundedCorners
+        if v == false then return 0 end
+        if type(v) == "number" then
+            v = math.floor(v + 0.5)
+            if v < 0 then return 0 end
+            return math.min(v, EllesmereUI.ROUNDED_MAX_RADIUS)
+        end
+        return TT_DEFAULT_RADIUS
+    end
+    EllesmereUI._tooltipCornerRadius = function() return _ttRadius(EllesmereUIDB or {}) end
+    -- The write of the view: the default radius goes back to unset, 0 to false.
+    EllesmereUI._setTooltipCornerRadius = function(v)
+        if not EllesmereUIDB then return end
+        v = tonumber(v) or 0
+        if v == TT_DEFAULT_RADIUS then
+            EllesmereUIDB.tooltipRoundedCorners = nil
+        elseif v <= 0 then
+            EllesmereUIDB.tooltipRoundedCorners = false
+        else
+            EllesmereUIDB.tooltipRoundedCorners = v
+        end
+    end
+
     local function _ttRound(tt, legacySize)
         local db = EllesmereUIDB or {}
         local o = FFD[tt] and FFD[tt].round
-        local on = db.tooltipRoundedCorners ~= false
+        local radius = _ttRadius(db)
+        local on = radius > 0
             and (db.tooltipBorderTexture or "solid") == "solid"
         local size, color, alpha, w
         if on then
@@ -178,10 +285,12 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         end
         local fitted = not o or o.width ~= w
         if o then
+            -- A new radius reshapes the same outline at its next fit.
+            o.radius = radius
             o:SetWidth(w)
         else
             local data = GetFFD(tt)
-            o = EllesmereUI.MakeRoundedBorder(tt, 1, 1, 1, 1, data.bg, nil, nil, w)
+            o = EllesmereUI.MakeRoundedBorder(tt, 1, 1, 1, 1, data.bg, radius, nil, w)
             GetFFD(o._frame).outline = o
             -- The tooltip grows with its lines while shown (no OnShow then).
             o._frame:SetScript("OnSizeChanged", _ttRefit)
@@ -1118,20 +1227,31 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         _ttFonts(tt, nLinesBefore)
     end
 
+    -- The given tooltips as one list with no holes. A tooltip this client lacks
+    -- or has not loaded is a nil, and ipairs over the raw list stopped at the
+    -- first one, so every tooltip after it went unhooked.
+    local function _ttPresent(...)
+        local t = {}
+        for i = 1, select("#", ...) do
+            local tt = select(i, ...)
+            if tt then t[#t + 1] = tt end
+        end
+        return t
+    end
+
     -- Visual reskin: dark bg/border (via _ttHook -> _ttSkin), EUI fonts, and restyled status bar. Gated on "Reskin Tooltip" (customTooltips).
     local function _ttInitVisual()
         -- Shared font objects in step from login, not from the first tooltip shown.
         _ttFontSpec()
-        for _, tt in ipairs({
+        local tips = _ttPresent(
             _GameTooltip, ShoppingTooltip1, ShoppingTooltip2,
             ItemRefTooltip, ItemRefShoppingTooltip1, ItemRefShoppingTooltip2,
             FriendsTooltip, EmbeddedItemTooltip, GameSmallHeaderTooltip, QuickKeybindTooltip,
-            _G.WarCampaignTooltip, _G.ReputationParagonTooltip,
             _G.LibDBIconTooltip, _G.SettingsTooltip,
             QuestScrollFrame and QuestScrollFrame.StoryTooltip,
-            QuestScrollFrame and QuestScrollFrame.CampaignTooltip,
-        }) do
-            _ttHook(tt)
+            QuestScrollFrame and QuestScrollFrame.CampaignTooltip)
+        for i = 1, #tips do
+            _ttHook(tips[i])
         end
         if SharedTooltip_SetBackdropStyle then
             -- Deferred: SharedTooltip_SetBackdropStyle can fire from secure Blizzard code
@@ -1149,6 +1269,22 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             _sbInset = 1  -- _ttSkin moves it clear of rounded corners on the next show
             -- Texture + height (the Show Health Strip cog); unset keeps UI-StatusBar at 3px.
             EllesmereUI._applyTooltipHealthStripStyle(true)
+        end
+        -- The skin's layers stay once made, so they are made here, before any
+        -- show. A tooltip already up as the hooks go in gets no OnShow until it
+        -- hides, and a first show the pass skips (an anchor whose layout cannot
+        -- be read) gets none either: until its first hide, Blizzard's own
+        -- restyle, such a tooltip showed Blizzard's border and background. So
+        -- a tooltip up now takes the whole show pass, and the game tooltip,
+        -- shown in every session, takes the skin while hidden.
+        for i = 1, #tips do
+            local tt = tips[i]
+            local ok, shown = pcall(tt.IsShown, tt)
+            if ok and not (_isSecret and _isSecret(shown)) and shown then
+                _ttOnShow(tt)
+            elseif tt == _GameTooltip then
+                _ttSkin(tt)
+            end
         end
     end
 
@@ -1201,21 +1337,76 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     -- under our border. _menuSkinFrame is idempotent (skips owned regions,
     -- re-anchors relative to the frame, nothing accumulates), so running every pass self-heals reuse.
 
+    -- Corner Radius of Blizzard's context menus: the popups' own setting
+    -- (popupMenuBorderCornerRadius; owner 2026-11-30). Blizzard's background
+    -- texture cannot take a mask here (an open menu's frame refuses new
+    -- regions), so a rounded menu hides it (alpha 0) and draws the same color
+    -- on a frame of ours, one per pooled menu frame, built once, rounded with
+    -- the configured border. At radius 0, on a style that does not round, or
+    -- with the reskin off, Blizzard's recolored background shows as before.
+    local _menuRoundTex = {}
+    local function _menuRound(frame)
+        local d = GetFFD(frame)
+        local db = EllesmereUIDB or {}
+        local radius = tonumber(db.popupMenuBorderCornerRadius) or 0
+        local body = d.roundBody
+        -- The level read doubles as the restriction probe (_applyConfiguredBorder's).
+        local okLvl, level = pcall(frame.GetFrameLevel, frame)
+        if not (okLvl and radius > 0 and d.configBorder
+                and EllesmereUI.RoundedStyleOK(db.popupMenuBorderTexture or "solid")) then
+            if body then
+                _roundConfiguredBorder(body, "popupMenu", nil, 0)
+                body:Hide()
+            end
+            return false
+        end
+        if not body then
+            body = CreateFrame("Frame", nil, frame)
+            body:SetAllPoints(frame)
+            body:EnableMouse(false)
+            -- To the edge: the border draws over it (see _roundConfiguredBorder).
+            local bg = body:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints(body)
+            d.roundBody, d.roundBg = body, bg
+        end
+        -- The border the rounding reads (_roundConfiguredBorder looks it up on its owner).
+        GetFFD(body).configBorder = d.configBorder
+        body:SetFrameLevel(level)
+        local RS = EllesmereUI.RESKIN
+        d.roundBg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, 1)
+        d.roundBg:SetAlpha(RS.CTX_ALPHA)
+        body:Show()
+        _menuRoundTex[1] = d.roundBg
+        _roundConfiguredBorder(body, "popupMenu", _menuRoundTex, radius)
+        _menuRoundTex[1] = nil
+        return true
+    end
+
     local function _menuSkinFrame(frame)
-        if not frame or frame:IsForbidden() or not _pmEnabled() then return end
+        if not frame or frame:IsForbidden() then return end
+        if not _pmEnabled() then
+            -- A pooled frame rounded before the reskin went off shows Blizzard's own again.
+            local d = FFD[frame]
+            if d and d.roundBody then d.roundBody:Hide() end
+            return
+        end
         if ns.WSkin and ns.WSkin.IsEmbeddedDropdownMenu and ns.WSkin.IsEmbeddedDropdownMenu(frame) then return end
+        _applyConfiguredBorder(frame, "popupMenu", 1)
+        local RS = EllesmereUI.RESKIN
+        local alpha = _menuRound(frame) and 0 or RS.CTX_ALPHA
+        -- Plain textures only (a mask texture answers IsObjectType("Texture") too).
+        -- The background fills to the frame's edge and the border draws over it,
+        -- growing inward (owner 2026-11-30; it stopped 1 in, which left the
+        -- see-through border a pixel outside the box).
         for i = 1, _select("#", frame:GetRegions()) do
             local region = _select(i, frame:GetRegions())
-            if region and region:IsObjectType("Texture") and not GetFFD(region).owned then
-                local RS = EllesmereUI.RESKIN
+            if region and region:GetObjectType() == "Texture" and not GetFFD(region).owned then
                 region:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, 1)
-                region:SetAlpha(RS.CTX_ALPHA)
+                region:SetAlpha(alpha)
                 region:ClearAllPoints()
-                region:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
-                region:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
+                region:SetAllPoints(frame)
             end
         end
-        _applyConfiguredBorder(frame, "popupMenu", 1)
     end
 
     local function _menuOnOpen(manager, _, menuDescription)
@@ -1303,12 +1494,18 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         end
     end
 
+    local _popupRoundTex = {}
     local function _popupSkin(popup)
         if not popup or popup:IsForbidden() then return end
         if not _pmEnabled() then return end
+        -- Plain textures only (GetObjectType, not IsObjectType: a mask texture
+        -- answers IsObjectType("Texture") too). The Corner Radius mask is a
+        -- region of the popup made on its first show; wiping its art on the
+        -- next show took the background away on every later popup (owner
+        -- report 2026-11-30).
         for i = 1, _select("#", popup:GetRegions()) do
             local r = _select(i, popup:GetRegions())
-            if r and r:IsObjectType("Texture") and not GetFFD(r).owned then
+            if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
                 r:SetTexture(nil)
                 if r.SetAtlas then r:SetAtlas("") end
             end
@@ -1328,6 +1525,11 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         end
         GetFFD(popup).bg:Show()
         _applyConfiguredBorder(popup, "popupMenu", 1)
+        -- Corner Radius (popupMenuBorderCornerRadius): our background and the
+        -- configured border only (one shared list, read during the call).
+        _popupRoundTex[1] = GetFFD(popup).bg
+        _roundConfiguredBorder(popup, "popupMenu", _popupRoundTex)
+        _popupRoundTex[1] = nil
         local popupBtns = {}
         for i = 1, 4 do
             popupBtns[#popupBtns + 1] = popup["button" .. i]

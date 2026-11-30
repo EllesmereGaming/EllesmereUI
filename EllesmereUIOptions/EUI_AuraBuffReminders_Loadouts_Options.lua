@@ -320,7 +320,7 @@ local ACTIVITY_TIPS = {
     raidold = "Every other raid, on any difficulty.",
     tw      = "Timewalking dungeons and raids.",
     world   = "Applies when you leave an instance.",
-    riding  = "Gear only. Worn while you are mounted in the open world; your previous gear comes back when you dismount.",
+    riding  = "Gear only. Worn while mounted in the open world.",
 }
 
 -- The keys an "All" entry ticks.
@@ -483,7 +483,6 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
         -- What swaps on its own: a view over gearEnabled, talentEnabled and
         -- askBeforeSwap (LM.GetSwapMode / LM.SetSwapMode).
         { type = "dropdown", text = "Auto-Swap",
-          tooltip = "What swaps on its own. Ask Before Swap asks Yes or No before every swap.",
           values = {
               ask    = "Ask Before Swap",
               gear   = "Auto-Swap Gear",
@@ -500,7 +499,6 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
         title = "Auto-Swap",
         rows = {
             { type = "toggle", label = "Queue In Combat",
-              tooltip = "Apply a swap due in combat once it ends.",
               get = function() return DB().queueInCombat and true or false end,
               set = function(v) LM.SetQueueInCombat(v) end },
             { type = "toggle", label = "Re-Swap On Spec Change",
@@ -567,7 +565,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     })
     PP.Size(actDD, DD_W, DD_H)
     PP.Point(actDD, "TOPLEFT", addRow, "TOPLEFT", startX, 0)
-    actDD._ttText = "The activities this loadout applies to. Each activity holds one loadout per spec."
+    actDD._ttText = "Each activity holds one loadout per spec."
 
     local gearValues, gearOrder, gearUpdate, gearAttach = LivePicker(
         DIM .. EllesmereUI.L("No Gear Set") .. "|r", GearEntries,
@@ -602,7 +600,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     PP.Size(talentDD, DD_W, DD_H)
     PP.Point(talentDD, "TOPLEFT", addRow, "TOPLEFT", startX + (DD_W + DD_GAP) * 2, 0)
     talentDD._ttText = FOREVER and "The spec (Primary or Secondary) this loadout switches to."
-        or "The talent loadout this loadout loads. Your current spec's loadouts are listed."
+        or "The talent loadout to load. Your current spec's are listed."
     talentAttach(talentDD)
     -- The pickers' lists refill first (registered above), then their labels:
     -- a pick renamed or deleted in the game reads as none.

@@ -87,9 +87,10 @@ local function StopTimerTicker()
 end
 
 -- What the ticks feed: true while something is on screen (a visible window, or the enabled
--- standalone timer, whose clock lives on these tickers); "stamp" while only a hidden window
--- on the live Current Deaths view needs them (ns._DMHiddenDeathsPass, no clock); false
--- otherwise. Hidden data visibility can also catch up on session events.
+-- standalone timer, whose clock lives on these tickers); "stamp" while only hidden windows
+-- need them, no clock: one on the live Current Deaths view (ns._DMHiddenDeathsPass) or one
+-- that waits on Has Data (its probe, at the Refresh Rate, after a session event marked it
+-- dirty); false otherwise.
 local function AnyTickViewer()
     if DB().standaloneTimer then return true end
     local stamp = false
@@ -98,8 +99,8 @@ local function AnyTickViewer()
         -- A Threat window (WoW Forever) is painted by its own list's updates.
         if f and w.curDMType ~= "threat" then
             if f:IsVisible() then return true end
-            if w.curDMType == Enum.DamageMeterType.Deaths and not w.curSessionID
-               and w.curSession == Enum.DamageMeterSessionType.Current then stamp = "stamp" end
+            if w._watchEmpty or (w.curDMType == Enum.DamageMeterType.Deaths and not w.curSessionID
+               and w.curSession == Enum.DamageMeterSessionType.Current) then stamp = "stamp" end
         end
     end
     return stamp
@@ -491,7 +492,7 @@ initFrame:SetScript("OnEvent", function(self)
             return
         end
         _windows[winIdx] = CreateDMWindow(winIdx)
-        ns.ApplyWindowBorder()
+        ns.ApplyWindowBorder(winIdx)
         C_Timer.After(0, CreateNextWindow)
     end
     C_Timer.After(0, CreateNextWindow)

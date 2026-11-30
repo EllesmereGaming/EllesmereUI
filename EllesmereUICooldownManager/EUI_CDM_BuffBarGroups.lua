@@ -895,6 +895,7 @@ local TBB_STYLE_KEYS = {
     "texture", "textureBg", "strata",
     "fillColorMode", "fillR", "fillG", "fillB", "fillA",
     "bgR", "bgG", "bgB", "bgA",
+    "bgGradientEnabled", "bgGradientDir", "bgGradientColor",
     "gradientEnabled", "gradientR", "gradientG", "gradientB", "gradientA", "gradientDir",
     "opacity", "hideWhenInactive", "onlyInCombat",
     -- Visibility rides along because the onlyInCombat toggle it replaced already did: a new
@@ -911,6 +912,8 @@ local TBB_STYLE_KEYS = {
     "stacksPosition", "stacksSize", "stacksX", "stacksY",
     "stacksTextR", "stacksTextG", "stacksTextB", "stacksTextA",
     "borderSize", "borderSizePx", "borderCornerRadius", "borderTexture", "borderR", "borderG", "borderB",
+    "borderColorMode", "borderGradientEnabled", "borderGradientDir", "borderGradientColor",
+    "borderGradientEndMode",
     "borderTextureOffset", "borderTextureOffsetY",
     "borderTextureShiftX", "borderTextureShiftY", "borderBehind",
     "stockBorderScale",

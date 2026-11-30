@@ -58,6 +58,7 @@ local SyncCalendarInvites, DismissCalendarInvites
 -- The Great Vault and M+ Portal buttons, built in BuildCustomIndicators.
 local _greatVaultBtn = nil
 local _portalBtn = nil
+ns.MinimapRowButtons = function() return _greatVaultBtn, _portalBtn, flyoutToggle, flyoutPanel, _portalFlyout end -- Click to Edit Anything reads them (read only)
 
 -- Outside the gamepad style our click opens the tracking menu. A press on ours while it is
 -- open lets Blizzard's menu manager close it first, so that click must not reopen it.
@@ -144,7 +145,7 @@ local function BuildCustomIndicators(minimap)
         if EBS._TrackingHotspotActive() then EBS._TrackingClickState() end
         local blizBtn = MinimapCluster and MinimapCluster.Tracking and MinimapCluster.Tracking.Button
         if blizBtn then EBS._TrackingMenuForget(blizBtn) end
-        if not GetFFD(self).freeMoveJustDragged then
+        if not GetFFD(self).freeMoveJustDragged and not EllesmereUI._clickToEditActive then
             EllesmereUI.ShowWidgetTooltip(self, "Tracking", { anchor = EBS._Grow.TT(), scale = GetCustomTooltipScale() })
         end
     end)
@@ -167,7 +168,9 @@ local function BuildCustomIndicators(minimap)
     local calBaseLeave = _customIndicators.calendar:GetScript("OnLeave")
     _customIndicators.calendar:SetScript("OnEnter", function(self)
         if calBaseEnter then calBaseEnter(self) end
-        if GetFFD(self).freeMoveJustDragged then return end
+        -- No tooltip while Click to Edit Anything is on (nor on the indicators
+        -- above and below, nor the minimap's other tooltips).
+        if GetFFD(self).freeMoveJustDragged or EllesmereUI._clickToEditActive then return end
         -- While the invite alert shows, the tooltip says why (as Blizzard's does).
         if self._invite and self._invite:IsShown() then
             EllesmereUI.ShowWidgetTooltip(self, GAMETIME_TOOLTIP_CALENDAR_INVITES,
@@ -198,7 +201,7 @@ local function BuildCustomIndicators(minimap)
     _customIndicators.mail:SetScript("OnEnter", function(self)
         if EBS._HVRevealMapHover then EBS._HVRevealMapHover() end
         if mailBaseEnter then mailBaseEnter(self) end
-        if not GetFFD(self).freeMoveJustDragged then
+        if not GetFFD(self).freeMoveJustDragged and not EllesmereUI._clickToEditActive then
             local label = HAVE_MAIL
             -- Up to three latest senders, as Blizzard's own mail icon lists them
             -- (our button replaces it, so without this the names are lost).
@@ -228,7 +231,7 @@ local function BuildCustomIndicators(minimap)
     local craftBaseLeave = _customIndicators.crafting:GetScript("OnLeave")
     _customIndicators.crafting:SetScript("OnEnter", function(self)
         if craftBaseEnter then craftBaseEnter(self) end
-        if not GetFFD(self).freeMoveJustDragged then
+        if not GetFFD(self).freeMoveJustDragged and not EllesmereUI._clickToEditActive then
             local label = "Crafting Orders"
             if C_CraftingOrders and C_CraftingOrders.GetPersonalOrdersInfo then
                 local infos = C_CraftingOrders.GetPersonalOrdersInfo()

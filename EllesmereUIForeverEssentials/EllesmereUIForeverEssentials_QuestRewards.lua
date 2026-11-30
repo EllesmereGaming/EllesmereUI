@@ -59,7 +59,7 @@ local function RewardBadge(button, mode)
         local label = holder.label
         if not label then
             label = holder:CreateFontString(nil, "OVERLAY")
-            EllesmereUI.ApplyModuleFontFamily(label, nil, 9, "blizzardSkin")
+            EllesmereUI.ApplyModuleFont(label, nil, 9, "essentials")
             label:SetText(EllesmereUI.L("Best Value"))
             label:SetPoint("CENTER", holder, "CENTER")
             holder.label = label

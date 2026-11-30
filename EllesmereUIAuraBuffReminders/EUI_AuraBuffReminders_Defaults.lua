@@ -317,7 +317,8 @@ function EABR.HandleAppearSounds(missing)
         local dk = missing[i].dismissKey
         if dk and not missing[i].hunterTrackingStatus and not _dismissedUntilLoad[dk] then
             cur[dk] = true
-            if primed and not prev[dk] then
+            -- The Hunter's Mark reminder comes with every unmarked target: silent.
+            if primed and not prev[dk] and dk ~= "forever:huntersmark" then
                 local skey = EABR.ResolveReminderSound(dk, missing[i].fvSelf)
                 if skey and skey ~= "none" then
                     local paths = EllesmereUI._groupDeathSoundPaths

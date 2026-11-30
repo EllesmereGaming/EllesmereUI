@@ -57,9 +57,8 @@ I.goldWalkSetters[#I.goldWalkSetters + 1] = function(v) RequestGoldWalk = v end
 local EXCLUDED_CONTEXTS = {
     [PROFILES_MODULE] = true,                  -- Profiles & Presets (incl. list tab)
     ["_EUIPatchNotes"] = true,                 -- Patch Notes
-    ["_EUILegends"] = true,                    -- EUI Legends
-    ["_EUIGlobal"] = true,                     -- Global Settings (whole module)
-    -- (Global Settings -> Colors stays eligible)
+    ["_EUIGlobal"] = true,                     -- Global Settings (whole module, its EUI Legends tab too)
+    ["_EUIAppearance"] = true,                 -- Appearance (whole module: every tab)
     -- Blacklisted modules (see FOLDER_BLACKLIST): their pages are fully
     -- outside the system, so the editing-as overlay/absorb covers them too.
     ["EllesmereUIBlizzardSkin"]      = true,

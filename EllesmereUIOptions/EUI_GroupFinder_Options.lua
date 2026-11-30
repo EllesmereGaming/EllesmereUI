@@ -10,12 +10,68 @@ local EUI = EllesmereUI
 local PAGE_SEARCH = "Premade Search"
 local PAGE_APPS = "Mythic+ Tracker"
 
+-- The member and specialization icons' border color picks (the DISPLAY
+-- swatches and the Appearance look controls call these,
+-- EUI_Appearance_Adapters_Skins.lua): the mode (borderColorMode, unset =
+-- Custom) and the Custom color.
+local Look = {}
+ns.EGF_Look = Look
+function Look.PickMode(mode) ns.SetOwnListValue("borderColorMode", mode ~= "custom" and mode or nil) end
+function Look.SetCustom(r, g, b) ns.SetOwnListValue("borderColor", { r = r, g = g, b = b }) end
+
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
 initFrame:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_LOGIN")
 
     local AddAppsSections, AddListSections, AddForeverSections
+
+    -- the DISPLAY border color, both clients: Custom | Class Colored | Accent
+    -- Colored (borderColorMode, unset = Custom, the color picked or the style's
+    -- own). The Custom swatch opens its picker while Custom is the mode; a click
+    -- on a dim swatch picks its mode.
+    local function BorderColorSwatches(rgn)
+        if not rgn then return end
+        local function Mode() return ns.OwnListGet("borderColorMode") or "custom" end
+        local function PickMode(mode)
+            Look.PickMode(mode)
+            EUI:RefreshPage()
+        end
+        local function ModeAlpha(mode) return function() return Mode() == mode and 1 or 0.3 end end
+        EUI.BuildInlineSwatches(rgn, {
+            { tooltip = "Custom Color", hasAlpha = false,
+              getValue = function()
+                  local r, g, b = ns.OwnListBorderCustomColor()
+                  return r, g, b, 1
+              end,
+              setValue = function(r, g, b)
+                  Look.SetCustom(r, g, b)
+              end,
+              onClick = function(self)
+                  if Mode() ~= "custom" then PickMode("custom"); return end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = ModeAlpha("custom") },
+            { tooltip = "Class Colored", hasAlpha = false,
+              getValue = function()
+                  local _, cls = UnitClass("player")
+                  local cc = cls and EUI.GetClassColor(cls)
+                  if cc then return cc.r, cc.g, cc.b, 1 end
+                  return 1, 1, 1, 1
+              end,
+              setValue = function() end,
+              onClick = function() PickMode("class") end,
+              refreshAlpha = ModeAlpha("class") },
+            { tooltip = "Accent Colored", hasAlpha = false,
+              getValue = function()
+                  local a = EUI.ELLESMERE_GREEN
+                  return a.r, a.g, a.b, 1
+              end,
+              setValue = function() end,
+              onClick = function() PickMode("accent") end,
+              refreshAlpha = ModeAlpha("accent") },
+        })
+    end
 
     -----------------------------------------------------------------------
     -- applications settings (greyed while the module's off)
@@ -59,8 +115,8 @@ initFrame:SetScript("OnEvent", function(self)
             { type = "toggle", text = "Enable Group Finder",
               disabled = function() return PGFLoaded() and not ns.Enabled() end,
               disabledTooltip = "Premade Groups Filter", requireState = "disabled",
-              tooltip = EUI.IS_FOREVER and "Group list and search filters in the Looking For Group window. Requires a reload."
-                  or "Premade Groups search filters, group list and the M+ applications bar in the Dungeons & Raids window. Requires a reload.",
+              tooltip = EUI.IS_FOREVER and "Requires a reload."
+                  or "Requires a reload.",
               getValue = function() return ns.Enabled() end,
               setValue = function(v)
                   v = v and true or false
@@ -79,7 +135,6 @@ initFrame:SetScript("OnEvent", function(self)
               end },
             -- the window look and the signup options are retail's (forever has no sign ups)
             EUI.IS_FOREVER and EUI.BlankRowCfg() or { type = "slider", text = "Background", min = 0, max = 100, step = 5,
-              tooltip = "How opaque the Dungeons & Raids window background is. The swatch sets its tint.",
               getValue = BgOpacity,
               setValue = function(v)
                   local was = BgOpacity() == 0
@@ -89,7 +144,7 @@ initFrame:SetScript("OnEvent", function(self)
               end });  y = y - h
         if not EUI._prebuilding and not EUI.IS_FOREVER then
             EUI.BuildInlineSwatches(bgRow._rightRegion, {
-                { tooltip = "The tint over the background. Its opacity sets how strong the tint is.",
+                { tooltip = "Background tint color and strength.",
                   hasAlpha = true,
                   disabled = function() return BgOpacity() == 0 end,
                   disabledTooltip = "Background above 0",
@@ -110,7 +165,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- one dropdown over the account-wide quickSignup switch and this
                 -- profile's click count
                 { type = "dropdown", text = "Quick Signup",
-                  tooltip = "How many clicks sign you up to a group. Hold Shift to keep the note box open.",
+                  tooltip = "Hold Shift to keep the note box open.",
                   values = { disabled = "Disabled", single = "Single-click", double = "Double-click", triple = "Triple-click" },
                   order = { "disabled", "single", "double", "triple" },
                   getValue = function()
@@ -127,7 +182,7 @@ initFrame:SetScript("OnEvent", function(self)
                       if EUI._applyQuickSignup then EUI._applyQuickSignup() end
                   end },
                 { type = "toggle", text = "Persistent Signup Note",
-                  tooltip = "Keeps a saved signup note you can copy into the Sign Up dialog with the Copy button.",
+                  tooltip = "A saved note you can copy into the Sign Up dialog.",
                   getValue = function() return EllesmereUIDB and EllesmereUIDB.persistSignupNote or false end,
                   setValue = function(v)
                       EllesmereUIDB.persistSignupNote = v
@@ -158,11 +213,11 @@ initFrame:SetScript("OnEvent", function(self)
             end
             _, h = W:DualRow(parent, y,
                 { type = "toggle", text = "Cancel Oldest Application",
-                  tooltip = "At the application limit, clicking a group cancels your oldest pending application so you can sign up.",
+                  tooltip = "At the application limit, cancels your oldest one to make room.",
                   getValue = function() return ns.Cfg().cancelOldest == true end,
                   setValue = function(v) ns.Cfg().cancelOldest = v and true or false end },
                 { type = "toggle", text = "Cancel Mismatched Applications",
-                  tooltip = "Cancels a pending application that no longer matches your filters, on your next click in the list.",
+                  tooltip = "Cancels applications that no longer match your filters.",
                   getValue = function() return ns.Cfg().autoCancelMismatch == true end,
                   setValue = function(v) ns.Cfg().autoCancelMismatch = v and true or nil end });  y = y - h
         end
@@ -209,27 +264,23 @@ initFrame:SetScript("OnEvent", function(self)
         _, h = W:SectionHeader(parent, "RESULTS LIST", y); y = y - h
         _, h = W:DualRow(parent, y,
             { type = "slider", text = "Leader Text Size", min = 8, max = 20, step = 1,
-              tooltip = "The group leader's name, the first line.",
               getValue = function() return ns.OwnListSize("titleSize") end,
               setValue = function(v) ns.SetOwnListSize("titleSize", v) end },
             { type = "slider", text = "Label Text Size", min = 8, max = 20, step = 1,
-              tooltip = "The leader's level and zone text size. The zone line shows once rows are tall enough.",
+              tooltip = "Size of the level and zone line.",
               getValue = function() return ns.OwnListSize("lineSize") end,
               setValue = function(v) ns.SetOwnListSize("lineSize", v) end })
         y = y - h
         _, h = W:DualRow(parent, y,
             { type = "slider", text = "Activity Text Size", min = 8, max = 20, step = 1,
-              tooltip = "The dungeon, raid or activity name text size.",
               getValue = function() return ns.OwnListSize("nameSize") end,
               setValue = function(v) ns.SetOwnListSize("nameSize", v) end },
             { type = "slider", text = "Row Height", min = 28, max = 64, step = 1,
-              tooltip = "How tall each row is.",
               getValue = function() return ns.OwnListRowHeight() end,
               setValue = function(v) ns.SetOwnListRowHeight(v) end })
         y = y - h
         _, h = W:DualRow(parent, y,
             { type = "toggle", text = "Members in Tooltip",
-              tooltip = "Group tooltips add a line per member with name, level, role and zone.",
               getValue = function() return Shown("classTooltip") end,
               setValue = function(v) SetShown("classTooltip", v) end },
             EUI.BlankRowCfg())
@@ -240,12 +291,10 @@ initFrame:SetScript("OnEvent", function(self)
         local function Circle() return not Ours() or ns.OwnListGet("iconShape") ~= "square" end
         _, h = W:DualRow(parent, y,
             { type = "dropdown", text = "Role Icon Style",
-              tooltip = "Blizzard's class circles and role icons, or EllesmereUI's class-colored icons with a border.",
               values = { blizzard = "Blizzard", ellesmere = "EllesmereUI" }, order = { "blizzard", "ellesmere" },
               getValue = function() return ns.OwnListGet("roleIcons") end,
-              setValue = function(v) ns.SetOwnListValue("roleIcons", v); EUI:RefreshPage(true) end },
+              setValue = function(v) ns.SetOwnListValue("roleIcons", v); EUI:RefreshPage() end },
             { type = "slider", text = "Role Icon Size", min = 100, max = 160, step = 5,
-              tooltip = "Size of the member and role icons in the group list.",
               getValue = function() return tonumber(ns.Cfg().iconSize) or ns.DEFAULTS.iconSize end,
               setValue = function(v)
                   ns.Cfg().iconSize = v
@@ -254,13 +303,11 @@ initFrame:SetScript("OnEvent", function(self)
         y = y - h
         _, h = W:DualRow(parent, y,
             { type = "dropdown", text = "Icon Shape",
-              tooltip = "The member and role icon shape.",
               values = { circle = "Circle", square = "Square" }, order = { "circle", "square" },
               disabled = function() return not Ours() end, disabledTooltip = "Role Icon Style: EllesmereUI",
               getValue = function() return ns.OwnListGet("iconShape") end,
-              setValue = function(v) ns.SetOwnListValue("iconShape", v); EUI:RefreshPage(true) end },
+              setValue = function(v) ns.SetOwnListValue("iconShape", v); EUI:RefreshPage() end },
             { type = "dropdown", text = "Missing Role Icons",
-              tooltip = "When there is a missing role, add an icon to show you which one.",
               values = { none = "None", blizzard = "Blizzard", ellesmere = "EllesmereUI" }, order = { "none", "blizzard", "ellesmere" },
               getValue = function() return ns.OwnListGet("missingIcons") end,
               setValue = function(v) ns.SetOwnListValue("missingIcons", v) end })
@@ -269,7 +316,6 @@ initFrame:SetScript("OnEvent", function(self)
         local borderRow
         borderRow, h = W:DualRow(parent, y,
             { type = "dropdown", text = "Border Style",
-              tooltip = "The border around square icons.",
               values = texValues, order = texOrder,
               disabled = Circle, disabledTooltip = "Icon Shape: Square",
               getValue = function() return ns.OwnListGet("borderTexture") end,
@@ -280,35 +326,18 @@ initFrame:SetScript("OnEvent", function(self)
                   EUI:RefreshPage(true)
               end },
             { type = "slider", text = "Border Size", min = 0, max = 4, step = 1,
-              tooltip = "In pixels. 0 for no border. Round icons get a ring.",
               disabled = function() return not Ours() end, disabledTooltip = "Role Icon Style: EllesmereUI",
               getValue = function() return tonumber(ns.OwnListGet("borderSize")) or 0 end,
               setValue = function(v) ns.SetOwnListValue("borderSize", v) end })
         y = y - h
-        do
-            -- border color swatch
-            local rgn = borderRow and borderRow._rightRegion
-            if rgn then
-                local swatch, update = EUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                    function()
-                        local r, g, b = ns.OwnListBorderColor()
-                        return r, g, b, 1
-                    end,
-                    function(r, g, b)
-                        ns.SetOwnListValue("borderColor", { r = r, g = g, b = b })
-                    end, false, 20)
-                swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -12, 0)
-                rgn._lastInline = swatch
-                EUI.RegisterWidgetRefresh(update)
-            end
-        end
+        BorderColorSwatches(borderRow and borderRow._rightRegion)
         _, h = W:DualRow(parent, y,
             { type = "toggle", text = "Show Group Leader",
-              tooltip = "Puts a small crown above the group leader's icon.",
+              tooltip = "Shows a crown over the leader's icon.",
               getValue = function() return Shown("leaderCrown") end,
               setValue = function(v) SetShown("leaderCrown", v) end },
             { type = "toggle", text = "Dungeon Names",
-              tooltip = "Each dungeon square shows the dungeon's short name (e.g. BRD for Blackrock Depths).",
+              tooltip = "Short names, like BRD, on dungeon squares.",
               getValue = function() return Shown("dungeonAbbr") end,
               setValue = function(v) SetShown("dungeonAbbr", v) end })
         y = y - h
@@ -322,21 +351,19 @@ initFrame:SetScript("OnEvent", function(self)
         _, h = W:SectionHeader(parent, "RESULTS LIST", y); y = y - h
         _, h = W:DualRow(parent, y,
             { type = "slider", text = "Title Text Size", min = 8, max = 20, step = 1,
-              tooltip = "The group's title, the first line.",
               getValue = function() return ns.OwnListSize("titleSize") end,
               setValue = function(v) ns.SetOwnListSize("titleSize", v) end },
             { type = "slider", text = "Label Text Size", min = 8, max = 20, step = 1,
-              tooltip = "The playstyle and region tag text size.",
+              tooltip = "Size of the playstyle and region tag line.",
               getValue = function() return ns.OwnListSize("lineSize") end,
               setValue = function(v) ns.SetOwnListSize("lineSize", v) end })
         y = y - h
         _, h = W:DualRow(parent, y,
             { type = "slider", text = "Dungeon / Raid Text Size", min = 8, max = 20, step = 1,
-              tooltip = "The dungeon or raid name text size.",
               getValue = function() return ns.OwnListSize("nameSize") end,
               setValue = function(v) ns.SetOwnListSize("nameSize", v) end },
             { type = "toggle", text = "Colored Group Names",
-              tooltip = "Green name when a group is new, Red name when you were declined or instance locked.",
+              tooltip = "Green for new groups, red when declined or locked.",
               getValue = function() return ns.Cfg().nameColors == true end,
               setValue = function(v)
                   ns.Cfg().nameColors = v and true or false
@@ -345,28 +372,26 @@ initFrame:SetScript("OnEvent", function(self)
         y = y - h
         _, h = W:DualRow(parent, y,
             { type = "slider", text = "Row Height", min = 20, max = 64, step = 1,
-              tooltip = "How tall each row is. Lines that no longer fit drop off from the bottom: the playstyle line first, then the dungeon / raid name (its short name then sits ahead of the title) and the leader crown.",
+              tooltip = "Lines that no longer fit drop off, bottom first.",
               getValue = function() return ns.OwnListRowHeight() end,
               setValue = function(v) ns.SetOwnListRowHeight(v) end },
             { type = "toggle", text = "Applied Groups on Top",
-              tooltip = "Groups you apply to move to the top of the list.",
               getValue = function() return ns.OwnListGet("appsFirst") ~= false end,
               setValue = function(v) ns.SetOwnListValue("appsFirst", v and true or false) end })
         y = y - h
         -- status color: a checklist, one color each
         local LINE_ITEMS = {
-            { key = "lineDelisted",  label = "Delisted", tooltip = "The group was delisted." },
-            { key = "lineSigned",    label = "Signed Up", tooltip = "You applied and are waiting for an answer." },
-            { key = "lineAccepted",  label = "Accepted", tooltip = "The group invited you." },
-            { key = "lineCancelled", label = "Canceled", tooltip = "You cancelled the application." },
-            { key = "lineDeclined",  label = "Declined", tooltip = "Declined, the group filled, or the application timed out." },
-            { key = "lineMismatch",  label = "No Longer Matches", tooltip = "Signed up, but the group no longer matches your filters." },
+            { key = "lineDelisted",  label = "Delisted" },
+            { key = "lineSigned",    label = "Signed Up" },
+            { key = "lineAccepted",  label = "Accepted" },
+            { key = "lineCancelled", label = "Canceled" },
+            { key = "lineDeclined",  label = "Declined" },
+            { key = "lineMismatch",  label = "No Longer Matches" },
         }
         for _, it in ipairs(LINE_ITEMS) do it.fixed = true end  -- a plain checklist, no reordering
         local lineRow
         lineRow, h = W:DualRow(parent, y,
             { type = "dropdown", text = "Row Highlight",
-              tooltip = "Marks the groups you applied to in their status color, with a line under the group or a tinted row.",
               values = { none = "None", underline = "Underline", row = "Full Row" }, order = { "none", "underline", "row" },
               getValue = function()
                   local v = ns.OwnListGet("statusStyle")
@@ -374,7 +399,6 @@ initFrame:SetScript("OnEvent", function(self)
               end,
               setValue = function(v) ns.SetOwnListValue("statusStyle", v) end },
             { type = "dropdown", text = "Results Visibility",
-              tooltip = "Groups your filters leave out: hidden from the list, or shown dimmed.",
               values = { dimmed = "Dimmed", hidden = "Hidden" }, order = { "dimmed", "hidden" },
               getValue = function() return ns.OwnListGet("visibility") end,
               setValue = function(v)
@@ -419,7 +443,6 @@ initFrame:SetScript("OnEvent", function(self)
         local rioRow
         rioRow, h = W:DualRow(parent, y,
             { type = "toggle", text = "Raider.IO Rating Colors",
-              tooltip = "Color the leader's rating with Raider.IO's score colors. Otherwise, use the game's rating colors.",
               disabled = function() return not (RaiderIO and RaiderIO.GetScoreColor) end,
               disabledTooltip = "Raider.IO",
               getValue = function() return ns.Cfg().rioRatingColors ~= false end,
@@ -428,7 +451,7 @@ initFrame:SetScript("OnEvent", function(self)
                   if ns.Redecorate then ns.Redecorate() end
               end },
             { type = "toggle", text = "Members in Tooltip",
-              tooltip = "Group tooltips add each member's name (dungeons and arenas, where Blizzard already lists the roles and classes), or a line per member with role, specialization, class and name (other groups).",
+              tooltip = "Dungeons and arenas list names only; other groups add full details.",
               getValue = function() return ns.Cfg().classTooltip ~= false end,
               setValue = function(v) ns.Cfg().classTooltip = v and true or false end });  y = y - h
         do
@@ -438,7 +461,6 @@ initFrame:SetScript("OnEvent", function(self)
                 title = "Rating Text",
                 rows = {
                     { type = "slider", label = "Rating Text Size", min = 8, max = 20, step = 1,
-                      tooltip = "The leader's Mythic+ rating beside the role icons.",
                       get = function() return ns.OwnListSize("scoreSize") end,
                       set = function(v) ns.SetOwnListSize("scoreSize", v) end },
                 },
@@ -449,12 +471,10 @@ initFrame:SetScript("OnEvent", function(self)
         local function Circle() return ns.OwnListGet("iconShape") ~= "square" end
         _, h = W:DualRow(parent, y,
             { type = "dropdown", text = "Icon Shape",
-              tooltip = "The member and specialization icon shape.",
               values = { circle = "Circle", square = "Square" }, order = { "circle", "square" },
               getValue = function() return ns.OwnListGet("iconShape") end,
               setValue = function(v) ns.SetOwnListValue("iconShape", v); EUI:RefreshPage(true) end },
             { type = "slider", text = "Role Icon Size", min = 100, max = 160, step = 5,
-              tooltip = "Size of the role and specialization icons in the group list.",
               getValue = function() return tonumber(ns.Cfg().iconSize) or ns.DEFAULTS.iconSize end,
               setValue = function(v)
                   ns.Cfg().iconSize = v
@@ -465,7 +485,6 @@ initFrame:SetScript("OnEvent", function(self)
         local borderRow
         borderRow, h = W:DualRow(parent, y,
             { type = "dropdown", text = "Border Style",
-              tooltip = "The border around square icons.",
               values = texValues, order = texOrder,
               disabled = Circle, disabledTooltip = "Icon Shape: Square",
               getValue = function() return ns.OwnListGet("borderTexture") end,
@@ -476,30 +495,12 @@ initFrame:SetScript("OnEvent", function(self)
                   EUI:RefreshPage(true)
               end },
             { type = "slider", text = "Border Size", min = 0, max = 4, step = 1,
-              tooltip = "In pixels. 0 for no border. Round icons get a ring.",
               getValue = function() return tonumber(ns.OwnListGet("borderSize")) or 0 end,
               setValue = function(v) ns.SetOwnListValue("borderSize", v) end })
         y = y - h
-        do
-            -- border color swatch
-            local rgn = borderRow and borderRow._rightRegion
-            if rgn then
-                local swatch, update = EUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                    function()
-                        local r, g, b = ns.OwnListBorderColor()
-                        return r, g, b, 1
-                    end,
-                    function(r, g, b)
-                        ns.SetOwnListValue("borderColor", { r = r, g = g, b = b })
-                    end, false, 20)
-                swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -12, 0)
-                rgn._lastInline = swatch
-                EUI.RegisterWidgetRefresh(update)
-            end
-        end
+        BorderColorSwatches(borderRow and borderRow._rightRegion)
         _, h = W:DualRow(parent, y,
             { type = "dropdown", text = "Missing Role Icons",
-              tooltip = "When there is a missing role, add an icon to show you which one.",
               values = { none = "None", blizzard = "Blizzard", ellesmere = "EllesmereUI" }, order = { "none", "blizzard", "ellesmere" },
               getValue = function() return ns.OwnListGet("missingIcons") end,
               setValue = function(v)
@@ -507,13 +508,11 @@ initFrame:SetScript("OnEvent", function(self)
                   if ns.Redecorate then ns.Redecorate() end  -- blizzard's list too
               end },
             { type = "dropdown", text = "Raid Role Icons",
-              tooltip = "The tank, healer and damage circles on raid groups.",
               values = { ellesmere = "EllesmereUI", blizzard = "Blizzard" }, order = { "ellesmere", "blizzard" },
               getValue = function() return ns.OwnListGet("raidRoleIcons") end,
               setValue = function(v) ns.SetOwnListValue("raidRoleIcons", v) end })
         y = y - h
         local rowArtCfg = { type = "toggle", text = "Row Art",
-            tooltip = "The instance's art across the left half of each group, fading out to the right.",
             getValue = function() return ns.Cfg().extraRowArt == true end,
             setValue = function(v)
                 ns.Cfg().extraRowArt = v and true or false
@@ -531,11 +530,10 @@ initFrame:SetScript("OnEvent", function(self)
         end
         _, h = W:DualRow(parent, y,
             { type = "toggle", text = "Show Specialization",
-              tooltip = "Shows each member's specialization icon in place of the game's class and role icons. Off, the game's own icons stay.",
               getValue = function() return Shown("specIcons") end,
               setValue = function(v) SetShown("specIcons", v) end },
             { type = "toggle", text = "Show Group Leader",
-              tooltip = "Puts a small crown above the group leader's icon.",
+              tooltip = "Shows a crown over the leader's icon.",
               getValue = function() return Shown("leaderCrown") end,
               setValue = function(v) SetShown("leaderCrown", v) end })
         y = y - h
@@ -548,24 +546,19 @@ initFrame:SetScript("OnEvent", function(self)
         local tagsCfg
         if ns.RegionList() then
             tagsCfg = { type = "toggle", text = "Region Tags",
-                tooltip = ns.RegionIsLanguage()
-                    and "Shows the leader's realm language (EN, DE, FR, ES, IT, PT, RU) after each group's playstyle."
-                    or "Shows OCE, NA, MEX or BRA after each group's playstyle, from the leader's realm.",
                 getValue = function() return Shown("extraRegionTags", true) end,
                 setValue = function(v) SetLine("extraRegionTags", v) end }
         end
         _, h = W:DualRow(parent, y,
             { type = "toggle", text = "Leader Rating",
-              tooltip = "Shows the group leader's Mythic+ rating next to the role icons.",
               getValue = function() return Shown("leaderRating") end,
               setValue = function(v) SetShown("leaderRating", v) end },
             { type = "toggle", text = "Show Playstyle",
-              tooltip = "Each group's playstyle (Learning, Relaxed, Competitive, Carry Offered) on its third line.",
               getValue = function() return Shown("extraShowPlaystyle", true) end,
               setValue = function(v) SetLine("extraShowPlaystyle", v) end })
         y = y - h
         local notesCfg = { type = "toggle", text = "Show Group Notes",
-            tooltip = "Shows each group's note on a line under it; hover the group for the whole note.",
+            tooltip = "Hover the group to read the whole note.",
             getValue = function() return ns.OwnListGet("groupNotes") == true end,
             setValue = function(v) ns.SetOwnListValue("groupNotes", v and true or false) end }
         -- Row Art closes the section, so a blank slot only ever sits in its last row
@@ -585,34 +578,32 @@ initFrame:SetScript("OnEvent", function(self)
         _, h = W:SectionHeader(parent, "DUNGEON / RAID ROW", y); y = y - h
         _, h = W:DualRow(parent, y,
             { type = "toggle", text = "Dungeon Names",
-              tooltip = "Each dungeon square shows the dungeon's short name (e.g. KR for Kings' Rest).",
+              tooltip = "Short names, like KR, on dungeon squares.",
               getValue = function() return ns.Cfg().dungeonAbbr == true end,
               setValue = function(v) SetSquares("dungeonAbbr", v) end },
             { type = "toggle", text = "Dungeon Keystone Level",
-              tooltip = "Each dungeon square shows your best keystone level this season, colored by its score rarity.",
+              tooltip = "Shows your best keystone level this season.",
               getValue = function() return ns.Cfg().dungeonScore == true end,
               setValue = function(v) SetSquares("dungeonScore", v) end })
         y = y - h
 
         -- what Hide Applicant Info hides (the profile's streamer* keys)
         local HIDE_INFO_ITEMS = {
-            { key = "streamerTitle",   label = "Title",          tooltip = "Covers your group's title with a censor bar." },
-            { key = "streamerDungeon", label = "Dungeon",        tooltip = "Covers the dungeon and description with a censor bar." },
-            { key = "streamerNames",   label = "Class Names",    tooltip = "Shows each applicant's class instead of their name." },
-            { key = "streamerRating",  label = "Rating",         tooltip = "Removes the rating column." },
-            { key = "streamerSpec",    label = "Specialization", tooltip = "Removes the spec column." },
-            { key = "streamerNote",    label = "Note",           tooltip = "Hides each applicant's note." },
+            { key = "streamerTitle",   label = "Title" },
+            { key = "streamerDungeon", label = "Dungeon" },
+            { key = "streamerNames",   label = "Class Names",    tooltip = "Shows class instead of name." },
+            { key = "streamerRating",  label = "Rating" },
+            { key = "streamerSpec",    label = "Specialization" },
+            { key = "streamerNote",    label = "Note" },
         }
         _, h = W:SectionHeader(parent, "APPLICANT LIST", y); y = y - h
         local applicantRow
         applicantRow, h = W:DualRow(parent, y,
             { type = "slider", text = "Applicant Row Height", min = 20, max = 64, step = 1,
-              tooltip = "How tall each applicant row is.",
               getValue = function() return ns.OwnListGet("applicantRowHeight") or 36 end,
               setValue = function(v) ns.SetOwnListValue("applicantRowHeight", v) end },
             -- placeholder, the checklist replaces it
             { type = "dropdown", text = "Hide Applicant Info",
-              tooltip = "What to hide on your listed group's page.",
               values = { __placeholder = "..." }, order = { "__placeholder" },
               getValue = function() return "__placeholder" end,
               setValue = function() end })
@@ -631,7 +622,6 @@ initFrame:SetScript("OnEvent", function(self)
         end
         _, h = W:DualRow(parent, y,
             { type = "toggle", text = "Class Colored Role Icons",
-              tooltip = "Each applicant's role icons take their class color, in place of the role's blue, green or red.",
               getValue = function() return ns.OwnListGet("roleClassColors") == true end,
               setValue = function(v) ns.SetOwnListValue("roleClassColors", v and true or false) end },
             EUI.BlankRowCfg())
@@ -654,12 +644,12 @@ initFrame:SetScript("OnEvent", function(self)
         local scopeValues = { session = "Session", character = "Character", account = "Account" }
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Show Applications in Group Finder",
-              tooltip="A bar at the top of the Dungeons & Raids sidebar that counts your Mythic+ application results.",
+              tooltip="A sidebar bar counting your Mythic+ application results.",
               disabled=ModOff, disabledTooltip="Group Finder",
               getValue=function() return APGet("enabled", false) == true end,
               setValue=function(v) APSet("enabled", v and true or false); EUI:RefreshPage() end },
             { type="dropdown", text="Counts Shown",
-              tooltip="Which totals the card shows. Hover the card for all three.",
+              tooltip="Hover the card for all three.",
               values=scopeValues, order={ "session", "character", "account" },
               disabled=APOff, disabledTooltip=APOffTip,
               getValue=function() return APGet("scope", "character") end,
@@ -668,10 +658,10 @@ initFrame:SetScript("OnEvent", function(self)
         -- application visibility: which results show on the bar (all on when unset)
         local VIS_LABEL = "Application Visibility"
         local VIS_ITEMS = {
-            { key = "showAccepted",  label = "Accepted",  tooltip = "Invites you accepted." },
-            { key = "showDeclined",  label = "Declined",  tooltip = "Declined by the leader, the group filled, or the application timed out." },
-            { key = "showDelisted",  label = "Delisted",  tooltip = "The group was delisted before answering." },
-            { key = "showCancelled", label = "Cancelled", tooltip = "You cancelled the application." },
+            { key = "showAccepted",  label = "Accepted" },
+            { key = "showDeclined",  label = "Declined" },
+            { key = "showDelisted",  label = "Delisted" },
+            { key = "showCancelled", label = "Cancelled" },
         }
         -- search only sees labels + tooltips, so this hidden entry carries the
         -- checklist's names
@@ -701,7 +691,6 @@ initFrame:SetScript("OnEvent", function(self)
         visRow, h = W:DualRow(parent, y,
             -- placeholder, the checklist replaces it
             { type="dropdown", text=VIS_LABEL,
-              tooltip="Choose which application results show on the bar.",
               disabled=APOff, disabledTooltip=APOffTip,
               values={ __placeholder = "..." }, order={ "__placeholder" },
               getValue=function() return "__placeholder" end,
@@ -727,7 +716,6 @@ initFrame:SetScript("OnEvent", function(self)
 
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Show Title",
-              tooltip="The \"M+ Applications\" title above the bar.",
               disabled=APOff, disabledTooltip=APOffTip,
               getValue=function() return APGet("showTitle", true) ~= false end,
               setValue=function(v) APSet("showTitle", v and true or false) end },

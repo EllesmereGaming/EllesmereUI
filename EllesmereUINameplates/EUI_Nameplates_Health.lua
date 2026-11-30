@@ -41,7 +41,11 @@ EllesmereUI.RegisterNumberFormatCallback(function()
         end
     end
 end)
-function NameplateFrame:UpdateHealthValues()
+-- ease: the bar's interpolation for this paint. Only the health flush passes
+-- one (EUI_Nameplates_Cast.lua: a value change of the unit the plate shows,
+-- while Smooth Health Bars or Relaxed Animations is on); every other paint (a
+-- new unit, the first paint, a settings pass) passes none and lands at once.
+function NameplateFrame:UpdateHealthValues(ease)
     local unit = self.unit
     if not unit then return end
     if self.nameplate then
@@ -126,9 +130,12 @@ function NameplateFrame:UpdateHealthValues()
         else
             maxHealth = self._maxHP
         end
-        self.health:SetValue(curHealth)
+        self.health:SetValue(curHealth, ease)
     else
     self._absorbEdge = nil
+    -- A new occupant's first paint lands at once: ClearUnit and both token swaps
+    -- (here and in UpdateName) clear this flag, which only a full pass sets.
+    if ease and self._absorbHidden == nil then ease = nil end
 
     if self.hpCalculator and self.hpCalculator.GetMaximumHealth and UnitGetDetailedHealPrediction then
         UnitGetDetailedHealPrediction(unit, nil, self.hpCalculator)
@@ -144,7 +151,7 @@ function NameplateFrame:UpdateHealthValues()
     -- The health bar keeps plain max health whatever the shield: the shield
     -- draws over it rather than squeezing it.
     self.health:SetMinMaxValues(0, maxHealth)
-    self.health:SetValue(curHealth)
+    self.health:SetValue(curHealth, ease)
 
     -- A secret absorb can't be tested for zero, so it always draws (a zero
     -- value renders nothing).

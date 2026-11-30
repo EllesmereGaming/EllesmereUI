@@ -99,6 +99,217 @@ function ns.NPO_TextStructureFP()
     return table.concat(parts, "\31")
 end
 
+-------------------------------------------------------------------------------
+--  The picks of the plate's border, its Corner Radius, its bar textures and each
+--  aura kind's own icon border, written into the profile table db. The page's
+--  rows and the Appearance look controls (EUI_Appearance_Adapters_Plates.lua)
+--  both write through these; the caller repaints.
+-------------------------------------------------------------------------------
+-- A setting's value as the rows read it: the profile's, else its default.
+local function ValOf(db, key)
+    local v = db and db[key]
+    if v == nil then v = ns.defaults[key] end
+    return v
+end
+
+-- Border Color's mode (one key for the Basic and the Custom border).
+function ns.NPO_SetBorderClassMode(db, on)
+    db.borderClassColored = on
+end
+-- The Custom Color swatch: the Custom border's color with its alpha (custom),
+-- else the Basic border's color.
+function ns.NPO_SetBorderCustomColor(db, custom, r, g, b, a)
+    db[custom and "customBorderColor" or "borderColor"] = { r = r, g = g, b = b }
+    if custom and a ~= nil then db.customBorderAlpha = a end
+end
+-- A Border Color pick as the swatches make it: Class Colored selects the mode;
+-- a Custom Color (v.r, v.g, v.b, v.a) first leaves Class Colored, then takes
+-- the color of the border in use.
+function ns.NPO_PickBaseBorderColor(db, v)
+    if v.mode == "class" then
+        if ValOf(db, "borderClassColored") ~= true then ns.NPO_SetBorderClassMode(db, true) end
+        return
+    end
+    if ValOf(db, "borderClassColored") == true then ns.NPO_SetBorderClassMode(db, false) end
+    ns.NPO_SetBorderCustomColor(db, ValOf(db, "customBorderEnabled") and true or false, v.r, v.g, v.b, v.a)
+end
+-- The plate's Corner Radius (the health bar and the cast bar).
+function ns.NPO_PickPlateRadius(db, v)
+    db.cornerRadius = v
+end
+-- The Basic border's Border Size (1 to 4).
+function ns.NPO_PickBasicBorderSize(db, v)
+    db.borderSize = v
+end
+-- A Custom Border Style pick: the style takes its own color, Show Behind and
+-- size, and the offsets and an exact size go.
+function ns.NPO_PickCustomBorderStyle(db, v)
+    db.customBorderTexture = v
+    db.customBorderOffset  = nil
+    db.customBorderOffsetY = nil
+    db.customBorderShiftX  = nil
+    db.customBorderShiftY  = nil
+    local col, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
+    db.customBorderColor  = col
+    db.customBorderAlpha  = 1
+    db.customBorderBehind = behind
+    local defSz = EllesmereUI.GetBorderDefaultSize("nameplates", v)
+    if defSz then db.customBorderSize = defSz end
+    if db.customBorderSizePx then db.customBorderSizePx = false end
+end
+-- The Custom Border Size slider's spec for EllesmereUI.BorderPxSliderCfg over
+-- getDB()'s table; extra: the row's own fields (text, apply, ...).
+function ns.NPO_CustomBorderSizeSpec(getDB, extra)
+    local spec = {
+        getStep = function() return ValOf(getDB(), "customBorderSize") end,
+        setStep = function(step) getDB().customBorderSize = step end,
+        getTex  = function() return ValOf(getDB(), "customBorderTexture") end,
+        getPx   = function() local db = getDB(); return db and db.customBorderSizePx end,
+        setPx   = function(v) getDB().customBorderSizePx = v end,
+    }
+    for k, x in pairs(extra or {}) do spec[k] = x end
+    return spec
+end
+-- Bar Texture (healthBarTexture) and Cast Bar Texture (castBarTexture).
+function ns.NPO_PickBarTexture(db, key, v)
+    db[key] = v
+end
+
+-- Each aura kind's own keys: the Core Positions cog's Auras rows, written per
+-- kind (debuffs, buffs, ccs). bTex / bSize / bPx / bColor / radius are the
+-- runtime's per-kind keys (ns.NP_AURA_BORDER_PREFIX: ns.NP_AuraIconBorder,
+-- ns.NP_AuraIconRadius), unset until written.
+local AURA_KEYS = {
+    debuffs = { slot = "debuffSlot", spacing = "debuffSpacing", crop = "debuffCropIcons",
+                cropPct = "debuffCropPercent", border = "hideDebuffIconBorder",
+                bTex = "debuffIconBorderTexture", bSize = "debuffIconBorderSize",
+                bPx = "debuffIconBorderSizePx", bColor = "debuffIconBorderColor",
+                radius = "debuffIconCornerRadius" },
+    buffs   = { slot = "buffSlot", spacing = "buffSpacing", crop = "buffCropIcons",
+                cropPct = "buffCropPercent", border = "hideBuffIconBorder",
+                bTex = "buffIconBorderTexture", bSize = "buffIconBorderSize",
+                bPx = "buffIconBorderSizePx", bColor = "buffIconBorderColor",
+                radius = "buffIconCornerRadius" },
+    ccs     = { slot = "ccSlot", spacing = "ccSpacing", crop = "ccCropIcons",
+                cropPct = "ccCropPercent", border = "hideCCIconBorder",
+                bTex = "ccIconBorderTexture", bSize = "ccIconBorderSize",
+                bPx = "ccIconBorderSizePx", bColor = "ccIconBorderColor",
+                radius = "ccIconCornerRadius" },
+}
+ns.NPO_AURA_KEYS = AURA_KEYS
+-- One aura kind's field (a key name of AURA_KEYS's rows) written as given.
+function ns.NPO_AuraWrite(db, kind, field, v)
+    db[AURA_KEYS[kind][field]] = v
+end
+-- One aura kind's Border Style pick: Default drops the kind's own border keys;
+-- a style takes its own color and size, as every Border Style pick does.
+function ns.NPO_PickAuraStyle(db, kind, v)
+    local a = AURA_KEYS[kind]
+    if v == "default" then
+        db[a.bTex], db[a.bSize], db[a.bPx], db[a.bColor] = nil, nil, nil, nil
+    else
+        local c = EllesmereUI.GetBorderStyleSelectDefaults(v)
+        c.a = 1
+        db[a.bTex], db[a.bColor], db[a.bPx] = v, c, nil
+        db[a.bSize] = EllesmereUI.GetBorderDefaultSize("nameplates", v) or db[a.bSize]
+    end
+end
+-- One aura kind's Border Color (a table of its own).
+function ns.NPO_PickAuraColor(db, kind, r, g, b, a)
+    db[AURA_KEYS[kind].bColor] = { r = r, g = g, b = b, a = a }
+end
+-- One aura kind's Corner Radius: a pick equal to the radius it follows (the
+-- plate's, under Apply Radius to Auras) stores nothing, so it follows again.
+function ns.NPO_PickAuraRadius(db, kind, v)
+    if v == (ns.NP_AuraCornerRadius() or 0) then v = nil end
+    db[AURA_KEYS[kind].radius] = v
+end
+-- The Border Size slider's spec of an aura row for EllesmereUI.BorderPxSliderCfg:
+-- readKind() names the kind it shows, write(field, v) writes. While the kind's
+-- Border Style is Default it shows the border drawn (ns.NP_AuraIconBorder).
+function ns.NPO_AuraSizeSpec(getDB, readKind, write, extra)
+    local function Own(field) return ValOf(getDB(), AURA_KEYS[readKind()][field]) end
+    local function DrawnStep()
+        local own = Own("bSize")
+        if own ~= nil or Own("bTex") ~= nil then return own or 1 end
+        local tex, sz = ns.NP_AuraIconBorder(readKind())
+        return tex and sz or 1
+    end
+    local function DrawnTex()
+        local own = Own("bTex")
+        if own ~= nil then return own end
+        local tex = ns.NP_AuraIconBorder(readKind())
+        return tex or "solid"
+    end
+    local spec = {
+        getStep = DrawnStep,
+        setStep = function(v) write("bSize", v) end,
+        getTex = DrawnTex,
+        getPx = function()
+            if Own("bTex") ~= nil then return Own("bPx") end
+            if ns.NP_AuraIconBorder(readKind()) then return ValOf(getDB(), "customBorderSizePx") end
+        end,
+        setPx = function(v) write("bPx", v or nil) end,
+    }
+    for k, x in pairs(extra or {}) do spec[k] = x end
+    return spec
+end
+
+-- The base border's Border Color as two mode swatches, Custom Color | Class Colored
+-- (custom: the Custom border's color with its alpha, else the Basic border's), for
+-- EllesmereUI.BuildInlineSwatches. A click on the dimmed one switches the mode:
+-- borderClassColored (in no defaults table; one key for the Basic and the Custom
+-- border) paints a player's plate in its class color (ns.NP_BaseBorderColor), and the
+-- Class Colored swatch shows your own class color as its sample.
+function ns.NPO_BorderColorSwatches(rgn, custom)
+    local env = ns._NPO_OptEnv
+    local DB, DBVal, defaults, UpdatePreview = env.DB, env.DBVal, env.defaults, env.UpdatePreview
+    local key = custom and "customBorderColor" or "borderColor"
+    local function IsClass() return DBVal("borderClassColored") == true end
+    local function SetMode(on)
+        local snap = EllesmereUI._SOAttribution(rgn)
+        ns.NPO_SetBorderClassMode(DB(), on)
+        EllesmereUI._settingsChanged = true
+        EllesmereUI._NotifySettingWrite(rgn, snap)
+        ns.RefreshBorderColor()
+        UpdatePreview()
+        EllesmereUI:RefreshPage()
+    end
+    local function ClassRGB()
+        local c = EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+        if c then return c.r, c.g, c.b end
+        return 1, 1, 1
+    end
+    return {
+        { tooltip = "Custom Color", hasAlpha = custom,
+          getValue = function()
+              local c = (DB() and DB()[key]) or defaults[key]
+              if custom then return c.r, c.g, c.b, DBVal("customBorderAlpha") or defaults.customBorderAlpha or 1 end
+              return c.r, c.g, c.b
+          end,
+          setValue = function(r, g, b, a)
+              ns.NPO_SetBorderCustomColor(DB(), custom, r, g, b, a)
+              ns.RefreshBorderColor()
+              UpdatePreview()
+          end,
+          onClick = function(self)
+              if IsClass() then
+                  SetMode(false)
+              elseif self._eabOrigClick then
+                  self._eabOrigClick(self)
+              end
+          end,
+          refreshAlpha = function() return IsClass() and 0.3 or 1 end },
+        { tooltip = "Class Colored", hasAlpha = false,
+          getValue = ClassRGB,
+          setValue = function() end,
+          onClick = function()
+              if not IsClass() then SetMode(true) end
+          end,
+          refreshAlpha = function() return IsClass() and 1 or 0.3 end },
+    }
+end
+
 -- The Display page cog popup and the cog icon that owns it: built on the first
 -- cog click and kept across page builds (ShowCogPopup below). cogPopupOwnerGen:
 -- the owner's dress when it opened the popup (page reuse dresses the same button
@@ -188,7 +399,7 @@ local function BuildDisplayLayout(parent, y, ctx)
           rawTooltip=true,
           getValue=function() return DBVal("borderSize") or defaults.borderSize end,
           setValue=function(v)
-            DB().borderSize = v
+            ns.NPO_PickBasicBorderSize(DB(), v)
             ns.RefreshBorder()
             UpdatePreview()
           end }))
@@ -199,20 +410,20 @@ local function BuildDisplayLayout(parent, y, ctx)
     do
         local rows = EllesmereUI.RoundedCornerRows({
             EllesmereUI.AuraRadiusRow(function() return DBVal("cornerRadius") or 0 end,
-                function(v) DB().cornerRadius = v; ns.RefreshBorder(); ns.RefreshCastBorder(); UpdatePreview() end),
+                function(v) ns.NPO_PickPlateRadius(DB(), v); ns.RefreshBorder(); ns.RefreshCastBorder(); UpdatePreview() end),
         }, function() return DBVal("cornerMask") end,
            function(v) DB().cornerMask = v; ns.RefreshBorder(); ns.RefreshCastBorder(); UpdatePreview() end)
-        -- Greyed only for what is set outside this cog (ns.NP_AuraCornerRadius's
-        -- textured aura border): a cog's sliders do not refresh its other rows, so
-        -- a radius of 0 is told by the tooltip instead.
+        -- Greyed only for what is set outside this cog (a custom aura border style
+        -- that cannot round): a cog's sliders do not refresh its other rows, so a
+        -- radius of 0 is told by the tooltip instead. An aura type with a Corner
+        -- Radius of its own (the Core Positions Auras section) keeps its own.
         rows[#rows + 1] = { type = "toggle", label = "Apply Radius to Auras",
-            tooltip = "Rounds aura icons with a solid border to the Corner Radius above.",
+            tooltip = "Auras with a Corner Radius of their own keep it.",
             disabled = function()
                 if not (DBVal("customBorderEnabled") and DBVal("auraIconCustomBorder") == true) then return false end
-                local tex = DBVal("customBorderTexture")
-                return tex ~= nil and tex ~= "" and tex ~= "solid"
+                return not EllesmereUI.RoundedStyleOK(DBVal("customBorderTexture"))
             end,
-            disabledTooltip = "This option requires the Solid border style.",
+            disabledTooltip = "This option requires the Solid, Glow or Shadow border style.",
             get = function() return DBVal("cornerRadiusAuras") == true end,
             set = function(v) DB().cornerRadiusAuras = v; ns.NPC_ReloadAll(); UpdatePreview() end }
         EllesmereUI.BuildInlineCog(borderStyleRow._rightRegion, {
@@ -276,7 +487,7 @@ local function BuildDisplayLayout(parent, y, ctx)
         -- Border = Custom (the Border setter rebuilds the page).
         if DBVal("customBorderEnabled") then
             wrapRows[#wrapRows + 1] = { type="toggle", label="Show Seam Line",
-              tooltip="Draws the border style's seam line between the health and cast bars.",
+              tooltip="Draws a line between the health and cast bars.",
               disabled=function()
                 return DBVal("wrapBorderCastbar") ~= true
                     or not ns.NP_CanShowWrapSeam(DBVal("customBorderTexture") or defaults.customBorderTexture)
@@ -302,8 +513,9 @@ local function BuildDisplayLayout(parent, y, ctx)
         })
     end
 
-    -- Inline swatch on the Border dropdown: standard (Basic) border color, dimmed unless mode is Basic.
-    if not EllesmereUI._prebuilding then
+    -- Inline swatches on the Border dropdown: the Basic border's Custom Color | Class
+    -- Colored pair (ns.NPO_BorderColorSwatches), greyed unless the mode is Basic.
+    do
         local leftRgn = borderStyleRow._leftRegion
         local function isBorderOff()
             -- Off for None and Custom (standard border/color is inert then) -- only Basic uses it.
@@ -313,27 +525,14 @@ local function BuildDisplayLayout(parent, y, ctx)
             if v == nil then return not defaults.showBorder end
             return not v
         end
-        local borderColorGet = function()
-            local c = (DB() and DB().borderColor) or defaults.borderColor
-            return c.r, c.g, c.b
-        end
-        local borderColorSet = function(r, g, b)
-            DB().borderColor = { r = r, g = g, b = b }
-            ns.RefreshBorderColor()
-            UpdatePreview()
-        end
-        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, borderColorGet, borderColorSet, nil, 20)
-        PP.Point(swatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
-        leftRgn._lastInline = swatch
-        EllesmereUI.RegisterWidgetRefresh(function()
-            local off = isBorderOff()
-            swatch:SetAlpha(off and 0.15 or 1)
-            swatch:EnableMouse(not off)
-            updateSwatch()
-        end)
-        local off = isBorderOff()
-        swatch:SetAlpha(off and 0.15 or 1)
-        swatch:EnableMouse(not off)
+        EllesmereUI.BuildInlineSwatches(leftRgn, ns.NPO_BorderColorSwatches(leftRgn, false), {
+            disabled = isBorderOff,
+            disabledTooltip = function()
+                if EllesmereUI.BlizzStyle.Get("nameplates") then return EllesmereUI.BlizzStyle.Label("nameplates") end
+                return "This option is only used by the Basic border."
+            end,
+            requireState = "disabled",
+        })
     end
 
     -- Classic WoW UI only: the level, and the icon that replaces it on a
@@ -345,7 +544,7 @@ local function BuildDisplayLayout(parent, y, ctx)
         local classicPlateRow
         classicPlateRow, h = W:DualRow(parent, y,
             { type="slider", text="Level Size", min=0, max=40, step=1,
-              tooltip="Size of the level in the border's plate. 0 follows the bar height.",
+              tooltip="0 follows the bar height.",
               getValue=function() return DBVal("classicLevelSize") or 0 end,
               setValue=function(v)
                 DB().classicLevelSize = v
@@ -353,7 +552,7 @@ local function BuildDisplayLayout(parent, y, ctx)
                 UpdatePreview()
               end },
             { type="slider", text="Elite Icon Size", min=0, max=40, step=1,
-              tooltip="Size of the icon that replaces the level on a boss. 0 follows the bar height.",
+              tooltip="Replaces the level on bosses. 0 follows the bar height.",
               getValue=function() return DBVal("classicSkullSize") or 0 end,
               setValue=function(v)
                 DB().classicSkullSize = v
@@ -402,35 +601,19 @@ local function BuildDisplayLayout(parent, y, ctx)
               values=cbTexValues, order=cbTexOrder,
               getValue=function() return DBVal("customBorderTexture") or defaults.customBorderTexture end,
               setValue=function(v)
-                DB().customBorderTexture = v
-                DB().customBorderOffset  = nil
-                DB().customBorderOffsetY = nil
-                DB().customBorderShiftX  = nil
-                DB().customBorderShiftY  = nil
-                local _bcol, _bbehind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                DB().customBorderColor  = _bcol
-                DB().customBorderAlpha  = 1
-                DB().customBorderBehind = _bbehind
-                local defSz = EllesmereUI.GetBorderDefaultSize("nameplates", v)
-                if defSz then DB().customBorderSize = defSz end
-                if DB().customBorderSizePx then DB().customBorderSizePx = false end
+                ns.NPO_PickCustomBorderStyle(DB(), v)
                 ns.RefreshBorder()
                 UpdatePreview()
                 -- Full rebuild: the Width/Height Offset row below exists only for a textured style.
                 EllesmereUI:RefreshPage(true)
               end }),
-            EllesmereUI.BlizzStyle.Gate("nameplates", EllesmereUI.BorderPxSliderCfg({
+            EllesmereUI.BlizzStyle.Gate("nameplates", EllesmereUI.BorderPxSliderCfg(ns.NPO_CustomBorderSizeSpec(DB, {
               -- Narrower track: the slot also carries the color swatch and the Icon Borders cog.
               text="Custom Border Size", trackWidth=120,
-              getStep=function() return DBVal("customBorderSize") or defaults.customBorderSize end,
-              setStep=function(step) DB().customBorderSize = step end,
-              getTex=function() return DBVal("customBorderTexture") or defaults.customBorderTexture end,
-              getPx=function() return DB() and DB().customBorderSizePx end,
-              setPx=function(v) DB().customBorderSizePx = v end,
               apply=function()
                 ns.RefreshBorder()
                 UpdatePreview()
-              end })))
+              end }))))
         y = y - h
 
         -- Width Offset | Height Offset: the textured border's outward offsets, shown only while a
@@ -509,7 +692,7 @@ local function BuildDisplayLayout(parent, y, ctx)
                 captureRegion = rightRgn,
                 rows = {
                     { type="toggle", label="Custom Border on Aura Icons",
-                      tooltip="Gives debuff, buff and crowd control icons the custom border instead of the 1-pixel border.",
+                      tooltip="Auras with a Border Style of their own keep it.",
                       disabled=function()
                         return DBVal("hideDebuffIconBorder") == true and DBVal("hideBuffIconBorder") == true
                             and DBVal("hideCCIconBorder") == true
@@ -524,7 +707,6 @@ local function BuildDisplayLayout(parent, y, ctx)
                         UpdatePreview()
                       end },
                     { type="toggle", label="Custom Border on Spell Icon",
-                      tooltip="Gives the cast bar spell icon the custom border instead of its 1-pixel border.",
                       disabled=function()
                         return DBVal("showCastIcon") == false or DBVal("hideCastIconBorder") == true
                             or DBVal("castbarIconInWidth") == true
@@ -545,7 +727,6 @@ local function BuildDisplayLayout(parent, y, ctx)
                         UpdatePreview()
                       end },
                     { type="toggle", label="Vertical Separator",
-                      tooltip="Draws a divider between the integrated spell icon and the cast bar using the custom border appearance.",
                       disabled=function() return not ns.NP_CanShowCastIconSeparator(DB()) end,
                       disabledTooltip="Requires Make Icon Part of the Bar, a shown non-full-sized icon, and a Solid or Pixels border with size above 0.",
                       rawTooltip=true,
@@ -559,24 +740,10 @@ local function BuildDisplayLayout(parent, y, ctx)
             })
         end
 
-        -- Inline color swatch (with alpha) on the Custom Border Size region
-        if not EllesmereUI._prebuilding then
-            local rightRgn = customBorderRow._rightRegion
-            local cbColGet = function()
-                local c = (DB() and DB().customBorderColor) or defaults.customBorderColor
-                return c.r, c.g, c.b, (DBVal("customBorderAlpha") or defaults.customBorderAlpha or 1)
-            end
-            local cbColSet = function(r, g, b, a)
-                DB().customBorderColor = { r = r, g = g, b = b }
-                if a ~= nil then DB().customBorderAlpha = a end
-                ns.RefreshBorderColor()
-                UpdatePreview()
-            end
-            local cbSwatch, cbUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, cbColGet, cbColSet, true, 20)
-            PP.Point(cbSwatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
-            rightRgn._lastInline = cbSwatch
-            EllesmereUI.RegisterWidgetRefresh(function() cbUpdateSwatch() end)
-        end
+        -- Inline swatches on the Custom Border Size region: the Custom border's Custom
+        -- Color (with alpha) | Class Colored pair (ns.NPO_BorderColorSwatches).
+        EllesmereUI.BuildInlineSwatches(customBorderRow._rightRegion,
+            ns.NPO_BorderColorSwatches(customBorderRow._rightRegion, true))
     end
 
     -- Row 2: Background (+swatch) | Absorb Style (+cog, preview eye) -- placed here so the section fills sequentially, no blank middle slot. Absorb Style options: Blizzard + the stripe overlay set (shared with Focus Texture) + Clean; stripe keys resolve via ns.ResolveOverlayTexPath.
@@ -622,6 +789,14 @@ local function BuildDisplayLayout(parent, y, ctx)
             end,
         }
     end
+    -- The health bar backgrounds repaint through the plates' own background pass
+    -- (ns.ApplyBarBackgrounds: color, opacity, Textured Background and Gradient);
+    -- pooled plates repaint at their next spawn.
+    local function RepaintHealthBgs()
+        ns._npAppearanceGen = (ns._npAppearanceGen or 0) + 1
+        for _, plate in pairs(plates) do ns.ApplyBarBackgrounds(plate) end
+        UpdatePreview()
+    end
     local bgHoverRow
     bgHoverRow, h = W:DualRow(parent, y,
         ns.NP_BlizzOnlyGate({ type="slider", text="Background", min=0, max=100, step=1,
@@ -630,11 +805,7 @@ local function BuildDisplayLayout(parent, y, ctx)
           end,
           setValue=function(v)
             DB().bgAlpha = v / 100
-            local c = (DB() and DB().bgColor) or defaults.bgColor
-            for _, plate in pairs(plates) do
-                plate.healthBG:SetColorTexture(c.r, c.g, c.b, v / 100)
-            end
-            UpdatePreview()
+            RepaintHealthBgs()
           end }),
         { type="dropdown", text="Absorb Style", values=absorbStyleValues, order=absorbStyleOrder,
           getValue=function() return DBVal("absorbStyle") or "blizzard" end,
@@ -648,26 +819,44 @@ local function BuildDisplayLayout(parent, y, ctx)
             EllesmereUI:RefreshPage()
           end })
     y = y - h
-    -- Inline color swatch on Background (left region)
-    if not EllesmereUI._prebuilding then
-        local leftRgn = bgHoverRow._leftRegion
-        local cbColorGet = function()
+    -- Inline swatches on Background (left region): the Gradient (from the
+    -- Background color to its own, both at the Background opacity; off by default)
+    -- and the Background color. Built outside the prebuild guard: the search
+    -- finds the Gradient under the row.
+    do
+        local function BgColor()
             local c = (DB() and DB().bgColor) or defaults.bgColor
             return c.r, c.g, c.b
         end
-        local cbColorSet = function(r, g, b)
+        local function SetBgColor(r, g, b)
             DB().bgColor = { r = r, g = g, b = b }
-            local a = DBVal("bgAlpha") or defaults.bgAlpha
-            for _, plate in pairs(plates) do
-                plate.healthBG:SetColorTexture(r, g, b, a)
-            end
-            UpdatePreview()
+            RepaintHealthBgs()
         end
-        local cbSwatch, cbUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, cbColorGet, cbColorSet, nil, 20)
-        PP.Point(cbSwatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
-        leftRgn._lastInline = cbSwatch
-        EllesmereUI.RegisterWidgetRefresh(function() cbUpdateSwatch() end)
-        if ns.NP_BlizzOnly() then EllesmereUI.BlizzStyle.BlockInline("nameplates", cbSwatch) end
+        local function BlizzTip() return EllesmereUI.BlizzStyle.Label("nameplates") end
+        EllesmereUI.BuildInlineSwatches(bgHoverRow._leftRegion, {
+            { tooltip = "Gradient",
+              disabled = ns.NP_BlizzOnly, disabledTooltip = BlizzTip, requireState = "disabled",
+              getValue = function()
+                  local c = DB() and DB().bgGradientColor
+                  if c then return c.r, c.g, c.b end
+                  return 0.20, 0.20, 0.80
+              end,
+              setValue = function(r, g, b)
+                  DB().bgGradientColor = { r = r, g = g, b = b }
+                  RepaintHealthBgs()
+              end,
+              gradientPicker = EllesmereUI.GradientPickerKeys(DB, "bgGradientEnabled", "bgGradientDir", RepaintHealthBgs, {
+                  start = BgColor,
+                  setStart = SetBgColor,
+                  snapshot = function()
+                      return EllesmereUI.KeySnapshot(DB(), RepaintHealthBgs,
+                          "bgGradientEnabled", "bgGradientDir", "bgGradientColor", "bgColor")
+                  end,
+              }) },
+            { tooltip = "Background Color",
+              disabled = ns.NP_BlizzOnly, disabledTooltip = BlizzTip, requireState = "disabled",
+              getValue = BgColor, setValue = SetBgColor },
+        })
     end
 
     -- Inline "Absorb Settings" cog on the Absorb Style region (right of Row 2)
@@ -695,7 +884,7 @@ local function BuildDisplayLayout(parent, y, ctx)
                 -- health, as their Overlay Reverse (Full) does (their plain
                 -- Overlay Reverse clips that excess).
                 { type = "dropdown", label = "Placement",
-                  tooltip = "Overlay fills empty health first, then draws any excess over current health. Overlay Reverse draws the shield back over current health; a shield larger than current health spans from the bar's left end. From Right Edge and From Left Edge grow the whole shield from that end of the bar.",
+                  tooltip = "Overlay fills empty health first; the Edge options grow the whole shield from that end.",
                   values = { overlay = "Overlay", overlayReverse = "Overlay Reverse",
                              right = "From Right Edge", left = "From Left Edge" },
                   order = { "overlay", "overlayReverse", "right", "left" },
@@ -721,7 +910,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             ns.ApplyAbsorbStyleAll()
             UpdatePreview()
         end
-        local acSwatch, acUpdateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, acColorGet, acColorSet, nil, 20)
+        local acSwatch, acUpdateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, acColorGet, acColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(acSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = acSwatch
         local function absorbColorOff() return (DBVal("absorbStyle") or "blizzard") == "blizzard" end
@@ -774,19 +963,19 @@ local function BuildDisplayLayout(parent, y, ctx)
         { type="dropdown", text="Bar Texture", values=hbtValues, order=hbtOrder,
           getValue=function() return DBVal("healthBarTexture") or "none" end,
           setValue=function(v)
-            DB().healthBarTexture = v
+            ns.NPO_PickBarTexture(DB(), "healthBarTexture", v)
             RefreshAllTextures()
             UpdatePreview()
           end },
         ns.NP_BlizzOnlyGate({ type="dropdown", text="Cast Bar Texture", values=hbtValues, order=hbtOrder,
           getValue=function() return DBVal("castBarTexture") or "none" end,
           setValue=function(v)
-            DB().castBarTexture = v
+            ns.NPO_PickBarTexture(DB(), "castBarTexture", v)
             RefreshAllTextures()
             UpdatePreview()
           end }));  y = y - h
     -- Textured Background cogs on the two texture dropdowns, greyed while
-    -- Blizzard Style draws its stock backgrounds (as Global Settings > Textures).
+    -- Blizzard Style draws its stock backgrounds (as the texture cards on Appearance > Bars).
     do
         local function TexBgApply() RefreshAllTextures(); UpdatePreview() end
         local blizz = ns.NP_BlizzOnly()
@@ -810,7 +999,7 @@ local function BuildDisplayLayout(parent, y, ctx)
         local foreverBoxRow
         foreverBoxRow, h = W:DualRow(parent, y,
             { type="toggle", text="Show Level Box",
-              tooltip="Shows the level box right of the health bar; with it off, Left Text can show the level instead.",
+              tooltip="With it off, Left Text can show the level instead.",
               getValue=function() return not DBVal("foreverHideLevelBox") end,
               setValue=function(v)
                 DB().foreverHideLevelBox = (not v) or nil
@@ -896,9 +1085,8 @@ local function BuildDisplayLayout(parent, y, ctx)
         faction = "Faction",
     }
     local CORE_TIP = {
-        rare  = "Elite and rare marks. Always in the same slot as the Quest Indicator.",
-        quest = "Marks mobs for your active quests. Always in the same slot as the Elite/Rare Indicator.",
-        questtext = "Shows quest progress such as 2/6 on quest mobs.",
+        rare  = "Always shares a slot with the Quest Indicator.",
+        quest = "Always shares a slot with the Elite/Rare Indicator.",
     }
 
     local function CoreHas(pos, k)
@@ -1264,7 +1452,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             wHover:EnableMouse(true)
             wHover:Hide()
             wHover:SetScript("OnEnter", function(self)
-                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Maximum width the text can fill before it truncates, as a percentage of the bar."), { width = 230 })
+                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Max text width before it is cut off, as a percent of the bar."), { width = 230 })
             end)
             wHover:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
             pf._wHover = wHover
@@ -1359,17 +1547,6 @@ local function BuildDisplayLayout(parent, y, ctx)
             wrapLabel:SetPoint("LEFT", pf, "TOPLEFT", SIDE_PAD, T_ROW_Y - TOGGLE_ROW_H / 2)
             wrapLabel:Hide()
             pf._wrapLabel = wrapLabel
-            -- Invisible hover region over the Wrap label for its tooltip (see the Width % hover above); tracks the label, shown/hidden with the row.
-            local wrapHover = CreateFrame("Frame", nil, pf)
-            wrapHover:SetFrameLevel(pf:GetFrameLevel() + 10)
-            wrapHover:SetAllPoints(wrapLabel)
-            wrapHover:EnableMouse(true)
-            wrapHover:Hide()
-            wrapHover:SetScript("OnEnter", function(self)
-                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Lets long text wrap onto a second line instead of being cut off."), { width = 230 })
-            end)
-            wrapHover:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            pf._wrapHover = wrapHover
             local wrapToggle, _, wrapToggleSnap = EllesmereUI.BuildToggleControl(pf, pf:GetFrameLevel() + 5,
                 function() return pf._wrapGet and pf._wrapGet() or false end,
                 function(v) if pf._wrapSet then pf._wrapSet(v) end end,
@@ -1539,13 +1716,11 @@ local function BuildDisplayLayout(parent, y, ctx)
             cogPopup._wrapLabel:Show()
             cogPopup._wrapToggle:Show()
             if cogPopup._wrapToggleSnap then cogPopup._wrapToggleSnap() end
-            if cogPopup._wrapHover then cogPopup._wrapHover:Show() end
         else
             cogPopup._wrapGet = nil
             cogPopup._wrapSet = nil
             cogPopup._wrapLabel:Hide()
             cogPopup._wrapToggle:Hide()
-            if cogPopup._wrapHover then cogPopup._wrapHover:Hide() end
         end
 
         -- Show/hide the Name Format dropdown row
@@ -1745,15 +1920,9 @@ local function BuildDisplayLayout(parent, y, ctx)
     -- The Core Positions cogs' shared tables: each aura row's own keys (by
     -- checkbox dropdown row), the corner slots' Grow lists, the faction badge's
     -- PvP Flag and Icon Style lists.
+    -- The aura rows' own keys are each kind's (AURA_KEYS, at the top of the file).
     local CoreCog = {
-        AURA = {
-            debuffs = { slot = "debuffSlot", spacing = "debuffSpacing", crop = "debuffCropIcons",
-                        cropPct = "debuffCropPercent", border = "hideDebuffIconBorder" },
-            buffs   = { slot = "buffSlot", spacing = "buffSpacing", crop = "buffCropIcons",
-                        cropPct = "buffCropPercent", border = "hideBuffIconBorder" },
-            ccs     = { slot = "ccSlot", spacing = "ccSpacing", crop = "ccCropIcons",
-                        cropPct = "ccCropPercent", border = "hideCCIconBorder" },
-        },
+        AURA = AURA_KEYS,
         GROW = {
             topleft  = { values = { left = "Left", right = "Right", up = "Up" }, order = { "left", "right", "up" } },
             topright = { values = { right = "Right", left = "Left", up = "Up" }, order = { "right", "left", "up" } },
@@ -1786,11 +1955,103 @@ local function BuildDisplayLayout(parent, y, ctx)
     -- Written to every aura row the slot holds.
     function CoreCog.AuraSet(pos, field, v)
         local db = DB()
-        for k, a in pairs(CoreCog.AURA) do
+        for k in pairs(CoreCog.AURA) do
             if CoreHas(pos, k) then
-                db[(field == "size") and ns.NP_CORE_SIZE_KEY[k] or a[field]] = v
+                if field == "size" then db[ns.NP_CORE_SIZE_KEY[k]] = v else ns.NPO_AuraWrite(db, k, field, v) end
             end
         end
+    end
+
+    -- The aura rows' own Border Style / Size / Color and Corner Radius. Unset, a
+    -- row keeps today's border (Default: the plain 1px edge, or the plate's custom
+    -- border under Custom Border on Aura Icons) and the plate's radius (Apply
+    -- Radius to Auras); the controls show what is drawn until a write makes them
+    -- the row's own.
+    CoreCog.BS_VALUES, CoreCog.BS_ORDER = EllesmereUI.GetBorderTextureDropdown()
+    CoreCog.BS_VALUES.default = "Default"
+    table.insert(CoreCog.BS_ORDER, 1, "default")
+    -- The border the slot's first aura row draws (ns.NP_AuraIconBorder).
+    function CoreCog.AuraDrawn(pos)
+        return ns.NP_AuraIconBorder(CoreCog.FirstAura(pos))
+    end
+    -- A Border Style pick for every aura row the slot holds: Default drops the
+    -- row's own border keys; a style takes its own color and size, as every
+    -- Border Style pick does.
+    function CoreCog.AuraStyleSet(pos, v)
+        local db = DB()
+        for k in pairs(CoreCog.AURA) do
+            if CoreHas(pos, k) then ns.NPO_PickAuraStyle(db, k, v) end
+        end
+    end
+    -- One color table per row (rows never share a table).
+    function CoreCog.AuraColorSet(pos, r, g, b, a)
+        local db = DB()
+        for k in pairs(CoreCog.AURA) do
+            if CoreHas(pos, k) then ns.NPO_PickAuraColor(db, k, r, g, b, a) end
+        end
+    end
+    -- The Auras section's border rows for one slot (refresh: the section's apply).
+    function CoreCog.AuraBorderRows(posKey, refresh)
+        local function Stock() return EllesmereUI.BlizzStyle.Get("nameplates") and true or false end
+        local function Hidden() return CoreCog.AuraGet(posKey, "border") == true end
+        -- Size and Color are the row's own Border Style's.
+        local function OwnOff() return Hidden() or CoreCog.AuraGet(posKey, "bTex") == nil end
+        local function OwnTip()
+            if Hidden() then return "Hide Border" end
+            return "This option requires a Border Style other than Default."
+        end
+        -- What the size slider shows while Default: the drawn border's size (the
+        -- slot's first aura row read, every aura row the slot holds written).
+        local sizeCfg = EllesmereUI.BorderPxSliderCfg(ns.NPO_AuraSizeSpec(DB,
+            function() return CoreCog.FirstAura(posKey) end,
+            function(field, v) CoreCog.AuraSet(posKey, field, v) end,
+            { apply = refresh }))
+        local radiusRow = EllesmereUI.AuraRadiusRow(
+            function()
+                local v = CoreCog.AuraGet(posKey, "radius")
+                if v == nil then v = ns.NP_AuraIconRadius(CoreCog.FirstAura(posKey)) or 0 end
+                return v
+            end,
+            function(v)
+                -- Each aura row the slot holds (ns.NPO_PickAuraRadius: a pick equal
+                -- to the radius it follows stores nothing).
+                local db = DB()
+                for k in pairs(CoreCog.AURA) do
+                    if CoreHas(posKey, k) then ns.NPO_PickAuraRadius(db, k, v) end
+                end
+                refresh()
+            end,
+            function()
+                if Hidden() then return true end
+                local tex = CoreCog.AuraDrawn(posKey)
+                return tex ~= nil and not EllesmereUI.RoundedStyleOK(tex)
+            end)
+        radiusRow.hidden = Stock
+        radiusRow.disabledTooltip = function()
+            if Hidden() then return "Hide Border" end
+            return "This option requires the Solid, Glow or Shadow border style."
+        end
+        radiusRow.requireState = "disabled"
+        return {
+            { type = "dropdown", label = "Border Style", values = CoreCog.BS_VALUES, order = CoreCog.BS_ORDER,
+              hidden = Stock, disabled = Hidden, disabledTooltip = "Hide Border", requireState = "disabled",
+              get = function() return CoreCog.AuraGet(posKey, "bTex") or "default" end,
+              set = function(v) CoreCog.AuraStyleSet(posKey, v); refresh() end },
+            { type = "slider", label = "Border Size", min = sizeCfg.min, max = sizeCfg.max, step = 1,
+              hidden = Stock, disabled = OwnOff, disabledTooltip = OwnTip, requireState = "disabled",
+              get = sizeCfg.getValue, set = sizeCfg.setValue },
+            { type = "colorpicker", label = "Border Color", hasAlpha = true,
+              hidden = Stock, disabled = OwnOff, disabledTooltip = OwnTip, requireState = "disabled",
+              get = function()
+                  local c = CoreCog.AuraGet(posKey, "bColor")
+                  if c then return c.r or 0, c.g or 0, c.b or 0, c.a or 1 end
+                  local tex, _, _, r, g, b, a = CoreCog.AuraDrawn(posKey)
+                  if tex then return r, g, b, a end
+                  return 0, 0, 0, 1
+              end,
+              set = function(r, g, b, a) CoreCog.AuraColorSet(posKey, r, g, b, a); refresh() end },
+            radiusRow,
+        }
     end
 
     -- A slot cog's sections: the slot's own rows and one section per unique
@@ -1817,7 +2078,6 @@ local function BuildDisplayLayout(parent, y, ctx)
         local function InstancesRow(kind)
             local key = ns.NP_SHOW_IN_INSTANCES_KEY[kind]
             return { type = "toggle", label = "Show In Instances",
-                tooltip = "Also shows inside dungeons, raids and other instances.",
                 get = function() return ns.NP_ShowInInstances(kind, DB()) end,
                 set = function(v)
                     DB()[key] = v and true or false
@@ -1845,7 +2105,7 @@ local function BuildDisplayLayout(parent, y, ctx)
         -- slot's Spacing (the first aura row's) until set.
         local esKey = posKey .. "SlotElementSpacing"
         slotRows[#slotRows + 1] = { type = "slider", label = "Element Spacing", min = -5, max = 20, step = 1,
-            tooltip = "Space between the elements sharing this slot. Follows the slot's Spacing until you change it.",
+            tooltip = "Follows the slot's Spacing until you change it.",
             hidden = function() return ns.NP_CoreMemberCount(posKey) < 2 end,
             get = function() return ns.NP_CoreElementSpacing(posKey) end,
             set = function(v) DB()[esKey] = v; refresh() end }
@@ -1853,9 +2113,38 @@ local function BuildDisplayLayout(parent, y, ctx)
         -- render above the rest of the plate.
         local rsKey = posKey .. "SlotRaiseStrata"
         slotRows[#slotRows + 1] = { type = "toggle", label = "Raise Strata",
-            tooltip = "Renders this slot's element above the rest of the nameplate.",
+            tooltip = "Draws this slot above the rest of the nameplate.",
             get = function() return DBVal(rsKey) and true or false end,
             set = function(v) DB()[rsKey] = v and true or false; refresh() end }
+
+        local auraRows = {
+            { type = "slider", label = "Size", min = 10, max = 50, step = 1,
+              get = function() return CoreCog.AuraGet(posKey, "size") end,
+              set = function(v) CoreCog.AuraSet(posKey, "size", v); refresh() end },
+            { type = "slider", label = "Spacing", min = -5, max = 20, step = 1,
+              get = function() return CoreCog.AuraGet(posKey, "spacing") end,
+              set = function(v) CoreCog.AuraSet(posKey, "spacing", v); refresh() end },
+            -- Blizzard Style: the stock aura ring replaces the 1px border.
+            { type = "toggle", label = "Hide Border",
+              hidden = function() return EllesmereUI.BlizzStyle.Get("nameplates") and true or false end,
+              get = function() return CoreCog.AuraGet(posKey, "border") == true end,
+              set = function(v)
+                  CoreCog.AuraSet(posKey, "border", v and true or false)
+                  -- The live slot borders only catch up through a full settings pass.
+                  ns.RefreshAllSettings()
+                  refresh()
+              end },
+            { type = "toggle", label = "Cropped Icons",
+              get = function() return CoreCog.AuraGet(posKey, "crop") == true end,
+              set = function(v) CoreCog.AuraSet(posKey, "crop", v and true or false); refresh() end },
+            -- Adjust Crop: per-side trim percentage for the cropped mode.
+            EllesmereUI.CropRow(function() return CoreCog.AuraGet(posKey, "cropPct") end,
+                function(v) CoreCog.AuraSet(posKey, "cropPct", v); refresh() end,
+                function() return CoreCog.AuraGet(posKey, "crop") ~= true end, "Cropped Icons"),
+        }
+        -- The aura rows' own Border Style, Border Size, Border Color and Corner Radius.
+        local borderRows = CoreCog.AuraBorderRows(posKey, refresh)
+        for i = 1, #borderRows do auraRows[#auraRows + 1] = borderRows[i] end
 
         return {
             { title = "Slot", stackLast = true, rows = slotRows },
@@ -1863,34 +2152,7 @@ local function BuildDisplayLayout(parent, y, ctx)
               hidden = function()
                   return not (CoreHas(posKey, "debuffs") or CoreHas(posKey, "buffs") or CoreHas(posKey, "ccs"))
               end,
-              rows = {
-                { type = "slider", label = "Size", min = 10, max = 50, step = 1,
-                  get = function() return CoreCog.AuraGet(posKey, "size") end,
-                  set = function(v) CoreCog.AuraSet(posKey, "size", v); refresh() end },
-                { type = "slider", label = "Spacing", min = -5, max = 20, step = 1,
-                  get = function() return CoreCog.AuraGet(posKey, "spacing") end,
-                  set = function(v) CoreCog.AuraSet(posKey, "spacing", v); refresh() end },
-                -- Blizzard Style: the stock aura ring replaces the 1px border.
-                { type = "toggle", label = "Hide Border",
-                  hidden = function() return EllesmereUI.BlizzStyle.Get("nameplates") and true or false end,
-                  get = function() return CoreCog.AuraGet(posKey, "border") == true end,
-                  set = function(v)
-                      CoreCog.AuraSet(posKey, "border", v and true or false)
-                      -- The live slot borders only catch up through a full settings pass.
-                      ns.RefreshAllSettings()
-                      refresh()
-                  end },
-                { type = "toggle", label = "Cropped Icons",
-                  get = function() return CoreCog.AuraGet(posKey, "crop") == true end,
-                  set = function(v) CoreCog.AuraSet(posKey, "crop", v and true or false); refresh() end },
-                -- Adjust Crop: per-side trim percentage for the cropped mode.
-                { type = "slider", label = "Adjust Crop", min = 5, max = 25, step = 1,
-                  tooltip = "How much is trimmed from the icon's top and bottom, as a percentage per side. 10% is the classic cropped look.",
-                  disabled = function() return CoreCog.AuraGet(posKey, "crop") ~= true end,
-                  disabledTooltip = "Cropped Icons",
-                  get = function() return CoreCog.AuraGet(posKey, "cropPct") or 10 end,
-                  set = function(v) CoreCog.AuraSet(posKey, "cropPct", v); refresh() end },
-              } },
+              rows = auraRows },
             { title = "Raid Marker", hidden = Lacks("raidmarker"), rows = { SizeRow("raidmarker") } },
             { title = "Elite/Rare Indicator", hidden = Lacks("rare"),
               rows = { SizeRow("rare"), InstancesRow("rare") } },
@@ -1898,7 +2160,7 @@ local function BuildDisplayLayout(parent, y, ctx)
               rows = { SizeRow("quest"), InstancesRow("quest") } },
             { title = "Quest Objective Text", hidden = Lacks("questtext"), rows = {
                 { type = "toggle", label = "Objective Type Icon",
-                  tooltip = "Shows a sword for kill objectives, a bag for item objectives, and the generic quest icon when the type cannot be matched exactly.",
+                  tooltip = "Sword for kills, bag for items, otherwise the quest icon.",
                   get = function() return DBVal("showQuestObjectiveTypeIcon") == true end,
                   set = function(v)
                       DB().showQuestObjectiveTypeIcon = v
@@ -1913,7 +2175,6 @@ local function BuildDisplayLayout(parent, y, ctx)
                       refresh()
                   end },
                 { type = "slider", label = "Text Size", min = 6, max = 24, step = 1,
-                  tooltip = "Size of the quest progress text.",
                   get = function() return ns.NP_QuestTextSize(DB()) end,
                   set = function(v)
                       DB().questObjectiveTextSize = v
@@ -1935,7 +2196,7 @@ local function BuildDisplayLayout(parent, y, ctx)
                   get = function() return DBVal("factionOppositeOnly") == true end,
                   set = function(v) DB().factionOppositeOnly = v and true or false; refresh() end },
                 { type = "toggle", label = "Players Only",
-                  tooltip = "Hide the faction badge on faction NPCs such as guards.",
+                  tooltip = "Hides the badge on NPCs such as guards.",
                   get = function() return DBVal("factionPlayersOnly") == true end,
                   set = function(v) DB().factionPlayersOnly = v and true or false; refresh() end },
             } },
@@ -2307,7 +2568,7 @@ local function BuildDisplayLayout(parent, y, ctx)
                 -- WoW Forever: First / Last Name skip non-players there
                 -- (EllesmereUI.UnitNameFormat), the other modes do not.
                 if EllesmereUI.IS_FOREVER == true then
-                    cogOpts.dropdown2Tooltip = "First Name and Last Name only change players' names; Abbreviated and Character Count change every name."
+                    cogOpts.dropdown2Tooltip = "First and Last Name change only players' names."
                 end
                 cogOpts.dropdown2Get = function() return DBVal(nfKey) or "full" end
                 cogOpts.dropdown2Set = function(v)
@@ -2489,8 +2750,7 @@ local function BuildDisplayLayout(parent, y, ctx)
         EllesmereUI.BuildRowLabelMenu(rgn, { order = POS_ORDER, values = POS_VALUES,
             getValue = function() return c.key end,
             setValue = function(v) MoveText(c.key, v) end,
-            itemDisabled = MoveDisabled(c.key),
-            tooltip = "Choose this text's slot position." })
+            itemDisabled = MoveDisabled(c.key) })
         MakeTextCogIcon(row, side, c.key, c.label)
         -- The popup writes the template directly: Spec Overrides reads it through
         -- an accessor, on a Custom text or one holding a template an override may

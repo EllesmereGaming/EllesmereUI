@@ -1,6 +1,6 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 local addon, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI._Pool and EllesmereUI.Glows and EllesmereUI.Glows.FlatKeys and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.SetFontObjectFace and EllesmereUI.SnapshotFontObject and EllesmereUI.RestoreFontObject and EllesmereUI.FitFactionArt and EllesmereUI.SetBorderEdgeFill and EllesmereUI.SetBorderSnapHost and EllesmereUI.RoundAuraCorners) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, the Name Format asks its UnitNameFormat, the [name:last] and [target:last] tags its OwnSurnameHidden, the plate texts take font families through its ApplyModuleFontFamily / SetFontFamily, and the friendly name-only fonts change through its SetFontObjectFace / SnapshotFontObject / RestoreFontObject, and the faction badges size their art through its FitFactionArt, and the custom borders take their edge fill and snap host through its SetBorderEdgeFill / SetBorderSnapHost, and the cast-lockout aura icon rounds through its RoundAuraCorners)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI._Pool and EllesmereUI.Glows and EllesmereUI.Glows.FlatKeys and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.SetFontObjectFace and EllesmereUI.SnapshotFontObject and EllesmereUI.RestoreFontObject and EllesmereUI.FitFactionArt and EllesmereUI.SetBorderEdgeFill and EllesmereUI.SetBorderSnapHost and EllesmereUI.RoundAuraCorners and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.Motion) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, the Name Format asks its UnitNameFormat, the [name:last] and [target:last] tags its OwnSurnameHidden, the plate texts take font families through its ApplyModuleFontFamily / SetFontFamily, and the friendly name-only fonts change through its SetFontObjectFace / SnapshotFontObject / RestoreFontObject, and the faction badges size their art through its FitFactionArt, and the custom borders take their edge fill and snap host through its SetBorderEdgeFill / SetBorderSnapHost, and the cast-lockout aura icon rounds through its RoundAuraCorners, and the health bar background's Gradient paints through its Gradient, and the Target and Hover Border Color Gradients through its GetBorderGradientPainter, and the health bar easing and the target glow follow Relaxed Animations through its Motion)
 EllesmereUI._ModuleNS[addon] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 
@@ -75,90 +75,6 @@ ns.NP_ABSORB_STYLE_ALPHA = {
     striped  = 0.8,
     clean    = 0.3,
 }
-
--- Overflow for _displayPresetKeys; outside the main function scope to stay
--- under Lua 5.1's 200-local limit.
-function ns._appendDisplayPresetKeys(t)
-    for _, k in ipairs({
-        "topSlotSize", "topSlotXOffset", "topSlotYOffset", "topSlotRaiseStrata",
-        "rightSlotSize", "rightSlotXOffset", "rightSlotYOffset", "rightSlotRaiseStrata",
-        "leftSlotSize", "leftSlotXOffset", "leftSlotYOffset", "leftSlotRaiseStrata",
-        "toprightSlotSize", "toprightSlotXOffset", "toprightSlotYOffset", "toprightSlotGrowth", "toprightSlotRaiseStrata",
-        "topleftSlotSize", "topleftSlotXOffset", "topleftSlotYOffset", "topleftSlotGrowth", "topleftSlotRaiseStrata",
-        -- Core Positions chains: the order of a slot's elements (a string) and their spacing.
-        "topSlotOrder", "rightSlotOrder", "leftSlotOrder", "toprightSlotOrder", "topleftSlotOrder", "bottomSlotOrder",
-        "topSlotElementSpacing", "rightSlotElementSpacing", "leftSlotElementSpacing",
-        "toprightSlotElementSpacing", "topleftSlotElementSpacing", "bottomSlotElementSpacing",
-        "textSlotTopSize", "textSlotTopXOffset", "textSlotTopYOffset", "textSlotTopStrata",
-        "textSlotRightSize", "textSlotRightXOffset", "textSlotRightYOffset", "textSlotRightStrata",
-        "textSlotLeftSize", "textSlotLeftXOffset", "textSlotLeftYOffset", "textSlotLeftStrata",
-        "textSlotCenterSize", "textSlotCenterXOffset", "textSlotCenterYOffset", "textSlotCenterStrata",
-        "textSlotBottomLeftSize", "textSlotBottomLeftXOffset", "textSlotBottomLeftYOffset", "textSlotBottomLeftStrata",
-        "textSlotBottomRightSize", "textSlotBottomRightXOffset", "textSlotBottomRightYOffset", "textSlotBottomRightStrata",
-        "textSlotTopLeftSize", "textSlotTopLeftXOffset", "textSlotTopLeftYOffset", "textSlotTopLeftStrata",
-        "textSlotTopRightSize", "textSlotTopRightXOffset", "textSlotTopRightYOffset", "textSlotTopRightStrata",
-        "textSlotTopColor", "textSlotRightColor", "textSlotLeftColor", "textSlotCenterColor",
-        "textSlotBottomLeftColor", "textSlotBottomRightColor", "textSlotTopLeftColor", "textSlotTopRightColor",
-        "threatColorHealth", "threatColorBorder", "threatColorName",
-        "textSlotTopClassColor", "textSlotRightClassColor", "textSlotLeftClassColor", "textSlotCenterClassColor",
-        "textSlotBottomLeftClassColor", "textSlotBottomRightClassColor",
-        "textSlotTopLeftClassColor", "textSlotTopRightClassColor",
-        "textSlotTopColorMode", "textSlotTopNameColorOn", "textSlotTopNameColor",
-        "textSlotTopLevelColorOn", "textSlotTopLevelColor", "textSlotTopLevelDiffOn",
-        "textSlotRightColorMode", "textSlotRightNameColorOn", "textSlotRightNameColor",
-        "textSlotRightLevelColorOn", "textSlotRightLevelColor", "textSlotRightLevelDiffOn",
-        "textSlotLeftColorMode", "textSlotLeftNameColorOn", "textSlotLeftNameColor",
-        "textSlotLeftLevelColorOn", "textSlotLeftLevelColor", "textSlotLeftLevelDiffOn",
-        "textSlotCenterColorMode", "textSlotCenterNameColorOn", "textSlotCenterNameColor",
-        "textSlotCenterLevelColorOn", "textSlotCenterLevelColor", "textSlotCenterLevelDiffOn",
-        "textSlotBottomLeftColorMode", "textSlotBottomLeftNameColorOn", "textSlotBottomLeftNameColor",
-        "textSlotBottomLeftLevelColorOn", "textSlotBottomLeftLevelColor", "textSlotBottomLeftLevelDiffOn",
-        "textSlotBottomRightColorMode", "textSlotBottomRightNameColorOn", "textSlotBottomRightNameColor",
-        "textSlotBottomRightLevelColorOn", "textSlotBottomRightLevelColor", "textSlotBottomRightLevelDiffOn",
-        "textSlotTopLeftColorMode", "textSlotTopLeftNameColorOn", "textSlotTopLeftNameColor",
-        "textSlotTopLeftLevelColorOn", "textSlotTopLeftLevelColor", "textSlotTopLeftLevelDiffOn",
-        "textSlotTopRightColorMode", "textSlotTopRightNameColorOn", "textSlotTopRightNameColor",
-        "textSlotTopRightLevelColorOn", "textSlotTopRightLevelColor", "textSlotTopRightLevelDiffOn",
-        "tankHasAggroEnabled", "tankHasAggro", "classicTankAggro", "tankHasAggroOverrideMobType",
-        "tankHasAggroOverrideBoss",
-        "dpsHasAggro", "dpsNearAggro", "offTankAggroEnabled", "offTankAggro",
-        "dpsNoAggroEnabled", "dpsNoAggro", "dpsNoAggroOverrideMiniBoss", "dpsNoAggroOverrideCaster",
-        "dpsNoAggroOverrideBoss",
-        "targetArrowDouble", "targetArrowStyle", "targetArrowColor", "targetArrowClassColor",
-        "auraStackTextSize", "auraStackTextColor",
-        "auraStackTextPosition", "auraStackTextX", "auraStackTextY",
-        "auraDurationTextX", "auraDurationTextY",
-        "debuffDurationTextSize", "debuffDurationTextX", "debuffDurationTextY", "debuffDurationTextColor",
-        "buffDurationTextSize", "buffDurationTextX", "buffDurationTextY", "buffDurationTextColor",
-        "ccDurationTextSize", "ccDurationTextX", "ccDurationTextY", "ccDurationTextColor",
-        "buffTextSize", "buffTextColor", "ccTextSize", "ccTextColor",
-        "raidMarkerPos", "classificationSlot", "classificationShowInInstances",
-        "factionSlot", "classificationIncludeFaction",
-        "classificationHideRare", "classificationHideQuest",
-        -- Core Positions elements (no defaults: unset reads the views in Layout.lua).
-        "debuffCoreSize", "buffCoreSize", "ccCoreSize", "raidMarkerCoreSize",
-        "rareCoreSize", "questCoreSize", "factionCoreSize", "questTextSlot",
-        "rareShowInInstances", "questShowInInstances", "questTextShowInInstances",
-        "castNameSize", "castNameColor", "castCombineNameTarget",
-        "castTargetSize", "castTargetClassColor", "castTargetColor",
-        "showCastTimer", "castTimerSize", "castTimerColor", "targetScale", "minorEnemyScale", "nonEliteEnemyScale",
-        "castNameSide", "castTargetSide", "castTimerSide",
-        "castNameWidthPct", "castNameWrap", "castCombinedWidthPct", "castTargetWidthPct", "castTargetWrap",
-        "enemyNameWidthPct", "enemyNameWrap", "wrapBorderCastbar", "wrapBorderSeam",
-        "debuffSlot", "buffSlot", "ccSlot",
-        "debuffYOffset", "sideAuraXOffset", "auraSpacing",
-        "debuffSpacing", "buffSpacing", "ccSpacing",
-        "debuffTimerPosition", "buffTimerPosition", "ccTimerPosition",
-        "auraDurationTextSize", "auraDurationTextColor",
-        "debuffCropIcons", "buffCropIcons", "ccCropIcons",
-        "debuffCropPercent", "buffCropPercent", "ccCropPercent",
-        "hideCastIconBorder", "hideDebuffIconBorder", "hideBuffIconBorder", "hideCCIconBorder",
-        "showCastLockoutAsCrowdControl",
-        "castIconOffsetX", "castIconOffsetY",
-        "targetGlowEllesmereUI", "targetGlowBorderColor", "targetGlowHighlight", "targetBorderColor",
-        "targetGlowBorderSize", "targetBorderSizeValue",
-    }) do t[#t + 1] = k end
-end
 
 local defaults = {
     -- EUI_DEBUFF_COLORS: optional player-debuff tinting (Colors page). The
@@ -768,7 +684,8 @@ function ns.ApplyCustomBorderStyle(plate, szOverride)
     -- target/hover effect size is a substitute and keeps the legacy path.
     local px
     if not szOverride then px = EllesmereUI.BorderPx(p and p.customBorderSizePx, sz, tex) end
-    local col    = (p and p.customBorderColor) or defaults.customBorderColor
+    -- The Custom border's color, or the unit's class color under Class Colored.
+    local cr, cg, cb = ns.NP_BaseBorderColor(plate, true)
     local a      = (p and p.customBorderAlpha) or defaults.customBorderAlpha or 1
     local behind = p and p.customBorderBehind
     if behind == nil then behind = defaults.customBorderBehind end
@@ -787,7 +704,7 @@ function ns.ApplyCustomBorderStyle(plate, szOverride)
     -- text/aura layers). Set before ApplyBorderStyle so any backdrop child it creates inherits it.
     bf:SetFrameStrata("MEDIUM")
     bf:SetFrameLevel(behind and math.max(1, plate.health:GetFrameLevel() - 1) or (plate.health:GetFrameLevel() + 1))
-    EllesmereUI.ApplyBorderStyle(bf, sz, col.r, col.g, col.b, a, tex,
+    EllesmereUI.ApplyBorderStyle(bf, sz, cr, cg, cb, a, tex,
         p and p.customBorderOffset, p and p.customBorderOffsetY,
         p and p.customBorderShiftX, p and p.customBorderShiftY,
         "nameplates", sz, nil, px)
@@ -804,9 +721,9 @@ end
 function ns.ApplyCustomBorderColor(plate)
     if not plate or not plate._customBorder then return end
     if not (EllesmereUI and EllesmereUI.SetBorderStyleColor) then return end
-    local col = (p and p.customBorderColor) or defaults.customBorderColor
+    local r, g, b = ns.NP_BaseBorderColor(plate, true)
     local a   = (p and p.customBorderAlpha) or defaults.customBorderAlpha or 1
-    EllesmereUI.SetBorderStyleColor(plate._customBorder, col.r, col.g, col.b, a)
+    EllesmereUI.SetBorderStyleColor(plate._customBorder, r, g, b, a)
 end
 function ns.HideCustomBorder(plate)
     local bf = plate and plate._customBorder

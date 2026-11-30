@@ -32,6 +32,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- nothing is written onto a Blizzard frame (every saved value lives in the
 -- weak tables here). Off hands every piece back.
 -- Off by default: nothing is hooked or changed until it is first turned on.
+-- Show Blizzard's Totem Bar (on by default) turned off hides the bar whatever
+-- this feature's state: see ParkBar.
 -- Shamans only: no other class has call totem spells.
 -- Limits: a combat /reload or an in-combat bar update (a flyout page switch)
 -- can leave the first slot and Totemic Recall where Blizzard puts them until
@@ -498,16 +500,46 @@ local function Release()
     PlaceOpenFlyout()
 end
 
+-- Show Blizzard's Totem Bar off (hideBlizzard): the bar frame goes under a
+-- hidden frame of ours, the one write on it, out of combat (it holds secure
+-- buttons; a combat request waits for regen). Blizzard still shows, hides and
+-- updates it, unseen, and its key bindings still cast; the totem choices are
+-- made on it, so they wait until it shows again. Back on, it returns to the
+-- parent and frame level it had.
+local parker, homeParent, homeLevel
+local parked = false
+local function ParkBar(park)
+    if park == parked then return end
+    if Blocked() then Queue("CTApply", ns.CT_Apply); return end
+    if park then
+        if not parker then
+            parker = CreateFrame("Frame", nil, UIParent)
+            parker:Hide()
+        end
+        homeParent, homeLevel = bar:GetParent(), bar:GetFrameLevel()
+        bar:SetParent(parker)
+    else
+        bar:SetParent(homeParent or UIParent)
+        if homeLevel then bar:SetFrameLevel(homeLevel) end
+    end
+    parked = park
+end
+
 function ns.CT_Apply()
     local c = P()
-    if not (c and c.enabled) then
+    local park = (c and c.hideBlizzard == true) or false
+    if park or not (c and c.enabled) then
         Release()
         -- In combat Release waits for regen with the bar still pinned to the
         -- holder (which that makes protected); its queued pass hides it then.
         if holder and not owned then holder:Hide() end
+        -- Parked only once handed back: a release waiting for regen parks
+        -- with it.
+        if not owned then ParkBar(park) end
         return
     end
     if Blocked() then Queue("CTApply", ns.CT_Apply); return end
+    ParkBar(false)
     if not holder then
         holder = CreateFrame("Frame", "ERB_CallTotemBarFrame", UIParent)
         holder:SetFrameLevel(15)
@@ -568,7 +600,7 @@ function ns.CT_MakeUnlockElement(MK)
         key = UNLOCK_KEY, label = "Call Totem Bar", group = "Resource Bars", order = 509,
         noResize = true,
         noAnchorTarget = true,
-        isHidden = function() local c = P(); return not (c and c.enabled) end,
+        isHidden = function() local c = P(); return not (c and c.enabled) or c.hideBlizzard == true end,
         getFrame = function() return holder end,
         getSize  = function() return HolderSize(P()) end,
         savePos = save, loadPos = load, clearPos = clear, applyPos = apply,

@@ -200,10 +200,10 @@ end
 -- The List Self restyle (retail checks, the expand squares, the padded comment
 -- box) goes with the Group Finder's own list: only while it is loaded and on.
 -- Turning it on or off reloads, so reading it once per skin pass is enough.
+-- The module's own switch: its namespace exists only while it is loaded.
 local function GroupFinderOn()
-    local t = EllesmereUIDB and EllesmereUIDB.groupFinder
-    return type(t) == "table" and t.enabled == true
-        and C_AddOns.IsAddOnLoaded("EllesmereUIGroupFinder") and true or false
+    local gf = EllesmereUI._ModuleNS.EllesmereUIGroupFinder
+    return gf and gf.Enabled and gf.Enabled() or false
 end
 
 -- A dungeon row's check as retail's: a 14x14 bordered box on the left, the

@@ -773,7 +773,8 @@ closeTxt:SetPoint("CENTER", -2, -3)
 closeTxt:SetText("x")
 closeBtn:SetScript("OnEnter", function() closeTxt:SetTextColor(1, 1, 1, 1) end)
 closeBtn:SetScript("OnLeave", function() closeTxt:SetTextColor(1, 1, 1, 0.75) end)
-closeBtn:SetScript("OnClick", function() f:Hide() end)
+-- Fades out with Relaxed Animations on, else hides now
+closeBtn:SetScript("OnClick", function() EUI.CloseWindow(f) end)
 
 -- RegisterEscapeClose is created at PLAYER_LOGIN; deferred in _firstRunEvt below.
 
@@ -1783,6 +1784,13 @@ end)
 
 -- Show / Hide
 
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+-- A close the player asks for fades the window out (EllesmereUI.CloseWindow),
+-- and while it fades it counts as closed: a toggle or an open shows it again
+-- (its Show keeps it up).
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
+
 f:SetScript("OnShow", function()
     if IsLocked() then f:Hide(); return end
     Calc.ApplyBgOpacity()
@@ -1813,9 +1821,15 @@ end)
 SLASH_EUIUPGCALC1 = "/euic"
 SLASH_EUIUPGCALC2 = "/upgcalc"
 SLASH_EUIUPGCALC3 = "/eec"
+-- Open or close (a window fading out counts as closed; a close fades it out).
+-- Also the character sheet's Upgrades tab and the options page's Open
+-- Calculator button, through the global.
+_G._EUI_ToggleUpgradeCalc = function()
+    if f:IsShown() and not (M and M.Departing(f)) then EUI.CloseWindow(f) else f:Show() end
+end
 SlashCmdList["EUIUPGCALC"] = function()
     if IsLocked() then return end
-    if f:IsShown() then f:Hide() else f:Show() end
+    _G._EUI_ToggleUpgradeCalc()
 end
 
 -- ── Profile integration + first-run crest filter ──────────────────────────── On
@@ -1830,7 +1844,8 @@ _firstRunEvt:RegisterEvent("PLAYER_LOGIN")
 _firstRunEvt:SetScript("OnEvent", function(self)
     self:UnregisterAllEvents()
     -- Register with the escape proxy system (available after PLAYER_LOGIN)
-    if EUI.RegisterEscapeClose then EUI.RegisterEscapeClose(f) end
+    -- arrive: Relaxed Animations fades it in as it opens (no code writes its alpha).
+    if EUI.RegisterEscapeClose then EUI.RegisterEscapeClose(f, { arrive = true }) end
     -- Register with the profile system; this MUST happen before Opts()/DB() are
     -- called so data is read from / written to the correct persistent location.
     if EllesmereUI and EllesmereUI.Lite and EllesmereUI.Lite.NewDB then
@@ -1922,7 +1937,7 @@ do
             if interactionType == UPGRADE_INTERACTION then
                 _upgraderOpen = true
                 local fr = _G["EUIUpgCalcFrame"]
-                if fr and not fr:IsShown() then fr:Show() end
+                if fr and (not fr:IsShown() or (M and M.Departing(fr))) then fr:Show() end
             end
             return
         end
@@ -1940,7 +1955,7 @@ do
         if not _upgraderOpen and Calc:IsUpgraderOpen() then
             _upgraderOpen = true
             local fr = _G["EUIUpgCalcFrame"]
-            if fr and not fr:IsShown() then fr:Show() end
+            if fr and (not fr:IsShown() or (M and M.Departing(fr))) then fr:Show() end
         end
     end)
 end
@@ -1956,7 +1971,7 @@ local function HookCharacterSheet()
     CharacterFrame:HookScript("OnShow", function()
         if Opts().openWithCharSheet then
             local fr = _G["EUIUpgCalcFrame"]
-            if fr and not fr:IsShown() then fr:Show() end
+            if fr and (not fr:IsShown() or (M and M.Departing(fr))) then fr:Show() end
         end
     end)
     CharacterFrame:HookScript("OnHide", function()

@@ -14,7 +14,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --     write custom keys onto Blizzard frames.
 --   - Visual-only: SetAlpha(0) on textures. Never Hide/Show/SetParent a
 --     Blizzard frame, never EnableMouse walks, never SetScript on Blizzard
---     frames (HookScript/hooksecurefunc only).
+--     frames (HookScript/hooksecurefunc only). The one frame write besides:
+--     Relaxed Animations' Blizzard Windows fade sets a shell window's own
+--     alpha as it shows (the parent engine's ArriveBlizzard, below Shell).
 --   - No reads of protected/secret data anywhere in the skin path.
 --   - Each window pack is pcall-isolated: one window breaking can never stop
 --     the others from skinning.
@@ -31,6 +33,14 @@ ns.WSkin = WSkin
 local FFD, GetFFD = EllesmereUI.NewFrameData()
 WSkin.GetFFD = GetFFD
 WSkin.FFD = FFD
+
+-- A content subtree with nothing of ours inside (WSkin.ExemptWalk): every
+-- discovery sweep (ButtonsIn, ScrollBarsIn, ControlsIn, PagingIn) and every
+-- art sweep skips it and everything under it.
+local function WalkExempt(frame)
+    local d = FFD[frame]
+    return d ~= nil and d.walkExempt == true
+end
 
 -- Completion is separate from reentrancy: a failed setup can retry, while
 -- a synchronous hook cannot enter the same control's unfinished setup.
@@ -189,6 +199,10 @@ end
 WSkin.Register = Register
 
 local PROTECT_KEYS = { "bg", "bgOverlay", "modernBg", "hover", "selBar", "rightShade", "fill", "x", "topBar", "bottomBar", "arrow", "caret" }
+-- The keep set of a frame registered without one, refilled for each frame: a
+-- global Restrip runs on many window shows over every registered frame, so it
+-- allocates nothing (FadeRegions reads the set only during its own call).
+local restripKeep = {}
 local function Restrip(winKey)
     local frames = winKey and _windowRestrips[winKey] or _restrip
     if winKey and not _windowRestrips[winKey] then return end
@@ -198,9 +212,13 @@ local function Restrip(winKey)
             local k = (type(keep) == "table") and keep or nil
             local d = FFD[frame]
             if d then
-                k = k or {}
-                for _, key in ipairs(PROTECT_KEYS) do
-                    if d[key] then k[d[key]] = true end
+                if not k then
+                    wipe(restripKeep)
+                    k = restripKeep
+                end
+                for i = 1, #PROTECT_KEYS do
+                    local t = d[PROTECT_KEYS[i]]
+                    if t then k[t] = true end
                 end
             end
             FadeRegions(frame, k)
@@ -217,6 +235,98 @@ WSkin.Restrip = Restrip
 --  All shells register here so RefreshStyles() can live-swap and recolor.
 -------------------------------------------------------------------------------
 local _shells = {}   -- winKey -> { frame = f } (strong: permanent frames)
+
+-------------------------------------------------------------------------------
+--  Corner Radius of the window skins (EllesmereUIDB.blizzWinCornerRadius,
+--  account-wide, unset = square). EllesmereUI.RoundCorners on the shell frame
+--  with only the shell's own layers masked (no roots, so no Blizzard texture
+--  is walked): the backdrops, the title and bottom bars, the atlas border's
+--  texture and the layers its file declared (WSkin.ShellRoundLayers). A shell
+--  rounds only when the engine knows every layer it draws at the corners: a
+--  WSkin.Shell with its atlas border, or an adopted shell that declared its
+--  layers. The friends window and the bag windows stay as they are, and so
+--  do other addons' shells. A window whose card has its own configured border
+--  (the Loot Window) hands that border in (d.roundBorder / d.roundStyle) and
+--  its ring rounds on a style that rounds. Runs on a style pass only (shell
+--  build, RefreshStyles); nothing is made while the radius is unset on a
+--  shell never rounded. A window whose Blizzard content reaches a corner (the
+--  World Map's map canvas) stays square: that content would show past the arc.
+-------------------------------------------------------------------------------
+local ROUND_SKIP = { socialui = true, keyring = true, bagbar = true, worldmap = true }
+local _roundOpts = { roots = {} }
+
+local function ShellRadius(winKey)
+    if not winKey or ROUND_SKIP[winKey] or winKey:sub(1, 3) == "tp:" then return 0 end
+    local v = EllesmereUIDB and tonumber(EllesmereUIDB.blizzWinCornerRadius)
+    if not v or v <= 0 then return 0 end
+    return v
+end
+
+-- Fills the shell's fixed layer slots (nil allowed: RoundCorners reads up to
+-- nine) and reports whether any slot moved since the last pass.
+local function ShellLayers(d, border)
+    local list = d.roundTex
+    if not list then list = {}; d.roundTex = list end
+    local extra = d.roundExtra
+    local a1, a2, a3, a4, a5 = d.bg, d.bgOverlay, d.modernBg, d.topBar, d.bottomBar
+    -- The atlas border is masked with the body while it draws the window's
+    -- edge; a card's own configured border takes its place.
+    local a6 = (not border) and d.atlasBorderTex or nil
+    local a7, a8, a9 = extra and extra[1], extra and extra[2], extra and extra[3]
+    local moved = list[1] ~= a1 or list[2] ~= a2 or list[3] ~= a3 or list[4] ~= a4 or list[5] ~= a5
+        or list[6] ~= a6 or list[7] ~= a7 or list[8] ~= a8 or list[9] ~= a9
+    list[1], list[2], list[3], list[4], list[5] = a1, a2, a3, a4, a5
+    list[6], list[7], list[8], list[9] = a6, a7, a8, a9
+    return list, moved
+end
+
+local function RoundShell(frame, d)
+    if not (frame and d) or frame:IsForbidden() then return end
+    local radius = d.roundShell and ShellRadius(d.shellKey) or 0
+    if radius <= 0 then
+        if d.rounded then
+            EUI.RoundCorners(frame, 0)
+            d.rounded, d.roundKey = nil, nil
+        end
+        return
+    end
+    -- A configured border rounds its ring on its own style.
+    local border = d.roundBorder
+    local style = border and d.roundStyle or "solid"
+    local list, moved = ShellLayers(d, border)
+    -- The pass repeats on every style refresh (a Modern color drag refreshes
+    -- each frame): an unchanged radius, ring, style and layer set does nothing.
+    if d.rounded and not moved and d.roundKey == radius and d.roundRing == border
+        and d.roundStyleKey == style then return end
+    _roundOpts.textures, _roundOpts.border, _roundOpts.style = list, border, style
+    EUI.RoundCorners(frame, radius, _roundOpts)
+    _roundOpts.textures, _roundOpts.border = nil, nil
+    d.rounded, d.roundKey, d.roundRing, d.roundStyleKey = true, radius, border, style
+end
+
+-- A shell's own pass, run in full: the loot pack calls it right after its
+-- configured border is drawn again (a new color, size or style redraws the
+-- square ring the rounded one stands in for).
+function WSkin.RoundShell(frame)
+    local d = frame and FFD[frame]
+    if not d then return end
+    d.roundKey = nil
+    RoundShell(frame, d)
+end
+
+-- An adopted shell (WSkin.AdoptShell without WSkin.Shell) whose file draws
+-- more layers at the window's corners declares them here, up to three
+-- textures of its own on the shell frame, and then rounds with the others
+-- (once it carries the atlas border: WSkin.AtlasBorder on the same frame).
+function WSkin.ShellRoundLayers(frame, a, b, c)
+    if not frame then return end
+    local d = GetFFD(frame)
+    local extra = d.roundExtra
+    if not extra then extra = {}; d.roundExtra = extra end
+    extra[1], extra[2], extra[3] = a, b, c
+    if d.atlasBorderTex then d.roundShell = true end
+    RoundShell(frame, d)
+end
 
 local function ApplyShellStyle(winKey)
     local entry = _shells[winKey]
@@ -252,6 +362,7 @@ local function ApplyShellStyle(winKey)
                 end
                 if d.modernBg then d.modernBg:SetColorTexture(0, 0, 0, 0) end
             end
+            RoundShell(frame, d)
         end
     end
 end
@@ -266,6 +377,24 @@ end
 local windowBorders = {}
 function WSkin.IsModeTabBorderStyle(style)
     return style ~= nil and (EUI._pixelArtBorders[style] or EUI.RoundedStyleOK(style))
+end
+
+-- The Window Skins Corner Radius rounds the window border's ring in place of
+-- the atlas edge (RoundShell: on a style that rounds; nothing while the radius
+-- is unset). Only a ring on the window's own edge (not an inset one); a ring
+-- a card hands in itself (the Loot Window's own border) is left alone.
+local function HandRoundBorder(d, border, style)
+    local body = d.windowBorderBody
+    local bd = body and FFD[body]
+    if not (bd and bd.roundShell) then return end
+    if border then
+        bd.roundBorder, bd.roundStyle, bd.roundFromWindow = border, style, true
+    elseif bd.roundFromWindow then
+        bd.roundBorder, bd.roundStyle, bd.roundFromWindow = nil, nil, nil
+    else
+        return
+    end
+    WSkin.RoundShell(body)
 end
 
 local function PaintWindowBorder(host, d)
@@ -306,11 +435,13 @@ local function PaintWindowBorder(host, d)
             EUI.SetBorderStyleColor(border, color.r, color.g, color.b, opacity)
         end
         if d.windowDividers then d.windowDividers(border, texture, size, key, color, px, dock, alpha) end
+        HandRoundBorder(d, owner == host and border or nil, style)
     else
         EUI._hideBlizzardConfiguredBorder(owner)
         if d.windowDefaultEdge then d.windowDefaultEdge:Show() end
         d.windowCustomBorder = nil
         if d.windowDividers then d.windowDividers(host, nil, nil, nil, nil, nil, dock) end
+        HandRoundBorder(d, nil)
     end
 end
 
@@ -430,6 +561,7 @@ if EUI then EUI._WSkinRefreshStyles = WSkin.RefreshStyles end
 function WSkin.AdoptShell(winKey, frame, atlasTex, overlayTex)
     if not frame then return end
     local d = GetFFD(frame)
+    d.shellKey = winKey
     if atlasTex then d.bg = atlasTex end
     if overlayTex then d.bgOverlay = overlayTex end
     if not d.modernBg then
@@ -469,12 +601,53 @@ function WSkin.FitBackdropOnResize(frame, tex, aspect)
     Fit(frame, frame:GetSize())
 end
 
+-- Relaxed Animations, the Blizzard Windows category (EllesmereUI_Motion.lua):
+-- a shell window fades in as it shows. The engine's table while the feature is
+-- on (nil while off). The show hooks go on at the feature's first turn on (and
+-- on each window shelled after it), never before; once on, a hook asks the
+-- engine, which refuses while the category is off. Toasts animate themselves
+-- and take none.
+local Motion
+local motionShells = setmetatable({}, { __mode = "k" })  -- shell window -> true
+local NO_SHOW_FADE = { loottoast = true, bnettoast = true }
+local function ShellShown(frame)
+    local m = Motion
+    if m then m.ArriveBlizzard(frame) end
+end
+local function HookShellFade(frame)
+    local d = GetFFD(frame)
+    if d.fadeHook then return end
+    d.fadeHook = true
+    frame:HookScript("OnShow", ShellShown)
+end
+-- The click bounces of tabs and buttons (WSkin.AddButtonClickAnimation /
+-- AddBottomTabClickAnimation) belong to the same category: their hooks wait
+-- here until the feature first turns on.
+local pendingBounces = {}
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v)
+    Motion = v
+    if v and v.ArriveBlizzard then
+        for f in pairs(motionShells) do HookShellFade(f) end
+    end
+    if v then
+        for i = #pendingBounces, 1, -1 do
+            local install = pendingBounces[i]
+            pendingBounces[i] = nil
+            install()
+        end
+    end
+end
+
 -- Full shell build for a window pack: fade Blizzard art, lay both backdrop
 -- variants, border it, apply the current style. opts.noBorder skips the frame
 -- border (for frames whose rect extends past their visible panel).
 function WSkin.Shell(winKey, frame, opts)
     if not frame or frame:IsForbidden() then return end
     local d = GetFFD(frame)
+    if not NO_SHOW_FADE[winKey] and not motionShells[frame] then
+        motionShells[frame] = true
+        if Motion and Motion.ArriveBlizzard then HookShellFade(frame) end
+    end
     local keep = {}
     for _, key in ipairs(PROTECT_KEYS) do
         if d[key] then keep[d[key]] = true end
@@ -520,8 +693,13 @@ function WSkin.Shell(winKey, frame, opts)
             d.bottomBar = bottomBar
         end
     end
+    if not (opts and opts.noBorder) then
+        WSkin.AtlasBorder(frame)
+        -- Every layer this shell draws at the corners is the engine's own
+        -- (the 1px line a missing atlas falls back to stays square).
+        if d.atlasBorderTex then d.roundShell = true end
+    end
     WSkin.AdoptShell(winKey, frame)
-    if not (opts and opts.noBorder) then WSkin.AtlasBorder(frame) end
 end
 
 -- Window border: AdventureMap_TopBorder is a complete window-frame atlas
@@ -544,6 +722,7 @@ function WSkin.AtlasBorder(frame, body)
         edge = ov:CreateTexture(nil, "OVERLAY", nil, 7)
         edge:SetAtlas(BORDER_ATLAS)
         edge:SetAllPoints(ov)
+        d.atlasBorderTex = edge
     else
         AddBorder(ov)
         edge = (EUI.PanelPP or EUI.PP).GetBorders(ov)
@@ -929,7 +1108,7 @@ function WSkin.ScrollBarsIn(frame, depth)
     local children = { frame:GetChildren() }
     for i = 1, #children do
         local child = children[i]
-        if child and not WSkin.IsForeignFrame(child, frame) then
+        if child and not WalkExempt(child) and not WSkin.IsForeignFrame(child, frame) then
             if child.Track and (child.Back or child.Forward) then WSkin.ScrollBar(child) end
             WSkin.ScrollBarsIn(child, depth + 1)
         end
@@ -1064,7 +1243,7 @@ end
 function WSkin.PagingIn(frame, depth)
     depth = depth or 0
     if not frame or depth > 8 or not frame.GetChildren or frame:IsForbidden() then return end
-    if depth > 0 and WSkin.IsForeignFrame(frame) then return end
+    if WalkExempt(frame) or (depth > 0 and WSkin.IsForeignFrame(frame)) then return end
     if frame.PrevPageButton then WSkin.PageButton(frame.PrevPageButton, "<") end
     if frame.NextPageButton then WSkin.PageButton(frame.NextPageButton, ">") end
     local children = { frame:GetChildren() }
@@ -1672,7 +1851,21 @@ function WSkin.Tab(tab, opts)
     UpdateTabVisual(tab)
 end
 
+-- Click bounces: Relaxed Animations' Blizzard Windows category. Nothing is
+-- hooked until the feature first turns on (pendingBounces, above), a hook
+-- plays only while the category is picked, and a bounce's frames and groups
+-- are made at its first play. A group only ever goes on a frame of ours,
+-- never on a Blizzard tab or button.
 local BOTTOM_TAB_GROWTH = 0.10
+
+local function BounceOn()
+    local m = Motion
+    return m ~= nil and m.On("blizzwindows")
+end
+
+local function WhenMotion(install)
+    if Motion then install() else pendingBounces[#pendingBounces + 1] = install end
+end
 
 local function SetClickBounceTiming(press, release)
     press:SetDuration(0.065)
@@ -1699,83 +1892,125 @@ local function CreateScaleBounce(target, origin, x, y)
     return animation
 end
 
+-- visual: the frame that bounces, a frame of ours (button itself only when
+-- the button is ours).
 function WSkin.AddButtonClickAnimation(button, visual)
     if button:IsForbidden() or button:IsProtected() then return end
     visual = visual or button
-    local animation = CreateScaleBounce(visual, "CENTER", 0.94, 0.94)
-    button:HookScript("OnClick", function()
-        if not visual:IsVisible() then return end
+    local animation
+    local function Play()
+        if not BounceOn() or not visual:IsVisible() then return end
+        if not animation then animation = CreateScaleBounce(visual, "CENTER", 0.94, 0.94) end
         animation:Stop()
         animation:Play()
+    end
+    WhenMotion(function()
+        button:HookScript("OnClick", Play)
+        visual:HookScript("OnHide", function() if animation then animation:Stop() end end)
     end)
-    visual:HookScript("OnHide", function() animation:Stop() end)
 end
 
-local function BuildBottomTabAccentBounce(tab, art, padding)
-    -- One moving edge for the fill, label and underline, with a fixed underline stroke.
-    local visual = CreateFrame("Frame", nil, tab)
-    visual:SetPoint("TOPLEFT", tab)
-    visual:SetPoint("TOPRIGHT", tab)
-    local height = tab:GetHeight()
-    visual:SetHeight(height)
-    art.bg:SetAllPoints(visual)
-    art.activeHL:SetAllPoints(visual)
+-- Frames of ours that draw a skinned tab's art (the WoW Forever tab borders):
+-- they live under the tab's bounce frame once it exists, so they bounce with
+-- the tab. Parent: the frame a new one is made on.
+function WSkin.TabArtParent(tab)
+    local d = FFD[tab]
+    return d and d.bounceHost or tab
+end
+local function Reparent(frame, parent)
+    local strata, level = frame:GetFrameStrata(), frame:GetFrameLevel()
+    frame:SetParent(parent)
+    frame:SetFrameStrata(strata)
+    frame:SetFrameLevel(level)
+end
+function WSkin.AddTabArtFrame(tab, frame)
+    local d = GetFFD(tab)
+    local kids = d.artKids
+    if not kids then kids = {}; d.artKids = kids end
+    kids[#kids + 1] = frame
+    if d.bounceHost then Reparent(frame, d.bounceHost) end
+end
+
+-- The tab's bounce frame: ours, over the tab at its level, holding the tab's
+-- fill, highlight, label and underline (WSkin.Tab's, all ours) and the art
+-- frames above. Built at the first bounce. Two motions on it: a scale from
+-- the top, or, while the accent underline shows, a taller frame (the
+-- underline keeps a crisp one-pixel stroke).
+local function BuildTabBounce(tab, art, padding)
+    local host = CreateFrame("Frame", nil, tab)
+    host:SetFrameLevel(tab:GetFrameLevel())
+    host:SetPoint("TOPLEFT", tab)
+    host:SetPoint("BOTTOMRIGHT", tab)
+    art.bounceHost = host
+    for _, k in ipairs({ "bg", "activeHL", "label", "underline" }) do
+        local r = art[k]
+        if r then r:SetParent(host) end
+    end
+    art.bg:SetAllPoints(host)
+    art.activeHL:SetAllPoints(host)
     art.label:ClearAllPoints()
     if padding then
-        art.label:SetPoint("LEFT", visual, "LEFT", padding, 0)
+        art.label:SetPoint("LEFT", host, "LEFT", padding, 0)
     else
-        art.label:SetPoint("CENTER", visual, "CENTER")
+        art.label:SetPoint("CENTER", host, "CENTER")
     end
     art.underline:ClearAllPoints()
-    art.underline:SetPoint("BOTTOMLEFT", visual)
-    art.underline:SetPoint("BOTTOMRIGHT", visual)
+    art.underline:SetPoint("BOTTOMLEFT", host)
+    art.underline:SetPoint("BOTTOMRIGHT", host)
+    local kids = art.artKids
+    if kids then
+        for i = 1, #kids do Reparent(kids[i], host) end
+    end
 
-    local animation = visual:CreateAnimationGroup()
-    local press = animation:CreateAnimation()
-    local release = animation:CreateAnimation()
+    local scale = CreateScaleBounce(host, "TOP", 1, 1 + BOTTOM_TAB_GROWTH)
+    local grow = host:CreateAnimationGroup()
+    local press = grow:CreateAnimation()
+    local release = grow:CreateAnimation()
     SetClickBounceTiming(press, release)
+    local height = 0
     local function Grow(progress)
-        visual:SetHeight(height * (1 + BOTTOM_TAB_GROWTH * progress))
+        host:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", 0, -height * BOTTOM_TAB_GROWTH * progress)
     end
     press:SetScript("OnUpdate", function(self) Grow(self:GetSmoothProgress()) end)
     release:SetScript("OnUpdate", function(self) Grow(1 - self:GetSmoothProgress()) end)
     local function Reset() Grow(0) end
-    animation:SetScript("OnFinished", Reset)
-    animation:SetScript("OnStop", Reset)
-    return animation
+    grow:SetScript("OnFinished", Reset)
+    grow:SetScript("OnStop", Reset)
+    return scale, grow, function() height = tab:GetHeight() end
 end
 
 function WSkin.AddBottomTabClickAnimation(tab, padding, useOnClick)
     if tab:IsForbidden() or tab:IsProtected() then return end
     local art = GetFFD(tab)
-    local animation = CreateScaleBounce(tab, "TOP", 1, 1 + BOTTOM_TAB_GROWTH)
-    local accentBounce, playing
+    local scale, grow, measure, playing
     local function StopBounce()
         if playing then playing:Stop() end
     end
     local function PlayBounce()
-        if not tab:IsVisible() then return end
+        if not BounceOn() or not tab:IsVisible() or not art.label then return end
+        if not scale then scale, grow, measure = BuildTabBounce(tab, art, padding) end
         StopBounce()
-        playing = animation
         if art.underline:IsShown() then
-            if not accentBounce then
-                accentBounce = BuildBottomTabAccentBounce(tab, art, padding)
-            end
-            playing = accentBounce
+            measure()
+            playing = grow
+        else
+            playing = scale
         end
         playing:Play()
     end
-    if useOnClick then
-        -- Panel tabs disable themselves on selection during the native click.
-        tab:HookScript("OnClick", function(_, button)
-            if button == "LeftButton" then PlayBounce() end
-        end)
-    else
-        tab:HookScript("OnMouseUp", function(_, button, upInside)
-            if button == "LeftButton" and upInside then PlayBounce() end
-        end)
-    end
-    tab:HookScript("OnHide", StopBounce)
+    WhenMotion(function()
+        if useOnClick then
+            -- Panel tabs disable themselves on selection during the native click.
+            tab:HookScript("OnClick", function(_, button)
+                if button == "LeftButton" then PlayBounce() end
+            end)
+        else
+            tab:HookScript("OnMouseUp", function(_, button, upInside)
+                if button == "LeftButton" and upInside then PlayBounce() end
+            end)
+        end
+        tab:HookScript("OnHide", StopBounce)
+    end)
 end
 
 -- Force a row of skinned tabs to a uniform one-physical-pixel seam. Each Blizzard tab
@@ -2015,6 +2250,19 @@ EUI.RegAccent({ type = "callback", fn = function() WSkin.RefreshLooks() end })
 function WSkin.ExemptArt(frame)
     if frame then GetFFD(frame).artExempt = true end
 end
+-- A content subtree with nothing of ours inside, often hundreds of pooled
+-- frames (the talent tree's buttons, edges and gates): skipped by the art
+-- sweeps AND the discovery sweeps (ButtonsIn, ScrollBarsIn, ControlsIn,
+-- PagingIn), so a window's re-skin on every show never walks it. Only for a
+-- subtree that holds no three-slice button, scroll bar, search box, dropdown
+-- or page button (check Blizzard's templates first).
+function WSkin.ExemptWalk(frame)
+    if frame then
+        local d = GetFFD(frame)
+        d.artExempt = true
+        d.walkExempt = true
+    end
+end
 function WSkin.IsArtExempt(frame)
     local d = FFD[frame]
     return d and d.artExempt or false
@@ -2030,15 +2278,27 @@ end
 -- global, or the parentKey slot on its parent -- while frames created by any addon
 -- leave tainted ones. issecurevariable reads taint without spreading it, so the whole
 -- check is side-effect free. Frames with no name and no reference on their parent
--- (pooled list rows) stay treated as Blizzard's; only confirmed-foreign verdicts cache
--- (a frame could gain its addon-written reference key after we first see it).
+-- (pooled list rows) stay treated as Blizzard's. Both confirmed verdicts cache for the
+-- session: foreign, and Blizzard's by a secure reference (a secure name or parent key
+-- never turns insecure). A frame with no reference is asked again (it could gain an
+-- addon-written reference key after we first see it), but at most once per frame
+-- (GetTime): a window's re-skin runs several sweeps in one frame, and every one of them
+-- used to walk the same parent tables again.
 local _foreign = setmetatable({}, { __mode = "k" })
+local _blizzard = setmetatable({}, { __mode = "k" })
+local _plainAt = setmetatable({}, { __mode = "k" })   -- frame -> GetTime() of its last no-reference answer
 
 function WSkin.IsForeignFrame(frame, parent)
     if _foreign[frame] then return true end
+    if _blizzard[frame] then return false end
+    local now = GetTime()
+    if _plainAt[frame] == now then return false end
     local name = frame.GetName and frame:GetName()
     if name and _G[name] == frame then
-        if issecurevariable(name) then return false end
+        if issecurevariable(name) then
+            _blizzard[frame] = true
+            return false
+        end
         _foreign[frame] = true
         return true
     end
@@ -2047,7 +2307,10 @@ function WSkin.IsForeignFrame(frame, parent)
     local insecureRef = false
     for k, v in pairs(parent) do
         if type(k) == "string" and not issecretvalue(v) and v == frame then
-            if issecurevariable(parent, k) then return false end
+            if issecurevariable(parent, k) then
+                _blizzard[frame] = true
+                return false
+            end
             insecureRef = true
         end
     end
@@ -2055,6 +2318,7 @@ function WSkin.IsForeignFrame(frame, parent)
         _foreign[frame] = true
         return true
     end
+    _plainAt[frame] = now
     return false
 end
 
@@ -2136,7 +2400,7 @@ function WSkin.ButtonsIn(frame, depth)
     local children = { frame:GetChildren() }
     for i = 1, #children do
         local child = children[i]
-        if child and not WSkin.IsForeignFrame(child, frame) then
+        if child and not WalkExempt(child) and not WSkin.IsForeignFrame(child, frame) then
             if child.GetObjectType and child:GetObjectType() == "Button"
                and not GetFFD(child).skinned and not GetFFD(child).x
                and child.Left and child.Middle and child.Right then
@@ -2157,7 +2421,7 @@ local CONTROL_KEYS = {
 function WSkin.ControlsIn(frame, depth)
     depth = depth or 0
     if not frame or depth > 9 or not frame.GetChildren or frame:IsForbidden() then return end
-    if depth > 0 and WSkin.IsForeignFrame(frame) then return end
+    if WalkExempt(frame) or (depth > 0 and WSkin.IsForeignFrame(frame)) then return end
     for _, key in ipairs(CONTROL_KEYS) do
         local el = frame[key]
         if el and el.IsObjectType and el.GetObjectType then

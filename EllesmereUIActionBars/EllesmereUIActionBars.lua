@@ -8,7 +8,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  + _childupdate-eab-page with explicit action attrs.
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePoint and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.PadGamepadUI and EllesmereUI.PadModeOn and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.CharData and EllesmereUI.ForeverNextSwingOf and EllesmereUI.ForeverNextSwingNames and EllesmereUI.GetActiveProfileData and EllesmereUI.ForeverClassSpec and EllesmereUI.EditModeOpen and EllesmereUI.BuildPopupShell and EllesmereUI.MakeActionButton) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the extra bars move Edit Mode systems through the parent's SetFramePoint, and Blizzard's main bar hides through its HideFrame; WoW Forever's Gamepad interface style is read through its PadGamepadUI, and Hide Bar When Using Gamepad follows its PadModeOn; the XP bar's Time This Level asks /played through RequestTimePlayed and its time texts read FormatDuration; its per-character data is in the parent's roster: CharData; the WoW Forever Swing Timer swipe finds its attacks through ForeverNextSwingOf and ForeverNextSwingNames; the Builder's action bar spells are read from the active profile (GetActiveProfileData), a WoW Forever class's under its retail spec key (ForeverClassSpec), with their per-character state in the roster (CharData), and the Choose Bars view is built on the popup shell (BuildPopupShell, MakeActionButton) and stays shut while Edit Mode is open (EditModeOpen))
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePoint and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.PadGamepadUI and EllesmereUI.PadModeOn and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.CharData and EllesmereUI.ForeverNextSwingOf and EllesmereUI.ForeverNextSwingNames and EllesmereUI.GetActiveProfileData and EllesmereUI.ForeverClassSpec and EllesmereUI.EditModeOpen and EllesmereUI.BuildPopupShell and EllesmereUI.MakeActionButton and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.CropFactor and EllesmereUI.CropTexCoords and EllesmereUI.RoundedStyleOK and EllesmereUI.RoundAuraCorners and EllesmereUI.MaskRoundedIconLayer and EllesmereUI.ApplyRoundedIconSwipe and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.GradientEndColor) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the extra bars move Edit Mode systems through the parent's SetFramePoint, and Blizzard's main bar hides through its HideFrame; WoW Forever's Gamepad interface style is read through its PadGamepadUI, and Hide Bar When Using Gamepad follows its PadModeOn; the XP bar's Time This Level asks /played through RequestTimePlayed and its time texts read FormatDuration; its per-character data is in the parent's roster: CharData; the WoW Forever Swing Timer swipe finds its attacks through ForeverNextSwingOf and ForeverNextSwingNames; the Builder's action bar spells are read from the active profile (GetActiveProfileData), a WoW Forever class's under its retail spec key (ForeverClassSpec), with their per-character state in the roster (CharData), and the Choose Bars view is built on the popup shell (BuildPopupShell, MakeActionButton) and stays shut while Edit Mode is open (EditModeOpen); Relaxed Animations eases the XP bar's fill through its Motion; the XP bar's gradient paints through its Gradient, as do the XP bar and action bar backgrounds; the button borders' Border Gradient picks its painter through GetBorderGradientPainter; a Cropped bar's Adjust Crop sizes and crops its buttons through CropFactor and CropTexCoords; the buttons' Corner Radius rounds through RoundedStyleOK, RoundAuraCorners, MaskRoundedIconLayer, ApplyRoundedIconSwipe, TrackRoundedBorderColor and RoundedBorderColor, and the XP, Reputation and House Favor bars' through RoundCorners; the Border Gradient's and the Reputation and House Favor Gradients' End modes resolve through GradientEndColor)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 local EAB = EllesmereUI.Lite.NewAddon(ADDON_NAME)
 ns.EAB = EAB
@@ -308,6 +308,34 @@ end
 function ns.AB_LayoutShape(s)
     if ns.AB_Style() ~= "eui" then return "none" end
     return (s and s.buttonShape) or "none"
+end
+
+-- A Cropped bar's button height as a share of its width (the bar's Adjust
+-- Crop, s.iconCropPercent, per side; unset = 10, the classic 80% tall
+-- button), and its icon's texture coordinates for a zoom: the parent's crop
+-- helpers, so the layout, the unlock sizes, the glows, the flyout and the
+-- options preview read one number.
+function ns.AB_CropFactor(s)
+    return EllesmereUI.CropFactor(s and s.iconCropPercent)
+end
+function ns.AB_CropTexCoords(zoom, s)
+    return EllesmereUI.CropTexCoords(zoom, s and s.iconCropPercent)
+end
+
+-- A bar's button Corner Radius (s.borderCornerRadius, 0 to 16; unset =
+-- square), or nil where the buttons stay square: the stock looks, round
+-- icons off, a custom shape, no border, or a Border Style the rounding does
+-- not draw (it draws Solid, Glow and Shadow: EllesmereUI.RoundedStyleOK).
+function ns.AB_RoundRadius(s)
+    local r = s and s.borderCornerRadius
+    if not r or r <= 0 or ns.AB_Style() ~= "eui" then return nil end
+    local p = EAB.db and EAB.db.profile
+    if not (p and p.squareIcons) then return nil end
+    local shape = s.buttonShape or "none"
+    if shape ~= "none" and shape ~= "cropped" then return nil end
+    if not EllesmereUI.RoundedStyleOK(s.borderTexture or "solid") then return nil end
+    if ns.ResolveBorderThickness(s) <= 0 then return nil end
+    return r
 end
 local RegisterStateDriver = RegisterStateDriver
 local RegisterAttributeDriver = RegisterAttributeDriver

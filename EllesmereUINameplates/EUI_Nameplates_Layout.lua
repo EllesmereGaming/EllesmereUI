@@ -327,9 +327,12 @@ function ns.LayoutCastBar(plate, footprintW, castH)
     end
     plate._castOffsetX = offsetX
     plate.cast:SetPoint("TOPLEFT", plate.health, "BOTTOMLEFT", shiftX + offsetX, offsetY)
-    -- The cast bar's bottom edge below the health bar's: the bottom text slots
-    -- drop by this while a cast shows (PlaceSlotText). Clamped at 0, so a cast
-    -- bar raised above the health bar never lifts them.
+    -- The cast bar's bottom edge below the health bar's. Read by the bottom
+    -- text slots, which drop by it while a cast shows (PlaceSlotText), by the
+    -- Bottom class resource, which dodges the cast bar only while it is below
+    -- 0 (UpdateClassPowerOnPlate), and by the full-size cast icon's push
+    -- (NP_FullIconPush). Clamped at 0, so a cast bar raised above the health
+    -- bar never lifts them.
     plate._castDrop = math.min(0, offsetY - castH)
     if ns._npBottomUsed and plate.AnchorBottomTexts and plate.cast:IsShown() then
         plate:AnchorBottomTexts()
@@ -1274,6 +1277,30 @@ function ns.GetHoverGlowAlpha()
     if a == nil then return defaults.targetGlowAlpha end
     return a
 end
+-- The Target and Hover Effects' Border Color Gradient (targetBorderGradientEnabled /
+-- hoverBorderGradientEnabled, with their Dir and Color; off by default): the border
+-- runs from the effect's Border Color to the Gradient color. These answer the
+-- direction and end color, nil while it is off or where the border cannot draw
+-- one: under Wrap Border Around Castbar (the wrap's lower piece, seam and joins
+-- copy one flat color) and for a Custom Border style the border engine has no
+-- gradient for. The options preview reads them too.
+function ns.NP_FxBorderGradient(dir, c)
+    if ns.GetWrapBorderCastbar() then return nil end
+    if ns.IsCustomBorderEnabled() and not EllesmereUI.GetBorderGradientPainter(
+            (p and p.customBorderTexture) or defaults.customBorderTexture) then
+        return nil
+    end
+    return dir == "VERTICAL" and "VERTICAL" or "HORIZONTAL",
+        c and c.r or 0.20, c and c.g or 0.20, c and c.b or 0.80
+end
+function ns.GetTargetBorderGradient()
+    if not (p and p.targetBorderGradientEnabled) then return nil end
+    return ns.NP_FxBorderGradient(p.targetBorderGradientDir, p.targetBorderGradientColor)
+end
+function ns.GetHoverBorderGradient()
+    if not (p and p.hoverBorderGradientEnabled) then return nil end
+    return ns.NP_FxBorderGradient(p.hoverBorderGradientDir, p.hoverBorderGradientColor)
+end
 local function GetShowTargetGlow()
     return ns.GetTargetGlowEllesmereUI() or ns.GetTargetGlowBorderColor() or ns.GetTargetGlowHighlight()
 end
@@ -1399,9 +1426,74 @@ function ns.NP_AuraCornerRadius()
     if ns.IsCustomBorderEnabled() then
         local tex = p.customBorderTexture or defaults.customBorderTexture
         if not EllesmereUI.RoundedStyleOK(tex) then return end
-        if p.auraIconCustomBorder and tex and tex ~= "" and tex ~= "solid" then return end
     end
     return radius
+end
+
+-- Each aura kind's own icon border and Corner Radius (the Core Positions slot
+-- cog's Auras section; kind "debuffs", "buffs", "cc" or "ccs"). Keys per kind:
+-- <prefix>BorderTexture, <prefix>BorderSize, <prefix>BorderSizePx,
+-- <prefix>BorderColor ({ r, g, b, a }) and <prefix>CornerRadius, in no defaults
+-- table. While Border Style is unset (Default) the icons keep the plate's chain:
+-- the plate's custom border under Custom Border on Aura Icons, else the plain
+-- 1px black edge; while Corner Radius is unset they follow the plate's radius
+-- under Apply Radius to Auras (ns.NP_AuraCornerRadius). Hide Border and the
+-- stock styles still draw no border.
+do
+    local OWN = { debuffs = "debuffIcon", buffs = "buffIcon", cc = "ccIcon", ccs = "ccIcon" }
+    ns.NP_AURA_BORDER_PREFIX = OWN
+    local function Val(k)
+        local v = p and p[k]
+        if v == nil then v = defaults[k] end
+        return v
+    end
+    -- The border a kind's icons draw: false = none, nil = the plain 1px black
+    -- edge, else texture, size step, exact px (nil = the step), r, g, b, a,
+    -- offsetX, offsetY, shiftX, shiftY (nil = the style's own for the nameplate
+    -- registry).
+    function ns.NP_AuraIconBorder(kind)
+        if not ns.GetIconBorderEnabled(kind) then return false end
+        local pre = OWN[kind]
+        local tex = pre and p and p[pre .. "BorderTexture"]
+        if tex ~= nil then
+            local sz = p[pre .. "BorderSize"] or 1
+            local c = p[pre .. "BorderColor"]
+            return tex, sz, EllesmereUI.BorderPx(p[pre .. "BorderSizePx"], sz, tex),
+                c and c.r or 0, c and c.g or 0, c and c.b or 0, c and c.a or 1
+        end
+        if Val("auraIconCustomBorder") == true and ns.IsCustomBorderEnabled() then
+            tex = Val("customBorderTexture") or "solid"
+            local sz = Val("customBorderSize") or 1
+            local c = Val("customBorderColor")
+            return tex, sz, EllesmereUI.BorderPx(Val("customBorderSizePx"), sz, tex),
+                c.r, c.g, c.b, Val("customBorderAlpha") or 1,
+                Val("customBorderOffset"), Val("customBorderOffsetY"),
+                Val("customBorderShiftX"), Val("customBorderShiftY")
+        end
+        return nil
+    end
+    -- The kind's Corner Radius: its own once set (0 = square), else the
+    -- plate's (ns.NP_AuraCornerRadius). nil = square. The aura kit and
+    -- EllesmereUI.RoundAuraCorners leave a style that does not round square.
+    function ns.NP_AuraIconRadius(kind)
+        local pre = OWN[kind]
+        local own = pre and p and p[pre .. "CornerRadius"]
+        if own == nil then return ns.NP_AuraCornerRadius() end
+        if own <= 0 or ns.NP_Blizz() then return nil end
+        return own
+    end
+    -- The kind's own border keys as one fingerprint part, "-" while none is set
+    -- (the aura styles' fingerprint; colors as exact strings).
+    function ns.NP_AuraIconBorderFP(kind)
+        local pre = OWN[kind]
+        if not (pre and p) then return "-" end
+        local tex, sz, px, c, r = p[pre .. "BorderTexture"], p[pre .. "BorderSize"],
+            p[pre .. "BorderSizePx"], p[pre .. "BorderColor"], p[pre .. "CornerRadius"]
+        if tex == nil and sz == nil and px == nil and c == nil and r == nil then return "-" end
+        return table.concat({ tostring(tex), tostring(sz), tostring(px),
+            c and tostring(c.r) or "-", c and tostring(c.g) or "-", c and tostring(c.b) or "-",
+            c and tostring(c.a) or "-", tostring(r) }, "/")
+    end
 end
 
 function ns.ApplyFrameIconBorder(frame, enabled, adjustIconInset)
@@ -1569,6 +1661,32 @@ local function GetBorderColor()
     return c.r, c.g, c.b
 end
 ns.GetBorderColor = GetBorderColor
+-- The base border color of a plate (custom: the Custom border's, else the
+-- Basic border's). Border Color's Class Colored (borderClassColored, off; one
+-- key for both borders) paints a player's class color: read at each base
+-- paint (plate:ApplyBorderColor, ns.ApplyCustomBorderStyle), so a pooled plate
+-- takes its next unit's. NPCs, the stock styles and a class the game keeps
+-- secret keep the set color: a secret never reaches the border writers.
+-- Border Color's Class Colored applies (a stock look draws its own border):
+-- the ONE answer, read by the live plates and the options' samples.
+function ns.NP_BorderClassColored()
+    return p and p.borderClassColored == true and not ns.NP_Blizz() or false
+end
+function ns.NP_BaseBorderColor(plate, custom)
+    local unit = ns.NP_BorderClassColored() and plate and plate.unit
+    if unit and UnitIsPlayer(unit) then
+        local _, tok = UnitClass(unit)
+        if not issecretvalue(tok) and tok then
+            local c = EllesmereUI.GetClassColor(tok)
+            if c then return c.r, c.g, c.b end
+        end
+    end
+    if custom then
+        local c = (p and p.customBorderColor) or defaults.customBorderColor
+        return c.r, c.g, c.b
+    end
+    return GetBorderColor()
+end
 -- Health border size: the classic plate's fixed 1px edge, else the profile's
 -- Border Size. Friendly plates mirror it.
 function ns.NP_BorderSize()

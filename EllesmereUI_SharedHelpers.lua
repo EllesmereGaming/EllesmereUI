@@ -468,6 +468,51 @@ function EllesmereUI.CastChromeGeom(forever, iconSide)
 end
 
 -------------------------------------------------------------------------------
+--  Icon crop (a Cropped icon shape): the icon is (1 - 2 x Crop %) of its width
+--  tall, and only its top and bottom are cut, so the art keeps its
+--  proportions. Crop % is per side, 5..25; unset (or not a number) reads as
+--  10, the 80% tall icon every module draws without Adjust Crop. v is the
+--  stored setting as saved (nil while unset).
+--  EllesmereUI.CropPercent(v): the setting clamped, unset = 10.
+--  EllesmereUI.CropFactor(v): the icon's height as a share of its width.
+--  EllesmereUI.CropHeight(w, v): that height for width w, rounded to a whole
+--  unit (floor(w x factor + 0.5)).
+--  EllesmereUI.CropTexCoords(zoom, v): left, right, top, bottom for
+--  SetTexCoord: both axes trimmed by the zoom (nil = 0), then the vertical
+--  span scaled by the factor. At 10%: z, 1 - z, 0.1 + 0.8z, 0.9 - 0.8z.
+--  EllesmereUI.CropRow(get, set, disabled, disabledTooltip): the Adjust Crop
+--  slider as a cog row (as EllesmereUI.AuraRadiusRow); get returns the stored
+--  value (nil while unset; the row shows it clamped), set takes the slider's.
+-------------------------------------------------------------------------------
+do
+    local CROP_DEFAULT, CROP_MIN, CROP_MAX = 10, 5, 25
+    local function CropPercent(v)
+        local pct = tonumber(v) or CROP_DEFAULT
+        if pct < CROP_MIN then pct = CROP_MIN elseif pct > CROP_MAX then pct = CROP_MAX end
+        return pct
+    end
+    local function CropFactor(v)
+        return 1 - 2 * (CropPercent(v) / 100)
+    end
+    EllesmereUI.CropPercent = CropPercent
+    EllesmereUI.CropFactor = CropFactor
+    function EllesmereUI.CropHeight(w, v)
+        return math.floor(w * CropFactor(v) + 0.5)
+    end
+    function EllesmereUI.CropTexCoords(zoom, v)
+        local z = zoom or 0
+        local half = (1 - 2 * z) * CropFactor(v) / 2
+        return z, 1 - z, 0.5 - half, 0.5 + half
+    end
+    function EllesmereUI.CropRow(get, set, disabled, disabledTooltip)
+        return { type = "slider", label = "Adjust Crop", min = CROP_MIN, max = CROP_MAX, step = 1,
+            tooltip = "How much is trimmed from the icon's top and bottom, as a percentage per side. 10% is the classic cropped look.",
+            get = function() return CropPercent(get()) end, set = set,
+            disabled = disabled, disabledTooltip = disabledTooltip }
+    end
+end
+
+-------------------------------------------------------------------------------
 --  Blizzard Cast Bar Event Ownership -- standalone cast bar addons claim Blizzard's
 --  player/pet cast bars by unregistering their events. oUF's Castbar element writes the same
 --  state -- it silences those frames when it enables on the player frame and re-arms them when
@@ -994,6 +1039,172 @@ function EllesmereUI.PlainString(v)
     -- The secrecy test comes first: comparing a secret string raises.
     if type(v) == "string" and not issecretvalue(v) and v ~= "" then return v end
     return nil
+end
+
+-------------------------------------------------------------------------------
+--  EllesmereUI.Gradient: the one painter of a two-color gradient on a texture
+--  of ours (a bar fill, a background), for every module.
+--    Paint(tex, dir, sr, sg, sb, sa, er, eg, eb, ea, setVC) -> true when shown
+--      dir "HORIZONTAL" (start left) or "VERTICAL" (start bottom). Paints only
+--      when the direction or a color changed since this texture's last Paint or
+--      Flat. Texture:SetGradient refuses secret colors from addon code
+--      (AllowedWhenUntainted), so a secret input paints the start color flat
+--      instead and returns false. setVC(tex, r, g, b, a): the writer of the
+--      texture's flat color (the white written first, and that fallback) when
+--      the owner wraps SetVertexColor or the fill is a status bar's color;
+--      default tex:SetVertexColor.
+--    Repaint(...): Paint, for an owner whose other code may have written the
+--      texture's color since (its own flat pass right before), so it always paints.
+--    Flat(tex, r, g, b, a, setVC): a flat color through the same memo.
+--    Forget(tex): the texture's color was written some other way; the next
+--      Paint or Flat paints.
+--  Never on a Blizzard texture or for text (no color gradient exists for a
+--  font string). The memo is weak-keyed: nothing is written on the texture.
+-------------------------------------------------------------------------------
+do
+    local G = {}
+    EllesmereUI.Gradient = G
+    local memo = setmetatable({}, { __mode = "k" })
+    local colorA, colorB = CreateColor(1, 1, 1, 1), CreateColor(1, 1, 1, 1)
+
+    local function Write(tex, setVC, r, g, b, a)
+        if setVC then setVC(tex, r, g, b, a) else tex:SetVertexColor(r, g, b, a) end
+    end
+
+    function G.Paint(tex, dir, sr, sg, sb, sa, er, eg, eb, ea, setVC)
+        sa, ea = sa or 1, ea or 1
+        if issecretvalue(sr) or issecretvalue(sg) or issecretvalue(sb) or issecretvalue(sa)
+            or issecretvalue(er) or issecretvalue(eg) or issecretvalue(eb) or issecretvalue(ea) then
+            memo[tex] = nil
+            Write(tex, setVC, sr, sg, sb, sa)
+            return false
+        end
+        dir = dir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
+        local m = memo[tex]
+        if m and m.grad and m.dir == dir and m[1] == sr and m[2] == sg and m[3] == sb and m[4] == sa
+            and m[5] == er and m[6] == eg and m[7] == eb and m[8] == ea then
+            return true
+        end
+        if not m then
+            m = {}
+            memo[tex] = m
+        end
+        m.grad, m.dir = true, dir
+        m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8] = sr, sg, sb, sa, er, eg, eb, ea
+        Write(tex, setVC, 1, 1, 1, 1)
+        colorA:SetRGBA(sr, sg, sb, sa)
+        colorB:SetRGBA(er, eg, eb, ea)
+        tex:SetGradient(dir, colorA, colorB)
+        return true
+    end
+
+    function G.Repaint(tex, ...)
+        memo[tex] = nil
+        return G.Paint(tex, ...)
+    end
+
+    function G.Flat(tex, r, g, b, a, setVC)
+        a = a or 1
+        if issecretvalue(r) or issecretvalue(g) or issecretvalue(b) or issecretvalue(a) then
+            memo[tex] = nil
+            Write(tex, setVC, r, g, b, a)
+            return
+        end
+        local m = memo[tex]
+        if m and not m.grad and m[1] == r and m[2] == g and m[3] == b and m[4] == a then return end
+        if not m then
+            m = {}
+            memo[tex] = m
+        end
+        m.grad, m.dir = false, nil
+        m[1], m[2], m[3], m[4] = r, g, b, a
+        Write(tex, setVC, r, g, b, a)
+    end
+
+    function G.Forget(tex)
+        memo[tex] = nil
+    end
+
+    -- Solid(tex, dir, sr, sg, sb, sa, er, eg, eb, ea): a solid-color texture
+    -- (SetColorTexture: a bar or panel background). With dir, the Gradient over
+    -- a white texture color; with dir nil, the flat start color, and the vertex
+    -- color put back to white only on a texture a Gradient tinted (any other
+    -- texture takes exactly the one SetColorTexture it took before). Every
+    -- writer of such a texture's color goes through Solid.
+    local tinted = setmetatable({}, { __mode = "k" })
+    function G.Solid(tex, dir, sr, sg, sb, sa, er, eg, eb, ea)
+        if dir then
+            tinted[tex] = true
+            tex:SetColorTexture(1, 1, 1, 1)
+            return G.Repaint(tex, dir, sr, sg, sb, sa, er, eg, eb, ea)
+        end
+        -- White first, then the color: an owner that turns SetColorTexture into
+        -- a vertex tint (a textured background) keeps its tint.
+        if tinted[tex] then
+            tinted[tex], memo[tex] = nil, nil
+            tex:SetVertexColor(1, 1, 1, 1)
+        end
+        tex:SetColorTexture(sr, sg, sb, sa or 1)
+        return false
+    end
+
+    -- Ramp(t, sr, sg, sb, sa, er, eg, eb, ea) -> r, g, b, a: the color at t
+    -- (0 = start, 1 = end) of a gradient across a row of pieces (pips, runes,
+    -- segments), each piece then painted flat by its owner. A secret input
+    -- answers the start color as given.
+    function G.Ramp(t, sr, sg, sb, sa, er, eg, eb, ea)
+        sa, ea = sa or 1, ea or 1
+        if issecretvalue(sr) or issecretvalue(sg) or issecretvalue(sb) or issecretvalue(sa)
+            or issecretvalue(er) or issecretvalue(eg) or issecretvalue(eb) or issecretvalue(ea) then
+            return sr, sg, sb, sa
+        end
+        if t <= 0 then return sr, sg, sb, sa end
+        if t >= 1 then return er, eg, eb, ea end
+        return sr + (er - sr) * t, sg + (eg - sg) * t, sb + (eb - sb) * t, sa + (ea - sa) * t
+    end
+end
+
+-------------------------------------------------------------------------------
+--  EllesmereUI.GradientEndColor(mode, classToken, powerToken, r, g, b, a)
+--    -> r, g, b, a
+--  The end color a gradient paints, from its End mode (<x>GradientEndMode) and
+--  its picked end color r, g, b, a. mode nil: the picked color unchanged (one
+--  compare, today's paint). "class": the class color of classToken (nil: the
+--  player's; false: none); "power": the power color of powerToken, a token such
+--  as "MANA" (nil: the player's; false: none); "accent": the accent color. A
+--  unit element passes its unit's token, or false for a unit without one (nil
+--  would read the player's). The picked alpha a is
+--  kept. A secret or missing token, an unknown mode or no color found answers
+--  the picked color (Texture:SetGradient refuses a secret color). A module
+--  reads the mode where it materializes its settings, never per event.
+-------------------------------------------------------------------------------
+function EllesmereUI.GradientEndColor(mode, classToken, powerToken, r, g, b, a)
+    if mode == nil then return r, g, b, a end
+    local c
+    if mode == "class" then
+        if issecretvalue(classToken) then return r, g, b, a end
+        if classToken == nil then classToken = EllesmereUI._playerClass end
+        if classToken == nil or issecretvalue(classToken) then return r, g, b, a end
+        c = EllesmereUI.GetClassColor(classToken)
+        -- An unknown token reads the shared white: no color found.
+        if c == EllesmereUI._COLOR_WHITE then return r, g, b, a end
+    elseif mode == "power" then
+        if issecretvalue(powerToken) then return r, g, b, a end
+        if powerToken == nil then
+            local _
+            _, powerToken = UnitPowerType("player")
+        end
+        if powerToken == nil or issecretvalue(powerToken) then return r, g, b, a end
+        c = EllesmereUI.GetPowerColor(powerToken)
+    elseif mode == "accent" then
+        local ar, ag, ab = EllesmereUI.GetAccentColor()
+        if ar == nil then return r, g, b, a end
+        return ar, ag, ab, a
+    else
+        return r, g, b, a
+    end
+    if not c then return r, g, b, a end
+    return c.r, c.g, c.b, a
 end
 
 -------------------------------------------------------------------------------

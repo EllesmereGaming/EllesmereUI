@@ -633,6 +633,11 @@ UpdateVisibility = function()
     if shouldShow and p.onlyWhenHidden and not mouselookActive then
         shouldShow = false
     end
+    -- Hidden while the first-run setup wizard shows, and from the login that
+    -- will show it (EllesmereUI_SetupWizard.lua sets the flags and calls this
+    -- again as it shows, hides or stands down); no setting changes.
+    local wizard = EllesmereUI._setupWizardActive or EllesmereUI._setupWizardDue
+    if wizard then shouldShow = false end
     if shouldShow and not isVisible then
         isVisible = true
         -- Snap to the current cursor BEFORE showing, otherwise the frame flashes
@@ -654,6 +659,20 @@ UpdateVisibility = function()
     -- Trail: hide dots and suppress spawning when circle is hidden
     if not shouldShow and trailEnabled then
         HideTrailDots()
+    end
+
+    -- The setup wizard hides the GCD and cast circles too, wherever they sit;
+    -- the next pass after it puts each back by its own settings.
+    if wizard then
+        if gcdRoot then
+            gcdRoot:Hide()
+            gcdRoot:SetScript("OnUpdate", nil)
+        end
+        if castRoot then
+            castRoot:Hide()
+            castRoot:SetScript("OnUpdate", nil)
+        end
+        return
     end
 
     -- GCD circle instance-only / combat-only check

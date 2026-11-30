@@ -409,40 +409,63 @@ ns.FD = FD
 --  re-check once it ends.
 -------------------------------------------------------------------------------
 do
-    -- Out of combat, a fresh read for an aura cached in combat (its times
-    -- stay secret until Blizzard re-caches it).
+    -- A fresh read for an aura cached in combat (its times stay secret until
+    -- Blizzard re-caches it), out of combat and only while auras are not
+    -- restricted (a retail key keeps them restricted between pulls, where no
+    -- read can answer). The exact instance while its id and unit read plain;
+    -- else the spell's aura, only one the player or their pet cast (the
+    -- viewer caches the player's own auras, and a by-spell read can answer
+    -- with another caster's copy).
     local function FreshAura(frame)
-        if InCombatLockdown() or not C_UnitAuras.GetPlayerAuraBySpellID then return nil end
+        if InCombatLockdown() then return nil end
+        local restricted = C_Secrets.ShouldAurasBeSecret()
+        if issecretvalue(restricted) or restricted ~= false then return nil end
+        local iid, unit = frame.auraInstanceID, frame.auraDataUnit
+        if not issecretvalue(iid) and not issecretvalue(unit) and iid and unit then
+            local ok, a = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, iid)
+            if ok and a and not issecretvalue(a) then return a end
+        end
         local id = frame.auraSpellID
         if issecretvalue(id) or not id then
             local ci = frame.cooldownInfo
+            if issecretvalue(ci) then return nil end
             id = ci and ci.spellID
             if issecretvalue(id) or not id then return nil end
         end
         local a = C_UnitAuras.GetPlayerAuraBySpellID(id)
-        if issecretvalue(a) then return nil end
+        if issecretvalue(a) or not a then return nil end
+        local mine = a.isFromPlayerOrPlayerPet
+        if issecretvalue(mine) or not mine then return nil end
         return a
     end
 
     -- The buff's expiration time and time rate, read the way Blizzard's
-    -- GetCooldownValues reads them (a totem item's data first); nil when
-    -- unknown or secret. The cached aura can itself be a SECRET TABLE:
-    -- Blizzard fills it from aura queries that hide the whole aura while the
-    -- unit's auras are restricted, and indexing one is a hard error.
+    -- GetCooldownValues reads them (a totem item's data first). nil when
+    -- unknown, with a second return: true while a later fresh read can still
+    -- answer (the times read secret, or no aura is cached), false for an aura
+    -- with no end (a form, a stance: it never shows below N seconds). The
+    -- cached aura can itself be a SECRET TABLE: Blizzard fills it from aura
+    -- queries that hide the whole aura while the unit's auras are restricted,
+    -- and indexing one is a hard error. Secret probes come first: any other
+    -- test on a secret is a hard error.
     local function ReadExpiration(frame)
         local td = frame.totemData
         local src = td or frame.auraDataCached
+        local fresh = false
         if issecretvalue(src) or not src then
-            src = not td and FreshAura(frame)
-            if not src then return nil end
+            if td then return nil, true end
+            src, fresh = FreshAura(frame), true
+            if not src then return nil, true end
         end
         local exp = src.expirationTime
-        if issecretvalue(exp) and not td then
+        if issecretvalue(exp) then
+            -- One fresh read per call: a fresh aura that still reads secret is the answer.
+            if td or fresh then return nil, true end
             src = FreshAura(frame)
             exp = src and src.expirationTime
+            if not src or issecretvalue(exp) then return nil, true end
         end
-        -- Secret probe first: any other test on a secret is a hard error.
-        if issecretvalue(exp) or type(exp) ~= "number" or exp <= 0 then return nil end
+        if type(exp) ~= "number" or exp <= 0 then return nil, false end
         local rate
         if td then rate = src.modRate else rate = src.timeMod end
         if issecretvalue(rate) or type(rate) ~= "number" or rate <= 0 then rate = 1 end
@@ -488,8 +511,9 @@ do
         local exp, rate = ReadExpiration(frame)
         if not exp then
             Disarm(fc); fc._missingLow = nil
-            -- Times read secret in combat: re-check the bars once it ends.
-            if InCombatLockdown() then ns.CombatQueue.Defer("CDMMissingBelow", AfterCombat) end
+            -- Times unreadable in combat (rate is then the retry answer): re-check
+            -- the bars once it ends. An aura with no end has nothing to wait for.
+            if rate and InCombatLockdown() then ns.CombatQueue.Defer("CDMMissingBelow", AfterCombat) end
             return false
         end
         local left = (exp - GetTime()) / rate

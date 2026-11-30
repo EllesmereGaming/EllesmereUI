@@ -61,8 +61,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --       preview strip re-solves from the block measurements that pass settled.
 
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI._Pool and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.SetFontFamily and EllesmereUI.Chars and EllesmereUI.CharData and EllesmereUI.CharFieldMap and EllesmereUI.CharGUID and EllesmereUI.ClearCharField and EllesmereUI.ForgetCharField and EllesmereUI.ForeverSpecGroupTalents) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Time Played block asks /played through RequestTimePlayed and formats through FormatDuration; the tooltip rows take font families through SetFontFamily; its per-character data is in the parent's roster: Chars, CharData, CharFieldMap, CharGUID, ClearCharField, ForgetCharField; the WoW Forever Dual Spec block reads both spec groups through ForeverSpecGroupTalents)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI._Pool and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.SetFontFamily and EllesmereUI.Chars and EllesmereUI.CharData and EllesmereUI.CharFieldMap and EllesmereUI.CharGUID and EllesmereUI.ClearCharField and EllesmereUI.ForgetCharField and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI.Gradient and EllesmereUI.RoundCorners and EllesmereUI.MakeTooltipLook and EllesmereUI.PaintTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.ForeverSpecGroupTalents) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Time Played block asks /played through RequestTimePlayed and formats through FormatDuration; the tooltip rows take font families through SetFontFamily; its per-character data is in the parent's roster: Chars, CharData, CharFieldMap, CharGUID, ClearCharField, ForgetCharField; the WoW Forever Dual Spec block reads both spec groups through ForeverSpecGroupTalents; Relaxed Animations eases the XP / Reputation and Profession bars through its Motion; the Modern background and the block backgrounds paint their gradients through its Gradient; a bar's and a block background's Corner Radius round through its RoundCorners)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
+-- Relaxed Animations (EllesmereUI_Motion.lua): the engine's table on ns._motion,
+-- nil while the feature is off; the XP / Reputation and Profession blocks test it.
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) ns._motion = v end
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 
 local WB = EllesmereUI.Lite.NewAddon("EllesmereUIDataBars")
@@ -199,6 +202,8 @@ local floor             = math.floor
 local max, min, abs     = math.max, math.min, math.abs
 
 local PP = EllesmereUI.PP
+-- A bar's Border Style (ns.ApplyBarBorderStyle) takes the bars' registry rows.
+EllesmereUI.RegisterBorderDefaults("databars", EllesmereUI.BORDER_DEFAULTS_BARS)
 -- The options page frame pool's table (made by the parent, filled in place when
 -- the options addon loads it): read for its Gen at call time.
 local POOL = EllesmereUI._Pool
@@ -479,21 +484,25 @@ end
 function ns.FormatMoney(amount, useColors, showSmall, coinIcons, abbreviate, forceEnglish)
     amount = floor(abs(amount or 0))
     local coloured = useColors ~= false
-    local parts, foundGold = {}, false
+    -- At most three parts, joined by a space as they come: no table per call
+    -- (Relaxed Animations' gold count formats every frame).
+    local out, foundGold = nil, false
     for i, denom in ipairs(DENOMINATIONS) do
         local val = floor(amount / denom.divisor)
         amount = amount % denom.divisor
+        local part
         if i == 1 and val > 0 then
             foundGold = true
-            parts[#parts + 1] = GoldDisplay(val, abbreviate, forceEnglish) .. CoinMarker(i, coinIcons, coloured)
-        elseif i > 1 and (not foundGold or showSmall ~= false) and (val > 0 or (i == 3 and #parts == 0)) then
-            parts[#parts + 1] = val .. CoinMarker(i, coinIcons, coloured)
+            part = GoldDisplay(val, abbreviate, forceEnglish) .. CoinMarker(i, coinIcons, coloured)
+        elseif i > 1 and (not foundGold or showSmall ~= false) and (val > 0 or (i == 3 and out == nil)) then
+            part = val .. CoinMarker(i, coinIcons, coloured)
         end
+        if part then out = out and (out .. " " .. part) or part end
     end
-    if #parts == 0 then
+    if out == nil then
         return "0" .. CoinMarker(3, coinIcons, coloured)
     end
-    return tconcat(parts, " ")
+    return out
 end
 
 -- Reset countdowns for the clock tooltip. SecondsToTime is the client's own duration
@@ -656,15 +665,12 @@ do
     end
 
     function ns.CreatePopupFrame(parent)
-        -- House tooltip styling (same recipe as ns.Tip_*'s EnsureTip), NOT
-        -- Blizzard's TooltipBackdropTemplate -- must match every other tip.
+        -- The tooltip look, as ns.Tip_*'s EnsureTip (the game tooltip's while
+        -- Blizzard Skins+ reskins it), NOT Blizzard's TooltipBackdropTemplate:
+        -- it must match every other tip. Painted at every show, after the
+        -- caller sized and placed the popup.
         local popup = CreateFrame("Frame", nil, UIParent)
-        local bg = popup:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(0.067, 0.067, 0.067, 0.97)
-        if PP and PP.CreateBorder then
-            PP.CreateBorder(popup, 0, 0, 0, 0.9, 1, "OVERLAY", 7)
-        end
+        EllesmereUI.MakeTooltipLook(popup)
         popup:SetFrameStrata("TOOLTIP")
         popup:SetClampedToScreen(true)
         popup:Hide()
@@ -675,6 +681,7 @@ do
         popup._wbClickCatcher = cc
         popup:SetFrameLevel(cc:GetFrameLevel() + 10)
         popup:SetScript("OnShow", function(self)
+            EllesmereUI.PaintTooltipLook(self)
             activePopup = self
             local catcher = self._wbClickCatcher
             -- Hover-driven popups dismiss on mouse-leave instead; arming the
@@ -835,12 +842,10 @@ do
         tip:SetScript("OnMouseWheel", function() end)
         tip:EnableMouseWheel(false)
         tip:Hide()
-        local bg = tip:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        bg:SetColorTexture(0.067, 0.067, 0.067, 0.97)
-        if PP and PP.CreateBorder then
-            PP.CreateBorder(tip, 0, 0, 0, 0.9, 1, "OVERLAY", 7)
-        end
+        -- The tooltip look (the game tooltip's while Blizzard Skins+ reskins it);
+        -- shown and hidden through the parent's tooltip helpers, at once with
+        -- Relaxed Animations off, faded with it on.
+        EllesmereUI.MakeTooltipLook(tip)
         return tip
     end
 
@@ -1231,6 +1236,8 @@ do
 
     function ns.Tip_Show()
         if not tip or not owner then return end
+        -- No block tooltip while Click to Edit Anything is on.
+        if EllesmereUI._clickToEditActive then return end
         -- Re-check the level contest on every show: GameTooltip's level is not constant
         -- (Blizzard raises it, addons reparent/restack it), so a level picked once at
         -- creation could be overtaken. Only ever raises -- TIP_LEVEL is the floor.
@@ -1240,6 +1247,9 @@ do
             if gt and gt >= lvl then lvl = gt + 10 end
             if tip:GetFrameLevel() < lvl then tip:SetFrameLevel(lvl) end
         end
+        -- The game tooltip's Font Size Scale, as the whole tip's scale (before the
+        -- anchoring below, which reads the tip's effective scale).
+        tip:SetScale(EllesmereUI.TooltipFontScale())
         local maxLeft, maxRight, totalH = 0, 0, 0
         local anyRight = false
         local colCount = 0
@@ -1525,7 +1535,7 @@ do
                 tip:SetPoint("TOP", owner, "BOTTOM", 0, -6)
             end
         end
-        tip:Show()
+        EllesmereUI.ShowTooltipFrame(tip)
     end
 
     function ns.Tip_Hide(ownerFrame)
@@ -1538,7 +1548,7 @@ do
         interactive = false
         tip:EnableMouse(false)
         tip:EnableMouseWheel(false)
-        tip:Hide()
+        EllesmereUI.HideTooltipFrame(tip)
     end
 
     -- Owner OnLeave hook: an interactive tip defers to its own keep-alive poll (so the
@@ -1877,16 +1887,33 @@ local function ApplyThemeToHost(host, theme, texKey, showBorder)
         host._edbBgAtlas:SetAlpha(0)
         host._edbBgOverlay:SetAlpha(0)
         local c = theme.modernColor or {}
+        local r, g, b, a = c.r or 0.067, c.g or 0.067, c.b or 0.067, c.a or 0.95
+        -- The Modern background's Gradient (theme.modernGradientEnabled /
+        -- modernGradientDir / modernGradientColor, off by default): from the
+        -- Modern color to the Gradient color at the bar's opacity, through
+        -- EllesmereUI.Gradient (the flat color otherwise). The only painter
+        -- of both textures besides their creation.
+        local G, gdir, er, eg, eb = EllesmereUI.Gradient, nil, nil, nil, nil
+        if theme.modernGradientEnabled then
+            local gc = theme.modernGradientColor
+            gdir = theme.modernGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
+            er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+        end
         if texPath then
             -- Tinted by the Modern color; its alpha rides the vertex tint
             -- so Bar Opacity keeps working.
             host._edbBarTex:SetTexture(texPath)
-            host._edbBarTex:SetVertexColor(c.r or 0.067, c.g or 0.067, c.b or 0.067, c.a or 0.95)
-            host._edbBarTex:SetAlpha(c.a or 0.95)
+            if gdir then
+                G.Repaint(host._edbBarTex, gdir, r, g, b, a, er, eg, eb, a)
+            else
+                G.Forget(host._edbBarTex)
+                host._edbBarTex:SetVertexColor(r, g, b, a)
+            end
+            host._edbBarTex:SetAlpha(a)
             host._edbModernBg:SetAlpha(0)
         else
             host._edbBarTex:SetAlpha(0)
-            host._edbModernBg:SetColorTexture(c.r or 0.067, c.g or 0.067, c.b or 0.067, c.a or 0.95)
+            G.Solid(host._edbModernBg, gdir, r, g, b, a, er, eg, eb, a)
             host._edbModernBg:SetAlpha(1)
         end
         op = c.a
@@ -1907,18 +1934,142 @@ local function ApplyThemeToHost(host, theme, texKey, showBorder)
     -- is baked into the strip textures, frame alpha multiplies on top.
     -- SetAlpha is combat-legal even on implicitly protected bars. Off
     -- (cfg.hideBorder == true) zeros it rather than Hide(), same reason.
+    -- A bar with a Border Style of its own (ns.ApplyBarBorderStyle) fades
+    -- that border instead and keeps the outline at 0.
+    local bop = showBorder == false and 0 or op
+    host._edbBorderOp = bop
+    local styled = host._edbStyled and host._edbStyleBorder
     if host._edbBorder then
-        if showBorder == false then
-            host._edbBorder:SetAlpha(0)
-        else
-            host._edbBorder:SetAlpha(op)
-        end
+        host._edbBorder:SetAlpha(styled and 0 or bop)
     end
+    if styled then styled:SetAlpha(bop) end
 end
 
 -- Exposed so the options preview strip renders the exact same recipe.
 function ns.MakePreviewBackdrop(host, themeCfg, showBorder)
     ApplyThemeToHost(host, themeCfg, nil, showBorder)
+end
+
+-- Border Style (a bar's borderTexture, borderSize, borderSizePx and
+-- borderColor; all unset = the 1 px black outline at 0.8 the bar has always
+-- had, drawn as before and nothing else runs). Any of them set draws the
+-- border through EllesmereUI.ApplyBorderStyle on a frame of ours over the bar
+-- (host._edbStyleBorder, made on first use, never shown or hidden through the
+-- bar, which can be implicitly protected), with the "databars" registry rows;
+-- the outline stays at alpha 0 and Bar Opacity and Hide Border fade the new
+-- border as they fade the outline (ApplyThemeToHost, which runs first). A
+-- flip between the two, or a new style, takes the rounding off first, so
+-- RoundBarHost seats it again on the border now drawn. Every theme pass
+-- calls it between ApplyThemeToHost and RoundBarHost.
+local function BarBorderStyled(cfg)
+    return cfg.borderTexture ~= nil or cfg.borderSize ~= nil or cfg.borderColor ~= nil
+end
+ns.BarBorderStyled = BarBorderStyled
+
+function ns.ApplyBarBorderStyle(host, cfg)
+    local styled = cfg and BarBorderStyled(cfg)
+    local tex = styled and (cfg.borderTexture or "solid") or nil
+    if host._edbStyleKey ~= tex then
+        host._edbStyleKey = tex
+        if host._edbRoundOn then
+            host._edbRoundOn = nil
+            EllesmereUI.RoundCorners(host, 0)
+        end
+    end
+    local sb = host._edbStyleBorder
+    if not styled then
+        if host._edbStyled then
+            host._edbStyled = nil
+            EllesmereUI.ApplyBorderStyle(sb, 0, 0, 0, 0, 0, "solid")
+            if host._edbBorder then host._edbBorder:SetAlpha(host._edbBorderOp or 1) end
+        end
+        return
+    end
+    if not sb then
+        sb = CreateFrame("Frame", nil, host)
+        sb:SetAllPoints(host)
+        sb:EnableMouse(false)
+        host._edbStyleBorder = sb
+    end
+    sb:SetFrameLevel(host:GetFrameLevel() + 1)
+    local size = cfg.borderSize or 1
+    local px = size > 0 and EllesmereUI.BorderPx(cfg.borderSizePx, size, tex) or nil
+    local c = cfg.borderColor
+    local a = c and c.a
+    if a == nil then a = 0.8 end
+    EllesmereUI.ApplyBorderStyle(sb, size, c and c.r or 0, c and c.g or 0, c and c.b or 0, a,
+        tex, nil, nil, nil, nil, "databars", size, nil, px)
+    host._edbStyled = true
+    if host._edbBorder then host._edbBorder:SetAlpha(0) end
+    sb:SetAlpha(host._edbBorderOp or 1)
+end
+
+-- Corner Radius (a bar's borderCornerRadius, 0 to 16; unset = square): the
+-- background stack (art, dim, Modern color, Bar Texture) rounds inside the
+-- bar's outline, which is drawn round (EllesmereUI.RoundCorners, Solid; it
+-- fades with Bar Opacity as the outline does; under Hide Border the
+-- background rounds to the bar's edge with no ring). A Border Style of the
+-- bar's own rounds in that style on its frame (Solid, Glow, Shadow; any other
+-- style leaves the bar square). Only those four textures
+-- are the body: roots stay empty, so the blocks (and their secure buttons)
+-- are never walked. Textures and masks only, so it is combat-legal on an
+-- implicitly protected bar. The live bar and the options preview strip take
+-- it after their theme pass; the opts table is kept on the host and refilled.
+-- Unset: one field read. On ns.
+function ns.RoundBarHost(host, cfg)
+    local radius = cfg and cfg.borderCornerRadius
+    if not (radius and radius > 0) then
+        if host._edbRoundOn then
+            host._edbRoundOn = nil
+            EllesmereUI.RoundCorners(host, 0)
+        end
+        return
+    end
+    local opts = host._edbRoundOpts
+    if not opts then
+        opts = { roots = {}, textures = {} }
+        host._edbRoundOpts = opts
+    end
+    local t = opts.textures
+    t[1], t[2], t[3], t[4] = host._edbBgAtlas, host._edbBgOverlay, host._edbModernBg, host._edbBarTex
+    -- Hide Border (or a Border Size of 0): the background reaches the bar's
+    -- edge, as it does square. A Border Style of the bar's own rounds on its
+    -- frame, in its style (one that does not round leaves the bar square).
+    local shown = cfg.hideBorder ~= true
+    if host._edbStyled then
+        shown = shown and (cfg.borderSize or 1) > 0
+        opts.border = shown and host._edbStyleBorder or nil
+        opts.style = shown and host._edbStyleKey or nil
+    else
+        opts.border = shown and host or nil
+        opts.style = nil
+    end
+    host._edbRoundOn = true
+    EllesmereUI.RoundCorners(host, radius, opts)
+end
+
+-- A block background's Corner Radius (the block's bgCornerRadius, 0 to 16;
+-- unset = square): the background texture and the hover tint round (no
+-- border of their own). A slot whose background is off or square loses it.
+-- The engine caps the radius by the slot's size at the call, so ApplyLayout
+-- calls this again once it sizes a rounded slot. Unset: one field read.
+local function RoundBlockBg(slot, blockCfg)
+    local radius = blockCfg.bg and blockCfg.bgCornerRadius
+    if not (radius and radius > 0) then
+        if slot._edbRoundOn then
+            slot._edbRoundOn = nil
+            EllesmereUI.RoundCorners(slot, 0)
+        end
+        return
+    end
+    local opts = slot._edbRoundOpts
+    if not opts then
+        opts = { roots = {}, textures = {} }
+        slot._edbRoundOpts = opts
+    end
+    opts.textures[1], opts.textures[2] = slot._edbBg, slot._edbHover
+    slot._edbRoundOn = true
+    EllesmereUI.RoundCorners(slot, radius, opts)
 end
 
 -------------------------------------------------------------------------------
@@ -2082,7 +2233,16 @@ local function ApplyBlockDecor(slot, blockCfg, barCfg)
             slot._edbBg:SetAllPoints(slot)
         end
         local c = blockCfg.bg
-        slot._edbBg:SetColorTexture(c.r or 0, c.g or 0, c.b or 0, c.a or 0.5)
+        local a = c.a or 0.5
+        -- Its Gradient (blockCfg.bgGradientEnabled / bgGradientDir /
+        -- bgGradientColor, off by default): to the Gradient color at the
+        -- background's opacity, through EllesmereUI.Gradient (flat otherwise).
+        local gdir, gc = nil, nil
+        if blockCfg.bgGradientEnabled then
+            gdir, gc = (blockCfg.bgGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"), blockCfg.bgGradientColor
+        end
+        EllesmereUI.Gradient.Solid(slot._edbBg, gdir, c.r or 0, c.g or 0, c.b or 0, a,
+            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, a)
         slot._edbBg:Show()
     elseif slot._edbBg then
         slot._edbBg:Hide()
@@ -2106,6 +2266,9 @@ local function ApplyBlockDecor(slot, blockCfg, barCfg)
         slot:SetScript("OnEnter", nil)
         slot:SetScript("OnLeave", nil)
     end
+    -- The background's Corner Radius, after the hover tint exists (one field
+    -- read while unset).
+    if slot._edbRoundOn or blockCfg.bgCornerRadius then RoundBlockBg(slot, blockCfg) end
 end
 
 local function AnchorContent(slot, blockCfg, vertical, barCfg)
@@ -2232,12 +2395,21 @@ ApplyLayout = function(id)
             -- beside it, so segments are not guaranteed contiguous.
             local at = EDGE_PAD + (seg.at or 0)
             slot:ClearAllPoints()
+            local sw, sh
             if vertical then
-                slot:SetSize(max(1, rec.bar:GetWidth()), px)
+                sw, sh = max(1, rec.bar:GetWidth()), px
+                slot:SetSize(sw, sh)
                 slot:SetPoint("TOP", rec.bar, "TOP", 0, -at)
             else
-                slot:SetSize(px, max(1, rec.bar:GetHeight()))
+                sw, sh = px, max(1, rec.bar:GetHeight())
+                slot:SetSize(sw, sh)
                 slot:SetPoint("LEFT", rec.bar, "LEFT", at, 0)
+            end
+            -- A rounded block background was fitted at the size the slot had
+            -- (10 x 10 when new): fit it again at a new size.
+            if slot._edbRoundOn and (slot._edbRoundW ~= sw or slot._edbRoundH ~= sh) then
+                slot._edbRoundW, slot._edbRoundH = sw, sh
+                RoundBlockBg(slot, seg.block)
             end
             -- Respect the visibility engine's content gate: a layout pass on
             -- a visibility-hidden bar must not resurrect click-catchers.
@@ -2363,6 +2535,8 @@ function ns.ApplyBar(id)
     -- Back onto its unlock anchor (nil until the unlock core is built).
     if EllesmereUI.ReapplyUnlockAnchor then EllesmereUI.ReapplyUnlockAnchor("EDB_" .. id) end
     ApplyThemeToHost(rec.bar, cfg.theme, cfg.barTexture, not cfg.hideBorder)
+    ns.ApplyBarBorderStyle(rec.bar, cfg)
+    ns.RoundBarHost(rec.bar, cfg)
 
     -- Reconcile block instances against cfg.blocks
     local want = {}
@@ -2446,6 +2620,8 @@ function ns.ApplyTheme(id)
     local cfg = ns.GetBar(id)
     if not (rec and rec.bar and cfg) then return end
     ApplyThemeToHost(rec.bar, cfg.theme, cfg.barTexture, not cfg.hideBorder)
+    ns.ApplyBarBorderStyle(rec.bar, cfg)
+    ns.RoundBarHost(rec.bar, cfg)
 end
 
 function ns.GetLiveAutoLength(barId, blockId)

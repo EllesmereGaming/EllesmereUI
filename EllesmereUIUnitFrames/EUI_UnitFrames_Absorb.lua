@@ -115,19 +115,51 @@ local IS_BOSS_UNIT = setmetatable({}, { __index = function(t, unit)
     return isBoss
 end })
 
+-- A status bar of ours in one color (r, g, b, a), or while on a Gradient from
+-- it to gc ({ r, g, b[, a] }; unset = the default blue; its alpha, else a) in
+-- dir, painted on the fill texture (the squeezed look) through
+-- EllesmereUI.Gradient. force: the caller wrote the bar's color itself since
+-- (Repaint); otherwise the memoized Paint, so a call on every absorb paint
+-- writes nothing while nothing changed. Off: the plain SetStatusBarColor, and
+-- a gradient left on the fill is forgotten first. Also the options preview's.
+local function StatusBarSetVC(tex, r, g, b, a) tex:GetParent():SetStatusBarColor(r, g, b, a) end
+function ns.UF_StatusBarGradient(bar, on, dir, r, g, b, a, gc, force)
+    if on then
+        local fill = bar:GetStatusBarTexture()
+        if fill then
+            local G = EllesmereUI.Gradient
+            local paint = force and G.Repaint or G.Paint
+            paint(fill, dir, r, g, b, a, (gc and gc.r) or 0.20, (gc and gc.g) or 0.20, (gc and gc.b) or 0.80,
+                (gc and gc.a) or a, StatusBarSetVC)
+            bar._euiGradFill = fill
+            return
+        end
+    end
+    local gf = bar._euiGradFill
+    if gf then
+        bar._euiGradFill = nil
+        EllesmereUI.Gradient.Forget(gf)
+    end
+    bar:SetStatusBarColor(r, g, b, a)
+end
+
 -- Heal absorb styling (mirrors the raid frames Absorbs section). Defaults are
--- clean white8x8, red, 0.65 alpha.
+-- clean white8x8, red, 0.65 alpha. Heal Absorb Gradient (healAbsorbGradient*;
+-- unset = off) runs from the color to its own; never on the pre-colored styles.
 local function ApplyHealAbsorbStyle(haBar, style, settings)
     if not haBar then return end
     local tex = ns.ResolveAbsorbStyleTex(style, "Interface\\Buttons\\WHITE8X8")
     local alpha = ((settings and settings.healAbsorbOpacity) or 65) / 100
     local hc = (settings and settings.healAbsorbColor) or { r = 0.8, g = 0.15, b = 0.15 }
     -- The "Large Outlined Stripes" styles are pre-colored; render them untinted.
-    if style == "largeOutlinedStripes" or style == "largeOutlinedStripesR" then hc = { r = 1, g = 1, b = 1 } end
+    local preColored = style == "largeOutlinedStripes" or style == "largeOutlinedStripesR"
+    if preColored then hc = { r = 1, g = 1, b = 1 } end
     local tiled = ns.ABSORB_TILED_STYLES[style] == true
     local mask = haBar._absorbMask
     haBar:SetStatusBarTexture(tex)
-    haBar:SetStatusBarColor(hc.r or 0.8, hc.g or 0.15, hc.b or 0.15, alpha)
+    ns.UF_StatusBarGradient(haBar, settings and settings.healAbsorbGradientEnabled and not preColored,
+        settings and settings.healAbsorbGradientDir,
+        hc.r or 0.8, hc.g or 0.15, hc.b or 0.15, alpha, settings and settings.healAbsorbGradientColor, true)
     local fill = haBar:GetStatusBarTexture()
     if fill then
         fill:SetDrawLayer("ARTWORK", 2)
@@ -1385,7 +1417,9 @@ local function CreateAbsorbBar(frame, unit, settings)
                         topBar._lpPos = barPos; topBar._lpH = bh
                         ns.UF_ApplyStripBarLayout(topBar, hp, barPos, bh, ab:GetFrameLevel())
                     end
-                    topBar:SetStatusBarColor(bc.r, bc.g, bc.b, bc.a or 1)
+                    -- Absorb Bar Gradient (absorbBarGradient*; unset = off).
+                    ns.UF_StatusBarGradient(topBar, s and s.absorbBarGradientEnabled, s and s.absorbBarGradientDir,
+                        bc.r, bc.g, bc.b, bc.a or 1, s and s.absorbBarGradientColor)
                     topBar:SetMinMaxValues(0, maxHealth)
                     topBar:SetValue(absorbAmt)
                     topBar:Show()
@@ -1405,7 +1439,10 @@ local function CreateAbsorbBar(frame, unit, settings)
                         healTopBar._lpAP = barPos; healTopBar._lpAH = abh
                         ns.UF_ApplyStripBarLayout(healTopBar, hp, healBarPos, hbh, ab:GetFrameLevel(), barPos, abh)
                     end
-                    healTopBar:SetStatusBarColor(hbc.r, hbc.g, hbc.b, hbc.a or 1)
+                    -- Heal Absorb Bar Gradient (healAbsorbBarGradient*; unset = off).
+                    ns.UF_StatusBarGradient(healTopBar, s and s.healAbsorbBarGradientEnabled,
+                        s and s.healAbsorbBarGradientDir, hbc.r, hbc.g, hbc.b, hbc.a or 1,
+                        s and s.healAbsorbBarGradientColor)
                     healTopBar:SetMinMaxValues(0, maxHealth)
                     healTopBar:SetValue(haAmtD)
                     healTopBar:Show()
@@ -1495,10 +1532,19 @@ local function CreateAbsorbBar(frame, unit, settings)
                     local hcR, hcG, hcB = hc.r or 0.8, hc.g or 0.15, hc.b or 0.15
                     local haOp = (s and s.healAbsorbOpacity) or 65
                     local hbg = ha._bg
+                    -- The Gradient's inputs join the style's (its end color by
+                    -- component: a restored color is the same table).
+                    local hgOn = (s and s.healAbsorbGradientEnabled) and true or false
+                    local hgc = hgOn and s.healAbsorbGradientColor or nil
                     if ha._hsStyle ~= haStyle or ha._hsOp ~= haOp
-                       or ha._hsR ~= hcR or ha._hsG ~= hcG or ha._hsB ~= hcB then
+                       or ha._hsR ~= hcR or ha._hsG ~= hcG or ha._hsB ~= hcB
+                       or ha._hgOn ~= hgOn
+                       or (hgOn and (ha._hgDir ~= s.healAbsorbGradientDir or ha._hgR ~= (hgc and hgc.r)
+                           or ha._hgG ~= (hgc and hgc.g) or ha._hgB ~= (hgc and hgc.b))) then
                         ha._hsStyle, ha._hsOp = haStyle, haOp
                         ha._hsR, ha._hsG, ha._hsB = hcR, hcG, hcB
+                        ha._hgOn, ha._hgDir = hgOn, hgOn and s.healAbsorbGradientDir or nil
+                        ha._hgR, ha._hgG, ha._hgB = hgc and hgc.r, hgc and hgc.g, hgc and hgc.b
                         ApplyHealAbsorbStyle(ha, haStyle, s)
                         -- After the retexture, re-seat the backing's fill anchor.
                         if hbg then hbg._fillAnchored = nil end

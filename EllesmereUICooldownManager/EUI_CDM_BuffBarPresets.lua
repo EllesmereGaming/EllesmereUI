@@ -411,7 +411,13 @@ local function _UpdateSelfTimedBar(bar, cfg, expiry, duration)
         return
     end
     local wasShown = bar:IsShown()
-    if not wasShown then bar:Show() end
+    if not wasShown then
+        bar:Show()
+        -- Relaxed Animations (ns._motion, nil while off; see the tick file):
+        -- the bar fades in as its window opens.
+        local M = ns._motion
+        if M then M.Arrive(bar, "element") end
+    end
     local sb = bar._bar
     if sb then
         sb:SetMinMaxValues(0, duration)

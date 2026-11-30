@@ -2082,10 +2082,9 @@ local function InitializeFrames()
     ---------------------------------------------------------------------------
     --  Group visibility: show/hide player/target/focus based on group state
     ---------------------------------------------------------------------------
-    -- Companion mini frame for each main frame: the mini inherits its parent's FULL
-    -- effective visibility (modes, multi-selections, hide options, fade, mouseover
-    -- reveals, Never/disabled).
-    ns.UF_MINI_OF = { player = "pet", target = "targettarget", focus = "focustarget" }
+    -- Companion mini frame for each main frame (ns.UF_MINI_OF, EUI_UnitFrames_Visibility.lua):
+    -- the mini inherits its parent's FULL effective visibility (modes, multi-selections,
+    -- hide options, fade, mouseover reveals, Never/disabled).
 
     local _ufInCombat = InCombatLockdown()
     local function UpdateFrameVisibility()
@@ -2308,8 +2307,7 @@ local function InitializeFrames()
                 -- Always Show Pet Frame: the pet opts out of every parent
                 -- visibility inheritance in this pass -- its own unit watch
                 -- alone owns Show/Hide (visible whenever a pet exists).
-                local miniAlways = (unitKey == "player") and db.profile.pet
-                    and db.profile.pet.alwaysShow
+                local miniAlways = (unitKey == "player") and ns.UF_PetAlwaysShown()
 
                 -- The companion mini frame gets its own condition driver
                 -- (parent conditions + its own unit existence), so a
@@ -2364,8 +2362,7 @@ local function InitializeFrames()
                 end
                 local mini = frames[ns.UF_MINI_OF[unitKey]]
                 if mini then
-                    local miniAlways = (unitKey == "player") and db.profile.pet
-                        and db.profile.pet.alwaysShow
+                    local miniAlways = (unitKey == "player") and ns.UF_PetAlwaysShown()
                     if miniAlways then
                         -- Always Show Pet Frame survives a disabled player
                         -- frame: unpin any driver so the pet's own unit
@@ -2456,8 +2453,10 @@ local function InitializeFrames()
         local backdrop = frame.Portrait.backdrop
         if not backdrop then return end
         local uSettings = db.profile[unitKey]
-        -- Refresh detached portrait border class color
-        if uSettings and uSettings.detachedPortraitClassColor then
+        -- Refresh detached portrait border class color (and a Gradient end
+        -- that follows the unit's class)
+        if uSettings and (uSettings.detachedPortraitClassColor
+            or (uSettings.detachedPortraitBorderGradientEnabled and uSettings.detachedPortraitBorderGradientEndMode)) then
             ApplyDetachedPortraitShape(backdrop, uSettings, unitKey)
         end
     end)

@@ -589,7 +589,8 @@ pmInit:SetScript("OnEvent", function(self, event, ...)
         -- Fires on reaching whatever is tracked, your corpse included: a ghost
         -- "arrives" the moment it lands at a battleground's graveyard. Only the
         -- living celebrate, and never for the corpse; a skipped arrival uses
-        -- nothing up.
+        -- nothing up. The payload's isWaypoint is never a filter: the game
+        -- sets it on reaching the player's own map pin.
         if _pmWaypointDone or not (EllesmereUIDB and EllesmereUIDB.partyModeTriggerWaypoint) then return end
         if UnitIsDeadOrGhost("player")
             or C_SuperTrack.GetHighestPrioritySuperTrackingType() == Enum.SuperTrackingType.Corpse then return end

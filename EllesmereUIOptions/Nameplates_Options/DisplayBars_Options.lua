@@ -14,6 +14,16 @@ if not ns then return end  -- module disabled: no options page
 -- pooled page part are handed back to the page's next build.
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
+-- The cast bar border's picks into the profile table db (the page's rows and
+-- the Appearance Bars look write through these; the caller repaints):
+-- Cast Bar Border (0 to 4 pixels) and its color.
+function ns.NPO_PickCastBorderSize(db, v)
+    db.castBorderSize = v
+end
+function ns.NPO_PickCastBorderColor(db, r, g, b)
+    db.castBorderColor = { r = r, g = g, b = b }
+end
+
 local function BuildDisplayBars(parent, y, ctx)
     local env = ns._NPO_OptEnv
     local BAR_W, DB, DBColor, DBVal = env.BAR_W, env.DB, env.DBColor, env.DBVal
@@ -159,7 +169,7 @@ local function BuildDisplayBars(parent, y, ctx)
                     UpdatePreview()
                   end },
                 { type="toggle", label="Make Icon Part of the Bar",
-                  tooltip="This makes it so the width of the cast bar includes the icon, rather than placing it to the left of the cast bars width.",
+                  tooltip="Counts the icon in the cast bar's width.",
                   disabled=function() return EllesmereUI.BlizzStyle.Active("nameplates") == "classic" end,
                   disabledTooltip=function() return EllesmereUI.BlizzStyle.Label("nameplates") end,
                   requireState="disabled",
@@ -174,7 +184,6 @@ local function BuildDisplayBars(parent, y, ctx)
                     UpdatePreview()
                   end },
                 { type="toggle", label="Icon on Right",
-                  tooltip="Place the cast bar spell icon on the right side of the bars instead of the left.",
                   disabled=function() return EllesmereUI.BlizzStyle.Active("nameplates") == "classic" end,
                   disabledTooltip=function() return EllesmereUI.BlizzStyle.Label("nameplates") end,
                   requireState="disabled",
@@ -189,7 +198,6 @@ local function BuildDisplayBars(parent, y, ctx)
                     UpdatePreview()
                   end },
                 { type="toggle", label="Full Sized (Health + Cast Bar)",
-                  tooltip="Make the spell icon a large square the combined height of the health bar plus the cast bar, flush with the top of the health bar and the bottom of the cast bar.",
                   disabled=function() return EllesmereUI.BlizzStyle.Active("nameplates") == "classic" end,
                   disabledTooltip=function() return EllesmereUI.BlizzStyle.Label("nameplates") end,
                   requireState="disabled",
@@ -204,7 +212,6 @@ local function BuildDisplayBars(parent, y, ctx)
                     UpdatePreview()
                   end },
                 { type="toggle", label="Hide Border",
-                  tooltip="Hide the 1-pixel border around the cast bar spell icon.",
                   disabled=function() return EllesmereUI.BlizzStyle.Get("nameplates") end,
                   get=function()
                     local db = DB()
@@ -217,7 +224,7 @@ local function BuildDisplayBars(parent, y, ctx)
                     UpdatePreview()
                   end },
                 { type="toggle", label="Use Target Border Color",
-                  tooltip="Colors your target's custom spell icon border, or a full-size wrapped 1-pixel one, with the target border color.",
+                  tooltip="Affects custom and full-size wrapped icon borders.",
                   get=function()
                     local db = DB()
                     if db and db.castIconTargetBorder ~= nil then return db.castIconTargetBorder end
@@ -252,10 +259,9 @@ local function BuildDisplayBars(parent, y, ctx)
             UpdatePreview()
           end }),
         EllesmereUI.BlizzStyle.Gate("nameplates", { type="slider", text="Cast Bar Border", min=0, max=4, step=1,
-          tooltip="Pixel-perfect border around the cast bar. Set to 0 for no border.",
           getValue=function() return DBVal("castBorderSize") or defaults.castBorderSize end,
           setValue=function(v)
-            DB().castBorderSize = v
+            ns.NPO_PickCastBorderSize(DB(), v)
             ns.RefreshCastBorder()
             UpdatePreview()
           end }));  y = y - h
@@ -273,7 +279,7 @@ local function BuildDisplayBars(parent, y, ctx)
             end
             UpdatePreview()
         end
-        local castBgSwatch, castBgUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, castBgColorGet, castBgColorSet, nil, 20)
+        local castBgSwatch, castBgUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, castBgColorGet, castBgColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(castBgSwatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
         leftRgn._lastInline = castBgSwatch
         EllesmereUI.RegisterWidgetRefresh(function() castBgUpdateSwatch() end)
@@ -287,11 +293,11 @@ local function BuildDisplayBars(parent, y, ctx)
             return c.r, c.g, c.b
         end
         local castBorderColorSet = function(r, g, b)
-            DB().castBorderColor = { r = r, g = g, b = b }
+            ns.NPO_PickCastBorderColor(DB(), r, g, b)
             ns.RefreshCastBorderColor()
             UpdatePreview()
         end
-        local cbSwatch, cbUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, castBorderColorGet, castBorderColorSet, nil, 20)
+        local cbSwatch, cbUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, castBorderColorGet, castBorderColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(cbSwatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
         rightRgn._lastInline = cbSwatch
         EllesmereUI.RegisterWidgetRefresh(function() cbUpdateSwatch() end)
@@ -323,7 +329,6 @@ local function BuildDisplayBars(parent, y, ctx)
             EllesmereUI:RefreshPage()
           end },
         { type="slider", text="Cast Bar Y Offset", min=-25, max=75, step=1,
-          tooltip="Nudge the cast bar up or down from its default spot under the health bar.",
           getValue=function() return DBVal("castBarOffsetY") or defaults.castBarOffsetY end,
           setValue=function(v)
             DB().castBarOffsetY = v
@@ -331,6 +336,20 @@ local function BuildDisplayBars(parent, y, ctx)
             if ns.ApplyNamePlateClickArea then ns.ApplyNamePlateClickArea() end
             UpdatePreview()
           end });  y = y - h
+
+    -- Smooth Health Bars (off until ticked): a value change of the unit a plate
+    -- shows eases its health bar; a new unit and a plate's first paint land at once.
+    -- The section's last row, so its blank half is the odd last slot (the block
+    -- below only dresses the Cast Timer row above).
+    _, h = W:DualRow(parent, y,
+        { type="toggle", text="Smooth Health Bars",
+          getValue=function() return DBVal("smoothHealthBars") == true end,
+          setValue=function(v)
+            DB().smoothHealthBars = v
+            ns.NP_ApplyHealthEase()
+          end },
+        EllesmereUI.BlankRowCfg());  y = y - h
+
     do
         local leftRgn = castTimerRow._leftRegion
         local ctColorGet = function()
@@ -363,7 +382,7 @@ local function BuildDisplayBars(parent, y, ctx)
             end,
         })
         if not EllesmereUI._prebuilding then
-            local ctSwatch, ctUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, ctColorGet, ctColorSet, nil, 20)
+            local ctSwatch, ctUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, ctColorGet, ctColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(ctSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             leftRgn._lastInline = ctSwatch
             EllesmereUI.RegisterWidgetRefresh(function() ctUpdateSwatch() end)
@@ -446,7 +465,7 @@ local function BuildDisplayBars(parent, y, ctx)
           } },
         { type="dropdown", text="Kick Ready Mid-Cast Hint",
           values=kickHintValues, order=kickHintOrder,
-          tooltip="Shows where your interrupt will be ready during an enemy cast. \"Tick\" marks the exact spot on the cast bar; \"Tick + Bar\" also colors the window during which your interrupt will be available.",
+          tooltip="Shows where on the cast bar your interrupt becomes ready.",
           getValue=function()
             -- View over two underlying toggles (kickTickEnabled + interruptMidCastEnabled) so nothing migrates: tick off -> None, tick on -> Tick, tick+bar on -> Tick + Bar. Tick defaults true, so a fresh user reads "Tick".
             local db = DB()
@@ -495,7 +514,7 @@ local function BuildDisplayBars(parent, y, ctx)
                 function(r, g, b)
                     DB().interruptMidCastColor = { r = r, g = g, b = b }
                     ns.RefreshAllSettings()
-                end, nil, 20)
+                end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", ctrl, "LEFT", -12, 0)
             rightRgn._lastInline = swatch
             swatch:SetScript("OnEnter", function(s) EllesmereUI.ShowWidgetTooltip(s, "Interrupt Ready Mid-Cast") end)
@@ -519,7 +538,6 @@ local function BuildDisplayBars(parent, y, ctx)
             title = "Cast Color",
             rows = {
                 { type = "toggle", label = "Show Shield Icon",
-                  tooltip = "Show a shield icon on the cast bar when an enemy's cast cannot be interrupted.",
                   get = function()
                     local db = DB()
                     if db and db.castBarShieldEnabled ~= nil then return db.castBarShieldEnabled end
@@ -530,7 +548,6 @@ local function BuildDisplayBars(parent, y, ctx)
                     RefreshAllPlates()
                   end },
                 { type = "toggle", label = "Show Spark",
-                  tooltip = "Show the bright spark at the leading edge of the cast bar fill.",
                   get = function()
                     local db = DB()
                     if db and db.castBarSparkEnabled ~= nil then return db.castBarSparkEnabled end
@@ -544,7 +561,6 @@ local function BuildDisplayBars(parent, y, ctx)
                     UpdatePreview()
                   end },
                 { type = "toggle", label = "Interrupt on CD Color",
-                  tooltip = "Tint the cast bar with the Interrupt on CD color while your interrupt is on cooldown.",
                   get = function()
                     local db = DB()
                     if db and db.interruptReadyColorEnabled ~= nil then return db.interruptReadyColorEnabled end
@@ -556,7 +572,7 @@ local function BuildDisplayBars(parent, y, ctx)
                     EllesmereUI:RefreshPage()
                   end },
                 { type = "toggle", label = "Important Cast Color",
-                  tooltip = "Tint the cast bar with the Important color when the enemy casts a spell the game flags as important.",
+                  tooltip = "Colors casts the game flags as important.",
                   get = function()
                     local db = DB()
                     if db and db.importantCastColorEnabled ~= nil then return db.importantCastColorEnabled end
@@ -597,10 +613,8 @@ local function BuildDisplayBars(parent, y, ctx)
 
         local impGlowRow
         impGlowRow, h = W:DualRow(parent, y,
-            GO.DropdownSpec(impDesc, "Important Cast Glow",
-                "Show a glow on the cast bar when the enemy is casting a spell Blizzard marks as important."),
-            GO.DropdownSpec(npCastTargetGlowDesc, "Cast Targets You Glow",
-                "Show a glow on the cast bar when the enemy's cast is targeting you."));  y = y - h
+            GO.DropdownSpec(impDesc, "Important Cast Glow"),
+            GO.DropdownSpec(npCastTargetGlowDesc, "Cast Targets You Glow"));  y = y - h
 
         -- Icon-sized preview in each inline chain; -12: the widest FlipBook
         -- styles overhang ~8px per side.
@@ -624,7 +638,6 @@ local function BuildDisplayBars(parent, y, ctx)
     -- Casts In Front of Nameplates follows in the next free slot.
     do
         local inFrontCfg = { type="toggle", text="Casts In Front of Nameplates",
-            tooltip="Forces all casts to be shown in front of nameplates for visual clarity",
             getValue=function() return DBVal("castOverlayEnabled") == true end,
             setValue=function(v)
                 DB().castOverlayEnabled = v
@@ -638,7 +651,6 @@ local function BuildDisplayBars(parent, y, ctx)
         end
         local flashCfg = {
             type = "toggle", text = "Show Interrupted Flash Effect",
-            tooltip = "Flash the enemy's cast bar and show \"Interrupted\" for a moment when their cast is interrupted. Use the swatch to change the flash color.",
             getValue = function()
                 local db = DB()
                 if db and db.interruptedFlashEnabled ~= nil then return db.interruptedFlashEnabled end
@@ -667,7 +679,7 @@ local function BuildDisplayBars(parent, y, ctx)
             end
             row3, h = W:DualRow(parent, y,
                 { type="toggle", text="Focus Text Reminders",
-                  tooltip = "Display the word \"FOCUS\" below caster/miniboss mobs in M+ if you have not set your focus. This is the same setting as in the FocusKick bar options. Disabled for specs with no kick.",
+                  tooltip = "Shows \"FOCUS\" on casters and mini-bosses in M+ while no focus is set.",
                   getValue = function()
                       local fk = GetFocusKickBar()
                       return fk and fk.focusReminderEnabled == true
@@ -706,7 +718,7 @@ local function BuildDisplayBars(parent, y, ctx)
                     function(r, g, b)
                         DB().interruptedFlashColor = { r = r, g = g, b = b }
                         RefreshAllPlates()
-                    end, nil, 20)
+                    end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(swatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -12, 0)
                 rgn._lastInline = swatch
                 swatch:SetScript("OnEnter", function(s) EllesmereUI.ShowWidgetTooltip(s, "Interrupted Flash Color") end)
@@ -917,7 +929,7 @@ local function BuildDisplayBars(parent, y, ctx)
         })
 
         if not EllesmereUI._prebuilding then
-            local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, colorGet, colorSet, nil, 20)
+            local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, colorGet, colorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             EllesmereUI.RegisterWidgetRefresh(function()
@@ -1076,7 +1088,7 @@ local function BuildDisplayBars(parent, y, ctx)
                 },
             })
             if not EllesmereUI._prebuilding then
-                local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(region, region:GetFrameLevel() + 5, colorGet, colorSet, nil, 20)
+                local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(region, region:GetFrameLevel() + 5, colorGet, colorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(swatch, "RIGHT", region._lastInline or region._control, "LEFT", -8, 0)
                 region._lastInline = swatch
                 EllesmereUI.RegisterWidgetRefresh(function() updateSwatch() end)
@@ -1143,7 +1155,7 @@ local function BuildDisplayBars(parent, y, ctx)
             },
         })
         if not EllesmereUI._prebuilding then
-            local asSwatch, asUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, asColorGet, asColorSet, nil, 20)
+            local asSwatch, asUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, asColorGet, asColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(asSwatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
             rightRgn._lastInline = asSwatch
             EllesmereUI.RegisterWidgetRefresh(function() asUpdateSwatch() end)
@@ -1237,7 +1249,7 @@ local function BuildDisplayBars(parent, y, ctx)
             end,
         })
         if not EllesmereUI._prebuilding then
-            local snSwatch, snUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, snColorGet, snColorSet, nil, 20)
+            local snSwatch, snUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, snColorGet, snColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(snSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             leftRgn._lastInline = snSwatch
             EllesmereUI.RegisterWidgetRefresh(function() snUpdateSwatch() end)
@@ -1279,7 +1291,7 @@ local function BuildDisplayBars(parent, y, ctx)
                 end
                 return 1, 1, 1
             end
-            local ccSwatch, ccUpdate = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, ccGet, function() end, nil, 20)
+            local ccSwatch, ccUpdate = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, ccGet, function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(ccSwatch, "RIGHT", rightRgn._lastInline or ctrl, "LEFT", -8, 0)
             ccSwatch:SetScript("OnClick", function()
                 DB().castTargetClassColor = true
@@ -1297,7 +1309,7 @@ local function BuildDisplayBars(parent, y, ctx)
                 for _, plate in pairs(plates) do plate:UpdateHealth() end
                 UpdatePreview()
             end
-            local stSwatch, stUpdate = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, stColorGet, stColorSet, nil, 20)
+            local stSwatch, stUpdate = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, stColorGet, stColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(stSwatch, "RIGHT", ccSwatch, "LEFT", -9, 0)
             rightRgn._lastInline = stSwatch
             stSwatch._eabOrigClick = stSwatch:GetScript("OnClick")

@@ -114,11 +114,15 @@ local function ApplyPreviewData(f, index, roles, classTokens)
         elseif mode == "custom" then
             if fillTex then fillTex:SetAlpha(1) end
             local c = s.customFillColor
-            f._health:SetStatusBarColor(c.r, c.g, c.b, (s.healthBarOpacity or 100) / 100)
+            ns.RF_PaintHealthFill(f._health, s, mode, c.r, c.g, c.b, (s.healthBarOpacity or 100) / 100,
+                nil, nil, classToken or false)
         else
             if fillTex then fillTex:SetAlpha(1) end
             local cc = EllesmereUI.GetClassColor(classToken)
-            if cc then f._health:SetStatusBarColor(cc.r, cc.g, cc.b, (s.healthBarOpacity or 100) / 100) end
+            if cc then
+                ns.RF_PaintHealthFill(f._health, s, mode, cc.r, cc.g, cc.b, (s.healthBarOpacity or 100) / 100,
+                    nil, nil, classToken or false)
+            end
         end
     end
 
@@ -171,7 +175,7 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             and ns.RF_TexBgOpaque(s, s.healthColorMode == "dark") and ns.RF_TexBgPath(s) or nil)
         if s.healthColorMode == "dark" then
             AnchorPreviewBg()
-            f._bg:SetColorTexture(EllesmereUI.GetDarkModeBg())
+            EllesmereUI.Gradient.Solid(f._bg, nil, EllesmereUI.GetDarkModeBg())
         else
             -- Matches the real-frame themed branch + Dark mode. Keeps the preview
             -- a 1:1 replica for reduced-fill-opacity setups.
@@ -179,10 +183,10 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             local bgA = (s.bgDarkness or 50) / 100
             local cc = s.bgClassColored and classToken and EllesmereUI.GetClassColor(classToken)
             if cc then
-                f._bg:SetColorTexture(cc.r, cc.g, cc.b, bgA)
+                ns.RF_PaintPreviewBg(f._bg, s, cc.r, cc.g, cc.b, bgA, classToken or false)
             else
                 local bgc = s.customBgColor or defaults.customBgColor
-                f._bg:SetColorTexture(bgc.r, bgc.g, bgc.b, bgA)
+                ns.RF_PaintPreviewBg(f._bg, s, bgc.r, bgc.g, bgc.b, bgA, classToken or false)
             end
         end
     end
@@ -736,9 +740,9 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             local pwToken = EllesmereUI.CLASS_POWER_MAP[classToken] or "MANA"
             local pc = EllesmereUI.GetPowerColor(pwToken)
             if pc then
-                f._power:SetStatusBarColor(pc.r, pc.g, pc.b, 1)
+                ns.RF_PaintPowerFill(f._power, s, pc.r, pc.g, pc.b)
             else
-                f._power:SetStatusBarColor(0, 0.5, 1, 1)
+                ns.RF_PaintPowerFill(f._power, s, 0, 0.5, 1)
             end
             f._power:Show()
         else
@@ -998,10 +1002,11 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             local dispSplit = (s.dispellableDebuffLocation or "same") ~= "same"
             local dbSz
             if dispSplit then dbSz = ns.RFC_SnapSize(ns.DispellableDebuffSize(s)) else dbSz = ns.RFC_DebuffSize(s) end
-            ddi:SetSize(dbSz, dbSz)
+            -- Cropped Icons: shorter than wide, as the live debuff icons.
+            ddi:SetSize(dbSz, ns.RFC_IconH(s, dbSz))
             ddi._tex:SetTexture(ns._PV_DISPEL_DB_ICONS[dispelType])
             local _z = s.debuffIconZoom or 0.08
-            ddi._tex:SetTexCoord(_z, 1 - _z, _z, 1 - _z)
+            ns.RFC_PreviewIconCoords(ddi._tex, s, _z)
 
             -- Position using debuff settings
             ddi:ClearAllPoints()
@@ -1264,7 +1269,7 @@ local function ApplyPreviewData(f, index, roles, classTokens)
         if f._bg then
             local c = s.statusColorDead or { r = 0x24/255, g = 0x17/255, b = 0x17/255 }
             f._bg:ClearAllPoints(); f._bg:SetAllPoints(f._health)
-            f._bg:SetColorTexture(c.r, c.g, c.b, 1)
+            ns.RF_PaintStatusBg(f._bg, c, ns.RF_StatusGradient(s, false))
         end
         -- Hide shield on dead players
         if f._absorbBar then
@@ -1281,7 +1286,7 @@ local function ApplyPreviewData(f, index, roles, classTokens)
         if f._bg then
             local c = s.statusColorOffline or { r = 0x66/255, g = 0x66/255, b = 0x66/255 }
             f._bg:ClearAllPoints(); f._bg:SetAllPoints(f._health)
-            f._bg:SetColorTexture(c.r, c.g, c.b, 1)
+            ns.RF_PaintStatusBg(f._bg, c, ns.RF_StatusGradient(s, true))
         end
     end
 

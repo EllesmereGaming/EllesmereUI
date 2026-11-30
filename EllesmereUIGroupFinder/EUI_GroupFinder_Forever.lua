@@ -23,7 +23,8 @@ local active, guard = false, false
 local selected  -- ours, blizzard's selection is never touched
 local whisperBtn, inviteBtn
 local Paint
--- result updates wait for one flush on the next frame
+-- result updates wait for one flush on the next frame (a secret id is never a
+-- key: it marks dirty[0], as no result has id 0)
 local dirty, flusher = {}, nil
 
 -------------------------------------------------------------------------------
@@ -48,16 +49,17 @@ function ns.OwnListGet(k)
     return v
 end
 function ns.SetOwnListValue(k, v) DB()[k] = v; Restyled() end
--- the user's border colour, else the style's, else the skin's grey
-function ns.OwnListBorderColor()
+-- the user's border colour, else the style's, else the skin's grey (the Custom
+-- mode; the mode itself is resolved by ns.OwnListBorderColor, the main file)
+function ns.OwnListBorderCustomColor()
     local bc = ns.OwnListGet("borderColor")
     if type(bc) == "table" then return bc.r or 1, bc.g or 1, bc.b or 1 end
     local btex = ns.OwnListGet("borderTexture") or "solid"
-    if btex ~= "solid" and ns.OwnListGet("iconShape") == "square" and EUI.GetBorderStyleSelectDefaults then
+    if btex ~= "solid" and ns.OwnListGet("iconShape") == "square" then
         local c = EUI.GetBorderStyleSelectDefaults(btex)
         if c then return c.r, c.g, c.b end
     end
-    local m = EUI._ModuleNS and EUI._ModuleNS.EllesmereUIBlizzardSkin
+    local m = EUI._ModuleNS.EllesmereUIBlizzardSkin
     local T = m and m.WSkin and m.WSkin.Theme
     if T and T.brdR then return T.brdR, T.brdG, T.brdB end
     return 0.25, 0.25, 0.25
@@ -71,6 +73,17 @@ local function Shown(key)
     if v == nil then v = ns.DEFAULTS[key] end
     return v and true or false
 end
+-- our own controls' tooltips: a title, then grey lines (nil lines skipped)
+local function Tip(owner, title, ...)
+    local text = title
+    for i = 1, select("#", ...) do
+        local line = select(i, ...)
+        if line then text = text .. "\n|cffb3b3b3" .. line .. "|r" end
+    end
+    EUI.ShowWidgetTooltip(owner, text)
+end
+local function Untip() EUI.HideWidgetTooltip() end
+
 -- 16px at 100%, 1px per 5%
 local function IconSize(h)
     local pct = tonumber(ns.Cfg().iconSize) or ns.DEFAULTS.iconSize or 125
@@ -84,10 +97,18 @@ do
     local function Readable(t)
         return type(t) == "table" and not Secret(t) and not (canaccesstable and not canaccesstable(t))
     end
+    -- a nested table (activity ids, role counts): readable, and no secret in it
+    local function PlainInner(t)
+        if not Readable(t) then return false end
+        for _, v in pairs(t) do
+            if Secret(v) then return false end
+        end
+        return true
+    end
     local function Plain(t)
         if not Readable(t) then return nil end
         for _, v in pairs(t) do
-            if Secret(v) or (type(v) == "table" and not Readable(v)) then return nil end
+            if Secret(v) or (type(v) == "table" and not PlainInner(v)) then return nil end
         end
         return t
     end
@@ -721,7 +742,13 @@ end
 -- picks that still count (nil = none: everything shows)
 local live = {}
 local function LivePicks()
-    if Category() ~= DUNGEONS then return ns.ForeverActPicks and ns.ForeverActPicks() end
+    if Category() ~= DUNGEONS then
+        -- while blizzard's activity picks hold the slot (your listing sets them)
+        -- ours are hidden: theirs filter the search, ours stand down
+        local picks = _G.LFGBrowseFrameActivityDropdown and _G.LFGBrowseFrameActivityDropdown.selectedValues
+        if type(picks) == "table" and #picks > 0 then return nil end
+        return ns.ForeverActPicks and ns.ForeverActPicks()
+    end
     local p = ns.Cfg().foreverDungeons
     if type(p) ~= "table" then return nil end
     wipe(live)
@@ -805,20 +832,36 @@ local function HoldHidden(f, a)
 end
 
 -- the frame after result updates: each changed group repaints its own row
-local function Flush()
-    flusher:Hide()
-    -- a result went secret: blizzard's list until they read again
-    if active and ns.ForeverAnySecret() then wipe(dirty); ns.ForeverRefresh() return end
-    if active then
+local Flush
+do
+    -- a changed result we can't read (only the changed ones: a refresh walks all)
+    local function DirtySecret()
+        if dirty[0] then return true end
         for id in pairs(dirty) do
-            for i = 1, #rows do
-                local r = rows[i]
-                if r.resultID == id and r:IsShown() then Fill(r, id) end
-            end
+            local raw = C_LFGList.GetSearchResultInfo(id)
+            if raw ~= nil and not ns.ForeverPlain(raw) then return true end
         end
-        SyncButtons()
+        return false
     end
-    wipe(dirty)
+    function Flush()
+        flusher:Hide()
+        -- a result went secret: blizzard's list until they read again
+        if active and DirtySecret() then
+            wipe(dirty)
+            ns.ForeverRefresh()
+            return
+        end
+        if active then
+            for id in pairs(dirty) do
+                for i = 1, #rows do
+                    local r = rows[i]
+                    if r.resultID == id and r:IsShown() then Fill(r, id) end
+                end
+            end
+            SyncButtons()
+        end
+        wipe(dirty)
+    end
 end
 
 -- our button over one of blizzard's, skinned like the rest
@@ -924,12 +967,9 @@ local function RefreshCooldown(rb)
     cdCover:SetAllPoints(rb)
     cdCover:SetFrameLevel(rb:GetFrameLevel() + 8)
     cdCover:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(LFG_LIST_SEARCH_AGAIN or "Search Again", 1, 1, 1)
-        GameTooltip:AddLine(EUI.Lf("Limited to every %d seconds to prevent lock-out", CD_SEARCH), 0.7, 0.7, 0.7, true)
-        GameTooltip:Show()
+        Tip(self, LFG_LIST_SEARCH_AGAIN or "Search Again", EUI.Lf("Limited to every %d seconds to prevent lock-out", CD_SEARCH))
     end)
-    cdCover:SetScript("OnLeave", GameTooltip_Hide)
+    cdCover:SetScript("OnLeave", Untip)
     cdCover:Hide()
     if LFGBrowse_DoSearch then
         hooksecurefunc("LFGBrowse_DoSearch", function() if active then StartCooldown(CD_SEARCH) end end)
@@ -996,9 +1036,7 @@ end
 local function Rows()
     -- skipped in combat: laid out once it ends, or the row keeps blizzard's places
     if InCombatLockdown() then
-        if EUI.CombatQueue then
-            EUI.CombatQueue.Defer("GroupFinderForeverRows", function() if active then Rows() end end)
-        end
+        ns.CombatQueue.Defer("GroupFinderForeverRows", function() if active then Rows() end end)
         return
     end
     Center()
@@ -1076,8 +1114,8 @@ local faces = {}
 ns.foreverAside = {}  -- blizzard dropdown: kept shown but out of the row
 function ns.ForeverPresent(dd, on)
     ns.foreverAside[dd] = not on or nil
+    -- the mouse only: blizzard keeps its dropdown's wheel off, and so do we
     dd:EnableMouse(on)
-    dd:EnableMouseWheel(on)
     local f = faces[dd]
     if f then f:SetShown(on and dd:IsShown()) end
 end
@@ -1208,10 +1246,17 @@ local function DressRows()
     BF:HookScript("OnSizeChanged", Rows)
     local act = _G.LFGBrowseFrameActivityDropdown
     if act and act.UpdateHeader then
+        -- one re-layout on the next frame however many header updates come
+        -- (listing yourself updates it once per activity)
+        local again = false
+        local function AgainNow()
+            again = false
+            if active and not (act.IsMenuOpen and act:IsMenuOpen()) then Rows() end
+        end
         local function Again()
-            C_Timer.After(0, function()
-                if active and not (act.IsMenuOpen and act:IsMenuOpen()) then Rows() end
-            end)
+            if again then return end
+            again = true
+            C_Timer.After(0, AgainNow)
         end
         hooksecurefunc(act, "UpdateHeader", Again)
         if act.OnMenuClosed then hooksecurefunc(act, "OnMenuClosed", Again) end
@@ -1303,12 +1348,8 @@ do
         b.glyph:SetDesaturated(true)
         b.glyph:SetPoint("CENTER")
         b:SetScript("OnClick", function(self) WhoInvite(self:GetParent().who) end)
-        b:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(INVITE or "Invite", 1, 1, 1)
-            GameTooltip:Show()
-        end)
-        b:SetScript("OnLeave", GameTooltip_Hide)
+        b:SetScript("OnEnter", function(self) Tip(self, INVITE or "Invite") end)
+        b:SetScript("OnLeave", Untip)
         return b
     end
 
@@ -1530,12 +1571,9 @@ do
         wcover:SetAllPoints(go)
         wcover:SetFrameLevel(go:GetFrameLevel() + 8)
         wcover:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(SEARCH or "Search", 1, 1, 1)
-            GameTooltip:AddLine(EUI.Lf("Limited to every %d seconds to prevent lock-out", CD_SEARCH), 0.7, 0.7, 0.7, true)
-            GameTooltip:Show()
+            Tip(self, SEARCH or "Search", EUI.Lf("Limited to every %d seconds to prevent lock-out", CD_SEARCH))
         end)
-        wcover:SetScript("OnLeave", GameTooltip_Hide)
+        wcover:SetScript("OnLeave", Untip)
         wcover:Hide()
         -- every who (the button, enter in the box, /who) starts it
         if C_FriendList.SendWho then
@@ -1558,7 +1596,7 @@ do
         if not (eb and go and fd and sb and who.ScrollBox) then return end
         if not ns.Enabled() then WhoOn(false); return end
         if InCombatLockdown() then
-            if EUI.CombatQueue then EUI.CombatQueue.Defer("GroupFinderForeverWho", ns.ForeverWho) end
+            ns.CombatQueue.Defer("GroupFinderForeverWho", ns.ForeverWho)
             return
         end
         if not whoDressed then
@@ -1619,15 +1657,6 @@ local row2, cog, strip
 local dungeons = {}
 local PaintStrip
 
-local function Tip(owner, title, ...)
-    local text = title
-    for i = 1, select("#", ...) do
-        local line = select(i, ...)
-        if line then text = text .. "\n|cffb3b3b3" .. line .. "|r" end
-    end
-    EUI.ShowWidgetTooltip(owner, text)
-end
-local function Untip() EUI.HideWidgetTooltip() end
 
 local function ThemeBorder()
     local S = WSkin()
@@ -2125,8 +2154,8 @@ end
 --  waypoint or tracks one
 -------------------------------------------------------------------------------
 do
-    -- by Code(): zone uiMapID, x, y. the classic ones from wowhead's forever dungeon
-    -- guide; forever's own are where that guide places them
+    -- by Code(): zone uiMapID, x, y: each dungeon's way in on its zone's map
+    -- (the riverglades, krol'dok stronghold's zone, is uiMapID 2548)
     local SM, BRM, DMAUL = { 1420, 83.5, 32.0 }, { 1427, 35.2, 84.2 }, { 1444, 58.9, 41.5 }
     local ENTRANCES = {
         RFC = { 1454, 52.0, 49.0 }, WC = { 1413, 45.5, 35.5 }, DM = { 1436, 42.4, 70.4 },
@@ -2143,7 +2172,7 @@ do
         -- forever's own
         HoT = { 1455, 43.0, 51.0 }, RoL = { 1420, 63.1, 67.5 }, CoD = { 1416, 8.8, 59.6 },
         ESW = { 1437, 47.8, 56.2 }, AP = { 1445, 75.3, 14.1 }, TDC = { 1434, 21.4, 27.9 },
-        KSH = { 16591, 37.5, 37.2 }, BMH = { 1447, 38.4, 32.6 }, TST = { 1449, 48.1, 6.1 },
+        KSH = { 2548, 37.5, 37.2 }, BMH = { 1447, 38.4, 32.6 }, TST = { 1449, 48.1, 6.1 },
     }
     -- how to find each way in, by the same codes. english here, through L() when drawn
     local TIPS = {
@@ -2227,8 +2256,8 @@ do
         if not map then return end
         local name = d.name
         local function Go() Print(name, map, x, y) end
-        if InCombatLockdown() and EUI.CombatQueue then
-            EUI.CombatQueue.Defer("GroupFinderDirections", Go)
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer("GroupFinderDirections", Go)
         else
             Go()
         end
@@ -2562,8 +2591,10 @@ do
     local function HideDecos(m)
         local d = decos[m]
         if not d then return end
-        for _, t in ipairs(d.cleared) do t:SetAlpha(1) end
+        -- blizzard's pooled divider art back to its own alpha
+        for i, t in ipairs(d.cleared) do t:SetAlpha(d.clearedA[i] or 1) end
         wipe(d.cleared)
+        wipe(d.clearedA)
         if d.bg then d.bg:Hide() end
         for _, b in ipairs(d.boxes) do b:Hide() end
         for _, l in ipairs(d.lines) do l:Hide() end
@@ -2574,7 +2605,7 @@ do
     local function Decos(m)
         local d = decos[m]
         if not d then
-            d = { boxes = {}, lines = {}, cleared = {}, nb = 0, nl = 0 }
+            d = { boxes = {}, lines = {}, cleared = {}, clearedA = {}, nb = 0, nl = 0 }
             decos[m] = d
         end
         return d
@@ -2638,13 +2669,18 @@ do
         end
     end
 
-    -- blizzard's divider (a tooltip divider texture, dark line on top): ours, one pixel
-    local function StyleDivider(row, m)
+    -- blizzard's divider (a tooltip divider texture, dark line on top): ours, one
+    -- pixel. its art (the row's regions, read as arguments: no table per divider)
+    -- is cleared, each alpha kept for HideDecos
+    local function StyleDivider(row, m, ...)
         local d = Decos(m)
-        for _, r in ipairs({ row:GetRegions() }) do
-            if r:IsObjectType("Texture") and r:IsShown() and r:GetAlpha() > 0 then
+        for i = 1, select("#", ...) do
+            local r = select(i, ...)
+            local a = r:IsObjectType("Texture") and r:IsShown() and r:GetAlpha()
+            if a and a > 0 then
                 r:SetAlpha(0)
-                d.cleared[#d.cleared + 1] = r
+                local n = #d.cleared + 1
+                d.cleared[n], d.clearedA[n] = r, a
             end
         end
         local l = LineDeco(m)
@@ -2744,7 +2780,7 @@ do
             elseif mine[c] or c == m.ScrollBox or c == m.ScrollBar then
                 -- ours, or the scroll parts (their rows are styled from the scroll target)
             elseif c:IsShown() and c:GetNumChildren() == 0 and c:GetNumRegions() > 0 then
-                StyleDivider(c, m)
+                StyleDivider(c, m, c:GetRegions())
             elseif c:IsShown() then
                 local row = c:GetChildren()
                 if row and row.fontString and row:IsShown() then StyleRow(row, m) end
@@ -2884,7 +2920,8 @@ do
         GroupNames()
         for i = #menus, 1, -1 do
             local m = menus[i]
-            if m:IsShown() then StyleMenu(m); m:SetAlpha(1) else table.remove(menus, i) end
+            -- a closed submenu gives blizzard's pooled rows their art back first
+            if m:IsShown() then StyleMenu(m); m:SetAlpha(1) else HideDecos(m); table.remove(menus, i) end
         end
     end
     ns.foreverRestyle = Restyle  -- for the scroll hook, set up above it
@@ -3100,7 +3137,7 @@ do
     function DressListing()
         if listingDressed or not ns.Enabled() then return end
         if InCombatLockdown() then
-            if EUI.CombatQueue then EUI.CombatQueue.Defer("GroupFinderForeverListing", DressListing) end
+            ns.CombatQueue.Defer("GroupFinderForeverListing", DressListing)
             return
         end
         local lf = _G.LFGListingFrame
@@ -3283,9 +3320,18 @@ do
     end
 end
 
-local function Narrow()
+-- once, out of combat (a /reload in combat waits for it to end)
+local Narrow
+do
+local narrowed = false
+function Narrow()
     local f = _G.LFGParentFrame
-    if not f then return end
+    if narrowed or not f then return end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("GroupFinderForeverNarrow", Narrow)
+        return
+    end
+    narrowed = true
     f:SetWidth(WIN_W)
     local lf = _G.LFGListingFrame
     if lf then
@@ -3309,6 +3355,7 @@ local function Narrow()
             hooksecurefunc("LFGListingCategorySelection_UpdateCategoryButtons", FitCategories)
         end
     end
+end
 end
 
 local function Build()
@@ -3363,7 +3410,8 @@ local function Build()
     flusher:SetScript("OnUpdate", Flush)
     frame:SetScript("OnEvent", function(_, event, id)
         if event == "LFG_LIST_SEARCH_RESULT_UPDATED" then
-            if type(id) == "number" then dirty[id] = true end
+            if ns.ForeverSecret(id) then dirty[0] = true
+            elseif type(id) == "number" then dirty[id] = true end
             flusher:Show()
         else
             SyncButtons()

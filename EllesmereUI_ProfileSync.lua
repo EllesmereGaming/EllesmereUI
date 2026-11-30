@@ -514,7 +514,7 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIDragonRiding", {
 })
 
 -- QoL Secondary Stats/FPS/Target Distance/alert positions, the cursor slice (GCD ring, cast circle, at
--- profile.cursor) and the Battle Res, Bloodlust and Loot Roll Frame positions stay per-profile on
+-- profile.cursor) and the Battle Res, Bloodlust, Loot Roll Frame and Waypoint Arrow positions stay per-profile on
 -- sync: exported intact, never push-overwritten.
 EllesmereUI.RegisterSyncExclusions("EllesmereUIQoL", {
     "secondaryStatsPos",
@@ -529,6 +529,7 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIQoL", {
     "battleRes.pos",
     "bloodlust.pos",
     "lootRolls.pos",
+    "waypointArrow.pos",
 })
 
 -- Minimap settings nest under profile.minimap.
@@ -886,7 +887,23 @@ do
             _syncPopup:Hide()
             EllesmereUI.TrackOverlay(_syncPopup)
             EllesmereUI.PadHint(_syncPopup, "nodepass")
-            -- Escape closes (consumes Escape only); keys taken per open below.
+            -- Click-off to close (OnUpdate poll like CC popups) while it shows; a
+            -- click on the sync icon that opened it (_anchorBtn, set per open)
+            -- toggles it instead.
+            local function ClickOff(self)
+                if IsMouseButtonDown("LeftButton") then
+                    local anchor = self._anchorBtn
+                    if not self:IsMouseOver() and not (anchor and anchor:IsMouseOver()) then
+                        self:Hide()
+                    end
+                end
+            end
+            _syncPopup:SetScript("OnShow", function(self) self:SetScript("OnUpdate", ClickOff) end)
+            _syncPopup:SetScript("OnHide", function(self) self:SetScript("OnUpdate", nil) end)
+            -- Escape closes (consumes Escape only): the keyboard is taken on each
+            -- show and let go on each hide (after the two SetScripts above, which
+            -- would drop its hooks).
+            EllesmereUI.PopupTakeKeys(_syncPopup, _syncPopup)
             _syncPopup:SetScript("OnKeyDown", function(self, key)
                 if InCombatLockdown() then return end
                 self:SetPropagateKeyboardInput(key ~= "ESCAPE")
@@ -1217,21 +1234,8 @@ do
             })
         end)
 
-        -- Click-off to close (OnUpdate poll like CC popups)
-        popup:SetScript("OnShow", function(self)
-            self:SetScript("OnUpdate", function(self2)
-                if IsMouseButtonDown("LeftButton") then
-                    if not self2:IsMouseOver() and not (anchorBtn and anchorBtn:IsMouseOver()) then
-                        self2:Hide()
-                    end
-                end
-            end)
-        end)
-        popup:SetScript("OnHide", function(self)
-            self:SetScript("OnUpdate", nil)
-            if not InCombatLockdown() then self:EnableKeyboard(false) end
-        end)
-        EllesmereUI.PopupTakeKeys(popup)
+        -- The click-off's exception (set up at build).
+        popup._anchorBtn = anchorBtn
 
         -- Controller cursor: its cancel press clicks the sync icon, which
         -- toggles this popup off.

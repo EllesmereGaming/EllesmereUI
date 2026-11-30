@@ -710,6 +710,24 @@ local function HookFrame(frame, name)
     -- Lifted over a moved CharacterFrame by strata and Raise, or by Raise alone (NO_STRATA_LIFT).
     local liftStrata = not NO_STRATA_LIFT[name]
 
+    -- A secured window shown, placed or scaled by Blizzard in combat keeps
+    -- Blizzard's spot and zoom (the restricted path is closed until combat
+    -- ends); once it ends, Resume gives it ours while it is still open and
+    -- Shifter still on (owner pick 2026-11-29: else a zoom or drag right after
+    -- combat measured from Blizzard's zoom and the saved spot drifted; the
+    -- battleground end-of-match window opens by itself, often mid-fight).
+    -- Built once per secured window (assigned below, once the dock is known);
+    -- Later queues it only for a window with a spot, a zoom or a dock of ours.
+    local resumeKey, Resume
+    local ShouldDock, DockToCharacterFrame
+    local function Later()
+        if not Resume then return end
+        if tempPos[frame] or GetSavedPos(name) or tempScale[frame] or GetSavedScale(name)
+            or ffd._shScaled or DockToCharacterFrame then
+            ns.CombatQueue.Defer(resumeKey, Resume)
+        end
+    end
+
     -- Wheel arming rides panel visibility (WheelArm.Note): registry frames
     -- are all top-level closable panels, so OnShow/OnHide track exactly the
     -- IsVisible state FindWheelTarget tests. A frame hooked while already
@@ -830,6 +848,7 @@ local function HookFrame(frame, name)
         -- A window parked or brought back by anything but a SetPoint (all
         -- points, a size, a new UI scale) reads right from here on.
         SyncParkState(frame)
+        if InCombatLockdown() and Secured(frame) then Later(); return end
         -- Scale first: stored position offsets are frame-local units, so the
         -- pin only lands right once the final scale is in effect.
         ApplyScale(frame, name)
@@ -855,7 +874,6 @@ local function HookFrame(frame, name)
     -- snaps it back onto CharacterFrame regardless of which side we pick. A companion
     -- with its own pin keeps it unless that spot would overlap the moved CharacterFrame
     -- (whichever window moved last); then it docks beside it instead.
-    local ShouldDock, DockToCharacterFrame
     if DOCKING_COMPANIONS[name] then
         local defaultStrata = frame:GetFrameStrata()
         ShouldDock = function()
@@ -978,6 +996,21 @@ local function HookFrame(frame, name)
         end)
     end
 
+    if Secured(frame) then
+        resumeKey = "ShifterResume" .. name
+        Resume = function()
+            if not (IsEnabled() and frame:IsShown()) or Off() then return end
+            if secureDrag.frame == frame then return end
+            if SyncParkState(frame) then return end
+            ApplyScale(frame, name)
+            if DockToCharacterFrame and ShouldDock() then
+                DockToCharacterFrame()
+            else
+                ApplyPosition(frame, name)
+            end
+        end
+    end
+
     hooksecurefunc(frame, "SetPoint", function()
         if not IsEnabled() then return end
         if ffd._shIgnoreSP then return end
@@ -986,7 +1019,7 @@ local function HookFrame(frame, name)
         local parked, returned = SyncParkState(frame)
         if parked then return end
         if secureDrag.frame == frame then return end  -- don't fight an active drag
-        if InCombatLockdown() and Secured(frame) then return end
+        if InCombatLockdown() and Secured(frame) then Later(); return end
         -- Back on screen: scale was left alone while parked, restore it first.
         if returned then ApplyScale(frame, name) end
         if DockToCharacterFrame and ShouldDock() then
@@ -1007,7 +1040,7 @@ local function HookFrame(frame, name)
         if not IsEnabled() then return end
         if ffd._shIgnoreSS then return end
         if Off() then return end
-        if InCombatLockdown() and Secured(frame) then return end
+        if InCombatLockdown() and Secured(frame) then Later(); return end
         if tempScale[frame] or GetSavedScale(name) then
             ApplyScale(frame, name)
         end

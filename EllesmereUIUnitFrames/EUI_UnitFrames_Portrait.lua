@@ -1313,7 +1313,30 @@ local function ApplyDetachedPortraitShape(backdrop, uSettings, unitToken)
         if borderPath then sbt:SetTexture(borderPath) end
     end
     if showBorder and PORTRAIT_BORDERS[shape] then
-        sbt:SetVertexColor(bR, bG, bB, borderOpacity)
+        -- Shape Border Gradient (detachedPortraitBorderGradientEnabled; unset =
+        -- off): from the border color to its own across the ring art, memoized
+        -- (the per-target class-color re-run writes nothing while it holds).
+        if uSettings and uSettings.detachedPortraitBorderGradientEnabled then
+            local gc = uSettings.detachedPortraitBorderGradientColor
+            local er, eg, eb = (gc and gc.r) or 0.20, (gc and gc.g) or 0.20, (gc and gc.b) or 0.80
+            -- End mode (detachedPortraitBorderGradientEndMode; unset = the picked
+            -- end color): the unit's class, repainted by the same per-target re-run.
+            local endMode = uSettings.detachedPortraitBorderGradientEndMode
+            if endMode then
+                local endUnit = unitToken
+                if endUnit and not UnitExists(endUnit) then endUnit = nil end
+                er, eg, eb = ns.UF_GradientEndRGB(endMode, endUnit, endUnit, er, eg, eb)
+            end
+            EllesmereUI.Gradient.Paint(sbt, uSettings.detachedPortraitBorderGradientDir, bR, bG, bB, borderOpacity,
+                er, eg, eb, borderOpacity)
+            sbt._euiGrad = true
+        else
+            if sbt._euiGrad then
+                sbt._euiGrad = nil
+                EllesmereUI.Gradient.Forget(sbt)
+            end
+            sbt:SetVertexColor(bR, bG, bB, borderOpacity)
+        end
         sbt:Show()
     else
         sbt:Hide()

@@ -488,7 +488,10 @@ function ns.ApplyActiveOverlays(frame, fd, ss, isActive, bd)
                 local cc = ns._playerClass and RAID_CLASS_COLORS[ns._playerClass]
                 if cc then brdR, brdG, brdB = cc.r, cc.g, cc.b end
             end
-            EllesmereUI.SetBorderStyleColor(fd.borderFrame, brdR, brdG, brdB, (bd and bd.borderA) or 1)
+            -- Back to the bar's border Gradient when it has one, else its flat color.
+            if not ns.CdmPaintBorderGradient(fd.borderFrame, bd, brdR, brdG, brdB, (bd and bd.borderA) or 1) then
+                EllesmereUI.SetBorderStyleColor(fd.borderFrame, brdR, brdG, brdB, (bd and bd.borderA) or 1)
+            end
         end
         fd._activeBorderOn = false
     end

@@ -20,6 +20,9 @@ local frames, GetSettingsForUnit = I.frames, I.GetSettingsForUnit
 local GetCastbarColor, SetFSFont = I.GetCastbarColor, I.SetFSFont
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
 
 -- Cast-bar icon "part of the bar" resolver. True = icon counts inside the cast bar's
 -- width (icon inside footprint, fill inset to its right, like Resource Bars). False =
@@ -257,6 +260,18 @@ function ns.UF_ApplyCastBorder(castbar, s, stock, unit, icon, preview)
     EllesmereUI.ApplyBorderStyle(host, size, c and c.r or 0, c and c.g or 0, c and c.b or 0,
         s.castBorderAlpha or 1, tex, s.castBorderOffsetX, s.castBorderOffsetY,
         s.castBorderShiftX, s.castBorderShiftY, "unitframes", size, nil, px)
+    -- Border Gradient (castBorderGradientEnabled / Dir / Color; unset = off):
+    -- from the border color to its own color through the style's painter, over
+    -- the flat color the apply just wrote (a rounded ring follows the painter).
+    -- A style without a painter, or Border Size 0, stays flat.
+    if s.castBorderGradientEnabled and size > 0 then
+        local paint = EllesmereUI.GetBorderGradientPainter(tex)
+        if paint then
+            local e = s.castBorderGradientColor or ns.UF_BorderGradientDefault
+            paint(host, c and c.r or 0, c and c.g or 0, c and c.b or 0, e.r, e.g, e.b,
+                s.castBorderAlpha or 1, s.castBorderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
+        end
+    end
     castbar._cbSolid = (tex == "solid" or tex == "") and size > 0
     castbar._cbSize = px or size
     ns.UF_ApplyCastIconBorder(castbar, s, stock, unit, icon, preview)
@@ -379,6 +394,172 @@ function ns.UF_LayoutCastIconSeam(seam)
     end
     t:SetWidth(math.max(1, math.floor((seam._px or seam._size) + 0.5)) * onePixel)
     t:Show()
+end
+
+-- Cast bar Corner Radius (castbarCornerRadius on the unit's settings, 0..16;
+-- unset = square; boss1-5 share one table), through the shared kit
+-- (EllesmereUI_RoundedCorners.lua). The bar rounds with the border it draws:
+-- its own 1px border, or the Custom Border Style's when Solid, Glow or Shadow
+-- (any other style stays square). The cast icon rounds on its own frame with
+-- the same radius, with its own border or its Icon Border. Flush beside the
+-- bar (shown, not on the portrait, no offset) the two read as one shape: the
+-- bar keeps its far corners round, the icon its outer ones, and the side
+-- each drops for the other (ns.UF_ApplyCastIconBorder) draws no ring. Under
+-- Border Wraps Icon the custom border wraps both and the bar rounds on it.
+-- The body is the fill, the cast tint (its own mask rides the fill), the
+-- Interrupt Ready fill, the shield tint, the kick tick, the Vertical Separator
+-- and the empower pips, so none of them pass a round corner; the background
+-- sits on the holder, which takes the bar's shape on a mask of its own. Never
+-- under a stock look. Settings passes only (CreateCastBar, the end of
+-- ReloadFrames, the options preview, preview = true); a pip made mid-cast
+-- joins through the stored pass (UF_RoundCastBody). Nothing exists until a
+-- radius is set. On ns: the local cap.
+local CAST_RND_NONE = {}
+
+-- A side a flush icon and bar drop for each other (_hideLeft / _hideRight)
+-- keeps its strip's last geometry while hidden, and the rounded ring and the
+-- body mask sit on the side strips' inner edges: laid at zero width on its
+-- edge, that side draws no ring and the body reaches the edge, as it does
+-- square. The PP pass lays the strip again whenever it shows.
+local function CastRndDropSides(frame)
+    local c = PP.GetBorders(frame)
+    local top, bot = c and c._snapTop, c and c._snapBot
+    if not (top and bot) then return end
+    local f = c._snapFrame or frame
+    if c._hideLeft and c._left then
+        c._left:ClearAllPoints()
+        c._left:SetPoint("TOPLEFT", f, "TOPLEFT", 0, top)
+        c._left:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", 0, bot)
+    end
+    if c._hideRight and c._right then
+        c._right:ClearAllPoints()
+        c._right:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, top)
+        c._right:SetPoint("BOTTOMLEFT", f, "BOTTOMRIGHT", 0, bot)
+    end
+end
+
+-- The bar's own pass, from the opts the last settings pass left (a pip made
+-- mid-cast joins here): its body textures and frames, then the kit.
+function ns.UF_RoundCastBody(castbar)
+    local rnd = castbar._rnd
+    if not (rnd and rnd.on) then return end
+    local o = rnd.opts
+    local tex, roots = o.textures, o.roots
+    for i = 1, 9 do tex[i] = nil end
+    tex[1] = castbar.GetStatusBarTexture and castbar:GetStatusBarTexture() or castbar._pvFill
+    tex[2] = castbar.castTintLayer
+    tex[3] = castbar.kickReadyFill
+    local n, pips = 3, castbar.Pips
+    -- The options preview's background sits on its bar.
+    if castbar._previewBgTex then n = 4; tex[4] = castbar._previewBgTex end
+    if pips then
+        for i = 1, #pips do
+            local p = pips[i]
+            if n < 9 and p and p.BasePip then n = n + 1; tex[n] = p.BasePip end
+        end
+    end
+    roots[1], roots[2], roots[3] = castbar._shieldHost, castbar.kickClip, castbar._iconSeam
+    CastRndDropSides(o.border)
+    EllesmereUI.RoundCorners(castbar, rnd.r, o)
+end
+
+function ns.UF_RoundCastBar(castbar, s, unit, stock, icon, preview)
+    if not castbar then return end
+    icon = icon or castbar._iconFrame
+    if stock == nil then stock = ns.UF_Blizz() end
+    local rnd = castbar._rnd
+    -- An options preview bar the page pool dressed again starts over.
+    if rnd and rnd.gen ~= (POOL.Gen and POOL.Gen(castbar)) then
+        rnd = nil
+        castbar._rnd = nil
+    end
+    local host = castbar._cbHost
+    local style = host and s and (s.castBorderStyle or "solid") or "solid"
+    local radius = (s and not stock) and tonumber(s.castbarCornerRadius) or 0
+    if radius > 0 and not EllesmereUI.RoundedStyleOK(style) then radius = 0 end
+    if radius > 0 then
+        -- At most (height - 1) / 2, the kit's own cap, from the configured
+        -- height: a bar between casts may not be laid out yet.
+        local h = (unit == "player") and (s.playerCastbarHeight or 14) or (s.castbarHeight or 14)
+        if h <= 0 then h = 14 end
+        local cap = math.floor((h - 1) / 2)
+        if radius > cap then radius = cap end
+    end
+    if radius <= 0 then
+        if rnd and rnd.on then
+            rnd.on, rnd.r = nil, nil
+            EllesmereUI.RoundCorners(castbar, 0)
+            if rnd.bgOwner then EllesmereUI.RoundCorners(rnd.bgOwner, 0) end
+            if rnd.icon then EllesmereUI.RoundCorners(rnd.icon, 0) end
+            rnd.bgOwner, rnd.icon = nil, nil
+        end
+        return
+    end
+    if not rnd then
+        rnd = { gen = POOL.Gen and POOL.Gen(castbar),
+            opts = { textures = {}, roots = {} },
+            bgOpts = { textures = {}, roots = CAST_RND_NONE },
+            iconOpts = { textures = {}, roots = CAST_RND_NONE } }
+        castbar._rnd = rnd
+    end
+    rnd.on, rnd.r = true, radius
+    -- Where the icon sits: near = its outer corners, far = the bar's, by side
+    -- (bits: 1 top left, 2 top right, 4 bottom left, 8 bottom right).
+    local shown = icon and CastIconShown(unit, s) and not ns.UF_CastIconOnPortrait(unit, s)
+    local offX, offY = CastIconOffsets(unit, s)
+    local joined = shown and offX == 0 and offY == 0
+    local wraps = host and ns.UF_CastBorderWrapsIcon(unit, s)
+    local near, far = 5, 10
+    if CastIconOnRight(unit, s) then near, far = 10, 5 end
+
+    -- The bar, on the border it draws (the custom border is the shape, around
+    -- the icon too under Border Wraps Icon).
+    local border = host or castbar
+    local o = rnd.opts
+    o.style, o.border, o.rect = style, border, border
+    o.corners = (joined and not wraps) and far or 15
+    ns.UF_RoundCastBody(castbar)
+
+    -- The background on the holder (live bars), on the holder's own mask:
+    -- under the ring, which covers its outer band. An icon inside the bar's
+    -- width shares the holder with the bar, so the background keeps the
+    -- holder's whole rect, every corner round (the joined pair's outer
+    -- corners; the icon slot stays covered between casts and around an offset
+    -- icon); else it takes the bar's shape.
+    local holder = not preview and castbar:GetParent()
+    local bg = holder and holder._bgTex
+    if bg then
+        local b = rnd.bgOpts
+        if CastIconInWidth(unit, s) and not ns.UF_CastIconOnPortrait(unit, s) then
+            b.style, b.rect, b.corners = style, holder, 15
+        else
+            b.style, b.rect, b.corners = style, border, o.corners
+        end
+        b.textures[1] = bg
+        EllesmereUI.RoundCorners(holder, radius, b)
+        rnd.bgOwner = holder
+    end
+
+    -- The icon, on its Icon Border when it has one (the custom style), else
+    -- its own 1px border.
+    local iconBorder, iconStyle = icon, "solid"
+    if shown and s.castIconBorder == true and icon._castBorder then
+        iconBorder = icon._castBorder
+        if s.castBorderCustom == true then iconStyle = s.castBorderStyle or "solid" end
+    end
+    if shown and EllesmereUI.RoundedStyleOK(iconStyle) then
+        local io = rnd.iconOpts
+        io.style, io.border = iconStyle, iconBorder
+        io.corners = joined and near or 15
+        io.textures[1] = icon._bg
+        io.textures[2] = castbar.Icon or icon._iconTex
+        if iconBorder == icon then CastRndDropSides(icon) end
+        EllesmereUI.RoundCorners(icon, radius, io)
+        rnd.icon = icon
+    elseif rnd.icon then
+        EllesmereUI.RoundCorners(rnd.icon, 0)
+        rnd.icon = nil
+    end
 end
 
 -- Size matching: the width and height a Custom Border Style cast border
@@ -671,9 +852,21 @@ local function ApplyUnitFrameCastColor(castbar)
         local ev = C_CurveUtil.EvaluateColorValueFromBoolean
         local uninterruptible = GetCastbarUninterruptible(castbar)
         -- Vertex alpha is the texture's alpha: keep Fill Opacity (and idle 0), not 1.
-        castbar.castTintLayer:SetVertexColor(ev(uninterruptible, uc.r, r),
-            ev(uninterruptible, uc.g, g), ev(uninterruptible, uc.b, b),
-            castbar._castTintOn and (castbar._fillOp or 1) or 0)
+        local tintA = castbar._castTintOn and (castbar._fillOp or 1) or 0
+        -- Player frame Gradient (castbarGradientEnabled; unset = off): the tint
+        -- layer (the whole bar, cut to the fill by its mask) runs from the fill
+        -- color to castbarGradientColor while the cast is plainly interruptible.
+        -- An uninterruptible cast, or a flag the game keeps secret, takes the
+        -- folded flat color below. Painted once per cast start or flag change.
+        if ownerUnit == "player" and settings and settings.castbarGradientEnabled
+            and not issecretvalue(uninterruptible) and not uninterruptible then
+            local gc = settings.castbarGradientColor
+            EllesmereUI.Gradient.Repaint(castbar.castTintLayer, settings.castbarGradientDir, r, g, b, tintA,
+                (gc and gc.r) or 0.20, (gc and gc.g) or 0.20, (gc and gc.b) or 0.80, tintA)
+        else
+            castbar.castTintLayer:SetVertexColor(ev(uninterruptible, uc.r, r),
+                ev(uninterruptible, uc.g, g), ev(uninterruptible, uc.b, b), tintA)
+        end
         -- Same alpha as the ReloadFrames SetStatusBarColor sites.
         local baseA = ((settings and settings.castFillOpacity or 100) < 100) and 0
             or (db and db.profile.castbarOpacity or 1)
@@ -1352,6 +1545,8 @@ local function CreateCastBar(frame, unit, settings)
         LayoutCastbarIcon(castbar, CastIconInWidth(unit, settings), cbHeight, CastIconOnRight(unit, settings), offX, offY, CastIconShown(unit, settings), settings and settings[ns.UF_CastClassicKey(unit)],
             ns.UF_CastIconPortrait(castbar, frame, settings, unit))
         ns.UF_ApplyCastBorder(castbar, settings, nil, unit)
+        -- Corner Radius (nothing while unset); ReloadFrames repeats it.
+        ns.UF_RoundCastBar(castbar, settings, unit)
     end
 
     return castbar
@@ -1464,6 +1659,10 @@ local function SetupShowOnCastBar(frame, unit)
     local savedInterruptHook = castbar.PostCastInterruptible
 
     castbar.PostCastStart = function(self, ...)
+        -- Relaxed Animations: a bar that was hidden fades in at the end of this
+        -- start (a re-derive of a cast already on screen does not; nor the
+        -- stock looks, whose chrome sits on the holder).
+        local fadeIn = M and not self:IsShown() and not ns.UF_Blizz()
         local bg = self:GetParent()
         if bg then
             -- Boss: re-assert the configured width (castbarWidth>0=custom, 0=match
@@ -1582,6 +1781,7 @@ local function SetupShowOnCastBar(frame, unit)
         UpdateUnitFrameKickTick(self)
         if impGlowUnit then ns.UpdateUnitFrameImportantGlow(self) end
         NotifyCastbarStarted(self)
+        if fadeIn then M.Arrive(self, "element"); if self._iconFrame then M.Arrive(self._iconFrame, "element") end end
     end
     castbar.PostChannelStart = castbar.PostCastStart
     castbar.PostCastInterruptible = function(self, ...)
@@ -1623,6 +1823,8 @@ local function SetupShowOnCastBar(frame, unit)
                     return CreateFrame("Frame", nil, e, "CastingBarFrameStagePipTemplate")
                 end)(element, stage)
                 element.Pips[stage] = pip
+                -- A rounded bar (Corner Radius) takes the new pip into its body.
+                if element._rnd and element._rnd.on then ns.UF_RoundCastBody(element) end
             end
             pip:ClearAllPoints()
             if isHoriz then

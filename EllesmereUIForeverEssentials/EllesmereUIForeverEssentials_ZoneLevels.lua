@@ -100,6 +100,7 @@ local FISHING_SPELL = 7620
 
 local byName      -- zone name (as the map writes it) = its uiMapID; built on first use
 local text, fishText, areaName, waiter
+module.ZL_Texts = function() return text, fishText end -- read only: Click to Edit Anything's parts
 local hooked = false
 
 -- The map's own format: the range colored like a quest of the nearest level.

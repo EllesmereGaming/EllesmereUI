@@ -304,8 +304,8 @@ end
 -- Detected without comparing a value that can be secret: the live cooldownInfo's
 -- IDs and the instance id can read secret in restricted combat (even a nil test
 -- on a secret is a hard error), so each is probed with issecretvalue first. A
--- secret link is judged by the static linkedSpellIDs list instead. In instanced combat
--- Cooldown:GetCooldownDuration answers a SECRET value, which is exactly why
+-- secret link is judged by the static linkedSpellIDs list instead. In instanced
+-- combat Cooldown:GetCooldownDuration answers a SECRET value, which is exactly why
 -- ReAssertRealCooldown's "widget reads ~0" proof fails closed there -- i.e. in
 -- the content where this is reported.
 --
@@ -332,10 +332,12 @@ local function CdmStaleLinkedSpell(frame)
     local sid, ovr = info.spellID, info.overrideSpellID
     if issecretvalue(sid) or issecretvalue(ovr) then return true end
     if not linkSecret then return link ~= sid and link ~= ovr end
-    -- A secret link is always one of linkedSpellIDs (FindLinkedSpellForCurrentAuras),
-    -- so a list holding only the spell's own IDs proves a self-link.
+    -- Blizzard sets the link only to an entry of linkedSpellIDs (UpdateLinkedSpell's
+    -- match of an aura event's spell, which is the secret case, or
+    -- FindLinkedSpellForCurrentAuras), so a list holding only the spell's own IDs
+    -- proves a self-link. The length of a plain table is plain; entries are probed.
     local ids = info.linkedSpellIDs
-    if issecretvalue(ids) or type(ids) ~= "table" or ids[1] == nil then return true end
+    if issecretvalue(ids) or type(ids) ~= "table" or #ids == 0 then return true end
     for i = 1, #ids do
         local id = ids[i]
         if issecretvalue(id) or (id ~= sid and id ~= ovr) then

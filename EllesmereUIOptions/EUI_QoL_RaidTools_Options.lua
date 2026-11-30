@@ -136,7 +136,7 @@ initFrame:SetScript("OnEvent", function(self)
         local kbRow
         kbRow, h = W:DualRow(parent, y,
             { type = "dropdown", text = "Show Raid Tools",
-              tooltip = "A raid control panel with ready check, pull timer and raid markers. In a raid it only shows while you are the leader or an assistant, since none of its buttons work without that; in a party it always shows.",
+              tooltip = "In a raid it only shows for the leader or an assistant.",
               values = { never = "Never", raid = "In Raid Group",
                          group = "In Any Group", always = "Always" },
               order = { "never", "raid", "group", "always" },
@@ -168,7 +168,6 @@ initFrame:SetScript("OnEvent", function(self)
                     EllesmereUI._NotifySettingWrite(rgn, snap)
                 end,
                 disabled = Disabled, disabledTip = "Show Raid Tools",
-                tooltip = "Toggles the Raid Tools panels, in or out of combat.\n\nLeft-click to set a keybind.\nRight-click to unbind.",
             })
             EllesmereUI.PanelPP.Point(kbBtn, "RIGHT", rgn, "RIGHT", -20, 0)
             EllesmereUI.RegisterWidgetRefresh(refresh)
@@ -189,7 +188,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Row 2: collapsed-when-shown default | window composition.
         _, h = W:DualRow(parent, y,
             { type = "toggle", text = "Default to Collapsed When Shown",
-              tooltip = "Full-window modes only. Shows start as a small icon, and the keybind switches between the icon and the full windows.",
+              tooltip = "Full-window modes only.",
               disabled = LegacyDisabled,
               getValue = function() return Cfg("collapsedIcon") ~= false end,
               setValue = function(v)
@@ -197,7 +196,7 @@ initFrame:SetScript("OnEvent", function(self)
                   Refresh()
               end },
             { type = "dropdown", text = "Show as",
-              tooltip = "Compact Band puts markers, ready check and pull timer in one resizable row. The other choices keep the original window layouts.",
+              tooltip = "Compact Band is one resizable row.",
               disabled = Disabled,
               values = { compact = "Compact Band", one = "One Window",
                          two = "Two Windows", group = "Only Group & Pull",
@@ -221,7 +220,7 @@ initFrame:SetScript("OnEvent", function(self)
                   Refresh()
               end },
             { type = "dropdown", text = "Menu Grow Direction",
-              tooltip = "Full-window modes only. Which way the windows extend from the collapsed icon when they open.",
+              tooltip = "Full-window modes only.",
               disabled = LegacyDisabled,
               values = { downright = "Down Right", upright = "Up Right",
                          downleft = "Down Left", upleft = "Up Left" },
@@ -240,7 +239,7 @@ initFrame:SetScript("OnEvent", function(self)
         local qfEnableRow
         qfEnableRow, h = W:DualRow(parent, y,
             { type = "toggle", text = "Enable Quick Fire",
-              tooltip = "Adds three optional world-marker keybinds that remain usable in combat. Place drops the first free marker at the cursor in Star to Skull order; Undo removes the last marker placed through Quick Fire; Clear removes all world markers. Every binding starts empty. Marker changes made elsewhere during combat are picked up afterward.",
+              tooltip = "Adds Place, Undo and Clear world-marker keybinds that work in combat.",
               disabled = Disabled,
               getValue = function() return Cfg("quickFire") == true end,
               setValue = function(v)
@@ -311,19 +310,19 @@ initFrame:SetScript("OnEvent", function(self)
 
         _, h = W:DualRow(parent, y,
             ButtonToggle("showRoleCheck", "Show Role Check",
-                "Shows the Role Check button in window layouts and enables Right Click: Role Check on Compact Band.",
+                "Also enables Right Click: Role Check on Compact Band.",
                 RoleCheckDisabled),
             ButtonToggle("showConvert", "Show Convert to Raid",
-                "Shows the Convert to Raid button, which reads Convert to Party while you are in a raid.",
+                nil,
                 FullPanelButtonDisabled)
         );  y = y - h
         _, h = W:DualRow(parent, y,
             ButtonToggle("showDisband", "Show Disband",
-                "Shows the Disband button. It always asks before disbanding, but hiding it puts it out of misclick range for good.",
+                nil,
                 FullPanelButtonDisabled),
             EllesmereUI.IS_FOREVER and { type = "spacer" } or
             { type = "toggle", text = "Show Buff Check",
-              tooltip = "Shows the Buff Check button. On Compact Band it is Shift + Left Click on the ready check button.",
+              tooltip = "On Compact Band, Shift + Left Click the ready check button.",
               disabled = function()
                   return RoleCheckDisabled() or BuffCheckOff()
               end,
@@ -345,7 +344,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         _, h = W:DualRow(parent, y,
             { type = "toggle", text = "Raid Buff Check",
-              tooltip = "A window of each group member's flask, food, augment and vantus runes and missing raid buffs.",
+              tooltip = "Shows each member's flask, food, augment and vantus status.",
               getValue = function() return Cfg("buffCheck") == true end,
               setValue = function(v)
                   Set("buffCheck", v)
@@ -353,7 +352,7 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI:RefreshPage()
               end },
             { type = "toggle", text = "Open on Ready Check",
-              tooltip = "Opens the window on ready checks while you lead the group or assist.",
+              tooltip = "Only while you lead the group or assist.",
               disabled = BuffCheckOff, disabledTooltip = "Raid Buff Check",
               getValue = function() return Cfg("buffCheckOnReady") ~= false end,
               setValue = function(v)
@@ -367,7 +366,7 @@ initFrame:SetScript("OnEvent", function(self)
         _, h = W:SectionHeader(parent, "PULL TIMER", y);  y = y - h
 
         local PULL_LABELS = { "First Timer", "Second Timer", "Third Timer" }
-        local PULL_TIP = "Countdown length in seconds. Compact Band uses First with Ctrl + Left Click, Second with Shift + Left Click, Third with Left Click, and Right Click stops the timer. Set a timer to 0 to disable that shortcut."
+        local PULL_TIP = "Countdown seconds. 0 disables its Compact Band shortcut."
         local function PullSlider(i)
             return { type="slider", text=PULL_LABELS[i], min=0, max=60, step=1,
                      tooltip=PULL_TIP,

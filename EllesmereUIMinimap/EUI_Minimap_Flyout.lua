@@ -679,6 +679,7 @@ local function CreateFlyoutToggle()
     end)
     btn:SetScript("OnEnter", function(self)
         if flyoutPanel and flyoutPanel:IsShown() then return end
+        if EllesmereUI._clickToEditActive then return end
         if not GetFFD(self).freeMoveJustDragged and EllesmereUI.ShowWidgetTooltip then
             EllesmereUI.ShowWidgetTooltip(self, "Addon Buttons", { anchor = EBS._Grow.TT(), scale = GetCustomTooltipScale() })
         end

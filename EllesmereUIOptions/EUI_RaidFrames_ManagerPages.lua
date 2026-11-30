@@ -75,6 +75,24 @@ local dmInhSel = nil
 
 local function L(s) return EllesmereUI.L(s) or s end
 
+-- An aura border's Border Style pick, through the border's suffix writer
+-- set(k, v) (k = "Texture", "Color", ...: the base debuffs' debuffBorder<k>,
+-- a Debuff Manager tile's border<k>, a Buff Manager indicator's indBorder<k>):
+-- the style, its offsets and shifts cleared, the style's color, its default
+-- size and the exact size cleared. The Border Style rows below and the
+-- Appearance look controls (EUI_Appearance_Adapters_Frames.lua) both call it.
+-- Nothing here repaints.
+function ns.RFO_PickAuraBorderStyle(set, v)
+    local color = EllesmereUI.GetBorderStyleSelectDefaults(v)
+    set("Texture", v)
+    set("TextureOffset", nil); set("TextureOffsetY", nil)
+    set("TextureShiftX", nil); set("TextureShiftY", nil)
+    set("Color", color)
+    local size = EllesmereUI.GetBorderDefaultSize("unitframes", v)
+    if size then set("Size", size) end
+    set("SizePx", false)
+end
+
 -- The managers share the unit-frame aura border controls and size/offset helpers.
 function ns.RFO_AuraBorderSettings(parent, y, W, get, set, apply, disabled, dispel)
     local function Val(k, fallback)
@@ -86,14 +104,7 @@ function ns.RFO_AuraBorderSettings(parent, y, W, get, set, apply, disabled, disp
           disabled=disabled, disabledTooltip="Hide Icons", requireState="disabled",
           getValue=function() return Val("Texture", "solid") end,
           setValue=function(v)
-              local color = EllesmereUI.GetBorderStyleSelectDefaults(v)
-              set("Texture", v)
-              set("TextureOffset", nil); set("TextureOffsetY", nil)
-              set("TextureShiftX", nil); set("TextureShiftY", nil)
-              set("Color", color)
-              local size = EllesmereUI.GetBorderDefaultSize("unitframes", v)
-              if size then set("Size", size) end
-              set("SizePx", false)
+              ns.RFO_PickAuraBorderStyle(set, v)
               apply(); EllesmereUI:RefreshPage(true)
           end },
         EllesmereUI.BorderPxSliderCfg({ trackWidth=120,
@@ -114,7 +125,7 @@ function ns.RFO_AuraBorderSettings(parent, y, W, get, set, apply, disabled, disp
                 local c = Val("Color", {})
                 return c.r or 0, c.g or 0, c.b or 0, c.a or 1
             end,
-            function(r, g, b, a) set("Color", { r=r, g=g, b=b, a=a }); apply() end, true, 20)
+            function(r, g, b, a) set("Color", { r=r, g=g, b=b, a=a }); apply() end, true, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         EllesmereUI.RegisterWidgetRefresh(refresh)
@@ -142,7 +153,13 @@ function ns.RFO_AuraBorderSettings(parent, y, W, get, set, apply, disabled, disp
         rows[#rows + 1] = offX
         rows[#rows + 1] = offY
         if dispel then
+            -- Rounded icons (a Corner Radius on a style that rounds) draw the
+            -- rounded ring instead, so it greys there.
             rows[#rows + 1] = { type="toggle", label="Textured Dispel Ring",
+                disabled=function()
+                    return (tonumber(Val("CornerRadius", 0)) or 0) > 0 and EllesmereUI.RoundedStyleOK(Val("Texture", "solid"))
+                end,
+                disabledTooltip="This option requires a Corner Radius of 0. Rounded icons draw a rounded dispel ring.",
                 get=function() return Val("DispelTextured", false) end,
                 set=function(v) set("DispelTextured", v); apply() end }
         end
@@ -257,23 +274,20 @@ end
 -- base pane, the tile table for grid tiles).
 local TILE_FILTER_ITEMS = {
     { key = "nonplayer", label = "Non-Player Auras",
-      tooltip = "Debuffs not caused by any player or player pet (this is what shows most pve debuffs)." },
+      tooltip = "Debuffs not from players or their pets, like most PvE debuffs." },
     { key = "priority", label = "Important",
-      tooltip = "Debuffs Blizzard flags as priority for raid frames." },
-    { key = "cc", label = "Crowd Control",
-      tooltip = "Loss-of-control debuffs." },
-    { key = "boss", label = "Boss Debuffs",
-      tooltip = "Debuffs applied by boss encounters." },
+      tooltip = "Debuffs Blizzard marks as priority." },
+    { key = "cc", label = "Crowd Control" },
+    { key = "boss", label = "Boss Debuffs" },
     { key = "role", label = "Boss Role Debuffs",
-      tooltip = "Debuffs from enemies that Blizzard labels as relevant to your role." },
+      tooltip = "Debuffs Blizzard marks as relevant to your role." },
     { key = "raid", label = "Raid",
       tooltip = "Blizzard's curated raid-frame debuff set." },
     { key = "raidcombat", label = "Raid In Combat",
       tooltip = "The stricter in-combat subset of the raid set." },
-    { key = "dispel_you", label = "Dispellable By You",
-      tooltip = "Debuffs you can dispel." },
+    { key = "dispel_you", label = "Dispellable By You" },
     { key = "dispel_typed", label = "Dispels",
-      tooltip = "Any debuff with a dispel type (Magic, Curse, Disease, Poison, Bleed), even if you cannot remove it." },
+      tooltip = "Any debuff with a dispel type, even if you cannot remove it." },
 }
 -- Single-lane filter checkbox dropdown for per-filter ICON EFFECTS blocks
 -- (`claim` is the effect entry's claim-shaped target set). The two dispel
@@ -321,40 +335,36 @@ local TILE_CA_ALL = "__caAll"
 local TILE_CA_DUR = "__caDur"
 local TILE_LANE_ITEMS = {
     { key = TILE_CA_ALL, label = "All Debuffs",
-      tooltip = "Show every debuff in this indicator. Use the Hide lane below to remove specific filters." },
+      tooltip = "Shows every debuff. Use the Hide lane to exclude some." },
     { key = TILE_CA_DUR, label = "Has Duration",
-      tooltip = "Only show debuffs that have a duration, excluding permanent ones. Combines with the filters below; checked alone it shows every timed debuff." },
+      tooltip = "Skips permanent debuffs that have no duration." },
     { isHeader = true, label = "Show", rightLabel = "Hide" },
     { key = "nonplayer", label = "Non-Player Auras", dual = true,
-      tooltip = "Debuffs not caused by any player or player pet (this is what shows most pve debuffs)." },
+      tooltip = "Debuffs not from players or their pets, like most PvE debuffs." },
     { key = "priority", label = "Important", dual = true,
-      tooltip = "Debuffs Blizzard flags as priority for raid frames." },
-    { key = "cc", label = "Crowd Control", dual = true,
-      tooltip = "Loss-of-control debuffs." },
-    { key = "boss", label = "Boss Debuffs", dual = true,
-      tooltip = "Debuffs applied by boss encounters." },
+      tooltip = "Debuffs Blizzard marks as priority." },
+    { key = "cc", label = "Crowd Control", dual = true },
+    { key = "boss", label = "Boss Debuffs", dual = true },
     { key = "role", label = "Boss Role Debuffs", dual = true,
-      tooltip = "Debuffs from enemies that Blizzard labels as relevant to your role." },
+      tooltip = "Debuffs Blizzard marks as relevant to your role." },
     { key = "raid", label = "Raid", dual = true,
       tooltip = "Blizzard's curated raid-frame debuff set." },
     { key = "raidcombat", label = "Raid In Combat", dual = true,
       tooltip = "The stricter in-combat subset of the raid set." },
-    { key = "dispel_you", label = "Dispellable By You", dual = true,
-      tooltip = "Debuffs you can dispel." },
+    { key = "dispel_you", label = "Dispellable By You", dual = true },
     { key = "dispel_typed", label = "Dispels", dual = true,
-      tooltip = "Any debuff with a dispel type (Magic, Curse, Disease, Poison, Bleed), even if you cannot remove it." },
+      tooltip = "Any debuff with a dispel type, even if you cannot remove it." },
     { isHeader = true, label = "Less Common Filters" },
-    { key = "castbyme", label = "Cast By You", dual = true,
-      tooltip = "Debuffs applied by you or your pet." },
+    { key = "castbyme", label = "Cast By You", dual = true },
     { key = "anyplayer", label = "From Any Player", dual = true,
-      tooltip = "Debuffs caused by any player or player pet. The opposite of Non-Player Auras; checking one clears the other." },
-    { key = "magic", label = "Magic", dual = true, tooltip = "Debuffs with the Magic dispel type." },
-    { key = "curse", label = "Curse", dual = true, tooltip = "Debuffs with the Curse dispel type." },
-    { key = "poison", label = "Poison", dual = true, tooltip = "Debuffs with the Poison dispel type." },
-    { key = "disease", label = "Disease", dual = true, tooltip = "Debuffs with the Disease dispel type." },
-    { key = "bleed", label = "Bleed", dual = true, tooltip = "Debuffs with the Bleed dispel type." },
+      tooltip = "The opposite of Non-Player Auras; checking one clears the other." },
+    { key = "magic", label = "Magic", dual = true },
+    { key = "curse", label = "Curse", dual = true },
+    { key = "poison", label = "Poison", dual = true },
+    { key = "disease", label = "Disease", dual = true },
+    { key = "bleed", label = "Bleed", dual = true },
     { key = "canapply", label = "Can Apply Aura", dual = true,
-      tooltip = "Debuffs your own class is able to apply." },
+      tooltip = "Debuffs your class can apply." },
 }
 -- Two-lane filter write (base grid and tiles): the show lane lives in
 -- `show`, the hide lane in `owner.neg`, and the dispel / nonplayer flavors
@@ -395,10 +405,10 @@ local function TileLaneItems(t)
             items[#items + 1] = { isHeader = true, label = "Match Mode" }
             items[#items + 1] = { key = TILE_MATCH_ANY, label = EllesmereUI.L("Match Any Filter"), isModifier = true,
                 lockedFn = Locked, lockedTooltip = lockTip,
-                tooltip = EllesmereUI.L("Shows debuffs that match any checked Show filter (the default).") }
+                tooltip = EllesmereUI.L("Shows debuffs matching any checked Show filter.") }
             items[#items + 1] = { key = TILE_MATCH_ALL, label = EllesmereUI.L("Match All Filters"), isModifier = true,
                 lockedFn = Locked, lockedTooltip = lockTip,
-                tooltip = EllesmereUI.L("Shows only debuffs that match every checked Show filter (dispel types count as one); the rest stay where they already show.") }
+                tooltip = EllesmereUI.L("Shows only debuffs matching every checked Show filter.") }
         end
     end
     return items
@@ -620,7 +630,7 @@ local function BuildFxEffects(frame, sy, fxOwner)
                 function(r, g, b)
                     e.borderColor = { r = r, g = g, b = b }
                     DmApply()
-                end, false, 20)
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
         end
@@ -710,14 +720,14 @@ local function BuildBaseDetailDM(frame, fontPath)
         local matchLockTip = EllesmereUI.L("Uncheck All Debuffs to choose how the Show filters combine.")
         local FILTER_ITEMS = {
             { key = DM_ALL_KEY, label = "All Debuffs",
-              tooltip = "Show every debuff. Use the Hide lane below to remove specific filters." },
+              tooltip = "Shows every debuff. Use the Hide lane to exclude some." },
             { key = DM_DUR_KEY, label = "Has Duration",
-              tooltip = "Only show debuffs that have a duration, excluding permanent ones. Combines with the filters below; checked alone it shows every timed debuff." },
+              tooltip = "Skips permanent debuffs that have no duration." },
             -- Hide Exhaustion: a view over the profile's hideLustDebuff (on by
             -- default), which every raid and party debuff display reads. Kept out
             -- of the summary, so the default reads as before.
             { key = DM_HIDE_EXH, label = "Hide Exhaustion",
-              tooltip = "Hides Sated, Exhaustion, Temporal Displacement and the other Bloodlust lockout debuffs.",
+              tooltip = "Hides Bloodlust lockout debuffs like Sated.",
               excludeFromSummaryFn = function() return true end },
             -- Match Mode: modifier rows (out of the summary and the count), a
             -- radio pair over dm.match (nil = Match Any = the union). Locked
@@ -725,21 +735,20 @@ local function BuildBaseDetailDM(frame, fontPath)
             { isHeader = true, label = "Match Mode" },
             { key = DM_MATCH_ANY, label = EllesmereUI.L("Match Any Filter"), isModifier = true,
               lockedFn = AllOn, lockedTooltip = matchLockTip,
-              tooltip = EllesmereUI.L("Shows debuffs that match any checked Show filter (the default).") },
+              tooltip = EllesmereUI.L("Shows debuffs matching any checked Show filter.") },
             { key = DM_MATCH_ALL, label = EllesmereUI.L("Match All Filters"), isModifier = true,
               lockedFn = AllOn, lockedTooltip = matchLockTip,
-              tooltip = EllesmereUI.L("Shows only debuffs that match every checked Show filter (dispel types count as one); opposites like Non-Player Auras with Cast By You, or a filter an indicator shows, show nothing.") },
+              tooltip = EllesmereUI.L("Shows only debuffs matching every checked Show filter.") },
             { isHeader = true, label = "Show", rightLabel = "Hide" },
             { key = "nonplayer", label = "Non-Player Auras", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs not caused by any player or player pet (this is what shows most pve debuffs)." },
+              tooltip = "Debuffs not from players or their pets, like most PvE debuffs." },
             { key = "priority", label = "Important", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs Blizzard flags as priority for raid frames." },
+              tooltip = "Debuffs Blizzard marks as priority." },
             { key = "cc", label = "Crowd Control", dual = true, showLockedFn = AllOn,
-              tooltip = "Loss-of-control debuffs. When shown, these lead the row and carry the CC glow." },
-            { key = "boss", label = "Boss Debuffs", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs applied by boss encounters." },
+              tooltip = "These lead the row and carry the CC glow." },
+            { key = "boss", label = "Boss Debuffs", dual = true, showLockedFn = AllOn },
             { key = "role", label = "Boss Role Debuffs", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs from enemies that Blizzard labels as relevant to your role." },
+              tooltip = "Debuffs Blizzard marks as relevant to your role." },
             { key = "raid", label = "Raid", dual = true, showLockedFn = AllOn,
               tooltip = "Blizzard's curated raid-frame debuff set." },
             { key = "raidcombat", label = "Raid In Combat", dual = true, showLockedFn = AllOn,
@@ -747,29 +756,22 @@ local function BuildBaseDetailDM(frame, fontPath)
             -- Two flavors of ONE dispel category (mutually exclusive across rows
             -- AND lanes -- either lane's check flips the mode, the widget
             -- refreshes both rows):
-            { key = "dispel_you", label = "Dispellable By You", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs you can dispel." },
+            { key = "dispel_you", label = "Dispellable By You", dual = true, showLockedFn = AllOn },
             { key = "dispel_typed", label = "Dispels", dual = true, showLockedFn = AllOn,
-              tooltip = "Any debuff with a dispel type (Magic, Curse, Disease, Poison, Bleed), even if you cannot remove it." },
+              tooltip = "Any debuff with a dispel type, even if you cannot remove it." },
             -- Less common filters: same two-lane rows, engine-evaluated like the
             -- rest. From Any Player is the other flavor of Non-Player Auras.
             { isHeader = true, label = "Less Common Filters" },
-            { key = "castbyme", label = "Cast By You", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs applied by you or your pet." },
+            { key = "castbyme", label = "Cast By You", dual = true, showLockedFn = AllOn },
             { key = "anyplayer", label = "From Any Player", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs caused by any player or player pet. The opposite of Non-Player Auras; checking one clears the other." },
-            { key = "magic", label = "Magic", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs with the Magic dispel type." },
-            { key = "curse", label = "Curse", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs with the Curse dispel type." },
-            { key = "poison", label = "Poison", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs with the Poison dispel type." },
-            { key = "disease", label = "Disease", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs with the Disease dispel type." },
-            { key = "bleed", label = "Bleed", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs with the Bleed dispel type." },
+              tooltip = "The opposite of Non-Player Auras; checking one clears the other." },
+            { key = "magic", label = "Magic", dual = true, showLockedFn = AllOn },
+            { key = "curse", label = "Curse", dual = true, showLockedFn = AllOn },
+            { key = "poison", label = "Poison", dual = true, showLockedFn = AllOn },
+            { key = "disease", label = "Disease", dual = true, showLockedFn = AllOn },
+            { key = "bleed", label = "Bleed", dual = true, showLockedFn = AllOn },
             { key = "canapply", label = "Can Apply Aura", dual = true, showLockedFn = AllOn,
-              tooltip = "Debuffs your own class is able to apply." },
+              tooltip = "Debuffs your class can apply." },
         }
         -- Hovering a dimmed Show box explains the dim (the lane is inert
         -- while All Debuffs already shows everything). Has Duration is an
@@ -939,12 +941,21 @@ local function BuildBaseDetailDM(frame, fontPath)
           setValue = function(v) p.debuffCap = v; DmApply() end }); sy = sy - hh
     do
         local rgn = sizeRow._leftRegion
+        -- Cropped Icons (debuffIconCrop, off) and its Adjust Crop
+        -- (debuffIconCropPercent, unset = 10): the icons go shorter than wide,
+        -- only their top and bottom cut (ns.RFC_IconH, ns.RFC_IconCropCoords).
         EllesmereUI.BuildInlineCog(rgn, {
             title = "Icon Zoom",
             rows = {
                 { type = "slider", label = "Zoom", min = 0, max = 0.20, step = 0.01,
                   get = function() return p.debuffIconZoom or 0.08 end,
                   set = function(v) p.debuffIconZoom = v; DmApply() end },
+                { type = "toggle", label = "Cropped Icons",
+                  get = function() return p.debuffIconCrop == true end,
+                  set = function(v) p.debuffIconCrop = v and true or false; DmApply() end },
+                EllesmereUI.CropRow(function() return p.debuffIconCropPercent end,
+                    function(v) p.debuffIconCropPercent = v; DmApply() end,
+                    function() return p.debuffIconCrop ~= true end, "Cropped Icons"),
             },
         })
     end
@@ -984,7 +995,7 @@ local function BuildBaseDetailDM(frame, fontPath)
     -- debuffWrapDirection convention deciding the stack side.
     _, hh = W:DualRow(frame, sy,
         { type = "slider", text = "Icons Per Row", min = 0, max = 20, step = 1, trackWidth = 120,
-          tooltip = "Wraps into a new row (or column for vertical growth) after this many icons; below 2 keeps one continuous run.",
+          tooltip = "Icons wrap to a new row after this many. Below 2 means no wrapping.",
           getValue = function() return p.debuffPerRow or 5 end,
           setValue = function(v) p.debuffPerRow = v; DmApply() end },
         { type = "slider", pixel = true, text = "Spacing", min = -1, max = 10, step = 1, trackWidth = 120,
@@ -1035,7 +1046,7 @@ local function BuildBaseDetailDM(frame, fontPath)
             function(r, g, b)
                 p.debuffDurTextColor = { r = r, g = g, b = b }
                 DmApply()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
     end
@@ -1064,7 +1075,7 @@ local function BuildBaseDetailDM(frame, fontPath)
             function(r, g, b)
                 p.debuffStacksTextColor = { r = r, g = g, b = b }
                 DmApply()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
     end
@@ -1191,12 +1202,25 @@ local function BuildTileDetail(frame, fontPath, t)
               setValue = function(v) TSet("cap", v) end }); sy = sy - hh
         do
             local rgn = sizeRow._leftRegion
+            -- Cropped Icons and Adjust Crop as views over the base keys (nil =
+            -- inherit, ns.DM_TileIconH); a Square tile never crops.
+            local function IsSquare() return t.type == "square" end
             EllesmereUI.BuildInlineCog(rgn, {
                 title = "Icon Zoom",
                 rows = {
                     { type = "slider", label = "Zoom", min = 0, max = 0.20, step = 0.01,
                       get = function() return TEff("iconZoom", "debuffIconZoom", 0.08) end,
                       set = function(v) TSet("iconZoom", v) end },
+                    { type = "toggle", label = "Cropped Icons", hidden = IsSquare,
+                      get = function() return TEff("iconCrop", "debuffIconCrop", false) == true end,
+                      set = function(v) TSet("iconCrop", v and true or false) end },
+                    (function()
+                        local row = EllesmereUI.CropRow(function() return TEff("iconCropPercent", "debuffIconCropPercent") end,
+                            function(v) TSet("iconCropPercent", v) end,
+                            function() return TEff("iconCrop", "debuffIconCrop", false) ~= true end, "Cropped Icons")
+                        row.hidden = IsSquare
+                        return row
+                    end)(),
                 },
             })
         end
@@ -1235,7 +1259,7 @@ local function BuildTileDetail(frame, fontPath, t)
         -- edge (position rule).
         _, hh = W:DualRow(frame, sy,
             { type = "slider", text = "Icons Per Row", min = 0, max = 20, step = 1, trackWidth = 120,
-              tooltip = "Wraps into a new row (or column for vertical growth) after this many icons; below 2 keeps one continuous run.",
+              tooltip = "Icons wrap to a new row after this many. Below 2 means no wrapping.",
               getValue = function() return t.iconsPerRow or 0 end,
               setValue = function(v) TSet("iconsPerRow", v) end },
             { type = "slider", pixel = true, text = "Spacing", min = -1, max = 10, step = 1, trackWidth = 120,
@@ -1282,7 +1306,7 @@ local function BuildTileDetail(frame, fontPath, t)
                 function(r, g, b)
                     t.durTextColor = { r = r, g = g, b = b }
                     DmApply()
-                end, false, 20)
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
         end
@@ -1311,7 +1335,7 @@ local function BuildTileDetail(frame, fontPath, t)
                 function(r, g, b)
                     t.stacksTextColor = { r = r, g = g, b = b }
                     DmApply()
-                end, false, 20)
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
         end
@@ -1382,7 +1406,7 @@ local function BuildTileDetail(frame, fontPath, t)
                 c.r, c.g, c.b = r, g, b
                 t.color = c
                 DmApply()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         -- Label slots have no _control: anchor to the region itself.
         swatch:SetPoint("RIGHT", rgn, "RIGHT", -20, 0)
         rgn._lastInline = swatch
@@ -1474,7 +1498,7 @@ local function BuildTileDetail(frame, fontPath, t)
                 function(r, g, b)
                     t.color = { r = r, g = g, b = b }
                     DmApply()
-                end, false, 20)
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             colorSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = colorSwatch
         end
@@ -1489,7 +1513,7 @@ local function BuildTileDetail(frame, fontPath, t)
                 function(r, g, b)
                     t.barBgColor = { r = r, g = g, b = b }
                     DmApply()
-                end, false, 20)
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             bgSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = bgSwatch
         end
@@ -1745,6 +1769,9 @@ function ns.DMP_RefreshPreview()
         local sv = cfg.sv or p
         local anchor = string.upper(cfg.pos or "center")
         local sz = cfg.size or 18
+        -- Cropped Icons: the icons' height, as the live flow lays them out
+        -- (ns.RFC_IconH; a square run, cfg.color, never crops).
+        local szH = ns.RFC_IconH(sv, sz, cfg.color ~= nil)
         local gap = cfg.spacing or 1
         local dir = cfg.grow or "LEFT"
         local cursor = 0
@@ -1774,12 +1801,15 @@ function ns.DMP_RefreshPreview()
         for i = 1, cfg.count do
             local fr = GetIcon()
             fr._dmSel = cfg.selKey
-            fr:SetSize(sz, sz)
+            fr:SetSize(sz, szH)
             fr:ClearAllPoints()
+            -- Lines stack across the run: rows by the icons' height, columns
+            -- (vertical growth) by their width.
+            local vertical = dir == "DOWN" or dir == "UP"
             local lineOff = 0
             if per > 0 then
                 if i > 1 and (i - 1) % per == 0 then cursor = lineStart end
-                lineOff = math.floor((i - 1) / per) * (sz + gap)
+                lineOff = math.floor((i - 1) / per) * ((vertical and sz or szH) + gap)
             end
             local gx, gy = 0, 0
             if dir == "RIGHT" or dir == "CENTER" then
@@ -1789,10 +1819,10 @@ function ns.DMP_RefreshPreview()
                 gx = -cursor; cursor = cursor + sz + gap
                 gy = (cfg.wrapV == "UP") and lineOff or -lineOff
             elseif dir == "DOWN" then
-                gy = -cursor; cursor = cursor + sz + gap
+                gy = -cursor; cursor = cursor + szH + gap
                 gx = (cfg.wrapH == "LEFT") and -lineOff or lineOff
             elseif dir == "UP" then
-                gy = cursor; cursor = cursor + sz + gap
+                gy = cursor; cursor = cursor + szH + gap
                 gx = (cfg.wrapH == "LEFT") and -lineOff or lineOff
             end
             fr:SetPoint(selfPoint, host, anchor, (cfg.offX or 0) + gx, (cfg.offY or 0) + gy)
@@ -1803,7 +1833,12 @@ function ns.DMP_RefreshPreview()
             else
                 fr._tex:SetTexture(SampleDebuffTexture(i))
                 local z = sv.debuffIconZoom or 0.08
-                fr._tex:SetTexCoord(z, 1 - z, z, 1 - z)
+                local cl, cr, ct, cb = ns.RFC_IconCropCoords(sv, z)
+                if cl then
+                    fr._tex:SetTexCoord(cl, cr, ct, cb)
+                else
+                    fr._tex:SetTexCoord(z, 1 - z, z, 1 - z)
+                end
             end
             fr:SetAlpha(cfg.alpha)
             ns.RFC_PreviewAuraBorder(fr, fr._borderFrame, sv, "debuffBorder")
@@ -3402,6 +3437,7 @@ function ns.BMP_ShowFilterEditor(show, hide)
         EllesmereUI.RoundBody(box, chk, 2)
         local on = sel.spells[id] and true or false
         local ico = srow:CreateTexture(nil, "ARTWORK")
+        EllesmereUI.SkipListClip(ico)
         ico:SetSize(22, 22)
         ico:SetPoint("LEFT", box, "RIGHT", 6, 0)
         local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
@@ -3726,7 +3762,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
     local showInCfg = { type = "dropdown", text = "Show In",
         values = { both = "Raid and Party", raid = "Raid Only", party = "Party Only" },
         order = { "both", "raid", "party" },
-        tooltip = "Party frames in arenas and small raids count as Party; Friendly Boss frames count as Raid.",
+        tooltip = "Arena and small-raid party frames count as Party; boss frames as Raid.",
         disabled = function() return ind.anchorTo ~= nil end,
         disabledTooltip = "Remove the Anchor To position",
         getValue = function()
@@ -3791,7 +3827,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
         local orow
         orow, hh = W:DualRow(parent, sy, showInCfg,
             { type = "toggle", text = "Custom Order",
-              tooltip = "Show this indicator's buffs in the exact order you arrange (the first 10 arranged buffs are guaranteed; any beyond follow the default sorting).",
+              tooltip = "Shows buffs in your arranged order. Only the first 10 are guaranteed.",
               getValue = function() return ind.customOrder == true end,
               setValue = function(v)
                   ind.customOrder = v or nil

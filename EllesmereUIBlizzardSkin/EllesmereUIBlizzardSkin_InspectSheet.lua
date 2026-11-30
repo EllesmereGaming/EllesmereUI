@@ -581,7 +581,9 @@ local function UpdateInspectHeader(frame)
         if viewBtn and viewBtn:IsShown() then
             ilvlFS:SetPoint("TOP", viewBtn, "BOTTOM", 0, -3)
         elseif levelText then
-            ilvlFS:SetPoint("TOP", levelText, "BOTTOM", 0, -3)
+            -- WoW Forever's EllesmereUI look: 2 lower (owner 2026-11-30, with
+            -- its level line 2 px larger).
+            ilvlFS:SetPoint("TOP", levelText, "BOTTOM", 0, GetFFD(frame).foreverSkinned and -5 or -3)
         else
             ilvlFS:SetPoint("TOP", frame, "TOP", 0, -43)
         end
@@ -708,8 +710,16 @@ local function SkinForeverInspectSheet(frame)
         local close = frame.CloseButton
         ns.ForeverSkinClose(close, topBar)
         local modelBg = ns.ForeverModelBackdrop(frame, topBar, doll, frame)
-        local dividers = ns.ForeverBuildDividers(frame, topBar, modelBg, nil, true)
-        WSkin.SetWindowBorderDetails(frame, modelBg, dividers, true)
+        -- The tabs as the character sheet has them (owner 2026-11-30): under
+        -- the window unless its Use Side Tabs is on, read once as here.
+        local bottomTabs
+        if not ns.ForeverSideTabsEnabled() then bottomTabs = ns.ForeverBuildBottomModeTabs(frame, WSkin, true) end
+        ns.ForeverNoteTabsBuilt(frame, bottomTabs ~= nil)
+        local dividers = ns.ForeverBuildDividers(frame, topBar, modelBg, nil, true, nil, bottomTabs)
+        WSkin.SetWindowBorderDetails(frame, modelBg, function(...)
+            if dividers then dividers(...) end
+            if bottomTabs then bottomTabs(...) end
+        end, true)
 
         local titleSize = ns.ForeverTitleSize()
         local title = frame:GetTitleText()
@@ -723,8 +733,10 @@ local function SkinForeverInspectSheet(frame)
         hooksecurefunc(frame, "SetTitle", ColorTitle)
         ColorTitle()
 
+        -- The level line at the window title's size, as on the character
+        -- sheet (owner 2026-11-30: 2 px larger, at the title size - 2 before).
         local level = InspectLevelText
-        WSkin.Font(level, nil, nil, nil, titleSize - 2)
+        WSkin.Font(level, nil, nil, nil, titleSize)
         local levelWrapper = doll.LevelTextWrapper
         if levelWrapper and not levelWrapper:IsProtected() then
             levelWrapper:ClearAllPoints()

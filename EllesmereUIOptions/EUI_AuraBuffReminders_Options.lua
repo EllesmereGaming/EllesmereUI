@@ -34,7 +34,52 @@ local SECTION_ROGUE        = "ROGUE POISONS"
 local SECTION_PALADIN      = "PALADIN RITES"
 local SECTION_SHAMAN       = "SHAMAN IMBUES & SHIELDS"
 local SECTION_WARLOCK      = "WARLOCK"
-local SPECIAL_WHERE_TIP    = "Pick which content these reminders appear in.\nRested areas (cities and inns) always stay hidden."
+local SPECIAL_WHERE_TIP    = "Rested areas always stay hidden."
+
+-- The DISPLAY section's look picks over a display table d. Its rows and the
+-- Appearance look controls (EUI_Appearance_Adapters_Skins.lua) call these, so
+-- a pick from either place writes the same keys.
+local Look = {}
+ns.ABR_Look = Look
+function Look.Shape(d, v) d.iconShape = v end
+function Look.Crop(d, v) d.iconCropPercent = v end
+function Look.Radius(d, v) d.borderCornerRadius = v end
+-- A Border Style pick takes the style's default color, Show Behind and size,
+-- and clears the offsets and a set exact size (false travels, nil would not).
+function Look.BorderStyle(d, v)
+    d.borderTexture = v
+    d.borderTextureOffset = nil
+    d.borderTextureOffsetY = nil
+    d.borderTextureShiftX = nil
+    d.borderTextureShiftY = nil
+    local color, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
+    d.borderR, d.borderG, d.borderB, d.borderA = color.r, color.g, color.b, 1
+    d.borderBehind = behind
+    local defaultSize = EllesmereUI.GetBorderDefaultSize("aurabuffreminders", v)
+    if defaultSize then d.borderSize = defaultSize end
+    if d.borderSizePx then d.borderSizePx = false end
+end
+-- Border Size in exact pixels (EllesmereUI.BorderPxSliderCfg) over borderSize
+-- (the number the icons render with) and its borderSizePx companion. get
+-- returns the display table; extra holds the row's own fields.
+function Look.BorderSizeSpec(get, extra)
+    local spec = extra or {}
+    spec.getStep = function() local d = get(); return (d and d.borderSize) or 1 end
+    spec.setStep = function(v) local d = get(); if d then d.borderSize = v end end
+    spec.getTex = function() local d = get(); return (d and d.borderTexture) or "solid" end
+    spec.getPx = function() local d = get(); return d and d.borderSizePx end
+    spec.setPx = function(v) local d = get(); if d then d.borderSizePx = v end end
+    return spec
+end
+-- A masked shape's ring, None or Strong: the ring shows at any size above 0,
+-- so Strong keeps the square border's own size for the way back.
+function Look.RingSize(d, v)
+    if v ~= "strong" then d.borderSize = 0
+    elseif (d.borderSize or 1) <= 0 then d.borderSize = 1 end
+end
+-- The border color (also the Gradient's start) and the Gradient's end color.
+function Look.BorderColor(d, r, g, b, a) d.borderR, d.borderG, d.borderB, d.borderA = r, g, b, a or 1 end
+function Look.GradientColor(d, r, g, b) d.borderGradientColor = { r = r, g = g, b = b } end
 
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
@@ -546,6 +591,15 @@ initFrame:SetScript("OnEvent", function(self)
                     pd and pd.borderTextureShiftX, pd and pd.borderTextureShiftY,
                     "aurabuffreminders", borderSize, nil,
                     EllesmereUI.BorderPx(pd and pd.borderSizePx, borderSize, borderTex))
+                -- The border Gradient, as EABR.ApplyIconBorder draws it.
+                local paint = pd and pd.borderGradientEnabled and borderSize > 0
+                    and EllesmereUI.GetBorderGradientPainter(borderTex) or nil
+                if paint then
+                    local gc = pd.borderGradientColor
+                    paint(border, pd.borderR or 0, pd.borderG or 0, pd.borderB or 0,
+                        gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, pd.borderA or 1,
+                        pd.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
+                end
             end
 
             -- Text label below icon
@@ -716,7 +770,6 @@ initFrame:SetScript("OnEvent", function(self)
         local names, order = SoundNamesOrder()
         local rows = { {
             type="dropdown", label="Sound",
-            tooltip="Play a sound once when a reminder in this section newly appears.",
             values=names, order=order,
             get=function() local t = getSec(); return (t and t[field]) or "none" end,
             set=function(v)
@@ -757,7 +810,6 @@ initFrame:SetScript("OnEvent", function(self)
                 return S and S[special].sound
             end
             rightCfg = { type="dropdown", text="Reminder Sound", dropdownWidth=220,
-                tooltip="Play a sound once when a reminder in this section newly appears.",
                 values=names, order=order,
                 getValue=function()
                     local t = sec(); if not t then return "none" end
@@ -1021,17 +1073,15 @@ initFrame:SetScript("OnEvent", function(self)
         for groupIndex, group in ipairs(f.customGroups) do
             local slots = {
                 { type="input", text="Add Spell ID", inputStyle="popup", placeholder="Spell ID", inputWidth=110,
-                  tooltip="Type a spell ID and press Enter to add it to this group. Unknown IDs are ignored.\nThe reminder shows the icon of the first spell in the list that you know, or of the spell you picked with the Action Picker.",
+                  tooltip="Press Enter to add. The icon is the first spell in the list you know.",
                   getValue=function() return "" end,
                   setValue=function(text) AddSpellIDToList(group.ids, text) end },
                 { type="labeledButton", text="Rename Group", buttonText="Rename", width=90,
-                  tooltip="Change this group's name.",
                   onClick=function() PromptSpellGroupName(group) end },
             }
             for spellIndex, spellID in ipairs(group.ids) do
                 slots[#slots + 1] = { type="labeledButton", buttonText="Remove", width=90,
                     text=_G._EABR_SpellName(spellID, tostring(spellID)) .. " " .. EllesmereUI.COLOR_CODES.DIM .. spellID .. "|r",
-                    tooltip="Remove this spell from the group.",
                     onClick=function()
                         table.remove(group.ids, spellIndex)
                         if group.castSpellID == spellID then group.castSpellID = nil end
@@ -1044,7 +1094,6 @@ initFrame:SetScript("OnEvent", function(self)
                     end }
             end
             slots[#slots + 1] = { type="labeledButton", text="Remove Group", buttonText="Remove", width=90,
-                tooltip="Deletes this group and its spells.",
                 onClick=function()
                     table.remove(f.customGroups, groupIndex)
                     RefreshAll()
@@ -1101,9 +1150,9 @@ initFrame:SetScript("OnEvent", function(self)
                 elseif picks then
                     picks[class] = nil
                 end
-                local cog = rgn._euiCog
-                if cog then cog._euiCogState() end
                 RefreshAll()
+                -- The cog beside the dropdown turns on with the first tick and off with the last.
+                EllesmereUI:RefreshPage()
             end, nil, nil, nil, nil, nil, { dimLocked = true })
         EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
         dd._ttText = slotCfg.tooltip
@@ -1112,7 +1161,8 @@ initFrame:SetScript("OnEvent", function(self)
         EllesmereUI.RegisterWidgetRefresh(refresh)
         return dd, refresh
     end
-    local function BuildStatReminderCog(rgn, class, title, keys, prefix, locks)
+    -- tips: the item kind's own words for the Separate Reminders, Show Stronger Buffs and Show Below rows.
+    local function BuildStatReminderCog(rgn, class, title, keys, prefix, tips, locks)
         EllesmereUI.BuildInlineCog(rgn, {
             title = title,
             disabled = function()
@@ -1126,20 +1176,20 @@ initFrame:SetScript("OnEvent", function(self)
             minWidth = 320,
             rows = {
                 { type="toggle", label=EllesmereUI.L("Separate Reminders"),
-                  tooltip=EllesmereUI.L("Show a separate icon for each selected stat with an eligible scroll or elixir."),
+                  tooltip=tips.separate,
                   get=function() local f = FDB(); return f and f[prefix .. "SeparateReminders"] == true end,
                   set=function(v) local f = FDB(); if f then f[prefix .. "SeparateReminders"] = v == true; RefreshAll() end end },
                 { type="toggle", label=EllesmereUI.L("Show Stronger Buffs"),
-                  tooltip=EllesmereUI.L("Suggest a usable scroll or elixir from your bags if it gives more of the stat than your current buff."),
+                  tooltip=tips.stronger,
                   get=function() local f = FDB(); return f and f[prefix .. "ShowUpgrades"] == true end,
                   set=function(v) local f = FDB(); if f then f[prefix .. "ShowUpgrades"] = v == true; RefreshAll() end end },
                 { type="dropdown", label="Rank to Use", ddWidth=200,
                   values={ high = "Highest Owned", low = "Lowest Owned" }, order={ "high", "low" },
-                  tooltip=EllesmereUI.L("Choose the highest or lowest eligible item for each stat. An eligible Action Picker choice takes priority."),
+                  tooltip=EllesmereUI.L("An eligible Action Picker choice takes priority."),
                   get=function() local f = FDB(); return f and f[prefix .. "LowRank"] and "low" or "high" end,
                   set=function(v) local f = FDB(); if f then f[prefix .. "LowRank"] = v == "low"; RefreshAll() end end },
                 { type="slider", label="Show Below (Minutes)", min=0, max=10, step=1,
-                  tooltip=EllesmereUI.L("Show a countdown before a tracked scroll or elixir buff expires. 0 = show only after it expires."),
+                  tooltip=tips.below,
                   get=function() local f = FDB(); return f and f[prefix .. "ShowBelow"] or 0 end,
                   set=function(v) local f = FDB(); if f then f[prefix .. "ShowBelow"] = v; RefreshAll() end end },
             },
@@ -1147,7 +1197,7 @@ initFrame:SetScript("OnEvent", function(self)
     end
     local function ElixirsSlot()
         return { type="label", text=EllesmereUI.L("Elixirs"),
-            tooltip=EllesmereUI.L("Reminds you when a selected elixir buff is missing and an eligible elixir is in your bags. Click the icon to use it.\nOne reminder by default. The cog can show one per stat.\nWith Action Picker on, right-click to choose another item.") }
+            tooltip=EllesmereUI.L("Click the icon to use the item. Right-click picks another with Action Picker.") }
     end
     local function DressElixirsSlot(rgn, class, slotCfg)
         if not EllesmereUI._prebuilding then
@@ -1170,11 +1220,14 @@ initFrame:SetScript("OnEvent", function(self)
                 { key = "holyPower", label = EllesmereUI.L("Holy Power"), tooltip = EllesmereUI.L("Elixir of Holy Power") },
             })
         end
-        BuildStatReminderCog(rgn, class, slotCfg.text, ELIXIR_STAT_KEYS, "elixirConsumable")
+        BuildStatReminderCog(rgn, class, "Elixirs", ELIXIR_STAT_KEYS, "elixirConsumable", {
+            stronger = EllesmereUI.L("Suggests an elixir that beats your current buff."),
+            below = EllesmereUI.L("0 = only once it has expired."),
+        })
     end
     local function ScrollsSlot()
         return { type="label", text=EllesmereUI.L("Scrolls and Elixirs"),
-            tooltip=EllesmereUI.L("Reminds you when a ticked stat has no scroll or elixir buff while one is in your bags. Click the icon to use it.\nOne reminder by default; the cog can show one per stat.\nWith Action Picker on, right-click to choose another item.") }
+            tooltip=EllesmereUI.L("Click the icon to use the item. Right-click picks another with Action Picker.") }
     end
     local function DressScrollsSlot(rgn, class, slotCfg)
         local function IntellectLocked() return ns.FvStatConsumableLocked("ai", class) end
@@ -1218,7 +1271,10 @@ initFrame:SetScript("OnEvent", function(self)
                 if dd:IsVisible() then refresh() end
             end
         end
-        BuildStatReminderCog(rgn, class, slotCfg.text, SCROLL_STAT_KEYS, "statConsumable", locks)
+        BuildStatReminderCog(rgn, class, "Scrolls and Elixirs", SCROLL_STAT_KEYS, "statConsumable", {
+            stronger = EllesmereUI.L("Suggests an item that beats your current buff."),
+            below = EllesmereUI.L("0 = only once it has expired."),
+        }, locks)
     end
 
     ---------------------------------------------------------------------------
@@ -1234,7 +1290,7 @@ initFrame:SetScript("OnEvent", function(self)
         local f = FDB()
         local ids = f and f.customIDs
         local newGroupSlot = { type="labeledButton", text="New Spell Group", buttonText="Create", width=90,
-            tooltip="Creates a group of spells. A reminder shows if none of the auras from the group are active.",
+            tooltip="Reminds you when none of the group's auras are active.",
             onClick=function() PromptSpellGroupName() end }
         local n = 2 + (ids and #ids or 0)
         local W = EllesmereUI.Widgets
@@ -1242,7 +1298,7 @@ initFrame:SetScript("OnEvent", function(self)
         local function Slot(id)
             return { type="label",
                 text=_G._EABR_SpellName(id, tostring(id)) .. " " .. EllesmereUI.COLOR_CODES.DIM .. id .. "|r",
-                tooltip="Reminds you whenever this buff is missing, on the classes ticked here." }
+                tooltip="Reminds you when this buff is missing, for the ticked classes." }
         end
         local function SlotAt(k)
             if k == 1 then return lead end
@@ -1429,85 +1485,34 @@ initFrame:SetScript("OnEvent", function(self)
 
         parent._showRowDivider = true
 
-        -- Click-action info label at the top of the page (below the preview area)
+        -- The page's notes, the shared note banners under the preview: on WoW
+        -- Forever first what the module is for, in the warning red, with a way to
+        -- the Cooldown Manager's Buffs bar while that module is loaded; then, on
+        -- both clients, how a reminder is clicked and that none shows in a rested
+        -- area (Refresh hides every reminder there). Each banner advances alone in
+        -- the search prebuild.
         do
-            local fontPath = (EllesmereUI.GetFontPath("auraBuff")) or "Fonts\\FRIZQT__.TTF"
-            local infoFrame = CreateFrame("Frame", nil, parent)
-            infoFrame:SetSize(parent:GetWidth(), 20)
-            infoFrame:SetPoint("TOP", parent, "TOP", 0, y - 15)
-            infoFrame._isSpacer = true
-            local line1 = infoFrame:CreateFontString(nil, "OVERLAY")
-            line1:SetFont(fontPath, 15, "")
-            line1:SetTextColor(1, 1, 1, 0.75)
-            line1:SetPoint("TOP", infoFrame, "TOP", 0, 0)
-            line1:SetJustifyH("CENTER")
-            line1:SetText(EllesmereUI.L("Left Click to apply buffs (out of combat), Middle Click to hide until next load screen"))
-            y = y - 32
-        end
-
-        -- WoW Forever: what this module is for, in the red of the suite's
-        -- warning banners, right above CORE. "CDM module" (the template's %s)
-        -- is its own button, like the patch notes' contributors link, and opens
-        -- the Cooldown Manager's Buffs bar while that module is loaded. Not
-        -- built in the search prebuild (nothing to index); y moves the same.
-        if FOREVER then
-            local GAP, WARN_H = 6, 44
-            if not EllesmereUI._prebuilding then
-                local PAD = EllesmereUI.CONTENT_PAD
-                local w = parent:GetWidth() - PAD * 2
-                local R, G, B = 1, 0.25, 0.25
-                local host = CreateFrame("Frame", nil, parent)
-                PP.Point(host, "TOPLEFT", parent, "TOPLEFT", PAD, y - GAP)
-                local line1 = EllesmereUI.MakeFont(host, 16, nil, R, G, B, 1)
-                line1:SetPoint("TOP", host, "TOP", 0, 0)
-                line1:SetWidth(w)
-                line1:SetWordWrap(true)
-                line1:SetJustifyH("CENTER")
-                line1:SetText(EllesmereUI.L("This module is for OUT OF COMBAT non-rotational buff/consumable reminders,"))
-                local tmpl = EllesmereUI.L("for in combat aura/rotational reminders please use the %s") or ""
-                local pre, post = tmpl:match("^(.-)%%s(.*)$")
-                if not pre then pre, post = tmpl, "" end
-                local line2 = CreateFrame("Frame", nil, host)
-                local preFs = EllesmereUI.MakeFont(line2, 16, nil, R, G, B, 1)
-                preFs:SetPoint("LEFT", line2, "LEFT", 0, 0)
-                preFs:SetText(pre)
-                local link = CreateFrame("Button", nil, line2)
-                local linkFs = EllesmereUI.MakeFont(link, 16, nil, R, G, B, 1)
-                linkFs:SetPoint("LEFT", link, "LEFT", 0, 0)
-                linkFs:SetText(EllesmereUI.L("CDM module"))
-                link:SetSize(math.ceil(linkFs:GetStringWidth() or 80) + 1, 20)
-                link:SetPoint("LEFT", preFs, "RIGHT", 0, 0)
-                local postFs = EllesmereUI.MakeFont(line2, 16, nil, R, G, B, 1)
-                postFs:SetPoint("LEFT", link, "RIGHT", 0, 0)
-                postFs:SetText(post)
+            local INFO_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-info.png"
+            y = y - 14
+            if FOREVER then
+                local openCDM
                 if EllesmereUI._ModuleNS["EllesmereUICooldownManager"] then
-                    local EG = EllesmereUI.ELLESMERE_GREEN
-                    linkFs:SetTextColor(EG.r, EG.g, EG.b, 1)
-                    linkFs:SetAlpha(0.85)
-                    link:SetScript("OnEnter", function(self)
-                        linkFs:SetAlpha(1)
-                        EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Open the Cooldown Manager's Buffs bar"))
-                    end)
-                    link:SetScript("OnLeave", function()
-                        linkFs:SetAlpha(0.85)
-                        EllesmereUI.HideWidgetTooltip()
-                    end)
-                    link:SetScript("OnClick", function()
-                        EllesmereUI.HideWidgetTooltip()
+                    openCDM = { text = EllesmereUI.L("Open Cooldown Manager"), onClick = function()
                         EllesmereUI:NavigateToElementSettings("EllesmereUICooldownManager", "CDM Bars", nil,
                             function() if EllesmereUI._setCDMBar then EllesmereUI._setCDMBar("buffs") end end)
-                    end)
-                else
-                    link:EnableMouse(false)
+                    end }
                 end
-                local w2 = (preFs:GetStringWidth() or 0) + link:GetWidth() + (postFs:GetStringWidth() or 0)
-                PP.Size(line2, math.ceil(w2), 20)
-                line2:SetPoint("TOP", line1, "BOTTOM", 0, -4)
-                -- A translation long enough to wrap the first line pushes CORE down.
-                WARN_H = math.max(WARN_H, math.ceil(line1:GetStringHeight() or 0) + 24)
-                PP.Size(host, w, WARN_H)
+                y = EllesmereUI.BuildNoteRow(parent, y,
+                    EllesmereUI.L("This module is for buff and consumable reminders out of combat. For in-combat aura and rotation reminders, use the Cooldown Manager."),
+                    { banner = true, icon = INFO_ICON, color = { r = 0.9, g = 0.3, b = 0.3, a = 1 }, maxLines = 3, size = 13,
+                      button = openCDM })
+                y = y - 6
             end
-            y = y - (GAP + WARN_H + 14)
+            y = EllesmereUI.BuildNoteRow(parent, y,
+                EllesmereUI.L("Left Click a reminder to apply it (out of combat). Middle Click hides it until the next loading screen.")
+                    .. "\n" .. EllesmereUI.L("Reminders never show in rested areas."),
+                { banner = true, icon = INFO_ICON, maxLines = 3, size = 13 })
+            y = y - 14
         end
 
         -----------------------------------------------------------------------
@@ -1521,7 +1526,7 @@ initFrame:SetScript("OnEvent", function(self)
         local row1
         row1, h = W:DualRow(parent, y,
             { type="toggle", text="Enable AuraBuff Reminders",
-              tooltip="Master toggle for all aura, buff, and consumable reminders. Talent reminders are not affected.",
+              tooltip="Talent reminders are not affected.",
               getValue=function() local d = DDB(); return d and d.remindersEnabled ~= false end,
               setValue=function(v)
                   local d = DDB(); if not d then return end; d.remindersEnabled = v
@@ -1530,7 +1535,7 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI:RefreshPage()
               end },
             { type="toggle", text="Attach Important Buffs to Cursor",
-              tooltip="This option only affects Raid Buffs and Paladin Beacons",
+              tooltip="Applies to Raid Buffs and Paladin Beacons only.",
               getValue=function() local d = DDB(); return d and d.cursorAttach end,
               setValue=function(v)
                   local d = DDB(); if not d then return end; d.cursorAttach = v; RefreshAll()
@@ -1544,7 +1549,6 @@ initFrame:SetScript("OnEvent", function(self)
             disabledTooltip = "Attach Important Buffs to Cursor",
             rows = {
                 { type="toggle", label="Only on Cursor in Combat",
-                  tooltip="Out of combat, important buffs show with your other reminders.",
                   get=function() local d = DDB(); return d and d.cursorAttachCombatOnly == true end,
                   set=function(v) local d = DDB(); if not d then return end; d.cursorAttachCombatOnly = v; RefreshAll() end },
             },
@@ -1556,14 +1560,14 @@ initFrame:SetScript("OnEvent", function(self)
         local timingRow
         timingRow, h = W:DualRow(parent, y,
             { type="slider", text="Show Below", min=0, max=60, step=1,
-              tooltip="Show reminders when remaining buff time is below this many minutes.\n0 = only when fully expired.\nIgnored in combat and during Mythic+ keys (then only when the buff is gone).",
+              tooltip="0 = only when expired. Not used in combat or Mythic+ keys.",
               getValue=function() local d = DDB(); return d and d.showUnder or 5 end,
               setValue=function(v)
                   local d = DDB(); if not d then return end; d.showUnder = v
                   RefreshAll()
               end },
             { type="slider", text="Show Below Pre-Key", min=0, max=60, step=1,
-              tooltip="Reminder threshold while you are in a dungeon before a Mythic+ key starts (Mythic 0 / keystone lobby). Set it high enough that you top up buffs and food before pulling, so you begin the key with enough duration to last it.\n0 = only when fully expired.\nIgnored once the key is active or you are in combat (then only when the buff is fully gone).",
+              tooltip="Used before a Mythic+ key starts. Set it high enough for buffs to last the key.",
               getValue=function() local d = DDB(); return d and d.showUnderMPlus or 40 end,
               setValue=function(v)
                   local d = DDB(); if not d then return end; d.showUnderMPlus = v
@@ -1577,7 +1581,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- Beacon, so its Action Picker takes the slot.
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Show Tooltips",
-              tooltip="Show item or spell tooltips when hovering reminder icons.",
               getValue=function() local d = DDB(); return not d or d.showTooltips ~= false end,
               setValue=function(v)
                   local d = DDB(); if not d then return end; d.showTooltips = v
@@ -1585,7 +1588,7 @@ initFrame:SetScript("OnEvent", function(self)
             (function()
                 if FOREVER then
                     return { type="toggle", text="Action Picker",
-                      tooltip="Right-click a spell group or Class Buffs reminder to choose a spell, or an item reminder such as Well Fed or Scrolls and Elixirs to choose an item. Scroll over a spell to choose its rank.",
+                      tooltip="Right-click a reminder to pick its spell or item. Scroll over a spell to pick its rank.",
                       getValue=function() local f = FDB(); return f and f.pickerEnabled == true end,
                       setValue=function(v)
                           local f = FDB(); if not f then return end; f.pickerEnabled = v
@@ -1594,7 +1597,7 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 if not BeaconRowShown(parent) then return EllesmereUI.BlankRowCfg() end
                 return { type="toggle", text="Beacon M+ Reminders",
-                  tooltip="During Mythic+ boss fights, shows a glowing red Beacon on your tank's raid frame while they have your Beacon of Light or Beacon of Faith.",
+                  tooltip="Shows a red glow on your tank's raid frame in Mythic+ boss fights.",
                   disabled=function() return not EllesmereUI._ModuleNS["EllesmereUIRaidFrames"] end,
                   disabledTooltip=EllesmereUI.DisabledTooltip("EllesmereUI Raid & Party Frames"),
                   getValue=function() local d = DDB(); return d and d.beaconMPlus == true end,
@@ -1638,7 +1641,7 @@ initFrame:SetScript("OnEvent", function(self)
                   getValue=function() local d = DDB(); return (d and d.iconShape) or "none" end,
                   setValue=function(v)
                       local d = DDB(); if not d then return end
-                      d.iconShape = v
+                      Look.Shape(d, v)
                       ns.RefreshIconShapes(); UpdatePreviewHeader(); EllesmereUI:RefreshPage(true)
                   end }
             ); y = y - h
@@ -1652,16 +1655,14 @@ initFrame:SetScript("OnEvent", function(self)
                           d.iconZoom = v / 100
                           ns.RefreshIconShapes(); UpdatePreviewHeader()
                       end },
-                    { type="slider", label="Adjust Crop", min=5, max=25, step=1,
-                      tooltip="How much is trimmed from the icon's top and bottom, per side (10% is the classic cropped look).",
-                      disabled=function() local d = DDB(); return not d or d.iconShape ~= "cropped" end,
-                      disabledTooltip="This option requires Icon Shape to be set to Cropped",
-                      get=function() return ns.CropPercent(DDB()) end,
-                      set=function(v)
+                    EllesmereUI.CropRow(function() local d = DDB(); return d and d.iconCropPercent end,
+                      function(v)
                           local d = DDB(); if not d then return end
-                          d.iconCropPercent = v
+                          Look.Crop(d, v)
                           ns.RefreshIconShapes(); UpdatePreviewHeader()
-                      end },
+                      end,
+                      function() local d = DDB(); return not d or d.iconShape ~= "cropped" end,
+                      "This option requires Icon Shape to be set to Cropped"),
                 },
             })
         end
@@ -1672,7 +1673,6 @@ initFrame:SetScript("OnEvent", function(self)
             growRow, h = W:DualRow(parent, y,
                 { type="dropdown", text="Grow Direction",
                   values=GROW_DIR_VALUES, order=GROW_DIR_ORDER,
-                  tooltip="Which part of the row stays in place as reminders appear and disappear.",
                   getValue=function() local d = DDB(); return d and d.growDirection or "CENTER" end,
                   setValue=function(v)
                       EllesmereUI.SetAuraBuffGrowDir(v)
@@ -1713,17 +1713,7 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() local d = DDB(); return d and d.borderTexture or "solid" end,
               setValue=function(v)
                   local d = DDB(); if not d then return end
-                  d.borderTexture = v
-                  d.borderTextureOffset = nil
-                  d.borderTextureOffsetY = nil
-                  d.borderTextureShiftX = nil
-                  d.borderTextureShiftY = nil
-                  local color, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                  d.borderR, d.borderG, d.borderB, d.borderA = color.r, color.g, color.b, 1
-                  d.borderBehind = behind
-                  local defaultSize = EllesmereUI.GetBorderDefaultSize("aurabuffreminders", v)
-                  if defaultSize then d.borderSize = defaultSize end
-                  if d.borderSizePx then d.borderSizePx = false end
+                  Look.BorderStyle(d, v)
                   RefreshBorders()
                   -- Rebuild: the Width | Height Offset row follows the Solid / textured pick.
                   EllesmereUI:RefreshPage(true)
@@ -1738,18 +1728,11 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() local d = DDB(); return d and (d.borderSize or 1) > 0 and "strong" or "none" end,
               setValue=function(v)
                   local d = DDB(); if not d then return end
-                  if v ~= "strong" then d.borderSize = 0
-                  elseif (d.borderSize or 1) <= 0 then d.borderSize = 1 end
+                  Look.RingSize(d, v)
                   RefreshBorders()
               end,
-            } or EllesmereUI.BorderPxSliderCfg{
-              text="Border Size",
-              getStep=function() local d = DDB(); return (d and d.borderSize) or 1 end,
-              setStep=function(v) local d = DDB(); if d then d.borderSize = v end end,
-              getTex=function() local d = DDB(); return (d and d.borderTexture) or "solid" end,
-              getPx=function() local d = DDB(); return d and d.borderSizePx end,
-              setPx=function(v) local d = DDB(); if d then d.borderSizePx = v end end,
-              apply=RefreshBorders })
+            } or EllesmereUI.BorderPxSliderCfg(Look.BorderSizeSpec(DDB,
+              { text="Border Size", trackWidth=120, apply=RefreshBorders })))
         );  y = y - h
 
         -- Row 3b: Width Offset | Height Offset. The textured border's outward offsets
@@ -1814,23 +1797,99 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             end
 
-            if not EllesmereUI._prebuilding then
-                local rgn = borderRow._rightRegion
-                local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel()+5,
+            -- Corner Radius cog on Border Size (display.borderCornerRadius, unset =
+            -- square), first beside the control: the square shapes (None, Cropped)
+            -- under a Solid, Glow or Shadow border above size 0 round
+            -- (EABR.ApplyIconBorder); a masked shape keeps its ring. The style is
+            -- read at build: a Border Style pick builds the page again.
+            do
+                local d0 = DDB()
+                EllesmereUI.BuildInlineCog(borderRow._rightRegion, EllesmereUI.AuraRadiusCogCfg(
+                    (d0 and d0.borderTexture) or "solid",
+                    function() local d = DDB(); return (d and d.borderCornerRadius) or 0 end,
+                    function(v)
+                        local d = DDB(); if not d then return end
+                        Look.Radius(d, v)
+                        RefreshBorders()
+                    end,
                     function()
                         local d = DDB()
-                        return (d and d.borderR) or 0, (d and d.borderG) or 0,
-                            (d and d.borderB) or 0, (d and d.borderA) or 1
+                        return not d or ns.IconShapeMasked(d) or (d.borderSize or 1) <= 0
                     end,
-                    function(r, g, b, a)
-                        local d = DDB(); if not d then return end
-                        d.borderR, d.borderG, d.borderB, d.borderA = r, g, b, a or 1
-                        RefreshBorders()
-                    end, true, 20)
-                swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -12, 0)
-                rgn._lastInline = swatch
-                EllesmereUI.RegisterWidgetRefresh(updateSwatch)
+                    function()
+                        if ns.IconShapeMasked(DDB()) then
+                            return "This option requires Icon Shape to be set to None or Cropped"
+                        end
+                        return "This option requires a Border Size above 0."
+                    end))
             end
+
+            -- The border Gradient (the parent's gradient swatch over the display's
+            -- borderGradientEnabled / borderGradientDir / borderGradientColor, drawn
+            -- by EABR.ApplyIconBorder): from the border color to its own color.
+            -- Then the border color. Built outside the prebuild guard so the
+            -- settings search finds the Gradient.
+            EllesmereUI.BuildInlineSwatches(borderRow._rightRegion, {
+                { tooltip = "Gradient",
+                  disabled = function()
+                      local d = DDB()
+                      return not d or (d.borderSize or 1) <= 0 or ns.IconShapeMasked(d)
+                          or not EllesmereUI.GetBorderGradientPainter(d.borderTexture or "solid")
+                  end,
+                  disabledTooltip = function()
+                      local d = DDB()
+                      if d and ns.IconShapeMasked(d) then return "This option requires a non-custom shape to be selected" end
+                      if d and not EllesmereUI.GetBorderGradientPainter(d.borderTexture or "solid") then
+                          return EllesmereUI.BORDER_GRADIENT_STYLES_TIP
+                      end
+                      return "Border Size"
+                  end,
+                  rawTooltip = function()
+                      local d = DDB()
+                      return d and not ns.IconShapeMasked(d)
+                          and not EllesmereUI.GetBorderGradientPainter(d.borderTexture or "solid") and true or false
+                  end,
+                  getValue = function()
+                      local d = DDB()
+                      local c = d and d.borderGradientColor
+                      if c then return c.r or 0.20, c.g or 0.20, c.b or 0.80 end
+                      return 0.20, 0.20, 0.80
+                  end,
+                  setValue = function(r, g, b)
+                      local d = DDB(); if not d then return end
+                      Look.GradientColor(d, r, g, b)
+                      RefreshBorders()
+                  end,
+                  gradientPicker = EllesmereUI.GradientPickerKeys(DDB, "borderGradientEnabled", "borderGradientDir", RefreshBorders, {
+                      start = function()
+                          local d = DDB()
+                          return (d and d.borderR) or 0, (d and d.borderG) or 0,
+                              (d and d.borderB) or 0, (d and d.borderA) or 1
+                      end,
+                      setStart = function(r, g, b, a)
+                          local d = DDB(); if not d then return end
+                          Look.BorderColor(d, r, g, b, a)
+                          RefreshBorders()
+                      end,
+                      startHasAlpha = true,
+                      snapshot = function()
+                          local d = DDB()
+                          return d and EllesmereUI.KeySnapshot(d, RefreshBorders, "borderGradientEnabled", "borderGradientDir",
+                              "borderGradientColor", "borderR", "borderG", "borderB", "borderA")
+                      end,
+                  }) },
+                { tooltip = "Border Color", hasAlpha = true,
+                  getValue = function()
+                      local d = DDB()
+                      return (d and d.borderR) or 0, (d and d.borderG) or 0,
+                          (d and d.borderB) or 0, (d and d.borderA) or 1
+                  end,
+                  setValue = function(r, g, b, a)
+                      local d = DDB(); if not d then return end
+                      Look.BorderColor(d, r, g, b, a)
+                      RefreshBorders()
+                  end },
+            })
         end
 
         -- Row 4: Show Name (+ inline cog + swatch) | Show Item Count (+ cog)
@@ -1845,7 +1904,6 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI:RefreshPage()
               end },
             { type="toggle", text="Show Item Count",
-              tooltip="Show how many of the consumable you have left in your bags.",
               getValue=function() local d = DDB(); return not d or d.showCount ~= false end,
               setValue=function(v)
                   local d = DDB(); if not d then return end; d.showCount = v
@@ -1933,7 +1991,7 @@ initFrame:SetScript("OnEvent", function(self)
                         local d = DDB(); if not d then return end
                         d.textColor = {r=r, g=g, b=b}
                         RefreshAll(); UpdatePreviewHeader()
-                    end, false, 20)
+                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
 
@@ -1987,18 +2045,16 @@ initFrame:SetScript("OnEvent", function(self)
         -- Where to Show | Show When (+ reminder sound cog)
         _, h = SectionControlRow(parent, y, {
             whereStore = RWhere, whereItems = FOREVER and FOREVER_WHERE_ITEMS or nil,
-            whereTooltip = "Pick which content this section's reminders appear in.\nRested areas (cities and inns) always stay hidden.",
+            whereTooltip = "Rested areas always stay hidden.",
             showWhenStore = RShowWhen,
-            showWhenTooltip = "Others are missing my buff: remind when a groupmate is missing a buff you can cast.\nI am missing others' buffs: remind when you are missing a buff a groupmate could give you (only shown when someone who can cast it is present). Off by default.",
+            showWhenTooltip = "Buffs you are missing show only when a groupmate who can cast them is present.",
             soundSec = RDB, soundField = "sectionSound",
             cogTitle = (not FOREVER) and "Raid Buff Options" or nil,
             cogRows = (not FOREVER) and {
                 { type="toggle", label="Click to Request Buff",
-                  tooltip="Click a buff or Healthstone to ask for it.",
                   get=function() local r = RDB(); return r and r.requestOnClick == true end,
                   set=function(v) local r = RDB(); if r then r.requestOnClick = v; RefreshAll() end end },
                 { type="toggle", label="Custom Request Text",
-                  tooltip="Send your own text instead of the default.",
                   disabled=function() local r = RDB(); return not (r and r.requestOnClick) end,
                   disabledTooltip="Click to Request Buff",
                   get=function() local r = RDB(); return r and r.requestCustom == true end,
@@ -2090,11 +2146,11 @@ initFrame:SetScript("OnEvent", function(self)
                   get=function() local f = FDB(); return f and f.weaponLowRank and "low" or "high" end,
                   set=function(v) local f = FDB(); if f then f.weaponLowRank = v == "low"; RefreshAll() end end }
                 rows[#rows + 1] = { type="toggle", label="Hide When None in Bags",
-                  tooltip="Hides a reminder when you have none of its item in your bags.\nOff: a chosen item still shows, greyed out. Auto only ever picks items you have.\nA warlock's Firestone or Spellstone shows its Create spell instead.",
+                  tooltip="Off: a chosen item you do not carry still shows, greyed out.",
                   get=function() local f = FDB(); return not f or f.weaponHideNoItem ~= false end,
                   set=function(v) local f = FDB(); if f then f.weaponHideNoItem = v; RefreshAll() end end }
                 rows[#rows + 1] = { type="slider", label="Show Below (Minutes)", min=0, max=10, step=1,
-                  tooltip="Show a reminder before a poison, imbue, stone or oil runs out.\n0 = only once it has run out.\n1-10 = when it has less than this many minutes left.",
+                  tooltip="0 = only once it has run out.",
                   get=function() local f = FDB(); return f and f.weaponShowBelow or 1 end,
                   set=function(v) local f = FDB(); if f then f.weaponShowBelow = v; RefreshAll() end end }
                 EllesmereUI.BuildInlineCog(rgn, {
@@ -2120,7 +2176,7 @@ initFrame:SetScript("OnEvent", function(self)
             _, h = W:SectionHeader(parent, SECTION_SELF_BUFFS, y);  y = y - h
             _, h = SectionControlRow(parent, y, {
                 whereStore = FSelfWhere, whereItems = FOREVER_SECTION_WHERE_ITEMS,
-                whereTooltip = "Pick which content your own buffs and imbues remind you in.\nRested areas (cities and inns) always stay hidden.",
+                whereTooltip = "Rested areas always stay hidden.",
                 soundSec = FDB, soundField = "selfSound",
                 onChange = RefreshAll,
             });  y = y - h
@@ -2128,7 +2184,7 @@ initFrame:SetScript("OnEvent", function(self)
             local selfSlots, classIdx, imbueIdx = {}, nil, nil
             if MAGE then
                 selfSlots[1] = { type="toggle", text="Mage Armors",
-                  tooltip="Reminds you when no Frost Armor, Ice Armor or Mage Armor is up.\nThe icon is the one you last had on; click it to cast it.",
+                  tooltip="The icon is the armor you last had on. Click it to cast.",
                   getValue=function() local f = FDB(); return f and f.mageArmor == true end,
                   setValue=function(v)
                       local f = FDB(); if not f then return end; f.mageArmor = v
@@ -2137,18 +2193,18 @@ initFrame:SetScript("OnEvent", function(self)
                 classIdx = 1
             elseif classBuffs then
                 selfSlots[1] = { type="label", text="Class Buffs",
-                  tooltip="Reminds you when one of your class's own buffs is missing.\nClick the icon to cast it.\nA custom spell or spell group for a ticked buff pauses meanwhile." }
+                  tooltip="A custom spell or group for a ticked buff pauses its reminder." }
                 classIdx = 1
             end
             if #imbueOrder > 2 then
                 selfSlots[#selfSlots + 1] = WeaponToggle(imbueLabel,
-                    "Reminds you when a weapon has no poison or imbue.\nClick the icon to apply one.", "weaponImbue")
+                    "Click the icon to apply one.", "weaponImbue")
                 imbueIdx = #selfSlots
             end
             local sacrificeIdx
             if class == "WARLOCK" then
                 selfSlots[#selfSlots + 1] = { type="toggle", text=_G._EABR_SpellName(18788, "Demonic Sacrifice"),
-                    tooltip="With the Demonic Sacrifice talent, reminds you when its buff is missing.\nClick the icon to summon the demon, then again to sacrifice it.",
+                    tooltip="Needs the talent. Click the icon to summon the demon, then again to sacrifice it.",
                     getValue=function() local f = FDB(); return f and f.demonicSacrifice == true end,
                     setValue=function(v)
                         local f = FDB(); if not f then return end; f.demonicSacrifice = v
@@ -2158,7 +2214,6 @@ initFrame:SetScript("OnEvent", function(self)
                 sacrificeIdx = #selfSlots
             end
             selfSlots[#selfSlots + 1] = { type="toggle", text="Gathering Tracking",
-                tooltip="Reminds you when no gathering tracking is on.",
                 getValue=function() local f = FDB(); return f and f.gather == true end,
                 setValue=function(v)
                     local f = FDB(); if not f then return end; f.gather = v
@@ -2204,7 +2259,7 @@ initFrame:SetScript("OnEvent", function(self)
                     disabledTooltip = title,
                     rows = {
                         { type="dropdown", label="Demon", ddWidth=200,
-                          tooltip="Auto: any sacrifice buff counts, and the demon that is out is sacrificed (else the Imp is summoned).",
+                          tooltip="Auto sacrifices the demon that is out, else summons the Imp.",
                           values={ auto = "Auto", imp = "Imp", voidwalker = "Voidwalker", succubus = "Succubus", felhunter = "Felhunter" },
                           order={ "auto", "imp", "voidwalker", "succubus", "felhunter" },
                           get=function() local f = FDB(); return f and f.sacrificeDemon or "auto" end,
@@ -2238,9 +2293,9 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 if class == "HUNTER" then
                     items[#items + 1] = { key = "hunterTracking", label = "Target Tracking",
-                        tooltip = "In combat, shows the tracking that matches your hostile target's creature type." }
-                    items[#items + 1] = { key = "huntersMark", label = "Hunter's Mark",
-                        tooltip = "Out of combat, reminds you to mark your hostile target. Hides in combat." }
+                        tooltip = "In combat, matches your target's creature type." }
+                    items[#items + 1] = { key = "huntersMark", label = _G._EABR_SpellName(1130, "Hunter's Mark"),
+                        tooltip = "Only out of combat." }
                 end
                 local isOn = _G._EABR_FvClassBuffOn
                 local rgn = selfRegions[classIdx]
@@ -2272,7 +2327,7 @@ initFrame:SetScript("OnEvent", function(self)
 
             y = BuildForeverCustomRows(parent, y,
                 { type="input", text="Add Custom Spell", inputStyle="popup", placeholder="Spell ID", inputWidth=110,
-                  tooltip="Type a spell ID and press Enter to be reminded whenever that buff is missing.\nUnknown IDs are ignored.",
+                  tooltip="Press Enter to add. Unknown IDs are ignored.",
                   getValue=function() return "" end,
                   setValue=function(text)
                       local f = FDB()
@@ -2286,7 +2341,7 @@ initFrame:SetScript("OnEvent", function(self)
             _, h = W:SectionHeader(parent, SECTION_CONSUMABLES, y);  y = y - h
             _, h = SectionControlRow(parent, y, {
                 whereStore = FWhere, whereItems = FOREVER_SECTION_WHERE_ITEMS,
-                whereTooltip = "Pick which content the consumable and world buff reminders appear in.\nRested areas (cities and inns) always stay hidden.",
+                whereTooltip = "Rested areas always stay hidden.",
                 soundSec = FDB, soundField = "sectionSound",
                 onChange = RefreshAll,
             });  y = y - h
@@ -2294,14 +2349,13 @@ initFrame:SetScript("OnEvent", function(self)
             local campRow
             campRow, h = W:DualRow(parent, y,
                 { type="toggle", text="Camp Benefits",
-                  tooltip="Reminds you when the Camp Benefits campfire buff is missing.",
                   getValue=function() local f = FDB(); return not f or f.camp ~= false end,
                   setValue=function(v)
                       local f = FDB(); if not f then return end; f.camp = v
                       RefreshAll()
                   end },
                 { type="toggle", text="Sleeping Bag",
-                  tooltip="Reminds you when your Well-Rested buff is missing or under 3 stacks.\nOnly while a Cozy Sleeping Bag is in your bags and you are below max level.\nClick the icon to use it.",
+                  tooltip="Only with a Cozy Sleeping Bag in your bags, below max level.",
                   getValue=function() local f = FDB(); return f and f.sleepingBag == true end,
                   setValue=function(v)
                       local f = FDB(); if not f then return end; f.sleepingBag = v
@@ -2314,7 +2368,6 @@ initFrame:SetScript("OnEvent", function(self)
             fedRow, h = W:DualRow(parent, y,
                 -- The client's own name for the buff (19705, EABR.WELL_FED), so it reads localized.
                 { type="toggle", text=_G._EABR_SpellName(19705, "Well Fed"),
-                  tooltip="Reminds you when you have no Well Fed buff.\nClick the icon to eat.",
                   getValue=function() local f = FDB(); return f and f.wellFed == true end,
                   setValue=function(v)
                       local f = FDB(); if not f then return end; f.wellFed = v
@@ -2322,7 +2375,7 @@ initFrame:SetScript("OnEvent", function(self)
                       EllesmereUI:RefreshPage()
                   end },
                 { type="toggle", text="Arcane Censer",
-                  tooltip="Reminds you in dungeons when Magical Awareness is missing.\nOnly while an Arcane Censer is in your bags.\nClick the icon to use it.",
+                  tooltip="Only in dungeons, with an Arcane Censer in your bags.",
                   getValue=function() local f = FDB(); return f and f.arcaneCenser == true end,
                   setValue=function(v)
                       local f = FDB(); if not f then return end; f.arcaneCenser = v
@@ -2334,7 +2387,7 @@ initFrame:SetScript("OnEvent", function(self)
             local stonesRow
             stonesRow, h = W:DualRow(parent, y, scrolls,
                 WeaponToggle("Weapon Stones and Oils",
-                    "Reminds you when a weapon has no stone or oil.\nClick the icon to apply one from your bags.", "weapon"))
+                    "Click the icon to apply one from your bags.", "weapon"))
             y = y - h
             DressScrollsSlot(stonesRow._leftRegion, class, scrolls)
 
@@ -2344,11 +2397,10 @@ initFrame:SetScript("OnEvent", function(self)
                 disabledTooltip = "Sleeping Bag",
                 rows = {
                     { type="slider", label="Show Below (Minutes)", min=0, max=10, step=1,
-                      tooltip="Also reminds you this many minutes before Well-Rested runs out. 0 = off.",
                       get=function() local f = FDB(); return f and f.sleepingBagShowBelow or 0 end,
                       set=function(v) local f = FDB(); if f then f.sleepingBagShowBelow = v > 0 and v or nil; RefreshAll() end end },
                     { type="toggle", label="Show Sleep Timer",
-                      tooltip="Counts down to three Well-Rested stacks while you sleep in the bag.",
+                      tooltip="Counts down to 3 Well-Rested stacks.",
                       get=function() local f = FDB(); return not f or f.sleepingBagShowProgress ~= false end,
                       set=function(v) local f = FDB(); if f then f.sleepingBagShowProgress = v and true or false; RefreshAll() end end },
                 },
@@ -2359,7 +2411,6 @@ initFrame:SetScript("OnEvent", function(self)
                 disabledTooltip = _G._EABR_SpellName(19705, "Well Fed"),
                 rows = {
                     { type="slider", label="Show Below (Minutes)", min=0, max=10, step=1,
-                      tooltip="Also reminds you this many minutes before Well Fed runs out. 0 = off.",
                       get=function() local f = FDB(); return f and f.wellFedShowBelow or 0 end,
                       set=function(v) local f = FDB(); if f then f.wellFedShowBelow = v > 0 and v or nil; RefreshAll() end end },
                 },
@@ -2390,7 +2441,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Where to Show (+ reminder sound cog)
         _, h = SectionControlRow(parent, y, {
             whereStore = AWhere,
-            whereTooltip = "Pick which content these aura reminders appear in.\nRested areas (cities and inns) always stay hidden.",
+            whereTooltip = "Rested areas always stay hidden.",
             soundSec = ADB, soundField = "sectionSound",
             onChange = RefreshAll,
         });  y = y - h
@@ -2510,7 +2561,7 @@ initFrame:SetScript("OnEvent", function(self)
                     classToken = "SHAMAN",
                     key = shield.key,
                     tooltip = shield.key == "es_ally"
-                        and "Out of combat, reminds you when no groupmate has your Earth Shield (Elemental Orbit)."
+                        and "Out of combat, when no groupmate has your Earth Shield."
                         or nil,
                     getVal = function() local c = CDB(); return c and c.enabled and c.enabled[shield.key] end,
                     setVal = function(v) local c = CDB(); if c and c.enabled then c.enabled[shield.key] = v end end,
@@ -2535,17 +2586,17 @@ initFrame:SetScript("OnEvent", function(self)
         local petFirstRow
         petFirstRow, h = SectionControlRow(parent, y, {
             whereStore = CSpecialWhere("PET"),
-            whereTooltip = "Pick which content the Missing Pet and Passive Pet reminders appear in.\nWarlock's Wrong Demon reminder uses the Where to Show in the Warlock section.\nRested areas (cities and inns) always stay hidden.",
+            whereTooltip = "Wrong Demon uses the Warlock section's setting. Rested areas stay hidden.",
             onChange = RefreshAll,
             rightCfg = { type="toggle", text="Missing Pet",
-              tooltip="Show a reminder when you don't have an active pet summoned. Only applies to pet classes (Hunter, Warlock, Death Knight, Mage).",
+              tooltip="Only applies to pet classes.",
               getValue=function() local c = CDB(); return c and c.enabled and c.enabled.pet ~= false end,
               setValue=function(v) local c = CDB(); if c and c.enabled then c.enabled.pet = v; RefreshAll(); RebuildPreviewHeader() end end },
         });  y = y - h
 
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Passive Pet",
-              tooltip="Show a reminder when your active pet is set to Passive stance. Only applies to pet classes (Hunter, Warlock, Death Knight, Mage).",
+              tooltip="Only applies to pet classes.",
               getValue=function() local c = CDB(); return c and c.enabled and c.enabled.pet_passive ~= false end,
               setValue=function(v) local c = CDB(); if c and c.enabled then c.enabled.pet_passive = v; RefreshAll(); RebuildPreviewHeader() end end },
             EllesmereUI.BlankRowCfg()
@@ -2565,10 +2616,10 @@ initFrame:SetScript("OnEvent", function(self)
         local warlockCtrlRow
         warlockCtrlRow, h = SectionControlRow(parent, y, {
             whereStore = CWarlockWhere,
-            whereTooltip = "Pick which content these Warlock reminders appear in.\nMissing Pet and Passive Pet use the Where to Show in the Pets section.\nRested areas (cities and inns) always stay hidden.",
+            whereTooltip = "Missing Pet and Passive Pet use the Pets section's setting. Rested areas stay hidden.",
             onChange = RefreshAll,
             rightCfg = { type="dropdown", text="Allowed Demons",
-              tooltip="Pick which demons count as correct for Wrong Demon. A demon only counts while its summon spell is known; with none picked (or everything picked), the reminder never fires.",
+              tooltip="Demons that count as correct. Picking none or all never reminds.",
               values={ _placeholder="..." }, order={ "_placeholder" },
               getValue=function() return "_placeholder" end, setValue=function() end },
         });  y = y - h
@@ -2589,11 +2640,10 @@ initFrame:SetScript("OnEvent", function(self)
         local warlockRow
         warlockRow, h = W:DualRow(parent, y,
             { type="toggle", text="Wrong Demon",
-              tooltip="Show a reminder when your Warlock's active pet isn't one of the demons picked in Allowed Demons. A demon only counts while its summon spell is known, so leaving only Felguard picked stays silent for specs/builds that haven't talented Summon Felguard.",
               getValue=function() local c = CDB(); return c and c.enabled and c.enabled.wrong_pet ~= false end,
               setValue=function(v) local c = CDB(); if c and c.enabled then c.enabled.wrong_pet = v; RefreshAll(); RebuildPreviewHeader() end end },
             { type="toggle", text=_G._EABR_SpellName(20707, "Soulstone"),
-              tooltip="Show a reminder until your own Soulstone is active on you or another group member.",
+              tooltip="Reminds you until your Soulstone is on you or a groupmate.",
               getValue=function() local a = ADB(); return a and a.enabled and a.enabled.soulstone ~= false end,
               setValue=function(v)
                   local a = ADB()
@@ -2644,7 +2694,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Where to Show (+ reminder sound cog)
         _, h = SectionControlRow(parent, y, {
             whereStore = CWhere,
-            whereTooltip = "Pick which content these consumable reminders appear in.\nRested areas (cities and inns) always stay hidden.",
+            whereTooltip = "Rested areas always stay hidden.",
             soundSec = CDB, soundField = "sectionSound",
             onChange = RefreshAll,
         });  y = y - h
@@ -2721,7 +2771,7 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() local c = CDB(); return c and c.enabled and c.enabled.augment_rune end,
               setValue=function(v) local c = CDB(); if c and c.enabled then c.enabled.augment_rune = v; RefreshAll(); RebuildPreviewHeader() end end },
             { type="toggle", text="Healthstone",
-              tooltip="Remind you to grab a Healthstone when a Warlock is in your group.",
+              tooltip="Only when a Warlock is in your group.",
               getValue=function() local c = CDB(); return c and c.enabled and c.enabled.healthstone ~= false end,
               setValue=function(v) local c = CDB(); if c and c.enabled then c.enabled.healthstone = v; RefreshAll(); RebuildPreviewHeader() end end }
         );  y = y - h
@@ -2841,11 +2891,11 @@ initFrame:SetScript("OnEvent", function(self)
         -- Show Without Item in Bags | Ready Check Mana Warning (eye | swatch | cog inline)
         row, h = W:DualRow(parent, y,
             { type="toggle", text="Show Without Item in Bags",
-              tooltip="When on, augment rune/flask/food/weapon reminders still show (dimmed) when you have no matching item in your bags, as a prompt to restock.\nWhen off, they are hidden entirely if you don't carry the item.",
+              tooltip="Off hides these reminders when you carry no matching item.",
               getValue=function() local c = CDB(); return not c or c.showWithoutItem ~= false end,
               setValue=function(v) local c = CDB(); if c then c.showWithoutItem = v; RefreshAll() end end },
             { type="toggle", text="Ready Check Mana Warning",
-              tooltip="Flashes LOW MANA during an out-of-combat raid ready check while you are a healer under 80% mana.",
+              tooltip="Flashes LOW MANA at a ready check when you are a healer under 80% mana.",
               getValue=function() local c = CDB(); return not c or c.rcManaWarn ~= false end,
               setValue=function(v)
                   local c = CDB(); if c then c.rcManaWarn = v end
@@ -2921,7 +2971,7 @@ initFrame:SetScript("OnEvent", function(self)
                         local c = CDB(); if not c then return end
                         c.rcManaWarnColor = { r = r, g = g, b = b }
                         if _G._EABR_RCWarnApply then _G._EABR_RCWarnApply() end
-                    end, false, 20)
+                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
                 leftRgn._lastInline = swatch
 
@@ -3210,7 +3260,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- (the runtime's view: ns.TRActs), and every activity the shared
         -- checklist lists (the Loadout Manager tab's).
         local TRActs, ActivityKeys = ns.TRActs, ns.ActivityKeys
-        local DUNGEON_TIP = "On Mythic, before the key starts. Normal and Heroic runs show no reminder."
+        local DUNGEON_TIP = "Mythic only, before the key starts."
 
         -----------------------------------------------------------------------
         --  SECTION: ADD REMINDER (no header clean layout)
@@ -3238,7 +3288,7 @@ initFrame:SetScript("OnEvent", function(self)
         })
         PP.Size(actDD, FORM_DD_W, FORM_DD_H)
         PP.Point(actDD, "TOPLEFT", formRow, "TOPLEFT", ddStartX, 0)
-        actDD._ttText = "The activities this reminder shows in while you do not have the talent."
+        actDD._ttText = "Shows in these activities while you lack the talent."
 
         -- The talent button, beside the activities at their size: the add form's
         -- dropdown look, and a click opens the shared talent picker (the
@@ -3518,7 +3568,7 @@ initFrame:SetScript("OnEvent", function(self)
                 maxVisible = 10,
             })
             PP.Point(notNeededDD, "RIGHT", row, "RIGHT", -SIDE_PAD, 0)
-            notNeededDD._ttText = "Reminds you to remove this talent in the activities checked here."
+            notNeededDD._ttText = "Reminds you to remove the talent in these activities."
             toggleLabel:SetPoint("RIGHT", notNeededDD, "LEFT", -12, 0)
             return ROW_H
         end

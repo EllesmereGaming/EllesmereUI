@@ -160,7 +160,8 @@ end
 -- Keybind capture button: left-click arms, the next key (with its modifiers) is the
 -- chord, Escape cancels, right-click unbinds. set(chord) writes, set(nil) unbinds;
 -- the caller anchors it. opts: w, h, pp (default PanelPP), level, font, get, set,
--- tooltip, disabled + disabledTip (string, or fn returning one), mouse (armed clicks bind mouse chords),
+-- tooltip (nil = the standard click hint; hint = true puts that hint on a line
+-- under the caller's own tooltip), disabled + disabledTip (string, or fn returning one), mouse (armed clicks bind mouse chords),
 -- plainMouse (with mouse: an armed bare left/right click binds too, so unbind
 -- is a right-click from rest), canArm (returns false to refuse arming).
 -- wheel (while armed, a wheel tick over the button binds MOUSEWHEELUP / MOUSEWHEELDOWN with its
@@ -326,7 +327,10 @@ function EllesmereUI.BuildKeybindButton(parent, opts)
         end
         bg:SetColorTexture(DD_BG_R, DD_BG_G, DD_BG_B, DD_BG_HA)
         btn._border:SetColor(1, 1, 1, 0.3)
-        ShowWidgetTooltip(self, opts.tooltip or EllesmereUI.L("Left-click to set a keybind.\nRight-click to unbind."))
+        local hint = EllesmereUI.L("Left-click to set, right-click to unbind.")
+        local tip = opts.tooltip
+        if tip and opts.hint then tip = EllesmereUI.L(tip) .. "\n" .. hint end
+        ShowWidgetTooltip(self, tip or hint)
     end)
     btn:SetScript("OnLeave", function()
         HideWidgetTooltip()
@@ -640,12 +644,21 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
             local SWATCH_SZ = 24
             local SWATCH_GAP = 8
             local swatches = cfg.swatches or {}
+            EllesmereUI._RegisterGradientSearch(region, swatches)
             local anchorX = -SIDE_PAD
             local leftmostSwatch
+            local gsc = EllesmereUI.GradientOf(swatches)
             for i = #swatches, 1, -1 do
                 local sc = swatches[i]
-                local swatch, updateSwatch = BuildColorSwatch(region, frame:GetFrameLevel() + 2,
-                    sc.getValue, sc.setValue, sc.hasAlpha, nil, sc.bindPicker)
+                -- sc.gradientPicker: a gradient swatch (EllesmereUI_Widgets_Gradient.lua);
+                -- while it is on the other swatches dim and a click on one turns it off.
+                local swatch, updateSwatch
+                if sc.gradientPicker then
+                    swatch, updateSwatch = EllesmereUI.BuildGradientSwatch(region, frame:GetFrameLevel() + 2, sc)
+                else
+                    swatch, updateSwatch = BuildColorSwatch(region, frame:GetFrameLevel() + 2,
+                        sc.getValue, sc.setValue, sc.hasAlpha, nil, sc.bindPicker)
+                end
                 PP.Point(swatch, "RIGHT", region, "RIGHT", anchorX, 0)
                 anchorX = anchorX - SWATCH_SZ - SWATCH_GAP
                 leftmostSwatch = swatch
@@ -654,6 +667,8 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                     swatch._eabOrigClick = swatch:GetScript("OnClick")
                     swatch:SetScript("OnClick", sc.onClick)
                 end
+                local refreshAlpha = sc.refreshAlpha
+                if gsc and sc ~= gsc then refreshAlpha = EllesmereUI.GradientSibling(region, swatch, sc, gsc) end
                 -- Effective disabled = row-level cfg.disabled OR per-swatch sc.disabled
                 local function SwatchEffectiveDisabled()
                     if cfg.disabled and cfg.disabled() then return true end
@@ -696,8 +711,8 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                     end)
                 end
                 -- Per-swatch alpha refresh (dim inactive, bright active)
-                if sc.refreshAlpha then
-                    local _sw, _ra = swatch, sc.refreshAlpha
+                if refreshAlpha then
+                    local _sw, _ra = swatch, refreshAlpha
                     local function UpdateAlpha()
                         -- The disabled handler owns alpha while disabled
                         if SwatchEffectiveDisabled() then return end
@@ -1077,6 +1092,9 @@ function WidgetFactory:TripleRow(parent, yOffset, leftCfg, midCfg, rightCfg, spl
 
             local box, check, boxBorder, cbApply = BuildCheckboxControl(btn, frame:GetFrameLevel() + 2)
             box:SetPoint("LEFT", btn, "LEFT", SIDE_PAD, 0)
+            -- Relaxed Animations: a box built while the feature is on keeps its fill
+            -- for the click's pop (nil while off).
+            if EllesmereUI._widgetInternals._motion then btn._mCheck = check end
 
             local cbLabel = MakeFont(btn, 14, nil, TEXT_WHITE_R, TEXT_WHITE_G, TEXT_WHITE_B)
             cbLabel:SetPoint("LEFT", box, "RIGHT", 10, 0)
@@ -1104,6 +1122,9 @@ function WidgetFactory:TripleRow(parent, yOffset, leftCfg, midCfg, rightCfg, spl
                 -- (page reuse): that dress painted itself.
                 if PoolGen(btn) ~= gen then return end
                 ApplyCBVisual()
+                -- Relaxed Animations: the fill pops in on the click that turned it on.
+                local WI = EllesmereUI._widgetInternals
+                if WI._motion and v and btn._mCheck and cfg.getValue() then WI.PopCheck(btn._mCheck) end
             end)
             btn:SetScript("OnEnter", function() isHovering = true; ApplyCBVisual() end)
             btn:SetScript("OnLeave", function() isHovering = false; ApplyCBVisual() end)

@@ -1031,18 +1031,19 @@ local function BuildNameplatePreview(parent, parentW, mode)
     -- large Y offset can't drag the header or push pips out of frame.
     -- Position-aware: a bottom-anchored resource may travel the whole plate
     -- height; a top-anchored one only the room above the health bar. healthTopY
-    -- and castBotY are the health bar's top and the cast bar's bottom in pf
-    -- coordinates. Returns the offset to draw, the real offset (only when
+    -- is the health bar's top and botY the bottom anchor's bottom edge in pf
+    -- coordinates (the cast bar's while it hangs below the health bar, else
+    -- the health bar's). Returns the offset to draw, the real offset (only when
     -- clamped), and the clamped group's inboard edge with the direction into
     -- the plate (for the badge).
-    function CP.Clamp(topPos, yDir, off, ph, healthTopY, castBotY)
-        local anchorY = topPos and healthTopY or castBotY
+    function CP.Clamp(topPos, yDir, off, ph, healthTopY, botY)
+        local anchorY = topPos and healthTopY or botY
         local bandTop = -2                     -- just inside pf top
-        -- Just below the cast bar: measured from castBotY (which includes the
+        -- Just below the bottom anchor: measured from botY (which includes the
         -- cast Y offset) so the band matches the pip anchor -- a skin with a
         -- cast drop (classic) must not read as clamped at tiny offsets.
         -- 13 = the preview's 15px lower pad minus the 2px margin.
-        local bandBot = castBotY - ph - 13
+        local bandBot = botY - ph - 13
         local edge    = anchorY + yDir * off
         local gTop    = (yDir == 1) and (edge + ph) or edge
         local gBot    = (yDir == 1) and edge or (edge - ph)
@@ -1237,6 +1238,27 @@ local function BuildNameplatePreview(parent, parentW, mode)
                     on and radius, sTex, sSz)
             end
         end
+        -- One aura kind's icons, as the live icons draw them (ns.NP_AuraIconBorder: the
+        -- kind's own Border Style, the custom border under Custom Border on Aura Icons, or
+        -- the plain 1px edge; false = none), each with the kind's Corner Radius. The plain
+        -- edge with a radius is a rounded copy of the 1px black border.
+        local function kindPass(kind, list, n)
+            local tex, sz, px, r, g, b, a, ox, oy, sx, sy = ns.NP_AuraIconBorder(kind)
+            local radius = ns.NP_AuraIconRadius(kind)
+            local on = tex and true or false
+            if tex then
+                sTex, sPath, sSz, sPx = tex, EllesmereUI.ResolveBorderTexture(tex), sz, px
+                sR, sG, sB, sA = r, g, b, a
+                sOX, sOY, sSX, sSY = ox, oy, sx, sy
+            elseif tex == nil and radius then
+                sTex, sPath, sSz, sPx = "solid", nil, 1, nil
+                sR, sG, sB, sA = 0, 0, 0, 1
+                sOX, sOY, sSX, sSY = nil, nil, nil, nil
+                on = true
+            end
+            -- Under the aura text frame (icon level + 2).
+            for i = 1, n do paint(list[i], on, 1, list[i].icon, radius) end
+        end
         previewGlow.iconBorders = function(customOn, showIcon)
             if EllesmereUI._prebuilding then return end
             local ib = ns.GetIconBorderEnabled
@@ -1259,25 +1281,20 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 and (not ib or ib("cast"))
             -- Above the icon, as the live border sits at the icon's level + 3.
             paint(castParts.iconFrame, castOn, 3)
-            local auraOn = customOn and DBVal("auraIconCustomBorder") == true
-            local radius = ns.NP_AuraCornerRadius()
-            if radius and not auraOn then
-                -- Replace the square preview edges with a rounded copy of the basic 1px border.
-                sTex, sPath, sSz, sPx = "solid", nil, 1, nil
-                sR, sG, sB, sA = 0, 0, 0, 1
-                sOX, sOY, sSX, sSY = nil, nil, nil, nil
-                auraOn = true
+            kindPass("debuffs", debuffs, PV_CONST.DEBUFF_COUNT)
+            kindPass("buffs", buffs, PV_CONST.BUFF_COUNT)
+            kindPass("ccs", ccs, PV_CONST.CC_COUNT)
+        end
+        -- The base border's color as the preview draws it (custom: the Custom
+        -- border's, else the Basic border's): the player's own class color under
+        -- Border Color's Class Colored, as a sample of a player's plate.
+        previewGlow.baseBorder = function(custom)
+            local key = custom and "customBorderColor" or "borderColor"
+            if ns.NP_BorderClassColored() then
+                local c = EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+                if c then return c end
             end
-            -- Under the aura text frame (icon level + 2).
-            for i = 1, PV_CONST.DEBUFF_COUNT do
-                paint(debuffs[i], auraOn and (not ib or ib("debuffs")), 1, debuffs[i].icon, radius)
-            end
-            for i = 1, PV_CONST.BUFF_COUNT do
-                paint(buffs[i], auraOn and (not ib or ib("buffs")), 1, buffs[i].icon, radius)
-            end
-            for i = 1, PV_CONST.CC_COUNT do
-                paint(ccs[i], auraOn and (not ib or ib("ccs")), 1, ccs[i].icon, radius)
-            end
+            return (DB() and DB()[key]) or defaults[key]
         end
     end
     -- Core Text slot colors (file level, shared with the custom text popup).
@@ -1294,12 +1311,14 @@ local function BuildNameplatePreview(parent, parentW, mode)
     -- Target Effect / Hover Effect on the border (NameplateFrame:ApplyTarget,
     -- ns.ApplyHoverExtras): the Border Size channel's size and the Border Color
     -- channel's color, each nil while its channel is off or the plate is in no
-    -- such state. Update's border passes draw the border with them.
+    -- such state, then the Border Color's Gradient (direction and end color, nil
+    -- while it does not draw). Update's border passes draw the border with them.
     previewGlow.fxBorder = function(m)
         local P = (m == "target" and "Target") or (m == "hover" and "Hover") or nil
         if not P then return end
-        return ns["Get" .. P .. "GlowBorderSize"]() and ns["Get" .. P .. "BorderSizeValue"]() or nil,
-            ns["Get" .. P .. "GlowBorderColor"]() and ns["Get" .. P .. "BorderColor"]() or nil
+        local sz = ns["Get" .. P .. "GlowBorderSize"]() and ns["Get" .. P .. "BorderSizeValue"]() or nil
+        if not ns["Get" .. P .. "GlowBorderColor"]() then return sz end
+        return sz, ns["Get" .. P .. "BorderColor"](), ns["Get" .. P .. "BorderGradient"]()
     end
     if mode then
         -- Scale Target Nameplate (NameplateFrame:ApplyScale): the target's whole plate
@@ -1533,8 +1552,12 @@ local function BuildNameplatePreview(parent, parentW, mode)
             -- pass below wins).
             local hbgC = (DB() and DB().bgColor) or defaults.bgColor
             local cbgC = (DB() and DB().castBgColor) or defaults.castBgColor
+            -- The health background's Gradient, as live (not under Blizzard Style,
+            -- whose stock art the pass below draws there).
+            local gDir, gR, gG, gB
+            if not ns.NP_BlizzOnly() then gDir, gR, gG, gB = ns.NP_HealthBgGradient(DB()) end
             ns.NP_TexBgPaint(healthBG, ns.NP_TexBgPath(DB(), false),
-                hbgC.r, hbgC.g, hbgC.b, DBVal("bgAlpha") or defaults.bgAlpha)
+                hbgC.r, hbgC.g, hbgC.b, DBVal("bgAlpha") or defaults.bgAlpha, gDir, gR, gG, gB)
             ns.NP_TexBgPaint(castParts.bg, ns.NP_TexBgPath(DB(), true),
                 cbgC.r, cbgC.g, cbgC.b, DBVal("castBgAlpha") or defaults.castBgAlpha)
         end
@@ -1568,8 +1591,8 @@ local function BuildNameplatePreview(parent, parentW, mode)
         local pcb = healthWrapper._customBorder
         -- The Target Effect's or Hover Effect's Border Size and Border Color, as live:
         -- the border is drawn at that size (never the exact pixel size, which is the
-        -- plate's own) and in that color, opaque.
-        local fxSz, fxCol = previewGlow.fxBorder(self._mode)
+        -- plate's own) and in that color, opaque, or in its Gradient (fxDir set).
+        local fxSz, fxCol, fxDir, fxER, fxEG, fxEB = previewGlow.fxBorder(self._mode)
         if customOn then
             -- Custom border (shared engine) replaces the simple preview border.
             borderFrame:Hide(); simpleBorderFrame:Hide()
@@ -1577,7 +1600,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
             if pcb and EllesmereUI.ApplyBorderStyle then
                 local ctex   = DBVal("customBorderTexture") or defaults.customBorderTexture
                 local csz    = fxSz or DBVal("customBorderSize") or defaults.customBorderSize
-                local ccol   = fxCol or (DB() and DB().customBorderColor) or defaults.customBorderColor
+                local ccol   = fxCol or previewGlow.baseBorder(true)
                 local ca     = fxCol and 1 or DBVal("customBorderAlpha") or defaults.customBorderAlpha or 1
                 local cbehind = DBVal("customBorderBehind")
                 if cbehind == nil then cbehind = defaults.customBorderBehind end
@@ -1587,6 +1610,12 @@ local function BuildNameplatePreview(parent, parentW, mode)
                     DBVal("customBorderOffset"), DBVal("customBorderOffsetY"),
                     DBVal("customBorderShiftX"), DBVal("customBorderShiftY"),
                     "nameplates", csz, nil, cpx)
+                -- The effect's Gradient, through the style's painter (as
+                -- ns.NP_PaintFxBorderGradient; fxDir is set only for a style that has one).
+                if fxDir then
+                    local paint = EllesmereUI.GetBorderGradientPainter(ctex)
+                    if paint then paint(pcb, ccol.r, ccol.g, ccol.b, fxER, fxEG, fxEB, 1, fxDir) end
+                end
                 -- Show Seam Line, as the live wrap draws it (with or without Casts In
                 -- Front of Nameplates: both draw the same single outline).
                 ns.NP_SetWrapSeam(pcb, cast, not self._mode and DBVal("wrapBorderCastbar") == true
@@ -1617,7 +1646,9 @@ local function BuildNameplatePreview(parent, parentW, mode)
         end
         -- Rounded corners, as on a live plate. The image border cannot round,
         -- so a rounded Basic border draws as a Solid one on the custom border
-        -- frame (the live plate's Basic border is that same Solid border).
+        -- frame (the live plate's Basic border is that same Solid border). The
+        -- effect's Gradient draws there too, square or rounded: the image border
+        -- takes no gradient.
         do
             local radius = (not EllesmereUI.BlizzStyle.Get("nameplates") and DBVal("cornerRadius")) or 0
             -- Wrap Around Castbar keeps the plates square, as on a live plate.
@@ -1625,13 +1656,16 @@ local function BuildNameplatePreview(parent, parentW, mode)
             local style = customOn and (DBVal("customBorderTexture") or defaults.customBorderTexture) or "solid"
             -- A custom style that cannot round keeps the cast bar square too.
             if not EllesmereUI.RoundedStyleOK(style) then radius = 0 end
-            if radius > 0 and not customOn and pcb and simpleBorderFrame:IsShown() then
-                local bc = fxCol or (DB() and DB().borderColor) or defaults.borderColor
+            if (radius > 0 or fxDir) and not customOn and pcb and simpleBorderFrame:IsShown() then
+                local bc = fxCol or previewGlow.baseBorder()
                 simpleBorderFrame:Hide()
                 for _, e in ipairs(_solidEdges) do e:Hide() end
                 pcb:Show()
                 EllesmereUI.ApplyBorderStyle(pcb, fxSz or DBVal("borderSize") or defaults.borderSize,
                     bc.r, bc.g, bc.b, 1, "solid")
+                if fxDir then
+                    EllesmereUI.GetBorderGradientPainter("solid")(pcb, bc.r, bc.g, bc.b, fxER, fxEG, fxEB, 1, fxDir)
+                end
             end
             if radius > 0 then
                 -- Join Cast Bar: the Display page's preview always shows its cast bar;
@@ -1687,7 +1721,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
             entry.tex:SetPoint("BOTTOMRIGHT", entry.parent, "BOTTOMRIGHT", -inset, inset)
         end
 
-        local bc = fxCol or (DB() and DB().borderColor) or defaults.borderColor
+        local bc = fxCol or previewGlow.baseBorder()
         if previewGlow.classic then bc = previewGlow.black end
         for _, tex in ipairs(borderFrame._texs) do tex:SetVertexColor(bc.r, bc.g, bc.b) end
         for _, tex in ipairs(simpleBorderFrame._texs) do tex:SetVertexColor(bc.r, bc.g, bc.b) end

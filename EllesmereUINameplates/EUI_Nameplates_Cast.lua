@@ -32,7 +32,20 @@ local castFallbackFrame, NameplateFrame = I.castFallbackFrame, I.NameplateFrame
 local classPowerType
 I.classPowerTypeSetters[#I.classPowerTypeSetters + 1] = function(v) classPowerType = v end
 local p
-I.profileSetters[#I.profileSetters + 1] = function(v) p = v end
+-- Smooth Health Bars (the profile's smoothHealthBars) and Relaxed Animations
+-- (EllesmereUI_Motion.lua; M is nil while the feature is off): hpEase is the
+-- interpolation the health flush below hands a plate's bar, nil while both are
+-- off. Chosen here when the profile, the feature or the toggle changes, never
+-- per paint.
+local M, hpEase
+local function ApplyHealthEase()
+    local SBI = Enum.StatusBarInterpolation
+    hpEase = ((p and p.smoothHealthBars == true) or (M and M.ease)) and SBI and SBI.ExponentialEaseOut or nil
+end
+I.profileSetters[#I.profileSetters + 1] = function(v) p = v; ApplyHealthEase() end
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v; ApplyHealthEase() end
+-- The options' Smooth Health Bars toggle.
+ns.NP_ApplyHealthEase = ApplyHealthEase
 
 -- Minor / Non-Elite Enemy Scale: factors cached from the profile (1 = off), so while both
 -- are off every hook is one flag read. Each plate stores its type base in _typeScale.
@@ -675,7 +688,8 @@ function NameplateFrame:ApplyCastColor(uninterruptible)
     -- color. The flag may be SECRET, so blend per channel via EvaluateColorValueFromBoolean
     -- (ifTrue=Important, ifFalse=the tint it replaces), never branch on it. Two priorities
     -- (importantCastKickReadyAsInterruptible): off (default), Important replaces Interruptible
-    -- and Interrupt-on-CD still wins; on, Interruptible wins while the kick is ready and
+    -- and Interrupt-on-CD still wins (with Interrupt on CD Color off, Important shows on
+    -- cooldown too); on, Interruptible wins while the kick is ready and
     -- Important replaces Interrupt-on-CD. On with no known kick falls back to off, else
     -- Important would never show. Uninterruptible casts keep their look (overlay on top).
     local importantOn = cfg.importantCastColorEnabled
@@ -702,7 +716,13 @@ function NameplateFrame:ApplyCastColor(uninterruptible)
             kickReadyTint = sc
         end
     end
-    local cr, cg, cb = ComputeCastBarTint(kickReadyTint, normalCastTint)
+    -- One tint either way (Interrupt on CD Color off): no cooldown read.
+    local cr, cg, cb
+    if kickReadyTint == normalCastTint then
+        cr, cg, cb = normalCastTint.r, normalCastTint.g, normalCastTint.b
+    else
+        cr, cg, cb = ComputeCastBarTint(kickReadyTint, normalCastTint)
+    end
 
     -- Match the base cast fill to uninterruptible casts so plate opacity
     -- doesn't reveal the interruptible color underneath the overlay.
@@ -1138,7 +1158,9 @@ ns._npHvFlush:SetScript("OnUpdate", function(self)
         dirty[plate] = nil
         -- A plate recycled between mark and drain has no unit; the paint's
         -- own guard returns. A re-acquired one paints its new occupant.
-        if plate.unit then plate:UpdateHealthValues() end
+        -- hpEase: a value change of the unit the plate shows eases while Smooth
+        -- Health Bars or Relaxed Animations is on (nil = lands at once).
+        if plate.unit then plate:UpdateHealthValues(hpEase) end
     end
     if next(dirty) == nil then self:Hide() end
 end)

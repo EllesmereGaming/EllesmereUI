@@ -126,15 +126,13 @@ function ns.UF_CoreTextRows(prefix, contentDefault, get, set, rows)
         or (parsed and parsed.has.level)
     if not hasLevel then return rows end
     rows[#rows + 1] = { type="toggle", label="Level Text: Difficulty Color",
-        tooltip="Colors level text by difficulty, from grey (trivial) through green, yellow and orange to red (5+ levels above you).",
-        get=function() return get("levelDifficultyColor", false) == true end,
+            get=function() return get("levelDifficultyColor", false) == true end,
         set=function(v)
             set("levelDifficultyColor", v)
             ns._UFO_OptEnv.UpdatePreview()
         end }
     rows[#rows + 1] = { type="toggle", label="Level Text: Include Friendly",
-        tooltip="Friendly units get their level's color too, instead of gold.",
-        disabled=function() return get("levelDifficultyColor", false) ~= true end,
+            disabled=function() return get("levelDifficultyColor", false) ~= true end,
         disabledTooltip="Level Text: Difficulty Color",
         get=function() return get("levelDifficultyColorFriendly", false) == true end,
         set=function(v)

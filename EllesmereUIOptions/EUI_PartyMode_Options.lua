@@ -188,7 +188,6 @@ do
             local spinRow
             spinRow, h = W:DualRow(parent, y,
                 { type="dropdown", text="Spinning",
-                  tooltip="Orbits the checked elements while Party Mode is active.",
                   values={ ["_placeholder"]="..." }, order={ "_placeholder" },
                   getValue=function() return "_placeholder" end,
                   setValue=function() end },
@@ -216,7 +215,7 @@ do
                     title = "Spin",
                     rows = {
                         { type="slider", label="Speed", min=0, max=720, step=10,
-                          tooltip="Degrees per second. 360 is one full turn a second; 0 parks the bars where they are.",
+                          tooltip="Degrees per second. 360 is one full turn.",
                           get=function()
                               local v = EllesmereUIDB and EllesmereUIDB.partyModeSpinSpeed
                               if v == nil then v = 120 end
@@ -623,7 +622,7 @@ do
         local function AfkOff() return not (EllesmereUIDB and EllesmereUIDB.partyModeAfk) end
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Bouncing Logo When AFK",
-              tooltip="Dims the screen and bounces the EUI logo around it while you are AFK. Click anywhere to dismiss. Type /afk to preview.",
+              tooltip="Type /afk to preview. Click anywhere to dismiss.",
               getValue=function() return not AfkOff() end,
               setValue=function(v)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -642,7 +641,6 @@ do
 
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Spin Logo",
-              tooltip="Spins the logo while it bounces.",
               disabled=AfkOff, disabledTooltip="Bouncing Logo When AFK",
               getValue=function() return EllesmereUIDB and EllesmereUIDB.partyModeAfkSpin or false end,
               setValue=function(v)
@@ -652,7 +650,7 @@ do
                   EllesmereUI:RefreshPage()
               end },
             { type="slider", text="Spin Speed", min=30, max=720, step=10,
-              tooltip="Degrees per second. 360 is one full turn a second.",
+              tooltip="Degrees per second. 360 is one full turn.",
               disabled=function() return AfkOff() or not EllesmereUIDB.partyModeAfkSpin end,
               disabledTooltip="Spin Logo",
               getValue=function() return (EllesmereUIDB and EllesmereUIDB.partyModeAfkSpinSpeed) or 180 end,
@@ -665,7 +663,7 @@ do
 
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Horizontal Spin",
-              tooltip="Spins the logo around its upright axis, like a flipped coin.",
+              tooltip="Spins the logo like a flipped coin.",
               disabled=AfkOff, disabledTooltip="Bouncing Logo When AFK",
               getValue=function() return EllesmereUIDB and EllesmereUIDB.partyModeAfkFlip or false end,
               setValue=function(v)
@@ -675,7 +673,7 @@ do
                   EllesmereUI:RefreshPage()
               end },
             { type="slider", text="Horizontal Spin Speed", min=30, max=720, step=10,
-              tooltip="Degrees per second. 360 is one full turn a second.",
+              tooltip="Degrees per second. 360 is one full turn.",
               disabled=function() return AfkOff() or not EllesmereUIDB.partyModeAfkFlip end,
               disabledTooltip="Horizontal Spin",
               getValue=function() return (EllesmereUIDB and EllesmereUIDB.partyModeAfkFlipSpeed) or 180 end,
@@ -689,7 +687,6 @@ do
         local cornerRow
         cornerRow, h = W:DualRow(parent, y,
             { type="toggle", text="Party Lights on Corner Hit",
-              tooltip="Starts Party Mode whenever the logo lands in a corner. Set how long it lasts with the cog.",
               disabled=AfkOff, disabledTooltip="Bouncing Logo When AFK",
               getValue=function() return EllesmereUIDB and EllesmereUIDB.partyModeAfkCorner or false end,
               setValue=function(v)
@@ -698,7 +695,7 @@ do
                   EllesmereUI:RefreshPage()
               end },
             { type="slider", text="Corner Odds", min=5, max=50, step=5,
-              tooltip="How easily a bounce counts as a corner. Lower is rarer.",
+              tooltip="Lower is rarer.",
               disabled=function() return AfkOff() or not EllesmereUIDB.partyModeAfkCorner end,
               disabledTooltip="Party Lights on Corner Hit",
               getValue=function() return (EllesmereUIDB and EllesmereUIDB.partyModeAfkCornerSize) or 50 end,
@@ -710,7 +707,7 @@ do
 
         _, h = W:DualRow(parent, y,
             { type="slider", text="Logo Size", min=0.5, max=3.0, step=0.05,
-              tooltip="Scales the logo and its text. Applies the next time the AFK screen shows.",
+              tooltip="Applies the next time the AFK screen shows.",
               disabled=AfkOff, disabledTooltip="Bouncing Logo When AFK",
               getValue=function() return (EllesmereUIDB and EllesmereUIDB.partyModeAfkScale) or 1 end,
               setValue=function(v)
@@ -726,7 +723,6 @@ do
                 title = "Corner Party",
                 rows = {
                     { type="slider", label="Duration", min=1, max=15, step=1,
-                      tooltip="Seconds Party Mode runs after a corner hit.",
                       get=function() return (EllesmereUIDB and EllesmereUIDB.partyModeAfkCornerSecs) or 15 end,
                       set=function(v)
                           if not EllesmereUIDB then EllesmereUIDB = {} end

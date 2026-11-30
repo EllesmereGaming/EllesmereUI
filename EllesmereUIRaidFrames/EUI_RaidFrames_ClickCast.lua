@@ -1728,13 +1728,14 @@ local function ConfigureCommandClicks(frame, bindings)
         end
     end
     local attrs
-    -- Match override precedence: hover bindings win over frame bindings.
+    -- Frame bindings go last, so a frame binding wins a Command-click it shares
+    -- with a hover one on the frame, as it wins a shared key or plain click.
     for pass = 1, 2 do
         for i, b in ipairs(bindings) do
             if b.key and b.key:find("META-", 1, true) then
                 local parsed = ParseKeyString(b.key)
-                if IsCommandClick(parsed) and (pass == 1 and IsFrameBinding(b)
-                    or pass == 2 and IsHoverBinding(b)) then
+                if IsCommandClick(parsed) and (pass == 1 and IsHoverBinding(b)
+                    or pass == 2 and IsFrameBinding(b)) then
                     local aType, spellName, macrotext = ResolveBinding(b)
                     if aType then
                         SetKeyAttr(frame, i, aType, spellName, macrotext, b.oocOnly)

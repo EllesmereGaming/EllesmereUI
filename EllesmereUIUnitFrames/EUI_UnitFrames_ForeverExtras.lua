@@ -40,7 +40,8 @@ function ns.UF_RefreshPetHappiness(h)
 end
 
 -- Faded out with its frame (the pet mirrors the player frame's alpha and
--- mouseover mode rests at 0): an unseen icon takes no hover or click. An alpha
+-- mouseover mode rests at 0 until a hover on the pet, or on the icon, reveals
+-- it): an unseen icon takes no hover or click. An alpha
 -- the client withholds (secret, or no value at all when it refuses alpha
 -- access) counts as visible.
 local function PetHappyUnseen(self)
@@ -257,8 +258,11 @@ function ns.UF_PetHappinessOnMouseUp(self, button)
 end
 
 -- Hover text, read fresh: state, damage share, loyalty level and trend, diet,
--- and the click hint.
+-- and the click hint. The icon sits outside the pet frame, so its hover stands
+-- in for the pet's: the pet's hover reveal runs first (a Mouseover Player frame
+-- lifts the pet, and the icon with it), then the icon reads whether it is seen.
 function ns.UF_PetHappinessOnEnter(self)
+    ns.UF_HoverReveal(frames.pet)
     if PetHappyUnseen(self) then return end
     local happiness, dmg, loyalty = C_PetInfo.GetPetHappiness()
     local text = (happiness == 1 and PET_HAPPINESS1) or (happiness == 2 and PET_HAPPINESS2)
@@ -282,6 +286,7 @@ end
 
 function ns.UF_PetHappinessOnLeave()
     EllesmereUI.HideWidgetTooltip()
+    ns.UF_HoverRestore(frames.pet)
 end
 
 -- Settings apply: builds the icon on first use, re-seats size, side and

@@ -9,11 +9,10 @@ if not L then return end
 
 L["WARLOCK"] = "STREGONE"
 L["Soulstone"] = "Pietra dell'Anima"
-L["Show a reminder until your own Soulstone is active on you or another group member."] = "Mostra un promemoria finché la tua Pietra dell'Anima non è attiva su di te o su un altro membro del gruppo."
+L["Reminds you until your Soulstone is on you or a groupmate."] = "Te lo ricorda finché la tua Pietra dell'Anima non è su di te o su un membro del gruppo."
 L["Wrong Demon"] = "Demone errato"
 L["Allowed Demons"] = "Demoni consentiti"
-L["Show a reminder when your Warlock's active pet isn't one of the demons picked in Allowed Demons. A demon only counts while its summon spell is known, so leaving only Felguard picked stays silent for specs/builds that haven't talented Summon Felguard."] = "Mostra un promemoria quando il famiglio attivo del tuo Stregone non è uno dei demoni scelti in Demoni consentiti. Un demone conta solo se conosci il relativo incantesimo di evocazione; selezionando soltanto la Guardia Vil, il promemoria resta inattivo per specializzazioni o configurazioni prive del talento Evoca Guardia Vil."
-L["Pick which demons count as correct for Wrong Demon. A demon only counts while its summon spell is known; with none picked (or everything picked), the reminder never fires."] = "Seleziona quali demoni sono considerati corretti per Demone errato. Un demone conta solo se conosci il relativo incantesimo di evocazione; se non ne selezioni nessuno o li selezioni tutti, il promemoria non si attiva mai."
+L["Demons that count as correct. Picking none or all never reminds."] = "Demoni considerati corretti. Se non ne selezioni nessuno o li selezioni tutti, non avvisa mai."
 L["Name Font"] = "Carattere del nome"
 L["Font Outline"] = "Contorno del carattere"
 L["EUI Global Default"] = "Predefinito globale EUI"
@@ -193,7 +192,6 @@ L["Edit Box Font"] = "Carattere campo di input"
 L["Edit Box Font Size"] = "Dimensione carattere campo di input"
 L["Input on Top"] = "Input in alto"
 L["Separate Sidebar"] = "Separa barra laterale"
-L["Separates the sidebar from the chat panel and gives it its own background and border."] = "Separa la barra laterale dal pannello chat e le assegna uno sfondo e un bordo propri."
 L["Scenario"] = true
 
 -- Group Finder Hide Applicant Info

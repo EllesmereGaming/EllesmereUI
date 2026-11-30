@@ -30,6 +30,22 @@ local GetCastbarColor, ApplyUnitFrameCastColor, IsKickCastbarUnit, UpdateUnitFra
     I.GetCastbarColor, I.ApplyUnitFrameCastColor, I.IsKickCastbarUnit, I.UpdateUnitFrameKickTick
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+-- While its Bar Fill is on (M.ease), every health bar eases as Smooth
+-- Health Bars eases one; turning it on or off puts each built frame's choice
+-- back (nothing before they exist).
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v)
+    M = v
+    if not db then return end
+    local SBI = Enum.StatusBarInterpolation
+    for unit, frame in pairs(frames) do
+        if type(unit) == "string" and unit:sub(1, 1) ~= "_" and type(frame) == "table" and frame.Health then
+            local s = GetSettingsForUnit(unit)
+            frame.Health.smoothing = ((s and s.smoothBars) or (v and v.ease)) and SBI.ExponentialEaseOut or SBI.Immediate
+        end
+    end
+end
 
 -- Detached portrait click overlays on the settled geometry; true while any
 -- frame wants one.
@@ -1519,8 +1535,9 @@ ReloadFramesBody = function()
             ns.UF_HealPredApply(frame, unit, settings)
             ns.UF_MaxHpApply(frame, unit)
             ns.UF_AbsorbGlowApply(frame, unit)
-            -- Smooth bar interpolation (live toggle without /reload)
-            if settings.smoothBars then
+            -- Smooth bar interpolation (live toggle without /reload; Relaxed
+            -- Animations' Bar Fill eases it too)
+            if settings.smoothBars or (M and M.ease) then
                 frame.Health.smoothing = Enum and Enum.StatusBarInterpolation
                     and Enum.StatusBarInterpolation.ExponentialEaseOut
             else
@@ -1572,9 +1589,12 @@ ReloadFramesBody = function()
                         local gc = s2.powerGradientColor
                         local ga = s2.powerBarOpacity or 100
                         if ga > 1.0 then ga = ga / 100 end
+                        local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+                        -- End mode (powerGradientEndMode; unset = the picked end color).
+                        local endMode = s2.powerGradientEndMode
+                        if endMode then er, eg, eb = ns.UF_GradientEndRGB(endMode, unit, unit, er, eg, eb, self._euiPTok) end
                         ApplyBarGradient(self:GetStatusBarTexture(), s2.powerGradientDir or "HORIZONTAL",
-                            bR, bG, bB, ga,
-                            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, ga)
+                            bR, bG, bB, ga, er, eg, eb, ga)
                     elseif not useP then
                         local cf = s2.customPowerFillColor
                         if cf then self:SetStatusBarColor(cf.r, cf.g, cf.b) else self:SetStatusBarColor(0, 0, 1) end
@@ -1589,8 +1609,10 @@ ReloadFramesBody = function()
                         local pr, pg, pb = EllesmereUI.ResolveUnitPowerColor(unit)
                         if pr then
                             local f = EllesmereUI.GetPowerBgDarkenFactor()
-                            self.bg:SetColorTexture(pr * f, pg * f, pb * f, 1)
+                            ns.UF_PaintPowerBg(self.bg, s2, pr * f, pg * f, pb * f, nil, unit)
                         end
+                    elseif s2.powerBgGradientEndMode and self.bg then
+                        ns.UF_PowerBgFollowEnd(self, s2, unit)
                     end
                     -- Keep the power-percent text color in sync with this unit
                     -- (per-unit power color; set up in CreatePowerBar). Gated on
@@ -1604,11 +1626,13 @@ ReloadFramesBody = function()
                     local btb = frame.BottomTextBar
                     if btb and btb._applyBTBPowerColors then btb._applyBTBPowerColors(s2) end
                 end
+                -- Forced: the Textured Background swap above (ApplyHealthBarTexture)
+                -- may have reset the texture under an unchanged Gradient.
                 local customBg = settings.customPowerBgColor
                 if customBg and frame.Power.bg then
-                    frame.Power.bg:SetColorTexture(customBg.r, customBg.g, customBg.b, 1)
+                    ns.UF_PaintPowerBg(frame.Power.bg, settings, customBg.r, customBg.g, customBg.b, true, unit)
                 elseif frame.Power.bg then
-                    frame.Power.bg:SetColorTexture(17/255, 17/255, 17/255, 1)
+                    ns.UF_PaintPowerBg(frame.Power.bg, settings, 17/255, 17/255, 17/255, true, unit)
                 end
                 -- The repaint above clears any gray: the pass's closing repaint
                 -- (ApplyEnemyColors) grays an ordinary enemy's bar again.
@@ -1915,6 +1939,9 @@ ReloadFramesBody = function()
                     EllesmereUI.RoundCorners(power, 0)
                 end
             end
+            -- The cast bar's own Corner Radius, after every texture and border
+            -- pass of the sweep (nothing while unset and never rounded).
+            if frame.Castbar then ns.UF_RoundCastBar(frame.Castbar, us, unit) end
         end
     end
 

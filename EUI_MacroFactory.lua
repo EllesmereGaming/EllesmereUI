@@ -211,6 +211,8 @@ if EllesmereUI.IS_FOREVER == true then
                 {{4593, 4542, 3770, 422, 4538, 4606}, "Vendor Food (Level 15)"},
                 {{4592, 4541, 2287, 414, 4537, 4605}, "Vendor Food (Level 5)"},
                 {{787, 4540, 117, 2070, 4536, 4604}, "Vendor Food (Level 1)"},
+                -- Out of rank order: a new option goes last, so saved orders and checkboxes keep their slots.
+                {13724, "Enriched Manna Biscuit"},
             }),
         },
         {

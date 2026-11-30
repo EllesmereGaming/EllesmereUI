@@ -200,27 +200,14 @@ local VAULT_PAD = 6
 
 local function GetVaultTooltip()
     if _vaultTT then return _vaultTT end
-    local f = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    f:SetBackdrop({ bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
-        edgeFile = "Interface\\ChatFrame\\ChatFrameBackground", edgeSize = 1 })
-    f:SetBackdropColor(0.06, 0.06, 0.06, 0.90)
-    f:SetBackdropBorderColor(0.25, 0.25, 0.25, 1)
+    local f = CreateFrame("Frame", nil, UIParent)
     f:SetFrameStrata("TOOLTIP")
     f:SetClampedToScreen(true)
     f:Hide()
-
-    -- Fade animations (matches ShowWidgetTooltip/HideWidgetTooltip)
-    local fadeInAG = f:CreateAnimationGroup()
-    local fadeIn = fadeInAG:CreateAnimation("Alpha")
-    fadeIn:SetDuration(0.25); fadeIn:SetSmoothing("OUT")
-    fadeInAG:SetScript("OnFinished", function() f:SetAlpha(1) end)
-    f._fadeInAG = fadeInAG; f._fadeIn = fadeIn
-
-    local fadeOutAG = f:CreateAnimationGroup()
-    local fadeOut = fadeOutAG:CreateAnimation("Alpha")
-    fadeOut:SetDuration(0.25); fadeOut:SetSmoothing("IN")
-    fadeOutAG:SetScript("OnFinished", function() f:SetAlpha(0); f:Hide() end)
-    f._fadeOutAG = fadeOutAG; f._fadeOut = fadeOut
+    -- The tooltip look (the game tooltip's while Blizzard Skins+ reskins it);
+    -- shown and hidden through the parent's tooltip helpers, which fade it
+    -- with Relaxed Animations on and otherwise show and hide it at once.
+    EllesmereUI.MakeTooltipLook(f)
 
     -- Title row (font set at show-time)
     local title = f:CreateFontString(nil, "OVERLAY")
@@ -246,6 +233,8 @@ local function GetVaultTooltip()
 end
 
 local function ShowVaultTooltip(anchor)
+    -- No minimap tooltip while Click to Edit Anything is on.
+    if EllesmereUI._clickToEditActive then return end
     local raidType = (Enum and Enum.WeeklyRewardChestThresholdType and Enum.WeeklyRewardChestThresholdType.Raid) or 3
     local dungeonType = (Enum and Enum.WeeklyRewardChestThresholdType and Enum.WeeklyRewardChestThresholdType.Activities) or 1
     local worldType = (Enum and Enum.WeeklyRewardChestThresholdType and Enum.WeeklyRewardChestThresholdType.World) or 6
@@ -257,8 +246,9 @@ local function ShowVaultTooltip(anchor)
     }
 
     local tt = GetVaultTooltip()
-    -- Scale the whole tooltip to the user's Custom Tooltip Size (re-applied each show).
-    tt:SetScale(GetCustomTooltipScale())
+    -- Scale the whole tooltip to the user's Custom Tooltip Size and the game
+    -- tooltip's Font Size Scale (re-applied each show).
+    tt:SetScale(GetCustomTooltipScale() * EllesmereUI.TooltipFontScale())
 
     local fontPath = (EllesmereUI.GetFontPath("minimap")) or "Fonts\\FRIZQT__.TTF"
     local fontFlags = (EllesmereUI.GetFontOutlineFlag("minimap")) or ""
@@ -310,23 +300,11 @@ local function ShowVaultTooltip(anchor)
     tt:ClearAllPoints()
     local gpt = EBS._Grow.center[EBS._Grow.Dir()] or EBS._Grow.center.left
     tt:SetPoint(gpt[1], anchor, gpt[2], gpt[3], gpt[4])
-
-    tt._fadeOutAG:Stop()
-    tt._fadeInAG:Stop()
-    tt:SetAlpha(0)
-    tt:Show()
-    tt._fadeIn:SetFromAlpha(0)
-    tt._fadeIn:SetToAlpha(1)
-    tt._fadeInAG:Play()
+    EllesmereUI.ShowTooltipFrame(tt)
 end
 
 local function HideVaultTooltip()
-    if not _vaultTT or not _vaultTT:IsShown() then return end
-    _vaultTT._fadeInAG:Stop()
-    _vaultTT._fadeOutAG:Stop()
-    _vaultTT._fadeOut:SetFromAlpha(_vaultTT:GetAlpha())
-    _vaultTT._fadeOut:SetToAlpha(0)
-    _vaultTT._fadeOutAG:Play()
+    EllesmereUI.HideTooltipFrame(_vaultTT)
 end
 
 local function SizeGreatVaultBtn(btn, showBg)
@@ -477,6 +455,7 @@ local function CreatePortalBtn(parent)
     btn:SetScript("OnEnter", function(self)
         self._icon:SetVertexColor(1, 1, 1, 1)
         if _portalFlyout and _portalFlyout:IsShown() then return end
+        if EllesmereUI._clickToEditActive then return end
         EllesmereUI.ShowWidgetTooltip(self, "M+ Portals", { anchor = EBS._Grow.TT(), scale = GetCustomTooltipScale() })
     end)
     btn:SetScript("OnLeave", function(self)

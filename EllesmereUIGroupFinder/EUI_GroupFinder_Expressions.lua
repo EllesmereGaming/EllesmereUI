@@ -111,7 +111,8 @@ local function Compile(src)
             if take() == nil or toks[pos - 1].t ~= ")" then error(EllesmereUI.L("missing )"), 0) end
             return f
         end
-        error(EllesmereUI.Lf("unexpected \"%1$s\"", tk.s or tk.t), 0)
+        -- a typed "|" doubled, so the status line shows it as typed (as Colorize does)
+        error(EllesmereUI.Lf("unexpected \"%1$s\"", ((tk.s or tk.t):gsub("|", "||"))), 0)
     end
     local function Unary()
         if peek() == "-" then
@@ -183,7 +184,9 @@ local function Compile(src)
 
     local ok, f = pcall(Or)
     if not ok then return nil, f end
-    if pos <= #toks then return nil, EllesmereUI.Lf("unexpected \"%1$s\"", toks[pos].s or toks[pos].t) end
+    if pos <= #toks then
+        return nil, EllesmereUI.Lf("unexpected \"%1$s\"", ((toks[pos].s or toks[pos].t):gsub("|", "||")))
+    end
     local members = false
     for _, tk in ipairs(toks) do
         if tk.t == "var" and MEMBER_VARS[tk.v] then members = true end
@@ -222,7 +225,8 @@ local function Fill(id, info)
     end
     local n = num(info.numMembers)
     env.members = n
-    -- skip the per-member reads when the expression names no class word
+    -- skip the per-member reads when the expression names no member word (a
+    -- class word, hasBL, hasBR or myClass: MEMBER_VARS)
     if n and compiledMembers then
         local _, mine = UnitClass("player")
         local lust, brez, same, all = 0, 0, 0, true

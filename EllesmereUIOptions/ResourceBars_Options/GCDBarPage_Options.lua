@@ -71,14 +71,13 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
     local enableRow
     enableRow, h = W:DualRow(parent, y,
         { type = "toggle", text = "Enable GCD Bar",
-          tooltip = "Shows a bar that fills over the global cooldown.",
           getValue = function() local p = DB(); return p and p.gcdBar.enabled end,
           setValue = function(v)
               local p = DB(); if not p then return end
               p.gcdBar.enabled = v; RefreshGCD(); EllesmereUI:RefreshPage()
           end },
         { type = "dropdown", text = "Frame Strata",
-          tooltip = "Controls the order that overlapping elements display in. Set higher to show above other elements.",
+          tooltip = "Higher shows above other elements.",
           disabled = gcdOff, disabledTooltip = "GCD Bar",
           values = gStrataValues, order = gStrataOrder,
           getValue = function() local p = DB(); return p and p.gcdBar.frameStrata or "MEDIUM" end,
@@ -152,7 +151,6 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
           getValue = function() local p = DB(); return p and p.gcdBar.orientation or "HORIZONTAL" end,
           setValue = function(v) local p = DB(); if not p then return end; p.gcdBar.orientation = v; RefreshGCD(); EllesmereUI:RefreshPage() end },
         { type = "toggle", text = "Instance Only",
-          tooltip = "Only show the GCD bar while in a dungeon, raid, arena or battleground.",
           disabled = gcdOff, disabledTooltip = "GCD Bar",
           getValue = function() local p = DB(); return p and p.gcdBar.instanceOnly end,
           setValue = function(v) local p = DB(); if not p then return end; p.gcdBar.instanceOnly = v; RefreshGCD() end }
@@ -162,12 +160,12 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
     local gcdShowRow
     gcdShowRow, h = W:DualRow(parent, y,
         { type = "toggle", text = "Only Instant Casts",
-          tooltip = "Only show the GCD bar for instant-cast abilities. While hard-casting or channeling a spell, the bar stays hidden (the cast bar already shows that progress).",
+          tooltip = "Hides the bar while you hard-cast or channel.",
           disabled = gcdOff, disabledTooltip = "GCD Bar",
           getValue = function() local p = DB(); return p and p.gcdBar.instantOnly end,
           setValue = function(v) local p = DB(); if not p then return end; p.gcdBar.instantOnly = v; RefreshGCD() end },
         { type = "toggle", text = "Always Show",
-          tooltip = "Keep the GCD bar visible (sitting empty) when no global cooldown is running, instead of hiding it.",
+          tooltip = "Keeps the bar visible, empty, when no GCD is running.",
           disabled = gcdOff, disabledTooltip = "GCD Bar",
           getValue = function() local p = DB(); return p and p.gcdBar.alwaysShow end,
           setValue = function(v) local p = DB(); if not p then return end; p.gcdBar.alwaysShow = v; RefreshGCD() end }
@@ -178,7 +176,6 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
             title = "Always Show",
             rows = {
                 { type = "toggle", label = "Show Fill Color When Idle",
-                  tooltip = "Show the bar full of its fill color while no global cooldown is running, instead of the background color.",
                   get = function() local p = DB(); return (p and p.gcdBar.idleShowFill) == true end,
                   set = function(v)
                       local p = DB(); if not p then return end
@@ -193,6 +190,8 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
 
     _sec, h = W:SectionHeader(parent, "DISPLAY", y);  y = y - h
 
+    local function GcdCfg() local p = DB(); return p and p.gcdBar end
+
     -- Row: Border Style | Border Size (+ inline color swatch + offset cog)
     do
         local btValues, btOrder = EllesmereUI.GetBorderTextureDropdown()
@@ -204,24 +203,14 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
               getValue=function() local p = DB(); return p and p.gcdBar.borderTexture or "solid" end,
               setValue=function(v)
                   local p = DB(); if not p then return end
-                  p.gcdBar.borderTexture = v; p.gcdBar.borderTextureOffset = nil; p.gcdBar.borderTextureOffsetY = nil; p.gcdBar.borderTextureShiftX = nil; p.gcdBar.borderTextureShiftY = nil
-                  local _bcol, _bbehind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                  p.gcdBar.borderR = _bcol.r; p.gcdBar.borderG = _bcol.g; p.gcdBar.borderB = _bcol.b; p.gcdBar.borderA = 1
-                  p.gcdBar.borderBehind = _bbehind
-                  local defSz = EllesmereUI.GetBorderDefaultSize("resourcebars", v)
-                  if defSz then p.gcdBar.borderSize = defSz end
-                  if p.gcdBar.borderSizePx then p.gcdBar.borderSizePx = false end
+                  ns.ERB_PickBorderStyle(p.gcdBar, v)
                   RefreshGCD(); EllesmereUI:RefreshPage(true)
               end },
-            EllesmereUI.BorderPxSliderCfg({ text = "Border Size",
+            EllesmereUI.BorderPxSliderCfg(ns.ERB_BorderSizeSpec(GcdCfg, 0, {
+              text = "Border Size", trackWidth = 120,
               disabled = gcdOff, disabledTooltip = "GCD Bar",
-              getStep = function() local p = DB(); return p and (p.gcdBar.borderSize or 0) or 0 end,
-              setStep = function(v) local p = DB(); if p then p.gcdBar.borderSize = v end end,
-              getTex = function() local p = DB(); return p and (p.gcdBar.borderTexture or "solid") or "solid" end,
-              getPx = function() local p = DB(); return p and p.gcdBar.borderSizePx end,
-              setPx = function(v) local p = DB(); if p then p.gcdBar.borderSizePx = v end end,
               apply = function() RefreshGCD(); EllesmereUI:RefreshPage() end,
-            }));  y = y - h
+            })));  y = y - h
         -- Width Offset | Height Offset: own row while a textured style is selected.
         do
             local p = DB()
@@ -243,39 +232,33 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
                 _, h = W:DualRow(parent, y, ocfgL, ocfgR);  y = y - h
             end
         end
-        -- Border color swatch on the size slider (right region); none in the
-        -- search pre-build (it indexes nothing, and the row is a stand-in there)
-        if not EllesmereUI._prebuilding then
+        -- The Border Size slot (right region): the Corner Radius cog beside the
+        -- slider, the border color swatches left of it (ns.ERB_BorderSwatches).
+        -- Outside the prebuild guard: the search indexes the cog's rows and the Gradient.
+        do
             local rgn = bsRow._rightRegion
-            local ctrl = rgn._control
-            local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
-                rgn, bsRow:GetFrameLevel() + 3,
-                function()
-                    local p = DB()
-                    return (p and p.gcdBar.borderR or 0), (p and p.gcdBar.borderG or 0),
-                           (p and p.gcdBar.borderB or 0), (p and p.gcdBar.borderA or 1)
+            local function NoBorder() local c = GcdCfg(); return not c or (c.borderSize or 0) == 0 end
+            EllesmereUI.BuildInlineCog(rgn, {
+                title = "Corner Radius", tip = "Corner Radius",
+                disabled = function()
+                    if gcdOff() then return true end
+                    local c = GcdCfg(); return not (c and EllesmereUI.RoundedStyleOK(c.borderTexture))
                 end,
-                function(r, g, b, a)
-                    local p = DB(); if not p then return end
-                    p.gcdBar.borderR, p.gcdBar.borderG, p.gcdBar.borderB, p.gcdBar.borderA = r, g, b, a
-                    RefreshGCD(); EllesmereUI:RefreshPage()
-                end, true, 20)
-            PP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
-            local block = CreateFrame("Frame", nil, swatch)
-            block:SetAllPoints()
-            block:SetFrameLevel(swatch:GetFrameLevel() + 10)
-            block:EnableMouse(true)
-            block:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("This option requires a Border Size above 0."))
-            end)
-            block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            local function UpdateSwatchState()
-                local p = DB()
-                local noBorder = not p or (p.gcdBar.borderSize or 0) == 0
-                if noBorder then swatch:SetAlpha(0.3); block:Show() else swatch:SetAlpha(1); block:Hide() end
-            end
-            EllesmereUI.RegisterWidgetRefresh(function() updateSwatch(); UpdateSwatchState() end)
-            UpdateSwatchState()
+                disabledTooltip = function()
+                    if gcdOff() then return "GCD Bar" end
+                    return "This option requires the Solid, Glow or Shadow border style."
+                end,
+                rows = EllesmereUI.RoundedCornerRows({
+                    { type = "slider", label = "Corner Radius", min = 0, max = EllesmereUI.ROUNDED_MAX_RADIUS, step = 1,
+                      get = function() local c = GcdCfg(); return c and c.cornerRadius or 0 end,
+                      set = function(v) local c = GcdCfg(); if not c then return end; ns.ERB_PickCornerRadius(c, v); RefreshGCD() end },
+                }, function() local c = GcdCfg(); return c and c.cornerMask end,
+                   function(v) local c = GcdCfg(); if not c then return end; c.cornerMask = v; RefreshGCD() end),
+            })
+            EllesmereUI.BuildInlineSwatches(rgn, ns.ERB_BorderSwatches(GcdCfg,
+                function() RefreshGCD(); EllesmereUI:RefreshPage() end, rgn,
+                NoBorder, "This option requires a Border Size above 0."),
+                { disabled = NoBorder, disabledTooltip = "This option requires a Border Size above 0." })
         end
         -- Offset cog on Border Style (left region), hidden for "solid"
         do
@@ -295,29 +278,24 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
                       set = function(v) local p = DB(); if not p then return end; p.gcdBar.borderBehind = v == false and nil or v; RefreshGCD(); EllesmereUI:RefreshPage() end },
                     -- Border extensions (0 = off); the cog has no bar-off block.
                     { type = "slider", label = "Extend Top", min = 0, max = 50, step = 1,
-                      tooltip = "Grows the border past the bar's top edge on screen without resizing the bar.",
                       disabled = gcdOff, disabledTooltip = "GCD Bar",
                       get = function() local p = DB(); return p and p.gcdBar.borderExtendTop or 0 end,
                       set = function(v) local p = DB(); if not p then return end; p.gcdBar.borderExtendTop = v; RefreshGCD(); EllesmereUI:RefreshPage() end },
                     { type = "slider", label = "Extend Bottom", min = 0, max = 50, step = 1,
-                      tooltip = "Grows the border past the bar's bottom edge on screen without resizing the bar.",
                       disabled = gcdOff, disabledTooltip = "GCD Bar",
                       get = function() local p = DB(); return p and p.gcdBar.borderExtendBottom or 0 end,
                       set = function(v) local p = DB(); if not p then return end; p.gcdBar.borderExtendBottom = v; RefreshGCD(); EllesmereUI:RefreshPage() end },
                     { type = "slider", label = "Extend Left", min = 0, max = 300, step = 1,
-                      tooltip = "Grows the border past the bar's left edge on screen without resizing the bar.",
                       disabled = gcdOff, disabledTooltip = "GCD Bar",
                       get = function() local p = DB(); return p and p.gcdBar.borderExtendLeft or 0 end,
                       set = function(v) local p = DB(); if not p then return end; p.gcdBar.borderExtendLeft = v; RefreshGCD(); EllesmereUI:RefreshPage() end },
                     { type = "slider", label = "Extend Right", min = 0, max = 300, step = 1,
-                      tooltip = "Grows the border past the bar's right edge on screen without resizing the bar.",
                       disabled = gcdOff, disabledTooltip = "GCD Bar",
                       get = function() local p = DB(); return p and p.gcdBar.borderExtendRight or 0 end,
                       set = function(v) local p = DB(); if not p then return end; p.gcdBar.borderExtendRight = v; RefreshGCD(); EllesmereUI:RefreshPage() end },
                     -- Bottom Separator: None = off (edgeSep false); an art entry turns it
                     -- on with that art.
                     { type = "dropdown", label = "Bottom Separator", values = sepValues, order = sepOrder,
-                      tooltip = "Draws a separator line along the bar's bottom edge.",
                       disabled = gcdOff, disabledTooltip = "GCD Bar",
                       get = function() local p = DB(); if not (p and p.gcdBar.edgeSep) then return "none" end; return p.gcdBar.edgeSepArt or "match" end,
                       set = function(v)
@@ -344,22 +322,78 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
         end
     end
 
-    -- Row: Color (gradient end / custom / class + gradient cog) | Background (+ bg swatch)
+    -- Row: Color (gradient / custom / class) | Background (+ bg swatch)
+    local function GcdClassRGB() local _, classFile = UnitClass("player"); local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]; if cc then return cc.r, cc.g, cc.b, 1 end; return 1, 0.70, 0, 1 end
+    -- The class color the bar draws (the suite's class colors, Class Color Darken
+    -- included) at the fill's own opacity, as the bar keeps it under Class Colored:
+    -- the Gradient's Start and its Class chip.
+    local function GcdDrawnClassRGB()
+        local _, classFile = UnitClass("player")
+        local cc = EllesmereUI.GetClassColor(classFile)
+        local c = GcdCfg()
+        return cc.r, cc.g, cc.b, (c and c.fillA) or 1
+    end
     local colorRow
     colorRow, h = W:DualRow(parent, y,
         { type = "multiSwatch", text = "Color",
           disabled = gcdOff, disabledTooltip = "GCD Bar",
           swatches = {
-              { tooltip = "Gradient End Color", hasAlpha = true,
+              { tooltip = "Gradient", hasAlpha = true,
                 getValue = function() local p = DB(); if not p then return 0.20, 0.20, 0.80, 1 end; return p.gcdBar.gradientR, p.gcdBar.gradientG, p.gcdBar.gradientB, p.gcdBar.gradientA end,
-                setValue = function(r, g, b, a) local p = DB(); if not p then return end; p.gcdBar.gradientR, p.gcdBar.gradientG, p.gcdBar.gradientB, p.gcdBar.gradientA = r, g, b, a; RefreshGCD() end },
+                setValue = function(r, g, b, a) local p = DB(); if not p then return end; p.gcdBar.gradientR, p.gcdBar.gradientG, p.gcdBar.gradientB, p.gcdBar.gradientA = r, g, b, a; RefreshGCD() end,
+                -- The gradient runs from the fill color: the custom color, or the class color.
+                gradientPicker = EllesmereUI.GradientPickerKeys(GcdCfg, "gradientEnabled", "gradientDir", RefreshGCD, {
+                    startHasAlpha = true,
+                    start = function()
+                        local c = GcdCfg()
+                        if c and not c.classColored then return c.fillR, c.fillG, c.fillB, c.fillA end
+                        return GcdDrawnClassRGB()
+                    end,
+                    setStart = function(r, g, b, a)
+                        local c = GcdCfg(); if not c then return end
+                        c.fillR, c.fillG, c.fillB, c.fillA = r, g, b, a
+                        local wasClass = c.classColored
+                        if wasClass then c.classColored = false end
+                        RefreshGCD()
+                        if wasClass then EllesmereUI:RefreshPage() end
+                    end,
+                    startNote = function()
+                        local c = GcdCfg()
+                        if c and c.classColored then return "Class Colored. Picking a color switches the fill to Custom Colored." end
+                    end,
+                    -- Start's chip: Class Colored, selected as its swatch does (the
+                    -- picker reports the write and refreshes the page).
+                    startModes = {
+                        { id = "class", label = "Class", follows = "Follows your class color", color = GcdDrawnClassRGB,
+                          on = function() local c = GcdCfg(); return (c and c.classColored) and true or false end,
+                          set = function()
+                              local c = GcdCfg(); if not c then return end
+                              c.classColored = true
+                              RefreshGCD()
+                          end },
+                    },
+                    startCustom = function()
+                        local c = GcdCfg()
+                        if not c then return 1, 0.70, 0, 1 end
+                        return c.fillR, c.fillG, c.fillB, c.fillA
+                    end,
+                    -- End's chip: the class color (gradientEndMode; unset = the picked end color).
+                    endModes = (EllesmereUI.GradientEndModes(GcdCfg, "gradientEndMode", RefreshGCD, { "class" }, nil,
+                        { class = "Follows your class color" })),
+                    snapshot = function()
+                        local c = GcdCfg()
+                        return c and EllesmereUI.KeySnapshot(c, RefreshGCD, "gradientEnabled", "gradientDir",
+                            "gradientR", "gradientG", "gradientB", "gradientA", "fillR", "fillG", "fillB", "fillA", "classColored",
+                            "gradientEndMode")
+                    end,
+                }) },
               { tooltip = "Custom Colored", hasAlpha = true,
                 getValue = function() local p = DB(); if not p then local _, cf = UnitClass("player"); local cc = CLASS_COLORS[cf]; return cc and cc[1] or 1, cc and cc[2] or 0.70, cc and cc[3] or 0, 1 end; return p.gcdBar.fillR, p.gcdBar.fillG, p.gcdBar.fillB, p.gcdBar.fillA end,
                 setValue = function(r, g, b, a) local p = DB(); if not p then return end; p.gcdBar.fillR, p.gcdBar.fillG, p.gcdBar.fillB, p.gcdBar.fillA = r, g, b, a; if p.gcdBar.classColored then p.gcdBar.classColored = false end; RefreshGCD(); EllesmereUI:RefreshPage() end,
                 onClick = function(self) local p = DB(); if not p then return end; if p.gcdBar.classColored then p.gcdBar.classColored = false; RefreshGCD(); EllesmereUI:RefreshPage(); return end; if self._eabOrigClick then self._eabOrigClick(self) end end,
                 refreshAlpha = function() local p = DB(); return (p and not p.gcdBar.classColored) and 1 or 0.3 end },
               { tooltip = "Class Colored",
-                getValue = function() local _, classFile = UnitClass("player"); local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]; if cc then return cc.r, cc.g, cc.b, 1 end; return 1, 0.70, 0, 1 end,
+                getValue = GcdClassRGB,
                 setValue = function() end,
                 onClick = function() local p = DB(); if not p then return end; p.gcdBar.classColored = true; RefreshGCD(); EllesmereUI:RefreshPage() end,
                 refreshAlpha = function() local p = DB(); return (not p or p.gcdBar.classColored == true) and 1 or 0.3 end },
@@ -369,36 +403,6 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
           getValue = function() local p = DB(); return math.floor(((p and p.gcdBar.bgA or 0.7) * 100) + 0.5) end,
           setValue = function(v) local p = DB(); if not p then return end; p.gcdBar.bgA = v / 100; RefreshGCD() end }
     );  y = y - h
-    -- Gradient cog on Color
-    do
-        local rgn = colorRow._leftRegion
-        EllesmereUI.BuildInlineCog(rgn, {
-            disabled = function() local p = DB(); return p and not p.gcdBar.enabled end,
-            disabledTooltip = "GCD Bar",
-            title = "Gradient Settings",
-            rows = {
-                { type = "toggle", label = "Enable Gradient",
-                  get = function() local p = DB(); return p and p.gcdBar.gradientEnabled end,
-                  set = function(v) local p = DB(); if not p then return end; p.gcdBar.gradientEnabled = v; RefreshGCD(); EllesmereUI:RefreshPage() end },
-                { type = "dropdown", label = "Gradient Direction",
-                  values = { HORIZONTAL = "Horizontal", VERTICAL = "Vertical" }, order = { "HORIZONTAL", "VERTICAL" },
-                  get = function() local p = DB(); return p and p.gcdBar.gradientDir or "HORIZONTAL" end,
-                  set = function(v) local p = DB(); if not p then return end; p.gcdBar.gradientDir = v; RefreshGCD() end },
-            },
-        })
-    end
-    -- Gradient end-color swatch enable/disable
-    do
-        local swatch = colorRow._leftRegion._control
-        local function UpdateGradientSwatch()
-            local p = DB()
-            if not p or not p.gcdBar.enabled then swatch:SetAlpha(0.15); swatch:Disable(); swatch._disabledTooltip = "GCD Bar"
-            elseif not p.gcdBar.gradientEnabled then swatch:SetAlpha(0.15); swatch:Disable(); swatch._disabledTooltip = "Gradient"
-            else swatch:SetAlpha(1); swatch:Enable(); swatch._disabledTooltip = nil end
-        end
-        UpdateGradientSwatch()
-        EllesmereUI.RegisterWidgetRefresh(UpdateGradientSwatch)
-    end
     -- Background color swatch on the Background slider (right region)
     if not EllesmereUI._prebuilding then
         local rgn = colorRow._rightRegion
@@ -407,7 +411,7 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
             rgn, colorRow:GetFrameLevel() + 3,
             function() local p = DB(); return (p and p.gcdBar.bgR or 0), (p and p.gcdBar.bgG or 0), (p and p.gcdBar.bgB or 0) end,
             function(r, g, b) local p = DB(); if not p then return end; p.gcdBar.bgR, p.gcdBar.bgG, p.gcdBar.bgB = r, g, b; RefreshGCD() end,
-            nil, 20)
+            nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(bgSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
         local function UpdateBgSwatch()
             local p = DB()
@@ -426,9 +430,8 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
           disabled = gcdOff, disabledTooltip = "GCD Bar",
           values = texValues, order = texOrder,
           getValue = function() local p = DB(); return p and p.gcdBar.texture or "none" end,
-          setValue = function(v) local p = DB(); if not p then return end; p.gcdBar.texture = v; RefreshGCD() end },
+          setValue = function(v) local p = DB(); if not p then return end; ns.ERB_PickBarTexture(p.gcdBar, "texture", v); RefreshGCD() end },
         { type = "toggle", text = "Show Spark",
-          tooltip = "Show a small glowing spark that moves along the leading edge of the fill.",
           disabled = gcdOff, disabledTooltip = "GCD Bar",
           getValue = function() local p = DB(); return p and p.gcdBar.showSpark end,
           setValue = function(v) local p = DB(); if not p then return end; p.gcdBar.showSpark = v; RefreshGCD() end }
@@ -445,7 +448,6 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
     -- Row: Deplete Fill (left half only)
     _, h = W:DualRow(parent, y,
         { type = "toggle", text = "Deplete Fill",
-          tooltip = "Start the bar full and drain it as the global cooldown elapses, instead of filling it up.",
           disabled = gcdOff, disabledTooltip = "GCD Bar",
           getValue = function() local p = DB(); return p and p.gcdBar.depleteFill end,
           setValue = function(v) local p = DB(); if not p then return end; p.gcdBar.depleteFill = v; RefreshGCD() end },

@@ -718,6 +718,12 @@ local function Skin_PVEFrame()
         sep:SetPoint("BOTTOMLEFT", wash, "BOTTOMRIGHT", 0, 0)
         d.leftSep = sep
     end
+    -- The Window Skins Corner Radius: this file's own layers at the window's
+    -- corners (the title bar, the rail wash and its divider) round with the
+    -- shell's backdrop and atlas border, our textures only.
+    if ns.WSkin and ns.WSkin.ShellRoundLayers then
+        ns.WSkin.ShellRoundLayers(PVEFrame, d.topBar, d.leftWash, d.leftSep)
+    end
 
     local pveTabs = {}
     for i = 1, 4 do

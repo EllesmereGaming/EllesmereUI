@@ -146,8 +146,8 @@ function EAB_VTABLE.Hover.RefreshCustomFadeBar(barKey, animate, force)
     local state = hoverStates[barKey]
 
     -- Visibility comes first. While it gates the bar on Mouseover, the hidden
-    -- side stays the mouseover fade's: the layer only moves the alpha of a bar
-    -- the hover has revealed.
+    -- side is the mouseover gate's (alpha 0, timed by Fade Out Time below): the
+    -- layer only moves the alpha of a bar the hover has revealed.
     local visibilityWantsHover = EllesmereUI.VisWantsMouseover(s, "barVisibility", nil, EllesmereUI.VIS_CAPS_DEFAULT)
     local hoverHidden = false
     if visibilityWantsHover then

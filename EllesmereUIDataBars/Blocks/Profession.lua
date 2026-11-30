@@ -81,6 +81,11 @@ local function MakeProfessionBlock(blockCfg, slot, content, barCtx, secondary)
 
     local function StyleProfFrame(profData, profFrame, profIcon, profText, profBar, profBarBg)
         if not profData or not profData.idx then profFrame:Hide(); return end
+        -- Relaxed Animations (ns._motion): a skill-up on the shown bar eases; the
+        -- first paint, a reveal and a new profession or skill range snap.
+        local ease = ns._motion and ns._motion.ease and profBar:IsVisible() and profBar._mKey == profData.id
+            and profData.rank >= profBar:GetValue() and select(2, profBar:GetMinMaxValues()) == profData.maxRank
+        if ns._motion then profBar._mKey = profData.id end
         local barCfg = BC()
         local barH = barCtx.GetThickness()
         local fontSize = max(9, floor(CONTENT_BASE * 0.4333 + 0.5))
@@ -137,7 +142,8 @@ local function MakeProfessionBlock(blockCfg, slot, content, barCtx, secondary)
                 local ar, ag, ab = ns.GetAccent()
                 local bH = 3
                 profBar:Show()
-                profBar:SetMinMaxValues(1, profData.maxRank); profBar:SetValue(profData.rank)
+                profBar:SetMinMaxValues(1, profData.maxRank)
+                if ease then profBar:SetValue(profData.rank, ns._motion.ease) else profBar:SetValue(profData.rank) end
                 profBar:SetStatusBarColor(ar, ag, ab, 1); profBarBg:SetColorTexture(0.15, 0.15, 0.15, 0.6)
                 profBar:SetSize(innerW, bH)
                 profBar:ClearAllPoints()
@@ -172,7 +178,8 @@ local function MakeProfessionBlock(blockCfg, slot, content, barCtx, secondary)
                     profText:SetPoint("TOPLEFT", profFrame, "LEFT", 0, halfBand)
                 end
                 local ar, ag, ab = ns.GetAccent()
-                profBar:SetMinMaxValues(1, profData.maxRank); profBar:SetValue(profData.rank)
+                profBar:SetMinMaxValues(1, profData.maxRank)
+                if ease then profBar:SetValue(profData.rank, ns._motion.ease) else profBar:SetValue(profData.rank) end
                 profBar:SetStatusBarColor(ar, ag, ab, 1); profBarBg:SetColorTexture(0.15, 0.15, 0.15, 0.6)
                 -- Icon left; text top-right; bar bottom-right, sharing the text's
                 -- left edge and tracking TEXT width, bottom-aligned to the icon (same recipe as xprep).
@@ -343,6 +350,8 @@ local function MakeProfessionBlock(blockCfg, slot, content, barCtx, secondary)
     function inst:Disable()
         UnregisterInstEvents(self)
         content:Hide()
+        -- Relaxed Animations: the first paint after a re-enable snaps.
+        if ns._motion then for _, entry in ipairs(entries) do if entry.bar then entry.bar._mKey = nil end end end
     end
 
     function inst:GetAutoLength()

@@ -59,8 +59,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --             first Edit Mode note (listed on a fresh account only)
 --    bind     [key] = the action it had before EllesmereUI took it (false: none)
 --    chars    [player GUID] = the same for per-character state: cvar, held, bits,
---             em and emKnown (Character layouts), bind (character binding set)
---             and chatFont = { [window] = { b, a } }
+--             em and emKnown (Character layouts), bind (character binding set),
+--             chatFont = { [window] = { b, a } } and emActive = the Edit Mode
+--             layout active before EllesmereUI made the Modern preset active
+--             ({ p = preset index } or { t = layout type, n = name })
 -------------------------------------------------------------------------------
 local ADDON_NAME = ...
 
@@ -669,6 +671,88 @@ local function RestoreEditMode(acct, mine)
 end
 
 -------------------------------------------------------------------------------
+--  The active Edit Mode layout (each character has its own)
+-------------------------------------------------------------------------------
+local PRESET_LAYOUT = Enum and Enum.EditModeLayoutType and Enum.EditModeLayoutType.Preset
+
+-- A layout's name in the record: a preset by its preset index, a saved
+-- layout by its type and name (indexes move as layouts are added).
+local function LayoutRef(layout)
+    if layout.layoutType == PRESET_LAYOUT then return { p = layout.layoutIndex } end
+    return { t = layout.layoutType, n = layout.layoutName }
+end
+
+-- The index in the merged list (presets first) of the layout ref names.
+local function FindLayout(info, ref)
+    for i, layout in ipairs(info.layouts) do
+        if type(layout) == "table" then
+            if ref.p ~= nil then
+                if layout.layoutType == PRESET_LAYOUT and layout.layoutIndex == ref.p then return i end
+            elseif layout.layoutType == ref.t and layout.layoutName == ref.n then
+                return i
+            end
+        end
+    end
+end
+
+-- The Modern preset's index, while this client lists it and it suits the
+-- interface style in use (Blizzard offers it for mouse and keyboard only:
+-- WoW Forever's Gamepad style has a preset of its own).
+local function ModernIndex(info)
+    local presets = Enum and Enum.EditModePresetLayouts
+    if not (presets and presets.Modern ~= nil) then return nil end
+    local i = FindLayout(info, { p = presets.Modern })
+    if not i then return nil end
+    local style = info.layouts[i].interfaceStyle
+    local cur = InputUtil and InputUtil.GetCurrentInterfaceStyle and InputUtil.GetCurrentInterfaceStyle()
+    if style ~= nil and cur ~= nil and style ~= cur then return nil end
+    return i
+end
+
+--- True when UseModernEditMode would make (or finds) the Modern preset this
+--- character's active layout: the preset is listed and suits the interface
+--- style in use. Out of combat and Edit Mode closed it then switches.
+function EllesmereUI.CanUseModernEditMode()
+    local info = LayoutsForSave()
+    return info ~= nil and ModernIndex(info) ~= nil
+end
+
+--- Makes Blizzard's Edit Mode Modern preset this character's active layout
+--- (the setup wizard's Forever Classic layout is built round it) and
+--- records the layout active before, the first time only, which Uninstall
+--- makes active again while Modern still is. Refused in combat, while Edit
+--- Mode is open and where Modern does not suit (CanUseModernEditMode). True
+--- when Modern is the active layout afterwards. The caller reloads.
+function EllesmereUI.UseModernEditMode()
+    if _uninstalled or InCombatLockdown() or EditModeOpen() then return false end
+    local info = LayoutsForSave()
+    local modern = info and ModernIndex(info)
+    if not modern then return false end
+    if info.activeLayout == modern then return true end
+    local cur = type(info.activeLayout) == "number" and info.layouts[info.activeLayout]
+    local c = CharRecord()
+    if c and c.emActive == nil and type(cur) == "table" then c.emActive = LayoutRef(cur) end
+    C_EditMode.SetActiveLayout(modern)
+    return true
+end
+
+-- Makes the layout from before EllesmereUI's switch active again while the
+-- Modern preset still is (one the player picked since is theirs) and that
+-- layout still exists. True once done with the record (false: the layouts
+-- could not be read).
+local function RestoreActiveLayout(ref)
+    if type(ref) ~= "table" then return true end
+    local info = LayoutsForSave()
+    if not info then return false end
+    local presets = Enum and Enum.EditModePresetLayouts
+    local modern = presets and presets.Modern ~= nil and FindLayout(info, { p = presets.Modern })
+    if not modern or info.activeLayout ~= modern then return true end
+    local i = FindLayout(info, ref)
+    if i and i ~= modern then C_EditMode.SetActiveLayout(i) end
+    return true
+end
+
+-------------------------------------------------------------------------------
 --  Chat windows
 -------------------------------------------------------------------------------
 
@@ -800,6 +884,9 @@ function EllesmereUI.Uninstall()
         r.em, mine.em = nil, nil
         r.emKnown, mine.emKnown = nil, nil
     end
+    -- After the layouts' rows: their save carries the active layout then.
+    local okAct, actDone = pcall(RestoreActiveLayout, mine.emActive)
+    if okAct and actDone then mine.emActive = nil end
     if pcall(RestoreChatFonts, mine.chatFont) then mine.chatFont = nil end
     local okBind, set = pcall(RestoreBindings, r, mine)
     if okBind then

@@ -127,6 +127,19 @@ local function SkinHeader(frame, r, g, b)
     d.rightBar:SetHeight(px)
 end
 
+-- A stat line's texts and divider stand ROW_LIFT above Blizzard's spot in the
+-- row, so a section's lines sit closer to its title than to the section above
+-- (owner 2026-11-30: a category row is 40 tall with its title centred, so the
+-- title stood as far from its own lines as from the lines before it).
+local ROW_LIFT = 8
+-- One region's single anchor, raised by dy (Blizzard's own offsets kept;
+-- its rows' Init only sets text, so the pooled row keeps it).
+local function LiftRegion(region, dy)
+    if not region or region:GetNumPoints() ~= 1 then return end
+    local point, rel, relPoint, x, y = region:GetPoint(1)
+    region:SetPoint(point, rel, relPoint, x, (y or 0) + dy)
+end
+
 local function SkinRow(frame, r, g, b)
     local d = GetFFD(frame)
     if not d.done then
@@ -134,11 +147,14 @@ local function SkinRow(frame, r, g, b)
         if frame.Background then frame.Background:SetAlpha(0) end
         if frame.Label then frame.Label:SetFont(FontPath(), 10, "") end
         if frame.Value then frame.Value:SetFont(FontPath(), 10, "") end
+        -- An icon row's label hangs from its icon: raising the icon raises both.
+        LiftRegion(frame.Icon or frame.Label, ROW_LIFT)
+        LiftRegion(frame.Value, ROW_LIFT)
         -- The retail rows carry a faint divider under each line.
         local divider = frame:CreateTexture(nil, "ARTWORK")
         divider:SetColorTexture(1, 1, 1, 0.06)
-        divider:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 8, 0)
-        divider:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -8, 0)
+        divider:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 8, ROW_LIFT)
+        divider:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -8, ROW_LIFT)
         divider:SetHeight(OnePixel(frame))
         d.divider = divider
     end
@@ -1215,7 +1231,10 @@ local function SkinPaneToggle(frame, WSkin)
     button:SetSize(20, 20)
     WSkin.FadeRegions(button)
 
+    -- The collapse arrow sits at half the sheet's arrow strength, hovered too.
+    local idle, hovered = SIDE_ARROW_ALPHA / 2, 0.5
     local arrow = CreateSideArrow(button)
+    arrow:SetVertexColor(1, 1, 1, idle)
     local function UpdateArrow()
         button:GetNormalTexture():SetAlpha(0)
         button:GetPushedTexture():SetAlpha(0)
@@ -1226,8 +1245,8 @@ local function SkinPaneToggle(frame, WSkin)
         end
     end
     hooksecurefunc(frame, "UpdateRightPaneToggleButton", UpdateArrow)
-    button:HookScript("OnEnter", function() arrow:SetVertexColor(1, 1, 1, 1) end)
-    button:HookScript("OnLeave", function() arrow:SetVertexColor(1, 1, 1, SIDE_ARROW_ALPHA) end)
+    button:HookScript("OnEnter", function() arrow:SetVertexColor(1, 1, 1, hovered) end)
+    button:HookScript("OnLeave", function() arrow:SetVertexColor(1, 1, 1, idle) end)
     UpdateArrow()
 end
 
@@ -1326,19 +1345,24 @@ function ns.ForeverBuildItemTextEye(items, topBar, overlay, ilvlOverlay, field)
     end
     local showText = EllesmereUI.L("Show Item Text")
     local hideText = EllesmereUI.L("Hide Item Text")
+    -- The eye is ours: our tooltip (the sheet's Blizzard tabs re-title Blizzard's own).
+    local tipShown = false
     local function ShowTooltip(self)
-        ShowSheetTooltip(self, hidden and showText or hideText)
+        tipShown = true
+        EllesmereUI.ShowWidgetTooltip(self, hidden and showText or hideText)
     end
-    local function HideTooltip(self)
-        local tooltip = OwnedSheetTooltip(self)
-        if tooltip then tooltip:Hide() end
+    local function HideTooltip()
+        if not tipShown then return end
+        tipShown = false
+        EllesmereUI.HideWidgetTooltip()
     end
     button:SetScript("OnClick", function(self)
         hidden = not hidden
-        local entry = field and EllesmereUI.CharEntry(true)
-        if entry then entry[field] = hidden end
+        -- Saved only while hidden (nil when shown: the roster keeps no default).
+        local entry = field and EllesmereUI.CharEntry(hidden)
+        if entry then entry[field] = hidden or nil end
         Apply()
-        if OwnedSheetTooltip(self) then ShowTooltip(self) end
+        if tipShown then ShowTooltip(self) end
     end)
     button:SetScript("OnEnter", ShowTooltip)
     button:SetScript("OnLeave", HideTooltip)
@@ -1674,9 +1698,21 @@ function ns.ForeverSideTabsEnabled()
     return db ~= nil and db.charSheetForeverTabs == true
 end
 
-local bottomTabsInstalled
+-- The sheets built this session (the character and inspect windows), by
+-- frame: true with the bottom tabs, false with the side tabs. Both read Use
+-- Side Tabs as they are built, so a change to it needs a reload while either
+-- stands on the other layout.
+local tabsBuilt = {}
+function ns.ForeverNoteTabsBuilt(frame, bottom)
+    tabsBuilt[frame] = bottom and true or false
+end
 function ns.ForeverBottomTabsNeedReload()
-    return bottomTabsInstalled ~= nil and Enabled() and bottomTabsInstalled ~= (not ns.ForeverSideTabsEnabled())
+    if not Enabled() then return false end
+    local want = not ns.ForeverSideTabsEnabled()
+    for _, bottom in pairs(tabsBuilt) do
+        if bottom ~= want then return true end
+    end
+    return false
 end
 
 local function BuildBottomTabFeedback(tab, WSkin, padding)
@@ -1694,15 +1730,25 @@ local function BuildBottomTabFeedback(tab, WSkin, padding)
     end)
 end
 
-local function BuildBottomModeTabs(frame, WSkin)
+-- inspect: the inspect window's tabs (owner 2026-11-30: they match the
+-- character sheet's and follow its Use Side Tabs). Blizzard lays those out
+-- once (InitializeModeTabLayout) and shows or hides the Guild tab in
+-- UpdateTabs, where the character window has UpdateTabLayout; the Character
+-- tab takes the character sheet's own label (its tooltip reads Character Info).
+local function BuildBottomModeTabs(frame, WSkin, inspect)
     local host = frame.ModeTabs
     local tabs = host and host.Tabs
-    if not (tabs and tabs[1] and frame.UpdateTabLayout) or host:IsForbidden() or host:IsProtected() then return end
+    local layoutMethod = inspect and "UpdateTabs" or "UpdateTabLayout"
+    if not (tabs and tabs[1] and frame[layoutMethod]) or host:IsForbidden() or host:IsProtected() then return end
     for _, tab in ipairs(tabs) do
         if tab:IsForbidden() or tab:IsProtected() then return end
     end
 
-    local inset, height = 12, 30
+    -- Each label is centred with TAB_PAD on either side, as retail's tabs
+    -- leave round their text; when the row runs out of room the padding
+    -- gives way first, down to the tab's own vertical inset, and only then
+    -- the labels.
+    local inset, height, TAB_PAD = 12, 30, 16
     local labelSizes = {}
     local pixelBorders = WSkin.UsesPixelBorders()
     local function Layout()
@@ -1711,14 +1757,14 @@ local function BuildBottomModeTabs(frame, WSkin)
             return
         end
         if host:IsForbidden() or host:IsProtected() then return end
-        local count, textWidth, paddingWidth = 0, 0, 0
+        local count, textWidth, minPad = 0, 0, TAB_PAD
         for i, tab in ipairs(tabs) do
             if tab:IsForbidden() or tab:IsProtected() then return end
             if tab:IsShown() then
                 local size = labelSizes[i]
                 count = count + 1
                 textWidth = textWidth + size.text
-                paddingWidth = paddingWidth + size.padding
+                minPad = math.min(minPad, size.minPad)
             end
         end
         if count == 0 then return end
@@ -1726,14 +1772,16 @@ local function BuildBottomModeTabs(frame, WSkin)
         local pixel = OnePixel(frame)
         local gap = pixelBorders and (6 + pixel) or pixel
         local rightTrim = 2 * pixel
-        local available = frame:GetWidth() - 2 * inset - (count - 1) * gap - paddingWidth
+        local room = frame:GetWidth() - 2 * inset - (count - 1) * gap
+        local pad = math.min(TAB_PAD, math.max(minPad, (room - textWidth) / (2 * count)))
+        local available = room - 2 * pad * count
         local fit = math.min(1, math.max(count, available) / math.max(count, textWidth))
         local x = 0
         for i, tab in ipairs(tabs) do
             if tab:IsShown() then
                 local size = labelSizes[i]
                 local labelWidth = math.max(1, size.text * fit)
-                local width = math.max(1, size.padding + labelWidth - rightTrim)
+                local width = math.max(1, 2 * pad + labelWidth - rightTrim)
                 if tab:GetWidth() ~= width then tab:SetWidth(width) end
                 if size.label:GetWidth() ~= labelWidth then size.label:SetWidth(labelWidth) end
                 local point, relative, relativePoint, offset, y = tab:GetPoint(1)
@@ -1750,18 +1798,24 @@ local function BuildBottomModeTabs(frame, WSkin)
     -- Keep the native mouse handlers, tooltips and gamepad tab targets.
     for i, tab in ipairs(tabs) do
         WSkin.FadeRegions(tab)
-        WSkin.Tab(tab, { text = tab == host.PvPTab and "PvP" or tab.tooltipText or "" })
+        local text = tab.tooltipText
+        if tab == host.PvPTab then
+            text = EllesmereUI.L("PvP")
+        elseif inspect and tab == host.CharacterTab then
+            text = _G.CHARACTER_FRAME_TAB_CHARACTER or text
+        end
+        WSkin.Tab(tab, { text = text or "" })
         local art = WSkin.GetFFD(tab)
         local label = art.label
         label:SetWordWrap(false)
-        local padding = math.max(0, (height - label:GetStringHeight()) / 2)
-        labelSizes[i] = { label = label, text = label:GetStringWidth(), padding = 2 * padding }
+        local minPad = math.max(0, (height - label:GetStringHeight()) / 2)
+        labelSizes[i] = { label = label, text = label:GetStringWidth(), minPad = minPad }
         label:ClearAllPoints()
-        label:SetPoint("LEFT", tab, "LEFT", padding, 0)
-        label:SetJustifyH("LEFT")
+        label:SetPoint("CENTER", tab, "CENTER", 0, 0)
+        label:SetJustifyH("CENTER")
         label:SetJustifyV("MIDDLE")
         tab:SetHeight(height)
-        BuildBottomTabFeedback(tab, WSkin, padding)
+        BuildBottomTabFeedback(tab, WSkin)
         local selected = tab.SelectedTexture:IsShown()
         WSkin.SetTabSelection(tab, selected)
         hooksecurefunc(tab, "SetChecked", function(self, checked)
@@ -1775,7 +1829,8 @@ local function BuildBottomModeTabs(frame, WSkin)
     host:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", inset, 0)
     host:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -inset, 0)
     host:SetHeight(height)
-    hooksecurefunc(frame, "UpdateTabLayout", Layout)
+    hooksecurefunc(frame, layoutMethod, Layout)
+    if inspect and frame.InitializeModeTabLayout then hooksecurefunc(frame, "InitializeModeTabLayout", Layout) end
     host:HookScript("OnSizeChanged", Layout)
     host:HookScript("OnShow", function()
         Layout()
@@ -1794,6 +1849,7 @@ local function BuildBottomModeTabs(frame, WSkin)
         paintBorders(...)
     end
 end
+ns.ForeverBuildBottomModeTabs = BuildBottomModeTabs
 
 local function TopLayer(strata, level, owner)
     local layer = owner:GetFrameStrata()
@@ -2052,7 +2108,9 @@ function ns.ForeverTitleSize()
     return titleSize
 end
 
-local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, fontSize)
+-- tabSize: the sidebar tabs' labels; levelSize: the "Level N Class" line
+-- (and the pet's).
+local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, tabSize, levelSize)
     local firstTab = _G.PaperDollSidebarTab1
     local tabHost = _G.PaperDollSidebarTabs
     if not (firstTab and tabHost) then return end
@@ -2063,7 +2121,7 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, fontSize)
     end
     local rowY = ns.ForeverLevelRowY()
     for _, level in pairs({ _G.CharacterLevelText, _G.PetCharacterLevelText }) do
-        WSkin.Font(level, nil, nil, nil, fontSize)
+        WSkin.Font(level, nil, nil, nil, levelSize)
         ns.ForeverColorLevelLabel(level)
         if modelBg then
             level:ClearAllPoints()
@@ -2074,7 +2132,9 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, fontSize)
     hooksecurefunc("PaperDollFrame_SetPetLevel", function() ns.ForeverColorLevelLabel(_G.PetCharacterLevelText) end)
     local names = { EllesmereUI.L("Character"), EllesmereUI.L("Equipment"), EllesmereUI.L("Titles"), EllesmereUI.L("Pet") }
     local tabs = {}
-    local gap = 10
+    -- The room between two labels (half on each side of each; owner
+    -- 2026-11-30: 4 more than the 10 before).
+    local gap = 14
     local function Paint(entry)
         local tab, label, underline = entry.tab, entry.label, entry.underline
         local enabled = tab:IsEnabled()
@@ -2118,7 +2178,7 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, fontSize)
         if tab then
             WSkin.FadeRegions(tab)
             local label = tab:CreateFontString(nil, "OVERLAY")
-            WSkin.Font(label, nil, nil, nil, fontSize)
+            WSkin.Font(label, nil, nil, nil, tabSize)
             label:SetWordWrap(false)
             label:SetText(name)
             local width = math.max(1, label:GetStringWidth())
@@ -2154,6 +2214,10 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, fontSize)
 end
 
 local LIST_INSET, LIST_Y = 20, -8
+-- The EllesmereUI look's stats lists start higher than Blizzard's -8 (owner
+-- 2026-11-29): a category row is 40 tall with its title centred, so the first
+-- section's line sits 20 below the list's top.
+local STYLED_LIST_Y = 2
 
 function ns.ForeverSkinSheetScrollBar(bar, WSkin, nativeArt)
     if not nativeArt then WSkin.ScrollBar(bar) end
@@ -2191,28 +2255,95 @@ function ns.ForeverSkinSheetScrollBar(bar, WSkin, nativeArt)
     return bg, fill
 end
 
-local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent, hoverArea)
+local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent, hoverArea, steady, barTop)
     local scroll = box and box.ScrollBox
     local bar = box and box.ScrollBar
     if not (scroll and bar) then return end
     local bg, fill = ns.ForeverSkinSheetScrollBar(bar, WSkin, nativeArt)
     local track = bar.Track
+    local thumb = track and track.Thumb
 
+    -- The bar spans the whole list: its ends meet the list's top and bottom
+    -- (each anchor on the list keeps its x; barTop moves the top end down)
+    -- and the track fills it, the steppers hidden (their art is gone, and at
+    -- either end they would sit over the thumb at its own frame level).
+    -- Blizzard's anchors are kept for the stock look.
+    local saved
+    local function SameEdge(a, b)
+        return (a:find("^TOP") and b:find("^TOP")) or (a:find("^BOTTOM") and b:find("^BOTTOM"))
+    end
+    local function SeatBar(on)
+        if not track then return end
+        if on then
+            if not saved then
+                saved = { bar = {}, track = {} }
+                for i = 1, bar:GetNumPoints() do saved.bar[i] = { bar:GetPoint(i) } end
+                for i = 1, track:GetNumPoints() do saved.track[i] = { track:GetPoint(i) } end
+            end
+            bar:ClearAllPoints()
+            for _, p in ipairs(saved.bar) do
+                local y = p[5]
+                if p[2] == scroll and SameEdge(p[1], p[3]) then
+                    y = p[1]:find("^TOP") and -(barTop or 0) or 0
+                end
+                bar:SetPoint(p[1], p[2], p[3], p[4], y)
+            end
+            track:ClearAllPoints()
+            track:SetPoint("TOP", bar, "TOP")
+            track:SetPoint("BOTTOM", bar, "BOTTOM")
+        elseif saved then
+            bar:ClearAllPoints()
+            for _, p in ipairs(saved.bar) do bar:SetPoint(p[1], p[2], p[3], p[4], p[5]) end
+            track:ClearAllPoints()
+            for _, p in ipairs(saved.track) do track:SetPoint(p[1], p[2], p[3], p[4], p[5]) end
+        end
+        if bar.Back then bar.Back:SetShown(not on) end
+        if bar.Forward then bar.Forward:SetShown(not on) end
+    end
+
+    -- Always shown while the list scrolls: half strength, full while its
+    -- area is hovered, and the thumb at full while the bar itself is hovered
+    -- or the thumb is held. A steady bar (the sidebar's lists) is quieter:
+    -- a quarter strength, half while its area is hovered, the thumb never
+    -- brightened.
+    local THUMB_ALPHA, IDLE_ALPHA, STEADY_IDLE_ALPHA = 0.45, 0.5, 0.25
     local enabled, stockAlpha = not nativeArt, bar:GetAlpha()
+    local dragging, thumbFull
     local function UpdateHover()
-        if enabled then
-            local hovered = box:IsMouseOver()
-            if hoverArea then hovered = hoverArea:IsMouseOver() or bar:IsMouseOver() end
-            bar:SetAlpha(box:IsVisible() and hovered and scroll:HasScrollableExtent() and 1 or 0)
+        if not enabled then return end
+        local alpha, full = 0, false
+        if box:IsVisible() and scroll:HasScrollableExtent() then
+            local onBar = dragging or bar:IsMouseOver() or (thumb and thumb:IsMouseOver(4, -4, -4, 4)) or false
+            local area = onBar or (hoverArea and hoverArea:IsMouseOver())
+                or (not hoverArea and box:IsMouseOver())
+            if steady then
+                alpha = area and IDLE_ALPHA or STEADY_IDLE_ALPHA
+            else
+                full = onBar
+                alpha = area and 1 or IDLE_ALPHA
+            end
+        end
+        if bar:GetAlpha() ~= alpha then bar:SetAlpha(alpha) end
+        if fill and thumbFull ~= full then
+            thumbFull = full
+            fill:SetColorTexture(1, 1, 1, full and 1 or THUMB_ALPHA)
         end
     end
     GetFFD(box).statsHover = UpdateHover
     box:SetMouseMotionEnabled(true)
-    for _, region in pairs({ box, scroll, bar, track, track and track.Thumb, bar.Back, bar.Forward }) do
+    for _, region in pairs({ box, scroll, bar, track, thumb, bar.Back, bar.Forward }) do
         region:HookScript("OnEnter", UpdateHover)
         region:HookScript("OnLeave", UpdateHover)
     end
-    box:HookScript("OnHide", function() if enabled then bar:SetAlpha(0) end end)
+    if thumb then
+        thumb:HookScript("OnMouseDown", function() dragging = true; UpdateHover() end)
+        thumb:HookScript("OnMouseUp", function() dragging = false; UpdateHover() end)
+    end
+    box:HookScript("OnHide", function()
+        dragging = false
+        if enabled then bar:SetAlpha(0) end
+    end)
+    if enabled then SeatBar(true) end
 
     local UpdateFade
     if fadeContent == nil then fadeContent = not nativeArt end
@@ -2241,6 +2372,7 @@ local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent, hoverArea)
             if enabled == on then return end
             if on then stockAlpha = bar:GetAlpha() end
             enabled = on
+            SeatBar(on)
             if UpdateFade then UpdateFade() end
             if bg then bg:SetShown(on) end
             if fill then fill:SetShown(on) end
@@ -2253,12 +2385,17 @@ local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent, hoverArea)
     end
 end
 
+-- The stats lists' bar starts 16 below the list's top, 4 above the first
+-- section's line (half of Blizzard's 40 tall category row, through the
+-- centred title; owner 2026-11-29).
+local STATS_BAR_TOP = 16
+
 local function SkinStatsScroll(box, WSkin)
     local scroll = box and box.ScrollBox
     if not (scroll and box.ScrollBar) then return end
-    scroll:SetPoint("TOPLEFT", box, "TOPLEFT", LIST_INSET, LIST_Y)
+    scroll:SetPoint("TOPLEFT", box, "TOPLEFT", LIST_INSET, STYLED_LIST_Y)
     scroll:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -LIST_INSET, 30)
-    SkinSheetScroll(box, WSkin)
+    SkinSheetScroll(box, WSkin, nil, nil, nil, true, STATS_BAR_TOP)
 end
 
 local function FadeSheetListRows(scroll)
@@ -3281,7 +3418,7 @@ local function HookEquipmentSkin(WSkin, sheet)
     local function BuildPane()
         paneBuilt, paneSkin.active = true, true
         SaveArt(paneSkin, pane.Border)
-        setScroll = SkinSheetScroll(pane, WSkin, function(owner) SaveTextures(paneSkin, owner) end)
+        setScroll = SkinSheetScroll(pane, WSkin, function(owner) SaveTextures(paneSkin, owner) end, nil, nil, true)
         local bar = pane.ScrollBar
         SaveArt(paneSkin, bar and bar.Back and bar.Back.Texture)
         SaveArt(paneSkin, bar and bar.Forward and bar.Forward.Texture)
@@ -3529,7 +3666,11 @@ end
 --  are registered only while the sheet is shown and the option is on; nothing
 --  is built while it is off or when the client has no average item level.
 --------------------------------------------------------------------------------
-local AVG_H = 24               -- the line's room above the rows
+local AVG_H = 24               -- the line's room above the rows (Blizz Default)
+local STYLED_AVG_H = 18        -- the EllesmereUI look's, nearer its first section
+-- The line's room starts this far above the list's own top: 2 under Blizz
+-- Default, 4 on the EllesmereUI look (owner 2026-11-29).
+local AVG_LIFT, STYLED_AVG_LIFT = 2, 4
 local avg
 
 local function UpdateAverage()
@@ -3549,7 +3690,7 @@ local function UpdateAverage()
         a.host:SetShown(shown)
         -- The rows make room for the line, and take it back with no level to show.
         local box = a.host:GetParent()
-        box.ScrollBox:SetPoint("TOPLEFT", box, "TOPLEFT", a.inset, shown and (LIST_Y - AVG_H) or LIST_Y)
+        box.ScrollBox:SetPoint("TOPLEFT", box, "TOPLEFT", a.inset, shown and (a.top - a.room) or a.top)
     end
 end
 
@@ -3572,10 +3713,12 @@ local function BuildAverage()
     local styled = Enabled()
     if styled and not GetFFD(frame).done then return end
     local inset = styled and LIST_INSET or 10
+    local top, room, lift = LIST_Y, AVG_H, AVG_LIFT
+    if styled then top, room, lift = STYLED_LIST_Y, STYLED_AVG_H, STYLED_AVG_LIFT end
     local host = CreateFrame("Frame", nil, box)
-    host:SetPoint("TOPLEFT", box, "TOPLEFT", inset, LIST_Y + 2)
-    host:SetPoint("TOPRIGHT", box, "TOPRIGHT", styled and -LIST_INSET or -30, LIST_Y + 2)
-    host:SetHeight(AVG_H)
+    host:SetPoint("TOPLEFT", box, "TOPLEFT", inset, top + lift)
+    host:SetPoint("TOPRIGHT", box, "TOPRIGHT", styled and -LIST_INSET or -30, top + lift)
+    host:SetHeight(room)
     host:Hide()
     local text = host:CreateFontString(nil, "OVERLAY")
     EllesmereUI.ApplyModuleFont(text, nil, 18, "blizzardSkin")
@@ -3593,7 +3736,7 @@ local function BuildAverage()
     end
     local events = CreateFrame("Frame")
     events:SetScript("OnEvent", UpdateAverage)
-    avg = { host = host, text = text, events = events, shown = false, inset = inset }
+    avg = { host = host, text = text, events = events, shown = false, inset = inset, top = top, room = room }
     frame:HookScript("OnShow", WatchAverage)
     frame:HookScript("OnHide", WatchAverage)
     WatchAverage()
@@ -3678,7 +3821,7 @@ local function SkinFrame()
     local sidebarBg = SidebarPanel(frame, topBar)
     local bottomTabs
     if not ns.ForeverSideTabsEnabled() then bottomTabs = BuildBottomModeTabs(frame, WSkin) end
-    bottomTabsInstalled = bottomTabs ~= nil
+    ns.ForeverNoteTabsBuilt(frame, bottomTabs ~= nil)
     local dividers = ns.ForeverBuildDividers(frame, topBar, modelBg, sidebarBg, nil, nil, bottomTabs)
     local equipment = HookEquipmentSkin(WSkin, frame)
     WSkin.SetWindowBorderDetails(frame, modelBg, function(...)
@@ -3686,7 +3829,10 @@ local function SkinFrame()
         if bottomTabs then bottomTabs(...) end
         if equipment then equipment() end
     end, true)
-    SkinPaperDollHeader(WSkin, modelBg, sidebarBg, titleSize - 2)
+    -- The sidebar tabs one under the window title, the level line at its
+    -- size (owner 2026-11-30: tabs 1 px and the level line 2 px larger, both
+    -- at the title size - 2 before).
+    SkinPaperDollHeader(WSkin, modelBg, sidebarBg, titleSize - 1, titleSize)
 
     -- Item slots: frames off, icons cropped, a grey square and a quality
     -- border on each, and the slot text beside them; both follow Blizzard's

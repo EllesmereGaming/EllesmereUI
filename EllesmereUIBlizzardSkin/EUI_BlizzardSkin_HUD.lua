@@ -1402,8 +1402,19 @@ local GetFFD = I.GetFFD
             bd.owned[trough] = true
             ThinBorder(bar)
         end
+        -- The trough (ours): its Background color, or from that color to its
+        -- Gradient color while the Gradient is on (timerBarsBgGradientEnabled /
+        -- Dir / Color, off by default), at the Background opacity. Every write
+        -- of its color goes through the painter's Solid.
         local bg = TBGet("timerBarsBgColor", TB.BG)
-        bd.tbTrough:SetColorTexture(bg.r, bg.g, bg.b, TBGet("timerBarsBgOpacity", 100) / 100)
+        local bgA = TBGet("timerBarsBgOpacity", 100) / 100
+        if TBGet("timerBarsBgGradientEnabled", false) then
+            local gc = TBGet("timerBarsBgGradientColor", nil)
+            EllesmereUI.Gradient.Solid(bd.tbTrough, TBGet("timerBarsBgGradientDir", "HORIZONTAL"), bg.r, bg.g, bg.b, bgA,
+                gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, bgA)
+        else
+            EllesmereUI.Gradient.Solid(bd.tbTrough, nil, bg.r, bg.g, bg.b, bgA)
+        end
 
         bar:SetSize(
             math.max(TB.MIN_W, math.min(TB.MAX_W, TBGet("timerBarsWidth", TB.WIDTH))),

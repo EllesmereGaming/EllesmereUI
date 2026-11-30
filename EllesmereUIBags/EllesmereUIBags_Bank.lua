@@ -471,10 +471,12 @@ if EUI.IS_FOREVER then
     -- protected: Blizzard's own purchase button, laid over the next slot, takes
     -- the click and its confirmation does the buying.
     local buyBtn
+    -- The next slot's price, and whether the player can pay it.
     local function NextSlotCost()
         local data = C_Bank.CanPurchaseBankTab(Enum.BankType.Character)
             and C_Bank.FetchNextPurchasableBankTabData(Enum.BankType.Character)
-        return data and data.tabCost
+        if not data then return nil end
+        return data.tabCost, data.canAfford
     end
     local function PlaceBuyButton(slot)
         if not slot or not NextSlotCost() then
@@ -488,9 +490,14 @@ if EUI.IS_FOREVER then
                 local s = self._slot
                 if not s then return end
                 SetInsetBorderColor(s, 1, 1, 1, 1)
-                local cost = NextSlotCost()
+                local cost, canAfford = NextSlotCost()
                 local text = BANK_BAG_PURCHASE
-                if cost then text = text .. "\n" .. GetMoneyString(cost, true) end
+                if cost then
+                    -- Red when the player cannot pay it, as Blizzard's bank shows its cost.
+                    local money = GetMoneyString(cost, true)
+                    if canAfford == false then money = EUI.COLOR_CODES.BAD .. money .. "|r" end
+                    text = text .. "\n" .. money
+                end
                 EUI.ShowWidgetTooltip(self, text)
             end)
             buyBtn:SetScript("OnLeave", function(self)
@@ -4050,9 +4057,11 @@ loader:SetScript("OnEvent", function(self)
     if BankDefaultsToOne() then
         _selectedView = -1
     end
-    -- Register for Escape close
+    -- Register for Escape close (arrive: Relaxed Animations fades the bank in
+    -- as it opens, no code writes its alpha; closeAtOnce: every close hides
+    -- it at once, Escape too)
     if EUI and EUI.RegisterEscapeClose then
-        EUI.RegisterEscapeClose(EUI_Bank)
+        EUI.RegisterEscapeClose(EUI_Bank, { arrive = true, closeAtOnce = true })
     end
     -- Controller cursor: Cancel finds the bank's close button.
     if EUI.PadCP() then EUI_Bank.CloseButton = close end

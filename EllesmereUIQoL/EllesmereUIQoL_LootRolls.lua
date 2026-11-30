@@ -29,6 +29,10 @@ local _, ns = ...
 local PP = EllesmereUI.PP
 -- The options page pool: the settings preview reads a dress generation from it.
 local POOL = EllesmereUI._Pool
+-- Relaxed Animations (EllesmereUI_Motion.lua): the engine's table on
+-- ns._motion, fed by the Quality of Life main file's setter and nil while the
+-- feature is off. A new roll's row fades in (AddRoll); a row going back to
+-- the pool is settled first (Release).
 
 local defaults = {
     profile = {
@@ -154,6 +158,7 @@ local anchor, events
 local rows = {}        -- live rows, oldest first
 local pool = {}
 local sampleRows = {}  -- the on-screen preview's samples, kept apart from the live pool
+ns.LR_Rows, ns.LR_SampleRows = rows, sampleRows -- read only: Click to Edit Anything's row elements
 local sampling = false
 local suppressed = false
 local dropRows = {}    -- "encounterID:lootListID" -> the live row showing that drop
@@ -198,10 +203,20 @@ end
 -------------------------------------------------------------------------------
 --  Rows
 -------------------------------------------------------------------------------
-local barTextures
+-- The bar texture list: EllesmereUI's textures, then the SharedMedia ones
+-- (tester report 2026-11-27: they were missing), built on the first read and
+-- kept current by the parent (late SharedMedia registrations append to it).
+-- The options' Bar Texture dropdown lists these same tables.
+local barTextures, barTextureNames, barTextureOrder
+local function BarTextureTables()
+    if not barTextures then
+        barTextures, barTextureNames, barTextureOrder = EllesmereUI.BuildBarTextureTables(true)
+        EllesmereUI.AppendSharedMediaTextures(barTextureNames, barTextureOrder, nil, barTextures)
+    end
+    return barTextures, barTextureNames, barTextureOrder
+end
 local function BarTexture()
-    barTextures = barTextures or EllesmereUI.BuildBarTextureTables(true)
-    return barTextures[Get("barTexture")] or FLAT
+    return EllesmereUI.ResolveTexturePath((BarTextureTables()), Get("barTexture"), FLAT)
 end
 
 local function Font(fs, size)
@@ -560,6 +575,73 @@ local function NewRow(parent)
     return r
 end
 
+-- The timer bar border's color for an item (barBorderColorMode: unset or
+-- "custom" = barBorderColor, unset black; "accent"; "quality").
+local function BarEdgeColor(quality)
+    local mode = Get("barBorderColorMode")
+    if mode == "quality" then return QualityColor(quality) end
+    if mode == "accent" then return EllesmereUI.GetAccentColor() end
+    local c = Get("barBorderColor")
+    if c then return c.r or 0, c.g or 0, c.b or 0 end
+    return 0, 0, 0
+end
+
+-- The timer bar's border. With no Border Style, Border Size or Border Color
+-- picked (barBorderStyle / barBorderSize / barBorderColorMode /
+-- barBorderColor, all unset by default) it is the bar's own 1px black edge;
+-- once one is picked, the configured border is drawn on a frame of ours over
+-- the bar (made then) and the bar's edge hides. Show Bar Border shows either.
+-- Returns the frame the border is drawn on (nil while none shows) and its
+-- style, for the rounded corners. Fill paints its color per roll.
+local function StyleBarEdge(r)
+    local on = Get("barBorder") and true or false
+    if Get("barBorderStyle") == nil and Get("barBorderSize") == nil
+        and Get("barBorderColor") == nil and Get("barBorderColorMode") == nil then
+        if r.edge then r.edge:Hide() end
+        r.edgeOn = nil
+        if on then PP.ShowBorder(r.bar) else PP.HideBorder(r.bar) end
+        return on and r.bar or nil, "solid"
+    end
+    PP.HideBorder(r.bar)
+    local edge = r.edge
+    if not edge then
+        edge = CreateFrame("Frame", nil, r.bar)
+        edge:SetAllPoints(r.bar)
+        edge:EnableMouse(false)
+        r.edge = edge
+    end
+    local style = Get("barBorderStyle") or "solid"
+    local step = on and (Get("barBorderSize") or 1) or 0
+    local px = on and EllesmereUI.BorderPx(Get("barBorderSizePx"), step, style) or nil
+    local cr, cg, cb = BarEdgeColor(r.data and r.data.quality)
+    EllesmereUI.ApplyBorderStyle(edge, step, cr, cg, cb, 1, style,
+        nil, nil, nil, nil, nil, nil, nil, px)
+    r.edgeOn = (step > 0) or nil
+    if r.edgeOn then return edge, style end
+    return nil, "solid"
+end
+
+-- Rounded corners on the timer bar (EllesmereUI_RoundedCorners.lua; Corner
+-- Radius, barCornerRadius, unset = square): its background and fill inside
+-- its border. The spark stays outside the mask. Nothing until a radius is set.
+local CORNER_TEX = {}
+local CORNER_OPTS = { roots = {}, textures = CORNER_TEX }
+local function RoundBar(r, barH, border, style)
+    local radius = Get("barCornerRadius") or 0
+    local cap = math.floor((barH - 1) / 2)
+    if radius > cap then radius = cap end
+    if radius > 0 then
+        CORNER_TEX[1], CORNER_TEX[2] = r.barBg, r.bar:GetStatusBarTexture()
+        CORNER_OPTS.border, CORNER_OPTS.style = border, style
+        EllesmereUI.RoundCorners(r.bar, radius, CORNER_OPTS)
+        CORNER_TEX[1], CORNER_TEX[2], CORNER_OPTS.border = nil, nil, nil
+        r.rounded = true
+    elseif r.rounded then
+        r.rounded = nil
+        EllesmereUI.RoundCorners(r.bar, 0)
+    end
+end
+
 -- Size, layout, font and look from the settings.
 local function StyleRow(r)
     local w, h = Get("width"), Get("iconSize")
@@ -584,7 +666,7 @@ local function StyleRow(r)
     r.spark:SetSize(barH * 2, barH * 2.5)
 
     if Get("iconBorder") then PP.ShowBorder(r.icon) else PP.HideBorder(r.icon) end
-    if Get("barBorder") then PP.ShowBorder(r.bar) else PP.HideBorder(r.bar) end
+    RoundBar(r, barH, StyleBarEdge(r))
     r.ilvl:SetShown(Get("showIlvl") and true or false)
 
     local size = Get("textSize")
@@ -674,14 +756,40 @@ local function ResultText(d, size)
     return ""
 end
 
+-- The timer bar's fill: its color, or from its color to the bar's Gradient
+-- color while the Gradient is on (barGradientEnabled / barGradientDir /
+-- barGradientColor, off by default). Fill is the bar's one color pass and
+-- runs after every StyleRow, so the gradient is always painted again.
+-- barEndMode: the Gradient's End mode (barGradientEndMode: unset = the picked
+-- color; "accent" = the accent color, which each Fill reads as the bar's own
+-- Accent mode does), taken by ApplyStyle, never per roll.
+local barEndMode
+local function BarSetColor(tex, r, g, b, a) tex:GetParent():SetStatusBarColor(r, g, b, a) end
+local function PaintBar(r, br, bg, bb)
+    if Get("barGradientEnabled") then
+        local gc = Get("barGradientColor")
+        local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+        if barEndMode then er, eg, eb = EllesmereUI.GradientEndColor(barEndMode, nil, nil, er, eg, eb) end
+        EllesmereUI.Gradient.Repaint(r.bar:GetStatusBarTexture(), Get("barGradientDir"), br, bg, bb, 1,
+            er, eg, eb, 1, BarSetColor)
+    else
+        r.bar:SetStatusBarColor(br, bg, bb, 1)
+    end
+end
+
 -- Paints r.data onto the row. Texts are set here, after StyleRow gave them a font.
 local function Fill(r)
     local d = r.data
     r.iconTex:SetTexture(d.icon or UNKNOWN_ICON)
     PP.SetBorderColor(r.icon, ModeColor("iconBorderColorMode", "iconBorderColor", d.quality))
     local br, bg, bb = ModeColor("barColorMode", "barColor", d.quality)
-    r.bar:SetStatusBarColor(br, bg, bb, 1)
+    PaintBar(r, br, bg, bb)
     r.barBg:SetVertexColor(br, bg, bb, 0.25)
+    -- A configured bar border takes its color per roll (the rounded ring too).
+    if r.edgeOn then
+        local er, eg, eb = BarEdgeColor(d.quality)
+        EllesmereUI.SetBorderStyleColor(r.edge, er, eg, eb, 1)
+    end
 
     r.name:SetText(d.name or "")
     r.name:SetTextColor(ModeColor("nameColorMode", "nameColor", d.quality))
@@ -1056,6 +1164,8 @@ local function Release(r)
     if r.linger then r.linger:Cancel() end
     if r.wait then r.wait:Cancel() end
     if r.hoverOwner then HideTips() end
+    local M = ns._motion
+    if M then M.Settle(r) end
     r:Hide()
     r.data, r.endTime, r.linger, r.wait, r.lingerLeft, r.hoverOwner, r.onButton = nil, nil, nil, nil, nil, nil, nil
     pool[#pool + 1] = r
@@ -1216,6 +1326,9 @@ local function AddRoll(rollID, rollTime)
     r:Show()
     rows[#rows + 1] = r
     Layout()
+    -- Relaxed Animations: the row fades in.
+    local M = ns._motion
+    if M then M.Arrive(r, "element") end
     if Tracking() then FindDrop(r) end
     -- An item the client has not cached yet gets its level and bind label
     -- once it loads.
@@ -1340,6 +1453,7 @@ end
 --  Apply
 -------------------------------------------------------------------------------
 local function ApplyStyle()
+    barEndMode = Get("barGradientEndMode")
     RefreshPreview()
     if not anchor then return end
     anchor:SetSize(Get("width"), Get("iconSize"))
@@ -1481,6 +1595,7 @@ EllesmereUI._LootRolls = {
     Cfg = P,
     Apply = Apply,
     ApplyStyle = ApplyStyle,
+    BarTextureTables = BarTextureTables,
     Suppressed = function() return suppressed end,
     InUse = InUse,
     CreateSettingsPreview = CreateSettingsPreview,

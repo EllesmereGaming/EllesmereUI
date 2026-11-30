@@ -140,6 +140,9 @@ do
         local styleAsked = false
         local function StyleCheck()
             if styleAsked or not EllesmereUI.PadGamepadUI() then return end
+            -- No prompt while the first-run setup wizard is due or showing: it
+            -- ends in a reload, which matches the bars to the style.
+            if EllesmereUI._setupWizardDue then return end
             styleAsked = true
             loginFrame:UnregisterAllEvents()
             -- The Gamepad style's D-pad cannot reach the popup, so chat says it too.

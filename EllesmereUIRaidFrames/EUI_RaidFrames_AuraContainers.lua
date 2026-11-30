@@ -414,11 +414,43 @@ function ns.RFC_DebuffSize(s)
     return ns.RFC_SnapSize(s.debuffSize or 18)
 end
 
+-- Cropped Icons on the Debuff Manager's icons (debuffIconCrop, off; Adjust Crop =
+-- debuffIconCropPercent, 5 to 25 per side, unset = 10; both in no defaults table,
+-- and a grid tile's own iconCrop / iconCropPercent view them through the Debuff
+-- Manager's TILE_STYLE_KEYS): the icon is EllesmereUI.CropFactor of its width
+-- tall and only its top and bottom are cut (EllesmereUI.CropTexCoords). The
+-- height of a size-wide icon under the settings view s, on whole physical pixels
+-- like every aura size: size itself while off, and always for a square (noCrop).
+-- Every flow layout, row width, footprint and preview of these icons reads it.
+function ns.RFC_IconH(s, size, noCrop)
+    if noCrop or s.debuffIconCrop ~= true then return size end
+    return ns.RFC_SnapSize(size * EllesmereUI.CropFactor(s.debuffIconCropPercent))
+end
+-- The texcoords of a cropped icon at the icon zoom (nil while not cropped).
+function ns.RFC_IconCropCoords(s, zoom, noCrop)
+    if noCrop or s.debuffIconCrop ~= true then return nil end
+    return EllesmereUI.CropTexCoords(zoom, s.debuffIconCropPercent)
+end
+-- A preview debuff icon's texcoords: cropped, or the square zoom.
+function ns.RFC_PreviewIconCoords(tex, s, zoom)
+    local cl, cr, ct, cb = ns.RFC_IconCropCoords(s, zoom)
+    if cl then
+        tex:SetTexCoord(cl, cr, ct, cb)
+    else
+        tex:SetTexCoord(zoom, 1 - zoom, zoom, 1 - zoom)
+    end
+end
+
 -- sizeOverride: the dispellable-location styles reuse the whole debuff
--- style with only the physical size swapped (see DispLocSize).
-local function BuildDebuffStyle(s, sizeOverride)
+-- style with only the physical size swapped (see DispLocSize). noCrop: a
+-- square grid tile, which never crops.
+local function BuildDebuffStyle(s, sizeOverride, noCrop)
     local border = ns.RFC_AuraBorder(s, "debuffBorder")
     local size = sizeOverride and ns.RFC_SnapSize(sizeOverride) or ns.RFC_DebuffSize(s)
+    local zoom = s.debuffIconZoom or 0.08
+    -- Cropped Icons: the cropped height and its texcoords (the aura kit takes
+    -- texCoord over its square zoom).
+    local cl, cr, ct, cb = ns.RFC_IconCropCoords(s, zoom, noCrop)
     -- Engine dispel-border extras: ring thickness in PHYSICAL pixels + the user
     -- palette as the engine tint map (AuraKit registers both; helper resolved at
     -- call time, declared below). -1 = follow icon's own Border thickness, 0 = recolor off.
@@ -428,9 +460,10 @@ local function BuildDebuffStyle(s, sizeOverride)
     if ns.RFC_DispelBorderColorMap then dcMap, dcFP = ns.RFC_DispelBorderColorMap(s) end
     return {
         width = size,
-        height = size,
+        height = ns.RFC_IconH(s, size, noCrop),
         iconCrop = true,
-        iconZoom = s.debuffIconZoom or 0.08,
+        iconZoom = zoom,
+        texCoord = cl and { cl, cr, ct, cb } or nil,
         border = border,
         -- Dispellable debuffs get the engine dispel-type border over the
         -- static one (dispelName is secret in 12.1; see AuraKit).
@@ -534,9 +567,11 @@ function ns.RFC_DebuffPin(s)
     local corner = CORNERS[pos] or "BOTTOMRIGHT"
     local grow = s.debuffGrowDirection or "LEFT"
     local point = ResolveFlowAnchor(pos, corner, grow, s.debuffWrapDirection or "UP")
+    local size = ns.RFC_DebuffSize(s)
+    -- The ninth return: the cell's height (Cropped Icons, ns.RFC_IconH).
     return point, corner, s.debuffOffsetX or 0, s.debuffOffsetY or 0,
-        ns.RFC_DebuffSize(s), s.debuffSpacing or 1, s.debuffPerRow or 5,
-        (grow == "UP" or grow == "DOWN")
+        size, s.debuffSpacing or 1, s.debuffPerRow or 5,
+        (grow == "UP" or grow == "DOWN"), ns.RFC_IconH(s, size)
 end
 
 local function AnchorDebuffContainer(container, health, s)
@@ -564,9 +599,10 @@ local function AnchorDebuffContainer(container, health, s)
     if vertical and perRow and perRow >= 2 then
         -- Vertical COLUMNS: lines are columns of perRow cells wrapping sideways
         -- (debuffWrapDirection maps the horizontal cross-axis above); below 2 a
-        -- single column stands (elseif branch).
+        -- single column stands (elseif branch). A column runs along the cells'
+        -- height (Cropped Icons).
         AK.SetContainerAxis(container, true)
-        rowWidth = perRow * size + (perRow - 1) * spacing + 0.4
+        rowWidth = perRow * ns.RFC_IconH(s, size) + (perRow - 1) * spacing + 0.4
     elseif vertical then
         AK.SetContainerAxis(container, false)
         rowWidth = size + 0.4 -- one column; rows advance vertically
@@ -924,6 +960,8 @@ local classFP = {}
 local function DebuffStyleFP(s, font)
     return FP(font, s.debuffSize, ns.RFC_DebuffSize(s), s.debuffIconZoom, s.debuffBorderSize, CK(s.debuffBorderColor),
         ns.RFC_AuraBorderFP(s, "debuffBorder"),
+        -- Cropped Icons: the cropped height and texcoords (BuildDebuffStyle).
+        s.debuffIconCrop == true, s.debuffIconCropPercent,
         s.debuffShowSwipe, s.debuffShowDurText, s.debuffDurTextSize, CK(s.debuffDurTextColor),
         s.debuffDurTextOffsetX, s.debuffDurTextOffsetY, s.debuffShowStacks, s.debuffStacksTextSize,
         CK(s.debuffStacksTextColor), s.debuffStacksOffsetX, s.debuffStacksOffsetY, s.debuffHideTooltips,
@@ -944,6 +982,8 @@ local function DebuffCfgFP(s)
     return FP(s.debuffPosition, s.debuffGrowDirection, s.debuffWrapDirection, s.debuffOffsetX,
         s.debuffOffsetY, s.debuffSize, ns.RFC_DebuffSize(s), s.debuffSpacing, s.debuffPerRow, s.debuffFilter,
         s.debuffCap, s.hideLustDebuff, DispLocActive(s), s.powerUniformAnchors,
+        -- Cropped Icons: the flow layouts' element height (ns.RFC_IconH).
+        s.debuffIconCrop == true, s.debuffIconCropPercent,
         (ns.DM_CfgFP and ns.DM_CfgFP()) or "")
 end
 
@@ -1143,6 +1183,37 @@ end
 -- value for the style, the slot SetSize and the chain flow math.
 function ns.RFC_BmSize(ind, iscale)
     return ns.RFC_SnapSize((ind.size or 18) * iscale)
+end
+
+-- Cropped Icons on the Buff Manager's icon indicators (bmIconCrop, off; Adjust
+-- Crop = bmIconCropPercent, 5 to 25 per side, unset = 10; profile-wide beside
+-- bmIconZoom, in no defaults table): an icon is EllesmereUI.CropFactor of its
+-- width tall and only its top and bottom are cut (EllesmereUI.CropTexCoords).
+-- Squares, bars and effects never crop, and a chain set is one kind (Anchor To
+-- refuses a type mismatch), so a flow crops whole or not at all. The height
+-- of a size-wide indicator of that kind on whole physical pixels: size itself
+-- while off and for every other kind. Every slot, flow, row width and preview
+-- of these icons reads it; ns.RFC_BmIconCoords gives the texcoords (nil while off).
+local function BmCrop()
+    local p = ns.db and ns.db.profile
+    if p and p.bmIconCrop == true then return true, p.bmIconCropPercent end
+    return false
+end
+function ns.RFC_BmIconH(kind, size)
+    if kind ~= "icon" then return size end
+    local on, pct = BmCrop()
+    if not on then return size end
+    return ns.RFC_SnapSize(size * EllesmereUI.CropFactor(pct))
+end
+function ns.RFC_BmIconCoords(zoom)
+    local on, pct = BmCrop()
+    if not on then return nil end
+    return EllesmereUI.CropTexCoords(zoom, pct)
+end
+-- The crop's part of the style and geometry fingerprints.
+local function BmCropKey()
+    local on, pct = BmCrop()
+    return on and ("c" .. tostring(pct)) or "-"
 end
 
 local function BmIndicators(d)
@@ -1513,7 +1584,9 @@ local function ApplyBmPandemicBorder(button, dd, style)
         else
             EllesmereUI.ApplySecretSafeBorderStyle(ring, ring, width, r, g, b, alpha, "solid")
         end
-        EllesmereUI.RoundAuraOverlay(ring, not border and width > 0 and dd.auraRound)
+        -- A textured ring is the body's own style, so it rounds with a body that
+        -- rounds on it (Glow, Shadow).
+        EllesmereUI.RoundAuraOverlay(ring, (border or width > 0) and dd.auraRound, border and border.texture)
     elseif dd.bmPandemicRing then
         EllesmereUI.ApplySecretSafeBorderStyle(dd.bmPandemicRing, dd.bmPandemicRing,
             0, 0, 0, 0, 0, "solid")
@@ -1602,11 +1675,16 @@ end
 
 local function BuildBmIconStyle(ind, iscale, size)
     local hideIcon = ind.hideIcon == true
+    local zoom = (ns.db and ns.db.profile and ns.db.profile.bmIconZoom) or 0.08
+    -- Cropped Icons: the cropped height and its texcoords (the aura kit takes
+    -- texCoord over its square zoom).
+    local cl, cr, ct, cb = ns.RFC_BmIconCoords(zoom)
     return {
         width = size,
-        height = size,
+        height = ns.RFC_BmIconH("icon", size),
         iconCrop = true,
-        iconZoom = (ns.db and ns.db.profile and ns.db.profile.bmIconZoom) or 0.08,
+        iconZoom = zoom,
+        texCoord = cl and { cl, cr, ct, cb } or nil,
         hideIcon = hideIcon,
         border = not hideIcon and ns.RFC_AuraBorder(ind, "indBorder") or nil,
         cooldownReverse = true,
@@ -1966,9 +2044,12 @@ local function BmAnchorOneSlot(f, m, health, hugBar, iscale)
     local ind = m.ind
     if m.kind == "icon" or m.kind == "square" then
         local size = m.size
-        local step = size + (ind.spacing or 0) * iscale
-        local cursor = (m.k - 1) * step
+        -- Cropped Icons: an icon slot is shorter than wide (ns.RFC_BmIconH),
+        -- so a run up or down steps by its height.
+        local h = ns.RFC_BmIconH(m.kind, size)
         local grow = ind.growDirection or "RIGHT"
+        local step = ((grow == "UP" or grow == "DOWN") and h or size) + (ind.spacing or 0) * iscale
+        local cursor = (m.k - 1) * step
         if grow == "CENTER" then cursor = cursor - ((m.count - 1) * step) / 2 end
         local gx, gy = 0, 0
         if grow == "LEFT" then gx = -cursor
@@ -1976,7 +2057,7 @@ local function BmAnchorOneSlot(f, m, health, hugBar, iscale)
         elseif grow == "UP" then gy = cursor
         else gx = cursor end
         local pos = ind.position or "TOPLEFT"
-        f:SetSize(size, size)
+        f:SetSize(size, h)
         f:ClearAllPoints()
         f:SetPoint(pos, health, pos, (ind.offsetX or 0) * iscale + gx, (ind.offsetY or 0) * iscale + gy)
     elseif m.kind == "bar" then
@@ -2173,6 +2254,10 @@ local function AnchorBmChainContainer(container, health, members, iscale)
     local pos = ind.position or "TOPLEFT"
     local grow = ind.growDirection or "RIGHT"
     local size = ns.RFC_BmSize(ind, iscale)
+    -- Cropped Icons: the set's kind is the root's (members share it), and a
+    -- cropped icon is shorter than wide (ns.RFC_BmIconH; size while off).
+    local kind = ind.type or "icon"
+    local sizeH = ns.RFC_BmIconH(kind, size)
     local ox = (ind.offsetX or 0) * iscale
     local oy = (ind.offsetY or 0) * iscale
 
@@ -2217,9 +2302,9 @@ local function AnchorBmChainContainer(container, health, members, iscale)
             if posL then dx = size elseif not posR then dx = size / 2 end
         end
         if corner:find("TOP", 1, true) then
-            if posB then dy = size elseif not posT then dy = size / 2 end
+            if posB then dy = sizeH elseif not posT then dy = sizeH / 2 end
         else
-            if posT then dy = -size elseif not posB then dy = -size / 2 end
+            if posT then dy = -sizeH elseif not posB then dy = -sizeH / 2 end
         end
         container:SetPoint(corner, health, pos, ox + dx, oy + dy)
         AK.SetContainerAnchor(container, corner)
@@ -2233,7 +2318,8 @@ local function AnchorBmChainContainer(container, health, members, iscale)
     -- pre-grid behavior; explicit axis reset keeps pooled containers clean across retargets).
     if per > 0 then
         AK.SetContainerAxis(container, vertical)
-        AK.SetContainerRowWidth(container, per * size + (per - 1) * spacing + 0.4)
+        -- A vertical line is a column: n icons' heights long.
+        AK.SetContainerRowWidth(container, per * (vertical and sizeH or size) + (per - 1) * spacing + 0.4)
     else
         AK.SetContainerAxis(container, false)
         AK.SetContainerRowWidth(container, vertical and (size + 0.4) or nil)
@@ -2273,7 +2359,7 @@ local function AnchorBmChainContainer(container, health, members, iscale)
             mGap = spacing + off * iscale
         end
         container:SetAuraGroupLayout(gk, {
-            elementWidth = msize, elementHeight = msize,
+            elementWidth = msize, elementHeight = ns.RFC_BmIconH(kind, msize),
             elementSpacing = spacing, lineSpacing = spacing,
             groupSpacing = mGap,
             layoutIndex = j,
@@ -2313,7 +2399,7 @@ local function BmVisualKey(kind, ind, size, font, spellID)
     -- BmTipsOff joins every interactive kind's key so the "Hide Buff
     -- Tooltips" toggle restyles (the fingerprint guards skip otherwise).
     if kind == "icon" then
-        return FP(font, size, (ns.db and ns.db.profile and ns.db.profile.bmIconZoom) or 0.08,
+        return FP(font, size, (ns.db and ns.db.profile and ns.db.profile.bmIconZoom) or 0.08, BmCropKey(),
             ind.iconOpacity, ind.hideIcon, ind.indBorderSize, CK(ind.indBorderColor),
             ns.RFC_AuraBorderFP(ind, "indBorder"),
             ind.pandemicBorderEnabled, CK(ind.pandemicBorderColor), ind.pandemicBorderWidth,
@@ -2364,8 +2450,9 @@ end
 -- SetPoint are engine-wrapped calls, so the anchor pass only reruns on actual changes.
 local function BmGeoFP(meta, iscale, s)
     -- powerUniformAnchors joins the geometry key: flipping it re-drives the
-    -- slot anchor pass (AnchorBmSlots swaps its anchor host on it).
-    local t = { tostring(iscale), tostring(s and s.powerUniformAnchors or false) }
+    -- slot anchor pass (AnchorBmSlots swaps its anchor host on it), and so
+    -- does Cropped Icons (an icon's height and its flow's element height).
+    local t = { tostring(iscale), tostring(s and s.powerUniformAnchors or false), BmCropKey() }
     for i = 1, #meta do
         local m = meta[i]
         local ind = m.ind

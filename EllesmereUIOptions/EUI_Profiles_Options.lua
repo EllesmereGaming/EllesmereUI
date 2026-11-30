@@ -1033,7 +1033,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             vis()
             aaBtn:SetScript("OnClick", function() autoAssignImport = not autoAssignImport; vis() end)
             aaBtn:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(aaBtn, EllesmereUI.L("Assign this profile to the same specializations it was assigned to on export. Off = your current spec assignments stay as they are."))
+                EllesmereUI.ShowWidgetTooltip(aaBtn, EllesmereUI.L("Assigns this profile to the specs it was assigned to on export."))
             end)
             aaBtn:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         end
@@ -1069,24 +1069,24 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 { label = "Overrides", sum = "Overrides",
                   enabled = stringHasOverrides,
                   offTip = "This profile string does not carry any override data.",
-                  tip   = "Import the sharer's complete override setup: spec and conditional override values, groups, their custom Unlock Mode layouts, and Buff Manager overrides. This replaces ALL of your own overrides. Off = keep yours untouched.",
+                  tip   = "Replaces ALL of your own overrides with the sharer's.",
                   get   = function() return includeOverridesImport end,
                   set   = function() includeOverridesImport = not includeOverridesImport end },
                 { label = "Unlock Mode Layout", sum = "Layout",
                   enabled = true,
-                  tip   = "Import the anchor & size-match relationships from this profile. Off = keep your own layout; only the selected modules' own positions/settings come in.",
+                  tip   = "Off keeps your own anchor and size-match links.",
                   get   = function() return includeLayoutImport end,
                   set   = function() includeLayoutImport = not includeLayoutImport end },
                 { label = "Global Settings", sum = "Globals",
                   enabled = stringHasGlobals,
                   offTip = "This profile string does not carry any global settings.",
-                  tip   = "Apply the sharer's fonts, custom colors, dark mode, accent color and UI scale. Off = keep your own global look and scale; only the selected modules' settings come in.",
+                  tip   = "Includes fonts, colors, dark mode, accent color and UI scale.",
                   get   = function() return includeGlobalsImport end,
                   set   = function() includeGlobalsImport = not includeGlobalsImport end },
                 { label = "Window & Tooltip Skins", sum = "Window Skins",
                   enabled = stringHasBlizzSkin,
                   offTip = "This profile string does not carry any Window & Tooltip Skins settings.",
-                  tip   = "Apply the sharer's Blizzard Skins+ Window Skins and Tooltips & Menus settings. These are account-wide and will overwrite yours across ALL profiles. Off = keep your own.",
+                  tip   = "Account-wide: overwrites your own across ALL profiles.",
                   get   = function() return includeWindowSkinsImport end,
                   set   = function(refresh)
                       if includeWindowSkinsImport then
@@ -2396,22 +2396,22 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
 
             local rowDefs = {
                 { label = "Overrides",
-                  tip   = "Include your complete override setup: spec and conditional override values, groups, their custom Unlock Mode layouts, and Buff Manager overrides. On import this replaces the recipient's overrides entirely.",
+                  tip   = "On import this replaces the recipient's overrides entirely.",
                   get   = function() return EffectiveIncludeOverrides() end,
                   set   = function() includeOverridesExport = not EffectiveIncludeOverrides() end },
                 { label = "Unlock Mode Layout",
-                  tip   = "Include the anchor & size-match relationships between modules. Off = export each module's own positions only, with no cross-module tying.",
+                  tip   = "Off exports positions only, with no links between modules.",
                   get   = function() return includeLayoutExport end,
                   set   = function() includeLayoutExport = not includeLayoutExport end },
                 { label = "Global Settings",
-                  tip   = "Include fonts, custom colors, dark mode, accent color and UI scale with this export. Off = only the selected modules' own settings export, keeping the recipient's global look.",
+                  tip   = "Includes fonts, colors, dark mode, accent color and UI scale.",
                   get   = function() return includeGlobalsExport end,
                   set   = function() includeGlobalsExport = not includeGlobalsExport end },
             }
             if hasBlizzSkinRow then
                 rowDefs[#rowDefs + 1] = {
                     label = "Window & Tooltip Skins",
-                    tip   = "Include your Blizzard Skins+ settings from the Window Skins and Tooltips & Menus tabs. These are account-wide: if the importer opts in, they overwrite that player's settings across ALL of their profiles.",
+                    tip   = "Account-wide: an importer who opts in has theirs overwritten across ALL profiles.",
                     get   = function() return includeWindowSkinsExport end,
                     set   = function() includeWindowSkinsExport = not includeWindowSkinsExport end }
             end

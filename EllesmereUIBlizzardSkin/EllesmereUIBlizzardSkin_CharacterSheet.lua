@@ -9,6 +9,7 @@ local issecretvalue = issecretvalue or function() return false end
 
 -- External weak-keyed lookup table for frame state (prevents tainting Blizzard frames)
 local FFD, GetFFD = EllesmereUI.NewFrameData()
+ns.CS_FrameData = FFD -- Click to Edit Anything reads the slot labels (read only)
 
 -- The Character Sheet card's style: "blizzard" for Blizz Default, else "eui"
 -- (EllesmereUI and Modern skin the sheet alike). Account-wide, swapped with
@@ -614,6 +615,13 @@ local function PreSkinCharacterSheet()
         end
         GetFFD(frame).refreshPlayerModel = _refreshPlayerModel
 
+        -- SetUnit forces a full 3D model reload, and the model draws nothing until
+        -- it has loaded a few frames later. So a change while the sheet is closed
+        -- only marks the model stale (UPDATE_SHAPESHIFT_FORM storms in combat),
+        -- and a show re-binds only a stale model: an unchanged one is there at
+        -- once instead of popping in after the window. A model built while the
+        -- sheet is hidden counts as stale for the first show.
+        local modelStale = not frame:IsShown()
         local refresh = CreateFrame("Frame")
         refresh:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
         refresh:RegisterEvent("TRANSMOGRIFY_UPDATE")
@@ -621,15 +629,20 @@ local function PreSkinCharacterSheet()
         refresh:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
         refresh:RegisterEvent("PLAYER_ENTERING_WORLD")
         refresh:SetScript("OnEvent", function(_, event, unit)
-            -- SetUnit forces a full 3D model reload and UPDATE_SHAPESHIFT_FORM storms in combat, so only pay it while visible; the OnShow hook below re-binds, so closed changes land.
-            if not (frame and frame:IsShown()) then return end
             if event == "UNIT_MODEL_CHANGED" and unit and unit ~= "player" then return end
+            if not (frame and frame:IsShown()) then
+                modelStale = true
+                return
+            end
             _refreshPlayerModel()
         end)
 
         if frame.HookScript then
             frame:HookScript("OnShow", function()
-                if GetFFD(frame).refreshPlayerModel then GetFFD(frame).refreshPlayerModel() end
+                if modelStale and GetFFD(frame).refreshPlayerModel then
+                    modelStale = false
+                    GetFFD(frame).refreshPlayerModel()
+                end
             end)
         end
     end
@@ -4610,7 +4623,9 @@ local function EnsureCalcTab(frame)
     calcTab:SetScript("OnClick", function()
         local fr = _G["EUIUpgCalcFrame"]
         if fr then
-            if fr:IsShown() then fr:Hide() else fr:Show() end
+            -- The calculator's own toggle (its close fades it under Relaxed Animations).
+            local toggle = _G._EUI_ToggleUpgradeCalc
+            if toggle then toggle() elseif fr:IsShown() then fr:Hide() else fr:Show() end
             RefreshCalcTab()
         end
     end)
