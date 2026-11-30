@@ -159,7 +159,7 @@ local function LayoutTotemBar()
     local timerSize = tb.timerSize or 11
     local scaledTimerSize = math.max(6, math.floor(timerSize / iconScale + 0.5))
     local fontPath = GetRBFont()
-    local outlineMode = EllesmereUI.GetFontOutlineFlag("resourceBars")
+    local outlineMode = ns.TotemTimerOutline(tb.timerOutline)
 
     wipe(_totemActiveSet)
     for i, btn in ipairs(buttons) do
@@ -238,7 +238,7 @@ local function LayoutTotemBar()
             if tb.showTimer then
                 local cdText = GetCooldownNumberFS(cd)
                 if cdText then
-                    cdText:SetFont(fontPath, scaledTimerSize, outlineMode)
+                    EllesmereUI.ApplyModuleFont(cdText, fontPath, scaledTimerSize, "resourceBars", outlineMode)
                     cdText:SetTextColor(1, 1, 1, 1)
                 end
             end

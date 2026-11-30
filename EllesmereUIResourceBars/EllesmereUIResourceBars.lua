@@ -50,6 +50,15 @@ local function SetRBFont(fs, font, size) EllesmereUI.ApplyModuleFont(fs, font, s
 ns.GetRBFont = GetRBFont
 ns.SetRBFont = SetRBFont
 
+-- Font flags for the totem timer numbers' Font Outline (.timerOutline);
+-- "__global" follows the Resource Bars outline.
+function ns.TotemTimerOutline(mode)
+    if mode == "none" or mode == "outline" or mode == "thick" then
+        return EllesmereUI.OutlineFlagForMode(mode)
+    end
+    return EllesmereUI.GetFontOutlineFlag("resourceBars")
+end
+
 -- "Hide at Zero" test for the class resource text: the leading number, so "0",
 -- "0%", "0.0" and "0/5" are zero and "0.5" or "10/5" are not. Blank and secret
 -- text pass through.

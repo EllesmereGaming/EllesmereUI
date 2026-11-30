@@ -512,6 +512,7 @@ local DEFAULTS = {
             spacing       = 2,
             showTimer     = true,
             timerSize     = 11,
+            timerOutline  = "__global",    -- "__global","none","outline","thick"
             orientation   = "HORIZONTAL",  -- "HORIZONTAL" or "VERTICAL"
             borderSize    = 1,
             borderR       = 0, borderG = 0, borderB = 0, borderA = 1,
@@ -528,8 +529,10 @@ local DEFAULTS = {
             spacing       = 2,
             showTimer     = true,
             timerSize     = 11,
+            timerOutline  = "__global",    -- "__global","none","outline","thick"
             orientation   = "HORIZONTAL",  -- "HORIZONTAL" or "VERTICAL"
             flyoutDirection = "RIGHT",     -- vertical only: "RIGHT" or "LEFT"
+            showTotemDuration = false,     -- each element slot counts down its active totem
             borderSize    = 1,
             borderR       = 0, borderG = 0, borderB = 0, borderA = 1,
             borderTexture = "solid",
