@@ -1674,6 +1674,9 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
                 { type="toggle", label="Reverse Fill",
                   get=function() return SVal("powerReverseFill", false) end,
                   set=function(v) SSet("powerReverseFill", v); ReloadAndUpdate(); UpdatePreview() end },
+                { type="toggle", label="Smooth Power Bars",
+                  get=function() return SVal("smoothPowerBars", false) end,
+                  set=function(v) SSet("smoothPowerBars", v) end },
             },
         })
     end
