@@ -2313,8 +2313,8 @@ local function CreateDMWindow(winIdx)
                         hpPct = math.min(1, math.max(0, hpPct))
                     end
                     ApplyBarTexture(bar.fill, texPath, texKey)
-                    -- The breakdown row rounds as a meter row does (its fill may be new).
-                    if c.barCornerRadius or bar._dmRound then ns.DMRowCorners(bar, c, barH) end
+                    -- The breakdown row rounds as a meter row does, again only when its inputs moved.
+                    ns.DMRowCornersIfMoved(bar, c, barH)
                     if hpPct then bar.fill:SetMinMaxValues(0, 1); bar.fill:SetValue(hpPct)
                     else bar.fill:SetMinMaxValues(0, maxHPSecret or maxHP); bar.fill:SetValue(curHP) end
                     local evType = ev.event or ""
@@ -2414,8 +2414,8 @@ local function CreateDMWindow(winIdx)
                     bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar.row, "TOPLEFT", iconOffset, 0)
                     bar.fill:SetPoint("TOPRIGHT", bar.row, "TOPRIGHT", 0, 0); bar.fill:SetHeight(barH)
                     ApplyBarTexture(bar.fill, texPath, texKey); bar.fill:SetMinMaxValues(0, maxAmt); bar.fill:SetValue(p.total)
-                    -- The breakdown row rounds as a meter row does (its fill may be new).
-                    if c.barCornerRadius or bar._dmRound then ns.DMRowCorners(bar, c, barH) end
+                    -- The breakdown row rounds as a meter row does, again only when its inputs moved.
+                    ns.DMRowCornersIfMoved(bar, c, barH)
                     local cc = p.class and RAID_CLASS_COLORS[p.class] and EUI.GetClassColor(p.class)
                     if cc then bar.fill:SetStatusBarColor(cc.r, cc.g, cc.b)
                     else local ar2, ag2, ab2 = GetAccentRGB(); bar.fill:SetStatusBarColor(ar2, ag2, ab2) end
@@ -2490,8 +2490,8 @@ local function CreateDMWindow(winIdx)
                 bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar.row, "TOPLEFT", iconOffset, 0)
                 bar.fill:SetPoint("TOPRIGHT", bar.row, "TOPRIGHT", 0, 0); bar.fill:SetHeight(barH)
                 ApplyBarTexture(bar.fill, texPath, texKey); bar.fill:SetMinMaxValues(0, maxAmt); bar.fill:SetValue(entry.amount)
-                -- The breakdown row rounds as a meter row does (its fill may be new).
-                if c.barCornerRadius or bar._dmRound then ns.DMRowCorners(bar, c, barH) end
+                -- The breakdown row rounds as a meter row does, again only when its inputs moved.
+                ns.DMRowCornersIfMoved(bar, c, barH)
                 if W.sourceClass and RAID_CLASS_COLORS[W.sourceClass] then
                     local cc = EUI.GetClassColor(W.sourceClass); bar.fill:SetStatusBarColor(cc.r, cc.g, cc.b)
                 else local ar2, ag2, ab2 = GetAccentRGB(); bar.fill:SetStatusBarColor(ar2, ag2, ab2) end
@@ -2554,8 +2554,8 @@ local function CreateDMWindow(winIdx)
                     bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar.row, "TOPLEFT", 0, 0)
                     bar.fill:SetPoint("TOPRIGHT", bar.row, "TOPRIGHT", 0, 0); bar.fill:SetHeight(barH)
                     ApplyBarTexture(bar.fill, texPath, texKey); bar.fill:SetMinMaxValues(0, tMaxAmt); bar.fill:SetValue(t.total)
-                    -- The breakdown row rounds as a meter row does (its fill may be new).
-                    if c.barCornerRadius or bar._dmRound then ns.DMRowCorners(bar, c, barH) end
+                    -- The breakdown row rounds as a meter row does, again only when its inputs moved.
+                    ns.DMRowCornersIfMoved(bar, c, barH)
                     bar.fill:SetStatusBarColor(0xDD/255, 0x31/255, 0x31/255)
                     SetDMFont(bar.label, leftFS); SetDMFont(bar.amount, rightFS)
                     bar.label:SetTextColor(1, 1, 1); bar.amount:SetTextColor(1, 1, 1)

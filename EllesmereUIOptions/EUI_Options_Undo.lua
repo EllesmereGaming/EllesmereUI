@@ -1485,11 +1485,11 @@ local function PlaceButton()
     btn:ClearAllPoints()
     local so = tb._specOvBtn
     if so and so:IsShown() then
-        PP.Point(btn, "RIGHT", so, "LEFT", -10, 0)
+        PP.Point(btn, "RIGHT", so, "LEFT", -8, 0)
     elseif sf:IsShown() then
-        PP.Point(btn, "RIGHT", sf, "LEFT", -10, 0)
+        PP.Point(btn, "RIGHT", sf, "LEFT", -8, 0)
     else
-        PP.Point(btn, "RIGHT", sf, "RIGHT", 0, 0)
+        PP.Point(btn, "RIGHT", sf, "RIGHT", 2, 0)
     end
     btn:Show()
     UpdateButton()

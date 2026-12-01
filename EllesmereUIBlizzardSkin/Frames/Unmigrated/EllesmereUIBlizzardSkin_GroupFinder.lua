@@ -863,6 +863,8 @@ local function Skin_LFGList()
             if req then
                 if req.EditBox then SkinEditBox(req.EditBox) end
                 if req.CheckButton then SkinCheckbox(req.CheckButton) end
+                -- Voice chat's mode dropdown (where the row has one in place of a box)
+                if req.Dropdown then SkinDropdown(req.Dropdown) end
             end
         end
         for _, k in ipairs({ "PrivateGroup", "CrossFactionGroup" }) do

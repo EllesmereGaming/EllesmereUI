@@ -9,7 +9,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  While every category is off nothing here exists but these function
 --  definitions and a few tables (EllesmereUI.Motion, its setters list, the
---  category list): no frame, event, animation group or texture. While any is
+--  category list): no frame, event, animation group or texture, until the
+--  level-up toast first shows (Motion.Toast: the toast's motion is the
+--  feature's own and plays whatever the picks). While any is
 --  on, a start of a category that is off is refused like any blocked start
 --  (its caller lands the end state itself). A file that animates keeps one
 --  file-local M, nil while every category is off, fed by one setter it
@@ -24,7 +26,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  appended later (the LoadOnDemand options files) gets M at once through the
 --  list's metatable, and table.insert sets raw and skips that.
 --
---  M (the same table for every setter, built at the first turn on):
+--  M (the same table for every setter, built at the first turn on or the
+--  level-up toast's first show):
 --    M.Arrive(host, kind)         fade a shown frame of ours in, from a lower
 --                                 alpha to the alpha it has now
 --    M.ArriveShared(target, kind) the same with a group the engine owns, for
@@ -54,9 +57,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    M.Count(owner, from, to, write[, lead])  an eased count from from to
 --                                 to, up or down: write(owner, v) each frame,
 --                                 write(owner, to) last; false = write to
---                                 yourself now; lead = a one-off show's
---                                 count, never refused by the quiet window or
---                                 the storm cap, 1 s long (the level-up toast's)
+--                                 yourself now; lead = the level-up toast's
+--                                 count: played whatever the picks, never
+--                                 refused by the quiet window or the storm
+--                                 cap, 1 s long whatever the Animation Speed
 --    M.Counting(owner)            true while a count runs on owner
 --    M.Sweep(owner, from, to, apply)  a progress fill eased from from to to
 --                                 (the Bar Fill category): apply(owner, v)
@@ -87,8 +91,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    M.Draw(tex)                  a shown, text-free texture of ours (a toast's
 --                                 accent line) draws out from its centre to its
 --                                 width, its alpha rising, on the engine's one
---                                 draw group (the Toasts category); false =
---                                 nothing plays (it stands drawn)
+--                                 draw group (a toast's start: whatever the
+--                                 picks); false = nothing plays (it stands
+--                                 drawn)
 --    M.Cascade(frames, n, delayOf)  frames[1..n] fade in as a wave, frame i
 --                                 after delayOf(i) s; each ends (or stops) on
 --                                 the alpha it had at the start, written back;
@@ -113,8 +118,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  The categories (Motion.CATEGORIES, the dropdown's order) and what each
 --  gates: windows (window arrivals and departures), menus (menu arrivals,
---  unrolls), tooltips (tooltip fades, the game tooltip's fade-in), toasts
---  (toast arrivals and departures, draws), settings
+--  unrolls), tooltips (tooltip fades, the game tooltip's fade-in), settings
 --  (the settings page change, blends, turns, pops, the knob), bars (M.ease,
 --  sweeps), counts (counts), folds (folds), effects (element arrivals,
 --  flashes), cascade (the bag wave).
@@ -137,8 +141,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  both refuse a font string and a frame. Layout movement (a fold's or an
 --  unroll's height) lands on whole physical pixels. In combat an arrival
 --  takes the element profile, a toast's excepted. A toast's starts (its
---  arrival, departure and draw, and the count it asks with lead) are never
---  refused by the quiet window or the storm cap.
+--  arrival, departure and draw, and the count it asks with lead) belong to no
+--  category: they play whatever the picks and the Animation Speed, and are
+--  never refused by the quiet window or the storm cap.
 --
 --  The engine never shows, hides, anchors, moves or scales a host, and sizes
 --  one only through a fold or an unroll: its
@@ -195,8 +200,9 @@ local WAVE_SPREAD = 0.30     -- no frame of a wave starts later than this
 local WAVE_CAP = 1024        -- frames one wave reads at most
 local KNOB_DUR = 0.18        -- seconds of a switch knob's glide (the switch's own OnUpdate)
 -- Animation Speed (owner 2026-11-30, the dev's feedback): one factor on
--- every duration above and every kind's, read as each animation starts, so a
--- change is live. EllesmereUIDB.relaxedAnimationsSpeed holds the key (unset =
+-- every duration above and every kind's but the level-up toast's (its
+-- arrival, departure, draw and count keep their own pace), read as each
+-- animation starts, so a change is live. EllesmereUIDB.relaxedAnimationsSpeed holds the key (unset =
 -- Normal). The bars' easing is the game's own and keeps its pace.
 local SPEEDS = { slower = 1.5, faster = 0.65 }
 local SPEED = 1
@@ -219,8 +225,6 @@ local CATEGORIES = {
       tooltip = "Dropdowns and right-click menus unroll, and popups fade in." },
     { key = "tooltips", label = "Tooltips",
       tooltip = "Tooltips fade in and out." },
-    { key = "toasts",   label = "Toasts",
-      tooltip = "The level-up toast fades in, draws its line and fades out slowly." },
     { key = "settings", label = "Settings Window",
       tooltip = "In the settings window, pages fade in, and hover colors, switches and checkboxes move smoothly." },
     { key = "bars",     label = "Bar Fill",
@@ -237,10 +241,11 @@ local CATEGORIES = {
 Motion.CATEGORIES = CATEGORIES
 local catOn = {}             -- category key -> true / false (every known key)
 local catRead = false        -- the saved picks were read into catOn
--- The category an arrival or departure kind belongs to.
-local CAT_OF_KIND = { window = "windows", panel = "settings", menu = "menus", tooltip = "tooltips", element = "effects", toast = "toasts" }
+-- The category an arrival or departure kind belongs to (a toast's is none: it
+-- always plays, Motion.Toast).
+local CAT_OF_KIND = { window = "windows", panel = "settings", menu = "menus", tooltip = "tooltips", element = "effects" }
 
--- Built at the first turn on, then kept for the session.
+-- Built at the first turn on (or the toast's first show), then kept for the session.
 local M                      -- the table every setter receives
 local EASE                   -- the status bar interpolation M.ease hands out while Bar Fill is on
 local KINDS, FLASHES         -- arrival and flash profiles
@@ -275,15 +280,17 @@ local lateMeta               -- the setters list's metatable while on
 local IsSecret
 
 -- True when nothing may start now (cat: the start's category, refused while
--- it is off). lead: a one-off show the player waits for (the level-up toast
--- and its count), which the quiet window and the storm cap never refuse: a
+-- it is off). lead: a start of the level-up toast (its arrival, departure,
+-- draw and count), which plays whatever the picks, with every category off
+-- too (owner 2026-12-01: "that's just the feature itself, it's supposed to
+-- animate"), and which the quiet window and the storm cap never refuse: a
 -- level-up comes in a burst that opens both (module rebuilds, the XP bar's
 -- count, a new spell; owner 2026-11-29: the real toast snapped in while the
 -- preview played). Counts nothing: a start counts itself.
 local function Blocked(cat, lead)
+    if lead then return loading or EUI._unlockActive end
     if not on or loading or EUI._unlockActive then return true end
     if cat and not catOn[cat] then return true end
-    if lead then return false end
     local now = GetTime()
     if now < quietUntil then return true end
     if now ~= stormAt then stormAt, stormN = now, 0 end
@@ -337,9 +344,11 @@ end
 local function Profile(kind, final)
     local k = KINDS[kind]
     if not k then return nil end
-    -- A toast keeps its own pace in combat: a level-up mostly ends a fight
-    -- (owner 2026-11-29).
-    if kind ~= "toast" and InCombatLockdown() then k = KINDS.element end
+    -- A toast keeps its own pace, in combat (a level-up mostly ends a fight,
+    -- owner 2026-11-29) and whatever the Animation Speed: its motion is the
+    -- feature's own, not a Relaxed Animations pick.
+    if kind == "toast" then return final * k.from, k.dur end
+    if InCombatLockdown() then k = KINDS.element end
     return final * k.from, k.dur * SPEED
 end
 
@@ -536,7 +545,7 @@ local function Depart(host, kind, done)
     end
     d.final, d.done = final, done
     d.anim:SetFromAlpha(start)
-    d.anim:SetDuration(dk.dur * SPEED)
+    d.anim:SetDuration(kind == "toast" and dk.dur or dk.dur * SPEED)
     stormN = stormN + 1
     d.group:Play()
     return true
@@ -906,8 +915,9 @@ end
 
 -- Starts owner's tween on channel ch, or lets a running one go on from where
 -- it stands (one already heading for to keeps its course). False when there
--- is nothing to tween (it stands at to): the caller writes to.
-local function TweenStart(owner, ch, r, from, to, dur, fn)
+-- is nothing to tween (it stands at to): the caller writes to. dur is scaled
+-- by the Animation Speed unless fixed (the level-up toast's count).
+local function TweenStart(owner, ch, r, from, to, dur, fn, fixed)
     if r and r.slot > 0 then
         r.fn = fn
         if r.to == to then return true end
@@ -928,7 +938,7 @@ local function TweenStart(owner, ch, r, from, to, dur, fn)
         r = { slot = 0 }
         t[ch] = r
     end
-    r.owner, r.fn, r.from, r.to, r.cur, r.dur, r.start = owner, fn, from, to, from, dur * SPEED, GetTime()
+    r.owner, r.fn, r.from, r.to, r.cur, r.dur, r.start = owner, fn, from, to, from, fixed and dur or dur * SPEED, GetTime()
     TweenAdd(r)
     stormN = stormN + 1
     return true
@@ -939,7 +949,8 @@ end
 -- owner goes on from where it stands. False (the module writes to now; a
 -- count running on owner is dropped): blocked, owner hidden, a value that is
 -- not a plain number, or nothing to count (to where the count stands). lead:
--- a one-off show's count (the level-up toast's; Blocked).
+-- the level-up toast's count, played whatever the picks, at its own pace
+-- (Blocked).
 local function Count(owner, from, to, write, lead)
     local r = TweenOf(owner, CH_COUNT)
     local running = r ~= nil and r.slot > 0
@@ -948,7 +959,7 @@ local function Count(owner, from, to, write, lead)
         if running then TweenDrop(r) end
         return false
     end
-    return TweenStart(owner, CH_COUNT, r, from, to, lead and LEAD_COUNT_DUR or COUNT_DUR, write)
+    return TweenStart(owner, CH_COUNT, r, from, to, lead and LEAD_COUNT_DUR or COUNT_DUR, write, lead)
 end
 
 -- A progress fill (a quest's ring) eased from from to to, apply(owner, v)
@@ -1360,19 +1371,20 @@ local function BuildDraw()
     return p
 end
 
--- True when the draw plays. False: blocked (the Toasts category), not a
--- texture, hidden, a secret or zero alpha. A draw playing (on this texture or
--- another) lands first.
+-- True when the draw plays. False: blocked (a loading screen, Unlock Mode),
+-- not a texture, hidden, a secret or zero alpha. A draw playing (on this
+-- texture or another) lands first. A toast's start: it plays whatever the
+-- picks, at its own pace.
 local function Draw(region)
-    if Blocked("toasts", true) or not IsTexture(region) or not Visible(region) then return false end
+    if Blocked(nil, true) or not IsTexture(region) or not Visible(region) then return false end
     if drawRec then StopDraw() end
     local final = region:GetAlpha()
     if not Plain(final) or final <= 0 then return false end
     local p = drawRec or BuildDraw()
     if not (p.scale:SetTarget(region) and p.alpha:SetTarget(region)) then return false end
     p.region, p.final = region, final
-    p.scale:SetDuration(DRAW_DUR * SPEED)
-    p.alpha:SetDuration(DRAW_FADE * SPEED)
+    p.scale:SetDuration(DRAW_DUR)
+    p.alpha:SetDuration(DRAW_FADE)
     p.alpha:SetToAlpha(final)
     region:SetAlpha(0)
     stormN = stormN + 1
@@ -2023,6 +2035,17 @@ function Motion.AllOn()
         if not catOn[CATEGORIES[i].key] then return false end
     end
     return true
+end
+
+-- The engine for the level-up toast (Quality of Life), whatever the picks:
+-- its starts (Arrive and Depart of the "toast" kind, Draw, Count with lead)
+-- play with every category off, at their own pace; every other start through
+-- this M is refused while the engine is off, as through a setter's. Built at
+-- the toast's first show, so nothing exists before one; it registers no
+-- event (a loading screen is known only while a category is on).
+function Motion.Toast()
+    Build()
+    return M
 end
 
 -- Once, from the parent's login: reads the picks, turns the engine on when

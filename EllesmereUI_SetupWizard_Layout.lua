@@ -434,6 +434,21 @@ local function WriteActionBars(set, eui, res, Wd, Hd)
     for key, e in pairs(res.el) do
         if KEY_FOLDER[key] == AB then pos[key] = CenterPos(e.rect, Wd, Hd) end
     end
+    -- The stance bar is drawn for six stances. Lined up by an edge (bar 3's
+    -- left end), it is written from that edge and grows away from it, as
+    -- Action Bars saves a growing bar, so a class with fewer stances keeps
+    -- the edge; a centered one stays centered. Forever Classic keeps its own
+    -- write.
+    local stance = res.el.StanceBar
+    local link = stance and not set.pointLinks and stance.link
+    local sp = link and link.mode == "POINT" and link.sourcePoint
+    local side = sp and ((sp:find("LEFT") and "LEFT") or (sp:find("RIGHT") and "RIGHT")) or nil
+    if side then
+        local r = stance.rect
+        Sub(bars, "StanceBar").growDirection = (side == "LEFT") and "RIGHT" or "LEFT"
+        pos.StanceBar = { point = side, relPoint = "CENTER",
+            x = Round(((side == "LEFT") and r.l or r.r) - Wd / 2), y = Round((r.b + r.t) / 2 - Hd / 2) }
+    end
     EllesmereUIDB._capturedOnce_EAB = true
 end
 
@@ -492,9 +507,20 @@ local function WriteResourceBars(set, eui, res, Wd, Hd)
         end
     end
     -- What stands on the class resource drops into its place for a class
-    -- with none (Resource Bars' Shift Elements if No Resource).
+    -- with none (Resource Bars' Shift Elements if No Resource), and what
+    -- stands on the power bar into its place for a spec with none (Shift
+    -- Elements if No Power: Beast Mastery and Marksmanship Hunters, whose
+    -- Focus is the class resource). Each takes the set's Extra Y Offset, the
+    -- stack's own step, so a moved bar keeps the step under it.
     if set.shiftNoResource and res.el.ERB_ClassResource then
-        Sub(p, "secondary").shiftElementsIfNoResource = set.shiftNoResource
+        local s = Sub(p, "secondary")
+        s.shiftElementsIfNoResource = set.shiftNoResource
+        s.shiftElementsIfNoResourceExtraY = set.shiftExtraY
+    end
+    if set.shiftNoPower and res.el.ERB_Power and res.el.ERB_ClassResource then
+        local s = Sub(p, "primary")
+        s.shiftElementsIfNoPower = set.shiftNoPower
+        s.shiftElementsIfNoPowerExtraY = set.shiftExtraY
     end
 end
 
@@ -542,6 +568,27 @@ local function WriteRaidFrames(set, eui, res, Wd, Hd)
         p.partyUnlockPos = CenterPos(party.rect, Wd, Hd)
     end
     if eui and eui.rf then p.frameWidth, p.frameHeight = eui.rf[1], eui.rf[2] end
+    -- A big raid's sizes the set's rows cannot hold (Healer Hub): eight
+    -- columns of five centered under the bar, as Raid & Party Frames' size
+    -- tiers (LS.BigRaidTiers). A tier table is made in the module's current
+    -- offset scheme (both conversion markers stamped, as the module's own
+    -- creation point does); one the profile already holds is written only
+    -- when it is in that scheme too, so no pending conversion runs on ours.
+    local fr = (eui and eui.rf) or LS.RF_DEFAULT
+    local big = res.el.RF_RaidFrames and LS.BigRaidTiers(set, res, fr[1], fr[2], Wd)
+    if big then
+        local ov = p.raidSizeOverrides
+        if type(ov) ~= "table" then
+            ov = { _topLeftAnchored = true, _cornerAnchored = true }
+            p.raidSizeOverrides = ov
+        end
+        if ov._topLeftAnchored and ov._cornerAnchored then
+            for tier in pairs(big.tiers) do
+                ov[tier] = { width = big.w, height = big.h, unitGrowth = "DOWN", groupGrowth = "RIGHT",
+                             groupGrowthCentered = true, offsetX = 0, offsetY = big.oy }
+            end
+        end
+    end
     EllesmereUIDB._capturedOnce_RF = true
 end
 
@@ -847,7 +894,11 @@ local CARD_KEYS = { "foreverclassic", "classic", "healer", "lowprofile", "wide",
 -- the WoW Forever look where it is offered, else Classic Center), as the
 -- windows step follows the style.
 local picked = false
-local COLS, GAP, ROW_GAP = 3, 24, 22
+local COLS, GAP, ROW_GAP = 3, 24, 26
+-- The DEFAULT badge over the suggested card: a 13 px line 6 above its top
+-- edge, as on the other card steps (the room above the first row and the
+-- row gap hold it).
+local BADGE_H, BADGE_GAP = 14, 6
 local STAGE_H, STAGE_PAD = 136, 14
 local TITLE_GAP, BLURB_GAP = 12, 6
 local CARD_H = STAGE_PAD + STAGE_H + TITLE_GAP + 18 + BLURB_GAP + 32 + 14
@@ -892,8 +943,20 @@ local function BuildLayoutStep(host, st, cx)
     local cardW = floor((cx.W - (COLS - 1) * GAP) / COLS)
     local rows = 2
     local totalH = rows * CARD_H + (rows - 1) * ROW_GAP
-    local top = max(0, floor((cx.H - totalH) / 2))
+    local top = max(0, floor((cx.H - totalH - BADGE_H - BADGE_GAP) / 2)) + BADGE_H + BADGE_GAP
     local stageW = cardW - 2 * STAGE_PAD
+
+    -- The suggested card: Forever Classic under the WoW Forever look where it
+    -- is offered, else Classic Center (a resume: its current layout).
+    local function DefaultKey()
+        if st.resume then return "editmode" end
+        if LookOf(st) == "forever" then
+            for _, c in ipairs(cards) do
+                if c.key == "foreverclassic" and c.offered then return "foreverclassic" end
+            end
+        end
+        return "classic"
+    end
 
     local function PaintCard(c)
         local on = st.layout == c.key
@@ -909,6 +972,14 @@ local function BuildLayoutStep(host, st, cx)
         end
         if c.brd.accent then c.brd.accent:SetShown(on) end
         c.blurb:SetTextColor(1, 1, 1, on and 0.6 or 0.45)
+        -- DEFAULT in the accent over the picked card, light gray otherwise
+        -- (the other card steps' badge).
+        if on then
+            c.badge:SetTextColor(EG.r, EG.g, EG.b, 1)
+        else
+            c.badge:SetTextColor(0.78, 0.78, 0.78, 1)
+        end
+        c.badge:SetShown(c.offered == true and c.key == DefaultKey())
     end
 
     -- The card's small screen: a box at the player's aspect inside the stage.
@@ -1032,14 +1103,24 @@ local function BuildLayoutStep(host, st, cx)
         PP.Width(blurb, stageW)
         PP.Point(blurb, "TOPLEFT", title, "BOTTOMLEFT", 0, -BLURB_GAP)
 
+        -- On the host, above the card, as the card shell draws its badge
+        -- on the cards' parent; PaintCard shows it on the suggested card.
+        local badge = host:CreateFontString(nil, "OVERLAY")
+        badge:SetFont(font, 13, "")
+        PP.Point(badge, "BOTTOM", b, "TOP", 0, BADGE_GAP)
+        badge:SetText(L("DEFAULT"))
+        badge:Hide()
+
         local c = { key = key, button = b, brd = brd, tint = tint, screen = screen, empty = empty,
-                    title = title, blurb = blurb, shapes = {}, obst = {} }
+                    title = title, blurb = blurb, badge = badge, shapes = {}, obst = {} }
         cards[#cards + 1] = c
+        -- A click picks and moves on (the core's Advance; not on the last step).
         b:SetScript("OnClick", function()
             picked = true
             st.layout = key
             for _, o in ipairs(cards) do PaintCard(o) end
             cx.Changed()
+            if cx.Advance then cx.Advance() end
         end)
         b:SetScript("OnEnter", function() c.hover = true; PaintCard(c) end)
         b:SetScript("OnLeave", function() c.hover = nil; PaintCard(c) end)
@@ -1105,15 +1186,7 @@ local function BuildLayoutStep(host, st, cx)
         for _, c in ipairs(cards) do if c.key == st.layout then cur = c end end
         if picked and cur and cur.offered then return end
         picked = false
-        if st.resume then
-            st.layout = "editmode"
-            return
-        end
-        st.layout = "classic"
-        if LookOf(st) ~= "forever" then return end
-        for _, c in ipairs(cards) do
-            if c.key == "foreverclassic" and c.offered then st.layout = "foreverclassic" end
-        end
+        st.layout = DefaultKey()
     end
 
     function handle.refresh()

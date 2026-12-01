@@ -9,6 +9,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Alpha and our own child frames only: nothing is hidden, reparented or hooked
 --  on show inside the BagsBar tree (Blizzard shows and hides it on the way to
 --  protected calls). Forever only (IS_FOREVER is false everywhere else).
+--  Stands down while Action Bars' Retail Bag Skin is on (EllesmereUI._abRetailBags).
 --------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
 local EllesmereUI = _G.EllesmereUI
@@ -149,6 +150,8 @@ end
 
 local hooked = false
 local function Skin_BagBar()
+    -- Action Bars' Retail Bag Skin dresses the bar itself while it is on.
+    if EllesmereUI._abRetailBags then return end
     FadeFrameArt(_G.BagsBar)
     for _, name in ipairs(BAG_BUTTONS) do
         local btn = _G[name]

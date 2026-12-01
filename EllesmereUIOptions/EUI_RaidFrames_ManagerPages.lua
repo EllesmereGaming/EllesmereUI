@@ -2657,7 +2657,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
     end
 
     -- Override list (BM parity; builder lives in the Buff Manager file).
-    tileY = ns.BM_BuildOverrideList(sidebarChild, tileY, sidebarW, fontPath, "dm")
+    tileY = ns.BM_BuildOverrideList(sidebarChild, tileY, sidebarW, fontPath, "dm", visibleH)
 
     sidebarChild:SetHeight(max(10, math.abs(tileY)))
 

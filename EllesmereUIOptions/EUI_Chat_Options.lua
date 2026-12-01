@@ -429,7 +429,7 @@ initFrame:SetScript("OnEvent", function(self)
                     return r, g, b, a
                 elseif mode == "class" then
                     local _, class = UnitClass("player")
-                    local c = EllesmereUI.GetClassColor(class)
+                    local c = EllesmereUI.GetRawClassColor(class) or { r = 1, g = 1, b = 1 }
                     return c.r, c.g, c.b, a
                 end
                 local c = Cfg("panelBorderColor") or { r=1, g=1, b=1 }
@@ -492,7 +492,7 @@ initFrame:SetScript("OnEvent", function(self)
                               set = function() PanelBorderSetMode("class") end,
                               color = function()
                                   local _, class = UnitClass("player")
-                                  local c = EllesmereUI.GetClassColor(class)
+                                  local c = EllesmereUI.GetRawClassColor(class) or { r = 1, g = 1, b = 1 }
                                   return c.r, c.g, c.b
                               end },
                         },
@@ -525,7 +525,7 @@ initFrame:SetScript("OnEvent", function(self)
                     rgn, borderRow:GetFrameLevel() + 3,
                     function()
                         local _, class = UnitClass("player")
-                        local c = EllesmereUI.GetClassColor(class)
+                        local c = EllesmereUI.GetRawClassColor(class) or { r = 1, g = 1, b = 1 }
                         return c.r, c.g, c.b
                     end,
                     function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)

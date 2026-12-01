@@ -1770,7 +1770,7 @@ end
 --    whose setter keeps the crop the hook only reads it.
 -- Weak: a pooled button going away takes its entry; the hook tests the registry
 -- first, so an unrelated item button costs one table lookup.
-local ItemCrop = { tiles = setmetatable({}, { __mode = "k" }), hooked = false }
+local ItemCrop = { tiles = setmetatable({}, { __mode = "k" }), insets = setmetatable({}, { __mode = "k" }), hooked = false }
 
 -- The texture SetItemButtonTexture paints: Blizzard's GetItemButtonIconTexture,
 -- which errors on an unnamed button without an icon key.
@@ -1806,7 +1806,7 @@ function ItemCrop.OnTexture(btn)
     local icon = ItemCrop.tiles[btn]
     if not icon then return end
     local l, _, _, _, r = icon:GetTexCoord()
-    if l == 0 and r == 1 then WSkin.SetIconCrop(icon, 0.08) end
+    if l == 0 and r == 1 then WSkin.SetIconCrop(icon, ItemCrop.insets[btn] or 0.08) end
 end
 
 function ItemCrop.Keep(btn, icon)
@@ -1823,6 +1823,18 @@ function ItemCrop.Keep(btn, icon)
         ItemCrop.hooked = true
         hooksecurefunc("SetItemButtonTexture", ItemCrop.OnTexture)
     end
+end
+
+-- An item button's own icon cropped at the caller's inset (the character and
+-- inspect sheets' Icon Zoom) with no border of ours: the stock rounding goes
+-- and the crop is kept through SetItemButtonTexture, as SquareIcon does at its
+-- fixed inset. A later call changes the inset.
+function WSkin.KeepIconCrop(btn, icon, inset)
+    if not (btn and icon and icon.SetTexCoord) then return end
+    WSkin.RemoveStockItemMask(btn, icon)
+    ItemCrop.insets[btn] = inset
+    ItemCrop.Keep(btn, icon)
+    WSkin.SetIconCrop(icon, inset)
 end
 
 -- Square an icon texture (crop the baked bevel) and optionally border it.

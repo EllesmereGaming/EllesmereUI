@@ -852,8 +852,10 @@ function ECHAT.ApplyExtendedBackground()
                 local r, g, b = EllesmereUI.GetAccentColor()
                 color = { r=r, g=g, b=b }
             elseif mode == "class" then
+                -- Custom class colors, without Dark Mode's Class Color Darken
+                -- (a border is an accent, not a bar fill).
                 local _, class = UnitClass("player")
-                color = EllesmereUI.GetClassColor(class)
+                color = EllesmereUI.GetRawClassColor(class) or { r=1, g=1, b=1 }
             else
                 color = cfg.panelBorderColor or { r=1, g=1, b=1 }
             end

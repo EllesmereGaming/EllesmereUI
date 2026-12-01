@@ -787,7 +787,9 @@ end
 --  card's title), buttonText (the button's word), pickedText (its word on the
 --  picked card), pickedPickable (true: the picked card's button stays lit; a
 --  click there picks it again), badgeText (the badge over the picked card in
---  place of the card shell's "IN USE"). Built once per call (the caller keeps the set); returns
+--  place of the card shell's "IN USE"), badgeKey (the card that wears the
+--  badge in place of the picked one: the card shell's badgeKey). Built once
+--  per call (the caller keeps the set); returns
 --  { handles, Repaint() }, or nil without the card shell. Repaint sets each
 --  card's state from isPicked and paints a preview only where what it shows
 --  moved (the tab's memo, per set).
@@ -810,6 +812,7 @@ function EllesmereUI._BuildThemeCards(host, opts)
     -- The card picked wears the accent, the rest light gray (the tab's look).
     local handles = EllesmereUI.BuildStyleCards(host, opts.topY or -TOP_PAD, {
         defs = defs, buttonText = opts.buttonText or "Use Theme", badgeSize = 13, badgeText = opts.badgeText,
+        badgeKey = opts.badgeKey,
         cardW = opts.cardW, cardH = opts.cardH or CARD_H, stageH = STAGE_H,
         perRow = opts.perRow or 3, rowGap = opts.rowGap or ROW_GAP,
         stateColors = true,

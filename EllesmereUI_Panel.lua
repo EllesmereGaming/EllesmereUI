@@ -3324,7 +3324,9 @@ local function TabHoverApply(btn, v)
     end
 end
 
-CreateTabButton = function(index, name)
+-- pad: the room around the label inside the tab (30 unless the module's
+-- config.tabPad asks for less).
+CreateTabButton = function(index, name, pad)
     local pool = tabBar._tabPool
     if not pool then pool = {}; tabBar._tabPool = pool end
     local btn = pool[index]
@@ -3378,7 +3380,7 @@ CreateTabButton = function(index, name)
     label:SetAlpha(1)
 
     local textW = label:GetStringWidth() or 60
-    btn:SetWidth(textW + 30)
+    btn:SetWidth(textW + (pad or 30))
     btn._underline:SetSize(textW + 14, 2)
     btn._underline:Hide()
     btn:ClearAllPoints()
@@ -3398,12 +3400,15 @@ BuildTabs = function(pageNames, disabledPages, disabledTooltips)
         for _, name in ipairs(disabledPages) do disabledSet[name] = true end
     end
     -- A suite module's config.tabDividerAfter = n draws a thin line after its
-    -- nth tab (Appearance: Style | Motion, ...). One texture, built once.
+    -- nth tab. One texture, built once. Its config.tabPad sets the room around
+    -- each label (Appearance: its tabs sit closer together).
     local cfg = activeModule and EUI_NS.IsSuiteKey(activeModule) and modules[activeModule]
     local divAfter = cfg and cfg.tabDividerAfter
+    local tabPad = cfg and cfg.tabPad
+    tabBar._tabPad = tabPad
     local xOff = CONTENT_PAD
     for i, name in ipairs(pageNames) do
-        local btn = CreateTabButton(i, name)
+        local btn = CreateTabButton(i, name, tabPad)
         btn:SetPoint("BOTTOMLEFT", tabBar, "BOTTOMLEFT", xOff, 0)
         xOff = xOff + btn:GetWidth() + 6
         tabBar._tabButtons[i] = btn
@@ -3550,10 +3555,10 @@ BuildTabs = function(pageNames, disabledPages, disabledTooltips)
     -- Defer a relayout so GetStringWidth returns correct values after render
     tabBar:SetScript("OnUpdate", function(self)
         self:SetScript("OnUpdate", nil)
-        local x = CONTENT_PAD
+        local x, pad = CONTENT_PAD, self._tabPad or 30
         for _, b in ipairs(self._tabButtons) do
             local tw = b._label:GetStringWidth() or 60
-            b:SetWidth(tw + 30)
+            b:SetWidth(tw + pad)
             if b._underline then b._underline:SetWidth(tw + 14) end
             b:ClearAllPoints()
             b:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", x, 0)

@@ -352,6 +352,10 @@ AttachExtraBarHoverHooks = function(info)
 
     hoverRoot:HookScript("OnEnter", OnEnter)
     hoverRoot:HookScript("OnLeave", OnLeave)
+    -- The bag bar takes mouse motion only (ApplyClickThroughForBar), so a click
+    -- on its empty part (collapsed) reaches the world; set again here, since
+    -- these hooks attach after that pass at login.
+    if info.key == "BagBar" then I.SafeEnableMouseMotionOnly(hoverRoot, true) end
 
     -- Recurse into child frames to hook all interactive buttons, including
     -- those nested inside sub-containers (e.g. MicroMenu inside MicroMenuContainer).
@@ -560,8 +564,8 @@ local function SetupExtraBarHolder(barKey, frameName, barInfo)
     end
 
     -- QueueStatusButton: reparent to UIParent so micro menu visibility
-    -- (mouseover/combat hide) doesn't affect the eye. Hook UpdatePosition to
-    -- prevent snap-back.
+    -- (mouseover/combat hide) doesn't affect the eye. Hook Blizzard's
+    -- re-anchors to prevent snap-back.
     if barKey == "QueueStatus" then
         SafeEnableMouse(holder, false)
 
@@ -608,23 +612,25 @@ local function SetupExtraBarHolder(barKey, frameName, barInfo)
             EnsureQueueParent()
             _upGuard = false
         end
+        -- A client where the micro menu owns the eye moves it through
+        -- UpdatePosition.
         if type(blizzFrame.UpdatePosition) == "function" then
             hooksecurefunc(blizzFrame, "UpdatePosition", Repin)
         end
-        -- WoW Forever: the eye is an Edit Mode system with no UpdatePosition.
-        -- Blizzard re-anchors it through UpdateDefaultAnchor (its own layout
-        -- apply, the micro menu's anchor, drag and settings) and, through a
-        -- callback that holds the unhooked function, on a Minimap size change.
-        if EllesmereUI.IS_FOREVER then
-            if type(blizzFrame.UpdateDefaultAnchor) == "function" then
-                hooksecurefunc(blizzFrame, "UpdateDefaultAnchor", Repin)
-            end
-            if MinimapCluster and type(MinimapCluster.SetEditModeScale) == "function" then
-                hooksecurefunc(MinimapCluster, "SetEditModeScale", function()
-                    ns.AB_ForeverEyeRelayout()
-                    Repin()
-                end)
-            end
+        -- Where the eye is an Edit Mode system (WoW Forever, and retail since
+        -- 12.1.7) there is no UpdatePosition: Blizzard re-anchors it through
+        -- UpdateDefaultAnchor (the end of its layout apply, the micro menu's
+        -- anchor, drag and settings) and, through a callback that holds the
+        -- unhooked function, on a Minimap size change. The relayout parks the
+        -- eye on the WoW Forever look only.
+        if type(blizzFrame.UpdateDefaultAnchor) == "function" then
+            hooksecurefunc(blizzFrame, "UpdateDefaultAnchor", Repin)
+        end
+        if MinimapCluster and type(MinimapCluster.SetEditModeScale) == "function" then
+            hooksecurefunc(MinimapCluster, "SetEditModeScale", function()
+                ns.AB_ForeverEyeRelayout()
+                Repin()
+            end)
         end
 
         -- Recover from external Hide() calls (other addons, stale state).

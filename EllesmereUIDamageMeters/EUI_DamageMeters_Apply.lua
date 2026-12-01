@@ -329,6 +329,9 @@ end
 
 ns.ApplyIconBorder = function()
     local cfg = DB()
+    -- The breakdown rows round again at their next refresh (an icon border
+    -- built or dropped here changes what their rounding keeps).
+    ns.DMRowCornersRedo()
     for _, w in ipairs(_windows) do
         if w.rowPool then
             for _, bar in ipairs(w.rowPool) do

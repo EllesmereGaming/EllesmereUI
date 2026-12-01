@@ -120,8 +120,9 @@ if Enum and Enum.BagIndex then
             CHARACTER_BANK_BAGS[#CHARACTER_BANK_BAGS + 1] = Enum.BagIndex[key]
         end
     end
-    -- Warband bank: AccountBankTab_1 through AccountBankTab_5
-    for i = 1, 5 do
+    -- Warband bank: AccountBankTab_1 through _9 (Blizzard's own bank range);
+    -- only the tabs C_Bank reports as bought, with slots, are shown.
+    for i = 1, 9 do
         local key = "AccountBankTab_" .. i
         if Enum.BagIndex[key] then
             WARBAND_BANK_BAGS[#WARBAND_BANK_BAGS + 1] = Enum.BagIndex[key]
@@ -3393,7 +3394,7 @@ function BuildBankSidebar()
                 local tabData = _allTabs[self._viewIdx]
                 if tabData then
                     -- The bagID is the tab ID UpdateBankTabSettings expects:
-                    -- Enum.BagIndex.CharacterBankTab_1..6 / AccountBankTab_1..5
+                    -- Enum.BagIndex.CharacterBankTab_* / AccountBankTab_*
                     EnsureBankTabConfigFrame()
                     if EUI_BankTabConfigFrame.OpenBankTabSettings then
                         EUI_BankTabConfigFrame:OpenBankTabSettings(tabData, tabData.bagID)

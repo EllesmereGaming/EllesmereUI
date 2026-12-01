@@ -1054,6 +1054,23 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
             "Same setting as the Micro Menu card on Blizzard Skins+ > Window Skins.")
         local bagSkin = SkinCfg and SkinCfg("bagbar", "Bag Bar Skin",
             "Same setting as the Bag Bar card on Blizzard Skins+ > Window Skins.")
+        -- Retail Bag Skin (WoW Forever only) dresses the bag bar itself, so
+        -- the Bag Bar Skin greys while it is on.
+        if bagSkin and EllesmereUI.IS_FOREVER then
+            local killed = bagSkin.disabled
+            bagSkin.disabled = function()
+                if EAB.db.profile.retailBagSkin == true then return true end
+                return killed ~= nil and killed() and true or false
+            end
+            local winTip = bagSkin.disabledTooltip
+            bagSkin.disabledTooltip = function()
+                if EAB.db.profile.retailBagSkin == true then return "Retail Bag Skin" end
+                return winTip
+            end
+            bagSkin.requireState = function()
+                return (EAB.db.profile.retailBagSkin == true) and "disabled" or "enabled"
+            end
+        end
         local function Ctl(key, label)
             return EndCapsCtl({
                 key = function() return key end,
@@ -1081,6 +1098,25 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
             row, h = W:DualRow(parent, y, mc.Cfg(), bc.Cfg());  y = y - h
             mc.Build(row._leftRegion)
             bc.Build(row._rightRegion)
+        end
+        -- Retail Bag Skin (WoW Forever only, EUI_ActionBars_RetailBags.lua):
+        -- read at login, so a change asks for a reload.
+        if EllesmereUI.IS_FOREVER then
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Retail Bag Skin", undoReload=true,
+                  tooltip="Shows the bag bar the way retail does: a round backpack, smaller round bag slots and the arrow that collapses them.",
+                  getValue=function() return EAB.db.profile.retailBagSkin == true end,
+                  setValue=function(v)
+                      EAB.db.profile.retailBagSkin = v and true or false
+                      EllesmereUI:RefreshPage()
+                      EllesmereUI:ShowConfirmPopup({
+                          title = "Reload Required",
+                          message = "Retail Bag Skin changes after a UI reload.",
+                          confirmText = "Reload Now", cancelText = "Later",
+                          reload = true,
+                      })
+                  end },
+                EllesmereUI.BlankRowCfg());  y = y - h
         end
     end
 

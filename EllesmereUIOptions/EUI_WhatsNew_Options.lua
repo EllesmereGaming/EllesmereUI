@@ -403,14 +403,14 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
     end
 
     -- Tier 1c: a milestone release's banner (patch.milestone = { eyebrow,
-    -- title, titleAccent, desc }), the biggest card the page draws: the
-    -- announcement chrome with a 3px accent, an accent wash fading down from
-    -- the top, the eyebrow, a large headline whose last word is in the accent,
-    -- the intro line, rounding tiles flanking the headline (small squares that
-    -- turn round and bright toward it), and the patch's hero entries under it
-    -- as the usual hero cards, two per row in authored order (owner 2026-12-01:
-    -- "the hero cards to look the same as they always do but within the
-    -- graphic"). The site never reads `milestone` and lists those heroes as usual.
+    -- title, titleAccent, desc }), the biggest card the page draws, in the
+    -- announcement popups' own look (BuildPopupShell and the 10.0 popup's
+    -- header): their solid fill and faint 1px outline with no accent bar, the
+    -- small accent eyebrow, a headline whose last word is in the accent, the
+    -- dim intro line, and the patch's hero entries under it as the usual hero
+    -- cards, two per row in authored order (owner 2026-12-01: "the hero cards
+    -- to look the same as they always do but within the graphic"). The site
+    -- never reads `milestone` and lists those heroes as usual.
     local function MakeMilestoneCard(x, cy, w, ms, heroes)
         local card = CreateFrame("Frame", nil, parent)
         -- Width FIRST (height provisional): the intro and the cards' text wrap to it.
@@ -418,32 +418,17 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         PP.Point(card, "TOPLEFT", parent, "TOPLEFT", x, cy)
         card:SetFrameLevel(parent:GetFrameLevel() + 2)
 
-        local brd = EllesmereUI.MakeRoundedCard(card, 0.20, 0.95, 3)
-        local accent = brd.accent
-        accent:SetColorTexture(EG.r, EG.g, EG.b, 0.95)
-        OnAccent(accent, function(r, g, b) accent:SetColorTexture(r, g, b, 0.95) end)
+        EllesmereUI.MakeRoundedCard(card, 0.15, 1)
 
-        local wash = card:CreateTexture(nil, "BACKGROUND", nil, 2)
-        PP.Point(wash, "TOPLEFT", card, "TOPLEFT", 0, 0)
-        PP.Point(wash, "TOPRIGHT", card, "TOPRIGHT", 0, 0)
-        PP.Height(wash, 160)
-        wash:SetColorTexture(1, 1, 1, 1)
-        local function PaintWash(r, g, b)
-            wash:SetGradient("VERTICAL", CreateColor(r, g, b, 0), CreateColor(r, g, b, 0.13))
-        end
-        PaintWash(EG.r, EG.g, EG.b)
-        OnAccent(wash, PaintWash)
-        brd:Clip(wash)
-
-        local TOP, EYEBROW, HEAD = 26, 12, 38
-        local eyebrow = MakeFont(card, EYEBROW, nil, EG.r, EG.g, EG.b, 0.95)
-        OnAccent(eyebrow, function(r, g, b) eyebrow:SetTextColor(r, g, b, 0.95) end)
+        local TOP, EYEBROW, HEAD, BOTTOM = 32, 13, 30, 28
+        local eyebrow = MakeFont(card, EYEBROW, nil, EG.r, EG.g, EG.b, 0.9)
+        OnAccent(eyebrow, function(r, g, b) eyebrow:SetTextColor(r, g, b, 0.9) end)
         PP.Point(eyebrow, "TOP", card, "TOP", 0, -TOP)
         eyebrow:SetJustifyH("CENTER"); eyebrow:SetWordWrap(false)
         eyebrow:SetText(EllesmereUI.L(ms.eyebrow or "A MILESTONE UPDATE"))
 
         local headline = MakeFont(card, HEAD, nil, 1, 1, 1, 1)
-        PP.Point(headline, "TOP", eyebrow, "BOTTOM", 0, -10)
+        PP.Point(headline, "TOP", eyebrow, "BOTTOM", 0, -6)
         headline:SetJustifyH("CENTER"); headline:SetWordWrap(false)
         local function PaintHeadline(r, g, b)
             local text = EllesmereUI.L(ms.title) or ""
@@ -455,37 +440,14 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         PaintHeadline(EG.r, EG.g, EG.b)
         OnAccent(headline, PaintHeadline)
 
-        -- Flanks: innermost first, round and bright beside the headline,
-        -- square and faint at the far end.
-        local RADII, ALPHAS, SQ, GAP = { 6, 4, 2, 0 }, { 0.85, 0.5, 0.28, 0.14 }, 12, 8
-        for _, side in ipairs({ "LEFT", "RIGHT" }) do
-            local prev
-            for i = 1, #RADII do
-                local sq = card:CreateTexture(nil, "ARTWORK")
-                local a = ALPHAS[i]
-                sq:SetColorTexture(EG.r, EG.g, EG.b, a)
-                OnAccent(sq, function(r, g, b) sq:SetColorTexture(r, g, b, a) end)
-                PP.Size(sq, SQ, SQ)
-                if side == "LEFT" then
-                    if prev then PP.Point(sq, "RIGHT", prev, "LEFT", -GAP, 0)
-                    else PP.Point(sq, "RIGHT", headline, "LEFT", -28, 0) end
-                else
-                    if prev then PP.Point(sq, "LEFT", prev, "RIGHT", GAP, 0)
-                    else PP.Point(sq, "LEFT", headline, "RIGHT", 28, 0) end
-                end
-                if RADII[i] > 0 then EllesmereUI.RoundBody(card, sq, RADII[i]) end
-                prev = sq
-            end
-        end
-
-        local descFs = MakeFont(card, 14, nil, 1, 1, 1, 0.6)
-        PP.Point(descFs, "TOP", headline, "BOTTOM", 0, -12)
+        local descFs = MakeFont(card, 14, nil, 1, 1, 1, 0.5)
+        PP.Point(descFs, "TOP", headline, "BOTTOM", 0, -10)
         PP.Point(descFs, "LEFT", card, "LEFT", 140, 0)
         PP.Point(descFs, "RIGHT", card, "RIGHT", -140, 0)
         descFs:SetJustifyH("CENTER"); descFs:SetJustifyV("TOP"); descFs:SetWordWrap(true)
         descFs:SetText(EllesmereUI.L(ms.desc) or "")
         local dh = math.ceil(descFs:GetStringHeight() or 14)
-        local heroesTop = TOP + EYEBROW + 10 + HEAD + 12 + dh + 26
+        local heroesTop = TOP + EYEBROW + 6 + HEAD + 10 + dh + 30
 
         -- The hero cards: the hero tier's own cards (MakeHeroCard, 96 tall,
         -- CARD_GAP apart), two per row; a row grows only when a card's text
@@ -509,7 +471,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
             rowY = rowY + rowH + CARD_GAP
         end
 
-        local bh = n > 0 and (rowY - CARD_GAP + 24) or (heroesTop - 26 + 28)
+        local bh = n > 0 and (rowY - CARD_GAP + BOTTOM) or (heroesTop - 30 + BOTTOM)
         -- The release video's link to copy (ms.url names the constant's value;
         -- left out while it is empty), under the hero cards.
         local url = ms.url and EllesmereUI[ms.url]

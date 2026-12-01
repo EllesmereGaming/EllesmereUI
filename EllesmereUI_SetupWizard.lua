@@ -217,33 +217,6 @@ local renderedAtOpen
 -------------------------------------------------------------------------------
 --  The Modules step
 -------------------------------------------------------------------------------
--- One short line per module (English keys; the locale pass translates them).
--- Each fits the 148-unit column at 12 px in one line (measured).
-local MODULE_LINES = {
-    EllesmereUIActionBars        = "Bars, paging and keybinds",
-    EllesmereUINameplates        = "Clean, easy-to-read plates",
-    EllesmereUIUnitFrames        = "Player, target and boss",
-    EllesmereUICooldownManager   = "Cooldowns as bars and icons",
-    EllesmereUIResourceBars      = "Health, power and cast bars",
-    EllesmereUIRaidFrames        = "Light, flexible group frames",
-    EllesmereUIMythicTimer       = "Timer and dungeon tools",
-    EllesmereUIDamageMeters      = "Damage and healing meters",
-    EllesmereUIAuraBuffReminders = "Buff, food and flask alerts",
-    EllesmereUISimpleLootCouncil = "Loot council for raids",
-    EllesmereUIQoL               = "Small time-saving helpers",
-    EllesmereUIForeverEssentials = "Tools made for WoW Forever",
-    EllesmereUIDataBars          = "Clock, gold and info bars",
-    EllesmereUIQuickdraw         = "Hold a key, pick an action",
-    EllesmereUIBlizzardSkin      = "A fresh look for windows",
-    EllesmereUIChat              = "Cleaner chat, handy tools",
-    EllesmereUIBags              = "Tidy bags with categories",
-    EllesmereUIQuestTracker      = "A cleaner quest tracker",
-    EllesmereUIGroupFinder       = "Better group search",
-    EllesmereUIFriends           = "A modern friends list",
-    EllesmereUIMinimap           = "A clean, modern minimap",
-}
-W.MODULE_LINES = MODULE_LINES
-
 -- This client's sidebar roster in its groups (EllesmereUI.ADDON_GROUPS, the
 -- client's hidden addons already taken out), without the always-loaded
 -- entries (Party Mode: part of the parent, no switch) and folders this
@@ -320,8 +293,9 @@ local function BuildModulesStep(host, st, cx)
     for _, g in ipairs(groups) do
         if #g.rows > maxRows then maxRows = #g.rows end
     end
-    -- Rows of 56; a roster that ever outgrows the area takes shorter rows.
-    local rowH = math.min(56, math.floor((STEP_H - LINKS_H - HEAD - 14) / maxRows))
+    -- Rows of 40 (a name, no line under it); a roster that ever outgrows
+    -- the area takes shorter rows.
+    local rowH = math.min(40, math.floor((STEP_H - LINKS_H - HEAD - 14) / maxRows))
     local cardH = HEAD + maxRows * rowH + 12
     local top = math.max(0, math.floor((STEP_H - LINKS_H - cardH) / 2))
 
@@ -336,7 +310,6 @@ local function BuildModulesStep(host, st, cx)
         end
         local lit = r.hover
         r.name:SetTextColor(1, 1, 1, on and (lit and 1 or 0.92) or (lit and 0.75 or 0.5))
-        r.desc:SetTextColor(1, 1, 1, on and 0.45 or 0.3)
     end
 
     local function PaintCounts()
@@ -431,7 +404,7 @@ local function BuildModulesStep(host, st, cx)
             local box = CreateFrame("Frame", nil, b)
             box:SetFrameLevel(b:GetFrameLevel() + 1)
             PP.Size(box, 18, 18)
-            PP.Point(box, "TOPLEFT", b, "TOPLEFT", 10, -10)
+            PP.Point(box, "LEFT", b, "LEFT", 10, 0)
             local boxBg = box:CreateTexture(nil, "BACKGROUND")
             boxBg:SetAllPoints()
             boxBg:SetColorTexture(CB_BOX_R, CB_BOX_G, CB_BOX_B, 1)
@@ -444,27 +417,19 @@ local function BuildModulesStep(host, st, cx)
 
             local name = b:CreateFontString(nil, "OVERLAY")
             name:SetJustifyH("LEFT")
-            PP.Point(name, "TOPLEFT", b, "TOPLEFT", 38, -10)
+            PP.Point(name, "LEFT", b, "LEFT", 38, 0)
             FitText(name, font, L(row.label), 15, 12, nameW)
 
-            local desc = b:CreateFontString(nil, "OVERLAY")
-            desc:SetFont(font, 12, "")
-            desc:SetJustifyH("LEFT")
-            desc:SetJustifyV("TOP")
-            desc:SetWordWrap(true)
-            if desc.SetMaxLines then desc:SetMaxLines(2) end
-            PP.Width(desc, nameW)
-            PP.Point(desc, "TOPLEFT", name, "BOTTOMLEFT", 0, -4)
-            local line2 = MODULE_LINES[row.folder]
+            -- Bags the suite switched off for another bag addon says why on
+            -- hover (the rows carry no line of their own).
+            local tip
             if row.folder == "EllesmereUIBags" and EllesmereUIDB and EllesmereUIDB.bagsAutoDisabled
                 and not st.resume then
-                desc:SetText(L("Off: you already use another bag addon"))
-            else
-                desc:SetText(line2 and L(line2) or "")
+                tip = L("Off: you already use another bag addon")
             end
 
             local r = { folder = row.folder, button = b, check = check, boxBrd = boxBrd,
-                        name = name, desc = desc, hov = hov }
+                        name = name, hov = hov, tip = tip }
             rows[#rows + 1] = r
             c.rows[#c.rows + 1] = r
             b:SetScript("OnClick", function()
@@ -473,8 +438,14 @@ local function BuildModulesStep(host, st, cx)
                 PaintCounts()
                 cx.Changed()
             end)
-            b:SetScript("OnEnter", function() r.hover = true; hov:Show(); PaintRow(r) end)
-            b:SetScript("OnLeave", function() r.hover = nil; hov:Hide(); PaintRow(r) end)
+            b:SetScript("OnEnter", function(self)
+                r.hover = true; hov:Show(); PaintRow(r)
+                if r.tip then EllesmereUI.ShowWidgetTooltip(self, r.tip) end
+            end)
+            b:SetScript("OnLeave", function()
+                r.hover = nil; hov:Hide(); PaintRow(r)
+                if r.tip then EllesmereUI.HideWidgetTooltip() end
+            end)
         end
     end
 
@@ -566,14 +537,16 @@ local function BuildStyleStep(host, st, cx)
                 classic = "Use Classic WoW UI",
                 forever = "Use WoW Forever",
             },
-            -- Nothing is in use before Finish: the picked card says so.
-            badgeText = "SELECTED",
-            defaultKey = DefaultLook(),
+            -- DEFAULT over the suggestion; the pick stays lit, and a click
+            -- picks and moves on.
+            badgeText = "DEFAULT",
+            badgeKey = DefaultLook(),
             cardW = cardW,
             onPick = function(key)
                 st.style = key
                 handle.refresh()
                 cx.Changed()
+                cx.Advance()
             end,
         })
     end
@@ -592,8 +565,7 @@ local function BuildStyleStep(host, st, cx)
     function handle.refresh()
         if not cards then return end
         for key, h in pairs(cards) do
-            local on = key == st.style
-            h:SetState(on, true, on and "Selected" or nil)
+            h:SetState(key == st.style, true)
         end
     end
     handle.canNext = function() return st.style ~= nil end
@@ -946,6 +918,18 @@ local function GoBack()
 end
 W._GoNext, W._GoBack = GoNext, GoBack
 
+-- A card step's click picks and moves on (ctx.Advance, called by the step
+-- after it took the pick); Next keeps the pick, the suggestion until a card
+-- is clicked. On the last step a click only picks: Finish & Reload stays the
+-- Next button's.
+local function Advance()
+    if Busy() or not curKey then return end
+    local list = AvailableList(scratch)
+    local i, found = IndexIn(list, defs[curKey])
+    if found and i < #list then GoNext() end
+end
+W._Advance = Advance
+
 -- The QoL cursor circle reads _setupWizardActive in its visibility pass.
 local function WakeCursor()
     local fn = _G._ECL_UpdateVisibility
@@ -1151,7 +1135,7 @@ function W.Show(opts)
         ctx = {
             W = STEP_W, H = STEP_H, font = FONT,
             EG = EllesmereUI.ELLESMERE_GREEN, PP = EllesmereUI.PanelPP,
-            IS_FOREVER = IS_FOREVER, Changed = Changed,
+            IS_FOREVER = IS_FOREVER, Changed = Changed, Advance = Advance,
             L = EllesmereUI.L, Lf = EllesmereUI.Lf,
         }
         W._ctx = ctx
@@ -1296,8 +1280,12 @@ local SEEDS = {
         run = function(S) S.Module("EllesmereUIQoL", "cursor").enabled = false end,
     },
     {
-        key = "windowsRadius", date = "2026-11-30", options = true,
+        key = "windowsRadius", date = "2026-11-30", options = true, freshOnly = true,
         why = "Corner Radius 6 on the Appearance Windows tab, whatever the theme; not Chat, Damage Meters or Quest Tracker.",
+        -- freshOnly: the tooltip, popup and window-skin radius are account-wide
+        -- (EllesmereUIDB), so a Create New profile run, whose other profiles
+        -- keep their look, skips it; a fresh install or a Reset ALL run seeds
+        -- it (owner 2026-12-01).
         -- Through that tab's own control, so it reaches what the tab reaches
         -- (tooltips, popups, window skins and the modules it covers) and skips
         -- what it skips (a module on another style, a reskin turned off), less
@@ -1387,6 +1375,17 @@ local SEEDS = {
         end,
     },
     {
+        key = "foreverRetailBags", date = "2026-12-01",
+        why = "EllesmereUI Style picked on WoW Forever: Action Bars' Retail Bag Skin on.",
+        -- The Menu, Bags & Rep Bars row's key (EUI_ActionBars_RetailBags.lua,
+        -- WoW Forever only): the bag bar in retail's look from the Finish
+        -- reload, in place of the Blizzard Skins+ Bag Bar skin.
+        run = function(S, st)
+            if not (EllesmereUI.IS_FOREVER and W.PickedEui(st)) then return end
+            S.Module("EllesmereUIActionBars").retailBagSkin = true
+        end,
+    },
+    {
         key = "appearanceNewSeen", date = "2026-11-30",
         why = "No NEW badge on Appearance: it is new only to users who had EllesmereUI before.",
         -- The account flag the sidebar's badge reads (EllesmereUI_Panel.lua;
@@ -1398,15 +1397,22 @@ local SEEDS = {
     },
 }
 
-local function SeedsWantOptions()
+-- A Create New profile run skips the freshOnly seeds (account-wide writes).
+local function SeedRuns(seed, st)
+    return not (seed.freshOnly and st and st.newProfile)
+end
+
+local function SeedsWantOptions(st)
     for _, seed in ipairs(SEEDS) do
-        if seed.options then return true end
+        if seed.options and SeedRuns(seed, st) then return true end
     end
     return false
 end
 
 local function RunSeeds(st)
-    for _, seed in ipairs(SEEDS) do Safe(seed.run, Seed, st) end
+    for _, seed in ipairs(SEEDS) do
+        if SeedRuns(seed, st) then Safe(seed.run, Seed, st) end
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -1441,7 +1447,7 @@ FinishWork = function()
         end
     end
     local list = AvailableList({})
-    local byKey, wantsOptions = {}, not state.resume and SeedsWantOptions()
+    local byKey, wantsOptions = {}, not state.resume and SeedsWantOptions(state)
     for _, def in ipairs(list) do
         -- A step whose build raised showed nothing: its preselection, never
         -- seen, is not applied.
@@ -1601,13 +1607,13 @@ loader:SetScript("OnEvent", function(self, event, addonName)
             InstallGuards()
         else
             -- Every other install never shows it: the steps, the layout sets,
-            -- the module lines and the seeds go to the garbage collector
+            -- the module roster and the seeds go to the garbage collector
             -- (W.Show then refuses; /euiwizard reloads into a session that
             -- keeps them).
             for k in pairs(defs) do defs[k] = nil end
             for i = #defList, 1, -1 do defList[i] = nil end
             for i = #SEEDS, 1, -1 do SEEDS[i] = nil end
-            W.MODULE_LINES, W._Layout, moduleGroups = nil, nil, nil
+            W._Layout, moduleGroups = nil, nil
             EllesmereUI._LayoutSets = nil
         end
     elseif event == "PLAYER_LOGIN" then

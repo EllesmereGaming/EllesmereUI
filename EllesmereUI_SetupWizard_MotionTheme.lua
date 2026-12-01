@@ -140,15 +140,18 @@ W.Register({
             store = MotionStore(state),
             heading = false,
             cardsTop = BADGE_PAD,
-            -- The picked side's button reads Selected and stays lit, and its
-            -- badge SELECTED (nothing is in use before Finish), as the Style
-            -- step's cards. English: the card shell translates.
-            inUseText = "Selected",
-            badgeText = "SELECTED",
+            -- DEFAULT over the client's preselection, as the Style step's
+            -- cards; the side every kind is on stays lit with its own word,
+            -- and a click picks and moves on. English: the card shell
+            -- translates.
+            inUseText = false,
+            badgeText = "DEFAULT",
+            badgeKey = IsForever(ctx) and "relaxed" or "instant",
             inUsePickable = true,
             onPick = function()
                 hero.refresh()
                 Changed(ctx)
+                if ctx and ctx.Advance then ctx.Advance() end
             end,
             onChanged = function() Changed(ctx) end,
         })
@@ -265,14 +268,17 @@ W.Register({
             cardW = THEME_CARD_W, cardH = THEME_CARD_H, rowGap = THEME_ROW_GAP,
             perRow = THEME_PER_ROW, stageDrop = THEME_STAGE_DROP,
             buttonText = "Select",
-            pickedText = "Selected",
-            badgeText = "SELECTED",
+            -- DEFAULT over Clean; the pick stays lit, and a click picks and
+            -- moves on.
+            badgeText = "DEFAULT",
+            badgeKey = "clean",
             pickedPickable = true,
             isPicked = function(id) return state.theme == id end,
             onPick = function(id)
                 state.theme = id
                 cs.Repaint()
                 Changed(ctx)
+                if ctx and ctx.Advance then ctx.Advance() end
             end,
         })
         if not cs then return handle end

@@ -121,9 +121,11 @@ local function Skin_Collections()
     WSkin.RemovePortrait(f)
     WSkin.CommonChrome(f)
     local cTabs = {}
+    -- The tabs sit in a TabContainer on clients that have one, else on the journal.
+    local tabHost = f.TabContainer or f
     for _, key in ipairs({ "MountsTab", "PetsTab", "ToysTab", "HeirloomsTab",
                            "WardrobeTab", "WarbandScenesTab" }) do
-        local t = f[key]
+        local t = tabHost[key]
         if t then WSkin.Tab(t); cTabs[#cTabs + 1] = t end
     end
     -- Blizzard re-anchors bottom tabs to native spacing on every show, flashing
@@ -183,7 +185,9 @@ local function Skin_Collections()
                 WSkin.FadeArtIn(j)
             end
             -- Collected-count bar last, so the keyed-art sweep above cannot re-fade it.
-            if j.progressBar then SkinCollectionsProgressBar(j.progressBar) end
+            -- The Toy Box's bar is ProgressTracker on clients that renamed it.
+            local pbar = j.progressBar or (j.ProgressTracker and j.ProgressTracker.isBar and j.ProgressTracker)
+            if pbar then SkinCollectionsProgressBar(pbar) end
             local filter = j.FilterDropdown or j.FilterButton
                 or _G[name .. "FilterDropdown"] or _G[name .. "FilterButton"]
             LeftAlignFilterLabel(filter)
@@ -1806,6 +1810,19 @@ do
 local PROF_FRAMES = { "PrimaryProfession1", "PrimaryProfession2",
                       "SecondaryProfession1", "SecondaryProfession2", "SecondaryProfession3" }
 
+-- A row is a named global with lowercase keys on some clients, and a child of
+-- ProfessionsBookFrame.ProfessionsContentFrame with capitalized keys on others.
+local function ProfRow(n)
+    local fr = _G[n]
+    if fr then return fr end
+    local pf = _G.ProfessionsBookFrame
+    local cf = pf and pf.ProfessionsContentFrame
+    return cf and cf[n] or nil
+end
+local function ProfBar(fr) return fr.statusBar or fr.StatusBar end
+local function ProfRank(fr) return fr.rank or fr.Rank end
+local function ProfName(fr) return fr.professionName or fr.ProfessionName end
+
 -- Settle gate: Shifter applies the user's scale on OnShow AFTER the book has
 -- shown, so content reflows across several passes on a scaled reopen; text
 -- seating run mid-reflow nudges strings from a transient baseline and the
@@ -1815,10 +1832,10 @@ local _profSettleSig, _profSettlePending
 local function ProfContentSig()
     local sig = 0
     for _, n in ipairs(PROF_FRAMES) do
-        local fr = _G[n]
+        local fr = ProfRow(n)
         if fr then
             local t = fr.GetTop and fr:GetTop()
-            local sb = fr.statusBar
+            local sb = ProfBar(fr)
             local bt = sb and sb.GetTop and sb:GetTop()
             sig = sig + (t or 0) * 7 + (bt or 0) * 13
         end
@@ -1854,7 +1871,11 @@ local function SkinProfStatusBar(sb)
             if t and t.SetAlpha then t:SetAlpha(0) end
         end
     end
-    if sb.capRight and sb.capRight.SetAlpha then sb.capRight:SetAlpha(0) end
+    -- The same art by key (the only way to reach it where the bar has no name).
+    for _, k in ipairs({ "capLeft", "capRight", "BGLeft", "BGMiddle", "BGRight" }) do
+        local t = sb[k]
+        if t and t.SetAlpha then t:SetAlpha(0) end
+    end
     if sb.SetStatusBarTexture then
         WSkin.ApplyBarFill(sb, true)
     end
@@ -1864,8 +1885,9 @@ local function SkinProfStatusBar(sb)
     -- Stretch the frame to the art's measured span, but ONLY when the art sits
     -- a plausible cap-width (<= 20px) away: a bigger delta means a different
     -- row layout (secondary rows), and moving the bar would yank those off their tiles.
-    if not d.stretched and n and not InCombatLockdown() then
-        local bgl, bgr = _G[n .. "BGLeft"], _G[n .. "BGRight"]
+    if not d.stretched and not InCombatLockdown() then
+        local bgl = (n and _G[n .. "BGLeft"]) or sb.BGLeft
+        local bgr = (n and _G[n .. "BGRight"]) or sb.BGRight
         local L = bgl and bgl.GetLeft and bgl:GetLeft()
         local R = bgr and bgr.GetRight and bgr:GetRight()
         local sL = sb.GetLeft and sb:GetLeft()
@@ -1911,7 +1933,7 @@ local function RecolorProfessions()
     -- (shifting every frame would compound 30px per row down the chain).
     local profSet = {}
     for _, n in ipairs(PROF_FRAMES) do
-        local fr = _G[n]
+        local fr = ProfRow(n)
         if fr then profSet[fr] = true end
     end
     -- Text seating runs only on a settled layout (signature matches prior pass);
@@ -1930,8 +1952,9 @@ local function RecolorProfessions()
         end)
     end
     for _, n in ipairs(PROF_FRAMES) do
-        local fr = _G[n]
+        local fr = ProfRow(n)
         if fr then
+            local bar, rankFS, nameFS = ProfBar(fr), ProfRank(fr), ProfName(fr)
             -- Content reaches 30px further left, right edge unchanged (one-shot;
             -- left-anchored roots shift+widen, right-anchored just widen
             -- leftward). Row frames are PROTECTED (host secure profession spell
@@ -1973,14 +1996,14 @@ local function RecolorProfessions()
             -- Bar cluster rises 20px on learned primaries to close the gap the
             -- title drop opens. MUST run before text seating, or a bar-anchored
             -- skill line double-shifts (targets need post-raise geometry).
-            SkinProfStatusBar(fr.statusBar, isPrimary and 20 or 0)
+            SkinProfStatusBar(bar, isPrimary and 20 or 0)
             if isPrimary then
                 local ub = fr.unlearn or fr.UnlearnButton or _G[n .. "Unlearn"] or _G[n .. "UnlearnButton"]
                 if ub and not GetFFD(ub).raised and not InCombatLockdown() then
                     local p, rel, rp, x, y = ub:GetPoint(1)
                     if p then
                         GetFFD(ub).raised = true
-                        if rel ~= fr.statusBar and rel ~= fr.rank then
+                        if rel ~= bar and rel ~= rankFS then
                             ub:ClearAllPoints()
                             ub:SetPoint(p, rel, rp, x or 0, (y or 0) + 20)
                         end
@@ -1996,20 +2019,20 @@ local function RecolorProfessions()
             if gd.skipAlignOnce then
                 gd.skipAlignOnce = nil
             elseif seatOK then
-                local sbL = fr.statusBar and fr.statusBar.GetLeft and fr.statusBar:GetLeft()
+                local sbL = bar and bar.GetLeft and bar:GetLeft()
                 -- Y target is a gap from the FRAME top, never absolute local-Y:
                 -- GetTop deltas are scale-invariant since a frame and its strings
                 -- share one effective scale, but local-Y shifts with scale and
                 -- would fling every string ~300px on a scale change + reopen.
                 local frameTop = fr.GetTop and fr:GetTop()
                 if sbL and frameTop then
-                    local rankRel = fr.rank and fr.rank.GetPoint and select(2, fr.rank:GetPoint(1))
+                    local rankRel = rankFS and rankFS.GetPoint and select(2, rankFS:GetPoint(1))
                     -- Anything the BAR hangs from (directly or up its chain) must
                     -- NOT be aligned TO the bar: moving such a string drags the bar
                     -- with it and the cluster creeps 1px left per open.
                     local barChain = {}
                     do
-                        local node = fr.statusBar
+                        local node = bar
                         for _ = 1, 4 do
                             if not (node and node.GetPoint) then break end
                             local _, rel2 = node:GetPoint(1)
@@ -2019,9 +2042,9 @@ local function RecolorProfessions()
                         end
                     end
                     local strings = {
-                        { fs = fr.professionName, alignX = true,  drop = isPrimary and 20 or 0 },
-                        { fs = fr.rank,           alignX = true,
-                          drop = (isPrimary and rankRel ~= fr.statusBar) and -20 or 0 },
+                        { fs = nameFS,            alignX = true,  drop = isPrimary and 20 or 0 },
+                        { fs = rankFS,            alignX = true,
+                          drop = (isPrimary and rankRel ~= bar) and -20 or 0 },
                         { fs = fr.missingHeader,  alignX = false, drop = 0 },
                     }
                     for _, s in ipairs(strings) do
@@ -2034,9 +2057,9 @@ local function RecolorProfessions()
                                 -- sits ABOVE its bar, so a mid-relayout capture
                                 -- (name at/below bar) would lock a bogus gap.
                                 -- Skip until a settled pass measures it above.
-                                if fs == fr.professionName and td.gapTop == nil
-                                    and fr.statusBar and fr.statusBar.GetTop then
-                                    local barTop = fr.statusBar:GetTop()
+                                if fs == nameFS and td.gapTop == nil
+                                    and bar and bar.GetTop then
+                                    local barTop = bar:GetTop()
                                     if barTop and t <= barTop then
                                         l = nil -- stale measure; skip this pass
                                     end
@@ -2085,7 +2108,7 @@ local function RecolorProfessions()
             -- Secondary rows lay rank bar BELOW the frame's rect; drop the card bottom under it once geometry is readable.
             if gd.bg and not gd.bgFit then
                 local fb = fr.GetBottom and fr:GetBottom()
-                local bb = fr.statusBar and fr.statusBar.GetBottom and fr.statusBar:GetBottom()
+                local bb = bar and bar.GetBottom and bar:GetBottom()
                 if fb then
                     gd.bgFit = true
                     if bb and bb < fb then
@@ -2093,12 +2116,12 @@ local function RecolorProfessions()
                     end
                 end
             end
-            if fr.professionName then WSkin.Font(fr.professionName); WSkin.White(fr.professionName) end
+            if nameFS then WSkin.Font(nameFS); WSkin.White(nameFS) end
             if fr.missingHeader then WSkin.Font(fr.missingHeader); WSkin.White(fr.missingHeader) end
-            if fr.rank then WSkin.Font(fr.rank); WSkin.White(fr.rank) end
+            if rankFS then WSkin.Font(rankFS); WSkin.White(rankFS) end
             if fr.missingText then WSkin.Font(fr.missingText); WSkin.White(fr.missingText) end
 
-            local ib = _G[n .. "IconBorder"]
+            local ib = _G[n .. "IconBorder"] or fr.IconBorder
             if ib and ib.SetAlpha then ib:SetAlpha(0) end
             if fr.icon then
                 if fr.CircleMask and fr.icon.RemoveMaskTexture then
@@ -2115,7 +2138,7 @@ local function RecolorProfessions()
     end
 
     -- Both primary cards render at the same height: once both are measurable the shorter one's bottom extends by the difference (one-shot).
-    local p1, p2 = _G.PrimaryProfession1, _G.PrimaryProfession2
+    local p1, p2 = ProfRow("PrimaryProfession1"), ProfRow("PrimaryProfession2")
     local d1, d2 = p1 and FFD[p1], p2 and FFD[p2]
     if d1 and d2 and d1.bg and d2.bg and not d1.eqDone then
         local h1, h2 = d1.bg:GetHeight(), d2.bg:GetHeight()
@@ -2184,11 +2207,19 @@ local function Skin_ProfessionsBook()
     SeatProfHelp()
 
     RecolorProfessions()
-    if not _profHook and type(_G.ProfessionsBookFrame_Update) == "function" then
-        _profHook = true
-        hooksecurefunc("ProfessionsBookFrame_Update", WSkin.Debounce(function()
+    -- The book's update is a global on some clients and the frame's mixin
+    -- method (self:Update()) on others.
+    if not _profHook then
+        local onUpdate = WSkin.Debounce(function()
             if f:IsVisible() then RecolorProfessions() end
-        end))
+        end)
+        if type(_G.ProfessionsBookFrame_Update) == "function" then
+            _profHook = true
+            hooksecurefunc("ProfessionsBookFrame_Update", onUpdate)
+        elseif type(f.Update) == "function" then
+            _profHook = true
+            hooksecurefunc(f, "Update", onUpdate)
+        end
     end
 
     WSkin.ButtonsIn(f)
@@ -4927,8 +4958,11 @@ local function Skin_Mail()
         end
     end
     if _G.OpenAllMail then WSkin.Button(_G.OpenAllMail); WSkin.WhiteButtonLabel(_G.OpenAllMail) end
-    SkinLabeledPageButton(_G.InboxPrevPageButton, "<")
-    SkinLabeledPageButton(_G.InboxNextPageButton, ">", 2)   -- right arrow 2px back to the right
+    -- The page arrows lost their global names on clients where the inbox is a
+    -- mixin (InboxFrame.PrevPageButton / NextPageButton).
+    local inboxFrame = _G.InboxFrame
+    SkinLabeledPageButton(_G.InboxPrevPageButton or (inboxFrame and inboxFrame.PrevPageButton), "<")
+    SkinLabeledPageButton(_G.InboxNextPageButton or (inboxFrame and inboxFrame.NextPageButton), ">", 2)   -- right arrow 2px back to the right
     if _G.InboxCurrentPage then WSkin.Font(_G.InboxCurrentPage); WSkin.White(_G.InboxCurrentPage) end
 
     -- Send Mail
@@ -5026,20 +5060,29 @@ local function Skin_Mail()
 
     if not _mailHook then
         _mailHook = true
+        -- The inbox and letter updates are globals on some clients and the
+        -- InboxFrame / OpenMailFrame mixins' Update methods on others.
+        local onInbox = WSkin.Debounce(function()
+            if f:IsVisible() then
+                for i = 1, 7 do SkinMailRow(_G["MailItem" .. i]) end
+                WSkin.Restrip()
+            end
+        end)
+        local onLetter = WSkin.Debounce(function()
+            SkinMailItemButton(_G.OpenMailLetterButton)
+            for i = 1, 16 do SkinMailItemButton(_G["OpenMailAttachmentButton" .. i]) end
+            WhitenMailText()
+        end)
+        local inbox, letter = _G.InboxFrame, _G.OpenMailFrame
         if type(_G.InboxFrame_Update) == "function" then
-            hooksecurefunc("InboxFrame_Update", WSkin.Debounce(function()
-                if f:IsVisible() then
-                    for i = 1, 7 do SkinMailRow(_G["MailItem" .. i]) end
-                    WSkin.Restrip()
-                end
-            end))
+            hooksecurefunc("InboxFrame_Update", onInbox)
+        elseif inbox and type(inbox.Update) == "function" then
+            hooksecurefunc(inbox, "Update", onInbox)
         end
         if type(_G.OpenMail_Update) == "function" then
-            hooksecurefunc("OpenMail_Update", WSkin.Debounce(function()
-                SkinMailItemButton(_G.OpenMailLetterButton)
-                for i = 1, 16 do SkinMailItemButton(_G["OpenMailAttachmentButton" .. i]) end
-                WhitenMailText()
-            end))
+            hooksecurefunc("OpenMail_Update", onLetter)
+        elseif letter and type(letter.Update) == "function" then
+            hooksecurefunc(letter, "Update", onLetter)
         end
     end
 

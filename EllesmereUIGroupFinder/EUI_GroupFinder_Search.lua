@@ -3800,6 +3800,8 @@ local function LayoutEntryFields()
     StyleEntryDropdown(group)
     StyleEntryDropdown(act)
     StyleEntryDropdown(style)
+    -- voice chat's mode dropdown, where the row has one in place of a box
+    StyleEntryDropdown(EC.VoiceChat and EC.VoiceChat.Dropdown)
     -- option rows line up a frame later, once the layout settles
     if not XF.alignQueued then
         XF.alignQueued = true

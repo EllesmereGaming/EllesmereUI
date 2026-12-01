@@ -945,7 +945,8 @@ end
 -- (the Fn forms re-read on every page widget refresh) | iconApply(tex) (paints
 -- the icon itself, no crop), statusDot ({ r, g, b }: 8px dot, top right, left of
 -- the toggle pill when shown), posText, selected,
--- enabled, showToggle, dimmed, inheritedTooltip,
+-- enabled, showToggle, dimmed, inheritedTooltip, tooltip (a plain hover
+-- tooltip, source text: the tooltip translates it),
 -- onSelect(), onToggle(newState), onDelete(), onEdit(), onContext(tile),
 -- height (66), textRight (-52), titleUnclamped, editSize (16), editTooltip,
 -- editSnap (keep pixel snapping on the pencil). Returns height, tile.
@@ -1056,15 +1057,16 @@ function EllesmereUI.BuildManagerTile(parentFrame, y, opts)
         end
     end
 
+    local tipText = opts.inheritedTooltip or opts.tooltip
     tile:SetScript("OnEnter", function()
         if not opts.selected then bg:SetColorTexture(1, 1, 1, 0.04) end
-        if opts.inheritedTooltip then
-            EllesmereUI.ShowWidgetTooltip(tile, opts.inheritedTooltip)
+        if tipText then
+            EllesmereUI.ShowWidgetTooltip(tile, tipText)
         end
     end)
     tile:SetScript("OnLeave", function()
         bg:SetColorTexture(1, 1, 1, opts.selected and 0.06 or 0)
-        if opts.inheritedTooltip then
+        if tipText then
             EllesmereUI.HideWidgetTooltip()
         end
     end)

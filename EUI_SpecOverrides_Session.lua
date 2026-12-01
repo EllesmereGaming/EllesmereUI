@@ -24,6 +24,8 @@ local NumAllowedFKey, PS, PxCo, ReadLive = I.NumAllowedFKey, I.PS, I.PxCo, I.Rea
 local RebuildFKeyIndex, RunRefreshers, SegKey = I.RebuildFKeyIndex, I.RunRefreshers, I.SegKey
 local SnapValue, SplitFKey, WriteLive = I.SnapValue, I.SplitFKey, I.WriteLive
 local HarvestDefaults, HarvestGroup = I.HarvestDefaults, I.HarvestGroup
+-- The applied conditional over the spec values just written (Harvest.lua).
+local CondOverlay = I.CondOverlay
 local WriteDefaultValues, WriteGroupValues = I.WriteDefaultValues, I.WriteGroupValues
 local WriteSpecValues, Cond, CurrentContext = I.WriteSpecValues, I.Cond, I.CurrentContext
 local DiffProfiles, IsExcludedContext = I.DiffProfiles, I.IsExcludedContext
@@ -565,7 +567,8 @@ local function WatchTick()
         for _, c in ipairs(diffs) do
             -- Conditional session: spec-owned fkeys are editable here too
             -- (each store keeps its own value; the session shows
-            -- conditional-over-default) but spec still wins at RUNTIME.
+            -- conditional-over-default); at runtime the spec keeps such an
+            -- fkey only on a spec holding its own value (Cond.SpecWins).
             -- Cond-owned fkeys bank at exit.
             local owned
             if Cond._edit then
@@ -600,6 +603,57 @@ EllesmereUI:RegisterOnCollapse(function(on)
     end
 end)
 
+-- The Buff and Debuff Manager pages are bound to the custom manager in effect
+-- (SpecOverrides_BmPageLockInfo / DmPageLockInfo). In the Default view their
+-- value overrides (the Base Icons settings among them) would show the base
+-- values beside that manager's tiles, so on such a page the group in effect is
+-- edited as: its session opens by itself, and closes again (back to the Default
+-- view) once the panel shows another page. A session the user opened or
+-- switched to is never closed here (owner pick 2026-12-01). Queued for the
+-- next frame from the manager pages' preludes and, while one is open, from
+-- every page selection.
+local _autoSession = nil      -- { kind = "spec"|"cond", id = gid }: opened here
+local _syncQueued = false
+local function SessionIs(kind, id)
+    if kind == "spec" then return _editGroup ~= nil and _editGroup.id == id end
+    return Cond._edit ~= nil and Cond._edit.id == id
+end
+local function SyncManagerSession()
+    _syncQueued = false
+    if _inTransition or not PanelShown() then return end
+    local k, id = EllesmereUI.SpecOverrides_BmPageLockInfo()
+    if not k then k, id = EllesmereUI.SpecOverrides_DmPageLockInfo() end
+    local auto = _autoSession
+    if auto then
+        if not SessionIs(auto.kind, auto.id) then
+            _autoSession = nil        -- closed or replaced elsewhere
+        elseif k == auto.kind and id == auto.id then
+            return
+        else
+            _autoSession = nil
+            if auto.kind == "spec" then ExitGroupEdit() else Cond.ExitEdit() end
+            return
+        end
+    end
+    if not k or _editGroup or Cond._edit then return end
+    local g
+    if k == "spec" then
+        g = EllesmereUI.SpecOverrides_GroupById(id)
+    elseif EllesmereUI.Conditions_GroupById then
+        g = EllesmereUI.Conditions_GroupById(id)
+    end
+    if not g then return end
+    _autoSession = { kind = k, id = id }
+    if k == "spec" then EnterGroupEdit(g, true) else Cond.EnterEdit(g, true) end
+    if not SessionIs(k, id) then _autoSession = nil end
+end
+local function QueueManagerSession()
+    if _syncQueued then return end
+    _syncQueued = true
+    C_Timer.After(0, SyncManagerSession)
+end
+EllesmereUI._SO_QueueManagerSession = QueueManagerSession
+
 -- Page rebuilds lazily seed defaults into profiles; absorb those writes instead of
 -- capturing them (fast-path refreshes don't rebuild rows and keep capture armed).
 -- Also the panel-lifecycle bootstrap: page activity means the panel exists/opened,
@@ -616,6 +670,8 @@ local function OnPageRebuilt()
     if EllesmereUI.SpecOverrides_UpdateBmPassiveChrome then
         EllesmereUI.SpecOverrides_UpdateBmPassiveChrome()
     end
+    -- A manager page's own session closes when the panel shows another page.
+    if _autoSession then QueueManagerSession() end
     if not _editGroup and not _defaultView then
         C_Timer.After(0, function()
             -- _unlockRoundtrip: the post-unlock page restore rebuilds pages before the
@@ -1126,7 +1182,7 @@ ExitDefaultView = function(restore)
     SetDefaultView(false)
     HarvestDefaults()
     if restore ~= false then
-        local touched = WriteSpecValues(_activeSpec or CurrentSpecID())
+        local touched = CondOverlay(WriteSpecValues(_activeSpec or CurrentSpecID()))
         if touched then RunRefreshers(touched) end
     end
     UpdateIndicator()
@@ -1176,7 +1232,7 @@ ExitGroupEdit = function(noRecheck)
     SweepUncaptured(g)
     HarvestGroup(g)
     TeardownEditSession()
-    local touched = WriteSpecValues(_activeSpec or CurrentSpecID())
+    local touched = CondOverlay(WriteSpecValues(_activeSpec or CurrentSpecID()))
     if touched then RunRefreshers(touched) end
     -- FORCED rebuild: restored values can change page STRUCTURE (sections
     -- shown/hidden by a visibility dropdown); the fast refresh only re-reads
@@ -1285,7 +1341,9 @@ end
 -------------------------------------------------------------------------------
 --  Editing-as-CONDITIONAL: the same session machinery banking into the
 --  conditional store. Mutually exclusive with editing-as-spec and the
---  Default view. Spec-owned fkeys are refused at capture time (spec wins).
+--  Default view. Spec-owned fkeys are editable here; a spec-owned fkey's
+--  base is the spec store's default (Cond.SpecBase), shown and compared
+--  against in place of the conditional's own recorded default.
 -------------------------------------------------------------------------------
 
 --- Banks live values into the edited group's maps. EVERY entry is examined, not just
@@ -1307,7 +1365,9 @@ function Cond.HarvestEdit(g)
                 -- spec-side Harvest); the held value stays as-is.
                 if FKeyLoaded(fkey) and type(live) ~= "table"
                    and not MatchOwnedFKey(fkey) then
-                    local defVal = dv; if defVal == NIL_SENT then defVal = nil end
+                    local defVal = dv
+                    if EntryOwning(fkey) then defVal = Cond.SpecBase(fkey) end
+                    if defVal == NIL_SENT then defVal = nil end
                     if live == defVal then
                         -- Equal to the default: a REVERT only if this session
                         -- moved it there. An untouched key that merely compares
@@ -1409,7 +1469,7 @@ Cond.ExitEdit = function(noRestore, noRecheck)
     else
         -- The transition re-applies only the spec layer, and its conditional
         -- recheck is a no-op while the applied group holds: put the applied
-        -- overlay back over the session's values here (spec-owned fkeys skip).
+        -- overlay back over the session's values here (Cond.SpecWins skips).
         local t2 = Cond.WriteValues(
             EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil)
         if t2 then RunRefreshers(t2) end

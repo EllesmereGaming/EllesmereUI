@@ -853,6 +853,9 @@ defaults.profile.showEquippedBorder = (EllesmereUI.IS_FOREVER == true)
 -- Stock vehicle / override bar suppression. Opt-in, and inert until switched
 -- on: no frame, no events and no hook exist while it is false.
 defaults.profile.hideBlizzardVehicleBar = false
+-- Retail Bag Skin (WoW Forever only, EUI_ActionBars_RetailBags.lua): opt-in;
+-- the setup wizard turns it on for a new install that picks EllesmereUI Style.
+defaults.profile.retailBagSkin = false
 
 ns.defaults = defaults
 

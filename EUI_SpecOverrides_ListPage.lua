@@ -95,16 +95,14 @@ local function BuildListRow(parent, y, entry)
             end
         end
     end
-    -- A conditional entry whose fkey a SPEC override also owns never applies at
-    -- runtime: Cond.WriteValues skips spec-owned fkeys outside an editing session
-    -- (the forSession gate), so the value shows while the session is open and is
-    -- dropped the moment it closes. The row otherwise reads as live while doing
-    -- nothing, which is the whole reason this is hard to diagnose -- name the
-    -- owner instead of leaving the eviction silent.
+    -- A conditional entry whose fkey a spec override of the CURRENT spec also
+    -- holds does not apply while that spec is played: the spec wins it
+    -- (Cond.SpecWins). On specs outside that override it applies. Name the
+    -- owner instead of leaving the row reading as live while it does nothing.
     if isCondEntry then
         local ownerEntry
         for fkey in pairs(entry.values and entry.values.default or {}) do
-            ownerEntry = EntryOwning(fkey)
+            if Cond.SpecHoldsNow(fkey) then ownerEntry = EntryOwning(fkey) end
             if ownerEntry then break end
         end
         if ownerEntry then
@@ -117,7 +115,7 @@ local function BuildListRow(parent, y, entry)
             hit:EnableMouse(true)
             hit:SetScript("OnEnter", function(self)
                 EllesmereUI.ShowWidgetTooltip(self,
-                    L("A spec override owns this setting, so this conditional value never applies outside an editing session. Remove the spec override to let it through."))
+                    L("Your current spec's override holds this setting, so this conditional value does not apply while you play this spec. It applies on specs outside that override."))
             end)
             hit:SetScript("OnLeave", function()
                 EllesmereUI.HideWidgetTooltip()

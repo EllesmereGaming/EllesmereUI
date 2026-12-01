@@ -2097,8 +2097,14 @@ end
 --  Override list for the manager sidebars (Buff Manager here, Debuff Manager
 --  in EUI_RaidFrames_ManagerPages.lua): tile rows for the override groups that
 --  own a fork, under a PAB-style header. The live fork gets the accent strip
---  and a gold dot. Tile click = editing-as toggle, pencil = edit the group
---  (both card parity). kind = "bm" | "dm"; returns the new y cursor.
+--  and a gold dot. Tile click = editing-as toggle (card parity); a group whose
+--  manager cannot apply to the current spec is dimmed, says why on hover and
+--  ignores the click, and the group in effect never closes its session from
+--  here (SpecOverrides_OverrideTileBlock). No pencil: the group
+--  is edited from the Overrides cards. kind = "bm" | "dm"; viewH = the sidebar's visible
+--  height: the section sits at the bottom of the sidebar while the tiles
+--  above leave room, else right below them (the sidebar scrolls). Returns
+--  the new y cursor.
 -------------------------------------------------------------------------------
 -- Both manager pages list override groups: the overrides core rebuilds them
 -- after a group is renamed, re-specced or deleted. Merged into any existing entry.
@@ -2109,7 +2115,7 @@ do
     reg.EllesmereUIRaidFrames = pages
 end
 
-function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind)
+function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind, viewH)
     local specGids, condGids = EllesmereUI.SpecOverrides_ManagerForkOwners(kind)
     if #specGids + #condGids == 0 then return y end
     -- The fork live on this page (session-applied conditional first).
@@ -2134,6 +2140,14 @@ function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind)
     if #ovList == 0 then return y end
     local PP = EllesmereUI.PanelPP
 
+    -- Pinned to the sidebar's bottom edge: start where the last row ends
+    -- BOTTOM_PAD above it, unless the tiles above already reach lower.
+    local HDR_H, TILE_H, BOTTOM_PAD = 32, 58, 8
+    if viewH then
+        local top = -(viewH - (HDR_H + #ovList * TILE_H + BOTTOM_PAD))
+        if top < y then y = top end
+    end
+
     -- PAB section header: inset divider, centered caps label.
     local hdrLine = parent:CreateTexture(nil, "ARTWORK")
     PP.Height(hdrLine, 1)
@@ -2149,29 +2163,34 @@ function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind)
     local hdrText = EllesmereUI.L("Overrides")
     if not hdrText:find("[\128-\255]") then hdrText = string.upper(hdrText) end
     hdr:SetText(hdrText)
-    y = y - 32
+    y = y - HDR_H
 
-    -- Rows are the shared manager tiles at the Player Aura Bars metrics (58px,
-    -- 14px pencil); the live fork is the selected tile with a gold dot.
-    -- Tile click = editing-as toggle, pencil = edit the group (card parity).
+    -- Rows are the shared manager tiles at the Player Aura Bars metrics (58px);
+    -- the live fork is the selected tile with a gold dot. Tile click =
+    -- editing-as toggle (card parity); a blocked group's tile is dimmed with
+    -- the reason as its tooltip, and the toggle refuses it too. The group in
+    -- effect keeps its look while its session is open, with the lock tooltip:
+    -- its click would close the session onto the base settings.
     local applyIcon = EllesmereUI.SpecOverrides_ApplyGroupIcon
+    local tileBlock = EllesmereUI.SpecOverrides_OverrideTileBlock
     local gold = EllesmereUI._SPECOV_GOLD
     for i = 1, #ovList do
         local ov = ovList[i]
+        local block, dim = tileBlock(kind, ov.kind, ov.gid)
         local tileH = EllesmereUI.BuildManagerTile(parent, y, {
-            width = width, fontPath = fontPath, height = 58, textRight = -28,
-            editSize = 14, editSnap = true,
+            width = width, fontPath = fontPath, height = TILE_H, textRight = -28,
             title = ov.name,
             subtitle = EllesmereUI.L(ov.kind == "spec" and "Spec" or "Conditional"),
             iconApply = function(tex) applyIcon(tex, ov.icon) end,
             selected = ov.active,
             statusDot = ov.active and gold or nil,
-            onSelect = function() EllesmereUI.SpecOverrides_ToggleOverrideEdit(ov.kind, ov.gid) end,
-            onEdit = function() EllesmereUI.SpecOverrides_EditOverrideGroup(ov.kind, ov.gid) end,
+            dimmed = dim,
+            tooltip = block,
+            onSelect = function() EllesmereUI.SpecOverrides_ToggleOverrideEdit(ov.kind, ov.gid, kind) end,
         })
         y = y - tileH
     end
-    return y - 8
+    return y - BOTTOM_PAD
 end
 
 -- Undo: a Buff Manager sidebar action (add, delete, copy, toggle, rename)
@@ -3105,7 +3124,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     end
 
     -- Override list (shared with the Debuff Manager sidebar).
-    tileY = ns.BM_BuildOverrideList(sidebarFrame, tileY, sidebarW, fontPath, "bm")
+    tileY = ns.BM_BuildOverrideList(sidebarFrame, tileY, sidebarW, fontPath, "bm", visibleH)
 
     -------------------------------------------------------------------
     --  LEFT COLUMN (72%): Fixed top area + scrollable settings below

@@ -22,7 +22,8 @@ local GOLD_G, GOLD_R, GroupById = I.GOLD_G, I.GOLD_R, I.GroupById
 local HasRegisteredDefault, L, MatchOwnedFKey = I.HasRegisteredDefault, I.L, I.MatchOwnedFKey
 local NIL_SENT, PS, PxCo, ReadLive = I.NIL_SENT, I.PS, I.PxCo, I.ReadLive
 local RebuildFKeyIndex, RunRefreshers = I.RebuildFKeyIndex, I.RunRefreshers
-local SnapValue, SpecInAnyGroup, SplitFKey = I.SnapValue, I.SpecInAnyGroup, I.SplitFKey
+local SnapValue, SpecHolds, SpecInAnyGroup = I.SnapValue, I.SpecHolds, I.SpecInAnyGroup
+local SplitFKey = I.SplitFKey
 local WriteLive, SetEditGroup, SetDefaultView = I.WriteLive, I.SetEditGroup, I.SetDefaultView
 local SetInTransition, SetActiveSpec = I.SetInTransition, I.SetActiveSpec
 
@@ -108,12 +109,17 @@ local function Harvest(specID)
     -- out-of-panel edit) that would plant a permanent self-renewing phantom override.
     -- Ungrouped specs keep their existing stored maps (legacy pre-group data).
     if not SpecInAnyGroup(specID) then return end
+    local C = EllesmereUI._CondOv
     for i, entry in ipairs(store) do
         local m = maps[i]
         local prev = entry.values[specID]
         local has = false
         for fkey, dv in pairs(entry.values.default) do
-            if MatchOwnedFKey(fkey) then
+            if C and C.HoldsLive(fkey) then
+                -- The applied conditional's value is live for an fkey this spec
+                -- holds none of its own for: never a spec edit.
+                if prev then m[fkey] = prev[fkey] else m[fkey] = nil end
+            elseif MatchOwnedFKey(fkey) then
                 -- Match-owned size keys: live is the match engine's write, never a user
                 -- edit; Apply skips them so live permanently diverges from stored.
                 -- Banking it would adopt the matched width into every spec map it
@@ -407,6 +413,19 @@ local function HarvestDefaults()
     PruneRedundantValues()
 end
 
+-- The applied conditional's values over the spec values just written, merged
+-- into touched (canonical live, as Cond.ExitEdit restores it).
+local function CondOverlay(touched)
+    local C = EllesmereUI._CondOv
+    local t2 = C and C.WriteValues(EllesmereUI.Conditions_AppliedGid
+        and EllesmereUI.Conditions_AppliedGid() or nil)
+    if t2 then
+        touched = touched or {}
+        for k in pairs(t2) do touched[k] = true end
+    end
+    return touched
+end
+
 local function ApplyValuesFor(specID)
     SetInTransition(false)
     if specID then SetActiveSpec(specID) end
@@ -454,8 +473,8 @@ function EllesmereUI.SpecOverrides_ApplyValues(specID)
     if EllesmereUI.SpecOverrides_ApplyDm then
         EllesmereUI.SpecOverrides_ApplyDm(specID or _activeSpec or CurrentSpecID())
     end
-    -- Conditional value overlay rides last (spec values always win their
-    -- own fkeys; the two sets are disjoint by the ownership gate).
+    -- Conditional value overlay rides last: it skips the spec-tracked fkeys
+    -- the spec layer keeps (Cond.SpecWins).
     if EllesmereUI._CondOv then EllesmereUI._CondOv.ApplyValues() end
     -- Close the import window (see ImportProfile): this is the first apply on a
     -- session OTHER than the importing one (its runtime flag died at the ReloadUI).
@@ -527,6 +546,16 @@ function EllesmereUI.SpecOverrides_Apply(specID, deferLogin)
     -- spec ID never keys a group, so resolve the spec the class acts as.
     if specID and EllesmereUI.IS_FOREVER then specID = CurrentSpecID() or specID end
     local touched = ApplyValuesFor(specID)
+    -- The applied conditional over the new spec's values (it wins the fkeys the
+    -- new spec holds none of its own for); a session's or the Default view's
+    -- view keeps every spec-tracked fkey (Cond.SpecWins).
+    if EllesmereUI._CondOv then
+        local t2 = EllesmereUI._CondOv.ApplyValues()
+        if t2 then
+            touched = touched or {}
+            for k in pairs(t2) do touched[k] = true end
+        end
+    end
     if touched then RunRefreshers(touched) end
     -- Unlock layout overrides: a same-profile spec change never runs RefreshAllAddons,
     -- so this is its only unlock apply; on the profile-switch path ApplyValues already
@@ -704,7 +733,7 @@ function EllesmereUI.SpecOverrides_HarvestCurrent()
         if SweepUncaptured then SweepUncaptured(g) end
         HarvestGroup(g)
         if TeardownEditSession then TeardownEditSession() end
-        local touched = WriteSpecValues(_activeSpec or CurrentSpecID())
+        local touched = CondOverlay(WriteSpecValues(_activeSpec or CurrentSpecID()))
         if touched then RunRefreshers(touched) end
         BankCond()
         return
@@ -715,7 +744,7 @@ function EllesmereUI.SpecOverrides_HarvestCurrent()
         SetDefaultView(false)
         HarvestDefaults()
         if UpdateIndicator then UpdateIndicator() end
-        local touched = WriteSpecValues(_activeSpec or CurrentSpecID())
+        local touched = CondOverlay(WriteSpecValues(_activeSpec or CurrentSpecID()))
         if touched then RunRefreshers(touched) end
         BankCond()
         return
@@ -925,7 +954,8 @@ end
 --- WriteSpecValues' ladder (values[spec] or default per fkey, blacklist/
 --- match-owned skipped, table values never resolved) with Cond.WriteValues'
 --- RUNTIME overlay on top (the applied conditional's values for fkeys the spec
---- store does not own -- spec always wins). NIL_SENT stays ENCODED in the
+--- store does not track, and for a tracked one its group's own value where the
+--- current spec holds none: Cond.SpecWins). NIL_SENT stays ENCODED in the
 --- returned map (decode against EllesmereUI.SPECOV_NIL); like the writers it is
 --- decoded conceptually BEFORE the table-type skip, so sentinel deletions
 --- always resolve. Returns (flatMap fkey->value or nil, specSrc, condSrc).
@@ -966,8 +996,15 @@ function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder)
             for _, entry in ipairs(cstore) do
                 local map = gid and entry.values[gid] or nil
                 for fkey, def in pairs(entry.values.default) do
+                    -- A spec-tracked fkey takes only the group's own value, and
+                    -- only where the real spec holds none of its own (the rule
+                    -- with the panel closed: Cond.SpecWins also answers for the
+                    -- view open now, which this resolver ignores).
+                    local tracked = EntryOwning(fkey)
                     if not BlacklistedFKey(fkey) and not MatchOwnedFKey(fkey)
-                       and not EntryOwning(fkey) and SplitFKey(fkey) == folder then
+                       and SplitFKey(fkey) == folder
+                       and (not tracked or (map and map[fkey] ~= nil
+                           and not SpecHolds(fkey, specID))) then
                         local v = def
                         local fromCond = false
                         if map and map[fkey] ~= nil then
@@ -1041,6 +1078,7 @@ end
 
 I.ApplyValuesFor, I.GetUnlockStore = ApplyValuesFor, GetUnlockStore
 I.HarvestDefaults, I.HarvestGroup, I.OwnerGid = HarvestDefaults, HarvestGroup, OwnerGid
+I.CondOverlay = CondOverlay
 I.PruneRedundantValues, I.WriteDefaultValues = PruneRedundantValues, WriteDefaultValues
 I.WriteGroupValues, I.WriteSpecValues = WriteGroupValues, WriteSpecValues
 I.broken = false
