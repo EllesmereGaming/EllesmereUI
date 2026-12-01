@@ -530,6 +530,7 @@ local defaults = {
     questObjectiveTextSize = 14,  -- the Quest Objective Text element's Text Size
     showQuestObjectiveTypeIcon = false,
     questObjectiveTypeIconScale = 100,
+    questObjectiveTypeIconStyle = "blizzard",
     showCastIcon = true,
     castIconScale = 1,
     castIconOffsetX = 0,

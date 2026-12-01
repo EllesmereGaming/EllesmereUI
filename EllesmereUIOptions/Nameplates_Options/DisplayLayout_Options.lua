@@ -2194,6 +2194,15 @@ local function BuildDisplayLayout(parent, y, ctx)
                       ns.RefreshQuestObjective()
                       refresh()
                   end },
+                { type = "dropdown", label = "Icon Style",
+                  values = { blizzard = "Blizzard", eui = "EllesmereUI" },
+                  order = { "blizzard", "eui" },
+                  hidden = function() return DBVal("showQuestObjectiveTypeIcon") ~= true end,
+                  get = function() return DBVal("questObjectiveTypeIconStyle") or "blizzard" end,
+                  set = function(v)
+                      DB().questObjectiveTypeIconStyle = v
+                      refresh()
+                  end },
                 { type = "slider", label = "Icon Scale", min = 50, max = 200, step = 5,
                   hidden = function() return DBVal("showQuestObjectiveTypeIcon") ~= true end,
                   get = function() return DBVal("questObjectiveTypeIconScale") or 100 end,

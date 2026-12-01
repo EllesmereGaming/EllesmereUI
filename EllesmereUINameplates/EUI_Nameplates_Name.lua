@@ -277,6 +277,29 @@ local function QuestTextTypeIconHide(self)
         f._qtTypeIconOn = nil
     end
 end
+-- The objective type icon's art per Icon Style: texture and per-side crop. A missing entry
+-- is the quest atlas.
+local QT_TYPE_ART = {
+    blizzard = {
+        monster = { "Interface\\Icons\\INV_Sword_04", 0 },
+        item    = { "Interface\\Icons\\INV_Misc_Bag_08", 0 },
+    },
+    eui = {
+        monster = { "Interface\\AddOns\\EllesmereUIGroupFinder\\media\\icons\\eui-skull.png", 0.125 },
+        item    = { "Interface\\AddOns\\EllesmereUI\\media\\micromenu\\menu-bags.png", 0 },
+        generic = { "Interface\\AddOns\\EllesmereUI\\media\\micromenu\\menu-quests.png", 0 },
+    },
+}
+function ns.NP_QuestTypeIconArt(tex, art, style)
+    local a = (QT_TYPE_ART[style] or QT_TYPE_ART.blizzard)[art]
+    if a then
+        local c = a[2]
+        tex:SetTexture(a[1])
+        tex:SetTexCoord(c, 1 - c, c, 1 - c)
+    else
+        tex:SetAtlas("Crosshair_Quest_64")
+    end
+end
 -- The objective type icon beside the count: its size follows the text size and Icon Scale, 2 px
 -- right of the count. Returns the element's width and height, the count's x offset from the
 -- frame's centre, the icon's left edge from the centre and the icon's size. The options
@@ -362,15 +385,10 @@ function NameplateFrame:UpdateQuestText(chainedBy)
             local objectiveType = ns.GetQuestObjectiveType(unit)
             local art = objectiveType == "monster" and "monster"
                 or (objectiveType == "item" and "item" or "generic")
-            if f._qtTypeIconArt ~= art then
-                if art == "monster" then
-                    typeIcon:SetTexture("Interface\\Icons\\INV_Sword_04")
-                elseif art == "item" then
-                    typeIcon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
-                else
-                    typeIcon:SetAtlas("Crosshair_Quest_64")
-                end
-                f._qtTypeIconArt = art
+            local style = p.questObjectiveTypeIconStyle or "blizzard"
+            if f._qtTypeIconArt ~= art or f._qtTypeIconStyle ~= style then
+                ns.NP_QuestTypeIconArt(typeIcon, art, style)
+                f._qtTypeIconArt, f._qtTypeIconStyle = art, style
             end
             local fullW, fullH, textX, iconX, iconSize = ns.NP_QuestTypeIconLayout(f._qtW, f._qtH, size,
                 p.questObjectiveTypeIconScale or 100)
