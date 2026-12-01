@@ -2298,6 +2298,94 @@ initFrame:SetScript("OnEvent", function(self)
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
+        -- Automatic Backups (the list lives on the Profiles page)
+        local function BackupsOff() return not EllesmereUI.ProfileBackup_Enabled() end
+        local function AllProfilesOn() return EllesmereUIDB and EllesmereUIDB.profileBackupsAllProfiles == true end
+        _, h = W:SectionHeader(parent, "BACKUPS", y);  y = y - h
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Enable Automatic Backups",
+              tooltip="Backs up the account after an addon update, and a profile, a module or the whole account before a reset, an import, a profile delete or a sync. Back up now on the Profiles page works either way.",
+              getValue=function() return EllesmereUI.ProfileBackup_Enabled() end,
+              setValue=function(v)
+                  if not EllesmereUIDB then return end
+                  EllesmereUIDB.profileBackupsEnabled = v and true or nil
+                  -- The Backups to Keep range follows Include All Profiles, which counts only while on
+                  EllesmereUI:RefreshPage(true)
+              end },
+            -- Range fixed at build: Include All Profiles rebuilds the page.
+            { type="slider", text="Backups to Keep",
+              min=1, max=(AllProfilesOn() and not BackupsOff()) and EllesmereUI.PROFILE_BACKUPS_MAX_ALL or EllesmereUI.PROFILE_BACKUPS_MAX, step=1,
+              tooltip=function()
+                  return EllesmereUI.Lf("How many backups are kept, oldest removed first. Favorites are kept on top of this. At most %1$d while Include All Profiles is on. A lower value removes the oldest at the next backup.", EllesmereUI.PROFILE_BACKUPS_MAX_ALL)
+              end,
+              disabled=BackupsOff, disabledTooltip="Enable Automatic Backups",
+              getValue=function() return EllesmereUI.ProfileBackup_Keep() end,
+              setValue=function(v)
+                  if not EllesmereUIDB then return end
+                  v = floor(v + 0.5)
+                  EllesmereUIDB.profileBackupsKeep = (v ~= EllesmereUI.PROFILE_BACKUPS_MAX) and v or nil
+              end });  y = y - h
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Daily Backup at Login",
+              tooltip="At the first login of a day, back up the whole account if anything changed since the last update or daily backup.",
+              disabled=BackupsOff, disabledTooltip="Enable Automatic Backups",
+              getValue=function() return EllesmereUIDB and EllesmereUIDB.profileBackupsDaily == true end,
+              setValue=function(v)
+                  if not EllesmereUIDB then return end
+                  EllesmereUIDB.profileBackupsDaily = v and true or nil
+                  if not v then EllesmereUIDB.profileBackupsDailyDay = nil end
+              end },
+            { type="toggle", text="Include All Profiles",
+              tooltip=function()
+                  return EllesmereUI.Lf("Update, daily, manual and Reset ALL backups hold every profile, with no size limit, and at most %1$d are kept. Off: only the active profile, and a backup over 1 MB is skipped.", EllesmereUI.PROFILE_BACKUPS_MAX_ALL)
+              end,
+              disabled=BackupsOff, disabledTooltip="Enable Automatic Backups",
+              getValue=AllProfilesOn,
+              setValue=function(v)
+                  if not EllesmereUIDB then return end
+                  EllesmereUIDB.profileBackupsAllProfiles = v and true or nil
+                  EllesmereUI:RefreshPage(true)
+              end });  y = y - h
+
+        -- Hint line: where the list lives, with a link that opens the
+        -- Profiles page and flashes its Backups card once.
+        do
+            local BPP = EllesmereUI.PanelPP
+            local HINT_H = 24
+            local hint = CreateFrame("Frame", nil, parent)
+            BPP.Size(hint, parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2, HINT_H)
+            BPP.Point(hint, "TOPLEFT", parent, "TOPLEFT", EllesmereUI.CONTENT_PAD, y - 6)
+            local hintFs = EllesmereUI.MakeFont(hint, 11, nil, 1, 1, 1, 0.45)
+            BPP.Point(hintFs, "LEFT", hint, "LEFT", 0, 0)
+            hintFs:SetText(EllesmereUI.L("Your backups are listed on Profiles & Presets."))
+            local ar, ag, ab = EllesmereUI.GetAccentColor()
+            local link = CreateFrame("Button", nil, hint)
+            local linkFs = EllesmereUI.MakeFont(link, 11, nil, ar, ag, ab, 1)
+            linkFs:SetAlpha(0.8)
+            BPP.Point(linkFs, "CENTER", link, "CENTER", 0, 0)
+            linkFs:SetText(EllesmereUI.L("Go to Backups"))
+            local line = link:CreateTexture(nil, "ARTWORK")
+            line:SetColorTexture(ar, ag, ab, 1)
+            line:SetAlpha(0.5)
+            BPP.Point(line, "TOPLEFT", linkFs, "BOTTOMLEFT", 0, -1)
+            BPP.Point(line, "TOPRIGHT", linkFs, "BOTTOMRIGHT", 0, -1)
+            BPP.Height(line, 1)
+            BPP.Size(link, linkFs:GetStringWidth() + 4, HINT_H)
+            BPP.Point(link, "LEFT", hintFs, "RIGHT", 6, 0)
+            link:SetScript("OnEnter", function() linkFs:SetAlpha(1); line:SetAlpha(1) end)
+            link:SetScript("OnLeave", function() linkFs:SetAlpha(0.8); line:SetAlpha(0.5) end)
+            link:SetScript("OnClick", function()
+                EllesmereUI:NavigateToElementSettings("_EUIProfiles", "Profiles")
+                -- After the page is shown, as the deep links do.
+                C_Timer.After(0.05, function()
+                    if EllesmereUI._ProfilesFlashBackups then EllesmereUI._ProfilesFlashBackups() end
+                end)
+            end)
+            y = y - HINT_H - 6
+        end
+
+        _, h = W:Spacer(parent, y, 20);  y = y - h
+
         -------------------------------------------------------------------
         --  DEVELOPER -- both toggles are duplicated in Quality of Life
         --  (Suppress Lua Errors) and Blizzard Skins+ (Spell ID on Tooltip):
@@ -2456,6 +2544,14 @@ initFrame:SetScript("OnEvent", function(self)
             -- Options keyboard shortcuts off again
             if EllesmereUIDB then EllesmereUIDB.optionsShortcuts = nil end
             EllesmereUI._ApplyOptionsShortcuts()
+            -- Backups section to defaults (off); the backup list stays
+            if EllesmereUIDB then
+                EllesmereUIDB.profileBackupsEnabled = nil
+                EllesmereUIDB.profileBackupsKeep = nil
+                EllesmereUIDB.profileBackupsDaily = nil
+                EllesmereUIDB.profileBackupsDailyDay = nil
+                EllesmereUIDB.profileBackupsAllProfiles = nil
+            end
             -- Reset panel scale to 100%
             EllesmereUI:SetPanelScale(1.0)
             -- Reset right-click targeting to default (disabled = off)
