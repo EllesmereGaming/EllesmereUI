@@ -2688,13 +2688,24 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     SelectNewBar(ns.AddTrackedBuffBar(0))
                 end)
 
-                if #t.bars > 1 then
-                    local dragHint = inner:CreateFontString(nil, "OVERLAY")
-                    dragHint:SetFont(FONT_PATH, 10, GetCDMOptOutline())
-                    dragHint:SetTextColor(1, 1, 1, 0.35)
-                    dragHint:SetPoint("TOP", inner, "TOP", 0, -mH - 4)
-                    dragHint:SetText(EllesmereUI.L("Drag a bar to reorder it or move it into another group"))
-                    mH = mH + 20
+                -- Grey hint lines span the menu width and wrap, so a long translation
+                -- grows the menu instead of overflowing it.
+                local function AddHintLine(text)
+                    local fs = inner:CreateFontString(nil, "OVERLAY")
+                    fs:SetFont(FONT_PATH, 10, GetCDMOptOutline())
+                    fs:SetTextColor(1, 1, 1, 0.35)
+                    fs:SetPoint("TOPLEFT", inner, "TOPLEFT", 8, -mH - 4)
+                    fs:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -8, -mH - 4)
+                    fs:SetJustifyH("CENTER")
+                    fs:SetWordWrap(true)
+                    fs:SetText(text)
+                    mH = mH + math.max(20, math.ceil(fs:GetStringHeight()) + 8)
+                end
+
+                -- Dragging only matters once a group exists (dropZones holds the
+                -- Independent zone plus one zone per group).
+                if #t.bars > 1 and #dropZones > 1 then
+                    AddHintLine(EllesmereUI.L("Drag a bar to reorder it or move it into another group"))
                 end
                 -- Discoverability for the row right-click (Audio on Buff Gain/Loss): shown
                 -- while any bar can take a sound.
@@ -2703,12 +2714,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     if BarTakesSound(b) then anySoundable = true; break end
                 end
                 if anySoundable then
-                    local soundHint = inner:CreateFontString(nil, "OVERLAY")
-                    soundHint:SetFont(FONT_PATH, 10, GetCDMOptOutline())
-                    soundHint:SetTextColor(1, 1, 1, 0.35)
-                    soundHint:SetPoint("TOP", inner, "TOP", 0, -mH - 4)
-                    soundHint:SetText(EllesmereUI.L("Right-click a bar to set its sounds"))
-                    mH = mH + 20
+                    AddHintLine(EllesmereUI.L("Right-click a bar to set its sounds"))
                 end
 
                 local totalH = mH + 4
