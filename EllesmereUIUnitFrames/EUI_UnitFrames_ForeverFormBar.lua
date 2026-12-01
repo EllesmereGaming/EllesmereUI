@@ -66,11 +66,15 @@ local function FormVal(s, key, base, def)
     return v
 end
 
-local function Paint()
+local function Paint(snap)
     local bar, pt = S.bar, S.pt
     if not (bar and pt) then return end
     bar:SetMinMaxValues(0, UnitPowerMax("player", pt))
-    bar:SetValue(UnitPower("player", pt))
+    if not snap and S.interp then
+        bar:SetValue(UnitPower("player", pt), S.interp)
+    else
+        bar:SetValue(UnitPower("player", pt))
+    end
     local mode = S.text
     if mode == "cur" then
         bar.text:SetFormattedText("%d", UnitPower("player", pt))
@@ -146,7 +150,7 @@ local function Sync(laidOut)
     if show then
         S.pt, S.token = pt, token
         Color()
-        Paint()
+        Paint(true)
     end
     SetLive(show)
     bar:SetShown(show)
@@ -263,6 +267,8 @@ local function Layout(frame, power, s)
     -- Textured Background: as the power bar's (Color() paints it next).
     ns.UF_TexBgTint(bar.bg, power.bg and power.bg._euiTexPath)
     bar:SetReverseFill(s.powerReverseFill and true or false)
+    S.interp = s.smoothPowerBars and Enum and Enum.StatusBarInterpolation
+        and Enum.StatusBarInterpolation.ExponentialEaseOut or nil
     if bs > 0 then
         PP.UpdateBorder(bar.border, bs, c and c.r or 0, c and c.g or 0, c and c.b or 0, 1)
         bar.border:Show()

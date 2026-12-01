@@ -1545,9 +1545,16 @@ ReloadFramesBody = function()
                     and Enum.StatusBarInterpolation.Immediate
             end
 
-            -- Apply power bar opacity
+            -- Apply power bar opacity and smoothing
             if frame.Power then
                 ApplyPowerBarAlpha(frame.Power, UnitToSettingsKey(unit))
+                if settings.smoothPowerBars then
+                    frame.Power.smoothing = Enum and Enum.StatusBarInterpolation
+                        and Enum.StatusBarInterpolation.ExponentialEaseOut
+                else
+                    frame.Power.smoothing = Enum and Enum.StatusBarInterpolation
+                        and Enum.StatusBarInterpolation.Immediate
+                end
 
                 -- Re-apply power bar fill color based on powerPercentPowerColor toggle.
                 -- Gradient (additive) layers on top of the resolved custom/power-type color.

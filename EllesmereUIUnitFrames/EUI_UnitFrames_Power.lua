@@ -648,6 +648,12 @@ local function CreatePowerBar(frame, unit, settings)
 
     power:SetReverseFill(settings.powerReverseFill and true or false)
 
+    -- Smooth bar interpolation (opt-in; Relaxed Animations' Bar Fill eases it too).
+    if settings.smoothPowerBars then
+        power.smoothing = Enum and Enum.StatusBarInterpolation
+            and Enum.StatusBarInterpolation.ExponentialEaseOut
+    end
+
     -- Power percent text overlay, parented to the frame (not power) so the bar
     -- clip container cannot clip it.
     local ppTextOvr = CreateFrame("Frame", nil, frame)
