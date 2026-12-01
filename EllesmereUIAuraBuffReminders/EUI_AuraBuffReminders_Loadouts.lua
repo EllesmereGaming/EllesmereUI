@@ -44,6 +44,8 @@ local GENERAL_DEFAULTS = {
     specSwap = true,     -- re-run swaps when your specialization changes inside an instance
     specWarning = true,  -- the DON'T MOVE panel while a talent loadout loads
     askBeforeSwap = false, -- a Yes / No prompt before every automatic swap (the Auto-Swap dropdown)
+    talentsSelector = false, -- the Talent Builds panel on the Talents window
+    talentsPanelOpen = true, -- that panel open (its EUI button toggles it)
 }
 
 -- The Auto-Swap dropdown is a view over three of them: { gearEnabled,
@@ -275,8 +277,10 @@ end
 
 -- The DON'T MOVE panel shown while a talent loadout loads.
 local warningFrame = nil
+-- A two-cast build apply's subtitle (ns.TalentWarning): the panel stays up across both casts.
+local warningHeld
 HideSpecChangeWarning = function()
-    if warningFrame then warningFrame:Hide() end
+    if warningFrame and not warningHeld then warningFrame:Hide() end
 end
 
 local function ShowSpecChangeWarning()
@@ -316,8 +320,14 @@ local function ShowSpecChangeWarning()
     f.title:SetTextColor(1, 0.12, 0.08, 1)
     f.subtitle:SetTextColor(ar, ag, ab, 1)
     f.title:SetText(EllesmereUI.L("DON'T MOVE - CHANGING TALENTS"))
-    f.subtitle:SetText(EllesmereUI.L("Wait until the loadout finishes."))
+    f.subtitle:SetText(warningHeld or EllesmereUI.L("Wait until the loadout finishes."))
     f:Show()
+end
+
+-- Talent Builds' two-cast apply: text shows the panel with that subtitle, nil hides it.
+function ns.TalentWarning(text)
+    warningHeld = text
+    if text then ShowSpecChangeWarning() else HideSpecChangeWarning() end
 end
 
 -- A started key reports Mythic Keystone (8), but entries are at Mythic (23)
@@ -339,6 +349,8 @@ end
 local function ActivityLabel(key)
     local id = type(key) == "string" and key:match("^[dab]:(%d+)$")
     if id then return InstanceName(tonumber(id)) end
+    local boss = ns.LoadoutBosses and ns.LoadoutBosses.Name(key)
+    if boss then return boss end
     return EllesmereUI.L(ACTIVITY_LABELS[key] or tostring(key))
 end
 
@@ -519,6 +531,8 @@ CancelRequests = function()
         local request = requests[kind]
         if request then FinishRequest(request) end
     end
+    -- New intent can be a new place or spec: the boss events follow it.
+    UpdateRequestEvents()
 end
 
 local function BeginRequest(kind, value, reason)
@@ -702,6 +716,13 @@ local function NormalizeTalentStored(stored)
     return nil
 end
 
+-- The EUI build a stored talent names ({ buildID, specID, name }), or nil:
+-- deleted, or WoW Forever (no ns.TalentBuilds).
+local function BuildOf(stored)
+    local id = type(stored) == "table" and stored.buildID
+    return id and ns.TalentBuilds and ns.TalentBuilds.ByID(id) or nil
+end
+
 local function ListTalentLoadouts()
     local specID = GetCurrentSpecID()
     local loadouts = {}
@@ -768,6 +789,11 @@ local function GetTalentLoadoutFromStored(stored)
     if not stored then return nil end
     local currentSpec = GetCurrentSpecID()
     if not IS_FOREVER and stored.specID and currentSpec and tonumber(stored.specID) ~= tonumber(currentSpec) then return nil end
+    if stored.buildID then
+        local build = BuildOf(stored)
+        if not (build and build.specID == currentSpec) then return nil end
+        return { buildID = build.id, name = build.name, specID = build.specID, build = build }
+    end
 
     if stored.configID then
         local info = GetTalentLoadoutInfoByID(stored.configID)
@@ -785,6 +811,7 @@ local function StoreTalentLoadout(loadout)
     if not loadout then return nil end
     return {
         configID = tonumber(loadout.configID),
+        buildID = loadout.buildID,
         name = loadout.name,
         -- A WoW Forever spec group belongs to no spec scope: any group's scope may assign it.
         specID = not IS_FOREVER and (loadout.specID or GetCurrentSpecID()) or nil,
@@ -792,6 +819,8 @@ local function StoreTalentLoadout(loadout)
 end
 
 local function TalentDisplayName(stored)
+    local build = BuildOf(stored)
+    if build then return build.name end
     local info = GetTalentLoadoutFromStored(stored)
     if info and info.name then return info.name end
     stored = NormalizeTalentStored(stored)
@@ -849,33 +878,6 @@ local function PvpMap(kind, instanceID)
     return pvpMapOf[kind][instanceID] or instanceID
 end
 
--- The activity a place is, or nil for none.
-local function ActivityFor(ctx)
-    if not ctx.inInstance then return "world" end
-    local diff, kind = ctx.difficultyID, ctx.instanceType
-    if IS_FOREVER then
-        if kind == "party" then return "dungeon" end
-        if kind == "raid" then return "raid" end
-        if kind == "pvp" or kind == "arena" then return "pvp" end
-        return nil
-    end
-    if diff and TIMEWALKING_DIFFICULTIES[diff] then return "tw" end
-    if kind == "party" then
-        if diff and MPLUS_DIFFICULTIES[diff] and ctx.instanceID then return "d:" .. ctx.instanceID end
-        return nil
-    end
-    if kind == "raid" then
-        if not ctx.instanceID then return nil end
-        if SeasonRaid(ctx.instanceID) then return diff == RAID_MYTHIC and "raidm" or "raidn" end
-        return "raidold"
-    end
-    if kind == "scenario" then return (diff and DELVE_DIFFICULTIES[diff]) and "delve" or nil end
-    if (kind == "arena" or kind == "pvp") and ctx.instanceID then
-        return (kind == "arena" and "a:" or "b:") .. PvpMap(kind, ctx.instanceID)
-    end
-    return nil
-end
-
 -- The loadout a bucket holds for an activity, or nil.
 local function HeldIn(key, act)
     local list = BucketList(key)
@@ -892,6 +894,49 @@ local function LoadoutFor(act)
     if not lo and IS_FOREVER then lo = HeldIn(SHARED_BUCKET, act) end
     return lo
 end
+-- True when this spec has a loadout on a raid boss ("e:<journalEncounterID>").
+local function BossAssigned()
+    local list = BucketList(BucketKey())
+    for i = 1, #list do
+        for act in pairs(type(list[i].acts) == "table" and list[i].acts or NO_ENTRIES) do
+            if act:sub(1, 2) == "e:" then return true end
+        end
+    end
+    return false
+end
+
+-- The activity a place is, or nil for none. bosses: in a season raid, the
+-- boss ahead when this spec has a loadout on it (swaps only; Talent
+-- Reminders reads the raid), then the raid's activity for what it leaves out.
+local function ActivityFor(ctx, bosses)
+    if not ctx.inInstance then return "world" end
+    local diff, kind = ctx.difficultyID, ctx.instanceType
+    if IS_FOREVER then
+        if kind == "party" then return "dungeon" end
+        if kind == "raid" then return "raid" end
+        if kind == "pvp" or kind == "arena" then return "pvp" end
+        return nil
+    end
+    if diff and TIMEWALKING_DIFFICULTIES[diff] then return "tw" end
+    if kind == "party" then
+        if diff and MPLUS_DIFFICULTIES[diff] and ctx.instanceID then return "d:" .. ctx.instanceID end
+        return nil
+    end
+    if kind == "raid" then
+        if not ctx.instanceID then return nil end
+        local raid = SeasonRaid(ctx.instanceID) and (diff == RAID_MYTHIC and "raidm" or "raidn") or "raidold"
+        -- The journal's season raids, which can outnumber the season list SeasonRaid reads.
+        local boss = bosses and ns.LoadoutBosses and BossAssigned() and ns.LoadoutBosses.Ahead(ctx)
+        if boss and LoadoutFor(boss) then return boss, raid end
+        return raid
+    end
+    if kind == "scenario" then return (diff and DELVE_DIFFICULTIES[diff]) and "delve" or nil end
+    if (kind == "arena" or kind == "pvp") and ctx.instanceID then
+        return (kind == "arena" and "a:" or "b:") .. PvpMap(kind, ctx.instanceID)
+    end
+    return nil
+end
+
 -- WoW Forever: the other spec group's loadout that brings its talents to an
 -- activity (entering switches to that group). Asked only where LoadoutFor
 -- found nothing: neither this group nor the shared bucket holds it.
@@ -908,16 +953,19 @@ end
 -- nil and why.
 local function GetAssignedSetForContext(ctx)
     if ctx.inInstance and not ctx.instanceID then return nil, "missing-instance-id" end
-    local act = ActivityFor(ctx)
+    local act, raid = ActivityFor(ctx, true)
     local lo = LoadoutFor(act)
+    if raid and not (lo and lo.gear) then act, lo = raid, LoadoutFor(raid) end
     if lo and lo.gear then return lo.gear, "activity", act end
     return nil, "unassigned"
 end
 
 local function GetAssignedTalentForContext(ctx)
     if ctx.inInstance and not ctx.instanceID then return nil, "missing-instance-id" end
-    local act = ActivityFor(ctx)
-    local lo = LoadoutFor(act) or SwitchingLoadoutFor(act)
+    local act, raid = ActivityFor(ctx, true)
+    local lo = LoadoutFor(act)
+    if raid and not (lo and lo.talent) then act, lo = raid, LoadoutFor(raid) end
+    lo = lo or SwitchingLoadoutFor(act)
     if lo and lo.talent and TalentMatchesSpec(lo.talent, GetCurrentSpecID()) then return lo.talent, "activity", act end
     return nil, "unassigned"
 end
@@ -971,6 +1019,7 @@ end
 local function ActiveTalentsMatch(request)
     local activeID = C_ClassTalents.GetActiveConfigID()
     if GetCurrentSpecID() ~= request.specID or HasStagedTalentChanges(activeID) ~= false then return nil end
+    if request.build then return ns.TalentBuilds.Matches(request.build.str) end
     local target = request.talentSelection or GetTalentSelection(request.configID)
     local active = GetTalentSelection(activeID)
     if not target or not active then return nil end
@@ -1004,6 +1053,8 @@ end
 -- final: combat started, so the load ends here whatever the evidence says.
 CheckTalentCompletion = function(request, final)
     if not RequestIsCurrent(request) or not request.inFlight or request.callingLoad or request.commitFailed then return end
+    -- A build reports its own end (onDone): its first cast may be only the switch to its loadout.
+    if request.build and not final and ns.TalentBuilds.Busy() then return end
     if IS_FOREVER then
         if ActiveSpecGroup() == request.group then
             CompleteTalentRequest(request)
@@ -1075,7 +1126,8 @@ local function TalentCastEvent(event, unit, castGUID, spellID)
     end
     if castGUID and castGUID == request.supersededCastGUID then return end
     if event == "UNIT_SPELLCAST_START" then
-        if request.commitCastGUID and request.commitCastGUID ~= castGUID then
+        if request.commitCastGUID and request.commitCastGUID ~= castGUID
+            and not (request.build and ns.TalentBuilds.Busy()) then
             FinishRequest(request)
             return
         end
@@ -1193,7 +1245,7 @@ TryLoadTalentLoadout = function(request)
 
     local loadout = GetTalentLoadoutFromStored(stored)
     if not loadout then
-        if #ListTalentLoadouts() == 0 then
+        if not stored.buildID and #ListTalentLoadouts() == 0 then
             DeferRequest(request, EllesmereUI.L("Talent loadouts are not available yet."), false, "catalog")
         else
             Print(EllesmereUI.L("The assigned talent loadout was not found for your current specialization."))
@@ -1201,8 +1253,8 @@ TryLoadTalentLoadout = function(request)
         end
         return
     end
-    request.configID, request.specID, request.loadoutName = loadout.configID, loadout.specID, loadout.name
-    local selected = C_ClassTalents.GetLastSelectedSavedConfigID(loadout.specID) == loadout.configID
+    request.configID, request.specID, request.loadoutName, request.build = loadout.configID, loadout.specID, loadout.name, loadout.build
+    local selected = loadout.configID and C_ClassTalents.GetLastSelectedSavedConfigID(loadout.specID) == loadout.configID
     if blocker then
         -- Nothing reads the talent tree while a check blocks the load. A
         -- selected loadout is most likely in place already, so an automatic
@@ -1210,7 +1262,7 @@ TryLoadTalentLoadout = function(request)
         HoldTalentRequest(request, blocker, selected)
         return
     end
-    if CommitCastRunning() then
+    if CommitCastRunning() or (ns.TalentBuilds and ns.TalentBuilds.Busy()) then
         DeferRequest(request, EllesmereUI.L("Talent swap held: a talent change is in progress."), false, "availability")
         return
     end
@@ -1226,7 +1278,7 @@ TryLoadTalentLoadout = function(request)
     -- Already applied (selected, and its talents match the live build): like
     -- a worn gear set, nothing to load or say.
     request.talentSelection = nil
-    if selected then
+    if selected or loadout.build then
         request.talentSelection = GetTalentSelection(loadout.configID)
         if ActiveTalentsMatch(request) == true then
             FinishRequest(request)
@@ -1234,7 +1286,7 @@ TryLoadTalentLoadout = function(request)
         end
     end
 
-    if not HasUniqueLoadoutName(loadout) then
+    if not loadout.build and not HasUniqueLoadoutName(loadout) then
         Print(EllesmereUI.L("Talent swap skipped: another loadout has the same name. Rename one of them."))
         FinishRequest(request)
         return
@@ -1251,7 +1303,20 @@ TryLoadTalentLoadout = function(request)
     request.commitSignal, request.commitCastGUID, request.commitFailed = nil, nil, nil
     request.commitCastSucceeded, request.updatedAfterCast, request.casting = nil, nil, nil
     UpdateRequestEvents()
-    local okLoad = pcall(C_ClassTalents.SwitchToLoadoutByName, loadout.name)
+    local okLoad = true
+    if loadout.build then
+        -- Its commit cast and tree events reach this request like a loadout's.
+        ns.TalentBuilds.Apply(loadout.build, function(ok, msg)
+            if not (RequestIsCurrent(request) and request.inFlight) then return end
+            if ok then return CompleteTalentRequest(request) end
+            -- A failed commit cast retries; anything earlier is final (outdated, no free slot, ...).
+            if request.commitCastGUID then return TalentCommitFailed(request) end
+            Print(Bad(msg))
+            FinishRequest(request)
+        end)
+    else
+        okLoad = pcall(C_ClassTalents.SwitchToLoadoutByName, loadout.name)
+    end
     -- This command has no load-result return. Confirm through native events
     -- and applied-node evidence, never merely because the call returned.
     request.callingLoad = nil
@@ -1317,10 +1382,11 @@ local function TalentNeedsSwap(stored)
         return group == nil or group ~= ActiveSpecGroup()
     end
     if TalentLoadBlocker() then
-        return C_ClassTalents.GetLastSelectedSavedConfigID(loadout.specID) ~= loadout.configID
+        return loadout.build ~= nil or C_ClassTalents.GetLastSelectedSavedConfigID(loadout.specID) ~= loadout.configID
     end
     local activeID = C_ClassTalents.GetActiveConfigID()
     if HasStagedTalentChanges(activeID) ~= false then return true end
+    if loadout.build then return not ns.TalentBuilds.Matches(loadout.build.str) end
     local target, active = GetTalentSelection(loadout.configID), GetTalentSelection(activeID)
     return not (target and active and target == active)
 end
@@ -1591,6 +1657,7 @@ end
 
 local function SameTalent(a, b)
     if a == nil or b == nil then return a == b end
+    if a.buildID or b.buildID then return a.buildID == b.buildID end
     return tonumber(a.configID) == tonumber(b.configID) and a.name == b.name
 end
 
@@ -1673,6 +1740,7 @@ end
 local function TalentMissing(stored)
     stored = NormalizeTalentStored(stored)
     if not stored then return false end
+    if stored.buildID then return BuildOf(stored) == nil end
     local configID = tonumber(stored.configID)
     if IS_FOREVER then
         local group = configID and -configID
@@ -1726,6 +1794,21 @@ end
 
 EVENT_HANDLERS.CHALLENGE_MODE_START = function()
     CancelRequests()
+end
+
+-- Season raid bosses (retail): a ready check, a pull timer or a step to
+-- another boss re-runs the swap once the boss ahead changed (a kill or a
+-- new floor), so a change you made yourself stands until then. Heard only in
+-- a season raid, for a spec with a boss loadout (UpdateRequestEvents).
+EVENT_HANDLERS.READY_CHECK = function()
+    if ns.LoadoutBosses.Changed(GetCurrentInstanceContext()) then QueueAutoCheck() end
+end
+EVENT_HANDLERS.START_PLAYER_COUNTDOWN = EVENT_HANDLERS.READY_CHECK
+EVENT_HANDLERS.ZONE_CHANGED = EVENT_HANDLERS.READY_CHECK
+EVENT_HANDLERS.ZONE_CHANGED_INDOORS = EVENT_HANDLERS.READY_CHECK
+EVENT_HANDLERS.ENCOUNTER_END = function(_, encounterID, _, _, _, success)
+    if issecretvalue(encounterID) or issecretvalue(success) or success ~= 1 then return end
+    ns.LoadoutBosses.Killed(GetCurrentInstanceContext(), encounterID)
 end
 
 -- Registered for the player only. It also fires without a spec change
@@ -1902,6 +1985,12 @@ UpdateRequestEvents = function()
     SetEventState("PLAYER_ENTERING_WORLD", context)
     SetEventState("ZONE_CHANGED_NEW_AREA", context)
     SetEventState("CHALLENGE_MODE_START", context)
+    local bosses = AutomationLive() and ns.LoadoutBosses and GetCurrentInstanceContext().instanceType == "raid" and BossAssigned()
+    SetEventState("READY_CHECK", bosses)
+    SetEventState("START_PLAYER_COUNTDOWN", bosses)
+    SetEventState("ZONE_CHANGED", bosses)
+    SetEventState("ZONE_CHANGED_INDOORS", bosses)
+    SetEventState("ENCOUNTER_END", bosses)
     SetEventState("PLAYER_MOUNT_DISPLAY_CHANGED", RidingWatchWanted())
     SetEventState("PLAYER_SPECIALIZATION_CHANGED", specWatch, true)
     -- Catalogs: a request on that channel, or the open page.
@@ -1982,6 +2071,29 @@ function API.GetCurrentSpecID() return GetCurrentSpecID() end
 function API.BucketKey() return BucketKey() end
 function API.ListEquipmentSets() return ListEquipmentSetsDetailed() end
 function API.ListTalentLoadouts() return ListTalentLoadouts() end
+-- This spec's EUI builds as talent loadouts, { buildID, name, specID }; none on WoW Forever.
+function API.ListBuilds()
+    local list, specID = {}, GetCurrentSpecID()
+    if not (ns.TalentBuilds and specID) then return list end
+    for _, b in ipairs(ns.TalentBuilds.BuildsFor(specID)) do
+        list[#list + 1] = { buildID = b.id, name = b.name, specID = specID }
+    end
+    return list
+end
+-- The activities this spec's loadouts give each EUI build, { [buildID] = { [activity] = true } }.
+function API.BuildActivities()
+    local out = {}
+    for _, lo in ipairs(BucketList(BucketKey())) do
+        local id = type(lo.talent) == "table" and lo.talent.buildID
+        if id and type(lo.acts) == "table" then
+            out[id] = out[id] or {}
+            for act in pairs(lo.acts) do out[id][act] = true end
+        end
+    end
+    return out
+end
+-- This season's raid bosses in journal order, { key = "e:<id>", label, journalInstance, encounterID }; none on WoW Forever.
+function API.RaidBosses() return ns.LoadoutBosses and ns.LoadoutBosses.List() or NO_ENTRIES end
 function API.StoreTalentLoadout(loadout) return StoreTalentLoadout(loadout) end
 function API.TalentDisplayName(stored) return TalentDisplayName(stored) end
 function API.ActivityLabel(key) return ActivityLabel(key) end
@@ -2080,6 +2192,26 @@ function API.AddLoadout(gear, talent, acts)
     local ok, why, key = AddLoadout(gear, talent, acts)
     if ok then Edited() end
     return ok, why, key
+end
+-- An Edit's Save: the loadout lo of bucket key gives way to the new picks,
+-- added as any loadout is. Refused picks put it back where it was.
+function API.ReplaceLoadout(key, lo, gear, talent, acts)
+    local store = Store(false)
+    local list = store and store[key]
+    local index
+    for i = 1, type(list) == "table" and #list or 0 do
+        if list[i] == lo then index = i; break end
+    end
+    if not index then return false, "gone" end
+    table.remove(list, index)
+    local ok, why, newKey = AddLoadout(gear, talent, acts)
+    if not ok then
+        table.insert(list, index, lo)
+        return false, why
+    end
+    if #list == 0 and store[key] == list then store[key] = nil end
+    Edited()
+    return true, nil, newKey
 end
 function API.DeleteLoadout(key, index)
     local ok = DeleteLoadouts(key, index)
