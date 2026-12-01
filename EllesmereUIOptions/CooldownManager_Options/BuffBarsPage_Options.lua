@@ -2703,8 +2703,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 end
 
                 -- Dragging only matters once a group exists (dropZones holds the
-                -- Independent zone plus one zone per group).
-                if #t.bars > 1 and #dropZones > 1 then
+                -- Independent zone plus one zone per group); a single bar can still
+                -- move between a group and Independent.
+                if #t.bars > 0 and #dropZones > 1 then
                     AddHintLine(EllesmereUI.L("Drag a bar to reorder it or move it into another group"))
                 end
                 -- Discoverability for the row right-click (Audio on Buff Gain/Loss): shown
