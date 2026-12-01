@@ -599,13 +599,15 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 desc   = "Turn on backups taken after an update and before a reset, import, profile delete or sync, then restore any of them from the Profile Backups card on the Profiles page",
                 nav    = { module = "_EUIGlobal", page = "General", section = "BACKUPS", highlight = "Enable Automatic Backups" },
             },
-            {
-                -- The Level Up Toast row of GENERAL on the Quality of Life page (both clients).
-                module = "Quality of Life",
-                title  = "Level Up Toast",
-                desc   = "A calm toast with your new level and what it gave you replaces Blizzard's level-up banner; it can be turned off in Quality of Life",
-                nav    = { module = "EllesmereUIQoL", page = "QoL", section = "GENERAL", highlight = "Level Up Toast" },
-            },
+            -- Level Up Toast PAUSED (owner 2026-12-01, coming back later): the feature is
+            -- out of the QoL TOC and its row is commented out, so its card is too.
+            -- {
+            --     -- The Level Up Toast row of GENERAL on the Quality of Life page (both clients).
+            --     module = "Quality of Life",
+            --     title  = "Level Up Toast",
+            --     desc   = "A calm toast with your new level and what it gave you replaces Blizzard's level-up banner; it can be turned off in Quality of Life",
+            --     nav    = { module = "EllesmereUIQoL", page = "QoL", section = "GENERAL", highlight = "Level Up Toast" },
+            -- },
             {
                 -- The Waypoint Arrow row of WAYPOINTS, at the bottom of the Quality of Life page (both clients).
                 module = "Quality of Life",

@@ -1208,10 +1208,10 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI.RegisterWidgetRefresh(junkDDRefresh)
             end
 
-            -- Bag Top Bar Icons (+ inline cog: Sort to Bottom) | Gold Tracking and History (+ inline cog: Show Coins)
+            -- Top Bar Icons (+ inline cog: Sort to Bottom) | Gold Tracking and History (+ inline cog: Show Coins)
             local iconsRow
             iconsRow, h = W:DualRow(parent, y,
-                { type="label", text="Bag Top Bar Icons",
+                { type="label", text="Top Bar Icons",
                   tooltip="The Junk Icon is the Junk Marker." },
                 { type="toggle", text="Gold Tracking and History",
                   tooltip="Shows gold from all your characters on hover.",
@@ -1222,18 +1222,18 @@ initFrame:SetScript("OnEvent", function(self)
                   end }
             ); y = y - h
 
-            -- Bag Top Bar Icons dropdown (left side), its Sort Options cog to the left
+            -- Top Bar Icons dropdown (left side), its Sort Options cog to the left
             do
                 local leftRgn = iconsRow._leftRegion
                 if not EllesmereUI._prebuilding then
                     local TOP_BAR_ICONS = {
-                        { key = "bagShowBagsIcon", label = "Bags Icon" },
-                        { key = "bagShowJunkIcon", label = "Junk Icon" },
-                        { key = "bagShowQuickIcon", label = "Quick Actions Icon" },
-                        { key = "bagShowSortIcon", label = "Sort Icon" },
+                        { key = "bagShowBagsIcon", label = "Bags" },
+                        { key = "bagShowJunkIcon", label = "Junk" },
+                        { key = "bagShowQuickIcon", label = "Quick Actions" },
+                        { key = "bagShowSortIcon", label = "Sort" },
                     }
                     if EllesmereUI.IS_FOREVER then
-                        TOP_BAR_ICONS[#TOP_BAR_ICONS + 1] = { key = "bagShowKeyringIcon", label = "Keyring Icon" }
+                        TOP_BAR_ICONS[#TOP_BAR_ICONS + 1] = { key = "bagShowKeyringIcon", label = "Keyring" }
                     end
                     local iconsDD, iconsDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         leftRgn, 210, leftRgn:GetFrameLevel() + 2, TOP_BAR_ICONS,

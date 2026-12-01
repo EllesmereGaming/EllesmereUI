@@ -1290,7 +1290,7 @@ end
 -------------------------------------------------------------------------------
 CategoryManager.JUNK_KEY = "Junk"
 
--- The Junk Icon of Bag Top Bar Icons switches the whole Junk Marker
+-- The Junk entry of Top Bar Icons switches the whole Junk Marker
 function CategoryManager:IsJunkMarkerEnabled()
     return BP().bagShowJunkIcon ~= false
 end

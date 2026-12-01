@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: Lightweight quality of life tools and enhancements.
 ## Author: Ellesmere
-## Version: 10.0.1
+## Version: 10.0.2
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIQoLDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -30,7 +30,8 @@ EllesmereUIQoL_SelfCombatText.lua
 EllesmereUIQoL_Alerts.lua
 EllesmereUIQoL_UpgradeTooltip.lua
 EllesmereUIQoL_DialogKeys.lua
-EllesmereUIQoL_LevelUp.lua
+# Level Up Toast paused (owner 2026-12-01, coming back later): uncomment the next line, the options row in EUI_QoL_Options.lua and its 10.0 What's New card
+# EllesmereUIQoL_LevelUp.lua
 EUI_UpgradeCalc.lua
 
 # Options

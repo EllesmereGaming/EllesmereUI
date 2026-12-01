@@ -948,25 +948,29 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
+        -- Level Up Toast PAUSED (owner 2026-12-01, coming back later): its file
+        -- is commented out of the QoL TOC. To bring it back, uncomment this
+        -- block, the Forever half and the retail row below, the reset lines in
+        -- onReset and the 10.0 What's New card.
         -- Level Up Toast (EllesmereUIQoL_LevelUp.lua): ticking it plays a
         -- preview. On WoW Forever it takes the /cd row's right half, which the
         -- AH filter leaves empty there; on retail it opens a row of its own.
-        local levelUpCfg = { type="toggle", text="Level Up Toast",
-            tooltip="Replaces Blizzard's level-up banner.",
-            -- On by default: unset reads on, only Off is saved (false).
-            getValue=function()
-                return not (EllesmereUIDB and EllesmereUIDB.levelUpToast == false)
-            end,
-            setValue=function(v)
-                if not EllesmereUIDB then EllesmereUIDB = {} end
-                if v then EllesmereUIDB.levelUpToast = nil else EllesmereUIDB.levelUpToast = false end
-                if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
-                if v and EllesmereUI._previewLevelUpToast then EllesmereUI._previewLevelUpToast() end
-            end }
+        -- local levelUpCfg = { type="toggle", text="Level Up Toast",
+        --     tooltip="Replaces Blizzard's level-up banner.",
+        --     -- On by default: unset reads on, only Off is saved (false).
+        --     getValue=function()
+        --         return not (EllesmereUIDB and EllesmereUIDB.levelUpToast == false)
+        --     end,
+        --     setValue=function(v)
+        --         if not EllesmereUIDB then EllesmereUIDB = {} end
+        --         if v then EllesmereUIDB.levelUpToast = nil else EllesmereUIDB.levelUpToast = false end
+        --         if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
+        --         if v and EllesmereUI._previewLevelUpToast then EllesmereUI._previewLevelUpToast() end
+        --     end }
 
         -- Type /cd to open Blizzard CDM | AH Current Expansion Only (retail) or
-        -- Level Up Toast (WoW Forever, where the AH filter's runtime block does
-        -- not exist).
+        -- a blank half (WoW Forever, where the AH filter's runtime block does
+        -- not exist; the Level Up Toast's place while it is paused).
         _, h = W:DualRow(parent, y,
             -- Cooldown Manager registers /cd at load from this key, so a change reloads
             { type="toggle", text="Type /cd to open Blizzard CDM", undoReload=true,
@@ -986,7 +990,8 @@ initFrame:SetScript("OnEvent", function(self)
                       reload      = true,
                   })
               end },
-            EllesmereUI.IS_FOREVER and levelUpCfg or
+            -- Level Up Toast paused: EllesmereUI.IS_FOREVER and levelUpCfg or
+            EllesmereUI.IS_FOREVER and EllesmereUI.BlankRowCfg() or
             { type="toggle", text="AH Current Expansion Only",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.ahCurrentExpansion or false
@@ -997,9 +1002,10 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         );  y = y - h
 
-        if not EllesmereUI.IS_FOREVER then
-            _, h = W:DualRow(parent, y, levelUpCfg, EllesmereUI.BlankRowCfg());  y = y - h
-        end
+        -- Level Up Toast paused (retail's own row):
+        -- if not EllesmereUI.IS_FOREVER then
+        --     _, h = W:DualRow(parent, y, levelUpCfg, EllesmereUI.BlankRowCfg());  y = y - h
+        -- end
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -2777,8 +2783,9 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.hideAlertToastsLoot = nil
                 EllesmereUIDB.hideAlertToastsAchievements = nil
                 EllesmereUIDB.hideAlertToastsHousing = nil
-                EllesmereUIDB.levelUpToast = nil
-                if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
+                -- Level Up Toast paused (its saved pick is kept for its return):
+                -- EllesmereUIDB.levelUpToast = nil
+                -- if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
                 EllesmereUIDB.announceGroupDeaths = false
                 EllesmereUIDB.groupDeathTextSize = nil
                 EllesmereUIDB.groupDeathRoleIcon = nil

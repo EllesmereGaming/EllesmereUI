@@ -633,7 +633,7 @@ local function BuildKeyringButton()
     EUI_Bags._keyringBtn = b
 end
 
--- The header's icons (Bag Top Bar Icons), right to left from the search box:
+-- The header's icons (Top Bar Icons), right to left from the search box:
 -- Sort, Show Bags, Quick Actions, the Junk Marker's coin and WoW Forever's Keyring, each
 -- shown one left of the next shown one; Sell Junk sits left of the coin while a merchant is open, and
 -- mark mode ends when the Junk Marker goes off. Hidden icons keep a point (the
@@ -672,8 +672,8 @@ function EUI_Bags:SyncHeaderIcons()
     if junkOn and self._junkBtn then
         edge = self._sellJunkBtn:IsShown() and self._sellJunkBtn or self._junkBtn
     end
-    -- Keyring (WoW Forever only), off by default
-    local keyOn = EUI.IS_FOREVER == true and p.bagShowKeyringIcon == true
+    -- Keyring (WoW Forever only), on by default
+    local keyOn = EUI.IS_FOREVER == true and p.bagShowKeyringIcon ~= false
     if keyOn and not self._keyringBtn then BuildKeyringButton() end
     if self._keyringBtn then
         self._keyringBtn:ClearAllPoints()
