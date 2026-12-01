@@ -9854,7 +9854,7 @@ function ns.ForeverBottomTabBorders(frame, tabs, opts)
         local clipTop = math.min(0, seam)
         local rimTop = clipTop + edge - borderOffsetY - borderShiftY
         local margin = edge + math.max(math.abs(left or 0), math.abs(right or 0), math.abs(bottom or 0))
-        local strata, level = ns.ForeverBorderLayer(windowBorder)
+        local strata, level = WSkin.WindowBorderLayer(windowBorder)
         local repaint = not pixelTabs or painted.style ~= requestedStyle or painted.texture ~= style
             or painted.size ~= size or painted.key ~= key or painted.px ~= px
             or painted.scale ~= es or painted.ppMult ~= pp.mult
@@ -10006,7 +10006,7 @@ local function Skin_Merchant()
         local paintTabs = BuildMerchantTabs(f)
         if EllesmereUI.IS_FOREVER then
             local topBar = d.topBar
-            local paintHeader = ns.ForeverBuildDividers(f, topBar, nil, nil, nil, true)
+            local paintHeader = WSkin.BuildWindowDividers(f, topBar)
             WSkin.SetWindowBorderDetails(f, nil, function(...)
                 paintHeader(...)
                 if paintTabs then paintTabs(...) end
@@ -10757,191 +10757,6 @@ WSkin.RegisterWindow({
 end
 
 -------------------------------------------------------------------------------
---  Item Text (books, letters, and readable world objects)
--------------------------------------------------------------------------------
-do
-local function SkinReaderPageButton(button, gamepad, label, glyph)
-    if button:IsForbidden() or button:IsProtected() then return end
-    SkinLabeledPageButton(button, glyph)
-    local previous = glyph == "<"
-    button:ClearAllPoints()
-    button:SetPoint(previous and "RIGHT" or "LEFT", label, previous and "LEFT" or "RIGHT", previous and -7 or 7, 0)
-    button:SetSize(16, 16)
-    button:SetHitRectInsets(-6, -6, -6, -6)
-    local pp = EllesmereUI.PanelPP or EllesmereUI.PP
-    WSkin.RegisterWindowBorder(button, pp.GetBorders(button))
-    if gamepad then
-        gamepad:ClearAllPoints()
-        gamepad:SetPoint("CENTER", button)
-    end
-end
-
-local function TextWindowDivider(frame, anchor)
-    if ns.ForeverBuildDividers then
-        return ns.ForeverBuildDividers(frame, anchor, nil, nil, nil, true)
-    end
-    local line = SolidTex(GetFFD(frame).atlasBorderFrame, "OVERLAY", 1, 1, 1, 1)
-    line:SetPoint("LEFT", anchor, "BOTTOMLEFT")
-    line:SetPoint("RIGHT", anchor, "BOTTOMRIGHT")
-    return function(_, _, size, _, color, px)
-        line:SetShown(size ~= 0)
-        line:SetHeight((px or 1) * EllesmereUI.PP.perfect / frame:GetEffectiveScale())
-        if color then line:SetVertexColor(color.r, color.g, color.b)
-        else line:SetVertexColor(0.25, 0.25, 0.25) end
-    end
-end
-
-local function SkinReaderScrollBar(scroll)
-    local bar = scroll.ScrollBar
-    if ns.ForeverSkinSheetScrollBar then ns.ForeverSkinSheetScrollBar(bar, WSkin)
-    else WSkin.ScrollBar(bar) end
-
-    -- The fade runs on a frame of ours: Blizzard's bar is never an Alpha
-    -- animation's host, its alpha is written from the group's update.
-    local driver = CreateFrame("Frame", nil, scroll)
-    local fade = driver:CreateAnimationGroup()
-    local timing = fade:CreateAnimation("Alpha")
-    timing:SetFromAlpha(1)
-    timing:SetToAlpha(1)
-    timing:SetStartDelay(0.5)
-    timing:SetDuration(0.2)
-    fade:SetScript("OnUpdate", function() bar:SetAlpha(1 - timing:GetProgress()) end)
-    fade:SetScript("OnFinished", function() bar:SetAlpha(0) end)
-
-    local function UpdateVisibility(scrolling)
-        fade:Stop()
-        if WSkin.GetStyle("itemtext") == "off" or not scroll:IsVisible() or scroll:GetVerticalScrollRange() <= 0 then
-            bar:SetAlpha(0)
-        elseif scroll:IsMouseOver() or bar:IsMouseOver() or bar:IsThumbMouseDown() then
-            bar:SetAlpha(1)
-        elseif scrolling then
-            bar:SetAlpha(1)
-            fade:Play()
-        else
-            bar:SetAlpha(0)
-        end
-    end
-    local function Refresh() UpdateVisibility(false) end
-    scroll:SetMouseMotionEnabled(true)
-    local track, thumb = bar.Track, bar:GetThumb()
-    for _, region in pairs({ scroll, bar, track, thumb, bar.Back, bar.Forward }) do
-        region:HookScript("OnEnter", Refresh)
-        region:HookScript("OnLeave", Refresh)
-    end
-    thumb:HookScript("OnMouseUp", Refresh)
-    scroll:HookScript("OnShow", Refresh)
-    scroll:HookScript("OnHide", Refresh)
-    scroll:HookScript("OnScrollRangeChanged", Refresh)
-    scroll:HookScript("OnVerticalScroll", function() UpdateVisibility(true) end)
-    Refresh()
-    return Refresh
-end
-
-local textTags = { "P", "H1", "H2", "H3" }
-local function LayoutItemTextPage(frame, refreshScrollBar)
-    local scroll, html = ItemTextScrollFrame, ItemTextPageText
-    -- READY restores the material-specific anchors and dimensions on every page.
-    local inset = frame.Inset
-    scroll:ClearAllPoints()
-    scroll:SetPoint("TOPLEFT", inset, "TOPLEFT", 16, -16)
-    scroll:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -26, 16)
-    local child = scroll:GetScrollChild()
-    html:ClearAllPoints()
-    html:SetPoint("TOPLEFT", child)
-    local width = scroll:GetWidth()
-    html:SetWidth(width)
-    for _, tag in ipairs(textTags) do
-        local _, size = html:GetFont(tag)
-        local family = EllesmereUI.GetFontFamily(Theme.fontPath, size, Theme.fontFlag, Theme.fontShadow)
-        if family then html:SetFontObject(tag, family)
-        else html:SetFont(tag, Theme.fontPath, size, Theme.fontFlag) end
-        html:SetTextColor(tag, 0.92, 0.92, 0.92)
-    end
-    html:SetSpacing("P", 3)
-    local height = math.max(1, math.ceil(html:GetContentHeight()))
-    html:SetHeight(height)
-    child:SetSize(width, height + 4)
-    scroll:UpdateScrollChildRect()
-    scroll.ScrollBar:ScrollToBegin()
-    refreshScrollBar()
-
-    local page = math.max(1, ItemTextGetPage())
-    ItemTextCurrentPage:SetFormattedText(PAGE_NUMBER, page)
-    ItemTextCurrentPage:SetWidth(math.ceil(ItemTextCurrentPage:GetStringWidth()))
-    ItemTextCurrentPage:Show()
-    ItemTextPrevPageButton:SetEnabled(page > 1)
-    ItemTextNextPageButton:SetEnabled(not not ItemTextHasNextPage())
-    if not (GamepadItemTextPrevPageButton and GamepadItemTextPrevPageButton:IsShown()) then
-        ItemTextPrevPageButton:Show()
-        ItemTextNextPageButton:Show()
-    end
-end
-
-local function Skin_ItemText()
-    local f = ItemTextFrame
-    if not f or f:IsForbidden() or f:IsProtected() or WSkin.GetStyle("itemtext") == "off" then return end
-    local d = GetFFD(f)
-    if d.itemTextLayout then return end
-    if InCombatLockdown() then
-        ns.CombatQueue.Defer("ItemTextLayout", Skin_ItemText)
-        return
-    end
-
-    WSkin.Shell("itemtext", f)
-    WSkin.RemovePortrait(f)
-    WSkin.FadeNineSlice(f.NineSlice)
-    WSkin.Inset(f.Inset)
-    local header = d.topBar
-    header:SetHeight(50)
-    f.Inset:ClearAllPoints()
-    f.Inset:SetPoint("TOPLEFT", header, "BOTTOMLEFT")
-    f.Inset:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 24)
-
-    local iconBox = CreateFrame("Frame", nil, f)
-    iconBox:SetSize(32, 32)
-    iconBox:SetPoint("LEFT", header, "LEFT", 12, 0)
-    local icon = iconBox:CreateTexture(nil, "ARTWORK")
-    icon:SetAllPoints()
-    -- ItemTextFrame.xml supplies this same book for items and world objects.
-    icon:SetTexture("Interface\\Spellbook\\Spellbook-Icon")
-    WSkin.SetIconCrop(icon, 0.08)
-    WSkin.AddBorder(iconBox, nil, nil, nil, nil, "OVERLAY", 7)
-    WSkin.RegisterWindowIconBorder(iconBox, (EllesmereUI.PanelPP or EllesmereUI.PP).GetBorders(iconBox), nil, nil, true)
-
-    local title, close = f:GetTitleText(), f.CloseButton
-    title:ClearAllPoints()
-    title:SetPoint("LEFT", iconBox, "RIGHT", 10, 0)
-    title:SetPoint("RIGHT", header, "RIGHT", -38, 0)
-    title:SetJustifyH("LEFT")
-    WSkin.FontFamily(title, 1, 1, 1, 14)
-    WSkin.CloseButton(close)
-    if ns.ForeverSkinClose then ns.ForeverSkinClose(close, header)
-    else
-        close:ClearAllPoints()
-        close:SetPoint("CENTER", header, "RIGHT", -16, 0)
-    end
-    WSkin.SetWindowBorderDetails(f, nil, TextWindowDivider(f, header), true)
-
-    local refreshScrollBar = SkinReaderScrollBar(ItemTextScrollFrame)
-    ItemTextCurrentPage:ClearAllPoints()
-    ItemTextCurrentPage:SetPoint("CENTER", f, "BOTTOM", 0, 17)
-    ItemTextCurrentPage:SetWidth(0)
-    WSkin.Font(ItemTextCurrentPage, 0.7, 0.7, 0.7, 11)
-    SkinReaderPageButton(ItemTextPrevPageButton, GamepadItemTextPrevPageButton, ItemTextCurrentPage, "<")
-    SkinReaderPageButton(ItemTextNextPageButton, GamepadItemTextNextPageButton, ItemTextCurrentPage, ">")
-
-    f:HookScript("OnEvent", function(frame, event)
-        if event == "ITEM_TEXT_READY" and WSkin.GetStyle("itemtext") ~= "off" and frame:IsShown() then
-            LayoutItemTextPage(frame, refreshScrollBar)
-        end
-    end)
-    d.itemTextLayout = true
-    if f:IsShown() and ItemTextScrollFrame:IsShown() then LayoutItemTextPage(f, refreshScrollBar) end
-end
-
-WSkin.RegisterWindow({ key = "itemtext", apply = Skin_ItemText })
-
--------------------------------------------------------------------------------
 --  Quest (QuestFrame): the NPC quest dialog and its shared rewards.
 -------------------------------------------------------------------------------
 do
@@ -11670,9 +11485,7 @@ end
 local function SkinEUIQuest(frame)
     local header = GetFFD(frame).topBar
     local title = frame.TitleContainer.TitleText
-    if not WSkin.CenteredWindowHeader(frame, header, title) then
-        WSkin.SetWindowBorderDetails(frame, nil, TextWindowDivider(frame, header), true)
-    end
+    WSkin.CenteredWindowHeader(frame, header, title, { fallbackDivider = true })
     if ns.ForeverSkinClose then ns.ForeverSkinClose(frame.CloseButton, header)
     elseif CanSkinQuestFrame(frame.CloseButton) then
         frame.CloseButton:ClearAllPoints()
@@ -12217,7 +12030,6 @@ WSkin.RegisterWindow({
         if QuestModern() then Skin_Quest() else Skin_QuestClassic() end
     end,
 })
-end
 end
 end
 
@@ -14770,7 +14582,7 @@ local function Skin_Loot()
     if forever then
         local d = GetFFD(f)
         if not d.lootHeader then
-            d.lootHeader = ns.ForeverBuildDividers(f, d.topBar, nil, nil, nil, true)
+            d.lootHeader = WSkin.BuildWindowDividers(f, d.topBar)
             WSkin.SetWindowBorderDetails(f, nil, d.lootHeader, true)
             local close = f.CloseButton or (f.TitleContainer and f.TitleContainer.CloseButton)
                 or f.ClosePanelButton or _G.LootFrameCloseButton

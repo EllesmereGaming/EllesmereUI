@@ -715,7 +715,7 @@ local function SkinForeverInspectSheet(frame)
         local bottomTabs
         if not ns.ForeverSideTabsEnabled() then bottomTabs = ns.ForeverBuildBottomModeTabs(frame, WSkin, true) end
         ns.ForeverNoteTabsBuilt(frame, bottomTabs ~= nil)
-        local dividers = ns.ForeverBuildDividers(frame, topBar, modelBg, nil, true, nil, bottomTabs)
+        local dividers = ns.ForeverBuildDividers(frame, topBar, modelBg, nil, true, bottomTabs)
         WSkin.SetWindowBorderDetails(frame, modelBg, function(...)
             if dividers then dividers(...) end
             if bottomTabs then bottomTabs(...) end
