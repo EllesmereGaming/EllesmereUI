@@ -277,7 +277,10 @@ initFrame:SetScript("OnEvent", function(self)
                         and (value or not row.exclusive) then row.setValue(key, value) end
                     Invalidate()
                 end, nil, nil, nil, nil, nil,
-                ChecksLock({ emptyLabel = "None", noAllLabel = row.exclusive }, row))
+                -- A pick-one list (exclusive) clears the other rows: its undo
+                -- step covers every row.
+                ChecksLock({ emptyLabel = "None", noAllLabel = row.exclusive,
+                    undo = row.exclusive and "list" or true }, row))
             EllesmereUI.PanelPP.Point(dd, "RIGHT", region, "RIGHT", -20, 0)
             region._control = dd
             region._lastInline = nil
@@ -1733,7 +1736,7 @@ initFrame:SetScript("OnEvent", function(self)
             local function Box(text, submit)
                 local kept = ""
                 return { type = "input", text = text, inputStyle = "popup", inputWidth = 200,
-                    placeholder = spec.hint(), noCapture = true,
+                    placeholder = spec.hint(), noCapture = true, noUndo = true,   -- an action, not a stored value
                     getValue = function() return kept end,
                     setValue = function(value)
                         local done = submit(value)

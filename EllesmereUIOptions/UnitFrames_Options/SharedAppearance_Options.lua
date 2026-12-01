@@ -232,9 +232,23 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
             end)
             SyncUnitVisBooleans(dst)
         end
+        -- Undo and redo of this link: the visibility pass, and the reload prompt
+        -- the click showed for a shown frame that never spawned this session.
+        local function UndoVisAfter()
+            if ns.UpdateFrameVisibility then ns.UpdateFrameVisibility() end
+            local keys = {}
+            for _, key in ipairs(GROUP_UNIT_ORDER) do
+                local t = UNIT_DB_MAP[key]()
+                local v = t and (EllesmereUI.VisOverrideValue(t) or t.barVisibility or "always")
+                -- A Blizzard Default frame never spawns: no prompt for it.
+                if v and v ~= "never" and ns.GetUnitFrameSource(key) == "eui" then keys[#keys + 1] = key end
+            end
+            if keys[1] then PromptReloadIfUnspawned(keys) end
+        end
         EllesmereUI.BuildSyncIcon({
             region  = rgn,
             tooltip = "Apply Visibility to all Frames",
+            undoAfter = UndoVisAfter,
             isSynced = function()
                 local src = UNIT_DB_MAP[optState.selectedUnit]()
                 for _, key in ipairs(GROUP_UNIT_ORDER) do
@@ -779,7 +793,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                     refreshAlpha = function() return Enabled() and 1 or 0.3 end,
                 }
             end
-            rows[#rows + 1] = { type = "reordercheck", label = "Color Overrides", ddWidth = 170, hint = "Target Types",
+            rows[#rows + 1] = { type = "reordercheck", label = "Color Overrides", ddWidth = 170, hint = "Target Types", undo = true,
                 items = {
                     { key = "borderEliteColored", label = "Elite", fixed = true },
                     { key = "borderRareColored", label = "Rare", fixed = true },
@@ -1007,7 +1021,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                     return
                 end
                 ReloadAndUpdate()
-            end)
+            end, nil, nil, nil, nil, nil, { undoDeep = true, undoAfter = function() ReloadAndUpdate() end })
         EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -1184,7 +1198,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                     if ns.SetPlayerThreatEnabled then ns.SetPlayerThreatEnabled(v) end
                 end
                 if UpdateHBSwatchVis then UpdateHBSwatchVis() end
-            end)
+            end, nil, nil, nil, nil, nil, { undoDeep = true, undoAfter = function() ReloadAndUpdate() if ns.SetPlayerThreatEnabled then ns.SetPlayerThreatEnabled(db.profile.playerThreatBorderEnabled) end if UpdateHBSwatchVis then UpdateHBSwatchVis() end end })
         EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
         rightRgn._control = cbDD
         rightRgn._lastInline = nil
@@ -1371,7 +1385,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
     -- Row 1: Portrait Mode + Art Style
     local sharedPortraitModeRow
     sharedPortraitModeRow, h = W:DualRow(parent, y,
-        EllesmereUI.BlizzStyle.Gate("unitframes", { type="dropdown", text="Portrait Mode", values=portraitModeValues2, order=portraitModeOrder2,
+        EllesmereUI.BlizzStyle.Gate("unitframes", { type="dropdown", text="Portrait Mode", undoDeep=true, values=portraitModeValues2, order=portraitModeOrder2,
           getValue=function()
               -- Blizzard Style always renders the attached portrait.
               if EllesmereUI.BlizzStyle.Get("unitframes") then return "attached" end
@@ -1403,7 +1417,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
               end
               C_Timer.After(0, function() local rl = EllesmereUI._widgetRefreshList; if rl then for i = 1, #rl do rl[i]() end end end)
           end }),
-        { type="dropdown", text="Art Style", values=portraitArtValues, order=portraitArtOrder,
+        { type="dropdown", text="Art Style", undoDeep=true, values=portraitArtValues, order=portraitArtOrder,
           -- Blizzard Style renders the portrait whatever the saved mode says.
           disabled=function() return not EllesmereUI.BlizzStyle.Get("unitframes") and SVal("portraitStyle", "attached") == "none" end,
           disabledTooltip="Portrait Mode is set to None", rawTooltip=true,

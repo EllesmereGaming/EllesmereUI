@@ -197,6 +197,8 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
               p.health[k] = v
               p.primary[k] = v
           end,
+          -- The option lanes write all three bars: undo covers the profile.
+          undoRoot = function() return DB() end,
           onChanged = function()
               MirrorVisModes()
               Refresh()
@@ -230,7 +232,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                 local p = DB(); if not p then return end
                 if p[k] then p[k].smoothBars = v end
                 if _G._ERB_ApplySmoothing then _G._ERB_ApplySmoothing() end
-            end)
+            end, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
         rightRgn._control = cbDD
         rightRgn._lastInline = nil

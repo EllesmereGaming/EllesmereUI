@@ -601,7 +601,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- (EllesmereUI.ForeverBorderKind). Odd last slot of the section.
         if FV then
             _, h = W:DualRow(parent, y,
-                { type="dropdown", text="Border Style",
+                { type="dropdown", text="Border Style", undoDeep=true,
                   tooltip="Applies after a UI reload.",
                   values = { slim = "Slim", textured = "Slim Textured", heavy = "Heavy Bronze" },
                   order  = { "slim", "textured", "heavy" },
@@ -697,7 +697,7 @@ initFrame:SetScript("OnEvent", function(self)
                 nil, nil, nil, nil, nil,
                 -- notifyWrites: a tick inside a Spec or Conditional Override
                 -- session is captured as it happens, under this row's name
-                { noAllLabel = true, notifyWrites = true,
+                { undo = true, noAllLabel = true, notifyWrites = true,
                   disabled = function() return Cfg("idleFadeEnabled") == false end,
                   disabledTooltip = "Enable Idle Fade" })
             EllesmereUI.PanelPP.Point(wakeDD, "RIGHT", rgn, "RIGHT", -20, 0)
@@ -881,7 +881,7 @@ initFrame:SetScript("OnEvent", function(self)
                     Set(k, v)
                     if ECHAT.ApplySidebarIcons then ECHAT.ApplySidebarIcons() end
                 end,
-                {
+                { undoDeep = true, undoAfter = function() if ECHAT.ApplySidebarIcons then ECHAT.ApplySidebarIcons() end end,
                     hint2 = "Reload required - close dropdown to reload",
                     setOrder = function(orderedKeys)
                         local map = {}
@@ -1953,7 +1953,7 @@ initFrame:SetScript("OnEvent", function(self)
                 nil, nil, nil, nil, nil,
                 -- notifyWrites: a tick inside a Spec or Conditional Override
                 -- session is captured as it happens, under this row's name
-                { noAllLabel = true, notifyWrites = true })
+                { undo = true, noAllLabel = true, notifyWrites = true })
             EllesmereUI.PanelPP.Point(ccnDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = ccnDD
             rgn._lastInline = nil

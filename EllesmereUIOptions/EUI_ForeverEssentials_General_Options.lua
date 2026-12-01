@@ -234,7 +234,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         local cwDD, cwRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 210, rgn:GetFrameLevel() + 2, cwItems,
             function(key) return byKey[key].read() end,
-            function(key, v) byKey[key].write(v) end)
+            function(key, v) byKey[key].write(v) end, nil, nil, nil, nil, nil, { undo = true })
         EllesmereUI.PanelPP.Point(cwDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cwDD
         rgn._lastInline = nil
@@ -368,7 +368,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
                         sources[i].set((on and theirs) and "full" or (on and part or other))
                         -- The other list reads the new value too.
                         EllesmereUI:RefreshPage()
-                    end)
+                    end, nil, nil, nil, nil, nil, { undo = true })
                 PP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = dd
                 rgn._lastInline = nil

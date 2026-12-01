@@ -246,12 +246,15 @@ local function BuildBarAppearance(parent, y, ctx)
     -- The checklist in `rgn` (a half built from ChecklistCfg). Spec Overrides
     -- see each click as it happens (the slot's capture); onMenuClosed runs
     -- each time its open menu hides. The search prebuild builds none.
-    local function BuildChecklist(rgn, items, get, set, onMenuClosed)
+    -- undoDeep/undoAfter: the click's undo over that root (a setter that
+    -- writes more than its key); without, each click is a step of its key.
+    local function BuildChecklist(rgn, items, get, set, onMenuClosed, undoDeep, undoAfter)
         if EllesmereUI._prebuilding then return end
         if rgn._control then rgn._control:Hide() end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2, items, get, set,
-            nil, nil, nil, nil, onMenuClosed, { notifyWrites = true, dimLocked = true })
+            nil, nil, nil, nil, onMenuClosed, { notifyWrites = true, dimLocked = true,
+                undo = not undoDeep or nil, undoDeep = undoDeep, undoAfter = undoAfter })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -2406,7 +2409,10 @@ local function BuildBarAppearance(parent, y, ctx)
                 r, h = W:DualRow(parent, y, slots[i], slots[i + 1] or EllesmereUI.BlankRowCfg());  y = y - h
                 pagingRow = pagingRow or r
             end
-            BuildChecklist(pagingRow._leftRegion, pagingItems, PagingGet, PagingSet, PagingMenuClosed)
+            -- A paging click settles the other group's keys too: one step
+            -- over the profile.
+            BuildChecklist(pagingRow._leftRegion, pagingItems, PagingGet, PagingSet, PagingMenuClosed,
+                true, function() if _G._EAB_Apply then _G._EAB_Apply() end end)
 
             if isMain then
                 local rRgn = pagingRow._rightRegion

@@ -533,7 +533,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         local function popupOff() return EllesmereUIDB.reskinPopupsMenus == false end
         _, h = W:DualRow(parent, y,
-            { type="toggle", text="Reskin Popups and Menus",
+            { type="toggle", text="Reskin Popups and Menus", undoReload=true,
               getValue=function()
                   -- Seeded from the old master by the blizzskin_reskin_master_split_v1
                   -- migration; independent thereafter. Default on.
@@ -645,7 +645,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Reskin Tooltip | Show Tooltips
         local ttShowRow
         ttShowRow, h = W:DualRow(parent, y,
-            { type="toggle", text="Reskin Tooltip",
+            { type="toggle", text="Reskin Tooltip", undoReload=true,
               getValue=function()
                   return not EllesmereUIDB or EllesmereUIDB.customTooltips ~= false
               end,
@@ -933,7 +933,7 @@ initFrame:SetScript("OnEvent", function(self)
                         EllesmereUIDB[k] = v
                         TooltipPreviewRepaint()
                     end
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(extrasDD, "RIGHT", lrgn, "RIGHT", -20, 0)
             lrgn._control = extrasDD
             lrgn._lastInline = nil
@@ -1288,7 +1288,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- extra action button, so its toggle is not built there and the
         -- queue pair moves up a slot.
         local widgetCfg =
-            { type="toggle", text="Reskin Widget Bars",
+            { type="toggle", text="Reskin Widget Bars", undoReload=true,
               tooltip="Covers event objective and nameplate bars.",
               getValue=function()
                   return not EllesmereUIDB or EllesmereUIDB.reskinWidgetBars ~= false
@@ -1318,7 +1318,7 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUIDB.reskinExtraActionButton = v and true or false
               end } or nil
         local queueCfg =
-            { type="toggle", text="Reskin Queue Popup",
+            { type="toggle", text="Reskin Queue Popup", undoReload=true,
               getValue=function()
                   -- Independent, default on (not tied to any master reskin toggle).
                   return not EllesmereUIDB or EllesmereUIDB.reskinQueuePopup ~= false
@@ -1348,7 +1348,7 @@ initFrame:SetScript("OnEvent", function(self)
               end }
 
         local timerBarsCfg =
-            { type="toggle", text="Reskin Timer Bars",
+            { type="toggle", text="Reskin Timer Bars", undoReload=true,
               tooltip="Covers the breath, fatigue and feign death bars.",
               getValue=function()
                   -- DEFAULT OFF: opt-in, so nil reads as unchecked.
@@ -1908,7 +1908,7 @@ initFrame:SetScript("OnEvent", function(self)
                         EllesmereUIDB[key] = v
                         local refresh = EllesmereUI[refreshOf[key]]
                         if refresh then refresh() end
-                    end)
+                    end, nil, nil, nil, nil, nil, { undo = true })
                 PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = cbDD
                 rgn._lastInline = nil
@@ -2290,7 +2290,7 @@ initFrame:SetScript("OnEvent", function(self)
                     local sf = CharacterFrame and EllesmereUI._GetFFD(CharacterFrame).scrollFrame
                     if sf then sf:SetVerticalScroll(0) end
                     EllesmereUI:RefreshPage()
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
             leftRgn._control = cbDD
             leftRgn._lastInline = nil
@@ -2309,7 +2309,7 @@ initFrame:SetScript("OnEvent", function(self)
                       EllesmereUIDB.showManaStat = v
                       if EllesmereUI._refreshStatsVisibility then EllesmereUI._refreshStatsVisibility() end
                   end },
-                { type="reordercheck", label="Crests", ddWidth=150,
+                { type="reordercheck", label="Crests", ddWidth=150, undo=true,
                   disabled=function() return not SectionShown("Crests") end,
                   disabledTooltip="Crests",
                   items={
@@ -2392,7 +2392,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         local themedInspectSheetRow
         themedInspectSheetRow, h = W:DualRow(parent, y,
-            { type="toggle", text="Enable Inspect Sheet",
+            { type="toggle", text="Enable Inspect Sheet", undoReload=true,
               getValue=function()
                   return not EllesmereUIDB or EllesmereUIDB.themedInspectSheet ~= false
               end,
@@ -2603,7 +2603,7 @@ initFrame:SetScript("OnEvent", function(self)
                 function(key) return ns.FriendsCardGet(key) == true end,
                 function(key, v) ns.FriendsCardSet(key, v and true or false) end,
                 nil, nil, nil, nil, nil,
-                { disabled = tilesOff, disabledTooltip = CUSTOM })
+                { undo = true, disabled = tilesOff, disabledTooltip = CUSTOM })
             EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = dd
             rgn._lastInline = nil
@@ -2685,7 +2685,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         local row
         row, h = W:DualRow(parent, y,
-            { type="toggle", text="Show As List",
+            { type="toggle", text="Show As List", undoReload=true,
               getValue=merchantShowAsListOn,
               setValue=function(v)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -3108,7 +3108,7 @@ initFrame:SetScript("OnEvent", function(self)
             if rgn._control then rgn._control:Hide() end
             local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 220, rgn:GetFrameLevel() + 2, Items,
                 MA.IsShown, MA.SetShown, nil, 10, #MA.Entries() > 12, nil, nil,
-                { disabled = Off, disabledTooltip = REQ, countLabel = true })
+                { undo = true, disabled = Off, disabledTooltip = REQ, countLabel = true })
             EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = dd
             rgn._lastInline = nil
@@ -4297,7 +4297,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         local items = {}
-        items[1] = { type = "toggle", text = "Skin Third-Party Addons",
+        items[1] = { type = "toggle", text = "Skin Third-Party Addons", undoReload = true,
             tooltip = "Only affects addons that support EllesmereUI skins.",
             getValue = function() return not MasterOff() end,
             setValue = function(v)
@@ -4460,7 +4460,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local backgroundRow
         backgroundRow, h = W:DualRow(parent, y,
-            { type = "dropdown", text = "Background Style",
+            { type = "dropdown", text = "Background Style", noUndo = true,
               tooltip = "Applies to all reskinned windows, replacing Modern's backgrounds.",
               values = { eui = "EllesmereUI", custom = "Custom Color" }, order = { "eui", "custom" },
               getValue = backgroundStyle,
@@ -4470,7 +4470,9 @@ initFrame:SetScript("OnEvent", function(self)
                   ns.WSkin.RefreshStyles()
                   EllesmereUI:RefreshPage()
               end },
-            { type = "slider", text = "Background Color", min = 0, max = 100, step = 1, trackWidth = 120,
+            -- noUndo: these also clear blizzWindowLegacyBackgrounds (account-wide),
+            -- which a replay cannot bring back.
+            { type = "slider", text = "Background Color", noUndo = true, min = 0, max = 100, step = 1, trackWidth = 120,
               tooltipOnControl = "Opacity Slider",
               disabled = backgroundColorOff, disabledTooltip = "Custom Color",
               getValue = function()
@@ -4736,7 +4738,7 @@ initFrame:SetScript("OnEvent", function(self)
                 channelItems,
                 function(k) return CBVal(k) == true end,
                 function(k, v) CBSet(k, v) end,
-                nil, nil, nil, nil, nil, { disabled = Off, disabledTooltip = GATE_REQ })
+                nil, nil, nil, nil, nil, { undo = true, disabled = Off, disabledTooltip = GATE_REQ })
             EllesmereUI.PanelPP.Point(chDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = chDD
             rgn._lastInline = nil
@@ -4865,7 +4867,7 @@ initFrame:SetScript("OnEvent", function(self)
                         db.showName[k] = v or nil
                         CBM.RefreshStyle()
                     end,
-                    nil, nil, nil, nil, nil, { disabled = Off, disabledTooltip = GATE_REQ })
+                    nil, nil, nil, nil, nil, { undo = true, disabled = Off, disabledTooltip = GATE_REQ })
                 EllesmereUI.PanelPP.Point(nmDD, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = nmDD
                 rgn._lastInline = nil

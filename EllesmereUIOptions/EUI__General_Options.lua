@@ -1926,7 +1926,7 @@ initFrame:SetScript("OnEvent", function(self)
                 return "Needs the game client set to English or to this language."
             end
 
-            langCfg = { type="dropdown", text="EUI Options Language",
+            langCfg = { type="dropdown", text="EUI Options Language", undoReload=true,
                 tooltip="Untranslated text falls back to English.",
                 values=langValues, order=langOrder, disabledValues=LanguageUnavailable,
                 getValue=function() return (EllesmereUIDB and EllesmereUIDB.displayLocale) or "auto" end,
@@ -1940,7 +1940,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Row 2: UI Scale | EUI Options Language (Relaxed Animations is on
         -- Appearance > Motion)
         _, h = W:DualRow(parent, y,
-            { type="slider", text="UI Scale",
+            { type="slider", text="UI Scale", noUndo=true,
               min=0.40, max=1.00, step=0.01,
               tooltip="0.53 and 0.71 snap to the pixel-perfect 0.5333 (1440p) and 0.7111 (1080p).",
               tooltipOnControl=true,
@@ -2037,7 +2037,7 @@ initFrame:SetScript("OnEvent", function(self)
                         EllesmereUIDB.showMinimapButton = v
                         if v then EllesmereUI.ShowMinimapButton() else EllesmereUI.HideMinimapButton() end
                     end
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
             rgn._lastInline = nil
@@ -2200,7 +2200,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                     rgn, 210, rgn:GetFrameLevel() + 2, COMBAT_TEXT,
                     function(key) return GetCVarBool(key) end,
-                    function(key, v) SetCVarSafe(key, v and "1" or "0") end)
+                    function(key, v) SetCVarSafe(key, v and "1" or "0") end, nil, nil, nil, nil, nil, { undo = true })
                 PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = cbDD
                 rgn._lastInline = nil
@@ -2243,7 +2243,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- timer keeps the formatter it was given (AuraKit reads the setting
         -- once), so a change waits for a reload.
         _, h = W:DualRow(parent, y,
-            { type="toggle", text="Round Timer Seconds Down",
+            { type="toggle", text="Round Timer Seconds Down", undoReload=true,
               tooltip="Timers read 0 in their last second, like Blizzard's buffs.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.timerSecondsDown == true or false
@@ -2535,6 +2535,7 @@ initFrame:SetScript("OnEvent", function(self)
             width      = BTN_W * 2,
             square     = true,
             height     = BTN_H,
+            undo       = false,
             getChecked = function(key) return (EllesmereUI._overridesTabMode or "spec") == key end,
             onToggle   = function(key)
                 if (EllesmereUI._overridesTabMode or "spec") == key then return end

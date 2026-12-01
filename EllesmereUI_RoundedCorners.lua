@@ -259,7 +259,7 @@ function EllesmereUI.RoundedCornerRows(rows, get, set)
         capture[i] = { type = "toggle", label = CORNER_LABELS[i],
             get = function() return On(b) end, set = function(v) Set(b, v) end }
     end
-    rows[#rows + 1] = { type = "reordercheck", label = "Corner Radius Sides",
+    rows[#rows + 1] = { type = "reordercheck", label = "Corner Radius Sides", undo = true,
         items = CORNER_ITEMS, captureRows = capture,
         summaryLabel = function() return CornerSummary(get() or ALL_CORNERS) end,
         get = function(k) return On(CORNER_BIT[k]) end,

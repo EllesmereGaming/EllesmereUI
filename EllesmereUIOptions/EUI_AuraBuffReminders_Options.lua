@@ -839,7 +839,7 @@ initFrame:SetScript("OnEvent", function(self)
             if lrgn._control then lrgn._control:Hide() end
             local whereDD, whereRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 lrgn, 220, lrgn:GetFrameLevel() + 2, cfg.whereItems or WHERE_ITEMS,
-                WhereGet(cfg.whereStore), WhereSet(cfg.whereStore, cfg.onChange))
+                WhereGet(cfg.whereStore), WhereSet(cfg.whereStore, cfg.onChange), nil, nil, nil, nil, nil, { undo = true })
             PP.Point(whereDD, "RIGHT", lrgn, "RIGHT", -20, 0)
             lrgn._control = whereDD
             lrgn._lastInline = nil
@@ -854,7 +854,7 @@ initFrame:SetScript("OnEvent", function(self)
                     WhenSet(cfg.showWhenStore, function()
                         if cfg.onShowWhenChange then cfg.onShowWhenChange() end
                         if cfg.onChange then cfg.onChange() end
-                    end))
+                    end), nil, nil, nil, nil, nil, { undo = true })
                 PP.Point(whenDD, "RIGHT", rrgn, "RIGHT", -20, 0)
                 rrgn._control = whenDD
                 rrgn._lastInline = nil
@@ -1153,7 +1153,7 @@ initFrame:SetScript("OnEvent", function(self)
                 RefreshAll()
                 -- The cog beside the dropdown turns on with the first tick and off with the last.
                 EllesmereUI:RefreshPage()
-            end, nil, nil, nil, nil, nil, { dimLocked = true })
+            end, nil, nil, nil, nil, nil, { undo = true, dimLocked = true })
         EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
         dd._ttText = slotCfg.tooltip
         rgn._control = dd
@@ -1331,7 +1331,7 @@ initFrame:SetScript("OnEvent", function(self)
                 lbl:ClearAllPoints()
                 PPx.Point(lbl, "LEFT", ico, "RIGHT", 8, 0)
             end
-            local items = { { key = "_remove", label = "Remove", isTopAction = true,
+            local items = { { key = "_remove", label = "Remove", isTopAction = true, undo = true,
                 onClick = function() Remove(id) end } }
             local classes = EllesmereUI.ForeverClasses()
             for i = 1, #classes do
@@ -1361,7 +1361,10 @@ initFrame:SetScript("OnEvent", function(self)
                         off[token] = false
                     end
                     RefreshAll()
-                end)
+                end, nil, nil, nil, nil, nil,
+                -- Remove takes the spell out of the list: a step over the
+                -- whole Forever store, like a class click.
+                { undoDeep = function() return FDB() end, undoAfter = function() RefreshAll() end })
             PPx.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = dd
             rgn._lastInline = nil
@@ -2318,7 +2321,7 @@ initFrame:SetScript("OnEvent", function(self)
                             f.classBuffPicks[key] = v and true or false
                         end
                         RefreshAll()
-                    end)
+                    end, nil, nil, nil, nil, nil, { undo = true })
                 EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = cbDD
                 rgn._lastInline = nil
@@ -2674,7 +2677,7 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                     RefreshAll(); RebuildPreviewHeader()
                 end,
-                nil, nil, nil, nil, nil, { emptyLabel = "All" })
+                nil, nil, nil, nil, nil, { undo = true, emptyLabel = "All" })
             PP.Point(petDD, "RIGHT", rrgn, "RIGHT", -20, 0)
             rrgn._control = petDD
             rrgn._lastInline = nil
@@ -3284,6 +3287,8 @@ initFrame:SetScript("OnEvent", function(self)
         local actDD, actRefresh = ns.BuildActivityChecklist(formRow, FORM_DD_W, formRow:GetFrameLevel() + 2, {
             get = function(key) return selectedActs[key] == true end,
             set = function(key, on) selectedActs[key] = on or nil end,
+            -- The form's picks: saved only when the reminder is added.
+            undo = false,
             mplusTip = DUNGEON_TIP,
         })
         PP.Size(actDD, FORM_DD_W, FORM_DD_H)
@@ -3419,6 +3424,17 @@ initFrame:SetScript("OnEvent", function(self)
 
         local Tex = function(id) return _G._EABR_Tex and _G._EABR_Tex(id) or (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)) or 134400 end
 
+        -- Add Reminder and a card's Delete: one undo step over the module
+        -- profile (the reminder list may not exist yet). It writes nothing
+        -- else, so an add that changed nothing is no barrier either.
+        -- Returns the step to hand to _UndoEnd after the write (nil is fine).
+        local function ReminderStep(label)
+            local Begin = EllesmereUI._UndoDoBegin
+            return Begin and Begin(parent, label, false, DB, function()
+                if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
+            end)
+        end
+
         -- One reminder's row: its talent and activities | where its Not Needed
         -- reminder shows. The row holds the reminder itself, never its place
         -- in the list (a split or a delete moves the others): every edit
@@ -3467,6 +3483,14 @@ initFrame:SetScript("OnEvent", function(self)
             end
             local nnRefresh, PaintNotNeededLabel  -- the Not Needed side, built below
             local actDD = ns.BuildActivityChecklist(row, ROW_DD_W, row:GetFrameLevel() + 3, {
+                -- A click also clears that activity from Not Needed: the
+                -- step covers the whole reminder.
+                undoDeep = function() return (ReminderAt()) end,
+                undoAfter = function()
+                    if nnRefresh then nnRefresh() end
+                    if PaintNotNeededLabel then PaintNotNeededLabel() end
+                    Changed()
+                end,
                 get = function(key)
                     local r = ReminderAt()
                     return (r and TRActs.Has(r, key)) and true or false
@@ -3497,7 +3521,11 @@ initFrame:SetScript("OnEvent", function(self)
                     return inGroup >= ActCount(r)
                 end,
                 groupLockedTooltip = "A reminder needs at least one activity.",
-                top = { { label = "Delete Reminder", onClick = function()
+                -- The delete is a step over every reminder: undo brings it back.
+                top = { { label = "Delete Reminder", undo = true,
+                    undoDeep = function() local p2 = DB(); return p2 and p2.talentReminders end,
+                    undoAfter = function() Changed() end,
+                    onClick = function()
                     local _, i = ReminderAt()
                     if not i then return end
                     table.remove(DB().talentReminders, i)
@@ -3542,6 +3570,11 @@ initFrame:SetScript("OnEvent", function(self)
             end
             local notNeededDD
             notNeededDD, nnRefresh = ns.BuildActivityChecklist(row, ROW_DD_W, row:GetFrameLevel() + 3, {
+                undoDeep = function() return (ReminderAt()) end,
+                undoAfter = function()
+                    PaintNotNeededLabel()
+                    Changed()
+                end,
                 get = function(key) return NotNeeded(ReminderAt(), key) end,
                 set = function(key, on)
                     NNSet(key, on)
@@ -3553,7 +3586,7 @@ initFrame:SetScript("OnEvent", function(self)
                     return (r and TRActs.Has(r, key)) and true or false
                 end,
                 lockedTooltip = function() return "This reminder already uses this activity." end,
-                top = { { label = "Select All", onClick = function()
+                top = { { label = "Select All", undo = true, onClick = function()
                     local r = ReminderAt()
                     if not r then return end
                     for _, k in ipairs(allKeys) do
@@ -3688,6 +3721,7 @@ initFrame:SetScript("OnEvent", function(self)
                             onConfirm = function()
                                 local list = DB().talentReminders
                                 if not list then return end
+                                local u = ReminderStep("Delete Reminders")
                                 -- The card's reminders that are still in the list.
                                 local gone = {}
                                 for _, r in ipairs(g.items) do gone[r] = true end
@@ -3697,6 +3731,7 @@ initFrame:SetScript("OnEvent", function(self)
                                 _trCardOpen[g.key] = nil
                                 if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
                                 EllesmereUI:RefreshPage(true)
+                                if u then EllesmereUI._UndoEnd(u) end
                             end,
                         })
                         end },
@@ -3720,6 +3755,7 @@ initFrame:SetScript("OnEvent", function(self)
 
             local p = DB()
             if not p then return end
+            local u = ReminderStep("Add Reminder")
             if not p.talentReminders then p.talentReminders = {} end
 
             -- Your current spec (reminders are kept per spec): nil before the
@@ -3769,6 +3805,7 @@ initFrame:SetScript("OnEvent", function(self)
 
             if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
             EllesmereUI:RefreshPage(true)
+            if u then EllesmereUI._UndoEnd(u) end
         end)
 
         -- Spacer before list

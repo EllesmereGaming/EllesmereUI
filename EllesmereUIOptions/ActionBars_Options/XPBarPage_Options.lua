@@ -754,7 +754,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         local cbDD, cbRefresh = EllesmereUI.BuildReorderCBDropdown(rgn, ddW, rgn:GetFrameLevel() + 2, rows,
             Checked,
             function(k, v, order) WriteChecked(order, k, v) end,
-            {
+            { undoDeep = true, undoAfter = function() Rebuild() end,
                 hint = "Drag to Reorder",
                 head = { { key = "none", label = "Remove" } },
                 onHead = function()
@@ -877,6 +877,8 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         arrow:SetPoint("LEFT", label, "LEFT", math.ceil(label:GetStringWidth()) + 6, -1)
         btn:SetPoint("TOPLEFT", label, "TOPLEFT", -4, 5)
         btn:SetPoint("BOTTOMRIGHT", arrow, "BOTTOMRIGHT", 2, -2)
+        -- The move rewrites two slots; undo would restore only one.
+        btn._noUndo = true
         local menu
         -- The name takes the chevron's color while lit (its own white back).
         local function Lit(on)

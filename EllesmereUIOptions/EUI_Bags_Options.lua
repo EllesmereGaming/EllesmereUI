@@ -69,7 +69,7 @@ initFrame:SetScript("OnEvent", function(self)
 
                 -- Bank Display: a view over bankListView + bankCompactView (List wins when both are set)
                 _, h = W:DualRow(parent, y,
-                    { type="dropdown", text="Bank Display",
+                    { type="dropdown", text="Bank Display", undoReload=true,
                       values = { grid="Grid", list="List", compact="Compact" },
                       order  = { "grid", "list", "compact" },
                       getValue=function() return BagsNS.BankDisplayMode(db.profile) end,
@@ -307,7 +307,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Background Color | Background Opacity | Slot Background |
             -- Keep Layout While Taking Items Out (not in List), two per row
             local layoutSlots = {
-                { type="dropdown", text="Bag Style",
+                { type="dropdown", text="Bag Style", undoReload=true,
                   values = { grid="Grid", list="List", compact="Compact" },
                   order  = { "grid", "list", "compact" },
                   getValue=function() return BagDisplayValue() end,
@@ -687,7 +687,7 @@ initFrame:SetScript("OnEvent", function(self)
                                 end)
                             end
                             EllesmereUI:RefreshPage()
-                        end, nil, 10, true)
+                        end, nil, 10, true, nil, nil, { undo = true })
                     PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
                     leftRgn._control = cbDD
                     leftRgn._lastInline = nil
@@ -1098,7 +1098,7 @@ initFrame:SetScript("OnEvent", function(self)
                         function(key, v)
                             db.profile[key] = v and true or false
                             if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                        end, nil, 10)
+                        end, nil, 10, nil, nil, nil, { undo = true })
                     PP.Point(splitDD, "RIGHT", splitRgn, "RIGHT", -20, 0)
                     splitRgn._control = splitDD
                     splitRgn._lastInline = nil
@@ -1201,7 +1201,7 @@ initFrame:SetScript("OnEvent", function(self)
                         if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                         local bank = _G.EUI_BankFrame
                         if bank and bank.RefreshBank then bank:RefreshBank() end
-                    end, nil, 10)
+                    end, nil, 10, nil, nil, nil, { undo = true })
                 PP.Point(junkDD, "RIGHT", junkRgn, "RIGHT", -20, 0)
                 junkRgn._control = junkDD
                 junkRgn._lastInline = nil
@@ -1259,7 +1259,7 @@ initFrame:SetScript("OnEvent", function(self)
                                 end
                             end
                             EllesmereUI:RefreshPage()  -- the Sort Options cog follows Sort Icon
-                        end, nil, 10)
+                        end, nil, 10, nil, nil, nil, { undo = true })
                     PP.Point(iconsDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
                     leftRgn._control = iconsDD
                     leftRgn._lastInline = nil
@@ -1450,7 +1450,14 @@ initFrame:SetScript("OnEvent", function(self)
                                     if _G.EUI_Bags:IsVisible() then _G.EUI_Bags:RefreshInventory() end
                                 end)
                             end
-                        end, nil, 10, true)
+                        end, nil, 10, true, nil, nil,
+                        -- A tick appends at the end: undo puts the order back.
+                        { undoDeep = function()
+                              return EllesmereUI._BagsCurrencyOrder and EllesmereUI._BagsCurrencyOrder()
+                          end,
+                          undoAfter = function()
+                              if _G.EUI_Bags and _G.EUI_Bags:IsVisible() then _G.EUI_Bags:RefreshInventory() end
+                          end })
                     PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
                     leftRgn._control = cbDD
                     leftRgn._lastInline = nil
@@ -1487,7 +1494,7 @@ initFrame:SetScript("OnEvent", function(self)
                         local t = db.profile[setting]
                         if not t then t = {}; db.profile[setting] = t end
                         if v then t[key] = nil else t[key] = false end
-                    end)
+                    end, nil, nil, nil, nil, nil, { undo = true })
                 PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = cbDD
                 rgn._lastInline = nil

@@ -466,7 +466,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                 if EllesmereUI._UpdateMovementAlertEvents then EllesmereUI._UpdateMovementAlertEvents() end
                 Refresh()
                 EllesmereUI:RefreshPage()
-            end, nil, 8, false)
+            end, nil, 8, false, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
         leftRgn._control = cbDD
         EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)

@@ -900,6 +900,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                             cancelText = "Cancel",
                             onConfirm = function()
                                 ns.RemoveCDMBar(delKey)
+                                EllesmereUI._UndoWipe()
                                 -- Select the cooldowns bar after deletion
                                 optState.selectedCDMBarIndex = 1
                                 for bi, bb in ipairs(bars) do
@@ -955,6 +956,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 end)
                 item:SetScript("OnClick", function()
                     menu:Hide()
+                    if idx ~= optState.selectedCDMBarIndex then EllesmereUI._UndoWipe() end
                     optState.selectedCDMBarIndex = idx
                     -- The rebuild builds this page's header with the page,
                     -- once (no other page's header shows the selection).
@@ -1011,6 +1013,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     addItem:SetScript("OnClick", function()
                         menu:Hide()
                         ns.AddCDMBar(bType)
+                        EllesmereUI._UndoWipe()
                         optState.selectedCDMBarIndex = #p.cdmBars.bars
                         Refresh()
                         -- Other pages' saved headers name the bars; this
@@ -1131,7 +1134,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
           end },
         -- Number of Rows moved up into the slot the Visibility Options dropdown
         -- left behind; its Row Icons cog moved with it.
-        { type="slider", text="Number of Rows",
+        { type="slider", text="Number of Rows", undoDeep=true,
           min=1, max=6, step=1,
           getValue=function() return BD().numRows or 1 end,
           setValue=function(v)
@@ -3437,6 +3440,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             if EllesmereUI.BuildSyncIcon and EllesmereUI.ApplyPandemicGlowToAll then
                 EllesmereUI.BuildSyncIcon({
                     region = panGlowRow._leftRegion,
+                    undoBarrier = true,   -- also writes Nameplates and other bars' stores
                     tooltip = "Apply this pandemic glow to Nameplates, all CDM bars, and tracking bars. A surface that can't show a style uses its closest match.",
                     isSynced = function()
                         return EllesmereUI.IsPandemicGlowSyncedToAll(EllesmereUI.PandemicPayloadFromCdmBar(BD()), { skipCdmKey = barKey })

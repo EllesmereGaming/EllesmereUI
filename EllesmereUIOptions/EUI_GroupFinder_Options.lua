@@ -315,7 +315,7 @@ initFrame:SetScript("OnEvent", function(self)
         local texValues, texOrder = EUI.GetBorderTextureDropdown()
         local borderRow
         borderRow, h = W:DualRow(parent, y,
-            { type = "dropdown", text = "Border Style",
+            { type = "dropdown", text = "Border Style", undoDeep = true,
               values = texValues, order = texOrder,
               disabled = Circle, disabledTooltip = "Icon Shape: Square",
               getValue = function() return ns.OwnListGet("borderTexture") end,
@@ -425,7 +425,7 @@ initFrame:SetScript("OnEvent", function(self)
                 title = "Row Highlight",
                 openUp = true,  -- a tall menu: up into the page, not off its bottom
                 rows = {
-                    { type = "reordercheck", label = "Visibility", items = LINE_ITEMS,
+                    { type = "reordercheck", label = "Visibility", items = LINE_ITEMS, undo = true,
                       get = function(key) return ns.OwnListGet(key) ~= false end,
                       set = function(key, v) ns.SetOwnListValue(key, v and true or false) end },
                     Picker("lineDelisted", "Delisted Color"),
@@ -484,7 +484,7 @@ initFrame:SetScript("OnEvent", function(self)
         local texValues, texOrder = EUI.GetBorderTextureDropdown()
         local borderRow
         borderRow, h = W:DualRow(parent, y,
-            { type = "dropdown", text = "Border Style",
+            { type = "dropdown", text = "Border Style", undoDeep = true,
               values = texValues, order = texOrder,
               disabled = Circle, disabledTooltip = "Icon Shape: Square",
               getValue = function() return ns.OwnListGet("borderTexture") end,
@@ -614,7 +614,7 @@ initFrame:SetScript("OnEvent", function(self)
             local dd, ddRefresh = EUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2, HIDE_INFO_ITEMS,
                 function(key) return ns.OwnListGet(key) == true end,
-                function(key, v) ns.SetOwnListValue(key, v and true or false) end)
+                function(key, v) ns.SetOwnListValue(key, v and true or false) end, nil, nil, nil, nil, nil, { undo = true })
             EUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = dd
             rgn._lastInline = nil
@@ -707,7 +707,7 @@ initFrame:SetScript("OnEvent", function(self)
                 rgn, 210, rgn:GetFrameLevel() + 2, VIS_ITEMS,
                 function(key) return APGet(key, true) == true end,
                 function(key, v) APSet(key, v and true or false) end,
-                nil, nil, nil, nil, nil, { disabled = APOff, disabledTooltip = APOffTip })
+                nil, nil, nil, nil, nil, { undo = true, disabled = APOff, disabledTooltip = APOffTip })
             EUI.PanelPP.Point(visDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = visDD
             rgn._lastInline = nil

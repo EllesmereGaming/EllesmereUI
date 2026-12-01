@@ -217,6 +217,8 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                     write(list)
                 end
                 return { type="reordercheck", label=label, ddWidth=170, grip=true,
+                  -- A click or drop saves the whole list: one step.
+                  undoDeep=true, undoAfter=function() ReloadAndUpdate() end,
                   hint="Drag to set priority", items=blessItems,
                   get=function(key)
                       for _, k in ipairs(picked()) do
@@ -304,7 +306,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 -- paladin blessings follow the role rows below instead;
                 -- Salvation, which stacks with them, is a switch here and
                 -- never shows on a tank.
-                { type="reordercheck", label="Buffs", ddWidth=170,  -- the Glow dropdown's width
+                { type="reordercheck", label="Buffs", ddWidth=170, undo=true,  -- the Glow dropdown's width
                   hint="Only buffs you can cast show",
                   items={
                       { key="missingBuffsFort",      label="Fortitude",        fixed=true },
@@ -425,7 +427,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             function(k) return SVal(roleKeyMap[k], true) end,
             function(k, v)
                 SSet(roleKeyMap[k], v)
-            end)
+            end, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
         rightRgn._control = cbDD
         rightRgn._lastInline = nil

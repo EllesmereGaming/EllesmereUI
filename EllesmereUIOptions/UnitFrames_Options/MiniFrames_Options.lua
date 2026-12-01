@@ -185,7 +185,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                     settingsTable[hbKeyMap[k]] = v
                     ReloadAndUpdate()
                     if UpdateHBSwatchVis then UpdateHBSwatchVis() end
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
             rightRgn._control = cbDD
             rightRgn._lastInline = nil
@@ -2071,7 +2071,7 @@ function ns.UFO_BuildPetOptions(W, parent, y)
         local function castOff() return P.showCastbar ~= true end
         _, h = W:SectionHeader(parent, "CAST BAR", y);  y = y - h
         _, h = W:DualRow(parent, y,
-            { type="toggle", text="Show Cast Bar",
+            { type="toggle", text="Show Cast Bar", undoDeep=true,
               tooltip="Turning it on needs a reload.",
               getValue=function() return P.showCastbar == true end,
               setValue=function(v)
@@ -2296,7 +2296,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
             or not db.profile.boss.simpleBuffShowCooldownText
         end
         simpleBuffRow, hh = Ww:DualRow(pp, yy,
-            { type="dropdown", text="Simple Buff Display",
+            { type="dropdown", text="Simple Buff Display", undoDeep=true,
               disabled = function()
                   return BossBuffLocationActive()
               end,
@@ -2438,7 +2438,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
             or not db.profile.boss.simpleDebuffShowCooldownText
         end
         simpleRow, hh = Ww:DualRow(pp, yy,
-            { type="dropdown", text="Simple Debuff Display",
+            { type="dropdown", text="Simple Debuff Display", undoDeep=true,
               disabled = function()
                   return BossDebuffLocationActive()
               end,
@@ -3048,7 +3048,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
                         end
                         bt[BUFF_FILTER_KEYS[k]] = v
                         ReloadAndUpdate()
-                    end)
+                    end, nil, nil, nil, nil, nil, { undoDeep = true, undoAfter = function() ReloadAndUpdate() end })
                 PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = cbDD; rgn._lastInline = nil
                 EllesmereUI.RegisterWidgetRefresh(cbRefresh)

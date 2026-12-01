@@ -491,7 +491,7 @@ local function BuildMotionHero(host, opts)
                 RefreshMotion(slot.refresh)
                 if opts.onChanged then opts.onChanged() end
             end,
-            nil, #items)
+            nil, #items, nil, nil, nil, { undo = true })
         PP.Point(dd, "TOP", handle.card, "BOTTOM", 0, -DD_GAP)
         slot.refresh = ddRefresh
         refreshers[side] = ddRefresh

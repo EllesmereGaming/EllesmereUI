@@ -3025,7 +3025,7 @@ function ns.UFO_BuildClassResourceSection(parent, y, ctx)
 
     -- Row 1: Enable Class Resource + Class Colors (with inline swatch)
     sharedClassResRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Enable Class Resource", values=classPowerStyleValues, order=classPowerStyleOrder,
+        { type="dropdown", text="Enable Class Resource", undoDeep=true, values=classPowerStyleValues, order=classPowerStyleOrder,
           disabled=CatLocked,
           disabledTooltip="Learn Cat Form to use combo points.", rawTooltip=true,
           -- Forever ships no class resource bar that can be re-parented: the

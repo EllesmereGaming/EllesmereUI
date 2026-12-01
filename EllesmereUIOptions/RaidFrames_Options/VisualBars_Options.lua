@@ -1483,7 +1483,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                     SSet(showForKeyMap[k], v)
                     if ns.UpdatePowerEventRegistration then ns.UpdatePowerEventRegistration() end
                     EllesmereUI:RefreshPage()
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
             rgn._lastInline = nil

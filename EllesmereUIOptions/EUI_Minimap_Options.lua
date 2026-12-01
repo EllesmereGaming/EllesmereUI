@@ -178,7 +178,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local shapeCfg
         if EllesmereUI.BlizzStyle.Forever("minimap") then
-            shapeCfg = { type="dropdown", text="Border Style",
+            shapeCfg = { type="dropdown", text="Border Style", undoDeep=true,
               tooltip="Applies after a UI reload.",
               values = { circle = "Forever Circle", square = "Forever Square", slim = "Slim Square" },
               order  = { "circle", "square", "slim" },
@@ -212,7 +212,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Circle (the WoW Forever look's Forever Circle exactly) or Square
             -- (the default there: the same square layout in the slim bronze
             -- line). Latched with the look, as above.
-            shapeCfg = { type="dropdown", text="Border Style",
+            shapeCfg = { type="dropdown", text="Border Style", undoDeep=true,
               tooltip="Applies after a UI reload.",
               values = { circle = "Circle", square = "Square" },
               order  = { "circle", "square" },
@@ -876,7 +876,7 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                     FullRebuildMinimap()
                 end,
-                {
+                { undoDeep = true, undoAfter = function() FullRebuildMinimap() end,
                     hint = "Drag to Reorder Buttons",
                     setOrder = function(orderedKeys)
                         local m = MinimapDB(); if not m or not m.ungroupedButtons then return end
@@ -973,7 +973,7 @@ initFrame:SetScript("OnEvent", function(self)
                     m.hideExtraBtns[k] = not v
                     RefreshMinimap()
                 end,
-                {
+                { undoDeep = true, undoAfter = function() RefreshMinimap() end,
                     hint = "Drag to Reorder Buttons",
                     setOrder = function(orderedKeys)
                         local m = MinimapDB(); if not m then return end
@@ -1332,7 +1332,7 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                     RefreshMinimap()
                     EllesmereUI:RefreshPage()
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
             rgn._lastInline = nil
@@ -1978,7 +1978,7 @@ initFrame:SetScript("OnEvent", function(self)
                         if v then m.diffTextAccent = false end
                     end
                     RefreshMinimap()
-                end)
+                end, nil, nil, nil, nil, nil, { undoDeep = true, undoAfter = function() RefreshMinimap() end })
             EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
             rgn._lastInline = nil

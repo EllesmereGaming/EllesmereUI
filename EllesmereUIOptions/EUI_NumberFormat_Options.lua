@@ -197,9 +197,11 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
             labels     = labels,
             autoWidth  = true,
             square     = true,
+            undo       = false,
             getChecked = function(key) return key == selectedType end,
             onToggle   = function(key)
                 if key == selectedType then return end
+                EllesmereUI._UndoWipe()
                 selectedType = key
                 EllesmereUI:RefreshPage()
             end,

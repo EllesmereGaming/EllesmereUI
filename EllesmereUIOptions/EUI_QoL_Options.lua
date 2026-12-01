@@ -645,7 +645,7 @@ initFrame:SetScript("OnEvent", function(self)
                     local hbeDD, hbeDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         leftRgn, 210, leftRgn:GetFrameLevel() + 2, items,
                         function(key) return byKey[key].read() end,
-                        function(key, v) byKey[key].write(v) end)
+                        function(key, v) byKey[key].write(v) end, nil, nil, nil, nil, nil, { undo = true })
                     PP.Point(hbeDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
                     leftRgn._control = hbeDD
                     leftRgn._lastInline = nil
@@ -969,7 +969,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- not exist).
         _, h = W:DualRow(parent, y,
             -- Cooldown Manager registers /cd at load from this key, so a change reloads
-            { type="toggle", text="Type /cd to open Blizzard CDM",
+            { type="toggle", text="Type /cd to open Blizzard CDM", undoReload=true,
               disabled=function() return not EllesmereUI._ModuleNS["EllesmereUICooldownManager"] end,
               disabledTooltip="Cooldown Manager",
               getValue=function()
@@ -1272,7 +1272,7 @@ initFrame:SetScript("OnEvent", function(self)
                         EllesmereUIDB.disableRightClickTargetAllyCombat = v
                     end
                     if EllesmereUI._applyRightClickTarget then EllesmereUI._applyRightClickTarget() end
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(rcCB, "RIGHT", rcRgn, "RIGHT", -20, 0)
             rcRgn._control = rcCB
             rcRgn._lastInline = nil
@@ -1604,6 +1604,12 @@ initFrame:SetScript("OnEvent", function(self)
                       end },
                     { type = "reordercheck", label = "Stats to Show",
                       items = StatItems,
+                      -- A click replaces the hidden set, a drop the order:
+                      -- one step over the profile.
+                      undoDeep = true,
+                      undoAfter = function()
+                          if EllesmereUI._applySecondaryStats then EllesmereUI._applySecondaryStats() end
+                      end,
                       hint = "Drag to Reorder",
                       get = function(key)
                           local hidden = EllesmereUI.QoLExtrasGet("secondaryStatsHidden")
@@ -2162,7 +2168,7 @@ initFrame:SetScript("OnEvent", function(self)
                     elseif instances then nv = "instances" end
                     cset("crosshairVisibility", nv)
                     if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(visCB, "RIGHT", visRgn, "RIGHT", -20, 0)
             visRgn._control = visCB
             visRgn._lastInline = nil

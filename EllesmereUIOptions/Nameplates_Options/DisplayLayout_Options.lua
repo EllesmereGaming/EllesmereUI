@@ -1280,6 +1280,13 @@ local function BuildDisplayLayout(parent, y, ctx)
                     CoreSaveOrder(pos, order)
                     RefreshAllSlots()
                 end,
+                -- A click or drop writes several slot keys: undo writes them back.
+                undoDeep = true,
+                undoAfter = function()
+                    ns.RefreshQuestObjective()
+                    RefreshAllSlots()
+                    optState.RefreshCoreEyes()
+                end,
             })
         local p1, rel, p2, ax, ay
         if ctrl then
@@ -1368,6 +1375,21 @@ local function BuildDisplayLayout(parent, y, ctx)
             pf:EnableMouse(true)
             pf:Hide()
 
+            -- The widgets forward to the setters the open cog wired in. Undo
+            -- resolves a forwarder to the setter wired at write time, so a
+            -- step keeps editing its own text even after another cog opened.
+            local undoFwd = {}
+            -- f: a setter that already wraps the forwarder (Name Format menu).
+            pf._undoFwd = function(getKey, setKey, f)
+                f = f or function(v) local s = pf[setKey]; if s then s(v) end end
+                undoFwd[f] = { getKey, setKey }
+                return f
+            end
+            pf._undoResolve = function(set)
+                local m = undoFwd[set]
+                if m then return pf[m[1]], pf[m[2]] end
+            end
+
             -- Match the panel/popup scale so this popup renders at the same size as the shared BuildCogPopup popups (else it stays scale 1.0 and looks oversized); registering it also tracks the panel scale slider.
             pf:SetScale((EllesmereUI.GetPopupScale()) or 1)
             if EllesmereUI._popupFrames then
@@ -1411,7 +1433,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             local xTrack, xValBox = BuildSliderCore(pf, SLIDER_W, 4, 12, INPUT_W, SLIDER_H, 11, SL_INPUT_A,
                 -300, 300, 1,
                 function() return pf._xGet and pf._xGet() or 0 end,
-                function(v) if pf._xSet then pf._xSet(v) end end, true)
+                pf._undoFwd("_xGet", "_xSet"), true)
             xTrack:SetPoint("TOPLEFT", pf, "TOPLEFT", SLIDER_LEFT, X_ROW_Y - 2)
             xValBox:ClearAllPoints(); xValBox:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -SIDE_PAD, X_ROW_Y)
 
@@ -1425,7 +1447,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             local yTrack, yValBox = BuildSliderCore(pf, SLIDER_W, 4, 12, INPUT_W, SLIDER_H, 11, SL_INPUT_A,
                 -300, 300, 1,
                 function() return pf._yGet and pf._yGet() or 0 end,
-                function(v) if pf._ySet then pf._ySet(v) end end, true)
+                pf._undoFwd("_yGet", "_ySet"), true)
             yTrack:SetPoint("TOPLEFT", pf, "TOPLEFT", SLIDER_LEFT, Y_ROW_Y - 2)
             yValBox:ClearAllPoints(); yValBox:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -SIDE_PAD, Y_ROW_Y)
 
@@ -1459,7 +1481,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             local wTrack, wValBox = BuildSliderCore(pf, SLIDER_W, 4, 12, INPUT_W, SLIDER_H, 11, SL_INPUT_A,
                 10, 150, 1,
                 function() return pf._wGet and pf._wGet() or 0 end,
-                function(v) if pf._wSet then pf._wSet(v) end end, true)
+                pf._undoFwd("_wGet", "_wSet"), true)
             wTrack:SetPoint("TOPLEFT", pf, "TOPLEFT", SLIDER_LEFT, W_ROW_Y - 2)
             wValBox:ClearAllPoints(); wValBox:SetPoint("TOPRIGHT", pf, "TOPRIGHT", -SIDE_PAD, W_ROW_Y)
             wTrack:Hide(); wValBox:Hide()
@@ -1496,10 +1518,12 @@ local function BuildDisplayLayout(parent, y, ctx)
                 if not nameFormatDD then
                     local values, order, getValue, setValue = EllesmereUI.NameFormatMenu(
                         function() return pf._dd2Get and pf._dd2Get() or "" end,
-                        function(v) if pf._dd2Set then pf._dd2Set(v) end end, {
+                        pf._undoFwd("_dd2Get", "_dd2Set"), {
                         onSaved = function() nameFormatDD._refreshLabel() end,
                         enemies = true,
                     })
+                    -- The menu's own setter wraps the forwarder; undo resolves it too.
+                    pf._undoFwd("_dd2Get", "_dd2Set", setValue)
                     nameFormatDD = EllesmereUI.BuildDropdownControl(pf, EllesmereUI.NAME_FORMAT_MENU_W, pf:GetFrameLevel() + 6,
                         values, order, getValue, setValue)
                     nameFormatDD:SetScale(DD_SCALE)
@@ -1516,7 +1540,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             pf._tLabel = tLabel
             local tToggle, _, tToggleSnap = EllesmereUI.BuildToggleControl(pf, pf:GetFrameLevel() + 5,
                 function() return pf._toggleGet and pf._toggleGet() or false end,
-                function(v) if pf._toggleSet then pf._toggleSet(v) end end,
+                pf._undoFwd("_toggleGet", "_toggleSet"),
                 { sizeRatio = 0.8, noAnim = true })
             tToggle:SetPoint("RIGHT", pf, "TOPRIGHT", -SIDE_PAD, T_ROW_Y - TOGGLE_ROW_H / 2)
             tToggle:Hide()
@@ -1535,7 +1559,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             local stDD = EllesmereUI.BuildDropdownControl(pf, DD_W, pf:GetFrameLevel() + 6,
                 EllesmereUI.FRAME_STRATA_LABELS, EllesmereUI.FRAME_STRATA_ORDER_BASE,
                 function() return pf._strataGetFn and pf._strataGetFn() or "MEDIUM" end,
-                function(v) if pf._strataSetFn then pf._strataSetFn(v) end end)
+                pf._undoFwd("_strataGetFn", "_strataSetFn"))
             stDD:SetScale(DD_SCALE)
             stDD:Hide()
             pf._stDD = stDD
@@ -1549,7 +1573,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             pf._wrapLabel = wrapLabel
             local wrapToggle, _, wrapToggleSnap = EllesmereUI.BuildToggleControl(pf, pf:GetFrameLevel() + 5,
                 function() return pf._wrapGet and pf._wrapGet() or false end,
-                function(v) if pf._wrapSet then pf._wrapSet(v) end end,
+                pf._undoFwd("_wrapGet", "_wrapSet"),
                 { sizeRatio = 0.8, noAnim = true })
             wrapToggle:SetPoint("RIGHT", pf, "TOPRIGHT", -SIDE_PAD, T_ROW_Y - TOGGLE_ROW_H / 2)
             wrapToggle:Hide()
@@ -1630,6 +1654,9 @@ local function BuildDisplayLayout(parent, y, ctx)
         cogPopup._titleFS:SetText(EllesmereUI.L(opts.title))
         local prevOwner = LiveCogOwner()
         cogPopupOwner, cogPopupOwnerGen = anchorBtn, PoolGen(anchorBtn)
+        -- Undo: the popup's writes belong to this cog's row. Kept after the
+        -- popup hides, so a step still replays while no other cog took it over.
+        cogPopup._undoOwner, cogPopup._undoGen = anchorBtn, cogPopupOwnerGen
         if prevOwner and prevOwner._euiCogState then prevOwner._euiCogState() end
 
         -- Show/hide size row and adjust height
@@ -1656,7 +1683,7 @@ local function BuildDisplayLayout(parent, y, ctx)
                     local sTrack, sValBox, sRefresh = EllesmereUI.BuildSliderCore(cogPopup, cogPopup._SLIDER_W, 4, 12, 34, 24, 11, EllesmereUI.SL_INPUT_A,
                         opts.sizeMin, opts.sizeMax, sStep,
                         function() return cogPopup._sGet and cogPopup._sGet() or 0 end,
-                        function(v) if cogPopup._sSet then cogPopup._sSet(v) end end, true)
+                        cogPopup._undoFwd("_sGet", "_sSet"), true)
                     sTrack:ClearAllPoints(); sTrack:SetPoint("TOPLEFT", cogPopup, "TOPLEFT", cogPopup._SLIDER_LEFT, cogPopup._S_ROW_Y - (cogPopup._SLIDER_H - 20) / 2)
                     sValBox:ClearAllPoints(); sValBox:SetPoint("TOPRIGHT", cogPopup, "TOPRIGHT", -cogPopup._SIDE_PAD, cogPopup._S_ROW_Y)
                     entry = { track = sTrack, valBox = sValBox }
@@ -2273,14 +2300,14 @@ local function BuildDisplayLayout(parent, y, ctx)
     -- Row 1: Top | Right
     coreRow1, h = W:DualRow(parent, y,
         { type="dropdown", text="Top",
-          values = coreElementValues, order = coreElementOrder,
+          values = coreElementValues, order = coreElementOrder, undoDeep = true,
           getValue = function() return GetElementAtPosition("top") end,
           setValue = function(v) CoreSingleSet("top", v) end,
           disabled = function() return CorePosOffDisabled("top") end,
           disabledTooltip = "This option requires an aura or indicator to be assigned", rawTooltip = true,
           labelOnlyDisabled = true },
         { type="dropdown", text="Right",
-          values = coreElementValues, order = coreElementOrder,
+          values = coreElementValues, order = coreElementOrder, undoDeep = true,
           getValue = function() return GetElementAtPosition("right") end,
           setValue = function(v) CoreSingleSet("right", v) end,
           disabled = function() return CorePosOffDisabled("right") end,
@@ -2296,14 +2323,14 @@ local function BuildDisplayLayout(parent, y, ctx)
     -- Row 2: Left | Top Right
     coreRow2, h = W:DualRow(parent, y,
         { type="dropdown", text="Left",
-          values = coreElementValues, order = coreElementOrder,
+          values = coreElementValues, order = coreElementOrder, undoDeep = true,
           getValue = function() return GetElementAtPosition("left") end,
           setValue = function(v) CoreSingleSet("left", v) end,
           disabled = function() return CorePosOffDisabled("left") end,
           disabledTooltip = "This option requires an aura or indicator to be assigned", rawTooltip = true,
           labelOnlyDisabled = true },
         { type="dropdown", text="Top Right",
-          values = coreElementValues, order = coreElementOrder,
+          values = coreElementValues, order = coreElementOrder, undoDeep = true,
           getValue = function() return GetElementAtPosition("topright") end,
           setValue = function(v) CoreSingleSet("topright", v) end,
           disabled = function() return CorePosOffDisabled("topright") end,
@@ -2319,14 +2346,14 @@ local function BuildDisplayLayout(parent, y, ctx)
     -- Row 3: Top Left | Bottom
     coreRow3, h = W:DualRow(parent, y,
         { type="dropdown", text="Top Left",
-          values = coreElementValues, order = coreElementOrder,
+          values = coreElementValues, order = coreElementOrder, undoDeep = true,
           getValue = function() return GetElementAtPosition("topleft") end,
           setValue = function(v) CoreSingleSet("topleft", v) end,
           disabled = function() return CorePosOffDisabled("topleft") end,
           disabledTooltip = "This option requires an aura or indicator to be assigned", rawTooltip = true,
           labelOnlyDisabled = true },
         { type="dropdown", text="Bottom",
-          values = coreElementValues, order = coreElementOrder,
+          values = coreElementValues, order = coreElementOrder, undoDeep = true,
           getValue = function() return GetElementAtPosition("bottom") end,
           setValue = function(v) CoreSingleSet("bottom", v) end,
           disabled = function() return CorePosOffDisabled("bottom") end,
@@ -2627,12 +2654,31 @@ local function BuildDisplayLayout(parent, y, ctx)
     -- element in an empty slot (TextSlotSetValue rebuilds the page, where the
     -- new text's cell reports the write to Spec Overrides). A position taken
     -- or every font string used since the menu opened only resyncs the page.
+    -- Add and Move write outside the text widgets: one undo step over every
+    -- key of the module profile they change (undo writes them back, refreshes).
+    -- The step names the text's position before and after (undoAt).
+    local undoAt
+    local function TextUndoAfter() ns.RefreshAllSettings(); UpdatePreview() end
+    local function TextUndoAt() return EllesmereUI.L(undoAt and POS_VALUES[undoAt] or "None") end
+    local function TextUndoBegin(frame, from)
+        local UB = EllesmereUI._UndoBegin
+        undoAt = from
+        return UB and frame and UB(frame, nil, TextUndoAfter, "diff", TextUndoAt, nil, true)
+    end
+    local function TextUndoEnd(u, to)
+        undoAt = to
+        if u then EllesmereUI._UndoEnd(u) end
+        undoAt = nil
+    end
+    local addFrame
     local function AddText(P)
         local cand = AddCandidate()
         if not IsFree(P) or not cand then EllesmereUI:RefreshPage(true); return end
+        local u = TextUndoBegin(addFrame, nil)
         optState._npNotifySlot = P
         TextSlotSetValue(P, cand)
         optState._npNotifySlot = nil
+        TextUndoEnd(u, P)
     end
 
     -- Moves the text at S to the free position T with its look: its element,
@@ -2641,9 +2687,10 @@ local function BuildDisplayLayout(parent, y, ctx)
     -- when T would derive another, as the coloring dropdown does). T's old
     -- keys are replaced; S keeps its other keys, unused. A cell gone stale
     -- since its menu opened only resyncs the page.
-    local function MoveText(S, T)
+    local function MoveText(S, T, frame)
         if S == T then return end
         if not IsAssigned(S) or not IsFree(T) then EllesmereUI:RefreshPage(true); return end
+        local u = TextUndoBegin(frame, S)
         local db = DB()
         local mode = ns.NP_SlotColorMode(S, db)   -- read before any write
         local el = DBVal(S)
@@ -2674,6 +2721,7 @@ local function BuildDisplayLayout(parent, y, ctx)
         ns.RefreshAllSettings(); UpdatePreview()
         -- The moved text's new cell reports the write to Spec Overrides.
         optState._npNotifySlot = T; EllesmereUI:RefreshPage(true); optState._npNotifySlot = nil
+        TextUndoEnd(u, T)
     end
 
     -- A combined health text cannot sit Left or Right while a name is centered
@@ -2706,7 +2754,7 @@ local function BuildDisplayLayout(parent, y, ctx)
                 optState._npNotifySlot = nil
             end)
         end)
-        return { type="dropdown", text=s.label, values=values, order=textElementOrder,
+        return { type="dropdown", text=s.label, undoDeep=true, undoCogShallow=true, values=values, order=textElementOrder,
           getValue=get,
           setValue=function(v) TextSlotSetValue(s.key, v) end,
           disabledValues = (s.key == "textSlotLeft" or s.key == "textSlotRight") and COMBO_VS_CENTER_NAME or nil }
@@ -2739,6 +2787,7 @@ local function BuildDisplayLayout(parent, y, ctx)
         local rgn = row[side]
         if c == addCfg then
             if not EllesmereUI._prebuilding then
+                addFrame = rgn._control
                 addOpen = EllesmereUI.AttachButtonMenu(rgn._control, { width = 220, order = POS_ORDER,
                     values = POS_VALUES, setValue = AddText,
                     itemDisabled = function(v) if IsAssigned(v) or not AddCandidate() then return true end end })
@@ -2749,7 +2798,7 @@ local function BuildDisplayLayout(parent, y, ctx)
         if EllesmereUI._prebuilding then return end
         EllesmereUI.BuildRowLabelMenu(rgn, { order = POS_ORDER, values = POS_VALUES,
             getValue = function() return c.key end,
-            setValue = function(v) MoveText(c.key, v) end,
+            setValue = function(v) MoveText(c.key, v, rgn) end,
             itemDisabled = MoveDisabled(c.key) })
         MakeTextCogIcon(row, side, c.key, c.label)
         -- The popup writes the template directly: Spec Overrides reads it through
