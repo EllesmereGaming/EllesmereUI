@@ -2302,8 +2302,15 @@ local SHEET_BAR_STEADY_IDLE, SHEET_BAR_STEADY_HOVER = 0.25, 0.5
 -- quarter strength, half while the list or the bar is under the pointer, the
 -- thumb never brightened. Blizzard shows the bar only while the list scrolls
 -- (SetHideIfUnscrollable), so only its strength is ours. ... : frames whose
--- enter means the pointer may have left the list (its panel, the window: a
--- row with the mouse inside the list takes the list's own leave).
+-- enter means the pointer may have moved on or off the list (its panel, the
+-- window: a row inside the list takes the window's leave).
+--
+-- Only a frame that already takes the pointer is hooked: a mouse script hook
+-- turns a frame's clicks on, and the list and its panel take no mouse. Turned
+-- on, the list swallows the clicks of the quest greeting's title buttons
+-- (children of the panel at the list's own frame level, not of the list), so
+-- no quest could be picked from an NPC offering several. A hooked frame's
+-- click state is put back as it was read.
 function ns.ForeverSteadyBar(bar, area, ...)
     if not (bar and area) or GetFFD(bar).steadyBar then return end
     GetFFD(bar).steadyBar = true
@@ -2314,8 +2321,12 @@ function ns.ForeverSteadyBar(bar, area, ...)
         if bar:GetAlpha() ~= alpha then bar:SetAlpha(alpha) end
     end
     for _, region in pairs({ area, bar, track, thumb, ... }) do
-        region:HookScript("OnEnter", Update)
-        region:HookScript("OnLeave", Update)
+        if region:IsMouseMotionEnabled() then
+            local clicks = region:IsMouseClickEnabled()
+            region:HookScript("OnEnter", Update)
+            region:HookScript("OnLeave", Update)
+            if region:IsMouseClickEnabled() ~= clicks then region:SetMouseClickEnabled(clicks) end
+        end
     end
     Update()
 end
