@@ -193,6 +193,135 @@ function L.RevealIfTruncated(owner, fs, fullText)
 end
 
 
+function L.RevealWhenTruncated(owner, fs)
+    owner:HookScript("OnEnter", function(self)
+        local cut = fs:IsTruncated()
+        if issecretvalue and issecretvalue(cut) then return end
+        if not cut then return end
+        self.slcRevealing = true
+        S.TextTooltip(self, fs:GetText())
+    end)
+    owner:HookScript("OnLeave", function(self)
+        if not self.slcRevealing then return end
+        self.slcRevealing = nil
+        S.HideTextTooltip()
+    end)
+end
+
+
+local cutRoots, onWatch = {}, nil
+function L.WatchCuts(frame)
+    if cutRoots[frame] then return end
+    cutRoots[frame] = true
+    if onWatch then onWatch(frame) end
+end
+
+
+
+if addon.EDITION == "eui" and CreateFrame then
+    local CUT_POLL, CUT_DEPTH = 0.1, 12
+    local shown, shownText, waited = nil, nil, 0
+
+    local function Plain(v)
+        if issecretvalue and issecretvalue(v) then return nil end
+        return v
+    end
+
+    local function CutText(fs)
+        if not (Plain(fs:IsVisible()) and Plain(fs:IsMouseOver()) and Plain(fs:IsTruncated())) then return end
+        local text = Plain(fs:GetText())
+        if type(text) == "string" and text ~= "" then return text end
+    end
+
+
+    local function MousedRoot()
+        for frame in pairs(cutRoots) do
+            if Plain(frame:IsVisible()) and Plain(frame:IsMouseOver()) then return true end
+        end
+    end
+
+    local Find
+    local function FindRegions(...)
+        for i = 1, select("#", ...) do
+            local r = select(i, ...)
+            if Plain(r) and r:GetObjectType() == "FontString" then
+                local text = CutText(r)
+                if text then return r, text end
+            end
+        end
+    end
+    local function FindChildren(depth, skip, ...)
+        for i = 1, select("#", ...) do
+            local c = select(i, ...)
+            if Plain(c) and c ~= skip then
+                local fs, text = Find(c, depth)
+                if fs then return fs, text end
+            end
+        end
+    end
+
+    function Find(frame, depth, skip)
+        if depth > CUT_DEPTH or (frame.IsForbidden and frame:IsForbidden()) then return end
+        if not (Plain(frame:IsVisible()) and Plain(frame:IsMouseOver())) then return end
+        local fs, text = FindRegions(frame:GetRegions())
+        if fs then return fs, text end
+        return FindChildren(depth + 1, skip, frame:GetChildren())
+    end
+
+
+    local function Target()
+        if not GetMouseFoci or GameTooltip:IsShown() or not MousedRoot() then return end
+        local focus = GetMouseFoci()[1]
+        if not focus or (focus.IsForbidden and focus:IsForbidden()) or not cutRoots[S.WindowOf(focus)] then return end
+        local owner = S.TextTooltipOwner()
+        if owner and owner ~= shown and Plain(owner:IsVisible()) and Plain(owner:IsMouseOver()) then return end
+        local node, skip = focus, nil
+        if focus:GetObjectType() == "FontString" then
+            local text = CutText(focus)
+            if text then return focus, text end
+            node, skip = focus:GetParent(), focus
+        end
+        while node and node ~= UIParent do
+            local fs, text = Find(node, 0, skip)
+            if fs then return fs, text end
+            node, skip = node:GetParent(), node
+        end
+    end
+
+    local driver = CreateFrame("Frame")
+    driver:Hide()
+    local function Reveal(fs, text)
+        if fs == shown and text == shownText then return end
+        if shown and S.TextTooltipOwner() == shown then S.HideTextTooltip() end
+        shown, shownText = fs, text
+        if fs then S.TextTooltip(fs, text) end
+    end
+    driver:SetScript("OnUpdate", function(_, elapsed)
+        waited = waited + elapsed
+        if waited < CUT_POLL then return end
+        waited = 0
+        Reveal(Target())
+    end)
+
+
+    local function Settle()
+        for frame in pairs(cutRoots) do
+            if Plain(frame:IsVisible()) then return end
+        end
+        Reveal(nil, nil)
+        driver:Hide()
+    end
+    onWatch = function(frame)
+        frame:HookScript("OnShow", function() driver:Show() end)
+        frame:HookScript("OnHide", Settle)
+        if Plain(frame:IsVisible()) then driver:Show() end
+    end
+    for frame in pairs(cutRoots) do onWatch(frame) end
+    for _, w in ipairs(S.windows) do L.WatchCuts(w) end
+    hooksecurefunc(S, "FollowWindowAlpha", L.WatchCuts)
+end
+
+
 local HELP_LINES = 2
 local HELP_GAP   = 3
 local HELP_INSET = 7

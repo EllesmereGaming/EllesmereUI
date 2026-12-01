@@ -14,6 +14,29 @@ local frames = I.frames
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
 
+-- Mini frames (pet, Target of Target, Focus Target) have no visibility
+-- settings of their own: each follows its owner's whole visibility, mouseover
+-- reveals included. The one map of that pairing, both ways, for the visibility
+-- pass (EUI_UnitFrames_Init.lua), the hover handlers below and the movers
+-- (EUI_UnitFrames_Unlock.lua).
+ns.UF_MINI_OF = { player = "pet", target = "targettarget", focus = "focustarget" }
+ns.UF_MINI_OWNER = { pet = "player", targettarget = "target", focustarget = "focus" }
+
+-- Always Show Pet Frame: the pet opts out of inheriting the player's visibility.
+function ns.UF_PetAlwaysShown()
+    local p = db.profile.pet
+    return (p and p.alwaysShow) and true or false
+end
+
+-- The mini frame that mirrors owner unitKey's alpha, or nil (none, or the pet
+-- under Always Show Pet Frame, which is already visible and must not pick up
+-- the player's fade alpha).
+local function FollowingMini(unitKey)
+    local miniKey = ns.UF_MINI_OF[unitKey]
+    if not miniKey or (miniKey == "pet" and ns.UF_PetAlwaysShown()) then return nil end
+    return frames[miniKey]
+end
+
 -- Effective whole-frame alpha for a unit frame. When "Fade Out of Combat" is enabled
 -- and the player is out of combat, shows at oocAlpha; otherwise full opacity (off by
 -- default, existing setups unchanged). Every "shown" SetAlpha site (visibility loop +
@@ -136,10 +159,8 @@ function ns.UpdateHealthVisibilityUnit(unit)
     ;(frame._visWrap or frame):SetAlpha(alpha)
     local model = frame.Portrait and frame.Portrait.backdrop and frame.Portrait.backdrop._3d
     if model then ns.UF_SetModelAlpha(model, alpha) end
-    local mini = ns.UF_MINI_OF and frames[ns.UF_MINI_OF[unit]]
-    if mini and not (unit == "player" and db.profile.pet and db.profile.pet.alwaysShow) then
-        mini:SetAlpha(alpha)
-    end
+    local mini = FollowingMini(unit)
+    if mini then mini:SetAlpha(alpha) end
 end
 
 function ns.SyncHealthVisibilityEvents()
@@ -173,36 +194,93 @@ function ns.SyncHealthVisibilityEvents()
     end
 end
 
+-- The settings key a hover on frame reads: its spawn unit (a boss slot reads
+-- "boss"), never the live one, which a vehicle swaps (toggleForVehicle: the
+-- player frame then shows "vehicle" and the pet frame "player").
+local function HoverKey(frame)
+    local base = frame._euiBaseUnit
+    if not base then return nil end
+    return base:match("^boss%d$") and "boss" or base
+end
+
+-- The frame whose visibility settings a hover on frame drives, and its key, or
+-- nil: a mini frame's owner while the owner is shown, else the frame itself.
+local function HoverOwner(frame, unitKey)
+    local ownerKey = ns.UF_MINI_OWNER[unitKey]
+    if not ownerKey then return frame, unitKey end
+    if ownerKey == "player" and ns.UF_PetAlwaysShown() then return nil end
+    local owner = frames[ownerKey]
+    if owner and owner:IsShown() then return owner, ownerKey end
+    return nil
+end
+
+-- Hover reveal for frame (the unit button under the cursor, or a child that
+-- stands for it: the pet happiness icon). Lifts the owner's Mouseover rest and
+-- the mini that follows it, and returns frame's own settings (its tooltip
+-- reads them), nil for a frame with none.
+local function HoverReveal(frame)
+    local unitKey = HoverKey(frame)
+    local tipS = unitKey and db and db.profile and db.profile[unitKey]
+    if not tipS then return nil end
+    local owner, ownerKey = HoverOwner(frame, unitKey)
+    local s = ownerKey and db.profile[ownerKey]
+    if not s then return tipS end
+    if s.showWhenHealthMissing then owner._healthVisHovered = true end
+    if not ns.VisMouseoverWired(s) then return tipS end
+    -- Reveal only what is actually hover-gated right now. Under Any the frame may
+    -- already be shown on another passing disjunct, in which case there is nothing to
+    -- reveal and the leave must not undo anything either -- both read the same
+    -- resting verdict so they cannot disagree.
+    local _, hoverGated = ns.ResolveVisRestingLive(s, owner)
+    if hoverGated then
+        local a = ns.ResolveFrameAlpha(s, InCombatLockdown())
+        if s.showWhenHealthMissing then a = ns.HealthVisibilityAlpha(s, owner, a) end
+        ;(owner._visWrap or owner):SetAlpha(a)
+        -- 3D models don't inherit parent alpha: reveal the portrait too
+        local bd3d = owner.Portrait and owner.Portrait.backdrop and owner.Portrait.backdrop._3d
+        if bd3d then ns.UF_SetModelAlpha(bd3d, a) end
+        -- Mini-frame inheritance: the companion frame reveals with its owner.
+        local mini = FollowingMini(ownerKey)
+        if mini then mini:SetAlpha(a) end
+    end
+    return tipS
+end
+
+-- The leave's counterpart of HoverReveal.
+local function HoverRestore(frame)
+    frame._healthVisHovered = nil
+    local unitKey = HoverKey(frame)
+    if not (unitKey and db and db.profile and db.profile[unitKey]) then return end
+    local owner, ownerKey = HoverOwner(frame, unitKey)
+    if not owner then return end
+    owner._healthVisHovered = nil
+    local s = db.profile[ownerKey]
+    if not ns.VisMouseoverWired(s) then return end
+    -- Return to the resting alpha the visibility pass would paint, never a hardcoded
+    -- 0: under Any a passing disjunct keeps the frame visible with no hover involved,
+    -- and hiding it here would leave it wrong until the next visibility event fires.
+    local leaveAlpha, _, hiddenByOpts = ns.ResolveVisRestingLive(s, owner)
+    if s.showWhenHealthMissing and not hiddenByOpts then
+        leaveAlpha = ns.HealthVisibilityAlpha(s, owner, leaveAlpha)
+    else
+        owner._healthVisLive = nil
+    end
+    ;(owner._visWrap or owner):SetAlpha(leaveAlpha)
+    -- 3D models don't inherit parent alpha: hide/dim the portrait too
+    local bd3d = owner.Portrait and owner.Portrait.backdrop and owner.Portrait.backdrop._3d
+    if bd3d then ns.UF_SetModelAlpha(bd3d, leaveAlpha) end
+    -- Mini-frame inheritance: the companion frame hides/dims with its owner.
+    local mini = FollowingMini(ownerKey)
+    if mini then mini:SetAlpha(leaveAlpha) end
+end
+ns.UF_HoverReveal, ns.UF_HoverRestore = HoverReveal, HoverRestore
+
 local function UnitFrame_OnEnter(self)
     local unit = self._euiUnit
     if not unit then return end
-    local unitKey = unit:match("^boss%d$") and "boss" or unit
-    local s = db and db.profile and db.profile[unitKey]
-    if s and s.showWhenHealthMissing then self._healthVisHovered = true end
-    if ns.VisMouseoverWired(s) then
-        -- Reveal only what is actually hover-gated right now. Under Any the frame may
-        -- already be shown on another passing disjunct, in which case there is nothing to
-        -- reveal and OnLeave must not undo anything either -- both handlers read the same
-        -- resting verdict so they cannot disagree.
-        local _, hoverGated = ns.ResolveVisRestingLive(s, self)
-        if hoverGated then
-            local a = ns.ResolveFrameAlpha(s, InCombatLockdown())
-            if s.showWhenHealthMissing then a = ns.HealthVisibilityAlpha(s, self, a) end
-            ;(self._visWrap or self):SetAlpha(a)
-            -- 3D models don't inherit parent alpha: reveal the portrait too
-            local bd3d = self.Portrait and self.Portrait.backdrop and self.Portrait.backdrop._3d
-            if bd3d then ns.UF_SetModelAlpha(bd3d, a) end
-            -- Mini-frame inheritance: the companion frame reveals with us.
-            -- Always Show Pet Frame opts the pet out (it is already visible
-            -- and must not pick up the player's fade alpha).
-            local mini = ns.UF_MINI_OF and frames[ns.UF_MINI_OF[unitKey]]
-            if mini and not (unitKey == "player" and db.profile.pet and db.profile.pet.alwaysShow) then
-                mini:SetAlpha(a)
-            end
-        end
-    end
-    if unit and GameTooltip and GameTooltip_SetDefaultAnchor then
-        local showTooltip = not s or s.showUnitTooltip ~= false
+    local tipS = HoverReveal(self)
+    if GameTooltip and GameTooltip_SetDefaultAnchor then
+        local showTooltip = not tipS or tipS.showUnitTooltip ~= false
         if showTooltip then
             GameTooltip_SetDefaultAnchor(GameTooltip, self)
             if GameTooltip:SetUnit(unit) then
@@ -224,33 +302,11 @@ local function UnitFrame_OnEnter(self)
 end
 
 local function UnitFrame_OnLeave(self)
-    self._healthVisHovered = nil
-    local unit = self._euiUnit
-    if not unit then return end
-    local unitKey = unit:match("^boss%d$") and "boss" or unit
-    local s = db and db.profile and db.profile[unitKey]
-    if ns.VisMouseoverWired(s) then
-        -- Return to the resting alpha the visibility pass would paint, never a hardcoded
-        -- 0: under Any a passing disjunct keeps the frame visible with no hover involved,
-        -- and hiding it here would leave it wrong until the next visibility event fires.
-        local leaveAlpha, _, hiddenByOpts = ns.ResolveVisRestingLive(s, self)
-        if s.showWhenHealthMissing and not hiddenByOpts then
-            leaveAlpha = ns.HealthVisibilityAlpha(s, self, leaveAlpha)
-        else
-            self._healthVisLive = nil
-        end
-        ;(self._visWrap or self):SetAlpha(leaveAlpha)
-        -- 3D models don't inherit parent alpha: hide/dim the portrait too
-        local bd3d = self.Portrait and self.Portrait.backdrop and self.Portrait.backdrop._3d
-        if bd3d then ns.UF_SetModelAlpha(bd3d, leaveAlpha) end
-        -- Mini-frame inheritance: the companion frame hides/dims with us.
-        -- Always Show Pet Frame opts the pet out (a leave alpha of 0 would
-        -- hide a pet frame that must stay visible).
-        local mini = ns.UF_MINI_OF and frames[ns.UF_MINI_OF[unitKey]]
-        if mini and not (unitKey == "player" and db.profile.pet and db.profile.pet.alwaysShow) then
-            mini:SetAlpha(leaveAlpha)
-        end
+    if not self._euiUnit then
+        self._healthVisHovered = nil
+        return
     end
+    HoverRestore(self)
     if self._tooltipTicker then self._tooltipTicker:Cancel(); self._tooltipTicker = nil end
     if GameTooltip and GameTooltip:IsOwned(self) then
         GameTooltip:Hide()

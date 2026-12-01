@@ -514,7 +514,7 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIDragonRiding", {
 })
 
 -- QoL Secondary Stats/FPS/Target Distance/alert positions, the cursor slice (GCD ring, cast circle, at
--- profile.cursor) and the Battle Res, Bloodlust and Loot Roll Frame positions stay per-profile on
+-- profile.cursor) and the Battle Res, Bloodlust, Loot Roll Frame and Waypoint Arrow positions stay per-profile on
 -- sync: exported intact, never push-overwritten.
 EllesmereUI.RegisterSyncExclusions("EllesmereUIQoL", {
     "secondaryStatsPos",
@@ -529,6 +529,7 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIQoL", {
     "battleRes.pos",
     "bloodlust.pos",
     "lootRolls.pos",
+    "waypointArrow.pos",
 })
 
 -- Minimap settings nest under profile.minimap.
@@ -610,6 +611,13 @@ do
             dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.55)
             nf._dimmer = dim
             nf:SetScript("OnHide", function(self) self._dimmer:Hide() end)
+            -- Escape backs out like Cancel (consumes Escape only).
+            EllesmereUI.PopupTakeKeys(nf, nf)
+            nf:SetScript("OnKeyDown", function(self, key)
+                if InCombatLockdown() then return end
+                self:SetPropagateKeyboardInput(key ~= "ESCAPE")
+                if key == "ESCAPE" and self._ui then self._ui.cancelBtn:Click() end
+            end)
             EllesmereUI._syncConfirmFrame = nf
             -- Controller cursor: the dimmer and the panel block what is under
             -- them without being stops.
@@ -711,6 +719,19 @@ do
 
             ui.cancelBtn = MakeBtn(EllesmereUI.L("Cancel"), 0.172, 0.164, 0.156, 0.9, 0.231, 0.222, 0.215)
             ui.confirmBtn = MakeBtn(EllesmereUI.L("Sync"), 0.05, 0.52, 0.39, 0.8, 0.07, 0.62, 0.49)
+
+            -- X close (standard popup chrome), backs out like Cancel.
+            local closeBtn = CreateFrame("Button", nil, f)
+            closeBtn:SetSize(16, 16)
+            closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -8)
+            closeBtn:SetFrameLevel(f:GetFrameLevel() + 1)
+            local closeTex = closeBtn:CreateTexture(nil, "OVERLAY")
+            closeTex:SetAllPoints()
+            closeTex:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
+            closeBtn:SetAlpha(0.5)
+            closeBtn:SetScript("OnEnter", function(self) self:SetAlpha(0.9) end)
+            closeBtn:SetScript("OnLeave", function(self) self:SetAlpha(0.5) end)
+            closeBtn:SetScript("OnClick", function() ui.cancelBtn:Click() end)
         else
             ui.seedChoice = opts.defaultSeed
             if sameMembers then
@@ -866,6 +887,28 @@ do
             _syncPopup:Hide()
             EllesmereUI.TrackOverlay(_syncPopup)
             EllesmereUI.PadHint(_syncPopup, "nodepass")
+            -- Click-off to close (OnUpdate poll like CC popups) while it shows; a
+            -- click on the sync icon that opened it (_anchorBtn, set per open)
+            -- toggles it instead.
+            local function ClickOff(self)
+                if IsMouseButtonDown("LeftButton") then
+                    local anchor = self._anchorBtn
+                    if not self:IsMouseOver() and not (anchor and anchor:IsMouseOver()) then
+                        self:Hide()
+                    end
+                end
+            end
+            _syncPopup:SetScript("OnShow", function(self) self:SetScript("OnUpdate", ClickOff) end)
+            _syncPopup:SetScript("OnHide", function(self) self:SetScript("OnUpdate", nil) end)
+            -- Escape closes (consumes Escape only): the keyboard is taken on each
+            -- show and let go on each hide (after the two SetScripts above, which
+            -- would drop its hooks).
+            EllesmereUI.PopupTakeKeys(_syncPopup, _syncPopup)
+            _syncPopup:SetScript("OnKeyDown", function(self, key)
+                if InCombatLockdown() then return end
+                self:SetPropagateKeyboardInput(key ~= "ESCAPE")
+                if key == "ESCAPE" then self:Hide() end
+            end)
         end
         local popup = _syncPopup
         popup._folder = folder
@@ -926,6 +969,18 @@ do
             subtitle:SetJustifyH("CENTER")
             subtitle:SetText(EllesmereUI.L("Syncing allows you to auto update all profiles whenever you change settings. This can be enabled per module."))
             ui.subtitle = subtitle
+            local closeBtn = CreateFrame("Button", nil, popup)
+            closeBtn:SetSize(16, 16)
+            -- Header right, level with the sync icon.
+            closeBtn:SetPoint("TOPRIGHT", popup, "TOPRIGHT", -PAD, -PAD - 1)
+            local closeTex = closeBtn:CreateTexture(nil, "OVERLAY")
+            closeTex:SetAllPoints()
+            closeTex:SetTexture(MEDIA_PATH .. "icons\\eui-close.png")
+            closeBtn:SetAlpha(0.5)
+            closeBtn:SetScript("OnEnter", function(self) self:SetAlpha(0.9) end)
+            closeBtn:SetScript("OnLeave", function(self) self:SetAlpha(0.5) end)
+            closeBtn:SetScript("OnClick", function() popup:Hide() end)
+            ui.closeBtn = closeBtn
         end
         local iconTex = ui.iconTex
         iconTex:ClearAllPoints()
@@ -1179,19 +1234,8 @@ do
             })
         end)
 
-        -- Click-off to close (OnUpdate poll like CC popups)
-        popup:SetScript("OnShow", function(self)
-            self:SetScript("OnUpdate", function(self2)
-                if IsMouseButtonDown("LeftButton") then
-                    if not self2:IsMouseOver() and not (anchorBtn and anchorBtn:IsMouseOver()) then
-                        self2:Hide()
-                    end
-                end
-            end)
-        end)
-        popup:SetScript("OnHide", function(self)
-            self:SetScript("OnUpdate", nil)
-        end)
+        -- The click-off's exception (set up at build).
+        popup._anchorBtn = anchorBtn
 
         -- Controller cursor: its cancel press clicks the sync icon, which
         -- toggles this popup off.

@@ -957,6 +957,18 @@ local function OnTargetChangedNPCOverlays()
 end
 ns.OnTargetChangedNPCOverlays = OnTargetChangedNPCOverlays
 
+-- One deferred pass per frame, however many plate removals and target changes ask.
+local npcPassQueued
+local function RunQueuedNPCPass()
+    npcPassQueued = nil
+    OnTargetChangedNPCOverlays()
+end
+function ns.QueueNPCOverlayPass()
+    if npcPassQueued then return end
+    npcPassQueued = true
+    C_Timer.After(0, RunQueuedNPCPass)
+end
+
 -- A base that let go of its unit keeps no overlay. NAME_PLATE_UNIT_REMOVED cannot
 -- look the base up once the driver has cleared it (GetNamePlateForUnit(unit) is
 -- already nil), so the live overlays are swept instead. Bounded by the overlays in
@@ -1594,10 +1606,12 @@ end
 -- ending in "target" but "target" itself); the client raises. So those are
 -- matched against the live friendly plates (ns.pendingUnits, the few on
 -- screen) with UnitIsUnit, whose answer is tested for secrecy before it is
--- used; any other token ("target", "mouseover", a nameplate token) is one call
--- to the API.
+-- used; an arena token ("arena1", "arenapet2") is nil at once: always an
+-- enemy, and the API raises on it too; any other token ("target",
+-- "mouseover", a nameplate token) is one call to the API.
 local function FriendlyPlateToken(eventUnit)
     if type(eventUnit) ~= "string" then return nil end
+    if eventUnit:find("^arena") then return nil end
     if eventUnit:find("^party") or eventUnit:find("^raid")
         or (eventUnit ~= "target" and eventUnit:find("target$")) then
         local pending = ns.pendingUnits
@@ -1978,8 +1992,25 @@ hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
                 AttachNameOnlyText(nameplate.UnitFrame.name, unit)
             end
         end
+        ns.NP_SyncNameOnlyMarker(nameplate, unit)
     end
 end)
+
+-- Markers In Front of Nameplates on a name-only player plate: copy Blizzard's marker
+-- above the plates; any other plate drops its copy. A player the game does not count
+-- as a friend (the other faction, unflagged) gets no copy: Blizzard draws no marker
+-- on that plate.
+function ns.NP_SyncNameOnlyMarker(nameplate, unit)
+    local uf = nameplate and nameplate.UnitFrame
+    if uf and unit and ns.NP_FriendlyMarkersInFront() and IsNameOnlyMode()
+        and UnitIsPlayer(unit) and not UnitCanAttack("player", unit) and UnitIsFriend("player", unit)
+        and not UnitIsUnit(unit, "player")
+        and not uf:IsForbidden() and uf.RaidTargetFrame then
+        ns.NP_MirrorNameOnlyMarker(nameplate, unit, uf.RaidTargetFrame)
+    else
+        ns.NP_DropNameOnlyMarker(nameplate)
+    end
+end
 
 hooksecurefunc(NamePlateDriverFrame, "OnNamePlateRemoved", function(_, unit)
     -- Guard: Blizzard settings panel can fire this with "preview" which is not a valid unit
@@ -1992,6 +2023,7 @@ hooksecurefunc(NamePlateDriverFrame, "OnNamePlateRemoved", function(_, unit)
     if nameplate then
         HideNPCOverlay(nameplate)
         suppressedNPCPlates[nameplate] = nil
+        ns.NP_DropNameOnlyMarker(nameplate)
     end
     RestoreBlizzardUF(unit, nameplate)
 end)
@@ -2058,7 +2090,8 @@ local friendlyFrameCache = CreateFramePool("Frame", UIParent, nil, nil, false, f
         if ns.IsCustomBorderEnabled() then
             ns.ApplyCustomBorderColor(plate)
         else
-            local cr, cg, cb = ns.GetBorderColor()
+            -- The Basic border's color, or the unit's class color under Class Colored.
+            local cr, cg, cb = ns.NP_BaseBorderColor(plate)
             ns.NP_BasicBorderColor(plate, cr, cg, cb, 1)
         end
     end
@@ -2250,6 +2283,7 @@ function FriendlyFrame:SetUnit(unit, nameplate)
 
     -- Suppress Blizzard UF via reparenting (immediate, no OnUpdate needed)
     SuppressBlizzardUF(unit, nameplate)
+    ns.NP_DropNameOnlyMarker(nameplate)
 
     self:RegisterUnitEvent("UNIT_HEALTH", unit)
     self:RegisterUnitEvent("UNIT_NAME_UPDATE", unit)
@@ -2413,13 +2447,14 @@ end
 
 function FriendlyFrame:UpdateRaidIcon()
     if not self.unit then return end
+    local spot = ns.NP_LiftFriendlyMarker(self)
     local pos = ns.GetRaidMarkerPos()
     if pos == "none" then self.raidFrame:Hide(); return end
     local idx = GetRaidTargetIndex and GetRaidTargetIndex(self.unit)
     -- type() is taint-safe: "nil" / "number" without reading a secret index
     if type(idx) == "nil" then self.raidFrame:Hide(); return end
     SetRaidTargetIconTexture(self.raid, idx)
-    ns.NP_PlaceFriendlyRaidMarker(self.raidFrame, self.health, pos)
+    ns.NP_PlaceFriendlyRaidMarker(spot, self.health, pos)
     self.raidFrame:Show()
 end
 
@@ -3076,7 +3111,27 @@ function ns.RefreshFriendlyTagWatch()
     end
 end
 
+-- What the friendly system's mode and CVars are derived from.
+local function FriendlySystemKey()
+    local fp = FP()
+    if not fp then return "" end
+    return (IsFriendlyEnabled() and "b" or "-") .. (IsNameOnlyMode() and "n" or "-")
+        .. (fp.friendlyNameOnly ~= false and "1" or "0")
+        .. (fp.showFriendlyNPCs == true and "1" or "0")
+        .. tostring(ns.FriendlyNameClassCVar(fp))
+end
+local appliedSystemKey -- nil until the login pass
+
+-- A profile or override flip of the Friendly Nameplate Style (or the values
+-- beside it) reaches the CVars and the plates, which only
+-- UpdateFriendlyNameplateSystem writes. One compare while unchanged.
+function ns.NP_SyncFriendlySystem()
+    if appliedSystemKey == nil then return end
+    if FriendlySystemKey() ~= appliedSystemKey then ns.UpdateFriendlyNameplateSystem() end
+end
+
 function ns.UpdateFriendlyNameplateSystem()
+    appliedSystemKey = FriendlySystemKey()
     local shouldEnable = IsFriendlyEnabled()       -- health-bar mode
     local nameOnly     = IsNameOnlyMode()           -- name-only mode
 
@@ -3262,6 +3317,9 @@ function ns.UpdateFriendlyNameplateSystem()
 
     -- Apply friendly click-through (independent of player/NPC plate mode).
     ApplyFriendlyClickThrough()
+    -- Markers In Front of Nameplates follows a style switch: Name Only plates get
+    -- their copies, plates that left Name Only drop them (two counts while off).
+    ns.NP_RefreshFriendlyMarkersInFront()
 end
 
 -------------------------------------------------------------------------------

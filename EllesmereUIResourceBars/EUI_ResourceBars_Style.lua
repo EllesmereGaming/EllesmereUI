@@ -387,7 +387,8 @@ function ns.ERB_SepPlace(host)
     local c = host._erbC
     if not c then return false end
     local es = host:GetEffectiveScale()
-    local r, g, b, a = c.borderR or 0, c.borderG or 0, c.borderB or 0, c.borderA or 1
+    -- The border's color as drawn (its color mode); the Gradient stays on the border.
+    local r, g, b, a = ns.ERB_BorderRGBA(c)
     local exact = false
     local h = host._erbH
     if host._erbHOn then
@@ -601,7 +602,7 @@ function ns.ERB_PlaceDividerArt(tex, icon, onRight, c)
         tex:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", -lead, 0)
     end
     tex:SetWidth(PP.SnapForES(size * f, es))
-    tex:SetVertexColor(c.borderR or 0, c.borderG or 0, c.borderB or 0, c.borderA or 1)
+    tex:SetVertexColor(ns.ERB_BorderRGBA(c))
     return exact and true or false
 end
 -- Switches a cast icon divider (live bar or preview) to the art while show (the

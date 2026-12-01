@@ -142,7 +142,9 @@ end
 --  crossed wins" must be draw order, not an if: overlay i is parented to overlay i-1
 --  (a child renders above its parent) and the list stays sorted ascending, so the
 --  highest crossed threshold paints last. Frame levels stay pinned at sb+2, leaving
---  the tick overlay (sb+3) and charge hash lines (sb+4) on top.
+--  the tick overlay (sb+4) and charge hash lines (sb+5) on top. The overlays
+--  cover the bar's fill; while the charge hash fill draws, the full charges
+--  alone (TBBThresholdRegion), re-pointed as that fill turns on or off.
 -------------------------------------------------------------------------------
 local function EnsureTBBThresholdOverlay(bar, i)
     local pool = bar._threshOverlays
@@ -177,7 +179,30 @@ local function TBBMultiThresholdList(cfg)
     return list
 end
 
-local function ApplyTBBThresholdOverlay(overlay, sb, texPath, orient, reverse, i, r, g, b, a, value, blizzAtlas)
+-- The fill the overlays cover: in charge hash mode only the full charges (the
+-- count bar's texture), so the recharging segment keeps its fill and shade.
+local function TBBThresholdRegion(bar)
+    if bar._chargeHashFillActive and bar._chargeHashCountTexture then
+        return bar._chargeHashCountTexture
+    end
+    return bar._bar:GetStatusBarTexture()
+end
+
+-- Re-points shown overlays when the charge hash fill turns on or off.
+local function AnchorTBBThresholdOverlays(bar)
+    local pool = bar._threshOverlays
+    if not pool or not bar._bar then return end
+    local region = TBBThresholdRegion(bar)
+    for i = 1, #pool do
+        local overlay = pool[i]
+        if overlay and overlay:IsShown() then
+            overlay:ClearAllPoints()
+            overlay:SetAllPoints(region)
+        end
+    end
+end
+
+local function ApplyTBBThresholdOverlay(overlay, region, texPath, orient, reverse, i, r, g, b, a, value, blizzAtlas)
     overlay:SetStatusBarTexture(texPath)
     overlay:SetOrientation(orient)
     overlay:SetReverseFill(reverse)
@@ -187,15 +212,14 @@ local function ApplyTBBThresholdOverlay(overlay, sb, texPath, orient, reverse, i
     tex:SetVertexColor(r, g, b, a)
     tex:SetDrawLayer("ARTWORK", i)
     overlay:ClearAllPoints()
-    overlay:SetAllPoints(sb:GetStatusBarTexture())
+    overlay:SetAllPoints(region)
     overlay:SetMinMaxValues(value - 1, value)
     overlay:SetValue(0)
     overlay:Show()
 end
 
 local function SetupTBBThresholdOverlay(bar, cfg)
-    if not cfg.stackThresholdEnabled
-       or (cfg.trackType == "cooldown" and cfg.chargeHashLines == true) then
+    if not cfg.stackThresholdEnabled then
         HideTBBThresholdOverlaysFrom(bar, 1)
         return
     end
@@ -204,6 +228,7 @@ local function SetupTBBThresholdOverlay(bar, cfg)
     local texPath = EllesmereUI.ResolveTexturePath(TBB_TEXTURES, cfg.texture or "none", "Interface\\Buttons\\WHITE8x8")
     local orient  = cfg.verticalOrientation and "VERTICAL" or "HORIZONTAL"
     local reverse = cfg.reverseFill and true or false
+    local region  = TBBThresholdRegion(bar)
 
     local n = 0
     local list = TBBMultiThresholdList(cfg)
@@ -213,14 +238,14 @@ local function SetupTBBThresholdOverlay(bar, cfg)
             local t = list[i]
             local overlay = EnsureTBBThresholdOverlay(bar, i)
             if not overlay then break end
-            ApplyTBBThresholdOverlay(overlay, sb, texPath, orient, reverse, i,
+            ApplyTBBThresholdOverlay(overlay, region, texPath, orient, reverse, i,
                 t.r or 0.8, t.g or 0.1, t.b or 0.1, t.a or 1, t.value or 5, bar._blizzFillAtlas)
             n = i
         end
     else
         local overlay = EnsureTBBThresholdOverlay(bar, 1)
         if overlay then
-            ApplyTBBThresholdOverlay(overlay, sb, texPath, orient, reverse, 1,
+            ApplyTBBThresholdOverlay(overlay, region, texPath, orient, reverse, 1,
                 cfg.stackThresholdR or 0.8, cfg.stackThresholdG or 0.1,
                 cfg.stackThresholdB or 0.1, cfg.stackThresholdA or 1,
                 cfg.stackThreshold or 5, bar._blizzFillAtlas)
@@ -707,6 +732,90 @@ local function FitEndIcon(icon)
     icon._maskSide, icon._maskShape, icon._maskInset = side, shape, edge
 end
 
+-------------------------------------------------------------------------------
+--  Border color: borderColorMode (unset = the Custom color, borderR / G / B;
+--  "class" = the player's class color; "accent" = the active accent, the bars
+--  in that mode restyled on an accent change through one callback registered
+--  the first time a bar asks for it) and the border Gradient
+--  (borderGradientEnabled / borderGradientDir / borderGradientColor, off by
+--  default): from that color to the Gradient color through the style's border
+--  painter. A style without a painter, Border Size 0 and the stock styles keep
+--  the flat color. The bar border, the icon divider and the engine twin's
+--  border all take their color here.
+-------------------------------------------------------------------------------
+local RestyleAccentBars  -- assigned below ApplyTrackedBuffBarSettings
+local accentHooked = false
+local drawnR, drawnG, drawnB  -- the accent the bars last drew
+
+function ns.TBBBorderRGB(cfg)
+    local mode = cfg.borderColorMode
+    if mode == "class" then
+        local cc = EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+        if cc then return cc.r, cc.g, cc.b end
+    elseif mode == "accent" then
+        if not accentHooked then
+            accentHooked = true
+            EllesmereUI.RegAccent({ type = "callback", fn = RestyleAccentBars })
+        end
+        local r, g, b = EllesmereUI.ResolveActiveAccent()
+        if r then
+            drawnR, drawnG, drawnB = r, g, b
+            return r, g, b
+        end
+    end
+    return cfg.borderR or 0, cfg.borderG or 0, cfg.borderB or 0
+end
+
+-- The Gradient's painter for a drawn border of this style, or nil.
+local function TBBBorderGradient(cfg, textureKey, bSz)
+    if not cfg.borderGradientEnabled or bSz <= 0 then return nil end
+    return EllesmereUI.GetBorderGradientPainter(textureKey)
+end
+
+-- The Gradient's end color and direction. The end color follows the bar's End
+-- mode (borderGradientEndMode: unset = the picked color; "class" = the
+-- player's class color; "accent" = the live accent, its bars restyled by the
+-- same accent callback as the Accent Colored border), through
+-- EllesmereUI.GradientEndColor.
+local function TBBGradientEnd(cfg)
+    local gc = cfg.borderGradientColor
+    local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+    local em = cfg.borderGradientEndMode
+    if em then
+        er, eg, eb = EllesmereUI.GradientEndColor(em, nil, nil, er, eg, eb)
+        if em == "accent" then
+            if not accentHooked then
+                accentHooked = true
+                EllesmereUI.RegAccent({ type = "callback", fn = RestyleAccentBars })
+            end
+            drawnR, drawnG, drawnB = er, eg, eb
+        end
+    end
+    return er, eg, eb, cfg.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
+end
+
+-- The divider's share of the bar border's Gradient: a ramp running along the
+-- bar crosses the divider at one spot (its color there, flat), one running
+-- across the bar spans the divider whole. VERTICAL starts at the bottom.
+local function PaintIconDividerGradient(tex, cfg, r, g, b)
+    local er, eg, eb, dir = TBBGradientEnd(cfg)
+    local vertical, right = cfg.verticalOrientation and true or false, cfg.iconDisplay == "right"
+    local G = EllesmereUI.Gradient
+    if (dir == "VERTICAL") == vertical then
+        local w, h = cfg.width or 270, cfg.height or 24
+        local t
+        if vertical then
+            t = right and (w / h) or ((h - w) / h)
+        else
+            t = right and ((w - h) / w) or (h / w)
+        end
+        local cr, cg, cb = G.Ramp(t, r, g, b, 1, er, eg, eb, 1)
+        tex:SetVertexColor(cr, cg, cb, 1)
+    else
+        G.Repaint(tex, dir, r, g, b, 1, er, eg, eb, 1)
+    end
+end
+
 -- Anchor to the icon's inner edge so the divider stays put as the fill drains.
 local function LayoutIconDivider(tex)
     local cfg, icon = tex._cfg, tex._icon
@@ -715,7 +824,12 @@ local function LayoutIconDivider(tex)
     local px = EllesmereUI.BorderPx(cfg.borderSizePx, step, key)
     local pp, es = EllesmereUI.PP, icon:GetEffectiveScale()
     local companion = EllesmereUI.GetBorderCompanion(key, vertical and "sepH" or "sepV")
-    tex:SetVertexColor(cfg.borderR or 0, cfg.borderG or 0, cfg.borderB or 0, 1)
+    local bR, bG, bB = ns.TBBBorderRGB(cfg)
+    if TBBBorderGradient(cfg, key, step) then
+        PaintIconDividerGradient(tex, cfg, bR, bG, bB)
+    else
+        tex:SetVertexColor(bR, bG, bB, 1)
+    end
     if companion and not vertical then
         EllesmereUI.PlaceBorderDividerV(tex, icon, right, true, key, step, px, es)
         return
@@ -756,6 +870,50 @@ local function LayoutIconDivider(tex)
         tex:SetWidth(thickness)
     end
     tex:Show()
+end
+
+-- Textured Background (textureBg, off by default) draws only over a fully
+-- opaque fill: true while the Fill Color, or its Gradient on the EUI look, is
+-- see-through. One rule for the bar, its twin (EllesmereUICdmTbbDecimals.lua)
+-- and the option's greying (BuffBarsPage_Options.lua).
+function ns.TBBFillSeeThrough(cfg, blizzBar)
+    if (cfg.fillA or 1) < 1 then return true end
+    return (cfg.gradientEnabled and not blizzBar and (cfg.gradientA or 1) < 1) and true or false
+end
+
+-- Paints a Tracking Bar background texture of ours, the bar's or its twin's:
+-- the Background Color, its Gradient (bgGradientEnabled / bgGradientDir /
+-- bgGradientColor, off by default) and, with Textured Background on, the bar
+-- texture under them as a tint. The texture file is set only when it changes
+-- (bg._tbbTexBg holds the one set; nothing else writes these textures).
+function ns.PaintTBBBackground(bg, cfg, blizzBar)
+    local bR, bG, bB, bA = cfg.bgR or 0, cfg.bgG or 0, cfg.bgB or 0, cfg.bgA or 0.4
+    local gDir, gR, gG, gB, gA
+    if cfg.bgGradientEnabled then
+        local gc = cfg.bgGradientColor
+        gDir = cfg.bgGradientDir or "HORIZONTAL"
+        gR, gG, gB, gA = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, gc and gc.a or bA
+    end
+    local bgPath = cfg.textureBg and not ns.TBBFillSeeThrough(cfg, blizzBar)
+        and EllesmereUI.ResolveTexturePath(TBB_TEXTURES, cfg.texture or "none", nil)
+    if bgPath then
+        if bg._tbbTexBg ~= bgPath then
+            bg:SetTexture(bgPath)
+            bg._tbbTexBg = bgPath
+        end
+        if gDir then
+            EllesmereUI.Gradient.Repaint(bg, gDir, bR, bG, bB, bA, gR, gG, gB, gA)
+        else
+            bg:SetVertexColor(bR, bG, bB, bA)
+        end
+        return
+    end
+    -- SetColorTexture keeps the tint a texture left behind.
+    if bg._tbbTexBg then
+        bg._tbbTexBg = nil
+        bg:SetVertexColor(1, 1, 1, 1)
+    end
+    EllesmereUI.Gradient.Solid(bg, gDir, bR, bG, bB, bA, gR, gG, gB, gA)
 end
 
 local function ApplyTrackedBuffBarSettings(bar, cfg)
@@ -923,7 +1081,7 @@ local function ApplyTrackedBuffBarSettings(bar, cfg)
         end
         bbg:Show()
     elseif bar._bg then
-        bar._bg:SetColorTexture(cfg.bgR or 0, cfg.bgG or 0, cfg.bgB or 0, cfg.bgA or 0.4)
+        ns.PaintTBBBackground(bar._bg, cfg, blizzBar)
     end
     -- Classic WoW UI: the vanilla cast bar frame over the fill and background.
     if classicBar then ns.ApplyTBBClassicChrome(bar, sb, isVert, isVert and w or h, cfg.stockBorderScale) end
@@ -945,10 +1103,8 @@ local function ApplyTrackedBuffBarSettings(bar, cfg)
         bar._gradClip:ClearAllPoints()
         bar._gradClip:SetAllPoints(fillTex)
         bar._gradTex:SetTexture(texPath)
-        bar._gradTex:SetVertexColor(1, 1, 1, 1)
-        bar._gradTex:SetGradient(dir,
-            CreateColor(fR, fG, fB, fA),
-            CreateColor(cfg.gradientR or 0.20, cfg.gradientG or 0.20, cfg.gradientB or 0.80, cfg.gradientA or 1))
+        EllesmereUI.Gradient.Repaint(bar._gradTex, dir, fR, fG, fB, fA,
+            cfg.gradientR or 0.20, cfg.gradientG or 0.20, cfg.gradientB or 0.80, cfg.gradientA or 1)
         bar._gradClip:Show()
         bar._gradientActive = true
     else
@@ -1117,11 +1273,19 @@ local function ApplyTrackedBuffBarSettings(bar, cfg)
         -- tick overlay); "Show Behind" uses level-1. Set BEFORE ApplyBorderStyle so the textured backdrop inherits it.
         local baseLvl = bar:GetFrameLevel()
         bar._barBorder:SetFrameLevel(cfg.borderBehind and math.max(0, baseLvl - 1) or (baseLvl + 6))
+        -- A set Gradient stays through the restyle while it is on; off, the
+        -- flat color written here takes it off.
+        local bR, bG, bB = ns.TBBBorderRGB(cfg)
+        local paint = TBBBorderGradient(cfg, textureKey, bSz)
         EllesmereUI.ApplyBorderStyle(bar._barBorder, bSz,
-            cfg.borderR or 0, cfg.borderG or 0, cfg.borderB or 0, 1,
+            bR, bG, bB, 1,
             textureKey, cfg.borderTextureOffset, cfg.borderTextureOffsetY,
             cfg.borderTextureShiftX, cfg.borderTextureShiftY,
-            "resourcebars", bSz, nil, edgePx)
+            "resourcebars", bSz, nil, edgePx, paint and true or nil)
+        if paint then
+            local er, eg, eb, dir = TBBGradientEnd(cfg)
+            paint(bar._barBorder, bR, bG, bB, er, eg, eb, 1, dir)
+        end
         local divider = bar._iconDivider
         if cfg.showIconDivider and hasIcon and bSz > 0 then
             if not divider then
@@ -1189,6 +1353,27 @@ end
 ns.CreateTBBBarFrame  = CreateTrackedBuffBarFrame
 ns.ApplyTBBBarSettings = ApplyTrackedBuffBarSettings
 
+-- The accent changed: only the enabled bars whose border is Accent Colored,
+-- or whose border Gradient ends on the accent, are restyled, and their engine
+-- twins repainted (the twin draws the bar's border too), once per new accent:
+-- an accent the bars already drew (the parent's login pass after a build, a
+-- profile apply) does nothing.
+RestyleAccentBars = function(r, g, b)
+    if r ~= nil and r == drawnR and g == drawnG and b == drawnB then return end
+    local tbb = ns.GetTrackedBuffBars()
+    local bars = tbb and tbb.bars
+    if not bars then return end
+    local frames = I.tbbFrames
+    for i = 1, #bars do
+        local cfg, bar = bars[i], frames[i]
+        if bar and cfg.enabled ~= false and (cfg.borderColorMode == "accent"
+            or (cfg.borderGradientEnabled and cfg.borderGradientEndMode == "accent")) then
+            ApplyTrackedBuffBarSettings(bar, cfg)
+            ns.TBBTwin_Restyle(bar)
+        end
+    end
+end
+
 -- The width and height a tracking bar's textured border draws OUTSIDE the bar,
 -- in bar units, for its unlock element's getMatchPad: exactly the arguments
 -- ApplyTrackedBuffBarSettings passes to ApplyBorderStyle (the numeric step as the
@@ -1230,5 +1415,6 @@ I.ApplyTBBChargeHashLines, I.ApplyTBBTickMarks = ApplyTBBChargeHashLines, ApplyT
 I.ApplyTrackedBuffBarSettings = ApplyTrackedBuffBarSettings
 I.CreateTrackedBuffBarFrame = CreateTrackedBuffBarFrame
 I.FeedTBBThresholdOverlay = FeedTBBThresholdOverlay
+I.AnchorTBBThresholdOverlays = AnchorTBBThresholdOverlays
 I.StableCooldownSpellID = StableCooldownSpellID
 I.broken = false

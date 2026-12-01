@@ -240,12 +240,11 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
         requireState = "disabled",
         rows = {
             { type="toggle", label="Clickable Portrait",
-              tooltip="Clicking or hovering the detached portrait acts like clicking or hovering the frame's bars.",
+              tooltip="Clicks and hovers act like the frame's bars.",
               get=function() return PV("partyPortraitClickable", false) end,
               set=function(v) PtSet("partyPortraitClickable", v or nil) end },
             { type="colorpicker", label="Background Color", hasAlpha=true,
-              tooltip="Fill color behind the detached portrait.",
-              disabled=function() return PV("partyPortraitShape", "portrait") == "none" end,
+                  disabled=function() return PV("partyPortraitShape", "portrait") == "none" end,
               disabledTooltip="This option requires a Shape other than None.",
               rawTooltip=true,
               get=function()
@@ -305,7 +304,7 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
           get=function() return PV("partyPortrait3dZoom", 100) end,
           set=function(v) PtSet("partyPortrait3dZoom", v) end },
         { type="slider", label="Character Size", min=50, max=200, step=1,
-          tooltip="Scales the 3D character from the portrait's bottom edge, for use with the full-body 3D Zoom range above 300.",
+          tooltip="Scales the 3D character. Use it with 3D Zoom above 300.",
           disabled=function()
               return PV("partyPortraitStyle", "none") ~= "detached" or not IsInside(PV("partyPortraitSide", "left"))
           end,
@@ -417,7 +416,7 @@ function ns.RF_BuildPartyTargets(parent, y, W)
         ns._PT_Layout()
         Preview()
     end
-    local DARK_TIP = "Not available in Dark Mode. Dark Mode colors can be adjusted in Global Settings -> Colors."
+    local DARK_TIP = "Not available in Dark Mode. Dark Mode colors can be adjusted in Appearance -> Bars."
 
     _, h = W:SectionHeader(parent, "PARTY TARGETS", y); y = y - h
 
@@ -426,7 +425,7 @@ function ns.RF_BuildPartyTargets(parent, y, W)
     local on = db.profile.partyShowTargets == true   -- build time (the page rebuilds)
     _, h = W:DualRow(parent, y,
         { type="toggle", text="Enable Party Targets",
-          tooltip="Show a smaller secure target button beside each party frame. Left-click a button to target that party member's current target.",
+          tooltip="Adds a button beside each frame that targets that member's target.",
           disabled=function()
               local p = db.profile
               return not p.partyShowTargets and p.partyCompactMode and ns.PT_AlongStack(p, true)
@@ -440,7 +439,6 @@ function ns.RF_BuildPartyTargets(parent, y, W)
               Preview()
           end) },
         on and { type="toggle", text="Include Own Target",
-          tooltip="Also show your own target beside your frame.",
           -- Hide Self leaves no frame of yours to attach to.
           disabled=function() return db.profile.partyHideSelf == true end,
           disabledTooltip="Hide Self", requireState="disabled",
@@ -460,7 +458,7 @@ function ns.RF_BuildPartyTargets(parent, y, W)
         { type="dropdown", text="Fill Color",
           values={ class = "Class Color", dark = "Dark Mode", classic = "Classic", custom = "Custom Color", customDynamic = "Custom Dynamic Colors" },
           order={ "class", "dark", "classic", "custom", "customDynamic" },
-          tooltip="Custom Dynamic Colors: the health bar smoothly blends between three colors you pick -- one for full health (100%), one for half (50%), and one for empty (0%) -- shifting through them as the unit takes damage or is healed.",
+          tooltip="Custom Dynamic Colors blends between three colors by health.",
           getValue=function() return PV("partyTargetHealthColorMode", "class") end,
           setValue=function(v)
               PtSet("partyTargetHealthColorMode", v)
@@ -497,7 +495,7 @@ function ns.RF_BuildPartyTargets(parent, y, W)
                 if cc then return cc.r, cc.g, cc.b, 1 end
                 return 1, 1, 1, 1
             end,
-            function() end, false, 20)
+            function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         bgClassSwatch:SetScript("OnClick", function()
             PtSet("partyTargetBgClassColored", true)
             EllesmereUI:RefreshPage()
@@ -516,7 +514,7 @@ function ns.RF_BuildPartyTargets(parent, y, W)
             end,
             function(r, g, b)
                 PtSet("partyTargetCustomBgColor", { r=r, g=g, b=b })
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         bgSwatch._eabOrigClick = bgSwatch:GetScript("OnClick")
         bgSwatch:SetScript("OnClick", function(self)
             if PV("partyTargetBgClassColored", false) then
@@ -568,7 +566,7 @@ function ns.RF_BuildPartyTargets(parent, y, W)
     -- stacked frames' buff side is taken.
     row, h = W:DualRow(parent, y,
         { type="dropdown", text="Position",
-          tooltip="Right by default, or Bottom with Horizontal Frames. With Frame Style: Party Frames, the side holding the buffs is not available.",
+          tooltip="Right by default, or Bottom with Horizontal Frames.",
           values={ top = "Top", bottom = "Bottom", left = "Left", right = "Right" },
           order={ "top", "bottom", "left", "right" },
           itemDisabled=function(v)
@@ -712,6 +710,14 @@ initFrame:SetScript("OnEvent", function(self)
         local v = db.profile[key]
         if v ~= nil then return v end
         return default
+    end
+    -- The stored key SGet / SWrite reach for key (party_<key> on a custom party
+    -- section), for an exact snapshot of the settings a picker may change.
+    local function SKey(key)
+        if optState._partyCtx and PARTY_KEY_SECTION[key] and IsPartySectionCustom(PARTY_KEY_SECTION[key]) then
+            return "party_" .. key
+        end
+        return key
     end
     -- Context-aware direct write, for color swatches that bypass SSet.
     local function SWrite(key, val)
@@ -1615,7 +1621,6 @@ initFrame:SetScript("OnEvent", function(self)
     local function TexBgRowCfg(read, write)
         local function Dark() return read("healthColorMode", "class") == "dark" end
         return { type="toggle", label="Textured Background",
-            tooltip="Draws the bar texture on the health and power backgrounds too.",
             disabled=function()
                 if read("healthBarTexture", "atrocity") == "none" then return true end
                 if Dark() then return not ns.RF_TexBgOpaque(nil, true) end
@@ -1625,7 +1630,7 @@ initFrame:SetScript("OnEvent", function(self)
                 if read("healthBarTexture", "atrocity") == "none" then
                     return "This option requires a Health Bar Texture other than None."
                 end
-                if Dark() then return "This option requires a Dark Mode Fill of 100 (Global Settings > Colors)." end
+                if Dark() then return "This option requires a Dark Mode Fill of 100 (Appearance > Bars)." end
                 return "This option requires a Fill Opacity of 100."
             end,
             get=function() return read("textureBg", false) == true end,
@@ -1647,7 +1652,7 @@ initFrame:SetScript("OnEvent", function(self)
         maxHealthStyleOrder = maxHealthStyleOrder, MissingGlowDesc = MissingGlowDesc,
         optState = optState, PP = PP, ReadGroupGrowth = ReadGroupGrowth,
         ReloadAndUpdate = ReloadAndUpdate, SGet = SGet,
-        SGetPx = SGetPx, SSet = SSet, SVal = SVal, SWrite = SWrite,
+        SGetPx = SGetPx, SSet = SSet, SVal = SVal, SWrite = SWrite, SKey = SKey,
     }
 
     ---------------------------------------------------------------------------
@@ -1857,7 +1862,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Clearing the first-install flag re-captures position on reload.
             if db.sv then db.sv._capturedOnce_RF = nil end
             db:ResetProfile()
-            -- No reload here: Reset EUI Module Settings reloads after this returns.
+            -- No reload here: the Reset Settings tab reloads after this returns.
         end,
         -- Tears down all 6 Raid Frames preview mechanisms on cross-module
         -- switch (Real/Party/Size/HealthAnim/PowerAnim/HM previews).

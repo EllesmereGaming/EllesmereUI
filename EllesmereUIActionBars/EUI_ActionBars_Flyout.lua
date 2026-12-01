@@ -20,7 +20,39 @@ local EFD                      = ns.EFD
 --  SkinBlizzardFlyoutButton
 --  Apply shape/border/zoom to a single SpellFlyout button.
 -------------------------------------------------------------------------------
-local function SkinBlizzardFlyoutButton(btn, shape, zoom, brdOn, cr, cg, cb, ca, sbR, sbG, sbB, sbA, brdSz)
+-- The bar's Corner Radius on a flyout button (radius nil: square): its
+-- solid strips drawn round with the icon and swipe inside them
+-- (EllesmereUI.RoundAuraCorners; our mask and textures, the button's state in
+-- EFD). The same buttons serve every bar's flyout, so each show sets the
+-- caller's radius or takes a previous one off. reswipe: the caller has just
+-- written the cooldown's square swipe.
+local function RoundFlyoutButton(btn, fd, radius, reswipe)
+    local st = fd.auraRound
+    if not radius and not (st and st.on) then return end
+    local cd = btn.cooldown
+    if cd and cd:IsForbidden() then cd = nil end
+    -- The template's own cooldown inset, read once before any rounding moved
+    -- it: taking the rounding off puts the cooldown back there, not over the
+    -- whole button (false: not an even inset from the button, the rect then).
+    if cd and fd.cdInset == nil and not (st and st.on) then
+        local p, rel, rp, x, y = cd:GetPoint(1)
+        fd.cdInset = (p == "TOPLEFT" and rp == "TOPLEFT" and rel == btn and type(x) == "number"
+            and type(y) == "number" and x >= 0 and x == -y) and x or false
+    end
+    local was = st and st.on and st.swipeStart
+    local w, h = btn:GetSize()
+    st = EllesmereUI.RoundAuraCorners(btn, fd, btn.icon or btn.Icon, cd, btn, radius or 0, w, h, "solid")
+    if not st then return end
+    st.swipeInset = fd.cdInset or nil
+    -- A later flat or gradient write on the strips reaches the ring.
+    EllesmereUI.TrackRoundedBorderColor(st, btn)
+    if reswipe and cd and was == st.swipeStart then EllesmereUI.ApplyRoundedIconSwipe(cd, st) end
+end
+
+-- gs: the bar's settings while its Border Gradient is on (nil: flat).
+-- radius: the bar's Corner Radius (ns.AB_RoundRadius; nil = square).
+-- s: the bar's settings (Adjust Crop).
+local function SkinBlizzardFlyoutButton(btn, shape, zoom, brdOn, cr, cg, cb, ca, sbR, sbG, sbB, sbA, brdSz, gs, radius, s)
     -- Strip default Blizzard art (one-time)
     local fd = EFD(btn)
     if not fd.blizzStripped then
@@ -37,6 +69,8 @@ local function SkinBlizzardFlyoutButton(btn, shape, zoom, brdOn, cr, cg, cb, ca,
 
     if shape ~= "none" and shape ~= "cropped" and SHAPE_MASKS and SHAPE_MASKS[shape] then
         local maskTex = SHAPE_MASKS[shape]
+        -- A custom shape never rounds: off first, before the shape's mask and swipe.
+        RoundFlyoutButton(btn, fd, nil)
         if not fd.shapeMask then
             fd.shapeMask = btn:CreateMaskTexture()
         end
@@ -124,9 +158,9 @@ local function SkinBlizzardFlyoutButton(btn, shape, zoom, brdOn, cr, cg, cb, ca,
         icon:ClearAllPoints()
         icon:SetAllPoints(btn)
         if shape == "cropped" then
-            local z = zoom or 0
-            -- 80% as tall as wide: the top and bottom are cut, the art keeps its proportions.
-            icon:SetTexCoord(z, 1 - z, 0.1 + 0.8 * z, 0.9 - 0.8 * z)
+            -- The bar's Adjust Crop (80% tall unset): the top and bottom are cut,
+            -- the art keeps its proportions.
+            icon:SetTexCoord(ns.AB_CropTexCoords(zoom, s))
         elseif zoom and zoom > 0 then
             icon:SetTexCoord(zoom, 1 - zoom, zoom, 1 - zoom)
         else
@@ -142,10 +176,16 @@ local function SkinBlizzardFlyoutButton(btn, shape, zoom, brdOn, cr, cg, cb, ca,
                 end
                 PP.UpdateBorder(btn, brdSz, cr, cg, cb, ca)
                 PP.ShowBorder(btn)
+                -- The bar's Corner Radius over the strips (before the gradient,
+                -- whose paint reaches the rounded ring).
+                RoundFlyoutButton(btn, fd, radius, true)
+                -- The bar's Border Gradient on these solid strips.
+                if gs then ns.AB_PaintBorderGradient(btn, gs, true) end
             elseif fd.borders then
                 PP.HideBorder(btn)
             end
         end
+        if not brdOn then RoundFlyoutButton(btn, fd, nil) end
     end
 end
 
@@ -206,6 +246,8 @@ local function OnBlizzardFlyoutShow(flyout)
     -- once per button (its size never changes; the paint stamps classicArt
     -- in the button's record).
     local classic = ns.AB_Style() == "classic"
+    local gs = s.borderGradientEnabled and s or nil
+    local radius = ns.AB_RoundRadius(s)
     local children = { flyout:GetChildren() }
     for i = 1, #children do
         local child = children[i]
@@ -213,7 +255,7 @@ local function OnBlizzardFlyoutShow(flyout)
             if classic then
                 if not ns.EFD(child).classicArt then ns.AB_PaintClassicButton(child) end
             else
-                SkinBlizzardFlyoutButton(child, shape, zoom, brdOn, cr, cg, cb, ca, sbR, sbG, sbB, sbA, brdSz)
+                SkinBlizzardFlyoutButton(child, shape, zoom, brdOn, cr, cg, cb, ca, sbR, sbG, sbB, sbA, brdSz, gs, radius, s)
             end
         end
     end

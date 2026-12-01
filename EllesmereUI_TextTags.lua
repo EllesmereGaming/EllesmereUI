@@ -25,10 +25,10 @@ EllesmereUI.TextTags = TextTags
 --  "roster" (group membership). width: estimated pixels. sample: preview value.
 -------------------------------------------------------------------------------
 TextTags.UNIT = {
-    mods = { "max", "abr", "pct", "first", "last", "abbr" },  -- order of the modifiers inside a key
+    mods = { "max", "missing", "abr", "pct", "first", "last", "abbr" },  -- order of the modifiers inside a key
     modAliases = { percent = "pct" },
     tags = {  -- order of the help text
-        { tag = "hp", aliases = { "health" }, keys = { "hp", "hp:abr", "hp:max", "hp:max:abr", "hp:pct" } },
+        { tag = "hp", aliases = { "health" }, keys = { "hp", "hp:abr", "hp:max", "hp:max:abr", "hp:missing", "hp:missing:abr", "hp:pct" } },
         { tag = "pp", aliases = { "power" }, keys = { "pp", "pp:abr", "pp:max", "pp:max:abr", "pp:pct" } },
         { tag = "absorb", keys = { "absorb", "absorb:abr" } },
         { tag = "healabsorb", keys = { "healabsorb", "healabsorb:abr" } },
@@ -43,6 +43,8 @@ TextTags.UNIT = {
         ["hp:abr"]         = { reads = "hp", width = 38, sample = "132 K" },
         ["hp:max"]         = { reads = "hp", width = 45, sample = "150000" },
         ["hp:max:abr"]     = { reads = "hp", width = 38, sample = "150 K" },
+        ["hp:missing"]     = { reads = "hp", width = 45, sample = "17544" },
+        ["hp:missing:abr"] = { reads = "hp", width = 38, sample = "18 K" },
         ["hp:pct"]         = { reads = "hp", width = 30, sample = "88" },
         ["pp"]             = { reads = "pp", width = 45, sample = "31250" },
         ["pp:abr"]         = { reads = "pp", width = 38, sample = "31 K" },
@@ -79,6 +81,7 @@ TextTags.UNIT = {
             mods = {
                 abr = EllesmereUI.L("Abbreviated (132 K)"),
                 max = EllesmereUI.L("Maximum instead of current"),
+                missing = EllesmereUI.L("Missing instead of current"),
                 pct = EllesmereUI.L("Percent, number only"),
                 first = EllesmereUI.L("First word"),
                 last = EllesmereUI.L("Last word"),
@@ -88,6 +91,7 @@ TextTags.UNIT = {
             keys = {
                 ["hp"] = EllesmereUI.L("Current health"), ["hp:abr"] = EllesmereUI.L("Current, abbreviated"),
                 ["hp:max"] = EllesmereUI.L("Maximum health"), ["hp:max:abr"] = EllesmereUI.L("Maximum, abbreviated"),
+                ["hp:missing"] = EllesmereUI.L("Missing health"), ["hp:missing:abr"] = EllesmereUI.L("Missing, abbreviated"),
                 ["hp:pct"] = EllesmereUI.L("Health percent"),
                 ["pp"] = EllesmereUI.L("Current power"), ["pp:abr"] = EllesmereUI.L("Current, abbreviated"),
                 ["pp:max"] = EllesmereUI.L("Maximum power"), ["pp:max:abr"] = EllesmereUI.L("Maximum, abbreviated"),
@@ -474,8 +478,9 @@ TextTags.EDIT_ICON = EDIT_ICON
 
 --- The template popup. o: cat (the module's catalog), get() / set(text) (the stored
 --- template, single pipes), color (the preview's text color; nil = white), tagNotes
---- (as TextTags.HelpText's), onSave (after the template is stored). Spaces only opens
---- the popup again with a hint instead of closing unsaved.
+--- (as TextTags.HelpText's), examples (the help's examples, in place of the schema's:
+--- for a catalog that binds only some of its keys), onSave (after the template is
+--- stored). Spaces only opens the popup again with a hint instead of closing unsaved.
 function TextTags.EditPopup(o, warning)
     local cur = o.get()
     -- The edit box holds a typed "|" doubled.
@@ -503,7 +508,8 @@ function TextTags.EditPopup(o, warning)
             if o.onSave then o.onSave() end
         end,
     }
-    TextTags.PopupOpts(o.cat, popupOpts, o.tagNotes and { tagNotes = o.tagNotes } or nil)
+    TextTags.PopupOpts(o.cat, popupOpts, (o.tagNotes or o.examples)
+        and { tagNotes = o.tagNotes, examples = o.examples } or nil)
     EllesmereUI:ShowInputPopup(popupOpts)
 end
 

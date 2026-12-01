@@ -29,6 +29,30 @@ local BlockColorOf         = K.BlockColorOf
 local IconColorOf          = K.IconColorOf
 local ParkSecureFrame      = K.ParkSecureFrame
 
+-- Relaxed Animations (K.CountPaint): the text for the item levels in vals, as
+-- Refresh writes it (r.prec decimals; r.pre the prefix before them).
+local function IlvlCountText(r, vals)
+    local f = "%." .. r.prec .. "f"
+    local body = format(f, vals[1])
+    if r.n == 2 then body = body .. " / " .. format(f, vals[2]) end
+    return r.pre .. body
+end
+
+-- A change of the shown item level counts it up or down. Only while the feature is on.
+local function IlvlCount(inst, fs, mode, p, total, equipped, text, body)
+    local r = K.CountRec(inst, fs)
+    r.prec, r.pre = p, text:sub(1, #text - #body)
+    local v = r.v
+    if mode == "total" then
+        v[1], r.n = total, 1
+    elseif mode == "both" then
+        v[1], v[2], r.n = equipped, total, 2
+    else
+        v[1], r.n = equipped, 1
+    end
+    K.CountPaint(r, mode, text, IlvlCountText)
+end
+
 -------------------------------------------------------------------------------
 --  ITEM LEVEL (equipped / total, with an optional prefix)
 -------------------------------------------------------------------------------
@@ -139,6 +163,8 @@ ns.BlockFactories.ilvl = function(blockCfg, slot, content, barCtx)
         -- text updates, geometry waits for PLAYER_REGEN_ENABLED.
         if InCombatLockdown() then
             ilvlText:SetText(text)
+            -- Relaxed Animations (ns._motion): a change counts the item level to the text above.
+            if ns._motion then IlvlCount(inst, ilvlText, mode, p, total, equipped, text, body) end
             return
         end
         if isSide then
@@ -182,6 +208,8 @@ ns.BlockFactories.ilvl = function(blockCfg, slot, content, barCtx)
             button:SetSize(max(totalW, 10), barH)
         end
 
+        -- Relaxed Animations (ns._motion): a change counts the item level to the text above.
+        if ns._motion then IlvlCount(inst, ilvlText, mode, p, total, equipped, text, body) end
         MaybeRelayout(inst)
     end
 

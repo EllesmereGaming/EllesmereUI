@@ -572,6 +572,8 @@ instanceFrame:SetScript("OnEvent", function(_, event)
                     -- Data-only: session updates change DATA never STYLE. _barCacheKey gates the
                     -- per-bar restyle; nilling it here made every death restyle all bars at ticker rate (the dominant profiled cost). Style invalidation belongs to the settings/palette appliers only.
                     w._cachedTargets = nil
+                    -- A window waiting on Has Data probes at the next tick (or the refresh below).
+                    if w._watchEmpty then w._visibilitySessionDirty = true end
                 end
                 if not _inCombat then
                     for _, w in ipairs(_windows) do w.Refresh() end
@@ -586,20 +588,23 @@ instanceFrame:SetScript("OnEvent", function(_, event)
         -- ticker-only model could miss between polls). Can fire continuously during combat, so a
         -- debounced repaint per burst (each paying a session-fetch C call, multiplied across windows) would dwarf the ticker's rate; in combat we only invalidate
         -- caches (ENCOUNTER_START/REGEN_DISABLED already force immediate repaints at segment
-        -- boundaries, ticker covers the rest). Out of combat, one debounced repaint keeps rolls prompt.
-            for _, w in ipairs(_windows) do
-                -- Data caches only -- style never changes on a session roll (see SESSION_UPDATED note above)
-                w._cachedTargets = nil
-            end
-            if _inCombat or _needsFinalRefresh then
-                if not _sharedTicker then StartSharedTicker() end
-            elseif not instanceFrame._curSessionPending then
-                instanceFrame._curSessionPending = true
-                C_Timer.After(0.1, function()
-                    instanceFrame._curSessionPending = nil
-                    for _, w in ipairs(_windows) do w.Refresh() end
-                end)
-            end
+        -- boundaries, ticker covers the rest; a window waiting on Has Data counts as a tick
+        -- viewer, so its probe also runs at the Refresh Rate). Out of combat, one debounced
+        -- repaint keeps rolls prompt.
+        for _, w in ipairs(_windows) do
+            -- Data caches only -- style never changes on a session roll (see SESSION_UPDATED note above)
+            w._cachedTargets = nil
+            if w._watchEmpty then w._visibilitySessionDirty = true end
+        end
+        if _inCombat or _needsFinalRefresh then
+            if not _sharedTicker then StartSharedTicker() end
+        elseif not instanceFrame._curSessionPending then
+            instanceFrame._curSessionPending = true
+            C_Timer.After(0.1, function()
+                instanceFrame._curSessionPending = nil
+                for _, w in ipairs(_windows) do w.Refresh() end
+            end)
+        end
     elseif event == "DAMAGE_METER_RESET" then
         -- Blizzard cleared all session data (auto-reset CVar, manual reset, etc.)
         SetCombatEndTime(0); SetCurViewFrozenDur(0)

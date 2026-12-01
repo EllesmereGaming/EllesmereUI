@@ -126,13 +126,12 @@ local function Build()
             local bft = bar:GetStatusBarTexture()
             if bft then
                 if pp.gradientEnabled and not pp.customColored and bft.SetGradient then
-                    -- Mirrors the legacy gradient applier: white vertex,
-                    -- endpoint colors carry the gradient.
-                    bft:SetVertexColor(1, 1, 1, 1)
-                    bft:SetGradient(pp.gradientDir or "HORIZONTAL",
-                        CreateColor(r, g, b, 1),
-                        CreateColor(pp.gradientR or r, pp.gradientG or g,
-                            pp.gradientB or b, pp.gradientA or 1))
+                    -- The bars' gradient: white under the endpoint colors; the end as
+                    -- picked, or the color its End mode follows (gradientEndMode).
+                    local eR, eG, eB = pp.gradientR or r, pp.gradientG or g, pp.gradientB or b
+                    if pp.gradientEndMode then eR, eG, eB = EllesmereUI.GradientEndColor(pp.gradientEndMode, nil, "EBON_MIGHT", eR, eG, eB) end
+                    EllesmereUI.Gradient.Repaint(bft, pp.gradientDir or "HORIZONTAL", r, g, b, 1,
+                        eR, eG, eB, pp.gradientA or 1)
                 else
                     bft:SetVertexColor(r, g, b, a or 1)
                 end
@@ -160,7 +159,7 @@ local function Build()
                     if tFont then
                         fs:SetFont(tFont, tSize, tFlags)
                     else
-                        fs:SetFont("Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.TTF", 12, "OUTLINE")
+                        fs:SetFont("Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf", 12, "OUTLINE")
                     end
                     if rbText and rbText.GetTextColor then
                         fs:SetTextColor(rbText:GetTextColor())

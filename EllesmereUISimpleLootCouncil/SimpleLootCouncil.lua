@@ -8,12 +8,13 @@ local ADDON_NAME = ...
 SimpleLootCouncil = SimpleLootCouncil or {}
 local addon = SimpleLootCouncil
 local T = addon.Locale.Text
+local Ambiguate = addon.Ambiguate
 
 
 addon.VERSION = addon.VERSION or "dev"
 
 
-addon.DEV_TOOLS = true
+addon.DEV_TOOLS = false
 
 
 
@@ -99,7 +100,10 @@ function OnAddOnLoaded()
 
 
 
-    if db.pseudoLocale then addon.Locale.Pseudo(true) end
+
+    if db.pseudoLocale then
+        if addon.DEV_TOOLS then addon.Locale.Pseudo(true) else db.pseudoLocale = nil end
+    end
 
 
     local migrated, notices = Step("RunMigrations", addon.RunMigrations, db)
@@ -505,8 +509,25 @@ function addon.ShowHistoryCSV(scope)
 end
 
 
+function addon.ShowAttendanceCSV()
+    local text, count = addon.Attendance:ExportCSV()
+    if count == 0 then
+        Print(T["no attendance to export"])
+        return
+    end
+    local title = addon.Locale.Format(addon.Locale.Plural{
+        one = "Attendance CSV - %d row",
+        other = "Attendance CSV - %d rows",
+    }, count, count)
+    local S = addon.Style
+    if S.PrideActive() then title = S.PrideText(title) end
+    ShowDump(title, text)
+end
+
+
 local function HandGameMasterLoot(unit, name)
     if not addon.GetGameMasterLooter() then return end
+    name = addon.Player:DisplayName(name)
     if addon.SetGameMasterLooter(unit) then
         Print(addon.Locale.Format(T["%s is now the group's Master Looter."], name))
     else
@@ -525,8 +546,30 @@ function addon.PromoteLootMaster(record)
     addon.Config:ClearShared("promotion changed")
     addon.Council:ForgetPromoteHeard()
     addon.Council:Broadcast(true)
-    Print(addon.Locale.Format(T["Loot Master set to %s for this raid"], record.fullName))
+    Print(addon.Locale.Format(T["Loot Master set to %s for this raid"],
+        addon.Player:DisplayName(record.fullName)))
     HandGameMasterLoot(addon.Player:UnitFor(record.guid), record.fullName)
+end
+
+
+
+function addon.ClearLootMasterPromotion()
+    if not addon.CanAssignMasterLooter() then
+        Print(T["only the group leader can set the Loot Master"])
+        return false
+    end
+    addon.db.lootMaster = nil
+    addon.db.lootMasterKept = nil
+    addon.InvalidateMasterLooter()
+    addon.Config:ClearShared("promotion cleared")
+    addon.Council:ForgetPromoteHeard()
+    HandGameMasterLoot("player", addon.Player:GetFullName("player") or "?")
+
+    addon.Council:Broadcast(true)
+    Print(addon.Locale.Format(T["Loot Master reset to the group leader: %s"],
+        tostring(addon.Player:DisplayName(addon.Player:GetFullName("player")
+            or addon.GetMasterLooter()))))
+    return true
 end
 
 
@@ -555,7 +598,8 @@ function addon.PromoteLootMasterByName(who)
 
 
     if not addon.GetCandidates()[record.fullName] then
-        Print(addon.Locale.Format(T["%s is not in your group"], record.fullName))
+        Print(addon.Locale.Format(T["%s is not in your group"],
+            addon.Player:DisplayName(record.fullName)))
         return false
     end
 
@@ -637,47 +681,36 @@ local LOG_SHORT = { h = "history" }
 local SHORT_OF = {}
 for short, full in pairs(SHORT_COMMANDS) do SHORT_OF[full] = short end
 
+
 local function HelpSections(dev)
     if dev then
         return {
             { T["Testing"],
-                { T["test [<count> / <link> [from [heroic] <boss>], ...]"], addon.IsForever
-                    and addon.Locale.Format(
-                        T["simulated session; a count of 1-%d draws at random from %d rare dungeon boss drops, no argument gives 3; a link is attributed to the boss 'from' names"],
-                        addon.TestLoot.MAX, addon.TestLoot:Count())
-                    or addon.Locale.Format(
-                        T["simulated session; a count of 1-%d draws at random from %d classic raid items, no argument gives 3; a link is attributed to its boss and difficulty from the Adventure Guide and its upgrade track, 'from' overrides (any case, partial name)"],
-                        addon.TestLoot.MAX, addon.TestLoot:Count()) },
-                { T["activetest / at [on / off]"], T["allow a session solo or in a party (nothing automatic)"] },
                 { T["ftest [<count>]"], addon.Locale.Format(
                     T["simulated session of 1-%d items from %d rare dungeon boss drops that WoW: Forever serves; no argument gives 3"],
-                    addon.TestLoot.MAX, addon.TestLoot:DungeonCount()), devTools = true },
-                { T["fakecoins [<count>] [Name-Realm] [#item] / clear"], T["fake coin history at each queued item's boss, and a live coin on #item"], retailOnly = true, devTools = true },
-                { T["stress [<raiders> [<items> [<seconds>]] / stop]"], T["replay a raid's answers"], devTools = true },
-                { T["pseudo [on / off]"], T["localisation test mode"], devTools = true },
-                { T["prompt <lootmaster / raider / guard>"], T["show a group question, answers do nothing"], devTools = true },
+                    addon.TestLoot.MAX, addon.TestLoot:DungeonCount()) },
+                { T["fakecoins [<count>] [Name-Realm] [#item] / clear"], T["fake coin history at each queued item's boss, and a live coin on #item"], retailOnly = true },
+                { T["stress [<raiders> [<items> [<seconds>]] / stop]"], T["replay a raid's answers"] },
+                { T["pseudo [on / off]"], T["localisation test mode"] },
+                { T["prompt <lootmaster / raider / guard>"], T["show a group question, answers do nothing"] },
             },
             { T["State"],
-                { "show", T["current session state"], devTools = true },
+                { "show", T["current session state"] },
                 { "status", T["restrictions, queue depth, leader"] },
-                { "boss", T["current boss and encounter log"], devTools = true },
-                { "coins", T["recent bonus-roll results"], retailOnly = true, devTools = true },
-                { "guild", T["the guild-group gate"], devTools = true },
-                { "names", T["what the name APIs return here"], devTools = true },
-                { "localecheck", T["which locale files loaded"], devTools = true },
-                { T["item / why <link>"], T["why the funnel takes an item"], devTools = true },
-                { "set", T["equipped set facts"], devTools = true },
-                { "taint", T["blocked-action counts"], devTools = true },
+                { "boss", T["current boss and encounter log"] },
+                { "coins", T["recent bonus-roll results"], retailOnly = true },
+                { "guild", T["the guild-group gate"] },
+                { "names", T["what the name APIs return here"] },
+                { "localecheck", T["which locale files loaded"] },
+                { "set", T["equipped set facts"] },
+                { "taint", T["blocked-action counts"] },
             },
             { T["Comms and logs"],
-                { T["ping [bytes]"], T["comms round-trip test"], devTools = true },
-                { T["comms [reset]"], T["addon message counters"], devTools = true },
-                { T["snapshotsize <candidates> <items>"], T["recovery sizes"], devTools = true },
-                { T["perf [start [label] / stop / all]"], T["CPU profiler"], devTools = true },
-                { T["log history"], T["the log across sessions"] },
-                { T["log level [quiet / normal / verbose]"], T["how much the log records"] },
+                { T["ping [bytes]"], T["comms round-trip test"] },
+                { T["comms [reset]"], T["addon message counters"] },
+                { T["snapshotsize <candidates> <items>"], T["recovery sizes"] },
+                { T["perf [start [label] / stop / all]"], T["CPU profiler"] },
                 { "dump", T["saved variables as Lua"] },
-                { "debug", T["toggle log echo to chat"], devTools = true },
             },
         }
     end
@@ -692,6 +725,7 @@ local function HelpSections(dev)
         },
         { T["Running loot"],
             { T["additem <link>"], T["queue an item"] },
+            { T["item / why <link>"], T["why the funnel takes an item"] },
             { T["queue / q"], T["staging window"] },
             { "start", T["start a session on the queued items"] },
             { T["vote / v"], T["reopen the council window"] },
@@ -703,7 +737,14 @@ local function HelpSections(dev)
             { "end", T["end the session"] },
             { "clear", T["discard the staged items"] },
             { "simc", T["SimC lines for the session's items, to copy"], retailOnly = true },
-            { T["test [<count>]"], T["simulated session; /slc help dev for more"] },
+            { T["test [<count> / <link> [from [heroic] <boss>], ...]"], addon.IsForever
+                and addon.Locale.Format(
+                    T["simulated session; a count of 1-%d draws at random from %d rare dungeon boss drops, no argument gives 3; a link is attributed to the boss 'from' names"],
+                    addon.TestLoot.MAX, addon.TestLoot:Count())
+                or addon.Locale.Format(
+                    T["simulated session; a count of 1-%d draws at random from %d classic raid items, no argument gives 3; a link is attributed to its boss and difficulty from the Adventure Guide and its upgrade track, 'from' overrides (any case, partial name)"],
+                    addon.TestLoot.MAX, addon.TestLoot:Count()) },
+            { T["activetest / at [on / off]"], T["allow a session solo or in a party (nothing automatic)"] },
         },
         { T["Trades and history"],
             { T["bags [add <n> / add all]"], T["your tradeable items"] },
@@ -717,6 +758,9 @@ local function HelpSections(dev)
             { T["attendance / att [name / nights]"], T["attendance"] },
             { T["version / ver"], T["the Raid versions window"] },
             { "log", T["the diagnostic log, copyable"] },
+            { T["log history"], T["the log across sessions"] },
+            { T["log level [quiet / normal / verbose]"], T["how much the log records"] },
+            { "debug", T["toggle log echo to chat"] },
         },
     }
 end
@@ -726,13 +770,13 @@ local function HelpLine(command, text)
 end
 
 local function PrintHelp(dev)
+    dev = dev and addon.DEV_TOOLS
     addon.Chat.Raw(dev and addon.Locale.Format(T["%s - developer commands"], HELP_TITLE) or HELP_TITLE)
     for _, section in ipairs(HelpSections(dev)) do
         addon.Chat.Raw(HELP_HEADER:format(section[1]))
         for i = 2, #section do
 
-            if not (addon.IsForever and section[i].retailOnly)
-                and (addon.DEV_TOOLS or not section[i].devTools) then
+            if not (addon.IsForever and section[i].retailOnly) then
                 local command = section[i][1]
                 if SHORT_OF[command] then
                     command = command .. " / " .. SHORT_OF[command]
@@ -743,7 +787,7 @@ local function PrintHelp(dev)
             end
         end
     end
-    if not dev then
+    if not dev and addon.DEV_TOOLS then
         addon.Chat.Raw(" ")
         HelpLine(T["help dev"], T["developer and diagnostic commands"])
     end
@@ -751,9 +795,9 @@ end
 
 local DEV_COMMANDS = {
     ping = true, comms = true, snapshotsize = true, perf = true, stress = true,
-    ftest = true, fakecoins = true, pseudo = true, debug = true, names = true,
-    taint = true, show = true, boss = true, coins = true, guild = true,
-    item = true, why = true, set = true, localecheck = true, prompt = true,
+    ftest = true, fakecoins = true, pseudo = true, names = true, taint = true,
+    show = true, status = true, boss = true, coins = true, guild = true,
+    set = true, localecheck = true, prompt = true, dump = true,
 }
 
 
@@ -1016,7 +1060,8 @@ SlashCmdList["SIMPLELOOTCOUNCIL"] = function(input)
             local any = false
             for alt, main in pairs(mains) do
                 any = true
-                Print(addon.Locale.Format(T["  %s -> %s"], alt, main))
+                Print(addon.Locale.Format(T["  %s -> %s"],
+                    addon.Player:DisplayName(alt), addon.Player:DisplayName(main)))
             end
             if not any then Print(T["no alts linked"]) end
             Print(T["usage: /slc alt <Alt-Realm> <Main-Realm>  ||  /slc alt remove <Alt-Realm>"])
@@ -1036,8 +1081,8 @@ SlashCmdList["SIMPLELOOTCOUNCIL"] = function(input)
                     local ok, reason = addon.Player:SetMain(alt, main)
                     if ok then
                         Print(addon.Locale.Format(T["linked %s as an alt of %s"],
-                            addon.Player:CanonicalName(alt),
-                            addon.Player:CanonicalName(main)))
+                            addon.Player:DisplayName(addon.Player:CanonicalName(alt)),
+                            addon.Player:DisplayName(addon.Player:CanonicalName(main))))
                     else
                         Print(addon.Locale.Format(T["could not link %s to %s: %s"],
                             alt, main, reason or T["unknown"]))
@@ -1055,7 +1100,7 @@ SlashCmdList["SIMPLELOOTCOUNCIL"] = function(input)
             Print(addon.Locale.Format(addon.GetGameMasterLooter()
                 and T["Loot Master: %s (the group's Master Looter)"]
                 or addon.IsLootPromoted() and T["Loot Master: %s (promoted)"]
-                or T["Loot Master: %s (group leader)"], tostring(current)))
+                or T["Loot Master: %s (group leader)"], tostring(addon.Player:DisplayName(current))))
             Print(addon.IsForever and T["usage: /slc lootmaster <Name>  ||  /slc lootmaster clear"]
                 or T["usage: /slc lootmaster <Name-Realm>  ||  /slc lootmaster clear"])
             Print(T["a promotion is remembered after you leave - when you lead a raid with them in it, you are asked to promote again"])
@@ -1063,20 +1108,7 @@ SlashCmdList["SIMPLELOOTCOUNCIL"] = function(input)
         end
 
         if who:lower() == "clear" then
-            if not addon.CanAssignMasterLooter() then
-                Print(T["only the group leader can set the Loot Master"])
-                return
-            end
-            addon.db.lootMaster = nil
-            addon.db.lootMasterKept = nil
-            addon.InvalidateMasterLooter()
-            addon.Config:ClearShared("promotion cleared")
-            addon.Council:ForgetPromoteHeard()
-            HandGameMasterLoot("player", addon.Player:GetFullName("player") or "?")
-
-            addon.Council:Broadcast(true)
-            Print(addon.Locale.Format(T["Loot Master reset to the group leader: %s"],
-                tostring(addon.Player:GetFullName("player") or addon.GetMasterLooter())))
+            addon.ClearLootMasterPromotion()
             return
         end
 

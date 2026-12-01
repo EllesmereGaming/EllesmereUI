@@ -68,6 +68,10 @@ function ECHAT.ApplySidebarPosition()
         CFD(cf1).sidebarDiv:SetShown(cfg.sidebarSeparate ~= true and not ECHAT.BordersHidden(cfg))
     end
 
+    -- Under the panel's Gradient the sidebar takes the color of the edge it
+    -- now stands beside (ECHAT.PaintPanelFill); its band follows below.
+    if ECHAT.BgGradient(cfg) then ECHAT.PaintSidebarFill() end
+
     -- Re-place the behind-tabs divider continuation onto the new edge.
     if ECHAT.ApplyTabPadding then
         ECHAT.ApplyTabPadding()

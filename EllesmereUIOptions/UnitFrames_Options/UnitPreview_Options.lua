@@ -19,6 +19,69 @@ local CreateFrame = EllesmereUI._Pool.CreateFrame
 -- another addon could replace.
 local PoolOwned = EllesmereUI._Pool.Owned
 
+-- The preview's cast fill is a plain texture as wide as the filled share f: its art is
+-- cropped to that share, fixed to the bar (from the right on Reverse Fill), as the live
+-- bar's fill and its masked cast tint draw it. atlas: the art's atlas name, if any.
+function ns.UFO_CropPreviewFill(tex, f, reverse, atlas)
+    local l, r, t, b = 0, 1, 0, 1
+    local info = atlas and C_Texture.GetAtlasInfo(atlas)
+    if info then
+        l, r, t, b = info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord
+    end
+    local w = (r - l) * f
+    if reverse then tex:SetTexCoord(r - w, r, t, b) else tex:SetTexCoord(l, l + w, t, b) end
+end
+
+-- The preview's class resource pips round as the live ones do (Corner Radius,
+-- classPowerCornerRadius): the shared kit rounds frames, so each pip texture
+-- moves onto a host frame of its own (built on first use for this preview's
+-- container, which the build clears) and the "above" bottom line onto a layer
+-- over them; radius 0 takes the rounding off and moves them back. Nothing is
+-- built while the preview never rounds. n: the pips laid out.
+function ns.UFO_RoundPreviewPips(container, pips, n, radius)
+    local rd = container._pvRnd
+    if radius <= 0 and not (rd and rd.on) then return end
+    if not rd then
+        rd = { hosts = {}, opts = { textures = {}, roots = {} } }
+        container._pvRnd = rd
+    end
+    local opts, on = rd.opts, false
+    for i = 1, n do
+        local pip, host = pips[i], rd.hosts[i]
+        if radius > 0 then
+            if not host then
+                host = CreateFrame("Frame", nil, container)
+                host:SetAllPoints(container)
+                rd.hosts[i] = host
+            end
+            host:SetFrameLevel(container:GetFrameLevel() + 1)
+            if pip:GetParent() ~= host then pip:SetParent(host) end
+            opts.rect, opts.textures[1] = pip, pip
+            EllesmereUI.RoundCorners(host, radius, opts)
+            on = true
+        elseif host then
+            EllesmereUI.RoundCorners(host, 0)
+            if pip:GetParent() ~= container then pip:SetParent(container) end
+        end
+    end
+    local bdr = container._bottomBdr
+    if bdr then
+        if on then
+            local layer = rd.layer
+            if not layer then
+                layer = CreateFrame("Frame", nil, container)
+                layer:SetAllPoints(container)
+                rd.layer = layer
+            end
+            layer:SetFrameLevel(container:GetFrameLevel() + 2)
+            if bdr:GetParent() ~= layer then bdr:SetParent(layer) end
+        elseif bdr:GetParent() ~= container then
+            bdr:SetParent(container)
+        end
+    end
+    rd.on = on
+end
+
 function ns.UFO_BuildUnitPreview(parent, unitKey, side)
     local env = ns._UFO_OptEnv
     local ApplyClassIconTexture_Preview, ApplyPreviewPortraitShape, BlizzPreviewScale, CLASS_FULL_COORDS = env.ApplyClassIconTexture_Preview, env.ApplyPreviewPortraitShape, env.BlizzPreviewScale, env.CLASS_FULL_COORDS
@@ -29,17 +92,20 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
     -- can't balloon the preview/content header; real frames apply it in full.
     local PREVIEW_Y_CAP = 50
     -- Preview fill coloring with optional additive gradient (mirrors real frames).
-    local function PV_FillColor(tex, texPath, br, bg, bb, gEnabled, gColor, gDir, alpha)
+    -- gMode: the gradient's End mode (the player's class / power color here, the
+    -- Power Type override first, as the runtime's ns.UF_GradientEndRGB).
+    local function PV_FillColor(tex, texPath, br, bg, bb, gEnabled, gColor, gDir, alpha, gMode)
         if not tex then return end
         if gEnabled then
             local gr, gg, gbb = 0.20, 0.20, 0.80
             if gColor then gr, gg, gbb = gColor.r, gColor.g, gColor.b end
+            if gMode then gr, gg, gbb = ns.UF_GradientEndRGB(gMode, nil, nil, gr, gg, gbb) end
             if texPath then tex:SetTexture(texPath) else tex:SetColorTexture(1, 1, 1, 1) end
-            tex:SetVertexColor(1, 1, 1, 1)
             -- Gradient overrides region alpha, so Bar Opacity is baked into
-            -- the gradient endpoint alphas.
+            -- the gradient endpoint alphas. The shared painter writes the
+            -- white and the gradient.
             local a = alpha or 1
-            tex:SetGradient(gDir or "HORIZONTAL", CreateColor(br, bg, bb, a), CreateColor(gr, gg, gbb, a))
+            EllesmereUI.Gradient.Repaint(tex, gDir, br, bg, bb, a, gr, gg, gbb, a)
         elseif texPath then
             tex:SetTexture(texPath)
             tex:SetVertexColor(br, bg, bb, 1)
@@ -388,7 +454,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
     -- pass below re-anchors this for reverse fill (matches live frames).
     healthBgColor:SetPoint("TOPLEFT", health, "TOPLEFT", math.floor(frameW * (optState._previewHealthPct or 0.70) + 0.5), 0)
     healthBgColor:SetPoint("BOTTOMRIGHT", health, "BOTTOMRIGHT", 0, 0)
-    healthBgColor:SetColorTexture(bgR, bgG, bgB, 1)
+    -- Dark Mode draws the background flat, as live (no settings: no Gradient).
+    ns.UF_PaintHealthBg(healthBgColor, (not isDarkTheme) and settings or nil, bgR, bgG, bgB)
     healthBgColor:SetAlpha(bgA)
     local pvPowerAboveOff = (initPpPos == "above") and powerH or 0
     if showPortrait and portraitFrame then
@@ -409,7 +476,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
     healthFill:SetPoint("TOPLEFT", health, "TOPLEFT", 0, 0)
     healthFill:SetPoint("BOTTOMLEFT", health, "BOTTOMLEFT", 0, 0)
     healthFill:SetWidth(math.floor(frameW * (optState._previewHealthPct or 0.70) + 0.5))
-    PV_FillColor(healthFill, nil, hR, hG, hB, (not isDarkTheme) and settings.gradientEnabled, settings.gradientColor, settings.gradientDir, hA)
+    PV_FillColor(healthFill, nil, hR, hG, hB, (not isDarkTheme) and settings.gradientEnabled, settings.gradientColor, settings.gradientDir, hA, settings.gradientEndMode)
     healthFill:SetAlpha(hA)
     pf._healthFill = healthFill
     pf._hR, pf._hG, pf._hB, pf._hA = hR, hG, hB, hA
@@ -538,13 +605,14 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             if content == "level" then return levelText
             elseif content == "levelname" then return levelText .. " | " .. _pvName()
             else return _pvName() .. " | " .. levelText end
-        elseif content == "both" or content == "bothdash" or content == "curhpshort" or content == "healthshort" or content == "curmaxhp" or content == "perhp" or content == "perhpnosign" or content == "perhpnum" or content == "perhpnumdash" then
+        elseif content == "both" or content == "bothdash" or content == "curhpshort" or content == "healthshort" or content == "curmaxhp" or content == "missinghp" or content == "perhp" or content == "perhpnosign" or content == "perhpnum" or content == "perhpnumdash" then
             local maxHP = UnitHealthMax("player") or 1
             local pct = optState._previewHealthPct or 0.70
             local curHP = math.floor(maxHP * pct)
             if content == "healthshort" then return ns.AbbreviateShortHealth(curHP)
             elseif content == "curhpshort" then return _pvAbbrev(curHP, "health")
             elseif content == "curmaxhp" then return _pvAbbrev(curHP, "health") .. " / " .. _pvAbbrev(maxHP, "maxHealth")
+            elseif content == "missinghp" then return (maxHP > curHP) and _pvAbbrev(maxHP - curHP, "health") or ""
             elseif content == "perhp" then return _pvPct(pct) .. "%"
             elseif content == "perhpnosign" then return _pvPct(pct)
             elseif content == "perhpnum" then return _pvPct(pct) .. "% | " .. _pvAbbrev(curHP, "health")
@@ -724,7 +792,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             local barW = s.frameWidth or 181
             if rc ~= "none" then
                 local UF_TEXT_PADDING = 10
-                local ufTW = { both = 75, curhpshort = 38, healthshort = 38, curmaxhp = 75, curmaxpp = 75, perhp = 38, perpp = 38, curpp = 38, curhp_curpp = 75, perhp_perpp = 75, level = 24 }
+                local ufTW = { both = 75, curhpshort = 38, healthshort = 38, curmaxhp = 75, missinghp = 38, curmaxpp = 75, perhp = 38, perpp = 38, curpp = 38, curhp_curpp = 75, perhp_perpp = 75, level = 24 }
                 local rightUsed = (ufTW[rc] or 0) + UF_TEXT_PADDING
                 if rc == "custom" then
                     rightUsed = ns.UF_EstimateTextWidth(rc, s.rightTextCustomFormat, true)
@@ -800,9 +868,9 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             pbR, pbG, pbB = 17/255, 17/255, 17/255
         end
         local powerOpacity = (settings.powerBarOpacity or 100) / 100
-        powerBg:SetColorTexture(pbR, pbG, pbB, 1)
+        ns.UF_PaintPowerBgPreview(powerBg, settings, nil, pbR, pbG, pbB)
         powerBg:SetAlpha((settings.customPowerBgAlpha or 100) / 100)
-        PV_FillColor(powerFill, nil, pfR, pfG, pfB, settings.powerGradientEnabled, settings.powerGradientColor, settings.powerGradientDir, powerOpacity)
+        PV_FillColor(powerFill, nil, pfR, pfG, pfB, settings.powerGradientEnabled, settings.powerGradientColor, settings.powerGradientDir, powerOpacity, settings.powerGradientEndMode)
         powerFill:SetAlpha(powerOpacity)
         -- Fill Opacity < 100: bg covers only the empty portion, mirroring the live
         -- world-show-through behavior.
@@ -836,6 +904,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         local ppOvr = CreateFrame("Frame", nil, pf)
         ppOvr:SetAllPoints(power)
         ppOvr:SetFrameLevel(barArea:GetFrameLevel() + 8)
+        power._pvTextOvr = ppOvr
         ppPreviewFS = ppOvr:CreateFontString(nil, "OVERLAY")
         SetPVFont(ppPreviewFS, PREVIEW_FONT, 9)
         ppPreviewFS:Hide()
@@ -847,7 +916,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         local texPath = (ns.healthBarTextures or {})[texKey]
 
         if texPath then
-            PV_FillColor(healthFill, texPath, hR, hG, hB, (not isDarkTheme) and settings.gradientEnabled, settings.gradientColor, settings.gradientDir, hA)
+            PV_FillColor(healthFill, texPath, hR, hG, hB, (not isDarkTheme) and settings.gradientEnabled, settings.gradientColor, settings.gradientDir, hA, settings.gradientEndMode)
         end
         if pf._powerFill and powerH > 0 then
             local txR, txG, txB
@@ -866,7 +935,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 else txR, txG, txB = 0, 0, 1 end
             end
             pf._pR, pf._pG, pf._pB = txR, txG, txB
-            PV_FillColor(pf._powerFill, texPath, txR, txG, txB, settings.powerGradientEnabled, settings.powerGradientColor, settings.powerGradientDir, (settings.powerBarOpacity or 100) / 100)
+            PV_FillColor(pf._powerFill, texPath, txR, txG, txB, settings.powerGradientEnabled, settings.powerGradientColor, settings.powerGradientDir, (settings.powerBarOpacity or 100) / 100, settings.powerGradientEndMode)
         end
     end
 
@@ -931,6 +1000,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
 
         -- Cast fill fills the (possibly shortened) bar.
         castFill = castbar:CreateTexture(nil, "ARTWORK")
+        -- The fill the Corner Radius pass masks (ns.UF_RoundCastBar).
+        castbar._pvFill = castFill
         PP.Point(castFill, "TOPLEFT", castbar, "TOPLEFT", 1, 0)
         PP.Point(castFill, "BOTTOMLEFT", castbar, "BOTTOMLEFT", 1, 1)
         PP.Width(castFill, math.max(0, pvBarW - 2) * (optState._previewCastFill or 0.6))
@@ -1211,6 +1282,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         if cpMax > 0 then
         cpPipContainer = CreateFrame("Frame", nil, pf)
         cpPipContainer:SetFrameLevel(pf:GetFrameLevel() + 4)
+        -- A pooled container's rounding hosts belong to an earlier build.
+        cpPipContainer._pvRnd = nil
         -- Background texture behind all pips
         local cpBgTex = cpPipContainer:CreateTexture(nil, "BACKGROUND")
         cpBgTex:SetAllPoints()
@@ -1399,7 +1472,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         local haTex   = ns.ResolveAbsorbStyleTex(haStyle, "Interface\\Buttons\\WHITE8X8")
         local haAlpha = ((settings.healAbsorbOpacity) or 65) / 100
         local hc = settings.healAbsorbColor or { r = 0.8, g = 0.15, b = 0.15 }
-        if haStyle == "largeOutlinedStripes" or haStyle == "largeOutlinedStripesR" then hc = { r = 1, g = 1, b = 1 } end
+        local haPreColored = haStyle == "largeOutlinedStripes" or haStyle == "largeOutlinedStripesR"
+        if haPreColored then hc = { r = 1, g = 1, b = 1 } end
         healAbsorbBar = CreateFrame("StatusBar", nil, absClip)
         healAbsorbBar:SetStatusBarTexture(haTex)
         local haFillTex = healAbsorbBar:GetStatusBarTexture()
@@ -1408,7 +1482,10 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             local haTiled = (ns.ABSORB_TILED_STYLES[haStyle] == true)
             haFillTex:SetHorizTile(haTiled); haFillTex:SetVertTile(haTiled)
         end
-        healAbsorbBar:SetStatusBarColor(hc.r or 0.8, hc.g or 0.15, hc.b or 0.15, haAlpha)
+        -- Heal Absorb Gradient, as live (never on the pre-colored styles).
+        ns.UF_StatusBarGradient(healAbsorbBar, settings.healAbsorbGradientEnabled and not haPreColored,
+            settings.healAbsorbGradientDir, hc.r or 0.8, hc.g or 0.15, hc.b or 0.15, haAlpha,
+            settings.healAbsorbGradientColor, true)
         PositionPreviewAbsorb(healAbsorbBar, settings.healAbsorbEdgeMode or "overlay", settings.healthReverseFill, settings.healthVerticalFill)
         PP.Width(healAbsorbBar, frameW)
         PP.Height(healAbsorbBar, healthH)
@@ -1891,7 +1968,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             PV_FillColor(pw._fill, texPath, pc.r, pc.g, pc.b, nil, nil, nil, 1)
             -- Textured Background, as live.
             local _, mpTex = ns.UF_TexBgPaths(unitKey, s, texKey)
-            ns.UF_TexBgPaint(pw._bg, mpTex, 17/255, 17/255, 17/255, 1)
+            ns.UF_PaintPowerBgPreview(pw._bg, s, mpTex, 17/255, 17/255, 17/255)
         end
         local pPos = ns.UF_PowerPos(s)
         local inTrack = pw and (isMini or pPos == "below" or pPos == "above")
@@ -2056,6 +2133,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             if fillAtlas and castFill then
                 castFill:SetAtlas(fillAtlas)
                 castFill:SetVertexColor(1, 1, 1, 1)
+                ns.UFO_CropPreviewFill(castFill, optState._previewCastFill or 0.6, s.castReverseFill, fillAtlas)
             end
             PP.HideBorder(castbar)
             if castIconFrame then
@@ -2540,7 +2618,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                     end
                 end
             end
-            healthBgColor:SetColorTexture(uBgR, uBgG, uBgB, 1)
+            ns.UF_PaintHealthBg(healthBgColor, (not isDark) and s or nil, uBgR, uBgG, uBgB)
             -- Bar texture on the fills; mini frames use the donor texture unless
             -- they set their own override.
             do
@@ -2549,7 +2627,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 if healthFill then
                     local hGA = s.healthBarOpacity or 90
                     if hGA > 1.0 then hGA = hGA / 100 end
-                    PV_FillColor(healthFill, curTexPath, uHR, uHG, uHB, (not isDark) and s.gradientEnabled, s.gradientColor, s.gradientDir, hGA)
+                    PV_FillColor(healthFill, curTexPath, uHR, uHG, uHB, (not isDark) and s.gradientEnabled, s.gradientColor, s.gradientDir, hGA, s.gradientEndMode)
                 end
                 if pf._powerFill then
                     local pvFR, pvFG, pvFB
@@ -2616,10 +2694,28 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 pvPw = s.powerWidth
             end
             PP.Size(power, pvPw, ph)
-            if pvPpIsDet and db.profile.enableCustomBarStratas then
-                power:SetFrameLevel(pf:GetFrameLevel() + 40)
-            elseif pvPpIsDet then
-                power:SetFrameLevel(pf:GetFrameLevel() + 3)
+            if pvPpIsDet then
+                -- The preview draws in one strata, so it ranks the strata as live sets
+                -- them: a detached bar takes the Detached Power Bar strata while Custom
+                -- Bar Stratas is on, else MEDIUM, against the unit's Frame Strata.
+                -- Higher draws over the whole frame, equal takes live's frame + 12,
+                -- lower goes under the frame. Its percent text stays above it.
+                local barSt = db.profile.enableCustomBarStratas
+                    and (db.profile.detachedPowerStrata or "HIGH") or "MEDIUM"
+                local frameSt = s.frameStrata or db.profile.frameStrata or "MEDIUM"
+                local order = EllesmereUI.FRAME_STRATA_ORDER_FULL
+                local barRank, frameRank = 3, 3
+                for i = 1, #order do
+                    if order[i] == barSt then barRank = i end
+                    if order[i] == frameSt then frameRank = i end
+                end
+                local pfLvl = pf:GetFrameLevel()
+                power:SetFrameLevel((barRank > frameRank and pfLvl + 40)
+                    or (barRank == frameRank and pfLvl + 12) or pfLvl)
+                if power._pvTextOvr then
+                    power._pvTextOvr:SetFrameLevel(math.max(barArea:GetFrameLevel() + 8,
+                        power:GetFrameLevel() + 10))
+                end
             end
             power:ClearAllPoints()
             if pvPpPos == "none" then
@@ -2706,15 +2802,15 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             if pf._powerFill then
                 local curTK = s.healthBarTexture or db.profile.healthBarTexture or "none"
                 local curTP = (ns.healthBarTextures or {})[curTK]
-                PV_FillColor(pf._powerFill, curTP, pvPfR, pvPfG, pvPfB, s.powerGradientEnabled, s.powerGradientColor, s.powerGradientDir, pOpacity)
+                PV_FillColor(pf._powerFill, curTP, pvPfR, pvPfG, pvPfB, s.powerGradientEnabled, s.powerGradientColor, s.powerGradientDir, pOpacity, s.powerGradientEndMode)
                 -- Region alpha last; a gradient bakes opacity into its endpoints, so
                 -- keep it at 1 there to avoid double-dimming (as the real frame does).
                 pf._powerFill:SetAlpha(s.powerGradientEnabled and 1 or pOpacity)
             end
             if pf._powerBg then
-                -- Textured Background, as live.
+                -- Textured Background and the background Gradient, as live.
                 local _, tp = ns.UF_TexBgPaths(unitKey, s, s.healthBarTexture or db.profile.healthBarTexture or "none")
-                ns.UF_TexBgPaint(pf._powerBg, tp, pvPbR, pvPbG, pvPbB, 1)
+                ns.UF_PaintPowerBgPreview(pf._powerBg, s, tp, pvPbR, pvPbG, pvPbB)
             end
             -- Spell Cost Prediction eyeball (player, WoW Forever): the last
             -- third of the fill in the prediction color, as during a cast.
@@ -2963,8 +3059,31 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                     local cbTexPath = (ns.healthBarTextures or {})[cbTexKey] or "Interface\\Buttons\\WHITE8X8"
                     local fc = fillC or db.profile.castbarColor or { r=0.114, g=0.655, b=0.514 }
                     PV_FillColor(castFill, cbTexPath, fc.r, fc.g, fc.b, nil, nil, nil, 1)
-                    -- The "Blizzard" fill is the vanilla cast bar's own art, tinted.
-                    if cbTexKey == "blizzard" then castFill:SetAtlas("UI-CastingBar-Fill", true) end
+                    -- The "Blizzard" fill is the vanilla cast bar's own art, tinted (its size
+                    -- stays the fill's: anchored height, the share's width above).
+                    if cbTexKey == "blizzard" then castFill:SetAtlas("UI-CastingBar-Fill") end
+                    -- Player Gradient, as live: the live tint spans the whole bar and
+                    -- the fill reveals it, so a Horizontal one shows only the fill's
+                    -- share of the ramp here (from the right on Reverse Fill).
+                    if unitKey == "player" and s.castbarGradientEnabled
+                        and EllesmereUI.BlizzStyle.Active("unitframes") ~= "blizzard" then
+                        local G = EllesmereUI.Gradient
+                        local gc = s.castbarGradientColor
+                        local sr, sg, sb = fc.r, fc.g, fc.b
+                        local er, eg, eb = (gc and gc.r) or 0.20, (gc and gc.g) or 0.20, (gc and gc.b) or 0.80
+                        local gdir = s.castbarGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
+                        if gdir == "HORIZONTAL" then
+                            local share = optState._previewCastFill or 0.6
+                            if s.castReverseFill then
+                                sr, sg, sb = G.Ramp(1 - share, fc.r, fc.g, fc.b, 1, er, eg, eb, 1)
+                            else
+                                er, eg, eb = G.Ramp(share, fc.r, fc.g, fc.b, 1, er, eg, eb, 1)
+                            end
+                        end
+                        G.Repaint(castFill, gdir, sr, sg, sb, 1, er, eg, eb, 1)
+                    end
+                    ns.UFO_CropPreviewFill(castFill, optState._previewCastFill or 0.6, s.castReverseFill,
+                        cbTexKey == "blizzard" and "UI-CastingBar-Fill" or nil)
                 end
                 if castIconFrame then
                     castIconFrame:SetSize(ch, ch)
@@ -3077,7 +3196,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         border:SetHeight(borderH)
         local box, boy = ns.UF_BorderOffsets(unitKey, s, bds)
         EllesmereUI.ApplyBorderStyle(border, bs, bc.r, bc.g, bc.b, bds.borderAlpha or 1, bTexKey, box, boy, bds.borderTextureShiftX, bds.borderTextureShiftY, "unitframes", bs, nil,
-            EllesmereUI.BorderPx(bds.borderSizePx, bs, bTexKey))
+            EllesmereUI.BorderPx(bds.borderSizePx, bs, bTexKey),
+            ns.UF_KeepBorderGradient(bds, unitKey))
 
         -- Class Power Pips update (player only)
         if cpPipContainer and cpPips then
@@ -3183,18 +3303,41 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 end
                 local cpEmptyCol = s.classPowerEmptyColor or { r=0.2, g=0.2, b=0.2, a=1.0 }
                 local previewFilled = math.min(3, cpMax)
-                for i = 1, cpMax do
-                    if i <= previewFilled then
-                        cpPips[i]:SetColorTexture(cpCr, cpCg, cpCb, 1)
-                        cpPips[i]:SetAlpha(1)
-                    else
-                        cpPips[i]:SetColorTexture(cpEmptyCol.r, cpEmptyCol.g, cpEmptyCol.b, cpEmptyCol.a)
+                -- Class Resource Gradient, as live: Horizontal across the row
+                -- (each pip flat in its share), Vertical up every pip. Every
+                -- pip color goes through the painter, so no tint is left.
+                do
+                    local G = EllesmereUI.Gradient
+                    local gOn = s.classPowerGradientEnabled == true
+                    local gVert = gOn and s.classPowerGradientDir == "VERTICAL"
+                    local gc = s.classPowerGradientColor
+                    local er, eg, eb = (gc and gc.r) or 0.20, (gc and gc.g) or 0.20, (gc and gc.b) or 0.80
+                    if gOn and s.classPowerGradientEndMode then
+                        er, eg, eb = EllesmereUI.GradientEndColor(s.classPowerGradientEndMode, nil, nil, er, eg, eb)
+                    end
+                    for i = 1, cpMax do
+                        if i <= previewFilled then
+                            if gVert then
+                                G.Solid(cpPips[i], "VERTICAL", cpCr, cpCg, cpCb, 1, er, eg, eb, 1)
+                            elseif gOn then
+                                local r, g, b = G.Ramp(cpMax > 1 and (i - 1) / (cpMax - 1) or 0,
+                                    cpCr, cpCg, cpCb, 1, er, eg, eb, 1)
+                                G.Solid(cpPips[i], nil, r, g, b, 1)
+                            else
+                                G.Solid(cpPips[i], nil, cpCr, cpCg, cpCb, 1)
+                            end
+                        else
+                            G.Solid(cpPips[i], nil, cpEmptyCol.r, cpEmptyCol.g, cpEmptyCol.b, cpEmptyCol.a)
+                        end
                         cpPips[i]:SetAlpha(1)
                     end
                 end
+                -- Corner Radius, as live (unset = square).
+                ns.UFO_RoundPreviewPips(cpPipContainer, cpPips, cpMax, tonumber(s.classPowerCornerRadius) or 0)
                 cpPipContainer:Show()
                 if pf._cpPipOv then pf._cpPipOv:Show() end
             else
+                ns.UFO_RoundPreviewPips(cpPipContainer, cpPips, #cpPips, 0)
                 cpPipContainer:Hide()
                 for i = 1, #cpPips do cpPips[i]:Hide() end
                 if pf._cpPipOv then pf._cpPipOv:Hide() end
@@ -3269,7 +3412,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             if _healPrev and haS ~= "none" then
                 local _haA = ((s.healAbsorbOpacity) or 65) / 100
                 local _haC = s.healAbsorbColor or { r = 0.8, g = 0.15, b = 0.15 }
-                if haS == "largeOutlinedStripes" or haS == "largeOutlinedStripesR" then _haC = { r = 1, g = 1, b = 1 } end
+                local _haPre = haS == "largeOutlinedStripes" or haS == "largeOutlinedStripesR"
+                if _haPre then _haC = { r = 1, g = 1, b = 1 } end
                 healAbsorbBar:SetStatusBarTexture(ns.ResolveAbsorbStyleTex(haS, "Interface\\Buttons\\WHITE8X8"))
                 local _haFill = healAbsorbBar:GetStatusBarTexture()
                 if _haFill then
@@ -3277,7 +3421,10 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                     local _haTiled = (ns.ABSORB_TILED_STYLES[haS] == true)
                     _haFill:SetHorizTile(_haTiled); _haFill:SetVertTile(_haTiled)
                 end
-                healAbsorbBar:SetStatusBarColor(_haC.r or 0.8, _haC.g or 0.15, _haC.b or 0.15, _haA)
+                -- Heal Absorb Gradient, as live (never on the pre-colored styles).
+                ns.UF_StatusBarGradient(healAbsorbBar, s.healAbsorbGradientEnabled and not _haPre,
+                    s.healAbsorbGradientDir, _haC.r or 0.8, _haC.g or 0.15, _haC.b or 0.15, _haA,
+                    s.healAbsorbGradientColor, true)
                 PositionPreviewAbsorb(healAbsorbBar, s.healAbsorbEdgeMode or "overlay", s.healthReverseFill, s.healthVerticalFill)
                 healAbsorbBar:SetWidth(fw)
                 healAbsorbBar:SetHeight(hh)
@@ -3348,7 +3495,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             if pos ~= "none" then
                 local bc = s.absorbBarColor or { r = 1, g = 1, b = 1 }
                 ns.UF_ApplyStripBarLayout(absorbTopBar, _absStripHp, pos, s.absorbBarHeight or 4, _absStripHp:GetFrameLevel() + 1)
-                absorbTopBar:SetStatusBarColor(bc.r, bc.g, bc.b, bc.a or 1)
+                ns.UF_StatusBarGradient(absorbTopBar, s.absorbBarGradientEnabled, s.absorbBarGradientDir,
+                    bc.r, bc.g, bc.b, bc.a or 1, s.absorbBarGradientColor, true)
                 absorbTopBar:Show()
             else
                 absorbTopBar:Hide()
@@ -3359,7 +3507,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             if pos ~= "none" then
                 local hbc = s.healAbsorbBarColor or { r = 200/255, g = 29/255, b = 29/255 }
                 ns.UF_ApplyStripBarLayout(healAbsorbTopBar, _absStripHp, pos, s.healAbsorbBarHeight or 4, _absStripHp:GetFrameLevel() + 1, s.absorbBarPosition or "none", s.absorbBarHeight or 4)
-                healAbsorbTopBar:SetStatusBarColor(hbc.r, hbc.g, hbc.b, hbc.a or 1)
+                ns.UF_StatusBarGradient(healAbsorbTopBar, s.healAbsorbBarGradientEnabled, s.healAbsorbBarGradientDir,
+                    hbc.r, hbc.g, hbc.b, hbc.a or 1, s.healAbsorbBarGradientColor, true)
                 healAbsorbTopBar:Show()
             else
                 healAbsorbTopBar:Hide()
@@ -3502,7 +3651,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 end
                 -- Crop never applies in simple mode (runtime parity).
                 local buffCrop = (not simpleBuffOn) and (as.buffCropIcons or false) or false
-                local buffH = ns.GetAuraCropHeight(buffCrop, buffSize)
+                local buffH = ns.GetAuraCropHeight(buffCrop, buffSize, as.buffCropPercent)
                 -- Boss spacing from its slider (simple display has its own key);
                 -- other units keep the 1px schematic gap.
                 local buffGapX = (unitKey == "boss") and ns.GetBossBuffSpacing(s, simpleBuffOn) or (s.buffSpacingX or 1)
@@ -3656,7 +3805,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 -- Crop never applies in simple boss mode (runtime passes nil crop
                 -- and frame-height-matches those icons).
                 local debuffCrop = (not simpleOn) and (as.debuffCropIcons or false) or false
-                local debuffH = ns.GetAuraCropHeight(debuffCrop, debuffSize)
+                local debuffH = ns.GetAuraCropHeight(debuffCrop, debuffSize, as.debuffCropPercent)
                 -- Boss spacing from its slider (simple display has its own key);
                 -- other units keep the 1px schematic gap.
                 local debuffGapX = (unitKey == "boss") and ns.GetBossDebuffSpacing(s, simpleOn) or (s.debuffSpacingX or 1)
@@ -3879,7 +4028,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             local bTex2 = bds.borderTexture or "solid"
             local box2, boy2 = ns.UF_BorderOffsets(unitKey, s, bds)
             EllesmereUI.ApplyBorderStyle(border, bs2, (bds.borderColor or {r=0,g=0,b=0}).r, (bds.borderColor or {r=0,g=0,b=0}).g, (bds.borderColor or {r=0,g=0,b=0}).b, bds.borderAlpha or 1, bTex2, box2, boy2, bds.borderTextureShiftX, bds.borderTextureShiftY, "unitframes", bs2, nil,
-                EllesmereUI.BorderPx(bds.borderSizePx, bs2, bTex2))
+                EllesmereUI.BorderPx(bds.borderSizePx, bs2, bTex2),
+                ns.UF_KeepBorderGradient(bds, unitKey))
         end
         -- Rounded corners, as on the live frame: the border frame is the shape
         -- (health + power + attached portrait and text bar); the fill sits on
@@ -3941,6 +4091,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         -- (preview: its divider stays off the UI-scale re-layout list).
         if castbar then
             ns.UF_ApplyCastBorder(castbar, s, EllesmereUI.BlizzStyle.Get("unitframes"), unitKey, castIconFrame, true)
+            -- Corner Radius, as live (nothing while unset and never rounded).
+            ns.UF_RoundCastBar(castbar, s, unitKey, EllesmereUI.BlizzStyle.Get("unitframes"), castIconFrame, true)
         end
 
         -- Re-apply PixelUtil sizing to every element so it stays pixel-perfect at
@@ -4007,12 +4159,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 sp and isAttached, EllesmereUI.BlizzStyle.Get("unitframes"), true,
                 (unitKey == "targettarget" or unitKey == "boss") and bds or nil)
         end
-        if (bds.borderClassColored or ns.UF_ClassificationBorderEnabled(bds, unitKey))
-            and not EllesmereUI.BlizzStyle.Get("unitframes") then
-            local r, g, b = ns.UF_ClassificationBorderColor(bds, unitKey, unitKey)
-            if not r and bds.borderClassColored then r, g, b = ns.UF_BorderColorSample(unitKey) end
-            if r then ns.UF_TintFrameBorder(pf, border, r, g, b, bds.borderAlpha or 1) end
-        end
+        ns.UF_PaintBorderPreview(pf, border, bds, unitKey)
         -- Color Custom Borders: while the Magic border copy shows, both
         -- separators are tinted Magic at full opacity in place, as the live
         -- copies draw them (the two passes above reset the border color

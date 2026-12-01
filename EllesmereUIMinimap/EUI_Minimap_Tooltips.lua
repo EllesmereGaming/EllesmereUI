@@ -163,21 +163,41 @@ local function FTTNameFont(fs, size)
     EllesmereUI.SetFontFamily(fs, FTT_FONT(), size, "", false)
 end
 
--- Hover-stable hide: small grace period so cursor can travel from button to tooltip
-local _fttHideToken = 0
+-- The tooltip hides the moment the cursor is on none of the friends button, the
+-- tooltip and the rows' menu (owner 2026-11-27, replacing the 0.15 s hide grace of
+-- 2026-05-24). Its rows take clicks, so the cursor must reach it across the gap it
+-- hangs from the button by (EBS._Grow.edge, 4 units): the tooltip's mouse area
+-- reaches across that gap (FTTPlace), and the hover test counts it, so crossing
+-- it never hides the tooltip. Back on the tooltip while it fades out (Relaxed
+-- Animations), it stays up.
+local FTT_BRIDGE = 5        -- the anchor's 4-unit gap and one more
 local _fttMenuOpen = false
+local _fttOwner             -- the button the tooltip hangs from
+-- IsMouseOver offsets (top, bottom, left, right) that add the bridge on the side
+-- facing the button, per grow direction.
+local FTT_REACH = {
+    left  = { 0, 0, 0, FTT_BRIDGE },
+    right = { 0, 0, -FTT_BRIDGE, 0 },
+    up    = { 0, -FTT_BRIDGE, 0, 0 },
+    down  = { FTT_BRIDGE, 0, 0, 0 },
+}
+local _fttReach = FTT_REACH.left
+
 local function CancelFTTHide()
-    _fttHideToken = _fttHideToken + 1
+    EllesmereUI.KeepTooltipFrame(_friendsTT)
 end
+
+local function FTTHovered()
+    if _fttMenuOpen then return true end
+    local tt = _friendsTT
+    local r = _fttReach
+    if tt and tt:IsShown() and tt:IsMouseOver(r[1], r[2], r[3], r[4]) then return true end
+    return _fttOwner and _fttOwner:IsMouseOver() or false
+end
+
 local function ScheduleFTTHide()
-    _fttHideToken = _fttHideToken + 1
-    if _fttMenuOpen then return end
-    local mine = _fttHideToken
-    C_Timer.After(0.15, function()
-        if mine ~= _fttHideToken then return end
-        if _fttMenuOpen then return end
-        if _friendsTT then _friendsTT:Hide() end
-    end)
+    if FTTHovered() then return end
+    EllesmereUI.HideTooltipFrame(_friendsTT)
 end
 
 -- Protected content = anywhere chat/whisper secret values can taint Blizzard's chat
@@ -301,10 +321,8 @@ local function GetFriendsTT()
     f:SetScript("OnLeave", ScheduleFTTHide)
     f:HookScript("OnHide", function() if _fttMenu then _fttMenu:Hide() end end)
     f:Hide()
-    local bg = f:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.067, 0.067, 0.067, 0.92)
-    EllesmereUI.MakeBorder(f, 1, 1, 1, 0.15, EllesmereUI.PanelPP)
+    -- The tooltip look (the game tooltip's while Blizzard Skins+ reskins it).
+    EllesmereUI.MakeTooltipLook(f)
     -- Hovering this tooltip counts as hovering the extra-button stack (crossing onto it
     -- must not hide them); MO_OverAny reads it via EBS since this local is do-block
     -- scoped. The OnHide hook is required or nothing re-runs the fade-out on close.
@@ -313,6 +331,28 @@ local function GetFriendsTT()
     f:HookScript("OnHide", function() if MO_Evaluate then MO_Evaluate() end end)
     _friendsTT = f
     return f
+end
+
+-- Hangs the tooltip from its button on the grow side and stretches its mouse
+-- area across the gap to the button; the hover test's reach matches.
+local function FTTPlace(tt, anchor)
+    local dir = EBS._Grow.Dir()
+    if not EBS._Grow.edge[dir] then dir = "left" end
+    local gpt = EBS._Grow.edge[dir]
+    tt:ClearAllPoints()
+    tt:SetPoint(gpt[1], anchor, gpt[2], gpt[3], gpt[4])
+    _fttOwner = anchor
+    _fttReach = FTT_REACH[dir]
+    local b = FTT_BRIDGE
+    if dir == "left" then
+        tt:SetHitRectInsets(0, -b, 0, 0)
+    elseif dir == "right" then
+        tt:SetHitRectInsets(-b, 0, 0, 0)
+    elseif dir == "up" then
+        tt:SetHitRectInsets(0, 0, 0, -b)
+    else
+        tt:SetHitRectInsets(0, 0, -b, 0)
+    end
 end
 
 local function EnsureFTTRow(idx)
@@ -343,7 +383,7 @@ local function EnsureFTTRow(idx)
         elseif mouseButton == "LeftButton" then
             FTTOpenWhisper(self._fttTarget, self._fttBnet)
             CancelFTTHide()
-            if _friendsTT then _friendsTT:Hide() end
+            EllesmereUI.HideTooltipFrame(_friendsTT)
         end
     end)
     -- Name/zone are centred on the first line (not the button), so a note row can grow
@@ -404,11 +444,14 @@ local function EnsureFTTDivider(idx)
 end
 
 function ShowFriendsTooltip(anchor)
+    -- No minimap tooltip while Click to Edit Anything is on.
+    if EllesmereUI._clickToEditActive then return end
     CancelFTTHide()
     local guild, favorites, friends = GatherOnlineFriends()
     local tt = GetFriendsTT()
-    -- Scale the whole tooltip to the user's Custom Tooltip Size (re-applied each show).
-    tt:SetScale(GetCustomTooltipScale())
+    -- Scale the whole tooltip to the user's Custom Tooltip Size and the game
+    -- tooltip's Font Size Scale (re-applied each show).
+    tt:SetScale(GetCustomTooltipScale() * EllesmereUI.TooltipFontScale())
     local total = #guild + #favorites + #friends
 
     local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
@@ -457,10 +500,8 @@ function ShowFriendsTooltip(anchor)
         FTTSetRowTarget(row.button, nil)
         row.button:Show()
         row.name:Show()
-        tt:ClearAllPoints()
-        local gpt = EBS._Grow.edge[EBS._Grow.Dir()] or EBS._Grow.edge.left
-        tt:SetPoint(gpt[1], anchor, gpt[2], gpt[3], gpt[4])
-        tt:Show()
+        FTTPlace(tt, anchor)
+        EllesmereUI.ShowTooltipFrame(tt)
         return total
     end
 
@@ -586,10 +627,8 @@ function ShowFriendsTooltip(anchor)
     local ttH = -curY + FTT_PAD
 
     tt:SetSize(ttW, ttH)
-    tt:ClearAllPoints()
-    local gpt = EBS._Grow.edge[EBS._Grow.Dir()] or EBS._Grow.edge.left
-    tt:SetPoint(gpt[1], anchor, gpt[2], gpt[3], gpt[4])
-    tt:Show()
+    FTTPlace(tt, anchor)
+    EllesmereUI.ShowTooltipFrame(tt)
     -- SetClampedToScreen handles off-screen for every Grow direction.
     return total
 end
@@ -616,10 +655,8 @@ local function GetCalendarTT()
     f:SetFrameLevel(200)
     f:SetClampedToScreen(true)
     f:Hide()
-    local bg = f:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.067, 0.067, 0.067, 0.92)
-    EllesmereUI.MakeBorder(f, 1, 1, 1, 0.15, EllesmereUI.PanelPP)
+    -- The tooltip look (the game tooltip's while Blizzard Skins+ reskins it).
+    EllesmereUI.MakeTooltipLook(f)
     _calendarTT = f
     return f
 end
@@ -686,13 +723,15 @@ local function GetWeeklyResetText()
 end
 
 local function HideCalendarTooltip()
-    if _calendarTT then _calendarTT:Hide() end
+    EllesmereUI.HideTooltipFrame(_calendarTT)
 end
 
 local function ShowCalendarTooltip(anchor, lockoutEntries)
+    if EllesmereUI._clickToEditActive then return end
     local tt = GetCalendarTT()
-    -- Scale the whole tooltip to the user's Custom Tooltip Size (re-applied each show).
-    tt:SetScale(GetCustomTooltipScale())
+    -- Scale the whole tooltip to the user's Custom Tooltip Size and the game
+    -- tooltip's Font Size Scale (re-applied each show).
+    tt:SetScale(GetCustomTooltipScale() * EllesmereUI.TooltipFontScale())
     local font = FTT_FONT()
 
     for i = 1, #_calendarTTRows do
@@ -773,7 +812,7 @@ local function ShowCalendarTooltip(anchor, lockoutEntries)
     tt:ClearAllPoints()
     local gpt = EBS._Grow.edge[EBS._Grow.Dir()] or EBS._Grow.edge.left
     tt:SetPoint(gpt[1], anchor, gpt[2], gpt[3], gpt[4])
-    tt:Show()
+    EllesmereUI.ShowTooltipFrame(tt)
 end
 
 -- Saved instance lockouts for the calendar tooltip: inclusion/tier come from each

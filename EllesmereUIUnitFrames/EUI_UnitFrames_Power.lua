@@ -242,6 +242,18 @@ function ns.UpdatePowerBorder(power, settings)
     EllesmereUI.ApplyBorderStyle(border, size, c.r, c.g, c.b, alpha, style,
         settings.powerBorderOffsetX, settings.powerBorderOffsetY,
         settings.powerBorderShiftX, settings.powerBorderShiftY, "unitframes", size, nil, px)
+    -- Border Gradient (powerBorderGradientEnabled / Dir / Color; unset = off):
+    -- from the border color to its own color through the painted style's
+    -- painter, over the flat color the apply just wrote (a rounded ring follows
+    -- the painter). A style without a painter, or Border Size 0, stays flat.
+    if settings.powerBorderGradientEnabled and size > 0 then
+        local paint = EllesmereUI.GetBorderGradientPainter(style)
+        if paint then
+            local e = settings.powerBorderGradientColor or ns.UF_BorderGradientDefault
+            paint(border, c.r, c.g, c.b, e.r, e.g, e.b, alpha,
+                settings.powerBorderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
+        end
+    end
     local edges = PP.GetBorders(border)
     if edges then
         edges._hideLeft = isAttached or nil
@@ -409,6 +421,86 @@ ns.UF_PowerClassColor = function(unit)
     return ns.ResolveBgClassColor(cu)
 end
 
+-- Power bar background (a solid color texture; under Textured Background the
+-- bar texture tinted by it, ns.UF_TexBgTint): from its color (r, g, b) to the
+-- unit's background Gradient color while s.powerBgGradientEnabled is on
+-- (powerBgGradientDir / powerBgGradientColor; unset = off), else that color
+-- flat, both through EllesmereUI.Gradient.Solid. s = nil paints flat: the
+-- ordinary-enemy gray is a state color and never takes the gradient. A
+-- gradient paints only when a color or the direction changed since this
+-- background's last gradient, so the power-colored repaint on every power
+-- update writes nothing while nothing changed; force paints anyway (after a
+-- pass that may have swapped the texture, ns.UF_TexBgTint). Opacity stays the
+-- texture's own (Bar Background, customPowerBgAlpha). Every writer of a power
+-- background's color goes through here. unit: the unit the bar shows (nil: the
+-- player), read only while powerBgGradientEndMode is set (the end color follows
+-- that unit's power color: ns.UF_GradientEndRGB).
+function ns.UF_PaintPowerBg(bg, s, r, g, b, force, unit)
+    local m = bg._euiPbgM
+    if s and s.powerBgGradientEnabled then
+        local gc = s.powerBgGradientColor
+        local er, eg, eb = 0.20, 0.20, 0.80
+        if gc then er, eg, eb = gc.r or 0.20, gc.g or 0.20, gc.b or 0.80 end
+        local endMode = s.powerBgGradientEndMode
+        if endMode then er, eg, eb = ns.UF_GradientEndRGB(endMode, unit, unit, er, eg, eb) end
+        local dir = (s.powerBgGradientDir == "VERTICAL") and "VERTICAL" or "HORIZONTAL"
+        -- A secret color is never compared or kept as painted: the painter draws
+        -- it flat and the next call paints again.
+        local plain = not (issecretvalue(r) or issecretvalue(g) or issecretvalue(b))
+        if plain and not force and m and m.on and m.dir == dir and m.r == r and m.g == g
+            and m.b == b and m.er == er and m.eg == eg and m.eb == eb then
+            return
+        end
+        if not m then
+            m = {}
+            bg._euiPbgM = m
+        end
+        m.on, m.dir, m.r, m.g, m.b, m.er, m.eg, m.eb = plain, dir, r, g, b, er, eg, eb
+        EllesmereUI.Gradient.Solid(bg, dir, r, g, b, 1, er, eg, eb, 1)
+        return
+    end
+    if m then m.on = false end
+    EllesmereUI.Gradient.Solid(bg, nil, r, g, b, 1)
+end
+
+-- The options preview's power background (a texture of its own, never
+-- swapped): the bar texture at path tinted, else the color texture, with the
+-- Gradient as the live bar draws it.
+function ns.UF_PaintPowerBgPreview(tex, s, path, r, g, b)
+    if path then
+        ns.UF_TexBgPaint(tex, path, r, g, b, 1)
+        if s and s.powerBgGradientEnabled then
+            local gc = s.powerBgGradientColor
+            local er, eg, eb = (gc and gc.r) or 0.20, (gc and gc.g) or 0.20, (gc and gc.b) or 0.80
+            -- End mode: the player's power color here (the preview's own).
+            local endMode = s.powerBgGradientEndMode
+            if endMode then er, eg, eb = ns.UF_GradientEndRGB(endMode, nil, nil, er, eg, eb) end
+            EllesmereUI.Gradient.Repaint(tex, s.powerBgGradientDir, r, g, b, 1, er, eg, eb, 1)
+        end
+        return
+    end
+    if tex._euiTexPath then
+        tex._euiTexPath = nil
+        tex:SetVertexColor(1, 1, 1, 1)
+    end
+    ns.UF_PaintPowerBg(tex, s, r, g, b, true)
+end
+
+-- A custom-colored power background whose Gradient end follows a mode
+-- (powerBgGradientEndMode) repaints on the bar's color pass, as a power-colored
+-- one does, so the end tracks the shown unit (the memo writes nothing while
+-- nothing changed). Never over the ordinary-enemy gray. Called only while the
+-- End mode is set.
+function ns.UF_PowerBgFollowEnd(bar, s, unit)
+    if bar._grayedOut or not s.powerBgGradientEnabled then return end
+    local c = s.customPowerBgColor
+    if c then
+        ns.UF_PaintPowerBg(bar.bg, s, c.r, c.g, c.b, nil, unit)
+    else
+        ns.UF_PaintPowerBg(bar.bg, s, 17/255, 17/255, 17/255, nil, unit)
+    end
+end
+
 local function CreatePowerBar(frame, unit, settings)
     local powerPos = ns.UF_PowerPos(settings)
 
@@ -460,9 +552,9 @@ local function CreatePowerBar(frame, unit, settings)
     PP.Point(bg, "BOTTOMRIGHT", power, "BOTTOMRIGHT", 0, 0)
     local initBg = settings.customPowerBgColor
     if initBg then
-        bg:SetColorTexture(initBg.r, initBg.g, initBg.b, 1)
+        ns.UF_PaintPowerBg(bg, settings, initBg.r, initBg.g, initBg.b, nil, unit)
     else
-        bg:SetColorTexture(17/255, 17/255, 17/255, 1)
+        ns.UF_PaintPowerBg(bg, settings, 17/255, 17/255, 17/255, nil, unit)
     end
     UnsnapTex(bg)
     power.bg = bg
@@ -510,9 +602,12 @@ local function CreatePowerBar(frame, unit, settings)
             -- overrides region alpha).
             local ga = s2.powerBarOpacity or 100
             if ga > 1.0 then ga = ga / 100 end
+            local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+            -- End mode (powerGradientEndMode; unset = the picked end color).
+            local endMode = s2.powerGradientEndMode
+            if endMode then er, eg, eb = ns.UF_GradientEndRGB(endMode, unit, unit, er, eg, eb, self._euiPTok) end
             ApplyBarGradient(self:GetStatusBarTexture(), s2.powerGradientDir or "HORIZONTAL",
-                bR, bG, bB, ga,
-                gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, ga)
+                bR, bG, bB, ga, er, eg, eb, ga)
         elseif not useP then
             local cf = s2.customPowerFillColor
             if cf then self:SetStatusBarColor(cf.r, cf.g, cf.b) else self:SetStatusBarColor(0, 0, 1) end
@@ -529,8 +624,10 @@ local function CreatePowerBar(frame, unit, settings)
             local pr, pg, pb = EllesmereUI.ResolveUnitPowerColor(unit)
             if pr then
                 local f = EllesmereUI.GetPowerBgDarkenFactor()
-                self.bg:SetColorTexture(pr * f, pg * f, pb * f, 1)
+                ns.UF_PaintPowerBg(self.bg, s2, pr * f, pg * f, pb * f, nil, unit)
             end
+        elseif s2.powerBgGradientEndMode and self.bg then
+            ns.UF_PowerBgFollowEnd(self, s2, unit)
         end
         -- Keep power-percent text color in sync with THIS unit (fires on target/focus
         -- change + UNIT_DISPLAYPOWER, following the unit rather than creation-time
@@ -546,10 +643,16 @@ local function CreatePowerBar(frame, unit, settings)
 
     local customBg = settings.customPowerBgColor
     if customBg then
-        bg:SetColorTexture(customBg.r, customBg.g, customBg.b, 1)
+        ns.UF_PaintPowerBg(bg, settings, customBg.r, customBg.g, customBg.b, nil, unit)
     end
 
     power:SetReverseFill(settings.powerReverseFill and true or false)
+
+    -- Smooth bar interpolation (opt-in; Relaxed Animations' Bar Fill eases it too).
+    if settings.smoothPowerBars then
+        power.smoothing = Enum and Enum.StatusBarInterpolation
+            and Enum.StatusBarInterpolation.ExponentialEaseOut
+    end
 
     -- Power percent text overlay, parented to the frame (not power) so the bar
     -- clip container cannot clip it.
@@ -694,7 +797,8 @@ local function CreatePowerBar(frame, unit, settings)
         if shouldGray and not self._grayedOut then
             self._grayedOut = true
             if self.bg then
-                self.bg:SetColorTexture(0.25, 0.25, 0.25, 1)
+                -- Flat (no settings): the gray never takes the Gradient.
+                ns.UF_PaintPowerBg(self.bg, nil, 0.25, 0.25, 0.25)
                 -- Gray tints the bg; its opacity stays the user's Background Opacity.
                 self.bg:SetAlpha((s.customPowerBgAlpha or 100) / 100)
             end
@@ -706,14 +810,14 @@ local function CreatePowerBar(frame, unit, settings)
                 local pr, pg, pb = EllesmereUI.ResolveUnitPowerColor(u)
                 if pr then
                     local f = EllesmereUI.GetPowerBgDarkenFactor()
-                    self.bg:SetColorTexture(pr * f, pg * f, pb * f, 1)
-                else self.bg:SetColorTexture(17/255, 17/255, 17/255, 1) end
+                    ns.UF_PaintPowerBg(self.bg, s, pr * f, pg * f, pb * f, nil, u)
+                else ns.UF_PaintPowerBg(self.bg, s, 17/255, 17/255, 17/255, nil, u) end
             else
                 local customBg = s.customPowerBgColor
                 if customBg then
-                    if self.bg then self.bg:SetColorTexture(customBg.r, customBg.g, customBg.b, 1) end
+                    if self.bg then ns.UF_PaintPowerBg(self.bg, s, customBg.r, customBg.g, customBg.b, nil, u) end
                 else
-                    if self.bg then self.bg:SetColorTexture(17/255, 17/255, 17/255, 1) end
+                    if self.bg then ns.UF_PaintPowerBg(self.bg, s, 17/255, 17/255, 17/255, nil, u) end
                 end
             end
             -- Bg alpha comes from customPowerBgAlpha (matching ApplyPowerBarAlpha),

@@ -215,12 +215,12 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         -- Show Above Icons: the name's own key; every other text follows it until set here.
         if t.kind == "name" then
             rows[#rows + 1] = { type = "toggle", label = "Show Above Icons",
-                tooltip = "Render the name above buff and debuff icons. Texts without a setting of their own follow it.",
+                tooltip = "Other texts follow this until set on their own.",
                 get = function() return SVal(t.above, false) and true or false end,
                 set = function(v) env.SSet(t.above, v) end }
         else
             rows[#rows + 1] = { type = "toggle", label = "Show Above Icons",
-                tooltip = "Render this text above buff and debuff icons. Follows the name's setting until changed here.",
+                tooltip = "Follows the name's setting until changed here.",
                 get = function()
                     local v = SVal(t.above)
                     if v == nil then v = SVal("nameTextAboveIcons", false) end
@@ -237,7 +237,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         if t.kind ~= "level" then
             local modeKey = t.cm
             local function AddSwatch(getColor, setColor, mode, opensPicker, tooltip)
-                local sw = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, getColor, setColor, false, 20)
+                local sw = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, getColor, setColor, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 env.PP.Point(sw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = sw
                 sw._eabOrigClick = sw:GetScript("OnClick")
@@ -322,7 +322,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         if t.kind == "pp" then
             cfg.tooltip = "Shows only on frames whose power bar shows."
         elseif t.kind == "name" and kit then
-            cfg.tooltip = "On Party Frames style the name keeps the frame's own spot; its offsets still apply."
+            cfg.tooltip = "Party Frames style keeps the name's spot; offsets still apply."
         elseif t.kind == "level" then
             cfg.tooltip = "Drawn in the name's color."
         end
@@ -410,8 +410,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         end
         EllesmereUI.BuildRowLabelMenu(rgn, { order = POSITIONS, values = POS,
             getValue = function() return PosOf(t) end,
-            setValue = function(v) Move(t, v) end,
-            tooltip = "Choose this text's position." })
+            setValue = function(v) Move(t, v) end })
         Decorate(rgn, cell)
         if t.kind == "custom" then CustomText.AddAccessor(rgn, t.label, t.fmt) end
         local pending = ns._rfTextNotify

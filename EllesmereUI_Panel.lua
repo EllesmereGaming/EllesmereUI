@@ -36,6 +36,11 @@ local modules             = EUI_NS.modules
 local _widgetRefreshList  = EllesmereUI._widgetRefreshList
 local IsAddonLoaded       = C_AddOns.IsAddOnLoaded
 
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off. The
+-- setter also puts it on the namespace for the popups (EllesmereUI_Popups.lua).
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v; EUI_NS._motion = v end
+
 -- ONE paste point for Ellesmere's Twitch channel (the footer's Twitch icon and
 -- the EUI Legends page's donate link).
 EllesmereUI.TWITCH_URL = "https://www.twitch.tv/ellesmere_gaming"
@@ -49,6 +54,9 @@ local NAV_DISABLED_TEXT   = { r = 1, g = 1, b = 1, a = 0.11 }
 local NAV_DISABLED_ICON_A = 0.20
 local NAV_HOVER_ENABLED_TEXT  = { r = 1, g = 1, b = 1, a = 0.86 }
 local NAV_HOVER_DISABLED_TEXT = { r = 1, g = 1, b = 1, a = 0.39 }
+-- The Click to Edit Anything row's icon art (media/icons/sidebar).
+local EDIT_ICON_ON  = "click-to-edit-on.png"
+local EDIT_ICON_OFF = "click-to-edit-off.png"
 
 local BG_WIDTH, BG_HEIGHT = 1500, 1154
 local CLICK_W, CLICK_H    = 1300, 946
@@ -59,6 +67,13 @@ local FOOTER_H   = 82
 
 local mainFrame, bgFrame, clickArea, sidebar, contentFrame
 local headerFrame, tabBar, scrollFrame, scrollChild, footerFrame, contentHeaderFrame
+
+-- A close the player asks for (Escape, the window's X and Close buttons, the
+-- toggle). It hides the window at once, also with Relaxed Animations on: only
+-- the opening fades (owner 2026-11-30).
+local function ClosePanel()
+    if mainFrame and mainFrame:IsShown() then mainFrame:Hide() end
+end
 local sidebarButtons = {}
 EUI_NS.sidebarButtons = sidebarButtons
 local activeModule, activePage
@@ -70,6 +85,9 @@ local UpdateScrollThumb
 local suppressScrollRangeChanged = false
 local lastHeaderPadded = false
 local skipScrollChildReanchor = false
+-- Relaxed Animations: lands the page fold now (EllesmereUI._PageFold, with the
+-- page passes below); set at load, called only while the feature is on.
+local PageFoldLand
 
 local function ClearWidgetRefreshList()
     for i = 1, #_widgetRefreshList do _widgetRefreshList[i] = nil end
@@ -212,6 +230,10 @@ local function BuildFrame()
         if EllesmereUI.PanelPP then EllesmereUI.PanelPP.UpdateMult() end
         -- The mini window was dragged and then closed: open with the panel on screen.
         if EllesmereUI._panelNudge then EllesmereUI._KeepPanelOnScreen() end
+        -- Relaxed Animations: the window body fades in at the windows' pace
+        -- (never mainFrame, whose alpha is the Window Opacity
+        -- slider's). The panel's own surfaces all hang under the body.
+        if M then M.Arrive(EllesmereUI._panelBody, "window") end
         -- Panel borders are resnapped by the tab-switch ResnapBordersUnder (active page only, ~2ms);
         -- a global ResnapAllBorders here costs ~74ms and is unnecessary, since non-panel borders have their own scale and resnap triggers.
         for _, fn in ipairs(_onShowCallbacks) do fn() end
@@ -220,6 +242,8 @@ local function BuildFrame()
         if EllesmereUI.PadNative() then EllesmereUI.RaiseGamePadCursor() end
     end)
     mainFrame:SetScript("OnHide", function()
+        -- Relaxed Animations: a page fold still gliding lands.
+        if M then PageFoldLand() end
         -- Every close path (Escape, combat, the mini window's X) unfolds a collapsed
         -- window, so the next open is always the full panel. A parent hiding it
         -- (Alt-Z, a cinematic) leaves it shown: it stays folded and comes back as it was.
@@ -243,7 +267,7 @@ local function BuildFrame()
     -- Initialize PanelPP mult for the saved user scale
     if EllesmereUI.PanelPP then EllesmereUI.PanelPP.UpdateMult() end
 
-    EllesmereUI.RegisterEscapeClose(mainFrame)
+    EllesmereUI.RegisterEscapeClose(mainFrame, { onEscape = ClosePanel })
 
     -- Panel body: every surface of the window hangs under it (parent panel-owned
     -- frames to EllesmereUI._panelBody, not to mainFrame), so collapsing hides the
@@ -670,7 +694,7 @@ local function BuildFrame()
     closeBtn:SetSize(40, 40)
     closeBtn:SetPoint("TOPRIGHT", clickArea, "TOPRIGHT", -14, -11)
     closeBtn:SetFrameLevel(clickArea:GetFrameLevel() + 20)
-    closeBtn:SetScript("OnClick", function() EllesmereUI:Hide() end)
+    closeBtn:SetScript("OnClick", ClosePanel)
     tbox.Hover(closeBtn, bgFrame, 0, 0, 0)
     -- Controller cursor: its cancel press closes the window through this button.
     if EllesmereUI.PadCP() then mainFrame.CloseButton = closeBtn end
@@ -888,6 +912,56 @@ local function BuildFrame()
     end
 end
 
+-- Relaxed Animations: the sidebar rows' hover looks ease in and out through the
+-- engine's tween driver (M.Blend(row, "hover", from, to, apply), apply(row, v)
+-- with v from 0, idle, to 1, hovered). v = 1 and v = 0 write exactly what the
+-- rows' own hover and leave scripts write; the highlight layer, the selected
+-- row and every refresh stay instant (UpdateSidebarHighlight settles a running
+-- ease first). A nav row: its hover glow and edge indicator fade with v (back
+-- at alpha 1, hidden, at 0), and the label's color mixes between its rest and
+-- hover colors (a module that is not loaded has its own pair). The selected
+-- row keeps its look: the glow stays hidden and the label is left alone.
+local function NavHoverApply(btn, v)
+    local glow, ind = btn._hoverGlow, btn._hoverIndicator
+    local selected = btn._folder ~= nil and activeModule == btn._folder
+    if selected or v <= 0 then
+        if glow:IsShown() then glow:Hide() end
+        if ind:IsShown() then ind:Hide() end
+        glow:SetAlpha(1)
+        ind:SetAlpha(1)
+    else
+        local a = v < 1 and v or 1
+        glow:SetAlpha(a)
+        ind:SetAlpha(a)
+        if not glow:IsShown() then glow:Show() end
+        if not ind:IsShown() then ind:Show() end
+    end
+    if selected then return end
+    local rest, hot = NAV_ENABLED_TEXT, NAV_HOVER_ENABLED_TEXT
+    if btn._loaded == false then rest, hot = NAV_DISABLED_TEXT, NAV_HOVER_DISABLED_TEXT end
+    if v >= 1 then
+        btn._label:SetTextColor(hot.r, hot.g, hot.b, hot.a)
+    elseif v <= 0 then
+        btn._label:SetTextColor(rest.r, rest.g, rest.b, rest.a)
+    else
+        btn._label:SetTextColor(rest.r + (hot.r - rest.r) * v, rest.g + (hot.g - rest.g) * v,
+            rest.b + (hot.b - rest.b) * v, rest.a + (hot.a - rest.a) * v)
+    end
+end
+
+-- A group header: its label and +/- lighten by up to 25% (its Paint, from the
+-- accent color), the +/- fading in with it.
+local function GroupHoverApply(row, v)
+    local EG = ELLESMERE_GREEN
+    local m = v >= 1 and 1.25 or (v <= 0 and 1 or 1 + 0.25 * v)
+    local r, g, b = math.min(1, EG.r * m), math.min(1, EG.g * m), math.min(1, EG.b * m)
+    row._label:SetTextColor(r, g, b, 1)
+    local toggle = row._toggle
+    toggle:SetVertexColor(r, g, b, 1)
+    toggle:SetAlpha((v > 0 and v < 1) and v or 1)
+    toggle:SetShown(v > 0)
+end
+
 local function BuildSidebar()
     -----------------------------------------------------------------------
     --  Sidebar
@@ -900,11 +974,14 @@ local function BuildSidebar()
 
     -- Nav buttons -- start below the logo area with proper spacing
     local NAV_TOP     = -114   -- distance from sidebar top to first nav item
-    local NAV_ROW_H   = 40    -- height per nav row (Unlock / Global / Patch Notes / Profiles / Legends)
+    local NAV_ROW_H   = 40    -- height per nav row (Unlock / Click to Edit / Global / Appearance / Patch Notes / Profiles)
     local NAV_ICON_W  = 45    -- the 52x37 icon art drawn at 52:37 (45:32 is the
     local NAV_ICON_H  = 32    -- nearest whole-pixel pair); even height centres on a 40px row
     local NAV_LEFT    = 20    -- left padding for icon
     local NAV_TXT_GAP = 10    -- gap between icon and label
+    -- The fixed rows above the addon list: Unlock Mode, Click to Edit Anything,
+    -- Global Settings, Appearance, Patch Notes, Profiles & Presets.
+    local FIXED_NAV_ROWS = 6
 
     -- Helper: create a 1px horizontal glow line on a sidebar button (TOP or BOTTOM edge)
     local function MakeNavEdgeLine(btn, edge)
@@ -1000,12 +1077,14 @@ local function BuildSidebar()
         hlTex:SetAllPoints()
         btn:SetScript("OnEnter", function(self)
             hlTex:SetAlpha(0.06)
+            if M and M.Blend(self, "hover", 0, 1, NavHoverApply) then return end
             self._hoverGlow:Show()
             self._hoverIndicator:Show()
             self._label:SetTextColor(NAV_HOVER_ENABLED_TEXT.r, NAV_HOVER_ENABLED_TEXT.g, NAV_HOVER_ENABLED_TEXT.b, NAV_HOVER_ENABLED_TEXT.a)
         end)
         btn:SetScript("OnLeave", function(self)
             hlTex:SetAlpha(0)
+            if M and M.Blend(self, "hover", 1, 0, NavHoverApply) then return end
             self._hoverGlow:Hide()
             self._hoverIndicator:Hide()
             self._label:SetTextColor(NAV_ENABLED_TEXT.r, NAV_ENABLED_TEXT.g, NAV_ENABLED_TEXT.b, NAV_ENABLED_TEXT.a)
@@ -1032,9 +1111,10 @@ local function BuildSidebar()
     end
 
     -------------------------------------------------------------------
-    --  Global Settings button  (always second, not an addon)
+    --  Click to Edit Anything button  (second, not a module -- turns the
+    --  mode on or off through EllesmereUI._ClickToEditFromSidebar; the panel
+    --  stays open, and the row wears the selected look while the mode is on)
     -------------------------------------------------------------------
-    local GLOBAL_KEY = "_EUIGlobal"
     do
         local btn = CreateFrame("Button", nil, sidebar)
         btn:SetSize(SIDEBAR_W, NAV_ROW_H)
@@ -1043,9 +1123,12 @@ local function BuildSidebar()
 
         DecorateSidebarButton(btn)
 
+        local iconOn  = ICONS_PATH .. "sidebar\\" .. EDIT_ICON_ON
+        local iconOff = ICONS_PATH .. "sidebar\\" .. EDIT_ICON_OFF
+
         -- Glow layer (behind icon): tinted version of the -on texture
         local iconGlow = btn:CreateTexture(nil, "ARTWORK", nil, 0)
-        iconGlow:SetTexture(ICONS_PATH .. "sidebar\\settings-ig-on-2.png")
+        iconGlow:SetTexture(iconOn)
         iconGlow:SetSize(NAV_ICON_W, NAV_ICON_H)
         iconGlow:SetPoint("LEFT", btn, "LEFT", NAV_LEFT, 0)
         iconGlow:SetDesaturated(true)
@@ -1056,82 +1139,81 @@ local function BuildSidebar()
 
         -- Icon layer (on top of glow): always the white off texture
         local icon = btn:CreateTexture(nil, "ARTWORK", nil, 1)
-        icon:SetTexture(ICONS_PATH .. "sidebar\\settings-ig-2.png")
+        icon:SetTexture(iconOff)
         icon:SetSize(NAV_ICON_W, NAV_ICON_H)
         icon:SetPoint("LEFT", btn, "LEFT", NAV_LEFT, 0)
         btn._icon    = icon
-        btn._iconOn  = ICONS_PATH .. "sidebar\\settings-ig-on-2.png"
-        btn._iconOff = ICONS_PATH .. "sidebar\\settings-ig-2.png"
+        btn._iconOn  = iconOn
+        btn._iconOff = iconOff
 
         local label = MakeFont(btn, 14, nil, TEXT_DIM.r, TEXT_DIM.g, TEXT_DIM.b, TEXT_DIM.a)
         label:SetPoint("LEFT", icon, "RIGHT", NAV_TXT_GAP, 0)
-        label:SetText(EllesmereUI.L("Global Settings"))
+        label:SetText(EllesmereUI.L("Click to Edit Anything"))
         btn._label = label
 
-        -- No download icon for global settings
-        local dlIcon = btn:CreateTexture(nil, "ARTWORK")
-        dlIcon:SetSize(18, 18)
-        dlIcon:SetPoint("RIGHT", btn, "RIGHT", -14, 0)
-        dlIcon:Hide()
-        btn._dlIcon = dlIcon
-
-        -- Always "loaded" -- global settings is built-in
-        label:SetTextColor(NAV_ENABLED_TEXT.r, NAV_ENABLED_TEXT.g, NAV_ENABLED_TEXT.b, NAV_ENABLED_TEXT.a)
         icon:SetDesaturated(false)
-        icon:SetAlpha(NAV_ENABLED_ICON_A)
-        btn._folder = GLOBAL_KEY
-        btn._loaded = true
+
+        -- Always "loaded"; while the mode is on, the selected row's look
+        -- (its hover glow stays off then, as on a selected module row).
+        local function PaintRow()
+            if M then M.Settle(btn) end
+            local on = EllesmereUI._clickToEditActive == true
+            btn._hoverGlow:Hide()
+            btn._hoverIndicator:Hide()
+            btn._indicator:SetShown(on)
+            btn._glow:SetShown(on)
+            btn._glowTop:SetShown(on)
+            btn._glowBot:SetShown(on)
+            iconGlow:SetShown(on)
+            local c = on and NAV_SELECTED_TEXT or NAV_ENABLED_TEXT
+            label:SetTextColor(c.r, c.g, c.b, c.a)
+            icon:SetAlpha(on and NAV_SELECTED_ICON_A or NAV_ENABLED_ICON_A)
+        end
+        PaintRow()
+        EllesmereUI._ClickToEditPaintRow = PaintRow
 
         local hlTex = SolidTex(btn, "HIGHLIGHT", 1, 1, 1, 0)
         hlTex:SetAllPoints()
         btn:SetScript("OnEnter", function(self)
-            if self._ovLocked then
-                if EllesmereUI.ShowWidgetTooltip then
-                    EllesmereUI.ShowWidgetTooltip(self, "This module can't be overridden. Exit the override editing session to open it.")
-                end
-                return
-            end
             hlTex:SetAlpha(0.06)
-            if activeModule ~= self._folder then
-                self._hoverGlow:Show()
-                self._hoverIndicator:Show()
-                self._label:SetTextColor(NAV_HOVER_ENABLED_TEXT.r, NAV_HOVER_ENABLED_TEXT.g, NAV_HOVER_ENABLED_TEXT.b, NAV_HOVER_ENABLED_TEXT.a)
-            end
+            if EllesmereUI._clickToEditActive then return end
+            if M and M.Blend(self, "hover", 0, 1, NavHoverApply) then return end
+            self._hoverGlow:Show()
+            self._hoverIndicator:Show()
+            self._label:SetTextColor(NAV_HOVER_ENABLED_TEXT.r, NAV_HOVER_ENABLED_TEXT.g, NAV_HOVER_ENABLED_TEXT.b, NAV_HOVER_ENABLED_TEXT.a)
         end)
         btn:SetScript("OnLeave", function(self)
-            if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
-            if self._ovLocked then return end
             hlTex:SetAlpha(0)
+            if EllesmereUI._clickToEditActive then return end
+            if M and M.Blend(self, "hover", 1, 0, NavHoverApply) then return end
             self._hoverGlow:Hide()
             self._hoverIndicator:Hide()
-            if activeModule ~= self._folder then
-                self._label:SetTextColor(NAV_ENABLED_TEXT.r, NAV_ENABLED_TEXT.g, NAV_ENABLED_TEXT.b, NAV_ENABLED_TEXT.a)
-            end
+            self._label:SetTextColor(NAV_ENABLED_TEXT.r, NAV_ENABLED_TEXT.g, NAV_ENABLED_TEXT.b, NAV_ENABLED_TEXT.a)
         end)
-        btn:SetScript("OnClick", function(self)
-            if self._ovLocked then return end
-            if modules[self._folder] then
-                EllesmereUI:SelectModule(self._folder)
-            end
+        btn:SetScript("OnClick", function()
+            EllesmereUI._ClickToEditFromSidebar()
         end)
 
-        sidebarButtons[GLOBAL_KEY] = btn
+        EllesmereUI._clickToEditSidebarBtn = btn
     end
 
     -------------------------------------------------------------------
-    --  Patch Notes button  (own page -- selects the _EUIPatchNotes module)
+    --  Fixed module rows (Global Settings, Appearance, Patch Notes, Profiles &
+    --  Presets): each opens one page set of ours. slot = rows below the top
+    --  one (Unlock Mode); onClick runs before the module is selected.
     -------------------------------------------------------------------
-    do
+    local function SidebarIcon(file) return ICONS_PATH .. "sidebar\\" .. file end
+    local function MakeFixedModuleRow(slot, folder, labelText, iconOn, iconOff, onClick)
         local btn = CreateFrame("Button", nil, sidebar)
         btn:SetSize(SIDEBAR_W, NAV_ROW_H)
-        btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 0, NAV_TOP - NAV_ROW_H * 2)
+        btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 0, NAV_TOP - NAV_ROW_H * slot)
         btn:SetFrameLevel(sidebar:GetFrameLevel() + 1)
 
         DecorateSidebarButton(btn)
 
         -- Glow layer (behind icon): tinted version of the -on texture
         local iconGlow = btn:CreateTexture(nil, "ARTWORK", nil, 0)
-        iconGlow:SetTexture(ICONS_PATH .. "sidebar\\notes-on.png")
+        iconGlow:SetTexture(iconOn)
         iconGlow:SetSize(NAV_ICON_W, NAV_ICON_H)
         iconGlow:SetPoint("LEFT", btn, "LEFT", NAV_LEFT, 0)
         iconGlow:SetDesaturated(true)
@@ -1142,23 +1224,23 @@ local function BuildSidebar()
 
         -- Icon layer (on top of glow): always the white off texture
         local icon = btn:CreateTexture(nil, "ARTWORK", nil, 1)
-        icon:SetTexture(ICONS_PATH .. "sidebar\\notes-off.png")
+        icon:SetTexture(iconOff)
         icon:SetSize(NAV_ICON_W, NAV_ICON_H)
         icon:SetPoint("LEFT", btn, "LEFT", NAV_LEFT, 0)
         btn._icon    = icon
-        btn._iconOn  = ICONS_PATH .. "sidebar\\notes-on.png"
-        btn._iconOff = ICONS_PATH .. "sidebar\\notes-off.png"
+        btn._iconOn  = iconOn
+        btn._iconOff = iconOff
 
         local label = MakeFont(btn, 14, nil, TEXT_DIM.r, TEXT_DIM.g, TEXT_DIM.b, TEXT_DIM.a)
         label:SetPoint("LEFT", icon, "RIGHT", NAV_TXT_GAP, 0)
-        label:SetText(EllesmereUI.L("Patch Notes"))
+        label:SetText(labelText)
         btn._label = label
 
+        -- Always "loaded": these pages are built in
         label:SetTextColor(NAV_ENABLED_TEXT.r, NAV_ENABLED_TEXT.g, NAV_ENABLED_TEXT.b, NAV_ENABLED_TEXT.a)
         icon:SetDesaturated(false)
         icon:SetAlpha(NAV_ENABLED_ICON_A)
-
-        btn._folder = "_EUIPatchNotes"
+        btn._folder = folder
         btn._loaded = true
 
         local hlTex = SolidTex(btn, "HIGHLIGHT", 1, 1, 1, 0)
@@ -1172,6 +1254,7 @@ local function BuildSidebar()
             end
             hlTex:SetAlpha(0.06)
             if activeModule ~= self._folder then
+                if M and M.Blend(self, "hover", 0, 1, NavHoverApply) then return end
                 self._hoverGlow:Show()
                 self._hoverIndicator:Show()
                 self._label:SetTextColor(NAV_HOVER_ENABLED_TEXT.r, NAV_HOVER_ENABLED_TEXT.g, NAV_HOVER_ENABLED_TEXT.b, NAV_HOVER_ENABLED_TEXT.a)
@@ -1181,6 +1264,7 @@ local function BuildSidebar()
             if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
             if self._ovLocked then return end
             hlTex:SetAlpha(0)
+            if M and M.Blend(self, "hover", 1, 0, NavHoverApply) then return end
             self._hoverGlow:Hide()
             self._hoverIndicator:Hide()
             if activeModule ~= self._folder then
@@ -1189,16 +1273,62 @@ local function BuildSidebar()
         end)
         btn:SetScript("OnClick", function(self)
             if self._ovLocked then return end
-            -- Opening Patch Notes consumes the new-patch reminder dot; it
-            -- re-arms only on the next version increase.
-            if EllesmereUIDB and EllesmereUIDB.patchDotPending then
-                EllesmereUIDB.patchDotPending = nil
-                if EllesmereUI._UpdatePatchDot then EllesmereUI._UpdatePatchDot() end
-            end
+            if onClick then onClick(self) end
             if modules[self._folder] then
                 EllesmereUI:SelectModule(self._folder)
             end
         end)
+
+        sidebarButtons[folder] = btn
+        return btn
+    end
+
+    MakeFixedModuleRow(2, "_EUIGlobal", EllesmereUI.L("Global Settings"),
+        SidebarIcon("settings-ig-on-2.png"), SidebarIcon("settings-ig-2.png"))
+
+    -------------------------------------------------------------------
+    --  Appearance, with a NEW badge beside its label until Appearance is
+    --  first opened (EllesmereUIDB.appearanceNewSeen, set by SelectModule;
+    --  /euiresethint shows it again). Built only while it shows.
+    -------------------------------------------------------------------
+    do
+        local btn = MakeFixedModuleRow(3, EllesmereUI.APPEARANCE_KEY, EllesmereUI.L("Appearance"),
+            SidebarIcon("appearance-on.png"), SidebarIcon("appearance-off.png"))
+        local badge
+        EllesmereUI._UpdateAppearanceNew = function()
+            local show = not (EllesmereUIDB and EllesmereUIDB.appearanceNewSeen)
+            if not badge then
+                if not show then return end
+                badge = CreateFrame("Frame", nil, btn)
+                badge:SetFrameLevel(btn:GetFrameLevel() + 5)
+                local txt = MakeFont(badge, 9, nil, ELLESMERE_GREEN.r, ELLESMERE_GREEN.g, ELLESMERE_GREEN.b, 1)
+                txt:SetText(EllesmereUI.L("NEW"))
+                txt:SetPoint("CENTER", badge, "CENTER", 0, 0)
+                badge:SetSize(math.ceil(txt:GetStringWidth()) + 10, 14)
+                badge:SetPoint("LEFT", btn._label, "RIGHT", 8, 0)
+                PanelPP.CreateBorder(badge, ELLESMERE_GREEN.r, ELLESMERE_GREEN.g, ELLESMERE_GREEN.b, 0.5, 1)
+                RegAccent({ type = "callback", fn = function(r, g, b)
+                    txt:SetTextColor(r, g, b, 1)
+                    PanelPP.SetBorderColor(badge, r, g, b, 0.5)
+                end })
+            end
+            badge:SetShown(show)
+        end
+        EllesmereUI._UpdateAppearanceNew()
+    end
+
+    -------------------------------------------------------------------
+    --  Patch Notes (selects the _EUIPatchNotes module; its click consumes
+    --  the new-patch reminder dot, which re-arms on the next version increase)
+    -------------------------------------------------------------------
+    do
+        local btn = MakeFixedModuleRow(4, "_EUIPatchNotes", EllesmereUI.L("Patch Notes"),
+            SidebarIcon("notes-on.png"), SidebarIcon("notes-off.png"), function()
+                if EllesmereUIDB and EllesmereUIDB.patchDotPending then
+                    EllesmereUIDB.patchDotPending = nil
+                    if EllesmereUI._UpdatePatchDot then EllesmereUI._UpdatePatchDot() end
+                end
+            end)
 
         -- Pulsing "new patch" dot: shown while patchDotPending is raised (version-increase
         -- stamp near EllesmereUI.VERSION) and patchDotDisabled is unset. Built lazily.
@@ -1237,176 +1367,21 @@ local function BuildSidebar()
         end
         EllesmereUI._UpdatePatchDot()
 
-        sidebarButtons["_EUIPatchNotes"] = btn
         EllesmereUI._patchNotesSidebarBtn = btn
     end
 
-    -------------------------------------------------------------------
-    --  Profiles & Presets button  (own page -- selects the _EUIProfiles module)
-    -------------------------------------------------------------------
-    do
-        local btn = CreateFrame("Button", nil, sidebar)
-        btn:SetSize(SIDEBAR_W, NAV_ROW_H)
-        btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 0, NAV_TOP - NAV_ROW_H * 3)
-        btn:SetFrameLevel(sidebar:GetFrameLevel() + 1)
+    EllesmereUI._profilesSidebarBtn = MakeFixedModuleRow(5, "_EUIProfiles", EllesmereUI.L("Profiles & Presets"),
+        SidebarIcon("profiles-on.png"), SidebarIcon("profiles-off.png"))
 
-        DecorateSidebarButton(btn)
-
-        -- Glow layer (behind icon): tinted version of the -on texture
-        local iconGlow = btn:CreateTexture(nil, "ARTWORK", nil, 0)
-        iconGlow:SetTexture(ICONS_PATH .. "sidebar\\profiles-on.png")
-        iconGlow:SetSize(NAV_ICON_W, NAV_ICON_H)
-        iconGlow:SetPoint("LEFT", btn, "LEFT", NAV_LEFT, 0)
-        iconGlow:SetDesaturated(true)
-        iconGlow:SetVertexColor(ELLESMERE_GREEN.r, ELLESMERE_GREEN.g, ELLESMERE_GREEN.b, 1)
-        iconGlow:Hide()
-        btn._iconGlow = iconGlow
-        RegAccent({ type="vertex", obj=iconGlow })
-
-        -- Icon layer (on top of glow): always the white off texture
-        local icon = btn:CreateTexture(nil, "ARTWORK", nil, 1)
-        icon:SetTexture(ICONS_PATH .. "sidebar\\profiles-off.png")
-        icon:SetSize(NAV_ICON_W, NAV_ICON_H)
-        icon:SetPoint("LEFT", btn, "LEFT", NAV_LEFT, 0)
-        btn._icon    = icon
-        btn._iconOn  = ICONS_PATH .. "sidebar\\profiles-on.png"
-        btn._iconOff = ICONS_PATH .. "sidebar\\profiles-off.png"
-
-        local label = MakeFont(btn, 14, nil, TEXT_DIM.r, TEXT_DIM.g, TEXT_DIM.b, TEXT_DIM.a)
-        label:SetPoint("LEFT", icon, "RIGHT", NAV_TXT_GAP, 0)
-        label:SetText(EllesmereUI.L("Profiles & Presets"))
-        btn._label = label
-
-        label:SetTextColor(NAV_ENABLED_TEXT.r, NAV_ENABLED_TEXT.g, NAV_ENABLED_TEXT.b, NAV_ENABLED_TEXT.a)
-        icon:SetDesaturated(false)
-        icon:SetAlpha(NAV_ENABLED_ICON_A)
-
-        btn._folder = "_EUIProfiles"
-        btn._loaded = true
-
-        local hlTex = SolidTex(btn, "HIGHLIGHT", 1, 1, 1, 0)
-        hlTex:SetAllPoints()
-        btn:SetScript("OnEnter", function(self)
-            if self._ovLocked then
-                if EllesmereUI.ShowWidgetTooltip then
-                    EllesmereUI.ShowWidgetTooltip(self, "This module can't be overridden. Exit the override editing session to open it.")
-                end
-                return
-            end
-            hlTex:SetAlpha(0.06)
-            if activeModule ~= self._folder then
-                self._hoverGlow:Show()
-                self._hoverIndicator:Show()
-                self._label:SetTextColor(NAV_HOVER_ENABLED_TEXT.r, NAV_HOVER_ENABLED_TEXT.g, NAV_HOVER_ENABLED_TEXT.b, NAV_HOVER_ENABLED_TEXT.a)
-            end
-        end)
-        btn:SetScript("OnLeave", function(self)
-            if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
-            if self._ovLocked then return end
-            hlTex:SetAlpha(0)
-            self._hoverGlow:Hide()
-            self._hoverIndicator:Hide()
-            if activeModule ~= self._folder then
-                self._label:SetTextColor(NAV_ENABLED_TEXT.r, NAV_ENABLED_TEXT.g, NAV_ENABLED_TEXT.b, NAV_ENABLED_TEXT.a)
-            end
-        end)
-        btn:SetScript("OnClick", function(self)
-            if self._ovLocked then return end
-            if modules[self._folder] then
-                EllesmereUI:SelectModule(self._folder)
-            end
-        end)
-
-        sidebarButtons["_EUIProfiles"] = btn
-        EllesmereUI._profilesSidebarBtn = btn
-    end
-
-    -------------------------------------------------------------------
-    --  EUI Legends button  (own page -- selects the _EUILegends module)
-    -------------------------------------------------------------------
-    do
-        local btn = CreateFrame("Button", nil, sidebar)
-        btn:SetSize(SIDEBAR_W, NAV_ROW_H)
-        btn:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 0, NAV_TOP - NAV_ROW_H * 4)
-        btn:SetFrameLevel(sidebar:GetFrameLevel() + 1)
-
-        DecorateSidebarButton(btn)
-
-        -- Glow layer (behind icon): tinted version of the -on texture
-        local iconGlow = btn:CreateTexture(nil, "ARTWORK", nil, 0)
-        iconGlow:SetTexture(ICONS_PATH .. "sidebar\\eui-legends-on.png")
-        iconGlow:SetSize(NAV_ICON_W, NAV_ICON_H)
-        iconGlow:SetPoint("LEFT", btn, "LEFT", NAV_LEFT, 0)
-        iconGlow:SetDesaturated(true)
-        iconGlow:SetVertexColor(ELLESMERE_GREEN.r, ELLESMERE_GREEN.g, ELLESMERE_GREEN.b, 1)
-        iconGlow:Hide()
-        btn._iconGlow = iconGlow
-        RegAccent({ type="vertex", obj=iconGlow })
-
-        -- Icon layer (on top of glow): always the white off texture
-        local icon = btn:CreateTexture(nil, "ARTWORK", nil, 1)
-        icon:SetTexture(ICONS_PATH .. "sidebar\\eui-legends-off.png")
-        icon:SetSize(NAV_ICON_W, NAV_ICON_H)
-        icon:SetPoint("LEFT", btn, "LEFT", NAV_LEFT, 0)
-        btn._icon    = icon
-        btn._iconOn  = ICONS_PATH .. "sidebar\\eui-legends-on.png"
-        btn._iconOff = ICONS_PATH .. "sidebar\\eui-legends-off.png"
-
-        local label = MakeFont(btn, 14, nil, TEXT_DIM.r, TEXT_DIM.g, TEXT_DIM.b, TEXT_DIM.a)
-        label:SetPoint("LEFT", icon, "RIGHT", NAV_TXT_GAP, 0)
-        label:SetText(EllesmereUI.L("EUI Legends"))
-        btn._label = label
-
-        label:SetTextColor(NAV_ENABLED_TEXT.r, NAV_ENABLED_TEXT.g, NAV_ENABLED_TEXT.b, NAV_ENABLED_TEXT.a)
-        icon:SetDesaturated(false)
-        icon:SetAlpha(NAV_ENABLED_ICON_A)
-
-        btn._folder = "_EUILegends"
-        btn._loaded = true
-
-        local hlTex = SolidTex(btn, "HIGHLIGHT", 1, 1, 1, 0)
-        hlTex:SetAllPoints()
-        btn:SetScript("OnEnter", function(self)
-            if self._ovLocked then
-                if EllesmereUI.ShowWidgetTooltip then
-                    EllesmereUI.ShowWidgetTooltip(self, "This module can't be overridden. Exit the override editing session to open it.")
-                end
-                return
-            end
-            hlTex:SetAlpha(0.06)
-            if activeModule ~= self._folder then
-                self._hoverGlow:Show()
-                self._hoverIndicator:Show()
-                self._label:SetTextColor(NAV_HOVER_ENABLED_TEXT.r, NAV_HOVER_ENABLED_TEXT.g, NAV_HOVER_ENABLED_TEXT.b, NAV_HOVER_ENABLED_TEXT.a)
-            end
-        end)
-        btn:SetScript("OnLeave", function(self)
-            if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
-            if self._ovLocked then return end
-            hlTex:SetAlpha(0)
-            self._hoverGlow:Hide()
-            self._hoverIndicator:Hide()
-            if activeModule ~= self._folder then
-                self._label:SetTextColor(NAV_ENABLED_TEXT.r, NAV_ENABLED_TEXT.g, NAV_ENABLED_TEXT.b, NAV_ENABLED_TEXT.a)
-            end
-        end)
-        btn:SetScript("OnClick", function(self)
-            if self._ovLocked then return end
-            if modules[self._folder] then
-                EllesmereUI:SelectModule(self._folder)
-            end
-        end)
-
-        sidebarButtons["_EUILegends"] = btn
-    end
-
-    -- First addon starts five rows down (Unlock, Global, Patch Notes, Profiles & Presets, EUI Legends)
-    local ORIG_ADDON_NAV_TOP = NAV_TOP - NAV_ROW_H * 5
+    -- First addon starts below the fixed rows (Unlock, Click to Edit Anything,
+    -- Global, Appearance, Patch Notes, Profiles & Presets; EUI Legends is a Global
+    -- Settings tab)
+    local ORIG_ADDON_NAV_TOP = NAV_TOP - NAV_ROW_H * FIXED_NAV_ROWS
 
     -----------------------------------------------------------------------
     --  Sidebar search bar (filters addon list by display name or page name)
     -----------------------------------------------------------------------
-    local SB_TOP_PAD     = 13   -- gap between EUI Legends and the search bar
+    local SB_TOP_PAD     = 13   -- gap between the last fixed row and the search bar
     local SB_H           = 28
     local SB_BOT_PAD     = 6
     local SB_SIDE_INSET  = 20
@@ -1483,7 +1458,7 @@ local function BuildSidebar()
     --  The roster exceeds the space between ADDON_NAV_TOP and the class art, so addon
     --  buttons live in a ScrollFrame with smooth wheel scrolling and a thin right thumb.
     -----------------------------------------------------------------------
-    local ADDON_VISIBLE_ROWS    = 11   -- 40px rows; one less than before the EUI Legends row, so the viewport still ends at the same spot
+    local ADDON_VISIBLE_ROWS    = 10   -- 40px rows; one less per fixed row added (the fifth and sixth), so the viewport still ends at the same spot
     -- +30 = 20px viewport bonus plus 10px offsetting the SB_TOP_PAD bump, so growing the
     -- search-bar padding cannot shrink the viewport. ARROW_RESERVE = strip for the arrow.
     local ADDON_ARROW_RESERVE   = 24
@@ -1756,8 +1731,14 @@ local function BuildSidebar()
             cr, cg, cb = r, g, b
             Paint(row:IsMouseOver())
         end })
-        row:SetScript("OnEnter", function() Paint(true) end)
-        row:SetScript("OnLeave", function() Paint(false) end)
+        row:SetScript("OnEnter", function()
+            if M and M.Blend(row, "hover", 0, 1, GroupHoverApply) then return end
+            Paint(true)
+        end)
+        row:SetScript("OnLeave", function()
+            if M and M.Blend(row, "hover", 1, 0, GroupHoverApply) then return end
+            Paint(false)
+        end)
 
         local key = group.key
         row:SetScript("OnClick", function() EUI_NS.ToggleSidebarGroup(key) end)
@@ -2000,6 +1981,7 @@ local function BuildSidebar()
             if self._notEnabled then return end
             hlTex:SetAlpha(0.06)
             if activeModule ~= self._folder then
+                if M and M.Blend(self, "hover", 0, 1, NavHoverApply) then return end
                 self._hoverGlow:Show()
                 self._hoverIndicator:Show()
                 if self._loaded then
@@ -2016,6 +1998,7 @@ local function BuildSidebar()
             if self._ovLocked then return end
             if self._notEnabled then return end
             hlTex:SetAlpha(0)
+            if M and M.Blend(self, "hover", 1, 0, NavHoverApply) then return end
             self._hoverGlow:Hide()
             self._hoverIndicator:Hide()
             if activeModule ~= self._folder then
@@ -3037,8 +3020,8 @@ local function BuildFooter(rightW, rightX)
     local FOOTER_Y   = 24       -- vertical offset from bottom
 
     -- Reset button  (left side, FOOTER_PAD from left edge). Plugin and other addons'
-    -- pages only: the suite's own resets are in Global Settings' Reset EUI Module
-    -- Settings menu (EllesmereUI._ShowModuleResetMenu).
+    -- pages only: the suite's own resets are on Global Settings' Reset Settings tab
+    -- (EllesmereUI._ModuleResetGroups).
     local resetBtn = MakeFooterBtn(footerFrame, FOOTER_BTN_W, FOOTER_BTN_H,
         "BOTTOMLEFT", footerFrame, "BOTTOMLEFT", FOOTER_PAD, FOOTER_Y,
         RS_TEXT_R, RS_TEXT_G, RS_TEXT_B, RS_TEXT_A, RS_TEXT_HR, RS_TEXT_HG, RS_TEXT_HB, RS_TEXT_HA,
@@ -3254,7 +3237,7 @@ local function BuildFooter(rightW, rightX)
         end
         btn:SetScript("OnEnter", function(self) target = 1; self:SetScript("OnUpdate", OnUpdate) end)
         btn:SetScript("OnLeave", function(self) target = 0; self:SetScript("OnUpdate", OnUpdate) end)
-        btn:SetScript("OnClick", function() if mainFrame then mainFrame:Hide() end end)
+        btn:SetScript("OnClick", ClosePanel)
         -- Register for accent updates
         RegAccent({ type="callback", fn=function(r, g, b)
             lbl:SetTextColor(r, g, b, lerp(0.7, 1, progress))
@@ -3265,6 +3248,9 @@ end
 
 local function CreateMainFrame()
     if mainFrame then return mainFrame end
+    -- Relaxed Animations: the open that builds the window and its first page
+    -- shows it without a fade.
+    if M then M.Quiet() end
 
     BuildFrame()
     BuildSidebar()
@@ -3316,6 +3302,23 @@ ClearTabs = function()
     wipe(tabBar._tabButtons)
 end
 
+-- Relaxed Animations: a tab's hover color eases in and out through the engine's
+-- tween driver (M.Blend(btn, "hover", from, to, TabHoverApply), v from 0, idle,
+-- to 1, hovered); v = 1 and v = 0 write exactly what the tab's own hover and
+-- leave scripts write. The active tab, a disabled tab's reason and every dress
+-- or highlight write stay instant (a dress settles a running ease first).
+local function TabHoverApply(btn, v)
+    if btn._tip or activePage == btn._name then return end
+    local c = TEXT_DIM
+    if v >= 1 then
+        btn._label:SetTextColor(1, 1, 1, 0.86)
+    elseif v <= 0 then
+        btn._label:SetTextColor(c.r, c.g, c.b, c.a)
+    else
+        btn._label:SetTextColor(c.r + (1 - c.r) * v, c.g + (1 - c.g) * v, c.b + (1 - c.b) * v, c.a + (0.86 - c.a) * v)
+    end
+end
+
 CreateTabButton = function(index, name)
     local pool = tabBar._tabPool
     if not pool then pool = {}; tabBar._tabPool = pool end
@@ -3341,6 +3344,7 @@ CreateTabButton = function(index, name)
             if self._tip then
                 if EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, self._tip) end
             elseif activePage ~= self._name then
+                if M and M.Blend(self, "hover", 0, 1, TabHoverApply) then return end
                 self._label:SetTextColor(1, 1, 1, 0.86)
             end
         end)
@@ -3348,6 +3352,7 @@ CreateTabButton = function(index, name)
             if self._tip then
                 if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
             elseif activePage ~= self._name then
+                if M and M.Blend(self, "hover", 1, 0, TabHoverApply) then return end
                 self._label:SetTextColor(TEXT_DIM.r, TEXT_DIM.g, TEXT_DIM.b, TEXT_DIM.a)
             end
         end)
@@ -3357,6 +3362,8 @@ CreateTabButton = function(index, name)
         pool[index] = btn
     end
 
+    -- Relaxed Animations: a hover ease ends first, so the dress below stands.
+    if M then M.Settle(btn) end
     btn._name     = name
     btn._disabled = nil
     btn._tip      = nil
@@ -3377,12 +3384,18 @@ end
 
 BuildTabs = function(pageNames, disabledPages, disabledTooltips)
     ClearTabs()
+    local div = tabBar._tabDivider
+    if div then div:Hide() end
     if not pageNames or #pageNames == 0 then tabBar:SetHeight(0.001); return end
     tabBar:SetHeight(TAB_BAR_H)
     local disabledSet = {}
     if disabledPages then
         for _, name in ipairs(disabledPages) do disabledSet[name] = true end
     end
+    -- A suite module's config.tabDividerAfter = n draws a thin line after its
+    -- nth tab (Appearance: Style | Motion, ...). One texture, built once.
+    local cfg = activeModule and EUI_NS.IsSuiteKey(activeModule) and modules[activeModule]
+    local divAfter = cfg and cfg.tabDividerAfter
     local xOff = CONTENT_PAD
     for i, name in ipairs(pageNames) do
         local btn = CreateTabButton(i, name)
@@ -3396,6 +3409,19 @@ BuildTabs = function(pageNames, disabledPages, disabledTooltips)
             -- The tab's scripts show this reason on hover and swallow the click.
             btn._disabled = true
             btn._tip = disabledTooltips and disabledTooltips[name] or nil
+        end
+        if i == divAfter and i < #pageNames then
+            if not div then
+                div = tabBar:CreateTexture(nil, "ARTWORK")
+                div:SetColorTexture(1, 1, 1, 0.15)
+                PanelPP.DisablePixelSnap(div)
+                tabBar._tabDivider = div
+            end
+            div:ClearAllPoints()
+            PanelPP.Point(div, "LEFT", tabBar, "BOTTOMLEFT", xOff + 3, TAB_BAR_H / 2)
+            div:SetSize(1, 16)
+            div:Show()
+            xOff = xOff + 12
         end
     end
 
@@ -3696,6 +3722,7 @@ local function CollectAllChildren(wrapper)
 end
 
 function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
+    moduleName, pageName = EllesmereUI._ResolveMovedPage(moduleName, pageName, sectionName)
     -- For split rows (DualRow etc.), narrow a deep-link highlight to the half/slot whose own
     -- label matches instead of pulsing the whole row; returns that child region, or nil to fall
     -- back to the full row. Inline, not a file-scope local: the main chunk is at the 200-local cap.
@@ -3748,6 +3775,31 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
         EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
     end) then return end
 
+    -- One deep-link highlight at a time (owner 2026-11-30: a second Click to
+    -- Edit click left the first row highlighted): the last link's row lets go
+    -- of its highlight now, and a link still on its way (the timers below)
+    -- stands down. Kept on the private namespace (the main chunk is at the
+    -- 200-local cap); a highlight a page pass recycled since is no longer
+    -- active, and one taken since for another row is left alone.
+    local serial = (EUI_NS.navSerial or 0) + 1
+    EUI_NS.navSerial = serial
+    local prevHl, prevRow = EUI_NS.navHl, EUI_NS.navHlRow
+    EUI_NS.navHl, EUI_NS.navHlRow = nil, nil
+    if prevHl then
+        for i = #_searchHighlightsActive, 1, -1 do
+            if _searchHighlightsActive[i] == prevHl then
+                if prevHl:GetParent() == prevRow then
+                    prevHl:Hide()
+                    prevHl:SetScript("OnUpdate", nil)
+                    prevHl:ClearAllPoints()
+                    table.remove(_searchHighlightsActive, i)
+                    _searchHighlightPool[#_searchHighlightPool + 1] = prevHl
+                end
+                break
+            end
+        end
+    end
+
     self:Show()
     self:SelectModule(moduleName)
     self:SelectPage(pageName)
@@ -3776,6 +3828,7 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
     end
 
     C_Timer.After(0.05, function()
+        if EUI_NS.navSerial ~= serial then return end
         local cacheKey = moduleName .. "::" .. pageName
         local cached = _pageCache[cacheKey]
         if not cached or not cached.wrapper then return end
@@ -3817,9 +3870,11 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
                     local Gen = EUI_NS.PoolGen
                     local hlGen = Gen and Gen(hlTarget)
                     C_Timer.After(0.15, function()
+                        if EUI_NS.navSerial ~= serial then return end
                         if Gen and Gen(hlTarget) ~= hlGen then return end
                         local hl = GetSearchHighlight()
                         PlaySearchHighlight(hl, hlTarget)
+                        EUI_NS.navHl, EUI_NS.navHlRow = hl, hlTarget
                     end)
                 end
                 return
@@ -3917,6 +3972,8 @@ do
 end
 
 function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
+    -- Relaxed Animations: a page fold still gliding lands first.
+    if M then PageFoldLand() end
     SetInlineEmptyHint(nil)
     if not activeModule or not activePage then return end
     -- Active search force-expands every "Show Less Common" section (links hidden);
@@ -3934,6 +3991,11 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
     if EllesmereUI._onInlineSearch then EllesmereUI._onInlineSearch(query or "") end
 
     RecycleAllSearchHighlights()
+    -- The cogs the last run marked (a setting found inside their popup) go back
+    -- to their own look; this run marks its own (EllesmereUI._InlineCogMatch,
+    -- EllesmereUI_Widgets_RowAddons.lua).
+    if EllesmereUI._ClearInlineCogHits then EllesmereUI._ClearInlineCogHits() end
+    local CogMatch = EllesmereUI._InlineCogMatch
 
     local sections, orphans = CollectAllChildren(cached.wrapper)
 
@@ -4008,6 +4070,8 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
                     end
                 end
             end
+            -- A setting inside one of the row's inline cogs.
+            if not matched and CogMatch then matched = CogMatch(m, queryLower) end
             if matched then
                 anyMemberMatch = true
                 matchingMembers[m] = true
@@ -4043,6 +4107,7 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
                 end
             end
         end
+        if not matched and CogMatch then matched = CogMatch(o, queryLower) end
         if matched then
             visibleOrphans[#visibleOrphans + 1] = o
         else
@@ -4084,6 +4149,7 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
                             local ddText = GetDropdownValueText(s.region)
                             if ddText then slotMatch = ddText:lower():find(queryLower, 1, true) end
                         end
+                        if not slotMatch and CogMatch then slotMatch = CogMatch(s.region, queryLower) end
                         if vs.sectionMatch or slotMatch then
                             highlightedSlots = highlightedSlots + 1
                             highlightTargets[#highlightTargets + 1] = s.region
@@ -4095,6 +4161,7 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
                 totalSlots = totalSlots + 1
                 local label = GetSearchLabel(m)
                 local memberMatch = label ~= "" and label:lower():find(queryLower, 1, true)
+                if not memberMatch and CogMatch then memberMatch = CogMatch(m, queryLower) end
                 if vs.sectionMatch or memberMatch then
                     highlightedSlots = highlightedSlots + 1
                     highlightTargets[#highlightTargets + 1] = m
@@ -4121,6 +4188,7 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
                             local ddText = GetDropdownValueText(s.region)
                             if ddText then slotMatch = ddText:lower():find(queryLower, 1, true) end
                         end
+                        if not slotMatch and CogMatch then slotMatch = CogMatch(s.region, queryLower) end
                         if slotMatch then
                             highlightedSlots = highlightedSlots + 1
                             highlightTargets[#highlightTargets + 1] = s.region
@@ -4249,6 +4317,8 @@ end
 -------------------------------------------------------------------------------
 UpdateSidebarHighlight = function(selectedFolder)
     for folder, btn in pairs(sidebarButtons) do
+        -- Relaxed Animations: a hover ease ends first, so the writes below stand.
+        if M then M.Settle(btn) end
         btn._hoverGlow:Hide()
         btn._hoverIndicator:Hide()
         if folder == selectedFolder then
@@ -4391,9 +4461,13 @@ do
     -- Locals, not globals: setfenv on the public RegisterModule must not be
     -- able to swap the functions that see the caller's config and stack.
     local type, debugstack = type, debugstack
-    -- Non-roster suite pages that register through RegisterModule.
+    -- Non-roster suite pages that register through RegisterModule. _EUILegends
+    -- registers no page (EUI Legends is a Global Settings tab): it stays a suite
+    -- key so no other addon's page takes it, and SelectModule sends it to the
+    -- tab (MOVED_MODULES).
     local CORE_PAGE_KEYS = {
         [EllesmereUI.GLOBAL_KEY] = true,
+        [EllesmereUI.APPEARANCE_KEY] = true,
         _EUIProfiles   = true,
         _EUIPatchNotes = true,
         _EUILegends    = true,
@@ -4754,6 +4828,9 @@ end
 -- rerun: this pass runs a forced refresh that reached the page during its
 -- previous pass. Whatever fails inside, no pass state outlives the pass.
 local function RunPagePass(cacheKey, pageName, config, refresh, rerun)
+    -- Relaxed Animations: a page fold still gliding lands first (on its own page,
+    -- this pass is the rebuild its end would run).
+    if M then PageFoldLand(cacheKey) end
     if _passing[cacheKey] then
         _passAgain[cacheKey] = true
         return
@@ -4777,6 +4854,293 @@ local function RunPagePass(cacheKey, pageName, config, refresh, rerun)
             -- a build that asks for its own rebuild on every pass: one rerun only
             EllesmereUI.PrintError(cacheKey .. " asked for its own rebuild again while rebuilding; dropped")
         end
+    end
+end
+
+-------------------------------------------------------------------------------
+--  Relaxed Animations: the page fold. A "Show Less Common" link's click
+--  (EllesmereUIOptions/EllesmereUI_Widgets_RowAddons.lua) still rebuilds the
+--  page, and the rebuilt page is the final state; while the feature is on the
+--  change between the two builds plays as a fold. The section's rows (the
+--  band, from y0 where they start to y1 where the link ends them, both offsets
+--  from the page's top) unroll from the link's place while everything below
+--  glides down along their edge, or roll up while everything below glides up,
+--  the rebuild running at the end. Presentation only, on whole physical
+--  pixels: the band's own parts of the page hang under a clip frame whose
+--  height the engine glides (M.Fold, snapped), the parts below the band hang
+--  from a frame on that clip's bottom edge, and the scroll range follows. The
+--  end puts every part back on the page with the parent, frame level and
+--  anchors its build gave it and the page's scroll height as that build set
+--  it, then, closing, runs the rebuild. A page pass, a page or module switch,
+--  the inline search, the window's hide, a second click and turning the
+--  feature off land it at once (PageFoldLand). A page whose parts would not
+--  glide cleanly (one placed from the page's middle or bottom, anchored across
+--  a band edge or reaching past one, or a protected one) keeps the instant
+--  rebuild.
+--  Nothing here is built or runs while the feature is off; the two frames and
+--  the fold's record lists are built at the first fold and kept (the page's
+--  children and regions are read afresh at each fold click).
+-------------------------------------------------------------------------------
+do
+    local F                -- the fold: its record and reused lists
+    local clipF, hangF     -- the band's clip frame; the frame the parts below hang from
+    local math_floor, math_pi = math.floor, math.pi
+
+    local function IsTop(p) return p == "TOPLEFT" or p == "TOP" or p == "TOPRIGHT" end
+
+    -- The part of the page (a child or region of it) that holds obj, or nil.
+    local function PartOf(obj, page)
+        for _ = 1, 24 do
+            if obj == nil or obj == page then return nil end
+            local p = obj:GetParent()
+            if p == page then return obj end
+            obj = p
+        end
+    end
+
+    -- Where obj's top sits: 1 above the band, 2 in it, 3 below it; nil when it
+    -- has no place. pageTop: the page's top; t0, t1: the band's edges, as
+    -- offsets from it.
+    local function ZoneOf(obj, pageTop, t0, t1)
+        local top = obj:GetTop()
+        if type(top) ~= "number" then return nil end
+        top = top - pageTop
+        if top > t0 then return 1 elseif top > t1 then return 2 end
+        return 3
+    end
+
+    -- Sorts the shown parts list[1..n] into the band (each under the clip for
+    -- the glide) and the parts below it (each point of theirs noted in order;
+    -- the ones on the page hang from hangF for the glide). False when a part
+    -- would not glide cleanly, or is protected (never moved by us).
+    local function Sort(f, page, list, n, pageTop, s0, s1, px)
+        local t0, t1 = s0 + 0.25, s1 + 0.25
+        for i = 1, n do
+            local part = list[i]
+            if part:IsShown() then
+                local z = ZoneOf(part, pageTop, t0, t1)
+                if z and z > 1 and part.IsProtected and part:IsProtected() then return false end
+                if z then
+                    local bottom = part:GetBottom()
+                    if type(bottom) ~= "number" then return false end
+                    bottom = bottom - pageTop
+                    -- reaching past the band's top or bottom edge
+                    if (z == 1 and bottom < s0 - px) or (z == 2 and bottom < s1 - px) then return false end
+                    local np = part:GetNumPoints() or 0
+                    local onPage = false
+                    for p = 1, np do
+                        local _, rel, rpt = part:GetPoint(p)
+                        if rel == page then
+                            -- placed from the page's middle or bottom, which the glide moves
+                            if not IsTop(rpt) then return false end
+                            onPage = true
+                        else
+                            local other = PartOf(rel, page)
+                            if other then
+                                -- anchored to a part on the other side of a band edge
+                                if other ~= part and ZoneOf(other, pageTop, t0, t1) ~= z then return false end
+                            elseif z == 3 then
+                                -- below the band but placed from outside the page: it would not move
+                                return false
+                            end
+                        end
+                    end
+                    if z == 2 then
+                        local k = f.nb + 1
+                        f.nb = k
+                        f.bObj[k] = part
+                        f.bLvl[k] = part.GetFrameLevel and part:GetFrameLevel() or false
+                    elseif z == 3 and onPage then
+                        for p = 1, np do
+                            local pt, rel, rpt, x, y = part:GetPoint(p)
+                            local k = f.nl + 1
+                            f.nl = k
+                            f.lObj[k], f.lPt[k], f.lRel[k], f.lRP[k], f.lX[k], f.lY[k] = part, pt, rel, rpt, x, y
+                        end
+                    end
+                end
+            end
+        end
+        return true
+    end
+
+    local function Clear(f)
+        for k = 1, f.nb do f.bObj[k] = nil end
+        for k = 1, f.nl do f.lObj[k], f.lRel[k] = nil, nil end
+        f.nb, f.nl = 0, 0
+    end
+
+    -- The parts below the band: every point in its order again, the ones on the
+    -- page placed on onto (hangF for the glide, the page at its end).
+    local function PlaceBelow(f, onto)
+        local page, lObj = f.page, f.lObj
+        for k = 1, f.nl do
+            local part = lObj[k]
+            if part ~= lObj[k - 1] then part:ClearAllPoints() end
+            local rel = f.lRel[k]
+            if rel == page then rel = onto end
+            part:SetPoint(f.lPt[k], rel, f.lRP[k], f.lX[k], f.lY[k])
+        end
+    end
+
+    -- The band's parts under parent (the clip for the glide, the page at its
+    -- end), each at the frame level its build gave it.
+    local function ParentBand(f, parent)
+        for k = 1, f.nb do
+            local part = f.bObj[k]
+            part:SetParent(parent)
+            local lv = f.bLvl[k]
+            if lv and part:GetFrameLevel() ~= lv then part:SetFrameLevel(lv) end
+        end
+    end
+
+    -- The glide's end (the engine's fold done: its natural end, M.Settle and
+    -- turning the feature off): every part back on the page and the page's
+    -- scroll height as its build set them; closing, then the page's rebuild,
+    -- or, the page being or already left, its rebuild at its next visit.
+    local function FoldDone()
+        local f = F
+        if not (f and f.active) then return end
+        f.active = false
+        local page = f.page
+        PlaceBelow(f, page)
+        ParentBand(f, page)
+        Clear(f)
+        clipF:Hide()
+        hangF:Hide()
+        local m = M
+        if m then
+            if f.la then m.Settle(f.la) end
+            if f.ra then m.Settle(f.ra) end
+        end
+        f.page, f.la, f.ra = nil, nil, nil
+        scrollChild:SetHeight(f.pageH)
+        if not (f.opening or f.noRebuild) then
+            local key = f.key
+            if not f.leaving and page == _activePageWrapper and activeModule and activePage
+                and key == activeModule .. "::" .. activePage then
+                f.rebuilt = true
+                EllesmereUI:RefreshPage(true)
+            else
+                local e = _pageCache[key]
+                if e then
+                    if e.reuse then e.stale = true else DropLegacyPage(key, e) end
+                end
+            end
+        end
+    end
+
+    -- The scroll range follows the glide: the page's height less the band, plus the clip's.
+    local function ClipSized(_, _, h)
+        local f = F
+        if f and f.active and type(h) == "number" then scrollChild:SetHeight(f.baseH + h) end
+    end
+
+    -- An arrow of the link turns half a turn (sign: which way) with the fold.
+    -- Opening, the rebuilt link's up arrow starts half turned, as the down arrow
+    -- it replaces; closing, the up arrow turns down.
+    local function TurnArrow(m, tex, opening, sign)
+        local a = math_pi * sign
+        if opening then
+            if m.Turn(tex, a, 0) then tex:SetRotation(a) end
+        elseif not m.Turn(tex, 0, a) then
+            tex:SetRotation(a)
+        end
+    end
+
+    -- Lands a fold still gliding (its last height, then FoldDone). passKey: the
+    -- page a pass is about to build; on the fold's own page that pass is the
+    -- rebuild a closing fold's end would run. leaving: the page is being left
+    -- (a page or module switch), so a closing fold's page is rebuilt at its
+    -- next visit instead of now. Returns whether one glided and whether its end
+    -- rebuilt the page.
+    PageFoldLand = function(passKey, leaving)
+        local f = F
+        if not (f and f.active) then return false, false end
+        if passKey ~= nil and passKey == f.key then f.noRebuild = true end
+        if leaving then f.leaving = true end
+        local m = M
+        if m then m.Settle(clipF) end
+        if f.active then FoldDone() end
+        return true, f.rebuilt
+    end
+    EllesmereUI._PageFoldLand = function() return PageFoldLand() end
+
+    -- Plays the fold of the active page's band from y0 to y1. opening: the page
+    -- was just rebuilt with the band shown (it unrolls); else the page shows the
+    -- band now (it rolls up, then the rebuild runs). la, ra: the link's two
+    -- arrow textures, which turn with it (one image serves both ways: the up
+    -- arrow is the down arrow half turned). True when it plays; false changes
+    -- nothing (the caller rebuilds as it always has).
+    function EllesmereUI._PageFold(page, y0, y1, opening, la, ra)
+        local m = M
+        if not (m and page and page == _activePageWrapper and scrollChild and activeModule and activePage) then return false end
+        if EllesmereUI._panelCollapsed or not page:IsVisible() then return false end
+        if type(y0) ~= "number" or type(y1) ~= "number" or (F and F.active) then return false end
+        local key = activeModule .. "::" .. activePage
+        if _passing[key] then return false end
+        -- One physical pixel in the page's units (the grid of PP.SnapForES and
+        -- of the engine's snapped fold).
+        local perfect, es = PP.perfect, page:GetEffectiveScale()
+        if not (type(perfect) == "number" and perfect > 0 and type(es) == "number" and es > 0) then return false end
+        local px = perfect / es
+        local hs = math_floor((y0 - y1) / px + 0.5) * px
+        local pageTop = page:GetTop()
+        if hs < 2 * px or type(pageTop) ~= "number" then return false end
+        if not F then
+            F = { nb = 0, nl = 0, bObj = {}, bLvl = {}, lObj = {}, lPt = {}, lRel = {}, lRP = {}, lX = {}, lY = {} }
+            clipF = CreateFrame("Frame", nil, scrollChild)
+            clipF:Hide()
+            clipF:SetClipsChildren(true)
+            clipF:SetScript("OnSizeChanged", ClipSized)
+            hangF = CreateFrame("Frame", nil, scrollChild)
+            hangF:SetHeight(1)
+        end
+        local f = F
+        -- The band's edges on the grid its rows were placed on (PanelPP.Point).
+        local s0, s1 = PanelPP.Scale(y0), PanelPP.Scale(y1)
+        local kids, regs = { page:GetChildren() }, { page:GetRegions() }
+        if not (Sort(f, page, kids, #kids, pageTop, s0, s1, px) and Sort(f, page, regs, #regs, pageTop, s0, s1, px))
+            or f.nb == 0 then
+            Clear(f)
+            return false
+        end
+        f.page, f.key, f.opening, f.la, f.ra = page, key, opening and true or false, la, ra
+        f.rebuilt, f.noRebuild, f.leaving = false, false, false
+        -- The page's scroll height as its build set it, and that less the band.
+        local curH = scrollChild:GetHeight()
+        f.pageH, f.baseH = curH, curH - (hs + px)
+        -- From one pixel to the band and that pixel (opening), or back.
+        local fromH, toH = px, hs + px
+        if not opening then fromH, toH = toH, fromH end
+        -- The clip from the band's top, as wide as the page; the parts below
+        -- hang from its bottom edge, so they sit the band's height less the
+        -- clip's above their place (whole pixels, as the clip's height is).
+        clipF:ClearAllPoints()
+        clipF:SetPoint("TOPLEFT", page, "TOPLEFT", 0, s0)
+        clipF:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, s0)
+        clipF:SetFrameLevel(page:GetFrameLevel())
+        hangF:ClearAllPoints()
+        hangF:SetPoint("TOPLEFT", clipF, "BOTTOMLEFT", 0, hs + px - s0)
+        hangF:SetPoint("TOPRIGHT", clipF, "BOTTOMRIGHT", 0, hs + px - s0)
+        -- (a page switch hides the scroll child's children, these two among them)
+        hangF:Show()
+        clipF:Show()
+        f.active = true
+        if not m.Fold(clipF, fromH, toH, FoldDone, true) then
+            f.active = false
+            clipF:Hide()
+            Clear(f)
+            f.page, f.la, f.ra = nil, nil, nil
+            return false
+        end
+        ParentBand(f, clipF)
+        PlaceBelow(f, hangF)
+        scrollChild:SetHeight(f.baseH + fromH)
+        -- The link's arrows turn with it, the two the opposite ways.
+        if la then TurnArrow(m, la, opening, 1) end
+        if ra then TurnArrow(m, ra, opening, -1) end
+        return true
     end
 end
 
@@ -4877,6 +5241,9 @@ function EllesmereUI:SelectPage(pageName)
         return
     end
 
+    -- Relaxed Animations: a page fold still gliding lands before the page is left.
+    if M then PageFoldLand(nil, true) end
+
     -- Restore the page's inline-search filter and clear the box BEFORE switching activePage:
     -- SetText("") fires ApplyInlineSearch("") via OnTextChanged, which keys off activePage, so it
     -- must still point at the filtered page or it stays stuck in its filtered layout (looks "searched" with an empty box) until re-search.
@@ -4906,6 +5273,18 @@ function EllesmereUI:SelectPage(pageName)
     activePage = pageName
     _lastPagePerModule[activeModule] = pageName
     UpdateTabHighlight(pageName)
+    -- A module with a line per tab (config.pageDescriptions[page]: an English
+    -- key, or a function returning the text already translated) shows the open
+    -- tab's under its title, its own description where a tab has none.
+    do
+        local cfg = modules[activeModule]
+        local pd = cfg.pageDescriptions
+        if pd then
+            local d = pd[pageName]
+            if type(d) == "function" then d = d() end
+            headerFrame._desc:SetText(EllesmereUI.L(d or cfg.description or ""))
+        end
+    end
     -- A page that draws its own layout over the scroll frame (a manager page,
     -- config.noSearchPages) has nothing the inline search can filter: the box
     -- shows disabled there.
@@ -4983,6 +5362,12 @@ function EllesmereUI:SelectPage(pageName)
         if smoothFrame then smoothFrame:Hide() end
         scrollFrame:SetVerticalScroll(0)
         UpdateScrollThumb()
+    end
+
+    -- Relaxed Animations: the page shown by this switch fades in, while the
+    -- window is on screen and its body is not fading in itself.
+    if M and _activePageWrapper and _activePageWrapper:IsVisible() and EllesmereUI._panelBody:GetAlpha() > 0.99 then
+        M.ArriveShared(_activePageWrapper, "panel")
     end
 
     -- Re-snap PP borders after a tab switch: cached frames re-show without
@@ -5108,8 +5493,8 @@ function EllesmereUI:GetModuleTitle(folderName)
 end
 
 -------------------------------------------------------------------------------
---  Reset EUI Module Settings (Global Settings): the suite's module resets
---  in one menu, each behind the typed confirm. A module's config may set
+--  Module resets (Global Settings > Reset Settings, EUI_ResetSettings_Options.lua):
+--  the suite's module resets, each behind the typed confirm. A module's config may set
 --  resetScope ("account": settings every profile shares, "character": this
 --  character's own; default: the current profile), resetDisclaimer (its own
 --  scope line, for a module whose settings mix those) and resetMessage (a
@@ -5144,32 +5529,87 @@ local function ConfirmModuleReset(key, name)
     })
 end
 
--- The menu under anchor: ALL Settings (onAll, the whole-account reset), then each
--- loaded suite module with a reset, Global Settings first and the rest in sidebar
--- order. Plugin and other addons' pages keep the footer Reset instead.
-function EllesmereUI._ShowModuleResetMenu(anchor, onAll)
-    local items = {
-        { text = EllesmereUI.COLOR_CODES.BAD .. EllesmereUI.L("ALL Settings") .. "|r",
-          noLoc = true, onClick = onAll },
-        "---",
-    }
-    local function Add(key)
-        local config = modules[key]
-        if not (config and config.onReset and EUI_NS.IsSuiteKey(key)) then return end
-        local nav = EUI_NS.navInfo[key]
-        local name = EllesmereUI.L((nav and nav.display) or config.title or key)
-        items[#items + 1] = { text = name, noLoc = true,
-            onClick = function() ConfirmModuleReset(key, name) end }
+-- The module resets Global Settings' Reset Settings tab lists: every loaded suite
+-- module with a reset, Global Settings and Appearance first (label "General"),
+-- then each sidebar group in its order, a group with none left out. Plugin and
+-- other addons' pages keep the footer Reset instead. Each group: label (the
+-- group's English label) and entries { key, name (translated), scope
+-- ("profile", "account" or "character"), mixed (the module has its own scope
+-- line: settings of more than one kind) }. A new list per call.
+function EllesmereUI._ModuleResetGroups()
+    local out = {}
+    local function Group(label, keys)
+        local entries = {}
+        for _, key in ipairs(keys) do
+            local config = modules[key]
+            if config and config.onReset and EUI_NS.IsSuiteKey(key) then
+                local nav = EUI_NS.navInfo[key]
+                entries[#entries + 1] = {
+                    key   = key,
+                    name  = EllesmereUI.L((nav and nav.display) or config.title or key),
+                    scope = config.resetScope or "profile",
+                    mixed = config.resetDisclaimer ~= nil,
+                }
+            end
+        end
+        if #entries > 0 then out[#out + 1] = { label = label, entries = entries } end
     end
-    Add(EllesmereUI.GLOBAL_KEY)
-    for _, group in ipairs(EUI_NS.coreGroups) do
-        for _, key in ipairs(group.members) do Add(key) end
+    Group("General", { EllesmereUI.GLOBAL_KEY, EllesmereUI.APPEARANCE_KEY })
+    for _, group in ipairs(EUI_NS.coreGroups) do Group(group.label, group.members) end
+    return out
+end
+
+-- One of them: its typed confirm, then the reset and a reload (name as listed).
+EllesmereUI._ConfirmModuleReset = ConfirmModuleReset
+
+-- A sidebar module that became a tab of another module: its old key opens the
+-- tab (a link, a return target or another addon's call naming the old key).
+local MOVED_MODULES = {
+    _EUILegends = { EllesmereUI.GLOBAL_KEY, "EUI Legends" },
+}
+
+-- Global Settings page names that links and other addons' deep links still
+-- use, and the Appearance tab each opens (Style, Glows, Fonts, Numbers and
+-- Colors are its tabs; the Textures cards sit on its Bars and Windows tabs).
+-- An entry's sections: a section starting with one of its names (a texture
+-- card's module name) opens that page instead. On the private namespace: the
+-- main chunk is at the 200-local cap.
+EUI_NS.MOVED_PAGES = {
+    [EllesmereUI.GLOBAL_KEY] = {
+        Style    = { EllesmereUI.APPEARANCE_KEY, "Style" },
+        Glows    = { EllesmereUI.APPEARANCE_KEY, "Glows" },
+        Fonts    = { EllesmereUI.APPEARANCE_KEY, "Text" },
+        Numbers  = { EllesmereUI.APPEARANCE_KEY, "Text" },
+        Colors   = { EllesmereUI.APPEARANCE_KEY, "Colors" },
+        Textures = { EllesmereUI.APPEARANCE_KEY, "Bars", sections = { Chat = "Windows", Minimap = "Windows" } },
+    },
+}
+
+-- The module and page an old pair lives at now (section: the link's section,
+-- for an entry that splits by it); any other pair comes back as given. The
+-- options pages' NavigateToElementSettings wrappers call it first.
+function EllesmereUI._ResolveMovedPage(module, page, section)
+    local moved = module and page and EUI_NS.MOVED_PAGES[module]
+    local to = moved and moved[page]
+    if not to then return module, page end
+    if to.sections and type(section) == "string" then
+        for name, p in pairs(to.sections) do
+            local loc = EllesmereUI.L(name)
+            if section == name or section:sub(1, #name + 1) == name .. " "
+               or section == loc or section:sub(1, #loc + 1) == loc .. " " then
+                return to[1], p
+            end
+        end
     end
-    EllesmereUI.ShowContextMenu(anchor, items, { below = true, scaleToAnchor = true })
+    return to[1], to[2]
 end
 
 function EllesmereUI:SelectModule(folderName)
-    if not modules[folderName] then return end
+    if not modules[folderName] then
+        local moved = MOVED_MODULES[folderName]
+        if moved then self:_SelectModulePage(moved[1], moved[2]) end
+        return
+    end
     -- The panel is not always built when we get here: on the session's first
     -- open the first-open split (see _SplitFirstOpen) makes Show()/Toggle()
     -- return BEFORE CreateMainFrame, so a caller that opens the panel and
@@ -5187,6 +5627,15 @@ function EllesmereUI:SelectModule(folderName)
        and EllesmereUI.SpecOverrides_ModuleExcluded(folderName) then
         return
     end
+
+    -- Appearance opened (any path): its sidebar NEW badge is gone for good.
+    if folderName == EllesmereUI.APPEARANCE_KEY and EllesmereUIDB and not EllesmereUIDB.appearanceNewSeen then
+        EllesmereUIDB.appearanceNewSeen = true
+        EllesmereUI._UpdateAppearanceNew()
+    end
+
+    -- Relaxed Animations: a page fold still gliding lands before the module is left.
+    if M then PageFoldLand(nil, true) end
 
     -- Re-sync pixel perfect mult on every addon switch
     if EllesmereUI.PanelPP then EllesmereUI.PanelPP.UpdateMult() end
@@ -5241,11 +5690,12 @@ function EllesmereUI:SelectModule(folderName)
     BuildTabs(config.pages, config.disabledPages, config.disabledPageTooltips)
     -- Toolbar whitelists: the overrides icon and the inline search operate on suite data only
     -- (override capture, search index), so they render solely for whitelisted pages -- overrides:
-    -- core modules; search: core modules + Global Settings. Foreign/companion pages get neither. (BuildTabs unconditionally shows the search frame; gate it here.)
+    -- core modules; search: core modules + Global Settings + Appearance. Foreign/companion pages get neither. (BuildTabs unconditionally shows the search frame; gate it here.)
     if tabBar then
         local core = config._euiCore == true
         if tabBar._searchFrame then
-            tabBar._searchFrame:SetShown(core or folderName == EllesmereUI.GLOBAL_KEY)
+            tabBar._searchFrame:SetShown(core or folderName == EllesmereUI.GLOBAL_KEY
+                or folderName == EllesmereUI.APPEARANCE_KEY)
         end
         if tabBar._specOvBtn then
             tabBar._specOvBtn:SetShown(core)
@@ -5518,7 +5968,7 @@ function EllesmereUI:Toggle()
         -- Folded to the mini window: the toggle asks for the options back.
         self._SetPanelCollapsed(false)
     elseif mainFrame:IsShown() then
-        mainFrame:Hide()
+        ClosePanel()
     else
         RefreshSidebarStates()
         mainFrame:Show()
@@ -5533,6 +5983,43 @@ function EllesmereUI:IsShown() return mainFrame and mainFrame:IsShown() end
 -- panel instead of UIParent, so an open popup doesn't block world mouse/mouselook.
 function EllesmereUI:GetMainFrame() return mainFrame end
 function EllesmereUI:GetActivePage() return activePage end
+
+-- Opens a module on one of its pages: the page becomes the module's remembered
+-- one first, so SelectModule builds only that page (as a link tab does). A page
+-- the module does not list opens the module as SelectModule would.
+function EllesmereUI:_SelectModulePage(folder, page)
+    folder, page = EllesmereUI._ResolveMovedPage(folder, page)
+    local config = modules[folder]
+    if not config then return end
+    local listed = false
+    if page and config.pages then
+        for _, p in ipairs(config.pages) do
+            if p == page then listed = true; break end
+        end
+    end
+    if listed then _lastPagePerModule[folder] = page end
+    self:SelectModule(folder)
+    if listed and activeModule == folder and activePage ~= page then self:SelectPage(page) end
+end
+
+-------------------------------------------------------------------------------
+--  Click to Edit Anything from the panel (the sidebar row, a patch note's
+--  Show on screen link; the mode is EllesmereUI_ClickToEdit.lua). Entering
+--  closes the panel; a click on an element opens it again where the player
+--  left it, and it stays usable while the mode is on.
+-------------------------------------------------------------------------------
+
+-- The sidebar row: the mode on (the panel closes), or off when it is on.
+function EllesmereUI._ClickToEditFromSidebar()
+    EllesmereUI.ToggleClickToEdit()
+end
+
+-- A patch note's Show on screen link: closes the panel and pulses the element
+-- its settings link (nav) points at; false (the element is not on screen now)
+-- leaves the panel and the mode as they were.
+function EllesmereUI._ClickToEditShowFromPanel(nav)
+    return EllesmereUI.ClickToEditShow(nav) and true or false
+end
 
 --- Apply a user-defined panel scale on top of the pixel-perfect base scale.
 --- @param userScale number  multiplier (1.0 = default, PANEL_SCALE_MIN-MAX)
@@ -5701,7 +6188,7 @@ function EllesmereUI:ShowModule(folderName)
     mainFrame:Show()
     if self._panelCollapsed then self._SetPanelCollapsed(false) end
     ShowSidebarUnlockTip()
-    if modules[folderName] then
+    if modules[folderName] or MOVED_MODULES[folderName] then
         self:SelectModule(folderName)
     end
 end
@@ -5725,7 +6212,7 @@ end
 --  (a module can opt out of the latter with searchPrebuild = false).
 --  Developer guide: PLUGINS_API.md.
 -------------------------------------------------------------------------------
-EllesmereUI.PLUGIN_API_VERSION = 6
+EllesmereUI.PLUGIN_API_VERSION = 7
 
 do
     local PREFIX          = EUI_NS.PLUGIN_PREFIX
@@ -5782,7 +6269,7 @@ do
     local function IsReservedLabel(label)
         local lower = label:lower()
         if lower:find("^ellesmere") or lower:find("^eui") then return true end
-        local reserved = { "Global Settings", "Profiles", "Patch Notes", "EUI Legends" }
+        local reserved = { "Click to Edit Anything", "Global Settings", "Appearance", "Profiles", "Patch Notes", "EUI Legends" }
         for _, g in ipairs(EUI_NS.coreGroups) do reserved[#reserved + 1] = g.label end
         for _, r in ipairs(reserved) do
             if lower == r:lower() or lower == tostring(EllesmereUI.L(r)):lower() then

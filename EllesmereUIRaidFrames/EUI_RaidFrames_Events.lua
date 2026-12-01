@@ -35,6 +35,9 @@ local readyCheckActive = false
 I.readyCheckActiveSetters[#I.readyCheckActiveSetters + 1] = function(v) readyCheckActive = v end
 local framesVisible = false
 I.framesVisibleSetters[#I.framesVisibleSetters + 1] = function(v) framesVisible = v end
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
 
 -- Healer Mana Display: its rebuild normally rides the raid/party frame paths
 -- (UpdatePowerEventRegistration tails). A roster change that lands with BOTH
@@ -44,6 +47,58 @@ I.framesVisibleSetters[#I.framesVisibleSetters + 1] = function(v) framesVisible 
 local function RebuildHealerManaIfFramesHidden()
     if not framesVisible and not ns._partyFramesVisible and ns.HM_Rebuild then
         ns.HM_Rebuild()
+    end
+end
+
+-------------------------------------------------------------------------------
+--  Relaxed Animations: the ready check icon fades in
+-------------------------------------------------------------------------------
+-- The icon (the same texture shows a pending summon or an incoming rez) is a
+-- texture on its button's marker carrier, a frame of ours whose alpha nothing
+-- writes, which also holds the raid marker and the combat icon. RcBefore notes
+-- the icons hidden before an event's pass; RcAfter fades the carriers of the
+-- ones the pass showed, all of them or none: none when one of them shares its
+-- carrier with a shown raid marker or combat icon (that would fade what did
+-- not change), or when they are more than the engine starts in one frame, so
+-- a group's icons never fade in part. Called only while M is set; one = the
+-- event's one button, nil = every button.
+local RC_MAX = 8            -- the engine's starts per frame
+local rcList, rcN = nil, 0  -- reused (built at the first pass): the buttons whose icon was hidden
+
+local function RcNote(btn)
+    if not btn:IsVisible() then return end
+    local tex = GetFFD(btn).readyCheck
+    if tex and not tex:IsShown() then
+        rcN = rcN + 1
+        rcList[rcN] = btn
+    end
+end
+
+local function RcBefore(one)
+    rcN = 0
+    if not rcList then rcList = {} end
+    if one then RcNote(one); return end
+    for _, btn in ipairs(allButtons) do RcNote(btn) end
+    for _, btn in ipairs(ns._partyAllButtons) do RcNote(btn) end
+end
+
+local function RcAfter()
+    local n, shown, go = rcN, 0, true
+    rcN = 0
+    for i = 1, n do
+        local d = GetFFD(rcList[i])
+        if d.readyCheck:IsShown() then
+            shown = shown + 1
+            if (d.raidMarker and d.raidMarker:IsShown()) or (d.combatIcon and d.combatIcon:IsShown()) then
+                go = false
+            end
+        end
+    end
+    if shown > RC_MAX then go = false end
+    for i = 1, n do
+        local tex = GetFFD(rcList[i]).readyCheck
+        rcList[i] = nil
+        if go and tex:IsShown() then M.Arrive(tex:GetParent(), "element") end
     end
 end
 
@@ -533,7 +588,7 @@ local function OnEvent(self, event, arg1, ...)
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
         if btn then
             local d = GetFFD(btn)
-            ns.RF_PaintThreat(d, d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile, arg1)
+            ns.RF_PaintThreat(d, d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile, arg1, M)
         end
     elseif event == "UNIT_FLAGS" then
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
@@ -578,6 +633,7 @@ local function OnEvent(self, event, arg1, ...)
         ns._UpdateTargetBorders()
     elseif event == "READY_CHECK" then
         SetReadyCheckActive(true)
+        if M then RcBefore() end
         for _, btn in ipairs(allButtons) do
             local u = btn:GetAttribute("unit")
             if u and btn:IsVisible() then UpdateReadyCheck(btn, u) end
@@ -586,6 +642,7 @@ local function OnEvent(self, event, arg1, ...)
             local u = btn:GetAttribute("unit")
             if u and btn:IsVisible() then UpdateReadyCheck(btn, u) end
         end
+        if M then RcAfter() end
     elseif event == "READY_CHECK_CONFIRM" then
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
         if btn then UpdateReadyCheck(btn, arg1) end
@@ -607,6 +664,7 @@ local function OnEvent(self, event, arg1, ...)
         end)
     elseif event == "INCOMING_SUMMON_CHANGED" then
         -- Broadcast event (no unit payload); re-evaluate every visible button.
+        if M then RcBefore() end
         for _, btn in ipairs(allButtons) do
             local u = btn:GetAttribute("unit")
             if u and btn:IsVisible() then UpdateReadyCheck(btn, u) end
@@ -615,6 +673,7 @@ local function OnEvent(self, event, arg1, ...)
             local u = btn:GetAttribute("unit")
             if u and btn:IsVisible() then UpdateReadyCheck(btn, u) end
         end
+        if M then RcAfter() end
     elseif event == "INCOMING_RESURRECT_CHANGED" then
         -- Fires with a unit payload when a rez starts/stops on that unit. The stop
         -- edge on a still-dead unit that was being cast on latches the offer window
@@ -647,7 +706,9 @@ local function OnEvent(self, event, arg1, ...)
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
         if btn and btn:IsVisible() then
             if ns._UpdateButtonHealth then ns._UpdateButtonHealth(btn) end
+            if M then RcBefore(btn) end
             UpdateReadyCheck(btn, arg1)
+            if M then RcAfter() end
         end
     elseif event == "PLAYER_SPECIALIZATION_CHANGED" then
         if ns.BM_RebuildLookup then ns.BM_RebuildLookup(db) end

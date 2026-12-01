@@ -965,9 +965,10 @@ function ns.SetupViewerHooks()
         -- target unit is added only while a Bar Glow tracks a non-self aura (Bar
         -- Glows' SetupOverlays calls this with its want, remembered in
         -- ns._bgWantTargetAuras in case it runs before this block), so glows on
-        -- your own buffs never pay for target (raid boss) aura churn.
+        -- your own buffs never pay for target (raid boss) aura churn. A Glow at
+        -- Stacks icon on a target aura (ns._sgWantTargetAuras) wants it too.
         ns.SetBarGlowTargetAuras = function(want)
-            want = want and true or false
+            want = (want or ns._sgWantTargetAuras) and true or false
             if want == ns._bgTargetAuras then return end
             ns._bgTargetAuras = want
             if want then

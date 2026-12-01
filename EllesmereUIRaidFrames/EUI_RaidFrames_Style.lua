@@ -143,6 +143,9 @@ function ns.DebuffGridPoint(s, idx0, total, opts)
     local sz     = PixelSnap((opts and opts.size) or s.debuffSize or 18)
     local spc    = PixelSnap(s.debuffSpacing or 1)
     local step   = sz + spc
+    -- Cropped Icons: the cells are shorter than wide, so a vertical step is
+    -- the icon's height (ns.RFC_IconH; the same as step while not cropped).
+    local stepV  = ns.RFC_IconH(s, sz) + spc
     local ox     = (opts and opts.ox) or s.debuffOffsetX or 0
     local oy     = (opts and opts.oy) or s.debuffOffsetY or 0
     local perRow = s.debuffPerRow or 1
@@ -207,8 +210,8 @@ function ns.DebuffGridPoint(s, idx0, total, opts)
         local rowCount = (perRow <= 1) and (total or 0) or min(perRow, max(0, (total or 0) - row * perRow))
         if rowCount > 0 then centerOff = -((rowCount - 1) * step) / 2 end
     end
-    local along  = col * step
-    local across = row * step
+    local along  = col * ((gvy ~= 0) and stepV or step)
+    local across = row * ((svy ~= 0) and stepV or step)
     local fx = ox + gvx * along + svx * across + centerOff
     local fy = oy + gvy * along + svy * across
     return corner, fx, fy
@@ -328,6 +331,15 @@ function ns.RF_BaseBorderColor(classToken, custom, alpha)
     return 0, 0, 0, alpha
 end
 
+function ns.RF_BorderGradientPainter(s)
+    return EllesmereUI.GetBorderGradientPainter(s.borderTexture)
+end
+
+function ns.RF_BorderGradientRGB(s)
+    local c = s.borderGradientColor or defaults.profile.borderGradientColor
+    return c.r, c.g, c.b
+end
+
 function ns.RF_VisibleHighlight(s, r, g, b, br, bg, bb)
     if br == nil then br, bg, bb = ns.RF_BaseBorderColor(nil, s.borderColor) end
     if math.abs(r - br) + math.abs(g - bg) + math.abs(b - bb) >= 0.15 then return r, g, b end
@@ -350,7 +362,7 @@ end
 
 local function TintClassBorder(border, r, g, b, a)
     local backdrop = EllesmereUI._bdBorderData and EllesmereUI._bdBorderData[border]
-    if backdrop and backdrop:IsShown() then
+    if backdrop and backdrop:IsShown() and not backdrop._euiBackdropGradient then
         -- Restyles and overlays can recolor the backdrop independently.
         local cr, cg, cb, ca = backdrop:GetBackdropBorderColor()
         if not (issecretvalue(cr) or issecretvalue(cg) or issecretvalue(cb) or issecretvalue(ca))
@@ -359,6 +371,27 @@ local function TintClassBorder(border, r, g, b, a)
             and abs(cb - b) < 0.000001 and abs(ca - a) < 0.000001 then return end
     end
     EllesmereUI.SetBorderStyleColor(border, r, g, b, a)
+end
+
+-- endTok: the cell's class token for the Gradient's End mode
+-- (borderGradientEndMode, unset = the picked end color; false: none), read only
+-- while one is set.
+function ns.RF_TintCellBorder(border, s, highlighted, r, g, b, a, endTok)
+    if s.borderGradientEnabled and not highlighted then
+        local paint = ns.RF_BorderGradientPainter(s)
+        if paint then
+            local er, eg, eb = ns.RF_BorderGradientRGB(s)
+            local em = s.borderGradientEndMode
+            if em then er, eg, eb = EllesmereUI.GradientEndColor(em, endTok or false, false, er, eg, eb) end
+            local direction = s.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
+            if paint(border, r, g, b, er, eg, eb, a, direction) then return end
+        end
+    end
+    if s.borderClassColored then
+        TintClassBorder(border, r, g, b, a)
+    else
+        EllesmereUI.SetBorderStyleColor(border, r, g, b, a)
+    end
 end
 
 function ns.RF_TintMatchedPowerBorder(host, r, g, b, a)
@@ -994,6 +1027,12 @@ local function StyleButton(button)
             end
         end
         local br, bg, bb, ba = ns.RF_BaseBorderColor(classToken, s.borderColor, s.borderAlpha or 1)
+        -- The Gradient's End "class" mode follows this cell's occupant too (the
+        -- mode reads false while unset; looked up only while one is set).
+        local endTok = classToken
+        if not endTok and s.borderGradientEndMode and s.borderGradientEnabled then
+            endTok = ns.RF_EndClassToken(d, button:GetAttribute("unit"))
+        end
         local r, g, b, a
         local raised, hlSize, hlPx = false, nil, nil
         if d._hovered and s.hoverBorderEnabled ~= false then
@@ -1022,11 +1061,7 @@ local function StyleButton(button)
         end
         if hlSize then r, g, b = ns.RF_VisibleHighlight(s, r, g, b, br, bg, bb) end
         d.borderFrame._hlBorderSize = nil
-        if s.borderClassColored then
-            TintClassBorder(d.borderFrame, r, g, b, a)
-        else
-            EllesmereUI.SetBorderStyleColor(d.borderFrame, r, g, b, a)
-        end
+        ns.RF_TintCellBorder(d.borderFrame, s, raised, r, g, b, a, endTok)
         if s.powerBorderMatchColor == true and d.powerBorderFrame and d.powerBorderFrame._powerArtMode == "divider" then
             ns.RF_ColorPowerDivider(d.powerBorderFrame, r, g, b, a)
         elseif s.borderClassColored then
@@ -1081,7 +1116,8 @@ local function StyleButton(button)
         EllesmereUI.ApplyBorderStyle(d.borderFrame, bs, bc.r, bc.g, bc.b, s.borderAlpha or 1,
             texKey, s.borderTextureOffset, s.borderTextureOffsetY,
             s.borderTextureShiftX, s.borderTextureShiftY, "unitframes", bs, nil,
-            EllesmereUI.BorderPx(s.borderSizePx, bs, texKey))
+            EllesmereUI.BorderPx(s.borderSizePx, bs, texKey),
+            s.borderGradientEnabled and ns.RF_BorderGradientPainter(s))
         ApplyBorderColor()
         -- Rounded corners (EllesmereUI_RoundedCorners.lua; nothing at radius 0).
         -- The power border rides in the body so its edge strips round too.

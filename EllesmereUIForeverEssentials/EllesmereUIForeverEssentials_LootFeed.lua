@@ -794,6 +794,7 @@ end
 -------------------------------------------------------------------------------
 local session = { coin = 0, items = 0 } -- copper; start: GetTime() of the first loot
 local summary, clock
+module.LF_Parts = function() return feed, summary end -- read only: Click to Edit Anything's row elements
 
 -- 23m, 1h 5m: started minutes, so a session that has begun never reads 0m
 local function Duration(seconds)

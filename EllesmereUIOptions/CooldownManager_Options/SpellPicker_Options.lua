@@ -625,7 +625,6 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
             tcLbl:SetTextColor(1, 1, 1, 1)
             tcHl:SetColorTexture(1, 1, 1, hlA); tcHl:SetAlpha(1)
             if menu._openSub and menu._openSub:IsShown() then menu._openSub:Hide() end
-            EllesmereUI.ShowWidgetTooltip(tcRow, EllesmereUI.L("Show this icon only while the talents you pick are taken, or not taken."))
         end)
         tcRow:SetScript("OnLeave", function()
             tcLbl:SetTextColor(tDimR, tDimG, tDimB, tDimA); tcHl:SetAlpha(0)
@@ -2054,15 +2053,17 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     { val = "hiddenOnCDShift",  label = "Hidden on CD (Shift Icons)" },
                     { val = "hiddenReadyShift", label = "Hidden CD Ready (Shift Icons)" },
                     { val = "hiddenUnusableShift", label = "Hidden Until Usable (Shift Icons)",
-                      tooltip = "Only shown while usable and off cooldown, such as Overpower or Victory Rush after a proc. Low resources do not hide it." },
-                    { val = "hiddenFormShift", label = "Hidden Outside Form/Stance (Shift Icons)",
-                      tooltip = "Only shown in the form or stance the spell needs, even while it is on cooldown." },
+                      tooltip = "Shown only while usable and off cooldown. Low resources don't hide it." },
+                    { val = "hiddenCastableShift", label = "Hidden Until Castable (Shift Icons)",
+                      tooltip = "Shown only while usable, off cooldown and affordable." },
+                    { val = "hiddenFormShift", label = "Hidden Outside Form/Stance (Shift Icons)" },
                     { val = "hiddenOnCD",      label = "Hidden (On CD)" },
                     { val = "hiddenReady",     label = "Hidden (CD Ready)" },
                     { val = "hiddenUnusable",  label = "Hidden (Until Usable)",
-                      tooltip = "Only shown while usable and off cooldown, such as Overpower or Victory Rush after a proc. Low resources do not hide it." },
-                    { val = "hiddenForm",      label = "Hidden (Outside Form/Stance)",
-                      tooltip = "Only shown in the form or stance the spell needs, even while it is on cooldown." },
+                      tooltip = "Shown only while usable and off cooldown. Low resources don't hide it." },
+                    { val = "hiddenCastable",  label = "Hidden (Until Castable)",
+                      tooltip = "Shown only while usable, off cooldown and affordable." },
+                    { val = "hiddenForm",      label = "Hidden (Outside Form/Stance)" },
                 }
                 -- The English label of every hide and glow value, for the lock
                 -- tooltips that name the choice blocking an item (both menus: the
@@ -2138,8 +2139,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 if ns.CDM_IsSwingSweepSpell then
                     AB.SWING_SWEEP_ITEMS = {
                         { val = nil,  label = "Off" },
-                        { val = true, label = "Show Swing Timer",
-                          tooltip = "Shows your weapon swing as a cooldown swipe on this icon, starting again on every swing." },
+                        { val = true, label = "Show Swing Timer" },
                     }
                 end
 
@@ -2880,7 +2880,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                               if s > 0 then return base .. " (" .. s .. "s)" end
                               return base
                           end,
-                          tooltip = "Seconds remaining below which Threshold Color and Threshold Decimals apply (0 = off).",
+                          tooltip = "Threshold Color and Decimals apply below this many seconds.",
                           toggleGet = function() return armedSeconds() > 0 end,
                           applyKeys = { "thresholdSeconds" },
                           applyWrite = function(t, v)
@@ -2890,7 +2890,6 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                               t.thresholdSeconds = (s > 0) and s or false
                           end },
                         { val = "color", label = "Threshold Color",
-                          tooltip = "Recolor the countdown text below Threshold Seconds.",
                           toggleGet = function() return acc.get("thresholdColorEnabled") == true end,
                           toggleSet = function(v)
                               if v then
@@ -2922,7 +2921,6 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                               end
                           end },
                         { val = "decimals", label = "Threshold Decimals",
-                          tooltip = "Show a 1-decimal countdown (2.7) below Threshold Seconds.",
                           toggleGet = function() return acc.get("thresholdDecimals") == true end,
                           toggleSet = function(v)
                               if v then acc.set("thresholdDecimals", true)
@@ -3043,7 +3041,9 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                   if s > 0 then return base .. " (" .. s .. "s)" end
                                   return base
                               end,
-                              tooltip = "With Show When Missing, also show the buff for its last seconds. Buffs whose timers are hidden from addons in instances stay hidden there.",
+                              tooltip = EllesmereUI.IS_FOREVER
+                                  and "Also shows the buff for its last seconds. In combat it shows once combat ends."
+                                  or "Also shows the buff for its last seconds. Stays hidden in instances.",
                               toggleGet = function() return (tonumber(ss.missingShowBelow) or 0) > 0 end,
                               applyKeys = { "missingShowBelow" },
                               applyWrite = function(t, v)
@@ -3359,7 +3359,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             frameStrata = "FULLSCREEN_DIALOG", frameLevel = 350,
                             rows = {
                                 { type="toggle", label="Glow at Stacks",
-                                  tooltip="Replaces Buff Glow: the icon glows when its stack count matches the comparison below, using this spell's Buff Glow style (Modern WoW Glow if none is set).",
+                                  tooltip="Replaces Buff Glow with a glow at the stack comparison below.",
                                   get=function() return ss.buffGlowStackEnabled == true end,
                                   set=function(v) EnsureSS(); ss.buffGlowStackEnabled = v or nil; if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end if row._updateLabel then row._updateLabel() end end },
                                 { type="dropdown", label="Comparison",
@@ -3697,15 +3697,17 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         { val = "hiddenOnCDShift",  label = "Hidden on CD (Shift Icons)" },
                         { val = "hiddenReadyShift", label = "Hidden CD Ready (Shift Icons)" },
                         { val = "hiddenUnusableShift", label = "Hidden Until Usable (Shift Icons)",
-                          tooltip = "Only shown while usable and off cooldown, such as Overpower or Victory Rush after a proc. Low resources do not hide it." },
-                        { val = "hiddenFormShift", label = "Hidden Outside Form/Stance (Shift Icons)",
-                          tooltip = "Only shown in the form or stance the spell needs, even while it is on cooldown." },
+                          tooltip = "Shown only while usable and off cooldown. Low resources don't hide it." },
+                        { val = "hiddenCastableShift", label = "Hidden Until Castable (Shift Icons)",
+                          tooltip = "Shown only while usable, off cooldown and affordable." },
+                        { val = "hiddenFormShift", label = "Hidden Outside Form/Stance (Shift Icons)" },
                         { val = "hiddenOnCD",      label = "Hidden (On CD)" },
                         { val = "hiddenReady",     label = "Hidden (CD Ready)" },
                         { val = "hiddenUnusable",  label = "Hidden (Until Usable)",
-                          tooltip = "Only shown while usable and off cooldown, such as Overpower or Victory Rush after a proc. Low resources do not hide it." },
-                        { val = "hiddenForm",      label = "Hidden (Outside Form/Stance)",
-                          tooltip = "Only shown in the form or stance the spell needs, even while it is on cooldown." },
+                          tooltip = "Shown only while usable and off cooldown. Low resources don't hide it." },
+                        { val = "hiddenCastable",  label = "Hidden (Until Castable)",
+                          tooltip = "Shown only while usable, off cooldown and affordable." },
+                        { val = "hiddenForm",      label = "Hidden (Outside Form/Stance)" },
                     }
                     local KEEP_COLORED_ITEMS = {
                         { val = nil,  label = "None" },
@@ -3825,7 +3827,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             PaintToggle()
                             tg:SetScript("OnEnter", function()
                                 tgLbl:SetTextColor(1, 1, 1, 1); tgHl:SetAlpha(1)
-                                EllesmereUI.ShowWidgetTooltip(tg, EllesmereUI.L("When your bags hold none of the potion the icon tracks, it tracks the next potion in the priority order that you own."))
+                                EllesmereUI.ShowWidgetTooltip(tg, EllesmereUI.L("Tracks the next potion in priority order that you own."))
                             end)
                             tg:SetScript("OnLeave", function()
                                 PaintToggle(); tgHl:SetAlpha(0)
@@ -3981,7 +3983,11 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                 end)
                             end
                         end,
-                        { itemState = AB.CdStateItemState(cas, nil, true),
+                        -- A typed custom spell's glows also lock while its Proc Glow is
+                        -- set, as on a tracked spell (the Proc Glow row below).
+                        { itemState = AB.CdStateItemState(cas, (sd.customSpellIDs and sd.customSpellIDs[spellID])
+                              and function() return (cas.procGlow and cas.procGlow > 0) and true or false end
+                              or nil, true),
                           onRefresh = function()
                               if (ns.CdStateGlowOf(cas) ~= nil) ~= hadGlowC then menu._rebuildPending = true end
                           end,
@@ -4039,7 +4045,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                        and not (ns._myRacialsSet and ns._myRacialsSet[spellID]) then
                         satItems = { KEEP_COLORED_ITEMS[1], KEEP_COLORED_ITEMS[2],
                             { val = "ignoreResource", label = "+ Ignore Resource Cost",
-                              tooltip = "Keeps the icon in full color while you lack the resource to cast it. Out of range still tints it red.",
+                              tooltip = "Keeps full color when you can't afford it. Out of range still tints red.",
                               toggleGet = function() return cas.noResourceTint == true end,
                               toggleSet = function(v)
                                   SetCasOwn("noResourceTint", v or nil)
@@ -4313,6 +4319,56 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             nil,
                             { apply = { keys = { "activeGlow" },
                                         write = function(t, v) t.activeGlow = v end } })
+                    end
+
+                    -- Proc Glow and Max Charges Glow, typed custom spells only: the
+                    -- game's proc events and charge state reach any spell, so their
+                    -- icons glow as a tracked spell's do (the runtime reads both from
+                    -- this store: EUI_CDM_Glows.lua ShowProcGlow and
+                    -- EUI_CDM_HookIconStyle.lua MaxStacksSettingsFor). Racials and
+                    -- items keep the rows they had. A pick redraws a lit glow at once
+                    -- (the appearance pass RefreshCDMIconSettings runs restarts a lit
+                    -- proc glow; ApplyMaxStacksGlow relights on a style or color
+                    -- change), and the Proc Glow row locks as the tracked spell's
+                    -- does: on a custom-shaped bar (always Shape Glow) and, for its
+                    -- glow choices, while a Cooldown State glow is set.
+                    if sd.customSpellIDs and sd.customSpellIDs[spellID] then
+                        MakeSubnavRow("Proc Glow", GLOW_ITEMS,
+                            function()
+                                local v = cas.procGlow
+                                if v == false then v = nil end
+                                return v
+                            end,
+                            function(v)
+                                SetCasOwn("procGlow", v)
+                                if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
+                            end,
+                            function() return not cas.procGlow and cas.procGlow ~= 0 end,
+                            nil,
+                            { disabled = function()
+                                  local cbd = ns.barDataByKey and ns.barDataByKey[barKey]
+                                  local shp = cbd and cbd.iconShape
+                                  return (shp and shp ~= "none" and shp ~= "cropped") and true or false
+                              end,
+                              disabledTooltip = "Custom shapes always use Shape Glow. Set the bar's Icon Shape to None or Cropped to pick a different glow.",
+                              itemState = function(si, item)
+                                  if item.val and item.val > 0 then
+                                      SetFlyoutItemLocked(si, ns.CdStateGlowOf(cas) ~= nil,
+                                          "Disable the Cooldown State glow first")
+                                  end
+                              end })
+                        MakeSubnavRow("Max Charges Glow", ACTIVE_GLOW_ITEMS,
+                            function()
+                                local v = cas.maxStacksGlow
+                                if v == false then v = nil end
+                                return v
+                            end,
+                            function(v)
+                                SetCasOwn("maxStacksGlow", v)
+                                if v and v > 0 then ns._cdmAnyMaxStacksGlow = true end
+                                if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
+                            end,
+                            function() return not cas.maxStacksGlow end)
                     end
 
                     -- Glow Effect Color (colors the active glow AND the CD-ready glow).
@@ -4628,7 +4684,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     { val = nil,  label = "None" },
                     { val = true, label = "Keep Colored (On CD)" },
                     { val = "ignoreResource", label = "+ Ignore Resource Cost",
-                      tooltip = "Keeps the icon in full color while you lack the resource to cast it. Out of range still tints it red.",
+                      tooltip = "Keeps full color when you can't afford it. Out of range still tints red.",
                       toggleGet = function() return ss.noResourceTint == true end,
                       toggleSet = function(v)
                           EnsureSS(); SetOwn("noResourceTint", v or nil)
@@ -4874,7 +4930,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 if ns.CdBuffStacksEligible and (ns.CdBuffStacksEligible(spellID) or ns.CdBuffStacksEligible(bsKey)) then
                     local BUFF_STACKS_ITEMS = {
                         { val = nil, label = "Show Buff Stacks",
-                          tooltip = "Shows this spell's buff stacks on the icon while Blizzard's Cooldown Manager displays that buff." },
+                          tooltip = "Needs Blizzard's Cooldown Manager to display that buff." },
                         { val = "off", label = "Off" },
                     }
                     MakeSubnavRow("Buff Stacks", BUFF_STACKS_ITEMS,
@@ -5051,7 +5107,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     rbRow:SetScript("OnEnter", function()
                         rbLbl:SetTextColor(1, 1, 1, 1)
                         rbHl:SetColorTexture(1, 1, 1, hlA); rbHl:SetAlpha(1)
-                        EllesmereUI.ShowWidgetTooltip(rbRow, EllesmereUI.L("Show a tracked buff in this slot while it is active."))
+                        EllesmereUI.ShowWidgetTooltip(rbRow, EllesmereUI.L("Shows the buff here while it is active."))
                     end)
                     rbRow:SetScript("OnLeave", function()
                         rbLbl:SetTextColor(tDimR, tDimG, tDimB, tDimA); rbHl:SetAlpha(0)
@@ -5307,7 +5363,8 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
         end)
         csItem:SetScript("OnClick", function()
             menu:Hide()
-            -- Only this caller offers Show Charges (CD/utility bars).
+            -- The last argument marks a CD/utility bar (only this caller):
+            -- the popup refuses spells the spell list already offers.
             ns.CDMO_ShowCustomSpellIDPopup(bd and bd.key, function(sid)
                 if ns.UpdateCustomBuffAuraTracking then ns.UpdateCustomBuffAuraTracking() end
                 if onSelect then onSelect(sid, true) end
@@ -5654,6 +5711,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     si:SetFrameLevel(optState._customTrackingSub:GetFrameLevel() + 2)
                     si:RegisterForClicks("AnyUp")
                     local sIco = si:CreateTexture(nil, "ARTWORK")
+                    EllesmereUI.SkipListClip(sIco)
                     local icoSz = SUB_ITEM_H - 2
                     sIco:SetSize(icoSz, icoSz)
                     sIco:SetPoint("RIGHT", si, "RIGHT", -6, 0)
@@ -5989,6 +6047,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     si:RegisterForClicks("AnyUp")
 
                     local sIco = si:CreateTexture(nil, "ARTWORK")
+                    EllesmereUI.SkipListClip(sIco)
                     local icoSz = SUB_ITEM_H - 2
                     sIco:SetSize(icoSz, icoSz)
                     sIco:SetPoint("RIGHT", si, "RIGHT", -6, 0)
@@ -6116,6 +6175,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 si:SetFrameLevel(menu:GetFrameLevel() + 2)
 
                 local sIco = si:CreateTexture(nil, "ARTWORK")
+                EllesmereUI.SkipListClip(sIco)
                 local icoSz = ITEM_H - 2
                 sIco:SetSize(icoSz, icoSz)
                 sIco:SetPoint("RIGHT", si, "RIGHT", -6, 0)
@@ -6180,6 +6240,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
         item:SetFrameLevel(menu:GetFrameLevel() + 2)
 
         local ico = item:CreateTexture(nil, "ARTWORK")
+        EllesmereUI.SkipListClip(ico)
         local icoSz = ITEM_H - 2
         ico:SetSize(icoSz, icoSz)
         ico:SetPoint("RIGHT", item, "RIGHT", -6, 0)

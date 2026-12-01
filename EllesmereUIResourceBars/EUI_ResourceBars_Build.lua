@@ -328,6 +328,8 @@ local function BuildBars()
     -- it, a rebuild that leaves the resource value unchanged lets
     -- UpdateSecondaryResource early-out and the new pips stay unpopulated.
     ns.CfgGen = (ns.CfgGen or 0) + 1
+    -- Relaxed Animations: the pips this rebuild repaints never flash.
+    if ns._motion then ns._motion.Quiet() end
     local p = ERB.db.profile
 
     -- If the profile is missing critical sub-tables, reset to defaults
@@ -451,8 +453,11 @@ local function BuildBars()
             local bw, bh = OrientedSize(hpWidth, hpHeight, hpOri)
             ns.ERB_ApplyBlizzBarChrome(healthBar, healthBar._sb, bw, bh, ns.IsVerticalOrientation(hpOri), ns.ERB_BarFrameK(hp))
         else
-            healthBar:ApplyBorder(hp.borderSize, hp.borderR, hp.borderG, hp.borderB, hp.borderA, hp.borderTexture, hp.borderTextureOffset, hp.borderTextureOffsetY, hp.borderTextureShiftX, hp.borderTextureShiftY, "resourcebars", hp.borderSize, hp.borderBehind,
+            -- The border's color mode and Gradient (ns.ERB_BorderRGBA / ERB_BorderGradient).
+            local br, bg, bb, ba = ns.ERB_BorderRGBA(hp)
+            healthBar:ApplyBorder(hp.borderSize, br, bg, bb, ba, hp.borderTexture, hp.borderTextureOffset, hp.borderTextureOffsetY, hp.borderTextureShiftX, hp.borderTextureShiftY, "resourcebars", hp.borderSize, hp.borderBehind,
                 EllesmereUI.BorderPx(hp.borderSizePx, hp.borderSize, hp.borderTexture))
+            ns.ERB_BorderGradient(healthBar._border._frame, hp, br, bg, bb, ba)
         end
 
         -- Bar texture (must be applied before colors since SetStatusBarTexture resets vertex color).
@@ -473,19 +478,20 @@ local function BuildBars()
                 else fR, fG, fB, fA = 0.15, 0.75, 0.30, 1 end
             end
             if hp.gradientEnabled then
+                -- The end: as picked, or the color its End mode follows (gradientEndMode).
+                local eR, eG, eB, eA = hp.gradientR, hp.gradientG, hp.gradientB, hp.gradientA
+                if hp.gradientEndMode then eR, eG, eB, eA = EllesmereUI.GradientEndColor(hp.gradientEndMode, nil, false, eR, eG, eB, eA) end
                 ApplyBarGradient(hft, hp.gradientDir or "HORIZONTAL",
                     fR, fG, fB, fA,
-                    hp.gradientR, hp.gradientG, hp.gradientB, hp.gradientA)
+                    eR, eG, eB, eA)
             else
                 ApplyBarFlat(hft, fR, fG, fB, fA)
             end
-            healthBar._bg:SetColorTexture(hp.bgR, hp.bgG, hp.bgB, hp.bgA)
-            -- Textured Background: flat while Fill Color is below 100.
-            if g.barTextureBg or healthBar._bg._erbBgTex then
-                ns.ERB_BgTexture(healthBar._bg, g.barTextureBg and (hp.fillOpacity or 100) >= 100
-                    and EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, (p.splitTex == true and hp.barTexture) or g.barTexture, nil),
-                    hp.bgR, hp.bgG, hp.bgB, hp.bgA)
-            end
+            -- Background: its color, or its Gradient (bgGradientEnabled / Dir / Color, off
+            -- by default). Textured Background: flat while Fill Color is below 100.
+            ns.ERB_PaintBarBg(healthBar._bg, hp.bgGradientEnabled, hp.bgGradientDir, hp.bgGradientColor,
+                hp.bgR, hp.bgG, hp.bgB, hp.bgA, g.barTextureBg and (hp.fillOpacity or 100) >= 100
+                    and EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, (p.splitTex == true and hp.barTexture) or g.barTexture, nil))
         end
 
         healthBar._text:ClearAllPoints()
@@ -652,8 +658,10 @@ local function BuildBars()
         else
             -- Extend Top / Extend Bottom re-seat the border host (the stock branch
             -- above passes none, so an extended host goes back to the bar's rect).
-            primaryBar:ApplyBorder(pp.borderSize, pp.borderR, pp.borderG, pp.borderB, pp.borderA, pp.borderTexture, pp.borderTextureOffset, pp.borderTextureOffsetY, pp.borderTextureShiftX, pp.borderTextureShiftY, "resourcebars", pp.borderSize, pp.borderBehind,
+            local br, bg, bb, ba = ns.ERB_BorderRGBA(pp)
+            primaryBar:ApplyBorder(pp.borderSize, br, bg, bb, ba, pp.borderTexture, pp.borderTextureOffset, pp.borderTextureOffsetY, pp.borderTextureShiftX, pp.borderTextureShiftY, "resourcebars", pp.borderSize, pp.borderBehind,
                 EllesmereUI.BorderPx(pp.borderSizePx, pp.borderSize, pp.borderTexture), ns.ERB_BorderExtents(pp))
+            ns.ERB_BorderGradient(primaryBar._border._frame, pp, br, bg, bb, ba)
         end
         -- Draw Above GCD Bar: re-lifts the border ApplyBorder just re-levelled
         -- (inert unless it was ever on).
@@ -677,19 +685,22 @@ local function BuildBars()
                 else fR, fG, fB, fA = 1, 1, 1, 1 end
             end
             if pp.gradientEnabled then
+                -- The end: as picked, or the color its End mode follows (the bar's own power type).
+                local eR, eG, eB, eA = pp.gradientR, pp.gradientG, pp.gradientB, pp.gradientA
+                if pp.gradientEndMode then
+                    eR, eG, eB, eA = EllesmereUI.GradientEndColor(pp.gradientEndMode, nil,
+                        ns.ERB_PowerToken(cachedPrimary), eR, eG, eB, eA)
+                end
                 ApplyBarGradient(pft, pp.gradientDir or "HORIZONTAL",
                     fR, fG, fB, fA,
-                    pp.gradientR, pp.gradientG, pp.gradientB, pp.gradientA)
+                    eR, eG, eB, eA)
             else
                 ApplyBarFlat(pft, fR, fG, fB, fA)
             end
-            primaryBar._bg:SetColorTexture(pp.bgR, pp.bgG, pp.bgB, pp.bgA)
-            -- Textured Background: flat while Fill Color is below 100.
-            if g.barTextureBg or primaryBar._bg._erbBgTex then
-                ns.ERB_BgTexture(primaryBar._bg, g.barTextureBg and (pp.fillOpacity or 100) >= 100
-                    and EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, (p.splitTex == true and pp.barTexture) or g.barTexture, nil),
-                    pp.bgR, pp.bgG, pp.bgB, pp.bgA)
-            end
+            -- Background and its Gradient, as the health bar's.
+            ns.ERB_PaintBarBg(primaryBar._bg, pp.bgGradientEnabled, pp.bgGradientDir, pp.bgGradientColor,
+                pp.bgR, pp.bgG, pp.bgB, pp.bgA, g.barTextureBg and (pp.fillOpacity or 100) >= 100
+                    and EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, (p.splitTex == true and pp.barTexture) or g.barTexture, nil))
         end
 
         primaryBar._text:ClearAllPoints()
@@ -921,6 +932,22 @@ local function BuildBars()
             ApplyBarOrientation(secondaryBar, pipOri)
 
             local pc = POWER_COLORS[cachedSecondary.power]
+            -- The fill Gradient (gradientEnabled / gradientDir / gradientColor, off by
+            -- default) from the class, resource or custom color, through the painter;
+            -- the texture and orientation just written may have reset the fill, so the
+            -- painter's memo is dropped first (Stagger and Dark Mode keep their colors).
+            local _sft = secondaryBar:GetStatusBarTexture()
+            EllesmereUI.Gradient.Forget(_sft)
+            local function Fill(r, g, b)
+                if sp.gradientEnabled then
+                    -- The end: as picked, or the color its End mode follows.
+                    local gc = sp.gradientEndMode and ns.ERB_FillGradEnd(sp) or sp.gradientColor
+                    ApplyBarGradient(_sft, sp.gradientDir or "HORIZONTAL", r, g, b, 1,
+                        gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, 1)
+                else
+                    _sft:SetVertexColor(r, g, b, 1)
+                end
+            end
             if sp.darkTheme then
                 local _dfr, _dfg, _dfb = EllesmereUI.GetDarkModeFill()
                 local _dbr, _dbg, _dbb = EllesmereUI.GetDarkModeBg()
@@ -938,23 +965,23 @@ local function BuildBars()
                     local cc = CLASS_COLORS[cachedClass]
                     if cc then rr, rg, rb = cc[1], cc[2], cc[3] else rr, rg, rb = 1, 1, 1 end
                 end
-                secondaryBar:GetStatusBarTexture():SetVertexColor(rr, rg, rb, 1)
+                Fill(rr, rg, rb)
                 secondaryBar._bg:SetColorTexture(sp.bgR, sp.bgG, sp.bgB, sp.bgA)
             elseif sp.classColored ~= false then
                 -- Power types in secondary slot use power color; class resources use class color
                 local pc2 = POWER_COLORS[cachedSecondary.power]
                 if pc2 then
-                    secondaryBar:GetStatusBarTexture():SetVertexColor(pc2[1], pc2[2], pc2[3], 1)
+                    Fill(pc2[1], pc2[2], pc2[3])
                 else
                     local cc = CLASS_COLORS[cachedClass]
                     if cc then
-                        secondaryBar:GetStatusBarTexture():SetVertexColor(cc[1], cc[2], cc[3], 1)
+                        Fill(cc[1], cc[2], cc[3])
                     end
                 end
                 secondaryBar._bg:SetColorTexture(sp.bgR, sp.bgG, sp.bgB, sp.bgA)
             else
                 -- classColored explicitly false -- use custom fill color
-                secondaryBar:GetStatusBarTexture():SetVertexColor(sp.fillR, sp.fillG, sp.fillB, 1)
+                Fill(sp.fillR, sp.fillG, sp.fillB)
                 secondaryBar._bg:SetColorTexture(sp.bgR, sp.bgG, sp.bgB, sp.bgA)
             end
             -- Textured Background: the class resource textures its own empty-bar
@@ -1072,10 +1099,13 @@ local function BuildBars()
                 rf["_barAnim_ph"] = pipH
                 ApplyRunePos()
                 if sp.borderOnPips then
-                    runeFrames[i]:ApplyBorder(sp.borderSize, sp.borderR, sp.borderG, sp.borderB, sp.borderA,
+                    -- Each rune's border carries the color mode and the whole Gradient.
+                    local sbr, sbg, sbb, sba = ns.ERB_BorderRGBA(sp)
+                    runeFrames[i]:ApplyBorder(sp.borderSize, sbr, sbg, sbb, sba,
                         sp.borderTexture, sp.borderTextureOffset, sp.borderTextureOffsetY,
                         sp.borderTextureShiftX, sp.borderTextureShiftY, "resourcebars", sp.borderSize,
                         EllesmereUI.BorderPx(sp.borderSizePx, sp.borderSize, sp.borderTexture))
+                    ns.ERB_BorderGradient(runeFrames[i]._border._frame, sp, sbr, sbg, sbb, sba)
                 else
                     runeFrames[i]:ApplyBorder(0, 0, 0, 0, 0)
                 end
@@ -1085,11 +1115,14 @@ local function BuildBars()
                 elseif runeFrames[i]._continuousStart then
                     I.PipTextureHelpers.Reset(runeFrames[i])
                 end
-                runeFrames[i]._bg:SetColorTexture(ERB.PipBgColor(sp, pipBg))
+                -- The background Gradient's color at this slot (_bgSlot: the slot the
+                -- color was made for; the full rune update repaints a rune that moved).
+                runeFrames[i]._bg:SetColorTexture(ERB.PipBgColor(sp, pipBg, (i - 1) / 5))
+                runeFrames[i]._bgSlot = i
                 -- Textured Background, as the bar-type branch.
                 if g.barTextureBg or runeFrames[i]._bg._erbBgTex then
                     ns.ERB_BgTexture(runeFrames[i]._bg, g.barTextureBg and not pipBg
-                        and (sp.fillOpacity or 100) >= 100 and EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, g.barTexture, nil), ERB.PipBgColor(sp, pipBg))
+                        and (sp.fillOpacity or 100) >= 100 and EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, g.barTexture, nil), ERB.PipBgColor(sp, pipBg, (i - 1) / 5))
                 end
                 -- Fill Opacity: same stamp as regular pips (consumed by
                 -- SetActive in the rune update). Inert at 100 unless restoring.
@@ -1155,10 +1188,13 @@ local function BuildBars()
                 pip["_barAnim_ph"] = pipH
                 ApplyPipPos()
                 if sp.borderOnPips then
-                    pips[i]:ApplyBorder(sp.borderSize, sp.borderR, sp.borderG, sp.borderB, sp.borderA,
+                    -- Each pip's border carries the color mode and the whole Gradient.
+                    local sbr, sbg, sbb, sba = ns.ERB_BorderRGBA(sp)
+                    pips[i]:ApplyBorder(sp.borderSize, sbr, sbg, sbb, sba,
                         sp.borderTexture, sp.borderTextureOffset, sp.borderTextureOffsetY,
                         sp.borderTextureShiftX, sp.borderTextureShiftY, "resourcebars", sp.borderSize,
                         EllesmereUI.BorderPx(sp.borderSizePx, sp.borderSize, sp.borderTexture))
+                    ns.ERB_BorderGradient(pips[i]._border._frame, sp, sbr, sbg, sbb, sba)
                 else
                     pips[i]:ApplyBorder(0, 0, 0, 0, 0)
                 end
@@ -1168,11 +1204,13 @@ local function BuildBars()
                 elseif pips[i]._continuousStart then
                     I.PipTextureHelpers.Reset(pips[i])
                 end
-                pips[i]._bg:SetColorTexture(ERB.PipBgColor(sp, pipBg))
+                -- The background Gradient's color at this pip (one pip: its start).
+                local _bgT = maxPts > 1 and (i - 1) / (maxPts - 1) or 0
+                pips[i]._bg:SetColorTexture(ERB.PipBgColor(sp, pipBg, _bgT))
                 -- Textured Background, as the bar-type branch.
                 if g.barTextureBg or pips[i]._bg._erbBgTex then
                     ns.ERB_BgTexture(pips[i]._bg, g.barTextureBg and not pipBg
-                        and (sp.fillOpacity or 100) >= 100 and EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, g.barTexture, nil), ERB.PipBgColor(sp, pipBg))
+                        and (sp.fillOpacity or 100) >= 100 and EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, g.barTexture, nil), ERB.PipBgColor(sp, pipBg, _bgT))
                 end
                 -- Fill Opacity: stamp the per-pip factor (consumed by SetActive
                 -- and the secret renderer). Inert at 100 unless restoring.
@@ -1274,10 +1312,12 @@ local function BuildBars()
         else
             -- Extend Top / Extend Bottom: this full-bar border only (the two
             -- branches above pass none, so an extended host is re-seated).
-            secondaryFrame._barBorder:ApplyStyle(sp.borderSize, sp.borderR, sp.borderG, sp.borderB, sp.borderA,
+            local sbr, sbg, sbb, sba = ns.ERB_BorderRGBA(sp)
+            secondaryFrame._barBorder:ApplyStyle(sp.borderSize, sbr, sbg, sbb, sba,
                 sp.borderTexture, sp.borderTextureOffset, sp.borderTextureOffsetY,
                 sp.borderTextureShiftX, sp.borderTextureShiftY, "resourcebars", sp.borderSize,
                 EllesmereUI.BorderPx(sp.borderSizePx, sp.borderSize, sp.borderTexture), ns.ERB_BorderExtents(sp))
+            ns.ERB_BorderGradient(secondaryFrame._barBorder._frame, sp, sbr, sbg, sbb, sba)
         end
 
         -- Full-bar background (behind all pips) -- what shows through the pip
@@ -1320,10 +1360,13 @@ local function BuildBars()
             secondaryFrame._barBg:SetAllPoints(secondaryFrame)
             secondaryFrame._barBg:Show()
         end
+        -- Its Gradient (barBgGradientEnabled / Dir / Color, off by default) runs
+        -- across the whole row; Dark Mode keeps it flat.
         if sp.darkTheme then
-            secondaryFrame._barBg:SetColorTexture(0, 0, 0, 1)
+            ns.ERB_PaintBarBg(secondaryFrame._barBg, false, nil, nil, 0, 0, 0, 1)
         else
-            secondaryFrame._barBg:SetColorTexture(sp.barBgR or 0, sp.barBgG or 0, sp.barBgB or 0, sp.barBgA or 0.5)
+            ns.ERB_PaintBarBg(secondaryFrame._barBg, sp.barBgGradientEnabled, sp.barBgGradientDir, sp.barBgGradientColor,
+                sp.barBgR or 0, sp.barBgG or 0, sp.barBgB or 0, sp.barBgA or 0.5)
         end
         ns.ERB_RoundSecondary(sp, isBarType)
 

@@ -249,6 +249,22 @@ end
 -- Player Cast Bar entry): "eui", "blizzard" (WoW Forever included: the
 -- client's own frame art) or "classic". Latched per session like the cast
 -- bar, so a switch takes a reload.
+-- A bar's fill color: from its Fill Color to its Gradient color while the bar's
+-- Gradient is on (gradientEnabled / gradientDir / gradientColor, off by
+-- default), else flat. The Low Warning's red stays flat.
+local function MTSetColor(tex, r, g, b, a) tex:GetParent():SetStatusBarColor(r, g, b, a) end
+local function PaintFill(bar, c)
+    local r, g, b, a = c.fillR or 1, c.fillG or 1, c.fillB or 1, c.fillA or 1
+    local tex = c.gradientEnabled and bar:GetStatusBarTexture()
+    if tex then
+        local gc = c.gradientColor
+        EllesmereUI.Gradient.Repaint(tex, c.gradientDir, r, g, b, a,
+            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, gc and gc.a or a, MTSetColor)
+    else
+        bar:SetStatusBarColor(r, g, b, a)
+    end
+end
+
 local function StockStyle()
     return (ns.ERB_CastStyle and ns.ERB_CastStyle()) or "eui"
 end
@@ -265,11 +281,13 @@ local function ApplyLook(obj, cfg, own)
     local bdr = obj.border
     local pl = f:GetFrameLevel()
     bdr:SetFrameLevel(cfg.borderBehind and math.max(0, pl - 1) or (pl + 5))
-    EllesmereUI.ApplyBorderStyle(bdr, bs,
-        cfg.borderR or 0, cfg.borderG or 0, cfg.borderB or 0, cfg.borderA or 1,
+    -- The cast bar's border color mode and Gradient (ns.ERB_BorderRGBA).
+    local br, bg, bb, ba = ns.ERB_BorderRGBA(cfg)
+    EllesmereUI.ApplyBorderStyle(bdr, bs, br, bg, bb, ba,
         cfg.borderTexture or "solid", cfg.borderTextureOffset, cfg.borderTextureOffsetY,
         cfg.borderTextureShiftX, cfg.borderTextureShiftY, "resourcebars", bs,
         nil, EllesmereUI.BorderPx(cfg.borderSizePx, bs, cfg.borderTexture or "solid"))
+    if not stock then ns.ERB_BorderGradient(bdr, cfg, br, bg, bb, ba) end
 
     -- The 1px inset keeps the fill from bleeding past the border.
     local clip, bar = obj.clip, obj.bar
@@ -294,7 +312,7 @@ local function ApplyLook(obj, cfg, own)
     bar:SetOrientation("HORIZONTAL")
     bar:SetReverseFill(false)
     bar:GetStatusBarTexture():SetVertexColor(1, 1, 1, 1)
-    bar:SetStatusBarColor(own.fillR or 1, own.fillG or 1, own.fillB or 1, own.fillA or 1)
+    PaintFill(bar, own)
     local bgAtlas = blizzKit and ns.ERB_BlizzAtlas and ns.ERB_BlizzAtlas("bg")
     obj.bg:ClearAllPoints()
     if bgAtlas then
@@ -433,7 +451,7 @@ local function Warn(K, on, blink)
     if on then
         K.bar:SetStatusBarColor(WARN_R, WARN_G, WARN_B, cfg and cfg.fillA or 1)
     elseif cfg then
-        K.bar:SetStatusBarColor(cfg.fillR or 1, cfg.fillG or 1, cfg.fillB or 1, cfg.fillA or 1)
+        PaintFill(K.bar, cfg)
     end
     if on and blink ~= false then
         if not K.pulse:IsPlaying() then K.pulse:Play() end

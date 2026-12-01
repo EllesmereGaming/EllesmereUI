@@ -344,6 +344,8 @@ initFrame:SetScript("OnEvent", function(self)
         p:SetFrameLevel(220)
         p:SetClampedToScreen(true)
         p:EnableMouse(true)
+        p:EnableMouseWheel(true)
+        p:SetScript("OnMouseWheel", function(self, delta) if self.onWheel then self.onWheel(delta) end end)
         p:Hide()
         local bg = p:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
@@ -401,6 +403,7 @@ initFrame:SetScript("OnEvent", function(self)
         if sugPopup then
             sugPopup:Hide()
             sugPopup.selected = 0
+            sugPopup.onWheel = nil
         end
     end
 
@@ -850,7 +853,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local function PlayerText(fullName)
             local record = slc.Player:Get(fullName)
-            return ClassText(record and record.classFile, Ambiguate(fullName, "short"))
+            return ClassText(record and record.classFile, slc.Ambiguate(fullName, "short"))
         end
         local function RankText(rankName) return S.Colorize(S.color.accentPale, rankName) end
         local faint = S.ColorStart(S.Flatten(S.color.textFaint))
@@ -1089,34 +1092,49 @@ initFrame:SetScript("OnEvent", function(self)
 
             local box, cover, holder = PromoteBox(block, -PROMOTE_Y, T["Promote new Loot Master"])
             box:SetText("")
-            local offered = {}
+            local offered, offset = {}, 0
             local function Promote(name)
                 CloseSuggestions()
-                offered = {}
+                offered, offset = {}, 0
                 name = (name or ""):trim()
                 if name == "" or not promote.enabled() then return end
                 if promote.apply(name) then box:SetText("") end
                 box:ClearFocus()
                 Invalidate()
             end
-            local function Offer(b)
-                CloseSuggestions()
-                offered = promote.suggest((b:GetText() or ""):trim(), SUGGEST_MAX)
-                if #offered == 0 or not promote.enabled() then return end
-                local p = SugPopup()
-                p.owner = b
-                p.onPick = function(entry) Promote(entry.fullName) end
-                for index, entry in ipairs(offered) do
+
+            local function Window(p)
+                local visible = math.min(#offered, promote.suggestRows or SUGGEST_MAX)
+                for index = 1, visible do
+                    local entry = offered[offset + index]
                     local row = SugRow(p, index)
                     row.entry = entry
                     row.label:SetText(ClassText(entry.classFile, (tostring(entry.name):gsub("|", "||"))))
                     row:Show()
                 end
-                for index = #offered + 1, #p.rows do
+                for index = visible + 1, #p.rows do
                     p.rows[index].entry = nil
                     p.rows[index]:Hide()
                 end
-                SugPlace(p, b, #offered)
+                return visible
+            end
+            local function Offer(b)
+                CloseSuggestions()
+                offered = promote.suggest((b:GetText() or ""):trim(), promote.suggestLimit or SUGGEST_MAX)
+                offset = 0
+                if #offered == 0 or not promote.enabled() then return end
+                local p = SugPopup()
+                p.owner = b
+                p.onPick = function(entry) Promote(entry.fullName) end
+                p.onWheel = function(delta)
+                    local visible = math.min(#offered, promote.suggestRows or SUGGEST_MAX)
+                    offset = math.max(0, math.min(#offered - visible, offset - delta))
+                    local picked = p.selected
+                    Window(p)
+                    p.selected = picked
+                    SugPaint(p)
+                end
+                SugPlace(p, b, Window(p))
             end
             promoteHandlers.disabledTip = promote.disabledTip
             promoteHandlers.focus = Offer
@@ -1124,17 +1142,24 @@ initFrame:SetScript("OnEvent", function(self)
             promoteHandlers.arrow = function(_, key)
                 if not SugOpen() or sugPopup.owner ~= box or #offered == 0 then return end
                 local p = sugPopup
+                local visible = math.min(#offered, promote.suggestRows or SUGGEST_MAX)
+                local at = p.selected == 0 and 0 or offset + p.selected
                 if key == "UP" then
-                    p.selected = p.selected == 0 and #offered or math.max(p.selected - 1, 1)
+                    at = at == 0 and #offered or math.max(at - 1, 1)
                 elseif key == "DOWN" then
-                    p.selected = p.selected == 0 and 1 or math.min(p.selected + 1, #offered)
+                    at = at == 0 and 1 or math.min(at + 1, #offered)
                 else
                     return
                 end
+                if at <= offset then offset = at - 1 elseif at > offset + visible then offset = at - visible end
+                Window(p)
+                p.selected = at - offset
                 SugPaint(p)
             end
             promoteHandlers.enter = function()
-                local entry = SugOpen() and sugPopup.owner == box and offered[sugPopup.selected]
+                local at = SugOpen() and sugPopup.owner == box and sugPopup.selected > 0
+                    and offset + sugPopup.selected
+                local entry = at and offered[at]
                 Promote(entry and entry.fullName or box:GetText())
             end
             OnRefresh(function()
@@ -1203,7 +1228,7 @@ initFrame:SetScript("OnEvent", function(self)
 
                     local kept = slc.db.lootMasterKept
                     local record = slc.Player:Get(kept.guid or kept.name)
-                    local who = ClassText((record and record.classFile) or kept.classFile, Ambiguate(kept.name, "short")) .. noteGray
+                    local who = ClassText((record and record.classFile) or kept.classFile, slc.Ambiguate(kept.name, "short")) .. noteGray
                     note = S.Colorize(gray, Format(T["(%s stored)"], Format(T["%s auto-promotion"], who)))
                 end
                 mlNote:SetText(note or "")
@@ -1357,9 +1382,11 @@ initFrame:SetScript("OnEvent", function(self)
                         local delete = EllesmereUI.BuildInlineButton(region, spec.confirmDelete().accept, function()
                             if refused() or requirement() then return end
                             local copy = spec.confirmDelete()
+
+                            local bound = spec.list()[index]
                             S.Confirm({ title = copy.title, body = copy.body, accept = copy.accept,
                                 onAccept = function()
-                                    if not refused() and spec.remove(index) then Invalidate() end
+                                    if not refused() and spec.remove(index, bound) then Invalidate() end
                                 end })
                         end, { width = 70, disabled = function() return requirement() ~= nil end,
                             disabledTooltip = requirement, rawTooltip = true })
@@ -1567,7 +1594,7 @@ initFrame:SetScript("OnEvent", function(self)
                         label:SetText(ClassText(entry.classFile, slc.Player:DisplayName(entry.fullName or entry.guid or "?"),
                             S.Flatten(S.color.textFaint)))
                     else
-                        local short = ClassText(entry.classFile, Ambiguate(entry.fullName or "?", "short"))
+                        local short = ClassText(entry.classFile, slc.Ambiguate(entry.fullName or "?", "short"))
                         label:SetText(now and short
                             or Format(T["%s%s  not here|r"], short, faint))
                     end

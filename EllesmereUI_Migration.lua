@@ -2426,11 +2426,15 @@ EllesmereUI.RegisterMigration({
         local db = ctx.db
         if db.mailCloseBags == false and db.profiles then
             for _, profData in pairs(db.profiles) do
-                if not profData.addons then profData.addons = {} end
-                local bags = profData.addons.EllesmereUIBags
-                if not bags then bags = {}; profData.addons.EllesmereUIBags = bags end
-                if not bags.bagAutoCloseWindows then bags.bagAutoCloseWindows = {} end
-                bags.bagAutoCloseWindows.mail = false
+                -- Skip empty/stub profiles: bags_hide_pinned_existing_off_v1 reads
+                -- any addons entry as an existing user's profile.
+                if type(profData) == "table" and type(profData.addons) == "table"
+                   and next(profData.addons) then
+                    local bags = profData.addons.EllesmereUIBags
+                    if not bags then bags = {}; profData.addons.EllesmereUIBags = bags end
+                    if not bags.bagAutoCloseWindows then bags.bagAutoCloseWindows = {} end
+                    bags.bagAutoCloseWindows.mail = false
+                end
             end
         end
         db.mailCloseBags = nil
@@ -3562,6 +3566,43 @@ EllesmereUI.RegisterMigration({
     end,
 })
 
+-- Loot Roll Frame: a rolled row used to stay for its result only while Show
+-- Winner or Show Roll List was on. Hide Row decides that now, and stays
+-- until the roll ends by default. A profile with both results off keeps its
+-- rows hiding as soon as you pick. GLOBAL with per-profile stamps: the
+-- default After the Roll Ends is stripped at logout, so a profile run later
+-- (a fresh install's first one) would read a deliberate choice as unset. A
+-- fresh install stamps and never runs it. Nor does a profile imported
+-- later: an older string with both results off gets After the Roll Ends.
+EllesmereUI.RegisterMigration({
+    id          = "qol_loot_rolls_hide_row_v1",
+    scope       = "global",
+    description = "Set the Loot Roll Frame's Hide Row to On Any Pick where Show Winner and Show Roll List are both off, so rolled rows still hide at once.",
+    body        = function(ctx)
+        local ID = "qol_loot_rolls_hide_row_v1"
+        local db = ctx.db
+        if not (db and type(db.profiles) == "table" and next(db.profiles)) then return end
+        for _, profData in pairs(db.profiles) do
+            if type(profData) == "table" then
+                local stamps = profData._migrations
+                if type(stamps) ~= "table" then
+                    stamps = {}
+                    profData._migrations = stamps
+                end
+                if not stamps[ID] then
+                    local qol = type(profData.addons) == "table" and profData.addons.EllesmereUIQoL
+                    local lr = type(qol) == "table" and qol.lootRolls
+                    if type(lr) == "table" and lr.hideRow == nil
+                       and lr.showWinner == false and lr.showRollList == false then
+                        lr.hideRow = "pick"
+                    end
+                    stamps[ID] = true
+                end
+            end
+        end
+    end,
+})
+
 --------------------------------------------------------------------------------
 --  AuraBuff Reminders: Talent Reminders are kept per spec (owner 2026-11-17).
 --  A reminder that names its class but no spec (a class-tree talent, or one
@@ -3679,7 +3720,11 @@ EllesmereUI.RegisterMigration({
         EllesmereUI.SplitTalentReminders(abr.talentReminders)
     end,
 })
+
 -- WoW Forever Self Buffs got their own Where to Show, sound and imbue toggle, seeded from the shared ones.
+-- Once only: data that already has selfWhereToShow was split, by this or by the page (its Where to Show
+-- dropdown writes it on build), so a re-run (an imported string without ABR data replaces the stamps) or a
+-- first-session edit is never overwritten.
 if EllesmereUI.IS_FOREVER == true then
 EllesmereUI.RegisterMigration({
     id          = "abr_forever_self_buffs_split_v1",
@@ -3689,11 +3734,10 @@ EllesmereUI.RegisterMigration({
         local abr = ctx.profile.addons and ctx.profile.addons.EllesmereUIAuraBuffReminders
         local fo = type(abr) == "table" and abr.forever
         if type(fo) ~= "table" then return end
-        if fo.selfWhereToShow == nil and type(fo.whereToShow) == "table" then
-            fo.selfWhereToShow = CopyTable(fo.whereToShow)
-        end
+        if fo.selfWhereToShow ~= nil then return end
+        fo.selfWhereToShow = type(fo.whereToShow) == "table" and CopyTable(fo.whereToShow) or {}
         if fo.selfSound == nil then fo.selfSound = fo.sectionSound end
-        if fo.weaponImbue == nil then fo.weaponImbue = fo.weapon end
+        if fo.weaponImbue == nil then fo.weaponImbue = fo.weapon == true end
     end,
 })
 end

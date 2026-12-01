@@ -383,11 +383,13 @@ local function ApplyBorder(pp, inside)
     end
     local bs = pp.borderSize or 0
     local tex = pp.borderTexture or "solid"
-    EllesmereUI.ApplyBorderStyle(bdr, bs,
-        pp.borderR or 0, pp.borderG or 0, pp.borderB or 0, pp.borderA or 1,
+    -- The Power Bar's color mode and border Gradient (ns.ERB_BorderRGBA).
+    local r, g, b, a = ns.ERB_BorderRGBA(pp)
+    EllesmereUI.ApplyBorderStyle(bdr, bs, r, g, b, a,
         tex, pp.borderTextureOffset, pp.borderTextureOffsetY,
         pp.borderTextureShiftX, pp.borderTextureShiftY, "resourcebars", bs,
         nil, EllesmereUI.BorderPx(pp.borderSizePx, bs, tex))
+    ns.ERB_BorderGradient(bdr, pp, r, g, b, a)
     -- The strip container was levelled off the border frame when it was made.
     local edges = EllesmereUI.PP.GetBorders(bdr)
     if edges then edges:SetFrameLevel(bdr:GetFrameLevel() + 1) end
@@ -415,16 +417,15 @@ local function ApplyLook(pp, g, p, ori)
         -- A new file resets the vertex color: drop the fill memo so the
         -- paint below lands.
         local ft = sb:GetStatusBarTexture()
-        if ft then ft._lfOn, ft._lgOn = nil, nil end
+        if ft then EllesmereUI.Gradient.Forget(ft) end
     end
     local r, gr, b = ManaColor()
     ns.ApplyBarFlat(sb:GetStatusBarTexture(), r, gr, b, 1)
-    S.bg:SetColorTexture(pp.bgR or 0, pp.bgG or 0, pp.bgB or 0, pp.bgA or 0.75)
-    -- Textured Background, as the Power Bar's: flat while Fill Color is below 100.
-    if g.barTextureBg or S.bg._erbBgTex then
-        ns.ERB_BgTexture(S.bg, g.barTextureBg and (pp.fillOpacity or 100) >= 100 and path,
-            pp.bgR or 0, pp.bgG or 0, pp.bgB or 0, pp.bgA or 0.75)
-    end
+    -- The Power Bar's background and its Gradient. Textured Background, as the
+    -- Power Bar's: flat while Fill Color is below 100.
+    ns.ERB_PaintBarBg(S.bg, pp.bgGradientEnabled, pp.bgGradientDir, pp.bgGradientColor,
+        pp.bgR or 0, pp.bgG or 0, pp.bgB or 0, pp.bgA or 0.75,
+        g.barTextureBg and (pp.fillOpacity or 100) >= 100 and path)
     ns.ApplyFillOpacity(S.host, ori, pp.fillOpacity)
     return r, gr, b
 end

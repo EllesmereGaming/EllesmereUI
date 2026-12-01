@@ -480,7 +480,7 @@ local function UpdateButton(button)
                 if fillTex then fillTex:SetAlpha(select(4, EllesmereUI.GetDarkModeFill())) end
             else
                 if fillTex then fillTex:SetAlpha(1) end
-                health:SetStatusBarColor(r, g, b, (s.healthBarOpacity or 100) / 100)
+                ns.RF_PaintHealthFill(health, s, s.healthColorMode or "class", r, g, b, (s.healthBarOpacity or 100) / 100, d, unit)
             end
         end
     end
@@ -711,7 +711,10 @@ ns._PaintButtonTail = function(button, d, s, unit)
 
     -- Threat highlight (aggro): the inner border (size 0 = off) or the Color Custom Borders recolor
     ns.RF_PaintThreat(d, s, unit)
-    if s.borderClassColored and d.ApplyBorderColor and not (d.kit or d.stockEdge or d._compactBorder) then
+    -- The border Gradient's End "class" mode follows the occupant as Class Colored
+    -- does (borderGradientEndMode reads false while unset).
+    if (s.borderClassColored or (s.borderGradientEndMode and s.borderGradientEnabled))
+        and d.ApplyBorderColor and not (d.kit or d.stockEdge or d._compactBorder) then
         d.ApplyBorderColor()
     end
 end
@@ -966,8 +969,15 @@ function ERF:UpdateAllFrames()
     -- types. _UpdateButtonHealth is lightweight, combat-safe and self-guarding.
     if ns._UpdateButtonHealth then
         if ns._partyUnitToButton then
-            local partyClassBorder = ns._scaledPartyProxy.borderClassColored
+            local pp = ns._scaledPartyProxy
+            -- The border and fill Gradients' End "class" mode take a palette push
+            -- as the Start's class color does (their End modes read false while
+            -- unset): the border repaints with Class Colored's, and the fill's
+            -- color memo is dropped (a custom fill's start color never moves).
+            local partyClassBorder = pp.borderClassColored or (pp.borderGradientEndMode and pp.borderGradientEnabled)
+            local partyEndFill = pp.healthGradientEndMode and pp.healthGradientEnabled
             for u, btn in pairs(ns._partyUnitToButton) do
+                if partyEndFill then GetFFD(btn)._hcR = nil end
                 ns._UpdateButtonHealth(btn)
                 -- Power Text's accent/power color moves with these pushes too (raid and extra
                 -- buttons take it from the full paint above): one field read while it is off.
@@ -1254,7 +1264,7 @@ ns._UpdateButtonHealth = function(button, unit)
                         if fillTex then fillTex:SetAlpha(select(4, EllesmereUI.GetDarkModeFill())) end
                     else
                         if fillTex then fillTex:SetAlpha(1) end
-                        health:SetStatusBarColor(r, g, b, a)
+                        ns.RF_PaintHealthFill(health, s, mode, r, g, b, a, d, unit)
                     end
                 end
             end

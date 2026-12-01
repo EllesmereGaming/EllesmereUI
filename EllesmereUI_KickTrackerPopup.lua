@@ -30,6 +30,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  upgrading across several versions never see two intro popups back to back.
 -------------------------------------------------------------------------------
 
+-- Retired: the 10.0 announcement (EllesmereUI_Release10Popup.lua) is the live
+-- one, and only the newest announcement fires. Delete the next line to revive
+-- this one.
+do return end
+
 local EllesmereUI = _G.EllesmereUI
 if not EllesmereUI then return end
 
@@ -176,7 +181,7 @@ local function ShowKickTrackerPopup()
         return
     end
     local FONT = EllesmereUI._font or EllesmereUI.EXPRESSWAY
-        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf"
+        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
     local EG = EllesmereUI.ELLESMERE_GREEN
     local isOn = cfg.enabled == true
     local POPUP_W, BLOCK_W = 500, 400

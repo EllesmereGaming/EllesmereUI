@@ -97,7 +97,7 @@ local function UpdateFlipbook(btn)
                 h = h + SHAPE_BTN_EXPAND
             end
             if shape == "cropped" then
-                h = h * 0.80
+                h = h * ns.AB_CropFactor(s)
             end
             _ufBtnW, _ufBtnH = w, h
             resolved = true

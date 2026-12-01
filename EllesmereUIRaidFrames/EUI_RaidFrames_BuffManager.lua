@@ -1401,28 +1401,31 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                                     BM_ApplyIconLevel(fr, ind, pvBaseLvl)
                                     local iconSz = sz
                                     if iconSz < 1 then iconSz = 1 end
-                                    fr:SetSize(iconSz, iconSz)
+                                    -- Cropped Icons: an icon is shorter than wide (ns.RFC_BmIconH).
+                                    local iconH = ns.RFC_BmIconH(indType, iconSz)
+                                    fr:SetSize(iconSz, iconH)
                                     fr:ClearAllPoints()
                                     -- Place at accumulated sizes, then advance by own
                                     -- size (LEFT/UP negate the axis, no first-icon guard).
                                     -- Grid: reset cursor per line break, shift lines away from the anchored edge (live wrap).
+                                    local vertRun = growDir == "DOWN" or growDir == "UP"
                                     local lineOff = 0
                                     if per > 0 then
                                         if si > 1 and (si - 1) % per == 0 then cursor = lineStart end
-                                        lineOff = math.floor((si - 1) / per) * (iconSz + gap)
+                                        lineOff = math.floor((si - 1) / per) * ((vertRun and iconSz or iconH) + gap)
                                     end
                                     local gx, gy = 0, 0
                                     if growDir == "RIGHT" or growDir == "CENTER" then
                                         gx = cursor; cursor = cursor + iconSz + gap
                                         gy = wrapUp and lineOff or -lineOff
                                     elseif growDir == "DOWN" then
-                                        gy = -cursor; cursor = cursor + iconSz + gap
+                                        gy = -cursor; cursor = cursor + iconH + gap
                                         gx = wrapLeft and -lineOff or lineOff
                                     elseif growDir == "LEFT" then
                                         gx = -cursor; cursor = cursor + iconSz + gap
                                         gy = wrapUp and lineOff or -lineOff
                                     elseif growDir == "UP" then
-                                        gy = cursor; cursor = cursor + iconSz + gap
+                                        gy = cursor; cursor = cursor + iconH + gap
                                         gx = wrapLeft and -lineOff or lineOff
                                     end
                                     fr:SetPoint(pvSelfPoint, health, anchorPos,
@@ -1439,7 +1442,12 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                                     if indType == "icon" then
                                         fr._tex:SetTexture(GetSpellIcon(sid))
                                         local _z = s.bmIconZoom or 0.08
-                                        fr._tex:SetTexCoord(_z, 1 - _z, _z, 1 - _z)
+                                        local cl, cr, ct, cb = ns.RFC_BmIconCoords(_z)
+                                        if cl then
+                                            fr._tex:SetTexCoord(cl, cr, ct, cb)
+                                        else
+                                            fr._tex:SetTexCoord(_z, 1 - _z, _z, 1 - _z)
+                                        end
                                         fr._tex:SetVertexColor(1, 1, 1, pvHideIcon and 0 or 1)
                                     else
                                         -- Per-ability color (preview): this spell's color, then legacy ind.color, then default.
@@ -1791,13 +1799,15 @@ function ns.BM_BuildSimplePreview(parent, s, fontPath, PP, centerX, topY, opts)
         bg:SetColorTexture(bgc.r, bgc.g, bgc.b, (s.bgDarkness or 50) / 100)
     elseif mode == "custom" then
         local cfc = s.customFillColor or { r = 37/255, g = 193/255, b = 29/255 }
-        health:SetStatusBarColor(cfc.r, cfc.g, cfc.b, (s.healthBarOpacity or 100) / 100)
+        ns.RF_PaintHealthFill(health, s, mode, cfc.r, cfc.g, cfc.b, (s.healthBarOpacity or 100) / 100,
+            nil, nil, previewClass or false)
         if fillTex then fillTex:SetAlpha(1) end
         bg:SetAllPoints()
         bg:SetColorTexture(bgc.r, bgc.g, bgc.b, (s.bgDarkness or 50) / 100)
     else
         if cc then
-            health:SetStatusBarColor(cc.r, cc.g, cc.b, (s.healthBarOpacity or 100) / 100)
+            ns.RF_PaintHealthFill(health, s, mode, cc.r, cc.g, cc.b, (s.healthBarOpacity or 100) / 100,
+                nil, nil, previewClass or false)
         end
         if fillTex then fillTex:SetAlpha(1) end
         bg:SetAllPoints()
@@ -1815,8 +1825,8 @@ function ns.BM_BuildSimplePreview(parent, s, fontPath, PP, centerX, topY, opts)
         power:SetMinMaxValues(0, 100)
         power:SetValue(72)
         local pInfo = EllesmereUI.GetPowerColor("MANA")
-        if pInfo then power:SetStatusBarColor(pInfo.r, pInfo.g, pInfo.b, 1)
-        else power:SetStatusBarColor(0, 0.5, 1, 1) end
+        if pInfo then ns.RF_PaintPowerFill(power, s, pInfo.r, pInfo.g, pInfo.b)
+        else ns.RF_PaintPowerFill(power, s, 0, 0.5, 1) end
         local pwBg = power:CreateTexture(nil, "BACKGROUND")
         pwBg:SetAllPoints()
         local pbc = (s.powerBgPowerColored and pInfo) or s.powerBgColor or { r=0, g=0, b=0 }
@@ -1971,7 +1981,8 @@ end
 -- Manager's own content rides its forks).
 local DM_BASE_KEYS = { "debuffSize", "debuffPosition", "debuffOffsetX", "debuffOffsetY",
     "debuffGrowDirection", "debuffWrapDirection", "debuffPerRow", "debuffCap",
-    "debuffSpacing", "debuffIconZoom", "debuffBorderSize", "debuffShowSwipe",
+    "debuffSpacing", "debuffIconZoom", "debuffIconCrop", "debuffIconCropPercent",
+    "debuffBorderSize", "debuffShowSwipe",
     "debuffBorderTexture", "debuffBorderSizePx", "debuffBorderColor",
     "debuffBorderTextureOffset", "debuffBorderTextureOffsetY",
     "debuffBorderTextureShiftX", "debuffBorderTextureShiftY",
@@ -3468,7 +3479,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     function(r, g, b)
                         ind.thresholdColor = { r=r, g=g, b=b }
                         ReloadAndUpdate()
-                    end, false, 20)
+                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._control, "LEFT", -8, 0)
                 -- Click-gate while the threshold is off (dimmed swatch).
                 local origClick = swatch:GetScript("OnClick")
@@ -3686,7 +3697,10 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                   getValue=function() return ind.spacing or 1 end,
                   setValue=function(v) ind.spacing = v; ReloadAndUpdate() end })
 
-            -- Icon Zoom cog (icon type only): one profile-wide value shared by all icon indicators.
+            -- Icon Zoom cog (icon type only): one profile-wide value shared by all icon indicators,
+            -- as are Cropped Icons (bmIconCrop, off) and its Adjust Crop (bmIconCropPercent,
+            -- unset = 10): the icons go shorter than wide, only their top and bottom cut
+            -- (ns.RFC_BmIconH, ns.RFC_BmIconCoords).
             if indType == "icon" then
                 local rgn = sizeRow._leftRegion
                 EllesmereUI.BuildInlineCog(rgn, {
@@ -3696,6 +3710,12 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         { type="slider", label="Zoom", min=0, max=0.20, step=0.01,
                           get=function() return ns.db.profile.bmIconZoom or 0.08 end,
                           set=function(v) ns.db.profile.bmIconZoom = v; ReloadAndUpdate() end },
+                        { type="toggle", label="Cropped Icons",
+                          get=function() return ns.db.profile.bmIconCrop == true end,
+                          set=function(v) ns.db.profile.bmIconCrop = v and true or false; ReloadAndUpdate() end },
+                        EllesmereUI.CropRow(function() return ns.db.profile.bmIconCropPercent end,
+                            function(v) ns.db.profile.bmIconCropPercent = v; ReloadAndUpdate() end,
+                            function() return ns.db.profile.bmIconCrop ~= true end, "Cropped Icons"),
                     },
                 })
             end
@@ -3746,7 +3766,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     function(r, g, b)
                         ind.durationTextColor = { r=r, g=g, b=b }
                         ReloadAndUpdate()
-                    end, false, 20)
+                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
             end
@@ -3781,7 +3801,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     function(r, g, b)
                         ind.stacksTextColor = { r=r, g=g, b=b }
                         ReloadAndUpdate()
-                    end, false, 20)
+                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
             end
@@ -3833,7 +3853,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                             if not ind.spellColors then ind.spellColors = {} end
                             ind.spellColors[mySid] = { r=r, g=g, b=b }
                             ReloadAndUpdate()
-                        end, false, 20)
+                        end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                     if prev then
                         swatch:SetPoint("RIGHT", prev, "LEFT", -8, 0)
                     else
@@ -3871,7 +3891,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                                 if not ind.filterColors then ind.filterColors = {} end
                                 ind.filterColors[myFid] = { r=r, g=g, b=b }
                                 ReloadAndUpdate()
-                            end, false, 20)
+                            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                         if prev then
                             swatch:SetPoint("RIGHT", prev, "LEFT", -8, 0)
                         else
@@ -3933,7 +3953,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                           ind.pandemicBorderColor = { r=r, g=g, b=b }
                           ReloadAndUpdate()
                       end },
-                }, { disabled = pandemicOff, disabledTooltip = pandemicTip, requireState = pandemicState, size = 20 })
+                }, { disabled = pandemicOff, disabledTooltip = pandemicTip, requireState = pandemicState })
             end
 
             -- THRESHOLD section
@@ -4036,7 +4056,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         function(r, g, b)
                             ind.color = { r=r, g=g, b=b }
                             ReloadAndUpdate()
-                        end, false, 20)
+                        end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                     colorSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                     rgn._lastInline = colorSwatch
                 end
@@ -4051,7 +4071,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         function(r, g, b)
                             ind.barBgColor = { r=r, g=g, b=b }
                             ReloadAndUpdate()
-                        end, false, 20)
+                        end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                     bgSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                     rgn._lastInline = bgSwatch
                 end
@@ -4197,7 +4217,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         function(r, g, b)
                             ind.color = { r=r, g=g, b=b }
                             ReloadAndUpdate()
-                        end, false, 20)
+                        end, false, EllesmereUI.INLINE_SWATCH_SIZE)
                     colorSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                     rgn._lastInline = colorSwatch
                 end

@@ -115,7 +115,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     local npSizePendingPopup
     local npSizeRow =
         { type="slider", label="Blizzard Nameplate Size", min=1, max=5, step=1,
-          tooltip="Size of Blizzard's own nameplates, which still show for friendly players inside instances. Default is 3.",
+          tooltip="Size of Blizzard's own plates used inside instances.",
           get=function() return DBVal("nameplateSize") or defaults.nameplateSize end,
           set=function(v)
             DB().nameplateSize = v
@@ -257,7 +257,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     -- Show [] Around Group/Raid: the second row of the first row's cog.
     local bracketsRow =
         { type="toggle", label="Show [] Around Group/Raid",
-          tooltip="Blue [Name] for party members and your raid subgroup, orange for other raid members. Not inside instances.",
+          tooltip="Blue for your group, orange for other raid members. Not in instances.",
           disabled=friendlyPlayersOff, disabledTooltip=STYLE_REQ, rawTooltip=true,
           get=function() return DBVal("friendlyGroupBrackets") == true end,
           set=function(v)
@@ -271,12 +271,24 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     -- health bar plates there; this shows those players as Name Only instead.
     local instNameOnlyRow =
         { type="toggle", label="Name Only in Instances",
-          tooltip="With the Nameplate style, friendly players show as Name Only inside dungeons, raids, scenarios, arenas and battlegrounds.",
+          tooltip="Shows friendly players as Name Only inside instances.",
           disabled=friendlyPlateOff, disabledTooltip=PLATE_TIP, rawTooltip=true,
           get=function() return DBVal("friendlyNameOnlyInInstances") == true end,
           set=function(v)
             DB().friendlyNameOnlyInInstances = v and true or false
             if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
+          end }
+
+    -- Markers In Front of Nameplates: the fourth row of the first row's cog. Its
+    -- own pass applies it to the live plates (a profile or override flip reaches
+    -- them through ns.RefreshAllSettings).
+    local markersRow =
+        { type="toggle", label="Markers In Front of Nameplates",
+          disabled=friendlyPlayersOff, disabledTooltip=STYLE_REQ, rawTooltip=true,
+          get=function() return DBVal("friendlyMarkersInFront") == true end,
+          set=function(v)
+            DB().friendlyMarkersInFront = v and true or false
+            if ns.NP_RefreshFriendlyMarkersInFront then ns.NP_RefreshFriendlyMarkersInFront() end
           end }
 
     -- The health bar plate's two rows (the bar's size; its color and the health
@@ -294,7 +306,8 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     -- Class Colored Names and its swatches' names.
     SearchWords("Friendly Nameplate Style", "FRIENDLY PLAYERS", "Show EUI Friendly Player Nameplates",
         "Make Friendly Nameplates Name Only", npSizeRow.label, npSizeRow.tooltip, bracketsRow.label, bracketsRow.tooltip,
-        instNameOnlyRow.label, instNameOnlyRow.tooltip,
+        instNameOnlyRow.label, instNameOnlyRow.tooltip, markersRow.label,
+        "Raid Marker", "Target Marker",
         unpack(OFF_PAGE))
     SearchWords("Name Color", "FRIENDLY PLAYERS", "Class Colored Names", "Class Color", "Custom Color",
         "Player Pets & Minions", "Player Relationships")
@@ -422,7 +435,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
             footer = {
                 buttonText = "Set Player Colors to Default",
                 buttonWidth = 190,
-                buttonTooltip = "Resets the colors above to their defaults.\n\nYour toggle selections are preserved.",
+                buttonTooltip = "Resets the colors above. Toggles are kept.",
                 buttonAction = function() ResetAlliedColors(1) end,
             },
         })
@@ -573,8 +586,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                 ns.NPO_FriendlyPreviewUpdate()
               end }
     else
-        SearchWords("Friendly Name Size", "FRIENDLY PLAYERS",
-            "Adjusts the size of friendly player names shown in Name Only mode. Default is 15.", "Name Distance", "Distance")
+        SearchWords("Friendly Name Size", "FRIENDLY PLAYERS", "Name Distance", "Distance")
         nameSizeCfg =
             { type="slider", text="Friendly Name Size", trackWidth=120,
               min=8, max=30, step=1,
@@ -585,14 +597,12 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                 DB().friendlyNameSize = v
                 if ns.RefreshFriendlyNameSize then ns.RefreshFriendlyNameSize() end
                 ns.NPO_FriendlyPreviewUpdate()
-              end,
-              tooltip="Adjusts the size of friendly player names shown in Name Only mode. Default is 15." }
+              end }
     end
     local sizeRow
     sizeRow, h = W:DualRow(parent, y,
         nameSizeCfg,
         { type="dropdown", text="Player Name Format",
-          tooltip=EllesmereUI.IS_FOREVER == true and "Friendly player names on nameplates, in both modes." or nil,
           disabled=friendlyPlayersOff,
           disabledTooltip=STYLE_REQ, rawTooltip=true,
           values=pnfValues, order=pnfOrder, getValue=pnfGet, setValue=pnfSet });  y = y - h
@@ -681,12 +691,11 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     -- over friendlyBelowName and the guild line's brackets; its stand-in
     -- dropdown reads those keys, so Spec Overrides know the slot by them. Both
     -- answer in Global Search to the names their settings had.
-    local SUBTITLE_TIP = "Show the player's title inline with their name, and/or their guild on a line below it, on friendly nameplates."
+    local SUBTITLE_TIP = "Title shows inline with the name, guild on a line below."
     -- Guild Text Size: a row of Subtitle Text's cog. The guild line is a text of
     -- its own in both styles, so the slider sets it wherever a guild shows.
     local guildSizeRow =
         { type="slider", label="Guild Text Size", min=6, max=30, step=1,
-          tooltip="Size of the guild line under friendly player names.",
           disabled=subtitleGuildOff,
           disabledTooltip=function() return guildOffTip() end,
           rawTooltip=true,
@@ -701,7 +710,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     -- the pair of swatches on the row.
     local matchNameRow =
         { type="toggle", label="Match Player Name Color",
-          tooltip="Colors the guild name to match the player's name color, including target highlights.\n\nWhen disabled, the guild uses the Guild Color swatches.",
+          tooltip="Off uses the Guild Color swatches.",
           disabled=subtitleGuildOff,
           disabledTooltip=function() return guildOffTip() end,
           rawTooltip=true,
@@ -715,7 +724,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           end }
     SearchWords("Level Text", "FRIENDLY PLAYERS", "Show Level", "Color Level by Difficulty")
     SearchWords("Subtitle Text", "FRIENDLY PLAYERS", SUBTITLE_TIP, "Player Title", "Guild Name", "Title & Guild", "Guild Text Color",
-        "Show <> Around Guild", "Name Text Settings", "Custom Color", "Class Color", guildSizeRow.label, guildSizeRow.tooltip,
+        "Show <> Around Guild", "Name Text Settings", "Custom Color", "Class Color", guildSizeRow.label,
         matchNameRow.label, matchNameRow.tooltip)
     local levelRow
     levelRow, h = W:DualRow(parent, y,
@@ -819,7 +828,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     local petRow
     petRow, h = W:DualRow(parent, y,
         { type="toggle", text="Show Friendly Pet Nameplates",
-          tooltip="Friendly player pets and minions get a nameplate of their own. In Name Only style it shows just the name.",
+          tooltip="In Name Only style it shows just the name.",
           disabled=friendlyPlayersOff, disabledTooltip=STYLE_REQ, rawTooltip=true,
           getValue=function() return DBVal("showFriendlyPets") == true end,
           setValue=function(v)
@@ -830,7 +839,6 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
             ns.NPO_FriendlyPreviewUpdate()
           end },
         { type="toggle", text="Target Border Effects",
-          tooltip="Also applies the target Border Color and Border Size effects to friendly nameplates.",
           -- Borders stand down under the stock styles.
           disabled=function()
             return friendlyPlateOff() or EllesmereUI.BlizzStyle.Get("nameplates")
@@ -860,7 +868,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     -- the pet nameplates themselves, never to the NPC subtitle's switches.
     local petOwnerMatchNameRow =
         { type="toggle", label="Match Pet Name Color",
-          tooltip="Colors the owner's name to match the pet's name color.\n\nWhen disabled, the owner line uses the Owner Text Color swatch.",
+          tooltip="Off uses the Owner Text Color swatch.",
           disabled=petOverlayOff, disabledTooltip=petOverlayTip, rawTooltip=true,
           get=function() return DBVal("friendlyPetOwnerMatchNameColor") == true end,
           set=function(v)
@@ -870,7 +878,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           end }
     local petOwnerColorRow =
         { type="colorpicker", label="Owner Text Color", hasAlpha=true,
-          tooltip="Color of the owner's name under a friendly pet's name.\n\nWith Match Pet Name Color on, the pet's name color is used and only this swatch's transparency applies.",
+          tooltip="With Match Pet Name Color on, only the transparency applies.",
           disabled=petOverlayOff, disabledTooltip=petOverlayTip, rawTooltip=true,
           get=function()
             local c = DBVal("friendlyPetOwnerColor") or defaults.friendlyPetOwnerColor
@@ -885,7 +893,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     -- and Owner Text Size below has nothing to set.
     local petOwnerSizeRow =
         { type="toggle", label="Owner Text Uses Its Own Size",
-          tooltip="Off, the owner's name under a pet's name takes the pet name's size.\n\nOn, Owner Text Size sets it.",
+          tooltip="Off uses the pet name's size.",
           disabled=petOverlayOff, disabledTooltip=petOverlayTip, rawTooltip=true,
           get=function() return DBVal("friendlyPetOwnerOwnSize") == true end,
           set=function(v)
@@ -897,7 +905,6 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           end }
     local petTitleSizeRow =
         { type="slider", label="Owner Text Size", min=6, max=30, step=1,
-          tooltip="Size of the line under a friendly pet's name, where its owner is named.",
           disabled=function() return petOverlayOff() or DBVal("friendlyPetOwnerOwnSize") ~= true end,
           disabledTooltip=function()
             if petOverlayOff() then return petOverlayTip() end
@@ -912,7 +919,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           end }
     SearchWords("Show Friendly Pet Nameplates", "FRIENDLY PLAYERS", "Friendly Pet Name Size",
         "Owner Text Size", petOwnerColorRow.label, petOwnerMatchNameRow.label,
-        petOwnerSizeRow.label, petOwnerSizeRow.tooltip, petTitleSizeRow.tooltip)
+        petOwnerSizeRow.label, petOwnerSizeRow.tooltip)
     -- The Friendly Nameplate Style row's cog: the plate basics, none of which has
     -- a row of its own. Never
     -- greyed: its size slider sizes Blizzard's own plates, which show whatever
@@ -921,7 +928,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     do
         EllesmereUI.BuildInlineCog(friendlyRow._leftRegion, {
             title = "Friendly Nameplate Settings",
-            rows = { npSizeRow, bracketsRow, instNameOnlyRow },
+            rows = { npSizeRow, bracketsRow, instNameOnlyRow, markersRow },
             quiet = true,
         })
     end
@@ -957,14 +964,14 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     local tagsRow
     tagsRow, h = W:DualRow(parent, y,
         { type="toggle", text="Friendly Names Not Clickable",
-          tooltip="Make friendly player and NPC nameplates click-through so their names never block your mouse or cause accidental friendly targeting.\n\nUse this when friendly names get in the way of clicking the world or the enemy nameplates behind them.",
+          tooltip="Friendly names never block clicks on the world or enemy plates.",
           getValue=function() return DBVal("friendlyClickThrough") == true end,
           setValue=function(v)
             DB().friendlyClickThrough = v
             if ns.UpdateFriendlyClickThrough then ns.UpdateFriendlyClickThrough() end
           end },
         { type="dropdown", text="Status Tags",
-          tooltip="Adds a player's <AFK> or <DND> tag to their name.",
+          tooltip="Adds <AFK> or <DND> to a player's name.",
           values={ __placeholder = "..." }, order={ "__placeholder" },
           getValue=function()
             local _ = DBVal("friendlyStatusTagAFK"), DBVal("friendlyStatusTagDND")
@@ -1100,7 +1107,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
         title = "Friendly NPC Nameplates",
         rows = {
             { type = "toggle", label = "Always Show Marked NPCs",
-              tooltip = "Shows a friendly NPC's plate while it wears a raid marker, even with Show Friendly NPC Nameplates off or Blizzard's NPC-names filter against it.",
+              tooltip = "Shows marked friendly NPCs even when NPC plates are off.",
               disabled = nameOnlyOff, disabledTooltip = NAMEONLY_REQ, rawTooltip = true,
               get = function() return DBVal("friendlyShowMarkedNPCs") == true end,
               set = function(v)
@@ -1134,7 +1141,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                 ns.RefreshFriendlyColors()
                 refreshNpcSwatch()
                 ns.NPO_FriendlyPreviewUpdate()
-            end, nil, 20)
+            end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(npcSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = npcSwatch
         local origNpcClick = npcSwatch:GetScript("OnClick")
@@ -1257,7 +1264,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     SearchWords("NPC Title Color", "FRIENDLY NPCS", "Title Color", "Match NPC Name Color")
     local npcMatchNameRow =
         { type="toggle", label="Match NPC Name Color",
-          tooltip="Colors the subtitle under an NPC's name to match the name color, including target highlights.\n\nWhen disabled, the line uses the NPC Title Color swatch.",
+          tooltip="Off uses the NPC Title Color swatch.",
           -- Raw only while no plate that wears the line can show (npcTitleTip
           -- then reads as a sentence); with just the titles off, the wrapper adds
           -- the "Requires ... to be enabled" around the control's name, as the
@@ -1274,7 +1281,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
         { type="multiSwatch", text="NPC Name Color",
           disabled=npcOverlayOff, disabledTooltip=npcOverlayTip, rawTooltip=true,
           swatches = {
-              { tooltip = "Name Color. Friendly NPCs only: neutral and opposing NPCs keep their reaction color unless their highlight row is on.", hasAlpha = false,
+              { tooltip = "Name Color. Friendly NPCs only.", hasAlpha = false,
                 getValue = function()
                     local c = DBVal("friendlyNPCNameColor") or defaults.friendlyNPCNameColor
                     return c.r, c.g, c.b
@@ -1325,7 +1332,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
         footer = {
             buttonText = "Set NPC Colors to Default",
             buttonWidth = 190,
-            buttonTooltip = "Resets the colors above to their defaults.\n\nYour toggle selections are preserved.",
+            buttonTooltip = "Resets the colors above. Toggles are kept.",
             buttonAction = function()
                 ResetAlliedColors(2, 3)
             end,

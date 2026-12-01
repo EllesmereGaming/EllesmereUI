@@ -22,6 +22,18 @@ end
 
 
 
+function addon.Ambiguate(name, context)
+    if type(name) ~= "string" or addon.IsSecret(name) then return Ambiguate(name, context) end
+    if addon.IsForever and addon.Player then return addon.Player:DisplayName(name) end
+    local short = Ambiguate(name, context)
+    if type(short) == "string" and not addon.IsSecret(short) then
+        return (short:gsub("%-$", ""))
+    end
+    return short
+end
+
+
+
 local settle = { running = false, cycles = 0 }
 local driver
 

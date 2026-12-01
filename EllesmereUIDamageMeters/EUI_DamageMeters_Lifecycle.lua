@@ -87,9 +87,10 @@ local function StopTimerTicker()
 end
 
 -- What the ticks feed: true while something is on screen (a visible window, or the enabled
--- standalone timer, whose clock lives on these tickers); "stamp" while only a hidden window
--- on the live Current Deaths view needs them (ns._DMHiddenDeathsPass, no clock); false
--- otherwise. A hidden window's refresh only marks it stale for its OnShow catch-up.
+-- standalone timer, whose clock lives on these tickers); "stamp" while only hidden windows
+-- need them, no clock: one on the live Current Deaths view (ns._DMHiddenDeathsPass) or one
+-- that waits on Has Data (its probe, at the Refresh Rate, after a session event marked it
+-- dirty); false otherwise.
 local function AnyTickViewer()
     if DB().standaloneTimer then return true end
     local stamp = false
@@ -98,8 +99,8 @@ local function AnyTickViewer()
         -- A Threat window (WoW Forever) is painted by its own list's updates.
         if f and w.curDMType ~= "threat" then
             if f:IsVisible() then return true end
-            if w.curDMType == Enum.DamageMeterType.Deaths and not w.curSessionID
-               and w.curSession == Enum.DamageMeterSessionType.Current then stamp = "stamp" end
+            if w._watchEmpty or (w.curDMType == Enum.DamageMeterType.Deaths and not w.curSessionID
+               and w.curSession == Enum.DamageMeterSessionType.Current) then stamp = "stamp" end
         end
     end
     return stamp
@@ -137,7 +138,7 @@ local function SharedRefreshTick()
     end
     -- (Threat windows, WoW Forever, are painted by their own list's updates.)
     for _, w in ipairs(_windows) do
-        if w.curDMType ~= "threat" then w.Refresh() end
+        if w.curDMType ~= "threat" then w.Refresh(nil, true) end
     end
     -- Nothing on screen any more (each window above only marked itself stale): stop, and the
     -- next window to show restarts the ticks. The group-fight poll and a hidden live Deaths
@@ -491,7 +492,7 @@ initFrame:SetScript("OnEvent", function(self)
             return
         end
         _windows[winIdx] = CreateDMWindow(winIdx)
-        ns.ApplyWindowBorder()
+        ns.ApplyWindowBorder(winIdx)
         C_Timer.After(0, CreateNextWindow)
     end
     C_Timer.After(0, CreateNextWindow)

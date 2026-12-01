@@ -1,6 +1,6 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
---  EUI_Glows_Options.lua -- Global Settings > Glows. A glow template (style,
+--  EUI_Glows_Options.lua -- Appearance > Glows. A glow template (style,
 --  color, Pixel Glow parameters) applied once to every active custom glow,
 --  plus one card per module with every registered glow site as a full mirror
 --  of its own page's controls (EllesmereUI.GlowOptions sites). Apply to All
@@ -11,7 +11,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 
 local PAGE_GLOWS = "Glows"
-local GLOBAL_KEY = "_EUIGlobal"
+local APPEARANCE_KEY = EllesmereUI.APPEARANCE_KEY
 
 -- Options page pool (EllesmereUI_FramePool.lua): frames made here on a pool
 -- host are reset and dressed again by the next build instead of made anew;
@@ -118,17 +118,17 @@ local ENTRY_GLOW_INFOS = {
     { id = "rf_bm_icon_glows", label = "Buff Manager Icon Glows",
       module = "EllesmereUIRaidFrames", page = "Buff Manager",
       info = { glyph = "icon",
-        tooltip = "Icon Glow is set per indicator on the Buff Manager page. The template never changes it.",
+        tooltip = "Set per indicator on Buff Manager; the template never changes it.",
         text = function() return EllesmereUI.L("Set per indicator") end } },
     { id = "rf_dm_glows", label = "Debuff Manager Glows",
       module = "EllesmereUIRaidFrames", page = "Debuff Manager",
       info = { glyph = "icon",
-        tooltip = "Icon Effects glows are set per filter and Frame Glow per tile on the Debuff Manager page. The template never changes them.",
+        tooltip = "Set per filter and tile on Debuff Manager; the template never changes them.",
         text = function() return EllesmereUI.L("Set per filter and tile") end } },
     { id = "pab_icon_glows", label = "Player Aura Bars Icon Glows",
       module = "EllesmereUIUnitFrames", page = "Player Aura Bars",
       info = { glyph = "icon",
-        tooltip = "Icon Effects glows are set per filter on each bar of the Player Aura Bars page. The template never changes them.",
+        tooltip = "Set per filter on each bar; the template never changes them.",
         text = function() return EllesmereUI.L("Set per filter") end } },
 }
 
@@ -702,7 +702,7 @@ local function BuildGlowCard(parent, y, W, tile)
 end
 
 -------------------------------------------------------------------------------
---  Page builder (dispatched from the Global Settings module registration)
+--  Page builder (dispatched from the Appearance module registration)
 -------------------------------------------------------------------------------
 function _G._EUI_BuildGlowsPage(pageName, parent, yOffset)
     local W = EllesmereUI.Widgets
@@ -755,10 +755,23 @@ function _G._EUI_BuildGlowsPage(pageName, parent, yOffset)
 end
 
 -------------------------------------------------------------------------------
---  Deep-link pre-hook: a jump into this page (a search result) opens every
---  card and shows every row first, so the target row exists when the jump
---  looks for it (the Fonts and Textures pages do the same).
+--  Deep-link pre-hook: a jump into this page (a search result) opens the card
+--  its section names (a card header), or every card (a row inside one), and
+--  shows every row first, so the target row exists when the jump looks for
+--  it (the Fonts and Textures pages do the same). Every card starts closed.
 -------------------------------------------------------------------------------
+-- The module whose card header is the section (its search section: the
+-- module name and "Glows"), else nil.
+local function CardOfSection(name)
+    if type(name) ~= "string" then return nil end
+    local L = EllesmereUI.L
+    for _, entry in ipairs(EllesmereUI.ADDON_ROSTER) do
+        local d = entry.display
+        if d and (name == d .. " Glows" or name == L(d) .. " " .. EllesmereUI.L("Glows")) then return entry.folder end
+    end
+    return nil
+end
+
 do
     local origNav = EllesmereUI.NavigateToElementSettings
     function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
@@ -766,12 +779,19 @@ do
         if InCombatLockdown() then
             return origNav(self, moduleName, pageName, sectionName, preSelectFn, highlightText)
         end
-        if moduleName == GLOBAL_KEY and pageName == PAGE_GLOWS and (sectionName or highlightText) then
+        -- An old pair (Global Settings > Glows) lands here as the Appearance tab.
+        local m, p = EllesmereUI._ResolveMovedPage(moduleName, pageName)
+        -- The template sits above the cards: a jump to it opens none.
+        local template = sectionName == "GLOW TEMPLATE" or sectionName == EllesmereUI.L("GLOW TEMPLATE")
+        if m == APPEARANCE_KEY and p == PAGE_GLOWS and (sectionName or highlightText) and not template then
             local changed = false
+            local one = CardOfSection(sectionName)
             for _, entry in ipairs(GO.sites) do
                 local k = entry.module
-                if k and not _glExpanded[k] then _glExpanded[k] = true; changed = true end
+                if k and (not one or k == one) and not _glExpanded[k] then _glExpanded[k] = true; changed = true end
             end
+            -- A card of hint rows only (no site) opens too when named.
+            if one and not _glExpanded[one] then _glExpanded[one] = true; changed = true end
             if next(_glHideInactive) then wipe(_glHideInactive); changed = true end
             if changed then EllesmereUI:InvalidatePageCache() end
         end

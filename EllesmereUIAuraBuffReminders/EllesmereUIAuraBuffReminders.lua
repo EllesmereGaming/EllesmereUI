@@ -6,15 +6,16 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 
 local ADDON_NAME = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI._Pool and EllesmereUI.RAID_PREP_IDS and EllesmereUI.CharData and EllesmereUI.CharEntry and EllesmereUI.ForeverFamilyAura and EllesmereUI.IsInDungeon and EllesmereUI.SplitTalentReminders and EllesmereUI.NewCombatQueue and EllesmereUI.ForeverSpecGroupTalents and EllesmereUI.ForgetCharField and EllesmereUI.CharGUID) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (its per-character data is in the parent's roster: CharData, CharEntry; the WoW Forever Raid Buffs read a member's buffs through its ForeverFamilyAura; the Arcane Censer reminder shows only where IsInDungeon says; the Loadout Manager queues swaps through NewCombatQueue, names WoW Forever's spec groups through ForeverSpecGroupTalents and keeps its loadouts in the roster: ForgetCharField, CharGUID)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI._Pool and EllesmereUI.RAID_PREP_IDS and EllesmereUI.CharData and EllesmereUI.CharEntry and EllesmereUI.ForeverFamilyAura and EllesmereUI.IsInDungeon and EllesmereUI.SplitTalentReminders and EllesmereUI.NewCombatQueue and EllesmereUI.ForeverSpecGroupTalents and EllesmereUI.ForgetCharField and EllesmereUI.CharGUID and EllesmereUI.GetBorderGradientPainter and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.CropPercent and EllesmereUI.CropHeight) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (its per-character data is in the parent's roster: CharData, CharEntry; the WoW Forever Raid Buffs read a member's buffs through its ForeverFamilyAura; the Arcane Censer reminder shows only where IsInDungeon says; the Loadout Manager queues swaps through NewCombatQueue, names WoW Forever's spec groups through ForeverSpecGroupTalents and keeps its loadouts in the roster: ForgetCharField, CharGUID; the icon border Gradient paints through its border gradient painter, GetBorderGradientPainter; the icons' Corner Radius rounds through its RoundAuraCorners and TrackRoundedBorderColor)
 EllesmereUI._ModuleNS[ADDON_NAME] = select(2, ...)  -- LOD options files read this module ns via the registry
 
 local EABR = EllesmereUI.Lite.NewAddon("EllesmereUIAuraBuffReminders")
 
 -- WoW Forever runs a reduced module: the Raid Buffs section over that client's
 -- own buffs (EABR.CollectForeverRaidBuffs) and two Forever-only sections, Self
--- Buffs (class buffs, weapon imbues, gathering tracking, Find Treasure, custom
--- spell IDs and spell groups) and Consumables (the Camp Benefits campfire buff,
+-- Buffs (Mage Armors, class buffs, weapon imbues, gathering tracking, Find
+-- Treasure, hunter Target Tracking, custom spell IDs and spell groups) and
+-- Consumables (the Camp Benefits campfire buff,
 -- the Sleeping Bag's Well-Rested buff, the Arcane Censer's Magical Awareness,
 -- Well Fed, scrolls and elixirs, weapon stones and oils), both collected by
 -- EABR.CollectForever, with every other retail collector, its events and its
@@ -53,6 +54,20 @@ EABR.MAGE_ARMORS = {
     { 6117, 22782, 22783 },         -- Mage Armor 1-3
 }
 if EABR.FOREVER then
+    -- Forever pairs each sacrificed demon with a different buff than vanilla did.
+    EABR.DEMONIC_SACRIFICE = 18788
+    EABR.SACRIFICE_DEMONS = {
+        { key = "imp",        summon = 688, buff = 18789, family = 23 },
+        { key = "voidwalker", summon = 697, buff = 18792, family = 16 },
+        { key = "succubus",   summon = 712, buff = 18791, family = 17 },
+        { key = "felhunter",  summon = 691, buff = 18790, family = 15 },
+    }
+    -- Aura lists for PlayerHasAuraByID: every sacrifice buff, and each demon's own.
+    EABR.SACRIFICE_BUFFS = { all = {} }
+    for _, d in ipairs(EABR.SACRIFICE_DEMONS) do
+        EABR.SACRIFICE_BUFFS.all[#EABR.SACRIFICE_BUFFS.all + 1] = d.buff
+        EABR.SACRIFICE_BUFFS[d.key] = { d.buff }
+    end
     EABR.FV_WEAPON_BUFFS = {
         { key = "instant", name = "Instant Poison", imbue = true, class = "ROGUE", items = { 6947, 6949, 6950, 8926, 8927, 8928 } },
         { key = "deadly", name = "Deadly Poison", imbue = true, class = "ROGUE", items = { 2892, 2893, 8984, 8985, 20844 } },
@@ -244,7 +259,7 @@ local function ResolveFontPath(fontName)
     if EllesmereUI and EllesmereUI.GetFontPath then
         return EllesmereUI.GetFontPath("auraBuff")
     end
-    return "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.TTF"
+    return "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
 end
 local _cachedOutline
 local function SetABRFont(fs, font, size)

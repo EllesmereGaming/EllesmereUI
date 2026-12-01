@@ -388,6 +388,173 @@ local function ParkSecureFrame(f, key)
     end
 end
 
+-------------------------------------------------------------------------------
+--  Relaxed Animations: count-ups (ns._motion, the engine's table, nil while the
+--  feature is off; set by the module's setter in the main file). A block's
+--  Refresh writes its text as always; then, only while
+--  the feature is on, it fills its count record (K.CountRec: the numbers its
+--  text shows in r.v[1 .. r.n], the rest of its format as fields of r) and
+--  calls K.CountPaint right before its MaybeRelayout. A change of the same
+--  thing (the same key and number count as the last paint of this turn on, one
+--  number moved at least, up or down: a gain or a purchase, owner 2026-11-28)
+--  counts the text from what showed to the new numbers over the engine's
+--  count, and the count's last write is the very text Refresh wrote. A new
+--  key, a first paint, a secret, a format that does not give the painted text
+--  back, or a refused count (Counting Numbers off) lands at once. While it
+--  counts, a repaint of the same numbers (a hover, a layout pass) shows where
+--  it stands in the new format, and a further change goes on from there. fmt(r, vals) is the block's text for the numbers in vals: a
+--  function of its file, never a closure per instance. inst._mW / inst._mH
+--  hold the painted text's string width and height while a count runs, for a
+--  GetAutoLength that measures the live string. The record lives on the
+--  instance and is built at its first paint while on.
+-------------------------------------------------------------------------------
+local HUGE = math.huge
+
+-- Steps on every turn on and off: a count never starts from a number painted
+-- in an earlier turn.
+local countGen = 0
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function() countGen = countGen + 1 end
+
+-- A plain, finite number: never a secret (tested first: comparing one raises).
+local function CountPlain(x)
+    if type(x) ~= "number" then return false end
+    local sv = issecretvalue
+    if sv and sv(x) then return false end
+    return x == x and x ~= HUGE and x ~= -HUGE
+end
+
+-- Writes the block's text for vals when it differs from the one shown. A
+-- format that raises is reported once; the painted text then stays until the
+-- count ends.
+local function CountShow(r, vals)
+    if r.broken then return end
+    local ok, t = pcall(r.fmt, r, vals)
+    if not ok then
+        r.broken = true
+        geterrorhandler()(t)
+        t = r.final
+    end
+    if t ~= r.shown then
+        r.shown = t
+        EllesmereUI.WriteCountText(r.fs, t)
+    end
+end
+
+-- Holds fs for a count from the numbers in vals to the painted text (the
+-- Mythic+ timer's width pin, EllesmereUI.HoldCountText: owner 2026-11-29,
+-- the text never jitters while it counts). A format that raises holds nothing.
+local function CountHold(r, vals)
+    local ok, t = pcall(r.fmt, r, vals)
+    if ok then EllesmereUI.HoldCountText(r.fs, r.final, t) end
+end
+
+-- The engine's write: s runs from r.s0 to r.s1, the numbers from r.ov to r.tv.
+local function CountWrite(r, s)
+    if s >= r.s1 then
+        r.inst._mW, r.inst._mH = nil, nil
+        r.shown = r.final
+        EllesmereUI.WriteCountText(r.fs, r.final)
+        EllesmereUI.ReleaseCountText(r.fs)
+        return
+    end
+    local u = (s - r.s0) / (r.s1 - r.s0)
+    local ov, tv, at = r.ov, r.tv, r.at
+    for j = 1, r.n do at[j] = ov[j] + (tv[j] - ov[j]) * u end
+    r.s = s
+    CountShow(r, at)
+end
+
+-- The count record of inst's text fs (built once, while on).
+function K.CountRec(inst, fs)
+    local r = inst._mCount
+    if not r then
+        r = { inst = inst, fs = fs, n = 0, pn = -1, v = {}, pv = {}, ov = {}, tv = {}, at = {} }
+        r.write = function(_, s) CountWrite(r, s) end
+        inst._mCount = r
+    end
+    return r
+end
+
+-- After a paint wrote `final` for the numbers in r.v[1 .. r.n] (key: what
+-- they are the numbers of). Only while the feature is on.
+function K.CountPaint(r, key, final, fmt)
+    local M = ns._motion
+    if not M then return end
+    local fs, inst, n = r.fs, r.inst, r.n
+    local v, pv = r.v, r.pv
+    local plain = n >= 1
+    for j = 1, n do
+        if not CountPlain(v[j]) then
+            plain = false
+            break
+        end
+    end
+    local gen = countGen
+    local same = plain and r.gen == gen and r.key == key and r.pn == n
+    local up, loss = false, false
+    if same then
+        for j = 1, n do
+            local a, b = pv[j], v[j]
+            if b < a then loss = true elseif b > a then up = true end
+        end
+    end
+    local counting = M.Counting(fs)
+    r.key, r.gen, r.final, r.fmt = key, gen, final, fmt
+    if same and (up or loss) then
+        -- A change, up or down (a gain or a purchase): from what shows (the
+        -- last paint, or where the count stands).
+        local ov, tv, from, s0 = r.ov, r.tv, pv, 0
+        if counting then from, s0 = r.at, r.s end
+        for j = 1, n do
+            ov[j], tv[j] = from[j], v[j]
+            pv[j] = v[j]
+        end
+        r.broken = nil
+        -- The format must give back the painted text for the painted numbers,
+        -- or the numbers on the way would read in another one.
+        local ok, t = pcall(fmt, r, v)
+        if ok and t == final then
+            if M.Count(fs, s0, s0 + 1, r.write) then
+                r.s0, r.s1, r.s = s0, s0 + 1, s0
+                local at = r.at
+                for j = 1, n do at[j] = ov[j] end
+                CountHold(r, at)
+                inst._mW, inst._mH = fs:GetStringWidth(), fs:GetStringHeight()
+                r.shown = nil
+                CountShow(r, at)
+                return
+            end
+            -- Refused: a count running on fs was dropped unwritten, and the
+            -- painted text stands, unheld.
+            EllesmereUI.ReleaseCountText(fs)
+            inst._mW, inst._mH = nil, nil
+            r.shown = final
+        elseif counting then
+            M.Settle(fs)
+        end
+        return
+    end
+    -- Not a change. A missing or secret number makes the next paint land too.
+    if plain then
+        for j = 1, n do pv[j] = v[j] end
+        r.pn = n
+    else
+        r.pn = -1
+    end
+    if not counting then return end
+    if same and not up and not loss then
+        -- The same numbers painted again: the count goes on, in the new format,
+        -- held again from where the paint placed the text.
+        CountHold(r, r.at)
+        inst._mW, inst._mH = fs:GetStringWidth(), fs:GetStringHeight()
+        r.shown = nil
+        CountShow(r, r.at)
+    else
+        -- Ends on its last write: the text just painted.
+        M.Settle(fs)
+    end
+end
+
 K.ICON_GAP             = ICON_GAP
 K.CONTENT_BASE         = CONTENT_BASE
 K.CRESTS               = CRESTS

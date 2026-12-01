@@ -370,6 +370,10 @@ EllesmereUI._ModuleNS[ADDON_NAME].MinimapFvSquare = EBS._MinimapFvSquare
 EllesmereUI._ModuleNS[ADDON_NAME].MinimapShape = function()
     return EBS._MapShape(EBS.db and EBS.db.profile and EBS.db.profile.minimap)
 end
+-- Click to Edit Anything: the Instance Difficulty text (nil until built).
+EllesmereUI._ModuleNS[ADDON_NAME].MinimapDiffText = function()
+    return EBS._diffTextFS
+end
 -- Profiles (ProfileChangesStyle's `extra`, handed the incoming minimap
 -- table): true when that profile would render another square (or none) than
 -- the one latched this session (the latch above, read off `m`), so the
@@ -507,6 +511,9 @@ EBS._ApplyBlizzMinimapChrome = function(minimap, mapSize)
     if not header then
         header = CreateFrame("Frame", nil, minimap)
         header:EnableMouse(false)
+        -- A map at the screen's top leaves the bar at the edge, as its buttons
+        -- stay, so the zone text never goes off screen.
+        header:SetClampedToScreen(true)
         local bar = fv and C_Texture.GetAtlasInfo(EBS.FV_HEADER_ATLAS)
         if bar then
             local tex = header:CreateTexture(nil, "BACKGROUND")

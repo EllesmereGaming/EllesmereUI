@@ -118,7 +118,10 @@ end
 -- its art on the sample; Corner Radius is not drawn. guild: a guild line sits
 -- between the name and the bar.
 -- Returns the plate's height.
-local function PaintBar(s, DBVal, lineSize)
+-- classColor: the sample's class color (the player sample), which its border
+-- takes under Border Color's Class Colored, as a live player's plate does.
+local function PaintBar(s, DBVal, lineSize, classColor)
+    local cls = ns.NP_BorderClassColored() and classColor or nil
     local w, h = ns.GetFriendlyHealthBarWidth(), ns.GetFriendlyHealthBarHeight()
     local nameSize = DBVal("friendlyNameTextSize")
     local off = 4 + (lineSize and (lineSize + 2) or 0)
@@ -131,7 +134,7 @@ local function PaintBar(s, DBVal, lineSize)
         DBVal("healthBarTexture") or "none", "Interface\\Buttons\\WHITE8x8"))
     health:Show()
     if ns.IsCustomBorderEnabled() then
-        local tex, sz, c = DBVal("customBorderTexture"), DBVal("customBorderSize"), DBVal("customBorderColor")
+        local tex, sz, c = DBVal("customBorderTexture"), DBVal("customBorderSize"), cls or DBVal("customBorderColor")
         bf:SetFrameLevel(math.max(0, health:GetFrameLevel() + (DBVal("customBorderBehind") and -1 or 1)))
         EllesmereUI.ApplyBorderStyle(bf, sz, c.r, c.g, c.b, DBVal("customBorderAlpha") or 1, tex,
             DBVal("customBorderOffset"), DBVal("customBorderOffsetY"),
@@ -139,6 +142,7 @@ local function PaintBar(s, DBVal, lineSize)
             "nameplates", sz, nil, EllesmereUI.BorderPx(DBVal("customBorderSizePx"), sz, tex))
     elseif ns.IsBorderEnabled() then
         local r, g, b = ns.GetBorderColor()
+        if cls then r, g, b = cls.r, cls.g, cls.b end
         bf:SetFrameLevel(health:GetFrameLevel() + 1)
         EllesmereUI.ApplyBorderStyle(bf, ns.NP_BorderSize(), r, g, b, 1, "solid")
     else
@@ -280,7 +284,7 @@ local function PaintPlayer(s, DB, DBVal, nameOnly, key, tagged)
     local gc = DBVal("friendlyBelowNameMatchNameColor") == true and plateName
         or (DBVal("friendlyBelowNameClassColor") and cc or DBVal("friendlyBelowNameColor"))
     if not nameOnly then
-        local h = PaintBar(s, DBVal, guild and DBVal("friendlyBelowNameSize"))
+        local h = PaintBar(s, DBVal, guild and DBVal("friendlyBelowNameSize"), cc)
         ns.NP_PaintFriendlyColors(s, "player", DB())
         s.name:SetText(name)
         if guild then

@@ -595,7 +595,7 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
         -- threshold (EABR.GetShowUnderMinutes' showUnderMPlus) is over.
         -- WoW Forever has no pre-key window, none of retail's broad group aura
         -- registration (its Raid Buffs keep their own watch) and no Hunter's
-        -- Mark reminder: the whole retail pull bookkeeping is skipped.
+        -- Mark combat reminder: the whole retail pull bookkeeping is skipped.
         if not EABR.FOREVER then
         MarkDungeonPullStarted()
         -- Drops broad UNIT_AURA in combat unless a group reader needs it (EABR.KeepGroupAuraInCombat).
@@ -732,6 +732,9 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
                 end
             end
             RequestRefresh()
+        elseif arg1 == "target" and EABR._fvHuntersMarkEvents and not InCombat() then
+            -- Only a change of the target's mark state (EABR.FvMarkAuraRelevant).
+            if EABR.FvMarkAuraRelevant(arg2) then RequestRefresh() end
         else
             -- Group member aura change (fast unit-type check via first byte). Broad UNIT_AURA stays registered in combat for Evoker ownOnRaid / provider-view coverage tracking; coalesces group events into one deferred refresh.
             if arg1 and (arg1:match("^party%d+$") or arg1:match("^raid%d+$")) then
@@ -869,7 +872,7 @@ if EABR.FOREVER then
     -- events itself (EABR.FvSyncGroupWatch), the two trackers their minimap
     -- event (EABR.FvSyncTrackingEvent), the Action Picker and stat consumables
     -- share the spellbook event (EABR.FvSyncSpellbookEvents).
-    -- Hunter tracking uses its own target events (EABR.FvSyncHunterTrackingEvents).
+    -- Hunter tracking and the pre-combat Mark reminder share their target events.
     mainFrame:RegisterEvent("PLAYER_UPDATE_RESTING")
     mainFrame:RegisterEvent("LEARNED_SPELL_IN_SKILL_LINE")
     mainFrame:RegisterEvent("ENCOUNTER_START")
@@ -898,18 +901,33 @@ if EABR.FOREVER then
             mainFrame:UnregisterEvent("MINIMAP_UPDATE_TRACKING")
         end
     end
-    function EABR.FvSyncHunterTrackingEvents(want)
-        if want == (EABR._fvHunterTrackingEvents or false) then return end
-        EABR._fvHunterTrackingEvents = want
-        EABR._fvHunterMatchMask = nil
-        if want then
-            mainFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
-            mainFrame:RegisterUnitEvent("UNIT_FLAGS", "target")
-            mainFrame:RegisterUnitEvent("UNIT_FACTION", "target")
-        else
-            mainFrame:UnregisterEvent("PLAYER_TARGET_CHANGED")
-            mainFrame:UnregisterEvent("UNIT_FLAGS")
-            mainFrame:UnregisterEvent("UNIT_FACTION")
+    function EABR.FvSyncHunterTargetEvents(tracking, mark)
+        local wasWatching = EABR._fvHunterTrackingEvents or EABR._fvHuntersMarkEvents or false
+        if tracking ~= (EABR._fvHunterTrackingEvents or false) then
+            EABR._fvHunterTrackingEvents = tracking
+            EABR._fvHunterMatchMask = nil
+        end
+        local want = tracking or mark
+        if want ~= wasWatching then
+            if want then
+                mainFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
+                mainFrame:RegisterUnitEvent("UNIT_FLAGS", "target")
+                mainFrame:RegisterUnitEvent("UNIT_FACTION", "target")
+            else
+                mainFrame:UnregisterEvent("PLAYER_TARGET_CHANGED")
+                mainFrame:UnregisterEvent("UNIT_FLAGS")
+                mainFrame:UnregisterEvent("UNIT_FACTION")
+            end
+        end
+        if mark ~= (EABR._fvHuntersMarkEvents or false) then
+            EABR._fvHuntersMarkEvents = mark
+            if mark then mainFrame:RegisterUnitEvent("UNIT_AURA", "player", "target")
+            else
+                -- The docs do not say a unit registration replaces the last.
+                mainFrame:UnregisterEvent("UNIT_AURA")
+                mainFrame:RegisterUnitEvent("UNIT_AURA", "player")
+                EABR._fvMarkSeen = false
+            end
         end
     end
     -- Picker choices and stat consumable locks can change when a spell is unlearned.
@@ -933,6 +951,15 @@ if EABR.FOREVER then
         else
             mainFrame:UnregisterEvent("WEAPON_ENCHANT_CHANGED")
             mainFrame:UnregisterEvent("PLAYER_EQUIPMENT_CHANGED")
+        end
+    end
+    function EABR.FvSyncPetEvent(want)
+        if want == (EABR._fvPetEv or false) then return end
+        EABR._fvPetEv = want
+        if want then
+            mainFrame:RegisterUnitEvent("UNIT_PET", "player")
+        else
+            mainFrame:UnregisterEvent("UNIT_PET")
         end
     end
     function EABR.FvSyncBagEvent(want)
