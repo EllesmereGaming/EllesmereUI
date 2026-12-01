@@ -312,6 +312,7 @@ XF.Layout = function()
             local rcSz = PixelSnap(xs.readyCheckSize or 20)
             d.readyCheck:SetSize(rcSz, rcSz)
             if d.AnchorReadyCheck then d.AnchorReadyCheck() end
+            if d.ToggleReadyCheckMouseHandlers then d.ToggleReadyCheckMouseHandlers() end
         end
         if d.combatIcon then
             local cciSz = PixelSnap(xs.combatIndicatorSize or 16)

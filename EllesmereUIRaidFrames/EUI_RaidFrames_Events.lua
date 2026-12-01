@@ -462,9 +462,15 @@ local function OnEvent(self, event, arg1, ...)
     elseif event == "UNIT_PHASE" then
         -- Phasing doesn't fire UNIT_IN_RANGE_UPDATE; re-evaluate all (rare).
         if ns._RangeSeedAll then ns._RangeSeedAll() end
+        
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
         if btn then
-            UpdateReadyCheck(btn, arg1)
+            local d = GetFFD(btn)
+            local s = d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile
+
+            if s.showInOtherPhase then
+                UpdateReadyCheck(btn, arg1)
+            end
         end
     elseif event == "UNIT_POWER_UPDATE" then
         -- Healer Mana Display rides the same per-unit registration: one hash

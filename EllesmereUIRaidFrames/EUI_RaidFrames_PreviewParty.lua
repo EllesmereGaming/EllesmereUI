@@ -301,14 +301,14 @@ local function ApplyPartyPreviewData(f, index)
         -- (Greyed only while the preview actually shows that slot offline.)
         ns.RF_KitPreviewPortrait(f, ns._partyPvCT[index],
             index == (roles._playerSlot or 1),
-            ns._indicatorsVisible ~= false and index == roles._offlineSlot)
+            ns._indicatorsVisible ~= false and roles._indicators[index] == "offline")
     elseif ns.RF_PtPreview then
         -- Party portrait: the frame takes the box width, the bars move beside
         -- the portrait, then a mock paint (same slots as the kit's).
         local roles = ns._partyPvRoles
         ns.RF_PtPreview(f, ns._scaledPartyProxy, ns._partyPvCT[index],
             index == (roles._playerSlot or 1),
-            ns._indicatorsVisible ~= false and index == roles._offlineSlot)
+            ns._indicatorsVisible ~= false and roles._indicators[index] == "offline")
     end
 end
 

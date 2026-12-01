@@ -891,7 +891,7 @@ local function UpdateReadyCheck(button, unit)
     if s.showInOtherPhase and unit and (d._isWithinDistance or false) then
         local phaseReason = UnitPhaseReason(unit);
 
-        if phaseReason then
+        if not EllesmereUI.IsSecret(phaseReason) and phaseReason then
             tex.tooltip = PartyUtil.GetPhasedReasonString(phaseReason, unit);
             tex:SetAtlas("RaidFrame-Icon-Phasing")
             tex:Show()
