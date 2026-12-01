@@ -149,7 +149,10 @@ initFrame:SetScript("OnEvent", function(self)
     EllesmereUI._consumePendingActionBarSelect = function()
         local pending = EllesmereUI._pendingActionBarSelect
         EllesmereUI._pendingActionBarSelect = nil
-        if pending and barLabels[pending] then _selectedBarKey = pending end
+        if pending and barLabels[pending] then
+            if pending ~= _selectedBarKey then EllesmereUI._UndoWipe() end
+            _selectedBarKey = pending
+        end
     end
 
     ---------------------------------------------------------------------------
@@ -503,7 +506,7 @@ initFrame:SetScript("OnEvent", function(self)
                         o.write()
                     end, nil, nil, nil, nil, nil,
                     -- Spec Overrides see each click as it happens (the slot's capture).
-                    { notifyWrites = true })
+                    { undoDeep = o.store, undoAfter = function() o.write() end, notifyWrites = true })
                 PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = cbDD
                 rgn._lastInline = nil
@@ -765,6 +768,8 @@ initFrame:SetScript("OnEvent", function(self)
                 barLabels, barOrder,
                 function() return SelectedKey() end,
                 function(v)
+                    -- Rows edit the selected bar: undo steps of another bar end here.
+                    if v ~= _selectedBarKey then EllesmereUI._UndoWipe() end
                     _selectedBarKey = v
                     -- Always force a full rebuild: visibility-only bars and StanceBar share visOnly/dataBar flags, so a conditional misses transitions.
                     -- The rebuild builds this header as well (BuildBarDisplayPage sets it), so no header is built here first.

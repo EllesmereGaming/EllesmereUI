@@ -902,6 +902,7 @@ initFrame:SetScript("OnEvent", function(self)
                     item:SetScript("OnLeave", function() iLbl:SetTextColor(tDimR,tDimG,tDimB,tDimA); iHl:SetAlpha(isCurrent and selA or 0) end)
                     item:SetScript("OnClick", function()
                         menu:Hide()
+                        if entryVal ~= bgData.selectedBar then EllesmereUI._UndoWipe() end
                         bgData.selectedBar = entryVal
                         bgData.selectedButton = nil
                         _glowSelectedButton = nil

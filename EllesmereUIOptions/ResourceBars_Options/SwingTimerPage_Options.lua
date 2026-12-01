@@ -612,7 +612,7 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
                     p.swingTimer[k] = v
                     -- The cog's Combine Hands greys out while a hand is off.
                     RefreshST(); EllesmereUI:RefreshPage()
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
             rgn._lastInline = nil

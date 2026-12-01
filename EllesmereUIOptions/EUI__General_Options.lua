@@ -1926,7 +1926,7 @@ initFrame:SetScript("OnEvent", function(self)
                 return "Needs the game client set to English or to this language."
             end
 
-            langCfg = { type="dropdown", text="EUI Options Language",
+            langCfg = { type="dropdown", text="EUI Options Language", undoReload=true,
                 tooltip="Untranslated text falls back to English.",
                 values=langValues, order=langOrder, disabledValues=LanguageUnavailable,
                 getValue=function() return (EllesmereUIDB and EllesmereUIDB.displayLocale) or "auto" end,
@@ -1940,7 +1940,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Row 2: UI Scale | EUI Options Language (Relaxed Animations is on
         -- Appearance > Motion)
         _, h = W:DualRow(parent, y,
-            { type="slider", text="UI Scale",
+            { type="slider", text="UI Scale", noUndo=true,
               min=0.40, max=1.00, step=0.01,
               tooltip="0.53 and 0.71 snap to the pixel-perfect 0.5333 (1440p) and 0.7111 (1080p).",
               tooltipOnControl=true,
@@ -2037,7 +2037,7 @@ initFrame:SetScript("OnEvent", function(self)
                         EllesmereUIDB.showMinimapButton = v
                         if v then EllesmereUI.ShowMinimapButton() else EllesmereUI.HideMinimapButton() end
                     end
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
             rgn._lastInline = nil
@@ -2200,7 +2200,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                     rgn, 210, rgn:GetFrameLevel() + 2, COMBAT_TEXT,
                     function(key) return GetCVarBool(key) end,
-                    function(key, v) SetCVarSafe(key, v and "1" or "0") end)
+                    function(key, v) SetCVarSafe(key, v and "1" or "0") end, nil, nil, nil, nil, nil, { undo = true })
                 PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = cbDD
                 rgn._lastInline = nil
@@ -2243,7 +2243,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- timer keeps the formatter it was given (AuraKit reads the setting
         -- once), so a change waits for a reload.
         _, h = W:DualRow(parent, y,
-            { type="toggle", text="Round Timer Seconds Down",
+            { type="toggle", text="Round Timer Seconds Down", undoReload=true,
               tooltip="Timers read 0 in their last second, like Blizzard's buffs.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.timerSecondsDown == true or false
@@ -2285,6 +2285,16 @@ initFrame:SetScript("OnEvent", function(self)
                       onConfirm   = function() EllesmereUI.ClearSearchPicks() end,
                   })
               end });  y = y - h
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Keyboard Shortcuts", noUndo=true,
+              tooltip="While the options window is open, Ctrl+Z undoes the last change and Ctrl+F jumps to the search (not while typing in a box). Those two keys then do not reach the game.",
+              getValue=function() return EllesmereUI.OptionsShortcutsOn() end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.optionsShortcuts = v or nil
+                  EllesmereUI._ApplyOptionsShortcuts()
+              end },
+            EllesmereUI.BlankRowCfg());  y = y - h
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -2443,6 +2453,9 @@ initFrame:SetScript("OnEvent", function(self)
             -- with Appearance, EUI_Appearance_Options.lua.)
             -- Remember Picks off again, its pick history gone with it
             EllesmereUI.SetSearchPicksOn(false)
+            -- Options keyboard shortcuts off again
+            if EllesmereUIDB then EllesmereUIDB.optionsShortcuts = nil end
+            EllesmereUI._ApplyOptionsShortcuts()
             -- Reset panel scale to 100%
             EllesmereUI:SetPanelScale(1.0)
             -- Reset right-click targeting to default (disabled = off)
@@ -2522,6 +2535,7 @@ initFrame:SetScript("OnEvent", function(self)
             width      = BTN_W * 2,
             square     = true,
             height     = BTN_H,
+            undo       = false,
             getChecked = function(key) return (EllesmereUI._overridesTabMode or "spec") == key end,
             onToggle   = function(key)
                 if (EllesmereUI._overridesTabMode or "spec") == key then return end

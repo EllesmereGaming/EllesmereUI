@@ -173,7 +173,7 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
 
     _, h = W:DualRow(parent, y,
         { type    = "toggle",
-          text    = "Enable /keys Popup (or /ekeys)",
+          text    = "Enable /keys Popup (or /ekeys)", undoReload = true,
           -- DependentSetValue: the Window Scale row below is hidden while the
           -- popup is off; the flip forces the full rebuild.
           setValue = EllesmereUI.DependentSetValue(
@@ -310,7 +310,7 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
               EllesmereUI:RefreshPage()  -- the cog's disabled state
           end },
         { type    = "toggle",
-          text    = "Enable /way Command",
+          text    = "Enable /way Command", undoReload = true,
           tooltip = "Adds /way, which prints a map pin link.",
           -- Off by default.
           getValue = function() return WayCfg().enabled == true end,
@@ -364,7 +364,7 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
 
     _, h = W:DualRow(parent, y,
         { type    = "toggle",
-          text    = "Enable /euipaste Command",
+          text    = "Enable /euipaste Command", undoReload = true,
           tooltip = "Adds /euipaste to run a pasted list of /way lines.",
           getValue = function() return EllesmereUIDB and EllesmereUIDB.pasteCommands == true end,
           setValue = function(v)
@@ -434,7 +434,7 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
                 return v
             end,
             function(k, v) Cfg()[k] = v; Recheck() end
-        )
+        , nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
         rightRgn._control = cbDD
         rightRgn._lastInline = nil

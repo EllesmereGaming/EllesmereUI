@@ -342,7 +342,7 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
 
     local enableRow
     enableRow, h = W:DualRow(parent, y,
-        { type = "toggle", text = "Enable Loot Roll Frame",
+        { type = "toggle", text = "Enable Loot Roll Frame", undoReload = true,
           tooltip = TIP_ENABLE,
           getValue = function() return not off() end,
           setValue = function(v)

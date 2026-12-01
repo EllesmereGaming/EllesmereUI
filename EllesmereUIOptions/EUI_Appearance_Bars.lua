@@ -133,6 +133,45 @@ end
 -- a Dark Mode override is edited (an override must not capture a change that
 -- flips its own condition); the class resource bar never does. Its cog holds
 -- the shared palette.
+-- Undo: a tick sets that module's Dark Mode keys (Unit Frames every frame,
+-- Raid Frames the fill mode it remembers), so one step covers the three
+-- modules' profiles together (one root table for the session: a step keeps
+-- its identity). Undo writes them back, then runs each module's full refresh.
+local DMUndoRoot, DMUndoAfter
+do
+    local FOLDERS = {
+        unitFrames = "EllesmereUIUnitFrames",
+        raidFrames = "EllesmereUIRaidFrames",
+        resourceBars = "EllesmereUIResourceBars",
+    }
+    local root = {}
+    DMUndoRoot = function()
+        local reg = EllesmereUI.Lite._dbRegistry
+        for id, folder in pairs(FOLDERS) do
+            local prof
+            for i = 1, #reg do
+                if reg[i].folder == folder then prof = reg[i].profile break end
+            end
+            root[id] = type(prof) == "table" and prof or nil
+        end
+        return root
+    end
+    DMUndoAfter = function()
+        local all = EllesmereUI._REFRESH_FNS
+        for _, folder in pairs(FOLDERS) do
+            local names = all and all[folder]
+            if names then
+                for i = 1, #names do
+                    local fn = _G[names[i]]
+                    if fn then fn() end
+                end
+            end
+        end
+        EllesmereUI.RefreshDarkMode()
+        if EllesmereUI.Conditions_Recheck then EllesmereUI.Conditions_Recheck() end
+    end
+end
+
 local function BuildDarkModeHalf(rgn)
     if not EllesmereUI._prebuilding then
         local PP = EllesmereUI.PanelPP
@@ -155,7 +194,8 @@ local function BuildDarkModeHalf(rgn)
             function(id, v)
                 EllesmereUI.SetDarkModeAll(v, function(p) return p.id == id end)
                 EllesmereUI:RefreshPage()
-            end)
+            end, nil, nil, nil, nil, nil,
+            { undoDeep = DMUndoRoot, undoAfter = DMUndoAfter })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil

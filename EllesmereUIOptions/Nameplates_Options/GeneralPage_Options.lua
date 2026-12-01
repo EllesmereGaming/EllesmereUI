@@ -72,7 +72,7 @@ local function BuildGeneralPage(pageName, parent, yOffset)
                 if k == "enemy" then DB().stackingEnabled = v
                 elseif k == "friendly" then DB().stackingFriendly = v end
                 ns.RefreshStackingMotion()
-            end)
+            end, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
         leftRgn._control = cbDD
         EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)

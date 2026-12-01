@@ -675,7 +675,7 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
             end,
             nil, 12, nil, nil, function()
                 if warnClosed then warnClosed() end
-            end)
+            end, { undoDeep = function() return cfg end, undoAfter = function() apply() end })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD; rgn._lastInline = nil
         EllesmereUI.RegisterWidgetRefresh(cbRefresh)
@@ -786,7 +786,7 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
                 -- lights it up too.
                 EllesmereUI:RefreshPage()
             end,
-            nil, 10, true)
+            nil, 10, true, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD; rgn._lastInline = nil
         EllesmereUI.RegisterWidgetRefresh(cbRefresh)
@@ -978,7 +978,7 @@ local function BuildAssignedDebuffsFields(frame, fontPath, sy, cfg, apply)
             end,
             nil, 12, nil, nil, function() if warnClosed then warnClosed() end end,
             -- The summary joins picks the way they combine.
-            { separatorFn = function() return (MatchAll() and not AllOn()) and " & " or ", " end })
+            { undoDeep = function() return cfg end, undoAfter = function() apply() end, separatorFn = function() return (MatchAll() and not AllOn()) and " & " or ", " end })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD; rgn._lastInline = nil
         EllesmereUI.RegisterWidgetRefresh(cbRefresh)
@@ -1941,7 +1941,7 @@ local function BuildFxEffects(frame, sy, cfg, apply)
                     e.filters[k] = v or nil
                     apply()
                     EllesmereUI:RefreshPage()
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD; rgn._lastInline = nil
             if cbRefresh then EllesmereUI.RegisterWidgetRefresh(cbRefresh) end
@@ -2227,6 +2227,25 @@ local function Apply(isBuff, barId)
     end
 end
 
+-- Undo: a sidebar action (add, delete, copy, toggle, rename) is one step over
+-- the bar store and the Unlock Mode links a delete prunes; undo and redo
+-- reload every bar. The id counter stays out (ids are never reused).
+-- PabStep(label, tag, fn) returns fn wrapped in that step.
+local PabStep = function(_, _, fn) return fn end
+if EllesmereUI._UndoAction then
+    PabStep = EllesmereUI._UndoAction(function() return ns._pabRoot end,
+        EllesmereUI._UndoUnlockRoot(function()
+            local p = ns.db and ns.db.profile
+            return p and p.playerAuraBars
+        end),
+        function()
+            if ns.PAB_ReloadAllCustomBars then ns.PAB_ReloadAllCustomBars() end
+            if ns.PAB_ApplyLiveConfig then ns.PAB_ApplyLiveConfig(true); ns.PAB_ApplyLiveConfig(false) end
+            if ns.PAB_RegisterUnlock then ns.PAB_RegisterUnlock() end
+        end,
+        { nextBarId = true })
+end
+
 -- Title bar: bar.name (falls back to the placeholder used at creation) +
 -- a static subtitle, same TOPLEFT title/BOTTOMLEFT desc metrics as
 -- BuildDefaultBarDetail's "Buffs"/"Built-in bar. Cannot be deleted."
@@ -2498,6 +2517,8 @@ function ns.PABMP_ShowFilterEditor()
                         ns.PAB_DeleteFilter(f.id)
                         ApplyAll()
                         Rebuild()
+                        -- Writes into every bar, outside any step: undo stops here.
+                        if EllesmereUI._UndoBarrier and ns._pabRoot then EllesmereUI._UndoBarrier(ns._pabRoot) end
                     end,
                 })
             end)
@@ -2625,7 +2646,7 @@ function ns.PABMP_ShowFilterEditor()
                 Rebuild()
             end
         end,
-        nil, 10, true)
+        nil, 10, true, nil, nil, { undoDeep = function() return ns.PAB_GetFilter and ns.PAB_GetFilter(sel.id) end, undoAfter = function() ApplyAll() Rebuild() end })
     searchDD:ClearAllPoints()
     searchDD:SetPoint("TOPLEFT", left, "TOPLEFT", 2, -23)
     for _, r in ipairs({ searchDD:GetRegions() }) do
@@ -2922,7 +2943,7 @@ local function ShowAddBarPopup(anchorBtn, kind, fontPath)
     popup._kind = kind
     popup._anchorBtn = anchorBtn
     popup._nameBox:SetText("")
-    popup._createBtn:SetScript("OnClick", function()
+    popup._createBtn:SetScript("OnClick", PabStep(kind == "buff" and "Add Buff Bar" or "Add Debuff Bar", false, function()
         local text = popup._nameBox:GetText()
         local name = (text and text ~= "") and text or nil
         local bar
@@ -2940,7 +2961,7 @@ local function ShowAddBarPopup(anchorBtn, kind, fontPath)
             Apply(kind == "buff", bar.id)
             EllesmereUI:RefreshPage(true)
         end
-    end)
+    end))
 
     popup:ClearAllPoints()
     local sc = anchorBtn:GetEffectiveScale() / UIParent:GetEffectiveScale()
@@ -3088,6 +3109,35 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
     -- default selection so the detail pane never stays blank.
     if showDefaults and not pabSel then
         pabSel = { kind = "buff", id = "default" }
+    end
+    -- Undo: the detail rows edit the selected bar; a step keeps this
+    -- selection and undo selects it again (EllesmereUI._UndoView).
+    if EllesmereUI._UndoView then
+        local spec = pabSpecSel
+        local sel = pabSel and { kind = pabSel.kind, id = pabSel.id }
+        local inh = pabInhSel and { kind = pabInhSel.kind, group = pabInhSel.group, id = pabInhSel.id }
+        local tok, name
+        if inh then
+            tok = "i:" .. inh.kind .. ":" .. tostring(inh.group) .. ":" .. tostring(inh.id)
+            name = pabInhBar and pabInhBar.name and L(pabInhBar.name)
+        elseif sel then
+            tok = sel.kind .. ":" .. tostring(sel.id)
+            local bar
+            if sel.id ~= "default" then
+                local get = sel.kind == "buff" and ns.PAB_GetCustomBuffBar or ns.PAB_GetCustomDebuffBar
+                bar = get and get(sel.id)
+            end
+            if bar then
+                name = L(bar.name or (sel.kind == "buff" and "Buff Bar" or "Debuff Bar"))
+            else
+                name = sel.kind == "buff" and L("Buffs") or L("Debuffs")
+            end
+        end
+        EllesmereUI._UndoView(tostring(spec) .. "|" .. (tok or "-"), function()
+            pabSpecSel = spec
+            pabSel = sel and { kind = sel.kind, id = sel.id }
+            pabInhSel = inh and { kind = inh.kind, group = inh.group, id = inh.id }
+        end, name)
     end
 
     -- Page-level "Player Aura Bars" header card removed (by request:
@@ -3255,6 +3305,8 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                 pabInhSel = nil
                 EllesmereUI:RefreshPage(true)
             end)
+        -- Switches the view only: no undo step (a step keeps its own view).
+        specDD._undoView = true
         specDD:SetPoint("TOP", sidebarOuter, "TOPLEFT", floor(sidebarW / 2), fixedY)
         fixedY = fixedY - 36
     end
@@ -3367,13 +3419,13 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                         pabInhSel = { kind = kind, group = gkey, id = bar.id }
                         EllesmereUI:RefreshPage(true)
                     end,
-                    onToggle = function()
+                    onToggle = PabStep("Enabled", L(bar.name or (isBuff and "Buff Bar" or "Debuff Bar")), function()
                         if not (ns.PAB_SetInhDisabled and ns.PAB_InhDisabled) then return end
                         ns.PAB_SetInhDisabled(pabSpecSel, bar.id,
                             not ns.PAB_InhDisabled(pabSpecSel, bar.id))
                         Apply(isBuff, bar.id)
                         EllesmereUI:RefreshPage(true)
-                    end,
+                    end),
                 })
             end
         end
@@ -3402,14 +3454,14 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
             -- deleting it, custom-bar parity.
             enabled = not (defBuffCfg and defBuffCfg.enabled == false),
             showToggle = defBuffCfg ~= nil,
-            onToggle = function(v)
+            onToggle = PabStep("Enabled", L("Buffs"), function(v)
                 if not defBuffCfg then return end
                 if v then defBuffCfg.enabled = nil else defBuffCfg.enabled = false end
                 if ns.PAB_ApplyLiveConfig then ns.PAB_ApplyLiveConfig(true) end
                 -- Re-register so an open unlock session drops/restores the mover.
                 if ns.PAB_RegisterUnlock then ns.PAB_RegisterUnlock() end
                 EllesmereUI:RefreshPage(true)
-            end,
+            end),
             onSelect = function() pabSel = { kind = "buff", id = "default" }; pabInhSel = nil; EllesmereUI:RefreshPage(true) end,
         })
         end
@@ -3433,26 +3485,26 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                         title = L("Add To"),
                         fontPath = fontPath,
                         items = EllesmereUI.SpecBucketMenuItems(pabSpecSel, nil, ns.PAB_ForeverKey),
-                        onPick = function(key)
+                        onPick = PabStep("Add To", L(bar.name or "Buff Bar"), function(key)
                             local nb = ns.PAB_CopyCustomBar
                                 and ns.PAB_CopyCustomBar(true, bar, key)
                             if nb then
                                 Apply(true, nb.id)
                                 EllesmereUI:RefreshPage(true)
                             end
-                        end,
+                        end),
                     })
                 end,
-                onToggle = function(v)
+                onToggle = PabStep("Enabled", L(bar.name or "Buff Bar"), function(v)
                     bar.enabled = v and true or false
                     Apply(true, bar.id)
                     EllesmereUI:RefreshPage(true)
-                end,
+                end),
                 onEdit = function()
                     EllesmereUI:ShowInputPopup({
                         title = L("Rename Bar"), placeholder = L(bar.name or "Buff Bar"),
                         confirmText = L("Rename"), cancelText = L("Cancel"),
-                        onConfirm = function(text)
+                        onConfirm = PabStep("Rename Bar", bar.name and L(bar.name), function(text)
                             if text and text ~= "" then
                                 bar.name = text
                                 -- Re-registers this bar's Unlock Mode label from
@@ -3463,7 +3515,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                                 Apply(true, bar.id)
                             end
                             EllesmereUI:RefreshPage(true)
-                        end,
+                        end),
                     })
                 end,
                 onDelete = function()
@@ -3471,14 +3523,14 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                         title = L("Delete Bar"),
                         message = L("Delete this buff bar?"),
                         confirmText = L("Delete"), cancelText = L("Cancel"),
-                        onConfirm = function()
+                        onConfirm = PabStep("Delete Bar", L(bar.name or "Buff Bar"), function()
                             ns.PAB_DeleteCustomBuffBar(bar.id)
                             if pabSel and pabSel.kind == "buff" and pabSel.id == bar.id then
                                 pabSel = { kind = "buff", id = "default" }
                             end
                             Apply(true, bar.id)
                             EllesmereUI:RefreshPage(true)
-                        end,
+                        end),
                     })
                 end,
             })
@@ -3506,14 +3558,14 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
             -- Enable toggle (cfg.enabled, nil = enabled): custom-bar parity.
             enabled = not (defDebuffCfg and defDebuffCfg.enabled == false),
             showToggle = defDebuffCfg ~= nil,
-            onToggle = function(v)
+            onToggle = PabStep("Enabled", L("Debuffs"), function(v)
                 if not defDebuffCfg then return end
                 if v then defDebuffCfg.enabled = nil else defDebuffCfg.enabled = false end
                 if ns.PAB_ApplyLiveConfig then ns.PAB_ApplyLiveConfig(false) end
                 -- Re-register so an open unlock session drops/restores the mover.
                 if ns.PAB_RegisterUnlock then ns.PAB_RegisterUnlock() end
                 EllesmereUI:RefreshPage(true)
-            end,
+            end),
             onSelect = function() pabSel = { kind = "debuff", id = "default" }; pabInhSel = nil; EllesmereUI:RefreshPage(true) end,
         })
         end
@@ -3538,26 +3590,26 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                         title = L("Add To"),
                         fontPath = fontPath,
                         items = EllesmereUI.SpecBucketMenuItems(pabSpecSel, nil, ns.PAB_ForeverKey),
-                        onPick = function(key)
+                        onPick = PabStep("Add To", L(bar.name or "Debuff Bar"), function(key)
                             local nb = ns.PAB_CopyCustomBar
                                 and ns.PAB_CopyCustomBar(false, bar, key)
                             if nb then
                                 Apply(false, nb.id)
                                 EllesmereUI:RefreshPage(true)
                             end
-                        end,
+                        end),
                     })
                 end,
-                onToggle = function(v)
+                onToggle = PabStep("Enabled", L(bar.name or "Debuff Bar"), function(v)
                     bar.enabled = v and true or false
                     Apply(false, bar.id)
                     EllesmereUI:RefreshPage(true)
-                end,
+                end),
                 onEdit = function()
                     EllesmereUI:ShowInputPopup({
                         title = L("Rename Bar"), placeholder = L(bar.name or "Debuff Bar"),
                         confirmText = L("Rename"), cancelText = L("Cancel"),
-                        onConfirm = function(text)
+                        onConfirm = PabStep("Rename Bar", bar.name and L(bar.name), function(text)
                             if text and text ~= "" then
                                 bar.name = text
                                 -- Re-registers this bar's Unlock Mode label from
@@ -3568,7 +3620,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                                 Apply(false, bar.id)
                             end
                             EllesmereUI:RefreshPage(true)
-                        end,
+                        end),
                     })
                 end,
                 onDelete = function()
@@ -3576,14 +3628,14 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                         title = L("Delete Bar"),
                         message = L("Delete this debuff bar?"),
                         confirmText = L("Delete"), cancelText = L("Cancel"),
-                        onConfirm = function()
+                        onConfirm = PabStep("Delete Bar", L(bar.name or "Debuff Bar"), function()
                             ns.PAB_DeleteCustomDebuffBar(bar.id)
                             if pabSel and pabSel.kind == "debuff" and pabSel.id == bar.id then
                                 pabSel = { kind = "debuff", id = "default" }
                             end
                             Apply(false, bar.id)
                             EllesmereUI:RefreshPage(true)
-                        end,
+                        end),
                     })
                 end,
             })

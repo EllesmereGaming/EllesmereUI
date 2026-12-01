@@ -267,7 +267,12 @@ local function BuildFrame()
     -- Initialize PanelPP mult for the saved user scale
     if EllesmereUI.PanelPP then EllesmereUI.PanelPP.UpdateMult() end
 
-    EllesmereUI.RegisterEscapeClose(mainFrame, { onEscape = ClosePanel })
+    -- Escape closes an open dropdown or cog popup first (EUI_Options_Shortcuts.lua).
+    EllesmereUI.RegisterEscapeClose(mainFrame, { onEscape = function()
+        local step = EllesmereUI._PanelEscapeStep
+        if step and step() then return end
+        ClosePanel()
+    end })
 
     -- Panel body: every surface of the window hangs under it (parent panel-owned
     -- frames to EllesmereUI._panelBody, not to mainFrame), so collapsing hides the
@@ -3626,6 +3631,7 @@ local function RecycleAllSearchHighlights(detach)
         _searchHighlightPool[#_searchHighlightPool + 1] = hl
         _searchHighlightsActive[i] = nil
     end
+    if EllesmereUI._navHighlights then wipe(EllesmereUI._navHighlights) end
     -- An inline search run recycles without detaching, so a highlight it put
     -- back can still sit hidden on the row it pulsed on: a page pass takes
     -- those off too.
@@ -3884,6 +3890,11 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
                         local hl = GetSearchHighlight()
                         PlaySearchHighlight(hl, hlTarget)
                         EUI_NS.navHl, EUI_NS.navHlRow = hl, hlTarget
+                        -- Undo hides the jump highlights since the last page pass with its result card.
+                        local nh = EllesmereUI._navHighlights
+                        if not nh then nh = {}; EllesmereUI._navHighlights = nh end
+                        nh[#nh + 1] = hl
+                        hl._undoRow = hlTarget
                     end)
                 end
                 return

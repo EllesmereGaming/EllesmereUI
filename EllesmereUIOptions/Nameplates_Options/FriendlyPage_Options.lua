@@ -792,7 +792,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                     ns.NPO_FriendlyPreviewUpdate()
                 end,
                 nil, nil, nil, nil, nil,
-                { noAllLabel = true, notifyWrites = true,
+                { undoDeep = true, undoAfter = function() if _G._ENP_RefreshAllSettings then _G._ENP_RefreshAllSettings() end end, noAllLabel = true, notifyWrites = true,
                   disabled = friendlyPlayersOff, disabledTooltip = STYLE_REQ, rawTooltip = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
@@ -997,7 +997,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                 ns.NPO_FriendlyPreviewUpdate()
             end,
             nil, nil, nil, nil, nil,
-            { noAllLabel = true, notifyWrites = true,
+            { undo = true, noAllLabel = true, notifyWrites = true,
               disabled = friendlyPlayersOff, disabledTooltip = STYLE_REQ, rawTooltip = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD

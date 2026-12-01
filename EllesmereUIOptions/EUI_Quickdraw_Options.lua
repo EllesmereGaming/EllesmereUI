@@ -2941,6 +2941,8 @@ initFrame:SetScript("OnEvent", function(self)
                 return false
             end,
         })
+        -- A WoW binding that can take a key from another action: undo cannot give it back.
+        kbBtn._noUndo = true
         EllesmereUI.PanelPP.Point(kbBtn, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._lastInline = kbBtn
         return kbBtn
@@ -3329,7 +3331,7 @@ initFrame:SetScript("OnEvent", function(self)
                     RebuildPage()
                 end
             end,
-            { disabled = function() return Cfg("enabled") ~= true end, disabledTooltip = "the module" })
+            { undoDeep = true, undoAfter = function() CheckShares() Refresh() if cbRefresh then cbRefresh() end end, disabled = function() return Cfg("enabled") ~= true end, disabledTooltip = "the module" })
         EllesmereUI.RegisterWidgetRefresh(cbRefresh)
 
         local label = EllesmereUI.MakeFont(row, 14, nil, 1, 1, 1)

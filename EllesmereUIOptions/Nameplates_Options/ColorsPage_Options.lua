@@ -648,7 +648,7 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         end
         -- Its class's chosen debuffs, then any spell only the combo holds.
         local function Items()
-            local items = { { key = "_remove", label = "Remove", isTopAction = true,
+            local items = { { key = "_remove", label = "Remove", isTopAction = true, undo = true,
                 onClick = function() Remove(cell) end } }
             local listed = {}
             local function Add(id)
@@ -681,7 +681,7 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
             end,
             nil, 8, false, false,
             function() if pulse then pulse() end end,
-            { notifyWrites = true, noAllLabel = true, separatorFn = function() return " + " end })
+            { undoDeep = true, undoAfter = function() if ns.DebuffColors_RequestRefresh then ns.DebuffColors_RequestRefresh() end end, notifyWrites = true, noAllLabel = true, separatorFn = function() return " + " end })
         local p1, rel, p2, ax, ay
         if ctrl then
             p1, rel, p2, ax, ay = ctrl:GetPoint(1)
@@ -1134,7 +1134,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
         }
         local function TypeRow(label, prefix)
             -- hint replaces the widget's "Drag to Reorder": every row is fixed.
-            return { type="reordercheck", label=label, ddWidth=170, items=typeItems, hint="Enemy Types",
+            return { type="reordercheck", label=label, ddWidth=170, items=typeItems, hint="Enemy Types", undo=true,
               get=function(key) return DBVal(prefix .. key) end,
               set=function(key, v)
                 DB()[prefix .. key] = v
@@ -1590,7 +1590,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
                 RefreshAllPlates()
                 -- Health Bar gates the No Aggro and Has Aggro cogs.
                 EllesmereUI:RefreshPage()
-            end)
+            end, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         cbDD._ttText = "With Health Bar off, the bar keeps its Enemy Types color."

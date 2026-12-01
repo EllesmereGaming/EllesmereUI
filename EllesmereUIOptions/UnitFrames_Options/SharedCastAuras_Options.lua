@@ -754,7 +754,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
     local castTextPosValues = { none = "None", left = "Left", right = "Right", center = "Center" }
     local castTextPosOrder = { "none", "left", "right", "center" }
     castTextRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Spell Name", values=castTextPosValues, order=castTextPosOrder,
+        { type="dropdown", text="Spell Name", undoDeep=true, undoCogShallow=true, values=castTextPosValues, order=castTextPosOrder,
           getValue=function() return SValSupported("castSpellNameSide", "left") end,
           setValue=function(v)
             local s = UNIT_DB_MAP[optState.selectedUnit]()
@@ -969,7 +969,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
 
     -- Row 4: Spell Target (position dropdown + cog + swatch) | Reverse Fill
     castTargetRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Spell Target", values=castTextPosValues, order=castTextPosOrder,
+        { type="dropdown", text="Spell Target", undoDeep=true, undoCogShallow=true, values=castTextPosValues, order=castTextPosOrder,
           -- Combine Spell Name and Target appends the target to the spell
           -- name string; the separate target display greys out and no-ops
           -- while it is on.
@@ -2004,7 +2004,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                             -- without closing this open dropdown.
                             EllesmereUI:RefreshPage()
                         end,
-                        nil, 12, nil, nil, function() if warnClosed then warnClosed() end end)
+                        nil, 12, nil, nil, function() if warnClosed then warnClosed() end end, { undoDeep = true, undoAfter = function() ReloadAndUpdate() end })
                     -- Empty-selection warning (Player Aura Bars parity): replaces the
                     -- old silent block. A Buff Display of None already dims the whole
                     -- control, so it is not warned about a second time.
@@ -2059,7 +2059,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                             end
                             SSetSupported(BUFF_FILTER_KEYS[k], v)
                         end,
-                        nil, nil, nil, nil, function() if warnClosed then warnClosed() end end)
+                        nil, nil, nil, nil, function() if warnClosed then warnClosed() end end, { undoDeep = true, undoAfter = function() ReloadAndUpdate() UpdatePreview() end })
                     if buffTrackUnit then
                         warnClosed = EllesmereUI.AttachEmptyFilterWarn(rgn, cbDD,
                             EllesmereUI.L("Only Tracked Auras has no buffs: none show on a friendly unit."),
@@ -2266,7 +2266,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                     end,
                     nil, 12, nil, nil, function() if warnClosed then warnClosed() end end,
                     -- Summary joins picks with " & " while Match All combines them.
-                    { separatorFn = function()
+                    { undoDeep = true, undoAfter = function() ReloadAndUpdate() end, separatorFn = function()
                         if ps.debuffFilterMatch == "all" and not AllOn() then return " & " end
                         return ", "
                     end })

@@ -200,7 +200,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
                     if refreshTargetHighlightCog then refreshTargetHighlightCog() end
                     -- The Border Color's Gradient swatch greys with Border Color.
                     if k == "borderColor" then EllesmereUI:RefreshPage() end
-                end)
+                end, nil, nil, nil, nil, nil, { undoDeep = true, undoAfter = function() if _G._ENP_RefreshAllSettings then _G._ENP_RefreshAllSettings() end end })
             PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
             leftRgn._control = cbDD
             leftRgn._lastInline = nil
@@ -1130,7 +1130,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
                 if refreshHoverCog then refreshHoverCog() end
                 -- The Border Color's Gradient swatch greys with Border Color.
                 if k == "borderColor" then EllesmereUI:RefreshPage() end
-            end)
+            end, nil, nil, nil, nil, nil, { undoDeep = true, undoAfter = function() ns.RefreshHoverEffect() end })
         PP.Point(hvDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
         rightRgn._control = hvDD
         rightRgn._lastInline = nil

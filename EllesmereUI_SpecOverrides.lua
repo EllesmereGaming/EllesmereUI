@@ -236,6 +236,8 @@ local REFRESH_FNS = {
     -- key can never hit the unmapped-folder fallback's full RefreshAllAddons.
     EllesmereUIDragonRiding      = { "_EDR_Rebuild" },
 }
+-- Read by the options undo (Apply to All) for a module's full refresh.
+EllesmereUI._REFRESH_FNS = REFRESH_FNS
 
 -- Class glyph sprite (toolbar button) + modern class sprite (group icons)
 local GLYPH_SPRITE  = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\\glyph.tga"

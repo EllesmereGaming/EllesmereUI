@@ -1544,7 +1544,7 @@ initFrame:SetScript("OnEvent", function(self)
             local whereDD, whereRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rrgn, 220, rrgn:GetFrameLevel() + 2, TSB_WHERE_ITEMS,
                 TSBWhereGet, TSBWhereSet,
-                nil, nil, nil, nil, nil, { disabled = Off, disabledTooltip = REQ, emptyLabel = "All" })
+                nil, nil, nil, nil, nil, { undo = true, disabled = Off, disabledTooltip = REQ, emptyLabel = "All" })
             EllesmereUI.PanelPP.Point(whereDD, "RIGHT", rrgn, "RIGHT", -20, 0)
             rrgn._control = whereDD
             rrgn._lastInline = nil

@@ -497,7 +497,8 @@ local function PostCell(rgn, cfg)
         if rgn._control then rgn._control:Hide() end
         local cb = cfg._cb
         local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 170, rgn:GetFrameLevel() + 2, cb.items,
-            cb.get, cb.set, nil, 14, nil, nil, cb.onClosed, { noAllLabel = true })
+            cb.get, cb.set, nil, 14, nil, nil, cb.onClosed,
+            { undo = true, undoDeep = cb.undoDeep, undoAfter = cb.undoAfter, noAllLabel = true })
         PP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = dd
         EllesmereUI.RegisterWidgetRefresh(refresh)
@@ -629,6 +630,10 @@ local function LineRows(body, y, ctx, l)
                 "The line only runs while the left ones are true and the right (Not) ones are false.")
             cond._cb = {
                 items = CondItems(),
+                -- Unticking drops the condition's value: undo puts back the
+                -- whole line (value and order), then rebuilds the editor.
+                undoDeep = function() return v end,
+                undoAfter = function() ctx.onChange(true) end,
                 get = function(key, neg)
                     local pk = key:match("^p:(.+)$")
                     if pk then

@@ -1246,7 +1246,8 @@ local function BuildInlineSwatches(region, swatches, opts)
         if sc.gradient then PaintSwatchGradient(swatch, sc.gradient) end
         if sc.onClick then
             swatch._eabOrigClick = swatch:GetScript("OnClick")
-            swatch:SetScript("OnClick", sc.onClick)
+            local undoClick = EllesmereUI._UndoSwatchClick
+            swatch:SetScript("OnClick", undoClick and undoClick(region, swatches, i) or sc.onClick)
         end
         -- The list's gradient is on: this swatch dims and a click turns it off.
         local refreshAlpha = sc.refreshAlpha

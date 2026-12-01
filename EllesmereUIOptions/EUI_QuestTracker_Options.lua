@@ -358,7 +358,7 @@ initFrame:SetScript("OnEvent", function(self)
             if EUI_TAB then
                 local r
                 r, h = W:DualRow(parent, y,
-                    { type="toggle", text="Enable EUI Quest Tracker",
+                    { type="toggle", text="Enable EUI Quest Tracker", undoDeep=true,
                       tooltip="Replaces Blizzard's quest tracker with ours. Requires a UI reload.",
                       getValue=function() return ns.CustomTrackerWanted(DB()) end,
                       setValue=function(v)
@@ -542,7 +542,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- toggles share a row; both stock styles show Blizzard's native
             -- icons, so Show Quest Icons is gated there.
             if not EUI_TAB then
-                local iconsCfg = { type="toggle", text="Show Quest Icons",
+                local iconsCfg = { type="toggle", text="Show Quest Icons", undoDeep=true,
                       tooltip="Uses Blizzard's own quest icons. Requires a UI reload.",
                       getValue=function() return Cfg("showQuestIcons") or false end,
                       setValue=function(v)
@@ -597,7 +597,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- live: formerly Completed Color and Focused Color)
             local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
             _, h = W:DualRow(parent, y,
-                { type="dropdown", text="Font",
+                { type="dropdown", text="Font", undoDeep=true,
                   values=fontValues, order=fontOrder,
                   getValue=function() return Cfg("font") or "__global" end,
                   setValue=function(v)
@@ -865,7 +865,7 @@ initFrame:SetScript("OnEvent", function(self)
                     rgn, 210, rgn:GetFrameLevel() + 2, WRAP_ITEMS,
                     function(key) return Cfg(key) ~= false end,
                     function(key, v) Set(key, v and true or false); RefreshAll() end,
-                    nil, nil, nil, nil, nil, { disabled = Off, disabledTooltip = OFF_TIP })
+                    nil, nil, nil, nil, nil, { undo = true, disabled = Off, disabledTooltip = OFF_TIP })
                 PP.Point(wrapDD, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = wrapDD
                 rgn._lastInline = nil
