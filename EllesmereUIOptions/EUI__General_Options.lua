@@ -341,8 +341,9 @@ end
 -------------------------------------------------------------------------------
 EllesmereUI._WHATSNEW_PATCHES = {
     {
-        -- A milestone release: its banner (patch.milestone, EUI_WhatsNew_Options.lua) shows the four
-        -- heroes as its tiles; the site lists them as usual.
+        -- A milestone release: its banner (patch.milestone, EUI_WhatsNew_Options.lua) holds the four
+        -- heroes as the usual hero cards; the site lists them as usual. A hero's `tile` line is no
+        -- longer shown in game (the cards show its desc).
         version = "10.0",
         thanks = true,
         milestone = {
@@ -534,12 +535,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 nav    = { module = "_EUIGlobal", page = "General", section = "SEARCH", highlight = "Keyboard Shortcuts" },
             },
             {
-                -- Nothing to open: the link sits on these patch notes (both clients).
-                module = "General",
-                title  = "Show on Screen",
-                desc   = "Patch notes entries can point out their change on your screen",
-            },
-            {
                 -- Group Finder's one page on WoW Forever (WoW Forever only).
                 module  = "Group Finder",
                 forever = true,
@@ -593,7 +588,7 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 -- The BACKUPS section on the Global Settings General page; the list is the Backups card on Profiles (both clients).
                 module = "Profiles",
                 title  = "Automatic Backups",
-                desc   = "Turn on backups taken after an update and before a reset, import, profile delete or sync, then restore any of them from the Backups card on the Profiles page",
+                desc   = "Turn on backups taken after an update and before a reset, import, profile delete or sync, then restore any of them from the Profile Backups card on the Profiles page",
                 nav    = { module = "_EUIGlobal", page = "General", section = "BACKUPS", highlight = "Enable Automatic Backups" },
             },
             {
@@ -621,7 +616,7 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 -- The Hide Row row of ROLL RESULTS on Quality of Life's Loot page (both clients).
                 module = "Quality of Life",
                 title  = "Loot Roll Hide Row",
-                desc   = "Hide Row picks when a loot roll leaves the list after you pick: when the roll ends, at once, or at once on a Pass",
+                desc   = "Hide Row picks when a loot roll leaves the list after you pick: at once on a Pass and after the roll ends otherwise (the default), always after the roll ends, or at once on any pick",
                 nav    = { module = "EllesmereUIQoL", page = "Loot", section = "ROLL RESULTS", highlight = "Hide Row" },
             },
             {
@@ -766,7 +761,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Quality of Life", text = "The Loot Roll Frame's roll list now opens only while you hover the timer bar, not the item name above it." },
             { module = "Quality of Life", text = "The Loot Roll Frame is now 400 wide with 44 px icons by default, down from 500 and 48; a size you set yourself stays." },
             { module = "Quality of Life", text = "The Loot Roll Frame's timer text is now white at size 11 by default." },
-            { module = "Quality of Life", text = "Loot Roll Hide Row's On Pass is now called On Pass or After Roll and is the default: a roll you pass leaves at once, any other after the roll ends." },
             { module = "Quality of Life", text = "With the Shifter on, a moved window opened during combat now goes to its saved spot and size once combat ends." },
             { module = "Quality of Life", forever = true, text = "The Legacy window's challenge list no longer goes blank while the Shifter is on." },
             { module = "Quest Tracker", forever = true, text = "Clicking a quest in the EUI Quest Tracker opens Quest Details, or the quest log with the new Quest Click Behavior option; fold a quest with its arrow or Ctrl-click." },

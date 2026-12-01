@@ -6029,22 +6029,15 @@ function EllesmereUI:_SelectModulePage(folder, page)
 end
 
 -------------------------------------------------------------------------------
---  Click to Edit Anything from the panel (the sidebar row, a patch note's
---  Show on screen link; the mode is EllesmereUI_ClickToEdit.lua). Entering
---  closes the panel; a click on an element opens it again where the player
---  left it, and it stays usable while the mode is on.
+--  Click to Edit Anything from the panel (the sidebar row; the mode is
+--  EllesmereUI_ClickToEdit.lua). Entering closes the panel; a click on an
+--  element opens it again where the player left it, and it stays usable
+--  while the mode is on.
 -------------------------------------------------------------------------------
 
 -- The sidebar row: the mode on (the panel closes), or off when it is on.
 function EllesmereUI._ClickToEditFromSidebar()
     EllesmereUI.ToggleClickToEdit()
-end
-
--- A patch note's Show on screen link: closes the panel and pulses the element
--- its settings link (nav) points at; false (the element is not on screen now)
--- leaves the panel and the mode as they were.
-function EllesmereUI._ClickToEditShowFromPanel(nav)
-    return EllesmereUI.ClickToEditShow(nav) and true or false
 end
 
 --- Apply a user-defined panel scale on top of the pixel-perfect base scale.

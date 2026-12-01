@@ -2737,7 +2737,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
               if EllesmereUI.VideoGuides then EllesmereUI.VideoGuides.Show("presets_website") end
           end },
         { icon = MEDIA .. "icons\\eui-history.png",
-          title = EllesmereUI.L("Backups"), desc = EllesmereUI.L("Restore a state from before a reset or import."),
+          title = EllesmereUI.L("Profile Backups"), desc = EllesmereUI.L("Create or restore backups."),
           pulse = true,
           onClick = function() ShowBackupsPage() end },
     })

@@ -1,7 +1,7 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EllesmereUI_ClickToEdit.lua
---  Click to Edit Anything, the resident part: the four entry points, the
+--  Click to Edit Anything, the resident part: the three entry points, the
 --  two key binding labels (Bindings.xml in this folder declares the
 --  commands) and /euiedit. Nothing else runs here: no frame, event or
 --  timer exists until the mode is first entered. The engine lives in the
@@ -11,9 +11,6 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EllesmereUI.ToggleClickToEdit()      enter, or leave when on; refused
 --                                       in combat
 --  EllesmereUI.ClickToEditActive()      true while the mode is on
---  EllesmereUI.ClickToEditShow(nav)     enter and pulse the element a
---                                       settings link points at; false when
---                                       none is on screen (the caller says so)
 --  EllesmereUI.ToggleUnlockModeKey()    the Unlock Mode key binding
 --
 --  Entering closes the options panel; a click on an element opens it again at
@@ -71,16 +68,6 @@ function EUI.ToggleClickToEdit()
         -- running time budget).
         C_Timer.After(0, EnterNow)
     end
-end
-
-function EUI.ClickToEditShow(nav)
-    if InCombatLockdown() then
-        EUI.PrintError(L("Cannot enter Click to Edit Anything during combat."))
-        return false
-    end
-    local E = Engine()
-    if not E then return false end
-    return E.Show(nav) == true
 end
 
 -- Opening runs one frame later, a fresh execution (as /unlock does): the

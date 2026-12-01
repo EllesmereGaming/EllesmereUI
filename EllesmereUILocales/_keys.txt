@@ -627,6 +627,7 @@ Create Macro
 Create Sync Group
 Create a New Profile
 Create an indicator to get started.
+Create or restore backups.
 Crit
 Ctrl + Click to reset the session
 Ctrl + Left Click again to delete
@@ -1403,7 +1404,6 @@ Not available in the WoW Forever style.
 Not currently talented
 Not custom
 Not enough gold to repair.
-Not on screen right now.
 Not overridable
 Not set by this look
 Nothing Extra
@@ -1546,6 +1546,7 @@ Priority Order
 Processing
 Profession %1$d
 Profile
+Profile Backups
 Profile Imported
 Profile Name
 Profile name...
@@ -1670,7 +1671,6 @@ Restore
 Restore & Reload
 Restore Backup
 Restore My Graphics Settings
-Restore a state from before a reset or import.
 Restore adds the chosen profile as a new profile. Your existing profiles are not changed.
 Restores the account-wide settings and adds the backup's profiles as new profiles.
 Retail

@@ -62,7 +62,6 @@ local K = {
     OWN_UP = 16,       -- parents walked up to place the mouse focus in an item's tree
     FRAMES_CAP = 80,   -- frames read per registered element
     LEVEL = 4000,      -- the mode's frame levels (the tag at HIGH; the screen frame and banner at FULLSCREEN)
-    PULSES = 6,        -- half flashes of a Show pulse
     FADE_IN = 0.35,    -- seconds the screen frame and the card take to fade up (the windows' pace)
     -- The screen frame while the mode is on, the override glow's recipe
     -- (owner 2026-11-29): a thin line of this color round the whole screen, a
@@ -995,17 +994,6 @@ local function SetHover(item, now)
     EUI.PaintTooltipLook(tag)
 end
 
-local function Pulse(item)
-    local e = ItemRect(item, GetTime())
-    if not e.ok then return end
-    PlaceBox(F.pulse, e, 3)
-    PaintAccent(F.pulse, 0.18)
-    S.pulses = 0
-    F.pulse:Show()
-    F.pulseAnim:Stop()
-    F.pulseAnim:Play()
-end
-
 -------------------------------------------------------------------------------
 --  The options panel while the mode is on: entering closes it; a click on an
 --  item opens it at that item's settings, where the player left it (the mode
@@ -1021,8 +1009,8 @@ local function PanelArea()
     return EUI._clickArea or EUI._mainFrame
 end
 
--- The mode's entry and Show close the panel, at once (only its opening fades
--- under Relaxed Animations).
+-- The mode's entry closes the panel, at once (only its opening fades under
+-- Relaxed Animations).
 local function ClosePanel()
     if PanelShown() then EUI:Hide() end
 end
@@ -1424,14 +1412,6 @@ local function FadeIn(f)
     return g
 end
 
-local function PulseLoop(self)
-    S.pulses = (S.pulses or 0) + 1
-    if S.pulses >= K.PULSES then
-        self:Stop()
-        F.pulse:Hide()
-    end
-end
-
 local function Build()
     S.built = true
     local motion = EUI.Motion
@@ -1465,17 +1445,6 @@ local function Build()
     hl:SetScript("OnClick", OnBoxClick)
     hl:SetPropagateMouseMotion(true)
     F.hl = hl
-
-    F.pulse = Box(K.LEVEL + 14, 0.18)
-    F.pulse:SetFrameStrata("FULLSCREEN_DIALOG")
-    local ag = F.pulse:CreateAnimationGroup()
-    local fade = ag:CreateAnimation("Alpha")
-    fade:SetFromAlpha(1)
-    fade:SetToAlpha(0.15)
-    fade:SetDuration(0.3)
-    ag:SetLooping("BOUNCE")
-    ag:SetScript("OnLoop", PulseLoop)
-    F.pulseAnim = ag
 
     local tag = CreateFrame("Frame", nil, UIParent)
     tag:Hide()
@@ -1740,8 +1709,6 @@ local function Teardown(keyed)
     F.bannerBreath:Stop()
     F.banner:Hide()
     F.screen:Hide()
-    F.pulseAnim:Stop()
-    F.pulse:Hide()
     EUI:UnregisterUnlockModeListener(K.OWNER)
 end
 
@@ -1760,63 +1727,6 @@ function CTE.Leave(keyed)
     local stack = S.stack
     for i = #stack, 1, -1 do stack[i] = nil end
     PaintRow()
-end
-
-local function Score(nav, m, p, s, h)
-    if m ~= nav.module or p ~= nav.page then return 0 end
-    local sc = 1
-    if nav.section ~= nil and s == nav.section then sc = sc + 2 end
-    if nav.highlight ~= nil and h == nav.highlight then sc = sc + 4 end
-    return sc
-end
-
--- Whether a resolved part is drawn now (no cursor: a piece of a region
--- answers its first piece).
-local function PartShown(pr, now)
-    if pr.span then
-        pr.sp.ok = false
-        local e = RectOf(pr.region, now, nil, PartAlpha(pr.elem, pr.region))
-        if not (e.ok or e.sec) then return false end
-        return SpanRect(pr, nil, nil).ok
-    end
-    return ItemRect(pr, now).ok
-end
-
--- Enter and pulse the shown element (or named part) whose settings link
--- matches nav best (module and page, then section, then highlight); false
--- when none is shown (the panel and the mode left as they were). The options
--- panel closes, so the pulse shows; it is never moved.
-function CTE.Show(nav)
-    if type(nav) ~= "table" or type(nav.module) ~= "string" or type(nav.page) ~= "string" then return false end
-    if InCombatLockdown() or UnlockOpen() then return false end
-    EUI:EnsureUnlockCore()
-    S.dirty = true
-    S.ep = S.ep + 1
-    S.gen = S.gen + 1
-    local now = GetTime()
-    local all, n = Gather(now)
-    local best, bestScore = nil, 0
-    for i = 1, n do
-        local rec = all[i]
-        if RectOf(rec.frame, now, nil, SelfAlpha(rec)).ok then
-            local sc = ElemOffered(rec) and Score(nav, ElemNav(rec)) or 0
-            if sc > bestScore then best, bestScore = rec, sc end
-            rec.partsGen = nil
-            local parts = ResolveParts(rec)
-            for j = 1, #parts do
-                local pr = parts[j]
-                if PartShown(pr, now) then
-                    local ps = Score(nav, NavOf(pr))
-                    if ps > bestScore then best, bestScore = pr, ps end
-                end
-            end
-        end
-    end
-    if not best then return false end
-    if not S.active and not CTE.Enter() then return false end
-    ClosePanel()
-    Pulse(best)
-    return true
 end
 
 -- A region a part covers: a part's own region, or one inside a region a part

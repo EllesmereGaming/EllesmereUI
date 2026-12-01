@@ -987,7 +987,7 @@ end
 local function InstallGuards()
     for _, name in ipairs({ "Show", "Toggle", "ShowModule", "NavigateToElementSettings",
             "ToggleUnlockModeKey", "ToggleUnlockMode", "OpenUnlockMode", "_openUnlockMode",
-            "ToggleClickToEdit", "ClickToEditShow" }) do
+            "ToggleClickToEdit" }) do
         Guard(EllesmereUI, name, name)
     end
     if SlashCmdList then Guard(SlashCmdList, "EUIUNLOCK", "slash:EUIUNLOCK") end
