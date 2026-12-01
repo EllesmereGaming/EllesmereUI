@@ -267,7 +267,12 @@ local function BuildFrame()
     -- Initialize PanelPP mult for the saved user scale
     if EllesmereUI.PanelPP then EllesmereUI.PanelPP.UpdateMult() end
 
-    EllesmereUI.RegisterEscapeClose(mainFrame, { onEscape = ClosePanel })
+    -- Escape closes an open dropdown or cog popup first (EUI_Options_Shortcuts.lua).
+    EllesmereUI.RegisterEscapeClose(mainFrame, { onEscape = function()
+        local step = EllesmereUI._PanelEscapeStep
+        if step and step() then return end
+        ClosePanel()
+    end })
 
     -- Panel body: every surface of the window hangs under it (parent panel-owned
     -- frames to EllesmereUI._panelBody, not to mainFrame), so collapsing hides the

@@ -2285,6 +2285,16 @@ initFrame:SetScript("OnEvent", function(self)
                       onConfirm   = function() EllesmereUI.ClearSearchPicks() end,
                   })
               end });  y = y - h
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Keyboard Shortcuts", noUndo=true,
+              tooltip="While the options window is open, Ctrl+Z undoes the last change and Ctrl+F jumps to the search (not while typing in a box). Those two keys then do not reach the game.",
+              getValue=function() return EllesmereUI.OptionsShortcutsOn() end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.optionsShortcuts = v or nil
+                  EllesmereUI._ApplyOptionsShortcuts()
+              end },
+            EllesmereUI.BlankRowCfg());  y = y - h
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -2443,6 +2453,9 @@ initFrame:SetScript("OnEvent", function(self)
             -- with Appearance, EUI_Appearance_Options.lua.)
             -- Remember Picks off again, its pick history gone with it
             EllesmereUI.SetSearchPicksOn(false)
+            -- Options keyboard shortcuts off again
+            if EllesmereUIDB then EllesmereUIDB.optionsShortcuts = nil end
+            EllesmereUI._ApplyOptionsShortcuts()
             -- Reset panel scale to 100%
             EllesmereUI:SetPanelScale(1.0)
             -- Reset right-click targeting to default (disabled = off)
