@@ -1048,8 +1048,7 @@ local function BuildColorSwatch(parentFrame, baseLevel, getValue, setValue, hasA
     do
         local _s = setValue
         setValue = function(...)
-            local UB = EllesmereUI._UndoBegin
-            local u = UB and UB(parentFrame, getValue, _s, "color")
+            local u = EllesmereUI._UndoBegin(parentFrame, getValue, _s, "color")
             local snap = EllesmereUI._SOAttribution(parentFrame)
             _s(...)
             EllesmereUI._NotifySettingWrite(parentFrame, snap)
@@ -1197,8 +1196,7 @@ local function BuildTrioColorSwatch(parentFrame, baseLevel, opts)
     end
     local function ModeClick(run)
         return function(self, ...)
-            local UB = EllesmereUI._UndoBegin
-            local u = UB and UB(parentFrame, opts.getMode, SetModeAsClick, "dropdown", TRIO_MODE_NAMES, nil, false)
+            local u = EllesmereUI._UndoBegin(parentFrame, opts.getMode, SetModeAsClick, "dropdown", TRIO_MODE_NAMES, nil, false)
             run(self, ...)
             if u then EllesmereUI._UndoEnd(u) end
         end

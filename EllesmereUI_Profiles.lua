@@ -2293,7 +2293,7 @@ do
         "reskinMicroMenu", "reskinBagBar", "reskinLegacySystem", "reskinHousing", "reskinDressUp", "reskinTransmog",
         "reskinMerchant", "reskinAuctionHouse", "reskinMacros",
         "reskinSettings", "reskinAddonList", "reskinCraftOrders",
-        "reskinTrainer", "reskinStable", "reskinKeyring", "reskinGossip", "reskinQuest", "reskinInspectRecipe",
+        "reskinTrainer", "reskinStable", "reskinKeyring", "reskinShardTransfer", "reskinGossip", "reskinQuest", "reskinInspectRecipe",
         "gossipQuestTextScale",
         "reskinDelves", "reskinSocialUI",
         "reskinQueueStatus", "reskinDelvePicker", "reskinPlayerChoice",
@@ -2434,6 +2434,11 @@ local function StripProfileExportCopy(exportData, profileData, includedFolders)
     return exportData
 end
 
+-- True while an automatic backup exports: the active profile's live fonts,
+-- colors and unlock layout then go into the string only, not into the stored
+-- profile as the Export button writes them (AUTOMATIC BACKUPS below).
+local exportFreshCopyOnly = false
+
 function EllesmereUI.ExportProfile(profileName, includedFolders, includeLayout, includeCDM, cdmSpecs, includeGlobals, includeOverrides, includeBlizzSkin)
     if includeLayout == nil then includeLayout = true end  -- default ON
     -- Overrides (value stores + groups + unlock-layer forks + BM forks)
@@ -2461,13 +2466,20 @@ function EllesmereUI.ExportProfile(profileName, includedFolders, includeLayout, 
     local profileData = db.profiles[profileName]
     if not profileData then return nil end
     -- If exporting the active profile, ensure fonts/colors/layout are current
-    if profileName == (db.activeProfile or "Default") then
+    local freshen = profileName == (db.activeProfile or "Default")
+    if freshen and not exportFreshCopyOnly then
         profileData.fonts = DeepCopy(EllesmereUI.GetFontsDB())
         profileData.customColors = DeepCopy(EllesmereUI.GetCustomColorsDB())
         profileData.darkMode = DeepCopy(EllesmereUI.GetDarkModeDB())
         profileData.unlockLayout = SnapshotUnlockLayout()
     end
     local exportData = StripProfileExportCopy(DeepCopy(profileData), profileData, includedFolders)
+    if freshen and exportFreshCopyOnly then
+        exportData.fonts = DeepCopy(EllesmereUI.GetFontsDB())
+        exportData.customColors = DeepCopy(EllesmereUI.GetCustomColorsDB())
+        exportData.darkMode = DeepCopy(EllesmereUI.GetDarkModeDB())
+        exportData.unlockLayout = SnapshotUnlockLayout()
+    end
     -- UI scale (account-wide) rides with a FULL profile so an importer can opt
     -- to match the scale the profile was designed at. Concrete number; absent
     -- when never set (old profiles carry no scale to exclude). Dropped on a
@@ -2699,6 +2711,7 @@ local FULL_EXPORT_EXCLUDED = {
     -- a string carrying it would bring the wizard over the recipient's setup
     setupWizardPending    = true,
     setupWizardPreview    = true,
+    setupWizardNewProfile = true, -- a new profile's wizard run, asked for before a reload
     chatClassColorWas     = true, -- the game's chatClassColorOverride before Chat's Name of Chatter hold
     -- Opened inline cogs: their notification dots stay for the importer
     cogSeen               = true,
@@ -3191,10 +3204,19 @@ do
         if EllesmereUI.SpecOverrides_HarvestCurrent then EllesmereUI.SpecOverrides_HarvestCurrent() end
     end
 
+    -- ExportProfile for a backup: the active profile's live look rides the
+    -- string without being written into the stored profile. nil on an error.
+    local function BackupExport(...)
+        exportFreshCopyOnly = true
+        local ok, str = pcall(EllesmereUI.ExportProfile, ...)
+        exportFreshCopyOnly = false
+        if ok then return str end
+    end
+
     local function ModuleString(name, folder)
         -- That module only: its layout, no overrides (a reset or sync leaves
         -- them), no global look, no account skins.
-        return EllesmereUI.ExportProfile(name, { [folder] = true }, true, folder == CDM_FOLDER, nil, false, false, false)
+        return BackupExport(name, { [folder] = true }, true, folder == CDM_FOLDER, nil, false, false, false)
     end
 
     local function Take(reason, arg, kind, profileName)
@@ -3214,14 +3236,14 @@ do
             if not (arg and type(addons) == "table" and addons[arg] ~= nil) then return end
             str = ModuleString(name, arg)
         else
-            str = EllesmereUI.ExportProfile(name)
+            str = BackupExport(name)
         end
         if type(str) ~= "string" then
-            EllesmereUI.Print(EllesmereUI.L("Automatic backup failed. Your change goes ahead."))
+            EllesmereUI.PrintError(EllesmereUI.L("Automatic backup failed. Your change goes ahead."))
             return
         end
         if TooLarge(str, kind == "account" and (reason == "manual" or reason == "resetAll")) then
-            EllesmereUI.Print(EllesmereUI.L("Automatic backup skipped: the profile is too large."))
+            EllesmereUI.PrintError(EllesmereUI.L("Automatic backup skipped: the profile is too large."))
             return
         end
         -- A manual backup is pinned (the page asks first when 5 are).
@@ -3235,7 +3257,7 @@ do
         if type(EllesmereUIDB) ~= "table" then return end
         local ok, res = pcall(Take, reason, arg, kind or "profile", profileName)
         if not ok then
-            EllesmereUI.Print(EllesmereUI.L("Automatic backup failed. Your change goes ahead."))
+            EllesmereUI.PrintError(EllesmereUI.L("Automatic backup failed. Your change goes ahead."))
         end
         return ok and res or nil
     end
@@ -3246,13 +3268,23 @@ do
         if not EllesmereUI.ProfileBackup_Enabled() then return end
         BankLiveOverrides()
         local db = GetProfilesDB()
-        local parts = {}
+        local parts, tooLarge = {}, false
         for _, n in ipairs(names) do
             local addons = db.profiles[n] and db.profiles[n].addons
             if type(addons) == "table" and addons[folder] ~= nil then
                 local s = ModuleString(n, folder)
-                if type(s) == "string" and #s <= MAX_LEN then parts[#parts + 1] = { profile = n, str = s } end
+                if type(s) == "string" then
+                    if #s <= MAX_LEN then
+                        parts[#parts + 1] = { profile = n, str = s }
+                    else
+                        tooLarge = true
+                    end
+                end
             end
+        end
+        -- One line for the join, however many of its profiles were skipped.
+        if tooLarge then
+            EllesmereUI.PrintError(EllesmereUI.L("Automatic backup skipped: the profile is too large."))
         end
         if #parts == 0 then return end
         Insert({ t = time(), kind = "profile", reason = "sync", arg = folder, profile = parts[1].profile,
@@ -3262,11 +3294,31 @@ do
     function EllesmereUI.ProfileBackup_TakeSync(folder, names)
         if type(EllesmereUIDB) ~= "table" or type(folder) ~= "string" or type(names) ~= "table" then return end
         if not pcall(TakeSync, folder, names) then
-            EllesmereUI.Print(EllesmereUI.L("Automatic backup failed. Your change goes ahead."))
+            EllesmereUI.PrintError(EllesmereUI.L("Automatic backup failed. Your change goes ahead."))
         end
     end
 
-    -- Version and daily backups: the account exactly as saved, taken while
+    -- The change check and the encode of a load-time backup: both grow with
+    -- the data, so they run on the next frame, in a call of their own, outside
+    -- the saved variables' load.
+    local function FinishLoadTimeBackup(payload, reason, ver)
+        local fp = Fingerprint(payload.data)
+        for _, e in ipairs(List()) do
+            if e.fp then
+                if e.fp == fp then return end
+                break
+            end
+        end
+        local str = EncodeFullAccountPayload(payload)
+        if TooLarge(str, true) then
+            EllesmereUI.PrintError(EllesmereUI.L("Automatic backup skipped: the profile is too large."))
+            return
+        end
+        Insert({ t = time(), kind = "account", reason = reason, profile = payload.profileName, ver = ver,
+            str = str, fp = fp, raw = true, n = #payload.data.profileOrder })
+    end
+
+    -- Version and daily backups: the account exactly as saved, copied while
     -- the saved variables load (before migrations, before any module merges
     -- defaults, before an override harvest could bank another character's
     -- live values). At most one row per load; none when nothing changed
@@ -3274,8 +3326,7 @@ do
     local function LoadTimeBackup()
         local sv = EllesmereUIDB
         if type(sv) ~= "table" then return end
-        local Lite = EllesmereUI.Lite
-        if Lite and Lite.StoreFromBeforeLoad and Lite.StoreFromBeforeLoad() then return end
+        if EllesmereUI.Lite.StoreFromBeforeLoad() then return end
         if type(sv.profiles) ~= "table" or not next(sv.profiles) then return end
         -- Off: the first load after an update costs nothing.
         if sv.profileBackupsEnabled ~= true then return end
@@ -3289,32 +3340,22 @@ do
             sv.profileBackupsDailyDay = today
         end
         if not (isVersion or isDaily) then return end
+        -- The copy is taken now (a deep copy: later migrations do not reach it).
         local payload = AccountPayload(true, true)
-        local fp = Fingerprint(payload.data)
-        for _, e in ipairs(List()) do
-            if e.fp then
-                if e.fp == fp then return end
-                break
-            end
-        end
-        local str = EncodeFullAccountPayload(payload)
-        if TooLarge(str, true) then
-            EllesmereUI.Print(EllesmereUI.L("Automatic backup skipped: the profile is too large."))
-            return
-        end
         -- A version backup holds the old version's data, so it carries that
         -- version (the page restores only its profiles then).
-        Insert({ t = time(), kind = "account", reason = isVersion and "version" or "daily",
-            profile = payload.profileName, ver = isVersion and last or EllesmereUI.VERSION,
-            str = str, fp = fp, raw = true, n = #payload.data.profileOrder })
-    end
-    if EllesmereUI.Lite and EllesmereUI.Lite.OnSavedVariablesLoaded then
-        EllesmereUI.Lite.OnSavedVariablesLoaded(function()
-            if not pcall(LoadTimeBackup) then
-                EllesmereUI.Print(EllesmereUI.L("Automatic backup at login failed."))
+        local reason, ver = isVersion and "version" or "daily", isVersion and last or EllesmereUI.VERSION
+        C_Timer.After(0, function()
+            if not pcall(FinishLoadTimeBackup, payload, reason, ver) then
+                EllesmereUI.PrintError(EllesmereUI.L("Automatic backup at login failed."))
             end
         end)
     end
+    EllesmereUI.Lite.OnSavedVariablesLoaded(function()
+        if not pcall(LoadTimeBackup) then
+            EllesmereUI.PrintError(EllesmereUI.L("Automatic backup at login failed."))
+        end
+    end)
 
     function EllesmereUI.ProfileBackup_List()
         if type(EllesmereUIDB) ~= "table" then return {} end
@@ -4619,6 +4660,37 @@ end
 -------------------------------------------------------------------------------
 --  Profile management
 -------------------------------------------------------------------------------
+-- A new profile's place in the list (first) and in the Bags sync group: Bags
+-- is the ONE module that auto-syncs (bag settings should match across
+-- profiles). Every other module is strictly opt-in via the sync popup, and new
+-- profiles never inherit its group membership. countBefore: the number of
+-- profiles before the new one was added.
+local function AdoptNewProfile(db, current, name, countBefore)
+    local found = false
+    for _, n in ipairs(db.profileOrder) do
+        if n == name then found = true; break end
+    end
+    if not found then
+        table.insert(db.profileOrder, 1, name)
+    end
+
+    if not EllesmereUIDB.syncedModules then EllesmereUIDB.syncedModules = {} end
+    local bagsGroup = EllesmereUIDB.syncedModules.EllesmereUIBags
+    if countBefore == 1 then
+        -- First second profile: create the default Bags group
+        if type(bagsGroup) ~= "table" then
+            bagsGroup = {}
+            EllesmereUIDB.syncedModules.EllesmereUIBags = bagsGroup
+        end
+        bagsGroup[current] = true
+        bagsGroup[name] = true
+    elseif type(bagsGroup) == "table" and bagsGroup[current] then
+        -- A new profile made from a bags-synced profile joins the group.
+        -- Copies of a profile the user deliberately removed from it stay out.
+        bagsGroup[name] = true
+    end
+end
+
 function EllesmereUI.SaveCurrentAsProfile(name)
     local db = GetProfilesDB()
     local current = db.activeProfile or "Default"
@@ -4661,36 +4733,31 @@ function EllesmereUI.SaveCurrentAsProfile(name)
         sa.profiles[name] = DeepCopy(sa.profiles[current])
     end
 
-    local found = false
-    for _, n in ipairs(db.profileOrder) do
-        if n == name then found = true; break end
-    end
-    if not found then
-        table.insert(db.profileOrder, 1, name)
-    end
-
-    -- Bags is the ONE module that auto-syncs: bag settings should match
-    -- across profiles. Every other module is strictly opt-in via the sync
-    -- popup, and new profiles never inherit its group membership.
-    if not EllesmereUIDB.syncedModules then EllesmereUIDB.syncedModules = {} end
-    local bagsGroup = EllesmereUIDB.syncedModules.EllesmereUIBags
-    if profileCountBefore == 1 then
-        -- First second profile: create the default Bags group
-        if type(bagsGroup) ~= "table" then
-            bagsGroup = {}
-            EllesmereUIDB.syncedModules.EllesmereUIBags = bagsGroup
-        end
-        bagsGroup[current] = true
-        bagsGroup[name] = true
-    elseif type(bagsGroup) == "table" and bagsGroup[current] then
-        -- A copy of a bags-synced profile joins the group. Copies of a
-        -- profile the user deliberately removed from it stay out.
-        bagsGroup[name] = true
-    end
+    AdoptNewProfile(db, current, name, profileCountBefore)
 
     -- Switch to the new profile using the standard path so the outgoing
     -- profile's state is properly saved before repointing.
     EllesmereUI.SwitchProfile(name)
+end
+
+--- A new profile that starts as a new install does (the setup wizard's
+--- Create New, EllesmereUI_SetupWizard.lua), made active through the standard
+--- switch. Every module reads its own defaults (the switch merges them into
+--- the empty tables), the fonts start at a fresh install's, and nothing is
+--- copied into the Cooldown Manager's spell store, so its bars fill from
+--- Blizzard's layout as on a new install. What every new profile takes comes along:
+--- its place in the Bags sync group (whose bag settings the switch pulls in)
+--- and the current links, stamped by the switch. False for a name in use.
+function EllesmereUI.SaveFreshProfile(name)
+    local db = GetProfilesDB()
+    if type(name) ~= "string" or name == "" or db.profiles[name] ~= nil then return false end
+    local current = db.activeProfile or "Default"
+    local countBefore = 0
+    for _ in pairs(db.profiles) do countBefore = countBefore + 1 end
+    db.profiles[name] = { fonts = EllesmereUI.DefaultFontsDB() }
+    AdoptNewProfile(db, current, name, countBefore)
+    EllesmereUI.SwitchProfile(name)
+    return true
 end
 
 function EllesmereUI.DeleteProfile(name)

@@ -29,6 +29,7 @@ local GAP      = 6
 local WHEEL    = 40
 local CHECK    = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local CLOSE    = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
+local EXPAND_ATLAS = "uitools-icon-external-window"
 
 -- EllesmereUI panel look (see EllesmereUI_Popups.lua).
 local BG       = { 0.077, 0.068, 0.058, 0.97 }
@@ -283,9 +284,15 @@ end
 local function UpdateButtons(inCombat)
     if inCombat == nil then inCombat = InCombatLockdown() end
     local focused = C_SuperTrack.GetSuperTrackedQuestID() == questID
-    win.focus.label:SetText(focused and STOP_SUPER_TRACK_QUEST or SUPER_TRACK_QUEST)
+    win.focus.label:SetText(focused and EllesmereUI.L("Unfocus") or SUPER_TRACK_QUEST)
     SetButtonEnabled(win.share, not inCombat and IsInGroup() and C_QuestLog.IsPushableQuest(questID))
     SetButtonEnabled(win.abandon, C_QuestLog.CanAbandonQuest(questID))
+    -- Open Quest Log, as the tracker menu's: only for a quest Blizzard's
+    -- tracker has a header for, off in combat (the secure click acts out of it).
+    local header = questID and EQT.CustomQuestActions.Header(questID)
+    win.expand:SetShown(header ~= nil)
+    win.expand:SetEnabled(not inCombat)
+    win.expand.icon:SetAlpha(inCombat and 0.25 or (win.expand:IsMouseOver() and 1 or 0.7))
 end
 
 function Refresh()
@@ -420,7 +427,7 @@ local function Build()
     StyleText(title, 15)
     title:SetTextColor(1, 1, 1)
     title:SetPoint("TOPLEFT", win.bar, "TOPRIGHT", 8, 0)
-    title:SetPoint("RIGHT", -34, 0)
+    title:SetPoint("RIGHT", -54, 0)
     title:SetJustifyH("LEFT")
     title:SetWordWrap(false)
     metaLevel = win:CreateFontString(nil, "OVERLAY")
@@ -444,6 +451,41 @@ local function Build()
     close:SetScript("OnEnter", function() close.icon:SetAlpha(1) end)
     close:SetScript("OnLeave", function() close.icon:SetAlpha(0.7) end)
     close:SetScript("OnClick", CloseDetails)
+
+    -- Open Quest Log, left of the X: the tracker menu's entry as an icon. Its
+    -- click goes to Blizzard's own header for the quest through Blizzard's
+    -- secure click action (InsecureActionButtonTemplate, which acts only out
+    -- of combat), whose left click opens the quest log at the quest, so no
+    -- code of ours opens the map (that taints its pins). The header is read
+    -- again at each click, since Blizzard's blocks are pooled. A click that
+    -- opened the quest log closes the window.
+    local expand = CreateFrame("Button", nil, win, "InsecureActionButtonTemplate")
+    expand:SetSize(12, 12)
+    expand:SetPoint("RIGHT", close, "LEFT", -8, 0)
+    expand.icon = expand:CreateTexture(nil, "OVERLAY")
+    expand.icon:SetAllPoints()
+    expand.icon:SetAtlas(EXPAND_ATLAS)
+    expand.icon:SetAlpha(0.7)
+    expand:RegisterForClicks("LeftButtonUp")
+    expand:SetAttribute("useOnKeyDown", false)
+    expand:SetScript("PreClick", function(self)
+        local header = questID and not InCombatLockdown() and EQT.CustomQuestActions.Header(questID)
+        self:SetAttribute("type1", header and "click" or nil)
+        self:SetAttribute("clickbutton1", header or nil)
+    end)
+    expand:SetScript("PostClick", function(self)
+        if self:GetAttribute("type1") == "click" then CloseDetails() end
+    end)
+    expand:SetScript("OnEnter", function(self)
+        if self:IsEnabled() then self.icon:SetAlpha(1) end
+        EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Open Quest Log"))
+    end)
+    expand:SetScript("OnLeave", function(self)
+        if self:IsEnabled() then self.icon:SetAlpha(0.7) end
+        EllesmereUI.HideWidgetTooltip()
+    end)
+    expand:Hide()
+    win.expand = expand
 
     scroll = CreateFrame("ScrollFrame", nil, win)
     scroll:SetPoint("TOPLEFT", PAD, -HEADER_H - 12)

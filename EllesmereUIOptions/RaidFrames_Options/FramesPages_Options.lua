@@ -1902,8 +1902,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
                             -- nothing, so the prompt leaves no barrier).
                             undoOwnStep = true,
                             onConfirm = function()
-                                local UIB = syncDD and EllesmereUI._UndoInputBegin
-                                local u = UIB and UIB(nil, syncDD, nil, function()
+                                local u = syncDD and EllesmereUI._UndoInputBegin(nil, syncDD, nil, function()
                                     if ns._RefreshProxyModes then ns._RefreshProxyModes() end
                                     if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
                                     if ns._syncDDRefresh then ns._syncDDRefresh() end

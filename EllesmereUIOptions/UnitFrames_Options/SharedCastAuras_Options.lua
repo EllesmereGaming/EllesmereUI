@@ -754,7 +754,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
     local castTextPosValues = { none = "None", left = "Left", right = "Right", center = "Center" }
     local castTextPosOrder = { "none", "left", "right", "center" }
     castTextRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Spell Name", undoDeep=true, undoCogShallow=true, values=castTextPosValues, order=castTextPosOrder,
+        { type="dropdown", text="Spell Name", undoDeep=true, undoCogShallow=true, undoColorShallow=true, values=castTextPosValues, order=castTextPosOrder,
           getValue=function() return SValSupported("castSpellNameSide", "left") end,
           setValue=function(v)
             local s = UNIT_DB_MAP[optState.selectedUnit]()
@@ -969,7 +969,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
 
     -- Row 4: Spell Target (position dropdown + cog + swatch) | Reverse Fill
     castTargetRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Spell Target", undoDeep=true, undoCogShallow=true, values=castTextPosValues, order=castTextPosOrder,
+        { type="dropdown", text="Spell Target", undoDeep=true, undoCogShallow=true, undoColorShallow=true, values=castTextPosValues, order=castTextPosOrder,
           -- Combine Spell Name and Target appends the target to the spell
           -- name string; the separate target display greys out and no-ops
           -- while it is on.

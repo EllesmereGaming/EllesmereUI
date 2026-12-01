@@ -157,16 +157,7 @@ do
         return root
     end
     DMUndoAfter = function()
-        local all = EllesmereUI._REFRESH_FNS
-        for _, folder in pairs(FOLDERS) do
-            local names = all and all[folder]
-            if names then
-                for i = 1, #names do
-                    local fn = _G[names[i]]
-                    if fn then fn() end
-                end
-            end
-        end
+        for _, folder in pairs(FOLDERS) do EllesmereUI.RunModuleRefresh(folder) end
         EllesmereUI.RefreshDarkMode()
         if EllesmereUI.Conditions_Recheck then EllesmereUI.Conditions_Recheck() end
     end

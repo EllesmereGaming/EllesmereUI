@@ -859,7 +859,7 @@ EllesmereUI.FOREVER_ONLY_ADDONS = {
 -- folder by a tester build stays inert (its runtime returns on this list).
 EllesmereUI.HELD_BACK_ADDONS = {
     EllesmereUISimpleLootCouncil = true,
-    EllesmereUILoadoutManager = true,
+    EllesmereUILoadoutManager = true, -- NOT a module (an AuraBuff Reminders tab): keeps an old tester folder inert
 }
 -- The set the running client leaves out.
 do

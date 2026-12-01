@@ -2679,9 +2679,8 @@ local function BuildDisplayLayout(parent, y, ctx)
     local function TextUndoAfter() ns.RefreshAllSettings(); UpdatePreview() end
     local function TextUndoAt() return EllesmereUI.L(undoAt and POS_VALUES[undoAt] or "None") end
     local function TextUndoBegin(frame, from)
-        local UB = EllesmereUI._UndoBegin
         undoAt = from
-        return UB and frame and UB(frame, nil, TextUndoAfter, "diff", TextUndoAt, nil, true)
+        return frame and EllesmereUI._UndoBegin(frame, nil, TextUndoAfter, "diff", TextUndoAt, nil, true)
     end
     local function TextUndoEnd(u, to)
         undoAt = to

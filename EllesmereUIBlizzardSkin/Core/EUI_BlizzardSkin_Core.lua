@@ -72,12 +72,13 @@ local WINDOW_ENABLE_KEYS = {
     trade           = "reskinTrade",
     flagcarrier     = "reskinFlagCarriers",
 }
--- WoW Forever's own windows: the bag bar, Progress Legacy, Pet Stable and keyring skins exist only there.
+-- WoW Forever's own windows: the bag bar, Progress Legacy, Pet Stable, keyring and world refresh timer skins exist only there.
 if EllesmereUI.IS_FOREVER then
     WINDOW_ENABLE_KEYS.bagbar       = "reskinBagBar"
     WINDOW_ENABLE_KEYS.legacysystem = "reskinLegacySystem"
     WINDOW_ENABLE_KEYS.stable       = "reskinStable"
     WINDOW_ENABLE_KEYS.keyring      = "reskinKeyring"
+    WINDOW_ENABLE_KEYS.shardtransfer = "reskinShardTransfer"
 end
 
 -- Windows whose skin starts at Blizz Default (owner 2026-10-29: the Flag
@@ -151,6 +152,8 @@ do
         BATCHES[#BATCHES + 1] = { marker = "foreverStableSkinSeeded", keys = { "stable" } }
         -- WoW Forever: the keyring window began skinning there.
         BATCHES[#BATCHES + 1] = { marker = "foreverKeyringSkinSeeded", keys = { "keyring" } }
+        -- WoW Forever: the world refresh timer toast began skinning there.
+        BATCHES[#BATCHES + 1] = { marker = "foreverShardTransferSkinSeeded", keys = { "shardtransfer" } }
     end
     local function SeedBatch(marker, newKeys, prep)
         if EllesmereUIDB[marker] then return end

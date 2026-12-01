@@ -565,11 +565,26 @@ end
 -- no ownership reset), the WoW Forever quest tracker's top-left with the
 -- set's width and most height (a spot of its own stops it taking Blizzard's;
 -- the height kept to the room under its top).
+-- The minimap's size now, measured as the module's first-login capture
+-- measures it (nil while the map cannot be read).
+local function LiveMapSize()
+    local map = _G.Minimap
+    if not (map and map.GetWidth and UIParent) then return nil end
+    local w, h = map:GetWidth(), map:GetHeight()
+    if not (w and h) or w <= 10 then return nil end
+    local k = map:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return floor(max(w, h) * k + 0.5)
+end
+
 local function WriteFixed(set, res, Wd, Hd, st)
     local e = res.el.EBS_Minimap
     if e and Kept(st, MM) then
         local m = Sub(Prof(MM, true), "minimap")
         m.position = CenterPos(e.rect, Wd, Hd)
+        -- The stamp stops that capture, which also takes the map's size: a
+        -- profile with none (a new profile made through the wizard) keeps the
+        -- size the map has now, the one the layout was planned around.
+        if not tonumber(m.mapSize) then m.mapSize = LiveMapSize() end
         m._capturedOnce = true
     end
     e = res.el.ECHAT_MainChat
@@ -639,6 +654,8 @@ end
 function Layout.Apply(st)
     local id = st and st.layout
     if not id then return false end
+    -- A new profile has no Edit Mode card: a set is always written.
+    if id == "editmode" and st.newProfile then id = "classic" end
     if id == "editmode" then
         if not st.resume then WriteCapsDefault(st, false) end
         return false
@@ -936,8 +953,9 @@ local function BuildLayoutStep(host, st, cx)
         local list, moved
         local shown = obstacles
         if c.key == "editmode" then
-            c.offered = true
-            list = Layout.CapturedRects(st, Wd, Hd)
+            -- Not for a new profile (owner 2026-11-30): it has no captures.
+            c.offered = not st.newProfile
+            list = c.offered and Layout.CapturedRects(st, Wd, Hd) or {}
         else
             local res = Layout.Resolve(c.key, st, Wd, Hd, obstacles)
             c.offered = LS.OfferedOn(c.key, LookOf(st), res)
@@ -1058,17 +1076,19 @@ local function BuildLayoutStep(host, st, cx)
     end
     handle.DrawAll = DrawAll
 
-    -- The shown cards in two rows, three then the rest, each row centered.
+    -- The shown cards in two rows, three then the rest (four: two and two),
+    -- each row centered.
     local function Flow()
         local shown = {}
         for _, c in ipairs(cards) do
             if c.offered then shown[#shown + 1] = c end
             c.button:SetShown(c.offered == true)
         end
+        local per = (#shown == 4) and 2 or COLS
         for i, c in ipairs(shown) do
-            local row = (i <= COLS) and 0 or 1
-            local inRow = (row == 0) and min(COLS, #shown) or (#shown - COLS)
-            local col = (row == 0) and (i - 1) or (i - COLS - 1)
+            local row = (i <= per) and 0 or 1
+            local inRow = (row == 0) and min(per, #shown) or (#shown - per)
+            local col = (row == 0) and (i - 1) or (i - per - 1)
             local rowW = inRow * cardW + (inRow - 1) * GAP
             local x0 = floor((cx.W - rowW) / 2)
             c.button:ClearAllPoints()

@@ -800,7 +800,7 @@ do
             local seedChoice = ui.seedChoice
             -- Automatic backup of this module in every profile the seed
             -- overwrites; members already match a seed that is a member.
-            if seedChoice and EllesmereUI.ProfileBackup_TakeSync then
+            if seedChoice then
                 local members = EllesmereUIDB.syncedModules[opts.folder]
                 if type(members) ~= "table" or not members[seedChoice] then members = {} end
                 -- Profile order first, then targets missing from it.
@@ -809,7 +809,7 @@ do
                     if not seen[n] and n ~= seedChoice and not members[n] then names[#names + 1] = n end
                     seen[n] = true
                 end
-                for _, n in ipairs(EllesmereUI.GetProfileList and EllesmereUI.GetProfileList() or {}) do
+                for _, n in ipairs(EllesmereUI.GetProfileList()) do
                     if opts.targets[n] then Add(n) end
                 end
                 for n in pairs(opts.targets) do Add(n) end

@@ -169,13 +169,12 @@ local function BuildSegmentedControl(cfg)
         return s
     end
     local function Click(key)
-        local UB = cfg.undo and cfg.onToggle and EllesmereUI._UndoBegin
-        local u = UB and UB(frame, Checked, cfg.onToggle, "dropdown", cfg.labels)
+        local u = cfg.undo and cfg.onToggle and EllesmereUI._UndoBegin(frame, Checked, cfg.onToggle, "dropdown", cfg.labels)
         local before = not u and cfg.undo ~= false and CheckedSig()
         if cfg.onToggle then cfg.onToggle(key) end
         if u then
             EllesmereUI._UndoEnd(u)
-        elseif before and before ~= CheckedSig() and EllesmereUI._UndoBarrier then
+        elseif before and before ~= CheckedSig() then
             EllesmereUI._UndoBarrier(frame)
         end
     end

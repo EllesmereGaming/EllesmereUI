@@ -578,8 +578,7 @@ local function BuildCogPopup(opts)
                 UpdateToggleVisual()
                 cogToggle:SetScript("OnClick", function()
                     local cur = row.get()
-                    local UB = EllesmereUI._UndoBegin
-                    local u = UB and UB(pf, row.get, row.set, "toggle")
+                    local u = EllesmereUI._UndoBegin(pf, row.get, row.set, "toggle")
                     row.set(not cur)
                     if u then EllesmereUI._UndoEnd(u) end
                     UpdateToggleVisual()
@@ -970,8 +969,7 @@ local function BuildCogPopup(opts)
                     mswX = mswX - 20 - MSW_GAP
                     if sc.onClick then
                         swatch._eabOrigClick = swatch:GetScript('OnClick')
-                        local undoClick = EllesmereUI._UndoSwatchClick
-                        local click = undoClick and undoClick(pf, mswSwatches, i) or sc.onClick
+                        local click = EllesmereUI._UndoSwatchClick(pf, mswSwatches, i)
                         swatch:SetScript('OnClick', function(self, ...)
                             local f = popupOwner or opts.captureRegion
                             local snap = EllesmereUI._SOAttribution(f)

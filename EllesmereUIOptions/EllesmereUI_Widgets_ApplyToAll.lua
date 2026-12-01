@@ -20,7 +20,7 @@ local HideWidgetTooltip = EllesmereUI.HideWidgetTooltip
 --------------------------------------------------------------------------------
 --  Undo: Apply to All / Multiple as one step, a diff of the module profile
 --  (or opts.undoDeep); undo and redo write it back, then run the module's
---  full refresh (EllesmereUI._REFRESH_FNS). An unlisted module, undoBarrier
+--  full refresh (EllesmereUI.RunModuleRefresh). An unlisted module, undoBarrier
 --  or a write that opens a prompt gives a barrier; a click that changed
 --  nothing in the root adds nothing. Nameplates is not listed (its link
 --  writes Cooldown Manager data).
@@ -39,12 +39,7 @@ local undoAfter = {}
 for _, mod in ipairs(UNDO_MODULES) do
     undoAfter[mod] = function()
         if mod == "EllesmereUICooldownManager" then CdmFullApply() end
-        local all = EllesmereUI._REFRESH_FNS
-        local names = all and all[mod] or {}
-        for i = 1, #names do
-            local fn = _G[names[i]]
-            if fn then fn() end
-        end
+        EllesmereUI.RunModuleRefresh(mod)
     end
 end
 
@@ -60,8 +55,7 @@ local function RecordApply(anchor, what, so, fn, ...)
         local refresh = after
         after = function() refresh(); extra() end
     end
-    local u = after and EllesmereUI._UndoBegin
-        and EllesmereUI._UndoBegin(anchor, nil, after, "diff", nil, nil, so.undoDeep or true)
+    local u = after and EllesmereUI._UndoBegin(anchor, nil, after, "diff", nil, nil, so.undoDeep or true)
     if u then
         local L = EllesmereUI.L
         u.labelTag = L("Apply to:") .. " " .. L(what)
@@ -70,7 +64,7 @@ local function RecordApply(anchor, what, so, fn, ...)
     fn(...)
     if u then
         EllesmereUI._UndoEnd(u)
-    elseif EllesmereUI._UndoBarrier then
+    else
         EllesmereUI._UndoBarrier(anchor)
     end
 end

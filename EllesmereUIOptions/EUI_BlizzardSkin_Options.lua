@@ -3447,6 +3447,17 @@ initFrame:SetScript("OnEvent", function(self)
             end,
         },
         {
+            -- WoW Forever only (dropped on retail below). Its spot is an Unlock Mode box.
+            key   = "shardtransfer",
+            title = "World Refresh Timer",
+            desc  = "The world refresh countdown above the chat and its minimize button. Move it in Unlock Mode; it always stays on screen.",
+            reloadMsg = "Changing the World Refresh Timer reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
+            setEnabled = function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.reskinShardTransfer = v
+            end,
+        },
+        {
             key   = "lootroll",
             title = "Loot Roll Popups",
             desc  = "The need / greed / pass roll popups, with a squared icon and a flat roll timer.",
@@ -3782,11 +3793,12 @@ initFrame:SetScript("OnEvent", function(self)
             if foreverDropped[WINDOWS[i].key] then table.remove(WINDOWS, i) end
         end
     else
-        -- The Bag Bar, Progress Legacy, Pet Stable and Keyring skins exist
-        -- only on Forever; drop their cards on retail.
+        -- The Bag Bar, Progress Legacy, Pet Stable, Keyring and World Refresh
+        -- Timer skins exist only on Forever; drop their cards on retail.
         for i = #WINDOWS, 1, -1 do
             local key = WINDOWS[i].key
-            if key == "bagbar" or key == "legacysystem" or key == "stable" or key == "keyring" then
+            if key == "bagbar" or key == "legacysystem" or key == "stable" or key == "keyring"
+                    or key == "shardtransfer" then
                 table.remove(WINDOWS, i)
             end
         end
@@ -5537,6 +5549,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinTrainer = nil
                 EllesmereUIDB.reskinStable = nil
                 EllesmereUIDB.reskinKeyring = nil
+                EllesmereUIDB.reskinShardTransfer = nil
                 EllesmereUIDB.reskinGossip = nil
                 EllesmereUIDB.reskinItemText = nil
                 EllesmereUIDB.reskinQuest = nil

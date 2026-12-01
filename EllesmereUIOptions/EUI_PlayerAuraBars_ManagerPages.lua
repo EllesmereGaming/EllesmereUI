@@ -2231,20 +2231,17 @@ end
 -- the bar store and the Unlock Mode links a delete prunes; undo and redo
 -- reload every bar. The id counter stays out (ids are never reused).
 -- PabStep(label, tag, fn) returns fn wrapped in that step.
-local PabStep = function(_, _, fn) return fn end
-if EllesmereUI._UndoAction then
-    PabStep = EllesmereUI._UndoAction(function() return ns._pabRoot end,
-        EllesmereUI._UndoUnlockRoot(function()
-            local p = ns.db and ns.db.profile
-            return p and p.playerAuraBars
-        end),
-        function()
-            if ns.PAB_ReloadAllCustomBars then ns.PAB_ReloadAllCustomBars() end
-            if ns.PAB_ApplyLiveConfig then ns.PAB_ApplyLiveConfig(true); ns.PAB_ApplyLiveConfig(false) end
-            if ns.PAB_RegisterUnlock then ns.PAB_RegisterUnlock() end
-        end,
-        { nextBarId = true })
-end
+local PabStep = EllesmereUI._UndoAction(function() return ns._pabRoot end,
+    EllesmereUI._UndoUnlockRoot(function()
+        local p = ns.db and ns.db.profile
+        return p and p.playerAuraBars
+    end),
+    function()
+        if ns.PAB_ReloadAllCustomBars then ns.PAB_ReloadAllCustomBars() end
+        if ns.PAB_ApplyLiveConfig then ns.PAB_ApplyLiveConfig(true); ns.PAB_ApplyLiveConfig(false) end
+        if ns.PAB_RegisterUnlock then ns.PAB_RegisterUnlock() end
+    end,
+    { nextBarId = true })
 
 -- Title bar: bar.name (falls back to the placeholder used at creation) +
 -- a static subtitle, same TOPLEFT title/BOTTOMLEFT desc metrics as
@@ -2518,7 +2515,7 @@ function ns.PABMP_ShowFilterEditor()
                         ApplyAll()
                         Rebuild()
                         -- Writes into every bar, outside any step: undo stops here.
-                        if EllesmereUI._UndoBarrier and ns._pabRoot then EllesmereUI._UndoBarrier(ns._pabRoot) end
+                        if ns._pabRoot then EllesmereUI._UndoBarrier(ns._pabRoot) end
                     end,
                 })
             end)
@@ -3112,7 +3109,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
     end
     -- Undo: the detail rows edit the selected bar; a step keeps this
     -- selection and undo selects it again (EllesmereUI._UndoView).
-    if EllesmereUI._UndoView then
+    do
         local spec = pabSpecSel
         local sel = pabSel and { kind = pabSel.kind, id = pabSel.id }
         local inh = pabInhSel and { kind = pabInhSel.kind, group = pabInhSel.group, id = pabInhSel.id }

@@ -42,8 +42,8 @@ local defaults = {
     profile = {
         lootRolls = {
             enabled    = false,
-            width      = 500,
-            iconSize   = 48,      -- also the row's height
+            width      = 400,
+            iconSize   = 44,      -- also the row's height
             barHeight  = 14,      -- capped so the buttons above keep 10px
             spacing    = 8,
             grow       = "DOWN",  -- DOWN | UP from the mover
@@ -69,9 +69,9 @@ local defaults = {
             onlyAvailable = false,  -- hide the roll buttons the roll does not allow
             -- Time left: none | icon | barLeft | barRight
             timerPos       = "barRight",
-            timerSize      = 12,
+            timerSize      = 11,
             timerFormat    = "mmss",  -- mmss (1:02) | sec (62)
-            timerColorMode = "quality",
+            timerColorMode = "custom",  -- white (timerColor)
             timerColor     = { r = 1, g = 1, b = 1 },
             -- Roll results
             showCounts   = true,   -- how many picked each, on its button
@@ -82,10 +82,10 @@ local defaults = {
             rollListSize = 12,     -- the popup's text; its icons follow
             tipGrow      = "rightUp", -- popup from the cursor: rightUp | rightDown | leftUp | leftDown
             resultDelay  = 10,     -- seconds a finished roll stays
-            buttonRollers = false, -- with the roll list: a button's tooltip names who picked it
             -- When a row you rolled on leaves: rollEnd (after the roll ends) |
-            -- pick (at once) | pass (at once on a Pass, else after the roll ends)
-            hideRow      = "rollEnd",
+            -- pick (at once) | pass (at once on a Pass, else after the roll ends;
+            -- the default)
+            hideRow      = "pass",
             pos        = nil,     -- { centerX, centerY } once moved
         },
     },
@@ -274,7 +274,8 @@ local PickersText
 local function ButtonEnter(b)
     local text = _G[b.info.tip] or b.info.tip
     if b.reasonText then text = text .. "\n|cffff4040" .. b.reasonText .. "|r" end
-    local pickers = Get("showRollList") and Get("buttonRollers") and PickersText(b.row.data, b.info.key)
+    -- Who picked it, while the row follows the roll's history (Tracking: the button counts' data).
+    local pickers = PickersText(b.row.data, b.info.key)
     if pickers then text = text .. "\n" .. pickers end
     EllesmereUI.ShowWidgetTooltip(b, text)
 end
@@ -349,14 +350,26 @@ local function ClassRGB(class)
     return 1, 1, 1
 end
 
--- Class-colored names of those who picked kind, one per line; nil for none.
+-- Class-colored names of those who picked kind, one per line, in the list's
+-- order (the highest roll first once rolls are in); past PICKERS_MAX, a grey
+-- "... and N more" (the roll list holds everyone). nil for none.
+local PICKERS_MAX = 5
+local PICKERS_MORE_C = "|cff999999"
 PickersText = function(d, kind)
-    local lines
-    for _, e in ipairs(d and d.rollers or {}) do
+    local rollers = d and d.rollers
+    if not rollers then return nil end
+    local lines, n = nil, 0
+    for _, e in ipairs(rollers) do
         if e.kind == kind then
-            local line = EllesmereUI.HexColor(ClassRGB(e.class)) .. e.name .. "|r"
-            lines = lines and (lines .. "\n" .. line) or line
+            n = n + 1
+            if n <= PICKERS_MAX then
+                local line = EllesmereUI.HexColor(ClassRGB(e.class)) .. e.name .. "|r"
+                lines = lines and (lines .. "\n" .. line) or line
+            end
         end
+    end
+    if n > PICKERS_MAX then
+        lines = lines .. "\n" .. PICKERS_MORE_C .. EllesmereUI.Lf("... and %1$d more", n - PICKERS_MAX) .. "|r"
     end
     return lines
 end
@@ -458,17 +471,19 @@ local function HideTips()
     if rollTip then rollTip:Hide() end
 end
 
--- The icon shows the item; the rest of the row shows the roll list, or
--- nothing when there is none.
+-- The icon shows the item, the bar the roll list (or nothing when there is
+-- none); the rest of the row (its name line above the bar) shows neither.
 local function ShowTip(r, owner)
     local d = r.data
     if not d then return end
     if owner == r.icon then
         if rollTip then rollTip:Hide() end
         ShowItem(d, owner)
-    else
+    elseif owner == r.bar then
         GameTooltip:Hide()
         if not ShowRollList(d, owner) and rollTip then rollTip:Hide() end
+    else
+        HideTips()
     end
 end
 
@@ -512,6 +527,8 @@ end
 
 local function IconEnter(icon) RowEnter(icon.row, icon) end
 local function IconLeave(icon) RowLeave(icon.row) end
+local function BarEnter(bar) RowEnter(bar.row, bar) end
+local function BarLeave(bar) RowLeave(bar.row) end
 
 -- A roll button is part of the row: on it, a finished roll still holds.
 local function RollButtonEnter(b)
@@ -537,7 +554,8 @@ end
 
 local function NewRow(parent)
     local r = CreateFrame("Frame", nil, parent)
-    -- The whole row shows the item and holds a finished roll, like the icon.
+    -- The whole row holds a finished roll, like the icon and the bar; only
+    -- the bar shows the roll list (ShowTip).
     r:EnableMouse(true)
     r:SetScript("OnEnter", function(self) RowEnter(self, self) end)
     r:SetScript("OnLeave", RowLeave)
@@ -557,6 +575,10 @@ local function NewRow(parent)
     PP.CreateBorder(icon, 0, 0, 0, 1, 1)
 
     r.bar = CreateFrame("StatusBar", nil, r)
+    r.bar.row = r
+    r.bar:EnableMouse(true)
+    r.bar:SetScript("OnEnter", BarEnter)
+    r.bar:SetScript("OnLeave", BarLeave)
     r.barBg = r.bar:CreateTexture(nil, "BACKGROUND")
     r.barBg:SetAllPoints()
     r.spark = r.bar:CreateTexture(nil, "OVERLAY")
@@ -1329,7 +1351,8 @@ local function ShowDrop(r, drop)
         Fill(r)
     end
     if r.hoverOwner then ShowTip(r, r.hoverOwner) end
-    if r.onButton and Get("buttonRollers") then ButtonEnter(r.onButton) end
+    -- The hovered button's tooltip takes the new picks.
+    if r.onButton then ButtonEnter(r.onButton) end
 end
 
 local function BindDrop(r, key)

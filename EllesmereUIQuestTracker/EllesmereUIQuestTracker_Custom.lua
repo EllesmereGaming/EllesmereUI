@@ -45,6 +45,9 @@ do
     qt.customItemButtons       = false     -- quest item buttons beside titles
     qt.customFlashUpdates      = false     -- flash objectives that just changed
     qt.customQuestIcons        = "blizzard" -- none / blizzard / dynamic (the progress ring)
+    -- Quest Click Behavior (owner 2026-12-01; a key of its own: the removed
+    -- Quest Click's customClickAction is never read): details / log.
+    qt.customQuestClick        = "details"
 end
 
 local PAD      = 8
@@ -1771,12 +1774,15 @@ local function BlizzardHeader(questID)
         if block and block.HeaderButton then return block.HeaderButton end
     end
 end
+-- Quest Details' Open Quest Log icon clicks the same header (a field: the
+-- main chunk is at the 200-local cap).
+EQT.CustomQuestActions.Header = BlizzardHeader
 
 -- The quest's title heads the menu as a disabled row.
 local function ShowMenu(owner, questID)
     local items = { { text = C_QuestLog.GetTitleForQuestID(questID) or "", noLoc = true, isDisabled = Disabled } }
     local focused = C_SuperTrack.GetSuperTrackedQuestID() == questID
-    items[#items + 1] = { text = focused and STOP_SUPER_TRACK_QUEST or SUPER_TRACK_QUEST, noLoc = true,
+    items[#items + 1] = { text = focused and EllesmereUI.L("Unfocus") or SUPER_TRACK_QUEST, noLoc = true,
         onClick = function() ToggleFocus(questID) end }
     -- Open Quest Log: the row's click goes to Blizzard's own header for the
     -- quest (clickButton), whose left click opens the quest log at it, so no
@@ -1831,10 +1837,16 @@ function OnLineClick(self, button)
         if button == "RightButton" then ShowMenu(self, id); return end
         if IsModifiedClick("CHATLINK") and ChatFrameUtil.TryInsertQuestLinkForQuestID(id) then return end
         if IsModifiedClick("QUESTWATCHTOGGLE") then Untrack(id); return end
-        -- A click opens Quest Details (in combat too; owner 2026-11-29: no other
-        -- choice, a saved Quest Click is never read); a click with a modifier
-        -- held folds the quest, as the title's arrow does.
-        if not IsModifierKeyDown() then EQT.ShowQuestDetails(id); return end
+        -- A click does what Quest Click Behavior says (customQuestClick; the
+        -- old Quest Click's key is never read): Open Quest Details (in combat
+        -- too), or Open Quest Log, the overlay's own click on Blizzard's
+        -- header, which reaches here only in combat or for a quest Blizzard's
+        -- tracker has no block for, and then does nothing. A click with a
+        -- modifier held folds the quest, as the title's arrow does.
+        if not IsModifierKeyDown() then
+            if Cfg("customQuestClick") ~= "log" then EQT.ShowQuestDetails(id) end
+            return
+        end
         CollapseQuest(self)
     end
 end
@@ -1914,9 +1926,10 @@ end
 -- the quest's block in Blizzard's muted tracker, so Blizzard's own header click
 -- does what addon code cannot do cleanly: the untrack modifier (QUESTWATCHTOGGLE,
 -- Shift by default) untracks the quest in the game's own watch list, so the
--- quest log follows (or, with the chat box open, puts its link in chat). Any
--- other click goes to PostClick, our own line click (a plain one opens Quest
--- Details). Over a tracked recipe it takes every left and right click to the
+-- quest log follows (or, with the chat box open, puts its link in chat); under
+-- Quest Click Behavior's Open Quest Log a plain left click goes to the header
+-- too, which opens the quest log at the quest. Any other click goes to
+-- PostClick, our own line click (a plain one opens Quest Details). Over a tracked recipe it takes every left and right click to the
 -- recipe's block, whose own code opens the recipe, untracks it, links it or
 -- opens its menu. Only for a quest or recipe Blizzard's tracker lists; placed by
 -- screen position like the item buttons; out of combat only: it hides when
@@ -1988,10 +2001,13 @@ local function ShowOverlay(l)
     -- A quest's overlay also stops short of its collapse arrow's column (QuestArrow).
     local arrowW = l.kind == "quest" and ARROW_COL or 0
     o:SetSize(math.max((l.spanW or l:GetWidth()) - hookW - arrowW, l:GetWidth()) * s, (top - bottom) * s)
-    -- A recipe: every left and right click. A quest: the untrack modifier
-    -- alone (a plain left click is our own, Quest Details).
-    o:SetAttribute("type1", recipe and "click" or nil)
-    o:SetAttribute("clickbutton1", recipe and header or nil)
+    -- A recipe: every left and right click. A quest: the untrack modifier,
+    -- and the plain left click under Quest Click Behavior's Open Quest Log
+    -- (Blizzard's header click opens the quest log at the quest; otherwise a
+    -- plain left click is our own, Quest Details).
+    local plain = recipe or Cfg("customQuestClick") == "log"
+    o:SetAttribute("type1", plain and "click" or nil)
+    o:SetAttribute("clickbutton1", plain and header or nil)
     local untrack = UNTRACK_PREFIX[GetModifiedClick("QUESTWATCHTOGGLE") or ""]
     for _, prefix in pairs(UNTRACK_PREFIX) do
         local on = recipe or prefix == untrack

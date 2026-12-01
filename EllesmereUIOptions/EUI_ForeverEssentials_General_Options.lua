@@ -178,7 +178,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     --  Valuable Quest Reward (EllesmereUIForeverEssentials_QuestRewards.lua) |
     --  Gathering Skill in Tooltips (EllesmereUIForeverEssentials_GatherSkill.lua;
     --  its cog: Skinning), then Auto Summon Pet | Favorites per
-    --  Character, then Show Solo Player Zones
+    --  Character, then Show Player Zones in LFG
     --  (EllesmereUIForeverEssentials_LFGZones.lua). Every control reads and
     --  writes its feature's own key and runs that feature's own apply.
     ---------------------------------------------------------------------------
@@ -309,7 +309,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
 
     local LZ = EllesmereUI._LFGZones
     _, h = W:DualRow(parent, y,
-        { type = "toggle", text = "Show Solo Player Zones",
+        { type = "toggle", text = "Show Player Zones in LFG",
           tooltip = "Shows solo players' zones in the Looking For Group list.",
           getValue = function() return LZ.Get("enabled") end,
           setValue = function(v)

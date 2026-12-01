@@ -80,10 +80,13 @@ local pickOpenedAt   -- GetTime() of the last picker opening
 -- shallowCog: the write came through the row's cog popup and the row cfg
 -- sets undoCogShallow (every cog slider writes one key whose getter falls
 -- back to a constant), so a cog slider skips the deep copy per drag tick.
+-- shallowColor: the row cfg sets undoColorShallow (its color swatches' own
+-- accessors write one key each), so a color write in its slot is a plain
+-- step, not a whole-profile diff per picker tick.
 -- view: a control flagged _undoView only switches what the page shows (a
 -- spec or element selector): its write is neither a step nor a barrier.
 local function SlotOf(frame)
-    local label, section, inPanel, noUndo, deep, reload, shallowCog, bind, view
+    local label, section, inPanel, noUndo, deep, reload, shallowCog, bind, view, shallowColor
     local n, hops, viaCog = frame, 0, false
     while n and hops < 40 do
         if n._noUndo then noUndo = true end
@@ -100,6 +103,7 @@ local function SlotOf(frame)
             if own then
                 deep, reload = own.undoDeep, own.undoReload
                 shallowCog = viaCog and own.undoCogShallow and true or nil
+                shallowColor = own.undoColorShallow and true or nil
             end
             label = bind and bind._undoLabel or cc and cc.text or n._labelText or half and half.text
             local row = n._isOptionRow and n or (n.GetParent and n:GetParent())
@@ -120,7 +124,7 @@ local function SlotOf(frame)
         n = owner or (n.GetParent and n:GetParent()) or nil
         hops = hops + 1
     end
-    return label, section, inPanel, noUndo, deep, reload, shallowCog, bind, view
+    return label, section, inPanel, noUndo, deep, reload, shallowCog, bind, view, shallowColor
 end
 
 -- A step from a reused module popup still fits only while that popup was not
@@ -468,7 +472,7 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep)
         if not (diffOnly and cur.fresh) then return nil end
         host = cur
     end
-    local label, section, inPanel, noUndo, cfgDeep, reload, shallowCog, bind, view = SlotOf(frame)
+    local label, section, inPanel, noUndo, cfgDeep, reload, shallowCog, bind, view, shallowColor = SlotOf(frame)
     if noUndo or view or not inPanel then return nil end
     -- A reused popup's forwarder resolved to the setter wired right now: that
     -- one keeps editing its own element, so the step needs no binding.
@@ -476,7 +480,9 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep)
         local g, s = bind._undoResolve(set)
         if g and s then get, set, bind = g, s, nil end
     end
-    if deep == nil and not (shallowCog and kind == "slider") then deep = cfgDeep end
+    if deep == nil and not (shallowCog and kind == "slider") and not (shallowColor and kind == "color") then
+        deep = cfgDeep
+    end
     local module = EllesmereUI:GetActiveModule()
     local root = deep and RootOf(deep, module)
     -- A deep row without its root: no step, its write becomes a barrier.
@@ -1056,8 +1062,7 @@ local function HintText()
     if SessionActive() then return nil end
     local e = NextShown()
     if not e then return nil end
-    local on = EllesmereUI.OptionsShortcutsOn
-    on = on and on()
+    local on = EllesmereUI.OptionsShortcutOn("undo")
     if e.barrier then
         return on and EllesmereUI.L("Click or Ctrl+Z to skip it") or EllesmereUI.L("Click to skip it")
     end

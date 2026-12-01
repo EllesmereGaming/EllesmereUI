@@ -47,6 +47,8 @@ Frames\Unmigrated\EllesmereUIBlizzardSkin_LegacySystemForever.lua
 Frames\Unmigrated\EllesmereUIBlizzardSkin_StableForever.lua
 # WoW Forever only: the keyring window (the container frame showing bag -1)
 Frames\Unmigrated\EllesmereUIBlizzardSkin_KeyringForever.lua
+# WoW Forever only: the world refresh timer toast (ShardTransferImminentFrame), its skin and Unlock Mode box
+Frames\EUI_BlizzardSkin_ShardTransfer.lua
 Core\EUI_BlizzardSkin_SkinAPI.lua
 
 # Options

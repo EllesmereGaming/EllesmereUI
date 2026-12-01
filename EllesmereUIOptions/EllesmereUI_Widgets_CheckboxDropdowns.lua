@@ -194,7 +194,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
     local function EndUndo(u)
         if u then
             EllesmereUI._UndoEnd(u)
-        elseif opts.undo ~= false and EllesmereUI._UndoBarrier then
+        elseif opts.undo ~= false then
             EllesmereUI._UndoBarrier(ddBtn)
         end
     end
@@ -204,7 +204,6 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
     local SummaryLabel
     local function BeginListUndo()
         local UB = EllesmereUI._UndoBegin
-        if not UB then return nil end
         if opts.undoDeep then
             return UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
         end
@@ -569,7 +568,9 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                         end
                     end
                     if item.onClick then item.onClick() end
-                    if item.undo then EndUndo(u) end
+                    -- Without item.undo the click is a barrier (the contract
+                    -- above), so undo never reaches past what it wrote.
+                    EndUndo(u)
                 end)
                 ay = ay - ITEM_H
             end
@@ -984,7 +985,6 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             -- Opens the click's undo step (opts.undo / opts.undoDeep), or nil.
             local function BeginUndo(neg)
                 local UB = EllesmereUI._UndoBegin
-                if not UB then return nil end
                 if opts.undoDeep or opts.undo == "list" then return BeginListUndo() end
                 if not opts.undo then return nil end
                 local k = item.key
@@ -1797,7 +1797,6 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
     -- item: the clicked row (row clicks only); order: the movable keys then.
     local function BeginUndo(item, order)
         local UB = EllesmereUI._UndoBegin
-        if not UB then return nil end
         if opts.undoDeep then
             return UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
         end
@@ -1811,7 +1810,7 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
     local function EndUndo(u)
         if u then
             EllesmereUI._UndoEnd(u)
-        elseif opts.undo ~= false and EllesmereUI._UndoBarrier then
+        elseif opts.undo ~= false then
             EllesmereUI._UndoBarrier(ddBtn)
         end
     end
@@ -2137,7 +2136,13 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
                 local u = not picking and BeginUndo() or nil
                 if u then u.quiet = true end
                 opts.onClose(changed)
-                if u then EllesmereUI._UndoEnd(u) end
+                if u then
+                    EllesmereUI._UndoEnd(u)
+                elseif changed and not picking then
+                    -- Without undoDeep a close that writes a new order holds
+                    -- no step: a barrier (the contract above).
+                    EndUndo(nil)
+                end
             end
         end)
 

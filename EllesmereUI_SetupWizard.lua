@@ -32,6 +32,13 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  (/eui and the rest) print a line instead of opening while it shows. The
 --  cursor circle (Quality of Life) hides while it shows. Suite only: a
 --  standalone build has no wizard.
+--
+--  A new profile (Profiles & Presets > Create New, W.RequestNewProfile): the
+--  same wizard in the session after a reload, with no Modules step (a
+--  module's on/off state is the account's, not a profile's), no "Use my
+--  Blizzard Edit Mode layout" card, and Cancel in the first step's Back slot.
+--  Finish makes the profile with the module defaults (SaveFreshProfile), makes
+--  it active, then applies the picks and the new-user seeds into it.
 -------------------------------------------------------------------------------
 local EllesmereUI = _G.EllesmereUI
 if not EllesmereUI then return end
@@ -144,10 +151,13 @@ local ctx
 --               after a logout or crash: from step 1, nothing remembered)
 --    "resume" : the old module picker finished, the old style picker still due
 --               when this build landed: from the Style step, no Modules step
+--    "profile": a new profile asked for in the session before (one session:
+--               a logout or crash drops the request, nothing having been made)
 --    nil      : done, or an existing install (stamped as before)
 --  Decided at the parent's ADDON_LOADED, while EllesmereUIDB still holds only
 --  the previous session's data (child addons have not initialized yet).
 -------------------------------------------------------------------------------
+local newProfileName   -- the "profile" run's profile name
 local function HasPriorAddonData(db)
     local profiles = db.profiles
     if type(profiles) ~= "table" then return false end
@@ -161,10 +171,19 @@ end
 
 local function Decide(db)
     if type(db) ~= "table" then return "fresh" end
+    -- A new profile asked for in the session before (W.RequestNewProfile).
+    local np = db.setupWizardNewProfile
+    db.setupWizardNewProfile = nil
     -- /euiwizard (below): one look at the wizard on any install, nothing applied.
     if db.setupWizardPreview then
         db.setupWizardPreview = nil
         return "preview"
+    end
+    -- Only on a set-up install (the Profiles page opens nowhere else).
+    if type(np) == "string" and np ~= "" and not db.setupWizardPending and not db.styleChoicePending
+        and (db.setupWizardDone or db.firstInstallPopupShown or HasPriorAddonData(db)) then
+        newProfileName = np
+        return "profile"
     end
     if db.setupWizardDone then return nil end
     if db.setupWizardPending then
@@ -469,14 +488,16 @@ W.Register({
     key = "modules", order = 1,
     title = "Pick your modules",
     subtitle = "Everything starts on. Turn off anything you do not need.",
-    -- A user who already picked modules (the old picker) skips it.
-    available = function(st) return not st.resume end,
+    -- A user who already picked modules (the old picker) skips it, and so
+    -- does a new profile: a module's on/off state is the account's (owner
+    -- pick 2026-11-30); the layout step places the modules loaded now.
+    available = function(st) return not st.resume and not st.newProfile end,
     init = function(st)
         local mods = {}
         local who = UnitName("player")
         for _, g in ipairs(ModuleGroups()) do
             for _, row in ipairs(g.rows) do
-                if st.resume then
+                if st.resume or st.newProfile then
                     mods[row.folder] = C_AddOns.IsAddOnLoaded(row.folder) and true or false
                 else
                     -- As the AddOn List has it for this character: every module on
@@ -599,8 +620,9 @@ W.Register({
         if not key then return end
         -- The look this session already renders needs no write, except on a
         -- fresh WoW Forever install, whose modules still carry the stored
-        -- flags of no look until one is written (as the old picker did).
-        if key == renderedAtOpen and (not IS_FOREVER or st.resume) then return end
+        -- flags of no look until one is written (as the old picker did), and
+        -- for a new profile (this session renders the profile it was made from).
+        if key == renderedAtOpen and (not IS_FOREVER or st.resume) and not st.newProfile then return end
         W.ApplyLook(key)
     end,
 })
@@ -712,7 +734,10 @@ local function PaintChrome()
         subtitle:SetText(showDef.subtitle and L(showDef.subtitle) or "")
     end
 
-    backBtn:SetShown(idx > 1)
+    -- A new profile's first step: Cancel in the Back slot.
+    local cancelSlot = state.newProfile ~= nil and idx <= 1
+    backBtn:SetShown(idx > 1 or cancelSlot)
+    backBtn._label:SetText(cancelSlot and L("Cancel") or L("Back"))
     SetButtonOff(backBtn, false)
     local label = last and L("Finish & Reload") or L("Next")
     FitText(nextBtn._label, FONT, label, 15, 11, BTN_NEXT_W - 20)
@@ -727,10 +752,13 @@ local function PaintChrome()
 
     if last and InCombatLockdown() then
         footnote:SetText(L("You can finish once combat ends."))
+    elseif last and state.newProfile then
+        footnote:SetText(EllesmereUI.Lf("Finish creates the profile \"%1$s\" from your picks and reloads the UI once.",
+            state.newProfile))
     elseif last then
         footnote:SetText(L("Finish applies your picks and reloads the UI once."))
     else
-        footnote:SetText(L("Nothing changes until you finish. You can change all of this later in /eui."))
+        footnote:SetText(L("You can change all of this later in /eui."))
     end
 end
 
@@ -905,7 +933,16 @@ local function GoBack()
     end
     local list = AvailableList(scratch)
     local prev = list[IndexIn(list, defs[curKey]) - 1]
-    if prev then ShowStep(prev) end
+    if prev then
+        ShowStep(prev)
+    elseif state.newProfile and not finishing then
+        -- A new profile's Cancel: nothing was made; no reload (this session
+        -- still renders the profile it started on).
+        EllesmereUI._setupWizardDue = nil
+        dimmer:Hide()
+        EllesmereUI.Print(EllesmereUI.COLOR_CODES.BRAND .. "EllesmereUI:|r "
+            .. L("Setup closed. No profile was made."))
+    end
 end
 W._GoNext, W._GoBack = GoNext, GoBack
 
@@ -1053,8 +1090,11 @@ local function BuildShell()
     footnote:SetJustifyH("CENTER")
     footnote:SetWordWrap(true)
     if footnote.SetMaxLines then footnote:SetMaxLines(2) end
-    PP.Width(footnote, POPUP_W - 2 * SIDE - BTN_BACK_W - BTN_NEXT_W - 48)
-    PP.Point(footnote, "BOTTOM", popup, "BOTTOM", 0, 36)
+    -- Centered on the popup and on the button row's middle, so one line or
+    -- two sit level with Back and Next; as wide as the room clear of the
+    -- wider button on both sides.
+    PP.Width(footnote, POPUP_W - 2 * SIDE - 2 * math.max(BTN_BACK_W, BTN_NEXT_W) - 48)
+    PP.Point(footnote, "CENTER", backBtn, "CENTER", POPUP_W / 2 - SIDE - BTN_BACK_W / 2, 0)
 
     -- Combat edges, registered only while the wizard shows: the footnote and
     -- Finish follow combat; for the fight the keys pass on (set as combat
@@ -1090,7 +1130,8 @@ end
 local FinishWork, ReleaseConflictCheck
 
 -- W.Show(opts): opts.resume = from the Style step (no Modules step);
--- opts.preview = /euiwizard's look (Finish closes it, nothing applied).
+-- opts.preview = /euiwizard's look (Finish closes it, nothing applied);
+-- opts.newProfile = a new profile's name (Finish makes it, then applies).
 -- Opens only for the session's own decision: the retired picker names
 -- (ShowFirstInstallPopup, ShowStyleChoicePopup) call it too, and on a set-up
 -- install a Finish would rewrite its layout, windows and module states.
@@ -1121,6 +1162,8 @@ function W.Show(opts)
     for k in pairs(state) do state[k] = nil end
     state.resume = opts.resume and true or nil
     state.preview = opts.preview and true or nil
+    state.newProfile = (not state.resume and type(opts.newProfile) == "string" and opts.newProfile ~= "")
+        and opts.newProfile or nil
     for _, def in ipairs(defList) do
         if def.init then Safe(def.init, state, ctx) end
     end
@@ -1128,7 +1171,8 @@ function W.Show(opts)
     if not list[1] then
         -- Nothing left to ask (a resume with the options addon off and no
         -- step that works without it): done, with no window and no reload.
-        if not state.preview then
+        -- A new profile is not made then (its caller prints why).
+        if not state.preview and not state.newProfile then
             running = true
             Safe(FinishWork)
             running = false
@@ -1184,9 +1228,11 @@ end
 --  later update changes what new users get: add an entry here, never change
 --  a module's own defaults for it (those reach every profile that never set
 --  the key, existing users included). The owner's rules:
---    - only at the Finish of a new install: never on a resume or the
---      /euiwizard preview; profiles made later, Reset ALL, a module's reset
---      and partner-installer installs keep the plain module defaults
+--    - only at the Finish of a new install, or of a new profile made through
+--      the wizard (owner 2026-11-30, into that profile): never on a resume
+--      or the /euiwizard preview; profiles copied or imported later, Reset
+--      ALL, a module's reset and partner-installer installs keep the plain
+--      module defaults
 --    - after every step's apply and the module sweep, so a seed wins over a
 --      wizard pick of the same setting
 --    - into the active profile whatever modules were kept, so a module turned
@@ -1238,6 +1284,11 @@ function W.PickedEui(st)
     return st ~= nil and not st.resume and st.style == "eui"
 end
 
+-- The same for WoW Forever Style.
+function W.PickedForever(st)
+    return st ~= nil and not st.resume and st.style == "forever"
+end
+
 local SEEDS = {
     {
         key = "cursorOff", date = "2026-11-29",
@@ -1276,6 +1327,23 @@ local SEEDS = {
             q.lineAlpha = 50
             q.bgBorderSize = 1
             if q.bgBorderSizePx then q.bgBorderSizePx = false end
+        end,
+    },
+    {
+        key = "foreverQuestTracker", date = "2026-12-01",
+        why = "WoW Forever Style picked: the EUI Quest Tracker with Background 0, Border Size 0 and Header Line None.",
+        -- After the questTracker seed, which it overrides for this pick:
+        -- Background is bgAlpha (0 to 1, unset 0.5), Border Size is
+        -- bgBorderSize (0 = no border; its exact-pixel companion cleared),
+        -- Header Line None is showTopLine false (the line's Opacity and
+        -- position stay for a later pick of a line).
+        run = function(S, st)
+            if not W.PickedForever(st) then return end
+            local q = S.Module("EllesmereUIQuestTracker", "questTracker")
+            q.bgAlpha = 0
+            q.bgBorderSize = 0
+            if q.bgBorderSizePx then q.bgBorderSizePx = false end
+            q.showTopLine = false
         end,
     },
     {
@@ -1348,9 +1416,30 @@ end
 --  stamps.
 -------------------------------------------------------------------------------
 
+-- A profile name not in use: name, else "name 2", "name 3", ... (an import
+-- between the request and Finish could have taken it).
+local function FreeProfileName(name)
+    local _, profiles = EllesmereUI.GetProfileList()
+    if type(profiles) ~= "table" or profiles[name] == nil then return name end
+    local n = 2
+    while profiles[name .. " " .. n] ~= nil do n = n + 1 end
+    return name .. " " .. n
+end
+
 FinishWork = function()
     if type(EllesmereUIDB) ~= "table" then EllesmereUIDB = {} end
     local db = EllesmereUIDB
+    -- A new profile first, made active, so every apply and seed below writes
+    -- into it. Nothing is applied when it cannot be made (the picks would
+    -- land on the profile this session started on).
+    if state.newProfile then
+        local okMade, made = pcall(EllesmereUI.SaveFreshProfile, FreeProfileName(state.newProfile))
+        if not okMade then Report(made) end
+        if not (okMade and made) then
+            EllesmereUI._setupWizardDue = nil
+            return
+        end
+    end
     local list = AvailableList({})
     local byKey, wantsOptions = {}, not state.resume and SeedsWantOptions()
     for _, def in ipairs(list) do
@@ -1378,6 +1467,12 @@ FinishWork = function()
     -- The new-user seeds, last, so they win over the steps' picks (not on a
     -- resume: that install had its own first session).
     if not state.resume then RunSeeds(state) end
+
+    -- A new profile on a set-up install: the first-run stamps are not its.
+    if state.newProfile then
+        EllesmereUI._setupWizardDue = nil
+        return
+    end
 
     db.firstInstallPopupShown = true
     db.bagsUserChosen = true
@@ -1452,6 +1547,13 @@ local function TryShow()
         if not W.Show({ preview = true }) then EllesmereUI._setupWizardDue = nil; WakeCursor() end
         return
     end
+    if due == "profile" then
+        if not W.Show({ newProfile = newProfileName }) then
+            StandDown()
+            EllesmereUI.PrintError(L("The setup could not open, so no profile was made."))
+        end
+        return
+    end
     local db = EllesmereUIDB
     if type(db) ~= "table" or db.setupWizardDone then
         EllesmereUI._setupWizardDue = nil
@@ -1491,7 +1593,7 @@ loader:SetScript("OnEvent", function(self, event, addonName)
             -- The auto conflict check (EllesmereUI.lua) holds on this.
             EllesmereUI._styleChoicePending = true
             EllesmereUI._setupWizardDue = true
-        elseif due == "preview" then
+        elseif due == "preview" or due == "profile" then
             EllesmereUI._setupWizardDue = true
         end
         if due then
@@ -1533,4 +1635,15 @@ SlashCmdList.EUISETUPWIZARD = function()
     if type(EllesmereUIDB) ~= "table" then return end
     EllesmereUIDB.setupWizardPreview = true
     EllesmereUI.RequestReload()
+end
+
+-- Profiles & Presets > Create New > Run the Setup Wizard: reloads into a
+-- session that runs the wizard for a new profile of this name (the steps are
+-- dropped at login on a set-up install, so they need a session that keeps
+-- them). Call from a click: the reload is asked for first. Nothing is made
+-- until its Finish; a logout or Cancel drops the request.
+function W.RequestNewProfile(name)
+    if type(EllesmereUIDB) ~= "table" or type(name) ~= "string" or name == "" then return false end
+    EllesmereUI.RequestReload(nil, nil, function() EllesmereUIDB.setupWizardNewProfile = name end)
+    return true
 end

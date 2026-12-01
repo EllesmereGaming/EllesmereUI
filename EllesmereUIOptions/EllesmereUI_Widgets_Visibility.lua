@@ -490,7 +490,7 @@ function EllesmereUI.AttachVisibilityChecklist(region, opts)
         -- A caller that supplies only onChanged still gets that chain for option writes.
         if not optionFn and not modeFn and opts.onChanged then opts.onChanged() end
         pendingRefresh = true
-        if EllesmereUI._UndoBarrier then EllesmereUI._UndoBarrier(region) end
+        EllesmereUI._UndoBarrier(region)
         if closeMenu and cbDD and cbDD._ddMenu then cbDD._ddMenu:Hide() end
     end
 

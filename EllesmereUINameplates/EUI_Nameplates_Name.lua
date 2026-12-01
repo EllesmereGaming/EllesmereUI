@@ -285,7 +285,7 @@ local QT_TYPE_ART = {
         item    = { "Interface\\Icons\\INV_Misc_Bag_08", 0 },
     },
     eui = {
-        monster = { "Interface\\AddOns\\EllesmereUIGroupFinder\\media\\icons\\eui-skull.png", 0.125 },
+        monster = { "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-skull.png", 0.125 },
         item    = { "Interface\\AddOns\\EllesmereUI\\media\\micromenu\\menu-bags.png", 0 },
         generic = { "Interface\\AddOns\\EllesmereUI\\media\\micromenu\\menu-quests.png", 0 },
     },
@@ -297,7 +297,9 @@ function ns.NP_QuestTypeIconArt(tex, art, style)
         tex:SetTexture(a[1])
         tex:SetTexCoord(c, 1 - c, c, 1 - c)
     else
-        tex:SetAtlas("Crosshair_Quest_64")
+        -- SetAtlas keeps an earlier SetTexCoord (the skull's crop) unless told to reset it.
+        tex:SetTexCoord(0, 1, 0, 1)
+        tex:SetAtlas("Crosshair_Quest_64", false, nil, true)
     end
 end
 -- The objective type icon beside the count: its size follows the text size and Icon Scale, 2 px

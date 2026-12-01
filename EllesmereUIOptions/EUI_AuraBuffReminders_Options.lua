@@ -3429,8 +3429,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- else, so an add that changed nothing is no barrier either.
         -- Returns the step to hand to _UndoEnd after the write (nil is fine).
         local function ReminderStep(label)
-            local Begin = EllesmereUI._UndoDoBegin
-            return Begin and Begin(parent, label, false, DB, function()
+            return EllesmereUI._UndoDoBegin(parent, label, false, DB, function()
                 if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
             end)
         end

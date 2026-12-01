@@ -2,14 +2,39 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Options_Shortcuts.lua
 --  Keyboard in the options window. Escape closes an open dropdown, cog popup
---  or module popup before the window (for everyone). Ctrl+Z (undo) and Ctrl+F (search)
---  only when "Keyboard Shortcuts" is on in Global Settings
---  (EllesmereUIDB.optionsShortcuts); every other key reaches the game.
+--  or module popup before the window (for everyone). Ctrl+F (search) and Ctrl+Z
+--  (undo) each only when checked in Global Settings' Keyboard Shortcuts
+--  (EllesmereUIDB.optionsShortcutSearch / optionsShortcutUndo); every other key
+--  reaches the game.
 -------------------------------------------------------------------------------
 local EllesmereUI = _G.EllesmereUI
 
+-- which: "search" (Ctrl+F) or "undo" (Ctrl+Z). The old single switch
+-- (optionsShortcuts, before the two were split) reads as both on until the
+-- first pick (SetOptionsShortcut) takes over from it.
+local function ShortcutOn(which)
+    local db = EllesmereUIDB
+    if type(db) ~= "table" then return false end
+    if db.optionsShortcuts == true then return true end
+    return db[which == "search" and "optionsShortcutSearch" or "optionsShortcutUndo"] == true
+end
+EllesmereUI.OptionsShortcutOn = ShortcutOn
+
+-- Either shortcut on: the key frame listens.
 function EllesmereUI.OptionsShortcutsOn()
-    return EllesmereUIDB and EllesmereUIDB.optionsShortcuts == true or false
+    return ShortcutOn("search") or ShortcutOn("undo")
+end
+
+local ApplyShortcuts
+function EllesmereUI.SetOptionsShortcut(which, on)
+    if type(EllesmereUIDB) ~= "table" then EllesmereUIDB = {} end
+    local db = EllesmereUIDB
+    local search, undo = ShortcutOn("search"), ShortcutOn("undo")
+    if which == "search" then search = on else undo = on end
+    db.optionsShortcutSearch = search and true or nil
+    db.optionsShortcutUndo = undo and true or nil
+    db.optionsShortcuts = nil
+    ApplyShortcuts()
 end
 
 -- A module's own popup without a dimmer (Nameplates module cog, Resource
@@ -45,36 +70,29 @@ function EllesmereUI._PanelEscapeStep()
     return HideModulePopup()
 end
 
--- The module search is greyed on pages it cannot filter (SelectPage).
-local searchOff, searchHooked = false, false
-local function HookSearch()
-    local tb = EllesmereUI._tabBar
-    if searchHooked or not (tb and tb._setSearchDisabled) then return end
-    searchHooked = true
-    hooksecurefunc(tb, "_setSearchDisabled", function(off) searchOff = off and true or false end)
-end
-hooksecurefunc(EllesmereUI, "SelectModule", HookSearch)
+local keys
 
+-- The module search, unless SelectPage greyed it on a page it cannot filter
+-- (tb._searchOff, read live); else the sidebar's.
 local function FocusSearch()
     local tb = EllesmereUI._tabBar
     local box = tb and tb._searchBox
-    if not (box and not searchOff and tb._searchFrame and tb._searchFrame:IsVisible()) then
+    if not (box and not tb._searchOff and tb._searchFrame and tb._searchFrame:IsVisible()) then
         box = EllesmereUI._sidebarSearchBox
     end
     if not (box and box:IsVisible()) then return end
-    -- Next frame, so the F of this key press does not land in the box.
-    C_Timer.After(0, function() if box:IsVisible() then box:SetFocus() end end)
+    -- Next frame, so the F of this key press does not land in the box. The
+    -- box then takes the key ups, so the key frame passes keys on again here.
+    C_Timer.After(0, function()
+        if box:IsVisible() then box:SetFocus() end
+        if keys and not InCombatLockdown() then keys:SetPropagateKeyboardInput(true) end
+    end)
 end
 
--- A modal of ours (confirm, info, input, color picker) passes keys on; the
--- window under it must not act on them.
+-- A modal of ours (any popup of ours: confirm, info, input, a popup shell;
+-- the color picker) passes keys on; the window under it must not act on them.
 local function ModalOpen()
-    local d = _G.EUIConfirmDimmer
-    if d and d:IsShown() then return true end
-    d = _G.EUIInfoDimmer
-    if d and d:IsShown() then return true end
-    d = _G.EUIInputDimmer
-    if d and d:IsShown() then return true end
+    if EllesmereUI.PopupShowing() then return true end
     local cp = EllesmereUI._colorPickerPopup
     return cp and cp:IsShown() or false
 end
@@ -94,9 +112,8 @@ local function CloseMenus()
     end
 end
 
-local keys
 local zHeld = false   -- a held Ctrl+Z undoes once, not through the history
-local function ApplyShortcuts()
+function ApplyShortcuts()
     if keys then keys:SetShown(EllesmereUI.OptionsShortcutsOn()) end
 end
 EllesmereUI._ApplyOptionsShortcuts = ApplyShortcuts
@@ -116,8 +133,8 @@ local function Setup()
     EllesmereUI.PopupTakeKeys(keys, keys)
     keys:SetScript("OnKeyDown", function(self, key)
         if InCombatLockdown() then return end
-        if (key == "Z" or key == "F") and IsControlKeyDown() and not IsAltKeyDown() and not IsShiftKeyDown()
-           and not ModalOpen() then
+        if ((key == "F" and ShortcutOn("search")) or (key == "Z" and ShortcutOn("undo")))
+           and IsControlKeyDown() and not IsAltKeyDown() and not IsShiftKeyDown() and not ModalOpen() then
             self:SetPropagateKeyboardInput(false)
             if key == "F" then
                 FocusSearch()

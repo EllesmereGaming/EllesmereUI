@@ -376,10 +376,14 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 onClick = function() EllesmereUI._ClickToEditFromSidebar() end,
             },
             {
-                -- New installs only: nothing to open (both clients).
-                title = "Setup Wizard",
-                desc  = "New installs start with a short setup wizard: pick your modules, style, motion, theme, layout and window skinning. One reload at the end applies it all.",
-                tile  = "New installs pick their modules, style, motion and layout in a few steps.",
+                -- Opens Create New with only its setup wizard side, the copy
+                -- side greyed out (both clients; owner 2026-12-01).
+                title   = "Setup Wizard",
+                desc    = "New installs start with a short setup wizard: pick your modules, style, motion, theme, layout and window skinning. One reload at the end applies it all.",
+                tile    = "New installs pick their modules, style, motion and layout in a few steps. Click here to set up a new profile with it.",
+                onClick = function()
+                    if EllesmereUI._ShowNewProfilePopup then EllesmereUI._ShowNewProfilePopup({ wizardOnly = true }) end
+                end,
             },
         },
         features = {
@@ -459,6 +463,14 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins", section = "CORE OPTIONS" } or nil,
             },
             {
+                -- The World Refresh Timer card on the Window Skins page; its box is in Unlock Mode (WoW Forever only).
+                module  = "Blizzard Skins+",
+                forever = true,
+                title   = "World Refresh Timer",
+                desc    = "The world refresh countdown takes the window skin, moves in Unlock Mode, and always stays on screen, even with your chat at the top",
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" } or nil,
+            },
+            {
                 -- Textured Background sits in the Bar Texture cog, BAR LAYOUT on the Tracking Bars page (both clients).
                 module = "Cooldown Manager",
                 title  = "Textured Background",
@@ -515,6 +527,13 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 nav    = { module = "_EUIGlobal", page = "General", section = "UNLOCK MODE & CLICK TO EDIT ANYTHING", highlight = "Unlock Mode Keybind" },
             },
             {
+                -- The Keyboard Shortcuts row of SEARCH on the Global Settings General page (both clients; PR #3751).
+                module = "General",
+                title  = "Undo in the Options",
+                desc   = "An Undo button in the options window steps back through your last changes, and Escape closes the open menu or popup before the window; optional Ctrl+Z and Ctrl+F shortcuts",
+                nav    = { module = "_EUIGlobal", page = "General", section = "SEARCH", highlight = "Keyboard Shortcuts" },
+            },
+            {
                 -- Nothing to open: the link sits on these patch notes (both clients).
                 module = "General",
                 title  = "Show on Screen",
@@ -550,11 +569,32 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 nav    = { module = "EllesmereUINameplates", page = "Friendly Plates", section = "FRIENDLY PLAYERS" },
             },
             {
+                -- The Icon Style and Icon Side rows in the Quest Objective Text part of a Core Positions slot's cog (both clients).
+                module = "Nameplates",
+                title  = "Quest Objective Icon Style and Side",
+                desc   = "The quest objective type icon can use EllesmereUI's own art, a skull for kill objectives, and sit left of the count",
+                nav    = { module = "EllesmereUINameplates", page = "Display", section = "CORE POSITIONS" },
+            },
+            {
                 -- The Waypoint Arrival row of CELEBRATION TRIGGERS on the Party Mode page (both clients).
                 module = "Party Mode",
                 title  = "Waypoint Arrow and Arrival",
                 desc   = "The Waypoint Arrow joins Spinning, and a new Waypoint Arrival celebration trigger",
                 nav    = { module = "EllesmereUIPartyMode", page = "Party Mode", section = "CELEBRATION TRIGGERS", highlight = "Waypoint Arrival" },
+            },
+            {
+                -- The Create New button on the Profiles page of Profiles & Presets (both clients).
+                module = "Profiles",
+                title  = "New Profiles from the Setup Wizard",
+                desc   = "Create New can copy your current profile or start a fresh one through the setup wizard, with the same starting look a new install gets",
+                nav    = { module = "_EUIProfiles", page = "Profiles" },
+            },
+            {
+                -- The BACKUPS section on the Global Settings General page; the list is the Backups card on Profiles (both clients).
+                module = "Profiles",
+                title  = "Automatic Backups",
+                desc   = "Turn on backups taken after an update and before a reset, import, profile delete or sync, then restore any of them from the Backups card on the Profiles page",
+                nav    = { module = "_EUIGlobal", page = "General", section = "BACKUPS", highlight = "Enable Automatic Backups" },
             },
             {
                 -- The Level Up Toast row of GENERAL on the Quality of Life page (both clients).
@@ -590,6 +630,13 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 title  = "Hide Unavailable Roll Options",
                 desc   = "The Loot Roll Frame can hide the roll buttons an item does not allow instead of graying them out",
                 nav    = { module = "EllesmereUIQoL", page = "Loot", section = "ROLL RESULTS", highlight = "Hide Unavailable Roll Options" },
+            },
+            {
+                -- No setting: the roll buttons' tooltips on the Loot Roll Frame (both clients).
+                module = "Quality of Life",
+                title  = "Who Picked, on the Roll Buttons",
+                desc   = "Hovering Need, Greed, Transmog or Pass on the Loot Roll Frame lists who picked it",
+                nav    = { module = "EllesmereUIQoL", page = "Loot", section = "ROLL RESULTS" },
             },
             {
                 -- The Header Line row of DISPLAY: the EUI Quest Tracker page on WoW Forever, the Quest Tracker page on retail.
@@ -691,7 +738,9 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Cooldown Manager", text = "Self-linked cooldowns (for example Death Wish and Reckless Swings on WoW Forever) no longer stay grey in combat while ready." },
             { module = "Cooldown Manager", text = "Tracking Bars in a group stack without gaps again: bars for spells you have not learned give up their spot, and bars for custom spell IDs keep theirs only while the buff is up (always in keys and raids)." },
             { module = "Cooldown Manager", text = "Glow at Stacks on a target debuff (for example Sunder Armor) now lights as soon as the target reaches the stack count, instead of seconds late or after a target swap." },
+            { module = "Cooldown Manager", text = "The hints at the bottom of the Tracking Bars Currently Editing menu fit inside the menu in every language, and the drag hint shows only when a bar has somewhere to go." },
             { module = "Damage Meters", text = "Spec and class icons on meter bars are zoomed in a little more by default." },
+            { module = "Forever Essentials", forever = true, text = "Show Solo Player Zones is now Show Player Zones in LFG." },
             { module = "Forever Essentials", forever = true, text = "Map Markers shows the dungeon entrances in Stranglethorn Vale, Dustwallow Marsh, Azshara, Un'Goro Crater and The Riverglades, which were missing." },
             { module = "General", text = "Our own tooltips now match your game tooltip settings: background, border, rounded corners and font size." },
             { module = "General", text = "Spell and item icons no longer go blank in scrolling dropdown lists, such as the Extra Spells lists, the Quickdraw picker and the Cooldown Manager spell picker." },
@@ -711,17 +760,22 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Nameplates", text = "With Class Resource Position Bottom and the cast bar moved above the health bar, the class resource no longer jumps up to the cast bar while the target casts." },
             { module = "Nameplates", text = "Fixed a Lua error in arenas when an opponent's away/busy status or guild changed while friendly Status Tags or the guild line were on." },
             { module = "Nameplates", text = "The Friendly Nameplate Style, Nameplate Stacking and Show Enemy Pet Nameplates now follow a profile switch, an import or a Conditional Override without a reload." },
+            { module = "Profiles", text = "Importing a full account string no longer brings the sender's version along, which could mark the patch notes as new." },
             { module = "Quality of Life", text = "The loot roll Bar Texture list now includes your SharedMedia textures." },
             { module = "Quality of Life", text = "The Loot Roll Frame now picks up rolls another addon makes for you, such as a loot council addon passing for the raid." },
+            { module = "Quality of Life", text = "The Loot Roll Frame's roll list now opens only while you hover the timer bar, not the item name above it." },
+            { module = "Quality of Life", text = "The Loot Roll Frame is now 400 wide with 44 px icons by default, down from 500 and 48; a size you set yourself stays." },
+            { module = "Quality of Life", text = "The Loot Roll Frame's timer text is now white at size 11 by default." },
+            { module = "Quality of Life", text = "Loot Roll Hide Row's On Pass is now called On Pass or After Roll and is the default: a roll you pass leaves at once, any other after the roll ends." },
             { module = "Quality of Life", text = "With the Shifter on, a moved window opened during combat now goes to its saved spot and size once combat ends." },
             { module = "Quality of Life", forever = true, text = "The Legacy window's challenge list no longer goes blank while the Shifter is on." },
-            { module = "Quest Tracker", forever = true, text = "Clicking a quest in the EUI Quest Tracker always opens Quest Details; fold a quest with its arrow or Ctrl-click." },
+            { module = "Quest Tracker", forever = true, text = "Clicking a quest in the EUI Quest Tracker opens Quest Details, or the quest log with the new Quest Click Behavior option; fold a quest with its arrow or Ctrl-click." },
             { module = "Quest Tracker", forever = true, text = "The EUI Quest Tracker always shows its quest focus buttons and stays on screen." },
             { module = "Quest Tracker", forever = true, text = "Picking the EllesmereUI or WoW Forever look turns on the EUI Quest Tracker." },
             { module = "Quest Tracker", forever = true, text = "Quest Details shows the quest's level and its side line in the quest's difficulty color, no longer darkened." },
             { module = "Quest Tracker", forever = true, text = "The quest timer bar in the EUI Quest Tracker no longer changes width every second." },
             { module = "Quest Tracker", forever = true, text = "With Group Quests by Zone on, the first zone name no longer sits cramped under the Quests header." },
-            { module = "Quest Tracker", forever = true, text = "Right-clicking a quest in the EUI Quest Tracker now offers Open Quest Log." },
+            { module = "Quest Tracker", forever = true, text = "Right-clicking a quest in the EUI Quest Tracker now offers Open Quest Log, Quest Details has an Open Quest Log button beside its close button, and Remove Focus now reads Unfocus." },
             { module = "Raid & Party Frames", text = "Hovercast keys, the mouse wheel included, no longer stop working after your bindings refresh with the cursor on a frame, or when moving off a frame onto a unit on a key a frame binding also uses." },
             { module = "Raid & Party Frames", forever = true, text = "Light's Vigil and Oath of Light are in the Buff Manager's Core Healing Buffs and spell lists." },
             { module = "Resource Bars", text = "Switching targets in combat no longer shows \"Interface action failed because of an AddOn\" when a secure frame is anchored to a Resource Bar." },
@@ -1055,12 +1109,12 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 desc    = "The Looking For Group window's cog menu lists the game's languages: tick one to also see groups listed in it, not only in your game's language",
             },
             {
-                -- The Show Solo Player Zones row of GENERAL on the Forever Essentials General page (WoW Forever only).
+                -- The Show Player Zones in LFG row of GENERAL on the Forever Essentials General page (WoW Forever only).
                 module  = "Forever Essentials",
                 forever = true,
                 title   = "Show Solo Player Zones",
                 desc    = "The Looking For Group window shows the zone of each player listed on their own; off by default",
-                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIForeverEssentials", page = "General", section = "GENERAL", highlight = "Show Solo Player Zones" } or nil,
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIForeverEssentials", page = "General", section = "GENERAL", highlight = "Show Player Zones in LFG" } or nil,
             },
             {
                 -- Role Icon is a row of the Announce Group Deaths cog, ALERTS on the QoL page (both clients).
@@ -2285,16 +2339,33 @@ initFrame:SetScript("OnEvent", function(self)
                       onConfirm   = function() EllesmereUI.ClearSearchPicks() end,
                   })
               end });  y = y - h
-        _, h = W:DualRow(parent, y,
-            { type="toggle", text="Keyboard Shortcuts", noUndo=true,
-              tooltip="While the options window is open, Ctrl+Z undoes the last change and Ctrl+F jumps to the search (not while typing in a box). Those two keys then do not reach the game.",
-              getValue=function() return EllesmereUI.OptionsShortcutsOn() end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.optionsShortcuts = v or nil
-                  EllesmereUI._ApplyOptionsShortcuts()
-              end },
+        -- Keyboard Shortcuts: one checkbox dropdown, each shortcut on its own
+        -- (EUI_Options_Shortcuts.lua; owner 2026-12-01). No undo step.
+        local shortcutRow
+        shortcutRow, h = W:DualRow(parent, y,
+            { type="dropdown", text="Keyboard Shortcuts",
+              values={ ["_placeholder"]="..." }, order={ "_placeholder" },
+              getValue=function() return "_placeholder" end,
+              setValue=function() end },
             EllesmereUI.BlankRowCfg());  y = y - h
+        if not EllesmereUI._prebuilding then
+            local rgn = shortcutRow._leftRegion
+            if rgn._control then rgn._control:Hide() end
+            local SHORTCUTS = {
+                { key = "search", label = "Ctrl F (Search)" },
+                { key = "undo",   label = "Ctrl Z (Undo)" },
+            }
+            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
+                rgn, 210, rgn:GetFrameLevel() + 2, SHORTCUTS,
+                function(k) return EllesmereUI.OptionsShortcutOn(k) end,
+                function(k, v) EllesmereUI.SetOptionsShortcut(k, v and true or false) end,
+                nil, nil, nil, nil, nil, { undo = false })
+            cbDD._ttText = "While the options window is open (not while typing in a box). A checked shortcut then does not reach the game."
+            PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+            rgn._control = cbDD
+            rgn._lastInline = nil
+            EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+        end
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -2358,29 +2429,14 @@ initFrame:SetScript("OnEvent", function(self)
             local hintFs = EllesmereUI.MakeFont(hint, 11, nil, 1, 1, 1, 0.45)
             BPP.Point(hintFs, "LEFT", hint, "LEFT", 0, 0)
             hintFs:SetText(EllesmereUI.L("Your backups are listed on Profiles & Presets."))
-            local ar, ag, ab = EllesmereUI.GetAccentColor()
-            local link = CreateFrame("Button", nil, hint)
-            local linkFs = EllesmereUI.MakeFont(link, 11, nil, ar, ag, ab, 1)
-            linkFs:SetAlpha(0.8)
-            BPP.Point(linkFs, "CENTER", link, "CENTER", 0, 0)
-            linkFs:SetText(EllesmereUI.L("Go to Backups"))
-            local line = link:CreateTexture(nil, "ARTWORK")
-            line:SetColorTexture(ar, ag, ab, 1)
-            line:SetAlpha(0.5)
-            BPP.Point(line, "TOPLEFT", linkFs, "BOTTOMLEFT", 0, -1)
-            BPP.Point(line, "TOPRIGHT", linkFs, "BOTTOMRIGHT", 0, -1)
-            BPP.Height(line, 1)
-            BPP.Size(link, linkFs:GetStringWidth() + 4, HINT_H)
-            BPP.Point(link, "LEFT", hintFs, "RIGHT", 6, 0)
-            link:SetScript("OnEnter", function() linkFs:SetAlpha(1); line:SetAlpha(1) end)
-            link:SetScript("OnLeave", function() linkFs:SetAlpha(0.8); line:SetAlpha(0.5) end)
-            link:SetScript("OnClick", function()
+            local link = EllesmereUI.BuildAccentLink(hint, "Go to Backups", function()
                 EllesmereUI:NavigateToElementSettings("_EUIProfiles", "Profiles")
-                -- After the page is shown, as the deep links do.
+                -- After the page is shown, as the deep links' highlight does.
                 C_Timer.After(0.05, function()
                     if EllesmereUI._ProfilesFlashBackups then EllesmereUI._ProfilesFlashBackups() end
                 end)
-            end)
+            end, { size = 11 })
+            if link then BPP.Point(link, "LEFT", hintFs, "RIGHT", 6, 0) end
             y = y - HINT_H - 6
         end
 
@@ -2542,7 +2598,11 @@ initFrame:SetScript("OnEvent", function(self)
             -- Remember Picks off again, its pick history gone with it
             EllesmereUI.SetSearchPicksOn(false)
             -- Options keyboard shortcuts off again
-            if EllesmereUIDB then EllesmereUIDB.optionsShortcuts = nil end
+            if EllesmereUIDB then
+                EllesmereUIDB.optionsShortcuts = nil
+                EllesmereUIDB.optionsShortcutSearch = nil
+                EllesmereUIDB.optionsShortcutUndo = nil
+            end
             EllesmereUI._ApplyOptionsShortcuts()
             -- Backups section to defaults (off); the backup list stays
             if EllesmereUIDB then

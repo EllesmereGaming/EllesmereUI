@@ -236,8 +236,18 @@ local REFRESH_FNS = {
     -- key can never hit the unmapped-folder fallback's full RefreshAllAddons.
     EllesmereUIDragonRiding      = { "_EDR_Rebuild" },
 }
--- Read by the options undo (Apply to All) for a module's full refresh.
-EllesmereUI._REFRESH_FNS = REFRESH_FNS
+-- A module's full refresh (its entries above), for the options undo (Apply
+-- to All, Appearance's Dark Mode); the map itself stays private. False for a
+-- folder that is not listed.
+function EllesmereUI.RunModuleRefresh(folder)
+    local names = REFRESH_FNS[folder]
+    if not names then return false end
+    for i = 1, #names do
+        local fn = _G[names[i]]
+        if fn then fn() end
+    end
+    return true
+end
 
 -- Class glyph sprite (toolbar button) + modern class sprite (group icons)
 local GLYPH_SPRITE  = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\\glyph.tga"

@@ -241,18 +241,24 @@ function EllesmereUI._FontCacheReady()
 end
 
 -- Get the fonts DB table (lazy-init)
+-- A new fonts table as a fresh install starts with (a new table per call):
+-- the fonts DB's first seed, and a fresh profile's (EllesmereUI.SaveFreshProfile).
+function EllesmereUI.DefaultFontsDB()
+    return {
+        -- Cyrillic locales seed the system glyph font, not Expressway: the FONT_CYRILLIC
+        -- faces do render ruRU correctly, but they stay an explicit opt-in so a fresh
+        -- install looks exactly like every prior version. Existing installs are pinned
+        -- by the ru_cyrillic_font_optin_v1 migration.
+        global      = (EllesmereUI.LOCALE_SCRIPT == "cyrillic")
+                      and EllesmereUI.SYSTEM_FONT_KEY or "Expressway",
+        outlineMode = "shadow",
+    }
+end
+
 function EllesmereUI.GetFontsDB()
     if not EllesmereUIDB then EllesmereUIDB = {} end
     if not EllesmereUIDB.fonts then
-        EllesmereUIDB.fonts = {
-            -- Cyrillic locales seed the system glyph font, not Expressway: the FONT_CYRILLIC
-            -- faces do render ruRU correctly, but they stay an explicit opt-in so a fresh
-            -- install looks exactly like every prior version. Existing installs are pinned
-            -- by the ru_cyrillic_font_optin_v1 migration.
-            global      = (EllesmereUI.LOCALE_SCRIPT == "cyrillic")
-                          and EllesmereUI.SYSTEM_FONT_KEY or "Expressway",
-            outlineMode = "shadow",
-        }
+        EllesmereUIDB.fonts = EllesmereUI.DefaultFontsDB()
     end
     local f = EllesmereUIDB.fonts
     return f

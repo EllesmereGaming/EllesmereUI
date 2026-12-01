@@ -197,11 +197,8 @@ end
 -- is one step over the Raid Frames profile; undo and redo re-apply. The id
 -- counter stays out (ids are never reused). DmStep(label, tag, fn) returns
 -- fn wrapped in that step.
-local DmStep = function(_, _, fn) return fn end
-if EllesmereUI._UndoAction then
-    DmStep = EllesmereUI._UndoAction(function() return ns._dmRoot end,
-        function() return ns.db and ns.db.profile end, DmApply, { nextTileId = true })
-end
+local DmStep = EllesmereUI._UndoAction(function() return ns._dmRoot end,
+    function() return ns.db and ns.db.profile end, DmApply, { nextTileId = true })
 
 -- Frame Glow tile: the shared glow descriptor over the tile's own keys (always
 -- on, no None). The tile editor and the options preview (GO.Spec) share it.
@@ -2198,7 +2195,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
     end
     -- Undo: the detail rows edit the selected tile or the Base Icons grid; a
     -- step keeps this selection and undo selects it again (EllesmereUI._UndoView).
-    if EllesmereUI._UndoView then
+    do
         local spec, sel = dmSpecSel, dmSel
         local inh = dmInhSel and { group = dmInhSel.group, id = dmInhSel.id }
         local tok, name

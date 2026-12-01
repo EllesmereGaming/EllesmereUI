@@ -23,6 +23,386 @@ local function SameDress(obj, gen)
 end
 
 ---------------------------------------------------------------------------
+--  Create New (owner 2026-11-30): a copy of the current profile, or a new
+--  one set up by the setup wizard (EllesmereUI_SetupWizard.lua,
+--  W.RequestNewProfile: a reload into the wizard, the profile made at its
+--  Finish). The choice is a popup in the announcement look: the popup shell
+--  and two cards on the style cards' shell, built once a session on its
+--  first open, its two small demos playing only while it shows. Without the
+--  wizard (a standalone build) Create New copies at once. The accent color
+--  only on the eyebrow and the wizard card's top line, title and button
+--  (owner 2026-12-01: "there is wayyy too much use of accent color"); the
+--  rest is gray and white.
+---------------------------------------------------------------------------
+local NP_POPUP_W, NP_TOP_PAD, NP_CARDS_GAP = 680, 30, 28
+local NP_CARD_W, NP_CARD_H, NP_STAGE_H = 300, 318, 132
+-- The cards' stage: the card less the shell's side margins (EllesmereUI_StyleCards.lua).
+local NP_STAGE_W = NP_CARD_W - 26
+-- The copy card's color (its top line, title, tag and button), and the demos' ink.
+local NP_GRAY = 0.78
+local NP_INK = { r = 1, g = 1, b = 1 }
+
+local function NewProfileWizard()
+    local W = EllesmereUI._SetupWizard
+    return W and W.RequestNewProfile or nil
+end
+
+-- True, with the Name Taken note shown, when a profile of that name exists.
+local function ProfileNameTaken(name)
+    local _, profiles = EllesmereUI.GetProfileList()
+    if not (profiles and profiles[name]) then return false end
+    EllesmereUI:ShowConfirmPopup({
+        title = EllesmereUI.L("Name Taken"),
+        message = EllesmereUI.Lf("A profile named \"%1$s\" already exists. Please choose a different name.", name),
+        confirmText = EllesmereUI.L("OK"),
+        hideCancel = true,
+        onConfirm = function() end,
+    })
+    return true
+end
+
+-- The name prompt both ways share; onName(name) runs inside the confirm click.
+local function AskProfileName(title, confirmText, onName)
+    EllesmereUI:ShowInputPopup({
+        title       = title,
+        message     = EllesmereUI.L("Enter a name for the new profile:"),
+        placeholder = EllesmereUI.L("My Profile"),
+        confirmText = confirmText,
+        cancelText  = EllesmereUI.L("Cancel"),
+        onConfirm   = function(name)
+            name = name and strtrim(name) or ""
+            if name == "" or ProfileNameTaken(name) then return end
+            onName(name)
+        end,
+    })
+end
+
+local function CopyCurrentProfile()
+    AskProfileName(EllesmereUI.L("Copy Profile"), EllesmereUI.L("Save"), function(name)
+        -- The reload first, then the copy and the switch to it as its
+        -- pre-reload work.
+        EllesmereUI.RequestReload(EllesmereUI.L("Copy Profile"), EllesmereUI.L("Reload to finish switching to the new profile."),
+            function() EllesmereUI.SaveCurrentAsProfile(name) end)
+    end)
+end
+
+local function SetUpNewProfile()
+    local request = NewProfileWizard()
+    if not request then return end
+    AskProfileName(EllesmereUI.L("New Profile"), EllesmereUI.L("Start Setup"), function(name) request(name) end)
+end
+
+-- A looping group on a holder of its own: each step { seconds, onPlay,
+-- onUpdate(p) }. It plays only while its stage shows.
+local function NPLoop(stage, steps, onLoop)
+    local holder = _G.CreateFrame("Frame", nil, stage)
+    holder:SetSize(1, 1)
+    holder:SetPoint("TOPLEFT")
+    local ag = holder:CreateAnimationGroup()
+    ag:SetLooping("REPEAT")
+    for i, st in ipairs(steps) do
+        local a = ag:CreateAnimation("Animation")
+        a:SetOrder(i)
+        a:SetDuration(st[1])
+        if st[2] then a:SetScript("OnPlay", st[2]) end
+        if st[3] then
+            local fn = st[3]
+            a:SetScript("OnUpdate", function(self) fn(self:GetProgress() or 0) end)
+        end
+    end
+    if onLoop then ag:SetScript("OnLoop", onLoop) end
+    stage:HookScript("OnShow", function() ag:Play() end)
+    stage:HookScript("OnHide", function() ag:Stop() end)
+    return ag
+end
+
+local function NPTex(parent, layer, r, g, b, a, w, h, x, y)
+    local t = parent:CreateTexture(nil, layer)
+    t:SetColorTexture(r, g, b, a)
+    PP.Size(t, w, h)
+    PP.Point(t, "TOPLEFT", parent, "TOPLEFT", x, y)
+    return t
+end
+
+-- A small screen with a few frames on it (frames, cast bar, action bar,
+-- minimap, chat), the same on both copies.
+local MINI_W, MINI_H = 104, 64
+local function NPMiniScreen(stage, MakeBorder, INK, x, y, isNew)
+    local f = _G.CreateFrame("Frame", nil, stage)
+    f:SetFrameLevel(stage:GetFrameLevel() + 1)
+    PP.Size(f, MINI_W, MINI_H)
+    PP.Point(f, "TOPLEFT", stage, "TOPLEFT", x, y)
+    local bg = f:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.035, 0.035, 0.04, 1)
+    if isNew then
+        MakeBorder(f, 1, 1, 1, 0.35, PP)
+    else
+        MakeBorder(f, 1, 1, 1, 0.12, PP)
+    end
+    local function Box(a, w, h, bx, by) NPTex(f, "ARTWORK", INK.r, INK.g, INK.b, a, w, h, bx, by) end
+    Box(0.60, 26, 6, 12, -30)            -- player
+    Box(0.60, 26, 6, 66, -30)            -- target
+    Box(0.40, 32, 3, 36, -42)            -- cast bar
+    for i = 0, 5 do Box(0.32, 7, 7, 26 + i * 9, -50) end   -- action bar
+    Box(0.20, 10, 10, 88, -6)            -- minimap
+    Box(0.13, 16, 12, 6, -46)            -- chat
+    return f
+end
+
+-- Copy: the profile you are on, and its copy, with three dots carrying it
+-- across (lit in turn, then a rest).
+local function DrawCopyStage(stage, MakeBorder, font, INK, b)
+    local top = math.floor((NP_STAGE_H - (MINI_H + 8 + 12)) / 2)
+    local leftX = 16
+    local rightX = NP_STAGE_W - 16 - MINI_W
+    NPMiniScreen(stage, MakeBorder, INK, leftX, -top, false)
+    NPMiniScreen(stage, MakeBorder, INK, rightX, -top, true)
+
+    local function Label(x, a)
+        local fs = stage:CreateFontString(nil, "OVERLAY")
+        fs:SetFont(font, 11, "")
+        fs:SetTextColor(1, 1, 1, a)
+        fs:SetJustifyH("CENTER")
+        fs:SetWordWrap(false)
+        PP.Width(fs, MINI_W)
+        PP.Point(fs, "TOPLEFT", stage, "TOPLEFT", x, -(top + MINI_H + 8))
+        return fs
+    end
+    b.copyFrom = Label(leftX, 0.55)
+    Label(rightX, 0.85):SetText(EllesmereUI.L("New Profile"))
+
+    local gapMid = math.floor((leftX + MINI_W + rightX) / 2)
+    local dotY = -(top + math.floor(MINI_H / 2) - 2)
+    local dots = {}
+    for i = 1, 3 do
+        dots[i] = NPTex(stage, "ARTWORK", INK.r, INK.g, INK.b, 0.8, 4, 4, gapMid - 12 + (i - 1) * 8, dotY)
+        dots[i]:SetAlpha(0)
+    end
+    NPLoop(stage, {
+        { 1.2, nil, function(p)
+            for i = 1, 3 do
+                local d = math.abs(p * 4 - i)
+                dots[i]:SetAlpha(d < 1 and (1 - d) or 0)
+            end
+        end },
+        { 0.8, function() for i = 1, 3 do dots[i]:SetAlpha(0) end end },
+    })
+end
+
+-- The setup wizard: its step dots over three small pick cards, the pick
+-- moving from card to card and the step moving on each round.
+local function DrawWizardStage(stage, MakeBorder, font, INK)
+    local DOT, CUR, GAP, STEPS = 8, 22, 8, 5
+    local total = (STEPS - 1) * (DOT + GAP) + CUR
+    local dotX0 = math.floor((NP_STAGE_W - total) / 2)
+    local dots = {}
+    for i = 1, STEPS do
+        dots[i] = stage:CreateTexture(nil, "ARTWORK")
+        dots[i]:SetColorTexture(1, 1, 1, 1)
+    end
+    local step = 2
+    local function PaintDots()
+        local x = dotX0
+        for i = 1, STEPS do
+            local w = (i == step) and CUR or DOT
+            dots[i]:ClearAllPoints()
+            PP.Size(dots[i], w, DOT)
+            PP.Point(dots[i], "TOPLEFT", stage, "TOPLEFT", x, -16)
+            if i < step then
+                dots[i]:SetColorTexture(INK.r, INK.g, INK.b, 0.45)
+            elseif i == step then
+                dots[i]:SetColorTexture(INK.r, INK.g, INK.b, 0.9)
+            else
+                dots[i]:SetColorTexture(1, 1, 1, 0.16)
+            end
+            x = x + w + GAP
+        end
+    end
+
+    local CW, CH, CGAP = 66, 76, 12
+    local cx0 = math.floor((NP_STAGE_W - (3 * CW + 2 * CGAP)) / 2)
+    local cards = {}
+    for i = 1, 3 do
+        local c = _G.CreateFrame("Frame", nil, stage)
+        c:SetFrameLevel(stage:GetFrameLevel() + 1)
+        PP.Size(c, CW, CH)
+        PP.Point(c, "TOPLEFT", stage, "TOPLEFT", cx0 + (i - 1) * (CW + CGAP), -38)
+        NPTex(c, "BACKGROUND", 0.06, 0.06, 0.065, 1, CW, CH, 0, 0)
+        local brd = MakeBorder(c, 1, 1, 1, 0.12, PP)
+        NPTex(c, "BORDER", 0.03, 0.03, 0.035, 1, CW - 12, 32, 6, -6)
+        -- Each card's small picture: bars, a block, a grid.
+        if i == 1 then
+            NPTex(c, "ARTWORK", INK.r, INK.g, INK.b, 0.55, 30, 4, 18, -14)
+            NPTex(c, "ARTWORK", INK.r, INK.g, INK.b, 0.35, 30, 4, 18, -22)
+        elseif i == 2 then
+            NPTex(c, "ARTWORK", INK.r, INK.g, INK.b, 0.5, 18, 18, 24, -13)
+        else
+            for k = 0, 2 do
+                NPTex(c, "ARTWORK", INK.r, INK.g, INK.b, 0.45, 6, 6, 19 + k * 10, -12)
+                NPTex(c, "ARTWORK", INK.r, INK.g, INK.b, 0.25, 6, 6, 19 + k * 10, -22)
+            end
+        end
+        NPTex(c, "ARTWORK", 1, 1, 1, 0.45, 36, 3, 6, -45)
+        local btn = NPTex(c, "ARTWORK", INK.r, INK.g, INK.b, 0.1, CW - 12, 10, 6, -58)
+        cards[i] = { brd = brd, btn = btn }
+    end
+    local function Pick(sel)
+        for i = 1, 3 do
+            local on = i == sel
+            if on then
+                cards[i].brd:SetColor(INK.r, INK.g, INK.b, 0.7)
+                cards[i].btn:SetColorTexture(INK.r, INK.g, INK.b, 0.4)
+            else
+                cards[i].brd:SetColor(1, 1, 1, 0.12)
+                cards[i].btn:SetColorTexture(INK.r, INK.g, INK.b, 0.1)
+            end
+        end
+    end
+    PaintDots()
+    Pick(1)
+    NPLoop(stage, {
+        { 1.1, function() Pick(1) end },
+        { 1.1, function() Pick(2) end },
+        { 1.1, function() Pick(3) end },
+    }, function()
+        step = (step % STEPS) + 1
+        PaintDots()
+    end)
+end
+
+local npBuilt
+
+local function BuildNewProfilePopup()
+    local FONT = EllesmereUI._font or EllesmereUI.EXPRESSWAY
+        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
+    local EG = EllesmereUI.ELLESMERE_GREEN
+    local b = {}
+    local Close
+    local dimmer, popup = EllesmereUI.BuildPopupShell("EUINewProfileChoice", {
+        w = NP_POPUP_W, h = 560, bump = 1.15,
+        onEscape = function() Close() end,
+        onDimmerDown = function() Close() end,
+    })
+    dimmer:Hide()
+    b.dimmer = dimmer
+    Close = function() dimmer:Hide() end
+
+    local function Text(size, r, g, bl, a)
+        local fs = popup:CreateFontString(nil, "OVERLAY")
+        fs:SetFont(FONT, size, "")
+        fs:SetTextColor(r, g, bl, a)
+        return fs
+    end
+    local eyebrow = Text(13, EG.r, EG.g, EG.b, 0.9)
+    PP.Point(eyebrow, "TOP", popup, "TOP", 0, -NP_TOP_PAD)
+    eyebrow:SetText(EllesmereUI.L("NEW PROFILE"))
+
+    local title = Text(26, 1, 1, 1, 1)
+    PP.Point(title, "TOP", eyebrow, "BOTTOM", 0, -6)
+    title:SetText(EllesmereUI.L("Create a New Profile"))
+
+    local desc = Text(14, 1, 1, 1, 0.5)
+    desc:SetWidth(NP_POPUP_W - 120)
+    desc:SetJustifyH("CENTER")
+    desc:SetWordWrap(true)
+    PP.Point(desc, "TOP", title, "BOTTOM", 0, -10)
+    desc:SetText(EllesmereUI.L("Start from the profile you are on now, or set up a fresh one step by step."))
+
+    -- The cards' words reach EllesmereUI.L through the cards' shell.
+    local cards = EllesmereUI.BuildStyleCards(popup, -200, {
+        defs = {
+            { key = "copy", r = NP_GRAY, g = NP_GRAY, b = NP_GRAY,
+              title = "Copy Current Profile", tag = "EVERYTHING AS IT IS NOW",
+              caption = "A new profile with every setting, layout and look of the profile you are on now.",
+              draw = function(stage, _, MakeBorder, _, font) DrawCopyStage(stage, MakeBorder, font, NP_INK, b) end },
+            { key = "wizard", r = EG.r, g = EG.g, b = EG.b,
+              title = "Run the Setup Wizard", tag = "A FRESH START",
+              caption = "A new profile from the defaults, set up step by step: style, motion, theme, layout and windows.",
+              draw = function(stage, _, MakeBorder, _, font) DrawWizardStage(stage, MakeBorder, font, NP_INK) end },
+        },
+        buttonText = { copy = "Copy Profile", wizard = "Start Setup" },
+        cardW = NP_CARD_W, cardH = NP_CARD_H, stageH = NP_STAGE_H,
+        onPick = function(key)
+            Close()
+            if key == "wizard" then SetUpNewProfile() else CopyCurrentProfile() end
+        end,
+    })
+    if not cards then return nil end
+    -- The wizard card keeps the accent on its top line, title and button only.
+    if cards.wizard.tag then cards.wizard.tag:SetTextColor(1, 1, 1, 0.5) end
+
+    -- wizardOnly (the patch notes' Setup Wizard card): the copy side greyed
+    -- out, its card and button taking no pick.
+    function b.SetWizardOnly(on)
+        cards.copy:SetState(false, not on)
+        cards.copy.card:SetAlpha(on and 0.4 or 1)
+    end
+
+    local cancel = EllesmereUI.MakeActionButton(popup, FONT, EllesmereUI.L("Cancel"), 1, 1, 1,
+        { w = 200, secondary = true, hoverA = 0.8 })
+    cancel:SetScript("OnClick", function() Close() end)
+
+    local footnote = Text(12, 1, 1, 1, 0.35)
+    footnote:SetWidth(NP_POPUP_W - 90)
+    footnote:SetJustifyH("CENTER")
+    footnote:SetWordWrap(true)
+    PP.Point(footnote, "TOP", cancel, "BOTTOM", 0, -12)
+    footnote:SetText(EllesmereUI.L("The setup wizard reloads your UI to open, and once more when you finish. Nothing is made until then."))
+
+    -- The profile you are on, under its small screen.
+    function b.Paint()
+        if b.copyFrom then b.copyFrom:SetText(EllesmereUI.GetActiveProfileName()) end
+    end
+
+    -- Height from the laid-out text (a hidden or never-rendered font string
+    -- reports its unwrapped height: once shown, and again a frame later).
+    local cardList = { cards.copy.card, cards.wizard.card }
+    local placeOpts = { cardW = NP_CARD_W, cardH = NP_CARD_H }
+    function b.Layout()
+        local textH = math.ceil(eyebrow:GetStringHeight() or 13) + 6 + math.ceil(title:GetStringHeight() or 26)
+            + 10 + math.ceil(desc:GetStringHeight() or 17)
+        local cardsTop = NP_TOP_PAD + textH + NP_CARDS_GAP
+        EllesmereUI.PlaceStyleCards(popup, -cardsTop, cardList, placeOpts)
+        local below = cardsTop + NP_CARD_H + 24
+        cancel:ClearAllPoints()
+        PP.Point(cancel, "TOP", popup, "TOP", 0, -below)
+        local h = below + 38 + 12 + math.ceil(footnote:GetStringHeight() or 12) + 20
+        PP.Size(popup, NP_POPUP_W, h)
+        EllesmereUI.ClampPopupToScreen(popup, NP_POPUP_W, h)
+    end
+    return b
+end
+
+-- Create New: the choice popup, or the copy at once without the wizard.
+-- opts.wizardOnly (the patch notes' Setup Wizard card): the copy side greyed
+-- out; without the wizard it opens nothing.
+local function ShowNewProfilePopup(opts)
+    local wizardOnly = type(opts) == "table" and opts.wizardOnly == true
+    if not (NewProfileWizard() and EllesmereUI.BuildPopupShell and EllesmereUI.BuildStyleCards
+            and EllesmereUI.MakeActionButton and EllesmereUI.MakeBorder) then
+        if not wizardOnly then CopyCurrentProfile() end
+        return
+    end
+    if not npBuilt then
+        npBuilt = BuildNewProfilePopup()
+        if not npBuilt then
+            if not wizardOnly then CopyCurrentProfile() end
+            return
+        end
+    end
+    npBuilt.SetWizardOnly(wizardOnly)
+    npBuilt.Paint()
+    npBuilt.dimmer:Show()
+    npBuilt.Layout()
+    C_Timer.After(0, function()
+        if npBuilt.dimmer:IsShown() then npBuilt.Layout() end
+    end)
+end
+-- The patch notes' Setup Wizard card opens it with { wizardOnly = true }.
+EllesmereUI._ShowNewProfilePopup = ShowNewProfilePopup
+
+---------------------------------------------------------------------------
 --  Profiles page
 ---------------------------------------------------------------------------
 
@@ -1788,7 +2168,10 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
         end
 
         -- At the pin limit: unpin the oldest pinned backup first, then after().
-        local function UnpinOldestThen(after)
+        -- keep (Back up now): the second button reads Keep Favorites and runs
+        -- keep() with the favorites as they are; Escape or a click outside
+        -- does nothing.
+        local function UnpinOldestThen(after, keep)
             local list = EllesmereUI.ProfileBackup_List()
             local old
             for i = #list, 1, -1 do
@@ -1799,16 +2182,18 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             EllesmereUI:ShowConfirmPopup({
                 title = EllesmereUI.L("Favorite Backup"),
                 message = EllesmereUI.Lf("You can have up to %1$d favorite backups. Remove the oldest favorite (%2$s, %3$s) from favorites?",
-                    EllesmereUI.PROFILE_BACKUPS_MAX_PINNED or 5, old.label or ReasonText(old), date("%Y-%m-%d", old.t or 0))
+                    EllesmereUI.PROFILE_BACKUPS_MAX_PINNED, old.label or ReasonText(old), date("%Y-%m-%d", old.t or 0))
                     .. (drop and ("\n\n" .. DropText(drop, old)) or ""),
                 confirmText = drop and EllesmereUI.L("Unfavorite & Delete") or EllesmereUI.L("Unfavorite"),
-                cancelText = EllesmereUI.L("Cancel"),
+                cancelText = keep and EllesmereUI.L("Keep Favorites") or EllesmereUI.L("Cancel"),
                 onConfirm = function()
                     local i = IndexOf(old)
                     if i then EllesmereUI.ProfileBackup_SetPinned(i, false) end
                     after()
                     Refresh()
                 end,
+                onCancel = keep,
+                onDismiss = keep and function() end or nil,
             })
         end
 
@@ -1833,7 +2218,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 end
                 EllesmereUI.ProfileBackup_SetPinned(i, false)
                 Refresh()
-            elseif EllesmereUI.ProfileBackup_PinnedCount() < (EllesmereUI.PROFILE_BACKUPS_MAX_PINNED or 5) then
+            elseif EllesmereUI.ProfileBackup_PinnedCount() < EllesmereUI.PROFILE_BACKUPS_MAX_PINNED then
                 EllesmereUI.ProfileBackup_SetPinned(i, true)
                 Refresh()
             else
@@ -1853,15 +2238,18 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 EllesmereUI.ProfileBackup_Take("manual", nil, "account")
                 Refresh()
             end
-            if EllesmereUI.ProfileBackup_PinnedCount() < (EllesmereUI.PROFILE_BACKUPS_MAX_PINNED or 5) then
+            if EllesmereUI.ProfileBackup_PinnedCount() < EllesmereUI.PROFILE_BACKUPS_MAX_PINNED then
                 Take()
             else
-                UnpinOldestThen(Take)
+                -- Keep Favorites: the backup still goes in, as a normal row (no
+                -- room to pin it: ProfileBackup_Take pins only below the limit).
+                UnpinOldestThen(Take, Take)
             end
         end
 
         -- A small icon button with a tooltip. def: icon (file), color
-        -- {r, g, b}, w and h (else size), alpha (resting), tip, onClick.
+        -- {r, g, b}, w and h (else size), alpha (resting, a plain glyph value
+        -- for SetGlyphAlpha: 0.4 unless given), tip, onClick.
         local function BuildIconBtn(rowFrame, def, size)
             local btn = CreateFrame("Button", nil, rowFrame)
             PP.Size(btn, def.w or size, def.h or size)
@@ -1870,14 +2258,14 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             if tex.SetSnapToPixelGrid then tex:SetSnapToPixelGrid(false); tex:SetTexelSnappingBias(0) end
             tex:SetTexture(def.icon)
             tex:SetVertexColor(def.color[1], def.color[2], def.color[3])
-            local rest = def.alpha or 0.6
-            btn:SetAlpha(rest)
+            local rest = def.alpha or 0.4
+            EllesmereUI.SetGlyphAlpha(btn, rest)
             btn:SetScript("OnEnter", function(self)
-                self:SetAlpha(1)
+                EllesmereUI.SetGlyphAlpha(self, math.max(rest, 0.7))
                 EllesmereUI.ShowWidgetTooltip(self, def.tip)
             end)
             btn:SetScript("OnLeave", function(self)
-                self:SetAlpha(rest)
+                EllesmereUI.SetGlyphAlpha(self, rest)
                 EllesmereUI.HideWidgetTooltip()
             end)
             btn:SetScript("OnClick", def.onClick)
@@ -1921,40 +2309,6 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             return chip, tw + CHIP_PAD * 2
         end
 
-        -- A choice menu under a row button: items { label, fn, tip }.
-        local function AttachMenu(btn, items)
-            -- As wide as its longest label (8 px text inset each side, 4 px
-            -- row inset), never narrower than the button it opens from.
-            local menu = MakeDropdownMenu(btn, btn:GetWidth())
-            local textW = 0
-            for k, it in ipairs(items) do
-                local row = CreateFrame("Button", nil, menu)
-                row:SetHeight(26)
-                row:SetPoint("TOPLEFT", menu, "TOPLEFT", 4, -(4 + (k - 1) * 26))
-                row:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
-                row:SetFrameLevel(menu:GetFrameLevel() + 1)
-                local hl = row:CreateTexture(nil, "ARTWORK")
-                hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 1); hl:SetAlpha(0)
-                local lbl = EllesmereUI.MakeFont(row, 12, nil, 1, 1, 1, 0.8)
-                lbl:SetPoint("LEFT", row, "LEFT", 8, 0)
-                lbl:SetText(it[1])
-                textW = math.max(textW, lbl:GetStringWidth())
-                row:SetScript("OnEnter", function()
-                    hl:SetAlpha(0.05)
-                    if it[3] then EllesmereUI.ShowWidgetTooltip(row, it[3]) end
-                end)
-                row:SetScript("OnLeave", function()
-                    hl:SetAlpha(0)
-                    EllesmereUI.HideWidgetTooltip()
-                end)
-                row:SetScript("OnClick", function()
-                    menu:Hide()
-                    it[2]()
-                end)
-            end
-            menu:SetSize(math.max(btn:GetWidth(), math.ceil(textW) + 24), #items * 26 + 8)
-            return menu
-        end
 
         -- One row. Left: number and kind icon (opts.num, opts.cat), beside
         -- the title (rename pencil after it), the chips line (chips, then
@@ -1989,9 +2343,15 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             for b = #defs, 1, -1 do
                 local def = defs[b]
                 local w = BTN_W
-                local menu
-                local btn = EllesmereUI.BuildPopupButton(rowFrame, w, BTN_H, def[1], def.menu and function()
-                    if menu:IsShown() then menu:Hide() else menu:Show() end
+                local btn
+                btn = EllesmereUI.BuildPopupButton(rowFrame, w, BTN_H, def[1], def.menu and function()
+                    -- def.menu: { label, fn, tip } rows, under the button and at
+                    -- least as wide as it (a click while it is open closes it).
+                    local items = {}
+                    for k, it in ipairs(def.menu) do
+                        items[k] = { text = it[1], noLoc = true, onClick = it[2], tooltip = it[3] }
+                    end
+                    EllesmereUI.ShowContextMenu(btn, items, { below = true, minWidth = btn:GetWidth(), scaleToAnchor = true })
                 end or def[2])
                 if def.menu then
                     -- Label and arrow sit together: the button is as wide
@@ -2011,8 +2371,6 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     PP.Point(arrow, "RIGHT", btn, "RIGHT", -PAD_R, 0)
                     arrow:SetTexture(MEDIA .. "icons\\eui-arrow-down3.png")
                     arrow:SetAlpha(0.6)
-                    -- After the width: the menu is never narrower than the button.
-                    menu = AttachMenu(btn, def.menu)
                 end
                 PP.Point(btn, "RIGHT", rowFrame, "RIGHT", -x, 0)
                 x = x + w + BTN_GAP
@@ -2050,7 +2408,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             PP.Width(nameFs, math.max(20, math.min(nameMax, nameFs:GetStringWidth() + 2)))
             if opts.onRename then
                 local pen = BuildIconBtn(rowFrame, { icon = MEDIA .. "icons\\eui-edit.png", color = GREY,
-                    alpha = 0.45, tip = EllesmereUI.L("Rename this backup."), onClick = opts.onRename }, 12)
+                    tip = EllesmereUI.L("Rename this backup."), onClick = opts.onRename }, 12)
                 PP.Point(pen, "LEFT", nameFs, "RIGHT", 6, 0)
             end
 
@@ -2171,7 +2529,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             end
             icons[#icons + 1] = {
                 icon = MEDIA .. (entry.pinned and "icons\\eui-star-filled.png" or "icons\\eui-star.png"),
-                w = 14, h = 14, color = entry.pinned and ORANGE or GREY, alpha = entry.pinned and 1 or 0.6,
+                w = 14, h = 14, color = entry.pinned and ORANGE or GREY, alpha = entry.pinned and 1 or nil,
                 tip = entry.pinned
                     and EllesmereUI.L("Unfavorite: the backup goes back into the list and can be deleted automatically.")
                     or EllesmereUI.L("Favorite: a favorite backup is never deleted automatically."),
@@ -2260,7 +2618,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 -- When backups are taken is the status row's tooltip, what
                 -- each restore does the Restore menu's.
                 descFs:SetText(EllesmereUI.Lf("Your %1$d newest backups are kept, plus up to %2$d favorites. Restoring never overwrites your profiles.",
-                    EllesmereUI.ProfileBackup_Keep(), EllesmereUI.PROFILE_BACKUPS_MAX_PINNED or 5))
+                    EllesmereUI.ProfileBackup_Keep(), EllesmereUI.PROFILE_BACKUPS_MAX_PINNED))
             end
             py = py - math.ceil(descFs:GetStringHeight()) - 16
 
@@ -2278,24 +2636,10 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
 
                 -- Open Settings as a text link in the accent color.
                 local ar, ag, ab = EllesmereUI.GetAccentColor()
-                local link = CreateFrame("Button", nil, backupsPage)
-                local linkFs = EllesmereUI.MakeFont(link, 12, nil, ar, ag, ab, 1)
-                linkFs:SetAlpha(0.8)
-                PP.Point(linkFs, "CENTER", link, "CENTER", 0, 0)
-                linkFs:SetText(EllesmereUI.L("Open Settings"))
-                local lineTex = link:CreateTexture(nil, "ARTWORK")
-                lineTex:SetColorTexture(ar, ag, ab, 1)
-                lineTex:SetAlpha(0.5)
-                PP.Point(lineTex, "TOPLEFT", linkFs, "BOTTOMLEFT", 0, -1)
-                PP.Point(lineTex, "TOPRIGHT", linkFs, "BOTTOMRIGHT", 0, -1)
-                PP.Height(lineTex, 1)
-                PP.Size(link, linkFs:GetStringWidth() + 4, BTN_H)
-                PP.Point(link, "RIGHT", nowBtn, "LEFT", -14, 0)
-                link:SetScript("OnEnter", function() linkFs:SetAlpha(1); lineTex:SetAlpha(1) end)
-                link:SetScript("OnLeave", function() linkFs:SetAlpha(0.8); lineTex:SetAlpha(0.5) end)
-                link:SetScript("OnClick", function()
+                local link = EllesmereUI.BuildAccentLink(backupsPage, "Open Settings", function()
                     EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "BACKUPS", nil, "Enable Automatic Backups")
                 end)
+                PP.Point(link, "RIGHT", nowBtn, "LEFT", -14, 0)
 
                 -- Status: (i) and the state as plain text (no box, so it never
                 -- reads as a button); the frame is only the hover target.
@@ -2329,7 +2673,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 py = py - BTN_H - 12
             end
 
-            local list = EllesmereUI.ProfileBackup_List and EllesmereUI.ProfileBackup_List() or {}
+            local list = EllesmereUI.ProfileBackup_List()
             local viewH = math.max(ROW_H, backupsPage:GetHeight() + py - PAD)
             local scrollClip = CreateFrame("Frame", nil, backupsPage)
             PP.Size(scrollClip, totalW, viewH)
@@ -2357,16 +2701,13 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 PP.Point(emptyFs, "CENTER", listFrame, "CENTER", 0, 0)
                 emptyFs:SetText(EllesmereUI.L("No backups yet."))
             end
-            local maxStart = math.max(0, contentH - viewH)
-            listScroll = math.min(listScroll, maxStart)
-            scrollFr:SetVerticalScroll(listScroll)
-            scrollClip:EnableMouseWheel(true)
-            scrollClip:SetScript("OnMouseWheel", function(_, delta)
-                if EllesmereUI._ShiftWheelScale(delta) then return end
-                local maxScroll = math.max(0, contentH - viewH)
-                listScroll = math.max(0, math.min(maxScroll, listScroll - delta * ROW_H))
-                scrollFr:SetVerticalScroll(listScroll)
-            end)
+            -- The shared wheel scroll and thin bar (shown only while the list
+            -- overflows); listScroll keeps the place for the next build.
+            local _, scrollTo = EllesmereUI.AttachSmoothScrollbar(scrollFr, {
+                child = listFrame, step = ROW_H, panelWheel = true,
+                onScroll = function(v) listScroll = v end,
+            })
+            scrollTo(math.min(listScroll, math.max(0, contentH - viewH)))
 
             mainPage:Hide()
             pastePage:Hide()
@@ -2806,39 +3147,14 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
         newLabel:SetText(EllesmereUI.L("New Profile"))
         newLabel:SetJustifyH("LEFT")
 
-        -- "Create New (Copy)" button
+        -- "Create New": copy the current profile or run the setup wizard
+        -- (ShowNewProfilePopup); without the wizard it copies, as it reads.
         local copyBtn = CreateFrame("Button", nil, rowFrame)
         PP.Size(copyBtn, BTN_W, CTRL_H)
         PP.Point(copyBtn, "TOPLEFT", newLabel, "BOTTOMLEFT", 0, -6)
         copyBtn:SetFrameLevel(rowFrame:GetFrameLevel() + 2)
-        EllesmereUI.MakeStyledButton(copyBtn, "Create New (Copy)", 11, PROF_BTN_COLOURS, function()
-            EllesmereUI:ShowInputPopup({
-                title       = EllesmereUI.L("Copy Profile"),
-                message     = EllesmereUI.L("Enter a name for the new profile:"),
-                placeholder = EllesmereUI.L("My Profile"),
-                confirmText = EllesmereUI.L("Save"),
-                cancelText  = EllesmereUI.L("Cancel"),
-                onConfirm   = function(name)
-                    name = name and strtrim(name) or ""
-                    if name == "" then return end
-                    local _, profiles = EllesmereUI.GetProfileList()
-                    if profiles and profiles[name] then
-                        EllesmereUI:ShowConfirmPopup({
-                            title = EllesmereUI.L("Name Taken"),
-                            message = EllesmereUI.Lf("A profile named \"%1$s\" already exists. Please choose a different name.", name),
-                            confirmText = EllesmereUI.L("OK"),
-                            hideCancel = true,
-                            onConfirm = function() end,
-                        })
-                        return
-                    end
-                    -- The reload first, then the copy and the switch to it
-                    -- as its pre-reload work.
-                    EllesmereUI.RequestReload(EllesmereUI.L("Copy Profile"), EllesmereUI.L("Reload to finish switching to the new profile."),
-                        function() EllesmereUI.SaveCurrentAsProfile(name) end)
-                end,
-            })
-        end)
+        EllesmereUI.MakeStyledButton(copyBtn, NewProfileWizard() and "Create New" or "Create New (Copy)", 11,
+            PROF_BTN_COLOURS, function() ShowNewProfilePopup() end)
 
         y = y - ROW_H
     end

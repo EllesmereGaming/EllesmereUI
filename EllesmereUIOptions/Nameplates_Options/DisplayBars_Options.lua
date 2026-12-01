@@ -1168,7 +1168,7 @@ local function BuildDisplayBars(parent, y, ctx)
     local castTextPosOrder = { "none", "left", "right", "center" }
     local spellNameRow
     spellNameRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Spell Name", undoDeep=true, undoCogShallow=true, values=castTextPosValues, order=castTextPosOrder,
+        { type="dropdown", text="Spell Name", undoDeep=true, undoCogShallow=true, undoColorShallow=true, values=castTextPosValues, order=castTextPosOrder,
           getValue=function() return (DB() and DB().castNameSide) or defaults.castNameSide end,
           setValue=function(v)
             DB().castNameSide = v
@@ -1180,7 +1180,7 @@ local function BuildDisplayBars(parent, y, ctx)
             UpdatePreview()
             EllesmereUI:RefreshPage()
           end },
-        { type="dropdown", text="Spell Target", undoDeep=true, undoCogShallow=true, values=castTextPosValues, order=castTextPosOrder,
+        { type="dropdown", text="Spell Target", undoDeep=true, undoCogShallow=true, undoColorShallow=true, values=castTextPosValues, order=castTextPosOrder,
           disabled=function() return DBVal("castCombineNameTarget") == true end,
           disabledTooltip="This option requires Combine Spell Name and Target to be disabled.",
           getValue=function() return (DB() and DB().castTargetSide) or defaults.castTargetSide end,

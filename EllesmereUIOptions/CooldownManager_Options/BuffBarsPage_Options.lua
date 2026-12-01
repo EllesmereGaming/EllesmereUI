@@ -123,16 +123,13 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
     -- the spec's tracking bar data and the Unlock Mode links a delete re-keys
     -- by bar index; undo and redo rebuild the bars. TbbStep(label, tag, fn)
     -- returns fn wrapped in that step (tag: as EllesmereUI._UndoDo's).
-    local TbbStep = function(_, _, fn) return fn end
-    if EllesmereUI._UndoAction then
-        TbbStep = EllesmereUI._UndoAction(function() return _tbbDDBtn end,
-            EllesmereUI._UndoUnlockRoot(function()
-                local key = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
-                local sp = key and ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
-                return sp and sp[key]
-            end),
-            function() ns.BuildTrackedBuffBars() end)
-    end
+    local TbbStep = EllesmereUI._UndoAction(function() return _tbbDDBtn end,
+        EllesmereUI._UndoUnlockRoot(function()
+            local key = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+            local sp = key and ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
+            return sp and sp[key]
+        end),
+        function() ns.BuildTrackedBuffBars() end)
     local _tbbNavigateFn         -- set per page build: click-to-scroll handler
 
     ---------------------------------------------------------------------------
@@ -1862,7 +1859,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         -- selection and undo selects it again (EllesmereUI._UndoView). A bar
         -- is kept as its table, not its index (a drag moves it), and found
         -- again by it (an undone delete puts the same table back).
-        if EllesmereUI._UndoView then
+        do
             local selBar, selGroup = _tbbSelectedBar, _tbbSelectedGroup
             local bd = not selGroup and SelectedTBB() or nil
             local name
@@ -2420,7 +2417,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                                     ns.BuildTrackedBuffBars()
                                     EllesmereUI:RefreshPage(true)
                                     -- Writes every spec: undo stops here.
-                                    if EllesmereUI._UndoBarrier and _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
+                                    if _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
                                 end,
                             })
                         end)
@@ -2750,7 +2747,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 -- Independent zone plus one zone per group); a single bar can still
                 -- move between a group and Independent.
                 if #t.bars > 0 and #dropZones > 1 then
-                    AddHintLine(EllesmereUI.L("Drag a bar to reorder it or move it into another group"))
+                    AddHintLine(EllesmereUI.L("Drag a bar to reorder or move to another group"))
                 end
                 -- Discoverability for the row right-click (Audio on Buff Gain/Loss): shown
                 -- while any bar can take a sound.
@@ -2955,7 +2952,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                                 if ns.RemoveBarFromAllSpecs then ns.RemoveBarFromAllSpecs(_tbbSelectedBar) end
                                 EllesmereUI:RefreshPage(true)
                                 -- Writes other specs: undo stops here.
-                                if EllesmereUI._UndoBarrier and _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
+                                if _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
                             end,
                         })
                     else
@@ -2968,7 +2965,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                                 if ns.AddBarToAllSpecs then ns.AddBarToAllSpecs(_tbbSelectedBar) end
                                 EllesmereUI:RefreshPage(true)
                                 -- Writes other specs: undo stops here.
-                                if EllesmereUI._UndoBarrier and _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
+                                if _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
                             end,
                         })
                     end

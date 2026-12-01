@@ -81,7 +81,7 @@ local TIP_GROW = { rightUp = "Right and Up", rightDown = "Right and Down",
 local TIP_GROW_ORDER = { "rightUp", "rightDown", "leftUp", "leftDown" }
 local WINNER_POS = { left = "Left", center = "Center", right = "Right" }
 local WINNER_POS_ORDER = { "left", "center", "right" }
-local HIDE_ROW = { rollEnd = "After the Roll Ends", pick = "On Any Pick", pass = "On Pass" }
+local HIDE_ROW = { rollEnd = "After the Roll Ends", pick = "On Any Pick", pass = "On Pass or After Roll" }
 local HIDE_ROW_ORDER = { "rollEnd", "pick", "pass" }
 -- Whole sentences per client, so each is one translation key (WoW Forever has no transmog
 -- roll, and its gamepad style has its own roll frame).
@@ -515,14 +515,13 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
         CogRow({ type = "slider", label = "Size", min = 8, max = 24, step = 1 }, "rollListSize"),
         CogRow({ type = "dropdown", label = "Growth", values = TIP_GROW, order = TIP_GROW_ORDER },
             "tipGrow"),
-        CogRow({ type = "toggle", label = "Show Pickers On Buttons" }, "buttonRollers"),
     }, function() return off() or not LR.Get("showRollList") end, "Show Roll List"))
 
     local delay = LockOnPick(Bind({ type = "slider", text = "Result Delay", min = 1, max = 30, step = 1,
         tooltip = "Hovering a finished roll keeps it up." }, "resultDelay"))
     _, h = W:DualRow(parent, y,
         Bind({ type = "dropdown", text = "Hide Row", values = HIDE_ROW, order = HIDE_ROW_ORDER,
-               tooltip = "When to hide a roll after you pick.\n\nAfter the Roll Ends: Hidden once everyone has picked and the Result Delay has passed.\nOn Any Pick: Hidden as soon as you pick.\nOn Pass: Hidden as soon as you pass. Need and Greed are hidden after the roll ends." },
+               tooltip = "When to hide a roll after you pick.\n\nAfter the Roll Ends: Hidden once everyone has picked and the Result Delay has passed.\nOn Any Pick: Hidden as soon as you pick.\nOn Pass or After Roll: Hidden as soon as you pass. Need and Greed are hidden after the roll ends." },
             "hideRow", Reapply),
         delay
     );  y = y - h

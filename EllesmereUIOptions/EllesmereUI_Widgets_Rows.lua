@@ -228,8 +228,7 @@ function EllesmereUI.BuildKeybindButton(parent, opts)
     local function Commit(chord)
         Stop()
         local gen = PoolGen(btn)
-        local UW = EllesmereUI._UndoWrite
-        if UW then UW(btn, opts.get, opts.set, "keybind", FormatKey, opts.set, chord) else opts.set(chord) end
+        EllesmereUI._UndoWrite(btn, opts.get, opts.set, "keybind", FormatKey, opts.set, chord)
         -- A setter that rebuilt the page dressed this button again (page
         -- reuse): that dress painted itself, so this one paints nothing more.
         if PoolGen(btn) ~= gen then return end
@@ -666,8 +665,7 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                 -- Optional click override (e.g. class color toggle), as an undo step
                 if sc.onClick then
                     swatch._eabOrigClick = swatch:GetScript("OnClick")
-                    local undoClick = EllesmereUI._UndoSwatchClick
-                    swatch:SetScript("OnClick", undoClick and undoClick(region, swatches, i) or sc.onClick)
+                    swatch:SetScript("OnClick", EllesmereUI._UndoSwatchClick(region, swatches, i))
                 end
                 local refreshAlpha = sc.refreshAlpha
                 if gsc and sc ~= gsc then refreshAlpha = EllesmereUI.GradientSibling(region, swatch, sc, gsc) end
@@ -783,7 +781,7 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
             -- module switch forces (the box hides with focus) is no step:
             -- it would carry the page it lands on (a barrier instead).
             box:SetScript("OnEditFocusGained", function()
-                if EllesmereUI._UndoStamp then EllesmereUI._UndoStamp(box) end
+                EllesmereUI._UndoStamp(box)
             end)
             -- A setter that rebuilds the page can dress this box again for
             -- another row (page reuse): that dress painted itself, so the
@@ -794,8 +792,7 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                 committing = true
                 local gen = PoolGen(box)
                 box:ClearFocus()
-                local UIB = EllesmereUI._UndoInputBegin
-                local u = UIB and UIB(box, box, cfg.getValue, cfg.setValue, "text")
+                local u = EllesmereUI._UndoInputBegin(box, box, cfg.getValue, cfg.setValue, "text")
                 if cfg.setValue then cfg.setValue(box:GetText()) end
                 if u then EllesmereUI._UndoInputEnd(u) end
                 if PoolGen(box) == gen then RefreshInput() end
@@ -1127,8 +1124,7 @@ function WidgetFactory:TripleRow(parent, yOffset, leftCfg, midCfg, rightCfg, spl
             btn:SetScript("OnClick", function()
                 local gen = PoolGen(btn)
                 local v = not cfg.getValue()
-                local UB = EllesmereUI._UndoBegin
-                local u = UB and UB(btn, cfg.getValue, cfg.setValue, "toggle")
+                local u = EllesmereUI._UndoBegin(btn, cfg.getValue, cfg.setValue, "toggle")
                 cfg.setValue(v)
                 if u then EllesmereUI._UndoEnd(u) end
                 EllesmereUI._settingsChanged = true

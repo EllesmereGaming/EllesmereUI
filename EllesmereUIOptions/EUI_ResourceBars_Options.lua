@@ -2225,8 +2225,7 @@ initFrame:SetScript("OnEvent", function(self)
         RefreshBandEditor()
     end
     local function BandWrite(frame, fn, ...)
-        local UIB = EllesmereUI._UndoInputBegin
-        local u = UIB and UIB(bandPopup, frame, nil, BandAfter, "diff", nil, CurrentBandEntry)
+        local u = EllesmereUI._UndoInputBegin(bandPopup, frame, nil, BandAfter, "diff", nil, CurrentBandEntry)
         if u and not u.input then u.quiet, u.softRefresh = true, true end
         fn(...)
         if u then EllesmereUI._UndoInputEnd(u) end
@@ -2599,7 +2598,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- opened since: they are skipped), named like the editor's own steps.
         bandPopup._undoOwner, bandPopup._undoGen = params.anchor, ent
         bandPopup._undoLabel = params.undoLabel
-        if EllesmereUI._UndoStamp then EllesmereUI._UndoStamp(bandPopup) end
+        EllesmereUI._UndoStamp(bandPopup)
         RefreshBandEditor()
         bandPopup:ClearAllPoints()
         bandPopup:SetPoint("TOP", params.anchor, "BOTTOM", 0, -4)
@@ -3674,7 +3673,7 @@ initFrame:SetScript("OnEvent", function(self)
                 if numeric then ib:SetNumeric(true) end
                 -- Undo: the page the typing started on (see UndoInput)
                 ib:HookScript("OnEditFocusGained", function(self)
-                    if EllesmereUI._UndoStamp then EllesmereUI._UndoStamp(self) end
+                    EllesmereUI._UndoStamp(self)
                 end)
                 local ibg = ib:CreateTexture(nil, "BACKGROUND")
                 ibg:SetAllPoints()
@@ -3688,8 +3687,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- or module switch forced (the box hides with focus) would be stamped
             -- with the page it lands on: a changed value is a barrier instead.
             local function UndoInput(box, row, get, set, kind)
-                local UIB = EllesmereUI._UndoInputBegin
-                return UIB and UIB(box, row, get, set, kind, kind == "slider" and 1 or nil)
+                return EllesmereUI._UndoInputBegin(box, row, get, set, kind, kind == "slider" and 1 or nil)
             end
             local function UndoInputEnd(u)
                 if u then EllesmereUI._UndoInputEnd(u) end

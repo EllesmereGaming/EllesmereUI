@@ -39,7 +39,7 @@ local WARN_BTN = {
 -- Reset ALL's wipe: every EUI addon back to its defaults.
 local function ResetAllNow()
     -- Automatic backup first: the active profile and the account settings.
-    if EllesmereUI.ProfileBackup_Take then EllesmereUI.ProfileBackup_Take("resetAll", nil, "account") end
+    EllesmereUI.ProfileBackup_Take("resetAll", nil, "account")
     -- Nuclear wipe: same logic as the beta-exit popup
     local svNames = {
         "EllesmereUIActionBarsDB",

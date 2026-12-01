@@ -181,9 +181,8 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         return EllesmereUI.L(undoAt and values[undoAt] or "None")
     end
     local function WithUndo(frame, fmt, fn, a, b, from, to)
-        local UB = EllesmereUI._UndoBegin
         undoAt = from
-        local u = UB and frame and UB(frame, nil, opts.apply, "diff", fmt, nil, opts.db)
+        local u = frame and EllesmereUI._UndoBegin(frame, nil, opts.apply, "diff", fmt, nil, opts.db)
         fn(a, b)
         undoAt = to
         if u then EllesmereUI._UndoEnd(u) end

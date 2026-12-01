@@ -855,7 +855,7 @@ end
 -- and take none.
 local Motion
 local motionShells = setmetatable({}, { __mode = "k" })  -- shell window -> true
-local NO_SHOW_FADE = { loottoast = true, bnettoast = true }
+local NO_SHOW_FADE = { loottoast = true, bnettoast = true, shardtransfer = true }
 local function ShellShown(frame)
     local m = Motion
     if m then m.ArriveBlizzard(frame) end

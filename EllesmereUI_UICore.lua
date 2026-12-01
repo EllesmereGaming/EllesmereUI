@@ -402,6 +402,7 @@ local tooltipOwner = setmetatable({}, { __mode = "v" })
 function EllesmereUI._WidgetTooltipOwner() return tooltipOwner[1] end
 
 local TIP_FONT_SIZE = 10
+local TIP_FOOT_SIZE = 8   -- the footer line (opts.footer), smaller
 
 local function GetTooltipFrame()
     if not tooltipFrame then
@@ -421,7 +422,7 @@ local function GetTooltipFrame()
         tooltipFrame.text:SetWordWrap(true)
         tooltipFrame.text:SetSpacing(3)
         tooltipFrame.foot = tooltipFrame:CreateFontString(nil, "OVERLAY")
-        EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY, 8, "", false)
+        EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY, TIP_FOOT_SIZE, "", false)
         tooltipFrame.foot:SetTextColor(1, 1, 1, 0.50)
         tooltipFrame.foot:SetPoint("TOPLEFT", tooltipFrame.text, "BOTTOMLEFT", 0, -4)
         tooltipFrame.foot:SetPoint("TOPRIGHT", tooltipFrame.text, "BOTTOMRIGHT", 0, -4)
@@ -429,11 +430,15 @@ local function GetTooltipFrame()
         tooltipFrame.foot:Hide()
         tooltipFrame:Hide()
     end
-    -- The game tooltip's Font Size Scale, written only when it changed.
-    local size = math.floor(TIP_FONT_SIZE * EllesmereUI.TooltipFontScale() + 0.5)
+    -- The game tooltip's Font Size Scale (the text and the footer), written
+    -- only when it changed.
+    local scale = EllesmereUI.TooltipFontScale()
+    local size = math.floor(TIP_FONT_SIZE * scale + 0.5)
     if tooltipFrame._fontSize ~= size then
         tooltipFrame._fontSize = size
         EllesmereUI.SetFontFamily(tooltipFrame.text, EllesmereUI.EXPRESSWAY, size, "", false)
+        EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY,
+            math.floor(TIP_FOOT_SIZE * scale + 0.5), "", false)
     end
     return tooltipFrame
 end

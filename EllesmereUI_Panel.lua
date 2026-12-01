@@ -3484,6 +3484,8 @@ BuildTabs = function(pageNames, disabledPages, disabledTooltips)
         end)
         searchBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         tabBar._setSearchDisabled = function(off)
+            -- Read live by the options' Ctrl+F (EUI_Options_Shortcuts.lua).
+            tabBar._searchOff = off and true or false
             if off then editBox:ClearFocus() end
             searchFrame:SetAlpha(off and 0.3 or 1)
             searchBlock:SetShown(off)
@@ -5545,9 +5547,7 @@ local function ConfirmModuleReset(key, name)
                 local c = modules[key]
                 if c and c.onReset then
                     -- Automatic backup of what the reset clears (Profiles page).
-                    if EllesmereUI.ProfileBackup_Take then
-                        EllesmereUI.ProfileBackup_Take("reset", key, c.resetScope == "account" and "account" or "profile")
-                    end
+                    EllesmereUI.ProfileBackup_Take("reset", key, c.resetScope == "account" and "account" or "profile")
                     c.onReset()
                 end
             end)
