@@ -2694,8 +2694,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     local fs = inner:CreateFontString(nil, "OVERLAY")
                     fs:SetFont(FONT_PATH, 10, GetCDMOptOutline())
                     fs:SetTextColor(1, 1, 1, 0.35)
-                    fs:SetPoint("TOPLEFT", inner, "TOPLEFT", 8, -mH - 4)
-                    fs:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -8, -mH - 4)
+                    -- Explicit width (inner has a set width): two-point anchors resolve
+                    -- only at layout, so GetStringHeight would still measure one line.
+                    fs:SetWidth(inner:GetWidth() - 16)
+                    fs:SetPoint("TOP", inner, "TOP", 0, -mH - 4)
                     fs:SetJustifyH("CENTER")
                     fs:SetWordWrap(true)
                     fs:SetText(text)
