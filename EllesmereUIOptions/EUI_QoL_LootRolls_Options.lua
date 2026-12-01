@@ -515,6 +515,7 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
         CogRow({ type = "slider", label = "Size", min = 8, max = 24, step = 1 }, "rollListSize"),
         CogRow({ type = "dropdown", label = "Growth", values = TIP_GROW, order = TIP_GROW_ORDER },
             "tipGrow"),
+        CogRow({ type = "toggle", label = "Show Pickers On Buttons" }, "buttonRollers"),
     }, function() return off() or not LR.Get("showRollList") end, "Show Roll List"))
 
     local delay = LockOnPick(Bind({ type = "slider", text = "Result Delay", min = 1, max = 30, step = 1,
