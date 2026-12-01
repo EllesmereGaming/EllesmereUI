@@ -2049,9 +2049,9 @@ local function BuildNameplatePreview(parent, parentW, mode)
                     local icon = qt.icon
                     if not icon then
                         icon = f:CreateTexture(nil, "ARTWORK")
-                        icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
                         qt.icon = icon
                     end
+                    ns.NP_QuestTypeIconArt(icon, "item", DBVal("questObjectiveTypeIconStyle") or "blizzard")
                     fs:ClearAllPoints()
                     fs:SetPoint("CENTER", f, "CENTER", textX, 0)
                     icon:ClearAllPoints()
