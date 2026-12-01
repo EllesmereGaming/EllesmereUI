@@ -531,6 +531,7 @@ local defaults = {
     showQuestObjectiveTypeIcon = false,
     questObjectiveTypeIconScale = 100,
     questObjectiveTypeIconStyle = "blizzard",
+    questObjectiveTypeIconSide = "right",
     showCastIcon = true,
     castIconScale = 1,
     castIconOffsetX = 0,

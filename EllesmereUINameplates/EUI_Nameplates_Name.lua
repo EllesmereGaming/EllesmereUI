@@ -301,14 +301,17 @@ function ns.NP_QuestTypeIconArt(tex, art, style)
     end
 end
 -- The objective type icon beside the count: its size follows the text size and Icon Scale, 2 px
--- right of the count. Returns the element's width and height, the count's x offset from the
--- frame's centre, the icon's left edge from the centre and the icon's size. The options
--- preview lays its sample out with the same function.
-function ns.NP_QuestTypeIconLayout(counterW, counterH, fontSize, scale)
+-- right of the count (left of it when left is true). Returns the element's width and height, the
+-- count's x offset from the frame's centre, the icon's left edge from the centre and the icon's
+-- size. The options preview lays its sample out with the same function.
+function ns.NP_QuestTypeIconLayout(counterW, counterH, fontSize, scale, left)
     local iconSize = math.max(8, math.floor(fontSize * 0.8 * scale / 100 + 0.5))
     local gap = 2
-    return counterW + gap + iconSize, math.max(counterH, iconSize),
-        -((iconSize + gap) / 2), (counterW + gap - iconSize) / 2, iconSize
+    local w, h = counterW + gap + iconSize, math.max(counterH, iconSize)
+    if left then
+        return w, h, (iconSize + gap) / 2, -w / 2, iconSize
+    end
+    return w, h, -((iconSize + gap) / 2), (counterW + gap - iconSize) / 2, iconSize
 end
 -- Hides the frame; the name width, the target arrows and the slot's other elements follow.
 local function QuestTextHide(self, chainedBy)
@@ -390,17 +393,19 @@ function NameplateFrame:UpdateQuestText(chainedBy)
                 ns.NP_QuestTypeIconArt(typeIcon, art, style)
                 f._qtTypeIconArt, f._qtTypeIconStyle = art, style
             end
+            local left = p.questObjectiveTypeIconSide == "left"
             local fullW, fullH, textX, iconX, iconSize = ns.NP_QuestTypeIconLayout(f._qtW, f._qtH, size,
-                p.questObjectiveTypeIconScale or 100)
-            -- Laid out again only when the count's width or the icon's size moved.
-            if not f._qtTypeIconOn or f._qtTypeIconCounterW ~= f._qtW or f._qtTypeIconW ~= iconSize then
+                p.questObjectiveTypeIconScale or 100, left)
+            -- Laid out again only when the count's width, the icon's size or its side moved.
+            if not f._qtTypeIconOn or f._qtTypeIconCounterW ~= f._qtW or f._qtTypeIconW ~= iconSize
+                or f._qtTypeIconLeft ~= left then
                 fs:ClearAllPoints()
                 fs:SetPoint("CENTER", f, "CENTER", textX, 0)
                 typeIcon:ClearAllPoints()
                 typeIcon:SetSize(iconSize, iconSize)
                 typeIcon:SetPoint("LEFT", f, "CENTER", iconX, 0)
                 f._qtTypeIconOn = true
-                f._qtTypeIconCounterW, f._qtTypeIconW = f._qtW, iconSize
+                f._qtTypeIconCounterW, f._qtTypeIconW, f._qtTypeIconLeft = f._qtW, iconSize, left
             end
             typeIcon:Show()
             w, h = fullW, fullH

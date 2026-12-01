@@ -2203,6 +2203,15 @@ local function BuildDisplayLayout(parent, y, ctx)
                       DB().questObjectiveTypeIconStyle = v
                       refresh()
                   end },
+                { type = "dropdown", label = "Icon Side",
+                  values = { right = "Right", left = "Left" },
+                  order = { "right", "left" },
+                  hidden = function() return DBVal("showQuestObjectiveTypeIcon") ~= true end,
+                  get = function() return DBVal("questObjectiveTypeIconSide") or "right" end,
+                  set = function(v)
+                      DB().questObjectiveTypeIconSide = v
+                      refresh()
+                  end },
                 { type = "slider", label = "Icon Scale", min = 50, max = 200, step = 5,
                   hidden = function() return DBVal("showQuestObjectiveTypeIcon") ~= true end,
                   get = function() return DBVal("questObjectiveTypeIconScale") or 100 end,

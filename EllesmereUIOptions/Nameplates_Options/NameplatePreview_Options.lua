@@ -2045,7 +2045,8 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 if DBVal("showQuestObjectiveTypeIcon") == true then
                     local scale = DBVal("questObjectiveTypeIconScale") or 100
                     local textX, iconX, iconSize
-                    w, h, textX, iconX, iconSize = ns.NP_QuestTypeIconLayout(counterW, counterH, textSize, scale)
+                    w, h, textX, iconX, iconSize = ns.NP_QuestTypeIconLayout(counterW, counterH, textSize, scale,
+                        DBVal("questObjectiveTypeIconSide") == "left")
                     local icon = qt.icon
                     if not icon then
                         icon = f:CreateTexture(nil, "ARTWORK")
