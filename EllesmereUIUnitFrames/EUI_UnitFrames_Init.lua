@@ -259,9 +259,17 @@ local function InitializeFrames()
                     if holder:GetParent() ~= parent then holder:SetParent(parent) end
                     holder:ClearAllPoints()
                     holder:SetAllPoints(host)
-                    -- +11: above the frame border at its usual level (frame + 10; an
-                    -- Inside 3D portrait lifts the border to + 20, over the indicator).
-                    holder:SetFrameLevel(bd and (bd:GetFrameLevel() + 10) or (pf:GetFrameLevel() + 11))
+                    -- Above the frame border: the pixel border draws its lines on a
+                    -- container one level over the border frame (frame + 10, or + 20
+                    -- over an Inside 3D portrait), so the indicator sits at least two
+                    -- over the border's own level; at one over it tied with the lines
+                    -- and drew under them (owner report 2026-11-30, the animated icon).
+                    -- The level read is kept for _restFollowPortrait.
+                    local brd = pf.unifiedBorder
+                    local brdLevel = brd and brd:GetFrameLevel() or false
+                    pf._restBorderLevel = brdLevel
+                    local over = brdLevel and (brdLevel + 2) or 0
+                    holder:SetFrameLevel(math.max(bd and (bd:GetFrameLevel() + 10) or (pf:GetFrameLevel() + 11), over))
                     PlaceRest(pf._restText, host)
                     local a = pf._restAnim
                     if a then
@@ -284,7 +292,7 @@ local function InitializeFrames()
                             tex:SetPoint("CENTER", a, "CENTER")
                             tex:SetSize(30 * k, 30 * k)
                         else
-                            a:SetFrameLevel(bd and (bd:GetFrameLevel() + 10) or (clipLevel + 11))
+                            a:SetFrameLevel(math.max(bd and (bd:GetFrameLevel() + 10) or (clipLevel + 11), over))
                             a:SetSize(size, size)
                             PlaceRest(a, host)
                             tex:ClearAllPoints()
@@ -292,10 +300,14 @@ local function InitializeFrames()
                         end
                     end
                 end
-                -- For the passes that show, hide or re-level the portrait: only an
-                -- indicator anchored to the portrait has anything to follow.
+                -- For the passes that show, hide or re-level the portrait: an indicator
+                -- anchored to the portrait follows it, and any indicator follows the
+                -- frame border's level, which the same pass sets (an Inside 3D portrait
+                -- lifts it to + 20).
                 pf._restFollowPortrait = function()
-                    if RestedGet("restedIndicatorAnchor") == "portrait" then
+                    local brd = pf.unifiedBorder
+                    if RestedGet("restedIndicatorAnchor") == "portrait"
+                       or (brd and brd:GetFrameLevel() or false) ~= pf._restBorderLevel then
                         pf._restPlace()
                     end
                 end

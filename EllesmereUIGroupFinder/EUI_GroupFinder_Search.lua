@@ -2461,7 +2461,7 @@ local function SkinnedButton(parent, w, h, keepKeys, decorate)
         b.stockArt = {}
         local hl = b:GetHighlightTexture()
         for _, r in ipairs({ b:GetRegions() }) do
-            if r ~= hl and r:IsObjectType("Texture") then b.stockArt[#b.stockArt + 1] = r end
+            if r ~= hl and r:GetObjectType() == "Texture" then b.stockArt[#b.stockArt + 1] = r end
         end
     end
     b:SetSize(w, h)

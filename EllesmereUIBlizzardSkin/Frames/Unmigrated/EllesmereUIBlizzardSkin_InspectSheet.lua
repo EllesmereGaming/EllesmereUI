@@ -1090,7 +1090,7 @@ local function SkinInspectSheet()
             local regions = { slot:GetRegions() }
             for i = 1, #regions do
                 local region = regions[i]
-                if region and region:IsObjectType("Texture") then
+                if region and region:GetObjectType() == "Texture" then
                     local regionName = region:GetName()
                     -- Hide nur unnamed Texturen (nicht die Icon)
                     if not regionName or regionName ~= (slotName .. "IconTexture") then
@@ -1268,7 +1268,7 @@ local function SkinInspectSheet()
             local regions = { tab:GetRegions() }
             for j = 1, #regions do
                 local region = regions[j]
-                if region and region:IsObjectType("Texture") then
+                if region and region:GetObjectType() == "Texture" then
                     region:SetTexture("")
                     if region.SetAtlas then region:SetAtlas("") end
                 end

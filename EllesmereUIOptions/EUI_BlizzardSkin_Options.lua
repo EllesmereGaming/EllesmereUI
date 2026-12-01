@@ -529,7 +529,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
-        _, h = W:SectionHeader(parent, "BLIZZARD POPUPS & GAME MENU", y);  y = y - h
+        _, h = W:SectionHeader(parent, "BLIZZARD POPUPS & MENUS", y);  y = y - h
 
         local function popupOff() return EllesmereUIDB.reskinPopupsMenus == false end
         _, h = W:DualRow(parent, y,
@@ -575,6 +575,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Border Size, the color swatches left of it. The static popups and Blizzard's
             -- right-click menus round their background and this border on a Solid, Glow or
             -- Shadow style (a menu's background is a rounded one of ours over Blizzard's).
+            -- The popups' buttons always round, whatever this reads.
             local popupRadius = EllesmereUI.AuraRadiusCogCfg(
                 function() return EllesmereUIDB.popupMenuBorderTexture end,
                 function() return tonumber(EllesmereUIDB.popupMenuBorderCornerRadius) or 0 end,
@@ -606,38 +607,6 @@ initFrame:SetScript("OnEvent", function(self)
                 {tooltip="Custom Color",hasAlpha=false,getValue=function() local c=EllesmereUIDB.popupMenuButtonTextColor or {r=1,g=1,b=1}; return c.r,c.g,c.b end,setValue=function(r,g,b) EllesmereUIDB.popupMenuButtonTextColorMode="custom"; EllesmereUIDB.popupMenuButtonTextColor={r=r,g=g,b=b}; PopupPreviewRepaint() end,onClick=function(self) local m=EllesmereUI._getPopupMenuElementMode and EllesmereUI._getPopupMenuElementMode() or "native"; if m~="custom" then EllesmereUIDB.popupMenuButtonTextColorMode="custom"; PopupPreviewRepaint(); EllesmereUI:RefreshPage(); return end self._eabOrigClick(self) end,refreshAlpha=function() local m=EllesmereUI._getPopupMenuElementMode and EllesmereUI._getPopupMenuElementMode() or "native"; return m=="custom" and 1 or .3 end},
                 {tooltip="Class Color",hasAlpha=false,getValue=function() local _,k=UnitClass("player"); local c=RAID_CLASS_COLORS[k]; return c.r,c.g,c.b end,setValue=function() end,onClick=function() EllesmereUIDB.popupMenuButtonTextColorMode="class"; PopupPreviewRepaint(); EllesmereUI:RefreshPage() end,refreshAlpha=function() local m=EllesmereUI._getPopupMenuElementMode and EllesmereUI._getPopupMenuElementMode() or "native"; return m=="class" and 1 or .3 end},
             }}); y=y-h
-
-        _, h = W:DualRow(parent, y,
-            { type="slider", text="Font Size Scale",
-              min=0.7, max=1.5, step=0.05, format="%.0f%%",
-              displayMul=100,
-              getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.tooltipFontScale or 1.0
-              end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.tooltipFontScale = v
-                  TooltipPreviewRepaint()
-              end },
-            { type="toggle", text="Enable Blizzard Pause Menu",
-              tooltip="Skins the Escape / Game Menu in the style most of your windows use.",
-              getValue=function()
-                  -- Default on. The look is the one most window cards use
-                  -- (EllesmereUI.GameMenuWindowStyle): Blizz Default leaves it Blizzard's.
-                  return not EllesmereUIDB or EllesmereUIDB.reskinGameMenu ~= false
-              end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.reskinGameMenu = v
-                  EllesmereUI:ShowConfirmPopup({
-                      title       = "Reload Required",
-                      message     = "Changing the pause menu reskin requires a UI reload.",
-                      confirmText = "Reload Now",
-                      cancelText  = "Later",
-                      reload      = true,
-                  })
-              end }
-        );  y = y - h
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -1226,13 +1195,32 @@ initFrame:SetScript("OnEvent", function(self)
             BorderOffsetRow("tooltip",ttReskinOff,TooltipBorderApply)
         end
 
+        -- Text Size Scale (tooltipFontScale): the game tooltip's title and body sizes
+        -- (_ttFontSpec in EUI_BlizzardSkin_TooltipSkin.lua) and our own tooltips'
+        -- (EllesmereUI.TooltipFontScale), both read only under the reskin. Mirrored
+        -- on the Fonts page as Tooltip Font Size Scale. The section's last slot.
+        local ttTextScaleCfg = { type="slider", text="Text Size Scale",
+            min=0.7, max=1.5, step=0.05, format="%.0f%%",
+            displayMul=100,
+            disabled=ttReskinOff, disabledTooltip="Reskin Tooltip",
+            getValue=function()
+                return EllesmereUIDB and EllesmereUIDB.tooltipFontScale or 1.0
+            end,
+            setValue=function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.tooltipFontScale = v
+                TooltipPreviewRepaint()
+            end }
+
         -- Show Item Level for Items, WoW Forever only: its weapon and armor tooltips
         -- carry no item level line (retail's do). Independent of the reskin, like
         -- Show Max Stack for Items; the hook (EllesmereUI.lua, ItemLevelTooltipHook) is
-        -- registered on first enable. The section's last row: its blank right half is
-        -- the odd last slot. Not the Tooltip Extras "Item Level", which is
-        -- a hovered player's average item level, drawn by the reskin.
-        if EllesmereUI.IS_FOREVER then
+        -- registered on first enable. The section's last row, beside Text Size Scale.
+        -- Not the Tooltip Extras "Item Level", which is a hovered player's average
+        -- item level, drawn by the reskin.
+        if not EllesmereUI.IS_FOREVER then
+            _, h = W:DualRow(parent, y, ttTextScaleCfg, EllesmereUI.BlankRowCfg());  y = y - h
+        else
             local ilvlRow
             ilvlRow, h = W:DualRow(parent, y,
                 { type="toggle", text="Show Item Level for Items",
@@ -1245,7 +1233,7 @@ initFrame:SetScript("OnEvent", function(self)
                       if v and EllesmereUI.ActivateItemLevelTooltip then EllesmereUI.ActivateItemLevelTooltip() end
                       EllesmereUI:RefreshPage()  -- update the cog disabled state
                   end },
-                EllesmereUI.BlankRowCfg()
+                ttTextScaleCfg
             );  y = y - h
 
             -- Item Level cog: modifier, position, line color, difference with the equipped
@@ -2540,36 +2528,6 @@ initFrame:SetScript("OnEvent", function(self)
     end
 
     ---------------------------------------------------------------------------
-    --  Quest card content: Modern Style (questModernStyle, off unless true),
-    --  the quest window's redesigned header, objective card, reward cards and
-    --  footer buttons. The pack reads it once at login, so a change reloads.
-    ---------------------------------------------------------------------------
-    local function BuildQuestContent(parent, y)
-        local W = EllesmereUI.Widgets
-        local _, h
-
-        _, h = WSCardSection(parent, "QUEST OPTIONS", y);  y = y - h
-
-        _, h = W:DualRow(parent, y,
-            { type="toggle", text="Modern Style",
-              tooltip="Restyles the quest window's objectives, rewards and buttons.",
-              disabled=function() return EllesmereUI.GetBlizzWindowStyle("quest") ~= "eui" end,
-              disabledTooltip="the EllesmereUI Quest window",
-              getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.questModernStyle == true
-              end,
-              setValue=function(v)
-                  if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.questModernStyle = v or nil
-                  WSReloadPopup("Changing the Quest window's Modern Style requires a UI reload.")
-              end },
-            EllesmereUI.BlankRowCfg()
-        );  y = y - h
-
-        return y
-    end
-
-    ---------------------------------------------------------------------------
     --  Friends List card content (WoW Forever only, where the Friends List
     --  module never loads): what that module offers retail's friends list,
     --  from the shared friends kit, and the custom friends list (its switch,
@@ -3032,6 +2990,36 @@ initFrame:SetScript("OnEvent", function(self)
         ); y = y - h
 
         return y
+    end
+
+    ---------------------------------------------------------------------------
+    --  Gossip and Quest cards: Gossip & Quest Text Size, ONE key on both cards
+    --  (`gossipQuestTextScale`, unset = 100%), so either card's slider moves
+    --  the other's (owner 2026-11-30). The windows' texts, not their titles or
+    --  buttons, under the EllesmereUI style (DialogScaled in
+    --  EllesmereUIBlizzardSkin_WindowPacks.lua; a shown window follows at once).
+    ---------------------------------------------------------------------------
+    local function DialogTextContent(winKey, cardTitle)
+        return function(parent, y)
+            local W = EllesmereUI.Widgets
+            local _, h = W:DualRow(parent, y,
+                { type="slider", text="Gossip & Quest Text Size",
+                  min=0.8, max=1.5, step=0.05, format="%.0f%%", displayMul=100,
+                  disabled=function() return EllesmereUI.GetBlizzWindowStyle(winKey) == "off" end,
+                  disabledTooltip=cardTitle,
+                  getValue=function()
+                      return EllesmereUIDB and EllesmereUIDB.gossipQuestTextScale or 1
+                  end,
+                  setValue=function(v)
+                      if not EllesmereUIDB then EllesmereUIDB = {} end
+                      EllesmereUIDB.gossipQuestTextScale = v ~= 1 and v or nil
+                      if EllesmereUI._DialogText_Refresh then EllesmereUI._DialogText_Refresh() end
+                      -- the other card's slider, when both are open
+                      EllesmereUI:RefreshPage()
+                  end },
+                EllesmereUI.BlankRowCfg())
+            return y - h
+        end
     end
 
     ---------------------------------------------------------------------------
@@ -3580,6 +3568,18 @@ initFrame:SetScript("OnEvent", function(self)
             end,
         },
         {
+            -- Its enable key was Tooltips & Menus' Enable Blizzard Pause Menu;
+            -- the card's first style follows most windows (BATCHES, the core).
+            key   = "gamemenu",
+            title = "Pause Menu",
+            desc  = "The Escape menu: its frame, title and buttons, the EllesmereUI and Unlock Mode buttons included.",
+            reloadMsg = "Changing the Pause Menu reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
+            setEnabled = function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.reskinGameMenu = v
+            end,
+        },
+        {
             key   = "settings",
             title = "Options Panel",
             desc  = "Blizzard's options window chrome: frame, tabs, search, and category rail.",
@@ -3648,6 +3648,8 @@ initFrame:SetScript("OnEvent", function(self)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.reskinGossip = v
             end,
+            buildContent = DialogTextContent("gossip", "Gossip"),
+            searchText = { "Gossip & Quest Text Size" },
         },
         {
             key   = "itemtext",
@@ -3668,8 +3670,8 @@ initFrame:SetScript("OnEvent", function(self)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.reskinQuest = v
             end,
-            buildContent = BuildQuestContent,
-            searchText = { "Modern Style" },
+            buildContent = DialogTextContent("quest", "Quest"),
+            searchText = { "Gossip & Quest Text Size" },
         },
         {
             key   = "inspectrecipe",
@@ -4534,9 +4536,13 @@ initFrame:SetScript("OnEvent", function(self)
             -- Corner Radius (blizzWinCornerRadius, unset = square): the reskinned
             -- windows' backdrops and atlas border, and the Loot Window card's own
             -- border on a Solid, Glow or Shadow style (WSkin.RoundShell). The
-            -- friends and bag windows stay square.
+            -- bag windows stay square; the World Map rounds the corners its map
+            -- canvas leaves free, none while maximized (WSkin.ShellSquareUnder).
+            -- Above 0 the skins' checkboxes and page arrows round too, at a
+            -- radius of their own (the window engine's Rounded controls);
+            -- the skins' buttons always round, whatever this reads.
             { type = "slider", text = "Corner Radius",
-              tooltip = "Some windows, like the character sheet and World Map, stay square.",
+              tooltip = "Some windows, like the character sheet, stay square.",
               min = 0, max = EllesmereUI.ROUNDED_MAX_RADIUS, step = 1,
               getValue = function() return tonumber(WSLook("blizzWinCornerRadius")) or 0 end,
               setValue = function(v)
@@ -5532,6 +5538,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinGossip = nil
                 EllesmereUIDB.reskinItemText = nil
                 EllesmereUIDB.reskinQuest = nil
+                EllesmereUIDB.gossipQuestTextScale = nil
                 EllesmereUIDB.reskinInspectRecipe = nil
                 EllesmereUIDB.reskinDelves = nil
                 EllesmereUIDB.reskinSocialUI = nil
@@ -5569,7 +5576,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.timerBarsCornerRadius = nil
                 EllesmereUIDB.timerBarsCornerMask = nil
                 EllesmereUIDB.lfgRememberRoles = nil
-                EllesmereUIDB.questModernStyle = nil
                 EllesmereUIDB.lfgSavedRoles = nil
                 EllesmereUIDB.showMythicRating = nil
                 EllesmereUIDB.showPvpItemLevel = nil

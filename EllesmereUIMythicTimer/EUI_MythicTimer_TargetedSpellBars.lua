@@ -140,6 +140,9 @@ local function BuildBar(parent)
     holder.icon = holder.iconFrame:CreateTexture(nil, "ARTWORK")
     holder.icon:SetAllPoints(holder.iconFrame)
     holder.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- Game icon art at the bar's left end: a rounded bar gives it one-corner
+    -- caps, never its sliced mask, which blanks such art.
+    EllesmereUI.RoundedIcon(holder.icon, 5)
 
     -- Icon/bar seam divider (opt-in). Rides its own frame above holder.sb:
     -- a texture on holder itself would draw under the StatusBar child.

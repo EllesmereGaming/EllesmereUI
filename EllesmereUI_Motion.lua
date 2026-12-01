@@ -194,6 +194,12 @@ local WAVE_FADE = 0.22       -- seconds of each frame's fade in a wave
 local WAVE_SPREAD = 0.30     -- no frame of a wave starts later than this
 local WAVE_CAP = 1024        -- frames one wave reads at most
 local KNOB_DUR = 0.18        -- seconds of a switch knob's glide (the switch's own OnUpdate)
+-- Animation Speed (owner 2026-11-30, the dev's feedback): one factor on
+-- every duration above and every kind's, read as each animation starts, so a
+-- change is live. EllesmereUIDB.relaxedAnimationsSpeed holds the key (unset =
+-- Normal). The bars' easing is the game's own and keeps its pace.
+local SPEEDS = { slower = 1.5, faster = 0.65 }
+local SPEED = 1
 
 local on = false             -- the engine is on: at least one category is
 local booted = false
@@ -334,7 +340,7 @@ local function Profile(kind, final)
     -- A toast keeps its own pace in combat: a level-up mostly ends a fight
     -- (owner 2026-11-29).
     if kind ~= "toast" and InCombatLockdown() then k = KINDS.element end
-    return final * k.from, k.dur
+    return final * k.from, k.dur * SPEED
 end
 
 -- The shared record playing on target, if any.
@@ -530,7 +536,7 @@ local function Depart(host, kind, done)
     end
     d.final, d.done = final, done
     d.anim:SetFromAlpha(start)
-    d.anim:SetDuration(dk.dur)
+    d.anim:SetDuration(dk.dur * SPEED)
     stormN = stormN + 1
     d.group:Play()
     return true
@@ -645,7 +651,7 @@ local function Fold(host, fromH, toH, done, snap)
     f.px = snap and PxOf(host) or nil
     host:SetHeight(start)
     local opening = toH > start
-    f.anim:SetDuration(opening and FOLD_OPEN or FOLD_CLOSE)
+    f.anim:SetDuration((opening and FOLD_OPEN or FOLD_CLOSE) * SPEED)
     f.anim:SetSmoothing(opening and "OUT" or "IN_OUT")
     stormN = stormN + 1
     f.group:Play()
@@ -801,6 +807,8 @@ local function UnrollStart(host, useShared)
     local from = final * UNROLL_FROM
     u.alpha:SetFromAlpha(from)
     u.alpha:SetToAlpha(final)
+    u.anim:SetDuration(UNROLL_DUR * SPEED)
+    u.alpha:SetDuration(UNROLL_FADE * SPEED)
     -- The from alpha before Play, or the first frame shows the final one.
     host:SetAlpha(from)
     stormN = stormN + 1
@@ -920,7 +928,7 @@ local function TweenStart(owner, ch, r, from, to, dur, fn)
         r = { slot = 0 }
         t[ch] = r
     end
-    r.owner, r.fn, r.from, r.to, r.cur, r.dur, r.start = owner, fn, from, to, from, dur, GetTime()
+    r.owner, r.fn, r.from, r.to, r.cur, r.dur, r.start = owner, fn, from, to, from, dur * SPEED, GetTime()
     TweenAdd(r)
     stormN = stormN + 1
     return true
@@ -1303,6 +1311,8 @@ local function Pop(region)
     local p = popRec or BuildPop()
     if not (p.scale:SetTarget(region) and p.alpha:SetTarget(region)) then return false end
     p.region, p.final = region, final
+    p.scale:SetDuration(POP_DUR * SPEED)
+    p.alpha:SetDuration(POP_DUR * SPEED)
     p.alpha:SetToAlpha(final)
     region:SetAlpha(0)
     stormN = stormN + 1
@@ -1361,6 +1371,8 @@ local function Draw(region)
     local p = drawRec or BuildDraw()
     if not (p.scale:SetTarget(region) and p.alpha:SetTarget(region)) then return false end
     p.region, p.final = region, final
+    p.scale:SetDuration(DRAW_DUR * SPEED)
+    p.alpha:SetDuration(DRAW_FADE * SPEED)
     p.alpha:SetToAlpha(final)
     region:SetAlpha(0)
     stormN = stormN + 1
@@ -1435,7 +1447,8 @@ local function Cascade(frames, n, delayOf)
                     end
                     local d = delayFn and delayFn(i) or 0
                     if not Plain(d) or d < 0 then d = 0 elseif d > WAVE_SPREAD then d = WAVE_SPREAD end
-                    c.hold:SetDuration(d)
+                    c.hold:SetDuration(d * SPEED)
+                    c.fade:SetDuration(WAVE_FADE * SPEED)
                     c.final = a
                     c.fade:SetToAlpha(a)
                     c.group:Play()
@@ -1486,6 +1499,8 @@ local function Flash(host, kind)
     f.tex:SetVertexColor(fk.r, fk.g, fk.b, 1)
     f.up:SetToAlpha(fk.peak)
     f.down:SetFromAlpha(fk.peak)
+    f.up:SetDuration(0.06 * SPEED)
+    f.down:SetDuration(0.24 * SPEED)
     stormN = stormN + 1
     f.group:Play()
 end
@@ -1683,6 +1698,22 @@ local function TipPlay(tt)
     tt:SetAlpha(from)
     stormN = stormN + 1
     t.group:Play()
+    -- For TipReshown: the frame this fade started in, and its start alpha.
+    t.at, t.from = GetTime(), from
+end
+
+-- A tooltip shown again in the frame its fade started: the game puts a
+-- tooltip's alpha back to full on every Show, and the fade's animation draws
+-- only from the next frame, so that frame drew the tooltip whole before the
+-- fade (owner's debug trace 2026-11-30: the Spell ID lines' post-call shows
+-- the tooltip again inside SetSpellByID; the Item ID, Max Stack and item
+-- level lines do the same). The start alpha goes back after each such Show.
+-- A post-hook on the tooltip's Show, installed with the others.
+local function TipReshown(tt)
+    if not on then return end
+    local t = tipRec[tt]
+    if not (t and t.at == GetTime() and t.group:IsPlaying()) then return end
+    pcall(tt.SetAlpha, tt, t.from)
 end
 
 -- A hand-off (the tooltip back within TIP_HANDOFF of its hide) never fades: it
@@ -1733,6 +1764,7 @@ local function HookTips()
         if tt and tt.HookScript then
             tt:HookScript("OnShow", TipShown)
             tt:HookScript("OnHide", TipHidden)
+            hooksecurefunc(tt, "Show", TipReshown)
         end
     end
 end
@@ -1855,6 +1887,7 @@ end
 local function ReadSaved()
     catRead = true
     local db = EllesmereUIDB
+    SPEED = SPEEDS[db and db.relaxedAnimationsSpeed] or 1
     local base = db ~= nil and db.relaxedAnimations == true
     local ex = db and db.relaxedAnimationsExcept
     if type(ex) ~= "table" then ex = nil end
@@ -1891,7 +1924,7 @@ end
 -- The fields of M a category decides.
 local function CatFields()
     M.ease = catOn.bars and EASE or nil
-    M.KNOB_DUR = catOn.settings and KNOB_DUR or nil
+    M.KNOB_DUR = catOn.settings and KNOB_DUR * SPEED or nil
 end
 
 -- Puts the engine in line with catOn: on while any category is, off (every
@@ -1964,6 +1997,23 @@ function Motion.IsOn(key)
     if key == nil then return on end
     EnsureRead()
     return catOn[key] == true
+end
+
+-- Animation Speed: "slower", "normal" or "faster". Live, no reload; Normal
+-- saves nothing.
+function Motion.Speed()
+    EnsureRead()
+    local db = EllesmereUIDB
+    local k = db and db.relaxedAnimationsSpeed
+    return SPEEDS[k] and k or "normal"
+end
+function Motion.SetSpeed(key)
+    EnsureRead()
+    if not SPEEDS[key] then key = nil end
+    local db = EllesmereUIDB
+    if db then db.relaxedAnimationsSpeed = key end
+    SPEED = SPEEDS[key] or 1
+    if on then CatFields() end
 end
 
 -- True while every category is picked.

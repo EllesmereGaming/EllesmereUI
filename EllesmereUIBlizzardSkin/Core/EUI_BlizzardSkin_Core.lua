@@ -1,6 +1,6 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
---  EllesmereUIBlizzardSkin.lua
+--  EUI_BlizzardSkin_Core.lua
 --  Umbrella addon for themed Blizzard UI frames. Hosts the Character Sheet
 --  rework (EllesmereUIBlizzardSkin_CharacterSheet.lua) plus the tooltip,
 --  context menu and static popup reskinning (EUI_BlizzardSkin_*.lua).
@@ -54,6 +54,7 @@ local WINDOW_ENABLE_KEYS = {
     auctionhouse    = "reskinAuctionHouse",
     macros          = "reskinMacros",
     settings        = "reskinSettings",
+    gamemenu        = "reskinGameMenu",
     addonlist       = "reskinAddonList",
     craftorders     = "reskinCraftOrders",
     trainer         = "reskinTrainer",
@@ -100,8 +101,7 @@ end
 --- profiles[name].disableWindowSkins, resolved live (follows profile switches,
 --- rides exports); nil/false = enabled. Per-window enable keys and style picks are
 --- PRESERVED while killed. Skins install at load, so crossings need a reload
---- (callers show the popup). Queue Popup and Dragon Riding are not windows and stay untouched; the
---- Pause Menu follows the windows' look (EllesmereUI.GameMenuWindowStyle), so it stays Blizzard's here.
+--- (callers show the popup). Queue Popup and Dragon Riding are not windows and stay untouched.
 function EllesmereUI.BlizzWindowSkinsKilled()
     local prof = EllesmereUI.GetActiveProfileData()
     return (prof and prof.disableWindowSkins) and true or false
@@ -126,6 +126,13 @@ do
           keys = { "queuestatus", "delvepicker", "playerchoice", "trade" } },
         { marker = "bnetToastStyleSeeded", keys = { "bnettoast" } },
         { marker = "itemTextStyleSeeded", keys = { "itemtext" } },
+        -- The pause menu's card replaced Tooltips & Menus' Enable Blizzard
+        -- Pause Menu, whose key it keeps (reskinGameMenu; owner 2026-11-30).
+        -- That switch's on (true, which the popup reskin split migration also
+        -- wrote) says nothing of the windows' look, so it is cleared and the
+        -- card follows the vote; its off stays, the card at Blizz Default.
+        { marker = "gameMenuStyleSeeded", keys = { "gamemenu" },
+          prep = function(db) if db.reskinGameMenu == true then db.reskinGameMenu = nil end end },
     }
     -- Retail only: this shipment is when the Friends List card started
     -- skinning retail's friends window. WoW Forever's card has driven its own
@@ -145,9 +152,10 @@ do
         -- WoW Forever: the keyring window began skinning there.
         BATCHES[#BATCHES + 1] = { marker = "foreverKeyringSkinSeeded", keys = { "keyring" } }
     end
-    local function SeedBatch(marker, newKeys)
+    local function SeedBatch(marker, newKeys, prep)
         if EllesmereUIDB[marker] then return end
         EllesmereUIDB[marker] = true
+        if prep then prep(EllesmereUIDB) end
         local styles = EllesmereUIDB.blizzWindowSkinStyles
         local isNew = {}
         for _, k in ipairs(newKeys) do isNew[k] = true end
@@ -263,7 +271,7 @@ do
         if name ~= ADDON_NAME then return end
         self:UnregisterEvent("ADDON_LOADED")
         if not EllesmereUIDB then EllesmereUIDB = {} end
-        for _, batch in ipairs(BATCHES) do SeedBatch(batch.marker, batch.keys) end
+        for _, batch in ipairs(BATCHES) do SeedBatch(batch.marker, batch.keys, batch.prep) end
         AdoptLegacyWindowLook(EllesmereUIDB)
         AdoptCharSheetCardStyle(EllesmereUIDB)
         EllesmereUI.ReconcileWindowSkinLook()
@@ -284,34 +292,13 @@ function EllesmereUI.GetBlizzWindowStyle(winKey)
     return "eui"
 end
 
--- The pause menu has no card: while its switch (Tooltips & Menus > Enable
--- Blizzard Pause Menu) is on it takes the look most of the player's windows
--- use (owner 2026-11-30). "eui" while at least as many of the cards this
--- client offers read EllesmereUI as read Blizz Default or off (a tie is
--- EllesmereUI, as the new-card seeds), else "blizzard"; "off" while the
--- switch is off. A window that starts at Blizz Default (STOCK_WINDOWS) says
--- nothing of the player's taste, and the kill switch reads every window off,
--- so the menu stays Blizzard's then. Read once by the pause menu's pack at
--- login: a change applies at the next reload, as a card's does.
-local CLIENT_HIDDEN_CARDS = EllesmereUI.IS_FOREVER
-    and { greatvault = true, delvepicker = true, housing = true } or {}
+-- The pause menu's skin, its Window Skins card (gamemenu, owner 2026-11-30):
+-- "eui" while the card reads EllesmereUI (a saved Modern included), "off" at
+-- Blizz Default or under the kill switch. Read once at login by the pause
+-- menu's pack and the parent's two menu buttons: a change applies at the
+-- next reload, as every card's does.
 function EllesmereUI.GameMenuWindowStyle()
-    local db = EllesmereUIDB
-    if db and db.reskinGameMenu == false then return "off" end
-    -- The Keyring card is offered only while EllesmereUI Bags is loaded.
-    local noKeyring = not (EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIBags)
-    local eui, other = 0, 0
-    for winKey in pairs(WINDOW_ENABLE_KEYS) do
-        if not STOCK_WINDOWS[winKey] and not CLIENT_HIDDEN_CARDS[winKey]
-            and not (noKeyring and winKey == "keyring") then
-            if EllesmereUI.GetBlizzWindowStyle(winKey) == "eui" then
-                eui = eui + 1
-            else
-                other = other + 1
-            end
-        end
-    end
-    return eui >= other and "eui" or "blizzard"
+    return EllesmereUI.GetBlizzWindowStyle("gamemenu") == "eui" and "eui" or "off"
 end
 
 function EllesmereUI.BlizzWindowCustomBackground(winKey)

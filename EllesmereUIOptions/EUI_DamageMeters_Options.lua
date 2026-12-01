@@ -1006,7 +1006,7 @@ initFrame:SetScript("OnEvent", function(self)
             end
             local rows = {
                 { type = "slider", label = "Zoom", min = 0, max = 0.20, step = 0.01,
-                  get = function() local key = ZoomKey(); return Cfg(key) or (key == "classIconZoom" and 0.06 or 0) end,
+                  get = function() local key = ZoomKey(); return Cfg(key) or (key == "classIconZoom" and 0.07 or 0) end,
                   set = function(v) Set(ZoomKey(), v); Refresh() end },
             }
             if EllesmereUI.GetBorderCompanion(Cfg("borderTexture"), "sepV") then

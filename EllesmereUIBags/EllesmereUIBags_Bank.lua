@@ -2859,8 +2859,9 @@ function EUI_Bank:RefreshBank()
     -- as on the bank's list rows (read once per refresh)
     local junkOn = _G.EUI_CategoryManager:IsJunkMarkerEnabled()
     local desatJunk = BP().bagDesaturateJunkItems == true
-    -- Show Set Name on Gear, as on the bag buttons
-    local setNames = _G.EUI_CategoryManager:PrepareSetNames()
+    -- Show Set Name on Gear, as on the bag buttons (the slot buttons only:
+    -- List rows show none, so List builds no lookup for it)
+    local setNames = not EUI_Bank.IsListMode() and _G.EUI_CategoryManager:PrepareSetNames()
     local PaintSetName = ns.PaintSetName
     local function RenderSlotContent(btn, bagID, slot, cachedInfo)
         if btn.ProfessionQualityOverlay then btn.ProfessionQualityOverlay:SetAlpha(0) end
@@ -3807,6 +3808,10 @@ local function ScheduleBankRefresh()
             if RefreshBankBags then RefreshBankBags() end
         end
     end)
+end
+-- The debounced refresh for other files (the bags' EQUIPMENT_SETS_CHANGED), shown only.
+EUI_Bank.ScheduleRefresh = function()
+    if EUI_Bank:IsVisible() then ScheduleBankRefresh() end
 end
 -- A watched tooltip finished loading and changed an item's red tint: repaint.
 EUI_Bank._tintRetry = function()

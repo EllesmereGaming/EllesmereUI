@@ -37,6 +37,113 @@ local PATCHNOTES_KEY   = "_EUIPatchNotes"
 local IS_STANDALONE = type(ADDON_NAME) == "string" and ADDON_NAME:find("Standalone") ~= nil
 
 -------------------------------------------------------------------------------
+--  Combat Text Font: the dropdown both Global Settings > General > COMBAT and
+--  the Appearance Text tab's GLOBAL FONT show (EllesmereUI._CombatTextFontCfg,
+--  a new cfg and list per call, as each dropdown keeps its own). The engine
+--  reads DAMAGE_TEXT_FONT once at login (EllesmereUIDB.fctFont, applied by
+--  EllesmereUI_Startup.lua), so a pick asks for a logout.
+-------------------------------------------------------------------------------
+local FCT_FONT_DIR = "Interface\\AddOns\\EllesmereUI\\media\\fonts\\"
+local function CombatTextFontList()
+    local values = {
+        _menuOpts = EllesmereUI.FONT_MENU_OPTS,
+        ["default"]                                = { text = "Blizzard Default", font = "Fonts\\FRIZQT__.TTF" },
+        [FCT_FONT_DIR .. "EUI Highway.ttf"]         = { text = EllesmereUI.FontDisplayName("Expressway"), font = FCT_FONT_DIR .. "EUI Highway.ttf" },
+        [FCT_FONT_DIR .. "EUI Geometric.ttf"]        = { text = EllesmereUI.FontDisplayName("Avant Garde"), font = FCT_FONT_DIR .. "EUI Geometric.ttf" },
+        [FCT_FONT_DIR .. "EUI Grotesk Bold.ttf"]         = { text = EllesmereUI.FontDisplayName("Arial Bold"), font = FCT_FONT_DIR .. "EUI Grotesk Bold.ttf" },
+        [FCT_FONT_DIR .. "Poppins.ttf"]            = { text = "Poppins",               font = FCT_FONT_DIR .. "Poppins.ttf" },
+        [FCT_FONT_DIR .. "FiraSans Medium.ttf"]    = { text = "Fira Sans Medium",      font = FCT_FONT_DIR .. "FiraSans Medium.ttf" },
+        [FCT_FONT_DIR .. "EUI Highway Caps.ttf"]    = { text = EllesmereUI.FontDisplayName("Expressway CAPS"), font = FCT_FONT_DIR .. "EUI Highway Caps.ttf" },
+        [FCT_FONT_DIR .. "Arial Narrow.ttf"]       = { text = EllesmereUI.FontDisplayName("Arial Narrow"), font = FCT_FONT_DIR .. "Arial Narrow.ttf" },
+        [FCT_FONT_DIR .. "Changa.ttf"]             = { text = "Changa",                font = FCT_FONT_DIR .. "Changa.ttf" },
+        [FCT_FONT_DIR .. "Cinzel Decorative.ttf"]  = { text = "Cinzel Decorative",     font = FCT_FONT_DIR .. "Cinzel Decorative.ttf" },
+        [FCT_FONT_DIR .. "Exo.otf"]                = { text = "Exo",                   font = FCT_FONT_DIR .. "Exo.otf" },
+        [FCT_FONT_DIR .. "FiraSans Bold.ttf"]      = { text = "Fira Sans Bold",        font = FCT_FONT_DIR .. "FiraSans Bold.ttf" },
+        [FCT_FONT_DIR .. "FiraSans Light.ttf"]     = { text = "Fira Sans Light",       font = FCT_FONT_DIR .. "FiraSans Light.ttf" },
+        [FCT_FONT_DIR .. "EUI Geometric Black.ttf"]     = { text = EllesmereUI.FontDisplayName("Future X Black"), font = FCT_FONT_DIR .. "EUI Geometric Black.ttf" },
+        [FCT_FONT_DIR .. "EUI Narrow Heavy.ttf"] = { text = EllesmereUI.FontDisplayName("Gotham Narrow Ultra"), font = FCT_FONT_DIR .. "EUI Narrow Heavy.ttf" },
+        [FCT_FONT_DIR .. "EUI Narrow Sans.ttf"]      = { text = EllesmereUI.FontDisplayName("Gotham Narrow"), font = FCT_FONT_DIR .. "EUI Narrow Sans.ttf" },
+        [FCT_FONT_DIR .. "Russo One.ttf"]          = { text = "Russo One",             font = FCT_FONT_DIR .. "Russo One.ttf" },
+        [FCT_FONT_DIR .. "Ubuntu.ttf"]             = { text = "Ubuntu",                font = FCT_FONT_DIR .. "Ubuntu.ttf" },
+        [FCT_FONT_DIR .. "Homespun.ttf"]           = { text = "Homespun",              font = FCT_FONT_DIR .. "Homespun.ttf" },
+        [FCT_FONT_DIR .. "EUI Poster Caps.ttf"]           = { text = EllesmereUI.FontDisplayName("HWT Artz"), font = FCT_FONT_DIR .. "EUI Poster Caps.ttf" },
+        ["Fonts\\FRIZQT__.TTF"]                    = { text = "Friz Quadrata",         font = "Fonts\\FRIZQT__.TTF" },
+        ["Fonts\\ARIALN.TTF"]                      = { text = "Arial",                 font = "Fonts\\ARIALN.TTF" },
+        ["Fonts\\MORPHEUS.TTF"]                    = { text = "Morpheus",              font = "Fonts\\MORPHEUS.TTF" },
+        ["Fonts\\skurri.ttf"]                      = { text = "Skurri",                font = "Fonts\\skurri.ttf" },
+    }
+    local order = {
+        "default",
+        FCT_FONT_DIR .. "EUI Highway.ttf",
+        FCT_FONT_DIR .. "EUI Geometric.ttf",
+        FCT_FONT_DIR .. "EUI Grotesk Bold.ttf",
+        FCT_FONT_DIR .. "Poppins.ttf",
+        FCT_FONT_DIR .. "FiraSans Medium.ttf",
+        FCT_FONT_DIR .. "EUI Highway Caps.ttf",
+        "---",
+        FCT_FONT_DIR .. "Arial Narrow.ttf",
+        FCT_FONT_DIR .. "Changa.ttf",
+        FCT_FONT_DIR .. "Cinzel Decorative.ttf",
+        FCT_FONT_DIR .. "Exo.otf",
+        FCT_FONT_DIR .. "FiraSans Bold.ttf",
+        FCT_FONT_DIR .. "FiraSans Light.ttf",
+        FCT_FONT_DIR .. "EUI Geometric Black.ttf",
+        FCT_FONT_DIR .. "EUI Narrow Heavy.ttf",
+        FCT_FONT_DIR .. "EUI Narrow Sans.ttf",
+        FCT_FONT_DIR .. "Russo One.ttf",
+        FCT_FONT_DIR .. "Ubuntu.ttf",
+        FCT_FONT_DIR .. "Homespun.ttf",
+        FCT_FONT_DIR .. "EUI Poster Caps.ttf",
+        "Fonts\\FRIZQT__.TTF",
+        "Fonts\\ARIALN.TTF",
+        "Fonts\\MORPHEUS.TTF",
+        "Fonts\\skurri.ttf",
+    }
+    for i = #order, 2, -1 do
+        local k = order[i]
+        if k ~= "---" and not EllesmereUI.CombatTextFontCoversLocale(k) then
+            table.remove(order, i)
+        end
+    end
+    if order[#order] == "---" then order[#order] = nil end
+    EllesmereUI.AppendSharedMediaFonts(values, order)
+    return values, order
+end
+
+function EllesmereUI._CombatTextFontCfg()
+    local values, order = CombatTextFontList()
+    return { type="dropdown", text="Combat Text Font",
+        tooltip="Requires a re-log or restart of WoW.",
+        tooltipOpts={ color={1, 0.3, 0.3} },
+        values = values, order = order,
+        getValue=function()
+            local v = EllesmereUI.CurrentFontPath(EllesmereUIDB and EllesmereUIDB.fctFont)
+            return v and EllesmereUI.CombatTextFontCoversLocale(v) and v or "default"
+        end,
+        setValue=function(v)
+            if not EllesmereUIDB then EllesmereUIDB = {} end
+            if v == "default" then
+                EllesmereUIDB.fctFont = nil
+                EllesmereUIDB.fctFontPath = nil
+                EllesmereUIDB.fctFontPathFor = nil
+            else
+                EllesmereUIDB.fctFont = v
+                -- smf: keys cache their resolved path for the next login's
+                -- early window; see ApplyCombatTextFont in Startup.
+                local e = v:match("^smf:") and values[v]
+                EllesmereUIDB.fctFontPath = e and e.font
+                EllesmereUIDB.fctFontPathFor = e and v
+            end
+            EllesmereUI:ShowConfirmPopup({
+                title   = "Logout Required",
+                message = "Combat text font changes require a logout to character select to take effect. This is a WoW engine limitation.",
+                confirmText = "Okay",
+                cancelText  = "Later",
+            })
+        end }
+end
+
+-------------------------------------------------------------------------------
 --  Shared CDM spell-layout export flow (full-profile AND per-addon export).
 --  Asks to bundle the CDM spell layout (bar assignments + per-spell settings);
 --  Yes opens the spec picker, then calls exportFn(includeCDM, cdmSpecs).
@@ -322,18 +429,26 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 nav    = { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" },
             },
             {
-                -- The Modern Style row of the Quest card's QUEST OPTIONS (both clients).
+                -- The Window Skins page, where the Quest card is (both clients).
                 module = "Blizzard Skins+",
-                title  = "Modern Quest Window",
-                desc   = "The Quest card's Modern Style redesigns the quest window with reward cards, and the quest and gossip windows get new footer buttons",
-                nav    = { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins", section = "QUEST OPTIONS", highlight = "Modern Style" },
+                title  = "Quest Window Redesign",
+                desc   = "The quest window is redesigned with reward cards, and the quest and gossip windows get new footer buttons and a text size setting",
+                nav    = { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" },
             },
             {
-                -- The Enable Blizzard Pause Menu row of BLIZZARD POPUPS & GAME MENU on Tooltips & Menus (both clients).
+                -- The Window Skins page, where the World Map card is (WoW Forever only).
+                module  = "Blizzard Skins+",
+                forever = true,
+                title   = "Quest Log Redesign",
+                desc    = "The world map's quest log takes the quest tracker's look and quest cards, and its quest details get reward cards",
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" } or nil,
+            },
+            {
+                -- The Window Skins page, where the Pause Menu card is (both clients).
                 module = "Blizzard Skins+",
                 title  = "Skinned Game Menu",
-                desc   = "The game menu takes the look most of your skinned windows use, with the window frame and buttons",
-                nav    = { module = "EllesmereUIBlizzardSkin", page = "Tooltips, Menus & Popups", section = "BLIZZARD POPUPS & GAME MENU", highlight = "Enable Blizzard Pause Menu" },
+                desc   = "The game menu is a window skin with a card of its own, with the window frame and buttons",
+                nav    = { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" },
             },
             {
                 -- The Character Sheet card's CORE OPTIONS on the Window Skins page (WoW Forever only).
@@ -390,7 +505,7 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 -- Nothing to open: the search box on every module page (both clients).
                 module = "General",
                 title  = "Search Inside Cogs",
-                desc   = "A module page's search box also finds settings inside a row's cog and marks the cog",
+                desc   = "A module page's search box also finds settings inside a row's cog, by the row's own words too (\"icon zoom\"), and the cog's dot pulses while the result is highlighted",
             },
             {
                 -- The Unlock Mode Keybind row of UNLOCK MODE & CLICK TO EDIT ANYTHING on the General page (both clients).
@@ -523,11 +638,33 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIResourceBars", page = "Totem Bar", section = "BLIZZARD'S TOTEM BAR", highlight = "Show Blizzard's Totem Bar" } or nil,
             },
             {
+                -- Show Totem Duration sits in the Timer Settings cog on Show Timer, CALL TOTEM BAR on the Totem Bar page (WoW Forever only).
+                module  = "Resource Bars",
+                forever = true,
+                title   = "Call Totem Bar Totem Duration",
+                desc    = "Each element slot of the Call Totem Bar can show how long its totem has left, then the spell's cooldown once the totem is gone",
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIResourceBars", page = "Totem Bar", section = "CALL TOTEM BAR", highlight = "Show Timer" } or nil,
+            },
+            {
+                -- Font Outline sits in each totem bar's Timer Settings cog on Show Timer, on the Totem Bar page (both clients).
+                module = "Resource Bars",
+                title  = "Totem Timer Font Outline",
+                desc   = "The Totem Bar timers can use their own font outline",
+                nav    = { module = "EllesmereUIResourceBars", page = "Totem Bar" },
+            },
+            {
                 -- Health Missing # is a value of the health text dropdowns on the Main Frames page (both clients).
                 module = "Unit Frames",
                 title  = "Health Missing Text",
                 desc   = "Health texts and the Bottom Text Bar can show how much health is missing, also as [hp:missing] in Custom text",
                 nav    = { module = "EllesmereUIUnitFrames", page = "Main Frames" },
+            },
+            {
+                -- Smooth Power Bars sits in the Power Bar Fill cog on Power Bar Height, POWER BAR on the Main Frames page; the Mini Frames pages have it too (both clients).
+                module = "Unit Frames",
+                title  = "Smooth Power Bars",
+                desc   = "Power bars can fill smoothly as power changes, as Smooth Health Bars does for health",
+                nav    = { module = "EllesmereUIUnitFrames", page = "Main Frames", section = "POWER BAR", highlight = "Power Bar Height" },
             },
         },
         fixes = {
@@ -539,17 +676,22 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Bags", text = "Changing Window Scale no longer moves the bag and bank windows." },
             { module = "Bags", text = "Bags the mailbox opened close again when you close the mailbox." },
             { module = "Bags", text = "The New Custom Category popup now has a close button." },
+            { module = "Bags", text = "Bank items now show their equipment set name while Show Set Name on Gear is on." },
             { module = "Blizzard Skins+", text = "Tooltips from addon minimap buttons, the Settings panel and the quest log now show the EllesmereUI tooltip look from the first hover after a reload, instead of Blizzard's border." },
             { module = "Blizzard Skins+", retail = true, text = "The character sheet shows your character as it opens, instead of a moment after the window." },
             { module = "Blizzard Skins+", text = "Opening the talents, spellbook and other skinned windows no longer stutters." },
             { module = "Blizzard Skins+", forever = true, text = "The Mail Alt List forgets a friend's character not seen online for 90 days." },
             { module = "Blizzard Skins+", forever = true, text = "The List Self button in the Looking For Group window now looks disabled until you pick a category and activity." },
+            { module = "Blizzard Skins+", forever = true, text = "The character sheet's stats list shows buffed and lowered stats in their section's color, instead of Blizzard's green and red." },
+            { module = "Blizzard Skins+", text = "Buttons in skinned windows have a softer pixel border, and window and popup buttons have rounded corners with a lighter hover kept inside them." },
+            { module = "Blizzard Skins+", text = "The tooltip's Font Size Scale is now Text Size Scale in the Blizzard Tooltip section, where the other tooltip settings are." },
             { module = "Chat", text = "The Chat Menu sidebar icon now opens the chat menu on the Blizzard and Classic styles, and dims with a note while another chat tab is selected." },
             { module = "Chat", text = "An Accent Color panel border follows accent color changes right away." },
             { module = "Cooldown Manager", text = "Also Show Below now shows a buff that reached its last seconds in combat as soon as combat ends." },
             { module = "Cooldown Manager", text = "Self-linked cooldowns (for example Death Wish and Reckless Swings on WoW Forever) no longer stay grey in combat while ready." },
             { module = "Cooldown Manager", text = "Tracking Bars in a group stack without gaps again: bars for spells you have not learned give up their spot, and bars for custom spell IDs keep theirs only while the buff is up (always in keys and raids)." },
             { module = "Cooldown Manager", text = "Glow at Stacks on a target debuff (for example Sunder Armor) now lights as soon as the target reaches the stack count, instead of seconds late or after a target swap." },
+            { module = "Damage Meters", text = "Spec and class icons on meter bars are zoomed in a little more by default." },
             { module = "Forever Essentials", forever = true, text = "Map Markers shows the dungeon entrances in Stranglethorn Vale, Dustwallow Marsh, Azshara, Un'Goro Crater and The Riverglades, which were missing." },
             { module = "General", text = "Our own tooltips now match your game tooltip settings: background, border, rounded corners and font size." },
             { module = "General", text = "Spell and item icons no longer go blank in scrolling dropdown lists, such as the Extra Spells lists, the Quickdraw picker and the Cooldown Manager spell picker." },
@@ -561,6 +703,7 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "General", text = "In Unlock Mode, an element grabbed by its hover panel outside its own outline can now be dragged flush to the screen edge." },
             { module = "General", text = "In Unlock Mode, Element Options opens the settings of the Raid Frames and the Player Cast Bar again." },
             { module = "General", text = "In Unlock Mode, the GCD Bar, Swing Timer, Totem Bars and Arcane Soul Helper now have Element Options in their cog menu." },
+            { module = "General", text = "A font from a SharedMedia addon no longer sometimes falls back to the game's standard font on unit frame and name texts after starting the game." },
             { module = "Group Finder", retail = true, text = "Fixed a Lua error in the applicant list while you are in a listed group you do not lead." },
             { module = "Minimap", text = "The friends tooltip on the minimap now closes as soon as you move away, while you can still move onto it to whisper or invite." },
             { module = "Minimap", text = "An Accent Color border keeps its opacity when the accent color changes." },
@@ -571,21 +714,25 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Quality of Life", text = "The loot roll Bar Texture list now includes your SharedMedia textures." },
             { module = "Quality of Life", text = "The Loot Roll Frame now picks up rolls another addon makes for you, such as a loot council addon passing for the raid." },
             { module = "Quality of Life", text = "With the Shifter on, a moved window opened during combat now goes to its saved spot and size once combat ends." },
+            { module = "Quality of Life", forever = true, text = "The Legacy window's challenge list no longer goes blank while the Shifter is on." },
             { module = "Quest Tracker", forever = true, text = "Clicking a quest in the EUI Quest Tracker always opens Quest Details; fold a quest with its arrow or Ctrl-click." },
             { module = "Quest Tracker", forever = true, text = "The EUI Quest Tracker always shows its quest focus buttons and stays on screen." },
             { module = "Quest Tracker", forever = true, text = "Picking the EllesmereUI or WoW Forever look turns on the EUI Quest Tracker." },
             { module = "Quest Tracker", forever = true, text = "Quest Details shows the quest's level and its side line in the quest's difficulty color, no longer darkened." },
             { module = "Quest Tracker", forever = true, text = "The quest timer bar in the EUI Quest Tracker no longer changes width every second." },
             { module = "Quest Tracker", forever = true, text = "With Group Quests by Zone on, the first zone name no longer sits cramped under the Quests header." },
+            { module = "Quest Tracker", forever = true, text = "Right-clicking a quest in the EUI Quest Tracker now offers Open Quest Log." },
             { module = "Raid & Party Frames", text = "Hovercast keys, the mouse wheel included, no longer stop working after your bindings refresh with the cursor on a frame, or when moving off a frame onto a unit on a key a frame binding also uses." },
             { module = "Raid & Party Frames", forever = true, text = "Light's Vigil and Oath of Light are in the Buff Manager's Core Healing Buffs and spell lists." },
             { module = "Resource Bars", text = "Switching targets in combat no longer shows \"Interface action failed because of an AddOn\" when a secure frame is anchored to a Resource Bar." },
             { module = "Resource Bars", text = "While the options search is in use, the Threshold & Hash Lines editor now opens right under its section, and opening one editor closes any other." },
             { module = "Unit Frames", text = "Hovering the pet, Target of Target or Focus Target frame now reveals it together with its Player, Target or Focus frame when that frame uses Mouseover visibility." },
             { module = "Unit Frames", text = "A Mouseover Player frame now also fades in on hover while you are in a vehicle." },
+            { module = "Unit Frames", text = "The animated Rested Indicator no longer draws behind the player frame's border." },
             { module = "Unit Frames", forever = true, text = "Under a Mouseover Player frame, a hunter's pet happiness icon now fades in on hover, so its tooltip and Click to Feed work." },
+            { module = "Unit Frames", forever = true, text = "Leader of the Pack no longer leaves extra icons in Player Aura Bars when druids move in and out of range." },
             { module = "Unit Frames", text = "Escape closes the Buff Blacklist popup instead of the options window behind it, and the popup has a close button." },
-            { module = "Localization", text = "Brazilian Portuguese, Korean, Simplified Chinese, Spanish and Traditional Chinese translations updated." },
+            { module = "Localization", text = "Brazilian Portuguese, German, Korean, Simplified Chinese, Spanish and Traditional Chinese translations updated." },
         },
     },
     {
@@ -1724,7 +1871,11 @@ initFrame:SetScript("OnEvent", function(self)
         -------------------------------------------------------------------
         _, h = W:SectionHeader(parent, "DISPLAY", y);  y = y - h
 
-        -- EUI Options Language (Row 1's right slot): options-panel display language (auto-detects the client; untranslated text falls back to English).
+        -- Row 1: UI Accent Color | EUI Options Theme (the same row as
+        -- Appearance > Colors' ACCENT section: EUI_Colors_Options.lua)
+        h = EllesmereUI._BuildAccentThemeRow(parent, y);  y = y - h
+
+        -- EUI Options Language (Row 2's right slot): options-panel display language (auto-detects the client; untranslated text falls back to English).
         local langCfg
         do
             -- _noLoc: the language list itself is never translated, so a player who booted the wrong language can always read and change it.
@@ -1786,9 +1937,8 @@ initFrame:SetScript("OnEvent", function(self)
                 end }
         end
 
-        -- Row 1: UI Scale | EUI Options Language (UI Accent Color and EUI Options
-        -- Theme are on Appearance > Colors, Relaxed Animations on Appearance >
-        -- Motion)
+        -- Row 2: UI Scale | EUI Options Language (Relaxed Animations is on
+        -- Appearance > Motion)
         _, h = W:DualRow(parent, y,
             { type="slider", text="UI Scale",
               min=0.40, max=1.00, step=0.01,
@@ -1836,7 +1986,7 @@ initFrame:SetScript("OnEvent", function(self)
             langCfg
         );  y = y - h
 
-        -- Row 2: EUI Buttons (merged button toggles) | Disable Sync Icons (+ cog)
+        -- Row 3: EUI Buttons (merged button toggles) | Disable Sync Icons (+ cog)
         -- "EUI Buttons" merges the Pause Menu, Unlock Mode Menu and Minimap
         -- toggles into one checkbox-dropdown over the SAME backend variables: front-end grouping only, settings/defaults unchanged.
         local euiBtnItems = {
@@ -2011,70 +2161,6 @@ initFrame:SetScript("OnEvent", function(self)
                 SetCVarSafe("SpellQueueWindow", v)
               end });  y = y - h
 
-        local FCT_FONT_DIR = "Interface\\AddOns\\EllesmereUI\\media\\fonts\\"
-        local fctFontValues = {
-            _menuOpts = EllesmereUI.FONT_MENU_OPTS,
-            ["default"]                                = { text = "Blizzard Default", font = "Fonts\\FRIZQT__.TTF" },
-            [FCT_FONT_DIR .. "EUI Highway.ttf"]         = { text = EllesmereUI.FontDisplayName("Expressway"), font = FCT_FONT_DIR .. "EUI Highway.ttf" },
-            [FCT_FONT_DIR .. "EUI Geometric.ttf"]        = { text = EllesmereUI.FontDisplayName("Avant Garde"), font = FCT_FONT_DIR .. "EUI Geometric.ttf" },
-            [FCT_FONT_DIR .. "EUI Grotesk Bold.ttf"]         = { text = EllesmereUI.FontDisplayName("Arial Bold"), font = FCT_FONT_DIR .. "EUI Grotesk Bold.ttf" },
-            [FCT_FONT_DIR .. "Poppins.ttf"]            = { text = "Poppins",               font = FCT_FONT_DIR .. "Poppins.ttf" },
-            [FCT_FONT_DIR .. "FiraSans Medium.ttf"]    = { text = "Fira Sans Medium",      font = FCT_FONT_DIR .. "FiraSans Medium.ttf" },
-            [FCT_FONT_DIR .. "EUI Highway Caps.ttf"]    = { text = EllesmereUI.FontDisplayName("Expressway CAPS"), font = FCT_FONT_DIR .. "EUI Highway Caps.ttf" },
-            [FCT_FONT_DIR .. "Arial Narrow.ttf"]       = { text = EllesmereUI.FontDisplayName("Arial Narrow"), font = FCT_FONT_DIR .. "Arial Narrow.ttf" },
-            [FCT_FONT_DIR .. "Changa.ttf"]             = { text = "Changa",                font = FCT_FONT_DIR .. "Changa.ttf" },
-            [FCT_FONT_DIR .. "Cinzel Decorative.ttf"]  = { text = "Cinzel Decorative",     font = FCT_FONT_DIR .. "Cinzel Decorative.ttf" },
-            [FCT_FONT_DIR .. "Exo.otf"]                = { text = "Exo",                   font = FCT_FONT_DIR .. "Exo.otf" },
-            [FCT_FONT_DIR .. "FiraSans Bold.ttf"]      = { text = "Fira Sans Bold",        font = FCT_FONT_DIR .. "FiraSans Bold.ttf" },
-            [FCT_FONT_DIR .. "FiraSans Light.ttf"]     = { text = "Fira Sans Light",       font = FCT_FONT_DIR .. "FiraSans Light.ttf" },
-            [FCT_FONT_DIR .. "EUI Geometric Black.ttf"]     = { text = EllesmereUI.FontDisplayName("Future X Black"), font = FCT_FONT_DIR .. "EUI Geometric Black.ttf" },
-            [FCT_FONT_DIR .. "EUI Narrow Heavy.ttf"] = { text = EllesmereUI.FontDisplayName("Gotham Narrow Ultra"), font = FCT_FONT_DIR .. "EUI Narrow Heavy.ttf" },
-            [FCT_FONT_DIR .. "EUI Narrow Sans.ttf"]      = { text = EllesmereUI.FontDisplayName("Gotham Narrow"), font = FCT_FONT_DIR .. "EUI Narrow Sans.ttf" },
-            [FCT_FONT_DIR .. "Russo One.ttf"]          = { text = "Russo One",             font = FCT_FONT_DIR .. "Russo One.ttf" },
-            [FCT_FONT_DIR .. "Ubuntu.ttf"]             = { text = "Ubuntu",                font = FCT_FONT_DIR .. "Ubuntu.ttf" },
-            [FCT_FONT_DIR .. "Homespun.ttf"]           = { text = "Homespun",              font = FCT_FONT_DIR .. "Homespun.ttf" },
-            [FCT_FONT_DIR .. "EUI Poster Caps.ttf"]           = { text = EllesmereUI.FontDisplayName("HWT Artz"), font = FCT_FONT_DIR .. "EUI Poster Caps.ttf" },
-            ["Fonts\\FRIZQT__.TTF"]                    = { text = "Friz Quadrata",         font = "Fonts\\FRIZQT__.TTF" },
-            ["Fonts\\ARIALN.TTF"]                      = { text = "Arial",                 font = "Fonts\\ARIALN.TTF" },
-            ["Fonts\\MORPHEUS.TTF"]                    = { text = "Morpheus",              font = "Fonts\\MORPHEUS.TTF" },
-            ["Fonts\\skurri.ttf"]                      = { text = "Skurri",                font = "Fonts\\skurri.ttf" },
-        }
-        local fctFontOrder = {
-            "default",
-            FCT_FONT_DIR .. "EUI Highway.ttf",
-            FCT_FONT_DIR .. "EUI Geometric.ttf",
-            FCT_FONT_DIR .. "EUI Grotesk Bold.ttf",
-            FCT_FONT_DIR .. "Poppins.ttf",
-            FCT_FONT_DIR .. "FiraSans Medium.ttf",
-            FCT_FONT_DIR .. "EUI Highway Caps.ttf",
-            "---",
-            FCT_FONT_DIR .. "Arial Narrow.ttf",
-            FCT_FONT_DIR .. "Changa.ttf",
-            FCT_FONT_DIR .. "Cinzel Decorative.ttf",
-            FCT_FONT_DIR .. "Exo.otf",
-            FCT_FONT_DIR .. "FiraSans Bold.ttf",
-            FCT_FONT_DIR .. "FiraSans Light.ttf",
-            FCT_FONT_DIR .. "EUI Geometric Black.ttf",
-            FCT_FONT_DIR .. "EUI Narrow Heavy.ttf",
-            FCT_FONT_DIR .. "EUI Narrow Sans.ttf",
-            FCT_FONT_DIR .. "Russo One.ttf",
-            FCT_FONT_DIR .. "Ubuntu.ttf",
-            FCT_FONT_DIR .. "Homespun.ttf",
-            FCT_FONT_DIR .. "EUI Poster Caps.ttf",
-            "Fonts\\FRIZQT__.TTF",
-            "Fonts\\ARIALN.TTF",
-            "Fonts\\MORPHEUS.TTF",
-            "Fonts\\skurri.ttf",
-        }
-        for i = #fctFontOrder, 2, -1 do
-            local k = fctFontOrder[i]
-            if k ~= "---" and not EllesmereUI.CombatTextFontCoversLocale(k) then
-                table.remove(fctFontOrder, i)
-            end
-        end
-        if fctFontOrder[#fctFontOrder] == "---" then fctFontOrder[#fctFontOrder] = nil end
-        EllesmereUI.AppendSharedMediaFonts(fctFontValues, fctFontOrder)
-
         -- Combat Text (checkbox dropdown + size cog) | Combat Text Font. The
         -- dropdown is a view over the floating combat text CVars the client
         -- has; each extra only applies while the item it refines is on (the
@@ -2107,35 +2193,7 @@ initFrame:SetScript("OnEvent", function(self)
         local combatTextRow
         combatTextRow, h = W:DualRow(parent, y,
             { type="label", text="Combat Text" },
-            { type="dropdown", text="Combat Text Font",
-              tooltip="Requires a re-log or restart of WoW.",
-              tooltipOpts={ color={1, 0.3, 0.3} },
-              values = fctFontValues, order = fctFontOrder,
-              getValue=function()
-                local v = EllesmereUI.CurrentFontPath(EllesmereUIDB and EllesmereUIDB.fctFont)
-                return v and EllesmereUI.CombatTextFontCoversLocale(v) and v or "default"
-              end,
-              setValue=function(v)
-                if not EllesmereUIDB then EllesmereUIDB = {} end
-                if v == "default" then
-                    EllesmereUIDB.fctFont = nil
-                    EllesmereUIDB.fctFontPath = nil
-                    EllesmereUIDB.fctFontPathFor = nil
-                else
-                    EllesmereUIDB.fctFont = v
-                    -- smf: keys cache their resolved path for the next login's
-                    -- early window; see ApplyCombatTextFont in Startup.
-                    local e = v:match("^smf:") and fctFontValues[v]
-                    EllesmereUIDB.fctFontPath = e and e.font
-                    EllesmereUIDB.fctFontPathFor = e and v
-                end
-                EllesmereUI:ShowConfirmPopup({
-                    title   = "Logout Required",
-                    message = "Combat text font changes require a logout to character select to take effect. This is a WoW engine limitation.",
-                    confirmText = "Okay",
-                    cancelText  = "Later",
-                })
-              end });  y = y - h
+            EllesmereUI._CombatTextFontCfg());  y = y - h
         do
             local rgn = combatTextRow._leftRegion
             if not EllesmereUI._prebuilding then
@@ -2378,8 +2436,11 @@ initFrame:SetScript("OnEvent", function(self)
             for _, entry in ipairs(EUI_DEFAULTS) do
                 SetCVarSafe(entry[1], entry[2])
             end
-            -- (The accent and theme, custom colors, fonts, Number Format and Relaxed
-            -- Animations reset with Appearance, EUI_Appearance_Options.lua.)
+            -- Reset style/theme settings (accent color, custom theme, class-colored);
+            -- Appearance's reset, whose Colors tab mirrors the row, clears them too
+            EllesmereUI.ResetTheme()
+            -- (Custom colors, fonts, Number Format and Relaxed Animations reset
+            -- with Appearance, EUI_Appearance_Options.lua.)
             -- Remember Picks off again, its pick history gone with it
             EllesmereUI.SetSearchPicksOn(false)
             -- Reset panel scale to 100%

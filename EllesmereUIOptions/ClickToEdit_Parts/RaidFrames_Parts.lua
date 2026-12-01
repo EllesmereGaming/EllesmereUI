@@ -15,10 +15,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  the raid's group numbers, the portrait, the party targets and the Player
 --  Group Label's text, each opening its own row on the Raid or Party tab.
 --  Texts count by their drawn extent, never by a wider anchored box.
---  The aura icons (Debuffs, the Debuff Manager tiles, the Buff Manager
---  indicators, the dispel overlay and its icons) are left out: the game's aura
---  containers draw them on buttons whose shown state reads secret, around a
---  container frame that stays 1 x 1, so no region is what they draw.
+--  The debuff icons are offered one by one from the mouse focus (the engine's
+--  focus entries, DebuffFocus below; 2026-11-30, tester feedback): the game's
+--  aura containers draw them on buttons whose shown state reads secret, around
+--  a container frame that stays 1 x 1, so no region is what they draw. The
+--  Debuff Manager tiles, the Buff Manager indicators and the dispel overlay
+--  are still left out.
 -------------------------------------------------------------------------------
 local FOLDER = "EllesmereUIRaidFrames"
 if not EllesmereUI._ModuleNS[FOLDER] then return end   -- module not loaded
@@ -167,24 +169,31 @@ local function PetNav()
     return FOLDER, PageOf(party), "PET FRAMES", "Extra Width"
 end
 
+-- secretAlpha: a unit button's range fade is SetAlphaFromBoolean on a range
+-- the game keeps secret for units whose identity it withholds (follower
+-- dungeon NPCs, story raid allies, often any member inside an instance), and
+-- it never reaches 0 (Out of Range Alpha's floor is 10%), so a secret alpha
+-- there still draws the frame (the engine's ScreenRect, tester feedback
+-- 2026-11-30: NPC party and raid frames were never offered).
 local elements = {
-    { id = "rf.raid", label = "Raid Frames", frames = RaidButtons, nav = RaidSizeNav },
-    { id = "rf.extra", label = "Extra Frames",
+    { id = "rf.raid", label = "Raid Frames", frames = RaidButtons, nav = RaidSizeNav, secretAlpha = true },
+    { id = "rf.extra", label = "Extra Frames", secretAlpha = true,
       frames = function() local XF = NS._XF; return XF and XF.buttons or EMPTY end,
       nav = { module = FOLDER, page = PAGE_RAID, section = "EXTRA FRAMES", highlight = "Extra Width" } },
-    { id = "rf.party", label = "Party Frames",
+    { id = "rf.party", label = "Party Frames", secretAlpha = true,
       frames = function() return NS._partyAllButtons or EMPTY end,
       nav = function(ctx) return PartySizeNav(NS.GetFFD(ctx.frame).kit and true or false) end },
-    { id = "rf.pet", label = "Pet Frames",
+    { id = "rf.pet", label = "Pet Frames", secretAlpha = true,
       frames = function() local PF = NS._PF; return PF and PF.buttons or EMPTY end, nav = PetNav },
-    { id = "rf.petOwner", label = "Pet Frames",
+    { id = "rf.petOwner", label = "Pet Frames", secretAlpha = true,
       frames = function() local PF = NS._PF; return PF and PF.ownerButtons or EMPTY end,
       nav = { module = FOLDER, page = PAGE_PARTY, section = "PET FRAMES", highlight = "Extra Width" } },
-    { id = "rf.boss", label = "Friendly Boss Group",
+    { id = "rf.boss", label = "Friendly Boss Group", secretAlpha = true,
       frames = function() local FB = NS._FB; return FB and FB.buttons or EMPTY end,
       nav = { module = FOLDER, page = PAGE_RAID, section = "FRIENDLY BOSS FRAMES", highlight = "Extra Width" } },
     -- Holders: offered only through their parts (the frame is the part).
     { id = "rf.portrait", label = "Party Frames", holder = true, frames = Portraits,
+      secretAlpha = function(bd) return bd:GetParent() end,  -- the party button fades
       nav = { module = FOLDER, page = PAGE_PARTY, section = "PORTRAIT", highlight = "Size" } },
     { id = "rf.partyTarget", label = "Party Frames", holder = true,
       frames = function() return NS._partyTargetFrames or EMPTY end,
@@ -426,4 +435,49 @@ parts[#parts + 1] = {
     nav = { module = FOLDER, page = PAGE_RAID, section = "EXTRAS", highlight = "Player Group Label" },
 }
 
-CTE.Register(FOLDER, { elements = elements, parts = parts, links = links })
+-------------------------------------------------------------------------------
+--  Debuff icons (the engine's focus entries)
+-------------------------------------------------------------------------------
+-- A debuff icon's button reads secret on every rect, so the engine finds it
+-- from the mouse focus and asks here whether its container is a unit button's
+-- debuff container (or its dispellable-location split): the Debuff Manager's
+-- Base Icons tile opens at its Size. The button is checked against the
+-- module's own button lists before its frame data is read, so a frame of
+-- another module never gets an entry there. Debuff Manager tiles and Buff
+-- Manager indicators are not offered yet (a tile or an indicator needs a
+-- selector of its own on its page).
+local debuffInfo = {}
+local function DebuffInfo(party)
+    local info = debuffInfo[party]
+    if not info then
+        info = { label = party and "Party Frames" or "Raid Frames", part = "Debuffs",
+            nav = function() return FOLDER, "Debuff Manager", "CORE", "Size", NS.RFO_DmSelectBase end }
+        debuffInfo[party] = info
+    end
+    return info
+end
+local function InList(list, b)
+    if not list then return false end
+    for j = 1, #list do
+        if list[j] == b then return true end
+    end
+    return false
+end
+local function Listed(b)
+    if InList(NS._allButtons, b) or InList(NS._partyAllButtons, b) then return true end
+    local PF, FB = NS._PF, NS._FB
+    if PF and (InList(PF.buttons, b) or InList(PF.ownerButtons, b)) then return true end
+    return (FB and InList(FB.buttons, b)) and true or false
+end
+local function DebuffFocus(container)
+    local b = container:GetParent()
+    if not (b and Listed(b)) then return nil end
+    local d = NS.GetFFD(b)
+    if container == d.rfcDebuffs or container == d.rfcDebuffShell
+        or container == d.rfcDispLoc or container == d.rfcDispLocShell then
+        return DebuffInfo(d._isParty and true or false)
+    end
+    return nil
+end
+
+CTE.Register(FOLDER, { elements = elements, parts = parts, links = links, focus = { { match = DebuffFocus } } })

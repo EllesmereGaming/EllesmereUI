@@ -278,7 +278,9 @@ do
 
         element:SetTimerDuration(duration, element.smoothing, direction)
 
-        if element.Icon then element.Icon:SetTexture(texture or FALLBACK_ICON) end
+        if element.Icon then
+            element.Icon:SetTexture(texture or FALLBACK_ICON)
+        end
         if element.Spark then element.Spark:Show() end
         -- Full Craft Time (player only): batch countdown and " (n/N)" count.
         if unit == "player" and (element._fullCraft or element._craftExtra) then

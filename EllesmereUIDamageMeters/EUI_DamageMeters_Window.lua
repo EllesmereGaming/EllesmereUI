@@ -374,8 +374,11 @@ local function CreateDMWindow(winIdx)
         bar.fill = CreateFrame("StatusBar", nil, bar.row)
         bar.fill:SetMinMaxValues(0, 1); bar.fill:SetValue(0); bar.fill:SetStatusBarTexture(BAR_TEX)
         bar.classIcon = bar.fill:CreateTexture(nil, "OVERLAY")
+        -- Game icon art (spec icons): rounded by one-corner caps, never a sliced
+        -- mask, which blanks it; it sits at the row's left end (corners 5).
+        EllesmereUI.RoundedIcon(bar.classIcon, 5)
         bar.classIcon:SetSize(18, 18); bar.classIcon:SetPoint("LEFT", bar.row, "LEFT", 0, 0)
-        local _cz = DB().classIconZoom or 0.06
+        local _cz = DB().classIconZoom or 0.07
         bar.classIcon:SetTexCoord(_cz, 1 - _cz, _cz, 1 - _cz); bar.classIcon:Hide()
         -- Per-bar border (lazy-created, only when borderSize > 0)
         function bar.ApplyBorder()
@@ -590,7 +593,7 @@ local function CreateDMWindow(winIdx)
                     _ttFrame._combatMsg:Show()
                     _ttFrame:SetSize(TT_WIDTH, TT_HDR_H + 40)
                     ns._AnchorBreakdownFrame(bar.row, W.frame)
-                    _ttFrame:Show()
+                    ns.DMShowTooltip(bar)
                     return
                 end
             end
@@ -625,7 +628,7 @@ local function CreateDMWindow(winIdx)
                 _ttFrame._combatMsg:Show()
                 _ttFrame:SetSize(TT_WIDTH, TT_HDR_H + 40)
                 ns._AnchorBreakdownFrame(bar.row, W.frame)
-                _ttFrame:Show()
+                ns.DMShowTooltip(bar)
                 return
             end
             SetActiveRow(bar); bar._win = W; _hoverPollFrame:Show()
@@ -654,8 +657,49 @@ local function CreateDMWindow(winIdx)
         GameTooltip:SetOwner(anchor, "ANCHOR_NONE")
         GameTooltip:ClearAllPoints()
         GameTooltip:SetPoint("TOPRIGHT", anchor, "TOPLEFT", -6, 0)
+        -- SetSpellByID shows the tooltip itself (Blizzard's data handler ends
+        -- in Show). A second Show put the alpha back to full for the frame
+        -- the Relaxed Animations fade had just started at 0, which flashed
+        -- the tooltip before its fade (owner report 2026-11-30).
         GameTooltip:SetSpellByID(spellID)
-        GameTooltip:Show()
+        if not GameTooltip:IsShown() then GameTooltip:Show() end
+        return true
+    end
+
+    -- A breakdown opened under the cursor (a click on a meter row) gives the
+    -- row under it a leave and an enter the cursor did not make; hidden and
+    -- shown again, its spell tooltip blinked, the Relaxed Animations fade
+    -- most of all (owner report 2026-11-30). A leave while the cursor is
+    -- still on the row keeps the tooltip, and this watcher (ours, shown only
+    -- then) hides it once the cursor is off the row or the row hides; an
+    -- enter for the spell the tooltip already shows leaves it as it is.
+    local spellLeaveWatch = CreateFrame("Frame"); spellLeaveWatch:Hide()
+    spellLeaveWatch:SetScript("OnUpdate", function(self)
+        local row = self.row
+        if not (row and GameTooltip:IsOwned(row)) then self:Hide(); return end
+        if not (row:IsVisible() and row:IsMouseOver()) then
+            self:Hide()
+            GameTooltip:Hide()
+        end
+    end)
+    local function SpellRowEnter(bar, row)
+        spellLeaveWatch:Hide()
+        local id = bar._spellID
+        if GameTooltip:IsOwned(row) and GameTooltip:IsShown() and bar._ttSpell ~= nil
+           and not (issecretvalue and issecretvalue(id)) and bar._ttSpell == id then
+            return
+        end
+        bar._ttSpell = ShowSpellRowTooltip(row, id) and id or nil
+    end
+    local function SpellRowLeave(bar, row)
+        if not GameTooltip:IsOwned(row) then bar._ttSpell = nil; return end
+        if row:IsVisible() and row:IsMouseOver() then
+            spellLeaveWatch.row = row
+            spellLeaveWatch:Show()
+            return
+        end
+        bar._ttSpell = nil
+        GameTooltip:Hide()
     end
 
     local function MakeSpellRow(parent)
@@ -669,13 +713,15 @@ local function CreateDMWindow(winIdx)
             ns.DMApplyBlizzBarBg(bar)
         end
         bar.classIcon = bar.fill:CreateTexture(nil, "OVERLAY"); bar.classIcon:SetSize(18, 18); bar.classIcon:SetPoint("LEFT", bar.row, "LEFT", 0, 0); bar.classIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92); bar.classIcon:Hide()
+        -- Spell icons: one-corner caps at the row's left end, never a sliced mask (it blanks them).
+        EllesmereUI.RoundedIcon(bar.classIcon, 5)
         local tf = CreateFrame("Frame", nil, bar.fill); tf:SetAllPoints(bar.fill); tf:SetFrameLevel(bar.fill:GetFrameLevel() + 2)
         bar.label = tf:CreateFontString(nil, "OVERLAY"); bar.label:SetPoint("LEFT", tf, "LEFT", 3, 0); bar.label:SetPoint("RIGHT", tf, "RIGHT", -70, 0); bar.label:SetJustifyH("LEFT"); SetDMFont(bar.label, 11)
         bar.label:SetWordWrap(false)
         bar.amount = tf:CreateFontString(nil, "OVERLAY"); bar.amount:SetPoint("RIGHT", tf, "RIGHT", -3, 0); bar.amount:SetJustifyH("RIGHT"); SetDMFont(bar.amount, 11)
         bar.row:SetScript("OnClick", function() W.CloseSource() end)
-        bar.row:SetScript("OnEnter", function(self) ShowSpellRowTooltip(self, bar._spellID) end)
-        bar.row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        bar.row:SetScript("OnEnter", function(self) SpellRowEnter(bar, self) end)
+        bar.row:SetScript("OnLeave", function(self) SpellRowLeave(bar, self) end)
         bar._spellID = nil; bar.row:Hide()
         return bar
     end
@@ -1339,7 +1385,9 @@ local function CreateDMWindow(winIdx)
 
     -- Bar pool
     W.rowPool = {}
-    for i = 1, BAR_POOL_SIZE do W.rowPool[i] = MakeRow(content) end
+    for i = 1, BAR_POOL_SIZE do
+        W.rowPool[i] = MakeRow(content)
+    end
 
     -- Sticky player bar
     W.stickyPlayer = MakeRow(frame)
@@ -1379,7 +1427,9 @@ local function CreateDMWindow(winIdx)
     local function EnsureSpellPool()
         if W.spellPool then return end
         W.spellPool = {}
-        for i = 1, BAR_POOL_SIZE do W.spellPool[i] = MakeSpellRow(W.srcContent) end
+        for i = 1, BAR_POOL_SIZE do
+            W.spellPool[i] = MakeSpellRow(W.srcContent)
+        end
         -- A rounded window masks the new rows (its Corner Radius).
         if W._dmWinRound then ns.DMWindowCorners(W) end
     end
@@ -2250,7 +2300,7 @@ local function CreateDMWindow(winIdx)
                         spIcon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spID)
                     end
                     if not spIcon then spIcon = 135274 end
-                    local _cz = DB().classIconZoom or 0.06
+                    local _cz = DB().classIconZoom or 0.07
                     bar.classIcon:SetTexture(spIcon); bar.classIcon:SetTexCoord(_cz, 1 - _cz, _cz, 1 - _cz); bar.classIcon:SetSize(barH, barH); bar.classIcon:Show(); iconOffset = barH
                     bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar.row, "TOPLEFT", iconOffset, 0)
                     bar.fill:SetPoint("TOPRIGHT", bar.row, "TOPRIGHT", 0, 0); bar.fill:SetHeight(barH)
@@ -2434,7 +2484,7 @@ local function CreateDMWindow(winIdx)
                     end
                 end
                 if haveIcon then
-                    local _cz = DB().classIconZoom or 0.06
+                    local _cz = DB().classIconZoom or 0.07
                     bar.classIcon:SetTexture(spIcon); bar.classIcon:SetTexCoord(_cz, 1 - _cz, _cz, 1 - _cz); bar.classIcon:SetSize(barH, barH); bar.classIcon:Show(); iconOffset = barH
                 else bar.classIcon:Hide() end
                 bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar.row, "TOPLEFT", iconOffset, 0)

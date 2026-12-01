@@ -315,6 +315,9 @@ end
 -- every time, so a settings change shows on the next tooltip. The skin keeps
 -- its layers on the frame until a reload, as it does on the game tooltip.
 function EllesmereUI.PaintTooltipLook(f)
+    -- A panel that keeps a look of its own (no MakeTooltipLook: the Damage
+    -- Meters breakdown under WoW Forever's bronze rim) takes the fade alone.
+    if not f._tipBg then return end
     local skin = GameTooltipSkin()
     if skin then
         if not f._tipSkinned then
@@ -328,6 +331,23 @@ function EllesmereUI.PaintTooltipLook(f)
     if f._tipSkinned then return end
     f._tipBg:SetColorTexture(EllesmereUI.GetTooltipBg())
     f._tipBrd:Fit()
+end
+
+-- EllesmereUI.TooltipLookRadius(frame): the corner radius its look draws now,
+-- in the frame's units (0: square), read after PaintTooltipLook: the game
+-- tooltip skin's rounded outline (its Corner Radius, Solid style only) or the
+-- EUI look's. For a panel whose own content runs to its edges and rounds with
+-- the look (the Damage Meters breakdown: header bar, rows and icons).
+function EllesmereUI.TooltipLookRadius(f)
+    local o
+    if f._tipSkinned then
+        local get = EllesmereUI._tooltipRoundOutline
+        o = get and get(f)
+    else
+        o = f._tipBrd
+    end
+    if not o or o.off then return 0 end
+    return o.br or o.radius or 0
 end
 
 -- EllesmereUI.TooltipFontScale(): the game tooltip's Font Size Scale while
@@ -786,6 +806,13 @@ end
 --    icon = texture      a cropped 16px icon before the label
 --    noLoc = true        the label as given (no L())
 --    desc = "..."        a small grey line under the label (as given, no L())
+--    clickButton = btn   the row's click goes to that (Blizzard) button through
+--                        Blizzard's own secure click action, as the confirm
+--                        popup's confirmClick: for a click whose handler reaches
+--                        code that addon code would taint. Out of combat only
+--                        (the action needs it): give such an item
+--                        isDisabled = InCombatLockdown. onClick, if given, runs
+--                        after the click.
 --  opts (optional): below = true hangs the menu off `anchor`'s bottom-left edge
 --  instead of the cursor (the dropdown placement of the options widgets);
 --  minWidth widens the menu to the anchor's width so it reads as a dropdown.
@@ -940,6 +967,33 @@ local function CtxRowClick(row)
     end
     CtxRoot(row._panel):Hide()
     if item.onClick then item.onClick() end
+end
+
+-- clickButton rows: a button of ours over the row whose click Blizzard's own
+-- secure click action hands to the item's button (InsecureActionButtonTemplate:
+-- it acts only out of combat). Made on a row's first need; hover goes to the row.
+local function CtxSecurePostClick(self)
+    local row = self:GetParent()
+    local item = row._item
+    CtxRoot(row._panel):Hide()
+    if item and item.onClick then item.onClick() end
+end
+
+local function CtxSecure(row)
+    local s = row._secure
+    if s then return s end
+    s = CreateFrame("Button", nil, row, "InsecureActionButtonTemplate")
+    s:SetAllPoints(row)
+    -- Mouse-up clicks only, and the attribute says so (left unset, the secure
+    -- click handler follows the key-down CVar and acts on the press).
+    s:RegisterForClicks("LeftButtonUp")
+    s:SetAttribute("useOnKeyDown", false)
+    s:SetAttribute("type1", "click")
+    s:SetScript("OnEnter", function(self) CtxRowEnter(self:GetParent()) end)
+    s:SetScript("OnLeave", function(self) CtxRowLeave(self:GetParent()) end)
+    s:SetScript("PostClick", CtxSecurePostClick)
+    row._secure = s
+    return s
 end
 
 -- pickOnDown menus act on the press: a focused edit box drops its focus on
@@ -1288,6 +1342,7 @@ local function CtxLayout(panel, items, minW, fontKey)
         if row._checkbox then row._checkbox:Hide() end
         if row._rm then row._rm:Hide() end
         if row._desc then row._desc:Hide() end
+        if row._secure then row._secure:Hide() end
         local desc = type(item) == "table" and item.desc
         local checkbox = type(item) == "table" and item.checked ~= nil
         local hasIcon = checkbox or (type(item) == "table" and item.icon)
@@ -1348,6 +1403,11 @@ local function CtxLayout(panel, items, minW, fontKey)
                     CtxPaint(row, item.isActive)
                 end
                 if item.onRemove and not disabled then CtxRemove(row):Show() end
+                if item.clickButton and not disabled and not InCombatLockdown() then
+                    local s = CtxSecure(row)
+                    s:SetAttribute("clickbutton1", item.clickButton)
+                    s:Show()
+                end
             end
         end
         row:SetSize(width - pad * 2, h)

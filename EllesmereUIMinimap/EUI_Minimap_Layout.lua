@@ -694,7 +694,7 @@ function EBS._RingInsets(btn)
             ring = false
             for i = 1, select("#", btn:GetRegions()) do
                 local r = select(i, btn:GetRegions())
-                if r:IsObjectType("Texture") then
+                if r:GetObjectType() == "Texture" then
                     local tex = r:GetTexture()
                     if (r.GetTextureFileID and r:GetTextureFileID()) == 136430
                        or (type(tex) == "string" and tex:find("MiniMap%-TrackingBorder")) then
@@ -1214,7 +1214,7 @@ local function LayoutIndicatorFrames(minimap, p, circleMode)
                 local icon = btn.icon or btn.Icon
                 if not icon then
                     for _, region in ipairs({ btn:GetRegions() }) do
-                        if region:IsObjectType("Texture") and region:IsShown()
+                        if region:GetObjectType() == "Texture" and region:IsShown()
                            and region:GetAlpha() > 0 and not IsJunkTexture(region)
                            and region ~= GetFFD(btn).ungroupBg then
                             icon = region

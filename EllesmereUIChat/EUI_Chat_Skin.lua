@@ -781,7 +781,7 @@ local function SkinChatFrame(cf)
         local regions = { btnFrame:GetRegions() }
         for i = 1, #regions do
             local region = regions[i]
-            if region:IsObjectType("Texture") then region:SetTexture("") end
+            if region:GetObjectType() == "Texture" then region:SetTexture("") end
         end
     end
 
@@ -814,7 +814,7 @@ local function SkinChatFrame(cf)
                 local regions = { resizeBtn:GetRegions() }
                 for ri = 1, #regions do
                     local region = regions[ri]
-                    if region and region:IsObjectType("Texture") then
+                    if region and region:GetObjectType() == "Texture" then
                         region:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\resize_element.png")
                         region:SetDesaturated(true)
                         region:SetVertexColor(1, 1, 1)
@@ -872,7 +872,7 @@ local function SkinChatFrame(cf)
         local regions = { cf:GetRegions() }
         for i = 1, #regions do
             local region = regions[i]
-            if region and region:IsObjectType("Texture") and not region._euiOwned then
+            if region and region:GetObjectType() == "Texture" and not region._euiOwned then
                 region:SetTexture("")
                 region:SetAtlas("")
                 region:SetAlpha(0)
@@ -885,7 +885,7 @@ local function SkinChatFrame(cf)
             local regions = { cf.Background:GetRegions() }
             for i = 1, #regions do
                 local region = regions[i]
-                if region and region:IsObjectType("Texture") then
+                if region and region:GetObjectType() == "Texture" then
                     region:SetAlpha(0)
                 end
             end
@@ -908,7 +908,7 @@ local function SkinChatFrame(cf)
                 local regions = { qbf:GetRegions() }
                 for i = 1, #regions do
                     local region = regions[i]
-                    if region and region:IsObjectType("Texture") then
+                    if region and region:GetObjectType() == "Texture" then
                         region:SetAlpha(0)
                     end
                 end
@@ -968,7 +968,7 @@ local function SkinChatFrame(cf)
                             local regions = { btn:GetRegions() }
                             for j = 1, #regions do
                                 local rgn = regions[j]
-                                if rgn and rgn:IsObjectType("Texture") then
+                                if rgn and rgn:GetObjectType() == "Texture" then
                                     rgn:SetAlpha(0)
                                 end
                             end

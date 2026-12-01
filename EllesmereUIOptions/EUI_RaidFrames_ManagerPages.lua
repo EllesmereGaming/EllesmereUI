@@ -73,6 +73,13 @@ local dmSpecSel = "allspecs"
 -- Inherited-tile selection ({ group, id }); wins over dmSel while set.
 local dmInhSel = nil
 
+-- Selects the Base Icons tile, for a link that opens the base debuffs' rows
+-- (Click to Edit Anything's debuff icons, RaidFrames_Parts.lua); the spec
+-- bucket stays as the player left it.
+function ns.RFO_DmSelectBase()
+    dmSel, dmInhSel = "base", nil
+end
+
 local function L(s) return EllesmereUI.L(s) or s end
 
 -- An aura border's Border Style pick, through the border's suffix writer

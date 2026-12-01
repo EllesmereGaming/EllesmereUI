@@ -871,7 +871,12 @@ do
 
     function PP.SetBorderGradient(frame, r, g, b, endR, endG, endB, alpha, direction)
         local c = PP.GetBorders(frame)
-        if not (c and c:IsShown()) then return end
+        if not c then return end
+        -- Under an aura container's button the game owns Shown, so the strip
+        -- container's IsShown reads secret there even out of combat: never test
+        -- it, paint (the strips are ours, so the writes are legal).
+        local shown = c:IsShown()
+        if not (issecretvalue and issecretvalue(shown)) and not shown then return end
         direction = direction or "HORIZONTAL"
         local gradient = c._borderGradientColors
         if c._borderGradient then

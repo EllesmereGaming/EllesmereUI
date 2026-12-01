@@ -4,11 +4,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  The game tooltip in the EllesmereUI style, with static popups, context
 --  menus, the resurrect glow and the LFG queue popup.
---  Reads EllesmereUIBlizzardSkin.lua through ns._internals.
+--  Reads EUI_BlizzardSkin_Core.lua through ns._internals.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local I = ns._internals
--- EllesmereUIBlizzardSkin.lua or an earlier EUI_BlizzardSkin_*.lua file
+-- EUI_BlizzardSkin_Core.lua or an earlier EUI_BlizzardSkin_*.lua file
 -- failed to load.
 if not I or I.last ~= "main" then return end
 
@@ -33,7 +33,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
     -- Popups + context menus reskin. customTooltips governs ONLY the game tooltip; reskinPopupsMenus
     -- is seeded from it once at login then independent. BLIZZARD WINDOW RESKINS (queue popup, game menu, group finder, great vault) are independent of BOTH masters
-    -- (the game menu takes the windows' look: EllesmereUI.GameMenuWindowStyle).
+    -- (the game menu is a window skin: its Pause Menu card, EllesmereUI.GameMenuWindowStyle).
     local function _pmEnabled()
         return not EllesmereUIDB or EllesmereUIDB.reskinPopupsMenus ~= false
     end
@@ -75,7 +75,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
 
     -- The border Gradient of the popup, menu and button borders (Tooltips &
-    -- Menus > BLIZZARD POPUPS & GAME MENU), the Timer Bars' and the Loot
+    -- Menus > BLIZZARD POPUPS & MENUS), the Timer Bars' and the Loot
     -- Window card's: <prefix>BorderGradientEnabled / Dir / Color, off by
     -- default, from the border's color (a caller's override included) to the
     -- Gradient color, or to the color its End mode follows
@@ -156,26 +156,34 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     -- of the box over the background and then grow inward"; a body masked inside
     -- the ring left a see-through border a pixel outside the box). A style that
     -- does not round (only Solid, Glow and Shadow do), or no border built yet,
-    -- stays square. Runs where the caller applies the border; nothing is made
-    -- while the radius is unset on a frame never rounded.
+    -- stays square; with bodyAlways (the popup buttons) the body rounds on any
+    -- style and only the ring stays as its style draws it (the Pixels art
+    -- turns its own corner). Runs where the caller applies the border; nothing
+    -- is made while the radius is unset on a frame never rounded.
     local _bodyOpts = { roots = {} }
     local _ringOpts = { roots = {} }
     local _noTextures = {}
     local _roundedOwners = setmetatable({}, { __mode = "k" })  -- owner -> its border frame
-    local function _roundConfiguredBorder(owner, prefix, textures, radius)
+    local function _roundConfiguredBorder(owner, prefix, textures, radius, bodyAlways)
         if not owner then return end
         local db = EllesmereUIDB or {}
         radius = radius or tonumber(db[prefix .. "BorderCornerRadius"]) or 0
         local data = FFD[owner]
         local border = data and data.configBorder
         local style = db[prefix .. "BorderTexture"] or "solid"
-        if radius > 0 and border and EllesmereUI.RoundedStyleOK(style) then
+        local ring = EllesmereUI.RoundedStyleOK(style)
+        if radius > 0 and border and (ring or bodyAlways) then
             _bodyOpts.textures = textures
             EllesmereUI.RoundCorners(owner, radius, _bodyOpts)
             _bodyOpts.textures = nil
-            _ringOpts.border, _ringOpts.style, _ringOpts.textures = border, style, _noTextures
-            EllesmereUI.RoundCorners(border, radius, _ringOpts)
-            _ringOpts.border = nil
+            if ring then
+                _ringOpts.border, _ringOpts.style, _ringOpts.textures = border, style, _noTextures
+                EllesmereUI.RoundCorners(border, radius, _ringOpts)
+                _ringOpts.border = nil
+            else
+                -- a style picked since that does not round: its ring square again
+                EllesmereUI.RoundCorners(border, 0)
+            end
             _roundedOwners[owner] = border
         elseif _roundedOwners[owner] then
             EllesmereUI.RoundCorners(owner, 0)
@@ -353,6 +361,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     -- The same look for Blizzard's tooltip-like frames that are not GameTooltips
     -- (their window packs call it on show).
     EllesmereUI._skinBlizzardTooltipFrame = _ttSkin
+    -- The rounded outline the skin drew on a frame (nil: none yet; its off
+    -- field is set while the skin draws the square border instead), for
+    -- EllesmereUI.TooltipLookRadius.
+    EllesmereUI._tooltipRoundOutline = function(tt)
+        local d = tt and FFD[tt]
+        return d and d.round
+    end
 
     -- Face, outline and the two line sizes, with Blizzard's shared tooltip font objects
     -- synced to them. Lines another addon adds after OnShow (Raider.IO, Archon Tooltip)
@@ -1495,6 +1510,23 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
 
     local _popupRoundTex = {}
+    -- The popups' buttons always round, at a radius of their own whatever the
+    -- popup's (owner 2026-11-30: "force both the window skin buttons and popup
+    -- buttons to have rounded corners and don't make it follow anything
+    -- anymore"): the fill and the hover are the body, so the hover never
+    -- shows past the corners, and the button border is the ring on a style
+    -- that rounds; on any other (Pixels, whose art turns its own corner) the
+    -- ring stays as drawn. The border frame sits over the button
+    -- (_applyConfiguredBorder), so the hover draws under it. The static
+    -- popups, the LFG queue popup and the role check share it.
+    local POPUP_BUTTON_RADIUS = 4
+    local _popupBtnTex = {}
+    local function _roundPopupButton(btn)
+        local d = GetFFD(btn)
+        _popupBtnTex[1], _popupBtnTex[2] = d.bg, d.hov
+        _roundConfiguredBorder(btn, "popupMenuButton", _popupBtnTex, POPUP_BUTTON_RADIUS, true)
+        _popupBtnTex[1], _popupBtnTex[2] = nil, nil
+    end
     local function _popupSkin(popup)
         if not popup or popup:IsForbidden() then return end
         if not _pmEnabled() then return end
@@ -1544,7 +1576,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 local regions = { btn:GetRegions() }
                 for j = 1, #regions do
                     local r = regions[j]
-                    if r and r:IsObjectType("Texture") and r ~= btn:GetFontString() then
+                    if r and r:GetObjectType() == "Texture" and r ~= btn:GetFontString() then
                         r:SetTexture(nil)
                         if r.SetAtlas then r:SetAtlas("") end
                     end
@@ -1553,11 +1585,12 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 btnBg:SetAllPoints()
                 GetFFD(btnBg).owned = true
                 GetFFD(btn).bg = btnBg
-                -- 10% white wash; the HIGHLIGHT layer only renders while the button is enabled and hovered.
+                -- 5% white wash; the HIGHLIGHT layer only renders while the button is enabled and hovered.
                 local hov = btn:CreateTexture(nil, "HIGHLIGHT")
-                hov:SetColorTexture(1, 1, 1, 0.1)
+                hov:SetColorTexture(1, 1, 1, 0.05)
                 hov:SetAllPoints()
                 GetFFD(hov).owned = true
+                GetFFD(btn).hov = hov
 
                 -- Mirror Blizzard's enabled/disabled state so buttons visibly dim when locked out (e.g. Release in boss combat).
                 local function _euiRefreshEnabled(self)
@@ -1589,6 +1622,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 local c = EllesmereUIDB and EllesmereUIDB.popupMenuButtonBackgroundColor or { r=.1,g=.1,b=.1,a=.8 }
                 if GetFFD(btn).bg then GetFFD(btn).bg:SetColorTexture(c.r, c.g, c.b, c.a == nil and .8 or c.a) end
                 _applyConfiguredBorder(btn, "popupMenuButton", 1)
+                _roundPopupButton(btn)
             end
         end
 
@@ -2110,7 +2144,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 if frame then
                     for i = 1, _select("#", frame:GetRegions()) do
                         local r = _select(i, frame:GetRegions())
-                        if r and r:IsObjectType("Texture") and not GetFFD(r).owned and not keepTextures[r] then
+                        if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned and not keepTextures[r] then
                             r:SetTexture(nil)
                             if r.SetAtlas then r:SetAtlas("") end
                         end
@@ -2125,7 +2159,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             if closeBtn then
                 for i = 1, _select("#", closeBtn:GetRegions()) do
                     local r = _select(i, closeBtn:GetRegions())
-                    if r and r:IsObjectType("Texture") and not GetFFD(r).owned then
+                    if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
                         r:SetAlpha(0)
                     end
                 end
@@ -2177,7 +2211,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                         local regions = { btn:GetRegions() }
                         for j = 1, #regions do
                             local r = regions[j]
-                            if r and r:IsObjectType("Texture") and not GetFFD(r).owned and r ~= btn:GetFontString() then
+                            if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned and r ~= btn:GetFontString() then
                                 r:SetAlpha(0)
                             end
                         end
@@ -2202,16 +2236,18 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                             btnBg:SetAllPoints()
                             GetFFD(btnBg).owned = true
                             GetFFD(btn).bg = btnBg
-                            -- 10% white wash; marked owned so the every-show re-strip above leaves it alone.
+                            -- 5% white wash; marked owned so the every-show re-strip above leaves it alone.
                             local hov = btn:CreateTexture(nil, "HIGHLIGHT")
-                            hov:SetColorTexture(1, 1, 1, 0.1)
+                            hov:SetColorTexture(1, 1, 1, 0.05)
                             hov:SetAllPoints()
                             GetFFD(hov).owned = true
+                            GetFFD(btn).hov = hov
                         end
                         -- Colors re-applied every show.
                         local c = EllesmereUIDB and EllesmereUIDB.popupMenuButtonBackgroundColor or { r=.1,g=.1,b=.1,a=.8 }
                         if GetFFD(btn).bg then GetFFD(btn).bg:SetColorTexture(c.r,c.g,c.b,c.a == nil and .8 or c.a) end
                         _applyConfiguredBorder(btn, "popupMenuButton", 1)
+                        _roundPopupButton(btn)
                         local fs = btn:GetFontString()
                         if fs then
                             -- Native mode text is plain white.
@@ -2361,7 +2397,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             -- Textures re-stripped every show.
             for i = 1, _select("#", status:GetRegions()) do
                 local r = _select(i, status:GetRegions())
-                if r and r:IsObjectType("Texture") and not GetFFD(r).owned then
+                if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
                     r:SetTexture(nil)
                     if r.SetAtlas then r:SetAtlas("") end
                 end
@@ -2399,7 +2435,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             local regions = { btn:GetRegions() }
             for j = 1, #regions do
                 local r = regions[j]
-                if r and r:IsObjectType("Texture") and not GetFFD(r).owned and r ~= btn:GetFontString() then
+                if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned and r ~= btn:GetFontString() then
                     r:SetAlpha(0)
                 end
             end
@@ -2421,13 +2457,15 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 GetFFD(btnBg).owned = true
                 GetFFD(btn).bg = btnBg
                 local hov = btn:CreateTexture(nil, "HIGHLIGHT")
-                hov:SetColorTexture(1, 1, 1, 0.1)
+                hov:SetColorTexture(1, 1, 1, 0.05)
                 hov:SetAllPoints()
                 GetFFD(hov).owned = true
+                GetFFD(btn).hov = hov
             end
             local c = EllesmereUIDB and EllesmereUIDB.popupMenuButtonBackgroundColor or { r=.1,g=.1,b=.1,a=.8 }
             if GetFFD(btn).bg then GetFFD(btn).bg:SetColorTexture(c.r,c.g,c.b,c.a == nil and .8 or c.a) end
             _applyConfiguredBorder(btn, "popupMenuButton", 1)
+            _roundPopupButton(btn)
             local fs = btn:GetFontString()
             if fs then
                 if _elementColorMode() == "native" then
@@ -2449,7 +2487,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             if not popup or not IsQueueReskinOn() then return end
             for i = 1, _select("#", popup:GetRegions()) do
                 local r = _select(i, popup:GetRegions())
-                if r and r:IsObjectType("Texture") and not GetFFD(r).owned then
+                if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
                     r:SetTexture(nil)
                     if r.SetAtlas then r:SetAtlas("") end
                 end

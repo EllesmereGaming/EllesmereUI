@@ -4583,11 +4583,11 @@ initFrame:SetScript("OnEvent", function(self, event)
 
     -- Add EllesmereUI + Unlock Mode buttons to the Game Menu (pause menu); both share a single Layout hook to avoid double-push conflicts.
     if GameMenuFrame and not EllesmereUI._GetFFD(GameMenuFrame).euiBtn then
-        -- The pause menu's skin lives in Blizzard Skins+ (its window packs): the
-        -- look most of the player's windows use, which also dresses these two
-        -- buttons as window buttons. While it skins the menu, their labels take
-        -- the house font here, as the menu's own buttons do. Defined only while
-        -- Blizzard Skins+ loads.
+        -- The pause menu's skin lives in Blizzard Skins+ (its window packs, the
+        -- Pause Menu card), which also dresses these two buttons as window
+        -- buttons. While it skins the menu, their labels take the house font
+        -- here, as the menu's own buttons do. Defined only while Blizzard
+        -- Skins+ loads.
         local _reskinMenu = EllesmereUI.GameMenuWindowStyle ~= nil and EllesmereUI.GameMenuWindowStyle() == "eui"
 
         local btn = CreateFrame("Button", "EllesmereUI_GameMenuButton", GameMenuFrame, "MainMenuFrameButtonTemplate")

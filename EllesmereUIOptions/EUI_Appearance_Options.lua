@@ -548,6 +548,20 @@ local function BuildMotionPage(pageName, parent, yOffset)
     end
     y = y - 20 - (hasHero and (HERO_H + 20) or 0)
 
+    -- Animation Speed (owner 2026-11-30, the dev's feedback): one pace for
+    -- every relaxed motion (EllesmereUI.Motion.SetSpeed, live).
+    local W = EllesmereUI.Widgets
+    parent._showRowDivider = true
+    local _, h = W:DualRow(parent, y, {
+        type = "dropdown", text = "Animation Speed",
+        tooltip = "How long every relaxed fade, glide, unroll and count takes. Bar fills keep the game's own pace.",
+        values = { slower = "Slower", normal = "Normal", faster = "Faster" },
+        order = { "slower", "normal", "faster" },
+        getValue = function() return EllesmereUI.Motion.Speed() end,
+        setValue = function(v) EllesmereUI.Motion.SetSpeed(v) end,
+    }, EllesmereUI.BlankRowCfg())
+    y = y - h
+
     -- Framework contract: return the positive total content height.
     return math.abs(y)
 end
@@ -663,8 +677,10 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI.ApplyColorsToOUF()
             -- Reset the active profile's Number Format to defaults
             EllesmereUI.ResetNumberFormat()
-            -- Relaxed Animations off again (live: every animation lands now)
+            -- Relaxed Animations off again (live: every animation lands now),
+            -- at the Normal speed
             EllesmereUI.Motion.SetEnabled(false)
+            EllesmereUI.Motion.SetSpeed(nil)
         end,
     })
 

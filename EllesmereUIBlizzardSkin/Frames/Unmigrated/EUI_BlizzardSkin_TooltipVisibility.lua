@@ -4,11 +4,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  When the tooltip shows: the Show Tooltips mode with its peek modifier
 --  and the comparison cleanup, and the unit health strip.
---  Reads EllesmereUIBlizzardSkin.lua through ns._internals.
+--  Reads EUI_BlizzardSkin_Core.lua through ns._internals.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local I = ns._internals
--- EllesmereUIBlizzardSkin.lua or an earlier EUI_BlizzardSkin_*.lua file
+-- EUI_BlizzardSkin_Core.lua or an earlier EUI_BlizzardSkin_*.lua file
 -- failed to load.
 if not I or I.last ~= "TooltipAnchor" then return end
 

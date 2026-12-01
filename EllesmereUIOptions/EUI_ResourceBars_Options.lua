@@ -4744,6 +4744,8 @@ initFrame:SetScript("OnEvent", function(self)
         -- spark's clip stays on, as live.
         do
             local radius = (not blizz and cb.cornerRadius) or 0
+            -- The spell icon is game icon art: one-corner caps on its end, as live.
+            EllesmereUI.RoundedIcon(pf.icon, iconOnRight and 10 or 5)
             if radius > 0 then
                 EllesmereUI.RoundCorners(pf.container, radius, {
                     roots = { pf.barFrame, (hasIcon and not iconFree) and pf.iconFrame or nil },

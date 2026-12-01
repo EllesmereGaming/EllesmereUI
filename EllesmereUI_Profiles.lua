@@ -2288,6 +2288,7 @@ do
         "reskinMerchant", "reskinAuctionHouse", "reskinMacros",
         "reskinSettings", "reskinAddonList", "reskinCraftOrders",
         "reskinTrainer", "reskinStable", "reskinKeyring", "reskinGossip", "reskinQuest", "reskinInspectRecipe",
+        "gossipQuestTextScale",
         "reskinDelves", "reskinSocialUI",
         "reskinQueueStatus", "reskinDelvePicker", "reskinPlayerChoice",
         "reskinTrade", "reskinFlagCarriers", "reskinItemText",
@@ -2323,7 +2324,6 @@ do
         "inspectShowAvgIlvl",
         -- LFG / Quest / Merchant / Mail cards
         "lfgRememberRoles",
-        "questModernStyle",
         "merchantShowAsList", "merchantListRowHeight", "merchantListSort", "merchantShowItemLevel", "merchantBulkBuy",
         "merchantExpand", "merchantCols", "merchantRows",
         "merchantMarkOwned", "merchantHideKnown",

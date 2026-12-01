@@ -587,8 +587,10 @@ end
 -- instance already has changes nothing, the held record (and its Undo)
 -- included; one some instance lacks goes on, a skip named in the note.
 -- omit (optional): a set of adapter ids the pick leaves alone entirely, not
--- named in the note (the setup wizard's Corner Radius seed leaves Chat and
--- Damage Meters out). The tab's own controls never pass one.
+-- named in the note (the setup wizard's Corner Radius seed leaves Chat,
+-- Damage Meters and the Quest Tracker out, and its Theme step squares those
+-- three alone by leaving out every other). The tab's own controls never pass
+-- one.
 function Looks.SetAll(tab, ctl, value, omit)
     local list = adapters[tab]
     if not list or not CONTROLS[ctl] or value == nil then return end
@@ -1351,10 +1353,17 @@ function Looks.BuildPreview(parent, y, tab)
 end
 
 -------------------------------------------------------------------------------
---  The Per module line: one closed card (session only), its sentence as the
---  description; open, one row per module with its value or reason and Open.
+--  The Per module line: one card, open until clicked shut (session only;
+--  owner 2026-11-30, the dev's feedback: the Glows page's rows), its sentence
+--  as the description; one row per module with a status dot and word (the
+--  module's values on hover) and Open Settings.
 -------------------------------------------------------------------------------
-local pmOpen = {}   -- [tab] = true while open (session only)
+local pmShut = {}   -- [tab] = true while clicked shut (session only)
+-- The card's expand table: open unless shut (the card writes the flip).
+local pmOpen = setmetatable({}, {
+    __index = function(_, tab) return not pmShut[tab] end,
+    __newindex = function(_, tab, v) pmShut[tab] = (not v) or nil end,
+})
 local ALL_OPEN = setmetatable({}, { __index = function() return true end })
 
 local function OpenModule(def)
@@ -1373,6 +1382,40 @@ local function RowLabel(def)
     return s
 end
 
+-- A row's hover over a module that differs: its own values and why a pick on
+-- the tab leaves them (Looks.CustomTip), read from the rows at hover. One
+-- function per tab and adapter for the session.
+local tipFns = {}
+local function DiffTip(tab, id)
+    local t = tipFns[tab]
+    if not t then
+        t = {}
+        tipFns[tab] = t
+    end
+    local fn = t[id]
+    if not fn then
+        fn = function()
+            for _, r in ipairs(Looks.Rows(tab)) do
+                if r.def.id == id then return r.state == "differs" and Looks.CustomTip(tab, r) or nil end
+            end
+            return nil
+        end
+        t[id] = fn
+    end
+    return fn
+end
+
+-- A Per module row's status: its word, the dot's color and the hover.
+local function RowStatus(tab, r)
+    local SC = EllesmereUI.STATUS_COLORS
+    if r.state == "follows" then return EllesmereUI.L("Follows"), SC.green, nil end
+    if r.state == "differs" then return EllesmereUI.L("Differs"), SC.amber, DiffTip(tab, r.def.id) end
+    if r.state == "style" then
+        return r.styleLabel or "", SC.grey, EllesmereUI.Lf("Keeps its own art (%1$s)", r.styleLabel or "")
+    end
+    return EllesmereUI.L("Not set by this look"), SC.grey, nil
+end
+
 local ROW_H = 40   -- EllesmereUI.BuildLinkRow's height
 
 local function BuildRows(parent, y, W, tab, extra)
@@ -1387,9 +1430,10 @@ local function BuildRows(parent, y, W, tab, extra)
     local built = {}
     for i, r in ipairs(rows) do
         local def = r.def
+        local word, color, tip = RowStatus(tab, r)
         local row
         y, row = EllesmereUI.BuildLinkRow(parent, y, RowLabel(def), nil, nil, nil, nil, {
-            status = StatusText(r), onClick = function() OpenModule(def) end })
+            status = word, dot = color, statusTip = tip, onClick = function() OpenModule(def) end })
         built[i] = { id = def.id, row = row }
     end
     if #built > 0 then
@@ -1397,7 +1441,7 @@ local function BuildRows(parent, y, W, tab, extra)
             local now = Looks.Rows(tab)
             for i, b in ipairs(built) do
                 local r = now[i]
-                if r and r.def.id == b.id and b.row and b.row.SetStatus then b.row:SetStatus(StatusText(r)) end
+                if r and r.def.id == b.id and b.row and b.row.SetStatus then b.row:SetStatus(RowStatus(tab, r)) end
             end
         end)
     end
@@ -1473,9 +1517,9 @@ do
         end
         local m, p = EllesmereUI._ResolveMovedPage(moduleName, pageName, sectionName)
         local tab = (m == EllesmereUI.APPEARANCE_KEY) and PAGE_TAB[p]
-        if tab and (sectionName or highlightText) and not pmOpen[tab]
+        if tab and (sectionName or highlightText) and pmShut[tab]
            and not IsTopSection(tab, sectionName) then
-            pmOpen[tab] = true
+            pmShut[tab] = nil
             EllesmereUI:InvalidatePageCache()
         end
         return origNav(self, moduleName, pageName, sectionName, preSelectFn, highlightText)

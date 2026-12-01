@@ -188,7 +188,7 @@ end
 -- Lines: one pooled Button per row (zone header, quest title, objective).
 -------------------------------------------------------------------------------
 local OnLineClick, OnLineEnter, OnLineLeave, ToggleFocus, SyncItems, HideOverlay, Queue  -- defined below
-local CollapseQuest, QuestArrow  -- defined below
+local CollapseQuest, QuestArrow, SyncQuestCard  -- defined below
 
 -- Outline and shadow follow the Fonts page's Module Outline.
 local function StyleText(fs, size)
@@ -258,6 +258,13 @@ local function PlaceZoneSign(l, nameW)
     l.sign:SetPoint("LEFT", fs, "TOPLEFT", math.min(math.ceil(w), nameW) + ZONE_SIGN_GAP, -lineH / 2)
 end
 
+-- A row hidden under its quest card (released by a render, or hidden with the
+-- whole list) sends no leave: the card goes with it, or it stays up with no
+-- row left to leave (tester report 2026-11-30: until a reload).
+local function OnLineHide(self)
+    if EQT.QuestCardOwner() == self then EQT.HideQuestCard() end
+end
+
 -- key: objective identity, so a flash survives re-renders of the same row.
 local function AcquireLine(kind, id, text, x, y, width, key)
     used = used + 1
@@ -271,6 +278,7 @@ local function AcquireLine(kind, id, text, x, y, width, key)
         l:SetScript("OnClick", OnLineClick)
         l:SetScript("OnEnter", OnLineEnter)
         l:SetScript("OnLeave", OnLineLeave)
+        l:SetScript("OnHide", OnLineHide)
         lines[used] = l
     end
     if l.kind ~= kind or l.gen ~= fontGen then
@@ -406,6 +414,8 @@ local function ZoneRGB()
 end
 EQT.CustomZoneRGB = ZoneRGB
 
+-- obj: a C_QuestLog.GetQuestObjectives entry. Also read by Blizzard Skins+
+-- for the World Map's quest log (EQT.CustomObjectiveRGBA, below).
 local function ObjectiveRGBA(obj)
     local r, g, b = OBJ_RGB.r, OBJ_RGB.g, OBJ_RGB.b
     if obj.finished then r, g, b = DONE_RGB.r, DONE_RGB.g, DONE_RGB.b end
@@ -420,6 +430,7 @@ local function ObjectiveRGBA(obj)
     local a = (obj.finished and Cfg("objDimCompleted")) and (Cfg("objDimAlpha") or 45) / 100 or 1
     return r, g, b, a
 end
+EQT.CustomObjectiveRGBA = ObjectiveRGBA
 
 -- "[12+] Title (Elite)", as Blizzard's Forever tracker writes it.
 local titleInfo = {}
@@ -1655,6 +1666,7 @@ local function Render()
         empty = nowEmpty
         UpdateVisibility()
     end
+    SyncQuestCard()
 end
 
 -- A fold's end: the render applies the current state at the height reached
@@ -1748,12 +1760,33 @@ EQT.CustomQuestActions = { Focus = ToggleFocus, Untrack = Untrack, Abandon = Aba
 local function Disabled() return true end
 local MENU_OPTS = { fontKey = "questTracker" }
 
+local QUEST_MODULES = { "QuestObjectiveTracker", "CampaignQuestObjectiveTracker" }
+
+-- The header button of Blizzard's block for the quest, if it has one (its
+-- muted tracker builds blocks only for the quests it lists).
+local function BlizzardHeader(questID)
+    for _, name in ipairs(QUEST_MODULES) do
+        local module = _G[name]
+        local block = module and module.GetExistingBlock and module:GetExistingBlock(questID)
+        if block and block.HeaderButton then return block.HeaderButton end
+    end
+end
+
 -- The quest's title heads the menu as a disabled row.
 local function ShowMenu(owner, questID)
     local items = { { text = C_QuestLog.GetTitleForQuestID(questID) or "", noLoc = true, isDisabled = Disabled } }
     local focused = C_SuperTrack.GetSuperTrackedQuestID() == questID
     items[#items + 1] = { text = focused and STOP_SUPER_TRACK_QUEST or SUPER_TRACK_QUEST, noLoc = true,
         onClick = function() ToggleFocus(questID) end }
+    -- Open Quest Log: the row's click goes to Blizzard's own header for the
+    -- quest (clickButton), whose left click opens the quest log at it, so no
+    -- addon code opens the map (that taints its pins). Only for a quest
+    -- Blizzard's tracker lists; greyed in combat (the click acts out of it).
+    local header = BlizzardHeader(questID)
+    if header then
+        items[#items + 1] = { text = EllesmereUI.L("Open Quest Log"), noLoc = true,
+            isDisabled = InCombatLockdown, clickButton = header }
+    end
     items[#items + 1] = { noLoc = true,
         text = CharDB().ctPinned[questID] and EllesmereUI.L("Unpin") or EllesmereUI.L("Pin to Top"),
         onClick = function() TogglePin(questID) end }
@@ -1890,19 +1923,9 @@ end
 -- combat starts, and a click then takes our own path (none for a recipe).
 -- Quest Details is our own window (Details.lua).
 -------------------------------------------------------------------------------
-local QUEST_MODULES = { "QuestObjectiveTracker", "CampaignQuestObjectiveTracker" }
 -- The untrack modifier as a secure attribute prefix (a single-modifier binding)
 local UNTRACK_PREFIX = { SHIFT = "shift-", CTRL = "ctrl-", ALT = "alt-" }
 local overlay
-
--- The header button of Blizzard's block for the quest, if it has one.
-local function BlizzardHeader(questID)
-    for _, name in ipairs(QUEST_MODULES) do
-        local module = _G[name]
-        local block = module and module.GetExistingBlock and module:GetExistingBlock(questID)
-        if block and block.HeaderButton then return block.HeaderButton end
-    end
-end
 
 -- The header button of Blizzard's block for a tracked recipe (id: negative
 -- for a recraft, as Blizzard keys its blocks), if it has one.
@@ -1982,6 +2005,9 @@ local function ShowOverlay(l)
 end
 
 function OnLineEnter(self)
+    -- A row a render released (the overlay, a secure button, can outlive it
+    -- in combat) shows nothing.
+    if not self:IsVisible() then return end
     if self.kind == "obj" then
         if self.head then OnLineEnter(self.head) else UpdateHover() end
         return
@@ -2013,6 +2039,21 @@ function OnLineLeave(self)
     -- its start alpha until its end (the card popped in instead of fading in).
     local head = self and (self.head or self) or (overlay and overlay.line)
     if head and InQuestBlock(head) then return end
+    EQT.HideQuestCard()
+end
+
+-- After a render: the card's row still shows a quest under the cursor, the
+-- card stays (filled again for a quest that took the row over); a row
+-- released, folded away, given another kind or left behind takes it down.
+-- Nothing while no card is up.
+function SyncQuestCard()
+    local owner, quest, beside = EQT.QuestCardOwner()
+    -- a card beside another frame (the map's quest log) is not the tracker's
+    if not owner or beside then return end
+    if frame:IsVisible() and owner:IsVisible() and owner.kind == "quest" and InQuestBlock(owner) then
+        if owner.id ~= quest then EQT.ShowQuestCard(owner, owner.id) end
+        return
+    end
     EQT.HideQuestCard()
 end
 
@@ -2289,7 +2330,12 @@ local function BuildFrame()
         if stale then foldAsk, rollUp = false, false; Render() else SyncItems() end
     end)
     -- Alpha first: in combat the hide itself waits for combat to end.
-    frame:SetScript("OnHide", function() itemLayer:SetAlpha(0); SyncItems(); HideOverlay() end)
+    frame:SetScript("OnHide", function()
+        itemLayer:SetAlpha(0); SyncItems(); HideOverlay()
+        -- The card goes with the tracker (emptied, or hidden by a visibility
+        -- rule); one beside another frame (the map's quest log) stays.
+        if not select(3, EQT.QuestCardOwner()) then EQT.HideQuestCard() end
+    end)
     -- Item buttons sit outside our frame: they follow its alpha (mouseover fade).
     itemLayer = CreateFrame("Frame", nil, UIParent)
     itemLayer:SetFrameStrata("LOW")

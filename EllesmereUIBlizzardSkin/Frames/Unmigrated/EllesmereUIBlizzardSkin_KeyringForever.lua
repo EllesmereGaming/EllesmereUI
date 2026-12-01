@@ -64,7 +64,7 @@ local Skin_Keyring = WSkin.WindowCallback("keyring", function()
     WSkin.FadeKeyedArt(f)
     -- A flat-panel Bg is a frame of its own
     local bg = f.Bg
-    if bg and bg.GetRegions and not bg:IsObjectType("Texture") then
+    if bg and bg.GetRegions and bg:GetObjectType() ~= "Texture" then
         WSkin.FadeRegions(bg)
         WSkin.Register(bg, true)
     end

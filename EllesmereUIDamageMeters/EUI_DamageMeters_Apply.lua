@@ -99,6 +99,10 @@ function ns.DMWindowCorners(w, cfg)
     end
     local target = size > 0 and w.windowBorderTarget or nil
     WIN_OPTS.border, WIN_OPTS.rect, WIN_OPTS.style = target, target, style
+    -- The rows' icons sit under the header, so they meet only the window's
+    -- bottom corners: an icon then holds its row's two left caps and the
+    -- window's bottom-left one (a texture takes at most three masks).
+    WIN_OPTS.iconCorners = 12
     EUI.RoundCorners(w.frame, radius, WIN_OPTS)
     WIN_OPTS.border, WIN_OPTS.rect = nil, nil
     w._dmWinRound = true

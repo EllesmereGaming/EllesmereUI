@@ -546,6 +546,11 @@ function EQT.ShowQuestDetails(id)
     RoundWindow()
     -- The quest card goes at once: the window opens where it stands.
     EQT.HideQuestCard(true)
+    -- The buttons' disabled alpha before the show: under Relaxed Animations
+    -- the show starts the window's fade (its OnShow), and an alpha written on
+    -- a child while that fade plays does not take, so a disabled Share opened
+    -- at full strength (owner report 2026-11-30).
+    UpdateButtons()
     win:Show()
     Refresh()
     -- Relaxed Animations: the window opens behind a clip edge travelling away
@@ -568,7 +573,9 @@ local CARD_PARTY_MAX = 20   -- party progress lines drawn at most
 local card, cardBar, cardTitle, cardLevel, cardMeta
 local cTexts, cParty, cMarks, cRewards = {}, {}, {}, {}
 local cUsedT, cUsedP, cUsedM, cUsedR = 0, 0, 0, 0
-local cardQuest, cardOwner
+-- cardBeside: the frame a card stands beside when it is not the tracker's
+-- (Blizzard Skins+ puts it beside the World Map's quest log on WoW Forever).
+local cardQuest, cardOwner, cardBeside
 
 local function CardInner() return CARD_W - CARD_PAD * 2 end
 
@@ -775,18 +782,27 @@ function FillCard()
 end
 
 -- Beside the tracker, level with the quest's title row (never above the
--- tracker's top edge), on the side facing the screen centre. False while
--- either frame is not laid out.
-local function PlaceCard(line)
-    local tracker = _G.EUI_CustomQuestTracker
+-- tracker's top edge), on the side facing the screen centre. With `beside`:
+-- beside that frame instead, on its right while the card fits there, else on
+-- its left (as Blizzard places its quest log tooltip). False while either
+-- frame is not laid out.
+local function PlaceCard(line, beside)
+    local tracker = beside or _G.EUI_CustomQuestTracker
     local top = line:GetTop()
     local left, right, tTop
     if tracker then left, right, tTop = tracker:GetLeft(), tracker:GetRight(), tracker:GetTop() end
     if not (top and left and right and tTop) then return false end
     local ts, cs = tracker:GetEffectiveScale(), card:GetEffectiveScale()
     local y = math.min(top * line:GetEffectiveScale(), tTop * ts) / cs
+    local screenW = UIParent:GetWidth() * UIParent:GetEffectiveScale()
+    local onLeft
+    if beside then
+        onLeft = right * ts + (8 + CARD_W) * cs > screenW
+    else
+        onLeft = (left + right) / 2 * ts > screenW / 2
+    end
     card:ClearAllPoints()
-    if (left + right) / 2 * ts > UIParent:GetWidth() * UIParent:GetEffectiveScale() / 2 then
+    if onLeft then
         card:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", left * ts / cs - 8, y)
     else
         card:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", right * ts / cs + 8, y)
@@ -825,14 +841,17 @@ end
 -- it again where it stands. None while Quest Details is open (owner
 -- 2026-11-27: the card hides as the window opens, in the same spot beside the
 -- tracker); one fading out counts as closed.
-function EQT.ShowQuestCard(line, id)
+-- beside: another frame the card stands beside (the World Map's quest log:
+-- Blizzard Skins+ hands the hovered quest row and the log). Quest Details,
+-- which opens beside the tracker, holds back only the tracker's own card.
+function EQT.ShowQuestCard(line, id, beside)
     if not (line and id) then return end
-    if win and win:IsShown() and not (M and M.Departing(win)) then return end
+    if not beside and win and win:IsShown() and not (M and M.Departing(win)) then return end
     if not card then BuildCard() end
-    cardQuest, cardOwner = id, line
+    cardQuest, cardOwner, cardBeside = id, line, beside
     card:SetScale(EllesmereUI.TooltipFontScale())
-    if not (FillCard() and PlaceCard(line)) then
-        cardOwner = nil
+    if not (FillCard() and PlaceCard(line, beside)) then
+        cardOwner, cardBeside = nil, nil
         EllesmereUI.HideTooltipFrame(card, true)
         return
     end
@@ -841,6 +860,16 @@ end
 
 -- instant: no fade-out (Quest Details opening over it).
 function EQT.HideQuestCard(instant)
-    cardOwner = nil
+    cardOwner, cardBeside = nil, nil
     if card then EllesmereUI.HideTooltipFrame(card, instant) end
+end
+
+-- The row the card is up for, its quest and, third, the frame it stands
+-- beside when that row is not the tracker's (nil for the tracker's); nil
+-- while no card is up (hidden, fading out or never shown). Read by the
+-- tracker, which hides the card when its row goes (tester report 2026-11-30: a
+-- row that went with the cursor on it never sent its leave, and the card
+-- stayed until a reload), and leaves a card beside another frame alone.
+function EQT.QuestCardOwner()
+    if card and cardOwner and card:IsShown() then return cardOwner, cardQuest, cardBeside end
 end

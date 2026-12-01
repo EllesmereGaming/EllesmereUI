@@ -275,9 +275,19 @@ end
 -- modern: the set is placed for Blizzard's Edit Mode Modern preset, which
 -- Finish makes the active layout (a set's editMode): Blizzard's bottom row
 -- (micro menu, bags, XP bars) is taken where that preset puts it (the
--- defaults), not where the current layout has it.
-function Layout.Obstacles(Wd, Hd, modern)
-    local o = LS.DefaultObstacles(Wd, Hd, IS_FOREVER)
+-- defaults), not where the current layout has it. st (optional): the
+-- wizard's picks; a new install that picked EllesmereUI Style ends with
+-- Action Bars' own XP and reputation bars (a new-user seed, W.PickedEui), so
+-- their room at the top center is kept in place of Blizzard's stack.
+function Layout.Obstacles(Wd, Hd, modern, st)
+    -- Blizzard's XP and reputation bars, while Action Bars keeps them (WoW
+    -- Forever's default, an option on retail): the room of both, shown or not
+    -- (a bar that shows later must not cover a bar).
+    local ab = Prof(AB)
+    local blizzBars = IS_FOREVER
+    if ab and ab.useBlizzardDataBars ~= nil then blizzBars = ab.useBlizzardDataBars == true end
+    if W.PickedEui(st) then blizzBars = false end
+    local o = LS.DefaultObstacles(Wd, Hd, IS_FOREVER, not blizzBars)
     local function Take(name, f, bottom)
         local r = LiveRect(f)
         if r then
@@ -294,15 +304,9 @@ function Layout.Obstacles(Wd, Hd, modern)
         local bags = _G.BagsBar
         if bags and bags:IsShown() then Take("bags", bags, true) end
     end
-    -- Blizzard's XP and reputation bars, while Action Bars keeps them (WoW
-    -- Forever's default, an option on retail): the room of both, shown or not
-    -- (a bar that shows later must not cover a bar).
-    local ab = Prof(AB)
-    local blizzBars = IS_FOREVER
-    if ab and ab.useBlizzardDataBars ~= nil then blizzBars = ab.useBlizzardDataBars == true end
-    if not blizzBars then
-        o.status = nil
-    elseif not modern then
+    -- The defaults hold Blizzard's stack only while it stays (ownBars above);
+    -- the live frames take its place where they can be read.
+    if blizzBars and not modern then
         local a = LiveRect(_G.MainStatusTrackingBarContainer)
         local b = LiveRect(_G.SecondaryStatusTrackingBarContainer)
         if a or b then
@@ -351,7 +355,7 @@ function Layout.Resolve(id, st, Wd, Hd, obstacles)
     local set = LS.SETS[id]
     if not set then return nil end
     if not Wd then Wd, Hd = UIParent:GetSize() end
-    obstacles = obstacles or Layout.Obstacles(Wd, Hd, Layout.ModernFor(set))
+    obstacles = obstacles or Layout.Obstacles(Wd, Hd, Layout.ModernFor(set), st)
     return LS.Resolve(id, EnvFor(set, st, Wd, Hd, obstacles)), Wd, Hd, obstacles
 end
 
@@ -648,7 +652,7 @@ function Layout.Apply(st)
     if type(EllesmereUIDB) ~= "table" then EllesmereUIDB = {} end
     local Wd, Hd = UIParent:GetSize()
     local eui = (look == "eui") and LS.EuiSizes(set, Hd) or nil
-    local obstacles = Layout.Obstacles(Wd, Hd, Layout.ModernFor(set))
+    local obstacles = Layout.Obstacles(Wd, Hd, Layout.ModernFor(set), st)
     -- Where everything goes, from the sizes the writes below give: the set's
     -- own on the EllesmereUI look, the saved ones on a stock look.
     local res = LS.Resolve(id, EnvFor(set, st, Wd, Hd, obstacles))
@@ -657,7 +661,7 @@ function Layout.Apply(st)
         id = "classic"
         set = LS.SETS[id]
         eui = (look == "eui") and LS.EuiSizes(set, Hd) or nil
-        obstacles = Layout.Obstacles(Wd, Hd, Layout.ModernFor(set))
+        obstacles = Layout.Obstacles(Wd, Hd, Layout.ModernFor(set), st)
         res = LS.Resolve(id, EnvFor(set, st, Wd, Hd, obstacles))
     end
     if not res then return false end
@@ -1040,13 +1044,13 @@ local function BuildLayoutStep(host, st, cx)
         for _, f in ipairs(LS.FOLDERS) do sig = sig .. (Kept(st, f) and "1" or "0") end
         if not force and sig == lastSig then return end
         lastSig = sig
-        local obstacles = Layout.Obstacles(Wd, Hd)
+        local obstacles = Layout.Obstacles(Wd, Hd, nil, st)
         local modernObst
         for _, c in ipairs(cards) do
             local o = obstacles
             -- A set built round the Modern preset: Blizzard's bottom row there.
             if Layout.ModernFor(LS.SETS[c.key]) then
-                modernObst = modernObst or Layout.Obstacles(Wd, Hd, true)
+                modernObst = modernObst or Layout.Obstacles(Wd, Hd, true, st)
                 o = modernObst
             end
             DrawCard(c, Wd, Hd, o)

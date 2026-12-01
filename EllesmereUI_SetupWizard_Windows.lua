@@ -97,7 +97,7 @@ local ROWS = {
     { icon = "INV_Shield_06", r = 0.12, g = 1.00, b = 0.00, name = 142, sub = 60, val = 22 },
 }
 local ILVL_R, ILVL_G, ILVL_B = 0.70, 0.50, 1.00
--- The window engine's tab block (EllesmereUIBlizzardSkin_WindowEngine.lua).
+-- The window engine's tab block (EUI_BlizzardSkin_WindowEngine.lua).
 local TAB_BG_R, TAB_BG_G, TAB_BG_B = 0.068, 0.056, 0.052
 local GOLD_R, GOLD_G, GOLD_B = 1, 0.82, 0
 local STOCK_EDGE_R, STOCK_EDGE_G, STOCK_EDGE_B = 0x6b / 255, 0x55 / 255, 0x30 / 255

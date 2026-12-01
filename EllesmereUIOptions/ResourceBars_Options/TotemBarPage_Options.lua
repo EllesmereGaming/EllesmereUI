@@ -145,7 +145,7 @@ local function BuildTotemSection(parent, y, S)
         EllesmereUI.BuildInlineCog(timerRow._rightRegion, {
             title = "Timer Settings",
             disabled = timerOff,
-            disabledTooltip = function() return totemOff() and req or "Show Timer" end,
+            disabledTooltip = function() return totemOff() and ReqText() or "Show Timer" end,
             rawTooltip = function() return totemOff() and raw or false end,
             rows = rows,
         })

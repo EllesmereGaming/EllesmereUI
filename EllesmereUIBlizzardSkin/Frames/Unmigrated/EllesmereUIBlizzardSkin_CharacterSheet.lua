@@ -478,7 +478,7 @@ local function PreSkinCharacterSheet()
     local regions = { frame:GetRegions() }
     for i = 1, #regions do
         local region = regions[i]
-        if region and region:IsObjectType("Texture") then
+        if region and region:GetObjectType() == "Texture" then
             region:SetAlpha(0)
         end
     end
@@ -912,7 +912,7 @@ local function SkinCharacterSheet()
             local regions = { tab:GetRegions() }
             for j = 1, #regions do
                 local region = regions[j]
-                if region and region:IsObjectType("Texture") then
+                if region and region:GetObjectType() == "Texture" then
                     region:SetTexture("")
                     if region.SetAtlas then region:SetAtlas("") end
                 end

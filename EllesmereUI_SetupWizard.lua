@@ -1192,8 +1192,9 @@ end
 --    - into the active profile whatever modules were kept, so a module turned
 --      on later starts with the new-user look
 --  An entry: key (unique), date and why (the owner's ask), options (true: it
---  needs the options addon, loaded first), run(S). Each runs in its own
---  pcall, in list order. The kit S:
+--  needs the options addon, loaded first), run(S, st), st the wizard's picks
+--  (a seed that follows a pick reads it through a test such as W.PickedEui).
+--  Each runs in its own pcall, in list order. The kit S:
 --    S.Module(folder, sub)    the active profile's table for a module (sub:
 --                             one of its sub-tables), each made when missing
 --    S.WithProfileStyles(fn)  fn with the style gates answering from the
@@ -1224,6 +1225,19 @@ function Seed.WithProfileStyles(fn)
     if scope then return scope(fn) end
 end
 
+-- The Appearance Windows tab instances (adapter ids) a new install starts
+-- square (owner 2026-11-30): the radius seed below leaves them out, and the
+-- Theme step puts them back to 0 under every theme but Soft
+-- (EllesmereUI_SetupWizard_MotionTheme.lua).
+W.SQUARE_WINDOWS = { chat = true, damagemeters = true, questtracker = true }
+
+-- A new install that picked EllesmereUI Style on the Style step (never a
+-- resume, whose seeds do not run): the seeds below that follow the pick read
+-- it, and the layout step reserves the data bars' room by it.
+function W.PickedEui(st)
+    return st ~= nil and not st.resume and st.style == "eui"
+end
+
 local SEEDS = {
     {
         key = "cursorOff", date = "2026-11-29",
@@ -1232,17 +1246,18 @@ local SEEDS = {
     },
     {
         key = "windowsRadius", date = "2026-11-30", options = true,
-        why = "Corner Radius 6 on the Appearance Windows tab, whatever the theme; not Chat or Damage Meters.",
+        why = "Corner Radius 6 on the Appearance Windows tab, whatever the theme; not Chat, Damage Meters or Quest Tracker.",
         -- Through that tab's own control, so it reaches what the tab reaches
         -- (tooltips, popups, window skins and the modules it covers) and skips
         -- what it skips (a module on another style, a reskin turned off), less
-        -- Chat and Damage Meters (owner 2026-11-30: they keep their own
-        -- corners). No Undo is kept.
+        -- W.SQUARE_WINDOWS (owner 2026-11-30: Chat, Damage Meters and the
+        -- Quest Tracker start square, or at Soft's own corners). No Undo is
+        -- kept.
         run = function(S)
             local Looks = EllesmereUI._Looks
             if not (Looks and Looks.SetAll) then return end
             S.WithProfileStyles(function()
-                Looks.SetAll("windows", "radius", 6, { chat = true, damagemeters = true })
+                Looks.SetAll("windows", "radius", 6, W.SQUARE_WINDOWS)
                 Looks.Drop()
             end)
         end,
@@ -1263,6 +1278,56 @@ local SEEDS = {
             if q.bgBorderSizePx then q.bgBorderSizePx = false end
         end,
     },
+    {
+        key = "restedIndicator", date = "2026-11-30",
+        why = "The player frame's Rested Indicator on, its cog's Animated on, Y Offset 10.",
+        -- The Unit Frames profile's restedIndicator table (EllesmereUI.RestedGet /
+        -- RestedSet), which the Quality of Life and Unit Frames rows share and
+        -- which wins over the old account-wide keys.
+        run = function(S)
+            local r = S.Module("EllesmereUIUnitFrames", "restedIndicator")
+            r.showRestedIndicator = true
+            r.restedIndicatorAnimated = true
+            r.restedIndicatorYOffset = 10
+        end,
+    },
+    {
+        key = "euiDataBars", date = "2026-11-30",
+        why = "EllesmereUI Style picked: the EllesmereUI XP and reputation bars, WoW Forever included.",
+        -- Action Bars' one Blizzard data bar switch (useBlizzardDataBars: the
+        -- XP, reputation and House Favor bars together, so the reputation bar
+        -- follows the XP bar) off, and no XP frame art: the XP Bar Style's
+        -- EllesmereUI pick. WoW Forever defaults to Blizzard's bars; retail
+        -- already starts on these.
+        run = function(S, st)
+            if not W.PickedEui(st) then return end
+            local ab = S.Module("EllesmereUIActionBars")
+            ab.useBlizzardDataBars = false
+            local bars = ab.bars
+            local xp = type(bars) == "table" and bars.XPBar
+            if type(xp) == "table" then xp.xpArt = nil end
+        end,
+    },
+    {
+        key = "euiAuraBars", date = "2026-11-30",
+        why = "EllesmereUI Style picked: Player Aura Bars on, on both clients.",
+        -- The switch its page's Enable button sets (ns.PAB_SetEnabled); the
+        -- bars build at the Finish reload.
+        run = function(S, st)
+            if not W.PickedEui(st) then return end
+            S.Module("EllesmereUIUnitFrames", "playerAuraBars").enabled = true
+        end,
+    },
+    {
+        key = "appearanceNewSeen", date = "2026-11-30",
+        why = "No NEW badge on Appearance: it is new only to users who had EllesmereUI before.",
+        -- The account flag the sidebar's badge reads (EllesmereUI_Panel.lua;
+        -- otherwise set when Appearance is first opened, and cleared by
+        -- /euiresethint).
+        run = function()
+            EllesmereUIDB.appearanceNewSeen = true
+        end,
+    },
 }
 
 local function SeedsWantOptions()
@@ -1272,8 +1337,8 @@ local function SeedsWantOptions()
     return false
 end
 
-local function RunSeeds()
-    for _, seed in ipairs(SEEDS) do Safe(seed.run, Seed) end
+local function RunSeeds(st)
+    for _, seed in ipairs(SEEDS) do Safe(seed.run, Seed, st) end
 end
 
 -------------------------------------------------------------------------------
@@ -1312,7 +1377,7 @@ FinishWork = function()
     if mods and mods.apply then Safe(mods.apply, state, ctx) end
     -- The new-user seeds, last, so they win over the steps' picks (not on a
     -- resume: that install had its own first session).
-    if not state.resume then RunSeeds() end
+    if not state.resume then RunSeeds(state) end
 
     db.firstInstallPopupShown = true
     db.bagsUserChosen = true

@@ -553,6 +553,10 @@ function ns.UF_RoundCastBar(castbar, s, unit, stock, icon, preview)
         io.corners = joined and near or 15
         io.textures[1] = icon._bg
         io.textures[2] = castbar.Icon or icon._iconTex
+        -- The spell icon is game icon art: a sliced mask blanks it, so the
+        -- icon's own body gives it caps on the corners it rounds (one whole
+        -- mask when all four do), never that mask.
+        EllesmereUI.RoundedIcon(io.textures[2])
         if iconBorder == icon then CastRndDropSides(icon) end
         EllesmereUI.RoundCorners(icon, radius, io)
         rnd.icon = icon

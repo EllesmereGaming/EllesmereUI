@@ -726,7 +726,10 @@ end
 --  The cards and the harness use these; Finish reads the live frames first.
 --  bottom = a frame of Blizzard's bottom row ("FLOOR" and BASE lift above it).
 -------------------------------------------------------------------------------
-function LS.DefaultObstacles(W, H, forever)
+-- ownBars: WoW Forever with Action Bars' own XP and reputation bars in place
+-- of Blizzard's (the setup wizard's EllesmereUI Style pick); retail has them
+-- by default.
+function LS.DefaultObstacles(W, H, forever, ownBars)
     local mid = W / 2
     local o = {}
     local function Add(name, l, b, w, h, bottom)
@@ -740,18 +743,23 @@ function LS.DefaultObstacles(W, H, forever)
         local ml = mid + 116.5 - mw / 2
         Add("micro", ml, 6, mw, 40, true)
         Add("bags", ml + mw + 7, 2, 6 * 45 + 33 + 12, 45, true)
-        -- Blizzard's XP and reputation bars: the stack Edit Mode keeps above
-        -- its own action bar 1 (left of the micro menu), as wide as the row;
-        -- one = one bar's height (Edit Mode stacks only the bars shown).
-        local barL = ml - 4.5 - (12 * 45 + 11 * 2)
-        Add("status", barL, 51, 1192, 30, true)
-        o.status.one = 13
+        if not ownBars then
+            -- Blizzard's XP and reputation bars: the stack Edit Mode keeps above
+            -- its own action bar 1 (left of the micro menu), as wide as the row;
+            -- one = one bar's height (Edit Mode stacks only the bars shown).
+            local barL = ml - 4.5 - (12 * 45 + 11 * 2)
+            Add("status", barL, 51, 1192, 30, true)
+            o.status.one = 13
+        end
     else
         Add("chat", 75, 50, 430, 170)
         local mw = 12 * 32 - 11 * 5
         Add("micro", W - 4 - mw, 4, mw, 40, true)
         Add("bags", W - 4 - 208, 52, 208, 48, true)
-        -- EllesmereUI's own XP and reputation bars at the top center.
+    end
+    if ownBars or not forever then
+        -- EllesmereUI's own XP and reputation bars at the top center (both
+        -- clients place them there: EUI_ActionBars_DataBars.lua).
         Add("databars", mid - 200, H - 104, 400, 36)
     end
     return o

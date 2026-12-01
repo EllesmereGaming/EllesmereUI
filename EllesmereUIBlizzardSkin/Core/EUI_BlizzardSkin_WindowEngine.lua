@@ -1,6 +1,6 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
---  EllesmereUIBlizzardSkin_WindowEngine.lua
+--  EUI_BlizzardSkin_WindowEngine.lua
 --  Shared engine for the Blizzard Window Skins system: style-aware window
 --  shells (EllesmereUI atlas style vs Modern flat color), the primitive
 --  skinners every window pack builds from, and per-window boot orchestration
@@ -131,10 +131,14 @@ end
 -- Walks GetRegions' returns directly: every global Restrip (each loot open,
 -- mail and calendar updates) runs this for every registered frame, so it must
 -- not allocate.
+-- Plain textures only: a mask answers IsObjectType("Texture") too, and the
+-- Corner Radius masks on a window or a control (RoundShell, RoundControl)
+-- are regions of the frame (every region test in the skins reads
+-- GetObjectType for this).
 local function FadeTextures(keep, ...)
     for i = 1, select("#", ...) do
         local r = (select(i, ...))
-        if r and r.IsObjectType and r:IsObjectType("Texture") and not (keep and keep[r]) then
+        if r and r.IsObjectType and r:GetObjectType() == "Texture" and not (keep and keep[r]) then
             r:SetAlpha(0)
         end
     end
@@ -244,22 +248,59 @@ local _shells = {}   -- winKey -> { frame = f } (strong: permanent frames)
 --  texture and the layers its file declared (WSkin.ShellRoundLayers). A shell
 --  rounds only when the engine knows every layer it draws at the corners: a
 --  WSkin.Shell with its atlas border, or an adopted shell that declared its
---  layers. The friends window and the bag windows stay as they are, and so
---  do other addons' shells. A window whose card has its own configured border
+--  layers. The bag windows stay as they are, and so do other addons' shells
+--  (the friends windows round: the Social UI window and WoW Forever's legacy
+--  friends window, owner 2026-11-30). The engine's buttons, checkboxes and
+--  page arrows round too (Rounded controls, below). A window whose card has
+--  its own configured border
 --  (the Loot Window) hands that border in (d.roundBorder / d.roundStyle) and
 --  its ring rounds on a style that rounds. Runs on a style pass only (shell
 --  build, RefreshStyles); nothing is made while the radius is unset on a
---  shell never rounded. A window whose Blizzard content reaches a corner (the
---  World Map's map canvas) stays square: that content would show past the arc.
+--  shell never rounded. A window whose Blizzard content reaches some of its
+--  corners (the World Map's map canvas, which no mask of ours may touch)
+--  rounds only the others (WSkin.ShellSquareUnder, read again on every size
+--  change and show): that content would show past the arc.
 -------------------------------------------------------------------------------
-local ROUND_SKIP = { socialui = true, keyring = true, bagbar = true, worldmap = true }
+local ROUND_SKIP = { keyring = true, bagbar = true, worldmap = true }
 local _roundOpts = { roots = {} }
 
-local function ShellRadius(winKey)
-    if not winKey or ROUND_SKIP[winKey] or winKey:sub(1, 3) == "tp:" then return 0 end
+-- always: a shell that rounds under a key ROUND_SKIP lists, because it named
+-- the content that reaches its corners (WSkin.ShellSquareUnder: the World Map).
+local function ShellRadius(winKey, always)
+    if not winKey then return 0 end
+    if not always and (ROUND_SKIP[winKey] or winKey:sub(1, 3) == "tp:") then return 0 end
     local v = EllesmereUIDB and tonumber(EllesmereUIDB.blizzWinCornerRadius)
     if not v or v <= 0 then return 0 end
     return v
+end
+
+-- The shell's corners its named content does not reach, as RoundCorners'
+-- corner bits (1 top left, 2 top right, 4 bottom left, 8 bottom right). A
+-- corner stays square while a corner of the content sits outside the arc of
+-- radius r (insets measured in the shell's units); unreadable rects round no
+-- corner.
+local function Outside(dx, dy, r)
+    if dx >= r or dy >= r then return false end
+    if dx < 0 then dx = 0 end
+    if dy < 0 then dy = 0 end
+    local ax, ay = r - dx, r - dy
+    return ax * ax + ay * ay > r * r
+end
+local function FreeCorners(frame, region, r)
+    local fs, rs = frame:GetEffectiveScale(), region:GetEffectiveScale()
+    local fl, fr, ft, fb = frame:GetLeft(), frame:GetRight(), frame:GetTop(), frame:GetBottom()
+    local l, rt, t, b = region:GetLeft(), region:GetRight(), region:GetTop(), region:GetBottom()
+    if not (fs and rs and fl and fr and ft and fb and l and rt and t and b) then return 0 end
+    if issecretvalue(fl) or issecretvalue(l) or issecretvalue(fs) or issecretvalue(rs) then return 0 end
+    if fs <= 0 then return 0 end
+    local k = rs / fs   -- the content's units in the shell's
+    l, rt, t, b = l * k, rt * k, t * k, b * k
+    local corners = 15
+    if Outside(l - fl, ft - t, r) then corners = corners - 1 end
+    if Outside(fr - rt, ft - t, r) then corners = corners - 2 end
+    if Outside(l - fl, b - fb, r) then corners = corners - 4 end
+    if Outside(fr - rt, b - fb, r) then corners = corners - 8 end
+    return corners
 end
 
 -- Fills the shell's fixed layer slots (nil allowed: RoundCorners reads up to
@@ -282,11 +323,17 @@ end
 
 local function RoundShell(frame, d)
     if not (frame and d) or frame:IsForbidden() then return end
-    local radius = d.roundShell and ShellRadius(d.shellKey) or 0
-    if radius <= 0 then
+    local avoid = d.roundAvoid
+    local radius = d.roundShell and ShellRadius(d.shellKey, avoid ~= nil) or 0
+    local corners
+    if radius > 0 and avoid then
+        local square = d.roundSquareWhen
+        corners = (square and square()) and 0 or FreeCorners(frame, avoid, radius)
+    end
+    if radius <= 0 or corners == 0 then
         if d.rounded then
             EUI.RoundCorners(frame, 0)
-            d.rounded, d.roundKey = nil, nil
+            d.rounded, d.roundKey, d.roundCorners = nil, nil, nil
         end
         return
     end
@@ -295,13 +342,35 @@ local function RoundShell(frame, d)
     local style = border and d.roundStyle or "solid"
     local list, moved = ShellLayers(d, border)
     -- The pass repeats on every style refresh (a Modern color drag refreshes
-    -- each frame): an unchanged radius, ring, style and layer set does nothing.
+    -- each frame) and every size change of a shell with named content: an
+    -- unchanged radius, ring, style, corner set and layer set does nothing.
     if d.rounded and not moved and d.roundKey == radius and d.roundRing == border
-        and d.roundStyleKey == style then return end
-    _roundOpts.textures, _roundOpts.border, _roundOpts.style = list, border, style
+        and d.roundStyleKey == style and d.roundCorners == corners then return end
+    _roundOpts.textures, _roundOpts.border, _roundOpts.style, _roundOpts.corners = list, border, style, corners
     EUI.RoundCorners(frame, radius, _roundOpts)
-    _roundOpts.textures, _roundOpts.border = nil, nil
-    d.rounded, d.roundKey, d.roundRing, d.roundStyleKey = true, radius, border, style
+    _roundOpts.textures, _roundOpts.border, _roundOpts.corners = nil, nil, nil
+    d.rounded, d.roundKey, d.roundRing, d.roundStyleKey, d.roundCorners = true, radius, border, style, corners
+end
+
+-- A shell whose Blizzard content reaches some of its corners (region: the
+-- World Map's map canvas, which moves with the quest log panel and fills the
+-- window when maximized) rounds only the corners that content leaves free,
+-- read again as the shell or the content changes size and as the shell shows.
+-- squareWhen (optional): true keeps every corner square (the map maximized,
+-- owner 2026-11-30: "when not fullscreened"). Nothing runs while the radius
+-- is unset but the early exit.
+function WSkin.ShellSquareUnder(frame, region, squareWhen)
+    if not (frame and region) or frame:IsForbidden() then return end
+    local d = GetFFD(frame)
+    if d.roundAvoid then return end
+    d.roundAvoid, d.roundSquareWhen = region, squareWhen
+    local function Recheck()
+        if d.roundShell and (d.rounded or ShellRadius(d.shellKey, true) > 0) then RoundShell(frame, d) end
+    end
+    frame:HookScript("OnSizeChanged", Recheck)
+    frame:HookScript("OnShow", Recheck)
+    region:HookScript("OnSizeChanged", Recheck)
+    RoundShell(frame, d)
 end
 
 -- A shell's own pass, run in full: the loot pack calls it right after its
@@ -326,6 +395,180 @@ function WSkin.ShellRoundLayers(frame, a, b, c)
     extra[1], extra[2], extra[3] = a, b, c
     if d.atlasBorderTex then d.roundShell = true end
     RoundShell(frame, d)
+end
+
+-------------------------------------------------------------------------------
+--  Rounded controls (owner 2026-11-30): the engine's buttons (WSkin.Button)
+--  always round, their fill and hover alone (owner: "they should just always
+--  have rounded corners"), under their Pixels border, whose own art turns the
+--  corner (ButtonBorder below). While the Window Skins Corner Radius is above
+--  0, its checkboxes (WSkin.Checkbox) and page arrows (WSkin.PageButton)
+--  round too. All at a radius of their own (CONTROL_RADIUS) whatever the
+--  windows' radius, through EllesmereUI.RoundCorners on the control; a
+--  checkbox's or page arrow's PP border is the Solid ring (the ring's parts
+--  sit on the border container, a frame of ours). The box is the control, or
+--  the frame of ours its border rides (a checkbox's borderInset host,
+--  WSkin.ControlBox). A checkbox fill inset from its box takes a mask of its
+--  own instead (CHECK_FILL_RADIUS). A window Border Style drawn on a control
+--  in place of its PP edge (PaintWindowBorder) is its ring then, rounded on a
+--  style that rounds. For checkboxes and page arrows nothing is made while the
+--  radius is 0; RefreshStyles walks them only when the radius crosses 0.
+-------------------------------------------------------------------------------
+local CONTROL_RADIUS, CHECK_FILL_RADIUS = 4, 2
+local _controls = setmetatable({}, { __mode = "k" })   -- control -> true
+local controlsRound                                      -- nil until first read
+local _ctlTex = {}
+local _ctlOpts = { roots = {}, textures = _ctlTex }
+
+local function ControlsRound()
+    local v = EllesmereUIDB and tonumber(EllesmereUIDB.blizzWinCornerRadius)
+    return v ~= nil and v > 0
+end
+
+-- A checkbox fill inset from its box: one mask of its own over the fill and
+-- the hover, made at the first rounded pass, then put on and off.
+local function InsetFillMask(ctl, d, on)
+    local m = d.ctlFillMask
+    if not m then
+        if not (on and d.bg) then return end
+        m = EUI.RoundBody(ctl, d.bg, CHECK_FILL_RADIUS)
+        if not m then return end
+        d.ctlFillMask, d.ctlFillOn = m, true
+        if d.hover then pcall(d.hover.AddMaskTexture, d.hover, m) end
+        return
+    end
+    if d.ctlFillOn == on then return end
+    d.ctlFillOn = on
+    local method = on and "AddMaskTexture" or "RemoveMaskTexture"
+    if d.bg then pcall(d.bg[method], d.bg, m) end
+    if d.hover then pcall(d.hover[method], d.hover, m) end
+end
+
+local function RoundControl(ctl, d)
+    if controlsRound == nil then controlsRound = ControlsRound() end
+    -- A button: always, and no ring (its border is the Pixels art).
+    local button = d.btnBorder ~= nil
+    local on = button or controlsRound
+    if not (on or d.ctlRounded) or ctl:IsForbidden() then return end
+    local box = d.ctlBox or ctl
+    local inset = d.ctlFillInset
+    -- Empty roots: no Blizzard region of the control is ever masked.
+    if not inset then _ctlTex[1], _ctlTex[2] = d.bg, d.hover end
+    _ctlOpts.rect = box
+    if not button then _ctlOpts.border, _ctlOpts.style = d.ctlRing or box, d.ctlRingStyle end
+    EUI.RoundCorners(ctl, on and CONTROL_RADIUS or 0, _ctlOpts)
+    _ctlOpts.rect, _ctlOpts.border, _ctlOpts.style = nil, nil, nil
+    _ctlTex[1], _ctlTex[2] = nil, nil
+    InsetFillMask(ctl, d, on and inset ~= nil)
+    d.ctlRounded = on or nil
+end
+
+local function TrackControl(ctl, d)
+    _controls[ctl] = true
+    RoundControl(ctl, d)
+end
+
+local function RefreshControls()
+    local on = ControlsRound()
+    if on == controlsRound then return end
+    controlsRound = on
+    for ctl in pairs(_controls) do
+        local d = FFD[ctl]
+        -- a button rounds whatever the windows' radius
+        if d and not d.btnBorder then RoundControl(ctl, d) end
+    end
+end
+
+-- A control whose border a pack moved onto a frame of ours (box): the fill
+-- moved with it, or, on a checkbox, sits fillInset inside it (0 = spans it).
+-- A button's Pixels border moves onto the box here (nil = back to the button).
+function WSkin.ControlBox(ctl, box, fillInset)
+    local d = ctl and FFD[ctl]
+    if not (d and _controls[ctl]) then return end
+    d.ctlBox = box
+    if d.ctlCheck then d.ctlFillInset = (fillInset and fillInset > 0) and fillInset or nil end
+    local border = d.btnBorder
+    if border then
+        border:ClearAllPoints()
+        border:SetAllPoints(box or ctl)
+    end
+    RoundControl(ctl, d)
+end
+
+-- The window Border Style's ring on a control (nil: back to its PP edge).
+local function HandControlRing(host, d, border, style)
+    if not _controls[host] then return end
+    style = border and style or nil
+    if d.ctlRing == border and d.ctlRingStyle == style then return end
+    d.ctlRing, d.ctlRingStyle = border, style
+    RoundControl(host, d)
+end
+
+-------------------------------------------------------------------------------
+--  The window buttons' border (owner 2026-11-30: "switch our window skins
+--  button borders to be pixels and size 14 and opacity 25", the look he gave
+--  the popup buttons): every WSkin.Button draws the Pixels border style at its
+--  Thin step (12 units: 14 px at his UI scale, the size his slider showed) in
+--  the style's own gray at 25%, as the popup buttons' configured border does
+--  with those settings. It sits on a frame of ours BUTTON_BORDER.level over
+--  the button, so the button's fill and hover draw under it. Fixed: no setting
+--  reaches it. A pack recolors it with WSkin.ButtonBorderColor (no color =
+--  back to the default), fades the frame WSkin.ButtonBorder returns, moves it
+--  with WSkin.ControlBox and hides it with WSkin.ButtonBorderShown. A UI scale
+--  change applies it again (the pixel grid watcher), so its art stays on whole
+--  pixels.
+-------------------------------------------------------------------------------
+local BUTTON_BORDER = { style = "pixels", step = 1, key = "thin", gray = 0.57, alpha = 0.25, level = 2 }
+local _btnBorderColor = setmetatable({}, { __mode = "k" })   -- border frame -> { r, g, b, a } of a pack
+
+local function PaintButtonBorder(border)
+    local B, c = BUTTON_BORDER, _btnBorderColor[border]
+    local r, g, b, a = B.gray, B.gray, B.gray, B.alpha
+    if c then r, g, b, a = c[1], c[2], c[3], c[4] end
+    EUI.ApplyBorderStyle(border, B.step, r, g, b, a, B.style, nil, nil, nil, nil, "blizzardSkin", B.key)
+end
+
+local function ButtonBorder(btn, d)
+    if d.btnBorder then return end
+    local border = CreateFrame("Frame", nil, btn)
+    border:SetAllPoints(btn)
+    border:SetFrameLevel(btn:GetFrameLevel() + BUTTON_BORDER.level)
+    d.btnBorder = border
+    -- a later WSkin.AddBorder on the button draws no second edge
+    d.border = true
+    PaintButtonBorder(border)
+    EUI.RegisterPxReapply(border, PaintButtonBorder)
+end
+
+function WSkin.ButtonBorder(btn)
+    local d = btn and FFD[btn]
+    return d and d.btnBorder
+end
+
+function WSkin.ButtonBorderColor(btn, r, g, b, a)
+    local border = WSkin.ButtonBorder(btn)
+    if not border then return end
+    local c = _btnBorderColor[border]
+    if r == nil then
+        if not c then return end
+        _btnBorderColor[border] = nil
+        local B = BUTTON_BORDER
+        r, g, b, a = B.gray, B.gray, B.gray, B.alpha
+    else
+        a = a or 1
+        if c and c[1] == r and c[2] == g and c[3] == b and c[4] == a then return end
+        if not c then
+            c = {}
+            _btnBorderColor[border] = c
+        end
+        c[1], c[2], c[3], c[4] = r, g, b, a
+    end
+    EUI.SetBorderStyleColor(border, r, g, b, a)
+end
+
+function WSkin.ButtonBorderShown(btn, shown)
+    local border = WSkin.ButtonBorder(btn)
+    if border then border:SetShown(shown and true or false) end
 end
 
 local function ApplyShellStyle(winKey)
@@ -436,12 +679,14 @@ local function PaintWindowBorder(host, d)
         end
         if d.windowDividers then d.windowDividers(border, texture, size, key, color, px, dock, alpha) end
         HandRoundBorder(d, owner == host and border or nil, style)
+        HandControlRing(host, d, owner == host and border or nil, style)
     else
         EUI._hideBlizzardConfiguredBorder(owner)
         if d.windowDefaultEdge then d.windowDefaultEdge:Show() end
         d.windowCustomBorder = nil
         if d.windowDividers then d.windowDividers(host, nil, nil, nil, nil, nil, dock) end
         HandRoundBorder(d, nil)
+        HandControlRing(host, d, nil)
     end
 end
 
@@ -551,6 +796,7 @@ end
 -- live; no reload). Exposed on EllesmereUI so the options page can call it.
 function WSkin.RefreshStyles()
     for winKey in pairs(_shells) do ApplyShellStyle(winKey) end
+    RefreshControls()
     for _, fn in ipairs(_styleCallbacks) do pcall(fn) end
 end
 if EUI then EUI._WSkinRefreshStyles = WSkin.RefreshStyles end
@@ -846,18 +1092,20 @@ local function ApplyButton(btn, d, keepKeys)
     end
     fill:SetColorTexture(Theme.bgR, Theme.bgG, Theme.bgB, Theme.bgA)
     fill:SetAllPoints(btn)
-    AddBorder(btn)
+    ButtonBorder(btn, d)
 
+    -- Under the border frame, and rounded with the fill (RoundControl).
     local hover = d.hover
     if not hover then
         hover = btn:CreateTexture(nil, "HIGHLIGHT")
         d.hover = hover
     end
-    hover:SetColorTexture(1, 1, 1, 0.1)
+    hover:SetColorTexture(1, 1, 1, 0.05)
     hover:SetAllPoints(btn)
 
     -- Label font stays Blizzard's (color-only text policy).
     Register(btn, keep)
+    TrackControl(btn, d)
 end
 
 function WSkin.Button(btn, keepKeys)
@@ -941,7 +1189,7 @@ function WSkin.Checkbox(cb, opts)
     for i = 1, #regions do
         local r = regions[i]
         if r and r ~= checked and r ~= dchecked
-           and r.IsObjectType and r:IsObjectType("Texture") then
+           and r.IsObjectType and r:GetObjectType() == "Texture" then
             r:SetAlpha(0)
         end
     end
@@ -972,6 +1220,12 @@ function WSkin.Checkbox(cb, opts)
     if checked and not (opts and opts.stockCheck) then
         checked:SetVertexColor(Theme.accR, Theme.accG, Theme.accB, 1)
     end
+    -- Rounded with the windows: the box is the border's frame; the fill sits
+    -- 4 inside the checkbox, so inside a box smaller than that it spans it.
+    d.ctlCheck, d.ctlBox = true, d.borderHost
+    local fillInset = 4 - ((bi and bi > 0) and bi or 0)
+    d.ctlFillInset = fillInset > 0 and fillInset or nil
+    TrackControl(cb, d)
 end
 
 -- Modern dropdown / legacy selector -> flat block. Nil-guarded per template.
@@ -1146,7 +1400,7 @@ function WSkin.FilterResetX(rb, host)
     local regions = { rb:GetRegions() }
     for i = 1, #regions do
         local r = regions[i]
-        if r and r.IsObjectType and r:IsObjectType("Texture") then r:SetAlpha(0) end
+        if r and r.IsObjectType and r:GetObjectType() == "Texture" then r:SetAlpha(0) end
     end
     for _, g in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture" }) do
         local t = rb[g] and rb[g](rb)
@@ -1174,7 +1428,7 @@ function WSkin.RefreshGlyph(rb)
     local regions = { rb:GetRegions() }
     for i = 1, #regions do
         local r = regions[i]
-        if r and r.IsObjectType and r:IsObjectType("Texture") then r:SetAlpha(0) end
+        if r and r.IsObjectType and r:GetObjectType() == "Texture" then r:SetAlpha(0) end
     end
     for _, g in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture", "GetDisabledTexture" }) do
         local t = rb[g] and rb[g](rb)
@@ -1237,6 +1491,7 @@ function WSkin.PageButton(btn, ch, size)
     btn:HookScript("OnEnable", reflect)
     btn:HookScript("OnDisable", reflect)
     reflect()
+    TrackControl(btn, d)
 end
 
 -- Find PrevPageButton/NextPageButton anywhere shallow under a frame.
@@ -1456,7 +1711,7 @@ function WSkin.QuestRewardTile(btn)
     for i = 1, #REWARD_TILE_ART do
         local k = REWARD_TILE_ART[i]
         local t = btn[k] or (n and _G[n .. k])
-        if t and t.SetAlpha and t.IsObjectType and t:IsObjectType("Texture") then
+        if t and t.SetAlpha and t.IsObjectType and t:GetObjectType() == "Texture" then
             t:SetAlpha(0)
         end
     end
@@ -1776,7 +2031,7 @@ function WSkin.Tab(tab, opts)
     local regions = { tab:GetRegions() }
     for j = 1, #regions do
         local r = regions[j]
-        if r and r ~= tab.Icon and r ~= tab.IconMask and r:IsObjectType("Texture") then
+        if r and r ~= tab.Icon and r ~= tab.IconMask and r:GetObjectType() == "Texture" then
             r:SetTexture("")
             if r.SetAtlas then r:SetAtlas("") end
         end
@@ -2338,7 +2593,7 @@ function WSkin.FadeKeyedArt(frame, depth)
     if depth > 0 and WSkin.IsForeignFrame(frame) then return end
     for _, key in ipairs(BG_ART_KEYS) do
         local t = frame[key]
-        if t and t.IsObjectType and t:IsObjectType("Texture") then t:SetAlpha(0) end
+        if t and t.IsObjectType and t:GetObjectType() == "Texture" then t:SetAlpha(0) end
     end
     if not frame.GetChildren then return end
     local children = { frame:GetChildren() }
@@ -2377,7 +2632,7 @@ function WSkin.FadeArtIn(frame, depth)
     local regions = { frame:GetRegions() }
     for i = 1, #regions do
         local r = regions[i]
-        if r and r ~= mybg and r.IsObjectType and r:IsObjectType("Texture") and (r:GetAlpha() or 0) > 0 then
+        if r and r ~= mybg and r.IsObjectType and r:GetObjectType() == "Texture" and (r:GetAlpha() or 0) > 0 then
             local hay = texHay(r)
             if hay and not texIsIcon(hay) then
                 for _, kw in ipairs(ART_KEYWORDS) do
@@ -2516,6 +2771,65 @@ function WSkin.Debounce(fn)
             fn()
         end
     end
+end
+
+-------------------------------------------------------------------------------
+--  Whole-pixel placement (owner report 2026-11-30: the quest window's Accept
+--  and Decline borders drew soft and a little larger than Gossip's Goodbye).
+--  Blizzard places its windows in UI units, which fall between physical pixels
+--  at any UI scale but the pixel-perfect one, so a button placed by unit
+--  offsets from a window's corner lands between pixels too, and every 1 px
+--  line on it (its border, its rounded ring) draws across two pixels.
+--  WSkin.PixelPlace(region, window, w, h, side, bottom, left) puts a w x h
+--  region `side` in from the window's bottom right corner (bottom left with
+--  `left`) and `bottom` up, its edges and size rounded to whole physical
+--  pixels from where the window is, and places it again a frame after the
+--  window shows or changes size (Blizzard positions a panel after its show).
+--  A later call for the same region replaces its spec (a new width).
+-------------------------------------------------------------------------------
+local _pixelPlaced = setmetatable({}, { __mode = "k" })   -- window -> { region -> spec }
+
+local function RoundPx(v) return math.floor(v + 0.5) end
+
+local function PlaceOnPixels(region, window, s)
+    if region:IsForbidden() then return end
+    local corner = s.left and "BOTTOMLEFT" or "BOTTOMRIGHT"
+    local ox, oy, w, h = s.left and s.side or -s.side, s.bottom, s.w, s.h
+    local perfect = EUI.PP and EUI.PP.perfect
+    local we, re = window:GetEffectiveScale(), region:GetEffectiveScale()
+    local edge = s.left and window:GetLeft() or window:GetRight()
+    local base = window:GetBottom()
+    if perfect and perfect > 0 and we and re and edge and base
+       and not issecretvalue(edge) and not issecretvalue(base)
+       and not issecretvalue(we) and not issecretvalue(re) and we > 0 and re > 0 then
+        local kw, kr = we / perfect, re / perfect   -- physical pixels per unit
+        local ex, ey = edge * kw, base * kw         -- the window's corner, in pixels
+        ox = (RoundPx(ex + ox * kr) - ex) / kr
+        oy = (RoundPx(ey + oy * kr) - ey) / kr
+        w, h = RoundPx(w * kr) / kr, RoundPx(h * kr) / kr
+    end
+    region:SetSize(w, h)
+    region:ClearAllPoints()
+    region:SetPoint(corner, window, corner, ox, oy)
+end
+
+function WSkin.PixelPlace(region, window, w, h, side, bottom, left)
+    if not (region and window) or region:IsForbidden() or window:IsForbidden() then return end
+    local placed = _pixelPlaced[window]
+    if not placed then
+        placed = setmetatable({}, { __mode = "k" })
+        _pixelPlaced[window] = placed
+        local again = WSkin.Debounce(function()
+            if not window:IsVisible() then return end
+            for r, s in pairs(placed) do PlaceOnPixels(r, window, s) end
+        end)
+        window:HookScript("OnShow", again)
+        window:HookScript("OnSizeChanged", again)
+    end
+    local s = placed[region]
+    if not s then s = {}; placed[region] = s end
+    s.w, s.h, s.side, s.bottom, s.left = w, h, side, bottom, left and true or false
+    PlaceOnPixels(region, window, s)
 end
 
 -------------------------------------------------------------------------------

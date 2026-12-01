@@ -1120,20 +1120,24 @@ local function TileFontOnly(parent, y, W, tile)
     return y - h
 end
 
+-- Combat Text Size: Blizzard's floating combat text scale CVar, the row of
+-- GLOBAL FONT and of the Combat Text card.
+local function CombatTextSizeCfg()
+    return { type = "slider", text = "Combat Text Size", min = 0.5, max = 2.5, step = 0.1,
+        getValue = function() return tonumber(GetCVar("WorldTextScale_v2")) or 1 end,
+        setValue = function(v)
+            if InCombatLockdown() then return end
+            v = math.floor(v * 10 + 0.5) / 10
+            EllesmereUI.SetCVar("WorldTextScale_v2", v)
+        end }
+end
+
 -- Combat and world text: engine globals that only apply at login, plus the
 -- floating combat text scale CVar. The font pickers stay on their original
 -- pages (curated list + logout flow); this card mirrors the size and links
 -- to the rest.
 local function TileCombatText(parent, y, W, tile)
-    local _, h = W:DualRow(parent, y,
-        { type = "slider", text = "Combat Text Size", min = 0.5, max = 2.5, step = 0.1,
-          getValue = function() return tonumber(GetCVar("WorldTextScale_v2")) or 1 end,
-          setValue = function(v)
-              if InCombatLockdown() then return end
-              v = math.floor(v * 10 + 0.5) / 10
-              EllesmereUI.SetCVar("WorldTextScale_v2", v)
-          end },
-        BLANK());  y = y - h
+    local _, h = W:DualRow(parent, y, CombatTextSizeCfg(), BLANK());  y = y - h
     y = LinkRow(parent, y, "Combat Text Font (logout required)",
         GLOBAL_KEY, "General", "COMBAT", "Combat Text Font")
     return y
@@ -1428,8 +1432,8 @@ local function BuildTextPreview(host)
     pvText.tipTitle = TextLine(g, top, 1, 1, 1)
     pvText.tipLine = TextLine(g, top - 18, 1, 1, 1, 0.82)
     pvText.tip = g
-    g = TextGroup(host, EllesmereUI.Lf("%1$s (own font)", EllesmereUI.L("Chat")))
-    g.label:SetTextColor(0.91, 0.69, 0.29, 0.9)
+    -- Only the tag in the (custom) color (PK.TaggedText).
+    g = TextGroup(host, PK.TaggedText(PK.CUSTOM_CODE, "%1$s (own font)", EllesmereUI.L("Chat")))
     pvText.chat1 = TextLine(g, top, 0.667, 0.827, 0.447)
     pvText.chat2 = TextLine(g, top - 18, 0.247, 0.78, 0.922)
     pvText.chatGrp = g
@@ -1798,6 +1802,11 @@ function _G._EUI_BuildFontsPage(pageName, parent, yOffset, beforeModuleFonts)
                   end
               end });  y = y - h
     end
+
+    -- Combat Text Font | Combat Text Size (owner 2026-11-30): Blizzard's
+    -- floating combat text, the dropdown Global Settings > General > COMBAT
+    -- shows and the scale its Combat Text cog sets.
+    _, h = W:DualRow(parent, y, EllesmereUI._CombatTextFontCfg(), CombatTextSizeCfg());  y = y - h
 
     _, h = W:Spacer(parent, y, 20);  y = y - h
 

@@ -3601,6 +3601,14 @@ local function GetSearchHighlight()
         hl._rgt:SetWidth(1)
         hl._rgt:SetPoint("TOPRIGHT", hl._top, "BOTTOMRIGHT")
         hl._rgt:SetPoint("BOTTOMRIGHT", hl._bot, "TOPRIGHT")
+        -- A search-marked cog on the highlighted setting shows its notification
+        -- dot only while this shows (EllesmereUI._SearchHighlightOn / Off,
+        -- EllesmereUI_Widgets_RowAddons.lua): a hide, by a recycle or with its
+        -- row, reports here.
+        hl._euiSearchHL = true
+        hl:SetScript("OnHide", function(self)
+            if EllesmereUI._SearchHighlightOff then EllesmereUI._SearchHighlightOff(self:GetParent()) end
+        end)
     end
     _searchHighlightsActive[#_searchHighlightsActive + 1] = hl
     return hl
@@ -3645,6 +3653,7 @@ local function PlaySearchHighlight(hl, targetFrame)
         end
         self:SetAlpha(0.5 * (elapsed / 0.3))
     end)
+    if EllesmereUI._SearchHighlightOn then EllesmereUI._SearchHighlightOn(targetFrame) end
 end
 
 EllesmereUI.PlaySearchHighlight = PlaySearchHighlight

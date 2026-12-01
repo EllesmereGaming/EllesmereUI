@@ -955,9 +955,10 @@ initFrame:SetScript("OnEvent", function(self)
                     })
                 end
 
-                -- Show Set Name on Gear (+ inline cog: Text Size) | Nest by Expansion:
-                -- bags only, so not built while only the bank uses this display
-                if not bagList then
+                -- Show Set Name on Gear (+ inline cog: Text Size; the bags' and the
+                -- bank's slot buttons) | Nest by Expansion (bags only, a blank half
+                -- while only the bank uses this display)
+                do
                     local setNameRow
                     setNameRow, h = W:DualRow(parent, y,
                         { type="toggle", text="Show Set Name on Gear",
@@ -966,8 +967,11 @@ initFrame:SetScript("OnEvent", function(self)
                               db.profile.bagShowSetGearName = v
                               if _G.EUI_Bags and _G.EUI_Bags.UpdateSetEventRegistration then _G.EUI_Bags.UpdateSetEventRegistration() end
                               if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                              local bank = _G.EUI_BankFrame
+                              if bank and bank.RefreshBank then bank:RefreshBank() end
                               EllesmereUI:RefreshPage()  -- refresh the cog's disabled state
                           end },
+                        bagList and EllesmereUI.BlankRowCfg() or
                         { type="toggle", text="Nest by Expansion",
                           tooltip="Only in the All Items bag view.",
                           getValue=function() return db.profile.bagNestByExpansion == true end,
@@ -990,6 +994,8 @@ initFrame:SetScript("OnEvent", function(self)
                                   set=function(v)
                                       db.profile.bagSetNameFontSize = v
                                       if _G.EUI_Bags and _G.EUI_Bags.RefreshTextSizes then _G.EUI_Bags:RefreshTextSizes() end
+                                      local bank = _G.EUI_BankFrame
+                                      if bank and bank.RefreshTextSizes then bank:RefreshTextSizes() end
                                   end },
                             },
                         })

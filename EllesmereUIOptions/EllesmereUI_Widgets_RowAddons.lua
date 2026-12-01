@@ -261,6 +261,61 @@ local function CogHidden(self)
     end
 end
 
+-- The search dot (owner 2026-11-30): while a search highlight shows on the
+-- setting a search-marked cog sits on (its half, or the row holding it), the
+-- cog's notification dot shows and pulses as an edit's does (State reads
+-- _euiSearchLit). It goes with the highlight or with the mark. The panel's
+-- highlight frames carry _euiSearchHL and report each play and hide
+-- (EllesmereUI._SearchHighlightOn / _SearchHighlightOff, EllesmereUI_Panel.lua).
+local function HighlightShown(f)
+    if not f then return false end
+    for _, c in ipairs({ f:GetChildren() }) do
+        if rawget(c, "_euiSearchHL") and c:IsVisible() then return true end
+    end
+    return false
+end
+
+-- A cog's host is its half (a highlight there, or on the half's row) or a row.
+local function HostHighlighted(btn)
+    local p = btn:GetParent()
+    if HighlightShown(p) then return true end
+    return p ~= nil and rawget(p, "_slotLabel") ~= nil and HighlightShown(p:GetParent())
+end
+
+local function LightCog(btn, on)
+    if (btn._euiSearchLit or nil) == (on or nil) then return end
+    btn._euiSearchLit = on or nil
+    if not btn._euiCogState then return end
+    btn._euiCogState()
+    if on and btn._euiCogNote:IsShown() and btn:IsVisible() then CogDot.Pulse(btn) end
+end
+
+local function LightIfHighlighted(btn)
+    if HostHighlighted(btn) then LightCog(btn, true) end
+end
+
+-- Each cog on a highlight's target: the target itself, or a row's halves.
+local function ForCogsOn(target, fn)
+    if type(target) ~= "table" or not target.GetChildren then return end
+    local function Scan(f)
+        if not f then return end
+        for _, c in ipairs({ f:GetChildren() }) do
+            if rawget(c, "_euiSearchRows") then fn(c) end
+        end
+    end
+    Scan(target)
+    Scan(rawget(target, "_leftRegion"))
+    Scan(rawget(target, "_midRegion"))
+    Scan(rawget(target, "_rightRegion"))
+end
+
+local function LightIfHit(c) if c._euiSearchHit then LightCog(c, true) end end
+-- Another highlight may still show on the host: asked again, never assumed off.
+local function Relight(c) LightCog(c, (c._euiSearchHit and HostHighlighted(c)) or false) end
+
+function EllesmereUI._SearchHighlightOn(target) ForCogsOn(target, LightIfHit) end
+function EllesmereUI._SearchHighlightOff(target) ForCogsOn(target, Relight) end
+
 -- After a search jump to a row inside a cog's popup: that cog, shown on the
 -- page, wears the accent until it is opened or hidden. Returns whether one was found.
 function EllesmereUI.MarkSearchCog(key)
@@ -270,6 +325,8 @@ function EllesmereUI.MarkSearchCog(key)
         if (b._euiSearchHit or nil) ~= (hit or nil) then
             b._euiSearchHit = hit or nil
             if b._euiCogState then b._euiCogState() end
+            -- The jump's highlight plays before the mark: the dot comes up here.
+            if hit then LightIfHighlighted(b) end
         end
         found = found or hit
     end
@@ -331,12 +388,54 @@ local function RowHidden(fn)
     return ok and v == true
 end
 
-local function CogHolds(btn, q)
+-- The query's words, split once per query (the page search asks every cog).
+local qWordsOf, qWords = nil, {}
+local function QueryWords(q)
+    if q ~= qWordsOf then
+        qWordsOf = q
+        wipe(qWords)
+        for w in q:gmatch("%S+") do qWords[#qWords + 1] = w end
+    end
+    return qWords
+end
+
+-- The label of the setting a cog sits on (a DualRow half's slot label, or a
+-- row's own label), as CogSearchText words it; nil when it has none.
+local function CogHostText(f)
+    local s = rawget(f, "_slotLabel")
+    if type(s) ~= "string" or s == "" then s = rawget(f, "_labelText") end
+    if type(s) ~= "string" or s == "" then
+        local cfg = rawget(f, "_cfg")
+        s = type(cfg) == "table" and cfg.text or nil
+    end
+    if type(s) ~= "string" or s == "" then return nil end
+    return CogSearchText(s)
+end
+
+-- A cog row matches a query of several words when every word is in the row's
+-- text or its host setting's label, and at least one is in the row's text
+-- ("icon zoom" finds the Zoom row of the cog on Icon Style). One word: as before.
+local function RowMatches(text, q, words, host)
+    if #words < 2 then return text:find(q, 1, true) ~= nil end
+    local own = false
+    for k = 1, #words do
+        local w = words[k]
+        if text:find(w, 1, true) then
+            own = true
+        elseif not (host and host:find(w, 1, true)) then
+            return false
+        end
+    end
+    return own
+end
+
+local function CogHolds(btn, q, host)
     local rows = btn._euiSearchRows
     if not rows then return false end
+    local words = QueryWords(q)
     for i = 1, #rows do
         local r = rows[i]
-        if r.text:find(q, 1, true) and not RowHidden(r.secHidden) and not RowHidden(r.hidden) then
+        if RowMatches(r.text, q, words, host) and not RowHidden(r.secHidden) and not RowHidden(r.hidden) then
             return true
         end
     end
@@ -351,22 +450,30 @@ local function MarkInlineHit(btn)
     btn._euiSearchHit = true
     inlineHits[#inlineHits + 1] = btn
     if btn._euiCogState then btn._euiCogState() end
+    -- No search dot yet: the run recycles its highlights before it marks and
+    -- plays them after (_SearchHighlightOn lights the dot then).
 end
 
 -- True when a shown cog on host (a DualRow half, a row, or a row's halves)
--- holds a shown row whose text contains q (lowercased); every such cog wears
--- the accent until the next search run, its opening or its hide (CogHidden).
+-- holds a shown row that matches q (lowercased; RowMatches, with the label of
+-- the setting the cog sits on); every such cog wears the accent until the
+-- next search run, its opening or its hide (CogHidden).
 -- Objects the page pool parked keep their last dress's fields: never counted.
 function EllesmereUI._InlineCogMatch(host, q)
     if type(host) ~= "table" or not host.GetChildren or type(q) ~= "string" or q == "" then return false end
     local isIdle = EllesmereUI._Pool and EllesmereUI._Pool.IsIdle
+    local multi = #QueryWords(q) > 1
     local found = false
     local function Scan(f)
         if not f then return end
+        local hostText, hostRead = nil, not multi
         for _, c in ipairs({ f:GetChildren() }) do
-            if rawget(c, "_euiSearchRows") and c:IsShown() and not (isIdle and isIdle(c)) and CogHolds(c, q) then
-                MarkInlineHit(c)
-                found = true
+            if rawget(c, "_euiSearchRows") and c:IsShown() and not (isIdle and isIdle(c)) then
+                if not hostRead then hostText, hostRead = CogHostText(f), true end
+                if CogHolds(c, q, hostText) then
+                    MarkInlineHit(c)
+                    found = true
+                end
             end
         end
     end
@@ -584,6 +691,10 @@ local function BuildInlineCog(rgn, opts)
             end
             local dot = CogDot.edited[id] == true and not (off or CogDot.Seen()[id]
                 or (hostCfg and hostCfg.disabled and hostCfg.disabled()))
+            -- The search dot: only with the mark and while a search highlight
+            -- shows on its setting (LightCog), opened before or not.
+            if not hit then btn._euiSearchLit = nil end
+            if hit and btn._euiSearchLit and not off then dot = true end
             note:SetShown(dot)
             if not dot then btn._euiCogPulse:Stop() end
         end

@@ -4,11 +4,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  Tooltip progress and status bars, UI widget status bars and the extra
 --  action button.
---  Reads EllesmereUIBlizzardSkin.lua through ns._internals.
+--  Reads EUI_BlizzardSkin_Core.lua through ns._internals.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local I = ns._internals
--- EllesmereUIBlizzardSkin.lua or an earlier EUI_BlizzardSkin_*.lua file
+-- EUI_BlizzardSkin_Core.lua or an earlier EUI_BlizzardSkin_*.lua file
 -- failed to load.
 if not I or I.last ~= "TooltipVisibility" then return end
 
@@ -22,7 +22,7 @@ local GetFFD = I.GetFFD
 --  live here rather than in a window pack.
 --
 --  The engine is resolved LAZILY. This file loads BEFORE
---  EllesmereUIBlizzardSkin_WindowEngine.lua (see the .toc), so ns.WSkin does
+--  EUI_BlizzardSkin_WindowEngine.lua (see the .toc), so ns.WSkin does
 --  not exist at main-chunk time and a capture of it at the top of the file
 --  would hand this block a nil engine. WS() below reads it on first use, so
 --  there is no silent fallback to hand-rolled fonts and colors.
@@ -138,7 +138,7 @@ local GetFFD = I.GetFFD
         for i = 1, #regions do
             local r = regions[i]
             if r and r ~= keepFill and not (owned and owned[r]) and r.IsObjectType then
-                if r:IsObjectType("Texture") and r:GetDrawLayer() ~= "HIGHLIGHT" then
+                if r:GetObjectType() == "Texture" and r:GetDrawLayer() ~= "HIGHLIGHT" then
                     -- CLEARED, not alpha'd: these bars flare on change through
                     -- animations that drive alpha every frame and win over a
                     -- SetAlpha(0). An animation can animate nothing.

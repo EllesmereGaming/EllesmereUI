@@ -1,6 +1,6 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
---  EllesmereUIBlizzardSkin_SkinAPI.lua
+--  EUI_BlizzardSkin_SkinAPI.lua
 --  Public skinning API for third-party addons. Devs call
 --  EllesmereUI.RegisterSkin("TheirAddon", function(S) ... end) (the stub in
 --  the parent addon queues the entry); this file dispatches those callbacks
