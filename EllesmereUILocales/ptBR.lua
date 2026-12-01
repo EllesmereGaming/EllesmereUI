@@ -11713,3 +11713,12 @@ L["Daily Backup at Login"] = "Backup diário ao entrar"
 L["At the first login of a day, back up the whole account if anything changed since the last update or daily backup."] = "No primeiro login do dia, faz backup da conta inteira se algo mudou desde o último backup de atualização ou diário."
 L["Include All Profiles"] = "Incluir todos os perfis"
 L["... and %1$d more"] = "... e mais %1$d"
+
+-- == Blizzard Window Skins: Pause Menu, Gossip & Quest / Action Bars: Retail Bag Skin ==
+L["Changing the Pause Menu reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles."] = "Mudar a aparência do Menu de Pausa requer recarregar a interface para trocar completamente entre os estilos Blizzard e Ellesmere."
+L["Gossip & Quest Text Size"] = "Tamanho do Texto de Diálogo e Missão"
+L["Pause Menu"] = "Menu de Pausa"
+L["Retail Bag Skin"] = "Aparência de Bolsas do Retail"
+L["Retail Bag Skin changes after a UI reload."] = "A Aparência de Bolsas do Retail muda após recarregar a interface."
+L["Shows the bag bar the way retail does: a round backpack, smaller round bag slots and the arrow that collapses them."] = "Exibe a barra de bolsas como no Retail: uma mochila redonda, espaços de bolsa menores e redondos e a seta que os recolhe."
+L["The Escape menu: its frame, title and buttons, the EllesmereUI and Unlock Mode buttons included."] = "O menu Esc: moldura, título e botões, incluindo os botões do EllesmereUI e do Modo de Desbloqueio."

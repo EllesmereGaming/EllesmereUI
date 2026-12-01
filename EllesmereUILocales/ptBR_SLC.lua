@@ -1358,3 +1358,8 @@ L["%s is the Loot Master - to take it back, click the X beside their name."] = "
 L["Auto-promotion stored"] = "Promoção automática armazenada"
 L["Clear the Loot Master promotion; loot goes back to the group leader"] = "Limpar a promoção de líder do saque; o saque volta para o líder do grupo"
 L["Requires the loot session to be ended. Every item in it is awarded or removed, so the Loot Master can end it."] = "Requer que a sessão de saque seja encerrada. Todos os itens dela foram atribuídos ou removidos, então o Líder do saque pode encerrá-la."
+
+-- == Simple Loot Council: attendance CSV ==
+L["Attendance CSV - %d row"] = "CSV de presença - %d linha"
+L["Attendance CSV - %d rows"] = "CSV de presença - %d linhas"
+L["no attendance to export"] = "nenhuma presença para exportar"
