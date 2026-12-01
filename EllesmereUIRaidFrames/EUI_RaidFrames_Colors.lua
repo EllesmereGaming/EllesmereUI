@@ -553,9 +553,6 @@ function ns.RF_PaintPreviewBg(bg, s, r, g, b, a, tok)
     else
         EllesmereUI.Gradient.Solid(bg, nil, r, g, b, a)
     end
-    if pt and pt._isBarOverlay and ns.RF_PtSyncBarOverlay then
-        ns.RF_PtSyncBarOverlay(d, health, s, true, false)
-    end
 end
 
 local function GetHealthColor(unit, s)

@@ -2153,7 +2153,7 @@ do
                 EllesmereUI.Gradient.Repaint(tl, health._bgGradDir, r, g, b, ta,
                     health._bgGradER, health._bgGradEG, health._bgGradEB, ta)
             else
-                EllesmereUI.Gradient.Repaint(tl, nil, r, g, b, ta)
+                EllesmereUI.Gradient.Flat(tl, r, g, b, ta)
             end
             tl:SetAlpha(regA)
             cover._texFrame:Show()
