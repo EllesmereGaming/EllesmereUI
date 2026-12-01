@@ -937,7 +937,6 @@ local function StyleButton(button)
         end
 
         readyCheck:SetScript("OnEnter", function(self)
-            print('enter')
             if ns.RaidFrameTooltipAllowed(button) and self.tooltip then
                 local tooltip = GetAppropriateTooltip()
                 tooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -946,8 +945,6 @@ local function StyleButton(button)
             end
         end)
         readyCheck:SetScript("OnLeave", function(self)
-                        print('leave')
-
             if ns.RaidFrameTooltipAllowed(button) and self.tooltip then
                 GetAppropriateTooltip():Hide()
 
