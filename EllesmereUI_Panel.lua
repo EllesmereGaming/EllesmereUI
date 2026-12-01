@@ -3626,6 +3626,7 @@ local function RecycleAllSearchHighlights(detach)
         _searchHighlightPool[#_searchHighlightPool + 1] = hl
         _searchHighlightsActive[i] = nil
     end
+    if EllesmereUI._navHighlights then wipe(EllesmereUI._navHighlights) end
     -- An inline search run recycles without detaching, so a highlight it put
     -- back can still sit hidden on the row it pulsed on: a page pass takes
     -- those off too.
@@ -3884,6 +3885,11 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
                         local hl = GetSearchHighlight()
                         PlaySearchHighlight(hl, hlTarget)
                         EUI_NS.navHl, EUI_NS.navHlRow = hl, hlTarget
+                        -- Undo hides the jump highlights since the last page pass with its result card.
+                        local nh = EllesmereUI._navHighlights
+                        if not nh then nh = {}; EllesmereUI._navHighlights = nh end
+                        nh[#nh + 1] = hl
+                        hl._undoRow = hlTarget
                     end)
                 end
                 return

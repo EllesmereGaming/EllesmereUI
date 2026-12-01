@@ -1048,9 +1048,12 @@ local function BuildColorSwatch(parentFrame, baseLevel, getValue, setValue, hasA
     do
         local _s = setValue
         setValue = function(...)
+            local UB = EllesmereUI._UndoBegin
+            local u = UB and UB(parentFrame, getValue, _s, "color")
             local snap = EllesmereUI._SOAttribution(parentFrame)
             _s(...)
             EllesmereUI._NotifySettingWrite(parentFrame, snap)
+            if u then EllesmereUI._UndoEnd(u) end
         end
     end
     do local _r = setValue; setValue = function(...) _r(...); EllesmereUI._settingsChanged = true end end
@@ -1103,6 +1106,7 @@ local function BuildColorSwatch(parentFrame, baseLevel, getValue, setValue, hasA
         -- every write names it, whatever a rebuild has made of the swatch
         -- since (dressed again for another slot, or left on a parked row).
         local openSlot = EllesmereUI._SOAttribution(parentFrame, {})
+        local undoGroup = {}   -- one undo step per opening (Cancel writes it back to the start)
         -- A bound picker owns the record and its rollback for this opening.
         local writeColor, restoreColor = userSet
         if bindPicker then writeColor, restoreColor = bindPicker() end
@@ -1113,9 +1117,15 @@ local function BuildColorSwatch(parentFrame, baseLevel, getValue, setValue, hasA
         -- named (it may hold another slot now).
         local function Write(fn, cr, cg, cb, ca)
             local same = SameDress()
-            if fn(cr, cg, cb, ca) == false then return false end
+            local UB = not bindPicker and same and EllesmereUI._UndoBegin
+            local u = UB and UB(parentFrame, getValue, userSet, "color", nil, undoGroup)
+            if fn(cr, cg, cb, ca) == false then
+                if u then EllesmereUI._UndoEnd(u) end
+                return false
+            end
             EllesmereUI._NotifySettingWrite(same and parentFrame or nil, openSlot)
             EllesmereUI._settingsChanged = true
+            if u then EllesmereUI._UndoEnd(u) end
             return true, same and SameDress()
         end
         local function OnColorChanged()
@@ -1177,7 +1187,22 @@ end
 --   hasAlpha, overrideSize -> forwarded to BuildColorSwatch
 -- Returns customSwatch, defaultSwatch, classSwatch, Update.
 local DEFAULT_UNTINTED_R, DEFAULT_UNTINTED_G, DEFAULT_UNTINTED_B = 1.0, 0.788, 0.137
+local TRIO_MODE_NAMES = { default = "Default", custom = "Custom Color", class = "Class Colored" }
 local function BuildTrioColorSwatch(parentFrame, baseLevel, opts)
+    -- Undo: a mode click is a step over getMode; undo and redo set the mode
+    -- the way a mode click does (setMode, then onChange).
+    local function SetModeAsClick(m)
+        opts.setMode(m)
+        if opts.onChange then opts.onChange() end
+    end
+    local function ModeClick(run)
+        return function(self, ...)
+            local UB = EllesmereUI._UndoBegin
+            local u = UB and UB(parentFrame, opts.getMode, SetModeAsClick, "dropdown", TRIO_MODE_NAMES, nil, false)
+            run(self, ...)
+            if u then EllesmereUI._UndoEnd(u) end
+        end
+    end
     local customSwatch, updateCustom = BuildColorSwatch(parentFrame, baseLevel,
         function()
             local r, g, b = opts.getCustomRGB()
@@ -1195,23 +1220,23 @@ local function BuildTrioColorSwatch(parentFrame, baseLevel, opts)
     customSwatch:HookScript("OnLeave", function() HideWidgetTooltip() end)
     -- Suite-wide multiSwatch convention: clicking an INACTIVE custom swatch only selects custom mode; the picker opens on a second click while custom is already active.
     customSwatch._eabOrigClick = customSwatch:GetScript("OnClick")
-    customSwatch:SetScript("OnClick", function(self)
+    customSwatch:SetScript("OnClick", ModeClick(function(self)
         if opts.getMode() ~= "custom" then
             opts.setMode("custom")
             if opts.onChange then opts.onChange() end
             return
         end
         if self._eabOrigClick then self._eabOrigClick(self) end
-    end)
+    end))
 
     local defaultSwatch = BuildColorSwatch(parentFrame, baseLevel,
         function() return DEFAULT_UNTINTED_R, DEFAULT_UNTINTED_G, DEFAULT_UNTINTED_B, 1 end,
         function() end,
         opts.hasAlpha, opts.overrideSize)
-    defaultSwatch:SetScript("OnClick", function()
+    defaultSwatch:SetScript("OnClick", ModeClick(function()
         opts.setMode("default")
         if opts.onChange then opts.onChange() end
-    end)
+    end))
     defaultSwatch:SetScript("OnEnter", function()
         ShowWidgetTooltip(defaultSwatch, "Default")
     end)
@@ -1226,10 +1251,10 @@ local function BuildTrioColorSwatch(parentFrame, baseLevel, opts)
             end,
             function() end,
             opts.hasAlpha, opts.overrideSize)
-        classSwatch:SetScript("OnClick", function()
+        classSwatch:SetScript("OnClick", ModeClick(function()
             opts.setMode("class")
             if opts.onChange then opts.onChange() end
-        end)
+        end))
         classSwatch:SetScript("OnEnter", function()
             ShowWidgetTooltip(classSwatch, "Class Colored")
         end)

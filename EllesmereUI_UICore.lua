@@ -420,6 +420,13 @@ local function GetTooltipFrame()
         tooltipFrame.text:SetPoint("TOPRIGHT", -8, -8)
         tooltipFrame.text:SetWordWrap(true)
         tooltipFrame.text:SetSpacing(3)
+        tooltipFrame.foot = tooltipFrame:CreateFontString(nil, "OVERLAY")
+        EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY, 8, "", false)
+        tooltipFrame.foot:SetTextColor(1, 1, 1, 0.50)
+        tooltipFrame.foot:SetPoint("TOPLEFT", tooltipFrame.text, "BOTTOMLEFT", 0, -4)
+        tooltipFrame.foot:SetPoint("TOPRIGHT", tooltipFrame.text, "BOTTOMRIGHT", 0, -4)
+        tooltipFrame.foot:SetWordWrap(true)
+        tooltipFrame.foot:Hide()
         tooltipFrame:Hide()
     end
     -- The game tooltip's Font Size Scale, written only when it changed.
@@ -448,7 +455,8 @@ local function IsPanelFamilyAnchor(region)
     return false
 end
 
--- opts (optional): { color = {r,g,b}, width = number } overrides text color / forces width
+-- opts (optional): { color = {r,g,b}, width = number } overrides text color / forces width;
+-- footer = string or function: a smaller, dimmer line under the text
 local function ShowWidgetTooltip(label, text, opts)
     -- Suppress in M+/raid/PvP combat: frame APIs return secret values in tainted execution; opts.force bypasses.
     if not (opts and opts.force) then
@@ -481,6 +489,12 @@ local function ShowWidgetTooltip(label, text, opts)
         tt.text:SetJustifyH("CENTER")
     end
     tt.text:SetText(EllesmereUI.L(text))
+    local footer = opts and opts.footer
+    if type(footer) == "function" then footer = footer() end
+    local hasFoot = type(footer) == "string" and footer ~= ""
+    tt.foot:SetText(hasFoot and footer or "")
+    tt.foot:SetJustifyH(tt.text:GetJustifyH())
+    tt.foot:SetShown(hasFoot)
     -- Scale must be set before anchoring: the cursor branch divides by the tooltip's effective scale (reset to 1 in HideWidgetTooltip).
     local ttScaleMult = opts and opts.scale
     if not ttScaleMult then
@@ -520,6 +534,10 @@ local function ShowWidgetTooltip(label, text, opts)
     -- Auto-size: natural text width + padding, capped at MAX_W
     if not (opts and opts.width) then
         local sw = tt.text:GetStringWidth()
+        if hasFoot and not (issecretvalue and issecretvalue(sw)) then
+            local fw = tt.foot:GetStringWidth()
+            if (issecretvalue and issecretvalue(fw)) or fw > sw then sw = fw end
+        end
         if issecretvalue and issecretvalue(sw) then
             tt:SetWidth(MAX_W)
         else
@@ -529,6 +547,10 @@ local function ShowWidgetTooltip(label, text, opts)
     end
     tt:SetHeight(10)
     local textH = tt.text:GetStringHeight()
+    if hasFoot and not (issecretvalue and issecretvalue(textH)) then
+        local fh = tt.foot:GetStringHeight()
+        textH = (issecretvalue and issecretvalue(fh)) and textH + 15 or textH + fh + 4
+    end
     if issecretvalue and issecretvalue(textH) then
         tt:SetHeight(26)
     else
@@ -1697,7 +1719,8 @@ do
         function EllesmereUI.NameFormatMenu(get, set, opts)
             local onSaved = opts and opts.onSaved
             local warn = opts and opts.enemies and not EllesmereUI.IS_FOREVER
-            local function Edit()
+            -- btn: the dropdown button the menu hangs off (undo slot)
+            local function Edit(btn)
                 local cur = get()
                 EllesmereUI:ShowInputPopup({
                     title = EllesmereUI.L("Character Count"),
@@ -1715,7 +1738,10 @@ do
                     onConfirm = function(text)
                         local n = ParseCount(text)
                         if not n then return end
+                        local UB = btn and EllesmereUI._UndoBegin
+                        local u = UB and UB(btn, function() return get() or "full" end, set, "dropdown")
                         set(n)
+                        if u then EllesmereUI._UndoEnd(u) end
                         if onSaved then onSaved() end
                         EllesmereUI:RefreshPage()
                     end,
