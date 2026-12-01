@@ -4953,6 +4953,24 @@ EllesmereUI.RegisterMigration({
 })
 end
 
+-- WoW Forever EUI Quest Tracker: Quest Click Behavior became Open Quest Log by
+-- default (owner 2026-12-01, "create a one time migration to force everyone to
+-- that setting once"), so every profile's saved pick is cleared once and reads
+-- the new default; a pick made afterwards stays. Registered on the Forever
+-- client only, where the EUI Quest Tracker exists.
+if EllesmereUI.IS_FOREVER == true then
+EllesmereUI.RegisterMigration({
+    id          = "qt_quest_click_open_log_v1",
+    scope       = "profile",
+    description = "Put the EUI Quest Tracker's Quest Click Behavior on Open Quest Log once.",
+    body = function(ctx)
+        local mod = ctx.profile.addons and ctx.profile.addons.EllesmereUIQuestTracker
+        local qt = type(mod) == "table" and mod.questTracker
+        if type(qt) == "table" then qt.customQuestClick = nil end
+    end,
+})
+end
+
 -- WoW Forever CDM spell store repairs for imported and switched profiles.
 if EllesmereUI.IS_FOREVER == true then
     local GHOST_CD = "__ghost_cd"

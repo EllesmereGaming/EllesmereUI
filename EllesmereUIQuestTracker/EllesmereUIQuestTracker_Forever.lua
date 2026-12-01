@@ -79,7 +79,11 @@ local updated, completeSeen = {}, {}  -- QUEST_WATCH_UPDATE probe
 -- The pass's quest log snapshot: one GetInfo per entry per pass.
 local logList = {}                                           -- every entry, log order
 local logInfo, logHeader, logIndex = {}, {}, {}  -- by questID
-local passZone, passInInstance, passInstance
+-- The log positions last read while the game sorted its log around the
+-- player's own map (see Snapshot), and whether this pass's log is sorted
+-- around another map.
+local ownIndex = {}
+local passZone, passInInstance, passInstance, passForeign
 
 -- The custom tracker (Custom.lua) sorts, filters and auto-tracks its own list
 -- with no watch edits, so the tools need no experimental switch there.
@@ -174,6 +178,20 @@ local function Snapshot()
                 logIndex[questID] = i
             end
         end
+    end
+    -- The game sorts its quest log around the map it shows quest POIs for:
+    -- Blizzard's quest log sets that to the World Map's map while the map
+    -- shows (QuestLogMixin:Refresh: SetMapForQuestPOIs, then SortQuests) and
+    -- back to the player's own at its first refresh after the map closes. So
+    -- with a quest of another zone shown on the map, the log lists that zone
+    -- first, and Quest Log Order swapped the tracker's zones (owner report
+    -- 2026-12-01). The order read around the player's map stands in while it
+    -- is another map's.
+    local poiMap, playerMap = C_QuestLog.GetMapForQuestPOIs(), C_Map.GetBestMapForUnit("player")
+    passForeign = poiMap ~= nil and playerMap ~= nil and poiMap ~= playerMap
+    if not passForeign then
+        wipe(ownIndex)
+        for questID, i in pairs(logIndex) do ownIndex[questID] = i end
     end
 end
 
@@ -346,6 +364,10 @@ local function SortKeyFor(mode, questID, rank)
         if r == 6 and info.frequency and info.frequency ~= Enum.QuestFrequency.Default then r = 7 end
         return r
     elseif mode == "log" then
+        -- The player's own log order (Snapshot): while the log is sorted
+        -- around another map, the positions read around theirs, a quest not
+        -- among them after the rest in the log's present order.
+        if passForeign then return ownIndex[questID] or (1000 + (logIndex[questID] or 0)) end
         return logIndex[questID] or 0
     elseif mode == "level" then
         local info = logInfo[questID]

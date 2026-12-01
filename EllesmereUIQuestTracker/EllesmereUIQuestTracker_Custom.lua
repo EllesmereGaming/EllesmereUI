@@ -46,8 +46,10 @@ do
     qt.customFlashUpdates      = false     -- flash objectives that just changed
     qt.customQuestIcons        = "blizzard" -- none / blizzard / dynamic (the progress ring)
     -- Quest Click Behavior (owner 2026-12-01; a key of its own: the removed
-    -- Quest Click's customClickAction is never read): details / log.
-    qt.customQuestClick        = "details"
+    -- Quest Click's customClickAction is never read): details / log. Open
+    -- Quest Log by default (owner the same day; every profile put on it once,
+    -- migration qt_quest_click_open_log_v1).
+    qt.customQuestClick        = "log"
 end
 
 local PAD      = 8
@@ -1842,9 +1844,10 @@ function OnLineClick(self, button)
         -- too), or Open Quest Log, the overlay's own click on Blizzard's
         -- header, which reaches here only in combat or for a quest Blizzard's
         -- tracker has no block for, and then does nothing. A click with a
-        -- modifier held folds the quest, as the title's arrow does.
+        -- modifier held folds the quest, as the title's arrow does. Unset
+        -- reads as Open Quest Log, the default (as the options row reads it).
         if not IsModifierKeyDown() then
-            if Cfg("customQuestClick") ~= "log" then EQT.ShowQuestDetails(id) end
+            if Cfg("customQuestClick") == "details" then EQT.ShowQuestDetails(id) end
             return
         end
         CollapseQuest(self)
@@ -2004,8 +2007,9 @@ local function ShowOverlay(l)
     -- A recipe: every left and right click. A quest: the untrack modifier,
     -- and the plain left click under Quest Click Behavior's Open Quest Log
     -- (Blizzard's header click opens the quest log at the quest; otherwise a
-    -- plain left click is our own, Quest Details).
-    local plain = recipe or Cfg("customQuestClick") == "log"
+    -- plain left click is our own, Quest Details). Unset reads as Open Quest
+    -- Log, the default.
+    local plain = recipe or Cfg("customQuestClick") ~= "details"
     o:SetAttribute("type1", plain and "click" or nil)
     o:SetAttribute("clickbutton1", plain and header or nil)
     local untrack = UNTRACK_PREFIX[GetModifiedClick("QUESTWATCHTOGGLE") or ""]
@@ -2038,10 +2042,24 @@ function OnLineEnter(self)
 end
 
 -- True while the cursor is inside a quest's rows: SpanRows' block, from its
--- title to its last row and across to the row's right end (its arrow too).
+-- title to its last row and across to the row's right end (its arrow too),
+-- AND the frame under it is the tracker's own (a row, its arrow or hook slot,
+-- the quest overlay or an item button on itemLayer). The rect alone counts a
+-- window drawn over the tracker (the bags) as inside, and a pointer moved
+-- onto such a window sends the rows no further leave, so the card stayed on
+-- screen. Read in a leave, the focus is already the frame the pointer went to.
 local function InQuestBlock(head)
-    return head.kind == "quest" and head.spanW and head:IsShown()
-        and head:IsMouseOver(0, head:GetHeight() - head.spanH, 0, head.spanW - head:GetWidth())
+    if not (head.kind == "quest" and head.spanW and head:IsShown()
+        and head:IsMouseOver(0, head:GetHeight() - head.spanH, 0, head.spanW - head:GetWidth())) then
+        return false
+    end
+    local focus = GetMouseFoci()[1]
+    while focus do
+        if focus:IsForbidden() then return false end
+        if focus == frame or focus == itemLayer then return true end
+        focus = focus:GetParent()
+    end
+    return false
 end
 
 -- self: the row left (the arrow passes its row); nil from the overlay's own

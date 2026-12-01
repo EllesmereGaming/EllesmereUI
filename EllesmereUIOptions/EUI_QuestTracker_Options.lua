@@ -889,8 +889,8 @@ initFrame:SetScript("OnEvent", function(self)
             -- tracker's Show Quest Icons): None / Blizzard (the default) /
             -- Dynamic (the progress ring) | Quest Click Behavior (owner
             -- 2026-12-01; its own key, customQuestClick, so a saved choice of
-            -- the removed Quest Click is never read): Open Quest Details (the
-            -- default) / Open Quest Log (through Blizzard's header, out of
+            -- the removed Quest Click is never read): Open Quest Details /
+            -- Open Quest Log (the default; through Blizzard's header, out of
             -- combat).
             _, h = W:DualRow(parent, y,
                 { type="dropdown", text="Quest Icons",
@@ -905,7 +905,7 @@ initFrame:SetScript("OnEvent", function(self)
                   disabled=Off, disabledTooltip=OFF_TIP,
                   values={ details = "Open Quest Details", log = "Open Quest Log" },
                   order={ "details", "log" },
-                  getValue=function() return Cfg("customQuestClick") or "details" end,
+                  getValue=function() return Cfg("customQuestClick") or "log" end,
                   setValue=function(v) Set("customQuestClick", v); RefreshAll() end })
             y = y - h
 
