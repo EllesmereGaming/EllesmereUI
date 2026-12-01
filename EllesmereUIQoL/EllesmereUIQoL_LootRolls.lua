@@ -82,6 +82,7 @@ local defaults = {
             rollListSize = 12,     -- the popup's text; its icons follow
             tipGrow      = "rightUp", -- popup from the cursor: rightUp | rightDown | leftUp | leftDown
             resultDelay  = 10,     -- seconds a finished roll stays
+            buttonRollers = false, -- with the roll list: a button's tooltip names who picked it
             -- When a row you rolled on leaves: rollEnd (after the roll ends) |
             -- pick (at once) | pass (at once on a Pass, else after the roll ends)
             hideRow      = "rollEnd",
@@ -268,9 +269,13 @@ local function ButtonClick(b)
     RollOnLoot(d.rollID, b.info.rollType)
 end
 
+local PickersText
+
 local function ButtonEnter(b)
     local text = _G[b.info.tip] or b.info.tip
     if b.reasonText then text = text .. "\n|cffff4040" .. b.reasonText .. "|r" end
+    local pickers = Get("showRollList") and Get("buttonRollers") and PickersText(b.row.data, b.info.key)
+    if pickers then text = text .. "\n" .. pickers end
     EllesmereUI.ShowWidgetTooltip(b, text)
 end
 
@@ -342,6 +347,18 @@ local function ClassRGB(class)
     local cc = class and RAID_CLASS_COLORS[class] and EllesmereUI.GetClassColor(class)
     if cc then return cc.r, cc.g, cc.b end
     return 1, 1, 1
+end
+
+-- Class-colored names of those who picked kind, one per line; nil for none.
+PickersText = function(d, kind)
+    local lines
+    for _, e in ipairs(d and d.rollers or {}) do
+        if e.kind == kind then
+            local line = EllesmereUI.HexColor(ClassRGB(e.class)) .. e.name .. "|r"
+            lines = lines and (lines .. "\n" .. line) or line
+        end
+    end
+    return lines
 end
 
 -- The roll list's own popup, apart from the item tooltip.
@@ -498,7 +515,7 @@ local function IconLeave(icon) RowLeave(icon.row) end
 
 -- A roll button is part of the row: on it, a finished roll still holds.
 local function RollButtonEnter(b)
-    b.row.onButton = true
+    b.row.onButton = b
     HoldLinger(b.row)
     ButtonEnter(b)
 end
@@ -510,7 +527,7 @@ end
 
 -- The mouse is on the row, its icon or one of its buttons.
 local function Hovered(r)
-    return r.hoverOwner ~= nil or r.onButton == true
+    return r.hoverOwner ~= nil or r.onButton ~= nil
 end
 
 local function IconClick(icon)
@@ -1312,6 +1329,7 @@ local function ShowDrop(r, drop)
         Fill(r)
     end
     if r.hoverOwner then ShowTip(r, r.hoverOwner) end
+    if r.onButton and Get("buttonRollers") then ButtonEnter(r.onButton) end
 end
 
 local function BindDrop(r, key)
