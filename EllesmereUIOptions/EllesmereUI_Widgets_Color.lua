@@ -169,8 +169,13 @@ local function BuildColorPickerPopup()
     clickOffFrame:Hide()
     clickOffFrame:SetScript("OnEvent", function(_, event)
         if event == "GLOBAL_MOUSE_DOWN" then
+            -- A press on the undo button or card keeps the picker open: they
+            -- refuse while it is open (a Cancel here would undo the opening
+            -- and the click the step before it).
+            local keep = EllesmereUI._UndoKeepsPicker
             if popup:IsShown() and not popup:IsMouseOver()
-                and not (resetBar and resetBar:IsShown() and resetBar:IsMouseOver()) then
+                and not (resetBar and resetBar:IsShown() and resetBar:IsMouseOver())
+                and not (keep and keep()) then
                 if cancelFunc then cancelFunc() end
                 popup:Hide()
             end
@@ -1116,7 +1121,9 @@ local function BuildColorSwatch(parentFrame, baseLevel, getValue, setValue, hasA
         -- named (it may hold another slot now).
         local function Write(fn, cr, cg, cb, ca)
             local same = SameDress()
-            local UB = not bindPicker and same and EllesmereUI._UndoBegin
+            -- A bound picker is a step too: undo and redo replay the swatch's
+            -- own setter; its Cancel ends the step with nothing changed.
+            local UB = same and EllesmereUI._UndoBegin
             local u = UB and UB(parentFrame, getValue, userSet, "color", nil, undoGroup)
             if fn(cr, cg, cb, ca) == false then
                 if u then EllesmereUI._UndoEnd(u) end
