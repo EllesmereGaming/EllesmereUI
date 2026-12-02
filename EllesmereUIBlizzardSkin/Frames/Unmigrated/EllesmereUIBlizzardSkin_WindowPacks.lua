@@ -114,6 +114,7 @@ local function SkinCollectionsProgressBar(pb)
 end
 
 local _mountRowHook = false
+local _collTabSelHook = false
 local function Skin_Collections()
     local f = _G.CollectionsJournal
     if not f then return end
@@ -150,6 +151,12 @@ local function Skin_Collections()
         end
     end
     if cd.tabReNorm then cd.tabReNorm() end
+    -- Forever's side tabs switch via SetChecked, never PanelTemplates_SetTab;
+    -- repaint the accent underline off its own setter.
+    if not _collTabSelHook and CollectionsJournal_SetTab_Internal then
+        _collTabSelHook = true
+        hooksecurefunc("CollectionsJournal_SetTab_Internal", WSkin.UpdateAllTabs)
+    end
     -- Wardrobe's inner Items/Sets tabs are real tabs; treat them before the
     -- journal button sweep below flattens them into plain blocks.
     local wardrobe = _G.WardrobeCollectionFrame
