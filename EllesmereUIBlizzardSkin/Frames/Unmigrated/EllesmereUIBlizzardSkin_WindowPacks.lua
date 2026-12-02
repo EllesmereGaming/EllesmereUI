@@ -115,6 +115,30 @@ end
 
 local _mountRowHook = false
 local _collTabSelHook = false
+
+-- Stacked side tabs land on fractional pixels, where the unsnapped 1px
+-- underline blends away; size it to one physical pixel and lift its bottom
+-- onto the pixel grid.
+local function AlignSideTabUnderlines(tabs)
+    local PP = EllesmereUI.PP
+    if not (PP and PP.perfect) then return end
+    for _, t in ipairs(tabs) do
+        local u = GetFFD(t).underline
+        local es = t:GetEffectiveScale()
+        local bottom = t:GetBottom()
+        if u and bottom and es and es > 0.1 and es < 10 then
+            local px = PP.perfect / es
+            local phys = bottom / px
+            local lift = (math.ceil(phys - 0.001) - phys) * px
+            if lift < 0 then lift = 0 end
+            u:SetHeight(px)
+            u:ClearAllPoints()
+            u:SetPoint("BOTTOMLEFT", t, "BOTTOMLEFT", 0, lift)
+            u:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", 0, lift)
+        end
+    end
+end
+
 local function Skin_Collections()
     local f = _G.CollectionsJournal
     if not f then return end
@@ -153,9 +177,15 @@ local function Skin_Collections()
     if cd.tabReNorm then cd.tabReNorm() end
     -- Forever's side tabs switch via SetChecked, never PanelTemplates_SetTab;
     -- repaint the accent underline off its own setter.
-    if not _collTabSelHook and CollectionsJournal_SetTab_Internal then
-        _collTabSelHook = true
-        hooksecurefunc("CollectionsJournal_SetTab_Internal", WSkin.UpdateAllTabs)
+    if EllesmereUI.IS_FOREVER then
+        AlignSideTabUnderlines(cTabs)
+        if not _collTabSelHook and CollectionsJournal_SetTab_Internal then
+            _collTabSelHook = true
+            hooksecurefunc("CollectionsJournal_SetTab_Internal", function()
+                WSkin.UpdateAllTabs()
+                AlignSideTabUnderlines(cTabs)
+            end)
+        end
     end
     -- Wardrobe's inner Items/Sets tabs are real tabs; treat them before the
     -- journal button sweep below flattens them into plain blocks.
