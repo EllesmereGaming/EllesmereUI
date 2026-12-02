@@ -132,8 +132,10 @@ local function Skin_Collections()
     -- the wide gap before our debounced re-skin. Re-normalize synchronously off
     -- each tab's SetPoint (reentry-guarded) so the seam is restored same-frame;
     -- scoped to this window, the shared helper stays untouched.
+    -- Forever's collection tabs are a vertical side strip, not a bottom row;
+    -- chaining them horizontally breaks the layout, so leave Blizzard's anchors.
     local cd = GetFFD(f)
-    if not cd.tabNormHook then
+    if not cd.tabNormHook and not EllesmereUI.IS_FOREVER then
         cd.tabNormHook = true
         local guard = false
         local function ReNorm()
