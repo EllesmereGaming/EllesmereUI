@@ -327,7 +327,6 @@ initFrame:SetScript("OnEvent", function(self)
     -- the requirement its greyed Gradient names (the Gradient left of the mode swatches, which
     -- dim while it is on and turn it off on a click: EllesmereUI.GradientSibling).
     local function AttachBorderControls(row, prefix, disabledFn, allowBehind, opts)
-        local PP = EllesmereUI.PanelPP
         local apply = opts and opts.apply
         local left, right = row._leftRegion, row._rightRegion
         local gsc = opts and opts.gradient
@@ -347,46 +346,29 @@ initFrame:SetScript("OnEvent", function(self)
                 disabledTooltip = prefix == "tooltip" and "Reskin Tooltip" or "Reskin Popups and Menus",
             })
         end
-        -- The search finds the Gradient under the row: its list is handed over in the
-        -- prebuild too (the builder registers it and returns).
-        if EllesmereUI._prebuilding then
-            if gsc then EllesmereUI.BuildInlineSwatches(right, { gsc }) end
-            return
-        end
-
         -- A pickable swatch (Custom, Quality) opens its color picker on a click while its mode
-        -- is the active one; colorKey is where it saves (default the Custom color).
-        local function AddModeSwatch(anchor, mode, tip, getColor, pickable, colorKey)
-            local sw, refresh=EllesmereUI.BuildColorSwatch(right,right:GetFrameLevel()+5,getColor,
-                function(r,g,b,a)
+        -- is the active one; colorKey is where it saves (default the Custom color). While the
+        -- row is off a click does nothing and the swatch dims to .15.
+        local function ModeSwatch(mode, tip, getColor, pickable, colorKey)
+            local function Off() return disabledFn and disabledFn() end
+            return { tooltip = tip, hasAlpha = pickable, getValue = getColor,
+                setValue = function(r,g,b,a)
                     Look.SetBorderColor(prefix, mode, r, g, b, a, colorKey)
                     if apply then apply() end
                 end,
-                pickable,EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(sw,"RIGHT",anchor,"LEFT",-8,0)
-            local orig=sw:GetScript("OnClick")
-            sw:SetScript("OnClick",function(self)
-                if not pickable or (EllesmereUIDB[prefix.."BorderColorMode"] or "custom")~=mode then
-                    Look.SetBorderMode(prefix, mode)
-                    if apply then apply() end
-                    EllesmereUI:RefreshPage(); return
-                end
-                orig(self)
-            end)
-            sw:HookScript("OnEnter",function(self) EllesmereUI.ShowWidgetTooltip(self,tip) end)
-            sw:HookScript("OnLeave",function() EllesmereUI.HideWidgetTooltip() end)
-            local function ModeAlpha() return (EllesmereUIDB[prefix.."BorderColorMode"] or "custom")==mode and 1 or .3 end
-            -- While the row's Gradient is on this swatch dims, and a click turns it off.
-            local alphaFn = gsc and EllesmereUI.GradientSibling(right, sw, { refreshAlpha = ModeAlpha }, gsc) or ModeAlpha
-            -- Applied once at build time too -- widget refresh only fires
-            -- on later changes, so without this every swatch opened lit.
-            local function UpdSwatchState()
-                local off=disabledFn and disabledFn()
-                sw:SetAlpha(off and .15 or alphaFn()); sw:EnableMouse(not off); refresh()
-            end
-            EllesmereUI.RegisterWidgetRefresh(UpdSwatchState)
-            UpdSwatchState()
-            return sw
+                onClick = function(self)
+                    if Off() then return end
+                    if not pickable or (EllesmereUIDB[prefix.."BorderColorMode"] or "custom")~=mode then
+                        Look.SetBorderMode(prefix, mode)
+                        if apply then apply() end
+                        EllesmereUI:RefreshPage(); return
+                    end
+                    if self._eabOrigClick then self._eabOrigClick(self) end
+                end,
+                refreshAlpha = function()
+                    if Off() then return .15 end
+                    return (EllesmereUIDB[prefix.."BorderColorMode"] or "custom")==mode and 1 or .3
+                end }
         end
         local function ClassColor()
             local _, class = UnitClass("player")
@@ -397,21 +379,25 @@ initFrame:SetScript("OnEvent", function(self)
             local c = EllesmereUIDB[prefix.."BorderColor"] or {r=1,g=1,b=1}
             return c.r, c.g, c.b, EllesmereUIDB[prefix.."BorderOpacity"] or EllesmereUI.RESKIN.BRD_ALPHA
         end
-        local last = right._lastInline or right._control
-        if opts and opts.classAndCustom then
-            last = AddModeSwatch(last, "custom", "Custom Color", CustomColor, true)
-            last = AddModeSwatch(last, "class", "Class Color", ClassColor, false)
-        else
-            last=AddModeSwatch(last,"accent","Accent Color",function() local c=EllesmereUI.ELLESMERE_GREEN; return c.r,c.g,c.b,1 end,false)
-            last = AddModeSwatch(last, "class", "Class Color", ClassColor, false)
-            last = AddModeSwatch(last, "custom", "Custom Color", CustomColor, true)
-        end
+        -- Left to right: Gradient, Quality, then the color modes (the last one
+        -- sits beside the control).
+        local list = {}
+        if gsc then list[#list + 1] = gsc end
         local q = opts and opts.quality
         if q then
-            last=AddModeSwatch(last,"quality",q.tip,function() local c=EllesmereUIDB[q.key] or {r=1,g=1,b=1}; return c.r,c.g,c.b,EllesmereUIDB[prefix.."BorderOpacity"] or EllesmereUI.RESKIN.BRD_ALPHA end,true,q.key)
+            list[#list + 1] = ModeSwatch("quality",q.tip,function() local c=EllesmereUIDB[q.key] or {r=1,g=1,b=1}; return c.r,c.g,c.b,EllesmereUIDB[prefix.."BorderOpacity"] or EllesmereUI.RESKIN.BRD_ALPHA end,true,q.key)
         end
-        right._lastInline=last
-        if gsc then EllesmereUI.BuildInlineSwatches(right, { gsc }) end
+        if opts and opts.classAndCustom then
+            list[#list + 1] = ModeSwatch("class", "Class Color", ClassColor, false)
+            list[#list + 1] = ModeSwatch("custom", "Custom Color", CustomColor, true)
+        else
+            list[#list + 1] = ModeSwatch("custom", "Custom Color", CustomColor, true)
+            list[#list + 1] = ModeSwatch("class", "Class Color", ClassColor, false)
+            list[#list + 1] = ModeSwatch("accent","Accent Color",function() local c=EllesmereUI.ELLESMERE_GREEN; return c.r,c.g,c.b,1 end,false)
+        end
+        -- The search finds the Gradient under the row: the list is handed over in the
+        -- prebuild too (the builder registers it and returns).
+        EllesmereUI.BuildInlineSwatches(right, list)
     end
 
     -- Header builder for runtime-painted samples at their on-screen size: the panel's scale
@@ -3065,6 +3051,7 @@ initFrame:SetScript("OnEvent", function(self)
     local function QuestStylingCfg()
         return { type="toggle", text="Blizzard Quest Styling",
             tooltip="Uses the quest window's look from before 10.0.",
+            undoReload=true,
             disabled=function() return EllesmereUI.GetBlizzWindowStyle("quest") == "off" end,
             disabledTooltip="Quest",
             getValue=function() return EllesmereUIDB and EllesmereUIDB.questBlizzardStyling == true end,
@@ -3212,71 +3199,50 @@ initFrame:SetScript("OnEvent", function(self)
     -- dual-swatch treatment): custom sits nearest the control, accent left of
     -- it; the active mode renders bright, the other dimmed.
     local function AttachLookSwatches(rgn, row, key, disableWithToggle, unavailable)
-        local PP = EllesmereUI.PanelPP
-        local ctrl = rgn._control
-
-        local customSwatch, updateCustom = EllesmereUI.BuildColorSwatch(
-            rgn, row:GetFrameLevel() + 3,
-            function()
-                local c = WSLook(key)
-                local col = c and c.color
-                if col then return col.r or 1, col.g or 1, col.b or 1 end
-                return 1, 1, 1
-            end,
-            function(r, g, b)
-                WSLookSet(key, "color", { r = r, g = g, b = b })
-                EllesmereUI:RefreshPage()
-            end,
-            false, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(customSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-        local origClick = customSwatch:GetScript("OnClick")
-        customSwatch:SetScript("OnClick", function(self, ...)
+        -- While off a click does nothing and both swatches dim to 0.15.
+        local function Off()
             local c = WSLook(key)
-            if not (c and c.useCustom) then
-                WSLookSet(key, "useCustom", true)
-                EllesmereUI:RefreshPage()
-                return
-            end
-            if origClick then origClick(self, ...) end
-        end)
-        customSwatch:SetScript("OnEnter", function()
-            EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-        end)
-        customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-        local accentSwatch, updateAccent = EllesmereUI.BuildColorSwatch(
-            rgn, row:GetFrameLevel() + 3,
-            function()
-                return EllesmereUI.ResolveActiveAccent()
-            end,
-            function()
-                WSLookSet(key, "useCustom", false)
-                EllesmereUI:RefreshPage()
-            end,
-            false, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(accentSwatch, "RIGHT", customSwatch, "LEFT", -8, 0)
-        accentSwatch:SetScript("OnClick", function()
-            WSLookSet(key, "useCustom", false)
-            EllesmereUI:RefreshPage()
-        end)
-        accentSwatch:SetScript("OnEnter", function()
-            EllesmereUI.ShowWidgetTooltip(accentSwatch, "Accent Color")
-        end)
-        accentSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        rgn._lastInline = accentSwatch
-
-        local function refreshPair()
-            updateCustom(); updateAccent()
-            local c = WSLook(key)
-            local useCustom = c and c.useCustom
-            local off = (unavailable and unavailable()) or (disableWithToggle and c and c.enabled == false)
-            customSwatch:SetAlpha(off and 0.15 or (useCustom and 1 or 0.3))
-            accentSwatch:SetAlpha(off and 0.15 or (useCustom and 0.3 or 1))
-            customSwatch:EnableMouse(not off)
-            accentSwatch:EnableMouse(not off)
+            return (unavailable and unavailable()) or (disableWithToggle and c and c.enabled == false)
         end
-        EllesmereUI.RegisterWidgetRefresh(refreshPair)
-        refreshPair()
+        local function UseCustom()
+            local c = WSLook(key)
+            return c and c.useCustom
+        end
+        EllesmereUI.BuildInlineSwatches(rgn, {
+            { tooltip = "Accent Color", hasAlpha = false,
+              getValue = function() return EllesmereUI.ResolveActiveAccent() end,
+              setValue = function()
+                  WSLookSet(key, "useCustom", false)
+                  EllesmereUI:RefreshPage()
+              end,
+              onClick = function()
+                  if Off() then return end
+                  WSLookSet(key, "useCustom", false)
+                  EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function() return Off() and 0.15 or (UseCustom() and 0.3 or 1) end },
+            { tooltip = "Custom Color", hasAlpha = false,
+              getValue = function()
+                  local c = WSLook(key)
+                  local col = c and c.color
+                  if col then return col.r or 1, col.g or 1, col.b or 1 end
+                  return 1, 1, 1
+              end,
+              setValue = function(r, g, b)
+                  WSLookSet(key, "color", { r = r, g = g, b = b })
+                  EllesmereUI:RefreshPage()
+              end,
+              onClick = function(self)
+                  if Off() then return end
+                  if not UseCustom() then
+                      WSLookSet(key, "useCustom", true)
+                      EllesmereUI:RefreshPage()
+                      return
+                  end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function() return Off() and 0.15 or (UseCustom() and 1 or 0.3) end },
+        })
     end
 
     local WINDOWS = {
@@ -3899,6 +3865,54 @@ initFrame:SetScript("OnEvent", function(self)
         return crossed, true
     end
 
+    -- Undo: Apply to All is one step over the cards it changed (the engine's
+    -- own-record slot, see _UndoBegin): undo gives each card its own style
+    -- back (stored pick included), redo the applied one, and the set-all
+    -- dropdown shows the style applied on that side.
+    local _wsAppliedStyle = "eui"   -- the style Apply to All last wrote (session-only)
+    local WSApplyRecord = {
+        new = function() return { cards = {} } end,
+        open = function(rec)
+            local styles = EllesmereUIDB and EllesmereUIDB.blizzWindowSkinStyles
+            rec.dd = { old = _wsAppliedStyle }
+            for _, win in ipairs(WINDOWS) do
+                if not WSStyleOwned(win) then
+                    rec.cards[win] = { old = WSGetStyle(win), oldPick = styles and styles[win.key] }
+                end
+            end
+        end,
+        close = function(rec)
+            local styles = EllesmereUIDB and EllesmereUIDB.blizzWindowSkinStyles
+            rec.dd.new = _wsAppliedStyle
+            local changed = false
+            for win, c in pairs(rec.cards) do
+                c.new, c.newPick = WSGetStyle(win), styles and styles[win.key]
+                if c.new == c.old and c.newPick == c.oldPick then rec.cards[win] = nil else changed = true end
+            end
+            return changed
+        end,
+        holds = function(rec, side)
+            for win, c in pairs(rec.cards) do
+                if WSGetStyle(win) ~= c[side] then return false end
+            end
+            return true
+        end,
+        apply = function(rec, side)
+            local pickKey = side == "old" and "oldPick" or "newPick"
+            local crossed = false
+            for win, c in pairs(rec.cards) do
+                crossed = WSSetStyle(win, c[side], true) or crossed
+                local styles = EllesmereUIDB and EllesmereUIDB.blizzWindowSkinStyles
+                if styles then styles[win.key] = c[pickKey] end
+            end
+            _wsAppliedStyle, _wsApplyAllStyle = rec.dd[side], rec.dd[side]
+            ns.WSkin.RefreshStyles()
+            if crossed then
+                WSReloadPopup("Changing window skin styles requires a UI reload to fully apply.")
+            end
+        end,
+    }
+
     -- A card's style as a dropdown row on another page (Action Bars' Menu,
     -- Bags & Rep Bars mirrors the Micro Menu and Bag Bar cards): the card's
     -- own list, read and write, reload popup included, greyed while window
@@ -3910,7 +3924,7 @@ initFrame:SetScript("OnEvent", function(self)
             if WINDOWS[i].key == winKey then win = WINDOWS[i]; break end
         end
         if not win then return nil end
-        return { type = "dropdown", text = text, tooltip = tooltip,
+        return { type = "dropdown", text = text, tooltip = tooltip, undoReload = true,
             values = win.styleValues or WS_STYLE_VALUES, order = win.styleOrder or WS_STYLE_ORDER,
             disabled = EllesmereUI.BlizzWindowSkinsKilled, disabledTooltip = "Window Skins",
             getValue = function() return WSGetStyle(win) end,
@@ -3958,8 +3972,14 @@ initFrame:SetScript("OnEvent", function(self)
         local searchName = win.title .. " " .. (win.desc or "") .. extra
         hdr._isSectionHeader = true
         hdr._sectionName = searchName
+        -- The undo jump into this card names it as its section (nav pre-hook).
+        win._sectionName = searchName
         local searchNameLoc = L(win.title) .. " " .. L(win.desc or "") .. extraLoc
         if searchNameLoc ~= searchName then hdr._sectionNameLoc = searchNameLoc end
+        -- Undo names the header's own controls (style dropdown, layout cog)
+        -- after the card; their setters only open a reload prompt.
+        win._undoSlot = win._undoSlot or { text = win.title, undoReload = true }
+        hdr._undoSlot = win._undoSlot
 
         -- Global (sidebar) search: the card header never goes through
         -- SectionHeader, so the index would otherwise have no entry for it --
@@ -4139,9 +4159,27 @@ initFrame:SetScript("OnEvent", function(self)
             PP.DisablePixelSnap(div)
 
             y = y - 8
+            -- The frames this build hands out for the card's settings carry
+            -- its key (_undoCard): an undo jump to one of them opens this card
+            -- alone (nav pre-hook below). A pool reset clears the key again.
+            local IsIdle = EllesmereUI._Pool.IsIdle
+            local before = {}
+            if IsIdle then
+                local kids = { parent:GetChildren() }
+                for i = 1, #kids do
+                    if not IsIdle(kids[i]) then before[kids[i]] = true end
+                end
+            end
             EllesmereUI._searchContext = win.title
             y = win.buildContent(parent, y)
             EllesmereUI._searchContext = nil
+            if IsIdle then
+                local kids = { parent:GetChildren() }
+                for i = 1, #kids do
+                    local k = kids[i]
+                    if not before[k] and not IsIdle(k) then k._undoCard = win.key end
+                end
+            end
             y = y - 8
         elseif hasSettings then
             -- A closed card's settings stay searchable: queued once a session
@@ -4377,7 +4415,7 @@ initFrame:SetScript("OnEvent", function(self)
             end }
         for _, info in ipairs(list) do
             local name = info.name
-            items[#items + 1] = { type = "toggle", text = name,
+            items[#items + 1] = { type = "toggle", text = name, undoReload = true,
                 disabled = MasterOff,
                 disabledTooltip = "Enable Skin Third-Party Addons",
                 getValue = function()
@@ -4460,12 +4498,27 @@ initFrame:SetScript("OnEvent", function(self)
             end)
         PP.Point(allDD, "TOPLEFT", parent, "TOP", -145, y)
         allDD._ttText = "Style to apply to every window below."
+        allDD._undoView = true   -- a pick only: Apply to All is the step
+        EllesmereUI.RegisterWidgetRefresh(allDD._refreshLabel)   -- undo/redo set the pick
 
         local applyBtn = CreateFrame("Button", nil, parent)
         PP.Size(applyBtn, 110, 30)
         PP.Point(applyBtn, "LEFT", allDD, "RIGHT", 10, 0)
         applyBtn:SetFrameLevel(parent:GetFrameLevel() + 3)
+        applyBtn._undoRecord = WSApplyRecord
+        -- The step's text: the applied style, or none while a card holds
+        -- another one (undo then gives the cards different styles back).
+        local function appliedName()
+            for _, win in ipairs(WINDOWS) do
+                local want = (_wsAppliedStyle == "off" and win.blizzDefault) or _wsAppliedStyle
+                if not WSStyleOwned(win) and WSGetStyle(win) ~= want then return nil end
+            end
+            return L(WS_STYLE_VALUES[_wsAppliedStyle] or _wsAppliedStyle)
+        end
         EllesmereUI.MakeStyledButton(applyBtn, "Apply to All", 12, EllesmereUI.WB_COLOURS, function()
+            local u = EllesmereUI._UndoBegin(applyBtn, function() return _wsAppliedStyle end,
+                function() end, "diff", appliedName)
+            if u then u.label = "Apply to All" end
             local changed, crossed = false, false
             for _, win in ipairs(WINDOWS) do
                 local style = (_wsApplyAllStyle == "off" and win.blizzDefault) or _wsApplyAllStyle
@@ -4476,6 +4529,8 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             end
             if changed then ns.WSkin.RefreshStyles() end
+            _wsAppliedStyle = _wsApplyAllStyle
+            EllesmereUI._UndoEnd(u)
             EllesmereUI:RefreshPage()
             if crossed then
                 WSReloadPopup("Changing window skin styles requires a UI reload to fully apply.")
@@ -4793,9 +4848,16 @@ initFrame:SetScript("OnEvent", function(self)
                     message = message,
                     confirmText = "Enable",
                     cancelText = "Cancel",
+                    -- Enable records the write as its own step over the profile
+                    -- data (the bubble table may not exist yet); undo re-runs
+                    -- the full pass, which releases the held CVars.
+                    undoOwnStep = true,
                     onConfirm = function()
-                        CBSet("enabled", true)
-                        EllesmereUI:RefreshPage()
+                        EllesmereUI._UndoDo(channelsRow._leftRegion, nil, nil,
+                            EllesmereUI.GetActiveProfileData, CBM.Refresh, function()
+                                CBSet("enabled", true)
+                                EllesmereUI:RefreshPage()
+                            end)
                     end,
                     onCancel = function() EllesmereUI:RefreshPage() end,
                 })
@@ -5757,7 +5819,9 @@ initFrame:SetScript("OnEvent", function(self)
     -- Deep links (What's New, search) into the Window Skins page target rows
     -- that only exist while a card is expanded. Pre-hook: expand every card and
     -- drop the page cache so the nav's SelectPage cold-builds with all rows
-    -- present before it resolves the section/highlight.
+    -- present before it resolves the section/highlight. An undo jump opens
+    -- only the card its row sits in (_undoJump = that card's key) and keeps
+    -- the other cards as they are.
     local origNav = EllesmereUI.NavigateToElementSettings
     if origNav then
         function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
@@ -5765,13 +5829,19 @@ initFrame:SetScript("OnEvent", function(self)
             if InCombatLockdown() then
                 return origNav(self, moduleName, pageName, sectionName, preSelectFn, highlightText)
             end
+            local jump = EllesmereUI._undoJump
             if moduleName == "EllesmereUIBlizzardSkin" and pageName == PAGE_WINDOWSKINS
-               and (sectionName or highlightText) then
+               and (sectionName or highlightText) and jump ~= true then
                 local changed = false
                 for _, win in ipairs(WINDOWS) do
-                    if not _wsExpanded[win.key] then
+                    if not _wsExpanded[win.key] and (not jump or jump == win.key) then
                         _wsExpanded[win.key] = true
                         changed = true
+                    end
+                    -- The card's rows sit in its own section (its header), not
+                    -- in the page section the step names: the jump lands there.
+                    if jump and jump == win.key and win._sectionName then
+                        sectionName = win._sectionName
                     end
                 end
                 if changed and EllesmereUI.InvalidatePageCache then
