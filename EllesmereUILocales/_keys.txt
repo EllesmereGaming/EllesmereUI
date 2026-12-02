@@ -494,6 +494,7 @@ Character Macros
 Character data and game settings are not in the backup.
 Characters
 Chat
+Chat Bubbles
 Chat recall is unavailable here. Use Alt+Up and Alt+Down.
 Check All
 Check the spelling or try a different word
@@ -2251,7 +2252,6 @@ Waning Gibbous
 Want only the cast sound? Leave this bar empty and set Interrupt Spell below.
 Want to join the Legends? Check the leaderboard and donate through %s!
 Want to move Blizzard's windows around? %s to drag any window.
-Want to move Blizzard\'s windows around? %s to drag any window.
 Warband
 Warband Bank
 Warband Bank (%1$d / %2$d)

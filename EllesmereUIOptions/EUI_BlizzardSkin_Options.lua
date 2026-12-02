@@ -119,6 +119,11 @@ function Look.EDR_BorderColor(p, r, g, b, a)
     c.r, c.g, c.b, c.a = r, g, b, a
 end
 function Look.EDR_Texture(p, v) p.barTexture = v end
+-- The Chat Bubbles settings table t (profile.chatBubbles): Corner Radius (0 =
+-- square), Border (0-4) and the border color.
+function Look.CB_Radius(t, v) t.cornerRadius = v end
+function Look.CB_BorderSize(t, v) t.borderSize = v end
+function Look.CB_BorderColor(t, r, g, b, a) t.borderColor = { r = r, g = g, b = b, a = a } end
 
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
@@ -4890,6 +4895,12 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
         end
+        -- Corner Radius (cornerRadius, 0 = square): the cog beside Border, built before the
+        -- swatch so the swatch lands to its left.
+        EllesmereUI.BuildInlineCog(fontBorderRow._rightRegion, EllesmereUI.AuraRadiusCogCfg(nil,
+            function() return tonumber(CBVal("cornerRadius")) or 0 end,
+            function(v) CBSetStyle("cornerRadius", v) end,
+            Off, GATE_REQ, "enabled"))
         if not EllesmereUI._prebuilding then
             -- BuildInlineSwatches, not a hand-rolled BuildColorSwatch: it is the house form for
             -- a swatch riding on a control half. It anchors through PP.Point, registers the
