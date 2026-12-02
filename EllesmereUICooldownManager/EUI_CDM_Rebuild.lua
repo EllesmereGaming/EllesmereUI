@@ -914,6 +914,8 @@ BuildAllCDMBars = function()
     ns.RescanStanceBarFlag()      -- set the Stance Bar gate (once) before refresh
     -- WoW Forever: the Swing Timer swipe gate (EUI_CDM_ForeverSwingSweep.lua).
     if ns.RescanSwingSweepFlag then ns.RescanSwingSweepFlag() end
+    -- WoW Forever Mages: the Frigid Power Glow gate (EUI_CDM_ForeverFrigidPower.lua).
+    if ns.RescanFrigidPowerFlag then ns.RescanFrigidPowerFlag() end
 
     local p = ECME.db.profile
 
