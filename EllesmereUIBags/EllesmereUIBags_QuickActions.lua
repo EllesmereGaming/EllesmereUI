@@ -1,7 +1,7 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EllesmereUIBags_QuickActions.lua
---  Quick Actions (Bag Top Bar Icons, off by default): the header icon toggles a
+--  Quick Actions (Top Bar Icons, off by default): the header icon toggles a
 --  mode that dims every bag item but the ones a known spell works on, marked
 --  with its icon; a click casts it. Alt-click does the same outside the mode.
 --

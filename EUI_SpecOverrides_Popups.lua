@@ -29,6 +29,7 @@ local IsExcludedContext, RequestGoldWalk = I.IsExcludedContext, I.RequestGoldWal
 local EnsurePanelHideHook, EnterGroupEdit = I.EnsurePanelHideHook, I.EnterGroupEdit
 local ExitGroupEdit, SetUpdateIndicator = I.ExitGroupEdit, I.SetUpdateIndicator
 local SetRefreshCardsPopup = I.SetRefreshCardsPopup
+local BmOwnerGid, DmOwnerGid = I.BmOwnerGid, I.DmOwnerGid
 
 -- This file's copies of shared names; Set<Name> keeps every copy current
 -- (the lists are built at the end of EllesmereUI_SpecOverrides.lua).
@@ -195,6 +196,49 @@ function EllesmereUI.SpecOverrides_PulseButton()
     specBtn._pulseTipAG:Play()
 end
 
+-- The toolbar button's tooltip while the Buff or Debuff Manager page is bound
+-- to a custom manager (SpecOverrides_BmPageLockInfo / DmPageLockInfo): which
+-- manager is active, then what ends it. A spec group's ends with the spec; a
+-- conditional's with whatever made it active (the resolver's second return);
+-- a conditional shown only by its open editing session ends with Done. Each
+-- sentence is translated on its own, at the call (the locales load late).
+local LOCK_LEAVE = {
+    raidgroup = function() return EllesmereUI.L("Leave your raid group to edit base settings or other overrides.") end,
+    party = function() return EllesmereUI.L("Leave your party to edit base settings or other overrides.") end,
+    dungeon = function() return EllesmereUI.L("Leave the dungeon to edit base settings or other overrides.") end,
+    raid = function() return EllesmereUI.L("Leave the raid to edit base settings or other overrides.") end,
+    arena = function() return EllesmereUI.L("Leave the arena to edit base settings or other overrides.") end,
+    battleground = function() return EllesmereUI.L("Leave the battleground to edit base settings or other overrides.") end,
+    solo = function() return EllesmereUI.L("Join a group to edit base settings or other overrides.") end,
+    keybind = function() return EllesmereUI.L("Turn its keybind off to edit base settings or other overrides.") end,
+    gamepad = function() return EllesmereUI.L("Turn off Gamepad Mode to edit base settings or other overrides.") end,
+    darkmode = function() return EllesmereUI.L("Turn off Dark Mode to edit base settings or other overrides.") end,
+    secondaryspec = function() return EllesmereUI.L("Switch to your primary spec to edit base settings or other overrides.") end,
+}
+-- dm: the Debuff Manager (else the Buff Manager); lockKind / lockGid: the
+-- custom manager in effect (spec or cond group).
+local function LockTip(dm, lockKind, lockGid)
+    local text = dm
+        and EllesmereUI.L("Overrides are locked: this page's custom Debuff Manager is active.")
+        or EllesmereUI.L("Overrides are locked: this page's custom Buff Manager is active.")
+    local second
+    if lockKind == "spec" then
+        second = EllesmereUI.L("Change your spec to edit base settings or other overrides.")
+    elseif lockKind == "cond" then
+        local ag, why = EllesmereUI.Conditions_ActiveGroup()
+        local leave = ag and ag.id == lockGid and LOCK_LEAVE[why]
+        second = leave and leave() or EllesmereUI.L("Click Done to edit base settings or other overrides.")
+    end
+    if second then text = text .. " " .. second end
+    return text
+end
+local function PageLockTip()
+    local lockKind, lockGid = EllesmereUI.SpecOverrides_BmPageLockInfo()
+    if lockKind then return LockTip(false, lockKind, lockGid) end
+    lockKind, lockGid = EllesmereUI.SpecOverrides_DmPageLockInfo()
+    return LockTip(true, lockKind, lockGid)
+end
+
 --- Decorates and wires the toolbar button created in the tab bar (main panel).
 function EllesmereUI.SpecOverrides_SetupButton(btn)
     specBtn = btn
@@ -213,7 +257,7 @@ function EllesmereUI.SpecOverrides_SetupButton(btn)
             return
         end
         if self._ovBmLocked then
-            EllesmereUI.ShowWidgetTooltip(self, L("Overrides are locked: this page's custom Buff Manager is active. Leave the Buff Manager tab to manage overrides."))
+            EllesmereUI.ShowWidgetTooltip(self, PageLockTip())
             return
         end
         self:SetAlpha(1)
@@ -228,7 +272,7 @@ function EllesmereUI.SpecOverrides_SetupButton(btn)
         if self._ovPageDisabled then return end
         if self._ovBmLocked then
             -- Blocked: explain at the icon instead of opening the dropdown.
-            EllesmereUI.ShowWidgetTooltip(self, L("Overrides are locked: this page's custom Buff Manager is active. Leave the Buff Manager tab to manage overrides."))
+            EllesmereUI.ShowWidgetTooltip(self, PageLockTip())
             return
         end
         -- First-ever press shows the Settings Overrides video guide instead of
@@ -1227,7 +1271,69 @@ end
 --- manager sidebar's override list). kind "spec"|"cond". The lock is only
 --- skipped when the target's fork can go live here; otherwise the page would
 --- open covered by the "info" overlay, so the lock's popup explains instead.
-function EllesmereUI.SpecOverrides_ToggleOverrideEdit(kind, gid)
+-- Why a click on an override group's tile in a manager sidebar (manager
+-- "bm" | "dm") does nothing, or nil when it acts. Returns the tooltip text
+-- (an English source string the tile's tooltip translates, or the lock
+-- tooltip, already translated) and whether the tile is dimmed.
+-- * Its session is open: the click closes it, back to the Default view, unless
+--   the group is the one in effect (its spec's manager, or the active
+--   conditional with no spec manager): closing would show the base settings
+--   the page lock keeps away. Then the tile stays as it is, with the lock
+--   tooltip (what to leave), and the click does nothing.
+-- * Otherwise the page overlay's own rule (SpecOverrides_BmOverlayState /
+--   DmOverlayState) and its texts, dimmed: a spec group's manager applies only
+--   while playing one of its specs and while no earlier group provides that
+--   spec's; a conditional's never applies to a spec that has one of its own.
+local TILE_BLOCK_TEXT = {
+    bm = {
+        member = "This group's custom Buff Manager can only be activated or edited while playing one of its specs.",
+        owned  = "Another override group already provides the custom Buff Manager for your current spec.",
+        spec   = "Your current spec has its own custom Buff Manager, so conditional Buff Managers never apply to it.",
+    },
+    dm = {
+        member = "This group's custom Debuff Manager can only be activated or edited while playing one of its specs.",
+        owned  = "Another override group already provides the custom Debuff Manager for your current spec.",
+        spec   = "Your current spec has its own custom Debuff Manager, so conditional Debuff Managers never apply to it.",
+    },
+}
+function EllesmereUI.SpecOverrides_OverrideTileBlock(manager, kind, gid)
+    local texts = TILE_BLOCK_TEXT[manager]
+    if not texts then return nil end
+    local cur = CurrentSpecID()
+    local owner = (manager == "dm" and DmOwnerGid or BmOwnerGid)(cur)
+    local sKind, sGid = EllesmereUI.SpecOverrides_EditSessionInfo()
+    if sKind == kind and sGid == gid then
+        local held
+        if kind == "spec" then
+            held = (owner == gid)
+        else
+            local ag = (owner == nil) and EllesmereUI.Conditions_ActiveGroup()
+            held = (ag and ag.id == gid) or false
+        end
+        if held then return LockTip(manager == "dm", kind, gid), false end
+        return nil
+    end
+    if kind == "spec" then
+        local g = GroupById(gid)
+        if not g then return nil end
+        local member = false
+        for _, sid in ipairs(g.specs or {}) do
+            if sid == cur then member = true; break end
+        end
+        if not member then return texts.member, true end
+        if owner ~= nil and owner ~= g.id then return texts.owned, true end
+        return nil
+    end
+    if owner ~= nil then return texts.spec, true end
+    return nil
+end
+
+-- A manager sidebar tile's click (manager "bm" | "dm"): opens or closes that
+-- group's session. A tile OverrideTileBlock refuses does nothing (dimmed with
+-- the reason, or the group in effect, which never closes onto the base
+-- settings from here, with the lock tooltip).
+function EllesmereUI.SpecOverrides_ToggleOverrideEdit(kind, gid, manager)
+    if manager and EllesmereUI.SpecOverrides_OverrideTileBlock(manager, kind, gid) then return end
     local lockKind, lockGid = EllesmereUI.SpecOverrides_BmPageLockInfo()
     if not lockKind then lockKind, lockGid = EllesmereUI.SpecOverrides_DmPageLockInfo() end
     if kind == "spec" then

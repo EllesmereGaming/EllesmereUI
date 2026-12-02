@@ -374,7 +374,7 @@ local function SuppressItemButtonChrome(itemFrame)
     local regions = { itemFrame:GetRegions() }
     for i = 1, #regions do
         local region = regions[i]
-        if region and region:IsObjectType("Texture") and region ~= itemFrame.Icon and not region._euiOwned then
+        if region and region:GetObjectType() == "Texture" and region ~= itemFrame.Icon and not region._euiOwned then
             SuppressTexture(region)
         end
     end
@@ -799,7 +799,7 @@ RefreshGreatVaultFrame = function(frame)
         ns.WSkin.AtlasBorder(d.borderOverlay, frame)
         local ab = ns.WSkin.GetFFD and ns.WSkin.GetFFD(d.borderOverlay).atlasBorderFrame
         local edge = ab and ns.WSkin.GetFFD(ab).windowDefaultEdge
-        if edge and edge:IsObjectType("Texture") then edge:SetAlpha(0.65) end
+        if edge and edge:GetObjectType() == "Texture" then edge:SetAlpha(0.65) end
     end
 
     -- Hide Blizzard's border decorations

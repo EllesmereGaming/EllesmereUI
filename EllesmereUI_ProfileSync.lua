@@ -797,8 +797,25 @@ do
         confirmBtn:SetScript("OnClick", function()
             f:Hide()
             if not EllesmereUIDB.syncedModules then EllesmereUIDB.syncedModules = {} end
-            EllesmereUIDB.syncedModules[opts.folder] = opts.targets
             local seedChoice = ui.seedChoice
+            -- Automatic backup of this module in every profile the seed
+            -- overwrites; members already match a seed that is a member.
+            if seedChoice then
+                local members = EllesmereUIDB.syncedModules[opts.folder]
+                if type(members) ~= "table" or not members[seedChoice] then members = {} end
+                -- Profile order first, then targets missing from it.
+                local names, seen = {}, {}
+                local function Add(n)
+                    if not seen[n] and n ~= seedChoice and not members[n] then names[#names + 1] = n end
+                    seen[n] = true
+                end
+                for _, n in ipairs(EllesmereUI.GetProfileList()) do
+                    if opts.targets[n] then Add(n) end
+                end
+                for n in pairs(opts.targets) do Add(n) end
+                EllesmereUI.ProfileBackup_TakeSync(opts.folder, names)
+            end
+            EllesmereUIDB.syncedModules[opts.folder] = opts.targets
             if seedChoice then
                 EllesmereUI.SyncModuleFromProfile(opts.folder, seedChoice, opts.targets)
             end

@@ -871,7 +871,12 @@ do
 
     function PP.SetBorderGradient(frame, r, g, b, endR, endG, endB, alpha, direction)
         local c = PP.GetBorders(frame)
-        if not (c and c:IsShown()) then return end
+        if not c then return end
+        -- Under an aura container's button the game owns Shown, so the strip
+        -- container's IsShown reads secret there even out of combat: never test
+        -- it, paint (the strips are ours, so the writes are legal).
+        local shown = c:IsShown()
+        if not (issecretvalue and issecretvalue(shown)) and not shown then return end
         direction = direction or "HORIZONTAL"
         local gradient = c._borderGradientColors
         if c._borderGradient then
@@ -1359,6 +1364,13 @@ do
           sepSize = 16,
           ring = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\pixels_ring_textured.tga",
           ringShadow = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\pixels_ring_textured_shadow.tga" },
+        -- The two Pixels styles with square corners (the same edges, the corners
+        -- joined square; owner 2026-12-01, Blizzard Skins+' Rounded Buttons off).
+        -- hidden: never listed or picked; reached only through SquareBorderStyle.
+        { key = "pixels-square", name = "Pixels Square", hidden = true, path = "Interface\\AddOns\\EllesmereUI\\media\\borders\\pixels-square",
+          defaultOffset = 0, defaultOffsetY = 0, scaleOffset = true, defaultThickness = "normal", defaultSize = 2 },
+        { key = "pixels-textured-square", name = "Pixels Textured Square", hidden = true, path = "Interface\\AddOns\\EllesmereUI\\media\\borders\\pixels-textured-square",
+          defaultOffset = 0, defaultOffsetY = 0, scaleOffset = true, defaultThickness = "normal", defaultSize = 2 },
     }
 
     --- A border style's companion art, or nil for a style without it (every style
@@ -1402,8 +1414,10 @@ do
         local list = {}
         local seen = {}
         for _, entry in ipairs(EllesmereUI._builtinBorderTextures) do
-            list[#list + 1] = { key = entry.key, name = BuiltinBorderLabel(entry) }
-            seen[entry.name] = true
+            if not entry.hidden then
+                list[#list + 1] = { key = entry.key, name = BuiltinBorderLabel(entry) }
+                seen[entry.name] = true
+            end
         end
         local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
         if LSM then
@@ -1625,7 +1639,15 @@ do
     end
 
     -- The Pixels styles: their solid line sits just past their frame's edge (texels 13-16).
-    EllesmereUI._pixelArtBorders = { pixels = true, ["pixels-textured"] = true }
+    EllesmereUI._pixelArtBorders = { pixels = true, ["pixels-textured"] = true,
+        ["pixels-square"] = true, ["pixels-textured-square"] = true }
+
+    -- A Pixels style's square-cornered art (the hidden entries above); any other
+    -- style as given.
+    local SQUARE_BORDER_STYLES = { pixels = "pixels-square", ["pixels-textured"] = "pixels-textured-square" }
+    function EllesmereUI.SquareBorderStyle(style)
+        return SQUARE_BORDER_STYLES[style] or style
+    end
 
     --- A scaleOffset texture's base offset (half its edge). For the Pixels styles a tie
     --- rounds toward the frame, or an odd size leaves their line short of the frame.
@@ -1847,6 +1869,7 @@ do
     local gradientBackdrops = {
         glow = true, shadow = true, blizz = true, lightspark = true,
         pixels = true, ["pixels-textured"] = true,
+        ["pixels-square"] = true, ["pixels-textured-square"] = true,
     }
 
     function EllesmereUI.GetBorderGradientPainter(style)
@@ -1893,10 +1916,13 @@ do
                 else
                     PP.CreateBorder(borderFrame, r, g, b, a, sz, "OVERLAY", 7)
                 end
-                borderFrame:Show()
+                -- A protected host (an action button) is never shown or hidden
+                -- from here in combat: blocked, and its own secure code owns its
+                -- visibility (website bug #586: the button art under lockdown).
+                if not (InCombatLockdown() and borderFrame:IsProtected()) then borderFrame:Show() end
             else
                 if PP.GetBorders(borderFrame) then PP.HideBorder(borderFrame) end
-                borderFrame:Hide()
+                if not (InCombatLockdown() and borderFrame:IsProtected()) then borderFrame:Hide() end
             end
         else
             -- Textured border via BackdropTemplate
@@ -1910,7 +1936,7 @@ do
                 -- A hidden border must not come back from the UI-scale re-apply.
                 if bdFrame and bdFrame._pxEdge then bdFrame._pxEdge = nil; _px.borders[borderFrame] = nil end
                 if PP.GetBorders(borderFrame) then PP.HideBorder(borderFrame) end
-                if size <= 0 then borderFrame:Hide() end
+                if size <= 0 and not (InCombatLockdown() and borderFrame:IsProtected()) then borderFrame:Hide() end
                 return
             end
             -- Hide PP borders and zero their alpha so they can't flash
@@ -2117,7 +2143,7 @@ do
             end
             if not preserveGradient then bdFrame:SetBackdropBorderColor(r, g, b, a) end
             bdFrame:Show()
-            borderFrame:Show()
+            if not (InCombatLockdown() and borderFrame:IsProtected()) then borderFrame:Show() end
             if fill then EllesmereUI.SyncBorderEdgeFill(borderFrame) end
             -- An exact edge is pixels at UIParent scale, so a UI scale change must re-apply
             -- it (the legacy edge is UI units and needs nothing): keep the call's arguments
@@ -2149,6 +2175,8 @@ do
         lightspark = { 0.071, 0.071, 0.071, 0.071 },
         pixels     = { 0.357, 0.357, 0.357, 0.357 },
         ["pixels-textured"] = { 0.321, 0.321, 0.321, 0.321 },
+        ["pixels-square"] = { 0.357, 0.357, 0.357, 0.357 },
+        ["pixels-textured-square"] = { 0.321, 0.321, 0.321, 0.321 },
     }
 
     --- Where a textured border's backdrop sits around its frame, from ApplyBorderStyle's

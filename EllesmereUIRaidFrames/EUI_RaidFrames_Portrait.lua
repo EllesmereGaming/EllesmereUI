@@ -55,16 +55,25 @@ function ns.RF_PtClassArt(tex, ct, style)
     tex:SetTexCoord(c[1], c[2], c[3], c[4])
 end
 
+-- The style a party portrait renders: Health Bar Overlay needs a 3D Art
+-- Style and shows Attached otherwise. The one reading of the saved style.
+local function PtStyle(s)
+    local style = s.partyPortraitStyle or "none"
+    if style == "barOverlay" and (s.partyPortraitMode or "2d") ~= "3d" then return "attached" end
+    return style
+end
+
 -- The attached portrait's width in the party box (callers snap): a square
 -- the frame's full height. Detached and inside take no room.
 function ns.RF_PtReserve(s, h)
-    if (s.partyPortraitStyle or "none") ~= "attached" then return 0 end
+    if PtStyle(s) ~= "attached" then return 0 end
     return h
 end
 
 -- Effective side and whether it sits inside the bar: an attached portrait
--- takes the left or right edge only, inside needs Detached.
+-- takes the left or right edge only, inside needs Detached, barOverlay fills health.
 local function SideOf(s, style)
+    if style == "barOverlay" then return "left", false end
     local side = s.partyPortraitSide or "left"
     local inside = side == "insideleft" or side == "insideright" or side == "insidecenter"
     if style == "attached" then
@@ -72,6 +81,17 @@ local function SideOf(s, style)
         return side, false
     end
     return side, inside
+end
+
+local function ApplyModelTransform(bd, m)
+    if not (m and bd._state) then return end
+    local pz = bd._pz3d or 1
+    local zd = bd._zoom3d or 1
+    local zOff = bd._isBarOverlay and (bd._zOff3d or 0) or 0
+    m:SetPortraitZoom(pz)
+    m:SetPosition(0, 0, zOff)
+    m:SetCamDistanceScale(zd)
+    bd._camP, bd._camZ, bd._camZOff = pz, zd, zOff
 end
 
 -- 2D art re-seated on its stored rect (the backdrop, or the mask-expanded
@@ -91,14 +111,21 @@ local function SeatClassArt(bd, h)
     Point(t, "BOTTOMRIGHT", bd, "BOTTOMRIGHT", -ci + bd._oR, ci + bd._oB)
 end
 
--- The 3D model drops its model while hidden: every re-show repaints it.
+-- The 3D model drops its model while hidden: every re-show repaints it, but
+-- not a show from RF_PtPaint itself (bd._ptShowing), which loads it next.
 local function ModelOnShow(self)
     local bd = self._bd
     local st = bd and bd._st
-    if not (st and bd._on) then return end
+    if not (st and bd._on) or bd._ptShowing then return end
     local owner = bd._owner
     local u = bd._pvUnit or (owner and not bd._preview and owner:GetAttribute("unit"))
     if u and UnitExists(u) then ns.RF_PtPaint(st, u, "Show") end
+end
+local function ModelOnLoaded(self)
+    local bd = self._bd
+    if bd and bd._on and self:IsShown() then
+        ApplyModelTransform(bd, self)
+    end
 end
 local function Ensure3D(bd)
     local m = bd._3d
@@ -109,6 +136,7 @@ local function Ensure3D(bd)
     m:EnableMouse(false)
     m._bd = bd
     m:SetScript("OnShow", ModelOnShow)
+    m:HookScript("OnModelLoaded", ModelOnLoaded)
     m:Hide()
     bd._3d = m
     ns._ptModelOn = true
@@ -234,6 +262,14 @@ local function Seat(owner, bd, health, style, side, inside, size, px, py, bh)
             area:SetPoint("BOTTOMRIGHT", owner, "BOTTOMRIGHT", 0, 0)
         end
         bd._lvl = 1
+    elseif style == "barOverlay" then
+        area:SetAllPoints(owner)
+        bd:SetPoint("TOPLEFT", health, "TOPLEFT", 0, 0)
+        bd:SetPoint("BOTTOMRIGHT", health, "BOTTOMRIGHT", 0, 0)
+        bd._lvl = 3
+        w, h = health:GetWidth(), health:GetHeight()
+        if not (w and w > 0) then w = owner:GetWidth() or bh end
+        if not (h and h > 0) then h = bh end
     elseif inside then
         -- Over the health bar, the frame's height, clipped to itself.
         area:SetAllPoints(owner)
@@ -451,26 +487,40 @@ function ns.RF_PtPaint(st, unit, event)
             or event == "UNIT_PORTRAIT_UPDATE" or event == "Show" or event == "PLAYER_ENTERING_WORLD"
             or (event == "PORTRAITS_UPDATED" and m:GetModelFileID() == nil)) then
             if avail then
+                if not m:IsShown() then
+                    bd._ptShowing = true
+                    m:Show()
+                    bd._ptShowing = nil
+                end
                 m:ClearModel()
                 m:SetUnit(unit)
-                bd._camP = bd._pz3d or 1
-                m:SetPortraitZoom(bd._camP)
-                m:SetPosition(0, 0, 0)
-                bd._camZ = bd._zoom3d or 1
-                m:SetCamDistanceScale(bd._camZ)
+                bd._state = true
+                ApplyModelTransform(bd, m)
+            elseif bd._isBarOverlay then
+                -- Health Bar Overlay: hide cleanly when out of sight/disconnected
+                -- instead of stretching a question mark across the health bar.
+                m:ClearModel()
+                m:Hide()
+                bd._camZ = nil
+                bd._state = false
             else
+                if not m:IsShown() then
+                    bd._ptShowing = true
+                    m:Show()
+                    bd._ptShowing = nil
+                end
                 m:SetCamDistanceScale(0.25)
                 m:SetPortraitZoom(0)
                 m:SetPosition(0, 0, 0.25)
                 m:ClearModel()
                 m:SetModel(QMARK_MODEL)
                 bd._camZ = nil
+                bd._state = false
             end
             bd._guid = (avail and not issecretvalue(guid)) and guid or nil
             -- The question mark takes the box's size: a scaled model re-seats
             -- when availability flips.
-            local reseat = (bd._charK or 1) ~= 1 and (bd._state == false) ~= (avail == false)
-            bd._state = avail
+            local reseat = (bd._charK or 1) ~= 1
             if reseat then SeatModel(bd) end
             repainted = true
         end
@@ -534,6 +584,281 @@ local PORTRAIT_CLICK = {
     parentUnit = true,
 }
 
+-- Health Bar Overlay 2D veil (blends health fill over the 3D portrait on the
+-- current-health half) + missing-health occluder cover (hides the 3D portrait
+-- where HP is lost). Both sit directly on `owner` above bd._3d (owner + 4) and
+-- below borderFrame (owner + 8), with absorbs raised to owner + 7.
+-- Off puts back the levels the absorb build gives (EUI_RaidFrames_Absorb.lua).
+local function SetAbsorbOverlayLevels(st, health, owner, active)
+    local ab = st.absorbBar or st._absorbBar
+    if not ab then return end
+    local clipLvl = active and (owner:GetFrameLevel() + 7) or health:GetFrameLevel()
+    local base = active and (owner:GetFrameLevel() + 7) or (health:GetFrameLevel() + 3)
+    if ab._curClip then ab._curClip:SetFrameLevel(clipLvl) end
+    if ab._missClip then ab._missClip:SetFrameLevel(clipLvl) end
+    ab:SetFrameLevel(base)
+    if ab._forward then ab._forward:SetFrameLevel(base) end
+    if ab._healPred then ab._healPred:SetFrameLevel(base) end
+    if ab._sparkHost then ab._sparkHost:SetFrameLevel(active and base or (health:GetFrameLevel() + 4)) end
+    if ab._reducedMax then ab._reducedMax:SetFrameLevel(active and base or (health:GetFrameLevel() + 2)) end
+    -- Show Over Dispels keeps its own level (button + LVL_DISPEL_OVERLAY + 1,
+    -- above this mode's), set by the absorb pass only when the toggle flips.
+    local ha = ab._healAbsorb
+    if ha and not ha._lastOverDispel then
+        ha:SetFrameLevel(active and base or (health:GetFrameLevel() + 1))
+    end
+    -- The strips take their level from the strip layout against the absorb's
+    -- new level; it re-runs only on a position / height / direction change,
+    -- so lay out the ones already placed here.
+    local top, heal = ab._topBar, ab._healTopBar
+    if top and top._lpPos then
+        ns.ApplyStripBarLayout(top, ab, owner, top._lpPos, top._lpH, nil, nil, top._lpGD)
+    end
+    if heal and heal._lpPos then
+        ns.ApplyStripBarLayout(heal, ab, owner, heal._lpPos, heal._lpH, heal._lpAP, heal._lpAH, heal._lpGD)
+    end
+end
+
+-- The health fill's Gradient on the overlay's fill copy (the veil; the cover
+-- under Inverted Fill), from ns.RF_PaintHealthFill: its Gradient writes white
+-- through SetStatusBarColor first, which the copy hook takes. Kept on bd so a
+-- sync repaints it; any later flat fill write drops it (the hook).
+local function FillCopy(bd, health)
+    if health._euiInv then return bd._cover end
+    return bd._veil
+end
+function ns.RF_PtFillGradient(health, dir, r, g, b, er, eg, eb)
+    local bd = health._rfPtBd
+    if not (bd and bd._isBarOverlay) then return end
+    bd._fgOn, bd._fgDir = true, dir
+    bd._fg1r, bd._fg1g, bd._fg1b, bd._fg2r, bd._fg2g, bd._fg2b = r, g, b, er, eg, eb
+    local f = FillCopy(bd, health)
+    if f and f:IsShown() then
+        EllesmereUI.Gradient.Repaint(f._tex, dir, r, g, b, 1, er, eg, eb, 1)
+    end
+end
+
+-- The cover or veil in the background's colors: the Gradient from (r, g, b)
+-- to (er, eg, eb) with dir, else flat. Texture vertex colors, so the copy
+-- hook's direct writes leave the Gradient memo stale: Forget before Flat.
+local function PaintOverlayBg(tex, dir, r, g, b, er, eg, eb)
+    local G = EllesmereUI.Gradient
+    if dir then
+        G.Repaint(tex, dir, r, g, b, 1, er, eg, eb, 1)
+    else
+        G.Forget(tex)
+        G.Flat(tex, r, g, b, 1)
+    end
+end
+
+local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected, deadOrGhost, previewBg)
+    local bg = st.bg or st._bg
+    if not active then
+        bd._ovState = nil
+        if bd._veil then bd._veil:Hide() end
+        if bd._cover then bd._cover:Hide() end
+        if bd._bgHidden then
+            bd._bgHidden = nil
+            if bg then bg:Show() end
+            if bg and bg._rfTexBgLayer and st._rfTexBg then bg._rfTexBgLayer:Show() end
+        end
+        if bd._absRaised then
+            bd._absRaised = nil
+            SetAbsorbOverlayLevels(st, health, owner, false)
+        end
+        return
+    end
+    if not bd._veil then
+        local veil = CreateFrame("Frame", nil, owner)
+        veil:EnableMouse(false)
+        local vt = veil:CreateTexture(nil, "OVERLAY", nil, 0)
+        vt:SetAllPoints(veil)
+        veil._tex = vt
+        bd._veil = veil
+        -- On the unit button, outside what its Corner Radius pass walks: the
+        -- veil and cover join its rounded body as they are made.
+        EllesmereUI.RoundedAttach(owner, vt)
+        if not health._rfPtVeilHooked then
+            health._rfPtVeilHooked = true
+            hooksecurefunc(health, "SetStatusBarColor", function(self, r, g, b)
+                local b2 = self._rfPtBd
+                if not (b2 and b2._isBarOverlay) then return end
+                -- A flat fill write (a Gradient paint re-sets it right after).
+                b2._fgOn = nil
+                if self._euiInv then
+                    if b2._cover and b2._cover:IsShown() then
+                        b2._cover._tex:SetVertexColor(r, g, b, 1)
+                    end
+                else
+                    if b2._veil and b2._veil:IsShown() then
+                        b2._veil._tex:SetVertexColor(r, g, b, 1)
+                    end
+                end
+            end)
+        end
+    end
+    health._rfPtBd = bd
+    if not bd._cover then
+        local cov = CreateFrame("Frame", nil, owner)
+        cov:EnableMouse(false)
+        local ct = cov:CreateTexture(nil, "OVERLAY", nil, 0)
+        ct:SetAllPoints(cov)
+        cov._tex = ct
+        bd._cover = cov
+        EllesmereUI.RoundedAttach(owner, ct)
+    end
+    local baseLvl = owner:GetFrameLevel()
+    local veil, cov = bd._veil, bd._cover
+    veil:SetFrameStrata(owner:GetFrameStrata())
+    veil:SetFrameLevel(baseLvl + 5)
+    cov:SetFrameStrata(owner:GetFrameStrata())
+    cov:SetFrameLevel(baseLvl + 6)
+    SetAbsorbOverlayLevels(st, health, owner, true)
+    bd._absRaised = true
+
+    local fill = health:GetStatusBarTexture()
+    local vert = health.GetOrientation and health:GetOrientation() == "VERTICAL"
+    local inv = health._euiInv and true or false
+    local isDeadOrOff = (connected == false) or (deadOrGhost == true)
+    bd._ovState = isDeadOrOff and ((connected == false) and 3 or 2) or 1
+    local op = bd._overlayOp or 0.25
+
+    -- Resolve missing-health background color & alpha
+    local br, bgG, bb, ba
+    if previewBg then
+        br, bgG, bb, ba = previewBg[1], previewBg[2], previewBg[3], previewBg[4]
+    elseif isDeadOrOff then
+        local c = (connected == false) and (s.statusColorOffline or { r = 0x66/255, g = 0x66/255, b = 0x66/255 })
+            or (s.statusColorDead or { r = 0x24/255, g = 0x17/255, b = 0x17/255 })
+        br, bgG, bb, ba = c.r, c.g, c.b, 1
+    elseif st._bgR ~= nil then
+        br, bgG, bb, ba = st._bgR, st._bgG, st._bgB, st._bgA or 1
+    elseif s.healthColorMode == "dark" then
+        br, bgG, bb, ba = EllesmereUI.GetDarkModeBg()
+    else
+        local c = s.customBgColor or { r = 0.067, g = 0.067, b = 0.067 }
+        br, bgG, bb, ba = c.r, c.g, c.b, (s.bgDarkness or 50) / 100
+    end
+
+    local fillPath = (fill and fill.GetTexture and fill:GetTexture()) or "Interface\\Buttons\\WHITE8X8"
+    local fr, fg, fb = health:GetStatusBarColor()
+    local rot = health.GetRotatesTexture and health:GetRotatesTexture()
+
+    -- The background's Gradient, as ns._ApplyHealthBg paints the bar's own
+    -- background: the status color's while dead / offline, else the alive
+    -- background's from the button's stamps (its End mode resolved there).
+    local gDir, ger, geg, geb
+    if not previewBg then
+        if isDeadOrOff then
+            local gOn, dir, gc = ns.RF_StatusGradient(s, connected == false)
+            if gOn then
+                gDir = dir or "HORIZONTAL"
+                ger, geg, geb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+            end
+        elseif st._bgGE and st._bgR ~= nil then
+            local gc = st._bgGC
+            gDir = st._bgGD or "HORIZONTAL"
+            ger = st._bgER or (gc and gc.r or 0.20)
+            geg = st._bgEG or (gc and gc.g or 0.20)
+            geb = st._bgEB or (gc and gc.b or 0.80)
+        end
+    end
+
+    if isDeadOrOff then
+        veil:Hide()
+        cov:ClearAllPoints()
+        cov:SetAllPoints(health)
+        cov._tex:SetTexture("Interface\\Buttons\\WHITE8X8")
+        cov._tex:SetTexCoord(0, 1, 0, 1)
+        -- Keep cover fully opaque so the missing-health area completely hides
+        -- the 3D model behind it even when bgDarkness < 100%; preserve visual
+        -- darkness by scaling the tint into black.
+        local a = ba or 1
+        PaintOverlayBg(cov._tex, gDir, br * a, bgG * a, bb * a,
+            gDir and ger * a, gDir and geg * a, gDir and geb * a)
+        cov:SetAlpha(1)
+        cov:Show()
+        if bg then bg:Hide(); bd._bgHidden = true end
+        if bg and bg._rfTexBgLayer then bg._rfTexBgLayer:Hide() end
+        return
+    end
+
+    if inv then
+        -- Inverted fill: fillTex paints MISSING health, bg paints CURRENT health.
+        if bd._bgHidden then
+            bd._bgHidden = nil
+            if bg then bg:Show() end
+            if bg and bg._rfTexBgLayer and st._rfTexBg then bg._rfTexBgLayer:Show() end
+        end
+        veil:ClearAllPoints()
+        ns.RF_AnchorCurHealth(veil, health, fill, vert, true)
+        veil._tex:SetTexture("Interface\\Buttons\\WHITE8X8")
+        veil._tex:SetTexCoord(0, 1, 0, 1)
+        PaintOverlayBg(veil._tex, gDir, br, bgG, bb, ger, geg, geb)
+        veil:SetAlpha((1 - op) * (ba or 1))
+        veil:Show()
+
+        cov:ClearAllPoints()
+        cov:SetAllPoints(fill or health)
+        cov._tex:SetTexture(fillPath)
+        if rot then cov._tex:SetTexCoord(1, 0, 0, 0, 1, 1, 0, 1) else cov._tex:SetTexCoord(0, 1, 0, 1) end
+        if fr ~= nil then cov._tex:SetVertexColor(fr, fg, fb, 1) end
+        cov:SetAlpha(1)
+        cov:Show()
+        if bd._fgOn then
+            EllesmereUI.Gradient.Repaint(cov._tex, bd._fgDir, bd._fg1r, bd._fg1g, bd._fg1b, 1,
+                bd._fg2r, bd._fg2g, bd._fg2b, 1)
+        end
+    else
+        -- Normal fill: fillTex paints CURRENT health, cover paints MISSING health.
+        if bg then bg:Hide(); bd._bgHidden = true end
+        if bg and bg._rfTexBgLayer then bg._rfTexBgLayer:Hide() end
+
+        veil:ClearAllPoints()
+        veil:SetAllPoints(fill or health)
+        veil._tex:SetTexture(fillPath)
+        if rot then veil._tex:SetTexCoord(1, 0, 0, 0, 1, 1, 0, 1) else veil._tex:SetTexCoord(0, 1, 0, 1) end
+        if fr ~= nil then veil._tex:SetVertexColor(fr, fg, fb, 1) end
+        if bd._fgOn then
+            EllesmereUI.Gradient.Repaint(veil._tex, bd._fgDir, bd._fg1r, bd._fg1g, bd._fg1b, 1,
+                bd._fg2r, bd._fg2g, bd._fg2b, 1)
+        end
+        veil:SetAlpha(1 - op)
+        veil:Show()
+
+        cov:ClearAllPoints()
+        if vert then
+            cov:SetPoint("TOPLEFT", health, "TOPLEFT", 0, 0)
+            cov:SetPoint("BOTTOMRIGHT", fill, "TOPRIGHT", 0, 0)
+        else
+            cov:SetPoint("TOPLEFT", fill, "TOPRIGHT", 0, 0)
+            cov:SetPoint("BOTTOMRIGHT", health, "BOTTOMRIGHT", 0, 0)
+        end
+        local texBgPath = st._rfTexBg and bg and bg._rfTexBgLayer and bg._rfTexBgLayer:GetTexture()
+        if texBgPath then
+            cov._tex:SetTexture(texBgPath)
+            if rot then cov._tex:SetTexCoord(1, 0, 0, 0, 1, 1, 0, 1) else cov._tex:SetTexCoord(0, 1, 0, 1) end
+        else
+            cov._tex:SetTexture("Interface\\Buttons\\WHITE8X8")
+            cov._tex:SetTexCoord(0, 1, 0, 1)
+        end
+        -- Keep cover fully opaque so the missing-health area completely hides
+        -- the 3D model behind it even when bgDarkness < 100%; preserve visual
+        -- darkness by scaling the tint into black.
+        local a = ba or 1
+        PaintOverlayBg(cov._tex, gDir, br * a, bgG * a, bb * a,
+            gDir and ger * a, gDir and geg * a, gDir and geb * a)
+        cov:SetAlpha(1)
+        cov:Show()
+    end
+end
+
+function ns.RF_PtSyncBarOverlay(d, health, s, connected, deadOrGhost)
+    local bd = d and d.pt
+    if not (bd and bd._isBarOverlay and bd._owner) then return end
+    SyncBarOverlayVisuals(bd._owner, d, bd, health, s, true, connected, deadOrGhost)
+end
+
 -- The whole pass for one party button or preview frame: build on first
 -- enable, seat (deferred to the regen party pass only while a frame it
 -- moves is protected: the aura containers protect the bars once anchored;
@@ -542,7 +867,8 @@ local PORTRAIT_CLICK = {
 -- memos say changed (a mode swap clears them), so it never reloads a model
 -- that shows the right unit.
 function ns.RF_PtApply(owner, st, s, bw, bh, unit)
-    local style = s.partyPortraitStyle or "none"
+    local style = PtStyle(s)
+    local mode = s.partyPortraitMode or "2d"
     local bd = st.pt
     if style == "none" and not bd then return end
     local health = st.health or st._health
@@ -571,8 +897,10 @@ function ns.RF_PtApply(owner, st, s, bw, bh, unit)
     if style == "none" then
         if bd._on then
             bd._on = nil
+            bd._isBarOverlay = nil
             bd:Hide()
             SetMode(bd, nil)
+            SyncBarOverlayVisuals(owner, st, bd, health, s, false)
             -- Off drops the Character Size script with the model.
             if (bd._charK or 1) ~= 1 then bd._charK = 1; SeatModel(bd) end
         end
@@ -582,7 +910,10 @@ function ns.RF_PtApply(owner, st, s, bw, bh, unit)
     -- Levels re-asserted every pass (a strata change rebuilds child levels).
     local lvl = owner:GetFrameLevel() + (bd._lvl or 1)
     if bd:GetFrameLevel() ~= lvl then bd:SetFrameLevel(lvl) end
-    local mode = s.partyPortraitMode or "2d"
+    local isBarOverlay = (style == "barOverlay" and mode == "3d")
+    bd._isBarOverlay = isBarOverlay or nil
+    bd._overlayOp = (s.partyPortraitOverlayOpacity or 25) / 100
+    bd._zOff3d = isBarOverlay and ((s.partyPortraitOverlayOffsetZ or 0) / 100) or 0
     -- The class art set is a paint input: a change clears the class memo
     -- (a button with no unit repaints on its next occupant).
     local cs = s.partyPortraitClassStyle or "modern"
@@ -592,9 +923,9 @@ function ns.RF_PtApply(owner, st, s, bw, bh, unit)
     local charK = inside and ((s.partyPortraitCharScale or 100) / 100) or 1
     local charKChanged = (bd._charK or 1) ~= charK
     bd._charK = charK
-    -- Background under square and shaped art; none under a bare model.
+    -- Background under square and shaped art; none under a bare model or bar overlay.
     local shaped = style == "detached" and (s.partyPortraitShape or "portrait") ~= "none"
-    bd._bg:SetShown(not inside and (style == "attached" or shaped))
+    bd._bg:SetShown(not inside and not isBarOverlay and (style == "attached" or shaped))
     -- Detached: the Background Color (unset = the stock grey).
     local bgc = style == "detached" and s.partyPortraitBgColor
     if bgc then
@@ -606,19 +937,29 @@ function ns.RF_PtApply(owner, st, s, bw, bh, unit)
     local wasOn = bd._on
     bd._on = true
     local swapped = SetMode(bd, mode)
+    if bd._3dOn and bd._3d then
+        bd._3d:SetFrameLevel(lvl + 1)
+    end
     -- A new scale re-seats the model (a re-shape already did); so does a
     -- swap into or out of 3D while scaled (Shape seated before the swap).
     if (charKChanged and not reshaped) or (swapped and charK ~= 1) then SeatModel(bd) end
     if not wasOn then bd:Show() end
-    -- A 3D Zoom change on a loaded model: the camera alone.
+    -- A 3D Zoom / offset change on a loaded model: the camera alone.
     local m = bd._3dOn and bd._3d
-    if m and bd._state and bd._camZ and (bd._camZ ~= bd._zoom3d or bd._camP ~= bd._pz3d) then
-        if bd._camP ~= bd._pz3d then
-            bd._camP = bd._pz3d
-            m:SetPortraitZoom(bd._pz3d)
+    if m and bd._state and bd._camZ and (bd._camZ ~= bd._zoom3d or bd._camP ~= bd._pz3d or bd._camZOff ~= bd._zOff3d) then
+        ApplyModelTransform(bd, m)
+    end
+    -- With no unit (the size path: width / height / Frame Scale drags) an
+    -- overlay already synced keeps its state: synced unknowing, it would paint
+    -- the alive look over a dead or offline member until their next change.
+    if not bd._preview and (isBarOverlay or bd._veil or bd._cover)
+        and not (isBarOverlay and not unit and bd._ovState) then
+        local conn, dead
+        if isBarOverlay and unit and UnitExists(unit) then
+            conn = UnitIsConnected(unit)
+            dead = UnitIsDeadOrGhost(unit)
         end
-        bd._camZ = bd._zoom3d
-        m:SetCamDistanceScale(bd._zoom3d)
+        SyncBarOverlayVisuals(owner, st, bd, health, s, isBarOverlay, conn, dead)
     end
     if unit then
         ns.RF_PtPaint(st, unit, "Apply")
@@ -757,10 +1098,45 @@ function ns.RF_PtPreview(f, s, classToken, isPlayer, offline)
     ns.RF_PtApply(f, f, s, bw, bh, nil)
     local bd = f.pt
     if not (bd and bd._on) then return end
+    local health = f._health or f.health
     local _, playerCT = UnitClass("player")
     local mode = bd._mode
     local tc = (not isPlayer) and classToken and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classToken]
     bd._pvUnit = nil
+    if bd._isBarOverlay then
+        bd._2d:Hide()
+        bd._class:Hide()
+        if isPlayer and not offline then
+            local m = bd._3d
+            if m then
+                bd._pvUnit = "player"
+                if m:IsShown() then
+                    ns.RF_PtPaint(f, "player", "Apply")
+                else
+                    m:Show()
+                end
+            end
+            local pvBg
+            if s.healthColorMode == "dark" then
+                local r, g, b, a = EllesmereUI.GetDarkModeBg()
+                pvBg = { r, g, b, a }
+            elseif s.bgClassColored and (classToken or playerCT) then
+                local cc = EllesmereUI.GetClassColor(classToken or playerCT)
+                local bgA = (s.bgDarkness or 50) / 100
+                pvBg = cc and { cc.r, cc.g, cc.b, bgA } or { 0.067, 0.067, 0.067, bgA }
+            else
+                local c = s.customBgColor or { r = 0.067, g = 0.067, b = 0.067 }
+                pvBg = { c.r, c.g, c.b, (s.bgDarkness or 50) / 100 }
+            end
+            if health then SyncBarOverlayVisuals(f, f, bd, health, s, true, true, false, pvBg) end
+        else
+            if bd._3d then bd._3d:Hide() end
+            if health then SyncBarOverlayVisuals(f, f, bd, health, s, false) end
+        end
+        return
+    elseif health and (bd._veil or bd._cover) then
+        SyncBarOverlayVisuals(f, f, bd, health, s, false)
+    end
     if mode == "class" then
         ns.RF_PtClassArt(bd._class, classToken or playerCT or "WARRIOR", bd._style)
     else

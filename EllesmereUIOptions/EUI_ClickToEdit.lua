@@ -62,7 +62,6 @@ local K = {
     OWN_UP = 16,       -- parents walked up to place the mouse focus in an item's tree
     FRAMES_CAP = 80,   -- frames read per registered element
     LEVEL = 4000,      -- the mode's frame levels (the tag at HIGH; the screen frame and banner at FULLSCREEN)
-    PULSES = 6,        -- half flashes of a Show pulse
     FADE_IN = 0.35,    -- seconds the screen frame and the card take to fade up (the windows' pace)
     -- The screen frame while the mode is on, the override glow's recipe
     -- (owner 2026-11-29): a thin line of this color round the whole screen, a
@@ -95,7 +94,7 @@ local WEAK = { __mode = "k" }
 -- What the parts files registered (Register, at their load): the elements,
 -- the parts by the element key they name, those whose element is a test, and
 -- the element links (by exact key, and by key prefix).
-local REG = { elements = {}, byKey = {}, fnParts = {}, linkKey = {}, linkPrefix = {}, layers = {}, gen = 0 }
+local REG = { elements = {}, byKey = {}, fnParts = {}, linkKey = {}, linkPrefix = {}, layers = {}, focus = {}, gen = 0 }
 
 -- Session state. Records are tables of ours; nothing is written on a frame.
 local S = {
@@ -195,6 +194,21 @@ function CTE.Register(folder, def)
             end
         end
     end
+    -- focus: icons the game draws whose rect reads secret (aura container
+    -- buttons), found from the mouse focus instead of a rect. Each entry's
+    -- match(container) answers for a frame up to two parents above the focus:
+    -- nil, or { label = the element's name, part = the icon's name, nav = a
+    -- nav source }. Only an answer with a specific link is offered; its box
+    -- hangs from the focused button itself (nothing measured).
+    local focus = def.focus
+    if type(focus) == "table" then
+        for i = 1, #focus do
+            local f = focus[i]
+            if type(f) == "table" and type(f.match) == "function" then
+                REG.focus[#REG.focus + 1] = { folder = folder, match = f.match }
+            end
+        end
+    end
     REG.gen = REG.gen + 1
 end
 
@@ -211,7 +225,30 @@ end
 -- object whose rect reads secret also answers true as its sixth value: a
 -- font string that has held a secret text (a health percent) reads secret on
 -- every rect and anchor call from then on.
-local function ScreenRect(obj, wantText)
+-- efr: the frame of an element that says a secret alpha on it is a fade that
+-- never reaches 0 (an element's secretAlpha: Raid & Party Frames' range fade,
+-- which the game keeps secret for units whose identity it withholds, such as
+-- follower dungeon and story raid NPCs). Under a secret alpha the object then
+-- counts as drawn while every frame from it up to efr shows its own alpha
+-- plainly above 0 (efr's own, the fade, excepted) and so does everything
+-- above efr; otherwise a secret alpha is not drawn.
+local function FadedButDrawn(obj, efr)
+    local n = obj
+    for _ = 1, 20 do
+        if n == efr then
+            local p = n:GetParent()
+            if not p then return true end
+            local pa = p:GetEffectiveAlpha()
+            return not IsSecret(pa) and pa ~= nil and pa > 0
+        end
+        local own = n:GetAlpha()
+        if IsSecret(own) or own == nil or own <= 0 then return false end
+        n = n:GetParent()
+        if not n then return false end
+    end
+    return false
+end
+local function ScreenRect(obj, wantText, efr)
     local vis = obj:IsVisible()
     if IsSecret(vis) or not vis then return nil end
     local a
@@ -223,7 +260,11 @@ local function ScreenRect(obj, wantText)
         local p = obj:GetParent()
         a = p and p:GetEffectiveAlpha() or a
     end
-    if IsSecret(a) or a == nil or a <= 0 then return nil end
+    if IsSecret(a) then
+        if not (efr and FadedButDrawn(obj, efr)) then return nil end
+        a = 1
+    end
+    if a == nil or a <= 0 then return nil end
     local l, b, w, h = obj:GetRect()
     if IsSecret(l) or IsSecret(b) or IsSecret(w) or IsSecret(h) then return nil, nil, nil, nil, nil, true end
     if l == nil then return nil end
@@ -251,16 +292,16 @@ end
 -- rect reads secret. An object whose measuring raised (a region of a
 -- restricted tree, such as a nameplate's) raises every time: it is marked
 -- dead and never measured again.
-local function RectOf(obj, now, wantText)
+local function RectOf(obj, now, wantText, alphaOk)
     local e = S.rects[obj]
     if e then
-        if e.dead or (e.ep == S.ep and now - e.at < K.TTL) then return e end
+        if e.dead or (e.ep == S.ep and now - e.at < K.TTL and e.aok == alphaOk) then return e end
     else
         e = {}
         S.rects[obj] = e
     end
-    e.ep, e.at = S.ep, now
-    local ok, l, b, w, h, txt, sec = pcall(ScreenRect, obj, wantText)
+    e.ep, e.at, e.aok = S.ep, now, alphaOk
+    local ok, l, b, w, h, txt, sec = pcall(ScreenRect, obj, wantText, alphaOk)
     if ok and l then
         e.ok, e.l, e.b, e.r, e.t, e.area, e.txt, e.sec = true, l, b, l + w, b + h, w * h, txt, nil
     else
@@ -279,10 +320,18 @@ end
 -- An item's rect entry: a text part counts only while it shows text; a
 -- piece of a region (a part with span) is the piece its latest span call
 -- answered (SpanRect).
+-- The frame whose secret alpha is a fade (ScreenRect's efr), for an element
+-- and for every region measured as one of its parts: nil unless the element
+-- declares secretAlpha.
+local function SelfAlpha(rec)
+    return rec and rec.alphaFrame or nil
+end
+local PartAlpha = SelfAlpha
+
 local function ItemRect(item, now)
-    if item.kind == "element" then return RectOf(item.frame, now) end
+    if item.kind == "element" then return RectOf(item.frame, now, nil, SelfAlpha(item)) end
     if item.sp then return item.sp end
-    return RectOf(item.region, now, item.isText and "shown" or nil)
+    return RectOf(item.region, now, item.isText and "shown" or nil, PartAlpha(item.elem, item.region))
 end
 
 -- A part that is a piece of its region (a name inside a chat line, one tab
@@ -455,6 +504,7 @@ end
 -- A part opens its own link; an element its resolved link.
 local function NavOf(item)
     if item.kind == "part" then return NavFrom(item.part.nav, item.elem.ctx) end
+    if item.kind == "focus" then return NavFrom(item.info.nav, item.info) end
     return ElemNav(item)
 end
 
@@ -546,6 +596,18 @@ local function FrameRec(entry, f, i)
     end
     SetFrame(rec, f)
     rec.ctx.index = i
+    -- secretAlpha: true when a secret alpha on the frame is a fade that never
+    -- hides it, or a function of the frame answering the frame that fades so
+    -- (an ancestor: a party portrait's button). ScreenRect's efr.
+    local sa = rec.regEl.secretAlpha
+    local fade
+    if sa == true then
+        fade = f
+    elseif type(sa) == "function" then
+        local ok, r = pcall(sa, f)
+        if ok and type(r) == "table" then fade = r end
+    end
+    rec.alphaFrame = fade
     return rec
 end
 
@@ -719,6 +781,7 @@ end
 
 local function ItemName(item)
     if item.kind == "element" then return L(item.label) end
+    if item.kind == "focus" then return L(item.info.label or "") .. ": " .. L(item.info.part or "") end
     return L(item.elem.label) .. ": " .. L(item.part.label or "")
 end
 
@@ -839,15 +902,62 @@ local function DrawFrame(region)
     return nil
 end
 
+-- A focus item (an aura icon): its box hangs from the button the mouse focus
+-- found, nothing measured (that button's rect reads secret), at FULLSCREEN:
+-- the button IS the mouse focus there, so nothing that takes the mouse covers
+-- it. Its tag hangs above the box. An anchor the game refuses (auras
+-- restricted) offers nothing. The box draws its edges itself (no pixel border:
+-- a border's snap reads the frame's size, which reads secret here).
+local function PaintFocusBox(fb)
+    local r, g, b = EUI.GetAccentColor()
+    fb.fill:SetColorTexture(r, g, b, 0.10)
+    for i = 1, 4 do fb.edges[i]:SetColorTexture(r, g, b, 1) end
+end
+local function SetFocusHover(item)
+    local fb, ft = F.fbox, F.ftag
+    if S.fbFrame ~= item.frame then
+        fb:ClearAllPoints()
+        if not (pcall(fb.SetPoint, fb, "TOPLEFT", item.frame, "TOPLEFT", -1, 1)
+            and pcall(fb.SetPoint, fb, "BOTTOMRIGHT", item.frame, "BOTTOMRIGHT", 1, -1)) then
+            fb:ClearAllPoints()
+            S.fbFrame, S.hover = nil, nil
+            fb:Hide()
+            ft:Hide()
+            return
+        end
+        S.fbFrame = item.frame
+    end
+    if S.fbInfo ~= item.info then
+        S.fbInfo = item.info
+        local txt = F.ftagText
+        txt:SetText(ItemName(item))
+        ft:SetSize(floor(txt:GetStringWidth() + 14), floor(txt:GetStringHeight() + 8))
+    end
+    PaintFocusBox(fb)
+    fb:Show()
+    ft:Show()
+end
+
 -- The hovered item's box and name tag, at the draw order of the last test
 -- (S.zr / S.zl): the box one level above it, the tag at HIGH at least.
 local function SetHover(item, now)
     S.hover = item
+    if not (item and item.kind == "focus") and F.fbox:IsShown() then
+        F.fbox:Hide()
+        F.ftag:Hide()
+        S.fbFrame, S.fbInfo = nil, nil
+    end
     if not item then
         S.hlItem = nil
         F.hl:Hide()
         F.tag:Hide()
         return
+    end
+    if item.kind == "focus" then
+        S.hlItem = nil
+        F.hl:Hide()
+        F.tag:Hide()
+        return SetFocusHover(item)
     end
     local e = ItemRect(item, now)
     if not e.ok then return end
@@ -884,17 +994,6 @@ local function SetHover(item, now)
     EUI.PaintTooltipLook(tag)
 end
 
-local function Pulse(item)
-    local e = ItemRect(item, GetTime())
-    if not e.ok then return end
-    PlaceBox(F.pulse, e, 3)
-    PaintAccent(F.pulse, 0.18)
-    S.pulses = 0
-    F.pulse:Show()
-    F.pulseAnim:Stop()
-    F.pulseAnim:Play()
-end
-
 -------------------------------------------------------------------------------
 --  The options panel while the mode is on: entering closes it; a click on an
 --  item opens it at that item's settings, where the player left it (the mode
@@ -910,8 +1009,8 @@ local function PanelArea()
     return EUI._clickArea or EUI._mainFrame
 end
 
--- The mode's entry and Show close the panel, at once (only its opening fades
--- under Relaxed Animations).
+-- The mode's entry closes the panel, at once (only its opening fades under
+-- Relaxed Animations).
 local function ClosePanel()
     if PanelShown() then EUI:Hide() end
 end
@@ -929,7 +1028,7 @@ end
 -------------------------------------------------------------------------------
 --  Hit testing (only when the cursor moved)
 -------------------------------------------------------------------------------
-local RANK = { part = 1, element = 2 }
+local RANK = { focus = 0, part = 1, element = 2 }
 local function ByArea(a, b)
     if a.area ~= b.area then return a.area < b.area end
     return RANK[a.kind] < RANK[b.kind]
@@ -969,7 +1068,7 @@ end
 local function PartUnder(pr, now, x, y)
     if pr.span then
         pr.sp.ok = false
-        local e = RectOf(pr.region, now)
+        local e = RectOf(pr.region, now, nil, PartAlpha(pr.elem, pr.region))
         if not (e.sec or (e.ok and x >= e.l and x <= e.r and y >= e.b and y <= e.t)) then return nil end
         local sp = SpanRect(pr, x, y)
         return sp.ok and sp or nil
@@ -1038,21 +1137,72 @@ local function FocusCovers(zr, zl, item)
     return true
 end
 
+-- An icon under the cursor that a parts file's focus entry claims (an aura
+-- button: its rect reads secret, but it takes the mouse for its tooltip). Read
+-- from every frame with the mouse focus, ours skipped: the click box passes
+-- mouse motion on, so the icon is among them under it too. One record, reused.
+local fitem = { kind = "focus", area = 0 }
+local function FocusMatch(p)
+    local list = REG.focus
+    for i = 1, #list do
+        local e = list[i]
+        local ok, info = pcall(e.match, p)
+        if ok and type(info) == "table" and Specific(NavFrom(info.nav, info)) then return e, info end
+    end
+    return nil
+end
+-- GetMouseFoci builds a table, so it is read at most once per K.TTL while the
+-- cursor keeps moving (the answer kept meanwhile, as Gather keeps its list).
+local function ReadFocus()
+    local foci = GetMouseFoci()
+    if type(foci) ~= "table" then return nil end
+    for i = 1, math.min(#foci, 8) do
+        local f = foci[i]
+        if type(f) == "table" and not S.own[f] then
+            local p = f
+            for _ = 1, 2 do
+                local ok, q = pcall(GetParentOf, p)
+                if not ok or type(q) ~= "table" then break end
+                p = q
+                local e, info = FocusMatch(p)
+                if e then
+                    fitem.frame, fitem.info, fitem.folder = f, info, e.folder
+                    return fitem
+                end
+            end
+        end
+    end
+    return nil
+end
+local function FocusItem(now)
+    if #REG.focus == 0 then return nil end
+    -- The box over the icon holds it while the cursor stays on the box (it
+    -- covers the icon's own rect).
+    local fb = F.fbox
+    if fitem.frame and S.fbFrame == fitem.frame and fb:IsShown() and fb:IsMouseMotionFocus() then return fitem end
+    if S.focusEp == S.ep and now - (S.focusAt or 0) < K.TTL then return S.focusHit end
+    S.focusEp, S.focusAt = S.ep, now
+    S.focusHit = ReadFocus()
+    return S.focusHit
+end
+
 -- The smallest drawn element under the cursor is the top one (its parts are
 -- tested), offered or not; the stack holds the offered elements under the
--- cursor and the top one's parts under it, smallest first. S.zr / S.zl: the
--- top of the draw order under the cursor (every element there, and a
--- detached part's own frame).
+-- cursor and the top one's parts under it, smallest first, an icon the mouse
+-- focus found (FocusItem) before them all. S.zr / S.zl: the top of the draw
+-- order under the cursor (every element there, and a detached part's own frame).
 local function HitTest(x, y)
     local now = GetTime()
     local all, n = Gather(now)
     local stack = S.stack
     for i = #stack, 1, -1 do stack[i] = nil end
+    local fit = FocusItem(now)
+    if fit then stack[1] = fit end
     local best, bestArea
     local zr, zl = 1, 0
     for i = 1, n do
         local rec = all[i]
-        local e = RectOf(rec.frame, now)
+        local e = RectOf(rec.frame, now, nil, SelfAlpha(rec))
         if e.ok and x >= e.l and x <= e.r and y >= e.b and y <= e.t then
             if ElemOffered(rec) then
                 rec.area = e.area
@@ -1092,12 +1242,15 @@ local function HitTest(x, y)
         DedupeStack(stack)
     end
     local count = #stack
-    if stack[1] ~= S.cycleTop or count ~= S.cycleN then
-        S.cycle, S.cycleTop, S.cycleN = 0, stack[1], count
+    -- The focus record is reused: another icon is another stack.
+    local cf = fit and fit.frame
+    if stack[1] ~= S.cycleTop or count ~= S.cycleN or cf ~= S.cycleFrame then
+        S.cycle, S.cycleTop, S.cycleN, S.cycleFrame = 0, stack[1], count, cf
     end
     S.zr, S.zl = zr, zl
     local item = count > 0 and stack[(S.cycle % count) + 1] or nil
-    if item and FocusCovers(zr, zl, item) then item = nil end
+    -- A focus item IS the mouse focus: nothing covers it.
+    if item and item.kind ~= "focus" and FocusCovers(zr, zl, item) then item = nil end
     SetHover(item, now)
 end
 
@@ -1259,14 +1412,6 @@ local function FadeIn(f)
     return g
 end
 
-local function PulseLoop(self)
-    S.pulses = (S.pulses or 0) + 1
-    if S.pulses >= K.PULSES then
-        self:Stop()
-        F.pulse:Hide()
-    end
-end
-
 local function Build()
     S.built = true
     local motion = EUI.Motion
@@ -1301,17 +1446,6 @@ local function Build()
     hl:SetPropagateMouseMotion(true)
     F.hl = hl
 
-    F.pulse = Box(K.LEVEL + 14, 0.18)
-    F.pulse:SetFrameStrata("FULLSCREEN_DIALOG")
-    local ag = F.pulse:CreateAnimationGroup()
-    local fade = ag:CreateAnimation("Alpha")
-    fade:SetFromAlpha(1)
-    fade:SetToAlpha(0.15)
-    fade:SetDuration(0.3)
-    ag:SetLooping("BOUNCE")
-    ag:SetScript("OnLoop", PulseLoop)
-    F.pulseAnim = ag
-
     local tag = CreateFrame("Frame", nil, UIParent)
     tag:Hide()
     tag:SetFrameStrata("HIGH")
@@ -1324,6 +1458,43 @@ local function Build()
     tagText:SetWordWrap(false)
     F.tag, F.tagText = tag, tagText
     S.own[tag] = true
+
+    -- The focus box and its tag (SetFocusHover): anchored to an aura button,
+    -- so nothing on them reads a size (plain edge textures, no pixel border,
+    -- no tooltip look) and they never take another anchor.
+    local fb = CreateFrame("Button", nil, UIParent)
+    fb:Hide()
+    fb:SetFrameStrata("FULLSCREEN")
+    fb:SetFrameLevel(K.LEVEL + 10)
+    fb:EnableMouse(true)
+    fb:RegisterForClicks("LeftButtonUp")
+    fb:SetScript("OnClick", OnBoxClick)
+    fb:SetPropagateMouseMotion(true)
+    fb.fill = fb:CreateTexture(nil, "BACKGROUND")
+    fb.fill:SetAllPoints()
+    local edges = {}
+    for i = 1, 4 do edges[i] = fb:CreateTexture(nil, "OVERLAY") end
+    edges[1]:SetPoint("TOPLEFT"); edges[1]:SetPoint("TOPRIGHT"); edges[1]:SetHeight(2)
+    edges[2]:SetPoint("BOTTOMLEFT"); edges[2]:SetPoint("BOTTOMRIGHT"); edges[2]:SetHeight(2)
+    edges[3]:SetPoint("TOPLEFT"); edges[3]:SetPoint("BOTTOMLEFT"); edges[3]:SetWidth(2)
+    edges[4]:SetPoint("TOPRIGHT"); edges[4]:SetPoint("BOTTOMRIGHT"); edges[4]:SetWidth(2)
+    fb.edges = edges
+    F.fbox = fb
+    S.own[fb] = true
+    local ft = CreateFrame("Frame", nil, UIParent)
+    ft:Hide()
+    ft:SetFrameStrata("FULLSCREEN")
+    ft:SetFrameLevel(K.LEVEL + 20)
+    ft:EnableMouse(false)
+    local ftBg = ft:CreateTexture(nil, "BACKGROUND")
+    ftBg:SetAllPoints()
+    ftBg:SetColorTexture(0.05, 0.05, 0.05, 0.92)
+    ft:SetPoint("BOTTOMLEFT", fb, "TOPLEFT", 0, 3)
+    local ftText = FamilyText(ft, 11, 1, 1, 1, 1)
+    ftText:SetPoint("CENTER")
+    ftText:SetWordWrap(false)
+    F.ftag, F.ftagText = ft, ftText
+    S.own[ft] = true
 
     -- The screen frame: the mode's color as a thin line round the whole screen
     -- with a soft glow inward and a faint tint over it all, above every window,
@@ -1528,6 +1699,9 @@ local function Teardown(keyed)
     S.hover, S.hlItem = nil, nil
     F.hl:Hide()
     F.tag:Hide()
+    F.fbox:Hide()
+    F.ftag:Hide()
+    S.fbFrame, S.fbInfo = nil, nil
     F.banner:StopMovingOrSizing()   -- a leave in the middle of a drag (combat)
     -- A fade-up still playing stops, so the next entry starts clean.
     F.screenFade:Stop()
@@ -1535,8 +1709,6 @@ local function Teardown(keyed)
     F.bannerBreath:Stop()
     F.banner:Hide()
     F.screen:Hide()
-    F.pulseAnim:Stop()
-    F.pulse:Hide()
     EUI:UnregisterUnlockModeListener(K.OWNER)
 end
 
@@ -1555,63 +1727,6 @@ function CTE.Leave(keyed)
     local stack = S.stack
     for i = #stack, 1, -1 do stack[i] = nil end
     PaintRow()
-end
-
-local function Score(nav, m, p, s, h)
-    if m ~= nav.module or p ~= nav.page then return 0 end
-    local sc = 1
-    if nav.section ~= nil and s == nav.section then sc = sc + 2 end
-    if nav.highlight ~= nil and h == nav.highlight then sc = sc + 4 end
-    return sc
-end
-
--- Whether a resolved part is drawn now (no cursor: a piece of a region
--- answers its first piece).
-local function PartShown(pr, now)
-    if pr.span then
-        pr.sp.ok = false
-        local e = RectOf(pr.region, now)
-        if not (e.ok or e.sec) then return false end
-        return SpanRect(pr, nil, nil).ok
-    end
-    return ItemRect(pr, now).ok
-end
-
--- Enter and pulse the shown element (or named part) whose settings link
--- matches nav best (module and page, then section, then highlight); false
--- when none is shown (the panel and the mode left as they were). The options
--- panel closes, so the pulse shows; it is never moved.
-function CTE.Show(nav)
-    if type(nav) ~= "table" or type(nav.module) ~= "string" or type(nav.page) ~= "string" then return false end
-    if InCombatLockdown() or UnlockOpen() then return false end
-    EUI:EnsureUnlockCore()
-    S.dirty = true
-    S.ep = S.ep + 1
-    S.gen = S.gen + 1
-    local now = GetTime()
-    local all, n = Gather(now)
-    local best, bestScore = nil, 0
-    for i = 1, n do
-        local rec = all[i]
-        if RectOf(rec.frame, now).ok then
-            local sc = ElemOffered(rec) and Score(nav, ElemNav(rec)) or 0
-            if sc > bestScore then best, bestScore = rec, sc end
-            rec.partsGen = nil
-            local parts = ResolveParts(rec)
-            for j = 1, #parts do
-                local pr = parts[j]
-                if PartShown(pr, now) then
-                    local ps = Score(nav, NavOf(pr))
-                    if ps > bestScore then best, bestScore = pr, ps end
-                end
-            end
-        end
-    end
-    if not best then return false end
-    if not S.active and not CTE.Enter() then return false end
-    ClosePanel()
-    Pulse(best)
-    return true
 end
 
 -- A region a part covers: a part's own region, or one inside a region a part
@@ -1645,7 +1760,7 @@ function CTE.Audit()
     local shown, total = 0, 0
     for i = 1, n do
         local rec = all[i]
-        if RectOf(rec.frame, now).ok then
+        if RectOf(rec.frame, now, nil, SelfAlpha(rec)).ok then
             shown = shown + 1
             ResolveLink(rec)
             if not rec.lSpecific and not rec.lHolder then
@@ -1658,7 +1773,7 @@ function CTE.Audit()
             for j = 1, #auto do
                 local ar = auto[j]
                 if not Covered(ar.region, rec) then
-                    local e = RectOf(ar.region, now, ar.text)
+                    local e = RectOf(ar.region, now, ar.text, PartAlpha(rec, ar.region))
                     if e.ok then
                         c = c + 1
                         total = total + 1

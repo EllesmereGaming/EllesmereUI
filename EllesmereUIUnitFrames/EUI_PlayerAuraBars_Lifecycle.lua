@@ -429,4 +429,20 @@ function ns.PAB_ArmRecovery()
     initFrame:RegisterUnitEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
 end
 
+-- Read only, by Click to Edit Anything (EllesmereUIOptions/ClickToEdit_Parts/
+-- UnitFrames_Parts.lua): the bar an aura container draws, as its Unlock Mode
+-- key and whether it shows buffs; nil for a container no bar holds.
+function ns.PAB_ContainerBar(container)
+    if not container then return nil end
+    if container == buffsContainer then return "PAB_Buffs", true end
+    if container == debuffsContainer then return "PAB_Debuffs", false end
+    for id, c in pairs(customBuffContainers) do
+        if c == container then return "PAB_CustomBuff_" .. id, true end
+    end
+    for id, c in pairs(customDebuffContainers) do
+        if c == container then return "PAB_CustomDebuff_" .. id, false end
+    end
+    return nil
+end
+
 I.broken = false

@@ -160,17 +160,22 @@ do
         end
         local max = UnitPowerMax(unit, pnum)
         element:SetMinMaxValues(0, max)
+        -- Relaxed Animations eases a value tick of the power type the bar
+        -- already showed (never a boss slot, whose occupant can change with
+        -- no event); a show, a unit or type change and every other paint snap,
+        -- Smooth Power Bars included, as the health bar does.
+        local interp = element.smoothing
+        if M and M.ease then
+            interp = (prevP and event == "UNIT_POWER_UPDATE" and element._euiPNum == prevP
+                and not unit:find("^boss")) and M.ease or Enum.StatusBarInterpolation.Immediate
+        end
         local cur
         if UnitIsConnected(unit) then
             cur = UnitPower(unit, pnum)
-            -- Relaxed Animations eases a value tick of the power type the bar
-            -- already showed (never a boss slot, whose occupant can change with
-            -- no event); a show, a unit or type change and every other paint snap.
-            element:SetValue(cur, (prevP and event == "UNIT_POWER_UPDATE" and element._euiPNum == prevP
-                and not unit:find("^boss")) and M.ease or element.smoothing)
+            element:SetValue(cur, interp)
         else
             cur = max
-            element:SetValue(max, element.smoothing)
+            element:SetValue(max, interp)
         end
         if element.colorPower then
             local color = ns.Colors.power[pnum] or (ptoken and ns.Colors.power[ptoken])

@@ -1090,7 +1090,7 @@ local function SkinInspectSheet()
             local regions = { slot:GetRegions() }
             for i = 1, #regions do
                 local region = regions[i]
-                if region and region:IsObjectType("Texture") then
+                if region and region:GetObjectType() == "Texture" then
                     local regionName = region:GetName()
                     -- Hide nur unnamed Texturen (nicht die Icon)
                     if not regionName or regionName ~= (slotName .. "IconTexture") then
@@ -1113,7 +1113,7 @@ local function SkinInspectSheet()
             -- Crop icon
             if slot.icon then
                 local z = (EllesmereUIDB and EllesmereUIDB.charSheetIconZoom) or 0.07
-                ns.WSkin.SetIconCrop(slot.icon, z)
+                ns.WSkin.KeepIconCrop(slot, slot.icon, z)
             end
 
             local normalTexture = _G[slotName .. "NormalTexture"]
@@ -1268,7 +1268,7 @@ local function SkinInspectSheet()
             local regions = { tab:GetRegions() }
             for j = 1, #regions do
                 local region = regions[j]
-                if region and region:IsObjectType("Texture") then
+                if region and region:GetObjectType() == "Texture" then
                     region:SetTexture("")
                     if region.SetAtlas then region:SetAtlas("") end
                 end

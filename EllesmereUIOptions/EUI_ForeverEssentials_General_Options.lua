@@ -178,7 +178,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     --  Valuable Quest Reward (EllesmereUIForeverEssentials_QuestRewards.lua) |
     --  Gathering Skill in Tooltips (EllesmereUIForeverEssentials_GatherSkill.lua;
     --  its cog: Skinning), then Auto Summon Pet | Favorites per
-    --  Character, then Show Solo Player Zones
+    --  Character, then Show Player Zones in LFG
     --  (EllesmereUIForeverEssentials_LFGZones.lua). Every control reads and
     --  writes its feature's own key and runs that feature's own apply.
     ---------------------------------------------------------------------------
@@ -234,7 +234,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         local cwDD, cwRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 210, rgn:GetFrameLevel() + 2, cwItems,
             function(key) return byKey[key].read() end,
-            function(key, v) byKey[key].write(v) end)
+            function(key, v) byKey[key].write(v) end, nil, nil, nil, nil, nil, { undo = true })
         EllesmereUI.PanelPP.Point(cwDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cwDD
         rgn._lastInline = nil
@@ -309,7 +309,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
 
     local LZ = EllesmereUI._LFGZones
     _, h = W:DualRow(parent, y,
-        { type = "toggle", text = "Show Solo Player Zones",
+        { type = "toggle", text = "Show Player Zones in LFG",
           tooltip = "Shows solo players' zones in the Looking For Group list.",
           getValue = function() return LZ.Get("enabled") end,
           setValue = function(v)
@@ -368,7 +368,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
                         sources[i].set((on and theirs) and "full" or (on and part or other))
                         -- The other list reads the new value too.
                         EllesmereUI:RefreshPage()
-                    end)
+                    end, nil, nil, nil, nil, nil, { undo = true })
                 PP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = dd
                 rgn._lastInline = nil
@@ -867,7 +867,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         if not EllesmereUI._prebuilding then
         local refresh
         kbBtn, refresh = EllesmereUI.BuildKeybindButton(rgn, {
-            w = 140, h = 30, font = 13, wheel = true,
+            w = 140, h = 30, font = 13, wheel = true, mouse = true,
             get = function() return FI.Get("key") end,
             set = function(v)
                 SetFish("key", v)

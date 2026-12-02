@@ -934,7 +934,7 @@ local function Glyph(rb)
     if cdGlyph ~= nil then return cdGlyph or nil end
     cdGlyph = false
     for _, r in ipairs({ rb:GetRegions() }) do
-        if r ~= rb.Icon and r:IsObjectType("Texture") and r:GetAtlas() == "UI-RefreshButton" then cdGlyph = r end
+        if r ~= rb.Icon and r:GetObjectType() == "Texture" and r:GetAtlas() == "UI-RefreshButton" then cdGlyph = r end
     end
     if not cdGlyph and rb.Icon then cdGlyph = rb.Icon end
     return cdGlyph or nil
@@ -1153,7 +1153,7 @@ end
 local function CopyArrow(dd, t)
     for _, src in ipairs({ dd, _G.LFGBrowseFrameCategoryDropdown }) do
         for _, r in ipairs({ src:GetRegions() }) do
-            local a = r:IsObjectType("Texture") and r:GetAtlas()
+            local a = r:GetObjectType() == "Texture" and r:GetAtlas()
             if a and a:lower():find("arrow") then
                 t:SetAtlas(a)
                 t:SetRotation(r:GetRotation() or 0)
@@ -2676,7 +2676,7 @@ do
         local d = Decos(m)
         for i = 1, select("#", ...) do
             local r = select(i, ...)
-            local a = r:IsObjectType("Texture") and r:IsShown() and r:GetAlpha()
+            local a = r:GetObjectType() == "Texture" and r:IsShown() and r:GetAlpha()
             if a and a > 0 then
                 r:SetAlpha(0)
                 local n = #d.cleared + 1

@@ -23,6 +23,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --                  4 bottom left, 8 bottom right); nil = all, 0 = none
 --                  (EllesmereUI.RoundedJoinCorners splits them between two
 --                  bars that join one above the other)
+--    opts.iconCorners  the corners (bits) whose caps the body hands its game
+--                  icons; nil = all (a window whose header covers its top
+--                  passes its bottom two)
+--  EllesmereUI.RoundedIcon(tex, corners) marks a texture that shows game icon
+--  art (spell, item, spec): a nine-sliced mask blanks such art, so a body
+--  never gives it its mask, only one-corner caps on the corners it may meet.
 --  The opts tables are only read during the call, so callers may reuse them;
 --  at radius 0 no opts are needed.
 --  EllesmereUI.RoundedBorderColor(border, r, g, b, a) recolors the ring of a
@@ -30,6 +36,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  on its own).
 --  EllesmereUI.RoundedAttach(owner, tex) joins a texture built later, or out
 --  of the roots' reach, to the owner's body for good.
+--  EllesmereUI.RoundedArtChanged(tex), right after a SetTexture on a texture
+--  that may be masked (a spec, spell or cast icon): while the new art, or a
+--  mask's, is still loading the texture waits unmasked and takes its masks
+--  back once both are in. EllesmereUI.RoundedArtForget(tex) ends that wait for
+--  an owner that takes its own mask off for good.
 --  EllesmereUI.RoundedSetCorners(owner, corners) moves only the round corners
 --  of an owner whose other inputs (radius, style, rect, border, clip, roots,
 --  textures) are those of its last RoundCorners pass, the caller's to check:
@@ -59,8 +70,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  edge art (.tools/rounded-glow/make_glow_corners.py), its peak on the
 --  rounded outline. Below half the glow width a corner piece spans the whole
 --  band and the sides start past it, so they never overlap.
---  Pieces drawn outside the body stay square: the Raid Frames aggro and
---  dispel borders and party portrait, the Unit Frames threat border.
+--  Pieces drawn outside the body stay square: the Raid Frames dispel borders
+--  and party portrait, the Unit Frames threat border. The Raid Frames aggro
+--  border rounds as an owner of its own (no body, itself the border:
+--  ns.RF_RoundThreat), its ring at its frame's radius and corners.
 --  Aura and cooldown icons (EllesmereUI.RoundAuraCorners, given the border
 --  style the caller drew) round on the same three styles: Solid as above,
 --  Glow / Shadow with the icon masked round over the border's whole rect and
@@ -248,7 +261,7 @@ function EllesmereUI.RoundedCornerRows(rows, get, set)
         capture[i] = { type = "toggle", label = CORNER_LABELS[i],
             get = function() return On(b) end, set = function(v) Set(b, v) end }
     end
-    rows[#rows + 1] = { type = "reordercheck", label = "Corner Radius Sides",
+    rows[#rows + 1] = { type = "reordercheck", label = "Corner Radius Sides", undo = true,
         items = CORNER_ITEMS, captureRows = capture,
         summaryLabel = function() return CornerSummary(get() or ALL_CORNERS) end,
         get = function(k) return On(CORNER_BIT[k]) end,
@@ -304,25 +317,360 @@ local function HalfSide(region)
 end
 
 -------------------------------------------------------------------------------
+--  Art still loading
+-------------------------------------------------------------------------------
+-- A masked texture draws nothing, or a small stale image, while its own art or
+-- its mask's is still loading, and nothing redraws it when the art arrives
+-- (the list icons of website bug #514). Blocking load requests did not cure
+-- it: the Damage Meters spec icons and the cast bar spell icons still showed
+-- blank or warped under a Corner Radius (tester reports 2026-11-29 and 30).
+-- So a texture waits UNMASKED until both arts are in (it draws as any texture
+-- does once its art arrives), and gets its masks back then: a body texture
+-- the walk finds loading (Seat), and a masked texture a caller has just given
+-- new art (EllesmereUI.RoundedArtChanged: a spec or spell icon, which changes
+-- long after the walk). One frame of ours, shown only while something waits.
+local artWait                      -- texture -> { at = GetTime(), masks... }
+local artWaitFrame
+local maskState = setmetatable({}, { __mode = "k" })   -- body mask -> its owner's state
+local ART_WAIT_MAX = 10            -- seconds: art that never loads gets its masks back
+
+-- A texture given secret art (an enemy's cast icon in restricted combat) may
+-- answer secret: never tested, read as loaded. So does a texture the game
+-- refuses to let us read at all: a region of an aura button while auras are
+-- restricted (a tint joined to a frame's body by EllesmereUI.RoundedAttach),
+-- where the read raises (website report 2026-12-01: an error every frame of
+-- the wait, the texture never leaving it).
+local function Loading(r)
+    if not r.IsObjectLoaded then return false end
+    local ok, loaded = pcall(r.IsObjectLoaded, r)
+    if not ok or issecretvalue(loaded) then return false end
+    return not loaded
+end
+
+local function MaskOn(tex, m)
+    for i = 1, tex:GetNumMaskTextures() or 0 do
+        if tex:GetMaskTexture(i) == m then return true end
+    end
+    return false
+end
+-- False too while the texture cannot be read (above).
+local function HasMask(tex, m)
+    local ok, on = pcall(MaskOn, tex, m)
+    return ok and on
+end
+
+local function ArtWaitTick(self)
+    local now = GetTime()
+    for tex, w in pairs(artWait) do
+        -- Never in the frame the wait began: the new image draws once unmasked
+        -- before the masks come back (RoundedArtChanged).
+        local ready = now > w.at and not Loading(tex)
+        for i = 1, #w do
+            if Loading(w[i]) then ready = false end
+        end
+        if ready or now - w.at > ART_WAIT_MAX then
+            artWait[tex] = nil
+            for i = 1, #w do
+                local m = w[i]
+                local st = maskState[m]
+                -- A body mask only while that body still holds the texture (a
+                -- radius of 0, or the texture leaving the body, dropped it
+                -- meanwhile); any other mask unless it is back on already.
+                if (not st or (st.mask == m and st.masked[tex])) and not HasMask(tex, m)
+                    and not AddMask(tex, m) and st and st.mask == m then
+                    -- Refused (a restricted aura button's region): the body's
+                    -- next walk seats it again.
+                    st.masked[tex] = nil
+                    st.missed = true
+                end
+            end
+        end
+    end
+    if not next(artWait) then self:Hide() end
+end
+
+-- tex waits unmasked: every mask it carries comes off (to go back with its
+-- art), and m joins them (a mask the walk would have given it now).
+local function WaitArt(tex, m)
+    if not artWait then
+        artWait = setmetatable({}, { __mode = "k" })
+        artWaitFrame = CreateFrame("Frame")
+        artWaitFrame:Hide()
+        artWaitFrame:SetScript("OnUpdate", ArtWaitTick)
+    end
+    local w = artWait[tex]
+    if not w then
+        w = {}
+        artWait[tex] = w
+    end
+    w.at = GetTime()
+    for i = tex:GetNumMaskTextures() or 0, 1, -1 do
+        local cur = tex:GetMaskTexture(i)
+        if cur then
+            RemoveMask(tex, cur)
+            local known = false
+            for j = 1, #w do
+                if w[j] == cur then known = true end
+            end
+            if not known then w[#w + 1] = cur end
+        end
+    end
+    if m then
+        local known = false
+        for j = 1, #w do
+            if w[j] == m then known = true end
+        end
+        if not known then w[#w + 1] = m end
+    end
+    artWaitFrame:Show()
+end
+
+-- The image a texture shows (its file ID, else its path), or false while it
+-- cannot be read (none, or secret).
+local function ArtOf(tex)
+    local id = tex.GetTextureFileID and tex:GetTextureFileID()
+    if id == nil and tex.GetTextureFilePath then id = tex:GetTextureFilePath() end
+    if id == nil or issecretvalue(id) then return false end
+    return id
+end
+local lastArt = setmetatable({}, { __mode = "k" })   -- texture -> the image last handed over
+
+-------------------------------------------------------------------------------
+--  Game icons in a body
+-------------------------------------------------------------------------------
+-- A game icon (spell, item or spec art) under a nine-sliced mask draws blank,
+-- or shrunk into a corner, whether its art is loaded or not; under a whole
+-- (unsliced) mask it draws. Owner's in-game tests 2026-11-30 on the Damage
+-- Meters breakdown icons: the body's own corner art sliced hid them, the aura
+-- icons' 64 x 64 art sliced shrank them, and the same corner art unsliced, a
+-- whole aura mask and a one-corner cap all showed them. So a texture marked
+-- with EllesmereUI.RoundedIcon never takes a body's mask: each rounded corner
+-- of the body it may meet gives it a cap instead, a whole mask of that one
+-- corner (the body's own corner art, rounded-<r>-<corner>.tga, at one texel a
+-- unit, as the sliced mask draws its corners) on the body's corner, white past
+-- its box, so its arc is the body's to the pixel. A texture takes at most 3
+-- masks: the caller marks only the corners its icon can meet, and a body
+-- hands out only the corners its opts.iconCorners names.
+local iconMark = setmetatable({}, { __mode = "k" })   -- texture -> the corner bits it may meet
+local CAP_BITS = { 1, 2, 4, 8 }
+local CAP_POINT = { [1] = "TOPLEFT", [2] = "TOPRIGHT", [4] = "BOTTOMLEFT", [8] = "BOTTOMRIGHT" }
+-- Inside a border container, the inner rect's corners (where ShapeMask puts
+-- the body mask's): on the side strips.
+local CAP_STRIP = { [1] = "_left", [2] = "_right", [4] = "_left", [8] = "_right" }
+local CAP_STRIP_POINT = { [1] = "TOPRIGHT", [2] = "TOPLEFT", [4] = "BOTTOMRIGHT", [8] = "BOTTOMLEFT" }
+
+local function HasBit(bits, b) return floor(bits / b) % 2 == 1 end
+
+-- EllesmereUI.RoundedIcon(tex, corners): tex shows game icon art. corners:
+-- the corner bits of a body it may meet (default all; 5, the left two, for an
+-- icon at a row's left end; 10, the right two). Call it as the texture is
+-- made, and again where its side can change (a cast icon moved to the bar's
+-- other end): each body caps it again at its next walk.
+function EllesmereUI.RoundedIcon(tex, corners)
+    if not tex then return end
+    iconMark[tex] = corners and floor(tonumber(corners) or ALL_CORNERS) % 16 or ALL_CORNERS
+end
+
+-- Shape and place a cap, detached (a mask carries its texture before it is added).
+local function ShapeCap(st, m, b, inner, cont)
+    m:SetTexture(ROUNDED[inner * 16 + b], "CLAMPTOWHITE", "CLAMPTOWHITE")
+    m:SetSize(2 * inner + 1, 2 * inner + 1)
+    m:ClearAllPoints()
+    if cont then
+        m:SetPoint(CAP_POINT[b], cont[CAP_STRIP[b]], CAP_STRIP_POINT[b], 0, 0)
+    else
+        m:SetPoint(CAP_POINT[b], st.rect, CAP_POINT[b], 0, 0)
+    end
+end
+
+-- An icon due all four corners (an icon rounded as its own body) would need
+-- four caps, past the three-mask limit: it takes ONE whole mask instead, the
+-- aura icons' 64 x 64 art (round-<n>.tga, every corner round) over the body's
+-- shape, its corner the nearest of the 16 to the body's radius for the shape's
+-- size, as EllesmereUI.RoundAuraCorners picks it. One per state (st.whole),
+-- held by the icons in st.wholeOn, reshaped detached when its shape changes.
+local ICON_WHOLE = Paths("aura-masks\\round-%d.tga")
+
+-- The whole mask's art for st now: n (1..16) from the inner radius and the
+-- shape's size (the rect, less a border's strips), else the icon's own size.
+local function WholeShape(st, tex)
+    local inner = st.kRadius or 1
+    local w, h = st.rect:GetSize()
+    if issecretvalue(w) or issecretvalue(h) or not (w and h) or w + h <= 0 then
+        w, h = tex:GetSize()
+        if issecretvalue(w) or issecretvalue(h) or not (w and h) or w + h <= 0 then return 8 end
+    end
+    local e = st.kCont and (st.kEdge or 0) or 0
+    local n = math.ceil(64 * inner / max(2, w + h - 4 * e))
+    return min(16, max(1, n))
+end
+
+-- The whole mask takes the shape n: off every icon holding it, retextured and
+-- placed (inside a border's strips, else on the shape rect), handed back.
+local function ReshapeWhole(st, n)
+    local m, on = st.whole, st.wholeOn
+    for t in pairs(on) do RemoveMask(t, m) end
+    m:SetTexture(ICON_WHOLE[n], "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    m:ClearAllPoints()
+    local cont = st.kCont
+    if cont then
+        m:SetPoint("TOPLEFT", cont._left, "TOPRIGHT", 0, 0)
+        m:SetPoint("BOTTOMRIGHT", cont._right, "BOTTOMLEFT", 0, 0)
+    else
+        m:SetAllPoints(st.rect)
+    end
+    st.wholeN, st.wholeCont = n, cont or false
+    for t in pairs(on) do AddMask(t, m) end
+end
+
+-- tex takes the caps it wants from st now (each made the first time a texture
+-- wants it), and gives back the others: the corners that round, that st hands
+-- out and that tex may meet. All four: the whole mask in place of the caps.
+local function CapIcon(st, tex)
+    local mark, c = iconMark[tex], st.corners or ALL_CORNERS
+    local give = st.iconCorners or ALL_CORNERS
+    local caps = st.caps
+    if not caps then
+        caps = {}
+        st.caps = caps
+    end
+    local want = 0
+    for i = 1, 4 do
+        local b = CAP_BITS[i]
+        if HasBit(mark, b) and HasBit(c, b) and HasBit(give, b) then want = want + b end
+    end
+    local whole = want == ALL_CORNERS
+    for i = 1, 4 do
+        local b = CAP_BITS[i]
+        local m = caps[b]
+        if not whole and HasBit(want, b) then
+            if not m then
+                m = st.owner:CreateMaskTexture()
+                m:SetBlockingLoadsRequested(true)
+                ShapeCap(st, m, b, st.kRadius, st.kCont or nil)
+                caps[b] = m
+            end
+            if not HasMask(tex, m) then AddMask(tex, m) end
+        elseif m then
+            RemoveMask(tex, m)
+        end
+    end
+    local on = st.wholeOn
+    if whole then
+        if not st.whole then
+            st.whole = st.owner:CreateMaskTexture()
+            st.whole:SetBlockingLoadsRequested(true)
+            on = setmetatable({}, { __mode = "k" })
+            st.wholeOn = on
+        end
+        local n = WholeShape(st, tex)
+        if st.wholeN ~= n or st.wholeCont ~= (st.kCont or false) then ReshapeWhole(st, n) end
+        on[tex] = true
+        if not HasMask(tex, st.whole) then AddMask(tex, st.whole) end
+    elseif on and on[tex] then
+        on[tex] = nil
+        RemoveMask(tex, st.whole)
+    end
+    -- The mark these caps were cut for: a new one caps the icon again (SeatIcon).
+    local capMark = st.capMark
+    if not capMark then
+        capMark = setmetatable({}, { __mode = "k" })
+        st.capMark = capMark
+    end
+    capMark[tex] = mark
+end
+
+-- tex gives back every cap of st, and its whole mask.
+local function UncapIcon(st, tex)
+    if st.capMark then st.capMark[tex] = nil end
+    local on = st.wholeOn
+    if on and on[tex] then
+        on[tex] = nil
+        RemoveMask(tex, st.whole)
+    end
+    local caps = st.caps
+    if not caps then return end
+    for _, m in pairs(caps) do RemoveMask(tex, m) end
+end
+
+-- Every icon of st gives back its caps (the body goes square).
+local function UncapAll(st)
+    local icons = st.icons
+    if not icons then return end
+    for tex in pairs(icons) do
+        UncapIcon(st, tex)
+        icons[tex] = nil
+    end
+end
+
+-- After a caller gives a texture that may carry masks new art (SetTexture):
+-- the texture waits unmasked and takes its masks back a frame later, once its
+-- art and theirs are in. A game icon marked with EllesmereUI.RoundedIcon holds
+-- only whole masks (its caps), which draw a new image as any texture does: it
+-- never waits. The same image again changes nothing; an image that cannot be
+-- read always counts as new. Nothing for an unmasked texture. Call it right
+-- after the SetTexture, before the frame draws.
+function EllesmereUI.RoundedArtChanged(tex)
+    if not (tex and tex.GetNumMaskTextures) or iconMark[tex] then return end
+    local art = ArtOf(tex)
+    if art and lastArt[tex] == art then return end
+    lastArt[tex] = art or nil
+    -- Waiting already: the wait starts over, a mask put back meanwhile with it.
+    if artWait and artWait[tex] then return WaitArt(tex) end
+    if (tex:GetNumMaskTextures() or 0) == 0 then return end
+    WaitArt(tex)
+end
+
+-- An owner that takes its own mask off a texture for good (a bar that stops
+-- rounding) ends the texture's wait first, so the wait never puts it back.
+function EllesmereUI.RoundedArtForget(tex)
+    if artWait and tex then artWait[tex] = nil end
+end
+
+-------------------------------------------------------------------------------
 --  Body
 -------------------------------------------------------------------------------
 -- The pass being walked (MaskBody sets these; walks never nest). A seated
 -- texture carries the number of the last pass that found it, so the ones
 -- left with an older number have left the body. wMissed: a body texture took
--- no mask (it holds three already); every walk tries it again.
-local wMasked, wMask, wGen, wSkip, wKeep, wMissed
+-- no mask (it holds three already); every walk tries it again. wSt: the state.
+local wMasked, wMask, wGen, wSkip, wKeep, wMissed, wSt
+
+-- A marked game icon takes the body's caps, never its mask (one the body gave
+-- it before the mark comes off). An icon capped by an earlier walk keeps its
+-- caps unless the corners the body hands out changed (st.capDirty) or its own
+-- mark did (st.capMark); one holding the whole mask is asked every walk (the
+-- mask's art follows the body's size).
+local function SeatIcon(tex)
+    local st = wSt
+    if wMasked[tex] then
+        RemoveMask(tex, wMask)
+        wMasked[tex] = nil
+    end
+    local icons = st.icons
+    if not icons then
+        icons = setmetatable({}, { __mode = "k" })
+        st.icons = icons
+    end
+    local seen = icons[tex]
+    icons[tex] = wGen
+    if seen and not st.capDirty and st.capMark and st.capMark[tex] == iconMark[tex]
+        and not (st.wholeOn and st.wholeOn[tex]) then
+        return
+    end
+    CapIcon(st, tex)
+end
 
 local function Seat(tex)
+    if iconMark[tex] then return SeatIcon(tex) end
     if wMasked[tex] then
         wMasked[tex] = wGen
+    elseif Loading(tex) or Loading(wMask) then
+        -- Counted as the body's; the mask goes on once both arts are in.
+        wMasked[tex] = wGen
+        WaitArt(tex, wMask)
     elseif AddMask(tex, wMask) then
         wMasked[tex] = wGen
-        -- A masked texture loads its own file before it draws too: a spell or
-        -- spec icon set while its file was still loading drew blank under the
-        -- mask (tester reports 2026-11-29: cast bar spell icons gone under a
-        -- Corner Radius, as the Damage Meters spec icons were). Once, as the
-        -- texture joins a body; a texture that leaves keeps it.
-        tex:SetBlockingLoadsRequested(true)
     else
         wMissed = true
     end
@@ -346,18 +694,42 @@ Walk = function(root)
     WalkChildren(root:GetChildren())
 end
 
+-- How far the body mask runs past a side none of whose corners round (UI
+-- units of the owner; past a physical pixel at any UI scale in use).
+local SQUARE_BLEED = 4
+
 -- Shape and place the body mask: inside the border strips' inner corners (they
 -- follow every re-snap and a scale-decoupled border), else the shape rect.
 -- Only while detached: a mask must carry its texture before it is added.
+-- With no border, a side none of whose corners round is not an edge of the
+-- outline (two pieces of one outline meet there: the chat tab band over its
+-- window, a joined bar), so the mask runs SQUARE_BLEED past it: a mask's own
+-- edge eats into the pixel row it ends in, and two such edges at a seam left
+-- a see-through line between the pieces (owner report 2026-11-30, the chat
+-- tab band and the window under it). Only the sides with no rounded corner
+-- move, so every rounded corner stays on the rect.
 local function ShapeMask(st, m, radius, cont)
     SetRounded(m, radius, st.corners, "CLAMPTOBLACKADDITIVE")
     m:ClearAllPoints()
     if cont then
         m:SetPoint("TOPLEFT", cont._left, "TOPRIGHT", 0, 0)
         m:SetPoint("BOTTOMRIGHT", cont._right, "BOTTOMLEFT", 0, 0)
-    else
-        m:SetAllPoints(st.rect)
+        return
     end
+    local c = st.corners or ALL_CORNERS
+    if c == ALL_CORNERS then
+        m:SetAllPoints(st.rect)
+        return
+    end
+    -- corner bits: 1 TL, 2 TR, 4 BL, 8 BR
+    local tl, tr = c % 2 == 1, floor(c / 2) % 2 == 1
+    local bl, br = floor(c / 4) % 2 == 1, floor(c / 8) % 2 == 1
+    local top = (tl or tr) and 0 or SQUARE_BLEED
+    local bottom = (bl or br) and 0 or SQUARE_BLEED
+    local left = (tl or bl) and 0 or SQUARE_BLEED
+    local right = (tr or br) and 0 or SQUARE_BLEED
+    m:SetPoint("TOPLEFT", st.rect, "TOPLEFT", -left, top)
+    m:SetPoint("BOTTOMRIGHT", st.rect, "BOTTOMRIGHT", right, -bottom)
 end
 
 -- A shape change detaches the mask from every body texture, reshapes it and
@@ -371,9 +743,22 @@ local function ReseatMask(st, radius, cont)
     for tex in pairs(masked) do RemoveMask(tex, m) end
     ShapeMask(st, m, radius, cont)
     for tex in pairs(masked) do
-        if not AddMask(tex, m) then
+        -- A texture waiting for its art takes the mask from the wait.
+        if not (artWait and artWait[tex]) and not AddMask(tex, m) then
             masked[tex] = nil
             st.missed = true
+        end
+    end
+    -- The icons' caps follow the same shape: off every icon, reshaped, and
+    -- handed out again for the corners that round now.
+    local caps, icons = st.caps, st.icons
+    if caps then
+        if icons then
+            for tex in pairs(icons) do UncapIcon(st, tex) end
+        end
+        for b, cm in pairs(caps) do ShapeCap(st, cm, b, radius, cont) end
+        if icons then
+            for tex in pairs(icons) do CapIcon(st, tex) end
         end
     end
 end
@@ -382,21 +767,18 @@ local function MaskBody(st, roots, singles, radius, cont, skip, keep)
     local m = st.mask
     if not m then
         m = st.owner:CreateMaskTexture()
-        -- Loaded before the next draw, as the aura icon masks are: a texture
-        -- drawn once while the mask art was still loading (a static row icon,
-        -- a window background) stayed blank or square until something redrew
-        -- it, while the fills, redrawn on every update, came out right
-        -- (tester report 2026-11-29: Damage Meters spec icons gone under a
-        -- Corner Radius).
+        -- Asked to load early, as the aura icon masks are; a texture is still
+        -- seated only once the mask's art is in (Seat: the art wait above).
         m:SetBlockingLoadsRequested(true)
         st.mask = m
+        maskState[m] = st
         st.kRadius = nil
     end
     ReseatMask(st, radius, cont)
     local gen = st.gen + 1
     st.gen = gen
     local masked = st.masked
-    wMasked, wMask, wGen, wSkip, wKeep, wMissed = masked, m, gen, skip, keep, false
+    wMasked, wMask, wGen, wSkip, wKeep, wMissed, wSt = masked, m, gen, skip, keep, false, st
     for i = 1, 6 do -- fixed slots: roots may hold nils
         local root = roots[i]
         if root then Walk(root) end
@@ -410,7 +792,18 @@ local function MaskBody(st, roots, singles, radius, cont, skip, keep)
         for tex in pairs(joined) do Seat(tex) end
     end
     st.missed = wMissed
-    wMasked, wMask, wSkip, wKeep = nil, nil, nil, nil
+    wMasked, wMask, wSkip, wKeep, wSt = nil, nil, nil, nil, nil
+    st.capDirty = nil
+    -- Icons that left the body give back its caps.
+    local icons = st.icons
+    if icons then
+        for tex, g in pairs(icons) do
+            if g ~= gen then
+                UncapIcon(st, tex)
+                icons[tex] = nil
+            end
+        end
+    end
     -- Release textures that left the body (a bar moved out, e.g. detached).
     for tex, g in pairs(masked) do
         if g ~= gen then
@@ -1090,6 +1483,7 @@ local function Clear(st)
     local m, masked = st.mask, st.masked
     for tex in pairs(masked) do RemoveMask(tex, m) end
     wipe(masked)
+    UncapAll(st)
     st.kRadius = nil
     SolidOff(st)
     GlowOff(st)
@@ -1176,8 +1570,10 @@ local function Fit(st)
             local cap = floor(half - edge - 0.5)
             if cap >= 1 and inner > cap then inner = cap end
         end
+        st.kEdge = edge   -- the strips' width, for a whole icon mask's shape (WholeShape)
         return radius, inner, cont, nil
     end
+    st.kEdge = 0
     local bd = border and EllesmereUI._bdBorderData[border]
     local glow = st.glowStyle and bd and bd:IsShown() and bd or nil
     return radius, inner, nil, glow
@@ -1245,6 +1641,13 @@ function EllesmereUI.RoundCorners(owner, radius, opts)
     end
     st.radius, st.corners = radius, corners
     st.glowStyle = style == "glow" or style == "shadow"
+    -- The corners whose caps the body hands its game icons (opts.iconCorners,
+    -- default all): a change caps every icon again at this pass's walk.
+    local give = opts.iconCorners and floor(tonumber(opts.iconCorners) or ALL_CORNERS) % 16 or ALL_CORNERS
+    if st.iconCorners ~= give then
+        st.iconCorners = give
+        st.capDirty = true
+    end
     local rect = opts.rect or owner
     if st.rect ~= rect then
         st.rect = rect
@@ -1295,8 +1698,24 @@ function EllesmereUI.RoundedAttach(owner, tex)
     if set[tex] then return end
     set[tex] = true
     local st = state[owner]
+    if iconMark[tex] then
+        -- A game icon takes the caps (the body's own walk records it too).
+        if st and st.on and st.kRadius then
+            local icons = st.icons
+            if not icons then
+                icons = setmetatable({}, { __mode = "k" })
+                st.icons = icons
+            end
+            icons[tex] = st.gen
+            CapIcon(st, tex)
+        end
+        return
+    end
     if st and st.on and st.mask and not st.masked[tex] then
-        if AddMask(tex, st.mask) then
+        if Loading(tex) or Loading(st.mask) then
+            st.masked[tex] = st.gen
+            WaitArt(tex, st.mask)
+        elseif AddMask(tex, st.mask) then
             st.masked[tex] = st.gen
         else
             st.missed = true

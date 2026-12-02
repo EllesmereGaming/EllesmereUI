@@ -322,7 +322,7 @@ initFrame:SetScript("OnEvent", function(self)
                     false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(bgSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = bgSwatch
-                local bgAlpha = EllesmereUI.GradientSibling(rgn, bgSwatch, {}, bgGradient)
+                local bgAlpha = EllesmereUI.GradientSibling(rgn, bgSwatch, {}, bgGradient, true)
                 EllesmereUI.RegisterWidgetRefresh(function()
                     bgSwatchRefresh()
                     bgSwatch:SetAlpha(bgAlpha())
@@ -358,7 +358,7 @@ initFrame:SetScript("OnEvent", function(self)
             if EUI_TAB then
                 local r
                 r, h = W:DualRow(parent, y,
-                    { type="toggle", text="Enable EUI Quest Tracker",
+                    { type="toggle", text="Enable EUI Quest Tracker", undoDeep=true,
                       tooltip="Replaces Blizzard's quest tracker with ours. Requires a UI reload.",
                       getValue=function() return ns.CustomTrackerWanted(DB()) end,
                       setValue=function(v)
@@ -542,7 +542,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- toggles share a row; both stock styles show Blizzard's native
             -- icons, so Show Quest Icons is gated there.
             if not EUI_TAB then
-                local iconsCfg = { type="toggle", text="Show Quest Icons",
+                local iconsCfg = { type="toggle", text="Show Quest Icons", undoDeep=true,
                       tooltip="Uses Blizzard's own quest icons. Requires a UI reload.",
                       getValue=function() return Cfg("showQuestIcons") or false end,
                       setValue=function(v)
@@ -597,7 +597,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- live: formerly Completed Color and Focused Color)
             local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
             _, h = W:DualRow(parent, y,
-                { type="dropdown", text="Font",
+                { type="dropdown", text="Font", undoDeep=true,
                   values=fontValues, order=fontOrder,
                   getValue=function() return Cfg("font") or "__global" end,
                   setValue=function(v)
@@ -865,7 +865,7 @@ initFrame:SetScript("OnEvent", function(self)
                     rgn, 210, rgn:GetFrameLevel() + 2, WRAP_ITEMS,
                     function(key) return Cfg(key) ~= false end,
                     function(key, v) Set(key, v and true or false); RefreshAll() end,
-                    nil, nil, nil, nil, nil, { disabled = Off, disabledTooltip = OFF_TIP })
+                    nil, nil, nil, nil, nil, { undo = true, disabled = Off, disabledTooltip = OFF_TIP })
                 PP.Point(wrapDD, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = wrapDD
                 rgn._lastInline = nil
@@ -887,7 +887,11 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- Quest Icons (owner 2026-11-29; its own key, not Blizzard's
             -- tracker's Show Quest Icons): None / Blizzard (the default) /
-            -- Dynamic (the progress ring).
+            -- Dynamic (the progress ring) | Quest Click Behavior (owner
+            -- 2026-12-01; its own key, customQuestClick, so a saved choice of
+            -- the removed Quest Click is never read): Open Quest Details /
+            -- Open Quest Log (the default; through Blizzard's header, out of
+            -- combat).
             _, h = W:DualRow(parent, y,
                 { type="dropdown", text="Quest Icons",
                   tooltip="Dynamic fills each quest's ring with its progress.",
@@ -896,7 +900,13 @@ initFrame:SetScript("OnEvent", function(self)
                   order={ "none", "blizzard", "dynamic" },
                   getValue=function() return Cfg("customQuestIcons") or "blizzard" end,
                   setValue=function(v) Set("customQuestIcons", v); RefreshAll() end },
-                BLANK())
+                { type="dropdown", text="Quest Click Behavior",
+                  tooltip="Open Quest Log works out of combat only.",
+                  disabled=Off, disabledTooltip=OFF_TIP,
+                  values={ details = "Open Quest Details", log = "Open Quest Log" },
+                  order={ "details", "log" },
+                  getValue=function() return Cfg("customQuestClick") or "log" end,
+                  setValue=function(v) Set("customQuestClick", v); RefreshAll() end })
             y = y - h
 
             y = y - 10
@@ -1019,6 +1029,7 @@ initFrame:SetScript("OnEvent", function(self)
                 _, h = W:DualRow(parent, y, autoCfg, announceCfg);  y = y - h
                 _, h = W:DualRow(parent, y, objSoundCfg, questSoundCfg);  y = y - h
             else
+                local expRgn  -- the row region, for the confirm's undo step
                 local expCfg = { type="toggle", text="Experimental Quest Tools",
                       tooltip="Unlocks sorting, filtering and zone auto-tracking.",
                       getValue=function() return Cfg("questWatchExperimental") == true end,
@@ -1034,20 +1045,32 @@ initFrame:SetScript("OnEvent", function(self)
                               message     = EllesmereUI.L("Quest sorting, filtering and zone auto-tracking are experimental and may cause occasional Lua errors. If you run into one, type /reload or turn this option off."),
                               confirmText = EllesmereUI.L("Enable"),
                               cancelText  = EllesmereUI.L("Cancel"),
+                              -- Enable records the write as its own step; the
+                              -- click itself wrote nothing.
+                              undoOwnStep = expRgn and true or nil,
                               onConfirm   = function()
-                                  Set("questWatchExperimental", true)
-                                  ApplyWatches(); EllesmereUI:RefreshPage(true)
+                                  local function Enable()
+                                      Set("questWatchExperimental", true)
+                                      ApplyWatches(); EllesmereUI:RefreshPage(true)
+                                  end
+                                  if expRgn then
+                                      EllesmereUI._UndoDo(expRgn, nil, nil, true, ApplyWatches, Enable)
+                                  else
+                                      Enable()
+                                  end
                               end,
                               onCancel    = function() EllesmereUI:RefreshPage() end,
                           })
                       end }
                 if not toolsOn then
                     -- Experimental Quest Tools | Announce Progress, then the two sounds.
-                    _, h = W:DualRow(parent, y, expCfg, announceCfg);  y = y - h
+                    row, h = W:DualRow(parent, y, expCfg, announceCfg);  y = y - h
+                    expRgn = row._leftRegion
                     _, h = W:DualRow(parent, y, objSoundCfg, questSoundCfg);  y = y - h
                 else
                     -- Experimental Quest Tools | Sort Quests (+ completed placement cog)
                     row, h = W:DualRow(parent, y, expCfg, sortCfg)
+                    expRgn = row._leftRegion
                     SortCog(row._rightRegion)
                     y = y - h
                     -- Filter Quests (+ filters cog) | Auto Track Zone Quests

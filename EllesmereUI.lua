@@ -859,7 +859,7 @@ EllesmereUI.FOREVER_ONLY_ADDONS = {
 -- folder by a tester build stays inert (its runtime returns on this list).
 EllesmereUI.HELD_BACK_ADDONS = {
     EllesmereUISimpleLootCouncil = true,
-    EllesmereUILoadoutManager = true,
+    EllesmereUILoadoutManager = true, -- NOT a module (an AuraBuff Reminders tab): keeps an old tester folder inert
 }
 -- The set the running client leaves out.
 do
@@ -3578,7 +3578,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "10.0"
+EllesmereUI.VERSION = "10.0.5"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end
@@ -4583,11 +4583,11 @@ initFrame:SetScript("OnEvent", function(self, event)
 
     -- Add EllesmereUI + Unlock Mode buttons to the Game Menu (pause menu); both share a single Layout hook to avoid double-push conflicts.
     if GameMenuFrame and not EllesmereUI._GetFFD(GameMenuFrame).euiBtn then
-        -- The pause menu's skin lives in Blizzard Skins+ (its window packs): the
-        -- look most of the player's windows use, which also dresses these two
-        -- buttons as window buttons. While it skins the menu, their labels take
-        -- the house font here, as the menu's own buttons do. Defined only while
-        -- Blizzard Skins+ loads.
+        -- The pause menu's skin lives in Blizzard Skins+ (its window packs, the
+        -- Pause Menu card), which also dresses these two buttons as window
+        -- buttons. While it skins the menu, their labels take the house font
+        -- here, as the menu's own buttons do. Defined only while Blizzard
+        -- Skins+ loads.
         local _reskinMenu = EllesmereUI.GameMenuWindowStyle ~= nil and EllesmereUI.GameMenuWindowStyle() == "eui"
 
         local btn = CreateFrame("Button", "EllesmereUI_GameMenuButton", GameMenuFrame, "MainMenuFrameButtonTemplate")

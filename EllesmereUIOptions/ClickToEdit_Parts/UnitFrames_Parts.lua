@@ -30,9 +30,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  (SlotSpan); the other texts (cast, level, threat %) are not offered while
 --  they read secret.
 --
---  Not offered (nothing a click could take somewhere honest): the Player Aura
---  Bars bars (each mover box is the bar's whole icon grid, not the icons
---  shown; the aura container and its buttons read secret), the aura icons'
+--  Aura icons, the unit frames' buffs and debuffs and every Player Aura Bars
+--  bar's (2026-11-30, tester feedback): each icon by itself, found from the
+--  mouse focus (the engine's focus entries: AuraFocus below), never by a rect
+--  (the containers and their buttons read secret) and never by a bar's mover
+--  box (its whole icon grid, not the icons shown).
+--  Not offered (nothing a click could take somewhere honest): the aura icons'
 --  duration and stack texts and the Dispel Overlay's type icon (engine aura
 --  buttons and containers, secret), the absorb and heal absorb fills (drawn
 --  inside a clip frame, so their measured rect is not what shows).
@@ -666,9 +669,100 @@ end
 -------------------------------------------------------------------------------
 --  Registration
 -------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
+--  Aura icons (the engine's focus entries)
+-------------------------------------------------------------------------------
+-- An aura icon's button reads secret on every rect, so the engine finds it
+-- from the mouse focus (its button takes the mouse for its tooltip; an icon
+-- with tooltips off takes none and is not offered) and asks here which
+-- container holds it: a unit frame's buff or debuff container, or a Player
+-- Aura Bars bar. Each answer is built once per unit and side (per bar for
+-- Player Aura Bars, its name read again each time) and kept.
+local AURA_UNIT_LABEL = { player = "Player", target = "Target", focus = "Focus", pet = "Pet" }
+local auraInfo = {}
+
+local function UnitAuraInfo(unit, isBuff)
+    local side = isBuff and "buffs" or "debuffs"
+    local byUnit = auraInfo[unit]
+    if not byUnit then
+        byUnit = {}
+        auraInfo[unit] = byUnit
+    end
+    local info = byUnit[side]
+    if info then return info end
+    local boss = unit:find("^boss") ~= nil
+    local label = boss and "Boss Frames" or AURA_UNIT_LABEL[unit]
+    if not label then return nil end
+    local page = boss and PAGE_BOSS or (unit == "pet" and PAGE_MINI or PAGE_MAIN)
+    info = { label = label, part = isBuff and "Buffs" or "Debuffs" }
+    info.nav = function()
+        local row
+        if boss then
+            -- A boss side shows its Simple display or its Location lanes.
+            local p = Profile()
+            local s = p and p.boss
+            local simple = s and (isBuff and ns.GetBossSimpleBuffMode(s) or ns.GetBossSimpleDebuffMode(s)) ~= "none"
+            if simple then
+                row = isBuff and "Simple Buff Display" or "Simple Debuff Display"
+            else
+                row = isBuff and "Buffs Location" or "Debuffs Location"
+            end
+            return FOLDER, page, "BUFFS AND DEBUFFS", row, nil
+        end
+        if page == PAGE_MAIN then
+            row = isBuff and "Buff Display" or "Debuff Display"
+        else
+            row = isBuff and "Buffs Location" or "Debuffs Location"
+        end
+        local map = EllesmereUI._ELEMENT_SETTINGS_MAP
+        local m = map and map[unit]
+        return FOLDER, page, "BUFFS AND DEBUFFS", row, m and m.preSelectFn or nil
+    end
+    byUnit[side] = info
+    return info
+end
+
+-- A Player Aura Bars bar: its CORE section's Icon Size with the bar selected
+-- (the Unlock Mode settings map's selector for the bar's key).
+local pabInfo = {}
+local function PabAuraInfo(key, isBuff)
+    local info = pabInfo[key]
+    if not info then
+        info = { label = "Player Aura Bars" }
+        info.nav = function()
+            local map = EllesmereUI._ELEMENT_SETTINGS_MAP
+            local m = map and map[key]
+            return FOLDER, "Player Aura Bars", "CORE", "Icon Size", m and m.preSelectFn or nil
+        end
+        pabInfo[key] = info
+    end
+    -- The bar's own name, as its mover shows it (a bar can be renamed).
+    local reg = EllesmereUI._unlockRegisteredElements
+    local el = reg and reg[key]
+    info.part = (el and el.label) or (isBuff and "Buffs" or "Debuffs")
+    return info
+end
+
+local function AuraFocus(container)
+    local reg = ns.UF_AuraRegistry
+    if reg then
+        for unit, e in pairs(reg) do
+            if e.buffs == container then return UnitAuraInfo(unit, true) end
+            if e.debuffs == container then return UnitAuraInfo(unit, false) end
+        end
+    end
+    local bar = ns.PAB_ContainerBar
+    if bar then
+        local key, isBuff = bar(container)
+        if key then return PabAuraInfo(key, isBuff) end
+    end
+    return nil
+end
+
 CTE.Register(FOLDER, {
     elements = ELEMENTS,
     links = LINKS,
+    focus = { { match = AuraFocus } },
     parts = {
         -- The health bar (every frame): its size row.
         Part({ id = "uf.health", label = "Health Bar", element = ALL_UNITS, find = Field("Health"),

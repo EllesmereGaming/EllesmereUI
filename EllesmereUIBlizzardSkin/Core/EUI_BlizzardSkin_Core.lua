@@ -1,12 +1,12 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
---  EllesmereUIBlizzardSkin.lua
+--  EUI_BlizzardSkin_Core.lua
 --  Umbrella addon for themed Blizzard UI frames. Hosts the Character Sheet
 --  rework (EllesmereUIBlizzardSkin_CharacterSheet.lua) plus the tooltip,
 --  context menu and static popup reskinning (EUI_BlizzardSkin_*.lua).
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.FriendsKit and EllesmereUI.FriendsList and EllesmereUI.CreateQuantityDialog and EllesmereUI.QuantityDialogHasLayoutControls and EllesmereUI.CreateFlatCheckboxArt and EllesmereUI.SetBorderPixelSampling and EllesmereUI.NewFrameData and EllesmereUI.GetFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.SetFontObjectFace and EllesmereUI.RealmRulesetSuffix and EllesmereUI.BorderPlacement and EllesmereUI.RoundCorners and EllesmereUI.MakeRoundedBorder and EllesmereUI.Chars and EllesmereUI.CharEntry and EllesmereUI.CharGUID and EllesmereUI.ForgetCharField and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundedStyleOK and EllesmereUI.Motion) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (FriendsForever reads the parent's friends kit and starts its custom friends list, Merchant Bulk Buy its quantity window; the tooltip lines, chat bubbles, mail alt list, the window packs' names and mail lines and the WoW Forever friends and Looking For Group texts that show other players' writing take the parent's font families, the tooltip skin sizes Blizzard's shared tooltip font objects through its SetFontObjectFace, the mail alt list reads a WoW Forever friend's ruleset through its RealmRulesetSuffix, the engine aura tooltip's border takes the parent's border placement, and the Timer Bars reskin rounds its bars with the parent's rounded corners, the tooltip skin's Rounded Corners its outline through MakeRoundedBorder; its per-character data is in the parent's roster: Chars, CharEntry, CharGUID, ForgetCharField; the Skyriding bars' fills and the Timer Bars' background paint their Gradients through the parent's Gradient painter, and the popup, menu, Timer Bars and Loot Window borders theirs through its GetBorderGradientPainter, their End modes through its GradientEndColor; the window skins, the popups and game menu, the Loot Window border and the Skyriding bars round through RoundCorners on the styles RoundedStyleOK names; the window engine's shell windows fade in through the parent's Relaxed Animations engine, Motion)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.FriendsKit and EllesmereUI.FriendsList and EllesmereUI.CreateQuantityDialog and EllesmereUI.QuantityDialogHasLayoutControls and EllesmereUI.CreateFlatCheckboxArt and EllesmereUI.SetBorderPixelSampling and EllesmereUI.NewFrameData and EllesmereUI.GetFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.SetFontObjectFace and EllesmereUI.RealmRulesetSuffix and EllesmereUI.BorderPlacement and EllesmereUI.RoundCorners and EllesmereUI.MakeRoundedBorder and EllesmereUI.Chars and EllesmereUI.CharEntry and EllesmereUI.CharGUID and EllesmereUI.ForgetCharField and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundedStyleOK and EllesmereUI.Motion and EllesmereUI.SquareBorderStyle) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (FriendsForever reads the parent's friends kit and starts its custom friends list, Merchant Bulk Buy its quantity window; the tooltip lines, chat bubbles, mail alt list, the window packs' names and mail lines and the WoW Forever friends and Looking For Group texts that show other players' writing take the parent's font families, the tooltip skin sizes Blizzard's shared tooltip font objects through its SetFontObjectFace, the mail alt list reads a WoW Forever friend's ruleset through its RealmRulesetSuffix, the engine aura tooltip's border takes the parent's border placement, and the Timer Bars reskin rounds its bars with the parent's rounded corners, the tooltip skin's Rounded Corners its outline through MakeRoundedBorder; its per-character data is in the parent's roster: Chars, CharEntry, CharGUID, ForgetCharField; the Skyriding bars' fills and the Timer Bars' background paint their Gradients through the parent's Gradient painter, and the popup, menu, Timer Bars and Loot Window borders theirs through its GetBorderGradientPainter, their End modes through its GradientEndColor; the window skins, the popups and game menu, the Loot Window border and the Skyriding bars round through RoundCorners on the styles RoundedStyleOK names; the window engine's shell windows fade in through the parent's Relaxed Animations engine, Motion; the window and popup buttons square their Pixels border with Rounded Buttons off through SquareBorderStyle)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 
@@ -54,6 +54,7 @@ local WINDOW_ENABLE_KEYS = {
     auctionhouse    = "reskinAuctionHouse",
     macros          = "reskinMacros",
     settings        = "reskinSettings",
+    gamemenu        = "reskinGameMenu",
     addonlist       = "reskinAddonList",
     craftorders     = "reskinCraftOrders",
     trainer         = "reskinTrainer",
@@ -71,12 +72,13 @@ local WINDOW_ENABLE_KEYS = {
     trade           = "reskinTrade",
     flagcarrier     = "reskinFlagCarriers",
 }
--- WoW Forever's own windows: the bag bar, Progress Legacy, Pet Stable and keyring skins exist only there.
+-- WoW Forever's own windows: the bag bar, Progress Legacy, Pet Stable, keyring and world refresh timer skins exist only there.
 if EllesmereUI.IS_FOREVER then
     WINDOW_ENABLE_KEYS.bagbar       = "reskinBagBar"
     WINDOW_ENABLE_KEYS.legacysystem = "reskinLegacySystem"
     WINDOW_ENABLE_KEYS.stable       = "reskinStable"
     WINDOW_ENABLE_KEYS.keyring      = "reskinKeyring"
+    WINDOW_ENABLE_KEYS.shardtransfer = "reskinShardTransfer"
 end
 
 -- Windows whose skin starts at Blizz Default (owner 2026-10-29: the Flag
@@ -100,8 +102,7 @@ end
 --- profiles[name].disableWindowSkins, resolved live (follows profile switches,
 --- rides exports); nil/false = enabled. Per-window enable keys and style picks are
 --- PRESERVED while killed. Skins install at load, so crossings need a reload
---- (callers show the popup). Queue Popup and Dragon Riding are not windows and stay untouched; the
---- Pause Menu follows the windows' look (EllesmereUI.GameMenuWindowStyle), so it stays Blizzard's here.
+--- (callers show the popup). Queue Popup and Dragon Riding are not windows and stay untouched.
 function EllesmereUI.BlizzWindowSkinsKilled()
     local prof = EllesmereUI.GetActiveProfileData()
     return (prof and prof.disableWindowSkins) and true or false
@@ -126,6 +127,13 @@ do
           keys = { "queuestatus", "delvepicker", "playerchoice", "trade" } },
         { marker = "bnetToastStyleSeeded", keys = { "bnettoast" } },
         { marker = "itemTextStyleSeeded", keys = { "itemtext" } },
+        -- The pause menu's card replaced Tooltips & Menus' Enable Blizzard
+        -- Pause Menu, whose key it keeps (reskinGameMenu; owner 2026-11-30).
+        -- That switch's on (true, which the popup reskin split migration also
+        -- wrote) says nothing of the windows' look, so it is cleared and the
+        -- card follows the vote; its off stays, the card at Blizz Default.
+        { marker = "gameMenuStyleSeeded", keys = { "gamemenu" },
+          prep = function(db) if db.reskinGameMenu == true then db.reskinGameMenu = nil end end },
     }
     -- Retail only: this shipment is when the Friends List card started
     -- skinning retail's friends window. WoW Forever's card has driven its own
@@ -144,10 +152,13 @@ do
         BATCHES[#BATCHES + 1] = { marker = "foreverStableSkinSeeded", keys = { "stable" } }
         -- WoW Forever: the keyring window began skinning there.
         BATCHES[#BATCHES + 1] = { marker = "foreverKeyringSkinSeeded", keys = { "keyring" } }
+        -- WoW Forever: the world refresh timer toast began skinning there.
+        BATCHES[#BATCHES + 1] = { marker = "foreverShardTransferSkinSeeded", keys = { "shardtransfer" } }
     end
-    local function SeedBatch(marker, newKeys)
+    local function SeedBatch(marker, newKeys, prep)
         if EllesmereUIDB[marker] then return end
         EllesmereUIDB[marker] = true
+        if prep then prep(EllesmereUIDB) end
         local styles = EllesmereUIDB.blizzWindowSkinStyles
         local isNew = {}
         for _, k in ipairs(newKeys) do isNew[k] = true end
@@ -263,7 +274,7 @@ do
         if name ~= ADDON_NAME then return end
         self:UnregisterEvent("ADDON_LOADED")
         if not EllesmereUIDB then EllesmereUIDB = {} end
-        for _, batch in ipairs(BATCHES) do SeedBatch(batch.marker, batch.keys) end
+        for _, batch in ipairs(BATCHES) do SeedBatch(batch.marker, batch.keys, batch.prep) end
         AdoptLegacyWindowLook(EllesmereUIDB)
         AdoptCharSheetCardStyle(EllesmereUIDB)
         EllesmereUI.ReconcileWindowSkinLook()
@@ -284,34 +295,13 @@ function EllesmereUI.GetBlizzWindowStyle(winKey)
     return "eui"
 end
 
--- The pause menu has no card: while its switch (Tooltips & Menus > Enable
--- Blizzard Pause Menu) is on it takes the look most of the player's windows
--- use (owner 2026-11-30). "eui" while at least as many of the cards this
--- client offers read EllesmereUI as read Blizz Default or off (a tie is
--- EllesmereUI, as the new-card seeds), else "blizzard"; "off" while the
--- switch is off. A window that starts at Blizz Default (STOCK_WINDOWS) says
--- nothing of the player's taste, and the kill switch reads every window off,
--- so the menu stays Blizzard's then. Read once by the pause menu's pack at
--- login: a change applies at the next reload, as a card's does.
-local CLIENT_HIDDEN_CARDS = EllesmereUI.IS_FOREVER
-    and { greatvault = true, delvepicker = true, housing = true } or {}
+-- The pause menu's skin, its Window Skins card (gamemenu, owner 2026-11-30):
+-- "eui" while the card reads EllesmereUI (a saved Modern included), "off" at
+-- Blizz Default or under the kill switch. Read once at login by the pause
+-- menu's pack and the parent's two menu buttons: a change applies at the
+-- next reload, as every card's does.
 function EllesmereUI.GameMenuWindowStyle()
-    local db = EllesmereUIDB
-    if db and db.reskinGameMenu == false then return "off" end
-    -- The Keyring card is offered only while EllesmereUI Bags is loaded.
-    local noKeyring = not (EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIBags)
-    local eui, other = 0, 0
-    for winKey in pairs(WINDOW_ENABLE_KEYS) do
-        if not STOCK_WINDOWS[winKey] and not CLIENT_HIDDEN_CARDS[winKey]
-            and not (noKeyring and winKey == "keyring") then
-            if EllesmereUI.GetBlizzWindowStyle(winKey) == "eui" then
-                eui = eui + 1
-            else
-                other = other + 1
-            end
-        end
-    end
-    return eui >= other and "eui" or "blizzard"
+    return EllesmereUI.GetBlizzWindowStyle("gamemenu") == "eui" and "eui" or "off"
 end
 
 function EllesmereUI.BlizzWindowCustomBackground(winKey)

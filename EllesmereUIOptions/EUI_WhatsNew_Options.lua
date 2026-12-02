@@ -97,28 +97,15 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         end
     end
 
-    -- "Show on screen": beside an entry's settings link, a small link that finds
-    -- the element the link points at on screen in Click to Edit Anything. Only
-    -- for links into a module (Global Settings, Profiles and the other panel
-    -- pages draw nothing on screen). An element not on screen now says so in
-    -- the link's tooltip. Nil without such a link (and in the search prebuild).
-    local function ShowOnScreenLink(host, entry)
-        if entry.onClick then return nil end
-        local nav = NavTarget(entry.nav)
-        if not nav or nav.module:find("^_EUI") then return nil end
-        return EllesmereUI.BuildAccentLink(host, "Show on screen", function(self)
-            if not EllesmereUI._ClickToEditShowFromPanel(nav) then
-                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Not on screen right now."))
-            end
-        end, { size = 11 })
-    end
-
     -- Tier 1: clickable hero card -- dark fill, faint border, green top accent, title + wrapping description, hover lift.
-    local function MakeHeroCard(x, cy, w, hgt, entry)
-        local card = CreateFrame("Button", nil, parent)
+    -- host: the frame it sits on (default the page; a milestone banner passes itself). Returns the card and the
+    -- height its title and description need.
+    local function MakeHeroCard(x, cy, w, hgt, entry, host)
+        host = host or parent
+        local card = CreateFrame("Button", nil, host)
         PP.Size(card, w, hgt)
-        PP.Point(card, "TOPLEFT", parent, "TOPLEFT", x, cy)
-        card:SetFrameLevel(parent:GetFrameLevel() + 2)
+        PP.Point(card, "TOPLEFT", host, "TOPLEFT", x, cy)
+        card:SetFrameLevel(host:GetFrameLevel() + 2)
 
         local brd = EllesmereUI.MakeRoundedCard(card, 0.12, 0.50, 2)
         local bg, accent = brd.bg, brd.accent
@@ -155,11 +142,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         else
             card:EnableMouse(false)
         end
-        local show = ShowOnScreenLink(card, entry)
-        if show then
-            PP.Point(show, "TOPRIGHT", card, "TOPRIGHT", -16, -14)
-            PP.Point(titleFs, "RIGHT", show, "LEFT", -10, 0)
-        end
+        return card, 14 + math.ceil(titleFs:GetStringHeight() or 14) + 7 + math.ceil(descFs:GetStringHeight() or 14) + 14
     end
 
     -- Tier 1b: full-width banner hero (entry.banner = true), styled after our
@@ -274,8 +257,6 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         else
             card:EnableMouse(false)
         end
-        local show = ShowOnScreenLink(card, entry)
-        if show then PP.Point(show, "BOTTOMRIGHT", card, "BOTTOMRIGHT", -16, 10) end
         return bh
     end
 
@@ -422,47 +403,32 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
     end
 
     -- Tier 1c: a milestone release's banner (patch.milestone = { eyebrow,
-    -- title, titleAccent, desc }), the biggest card the page draws: the
-    -- announcement chrome with a 3px accent, an accent wash fading down from
-    -- the top, the eyebrow, a large headline whose last word is in the accent,
-    -- the intro line, rounding tiles flanking the headline (small squares that
-    -- turn round and bright toward it), and the patch's hero entries as tiles
-    -- in one row under it: each its title and its `tile` line (its desc without
-    -- one), a click following its nav or onClick, static without either. The
-    -- site never reads `milestone` and lists those heroes as usual.
-    local function MakeMilestoneCard(x, cy, w, ms, tiles)
+    -- title, titleAccent, desc }), the biggest card the page draws, in the
+    -- announcement popups' own look (BuildPopupShell and the 10.0 popup's
+    -- header): their solid fill and faint 1px outline with no accent bar, the
+    -- small accent eyebrow, a headline whose last word is in the accent, the
+    -- dim intro line, and the patch's hero entries under it as the usual hero
+    -- cards, two per row in authored order (owner 2026-12-01: "the hero cards
+    -- to look the same as they always do but within the graphic"). The site
+    -- never reads `milestone` and lists those heroes as usual.
+    local function MakeMilestoneCard(x, cy, w, ms, heroes)
         local card = CreateFrame("Frame", nil, parent)
-        -- Width FIRST (height provisional): the intro and the tiles' lines wrap to it.
+        -- Width FIRST (height provisional): the intro and the cards' text wrap to it.
         PP.Size(card, w, 300)
         PP.Point(card, "TOPLEFT", parent, "TOPLEFT", x, cy)
         card:SetFrameLevel(parent:GetFrameLevel() + 2)
 
-        local brd = EllesmereUI.MakeRoundedCard(card, 0.20, 0.95, 3)
-        local accent = brd.accent
-        accent:SetColorTexture(EG.r, EG.g, EG.b, 0.95)
-        OnAccent(accent, function(r, g, b) accent:SetColorTexture(r, g, b, 0.95) end)
+        EllesmereUI.MakeRoundedCard(card, 0.15, 1)
 
-        local wash = card:CreateTexture(nil, "BACKGROUND", nil, 2)
-        PP.Point(wash, "TOPLEFT", card, "TOPLEFT", 0, 0)
-        PP.Point(wash, "TOPRIGHT", card, "TOPRIGHT", 0, 0)
-        PP.Height(wash, 160)
-        wash:SetColorTexture(1, 1, 1, 1)
-        local function PaintWash(r, g, b)
-            wash:SetGradient("VERTICAL", CreateColor(r, g, b, 0), CreateColor(r, g, b, 0.13))
-        end
-        PaintWash(EG.r, EG.g, EG.b)
-        OnAccent(wash, PaintWash)
-        brd:Clip(wash)
-
-        local TOP, EYEBROW, HEAD = 26, 12, 38
-        local eyebrow = MakeFont(card, EYEBROW, nil, EG.r, EG.g, EG.b, 0.95)
-        OnAccent(eyebrow, function(r, g, b) eyebrow:SetTextColor(r, g, b, 0.95) end)
+        local TOP, EYEBROW, HEAD, BOTTOM = 32, 13, 30, 28
+        local eyebrow = MakeFont(card, EYEBROW, nil, EG.r, EG.g, EG.b, 0.9)
+        OnAccent(eyebrow, function(r, g, b) eyebrow:SetTextColor(r, g, b, 0.9) end)
         PP.Point(eyebrow, "TOP", card, "TOP", 0, -TOP)
         eyebrow:SetJustifyH("CENTER"); eyebrow:SetWordWrap(false)
         eyebrow:SetText(EllesmereUI.L(ms.eyebrow or "A MILESTONE UPDATE"))
 
         local headline = MakeFont(card, HEAD, nil, 1, 1, 1, 1)
-        PP.Point(headline, "TOP", eyebrow, "BOTTOM", 0, -10)
+        PP.Point(headline, "TOP", eyebrow, "BOTTOM", 0, -6)
         headline:SetJustifyH("CENTER"); headline:SetWordWrap(false)
         local function PaintHeadline(r, g, b)
             local text = EllesmereUI.L(ms.title) or ""
@@ -474,92 +440,40 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         PaintHeadline(EG.r, EG.g, EG.b)
         OnAccent(headline, PaintHeadline)
 
-        -- Flanks: innermost first, round and bright beside the headline,
-        -- square and faint at the far end.
-        local RADII, ALPHAS, SQ, GAP = { 6, 4, 2, 0 }, { 0.85, 0.5, 0.28, 0.14 }, 12, 8
-        for _, side in ipairs({ "LEFT", "RIGHT" }) do
-            local prev
-            for i = 1, #RADII do
-                local sq = card:CreateTexture(nil, "ARTWORK")
-                local a = ALPHAS[i]
-                sq:SetColorTexture(EG.r, EG.g, EG.b, a)
-                OnAccent(sq, function(r, g, b) sq:SetColorTexture(r, g, b, a) end)
-                PP.Size(sq, SQ, SQ)
-                if side == "LEFT" then
-                    if prev then PP.Point(sq, "RIGHT", prev, "LEFT", -GAP, 0)
-                    else PP.Point(sq, "RIGHT", headline, "LEFT", -28, 0) end
-                else
-                    if prev then PP.Point(sq, "LEFT", prev, "RIGHT", GAP, 0)
-                    else PP.Point(sq, "LEFT", headline, "RIGHT", 28, 0) end
-                end
-                if RADII[i] > 0 then EllesmereUI.RoundBody(card, sq, RADII[i]) end
-                prev = sq
-            end
-        end
-
-        local descFs = MakeFont(card, 14, nil, 1, 1, 1, 0.6)
-        PP.Point(descFs, "TOP", headline, "BOTTOM", 0, -12)
+        local descFs = MakeFont(card, 14, nil, 1, 1, 1, 0.5)
+        PP.Point(descFs, "TOP", headline, "BOTTOM", 0, -10)
         PP.Point(descFs, "LEFT", card, "LEFT", 140, 0)
         PP.Point(descFs, "RIGHT", card, "RIGHT", -140, 0)
         descFs:SetJustifyH("CENTER"); descFs:SetJustifyV("TOP"); descFs:SetWordWrap(true)
         descFs:SetText(EllesmereUI.L(ms.desc) or "")
         local dh = math.ceil(descFs:GetStringHeight() or 14)
-        local tilesTop = TOP + EYEBROW + 10 + HEAD + 12 + dh + 26
+        local heroesTop = TOP + EYEBROW + 6 + HEAD + 10 + dh + 30
 
-        -- The tiles: one row, each a small card of its own.
-        local n = #tiles
-        local SIDE, TGAP, TPAD = 24, 12, 14
-        local tileW = n > 0 and math.floor((w - SIDE * 2 - TGAP * (n - 1)) / n) or 0
-        local tileH = 0
-        local built = {}
-        for i, entry in ipairs(tiles) do
-            local tile = CreateFrame("Button", nil, card)
-            PP.Size(tile, tileW, 80)
-            PP.Point(tile, "TOPLEFT", card, "TOPLEFT", SIDE + (i - 1) * (tileW + TGAP), -tilesTop)
-            tile:SetFrameLevel(card:GetFrameLevel() + 2)
-            local tb = EllesmereUI.MakeRoundedCard(tile, 0.14, 0.60, 2)
-            local tAccent = tb.accent
-            tAccent:SetColorTexture(EG.r, EG.g, EG.b, 0.6)
-            OnAccent(tAccent, function(r, g, b) tAccent:SetColorTexture(r, g, b, 0.6) end)
-
-            local titleFs = MakeFont(tile, 14, nil, EG.r, EG.g, EG.b, 0.95)
-            OnAccent(titleFs, function(r, g, b) titleFs:SetTextColor(r, g, b, 0.95) end)
-            PP.Point(titleFs, "TOPLEFT", tile, "TOPLEFT", TPAD, -TPAD)
-            PP.Point(titleFs, "RIGHT", tile, "RIGHT", -TPAD, 0)
-            titleFs:SetJustifyH("LEFT"); titleFs:SetWordWrap(false)
-            titleFs:SetText(TitleOf(entry))
-
-            local lineFs = MakeFont(tile, 12, nil, 1, 1, 1, 0.5)
-            PP.Point(lineFs, "TOPLEFT", titleFs, "BOTTOMLEFT", 0, -6)
-            PP.Point(lineFs, "RIGHT", tile, "RIGHT", -TPAD, 0)
-            lineFs:SetJustifyH("LEFT"); lineFs:SetJustifyV("TOP"); lineFs:SetWordWrap(true)
-            lineFs:SetText(EllesmereUI.L(entry.tile or entry.desc) or "")
-            local h = TPAD + 14 + 6 + math.ceil(lineFs:GetStringHeight() or 14) + TPAD + 2
-            if h > tileH then tileH = h end
-
-            if entry.onClick or NavTarget(entry.nav) then
-                local bg = tb.bg
-                tile:SetScript("OnEnter", function()
-                    bg:SetColorTexture(0.119, 0.111, 0.104, 0.60); tb:SetColor(1, 1, 1, 0.24)
-                    lineFs:SetAlpha(0.7)
-                end)
-                tile:SetScript("OnLeave", function()
-                    bg:SetColorTexture(0.077, 0.068, 0.058, 0.60); tb:SetColor(1, 1, 1, 0.14)
-                    lineFs:SetAlpha(0.5)
-                end)
-                tile:SetScript("OnClick", function()
-                    if entry.onClick then entry.onClick() else GoTo(entry.nav) end
-                end)
-            else
-                tile:EnableMouse(false)
+        -- The hero cards: the hero tier's own cards (MakeHeroCard, 96 tall,
+        -- CARD_GAP apart), two per row; a row grows only when a card's text
+        -- needs more room than the usual height.
+        local n = #heroes
+        local SIDE, HERO_H = 24, 96
+        local cardW = math.floor((w - SIDE * 2 - CARD_GAP) / 2)
+        local rowY = heroesTop
+        for i = 1, n, 2 do
+            local a, needA = MakeHeroCard(SIDE, -rowY, cardW, HERO_H, heroes[i], card)
+            local rowH = math.max(HERO_H, needA)
+            local b, needB
+            if heroes[i + 1] then
+                b, needB = MakeHeroCard(SIDE + cardW + CARD_GAP, -rowY, cardW, HERO_H, heroes[i + 1], card)
+                rowH = math.max(rowH, needB)
             end
-            built[i] = tile
+            if rowH > HERO_H then
+                PP.Size(a, cardW, rowH)
+                if b then PP.Size(b, cardW, rowH) end
+            end
+            rowY = rowY + rowH + CARD_GAP
         end
-        for i = 1, n do PP.Size(built[i], tileW, tileH) end
 
-        local bh = n > 0 and (tilesTop + tileH + 24) or (tilesTop - 26 + 28)
+        local bh = n > 0 and (rowY - CARD_GAP + BOTTOM) or (heroesTop - 30 + BOTTOM)
         -- The release video's link to copy (ms.url names the constant's value;
-        -- left out while it is empty), under the tiles.
+        -- left out while it is empty), under the hero cards.
         local url = ms.url and EllesmereUI[ms.url]
         if type(url) == "string" and url ~= "" and EllesmereUI.BuildCopyLink then
             local cap = MakeFont(card, 13, nil, 1, 1, 1, 0.7)
@@ -612,12 +526,6 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         end)
         else
             row:EnableMouse(false)
-        end
-        local show = ShowOnScreenLink(row, entry)
-        if show then
-            PP.Point(show, "RIGHT", row, "RIGHT", -10, 0)
-            PP.Point(titleFs, "RIGHT", show, "LEFT", -10, 0)
-            PP.Point(subFs, "RIGHT", show, "LEFT", -10, 0)
         end
         return ROW_H
     end
@@ -773,19 +681,19 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
 
         -- Tier 1: hero cards, two per row, AUTHORED order (not module-sorted like features/fixes) -- reorder entries in _WHATSNEW_PATCHES to reorder cards.
         local heroes = patch.heroes or {}
-        -- A milestone release: its banner shows the first four plain heroes as
-        -- its tiles; any other hero follows as usual.
+        -- A milestone release: its banner holds the first four plain heroes as
+        -- hero cards; any other hero follows as usual.
         local ms = patch.milestone
         if ms then
-            local tiles, rest = {}, {}
+            local inBanner, rest = {}, {}
             for _, hero in ipairs(heroes) do
-                if #tiles < 4 and not hero.banner and not hero.videoBanner then
-                    tiles[#tiles + 1] = hero
+                if #inBanner < 4 and not hero.banner and not hero.videoBanner then
+                    inBanner[#inBanner + 1] = hero
                 else
                     rest[#rest + 1] = hero
                 end
             end
-            cy = cy - MakeMilestoneCard(innerX, cy, innerW, ms, tiles) - CARD_GAP
+            cy = cy - MakeMilestoneCard(innerX, cy, innerW, ms, inBanner) - CARD_GAP
             heroes = rest
             if #heroes == 0 then cy = cy + CARD_GAP - 4 end
         end

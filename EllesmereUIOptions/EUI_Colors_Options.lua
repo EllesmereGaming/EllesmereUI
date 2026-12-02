@@ -59,11 +59,12 @@ local function ClassShown(token)
 end
 
 -------------------------------------------------------------------------------
---  The Colors preview: the class colors, the player's power and class
---  resource colors and the UI accent, as the modules draw them now. On the
---  look engine's preview host (registered at the first page build: this file
---  loads before the engine), built once a session and repainted only when a
---  color it shows changed.
+--  The Colors preview: the player's power and class resource colors and the
+--  UI accent, as the modules draw them now (no class colors: the palette rows
+--  below name and show every one; owner 2026-11-30, the dev's feedback). On
+--  the look engine's preview host (registered at the first page build: this
+--  file loads before the engine), built once a session and repainted only
+--  when a color it shows changed.
 -------------------------------------------------------------------------------
 local COLORS_PV = "colors"
 local pvColors = { groups = {} }
@@ -74,15 +75,9 @@ local PREVIEW_RESOURCE = {
     DEMONHUNTER = "SoulFragments", SHAMAN = "MaelstromWeapon", HUNTER = "TipOfTheSpear",
     WARRIOR = "WhirlwindStacks",
 }
-local PV_CHIP, PV_CHIP_GAP, PV_BAR_W, PV_BAR_H, PV_PIP_W, PV_PIP_H, PV_PIP_GAP = 16, 3, 150, 12, 22, 8, 3
+local PV_BAR_W, PV_BAR_H, PV_PIP_W, PV_PIP_H, PV_PIP_GAP = 150, 12, 22, 8, 3
 
--- The effective colors, as the palette rows read them.
-local function PreviewClassColor(token)
-    local db = EllesmereUI.GetCustomColorsDB()
-    local c = (db.class and db.class[token]) or EllesmereUI.CLASS_COLOR_MAP[token]
-    if c then return c.r, c.g, c.b end
-    return 1, 1, 1
-end
+-- The effective color, as the palette rows read it.
 local function PreviewPowerColor(pk)
     local db = EllesmereUI.GetCustomColorsDB()
     local c = (db.power and db.power[pk]) or EllesmereUI.DEFAULT_POWER_COLORS[pk]
@@ -110,21 +105,8 @@ local function BuildColorsPreview(host)
         PP.Point(t, "TOPLEFT", parent, "TOPLEFT", x, y)
         return t
     end
-    -- The class colors: a strip of chips, rounded as the settings' color
-    -- swatches are (the mask keeps through SetColorTexture).
-    local tokens = {}
-    for _, token in ipairs(EllesmereUI.CLASS_TOKEN_ORDER) do
-        if ClassShown(token) then tokens[#tokens + 1] = token end
-    end
-    local g = Group(EllesmereUI.L("Class Colors"), #tokens * (PV_CHIP + PV_CHIP_GAP) - PV_CHIP_GAP, PV_CHIP)
-    pvColors.chips = {}
-    for i, token in ipairs(tokens) do
-        local chip = Swatch(g.frame, PV_CHIP, PV_CHIP, (i - 1) * (PV_CHIP + PV_CHIP_GAP), top)
-        EllesmereUI.RoundBody(g.frame, chip)
-        pvColors.chips[i] = { t = chip, token = token }
-    end
     -- The player's power: a bar two thirds full.
-    g = Group(EllesmereUI.L("Power Colors"), PV_BAR_W, PV_BAR_H)
+    local g = Group(EllesmereUI.L("Power Colors"), PV_BAR_W, PV_BAR_H)
     Swatch(g.frame, PV_BAR_W, PV_BAR_H, 0, top, "BACKGROUND"):SetColorTexture(0, 0, 0, 0.5)
     pvColors.fill = Swatch(g.frame, math.floor(PV_BAR_W * 0.64), PV_BAR_H, 0, top)
     -- The player's class resource: five pips, three lit.
@@ -180,14 +162,12 @@ local function PaintColorsPreview(host)
     local EG = E.ELLESMERE_GREEN
     local p = colorParts
     wipe(p)
-    for i, chip in ipairs(pvColors.chips) do p[i] = ("%.3f,%.3f,%.3f"):format(PreviewClassColor(chip.token)) end
     p[#p + 1] = ("%.3f,%.3f,%.3f"):format(PreviewPowerColor(powerToken))
     p[#p + 1] = ("%.3f,%.3f,%.3f"):format(res.r, res.g, res.b)
     p[#p + 1] = ("%.3f,%.3f,%.3f"):format(EG.r, EG.g, EG.b)
     local key = table.concat(p, "|")
     local w = host:GetWidth()
     if key == pvColors.key and w == pvColors.laidW then return end
-    for _, chip in ipairs(pvColors.chips) do chip.t:SetColorTexture(PreviewClassColor(chip.token)) end
     pvColors.fill:SetColorTexture(PreviewPowerColor(powerToken))
     for i, pip in ipairs(pvColors.pips) do
         pip:SetColorTexture(res.r, res.g, res.b, i <= 3 and 1 or 0.22)
@@ -219,6 +199,122 @@ local USED_BY = {
     { "EllesmereUINameplates", "Nameplates" }, { "EllesmereUIResourceBars", "Resource & Cast Bars" },
     { "EllesmereUIDamageMeters", "Damage Meters" }, { "EllesmereUIChat", "Chat" },
 }
+
+-------------------------------------------------------------------------------
+--  UI Accent Color | EUI Options Theme: one row, built by Global Settings >
+--  General (its DISPLAY section) and by this page's ACCENT section. Both
+--  copies read and write the same settings. Returns the row's height.
+-------------------------------------------------------------------------------
+function EllesmereUI._BuildAccentThemeRow(parent, y)
+    local W = EllesmereUI.Widgets
+    local themeValues = {}
+    for _, name in ipairs(EllesmereUI.THEME_ORDER) do
+        themeValues[name] = name
+    end
+
+    local themeRow, h = W:DualRow(parent, y,
+        { type="multiSwatch", text="UI Accent Color",
+          swatches = {
+            { tooltip = "Class Color",
+              getValue = function()
+                  local cr, cg, cb = EllesmereUI.GetPlayerClassColor()
+                  return cr, cg, cb, 1
+              end,
+              setValue = function() end,
+              onClick = function()
+                  -- Per-profile: set use-class, then re-resolve + apply live.
+                  EllesmereUI.SetActiveProfileAccent(nil, true)
+                  EllesmereUI.RefreshAccent()
+                  EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function()
+                  return (select(1, EllesmereUI.GetActiveAccentState())) and 1 or 0.3
+              end },
+            { tooltip = "Custom Color",
+              hasAlpha = false,
+              getValue = function()
+                  local _, ca = EllesmereUI.GetActiveAccentState()
+                  if ca then return ca.r, ca.g, ca.b, 1 end
+                  return EllesmereUI.DEFAULT_ACCENT_R, EllesmereUI.DEFAULT_ACCENT_G, EllesmereUI.DEFAULT_ACCENT_B, 1
+              end,
+              setValue = function(r, g, b)
+                  -- Persists per-profile (custom + useClass=false), applies live.
+                  EllesmereUI.SetAccentColor(r, g, b)
+              end,
+              onClick = function(self)
+                  if select(1, EllesmereUI.GetActiveAccentState()) then
+                      -- Switch class -> custom: clear the per-profile class flag and re-resolve (profile custom -> global -> theme).
+                      EllesmereUI.SetActiveProfileAccent(nil, false)
+                      EllesmereUI.RefreshAccent()
+                      EllesmereUI:RefreshPage()
+                      return
+                  end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function()
+                  return (select(1, EllesmereUI.GetActiveAccentState())) and 0.3 or 1
+              end },
+          } },
+        { type="dropdown", text="EUI Options Theme",
+          values=themeValues,
+          order=EllesmereUI.THEME_ORDER,
+          getValue=function()
+            return EllesmereUI.GetActiveTheme()
+          end,
+          setValue=function(v)
+            EllesmereUI.SetActiveTheme(v)
+            -- Re-resolve the accent so the sidebar highlight tracks the theme.
+            if EllesmereUI.RefreshAccent then
+                EllesmereUI.RefreshAccent()  -- ApplyAccentLive already refreshes the page
+            else
+                EllesmereUI:RefreshPage()
+            end
+          end }
+    )
+
+    -- Inline color swatch on EUI Options Theme (right region)
+    if not EllesmereUI._prebuilding then
+        local rightRgn = themeRow._rightRegion
+        local function isCustomColorOff()
+            return EllesmereUI.GetActiveTheme() ~= "Custom Color"
+        end
+
+        local tcGet = function()
+            local db = EllesmereUIDB
+            local sa = db and db.accentColor
+            if sa then return sa.r, sa.g, sa.b, 1 end
+            return EllesmereUI.GetAccentColor()
+        end
+        local tcSet = function(r, g, b)
+            if not EllesmereUIDB then EllesmereUIDB = {} end
+            EllesmereUIDB.accentColor = { r = r, g = g, b = b }
+            -- Only update the window background, not the accent color
+            if EllesmereUI._applyBgTint then
+                EllesmereUI._applyBgTint(r, g, b)
+            end
+        end
+        local tcSwatch, tcUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, tcGet, tcSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+        PP.Point(tcSwatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
+        rightRgn._lastInline = tcSwatch
+        EllesmereUI.RegisterWidgetRefresh(function()
+            local off = isCustomColorOff()
+            tcSwatch:SetAlpha(off and 0.15 or 1)
+            tcSwatch:EnableMouse(not off)
+            tcUpdateSwatch()
+        end)
+        tcSwatch:SetAlpha(isCustomColorOff() and 0.15 or 1)
+        tcSwatch:EnableMouse(not isCustomColorOff())
+        tcSwatch:SetScript("OnEnter", function(self)
+            if isCustomColorOff() then
+                EllesmereUI.ShowWidgetTooltip(self, "This option is only available for the Custom Color Theme")
+            end
+        end)
+        tcSwatch:SetScript("OnLeave", function()
+            EllesmereUI.HideWidgetTooltip()
+        end)
+    end
+    return h
+end
 
 function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
     local W = EllesmereUI.Widgets
@@ -253,122 +349,12 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
     --  ACCENT: the options' accent color and the options panel theme
     -------------------------------------------------------------------
     _, h = W:SectionHeader(parent, "ACCENT", y);  y = y - h
-    do
-        local themeValues = {}
-        for _, name in ipairs(EllesmereUI.THEME_ORDER) do
-            themeValues[name] = name
-        end
-
-        -- UI Accent Color | EUI Options Theme (from General > Display, 2026-11-28)
-        local themeRow
-        themeRow, h = W:DualRow(parent, y,
-            { type="multiSwatch", text="UI Accent Color",
-              swatches = {
-                { tooltip = "Class Color",
-                  getValue = function()
-                      local cr, cg, cb = EllesmereUI.GetPlayerClassColor()
-                      return cr, cg, cb, 1
-                  end,
-                  setValue = function() end,
-                  onClick = function()
-                      -- Per-profile: set use-class, then re-resolve + apply live.
-                      EllesmereUI.SetActiveProfileAccent(nil, true)
-                      EllesmereUI.RefreshAccent()
-                      EllesmereUI:RefreshPage()
-                  end,
-                  refreshAlpha = function()
-                      return (select(1, EllesmereUI.GetActiveAccentState())) and 1 or 0.3
-                  end },
-                { tooltip = "Custom Color",
-                  hasAlpha = false,
-                  getValue = function()
-                      local _, ca = EllesmereUI.GetActiveAccentState()
-                      if ca then return ca.r, ca.g, ca.b, 1 end
-                      return EllesmereUI.DEFAULT_ACCENT_R, EllesmereUI.DEFAULT_ACCENT_G, EllesmereUI.DEFAULT_ACCENT_B, 1
-                  end,
-                  setValue = function(r, g, b)
-                      -- Persists per-profile (custom + useClass=false), applies live.
-                      EllesmereUI.SetAccentColor(r, g, b)
-                  end,
-                  onClick = function(self)
-                      if select(1, EllesmereUI.GetActiveAccentState()) then
-                          -- Switch class -> custom: clear the per-profile class flag and re-resolve (profile custom -> global -> theme).
-                          EllesmereUI.SetActiveProfileAccent(nil, false)
-                          EllesmereUI.RefreshAccent()
-                          EllesmereUI:RefreshPage()
-                          return
-                      end
-                      if self._eabOrigClick then self._eabOrigClick(self) end
-                  end,
-                  refreshAlpha = function()
-                      return (select(1, EllesmereUI.GetActiveAccentState())) and 0.3 or 1
-                  end },
-              } },
-            { type="dropdown", text="EUI Options Theme",
-              values=themeValues,
-              order=EllesmereUI.THEME_ORDER,
-              getValue=function()
-                return EllesmereUI.GetActiveTheme()
-              end,
-              setValue=function(v)
-                EllesmereUI.SetActiveTheme(v)
-                -- Re-resolve the accent so the sidebar highlight tracks the theme.
-                if EllesmereUI.RefreshAccent then
-                    EllesmereUI.RefreshAccent()  -- ApplyAccentLive already refreshes the page
-                else
-                    EllesmereUI:RefreshPage()
-                end
-              end }
-        );  y = y - h
-
-        -- Inline color swatch on EUI Options Theme (right region)
-        if not EllesmereUI._prebuilding then
-            local rightRgn = themeRow._rightRegion
-            local function isCustomColorOff()
-                return EllesmereUI.GetActiveTheme() ~= "Custom Color"
-            end
-
-            local tcGet = function()
-                local db = EllesmereUIDB
-                local sa = db and db.accentColor
-                if sa then return sa.r, sa.g, sa.b, 1 end
-                return EllesmereUI.GetAccentColor()
-            end
-            local tcSet = function(r, g, b)
-                if not EllesmereUIDB then EllesmereUIDB = {} end
-                EllesmereUIDB.accentColor = { r = r, g = g, b = b }
-                -- Only update the window background, not the accent color
-                if EllesmereUI._applyBgTint then
-                    EllesmereUI._applyBgTint(r, g, b)
-                end
-            end
-            local tcSwatch, tcUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, tcGet, tcSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(tcSwatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
-            rightRgn._lastInline = tcSwatch
-            EllesmereUI.RegisterWidgetRefresh(function()
-                local off = isCustomColorOff()
-                tcSwatch:SetAlpha(off and 0.15 or 1)
-                tcSwatch:EnableMouse(not off)
-                tcUpdateSwatch()
-            end)
-            tcSwatch:SetAlpha(isCustomColorOff() and 0.15 or 1)
-            tcSwatch:EnableMouse(not isCustomColorOff())
-            tcSwatch:SetScript("OnEnter", function(self)
-                if isCustomColorOff() then
-                    EllesmereUI.ShowWidgetTooltip(self, "This option is only available for the Custom Color Theme")
-                end
-            end)
-            tcSwatch:SetScript("OnLeave", function()
-                EllesmereUI.HideWidgetTooltip()
-            end)
-        end
-
-    end
+    h = EllesmereUI._BuildAccentThemeRow(parent, y);  y = y - h
     _, h = W:Spacer(parent, y, 20);  y = y - h
 
     -------------------------------------------------------------------
     --  CLASS, POWER AND RESOURCE COLORS: one row per palette, its swatches
-    --  (each named on hover; its color picker offers Reset to Default above
+    --  (each named beside it; its color picker offers Reset to Default above
     --  it while the color differs from its default) and its
     --  cog holding the palette's Apply to All Profiles and Pull Colors From
     --  (EllesmereUI.ColorSectionApplyAll / ColorSectionPullFrom; a section
@@ -383,8 +369,12 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
     local pullValues = {}
     for _, n in ipairs(profileOrder) do pullValues[n] = n end
     local gates = {}   -- { ov, msg, section } per palette row
-    -- Each color: its swatch (13 classes fit beside the cog).
-    local PAL_ROW_H, PAL_SW, PAL_GAP, PAL_LEFT = 46, 22, 8, 230
+    -- Each color: its swatch with its name beside it (owner 2026-11-30, the
+    -- dev's feedback: some thirty swatches named only on hover told nothing),
+    -- in as many columns as the longest name lets fit left of the cog, a
+    -- class name in its class color; the row as tall as its lines.
+    local PAL_ROW_H, PAL_SW, PAL_LEFT = 46, 22, 230
+    local PAL_LINE_H, PAL_NAME_GAP, PAL_COL_GAP, PAL_RIGHT = 30, 8, 18, 66
     local PAL_SECTION = { _sectionName = PAL_HEADER }
 
     local function RefreshAll()
@@ -401,12 +391,15 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
         EllesmereUI._RegisterSearchEntry(label, loc ~= label and loc or nil, nil,
             EllesmereUI._buildingModule, EllesmereUI._buildingPage, PAL_HEADER)
         local rgn
+        -- The prebuild's advance: four columns (the build measures the names).
+        local rowH = math.max(PAL_ROW_H, math.ceil(#items / 4) * PAL_LINE_H + 16)
         if EllesmereUI._prebuilding then
             -- The cog below registers its rows from this stand-in.
             rgn = { _labelText = label, _sectionHeader = PAL_SECTION }
         else
+            local rowW = parent:GetWidth() - CONTENT_PAD * 2
             local row = CreateFrame("Frame", nil, parent)
-            PP.Size(row, parent:GetWidth() - CONTENT_PAD * 2, PAL_ROW_H)
+            PP.Size(row, rowW, PAL_ROW_H)
             PP.Point(row, "TOPLEFT", parent, "TOPLEFT", CONTENT_PAD, y)
             row._skipRowDivider = true
             EllesmereUI.RowBg(row, parent)
@@ -422,8 +415,8 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
             lbl:SetPoint("LEFT", rgn, "LEFT", GRID_SIDE_PAD, 0)
             lbl:SetText(shown)
 
-            local x = PAL_LEFT
-            for _, item in ipairs(items) do
+            local cells, nameW = {}, 0
+            for i, item in ipairs(items) do
                 -- Reset to Default: offered above the color picker while the
                 -- color differs from its default (the picker closes after it;
                 -- its own refresh repaints the page).
@@ -445,15 +438,35 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
                         item.setColor(c)
                         RefreshAll()
                     end, false, PAL_SW, nil, reset)
-                PP.Point(swatch, "LEFT", rgn, "LEFT", x, 0)
-                x = x + PAL_SW + PAL_GAP
                 -- Repaint on page refresh/show (SelectPage re-runs the refresh list on show) so swatches survive a profile/global-source change.
                 EllesmereUI.RegisterWidgetRefresh(updateSwatch)
-                -- Named on hover, a class in its class color.
+                -- Its name beside it (and on hover), a class in its class color.
                 local cc = item.classToken and RAID_CLASS_COLORS and RAID_CLASS_COLORS[item.classToken]
                 local name = cc and (EllesmereUI.HexColor(cc.r, cc.g, cc.b) .. item.label .. "|r") or item.label
                 swatch:SetScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, name) end)
                 swatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                local nm = MakeFont(rgn, 12, nil, 1, 1, 1, 0.75)
+                nm:SetJustifyH("LEFT")
+                nm:SetWordWrap(false)
+                nm:SetText(item.label)
+                if cc then nm:SetTextColor(cc.r, cc.g, cc.b, 0.9) end
+                local w = (nm.GetUnboundedStringWidth and nm:GetUnboundedStringWidth()) or nm:GetStringWidth()
+                nameW = math.max(nameW, math.ceil(w or 0))
+                cells[i] = { sw = swatch, nm = nm }
+            end
+            local availW = rowW - PAL_LEFT - PAL_RIGHT
+            local cellW = PAL_SW + PAL_NAME_GAP + nameW + PAL_COL_GAP
+            local cols = math.max(1, math.min(#cells, math.floor((availW + PAL_COL_GAP) / cellW)))
+            local lines = math.ceil(#cells / cols)
+            rowH = math.max(PAL_ROW_H, lines * PAL_LINE_H + 16)
+            PP.Size(row, rowW, rowH)
+            local top = math.floor((rowH - lines * PAL_LINE_H) / 2 + (PAL_LINE_H - PAL_SW) / 2)
+            local nameMax = math.min(nameW, availW - PAL_SW - PAL_NAME_GAP)
+            for i, c in ipairs(cells) do
+                local col, ln = (i - 1) % cols, math.floor((i - 1) / cols)
+                PP.Point(c.sw, "TOPLEFT", rgn, "TOPLEFT", PAL_LEFT + col * cellW, -(top + ln * PAL_LINE_H))
+                c.nm:SetPoint("LEFT", c.sw, "RIGHT", PAL_NAME_GAP, 0)
+                c.nm:SetWidth(nameMax)
             end
 
             -- The palette's edit gate, over its swatches only (its cog stays open).
@@ -500,7 +513,7 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
                   end },
             },
         })
-        y = y - PAL_ROW_H
+        y = y - rowH
     end
 
     local classItems = {}

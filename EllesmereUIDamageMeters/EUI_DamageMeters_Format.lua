@@ -503,7 +503,7 @@ end
 local function ResolveIcon(src, iconTex, barH)
     local cfg = DB()
     local style = cfg.iconStyle or "spec"
-    local zoom = cfg.classIconZoom or 0.06
+    local zoom = cfg.classIconZoom or 0.07
     if style == "none" then iconTex:Hide(); return 0 end
 
     local classFile = src.classFilename

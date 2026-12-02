@@ -53,7 +53,7 @@ local MINIMAP_BTN_JUNK_PATH = {
 }
 
 local function IsJunkTexture(region)
-    if not region or not region.IsObjectType or not region:IsObjectType("Texture") then
+    if not region or not region.IsObjectType or region:GetObjectType() ~= "Texture" then
         return false
     end
     local texID = region.GetTextureFileID and region:GetTextureFileID()
@@ -379,7 +379,7 @@ local function LayoutFlyoutButtons()
         local icon = btn.icon or btn.Icon
         if not icon then
             for _, region in ipairs({ btn:GetRegions() }) do
-                if region:IsObjectType("Texture") and region:IsShown()
+                if region:GetObjectType() == "Texture" and region:IsShown()
                    and region:GetAlpha() > 0 and not IsJunkTexture(region) then
                     icon = region
                     break

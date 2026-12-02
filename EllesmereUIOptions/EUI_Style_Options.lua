@@ -1226,7 +1226,7 @@ function _G._EUI_BuildStylePage(pageName, parent, yOffset)
                     function(key, checked)
                         if checked then Pick(BY_KEY[key], styleKey) end
                     end,
-                    RefreshPicks, 10, nil, nil, nil, { dimLocked = true })
+                    RefreshPicks, 10, nil, nil, nil, { undo = false, dimLocked = true })
                 PP.Point(dd, "TOP", handle.card, "BOTTOM", 0, -DD_GAP)
                 refreshers[#refreshers + 1] = ddRefresh
             end

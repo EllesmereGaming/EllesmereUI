@@ -853,6 +853,9 @@ defaults.profile.showEquippedBorder = (EllesmereUI.IS_FOREVER == true)
 -- Stock vehicle / override bar suppression. Opt-in, and inert until switched
 -- on: no frame, no events and no hook exist while it is false.
 defaults.profile.hideBlizzardVehicleBar = false
+-- Retail Bag Skin (WoW Forever only, EUI_ActionBars_RetailBags.lua): opt-in;
+-- the setup wizard turns it on for a new install that picks EllesmereUI Style.
+defaults.profile.retailBagSkin = false
 
 ns.defaults = defaults
 
@@ -1083,7 +1086,9 @@ ns.ButtonHasAction = ButtonHasAction
 -- counts as empty only while a pet bar is out: with no pet the [pet] driver
 -- already hides the whole bar, and a pet button hidden out of combat cannot be
 -- shown again until combat ends (the buttons are secure), so a pet called in
--- combat would bring back an empty bar.
+-- combat would bring back an empty bar. A pet with no pet bar (an engineering
+-- mind control) stays in that "never empty" state too: its icons are painted
+-- (EUI_ActionBars_Setup.lua, PaintPetSlot), its slots never hidden.
 function ns.AB_EmptySlot(btn, info)
     if info.isPetBar and not PetHasActionBar() then return false end
     return not ButtonHasAction(btn, info.blizzBtnPrefix)

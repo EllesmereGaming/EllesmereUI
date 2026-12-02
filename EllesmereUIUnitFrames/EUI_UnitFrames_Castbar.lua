@@ -71,6 +71,7 @@ function ns.UF_CastIconOnPortrait(unit, s)
     if s[key] ~= true or ns.UF_Blizz() or not CastIconShown(unit, s) then return false end
     local p = db.profile
     if (s.portraitStyle or p.portraitStyle or "attached") == "none" or s.showPortrait == false then return false end
+    if ns.UF_IsPortraitBarOverlay(s, unit) then return false end
     return (s.portraitMode or p.portraitMode or "2d") ~= "none"
 end
 
@@ -553,6 +554,10 @@ function ns.UF_RoundCastBar(castbar, s, unit, stock, icon, preview)
         io.corners = joined and near or 15
         io.textures[1] = icon._bg
         io.textures[2] = castbar.Icon or icon._iconTex
+        -- The spell icon is game icon art: a sliced mask blanks it, so the
+        -- icon's own body gives it caps on the corners it rounds (one whole
+        -- mask when all four do), never that mask.
+        EllesmereUI.RoundedIcon(io.textures[2])
         if iconBorder == icon then CastRndDropSides(icon) end
         EllesmereUI.RoundCorners(icon, radius, io)
         rnd.icon = icon
@@ -732,7 +737,8 @@ function ns.UF_GetPlayerCastPortrait()
     if not p or ns.GetUnitFrameSource("player") ~= "eui" or ns.UF_Blizz() then return nil end
     local s = GetSettingsForUnit("player")
     if s.showPortrait == false or (s.portraitStyle or p.portraitStyle or "attached") == "none"
-        or (s.portraitMode or p.portraitMode or "2d") == "none" then return nil end
+        or (s.portraitMode or p.portraitMode or "2d") == "none"
+        or ns.UF_IsPortraitBarOverlay(s, "player") then return nil end
     if s.showPlayerCastbar and ns.UF_CastIconOnPortrait("player", s) then return nil, nil, "uf" end
     local pt = frames.player and frames.player.Portrait
     return pt and pt.backdrop, s

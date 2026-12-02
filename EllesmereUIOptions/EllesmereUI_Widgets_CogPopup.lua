@@ -52,6 +52,16 @@ local function HidePanelPopups()
         if pf:IsShown() then pf:Hide() end
     end
 end
+-- Escape in the options window closes the newest open cog popup first.
+function EllesmereUI._HideNewestPanelPopup()
+    local newest, order
+    for pf, o in pairs(panelPopups) do
+        if pf:IsShown() and (not order or o > order) then newest, order = pf, o end
+    end
+    if not newest then return false end
+    newest:Hide()
+    return true
+end
 
 -------------------------------------------------------------------------------
 --  BuildCogPopup -- reusable cog settings popup with consistent layout
@@ -568,7 +578,9 @@ local function BuildCogPopup(opts)
                 UpdateToggleVisual()
                 cogToggle:SetScript("OnClick", function()
                     local cur = row.get()
+                    local u = EllesmereUI._UndoBegin(pf, row.get, row.set, "toggle")
                     row.set(not cur)
+                    if u then EllesmereUI._UndoEnd(u) end
                     UpdateToggleVisual()
                     if pf._refresh then pf._refresh() end
                 end)
@@ -653,9 +665,9 @@ local function BuildCogPopup(opts)
                         end,
                         tailSelected = row.tailSelected,
                         summaryLabel = row.summaryLabel,
-                        setOrder = function(keys)
-                            if row.setOrder then row.setOrder(keys) end
-                        end,
+                        setOrder = row.setOrder and function(keys) row.setOrder(keys) end,
+                        -- The row's undo (BuildReorderCBDropdown's opts).
+                        undo = row.undo, undoDeep = row.undoDeep, undoAfter = row.undoAfter,
                     })
                 local DD_SCALE = 0.9
                 ddBtn:SetScale(DD_SCALE)
@@ -688,6 +700,8 @@ local function BuildCogPopup(opts)
                         row.set(key)
                         if pf._refresh then pf._refresh() end
                     end,
+                    -- One value per row, like the cog's toggles.
+                    undo       = true,
                 })
                 seg:ClearAllPoints()
                 seg:SetPoint('RIGHT', ca, 'TOPRIGHT', -SIDE_PAD, curY - TOGGLE_ROW_H / 2)
@@ -955,10 +969,11 @@ local function BuildCogPopup(opts)
                     mswX = mswX - 20 - MSW_GAP
                     if sc.onClick then
                         swatch._eabOrigClick = swatch:GetScript('OnClick')
+                        local click = EllesmereUI._UndoSwatchClick(pf, mswSwatches, i)
                         swatch:SetScript('OnClick', function(self, ...)
                             local f = popupOwner or opts.captureRegion
                             local snap = EllesmereUI._SOAttribution(f)
-                            sc.onClick(self, ...)
+                            click(self, ...)
                             EllesmereUI._NotifySettingWrite(f, snap)
                             if pf._refresh then pf._refresh() end
                         end)

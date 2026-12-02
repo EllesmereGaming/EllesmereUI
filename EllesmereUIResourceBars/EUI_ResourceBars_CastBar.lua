@@ -572,6 +572,9 @@ end
     -- runs onto the icon. The Other Bars read the same Corner Radius
     -- (EUI_ResourceBars_MirrorTimer.lua).
     local radius = (not blizz and cb.cornerRadius) or 0
+    -- The spell icon is game icon art: a sliced body mask blanks it, so the
+    -- body gives it one-corner caps on its own end of the bar.
+    EllesmereUI.RoundedIcon(castBarFrame._icon, iconOnRight and 10 or 5)
     if radius > 0 then
         local o = castRound
         o.roots[1] = clipFrame

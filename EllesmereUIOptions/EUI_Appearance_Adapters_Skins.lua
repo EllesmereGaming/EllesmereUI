@@ -738,9 +738,9 @@ do
 end
 
 -- Windows: Blizzard's popups (they take the look at their next show; the
--- Corner Radius also rounds Blizzard's right-click menus). The Game Menu takes the windows'
--- look instead (EllesmereUI.GameMenuWindowStyle), so the Window Skins row
--- reaches it.
+-- Corner Radius also rounds Blizzard's right-click menus and the popups'
+-- buttons). The Game Menu is a window skin (its Pause Menu card), so the
+-- Window Skins row reaches it.
 do
     local function Off() if EllesmereUIDB.reskinPopupsMenus == false then return ReskinOff() end end
     local c = PrefixBorder("popupMenu", Off, true)
@@ -757,7 +757,7 @@ do
     Looks.Register({
         tab = "windows", id = "popups", order = 20, folder = BSK, theme = false,
         label = EllesmereUI.L("Blizzard Popups"),
-        open = { BSK, "Tooltips, Menus & Popups", "BLIZZARD POPUPS & GAME MENU" },
+        open = { BSK, "Tooltips, Menus & Popups", "BLIZZARD POPUPS & MENUS" },
         available = BSKAvailable,
         instances = Root,
         controls = c,

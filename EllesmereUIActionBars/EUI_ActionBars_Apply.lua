@@ -92,8 +92,12 @@ function EAB:ApplyBorders()
 end
 
 
-function EAB:ApplyShapesForBar(barKey)
-    if InCombatLockdown() then ns._eabApplyDeferred = true return end
+-- artOnly (ApplyAll in combat, a reload in combat included): the shape art
+-- (icon crop, masks, borders: regions and frames of ours) is drawn now and the
+-- protected layout waits for the regen ApplyAll. Every other caller in combat
+-- defers the whole pass.
+function EAB:ApplyShapesForBar(barKey, artOnly)
+    if InCombatLockdown() and not artOnly then ns._eabApplyDeferred = true return end
     if not self.db then return end
     if ns.AB_Style() ~= "eui" then return end
     local s = self.db.profile.bars[barKey]
@@ -116,7 +120,11 @@ function EAB:ApplyShapesForBar(barKey)
             ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brdSz, zoom, s)
         end
     end
-    LayoutBar(barKey)
+    if InCombatLockdown() then
+        ns._eabApplyDeferred = true
+    else
+        LayoutBar(barKey)
+    end
     -- A shape change moves the bar in or out of Match Bar Border eligibility;
     -- the copies' style inputs all go through ApplyBordersForBar's own sync.
     ns._ixBarSync(barKey, true)
@@ -955,6 +963,9 @@ function EAB:ApplyAlwaysShowButtons(barKey)
                 end
             end
         end
+        -- The controller's own drag bits, left set by a combat drag whose end
+        -- never reached the monitor (one attribute read when clean).
+        if not _gridState.shown then ns._eabHealControllerGrid() end
     end
 
     -- During a spell drag, we leave the controller's secure visibility path

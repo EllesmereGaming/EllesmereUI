@@ -88,7 +88,7 @@ function NameplateFrame:UpdateName()
     local name = EllesmereUI.WithSurname(UnitName(unit))
     if type(name) == "string" then
         name = ns.NP_FormatName(name, slot, unit)  -- the slot's Name Format
-        ns.SetNameElementText(self.name, el, name, unit, slot)
+        ns.SetNameElementText(self.name, el, name, unit, slot, el == "nameLevel" and self._nameCapW or nil)
         -- Debuff coloring's Color Name copies follow the text (RefreshNamePosition
         -- passes it on too).
         if p and p.nameRaidMarkerEnabled == true then
@@ -99,6 +99,15 @@ function NameplateFrame:UpdateName()
     end
     -- Custom texts: name, level and target follow the unit.
     self:PaintCustomTexts()
+end
+-- Name | Level: the text again for a new name box (UpdateNameWidth), with its name cut
+-- to fit; the debuff color copy follows it.
+function NameplateFrame:WriteNameLevelText(slot)
+    local unit = self.unit
+    local name = EllesmereUI.WithSurname(UnitName(unit))
+    if type(name) ~= "string" then return end
+    ns.SetNameElementText(self.name, "nameLevel", ns.NP_FormatName(name, slot, unit), unit, slot, self._nameCapW)
+    if ns.DebuffColors_NameChanged then ns.DebuffColors_NameChanged(self) end
 end
 -- Places an icon of a Core Positions slot (the raid marker, the Elite/Rare and Quest
 -- indicators, the Quest Objective Text, the faction badge; sz: its height) by the slot's
@@ -277,15 +286,43 @@ local function QuestTextTypeIconHide(self)
         f._qtTypeIconOn = nil
     end
 end
+-- The objective type icon's art per Icon Style: texture and per-side crop. A missing entry
+-- is the quest atlas.
+local QT_TYPE_ART = {
+    blizzard = {
+        monster = { "Interface\\Icons\\INV_Sword_04", 0 },
+        item    = { "Interface\\Icons\\INV_Misc_Bag_08", 0 },
+    },
+    eui = {
+        monster = { "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-skull.png", 0.125 },
+        item    = { "Interface\\AddOns\\EllesmereUI\\media\\micromenu\\menu-bags.png", 0 },
+        generic = { "Interface\\AddOns\\EllesmereUI\\media\\micromenu\\menu-quests.png", 0 },
+    },
+}
+function ns.NP_QuestTypeIconArt(tex, art, style)
+    local a = (QT_TYPE_ART[style] or QT_TYPE_ART.blizzard)[art]
+    if a then
+        local c = a[2]
+        tex:SetTexture(a[1])
+        tex:SetTexCoord(c, 1 - c, c, 1 - c)
+    else
+        -- SetAtlas keeps an earlier SetTexCoord (the skull's crop) unless told to reset it.
+        tex:SetTexCoord(0, 1, 0, 1)
+        tex:SetAtlas("Crosshair_Quest_64", false, nil, true)
+    end
+end
 -- The objective type icon beside the count: its size follows the text size and Icon Scale, 2 px
--- right of the count. Returns the element's width and height, the count's x offset from the
--- frame's centre, the icon's left edge from the centre and the icon's size. The options
--- preview lays its sample out with the same function.
-function ns.NP_QuestTypeIconLayout(counterW, counterH, fontSize, scale)
+-- right of the count (left of it when left is true). Returns the element's width and height, the
+-- count's x offset from the frame's centre, the icon's left edge from the centre and the icon's
+-- size. The options preview lays its sample out with the same function.
+function ns.NP_QuestTypeIconLayout(counterW, counterH, fontSize, scale, left)
     local iconSize = math.max(8, math.floor(fontSize * 0.8 * scale / 100 + 0.5))
     local gap = 2
-    return counterW + gap + iconSize, math.max(counterH, iconSize),
-        -((iconSize + gap) / 2), (counterW + gap - iconSize) / 2, iconSize
+    local w, h = counterW + gap + iconSize, math.max(counterH, iconSize)
+    if left then
+        return w, h, (iconSize + gap) / 2, -w / 2, iconSize
+    end
+    return w, h, -((iconSize + gap) / 2), (counterW + gap - iconSize) / 2, iconSize
 end
 -- Hides the frame; the name width, the target arrows and the slot's other elements follow.
 local function QuestTextHide(self, chainedBy)
@@ -362,27 +399,24 @@ function NameplateFrame:UpdateQuestText(chainedBy)
             local objectiveType = ns.GetQuestObjectiveType(unit)
             local art = objectiveType == "monster" and "monster"
                 or (objectiveType == "item" and "item" or "generic")
-            if f._qtTypeIconArt ~= art then
-                if art == "monster" then
-                    typeIcon:SetTexture("Interface\\Icons\\INV_Sword_04")
-                elseif art == "item" then
-                    typeIcon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
-                else
-                    typeIcon:SetAtlas("Crosshair_Quest_64")
-                end
-                f._qtTypeIconArt = art
+            local style = p.questObjectiveTypeIconStyle or "blizzard"
+            if f._qtTypeIconArt ~= art or f._qtTypeIconStyle ~= style then
+                ns.NP_QuestTypeIconArt(typeIcon, art, style)
+                f._qtTypeIconArt, f._qtTypeIconStyle = art, style
             end
+            local left = p.questObjectiveTypeIconSide == "left"
             local fullW, fullH, textX, iconX, iconSize = ns.NP_QuestTypeIconLayout(f._qtW, f._qtH, size,
-                p.questObjectiveTypeIconScale or 100)
-            -- Laid out again only when the count's width or the icon's size moved.
-            if not f._qtTypeIconOn or f._qtTypeIconCounterW ~= f._qtW or f._qtTypeIconW ~= iconSize then
+                p.questObjectiveTypeIconScale or 100, left)
+            -- Laid out again only when the count's width, the icon's size or its side moved.
+            if not f._qtTypeIconOn or f._qtTypeIconCounterW ~= f._qtW or f._qtTypeIconW ~= iconSize
+                or f._qtTypeIconLeft ~= left then
                 fs:ClearAllPoints()
                 fs:SetPoint("CENTER", f, "CENTER", textX, 0)
                 typeIcon:ClearAllPoints()
                 typeIcon:SetSize(iconSize, iconSize)
                 typeIcon:SetPoint("LEFT", f, "CENTER", iconX, 0)
                 f._qtTypeIconOn = true
-                f._qtTypeIconCounterW, f._qtTypeIconW = f._qtW, iconSize
+                f._qtTypeIconCounterW, f._qtTypeIconW, f._qtTypeIconLeft = f._qtW, iconSize, left
             end
             typeIcon:Show()
             w, h = fullW, fullH
@@ -566,10 +600,12 @@ function NameplateFrame:UpdateNameWidth()
     local nameSlot = ns.FindNameSlot()
     local nameMarkerReserve = self._nameRaidMarkerShown == true
         and (((p and p.nameRaidMarkerSize) or defaults.nameRaidMarkerSize or 14) + 3) or 0
+    local cap   -- the name's box (nil: auto-sized)
     if nameSlot == "textSlotTop" then
         -- Above the bar: reserve a fixed slot for the inline raid marker.
         local nameW = TopNameWidth(self, barW) - nameMarkerReserve
-        PP.Width(self.name, math.max(nameW * pct / 100, 20))
+        cap = math.max(nameW * pct / 100, 20)
+        PP.Width(self.name, cap)
     elseif nameSlot == "textSlotBottomLeft" or nameSlot == "textSlotBottomRight"
         or nameSlot == "textSlotTopLeft" or nameSlot == "textSlotTopRight" then
         -- On a corner of the bar the name never truncates: no width box (auto-sized).
@@ -589,10 +625,19 @@ function NameplateFrame:UpdateNameWidth()
             end
         end
         local nameW = barW - usedWidth - nameMarkerReserve
-        PP.Width(self.name, math.max(nameW * pct / 100, 20))
+        cap = math.max(nameW * pct / 100, 20)
+        PP.Width(self.name, cap)
     else
         -- Name not in any slot, use minimal width
         PP.Width(self.name, math.max(barW * pct / 100, 20))
+    end
+    -- Name | Level cuts its name to fit the box (ns.NP_FitNameBeforeLevel): a new box
+    -- writes that text again.
+    if cap ~= self._nameCapW then
+        self._nameCapW = cap
+        if nameSlot and self.unit and GetTextSlot(nameSlot) == "nameLevel" then
+            self:WriteNameLevelText(nameSlot)
+        end
     end
     if self._cuTopName then
         local fs = self.customTop

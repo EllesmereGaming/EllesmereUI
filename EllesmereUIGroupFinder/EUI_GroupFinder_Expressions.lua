@@ -256,8 +256,15 @@ local function Fill(id, info)
     env.age = age and math.floor(age / 60)
     local f1, f2, f3 = num(info.numBNetFriends), num(info.numCharFriends), num(info.numGuildMates)
     if f1 and f2 and f3 then env.friends = f1 + f2 + f3 end
-    local vc = info.voiceChat
-    if not Secret(vc) then env.voice = (type(vc) == "string" and vc ~= "") and 1 or 0 end
+    -- Voice: a voice mode other than None (listings carry one since 12.1.7,
+    -- where the voice chat text can be empty), else a voice chat text.
+    local vm, vc = info.voiceMode, info.voiceChat
+    local voiceNone = Enum.LFGEntryVoiceMode and Enum.LFGEntryVoiceMode.None or 0
+    if not Secret(vm) and type(vm) == "number" and vm ~= voiceNone then
+        env.voice = 1
+    elseif not Secret(vc) then
+        env.voice = (type(vc) == "string" and vc ~= "") and 1 or 0
+    end
 end
 
 GFNS.ExtraExprKeep = function(id, info)

@@ -1060,12 +1060,21 @@ end
 --      Paint or Flat paints.
 --  Never on a Blizzard texture or for text (no color gradient exists for a
 --  font string). The memo is weak-keyed: nothing is written on the texture.
+--  Each texture's memo table is made once and kept: Repaint, a secret write and
+--  Forget only mark it stale (m.ok false), so painting allocates nothing after
+--  a texture's first paint (bars repaint on health and power events).
 -------------------------------------------------------------------------------
 do
     local G = {}
     EllesmereUI.Gradient = G
     local memo = setmetatable({}, { __mode = "k" })
     local colorA, colorB = CreateColor(1, 1, 1, 1), CreateColor(1, 1, 1, 1)
+
+    -- The texture's color may no longer be what its memo says.
+    local function Stale(tex)
+        local m = memo[tex]
+        if m then m.ok = false end
+    end
 
     local function Write(tex, setVC, r, g, b, a)
         if setVC then setVC(tex, r, g, b, a) else tex:SetVertexColor(r, g, b, a) end
@@ -1075,13 +1084,13 @@ do
         sa, ea = sa or 1, ea or 1
         if issecretvalue(sr) or issecretvalue(sg) or issecretvalue(sb) or issecretvalue(sa)
             or issecretvalue(er) or issecretvalue(eg) or issecretvalue(eb) or issecretvalue(ea) then
-            memo[tex] = nil
+            Stale(tex)
             Write(tex, setVC, sr, sg, sb, sa)
             return false
         end
         dir = dir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
         local m = memo[tex]
-        if m and m.grad and m.dir == dir and m[1] == sr and m[2] == sg and m[3] == sb and m[4] == sa
+        if m and m.ok and m.grad and m.dir == dir and m[1] == sr and m[2] == sg and m[3] == sb and m[4] == sa
             and m[5] == er and m[6] == eg and m[7] == eb and m[8] == ea then
             return true
         end
@@ -1089,7 +1098,7 @@ do
             m = {}
             memo[tex] = m
         end
-        m.grad, m.dir = true, dir
+        m.ok, m.grad, m.dir = true, true, dir
         m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8] = sr, sg, sb, sa, er, eg, eb, ea
         Write(tex, setVC, 1, 1, 1, 1)
         colorA:SetRGBA(sr, sg, sb, sa)
@@ -1099,30 +1108,30 @@ do
     end
 
     function G.Repaint(tex, ...)
-        memo[tex] = nil
+        Stale(tex)
         return G.Paint(tex, ...)
     end
 
     function G.Flat(tex, r, g, b, a, setVC)
         a = a or 1
         if issecretvalue(r) or issecretvalue(g) or issecretvalue(b) or issecretvalue(a) then
-            memo[tex] = nil
+            Stale(tex)
             Write(tex, setVC, r, g, b, a)
             return
         end
         local m = memo[tex]
-        if m and not m.grad and m[1] == r and m[2] == g and m[3] == b and m[4] == a then return end
+        if m and m.ok and not m.grad and m[1] == r and m[2] == g and m[3] == b and m[4] == a then return end
         if not m then
             m = {}
             memo[tex] = m
         end
-        m.grad, m.dir = false, nil
+        m.ok, m.grad, m.dir = true, false, nil
         m[1], m[2], m[3], m[4] = r, g, b, a
         Write(tex, setVC, r, g, b, a)
     end
 
     function G.Forget(tex)
-        memo[tex] = nil
+        Stale(tex)
     end
 
     -- Solid(tex, dir, sr, sg, sb, sa, er, eg, eb, ea): a solid-color texture
@@ -1141,7 +1150,8 @@ do
         -- White first, then the color: an owner that turns SetColorTexture into
         -- a vertex tint (a textured background) keeps its tint.
         if tinted[tex] then
-            tinted[tex], memo[tex] = nil, nil
+            tinted[tex] = nil
+            Stale(tex)
             tex:SetVertexColor(1, 1, 1, 1)
         end
         tex:SetColorTexture(sr, sg, sb, sa or 1)

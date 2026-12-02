@@ -94,7 +94,7 @@ local function SkinCollectionsProgressBar(pb)
     for i = 1, #regions do
         local r = regions[i]
         if r and r ~= fill and r ~= pd.bg and r.IsObjectType then
-            if r:IsObjectType("Texture") and r:GetDrawLayer() ~= "HIGHLIGHT" then
+            if r:GetObjectType() == "Texture" and r:GetDrawLayer() ~= "HIGHLIGHT" then
                 r:SetAlpha(0)
             elseif r:IsObjectType("FontString") then
                 WSkin.White(r)
@@ -114,6 +114,8 @@ local function SkinCollectionsProgressBar(pb)
 end
 
 local _mountRowHook = false
+local _collTabSelHook = false
+
 local function Skin_Collections()
     local f = _G.CollectionsJournal
     if not f then return end
@@ -121,17 +123,21 @@ local function Skin_Collections()
     WSkin.RemovePortrait(f)
     WSkin.CommonChrome(f)
     local cTabs = {}
+    -- The tabs sit in a TabContainer on clients that have one, else on the journal.
+    local tabHost = f.TabContainer or f
     for _, key in ipairs({ "MountsTab", "PetsTab", "ToysTab", "HeirloomsTab",
                            "WardrobeTab", "WarbandScenesTab" }) do
-        local t = f[key]
+        local t = tabHost[key]
         if t then WSkin.Tab(t); cTabs[#cTabs + 1] = t end
     end
     -- Blizzard re-anchors bottom tabs to native spacing on every show, flashing
     -- the wide gap before our debounced re-skin. Re-normalize synchronously off
     -- each tab's SetPoint (reentry-guarded) so the seam is restored same-frame;
     -- scoped to this window, the shared helper stays untouched.
+    -- Forever's collection tabs are a vertical side strip, not a bottom row;
+    -- chaining them horizontally breaks the layout, so leave Blizzard's anchors.
     local cd = GetFFD(f)
-    if not cd.tabNormHook then
+    if not cd.tabNormHook and not EllesmereUI.IS_FOREVER then
         cd.tabNormHook = true
         local guard = false
         local function ReNorm()
@@ -146,6 +152,19 @@ local function Skin_Collections()
         end
     end
     if cd.tabReNorm then cd.tabReNorm() end
+    -- Forever's side tabs switch via SetChecked, never PanelTemplates_SetTab;
+    -- repaint the accent underline off its own setter. The stacked tabs can
+    -- sit between physical pixels, so their underlines go onto the grid.
+    if EllesmereUI.IS_FOREVER then
+        WSkin.SnapTabUnderlines(cTabs)
+        if not _collTabSelHook and CollectionsJournal_SetTab_Internal then
+            _collTabSelHook = true
+            hooksecurefunc("CollectionsJournal_SetTab_Internal", function()
+                WSkin.UpdateAllTabs()
+                WSkin.SnapTabUnderlines(cTabs)
+            end)
+        end
+    end
     -- Wardrobe's inner Items/Sets tabs are real tabs; treat them before the
     -- journal button sweep below flattens them into plain blocks.
     local wardrobe = _G.WardrobeCollectionFrame
@@ -183,7 +202,9 @@ local function Skin_Collections()
                 WSkin.FadeArtIn(j)
             end
             -- Collected-count bar last, so the keyed-art sweep above cannot re-fade it.
-            if j.progressBar then SkinCollectionsProgressBar(j.progressBar) end
+            -- The Toy Box's bar is ProgressTracker on clients that renamed it.
+            local pbar = j.progressBar or (j.ProgressTracker and j.ProgressTracker.isBar and j.ProgressTracker)
+            if pbar then SkinCollectionsProgressBar(pbar) end
             local filter = j.FilterDropdown or j.FilterButton
                 or _G[name .. "FilterDropdown"] or _G[name .. "FilterButton"]
             LeftAlignFilterLabel(filter)
@@ -268,7 +289,7 @@ local function Skin_Collections()
         local regions = { ploadBorder:GetRegions() }
         for ri = 1, #regions do
             local r = regions[ri]
-            if r and r.SetAlpha and r.IsObjectType and r:IsObjectType("Texture") then
+            if r and r.SetAlpha and r.IsObjectType and r:GetObjectType() == "Texture" then
                 r:SetAlpha(0.25)
             end
         end
@@ -347,7 +368,7 @@ local function DimTalentArt(host, depth)
     local regions = { host:GetRegions() }
     for i = 1, #regions do
         local r = regions[i]
-        if r and r.IsObjectType and r:IsObjectType("Texture") and r:GetDrawLayer() == "BACKGROUND" then
+        if r and r.IsObjectType and r:GetObjectType() == "Texture" and r:GetDrawLayer() == "BACKGROUND" then
             local a = r:GetAlpha() or 1
             if a > 0.75 then r:SetAlpha(0.75) end
         end
@@ -376,7 +397,7 @@ local function SkinSpellBookChrome(sb)
                 if r:IsObjectType("FontString") then
                     WSkin.Font(r)
                     WSkin.White(r)
-                elseif r:IsObjectType("Texture") and not (FFD[r] and FFD[r].isOurLine) then
+                elseif r:GetObjectType() == "Texture" and not (FFD[r] and FFD[r].isOurLine) then
                     -- Skip our own replacement lines above (else the divider branch
                     -- would re-chain each one 20px shorter per sweep). Rects not yet
                     -- computed (hidden first pass) measure 0x0 and land in the fade
@@ -789,7 +810,7 @@ local function FadeEJArt(frame, depth)
     local regions = { frame:GetRegions() }
     for i = 1, #regions do
         local r = regions[i]
-        if r and r ~= mybg and r.IsObjectType and r:IsObjectType("Texture") and (r:GetAlpha() or 0) > 0 then
+        if r and r ~= mybg and r.IsObjectType and r:GetObjectType() == "Texture" and (r:GetAlpha() or 0) > 0 then
             local hay = WSkin.TexHay(r)
             if hay and not ejKeepTex(hay) then
                 for _, m in ipairs(EJ_ART_MATCH) do
@@ -1048,7 +1069,7 @@ local function SkinInstanceButton(btn)
     local regions = { btn:GetRegions() }
     for j = 1, #regions do
         local r = regions[j]
-        if r and not keep[r] and r.IsObjectType and r:IsObjectType("Texture") then
+        if r and not keep[r] and r.IsObjectType and r:GetObjectType() == "Texture" then
             r:SetAlpha(0.5)
         end
     end
@@ -1129,7 +1150,7 @@ local function SkinSideTab(tab, index)
     local regions = { tab:GetRegions() }
     for j = 1, #regions do
         local r = regions[j]
-        if r and r ~= d.hover and r.IsObjectType and r:IsObjectType("Texture")
+        if r and r ~= d.hover and r.IsObjectType and r:GetObjectType() == "Texture"
            and r.GetNumPoints and r:GetNumPoints() == 1 then
             local rd = GetFFD(r)
             if not rd.pinned then
@@ -1358,7 +1379,7 @@ local function RestyleInstanceScene(isel)
     local regions = { isel:GetRegions() }
     for i = 1, #regions do
         local r = regions[i]
-        if r and r.IsObjectType and r:IsObjectType("Texture") and r:GetDrawLayer() == "BACKGROUND" then
+        if r and r.IsObjectType and r:GetObjectType() == "Texture" and r:GetDrawLayer() == "BACKGROUND" then
             local a = r:GetAlpha() or 1
             if a > 0.5 then r:SetAlpha(0.25) end
         end
@@ -1408,7 +1429,7 @@ local function RestyleGreatVaultButton(gv)
     local regions = { gv:GetRegions() }
     for j = 1, #regions do
         local r = regions[j]
-        if r and r.IsObjectType and r:IsObjectType("Texture") then
+        if r and r.IsObjectType and r:GetObjectType() == "Texture" then
             local hay = WSkin.TexHay(r)
             if hay and hay:find("vault", 1, true) then
                 r:SetAtlas(VAULT_BUTTON_ATLAS)
@@ -1806,6 +1827,19 @@ do
 local PROF_FRAMES = { "PrimaryProfession1", "PrimaryProfession2",
                       "SecondaryProfession1", "SecondaryProfession2", "SecondaryProfession3" }
 
+-- A row is a named global with lowercase keys on some clients, and a child of
+-- ProfessionsBookFrame.ProfessionsContentFrame with capitalized keys on others.
+local function ProfRow(n)
+    local fr = _G[n]
+    if fr then return fr end
+    local pf = _G.ProfessionsBookFrame
+    local cf = pf and pf.ProfessionsContentFrame
+    return cf and cf[n] or nil
+end
+local function ProfBar(fr) return fr.statusBar or fr.StatusBar end
+local function ProfRank(fr) return fr.rank or fr.Rank end
+local function ProfName(fr) return fr.professionName or fr.ProfessionName end
+
 -- Settle gate: Shifter applies the user's scale on OnShow AFTER the book has
 -- shown, so content reflows across several passes on a scaled reopen; text
 -- seating run mid-reflow nudges strings from a transient baseline and the
@@ -1815,10 +1849,10 @@ local _profSettleSig, _profSettlePending
 local function ProfContentSig()
     local sig = 0
     for _, n in ipairs(PROF_FRAMES) do
-        local fr = _G[n]
+        local fr = ProfRow(n)
         if fr then
             local t = fr.GetTop and fr:GetTop()
-            local sb = fr.statusBar
+            local sb = ProfBar(fr)
             local bt = sb and sb.GetTop and sb:GetTop()
             sig = sig + (t or 0) * 7 + (bt or 0) * 13
         end
@@ -1854,7 +1888,11 @@ local function SkinProfStatusBar(sb)
             if t and t.SetAlpha then t:SetAlpha(0) end
         end
     end
-    if sb.capRight and sb.capRight.SetAlpha then sb.capRight:SetAlpha(0) end
+    -- The same art by key (the only way to reach it where the bar has no name).
+    for _, k in ipairs({ "capLeft", "capRight", "BGLeft", "BGMiddle", "BGRight" }) do
+        local t = sb[k]
+        if t and t.SetAlpha then t:SetAlpha(0) end
+    end
     if sb.SetStatusBarTexture then
         WSkin.ApplyBarFill(sb, true)
     end
@@ -1864,8 +1902,9 @@ local function SkinProfStatusBar(sb)
     -- Stretch the frame to the art's measured span, but ONLY when the art sits
     -- a plausible cap-width (<= 20px) away: a bigger delta means a different
     -- row layout (secondary rows), and moving the bar would yank those off their tiles.
-    if not d.stretched and n and not InCombatLockdown() then
-        local bgl, bgr = _G[n .. "BGLeft"], _G[n .. "BGRight"]
+    if not d.stretched and not InCombatLockdown() then
+        local bgl = (n and _G[n .. "BGLeft"]) or sb.BGLeft
+        local bgr = (n and _G[n .. "BGRight"]) or sb.BGRight
         local L = bgl and bgl.GetLeft and bgl:GetLeft()
         local R = bgr and bgr.GetRight and bgr:GetRight()
         local sL = sb.GetLeft and sb:GetLeft()
@@ -1911,7 +1950,7 @@ local function RecolorProfessions()
     -- (shifting every frame would compound 30px per row down the chain).
     local profSet = {}
     for _, n in ipairs(PROF_FRAMES) do
-        local fr = _G[n]
+        local fr = ProfRow(n)
         if fr then profSet[fr] = true end
     end
     -- Text seating runs only on a settled layout (signature matches prior pass);
@@ -1930,8 +1969,9 @@ local function RecolorProfessions()
         end)
     end
     for _, n in ipairs(PROF_FRAMES) do
-        local fr = _G[n]
+        local fr = ProfRow(n)
         if fr then
+            local bar, rankFS, nameFS = ProfBar(fr), ProfRank(fr), ProfName(fr)
             -- Content reaches 30px further left, right edge unchanged (one-shot;
             -- left-anchored roots shift+widen, right-anchored just widen
             -- leftward). Row frames are PROTECTED (host secure profession spell
@@ -1973,14 +2013,14 @@ local function RecolorProfessions()
             -- Bar cluster rises 20px on learned primaries to close the gap the
             -- title drop opens. MUST run before text seating, or a bar-anchored
             -- skill line double-shifts (targets need post-raise geometry).
-            SkinProfStatusBar(fr.statusBar, isPrimary and 20 or 0)
+            SkinProfStatusBar(bar, isPrimary and 20 or 0)
             if isPrimary then
                 local ub = fr.unlearn or fr.UnlearnButton or _G[n .. "Unlearn"] or _G[n .. "UnlearnButton"]
                 if ub and not GetFFD(ub).raised and not InCombatLockdown() then
                     local p, rel, rp, x, y = ub:GetPoint(1)
                     if p then
                         GetFFD(ub).raised = true
-                        if rel ~= fr.statusBar and rel ~= fr.rank then
+                        if rel ~= bar and rel ~= rankFS then
                             ub:ClearAllPoints()
                             ub:SetPoint(p, rel, rp, x or 0, (y or 0) + 20)
                         end
@@ -1996,20 +2036,20 @@ local function RecolorProfessions()
             if gd.skipAlignOnce then
                 gd.skipAlignOnce = nil
             elseif seatOK then
-                local sbL = fr.statusBar and fr.statusBar.GetLeft and fr.statusBar:GetLeft()
+                local sbL = bar and bar.GetLeft and bar:GetLeft()
                 -- Y target is a gap from the FRAME top, never absolute local-Y:
                 -- GetTop deltas are scale-invariant since a frame and its strings
                 -- share one effective scale, but local-Y shifts with scale and
                 -- would fling every string ~300px on a scale change + reopen.
                 local frameTop = fr.GetTop and fr:GetTop()
                 if sbL and frameTop then
-                    local rankRel = fr.rank and fr.rank.GetPoint and select(2, fr.rank:GetPoint(1))
+                    local rankRel = rankFS and rankFS.GetPoint and select(2, rankFS:GetPoint(1))
                     -- Anything the BAR hangs from (directly or up its chain) must
                     -- NOT be aligned TO the bar: moving such a string drags the bar
                     -- with it and the cluster creeps 1px left per open.
                     local barChain = {}
                     do
-                        local node = fr.statusBar
+                        local node = bar
                         for _ = 1, 4 do
                             if not (node and node.GetPoint) then break end
                             local _, rel2 = node:GetPoint(1)
@@ -2019,9 +2059,9 @@ local function RecolorProfessions()
                         end
                     end
                     local strings = {
-                        { fs = fr.professionName, alignX = true,  drop = isPrimary and 20 or 0 },
-                        { fs = fr.rank,           alignX = true,
-                          drop = (isPrimary and rankRel ~= fr.statusBar) and -20 or 0 },
+                        { fs = nameFS,            alignX = true,  drop = isPrimary and 20 or 0 },
+                        { fs = rankFS,            alignX = true,
+                          drop = (isPrimary and rankRel ~= bar) and -20 or 0 },
                         { fs = fr.missingHeader,  alignX = false, drop = 0 },
                     }
                     for _, s in ipairs(strings) do
@@ -2034,9 +2074,9 @@ local function RecolorProfessions()
                                 -- sits ABOVE its bar, so a mid-relayout capture
                                 -- (name at/below bar) would lock a bogus gap.
                                 -- Skip until a settled pass measures it above.
-                                if fs == fr.professionName and td.gapTop == nil
-                                    and fr.statusBar and fr.statusBar.GetTop then
-                                    local barTop = fr.statusBar:GetTop()
+                                if fs == nameFS and td.gapTop == nil
+                                    and bar and bar.GetTop then
+                                    local barTop = bar:GetTop()
                                     if barTop and t <= barTop then
                                         l = nil -- stale measure; skip this pass
                                     end
@@ -2085,7 +2125,7 @@ local function RecolorProfessions()
             -- Secondary rows lay rank bar BELOW the frame's rect; drop the card bottom under it once geometry is readable.
             if gd.bg and not gd.bgFit then
                 local fb = fr.GetBottom and fr:GetBottom()
-                local bb = fr.statusBar and fr.statusBar.GetBottom and fr.statusBar:GetBottom()
+                local bb = bar and bar.GetBottom and bar:GetBottom()
                 if fb then
                     gd.bgFit = true
                     if bb and bb < fb then
@@ -2093,12 +2133,12 @@ local function RecolorProfessions()
                     end
                 end
             end
-            if fr.professionName then WSkin.Font(fr.professionName); WSkin.White(fr.professionName) end
+            if nameFS then WSkin.Font(nameFS); WSkin.White(nameFS) end
             if fr.missingHeader then WSkin.Font(fr.missingHeader); WSkin.White(fr.missingHeader) end
-            if fr.rank then WSkin.Font(fr.rank); WSkin.White(fr.rank) end
+            if rankFS then WSkin.Font(rankFS); WSkin.White(rankFS) end
             if fr.missingText then WSkin.Font(fr.missingText); WSkin.White(fr.missingText) end
 
-            local ib = _G[n .. "IconBorder"]
+            local ib = _G[n .. "IconBorder"] or fr.IconBorder
             if ib and ib.SetAlpha then ib:SetAlpha(0) end
             if fr.icon then
                 if fr.CircleMask and fr.icon.RemoveMaskTexture then
@@ -2115,7 +2155,7 @@ local function RecolorProfessions()
     end
 
     -- Both primary cards render at the same height: once both are measurable the shorter one's bottom extends by the difference (one-shot).
-    local p1, p2 = _G.PrimaryProfession1, _G.PrimaryProfession2
+    local p1, p2 = ProfRow("PrimaryProfession1"), ProfRow("PrimaryProfession2")
     local d1, d2 = p1 and FFD[p1], p2 and FFD[p2]
     if d1 and d2 and d1.bg and d2.bg and not d1.eqDone then
         local h1, h2 = d1.bg:GetHeight(), d2.bg:GetHeight()
@@ -2184,11 +2224,19 @@ local function Skin_ProfessionsBook()
     SeatProfHelp()
 
     RecolorProfessions()
-    if not _profHook and type(_G.ProfessionsBookFrame_Update) == "function" then
-        _profHook = true
-        hooksecurefunc("ProfessionsBookFrame_Update", WSkin.Debounce(function()
+    -- The book's update is a global on some clients and the frame's mixin
+    -- method (self:Update()) on others.
+    if not _profHook then
+        local onUpdate = WSkin.Debounce(function()
             if f:IsVisible() then RecolorProfessions() end
-        end))
+        end)
+        if type(_G.ProfessionsBookFrame_Update) == "function" then
+            _profHook = true
+            hooksecurefunc("ProfessionsBookFrame_Update", onUpdate)
+        elseif type(f.Update) == "function" then
+            _profHook = true
+            hooksecurefunc(f, "Update", onUpdate)
+        end
     end
 
     WSkin.ButtonsIn(f)
@@ -2224,7 +2272,7 @@ local function Skin_Archaeology()
                          "ArchaeologyFrameportrait", "ArchaeologyFramePortrait" }) do
         local t = _G[g]
         if t then
-            if t.IsObjectType and t:IsObjectType("Texture") then
+            if t.IsObjectType and t:GetObjectType() == "Texture" then
                 t:SetAlpha(0)
             elseif t.GetObjectType then
                 if t.NineSlice then WSkin.FadeNineSlice(t.NineSlice) end
@@ -2270,7 +2318,7 @@ local function Skin_Archaeology()
                     for i = 1, #regions do
                         local r = regions[i]
                         if r and r ~= own.arrow and r ~= own.bg and r ~= own.hover
-                            and r.IsObjectType and r:IsObjectType("Texture")
+                            and r.IsObjectType and r:GetObjectType() == "Texture"
                             and r:GetDrawLayer() ~= "HIGHLIGHT" then
                             r:SetAlpha(0)
                         end
@@ -2320,7 +2368,7 @@ local function Skin_Archaeology()
         for i = 1, #regions do
             local r = regions[i]
             if r and r ~= fill and r ~= abd.bg and r.IsObjectType
-                and r:IsObjectType("Texture")
+                and r:GetObjectType() == "Texture"
                 and r:GetDrawLayer() ~= "HIGHLIGHT" then
                 r:SetAlpha(0)
             end
@@ -2370,7 +2418,7 @@ local function SkinGuildCheck(cb)
     local regions = { cb:GetRegions() }
     for i = 1, #regions do
         local r = regions[i]
-        if r and r.IsObjectType and r:IsObjectType("Texture") and r.SetTexture then
+        if r and r.IsObjectType and r:GetObjectType() == "Texture" and r.SetTexture then
             r:SetTexture("")
         end
     end
@@ -2411,7 +2459,7 @@ local function SquareTabIcon(tab)
         for i = 1, #regions do
             local r = regions[i]
             if r and r ~= icon and r ~= overlay and r ~= d.hover and r.IsObjectType
-               and r:IsObjectType("Texture") and r.SetAlpha then
+               and r:GetObjectType() == "Texture" and r.SetAlpha then
                 r:SetAlpha(0)
             end
         end
@@ -2431,7 +2479,7 @@ local function ApplyGuildPopup(pop, d)
     for _, k in ipairs({ "BG", "Border" }) do
         local piece = pop[k]
         if piece then
-            if piece.IsObjectType and piece:IsObjectType("Texture") then
+            if piece.IsObjectType and piece:GetObjectType() == "Texture" then
                 piece:SetAlpha(0)
             else
                 WSkin.FadeRegions(piece)
@@ -3057,7 +3105,7 @@ local function Skin_Guild()
             local regions = { list.FilligreeOverlay:GetRegions() }
             for i = 1, #regions do
                 local r = regions[i]
-                if r and r.IsObjectType and r:IsObjectType("Texture") and r.SetTexture then
+                if r and r.IsObjectType and r:GetObjectType() == "Texture" and r.SetTexture then
                     r:SetTexture("")
                 end
             end
@@ -3552,13 +3600,13 @@ local function Skin_Guild()
         local arrow = atc.Arrow
         if arrow then
             local tex = arrow
-            if arrow.IsObjectType and not arrow:IsObjectType("Texture") then
+            if arrow.IsObjectType and arrow:GetObjectType() ~= "Texture" then
                 tex = nil
                 if arrow.GetRegions then
                     local regions2 = { arrow:GetRegions() }
                     for i = 1, #regions2 do
                         local r = regions2[i]
-                        if r and r.IsObjectType and r:IsObjectType("Texture") then
+                        if r and r.IsObjectType and r:GetObjectType() == "Texture" then
                             tex = r
                             break
                         end
@@ -4063,7 +4111,7 @@ local function KillAchRowArt(row, d)
     local regions = { row:GetRegions() }
     for i = 1, #regions do
         local r = regions[i]
-        if r and r ~= d.bg and r ~= d.hover and r.IsObjectType and r:IsObjectType("Texture") then
+        if r and r ~= d.bg and r ~= d.hover and r.IsObjectType and r:GetObjectType() == "Texture" then
             KillTex(r)
         end
     end
@@ -4702,12 +4750,14 @@ local function SkinLabeledPageButton(btn, ch, extraX)
     end
     -- Per-pass: hide label font strings AND plain texture regions -- merchant
     -- buttons carry box art as anonymous regions PageButton's Normal/Pushed/
-    -- Highlight fade never touches. Our arrow/fill/hover spared by identity.
+    -- Highlight fade never touches. Our arrow/fill/hover spared by identity,
+    -- the Corner Radius mask by type (plain textures only: a mask answers
+    -- IsObjectType("Texture") too).
     local regions = { btn:GetRegions() }
     for i = 1, #regions do
         local r = regions[i]
         if r and r ~= pd.arrow and r ~= pd.bg and r ~= pd.hover and r.IsObjectType
-           and (r:IsObjectType("FontString") or r:IsObjectType("Texture")) then
+           and (r:IsObjectType("FontString") or r:GetObjectType() == "Texture") then
             r:SetAlpha(0)
         end
     end
@@ -4925,8 +4975,11 @@ local function Skin_Mail()
         end
     end
     if _G.OpenAllMail then WSkin.Button(_G.OpenAllMail); WSkin.WhiteButtonLabel(_G.OpenAllMail) end
-    SkinLabeledPageButton(_G.InboxPrevPageButton, "<")
-    SkinLabeledPageButton(_G.InboxNextPageButton, ">", 2)   -- right arrow 2px back to the right
+    -- The page arrows lost their global names on clients where the inbox is a
+    -- mixin (InboxFrame.PrevPageButton / NextPageButton).
+    local inboxFrame = _G.InboxFrame
+    SkinLabeledPageButton(_G.InboxPrevPageButton or (inboxFrame and inboxFrame.PrevPageButton), "<")
+    SkinLabeledPageButton(_G.InboxNextPageButton or (inboxFrame and inboxFrame.NextPageButton), ">", 2)   -- right arrow 2px back to the right
     if _G.InboxCurrentPage then WSkin.Font(_G.InboxCurrentPage); WSkin.White(_G.InboxCurrentPage) end
 
     -- Send Mail
@@ -4967,7 +5020,7 @@ local function Skin_Mail()
                 local regions = { a:GetRegions() }
                 for j = 1, #regions do
                     local r = regions[j]
-                    if r and r:IsObjectType("Texture") and r.GetDrawLayer and r.GetTexture then
+                    if r and r:GetObjectType() == "Texture" and r.GetDrawLayer and r.GetTexture then
                         local layer = ({r:GetDrawLayer()})[1]
                         if (layer == "ARTWORK" or layer == "OVERLAY") and r:GetTexture() then
                             r:SetAlpha(1)
@@ -4989,7 +5042,7 @@ local function Skin_Mail()
                         local regions = { self:GetRegions() }
                         for j = 1, #regions do
                             local r = regions[j]
-                            if r and r ~= d.bg and r:IsObjectType("Texture") then
+                            if r and r ~= d.bg and r:GetObjectType() == "Texture" then
                                 r:SetAlpha(0)
                             end
                         end
@@ -4998,7 +5051,7 @@ local function Skin_Mail()
                     local regions = { self:GetRegions() }
                     for j = 1, #regions do
                         local r = regions[j]
-                        if r and r ~= d.bg and r:IsObjectType("Texture") then
+                        if r and r ~= d.bg and r:GetObjectType() == "Texture" then
                             local match = (r.GetTexture and r:GetTexture() == texture) or (r.GetAtlas and r:GetAtlas() == texture)
                             if match then
                                 r:SetAlpha(1)
@@ -5024,20 +5077,29 @@ local function Skin_Mail()
 
     if not _mailHook then
         _mailHook = true
+        -- The inbox and letter updates are globals on some clients and the
+        -- InboxFrame / OpenMailFrame mixins' Update methods on others.
+        local onInbox = WSkin.Debounce(function()
+            if f:IsVisible() then
+                for i = 1, 7 do SkinMailRow(_G["MailItem" .. i]) end
+                WSkin.Restrip()
+            end
+        end)
+        local onLetter = WSkin.Debounce(function()
+            SkinMailItemButton(_G.OpenMailLetterButton)
+            for i = 1, 16 do SkinMailItemButton(_G["OpenMailAttachmentButton" .. i]) end
+            WhitenMailText()
+        end)
+        local inbox, letter = _G.InboxFrame, _G.OpenMailFrame
         if type(_G.InboxFrame_Update) == "function" then
-            hooksecurefunc("InboxFrame_Update", WSkin.Debounce(function()
-                if f:IsVisible() then
-                    for i = 1, 7 do SkinMailRow(_G["MailItem" .. i]) end
-                    WSkin.Restrip()
-                end
-            end))
+            hooksecurefunc("InboxFrame_Update", onInbox)
+        elseif inbox and type(inbox.Update) == "function" then
+            hooksecurefunc(inbox, "Update", onInbox)
         end
         if type(_G.OpenMail_Update) == "function" then
-            hooksecurefunc("OpenMail_Update", WSkin.Debounce(function()
-                SkinMailItemButton(_G.OpenMailLetterButton)
-                for i = 1, 16 do SkinMailItemButton(_G["OpenMailAttachmentButton" .. i]) end
-                WhitenMailText()
-            end))
+            hooksecurefunc("OpenMail_Update", onLetter)
+        elseif letter and type(letter.Update) == "function" then
+            hooksecurefunc(letter, "Update", onLetter)
         end
     end
 
@@ -5110,7 +5172,7 @@ local function SkinSocket(btn)
     local regions = { btn:GetRegions() }
     for i = 1, #regions do
         local r = regions[i]
-        if r and r.IsObjectType and r:IsObjectType("Texture") then
+        if r and r.IsObjectType and r:GetObjectType() == "Texture" then
             local hay = WSkin.TexHay(r)
             if hay and hay:find("lock", 1, true) then isLocked = true break end
         end
@@ -5125,7 +5187,7 @@ local function SkinSocket(btn)
                 local regions2 = { c:GetRegions() }
                 for j = 1, #regions2 do
                     local r2 = regions2[j]
-                    if r2 and r2.IsObjectType and r2:IsObjectType("Texture") then
+                    if r2 and r2.IsObjectType and r2:GetObjectType() == "Texture" then
                         local hay2 = WSkin.TexHay(r2)
                         if hay2 and hay2:find("lock", 1, true) then isLocked = true break end
                     end
@@ -5139,7 +5201,7 @@ local function SkinSocket(btn)
         local regions2 = { btn:GetRegions() }
         for i = 1, #regions2 do
             local r = regions2[i]
-            if r and r.IsObjectType and r:IsObjectType("Texture") then r:SetAlpha(1) end
+            if r and r.IsObjectType and r:GetObjectType() == "Texture" then r:SetAlpha(1) end
         end
         for _, c in ipairs(kids) do c:SetAlpha(1) end
         if nt and nt.SetAlpha then nt:SetAlpha(1) end
@@ -5154,7 +5216,7 @@ local function SkinSocket(btn)
                 local regions2 = { c:GetRegions() }
                 for j = 1, #regions2 do
                     local r2 = regions2[j]
-                    if r2 and r2.IsObjectType and r2:IsObjectType("Texture")
+                    if r2 and r2.IsObjectType and r2:GetObjectType() == "Texture"
                         and not WSkin.TexHay(r2) then
                         local tx = r2.GetTexture and r2:GetTexture()
                         if type(tx) == "number" then
@@ -5179,7 +5241,7 @@ local function SkinSocket(btn)
         local regions2 = { btn:GetRegions() }
         for i = 1, #regions2 do
             local r = regions2[i]
-            if r and r.IsObjectType and r:IsObjectType("Texture") then
+            if r and r.IsObjectType and r:GetObjectType() == "Texture" then
                 local rl, rr = r:GetLeft(), r:GetRight()
                 if rl and rr and (rl < bl - 6 or rr > br2 + 6) then
                     r:SetAlpha(0)
@@ -5512,7 +5574,7 @@ local function SkinSheetListRow(child, onHover)
                 local regions = { tcb:GetRegions() }
                 for i = 1, #regions do
                     local r = regions[i]
-                    if r and r ~= glyph and r.IsObjectType and r:IsObjectType("Texture") then
+                    if r and r ~= glyph and r.IsObjectType and r:GetObjectType() == "Texture" then
                         if expanded == nil and r.GetAtlas then
                             expanded = classify(r:GetAtlas())
                         end
@@ -5929,7 +5991,7 @@ local function Skin_CharacterTabs()
             for _, k in ipairs({ "BG", "Border" }) do
                 local piece = pop[k]
                 if piece then
-                    if piece.IsObjectType and piece:IsObjectType("Texture") then
+                    if piece.IsObjectType and piece:GetObjectType() == "Texture" then
                         piece:SetAlpha(0)
                     else
                         WSkin.FadeRegions(piece)
@@ -6118,7 +6180,7 @@ local function SkinProfMaxMin(btn, atlas)
     local regions = { btn:GetRegions() }
     for i = 1, #regions do
         local r = regions[i]
-        if r and r.IsObjectType and r:IsObjectType("Texture") then r:SetAlpha(0) end
+        if r and r.IsObjectType and r:GetObjectType() == "Texture" then r:SetAlpha(0) end
     end
     for _, g in ipairs({ "GetNormalTexture", "GetPushedTexture",
                          "GetHighlightTexture", "GetDisabledTexture" }) do
@@ -6174,7 +6236,7 @@ local function ProfFlatBar(bar)
         local regions = { edb:GetRegions() }
         for i = 1, #regions do
             local r = regions[i]
-            if r and r.IsObjectType and r:IsObjectType("Texture") then r:SetAlpha(0) end
+            if r and r.IsObjectType and r:GetObjectType() == "Texture" then r:SetAlpha(0) end
         end
         for _, g in ipairs({ "GetNormalTexture", "GetPushedTexture",
                              "GetHighlightTexture", "GetDisabledTexture" }) do
@@ -6759,6 +6821,260 @@ end
 -- Quest log collapsible header rows (rep-tab treatment: band art gone, house
 -- plate+hover, white text). Blizzard's +/- stays (small square texture, told
 -- apart from wide band art by width). Pooled rows, so everything re-asserts per pass.
+-------------------------------------------------------------------------------
+--  WoW Forever: the quest log in the quest tracker's look (owner 2026-11-30:
+--  "for the quest log parent page ... replace the header/quest title/
+--  description's text/fonts and blizzard icons to match our quest tracker
+--  better ... and use our quest tracker's tooltips when hovering them"; then
+--  "the map filter arrow isn't styled, and the 'search quest log' + quests 3/40
+--  and the settings cog all look out of place"; "all of this new restyling for
+--  the map&quest log frame should only be done on forever, NOT retail"). His
+--  picks: the tracker's font face and colors at Blizzard's sizes (Blizzard
+--  measures each row with its own font as it builds the list), the '?' POI
+--  buttons left stock (the map's pin system), the tracking box restyled. Zone
+--  headers end in the tracker's -/+ after their name; a quest row's hover shows
+--  the tracker's quest card beside the log in place of the game tooltip.
+--  Widget calls on frames that are not protected, after each
+--  QuestLogQuests_Update and after each hover (HookScript: Blizzard's own runs
+--  first); no key written on Blizzard's tables. Colors, font and card come from
+--  the Quest Tracker module; while it is off, the face is the house font and
+--  Blizzard's colors and tooltip stay.
+-------------------------------------------------------------------------------
+local function LogEQT()
+    local qt = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIQuestTracker
+    return qt and qt.EQT
+end
+
+local function LogFontPath(eqt)
+    return (eqt and eqt.GetFont and eqt.GetFont()) or Theme.fontPath
+end
+
+-- The tracker's face at the string's own size (written only on a change).
+local function LogFace(fs, path)
+    if not fs or not fs.GetFont or (fs.IsForbidden and fs:IsForbidden()) then return end
+    local cur, size = fs:GetFont()
+    if not size or issecretvalue(size) or issecretvalue(cur) or cur == path then return end
+    EllesmereUI.PrimeFontShadow(fs, Theme.fontShadow)
+    fs:SetFont(path, size, Theme.fontFlag or "")
+end
+
+-- The tracker's title color: focused, ready to turn in, its difficulty (with
+-- Title Difficulty Colors on), else its Title Color.
+local function LogTitleRGB(eqt, questID)
+    if questID == C_SuperTrack.GetSuperTrackedQuestID() then return eqt.GetFocusRGB() end
+    if C_QuestLog.IsComplete(questID) then return eqt.GetCompletedRGB() end
+    if eqt.TitleDifficultyOn() then
+        local r, g, b = eqt.QuestDifficultyRGB(questID)
+        if r then return r, g, b end
+    end
+    return eqt.GetTitleRGB()
+end
+
+-- An objective line: ready to turn in in the Completed Color, else the
+-- tracker's own objective color (progress colors, dimmed done lines) for the
+-- objective whose text it shows, else the tracker's normal objective color.
+local LOG_OBJ_RGB = OBJECTIVE_TRACKER_COLOR and OBJECTIVE_TRACKER_COLOR.Normal or { r = 0.8, g = 0.8, b = 0.8 }
+local function LogObjectiveRGBA(eqt, questID, text, objs)
+    if C_QuestLog.IsComplete(questID) then
+        local r, g, b = eqt.GetCompletedRGB()
+        return r, g, b, 1
+    end
+    if text and objs and eqt.CustomObjectiveRGBA then
+        for _, o in ipairs(objs) do
+            if o.text == text then return eqt.CustomObjectiveRGBA(o) end
+        end
+    end
+    return LOG_OBJ_RGB.r, LOG_OBJ_RGB.g, LOG_OBJ_RGB.b, 1
+end
+
+-- One quest's title and objective lines in the tracker's colors (after a list
+-- update, and after Blizzard's own hover recolor).
+local function PaintLogQuest(eqt, btn)
+    local questID, title = btn.questID, btn.Text
+    if not questID or not title or issecretvalue(questID) then return end
+    title:SetTextColor(LogTitleRGB(eqt, questID))
+    local pool = QuestScrollFrame and QuestScrollFrame.objectiveFramePool
+    if not pool then return end
+    local objs = C_QuestLog.GetQuestObjectives(questID)
+    for line in pool:EnumerateActive() do
+        if line.questID == questID and line.Text then
+            local text = line.Text:GetText()
+            local r, g, b, a = LogObjectiveRGBA(eqt, questID, not issecretvalue(text) and text or nil, objs)
+            line.Text:SetTextColor(r, g, b, a)
+            if line.Dash then line.Dash:SetTextColor(r, g, b, a) end
+        end
+    end
+end
+
+-- The quest card in place of the game tooltip (the tracker's, beside the log).
+local function LogRowEnter(btn)
+    local eqt = LogEQT()
+    if not eqt then return end
+    PaintLogQuest(eqt, btn)
+    local questID = btn.questID
+    if eqt.ShowQuestCard and questID and not issecretvalue(questID) then
+        if GameTooltip:IsOwned(btn) then GameTooltip:Hide() end
+        eqt.ShowQuestCard(btn, questID, QuestMapFrame)
+    end
+end
+
+local function LogRowLeave(btn)
+    local eqt = LogEQT()
+    if not eqt then return end
+    PaintLogQuest(eqt, btn)
+    if eqt.QuestCardOwner and eqt.QuestCardOwner() == btn then eqt.HideQuestCard() end
+end
+
+-- A row hidden or released under the cursor sends no leave.
+local function LogRowHide(btn)
+    local eqt = LogEQT()
+    if eqt and eqt.QuestCardOwner and eqt.QuestCardOwner() == btn then eqt.HideQuestCard() end
+end
+
+-- The tracking box: the window skins' flat box, the check in the accent.
+local function SkinLogCheckbox(cb)
+    if not cb or cb:IsForbidden() or GetFFD(cb).logBox then return end
+    GetFFD(cb).logBox = true
+    WSkin.EditBox(cb)
+    local mark = cb.CheckMark
+    if mark then
+        mark:SetAlpha(1)
+        mark:SetDesaturated(true)
+        mark:SetVertexColor(Theme.accR, Theme.accG, Theme.accB, 1)
+    end
+end
+
+-- Every quest row and objective line the list shows (after each update).
+local function StyleQuestLogRows()
+    local qs = QuestScrollFrame
+    if not qs or not qs.titleFramePool then return end
+    local eqt = LogEQT()
+    local path = LogFontPath(eqt)
+    for btn in qs.titleFramePool:EnumerateActive() do
+        if not btn:IsForbidden() then
+            LogFace(btn.Text, path)
+            LogFace(btn.TagText, path)
+            SkinLogCheckbox(btn.Checkbox)
+            local d = GetFFD(btn)
+            if not d.logHover then
+                d.logHover = true
+                btn:HookScript("OnEnter", LogRowEnter)
+                btn:HookScript("OnLeave", LogRowLeave)
+                btn:HookScript("OnHide", LogRowHide)
+            end
+            if eqt then PaintLogQuest(eqt, btn) end
+        end
+    end
+    if qs.objectiveFramePool then
+        for line in qs.objectiveFramePool:EnumerateActive() do
+            LogFace(line.Text, path)
+            LogFace(line.Dash, path)
+        end
+    end
+end
+
+-- A zone header's name in the tracker's zone color, its -/+ after the name as
+-- the tracker draws it (Blizzard's +/- art hidden; the header's own click
+-- still folds it). Nil without the Quest Tracker module: white, as before.
+local function LogZoneRGB()
+    local eqt = LogEQT()
+    if not eqt then return end
+    if eqt.CustomZoneRGB then return eqt.CustomZoneRGB() end
+    if eqt.GetHeaderRGB then return eqt.GetHeaderRGB() end
+end
+
+local function LogZoneSign(btn, label)
+    local cbtn = btn.CollapseButton
+    if not cbtn or not label or cbtn:IsForbidden() then return end
+    if cbtn.Icon then cbtn.Icon:SetAlpha(0) end
+    local hl = cbtn.GetHighlightTexture and cbtn:GetHighlightTexture()
+    if hl then hl:SetAlpha(0) end
+    local d = GetFFD(btn)
+    local sign = d.logSign
+    if not sign then
+        sign = btn:CreateFontString(nil, "OVERLAY")
+        sign:SetJustifyH("LEFT")
+        d.logSign = sign
+    end
+    local _, size = label:GetFont()
+    if not size or issecretvalue(size) then return end
+    sign:SetFont(LogFontPath(LogEQT()), size, Theme.fontFlag or "")
+    local r, g, b = LogZoneRGB()
+    if r then sign:SetTextColor(r, g, b) else sign:SetTextColor(1, 1, 1) end
+    sign:SetText(cbtn.collapsed and "+" or "-")
+    local w = label:GetStringWidth()
+    if not w or issecretvalue(w) then return end
+    sign:ClearAllPoints()
+    sign:SetPoint("LEFT", label, "LEFT", math.ceil(w) + 5, 0)
+    sign:Show()
+end
+
+-- The quest log's top row and the map's filter button (WoW Forever): the
+-- search box's text in the house face, the quest count in the search box's
+-- flat box, the settings cog in a box of the search row's height level with
+-- it (the count box 5 narrower for it), the filter's arrow in the map's top
+-- bar look (its 20% bar, caret and hover). Once per frame; Blizzard's art
+-- faded (its own atlas swaps on press keep the alpha).
+local LOG_COUNT_W, LOG_COG = 95, 20
+local function SkinQuestLogTop(qs, map)
+    local sb = qs.SearchBox
+    if sb and not sb:IsForbidden() and not GetFFD(sb).logTop then
+        GetFFD(sb).logTop = true
+        WSkin.Font(sb)
+        if sb.Instructions then WSkin.Font(sb.Instructions, 0.55, 0.55, 0.55) end
+        local icon = sb.searchIcon
+        if icon then
+            icon:SetDesaturated(true)
+            icon:SetVertexColor(0.6, 0.6, 0.6)
+        end
+    end
+    local box, count = _G.QuestLogCount, _G.QuestLogQuestCount
+    if box and not box:IsForbidden() and not GetFFD(box).logTop then
+        GetFFD(box).logTop = true
+        WSkin.EditBox(box)
+        box:SetWidth(LOG_COUNT_W)
+        if count then
+            WSkin.Font(count, 0.7, 0.7, 0.7)
+            count:ClearAllPoints()
+            count:SetPoint("CENTER", box, "CENTER", 0, 0)
+        end
+    end
+    local cog = qs.SettingsDropdown
+    if cog and not cog:IsForbidden() and not GetFFD(cog).logTop then
+        GetFFD(cog).logTop = true
+        WSkin.EditBox(cog)
+        local icon = cog.Icon
+        if icon then
+            icon:SetDesaturated(true)
+            icon:SetVertexColor(1, 1, 1)
+            icon:SetAlpha(0.7)
+            cog:HookScript("OnEnter", function() icon:SetAlpha(1) end)
+            cog:HookScript("OnLeave", function() icon:SetAlpha(0.7) end)
+        end
+        -- Blizzard's right edge (19 past the list), its top on the search
+        -- box's (7 + 20 above the list).
+        cog:SetSize(LOG_COG, LOG_COG)
+        cog:ClearAllPoints()
+        cog:SetPoint("TOPRIGHT", qs, "TOPRIGHT", 19, 27)
+    end
+    local filter = map and map.WorldMapTrackingOptionsButton
+    if filter and filter.Icon and not filter:IsForbidden() and not GetFFD(filter).logTop then
+        GetFFD(filter).logTop = true
+        local icon = filter.Icon
+        icon:SetAlpha(0)
+        local hl = filter.GetHighlightTexture and filter:GetHighlightTexture()
+        if hl then hl:SetAlpha(0) end
+        local bar = SolidTex(filter, "BACKGROUND", 0, 0, 0, 0.2)
+        bar:SetAllPoints(icon)
+        local hover = SolidTex(filter, "HIGHLIGHT", 1, 1, 1, 0.1)
+        hover:SetAllPoints(icon)
+        local arrow = filter:CreateTexture(nil, "OVERLAY")
+        arrow:SetAtlas("Azerite-PointingArrow")
+        arrow:SetSize(12, 8.5)   -- native 62x44 aspect, as the top bar's carets
+        arrow:SetPoint("CENTER", icon, "CENTER")
+    end
+end
+
 local function SkinQuestHeader(btn, kind)
     if not btn or btn:IsForbidden() then return end
     local withCard = kind == "campaign"
@@ -6768,7 +7084,7 @@ local function SkinQuestHeader(btn, kind)
         local r = regions[i]
         if r and r ~= d.plate and r ~= d.hover and r ~= d.card
             and r ~= d.divider
-            and r.IsObjectType and r:IsObjectType("Texture") then
+            and r.IsObjectType and r:GetObjectType() == "Texture" then
             local w = r:GetWidth()
             if w and not issecretvalue(w) and w > 40 then r:SetAlpha(0) end
         end
@@ -6799,19 +7115,29 @@ local function SkinQuestHeader(btn, kind)
     end
     local hl = btn.GetHighlightTexture and btn:GetHighlightTexture()
     if hl and hl ~= d.hover then hl:SetAlpha(0) end
-    local bt = btn.ButtonText
-        or (btn.GetName and btn:GetName() and _G[btn:GetName() .. "ButtonText"])
-    if bt and bt.SetTextColor then WSkin.White(bt) end
-    if btn.Text and btn.Text.SetTextColor then WSkin.White(btn.Text) end
-    -- Blizzard recolors the label gray on hover: re-white after its enter/leave handlers.
+    -- WoW Forever: a zone header in the quest tracker's look (its zone color,
+    -- face and -/+ sign); elsewhere, and for the campaign headers, white.
+    local zone = EllesmereUI.IS_FOREVER and kind == "header"
+    local function ReWhite()
+        local bt2 = btn.ButtonText
+            or (btn.GetName and btn:GetName() and _G[btn:GetName() .. "ButtonText"])
+        local r, g, b = 1, 1, 1
+        if zone then
+            local zr, zg, zb = LogZoneRGB()
+            if zr then r, g, b = zr, zg, zb end
+        end
+        if bt2 and bt2.SetTextColor then WSkin.White(bt2, r, g, b) end
+        if btn.Text and btn.Text.SetTextColor then WSkin.White(btn.Text, r, g, b) end
+    end
+    ReWhite()
+    if zone then
+        local bt = btn.ButtonText or btn.Text
+        LogFace(bt, LogFontPath(LogEQT()))
+        LogZoneSign(btn, bt)
+    end
+    -- Blizzard recolors the label gray on hover: re-color after its enter/leave handlers.
     if not d.hoverTextHook then
         d.hoverTextHook = true
-        local function ReWhite()
-            local bt2 = btn.ButtonText
-                or (btn.GetName and btn:GetName() and _G[btn:GetName() .. "ButtonText"])
-            if bt2 and bt2.SetTextColor then WSkin.White(bt2) end
-            if btn.Text and btn.Text.SetTextColor then WSkin.White(btn.Text) end
-        end
         btn:HookScript("OnEnter", ReWhite)
         btn:HookScript("OnLeave", ReWhite)
     end
@@ -6839,6 +7165,12 @@ local function Skin_WorldMap()
     -- Style-aware shell like every other window: canvas covers the middle, but
     -- quest log flank/top bar/borders show it, and the eui/Modern swap follows the style dropdown.
     WSkin.Shell("worldmap", f)
+    -- The Corner Radius rounds the corners the map canvas leaves free (it sits
+    -- on the bottom left, on both bottom corners with the quest log hidden);
+    -- maximized, every corner stays square.
+    if f.ScrollContainer then
+        WSkin.ShellSquareUnder(f, f.ScrollContainer, function() return f.IsMaximized ~= nil and f:IsMaximized() end)
+    end
 
     WSkin.RemovePortrait(f)
     local bf = f.BorderFrame
@@ -7055,6 +7387,7 @@ local function Skin_WorldMap()
             end
             if qs.SearchBox then WSkin.EditBox(qs.SearchBox) end
             if qs.ScrollBar then WSkin.ScrollBar(qs.ScrollBar) end
+            if EllesmereUI.IS_FOREVER then SkinQuestLogTop(qs, f) end
             -- Collapsible section headers: pooled, re-skinned on every quest
             -- log update.
             local function SkinQuestHeaders()
@@ -7096,6 +7429,8 @@ local function Skin_WorldMap()
                         end
                     end)
                 end
+                -- WoW Forever: the quest rows in the quest tracker's look.
+                if EllesmereUI.IS_FOREVER then StyleQuestLogRows() end
             end
             SkinQuestHeaders()
             if type(_G.QuestLogQuests_Update) == "function"
@@ -7129,11 +7464,14 @@ local function Skin_WorldMap()
             if rfc and rfc.RewardsFrame then
                 WSkin.FadeRegions(rfc.RewardsFrame)
                 WSkin.Register(rfc.RewardsFrame, true)
-                -- Rewards backdrop: solid #050505 base + the guild sidebar card
-                -- texture over it, full size. Stored under protected keys so a
-                -- Restrip never fades them.
+                -- WoW Forever: no backdrop of ours, the rewards following the
+                -- text, each on its own card (ns.SkinMapQuestDetails; owner
+                -- 2026-11-30: "background isn't supposed to be there", and the
+                -- new map look on WoW Forever only). Retail: a solid #050505
+                -- base + the guild sidebar card texture over it, full size,
+                -- under protected keys so a Restrip never fades them.
                 local rd = GetFFD(rfc)
-                if not rd.bg then
+                if not EllesmereUI.IS_FOREVER and not rd.bg then
                     local base = rfc:CreateTexture(nil, "BACKGROUND", nil, -7)
                     base:SetColorTexture(0.0196, 0.0196, 0.0196, 1)   -- #050505 @ 100%
                     base:SetAllPoints(rfc)
@@ -7146,100 +7484,104 @@ local function Skin_WorldMap()
                     rd.fill = card
                 end
             end
-            -- Quest detail text: section headers (title / description /
-            -- objectives / rewards) = quest yellow; body text + pooled
-            -- objective lines = white. Re-applied per map quest display.
-            local function StyleQuestText()
-                for _, n in ipairs({ "QuestInfoTitleHeader", "QuestInfoDescriptionHeader",
-                                     "QuestInfoObjectivesHeader" }) do
-                    local fs = _G[n]
-                    if fs and fs.SetTextColor then fs:SetTextColor(1, 0.82, 0) end
-                end
-                local rw = _G.QuestInfoRewardsFrame
-                if rw then
-                    WhitenTextIn(rw)  -- catch nested spell/effect + SimpleHTML reward blurbs
-                    if rw.Header and rw.Header.SetTextColor then rw.Header:SetTextColor(1, 0.82, 0) end
-                end
-                -- Reward tiles in the MAP / quest log. Blizzard ships a SECOND
-                -- rewards frame for this panel -- MapQuestInfoRewardsFrame,
-                -- built from the Small item button template -- so the quest
-                -- pack's work on QuestInfoRewardsFrame never reaches here and
-                -- every reward in the log stayed stock. Both are walked because
-                -- which one the map populates has moved between builds.
-                --
-                -- Same treatment as the NPC window: drop the QuestItemBorder
-                -- plate, white the name, square the icon, and give it back the
-                -- rarity as a SQUARE border rather than Blizzard's rounded one.
-                for _, rf in ipairs({ _G.MapQuestInfoRewardsFrame, rw }) do
-                    if rf and rf.RewardButtons then
-                        for _, btn in ipairs(rf.RewardButtons) do
-                            WSkin.QuestRewardTile(btn)
-                        end
+            if EllesmereUI.IS_FOREVER then
+                -- The quest details (texts and rewards) in the quest window's
+                -- look: ns.SkinMapQuestDetails, beside the quest pack, whose
+                -- restore of the shared QuestInfo texts it shares.
+                if ns.SkinMapQuestDetails then ns.SkinMapQuestDetails(det) end
+            else
+                -- Retail: quest detail text: section headers (title /
+                -- description / objectives / rewards) = quest yellow; body text
+                -- + pooled objective lines = white. Re-applied per map quest display.
+                local function StyleQuestText()
+                    for _, n in ipairs({ "QuestInfoTitleHeader", "QuestInfoDescriptionHeader",
+                                         "QuestInfoObjectivesHeader" }) do
+                        local fs = _G[n]
+                        if fs and fs.SetTextColor then fs:SetTextColor(1, 0.82, 0) end
                     end
-                    if rf then
-                        -- Same as the NPC window: strip the rings, THEN square.
-                        -- Squaring alone left the gold coin wearing its border
-                        -- while the currency tiles beside it were clean.
-                        for _, k in ipairs({ "MoneyFrame", "XPFrame", "HonorFrame",
-                                             "SkillPointFrame", "PlayerTitleFrame" }) do
-                            local sub = rf[k]
-                            if sub then
-                                for _, ak in ipairs({ "NameFrame", "IconBorder", "IconOverlay",
-                                                      "IconOverlay2", "IconBorder2", "Border" }) do
-                                    local t = sub[ak]
-                                    if t and t.SetAlpha and t.IsObjectType
-                                       and t:IsObjectType("Texture") then
-                                        t:SetAlpha(0)
+                    local rw = _G.QuestInfoRewardsFrame
+                    if rw then
+                        WhitenTextIn(rw)  -- catch nested spell/effect + SimpleHTML reward blurbs
+                        if rw.Header and rw.Header.SetTextColor then rw.Header:SetTextColor(1, 0.82, 0) end
+                    end
+                    -- Reward tiles in the MAP / quest log. Blizzard ships a SECOND
+                    -- rewards frame for this panel -- MapQuestInfoRewardsFrame,
+                    -- built from the Small item button template -- so the quest
+                    -- pack's work on QuestInfoRewardsFrame never reaches here.
+                    -- Both are walked because which one the map populates has
+                    -- moved between builds. The map's own frame whole: its named
+                    -- tiles and the unnamed "may have additional rewards" one.
+                    for _, rf in ipairs({ _G.MapQuestInfoRewardsFrame, rw }) do
+                        if rf and rf == _G.MapQuestInfoRewardsFrame then
+                            WSkin.QuestRewardTiles(rf)
+                        elseif rf and rf.RewardButtons then
+                            for _, btn in ipairs(rf.RewardButtons) do
+                                WSkin.QuestRewardTile(btn)
+                            end
+                        end
+                        if rf then
+                            -- Strip the rings, THEN square.
+                            for _, k in ipairs({ "MoneyFrame", "XPFrame", "HonorFrame",
+                                                 "SkillPointFrame", "PlayerTitleFrame" }) do
+                                local sub = rf[k]
+                                if sub then
+                                    for _, ak in ipairs({ "NameFrame", "IconBorder", "IconOverlay",
+                                                          "IconOverlay2", "IconBorder2", "Border" }) do
+                                        local t = sub[ak]
+                                        if t and t.SetAlpha and t.IsObjectType
+                                           and t:GetObjectType() == "Texture" then
+                                            t:SetAlpha(0)
+                                        end
                                     end
-                                end
-                                if sub.Icon then
-                                    WSkin.SquareIcon(sub.Icon, nil)
-                                elseif sub.GetRegions then
-                                    local regs = { sub:GetRegions() }
-                                    for ri = 1, #regs do
-                                        local r = regs[ri]
-                                        if r and r.IsObjectType and r:IsObjectType("Texture")
-                                           and r:GetAlpha() > 0 then
-                                            WSkin.SquareIcon(r, nil)
+                                    if sub.Icon then
+                                        WSkin.SquareIcon(sub.Icon, nil)
+                                    elseif sub.GetRegions then
+                                        local regs = { sub:GetRegions() }
+                                        for ri = 1, #regs do
+                                            local r = regs[ri]
+                                            if r and r.IsObjectType and r:GetObjectType() == "Texture"
+                                               and r:GetAlpha() > 0 then
+                                                WSkin.SquareIcon(r, nil)
+                                            end
                                         end
                                     end
                                 end
                             end
                         end
                     end
-                end
-                for _, n in ipairs({ "QuestInfoDescriptionText", "QuestInfoObjectivesText",
-                                     "QuestInfoGroupSize" }) do
-                    local fs = _G[n]
-                    if fs and fs.SetTextColor then fs:SetTextColor(1, 1, 1) end
-                end
-                local of = _G.QuestInfoObjectivesFrame
-                if of and of.Objectives then
-                    for _, obj in ipairs(of.Objectives) do
-                        if obj and obj.SetTextColor then obj:SetTextColor(1, 1, 1) end
+                    for _, n in ipairs({ "QuestInfoDescriptionText", "QuestInfoObjectivesText",
+                                         "QuestInfoGroupSize" }) do
+                        local fs = _G[n]
+                        if fs and fs.SetTextColor then fs:SetTextColor(1, 1, 1) end
+                    end
+                    local of = _G.QuestInfoObjectivesFrame
+                    if of and of.Objectives then
+                        for _, obj in ipairs(of.Objectives) do
+                            if obj and obj.SetTextColor then obj:SetTextColor(1, 1, 1) end
+                        end
                     end
                 end
+                if not GetFFD(det).questTextHook and type(_G.QuestInfo_Display) == "function" then
+                    GetFFD(det).questTextHook = true
+                    hooksecurefunc("QuestInfo_Display", function(_, parentFrame)
+                        -- MAP only (parent chain reaches QuestMapFrame):
+                        -- QuestInfo_Display also drives the NPC quest window,
+                        -- which must not be touched.
+                        if not parentFrame then return end
+                        local p, isMap = parentFrame, false
+                        for _i = 1, 8 do
+                            if p == qm then isMap = true break end
+                            p = p.GetParent and p:GetParent()
+                            if not p then break end
+                        end
+                        if not isMap then return end
+                        StyleQuestText()
+                        -- Re-assert next frame: Blizzard colors objectives after this call.
+                        if C_Timer then C_Timer.After(0, StyleQuestText) end
+                    end)
+                end
+                if qm:IsShown() then StyleQuestText() end
             end
-            if not GetFFD(det).questTextHook and type(_G.QuestInfo_Display) == "function" then
-                GetFFD(det).questTextHook = true
-                hooksecurefunc("QuestInfo_Display", function(_, parentFrame)
-                    -- MAP only (parent chain reaches QuestMapFrame):
-                    -- QuestInfo_Display also drives the NPC quest window, which
-                    -- must not be touched.
-                    if not parentFrame then return end
-                    local p, isMap = parentFrame, false
-                    for _i = 1, 8 do
-                        if p == qm then isMap = true break end
-                        p = p.GetParent and p:GetParent()
-                        if not p then break end
-                    end
-                    if not isMap then return end
-                    StyleQuestText()
-                    -- Re-assert next frame: Blizzard colors objectives after this call.
-                    if C_Timer then C_Timer.After(0, StyleQuestText) end
-                end)
-            end
-            if qm:IsShown() then StyleQuestText() end
         end
         local dsf = _G.QuestMapDetailsScrollFrame
         if dsf and dsf.ScrollBar then WSkin.ScrollBar(dsf.ScrollBar) end
@@ -7607,7 +7949,7 @@ local function Skin_DressUp()
             local regions = { dp:GetRegions() }
             for i = 1, #regions do
                 local r = regions[i]
-                if r and not keep[r] and r.IsObjectType and r:IsObjectType("Texture") then
+                if r and not keep[r] and r.IsObjectType and r:GetObjectType() == "Texture" then
                     local layer = r:GetDrawLayer()
                     if layer == "OVERLAY" or layer == "BORDER" then r:SetAlpha(0) end
                 end
@@ -7672,13 +8014,12 @@ local function Skin_Transmog()
         local b = oc.SaveOutfitButton
         WSkin.Button(b)
         -- Borderless + 2px shorter (this button only).
-        local PPb = EllesmereUI.PP
-        if PPb and PPb.GetBorders and PPb.HideBorder and PPb.GetBorders(b) then
-            PPb.HideBorder(b)
-        end
+        WSkin.ButtonBorderShown(b, false)
         local bd0 = GetFFD(b)
         if not bd0.slimmed then
             bd0.slimmed = true
+            -- rounded (every window button): the fill to the edge, no ring
+            WSkin.ControlBox(b)
             local h = b:GetHeight()
             if h and h > 2 then b:SetHeight(h - 2) end
         end
@@ -7752,7 +8093,7 @@ local function Skin_Transmog()
             -- the true content area, so the border seats on a host pinned to that.
             local bd = tc.Border
             if bd then
-                if bd.IsObjectType and bd:IsObjectType("Texture") then
+                if bd.IsObjectType and bd:GetObjectType() == "Texture" then
                     bd:SetAlpha(0)
                 else
                     WSkin.FadeRegions(bd)
@@ -7994,7 +8335,7 @@ local function CreateMerchantListHeader(sf, parent)
         self:SetText("")
         self:ClearFocus()
     end)
-    sf.searchBox, sf.searchClear, sf.searchHint = search, clear, hint
+    sf.searchBox, sf.searchClear, sf.searchHint, sf.header = search, clear, hint, header
     parent:HookScript("OnHide", function()
         if EllesmereUI.ContextMenuOwner() == sort then EllesmereUI.CloseContextMenu() end
         sf.npcTitle = nil
@@ -8174,13 +8515,12 @@ local function SkinMerchantListItem(item)
     item.Name:SetJustifyH("LEFT")
 end
 
+-- The quality border stays on an item the player cannot use, as on Blizzard's
+-- own page: the red is the icon's (TintMerchantIcon).
 local function PaintMerchantItemQuality(row, icon, quality, restricted)
     local color = quality and ITEM_QUALITY_COLORS[quality]
     row.Name:SetTextColor(color and color.r or 1, color and color.g or 1, color and color.b or 1)
     local r, g, b = color and color.r or 0.25, color and color.g or 0.25, color and color.b or 0.25
-    if restricted then
-        r, g, b = 0.8, 0.33, 0.33
-    end
     local border = WSkin.QualityBorder(row.ItemButton, icon, r, g, b)
     if not border then return end
     local d = GetFFD(border)
@@ -8448,10 +8788,14 @@ local function MerchantItemRestrictions(itemID, isBuyback, usable, purchasable, 
     return restricted, not isBuyback and (stock == 0 or known), not isBuyback and known
 end
 
+-- Blizzard's own merchant tints (MerchantFrame_UpdateMerchantInfo; owner
+-- 2026-12-01: the red from before the grid): an item the player cannot use or
+-- buy is red at 0.9, half that while sold out or a known heirloom; only a
+-- known heirloom is desaturated.
 local function TintMerchantIcon(icon, restricted, dimmed, known)
-    icon:SetDesaturated(restricted or known or false)
+    icon:SetDesaturated(known or false)
     if restricted then
-        icon:SetVertexColor(0.65, 0.38, 0.38)
+        if dimmed then icon:SetVertexColor(0.5, 0, 0) else icon:SetVertexColor(0.9, 0, 0) end
     elseif dimmed then
         icon:SetVertexColor(0.5, 0.5, 0.5)
     else
@@ -8627,8 +8971,10 @@ EllesmereUI._Merchant_RefreshRowHeight = function()
 end
 
 local GRID_ICON_SIZE, GRID_ROW_HEIGHT, GRID_TEXT_GAP = 32, 46, 7
+-- Blizzard's sell page (five rows filling the grid): name 3 up, price 3 down.
+local GRID_FILL_ICON_SIZE, GRID_FILL_NAME_Y, GRID_FILL_PRICE_Y = 36, 10, -20
 local MERCHANT_FOOTER_DIVIDER_PAD = 9
-local GRID_PAGER_BUTTON_SIZE, GRID_PAGER_TEXT_GAP = 16, 7
+local GRID_PAGER_BUTTON_SIZE = 20
 local GRID_PAGER_HEIGHT = GRID_PAGER_BUTTON_SIZE + 2 * MERCHANT_FOOTER_DIVIDER_PAD
 
 local function CreateMerchantGridViewport(parent, footer)
@@ -8639,14 +8985,17 @@ local function CreateMerchantGridViewport(parent, footer)
     return view
 end
 
-local function SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager)
+-- fill: the rows share the whole height (Blizzard's 2 x 5 sell page); otherwise
+-- a row is at most GRID_ROW_HEIGHT.
+local function SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager, fill)
     local col = (slot - 1) % cols
     local row = math.floor((slot - 1) / cols)
     local width = view:GetWidth() - 2 * LIST_PAD
     local height = view:GetHeight() - LIST_PAD - (hasPager and GRID_PAGER_HEIGHT or 0)
     local scale = view:GetEffectiveScale()
     local snap = EllesmereUI.PP.SnapForES
-    local rowHeight = math.min(GRID_ROW_HEIGHT, math.max(1, height / rows))
+    local rowHeight = math.max(1, height / rows)
+    if not fill then rowHeight = math.min(GRID_ROW_HEIGHT, rowHeight) end
     tile:ClearAllPoints()
     local y = -LIST_PAD - snap(row * rowHeight, scale)
     tile:SetPoint("TOPLEFT", view, "TOPLEFT", LIST_PAD + snap(col * width / cols, scale), y)
@@ -8706,6 +9055,10 @@ local function SkinMerchantGridTile(tile, button)
         if button and not button:IsForbidden() and not button:IsProtected() then
             if button.NormalTexture then button.NormalTexture:SetAlpha(0) end
             SkinMerchantItemHover(button)
+            -- Hover and press fill the tile whatever the button's own size.
+            local highlight, pushed = button.HighlightTexture, button.PushedTexture
+            if highlight then highlight:ClearAllPoints(); highlight:SetAllPoints(tile) end
+            if pushed then pushed:ClearAllPoints(); pushed:SetAllPoints(tile) end
         end
     end
     return d
@@ -8717,15 +9070,32 @@ local function PaintMerchantGridTile(tile, view, slot, cols, rows, hasPager, ent
     local icon = button and (button.icon or button.Icon)
     if not icon or button:IsForbidden() or button:IsProtected() then return end
     local d = SkinMerchantGridTile(tile, button)
-    SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager)
+    -- Blizzard's sell page fills the grid with taller rows: a bigger icon, and
+    -- the name and price spread to its height.
+    local fill = not custom and not isBuyback
+    SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager, fill)
     d.gridStripe:SetShown(math.floor((slot - 1) / cols) % 2 == 1)
+    local tileHeight = tile:GetHeight()
+    local size = EllesmereUI.PP.SnapForES(math.min(fill and GRID_FILL_ICON_SIZE or GRID_ICON_SIZE,
+        math.max(1, tileHeight - 4)), tile:GetEffectiveScale())
+    local nameY = fill and GRID_FILL_NAME_Y or 7
+    local priceY = fill and GRID_FILL_PRICE_Y or -14
     button:ClearAllPoints()
-    button:SetAllPoints(tile)
     icon:ClearAllPoints()
-    icon:SetPoint("LEFT", tile, "LEFT", LIST_ICON_INSET, 0)
-    local size = EllesmereUI.PP.SnapForES(math.min(GRID_ICON_SIZE, math.max(1, tile:GetHeight() - 4)),
-        tile:GetEffectiveScale())
-    icon:SetSize(size, size)
+    if custom then
+        button:SetAllPoints(tile)
+        icon:SetPoint("LEFT", tile, "LEFT", LIST_ICON_INSET, 0)
+        icon:SetSize(size, size)
+    else
+        -- Blizzard's own tile keeps its button on the icon, where other addons
+        -- pin their marks; the whole tile still takes the clicks.
+        button:SetPoint("LEFT", tile, "LEFT", LIST_ICON_INSET, 0)
+        button:SetSize(size, size)
+        icon:SetAllPoints(button)
+        local spareY = (size - tileHeight) / 2
+        button:SetHitRectInsets(-LIST_ICON_INSET, size + LIST_ICON_INSET - tile:GetWidth(), spareY, spareY)
+        GetFFD(button).iconTile = tile
+    end
     for _, overlay in pairs({ button.IconOverlay, button.IconQuestTexture, button.IconOverlay2 }) do
         overlay:ClearAllPoints()
         overlay:SetAllPoints(icon)
@@ -8756,8 +9126,8 @@ local function PaintMerchantGridTile(tile, view, slot, cols, rows, hasPager, ent
     PaintMerchantGridCounts(button, icon, entry, isBuyback, fontSize)
     WSkin.Font(tile.Name, nil, nil, nil, fontSize)
     tile.Name:ClearAllPoints()
-    tile.Name:SetPoint("LEFT", icon, "RIGHT", GRID_TEXT_GAP, 7)
-    tile.Name:SetPoint("RIGHT", tile, "RIGHT", -LIST_PAD, 7)
+    tile.Name:SetPoint("LEFT", icon, "RIGHT", GRID_TEXT_GAP, nameY)
+    tile.Name:SetPoint("RIGHT", tile, "RIGHT", -LIST_PAD, nameY)
     tile.Name:SetText(entry.listName)
     d.gridRestricted = entry.listRestricted
     PaintMerchantItemQuality(tile, icon, entry.listQuality, entry.listRestricted)
@@ -8774,7 +9144,7 @@ local function PaintMerchantGridTile(tile, view, slot, cols, rows, hasPager, ent
     money:ClearAllPoints()
     if showMoney then
         UpdateMerchantMoney(money, price, canAfford, math.max(1, priceWidth - altWidth), fontSize)
-        money:SetPoint("LEFT", tile.Name, "LEFT", 0, -14)
+        money:SetPoint("LEFT", tile.Name, "LEFT", 0, priceY)
     end
     money:SetShown(showMoney)
     alt:ClearAllPoints()
@@ -8783,7 +9153,7 @@ local function PaintMerchantGridTile(tile, view, slot, cols, rows, hasPager, ent
         if showMoney then
             alt:SetPoint("LEFT", money, "RIGHT", 2, 0)
         else
-            alt:SetPoint("LEFT", tile.Name, "LEFT", 0, -14)
+            alt:SetPoint("LEFT", tile.Name, "LEFT", 0, priceY)
         end
     end
     alt:SetShown(altWidth > 0)
@@ -8852,6 +9222,19 @@ local LIST_FOOTER_ACTIONS = {
 
 local function MerchantFooterCanSkin(frame)
     return frame and not frame:IsForbidden() and not frame:IsProtected()
+end
+
+-- One point on the footer and a square size, written only when they drifted.
+local function SeatMerchantFooterControl(button, footer, x, size)
+    local point, relative, side, offsetX, offsetY = button:GetPoint(1)
+    if button:GetNumPoints() ~= 1 or point ~= "LEFT" or relative ~= footer
+        or side ~= "LEFT" or offsetX ~= x or offsetY ~= -3 then
+        button:ClearAllPoints()
+        button:SetPoint("LEFT", footer, "LEFT", x, -3)
+    end
+    if button:GetWidth() ~= size or button:GetHeight() ~= size then
+        button:SetSize(size, size)
+    end
 end
 
 local function CreateMerchantListBuybackArt(button)
@@ -8993,47 +9376,58 @@ local function UpdateMerchantListFooter(frame, footer, updateKind)
     end
     if updateKind == "currencies" then return end
 
-    -- Blizzard anchors its repair controls to one another on every refresh.
+    -- Blizzard anchors its repair controls to one another on every refresh, and
+    -- adds its own point to the Sell Junk button whether it shows or not.
     local x, buttonSize, gap = 0, 30, 5
+    local anyHidden = false
     for _, buttonName in ipairs(LIST_FOOTER_ACTIONS) do
         local button = _G[buttonName]
-        if MerchantFooterCanSkin(button) and button:IsShown() then
-            local point, relative, side, offsetX, offsetY = button:GetPoint(1)
-            if button:GetNumPoints() ~= 1 or point ~= "LEFT" or relative ~= footer
-                or side ~= "LEFT" or offsetX ~= x or offsetY ~= -3 then
-                button:ClearAllPoints()
-                button:SetPoint("LEFT", footer, "LEFT", x, -3)
+        if MerchantFooterCanSkin(button) then
+            if button:IsShown() then
+                SeatMerchantFooterControl(button, footer, x, buttonSize)
+                SkinMerchantIconButton(button)
+                WSkin.AddBorder(button, nil, nil, nil, nil, "OVERLAY", 7)
+                local icon = button.Icon or button.icon
+                if icon then
+                    icon:ClearAllPoints()
+                    icon:SetPoint("CENTER")
+                    icon:SetSize(23, 23)
+                end
+                x = x + buttonSize + gap
+            else
+                anyHidden = true
             end
-            if button:GetWidth() ~= buttonSize or button:GetHeight() ~= buttonSize then
-                button:SetSize(buttonSize, buttonSize)
-            end
-            SkinMerchantIconButton(button)
-            WSkin.AddBorder(button, nil, nil, nil, nil, "OVERLAY", 7)
-            local icon = button.Icon or button.icon
-            if icon then
-                icon:ClearAllPoints()
-                icon:SetPoint("CENTER")
-                icon:SetSize(23, 23)
-            end
-            x = x + buttonSize + gap
         end
     end
-    if updateKind == "repair" then return end
 
     local item = _G.MerchantBuyBackItem
     local button = item and item.ItemButton
     local visible = MerchantFooterCanSkin(item) and MerchantFooterCanSkin(button) and item:IsShown()
     local divider = footer.buybackDivider
+    local itemX = x > 0 and x + divider:GetWidth() + gap or x
+    -- Hidden controls wait on the first free square past the row. Other addons
+    -- draw their own buttons on these controls, and one left holding Blizzard's
+    -- point and ours stretches across the footer.
+    if anyHidden then
+        local spare = visible and itemX + buttonSize + gap or x
+        for _, buttonName in ipairs(LIST_FOOTER_ACTIONS) do
+            local hidden = _G[buttonName]
+            if MerchantFooterCanSkin(hidden) and not hidden:IsShown() then
+                SeatMerchantFooterControl(hidden, footer, spare, buttonSize)
+            end
+        end
+    end
+    if updateKind == "repair" then return end
+
     divider:SetShown(not not (visible and x > 0))
     if not visible then return end
 
     if x > 0 then
         divider:SetPoint("LEFT", footer, "LEFT", x, -3)
-        x = x + divider:GetWidth() + gap
     end
     item:ClearAllPoints()
     item:SetSize(buttonSize, buttonSize)
-    item:SetPoint("LEFT", footer, "LEFT", x, -3)
+    item:SetPoint("LEFT", footer, "LEFT", itemX, -3)
     button:ClearAllPoints()
     button:SetAllPoints(item)
     WSkin.FadeRegions(item)
@@ -9172,8 +9566,9 @@ end
 
 local function SeatMerchantGridPager(view, previous, following, label, page, pages)
     if not label then return end
+    local centerY = MERCHANT_FOOTER_DIVIDER_PAD + GRID_PAGER_BUTTON_SIZE / 2
     label:ClearAllPoints()
-    label:SetPoint("CENTER", view, "BOTTOM", 0, MERCHANT_FOOTER_DIVIDER_PAD + GRID_PAGER_BUTTON_SIZE / 2)
+    label:SetPoint("CENTER", view, "BOTTOM", 0, centerY)
     StyleMerchantSectionTitle(label)
     local format = EllesmereUI.L("Page %d/%d")
     local samplePage = tonumber(string.rep("8", #tostring(pages)))
@@ -9182,15 +9577,17 @@ local function SeatMerchantGridPager(view, previous, following, label, page, pag
     label:SetFormattedText(format, page, pages)
     label:SetWidth(math.ceil(math.max(width, label:GetStringWidth())))
 
+    -- The arrows sit at the grid's two edges, as on Blizzard's own page; the
+    -- chevron keeps its size in the bigger square.
     local function Seat(button, side, x)
         if not button or button:IsForbidden() or button:IsProtected() then return end
         button:ClearAllPoints()
         button:SetSize(GRID_PAGER_BUTTON_SIZE, GRID_PAGER_BUTTON_SIZE)
         button:SetHitRectInsets(-6, -6, -6, -6)
-        button:SetPoint(side == "LEFT" and "RIGHT" or "LEFT", label, side, x, 0)
+        button:SetPoint(side, view, "BOTTOM" .. side, x, centerY)
     end
-    Seat(previous, "LEFT", -GRID_PAGER_TEXT_GAP)
-    Seat(following, "RIGHT", GRID_PAGER_TEXT_GAP)
+    Seat(previous, "LEFT", LIST_PAD)
+    Seat(following, "RIGHT", -LIST_PAD)
 end
 
 local function EX_UpdatePager(f, view, numPages)
@@ -9261,7 +9658,7 @@ local function UpdateNativeMerchantGrid(view, isBuyback, cols, rows, count)
                 local d = SkinMerchantGridTile(tile, button)
                 d.gridStripe:Hide()
                 if owned.markTile then owned.markTile(tile) end
-                SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager)
+                SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager, not isBuyback)
             end
         end
     end
@@ -9332,7 +9729,7 @@ local function EX_Update()
     local f = _G.MerchantFrame
     local d = f and FFD[f]
     local view = d and d.merchantGrid
-    if not view or not f:IsVisible() or WSkin.GetStyle("merchant") == "off" then return end
+    if not view or ex.yielded or not f:IsVisible() or WSkin.GetStyle("merchant") == "off" then return end
 
     local isBuyback = f.selectedTab == 2
     local count = isBuyback and GetNumBuybackItems() or GetMerchantNumItems()
@@ -9341,11 +9738,14 @@ local function EX_Update()
     local search = not gamepad and view.searchQuery or nil
     if search == "" then search = nil end
     local expanded = ExpandActive()
-    local custom = not gamepad and (expanded or search ~= nil or mode ~= "default" or (not isBuyback and count > EX_NATIVE_PER_PAGE))
+    -- Blizzard's own tiles and pages draw the vendor unless the player searches,
+    -- sorts or expands: other addons mark items on those tiles.
+    local custom = not gamepad and (expanded or search ~= nil or mode ~= "default")
     view.searchBox:SetShown(not gamepad)
     view.sortButton:SetShown(not gamepad)
     local cols, rows = EX_NATIVE_COLS, isBuyback and EX_BUYBACK_ROWS or GRID_DEFAULT_ROWS
-    if gamepad and not isBuyback then rows = EX_NATIVE_ROWS end
+    -- Blizzard's sell page holds 10: five rows that fill the grid.
+    if not custom and not isBuyback then rows = EX_NATIVE_ROWS end
     if expanded then cols, rows = ExGrid() end
     local perPage = cols * rows
     local filter = not isBuyback and GetMerchantFilter and GetMerchantFilter()
@@ -9408,11 +9808,64 @@ local function EX_Update()
 end
 ex.updateSoon = WSkin.Debounce(EX_Update)
 
+-- An addon that draws the vendor's items itself hides Blizzard's item tiles
+-- from its own post-hook on MerchantFrame_UpdateMerchantInfo; Blizzard never
+-- hides tiles 1-10 on the sell tab (Show As List does, through KillFrameShow).
+-- Our layout (grid, header, footer, window size) then steps aside for the
+-- session and the window keeps its shell.
+local function StandDownMerchantLayout(f)
+    if ex.active then
+        ex.active = false
+        for _, tile in ipairs(ex.tiles) do tile:Hide() end
+        if ex.prev then ex.prev:Hide(); ex.next:Hide(); ex.text:Hide() end
+        EX_ParkNative(false)
+    end
+    ex.nativeW, ex.nativeH = nil, nil
+    local d = FFD[f]
+    if not d then return end
+    for _, view in pairs({ grid = d.merchantGrid, list = d.merchantList }) do
+        view:Hide()
+        if view.header then view.header:Hide() end
+        view.sortButton:Hide()
+        view.searchBox:Hide()
+    end
+    if d.merchantListFooter then
+        d.merchantListFooter:Hide()
+        for _, name in ipairs({ "MerchantMoneyFrame", "MerchantMoneyInset", "MerchantMoneyBg",
+                                "MerchantFrameBottomLeftBorder" }) do
+            local region = _G[name]
+            if region and not region:IsForbidden() then region:SetAlpha(1) end
+        end
+    end
+end
+
+local function MerchantLayoutYields(f)
+    if ex.yielded then return true end
+    if not f:IsVisible() or (f.selectedTab or 1) ~= 1 then return false end
+    local first = _G.MerchantItem1
+    if not first or first:IsShown() then return false end
+    local killed = WSkin._merchantKilledShow
+    if killed and killed[first] then return false end
+    ex.yielded = true
+    StandDownMerchantLayout(f)
+    return true
+end
+
 local function EnsureExpand(view)
     if ex.hooked then return end
     local f = _G.MerchantFrame
     if not f then return end
     ex.hooked, ex.view = true, view
+    -- Blizzard's hover code anchors the tooltip to the item button on every
+    -- refresh; on Blizzard's tiles that button is the icon's size, so the
+    -- tooltip goes back beside the whole tile.
+    hooksecurefunc(GameTooltip, "SetOwner", function(tooltip, owner, anchor)
+        local data = anchor == "ANCHOR_RIGHT" and FFD[owner]
+        local tile = data and data.iconTile
+        if not tile or ex.yielded or not tile:IsVisible() then return end
+        tooltip:ClearAllPoints()
+        tooltip:SetPoint("BOTTOMLEFT", tile, "TOPRIGHT")
+    end)
     ex.holder = CreateFrame("Frame", nil, f)
     ex.holder:Hide()
     ex.nativeTiles, ex.nativeParents = {}, {}
@@ -9460,7 +9913,7 @@ local function EnsureExpand(view)
     -- grid repaints on the next frame. Blizzard calls these on every bag and
     -- inventory change even while the merchant is closed: nothing then.
     local function NativePainted()
-        if not f:IsVisible() then return end
+        if not f:IsVisible() or MerchantLayoutYields(f) then return end
         if ex.active then ex.updateSoon() else EX_Update() end
     end
     ex.nativePaintHooks = {}
@@ -9797,7 +10250,8 @@ end
 local function RefreshMerchantFooter(updateKind)
     local frame = _G.MerchantFrame
     local d = frame and FFD[frame]
-    if d and d.merchantListFooter and frame:IsVisible() and WSkin.GetStyle("merchant") ~= "off" then
+    if d and d.merchantListFooter and frame:IsVisible() and WSkin.GetStyle("merchant") ~= "off"
+        and not MerchantLayoutYields(frame) then
         UpdateMerchantListFooter(frame, d.merchantListFooter, updateKind)
     end
 end
@@ -9989,6 +10443,7 @@ local function WireMerchantControls(frame, view, repaint)
 end
 
 local _merchantHooked = false
+local BuildMerchantLayout
 local function Skin_Merchant()
     local f = _G.MerchantFrame
     if not f then return end
@@ -10030,6 +10485,52 @@ local function Skin_Merchant()
         local el = _G[n]
         if el then WSkin.FadeRegions(el); WSkin.Register(el, true) end
     end
+    for _, name in ipairs(LIST_FOOTER_ACTIONS) do SkinMerchantIconButton(_G[name]) end
+    if f:IsVisible() and not MerchantLayoutYields(f) then
+        BuildMerchantLayout(f, d)
+        if d.merchantGrid then ex.updateSoon() end
+    end
+
+    if not _merchantHooked then
+        _merchantHooked = true
+        if type(_G.MerchantFrame_UpdateCurrencies) == "function" then
+            hooksecurefunc("MerchantFrame_UpdateCurrencies", function() RefreshMerchantFooter("currencies") end)
+        end
+        if type(_G.MerchantFrame_UpdateRepairButtons) == "function" then
+            hooksecurefunc("MerchantFrame_UpdateRepairButtons", function() RefreshMerchantFooter("repair") end)
+        end
+        if type(_G.MerchantFrame_Update) == "function" then
+            local refreshList = WSkin.Debounce(function()
+                if f:IsVisible() and d.merchantList and not ex.yielded then
+                    UpdateCustomMerchantList(d.merchantList, d.merchantListChild)
+                end
+            end)
+            hooksecurefunc("MerchantFrame_Update", function()
+                if not d.merchantLayoutBuilt or MerchantLayoutYields(f) then return end
+                -- Native tab and merchant refreshes can change which footer controls are shown.
+                RefreshMerchantFooter()
+                if d.merchantList then refreshList() end
+                if d.merchantGrid and not (ex.nativePaintHooks and ex.nativePaintHooks[f.selectedTab or 1]) then
+                    ex.updateSoon()
+                end
+            end)
+        end
+        -- The first show builds the layout before the window draws: Blizzard's
+        -- OnShow has run its update (and other addons' hooks on it) by now.
+        f:HookScript("OnShow", function()
+            if d.merchantLayoutBuilt or WSkin.GetStyle("merchant") == "off" or MerchantLayoutYields(f) then return end
+            BuildMerchantLayout(f, d)
+            if d.merchantGrid then EX_Update() end
+        end)
+        WSkin.HookShow(f, WSkin.Debounce(function()
+            if f:IsVisible() then Skin_Merchant() end
+        end))
+    end
+end
+
+-- The grid or list, its header and the footer. Built at the window's first
+-- show, so an addon that draws the vendor's items itself is seen first.
+BuildMerchantLayout = function(f, d)
     if not d.merchantListFooter then d.merchantListFooter = CreateMerchantListFooter(f) end
     UpdateMerchantListFooter(f, d.merchantListFooter)
 
@@ -10068,37 +10569,7 @@ local function Skin_Merchant()
             EnsureExpand(view)
         end
     end
-
-    for _, name in ipairs(LIST_FOOTER_ACTIONS) do SkinMerchantIconButton(_G[name]) end
-    if d.merchantGrid then ex.updateSoon() end
-
-    if not _merchantHooked then
-        _merchantHooked = true
-        if type(_G.MerchantFrame_UpdateCurrencies) == "function" then
-            hooksecurefunc("MerchantFrame_UpdateCurrencies", function() RefreshMerchantFooter("currencies") end)
-        end
-        if type(_G.MerchantFrame_UpdateRepairButtons) == "function" then
-            hooksecurefunc("MerchantFrame_UpdateRepairButtons", function() RefreshMerchantFooter("repair") end)
-        end
-        if type(_G.MerchantFrame_Update) == "function" then
-            local refreshList = d.merchantList and WSkin.Debounce(function()
-                if f:IsVisible() then
-                    UpdateCustomMerchantList(d.merchantList, d.merchantListChild)
-                end
-            end)
-            hooksecurefunc("MerchantFrame_Update", function()
-                -- Native tab and merchant refreshes can change which footer controls are shown.
-                RefreshMerchantFooter()
-                if refreshList then refreshList() end
-                if d.merchantGrid and not (ex.nativePaintHooks and ex.nativePaintHooks[f.selectedTab or 1]) then
-                    ex.updateSoon()
-                end
-            end)
-        end
-        WSkin.HookShow(f, WSkin.Debounce(function()
-            if f:IsVisible() then Skin_Merchant() end
-        end))
-    end
+    d.merchantLayoutBuilt = true
 end
 
 WSkin.RegisterWindow({
@@ -10489,106 +10960,100 @@ end
 
 do
 local QUEST_INSET, QUEST_SCROLL_GUTTER, QUEST_GAP = 16, 20, 8
-local QUEST_BUTTON_HEIGHT, QUEST_TEXT_SIZE = 28, 12
-
-local function QuestSecondaryButtonWidth(frameWidth)
-    return (frameWidth - QUEST_INSET - QUEST_SCROLL_GUTTER - QUEST_GAP) / 3
-end
+local QUEST_TEXT_SIZE = 12
+-- The footer buttons (Accept, Decline, Continue, Complete Quest, Goodbye in
+-- both windows) are the window skins' standard buttons (owner 2026-12-01: "I
+-- don't want custom buttons"), FOOTER_GROW_W wider and FOOTER_GROW_H taller
+-- than Blizzard's (22 tall) and FOOTER_LIFT above its spot (4 up), then "a
+-- little wider and taller ... shift them up 2px" (StyleFooterButton), so their
+-- tops are FOOTER_TOP and the lists end QUEST_GAP above it.
+local FOOTER_GROW_W, FOOTER_GROW_H, FOOTER_LIFT = 10, 3, 2
+local FOOTER_TOP = 4 + FOOTER_LIFT + 22 + FOOTER_GROW_H
+-- Where the gossip and quest texts start under the window top (owner
+-- 2026-11-30: a middle ground between the gossip's 75 and the quest's 35,
+-- then "still a little too low"): 45 for both. The gossip list 35 down (its
+-- greeting sits 10 inside), Blizzard's 65 while a friendship bar (41 to 55
+-- down) shows; the quest lists 14 under the 25 tall title bar (the quest
+-- title 6 inside).
+local GOSSIP_LIST_TOP, GOSSIP_LIST_TOP_BAR, QUEST_LIST_TOP = 35, 65, 14
 
 local function CanSkinDialogFrame(frame)
     return frame and not (frame.IsForbidden and frame:IsForbidden())
         and not (frame.IsProtected and frame:IsProtected())
 end
 
-local questButtonFonts = {}
-local function QuestButtonFont(state)
-    local font = questButtonFonts[state]
-    if not font then
-        font = CreateFont("EUIQuest" .. state .. "Font")
-        local family = EllesmereUI.GetFontFamily(Theme.fontPath, QUEST_TEXT_SIZE, Theme.fontFlag, Theme.fontShadow)
-        if family then font:SetFontObject(family)
-        else font:SetFont(Theme.fontPath, QUEST_TEXT_SIZE, Theme.fontFlag or "") end
-        questButtonFonts[state] = font
-    end
-    return font
+-- A footer button's label in the user's font (Blizzard Skins+' face, outline
+-- and shadow) at Blizzard's size (owner 2026-12-01: "follow the users font
+-- instead of using blizzard default"). The button swaps its label's font
+-- object on hover, enable and disable, which would undo a plain SetFont, so
+-- each of its font objects is replaced by one of ours: the user's face as a
+-- font family (Blizzard's faces for the scripts it lacks) at the object's size,
+-- in the object's color. One of ours per Blizzard object, made once and
+-- shared, so a button whose normal and hover objects are one stays on one.
+local footerFonts, footerFontCount = {}, 0
+local function FooterFont(fo)
+    local ours = footerFonts[fo]
+    if ours then return ours end
+    local _, size = fo:GetFont()
+    if not size or size <= 0 then return nil end
+    size = math.floor(size + 0.5)
+    footerFontCount = footerFontCount + 1
+    ours = CreateFont("EUIDialogFooterFont" .. footerFontCount)
+    local family = EllesmereUI.GetFontFamily(Theme.fontPath, size, Theme.fontFlag, Theme.fontShadow)
+    if family then ours:SetFontObject(family) else ours:SetFont(Theme.fontPath, size, Theme.fontFlag or "") end
+    ours:SetTextColor(fo:GetTextColor())
+    footerFonts[fo] = ours
+    return ours
 end
 
-local function StyleDialogFooterButton(button, winKey, primary)
+-- A footer button: the window skins' button, FOOTER_GROW_W / FOOTER_GROW_H on
+-- Blizzard's size and FOOTER_LIFT above its spot, its label in the user's font.
+-- Blizzard sizes and places these buttons once, in XML, and never again: read
+-- once and changed once per button. A button hung from a bottom corner of its
+-- window (all of them, both clients) is placed on whole physical pixels
+-- (WSkin.PixelPlace), so no edge of its border falls between two pixels.
+local function StyleFooterButton(button)
+    WSkin.Button(button)
     local d = GetFFD(button)
-    local bg = EllesmereUI.DARK_BG
-    d.bg:SetColorTexture(bg.r, bg.g, bg.b, 0.92)
-    d.hover:SetAlpha(0)
-    local pp = EllesmereUI.PanelPP or EllesmereUI.PP
-    local border = pp.GetBorders(button)
-    local font = QuestButtonFont(primary and "CloseFooter" or "ReloadFooter")
-    local label = button:GetFontString()
-    local function PaintColor()
-        if EllesmereUI.GetBlizzWindowStyle(winKey) ~= "eui" or not CanSkinDialogFrame(button) then return end
-        local accent = EllesmereUI.ELLESMERE_GREEN
-        local r, g, b = primary and accent.r or 1, primary and accent.g or 1, primary and accent.b or 1
-        font:SetTextColor(r, g, b, 1)
-        pp.SetBorderColor(button, r, g, b, 1)
+    if d.footerStyled then return end
+    local point, rel, relPoint, x, y = button:GetPoint(1)
+    local w, h = button:GetSize()
+    if not (point and w and h) then return end
+    d.footerStyled = true
+    local fw, fh = w + FOOTER_GROW_W, h + FOOTER_GROW_H
+    if type(rel) == "table" and relPoint == point and (point == "BOTTOMLEFT" or point == "BOTTOMRIGHT") then
+        local left = point == "BOTTOMLEFT"
+        WSkin.PixelPlace(button, rel, fw, fh, left and x or -x, y + FOOTER_LIFT, left)
+    else
+        button:SetSize(fw, fh)
+        button:ClearAllPoints()
+        button:SetPoint(point, rel, relPoint, x, y + FOOTER_LIFT)
     end
-    PaintColor()
-    if primary then EllesmereUI.RegAccent({ type = "callback", fn = PaintColor }) end
-    button:SetNormalFontObject(font)
-    button:SetHighlightFontObject(font)
-    button:SetDisabledFontObject(font)
-    label:SetFontObject(font)
+    local fo = button:GetNormalFontObject()
+    local ours = fo and FooterFont(fo)
+    if ours then button:SetNormalFontObject(ours) end
+    fo = button:GetHighlightFontObject()
+    ours = fo and FooterFont(fo)
+    if ours then button:SetHighlightFontObject(ours) end
+    fo = button:GetDisabledFontObject()
+    ours = fo and FooterFont(fo)
+    if ours then button:SetDisabledFontObject(ours) end
+end
 
-    local textRest, textHover = primary and 0.7 or 0.5, primary and 1 or 0.7
-    local borderRest, borderHover = primary and 0.7 or 0.4, primary and 1 or 0.6
-    local lerp = EllesmereUI.lerp
-    -- The fade lives on the border, a frame of ours; Blizzard's label is
-    -- never an Alpha animation's target, its alpha is written from the
-    -- group's own update while it plays.
-    local fade = border:CreateAnimationGroup()
-    fade:SetToFinalAlpha(true)
-    local borderFade = fade:CreateAnimation("Alpha")
-    borderFade:SetTarget(border)
-    local textFrom, textTo = textRest, textRest
-    fade:SetScript("OnUpdate", function(self)
-        label:SetAlpha(lerp(textFrom, textTo, self:GetProgress()))
-    end)
-    fade:SetScript("OnFinished", function() label:SetAlpha(textTo) end)
-    local start, target = 0, 0
-    local function ResetHover()
-        fade:Stop()
-        start, target = 0, 0
-        label:SetAlpha(textRest)
-        border:SetAlpha(borderRest)
-    end
-    local function UpdateHover(hovered)
-        if EllesmereUI.GetBlizzWindowStyle(winKey) ~= "eui" or not CanSkinDialogFrame(button) then return end
-        local enabled = button:IsEnabled()
-        button:SetAlpha(enabled and 1 or 0.3)
-        local goal = enabled and hovered and 1 or 0
-        if goal == target then return end
-        start = fade:IsPlaying() and lerp(start, target, fade:GetProgress()) or target
-        fade:Stop()
-        target = goal
-        local borderFrom = lerp(borderRest, borderHover, start)
-        textFrom, textTo = lerp(textRest, textHover, start), lerp(textRest, textHover, target)
-        label:SetAlpha(textFrom)
-        border:SetAlpha(borderFrom)
-        if start == target then return end
-        local duration = 0.1 * math.abs(target - start)
-        borderFade:SetFromAlpha(borderFrom)
-        borderFade:SetToAlpha(lerp(borderRest, borderHover, target))
-        borderFade:SetDuration(duration)
-        fade:Play()
-    end
-    local function RefreshHover()
-        UpdateHover(button:IsMouseOver())
-    end
-    button:HookScript("OnEnter", function() UpdateHover(true) end)
-    button:HookScript("OnLeave", function() UpdateHover(false) end)
-    for _, event in ipairs({ "OnEnable", "OnDisable", "OnShow" }) do
-        button:HookScript(event, RefreshHover)
-    end
-    button:HookScript("OnHide", ResetHover)
-    ResetHover()
-    RefreshHover()
+-- Gossip & Quest Text Size (`gossipQuestTextScale`, one key on both cards,
+-- unset = 1): the two windows' texts (not their titles or buttons) at their
+-- sizes times it, whole sizes. Read at every layout pass; a change while a
+-- window shows goes through EllesmereUI._DialogText_Refresh.
+local DIALOG_TEXT_MIN, DIALOG_TEXT_MAX = 0.8, 1.5
+local function DialogScaled(n)
+    local scale = tonumber(EllesmereUIDB and EllesmereUIDB.gossipQuestTextScale) or 1
+    if scale < DIALOG_TEXT_MIN then scale = DIALOG_TEXT_MIN elseif scale > DIALOG_TEXT_MAX then scale = DIALOG_TEXT_MAX end
+    return math.floor(n * scale + 0.5)
+end
+local gossipTextRefresh, questTextRefresh
+function EllesmereUI._DialogText_Refresh()
+    if gossipTextRefresh then gossipTextRefresh() end
+    if questTextRefresh then questTextRefresh() end
 end
 
 -------------------------------------------------------------------------------
@@ -10608,11 +11073,33 @@ local function SkinGossipOption(btn)
     WhitenTextIn(btn)
 end
 
+-- A gossip string at its own size (Blizzard's, read before our first write and
+-- kept per string: the rows are pooled) times Gossip & Quest Text Size.
+-- Returns true when the size it draws at changed.
+local function GossipFont(label, r, g, b)
+    local d = GetFFD(label)
+    if not d.gossipSize then
+        local _, size = label:GetFont()
+        if not size or issecretvalue(size) then
+            WSkin.Font(label, r, g, b)
+            return false
+        end
+        d.gossipSize = size
+    end
+    local size = DialogScaled(d.gossipSize)
+    local changed = size ~= (d.gossipApplied or math.floor(d.gossipSize + 0.5))
+    d.gossipApplied = size
+    WSkin.Font(label, r, g, b, size)
+    return changed
+end
+
 local function SkinGossipText(row)
     if row:IsForbidden() then return end
     local label = row.GreetingText or (row.GetFontString and row:GetFontString())
     if not label then return end
-    WSkin.Font(label, 1, 1, 1)
+    -- A new size: the option row measures its height again (Blizzard's own
+    -- Resize, run as the row was set up with the size before).
+    if GossipFont(label, 1, 1, 1) and row.Resize then row:Resize() end
     RecolorDarkText(label)
     RecolorLinks(label)
     if row.GetHighlightTexture then WSkin.FlatRowHighlight(row, row:GetHighlightTexture()) end
@@ -10627,7 +11114,7 @@ local function StyleGossipMeasurements(sb)
     for _, data in provider:EnumerateEntireRange() do
         local row = data.greetingTextFrame or data.titleOptionButton or data.activeQuestButton or data.availableQuestButton
         if row and row ~= previous and not row:IsForbidden() then
-            WSkin.Font(row.GreetingText or row:GetFontString())
+            GossipFont(row.GreetingText or row:GetFontString())
             previous = row
         end
     end
@@ -10650,23 +11137,29 @@ local function ApplyGossipLayout(f)
         ns.ForeverSkinClose(f.CloseButton or (f.TitleContainer and f.TitleContainer.CloseButton)
             or f.ClosePanelButton or _G.GossipFrameCloseButton, d.topBar)
     end
-    local goodbye = gp.GoodbyeButton
-    local scrollBottom = 40
-    if CanSkinDialogFrame(goodbye) then
-        local footerBottom = 10
-        goodbye:ClearAllPoints()
-        goodbye:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, footerBottom)
-        goodbye:SetSize(QuestSecondaryButtonWidth(f:GetWidth()), QUEST_BUTTON_HEIGHT)
-        StyleDialogFooterButton(goodbye, "gossip")
-        scrollBottom = footerBottom + QUEST_BUTTON_HEIGHT + QUEST_GAP
-    end
-
+    -- The list ends QUEST_GAP above Goodbye (Skin_Gossip makes it a footer
+    -- button, StyleFooterButton: its top is FOOTER_TOP).
     local sb = gp.ScrollBox
-    sb:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, scrollBottom)
+    sb:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, FOOTER_TOP + QUEST_GAP)
     sb:RegisterCallback(ScrollBoxListMixin.Event.OnDataProviderReassigned, StyleGossipMeasurements, sb)
     if sb:GetView() and sb:HasDataProvider() then
         sb:Rebuild(ScrollBoxConstants.RetainScrollPosition)
     end
+end
+
+-- The list's top: GOSSIP_LIST_TOP, or Blizzard's own while a friendship bar
+-- shows above it. Read each show (the bar comes and goes by NPC); written
+-- only when it moves, never in combat.
+local function PlaceGossipList(f)
+    local gp = f.GreetingPanel
+    local sb = gp and gp.ScrollBox
+    if not (sb and GetFFD(f).gossipLayout) or InCombatLockdown() or not CanSkinDialogFrame(sb) then return end
+    local bar = f.FriendshipStatusBar
+    local top = (bar and bar:IsShown()) and GOSSIP_LIST_TOP_BAR or GOSSIP_LIST_TOP
+    local d = GetFFD(sb)
+    if d.listTop == top then return end
+    d.listTop = top
+    sb:SetPoint("TOPLEFT", gp, "TOPLEFT", 8, -top)
 end
 
 local function RefreshGossipRows()
@@ -10676,6 +11169,20 @@ local function RefreshGossipRows()
     local style = EllesmereUI.GetBlizzWindowStyle("gossip")
     if style == "off" then return end
     sb:ForEachFrame(style == "eui" and GetFFD(f).gossipLayout and SkinGossipText or SkinGossipOption)
+end
+
+-- A text size change while the window shows: the shown rows at the new size,
+-- then the list laid out again (its measuring rows take the size through
+-- StyleGossipMeasurements). Not in combat: the next show takes it.
+gossipTextRefresh = function()
+    local f = _G.GossipFrame
+    if not f or not f:IsVisible() or not GetFFD(f).gossipLayout or InCombatLockdown() then return end
+    local sb = f.GreetingPanel and f.GreetingPanel.ScrollBox
+    if not sb or EllesmereUI.GetBlizzWindowStyle("gossip") ~= "eui" then return end
+    RefreshGossipRows()
+    if sb:GetView() and sb:HasDataProvider() then
+        sb:Rebuild(ScrollBoxConstants.RetainScrollPosition)
+    end
 end
 
 local _gossipHooked = false
@@ -10716,14 +11223,15 @@ local function Skin_Gossip()
     if title then WSkin.Font(title); WSkin.White(title) end
     local gp = f.GreetingPanel
     if gp then
-        if not GetFFD(f).gossipLayout and CanSkinDialogFrame(gp.GoodbyeButton) then
-            WSkin.Button(gp.GoodbyeButton)
+        if CanSkinDialogFrame(gp.GoodbyeButton) then
+            StyleFooterButton(gp.GoodbyeButton)
             local gfs = gp.GoodbyeButton.GetFontString and gp.GoodbyeButton:GetFontString()
             if gfs then WSkin.White(gfs) end
         end
         local sb = gp.ScrollBox
         if sb then
             ApplyGossipLayout(f)
+            PlaceGossipList(f)
             RefreshGossipRows()
             if not GetFFD(sb).rowHook then
                 GetFFD(sb).rowHook = true
@@ -10763,26 +11271,26 @@ do
 local QUEST_MUTED = 0.82
 local QUEST_RULE_OFFSET, QUEST_OBJECTIVE_PAD = 12, 10
 local QUEST_SECTION_GAP = QUEST_RULE_OFFSET * 2
-local QUEST_FOOTER_INSET = 12
 local QUEST_TITLE_SIZE, QUEST_SECTION_SIZE, QUEST_SMALL_SIZE = 16, 13, 11
+-- The rewards' own text (item names, the XP amount, the money): 1 under the
+-- body text (owner 2026-11-30); their labels and headings keep their sizes.
+local QUEST_REWARD_SIZE = QUEST_TEXT_SIZE - 1
 local CanSkinQuestFrame = CanSkinDialogFrame
 local QUEST_GAIN_INSET, QUEST_GAIN_AMOUNT_Y, QUEST_COIN_SIZE = 10, -21, 12
-local QUEST_ICON_CROP, QUEST_ITEM_FILL, QUEST_ITEM_HOVER = 0.10, 0.07, 0.13
+local QUEST_ICON_CROP = 0.10
+-- Reward cards: the guild sidebar's tab tile (Blizzard's dialog sheet at half
+-- strength, as the communities list and the trainer steps draw it), with a
+-- white wash over it while a choice is hovered.
+local QUEST_CARD_ATLAS, QUEST_CARD_ALPHA, QUEST_CARD_HOVER = "Ui-Dialog-New-Background", 0.5, 0.06
+-- The quest title and the Rewards header: Blizzard's quest text yellow.
+local QUEST_YELLOW_R, QUEST_YELLOW_G, QUEST_YELLOW_B = 1, 0.82, 0
 
--- The Quest card's Modern Style (questModernStyle, off unless true): the
--- layout below (header, objective card, reward cards, footer buttons). Off
--- runs Skin_QuestClassic instead. Read at the first skin pass and kept for
--- the session: the two looks hook different things, so a change reloads.
-local questModern
-local function QuestModern()
-    if questModern == nil then
-        questModern = EllesmereUIDB ~= nil and EllesmereUIDB.questModernStyle == true
-    end
-    return questModern
-end
-
+-- The quest window's look under the card's EllesmereUI style (the only one
+-- since 2026-11-30, owner: the Modern Style toggle removed, this the
+-- default): header, objectives, reward cards, footer buttons. Blizz Default
+-- ("off") runs nothing.
 local function QuestSkinEnabled()
-    return QuestModern() and EllesmereUI.GetBlizzWindowStyle("quest") == "eui"
+    return EllesmereUI.GetBlizzWindowStyle("quest") == "eui"
 end
 
 local function QuestDivider(owner, anchor, width, offset)
@@ -10793,54 +11301,28 @@ local function QuestDivider(owner, anchor, width, offset)
     return line
 end
 
-local function StyleQuestButtonText(button)
-    local normal, highlight, disabled = QuestButtonFont("Normal"), QuestButtonFont("Hover"), QuestButtonFont("Disabled")
-    GetFFD(button).hover:SetAlpha(0)
-    normal:SetTextColor(1, 1, 1, 0.93)
-    highlight:SetTextColor(1, 1, 1, 1)
-    disabled:SetTextColor(0.5, 0.5, 0.5)
-    local pp = EllesmereUI.PanelPP or EllesmereUI.PP
-    local function Paint()
-        if not QuestSkinEnabled() or not CanSkinQuestFrame(button) then return end
-        if button:IsEnabled() and button:IsMouseOver() then
-            pp.SetBorderColor(button, 1, 1, 1, 0.4)
-        else
-            pp.SetBorderColor(button, Theme.brdR, Theme.brdG, Theme.brdB, Theme.brdA)
-        end
-    end
-    for _, event in ipairs({ "OnEnter", "OnLeave", "OnEnable", "OnDisable", "OnShow" }) do
-        button:HookScript(event, Paint)
-    end
-    Paint()
-    button:SetNormalFontObject(normal)
-    button:SetHighlightFontObject(highlight)
-    button:SetDisabledFontObject(disabled)
-    button:GetFontString():SetFontObject(button:IsEnabled() and (button:IsMouseOver() and highlight or normal) or disabled)
-end
-
-local function QuestActionButton(button, frame, width, secondary)
+-- A footer button (Accept, Decline, Continue, Complete Quest, Goodbye): the
+-- dialogs' footer button (StyleFooterButton), its label white, gray while
+-- disabled.
+local function QuestFooterButton(button)
     if not CanSkinQuestFrame(button) then return end
-    local primary = button == QuestFrameAcceptButton or button == QuestFrameCompleteQuestButton
-    WSkin.Button(button)
-    if primary or secondary then
-        StyleDialogFooterButton(button, "quest", primary)
-    else
-        GetFFD(button).bg:SetColorTexture(1, 1, 1, 0.065)
-        StyleQuestButtonText(button)
-    end
-    button:SetSize(width, QUEST_BUTTON_HEIGHT)
-    button:ClearAllPoints()
-    if secondary then
-        button:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -QUEST_SCROLL_GUTTER, QUEST_FOOTER_INSET)
-    else
-        button:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", QUEST_INSET, QUEST_FOOTER_INSET)
-    end
+    StyleFooterButton(button)
+    WSkin.StateButtonLabel(button)
 end
 
 -- Quest Log's popup also borrows the NPC reward frame. Restore its template
 -- regions when the NPC panel closes, before a later display can reuse them.
 local questRegionRestores = {}
 local questRewardItems = {}
+-- The World Map quest log's details (ns.SkinMapQuestDetails, below): its
+-- contents and rewards frames ("details" / "rewards"), which the quest
+-- window's display hook leaves to the map's own look; mapOwned, the map's own
+-- reward tiles and labels, which no other window shows, so a restore leaves
+-- them as the map's look set them; npcInfoHook, set once the quest window's
+-- display hook is in (it restores for every other window then).
+local mapQuestChildren = {}
+local mapOwned = setmetatable({}, { __mode = "k" })
+local npcInfoHook = false
 local function RememberQuestRegion(region, ...)
     local properties = questRegionRestores[region]
     if not properties then
@@ -10867,9 +11349,29 @@ local function RememberQuestRegion(region, ...)
     end
 end
 
-local function RestoreQuestRegions(reparented)
+-- region lies inside frame (a few levels: an item's texts sit two below the
+-- panel's scroll child).
+local function QuestRegionInside(region, frame)
+    local parent = region:GetParent()
+    for _ = 1, 6 do
+        if not parent then return false end
+        if parent == frame then return true end
+        parent = parent:GetParent()
+    end
+    return false
+end
+
+-- within: only the regions inside that frame. The progress panel's reset
+-- passes its scroll child, so it never puts Blizzard's look back on the
+-- detail or reward panel's texts, which another panel may be showing.
+local function RestoreQuestRegions(reparented, within)
     for region, properties in pairs(questRegionRestores) do
-        if CanSkinQuestFrame(region) then
+        -- Kept: the map's own (mapOwned), as its look set them, and outside
+        -- within another panel's region, for that panel's own reset.
+        local keep = mapOwned[region] or (within and not QuestRegionInside(region, within))
+        if keep then
+            -- left as it is
+        elseif CanSkinQuestFrame(region) then
             if properties.points then
                 region:ClearAllPoints()
                 for _, point in ipairs(properties.points) do region:SetPoint(unpack(point)) end
@@ -10904,26 +11406,30 @@ local function RestoreQuestRegions(reparented)
                 end
             end
         end
-        questRegionRestores[region] = nil
+        if not keep then questRegionRestores[region] = nil end
     end
 end
 
-local function QuestFont(label, shared, size)
+-- size: QUEST_TEXT_SIZE when nil, times Gossip & Quest Text Size unless fixed
+-- (the gamepad footer's button hints, sized as the buttons).
+local function QuestFont(label, shared, size, fixed)
     if not CanSkinQuestFrame(label) then return end
     local previous = label:GetFontObject()
     -- Keep a shared string on FontObjects so its native font can be restored.
     if shared then RememberQuestRegion(label, "font") end
-    WSkin.FontFamily(label, nil, nil, nil, size or QUEST_TEXT_SIZE)
+    size = size or QUEST_TEXT_SIZE
+    WSkin.FontFamily(label, nil, nil, nil, fixed and size or DialogScaled(size))
     return label:GetFontObject() ~= previous
 end
 
-local function QuestFontsIn(frame, shared)
+-- size: every string's size (QUEST_TEXT_SIZE when nil).
+local function QuestFontsIn(frame, shared, size, fixed)
     if not CanSkinQuestFrame(frame) or frame.euiQuestRewardBadge or not frame:IsShown() then return end
     for _, region in ipairs({ frame:GetRegions() }) do
-        if region:IsObjectType("FontString") then QuestFont(region, shared) end
+        if region:IsObjectType("FontString") then QuestFont(region, shared, size, fixed) end
     end
     for _, child in ipairs({ frame:GetChildren() }) do
-        if not WSkin.IsForeignFrame(child, frame) then QuestFontsIn(child, shared) end
+        if not WSkin.IsForeignFrame(child, frame) then QuestFontsIn(child, shared, size, fixed) end
     end
 end
 
@@ -10970,6 +11476,7 @@ end
 
 local function LayoutQuestMoney(money, card, split)
     local offset, gap = 0, 4
+    local coinSize = DialogScaled(QUEST_COIN_SIZE)
     for _, coin in ipairs({ money.GoldButton, money.SilverButton, money.CopperButton }) do
         if CanSkinQuestFrame(coin) and coin:IsShown() then
             local label, icon = coin.Text, not money.colorblind and coin:GetNormalTexture()
@@ -10977,7 +11484,7 @@ local function LayoutQuestMoney(money, card, split)
                 local textWidth = label:GetStringWidth()
                 if issecretvalue(textWidth) then return end
                 local width = math.ceil(textWidth)
-                local coinWidth = width + (icon and QUEST_COIN_SIZE + 2 or 0)
+                local coinWidth = width + (icon and coinSize + 2 or 0)
                 RememberQuestRegion(coin, "points", "width")
                 RememberQuestRegion(label, "points", "width")
                 coin:SetWidth(coinWidth)
@@ -10990,7 +11497,7 @@ local function LayoutQuestMoney(money, card, split)
                     RememberQuestRegion(icon, "points", "width", "height")
                     icon:ClearAllPoints()
                     icon:SetPoint("RIGHT", coin, "RIGHT")
-                    icon:SetSize(QUEST_COIN_SIZE, QUEST_COIN_SIZE)
+                    icon:SetSize(coinSize, coinSize)
                 end
                 offset = offset + coinWidth + gap
             end
@@ -11000,24 +11507,37 @@ local function LayoutQuestMoney(money, card, split)
     if offset > 0 then money:SetWidth(offset - gap) end
     money:ClearAllPoints()
     if split then
-        money:SetPoint("LEFT", card, "TOPLEFT", QUEST_GAIN_INSET, QUEST_GAIN_AMOUNT_Y - QUEST_TEXT_SIZE / 2)
+        money:SetPoint("LEFT", card, "TOPLEFT", QUEST_GAIN_INSET,
+            DialogScaled(QUEST_GAIN_AMOUNT_Y) - DialogScaled(QUEST_REWARD_SIZE) / 2)
     else
         money:SetPoint("RIGHT", card, "RIGHT", -QUEST_GAIN_INSET, 0)
     end
 end
 
-local function QuestCard(owner, index, x, y, width, height, item, anchor)
+-- card -> its hover wash; both are textures of ours, built once per card slot.
+local questCardWash = {}
+
+local function QuestCard(owner, index, x, y, width, height, anchor)
     local d = GetFFD(owner)
     local card = d.questCards[index]
     if not card then
-        card = SolidTex(owner, "BACKGROUND", 1, 1, 1, 0.045)
+        card = owner:CreateTexture(nil, "BACKGROUND")
+        card:SetAtlas(QUEST_CARD_ATLAS)
+        card:SetAlpha(QUEST_CARD_ALPHA)
+        -- 3 in from the card: the tile's art has soft edges, so a wash on the
+        -- same rect reads bigger than the tile.
+        local wash = SolidTex(owner, "BACKGROUND", 1, 1, 1, QUEST_CARD_HOVER, 1)
+        wash:SetPoint("TOPLEFT", card, "TOPLEFT", 3, -3)
+        wash:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -3, 3)
+        wash:Hide()
+        questCardWash[card] = wash
         d.questCards[index] = card
     end
     card:ClearAllPoints()
     card:SetPoint("TOPLEFT", anchor or owner, "TOPLEFT", x, -y)
     card:SetSize(width, height)
-    card:SetColorTexture(1, 1, 1, item and QUEST_ITEM_FILL or 0.045)
     card:Show()
+    questCardWash[card]:Hide()
     return card
 end
 
@@ -11061,11 +11581,13 @@ end
 local function PaintQuestRewardHover(item, hovered)
     local card = questRewardItems[item]
     if card and item.type == "choice" and QuestSkinEnabled() then
-        card:SetColorTexture(1, 1, 1, hovered and QUEST_ITEM_HOVER or QUEST_ITEM_FILL)
+        questCardWash[card]:SetShown(hovered)
     end
 end
 
-local function StyleQuestRewardItem(item, width, card)
+-- fixed: the count at QUEST_SMALL_SIZE as is (the map's tiles; Gossip & Quest
+-- Text Size does not reach the map).
+local function StyleQuestRewardItem(item, width, card, fixed)
     local icon, name, count = item.Icon, item.Name, item.Count
     RememberQuestRegion(item.NameFrame, "alpha")
     item.NameFrame:SetAlpha(0)
@@ -11089,7 +11611,7 @@ local function StyleQuestRewardItem(item, width, card)
             - (item.QuestRewardContextIcon and item.QuestRewardContextIcon:IsShown() and 14 or 0)))
     end
     if count then
-        QuestFont(count, true, QUEST_SMALL_SIZE)
+        QuestFont(count, true, QUEST_SMALL_SIZE, fixed)
         if count:IsShown() then
             RememberQuestRegion(count, "points")
             count:ClearAllPoints()
@@ -11112,7 +11634,10 @@ end
 local function HideQuestRewardCards(rewards)
     local d = GetFFD(rewards)
     if d.questCards then
-        for _, card in ipairs(d.questCards) do card:Hide() end
+        for _, card in ipairs(d.questCards) do
+            card:Hide()
+            questCardWash[card]:Hide()
+        end
     end
     if d.questMoneyLabel then d.questMoneyLabel:Hide() end
     d.questMoneyCard = nil
@@ -11183,11 +11708,12 @@ local function StyleQuestXPCard(xp, card, compact)
     QuestColor(xp.ValueText, 1)
     xp.ReceiveText:ClearAllPoints()
     xp.ValueText:ClearAllPoints()
-    xp.ReceiveText:SetPoint("TOPLEFT", xp, "TOPLEFT", QUEST_GAIN_INSET, compact and -6 or -8)
+    -- the card's insets grow with the text (Gossip & Quest Text Size)
+    xp.ReceiveText:SetPoint("TOPLEFT", xp, "TOPLEFT", QUEST_GAIN_INSET, DialogScaled(compact and -6 or -8))
     if compact then
-        xp.ValueText:SetPoint("TOPLEFT", xp, "TOPLEFT", QUEST_GAIN_INSET, QUEST_GAIN_AMOUNT_Y)
+        xp.ValueText:SetPoint("TOPLEFT", xp, "TOPLEFT", QUEST_GAIN_INSET, DialogScaled(QUEST_GAIN_AMOUNT_Y))
     else
-        xp.ValueText:SetPoint("TOPRIGHT", card, "TOPRIGHT", -QUEST_GAIN_INSET, -7)
+        xp.ValueText:SetPoint("TOPRIGHT", card, "TOPRIGHT", -QUEST_GAIN_INSET, DialogScaled(-7))
     end
 end
 
@@ -11197,9 +11723,9 @@ local function StyleQuestMoneyCard(rewards, money, card, compact)
         d.questMoneyLabel = rewards:CreateFontString(nil, "ARTWORK", "QuestFont")
         d.questMoneyLabel:SetText(EllesmereUI.L("Money"))
     end
-    WSkin.Font(d.questMoneyLabel, QUEST_MUTED, QUEST_MUTED, QUEST_MUTED, QUEST_SMALL_SIZE)
+    WSkin.Font(d.questMoneyLabel, QUEST_MUTED, QUEST_MUTED, QUEST_MUTED, DialogScaled(QUEST_SMALL_SIZE))
     d.questMoneyLabel:ClearAllPoints()
-    d.questMoneyLabel:SetPoint("TOPLEFT", card, "TOPLEFT", QUEST_GAIN_INSET, compact and -6 or -8)
+    d.questMoneyLabel:SetPoint("TOPLEFT", card, "TOPLEFT", QUEST_GAIN_INSET, DialogScaled(compact and -6 or -8))
     d.questMoneyLabel:Show()
     d.questMoneyCard, d.questMoneySplit = card, compact
     LayoutQuestMoney(money, card, compact)
@@ -11223,9 +11749,11 @@ local function LayoutQuestRewards(rewards, width)
     local entries, nativeColumns = QuestRewardEntries(rewards)
     if #entries == 0 then return end
     HideQuestRewardCards(rewards)
-    QuestFontsIn(rewards, true)
+    -- every reward text 1 under the body; the header, headings and the
+    -- Experience / Money labels take their own sizes after
+    QuestFontsIn(rewards, true, QUEST_REWARD_SIZE)
     QuestFont(rewards.Header, true, QUEST_SECTION_SIZE)
-    QuestColor(rewards.Header, 1)
+    QuestColor(rewards.Header, QUEST_YELLOW_R, QUEST_YELLOW_G, QUEST_YELLOW_B)
     local d = GetFFD(rewards)
     d.questCards = d.questCards or {}
     local xp, money = rewards.XPFrame, rewards.MoneyFrame
@@ -11289,7 +11817,9 @@ local function LayoutQuestRewards(rewards, width)
     for _, entry in ipairs(displayEntries) do
         local right = left and rightColumn[left] == entry
         local partner = right and left or rightColumn[entry]
-        local compact = grid or partner ~= nil
+        -- Every reward card is a half card, alone too (owner 2026-11-30: "each
+        -- reward should be a half card just like it is when there are two").
+        local compact = cardEntries[entry] or grid or partner ~= nil
         local gain = entry == xp or entry == money
         if entry:IsObjectType("FontString") then
             local heading = entry == rewards.ItemChooseText or entry == receive
@@ -11308,15 +11838,15 @@ local function LayoutQuestRewards(rewards, width)
             entry:ClearAllPoints()
             entry:SetPoint("TOPLEFT", rewards, "TOPLEFT", x, -rowY)
         end
-        local height = gain and (compact and 40 or 30) or entry:GetHeight()
+        local height = gain and DialogScaled(compact and 40 or 30) or entry:GetHeight()
         if cardEntries[entry] then
             if grid and partner then
-                local partnerHeight = (partner == xp or partner == money) and 40 or partner:GetHeight()
+                local partnerHeight = (partner == xp or partner == money) and DialogScaled(40) or partner:GetHeight()
                 height = math.max(height, partnerHeight)
             end
             local cardWidth = compact and half or width
             cards = cards + 1
-            local card = QuestCard(rewards, cards, x, rowY, cardWidth, height, not gain)
+            local card = QuestCard(rewards, cards, x, rowY, cardWidth, height)
             if entry == xp then
                 StyleQuestXPCard(xp, card, compact)
             elseif entry == money then
@@ -11344,7 +11874,7 @@ local function ResetQuestProgressItems(child)
     local rule = GetFFD(child).questRequiredRule
     if rule and rule:IsShown() then
         rule:Hide()
-        RestoreQuestRegions(false)
+        RestoreQuestRegions(false, child)
     end
 end
 
@@ -11391,8 +11921,35 @@ local function LayoutQuestProgressItems(child, width)
         item:SetWidth(itemWidth)
         local quality = item.objectType == "item" and select(4, GetQuestItemInfo("required", item:GetID()))
         GetFFD(item).questRewardQuality = not issecretvalue(quality) and quality or nil
-        local card = QuestCard(child, i, 0, 0, itemWidth, item:GetHeight(), true, item)
+        local card = QuestCard(child, i, 0, 0, itemWidth, item:GetHeight(), item)
         StyleQuestRewardItem(item, itemWidth, card)
+    end
+end
+
+-- The texts of the detail or reward panel above the rewards, at their sizes
+-- (times Gossip & Quest Text Size). LayoutQuestInfo runs it once per display;
+-- a text size change while the panel shows runs it alone (questTextRefresh).
+local function FontQuestInfo(child, detail)
+    QuestFont(QuestInfoTitleHeader, true, QUEST_TITLE_SIZE)
+    if not detail then
+        QuestFont(QuestInfoRewardText, true)
+        return
+    end
+    local description = QuestInfoDescriptionText
+    if CanSkinQuestFrame(description) then
+        local _, size, flags = description:GetFont()
+        if not issecretvalue(size) and size and not issecretvalue(flags) then
+            RememberQuestRegion(description, "font")
+            description:SetFont(Theme.fontPath, DialogScaled(QUEST_TEXT_SIZE), flags or "")
+        end
+    end
+    QuestFont(QuestInfoObjectivesHeader, true, QUEST_SECTION_SIZE)
+    QuestFont(QuestInfoObjectivesText, true)
+    if QuestInfoGroupSize:GetParent() == child and QuestInfoGroupSize:IsShown() then
+        QuestFont(QuestInfoGroupSize, true)
+    end
+    for _, extra in ipairs({ QuestInfoSealFrame, QuestInfoSpecialObjectivesFrame }) do
+        if extra:GetParent() == child then QuestFontsIn(extra, true) end
     end
 end
 
@@ -11405,35 +11962,21 @@ local function LayoutQuestInfo(child, width)
     title:ClearAllPoints()
     title:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -6)
     title:SetWidth(width)
-    QuestFont(title, true, QUEST_TITLE_SIZE)
-    QuestColor(title, 1)
+    FontQuestInfo(child, detail)
+    QuestColor(title, QUEST_YELLOW_R, QUEST_YELLOW_G, QUEST_YELLOW_B)
     local d = GetFFD(child)
     if detail then
         local description = QuestInfoDescriptionText
-        if CanSkinQuestFrame(description) then
-            local _, size, flags = description:GetFont()
-            if not issecretvalue(size) and size and not issecretvalue(flags) then
-                RememberQuestRegion(description, "font")
-                description:SetFont(Theme.fontPath, QUEST_TEXT_SIZE, flags or "")
-            end
-            QuestColor(description, QUEST_MUTED)
-        end
+        if CanSkinQuestFrame(description) then QuestColor(description, QUEST_MUTED) end
         local header, objective = QuestInfoObjectivesHeader, QuestInfoObjectivesText
         local point, relative, relativePoint, x = header:GetPoint()
         header:SetPoint(point, relative, relativePoint, x, -QUEST_SECTION_GAP)
-        QuestFont(header, true, QUEST_SECTION_SIZE)
-        QuestFont(objective, true)
-        QuestColor(header, 1)
+        -- Blizzard's quest yellow, as the Rewards header (owner 2026-11-30).
+        QuestColor(header, QUEST_YELLOW_R, QUEST_YELLOW_G, QUEST_YELLOW_B)
         QuestColor(objective, QUEST_MUTED)
         objective:SetWidth(width - 20)
         objective:ClearAllPoints()
         objective:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 10, -QUEST_GAP - QUEST_OBJECTIVE_PAD)
-        if QuestInfoGroupSize:GetParent() == child and QuestInfoGroupSize:IsShown() then
-            QuestFont(QuestInfoGroupSize, true)
-        end
-        for _, extra in ipairs({ QuestInfoSealFrame, QuestInfoSpecialObjectivesFrame }) do
-            if extra:GetParent() == child then QuestFontsIn(extra, true) end
-        end
         -- Keep the native chain below the padded objective flush with the content.
         for _, follower in ipairs({ QuestInfoSpecialObjectivesFrame, QuestInfoGroupSize, rewards, QuestInfoSpacerFrame }) do
             if CanSkinQuestFrame(follower) and follower:GetParent() == child and follower:IsShown() then
@@ -11443,29 +11986,22 @@ local function LayoutQuestInfo(child, width)
                 end
             end
         end
-        if not d.questObjectiveCard then
+        -- The rule above the objectives; no background behind their text
+        -- (owner 2026-11-30: "remove the background texture from quest
+        -- objectives text").
+        if not d.questObjectiveRule then
             d.questObjectiveRule = QuestDivider(child, header, width, QUEST_RULE_OFFSET)
-            d.questObjectiveCard = SolidTex(child, "BACKGROUND", 1, 1, 1, 0.045)
-            d.questObjectiveCard:SetPoint("TOPLEFT", objective, "TOPLEFT", -10, QUEST_OBJECTIVE_PAD)
-            d.questObjectiveCard:SetPoint("BOTTOMRIGHT", objective, "BOTTOMRIGHT", 10, -QUEST_OBJECTIVE_PAD)
             hooksecurefunc(header, "SetAlpha", function(region, alpha)
                 if region:GetParent() == child then d.questObjectiveRule:SetAlpha(alpha) end
             end)
-            hooksecurefunc(objective, "SetAlpha", function(region, alpha)
-                if region:GetParent() == child then d.questObjectiveCard:SetAlpha(alpha) end
-            end)
         end
         d.questObjectiveRule:Show()
-        local objectiveText = objective:GetText()
         d.questObjectiveRule:SetAlpha(header:GetAlpha())
-        d.questObjectiveCard:SetAlpha(objective:GetAlpha())
-        d.questObjectiveCard:SetShown(objectiveText ~= nil and objectiveText ~= "")
     else
         local body = QuestInfoRewardText
         RememberQuestRegion(body, "width")
         body:SetWidth(width)
         body:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -5)
-        QuestFont(body, true)
         QuestColor(body, QUEST_MUTED)
     end
     if rewards:GetParent() == child then
@@ -11493,33 +12029,32 @@ local function SkinEUIQuest(frame)
     end
 
     local full = frame:GetWidth() - QUEST_INSET - QUEST_SCROLL_GUTTER
-    local secondary = QuestSecondaryButtonWidth(frame:GetWidth())
-    local main = secondary * 2
     local detail, progress, reward = QuestDetailScrollFrame, QuestProgressScrollFrame, QuestRewardScrollFrame
     local greeting = QuestGreetingScrollFrame
-    QuestActionButton(QuestFrameAcceptButton, frame, QuestFrameDeclineButton:IsShown() and main or full)
-    QuestActionButton(QuestFrameDeclineButton, frame, secondary, true)
-    QuestActionButton(QuestFrameCompleteButton, frame, main)
-    QuestActionButton(QuestFrameGoodbyeButton, frame, secondary, true)
-    QuestActionButton(QuestFrameCompleteQuestButton, frame, full)
-    QuestFrameDetailPanel:HookScript("OnShow", function()
-        if QuestSkinEnabled() and CanSkinQuestFrame(QuestFrameAcceptButton) then
-            QuestFrameAcceptButton:SetWidth(QuestFrameDeclineButton:IsShown() and main or full)
-        end
-    end)
+    QuestFooterButton(QuestFrameAcceptButton)
+    QuestFooterButton(QuestFrameDeclineButton)
+    QuestFooterButton(QuestFrameCompleteButton)
+    QuestFooterButton(QuestFrameGoodbyeButton)
+    QuestFooterButton(QuestFrameCompleteQuestButton)
     for _, scroll in ipairs({ detail, reward, progress, greeting }) do
         if CanSkinQuestFrame(scroll) then
             scroll:ClearAllPoints()
-            scroll:SetPoint("TOPLEFT", header, "BOTTOMLEFT", (scroll == detail or scroll == reward) and QUEST_INSET or 6, -4)
-            scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -QUEST_SCROLL_GUTTER, QUEST_FOOTER_INSET + QUEST_BUTTON_HEIGHT + QUEST_GAP)
+            scroll:SetPoint("TOPLEFT", header, "BOTTOMLEFT", (scroll == detail or scroll == reward) and QUEST_INSET or 6, -QUEST_LIST_TOP)
+            -- QUEST_GAP above the footer buttons (Blizzard's own spot).
+            scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -QUEST_SCROLL_GUTTER, FOOTER_TOP + QUEST_GAP)
             local bar = scroll.ScrollBar
             if CanSkinQuestFrame(bar) then
                 bar:ClearAllPoints()
                 bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 1, -2)
                 bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 1, 2)
                 bar:SetHideIfUnscrollable(true)
-                if ns.ForeverSkinSheetScrollBar then ns.ForeverSkinSheetScrollBar(bar, WSkin)
-                else WSkin.ScrollBar(bar) end
+                if ns.ForeverSkinSheetScrollBar then
+                    ns.ForeverSkinSheetScrollBar(bar, WSkin)
+                    -- the character sheet's stat sidebar strength (idle, hovered)
+                    if ns.ForeverSteadyBar then ns.ForeverSteadyBar(bar, scroll, scroll:GetParent(), frame) end
+                else
+                    WSkin.ScrollBar(bar)
+                end
             end
         end
     end
@@ -11549,7 +12084,7 @@ local function SkinEUIQuest(frame)
         if not CanSkinQuestFrame(description) or description:GetParent() ~= QuestDetailScrollChildFrame then return end
         local properties = questRegionRestores[description]
         if not properties or not properties.font then return end
-        description:SetFont(Theme.fontPath, QUEST_TEXT_SIZE, outline)
+        description:SetFont(Theme.fontPath, DialogScaled(QUEST_TEXT_SIZE), outline)
         if CanSkinQuestFrame(detail) then detail:UpdateScrollChildRect() end
     end
     -- Blizzard enables Accept when the description reveal finishes.
@@ -11561,11 +12096,10 @@ local function SkinEUIQuest(frame)
         HideQuestRewardCards(rewards)
         if d.questTopRule then d.questTopRule:Hide() end
         local data = GetFFD(QuestDetailScrollChildFrame)
-        if data.questObjectiveRule then
-            data.questObjectiveRule:Hide()
-            data.questObjectiveCard:Hide()
-        end
-        RestoreQuestRegions(reparented)
+        if data.questObjectiveRule then data.questObjectiveRule:Hide() end
+        -- The map's quest details may hold the shared texts now (the map open
+        -- beside this window): they keep the map's look.
+        if not mapQuestChildren[QuestInfoTitleHeader:GetParent()] then RestoreQuestRegions(reparented) end
     end
     local function ResetOnHide() Reset(false) end
     QuestFrameDetailPanel:HookScript("OnHide", ResetOnHide)
@@ -11581,14 +12115,21 @@ local function SkinEUIQuest(frame)
         child:SetHeight(child:GetHeight() + text:GetHeight() - nativeHeight)
     end
     hooksecurefunc("QuestFrame_ShowQuestPortrait", StylePortrait)
+    -- WoW Forever's controller prompts under the window (the Gamepad interface
+    -- style; retail has no quest footer). frame.gamepadFooter is Blizzard's
+    -- prompted binding footer, a plain Lua object, not a frame (website bug
+    -- #585: a HookScript or IsShown on it raised on every quest skin pass).
+    -- What it draws is its input legend, a frame it makes on its first Refresh
+    -- and fills on every Refresh (its show included), so the legend's texts
+    -- are styled after each Refresh.
     local function SkinGamepadFooter(owner)
         if owner ~= frame or not QuestSkinEnabled() then return end
         local footer = frame.gamepadFooter
-        if not CanSkinQuestFrame(footer) or GetFFD(footer).questFonts then return end
+        if type(footer) ~= "table" or type(footer.Refresh) ~= "function" or GetFFD(footer).questFonts then return end
         local function StyleFooter()
-            if QuestSkinEnabled() then QuestFontsIn(footer) end
+            local legend = footer.inputLegend
+            if legend and QuestSkinEnabled() then QuestFontsIn(legend, nil, nil, true) end
         end
-        footer:HookScript("OnShow", StyleFooter)
         hooksecurefunc(footer, "Refresh", StyleFooter)
         GetFFD(footer).questFonts = true
         StyleFooter()
@@ -11603,13 +12144,16 @@ local function SkinEUIQuest(frame)
             LayoutQuestInfo(child, full)
         end
     end
+    -- The map's quest details are the map look's (ns.SkinMapQuestDetails);
+    -- any other window gets Blizzard's texts back.
     hooksecurefunc("QuestInfo_Display", function(_, child)
         if child == QuestDetailScrollChildFrame or child == QuestRewardScrollChildFrame then
             Refresh(child)
-        elseif not QuestFrameProgressPanel:IsVisible() and next(questRegionRestores) then
+        elseif not mapQuestChildren[child] and not QuestFrameProgressPanel:IsVisible() and next(questRegionRestores) then
             Reset(true)
         end
     end)
+    npcInfoHook = true
     hooksecurefunc("QuestInfoItem_OnClick", function(item)
         local highlight = rewards.ItemHighlight
         if not QuestSkinEnabled() or item:GetParent() ~= rewards or item.type ~= "choice"
@@ -11648,6 +12192,20 @@ local function SkinEUIQuest(frame)
         Refresh(QuestRewardScrollChildFrame)
     end
     if QuestModelScene:GetParent() == frame then StylePortrait(frame) end
+    -- A text size change while a panel shows: its texts and the reward cards
+    -- again; the rest of its layout stays (laid once per display).
+    return function()
+        for _, child in ipairs({ QuestDetailScrollChildFrame, QuestRewardScrollChildFrame }) do
+            local scroll = child:GetParent()
+            if child:IsVisible() and QuestInfoTitleHeader:GetParent() == child and CanSkinQuestFrame(child)
+                and CanSkinQuestFrame(scroll) and CanSkinQuestFrame(rewards) then
+                FontQuestInfo(child, child == QuestDetailScrollChildFrame)
+                if rewards:GetParent() == child then LayoutQuestRewards(rewards, full) end
+                scroll:UpdateScrollChildRect()
+            end
+        end
+        if QuestModelScene:GetParent() == frame then StylePortrait(frame) end
+    end
 end
 
 local function Skin_Quest()
@@ -11670,16 +12228,16 @@ local function Skin_Quest()
             WSkin.Register(panel, true)
         end
     end
-    SkinEUIQuest(frame)
+    local refreshInfoText = SkinEUIQuest(frame)
 
-    WSkin.Button(QuestFrameGreetingGoodbyeButton)
-    if CanSkinQuestFrame(QuestFrameGreetingGoodbyeButton) then StyleQuestButtonText(QuestFrameGreetingGoodbyeButton) end
-    WSkin.Font(GreetingText, nil, nil, nil, QUEST_TEXT_SIZE)
-    WSkin.Font(CurrentQuestsText, nil, nil, nil, QUEST_SECTION_SIZE)
-    WSkin.Font(AvailableQuestsText, nil, nil, nil, QUEST_SECTION_SIZE)
+    QuestFooterButton(QuestFrameGreetingGoodbyeButton)
     if QuestGreetingFrameHorizontalBreak then QuestGreetingFrameHorizontalBreak:SetAlpha(0) end
+    -- The greeting's texts take their sizes on every show (Gossip & Quest Text Size).
     local function StyleGreeting()
         if not QuestSkinEnabled() or not CanSkinQuestFrame(QuestFrameGreetingPanel) then return end
+        WSkin.Font(GreetingText, nil, nil, nil, DialogScaled(QUEST_TEXT_SIZE))
+        WSkin.Font(CurrentQuestsText, nil, nil, nil, DialogScaled(QUEST_SECTION_SIZE))
+        WSkin.Font(AvailableQuestsText, nil, nil, nil, DialogScaled(QUEST_SECTION_SIZE))
         for _, label in ipairs({ GreetingText, CurrentQuestsText, AvailableQuestsText }) do
             WSkin.White(label)
             RecolorDarkText(label)
@@ -11688,8 +12246,13 @@ local function Skin_Quest()
             if CanSkinQuestFrame(button) then
                 if button.Icon then button.Icon:SetDrawLayer("ARTWORK") end
                 local label = button:GetFontString()
-                WSkin.Font(label, 1, 1, 1, QUEST_TEXT_SIZE)
+                WSkin.Font(label, 1, 1, 1, DialogScaled(QUEST_TEXT_SIZE))
                 RecolorDarkText(label)
+                -- Blizzard's own height for the row (set at its show with the
+                -- font before ours), so a larger text keeps its rows apart.
+                if button.Icon then
+                    button:SetHeight(math.max(button:GetTextHeight() + 2, button.Icon:GetHeight()))
+                end
             end
         end
     end
@@ -11706,7 +12269,7 @@ local function Skin_Quest()
         QuestFont(QuestProgressTitleText, false, QUEST_TITLE_SIZE)
         QuestFont(QuestProgressRequiredItemsText, false, QUEST_SECTION_SIZE)
         QuestFont(QuestProgressRequiredMoneyText, false, QUEST_SMALL_SIZE)
-        WSkin.White(QuestProgressTitleText)
+        WSkin.White(QuestProgressTitleText, QUEST_YELLOW_R, QUEST_YELLOW_G, QUEST_YELLOW_B)
         WSkin.White(QuestProgressText, QUEST_MUTED, QUEST_MUTED, QUEST_MUTED)
         WSkin.White(QuestProgressRequiredItemsText)
         WSkin.White(QuestProgressRequiredMoneyText, QUEST_MUTED, QUEST_MUTED, QUEST_MUTED)
@@ -11716,46 +12279,34 @@ local function Skin_Quest()
     hooksecurefunc("QuestFrameProgressItems_Update", StyleProgress)
     QuestFrameProgressPanel:HookScript("OnHide", function() ResetQuestProgressItems(QuestProgressScrollChildFrame) end)
     if QuestFrameProgressPanel:IsVisible() then StyleProgress() end
+    questTextRefresh = function()
+        if not QuestSkinEnabled() or not CanSkinQuestFrame(frame) or not frame:IsVisible() then return end
+        refreshInfoText()
+        if QuestFrameGreetingPanel:IsVisible() then StyleGreeting() end
+        if QuestFrameProgressPanel:IsVisible() then StyleProgress() end
+    end
     GetFFD(frame).questLayout = true
 end
 
--------------------------------------------------------------------------------
---  Quest, the card's default look (Modern Style off): the detail, progress,
---  reward and greeting panels in the window shell, faded parchment, yellow
---  headers and white body text, Gossip's footer buttons, squared reward tiles.
--------------------------------------------------------------------------------
-local classicHooked = false
-
--- The action buttons, true for Blizzard's left-hand ones (Accept, Continue,
--- Complete Quest), false for the right-hand ones.
-local CLASSIC_FOOTER_LEFT = {
-    QuestFrameAcceptButton = true, QuestFrameCompleteButton = true,
-    QuestFrameCompleteQuestButton = true,
-    QuestFrameDeclineButton = false, QuestFrameGoodbyeButton = false,
-    QuestFrameCancelButton = false, QuestFrameGreetingGoodbyeButton = false,
-}
-
--- One action button as Gossip's Goodbye (ApplyGossipLayout): the dialog
--- footer style (dark fill, muted white label and border, the hover fade),
--- a third of the content width by QUEST_BUTTON_HEIGHT, 12 in from its bottom
--- corner and 10 up, the left-hand buttons in the mirrored corner. Once per
--- button: the style hooks the button's scripts, and Blizzard never moves
--- these buttons.
-local function ClassicFooterButton(button, frame, left)
-    local d = GetFFD(button)
-    if d.classicFooter or not CanSkinDialogFrame(button) then return end
-    d.classicFooter = true
-    WSkin.Button(button)
-    button:SetSize(QuestSecondaryButtonWidth(frame:GetWidth()), QUEST_BUTTON_HEIGHT)
-    button:ClearAllPoints()
-    if left then
-        button:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 12, 10)
-    else
-        button:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -12, 10)
+-- Blizzard Quest Styling (questBlizzardStyling, off unless true; owner
+-- 2026-12-01: "an option for users to use the pre-10.0 quest frame styles ...
+-- disabled by default so users can opt into the pre 10.0 look"): the quest
+-- window as v9.9.6 drew it (Skin_QuestClassic) in place of the layout above.
+-- Read at the first skin pass and kept for the session: the two looks hook
+-- different things (the layout's hooks go in only from Skin_Quest), so a
+-- change reloads.
+local questClassic
+local function QuestClassic()
+    if questClassic == nil then
+        questClassic = EllesmereUIDB ~= nil and EllesmereUIDB.questBlizzardStyling == true
     end
-    StyleDialogFooterButton(button, "quest")
+    return questClassic
 end
 
+-- The pre-10.0 quest window (v9.9.6's pack): dark shell, faded parchment,
+-- yellow headers and white body, Blizzard's layout kept, the standard window
+-- buttons. Helpers nested to keep the chunk's local count under Lua's cap.
+local classicHooked, classicRewardHook = false, false
 local function Skin_QuestClassic()
     local f = _G.QuestFrame
     if not f then return end
@@ -11793,9 +12344,7 @@ local function Skin_QuestClassic()
             if s.ScrollBar then WSkin.ScrollBar(s.ScrollBar) end
         end
     end
-    -- Quest scroll viewport up 40px, 22px taller: Blizzard's list (65 below
-    -- the top, 403 tall) then ends 46 above the bottom, QUEST_GAP above the
-    -- footer buttons, as Gossip's list does. CalReseat preserves every
+    -- Quest scroll viewport up 40px, 30px taller. CalReseat preserves every
     -- anchor point (no width collapse) and is idempotent; height bump needs its
     -- own FFD guard since SetHeight is cumulative and the skin re-runs on every show.
     for _, sn in ipairs({ "QuestDetailScrollFrame", "QuestProgressScrollFrame",
@@ -11808,21 +12357,24 @@ local function Skin_QuestClassic()
                 local h = s:GetHeight()
                 if h and h > 0 then
                     d.heightBumped = true
-                    s:SetHeight(h + 30 - QUEST_GAP)
+                    s:SetHeight(h + 30)
                 end
             end
         end
     end
 
-    -- Action buttons: Gossip's Goodbye footer button, its look, size and place.
-    for bn, left in pairs(CLASSIC_FOOTER_LEFT) do
+    -- Action buttons: the standard window buttons, Blizzard's size and spot.
+    for _, bn in ipairs({ "QuestFrameAcceptButton", "QuestFrameDeclineButton",
+                          "QuestFrameCompleteButton", "QuestFrameGoodbyeButton",
+                          "QuestFrameCompleteQuestButton", "QuestFrameCancelButton",
+                          "QuestFrameGreetingGoodbyeButton" }) do
         local b = _G[bn]
-        if b then ClassicFooterButton(b, f, left) end
+        if b then WSkin.Button(b); WSkin.StateButtonLabel(b) end
     end
 
     -- Shared QuestInfo body/header coloring (detail+reward panels). QuestInfo*
     -- frames are GLOBAL and reparent between the NPC window and the map, so
-    -- only recolor when displayed into THIS window; the world-map pack owns the map case (colors match either way).
+    -- only recolor when displayed into THIS window; the world-map pack owns the map case.
     local function StyleQuestNPCText()
         for _, n in ipairs({ "QuestInfoTitleHeader", "QuestInfoDescriptionHeader",
                              "QuestInfoObjectivesHeader" }) do
@@ -11845,60 +12397,28 @@ local function Skin_QuestClassic()
             if rw.XPFrame and rw.XPFrame.ReceiveText and rw.XPFrame.ReceiveText.SetTextColor then
                 rw.XPFrame.ReceiveText:SetTextColor(1, 1, 1)
             end
-            -- Reward item tiles: drop the parchment name plate, white the name,
-            -- square the icon. SquareIcon carries its own masked-texture guard
-            -- (SetTexCoord on a masked texture is a hard Lua error), so a
-            -- reward that Blizzard masks is left native rather than skipped
-            -- by a test here.
-            --
-            -- Blizzard's own rings are stripped -- IconBorder is a ROUNDED
-            -- quality ring, and leaving it on defeats the square crop
-            -- underneath, which is why these tiles kept looking unchanged.
-            --
-            -- The rarity it carried comes back as a SQUARE border: the tile
-            -- gets WSkin.QualityBorder (via SquareIcon's `quality` flag), which
-            -- reads the color back off that same stripped ring and repaints
-            -- whenever SetItemButtonQuality touches the button. Alpha 0 does
-            -- not affect the read -- the ring's SHOWN state and vertex color
-            -- are what carry the quality.
+            -- Reward item tiles: the parchment name plate dropped, the name
+            -- white, the icon squared with a square rarity border
+            -- (WSkin.QuestRewardTile).
             if rw.RewardButtons then
                 for _, btn in ipairs(rw.RewardButtons) do
                     WSkin.QuestRewardTile(btn)
                 end
             end
-
-            -- REWARD BUTTONS ARE CREATED LAZILY, and populated AFTER creation.
-            -- QuestInfo_GetRewardButton builds RewardButtons[index] the first
-            -- time an index is needed, so a quest with an extra tile ("This
-            -- quest may have additional rewards") produces a button after this
-            -- pass has already run.
-            --
-            -- Hooked on QuestInfo_Display rather than on the accessor. The
-            -- accessor hands the button back BEFORE Blizzard fills it in, so
-            -- skinning there lands too early: the rarity border stuck (it
-            -- repaints itself off SetItemButtonQuality) but the name plate came
-            -- straight back when the tile was populated. Display runs the whole
-            -- build, so by the time it returns every tile exists AND is filled.
-            --
-            -- Both frames are walked because which one is populated has moved
-            -- between builds. Installed once.
-            if not WSkin.__questRewardHook and type(_G.QuestInfo_Display) == "function" then
-                WSkin.__questRewardHook = true
+            -- Reward buttons are made lazily and filled after creation, so the
+            -- tiles are walked again after every QuestInfo_Display, when every
+            -- tile exists and is filled. The map quest log's own rewards are
+            -- the map pack's (it walks them itself). Installed once.
+            if not classicRewardHook and type(_G.QuestInfo_Display) == "function" then
+                classicRewardHook = true
                 hooksecurefunc("QuestInfo_Display", function()
                     WSkin.QuestRewardTiles(_G.QuestInfoRewardsFrame)
-                    WSkin.QuestRewardTiles(_G.MapQuestInfoRewardsFrame)
                 end)
             end
             -- The single "you will also receive" tiles (money, XP, honor and
-            -- the currency rows) are separate frames from RewardButtons.
-            -- Money / XP / honor tiles get the SAME treatment as the item
-            -- reward tiles: strip the rings, then square. Squaring alone left
-            -- the gold coin wearing its border while the currency tiles beside
-            -- it were clean.
-            --
-            -- The icon is .Icon on most of these; the money tile names it
-            -- differently on some builds, so fall back to the frame's own
-            -- texture regions and square whichever one is not the plate art.
+            -- the currency rows): the rings stripped, the icon squared. The
+            -- money tile names its icon differently on some builds, so fall back
+            -- to the frame's own textures and square whichever still shows.
             for _, k in ipairs({ "MoneyFrame", "XPFrame", "HonorFrame",
                                  "SkillPointFrame", "PlayerTitleFrame" }) do
                 local sub = rw[k]
@@ -11906,7 +12426,7 @@ local function Skin_QuestClassic()
                     for _, ak in ipairs({ "NameFrame", "IconBorder", "IconOverlay",
                                           "IconOverlay2", "IconBorder2", "Border" }) do
                         local t = sub[ak]
-                        if t and t.SetAlpha and t.IsObjectType and t:IsObjectType("Texture") then
+                        if t and t.SetAlpha and t.GetObjectType and t:GetObjectType() == "Texture" then
                             t:SetAlpha(0)
                         end
                     end
@@ -11916,7 +12436,7 @@ local function Skin_QuestClassic()
                         local regs = { sub:GetRegions() }
                         for ri = 1, #regs do
                             local r = regs[ri]
-                            if r and r.IsObjectType and r:IsObjectType("Texture")
+                            if r and r.GetObjectType and r:GetObjectType() == "Texture"
                                and r:GetAlpha() > 0 then
                                 WSkin.SquareIcon(r, nil)
                             end
@@ -12027,29 +12547,314 @@ end
 WSkin.RegisterWindow({
     key = "quest",
     apply = function()
-        if QuestModern() then Skin_Quest() else Skin_QuestClassic() end
+        if QuestClassic() then Skin_QuestClassic() else Skin_Quest() end
     end,
 })
+
+-------------------------------------------------------------------------------
+--  The World Map quest log's quest details in the quest window's look (owner
+--  2026-11-30: "make the map quest log quest window match our new quest window
+--  design"), wherever the World Map card is skinned: the title in the quest
+--  yellow, the texts muted, the Description header yellow under a rule, and
+--  the rewards as the quest window's half cards under a yellow Rewards header
+--  with its rule. The map shows Blizzard's SHARED QuestInfo texts (the quest
+--  window's, moved into the map by each display), so those go through
+--  QuestFont / QuestColor and their restore, as the quest window's do; the
+--  map's own rewards frame, tiles and labels are mapOwned (no restore). The
+--  quest window's sizes at 100%: Gossip & Quest Text Size does not reach it.
+-------------------------------------------------------------------------------
+-- Each map card 40 tall, as the quest window's XP and money cards. The
+-- rewards area follows the text (FlowMapRewards), so its top is the text's
+-- end: the Rewards header QUEST_SECTION_GAP under it with its rule
+-- QUEST_RULE_OFFSET above, the tiles QUEST_GAP under the header, all on the
+-- text's left edge (Blizzard puts the tiles 52 down and 12 in).
+local MAP_CARD_HEIGHT = 40
+local MAP_REWARDS_X, MAP_LABEL_Y = 0, QUEST_SECTION_GAP
+local MAP_REWARDS_TOP = MAP_LABEL_Y + QUEST_SECTION_SIZE + QUEST_GAP
+local mapQuestContents
+
+local function MapOwn(...)
+    for i = 1, select("#", ...) do
+        local region = select(i, ...)
+        if region then mapOwned[region] = true end
+    end
+end
+
+local function MapQuestLookOn()
+    return WSkin.GetStyle("worldmap") ~= "off"
+end
+
+-- The shared texts in the map's details, wherever this display put them.
+local function MapQuestTexts(contents)
+    local title = QuestInfoTitleHeader
+    if title:GetParent() ~= contents or not CanSkinQuestFrame(title) then return end
+    QuestFont(title, true, QUEST_TITLE_SIZE, true)
+    QuestColor(title, QUEST_YELLOW_R, QUEST_YELLOW_G, QUEST_YELLOW_B)
+    for _, text in ipairs({ QuestInfoObjectivesText, QuestInfoDescriptionText, QuestInfoGroupSize }) do
+        if text:GetParent() == contents and CanSkinQuestFrame(text) then
+            QuestFont(text, true, nil, true)
+            QuestColor(text, QUEST_MUTED)
+        end
+    end
+    local objectives = QuestInfoObjectivesFrame
+    if objectives:GetParent() == contents and objectives.Objectives then
+        for _, line in ipairs(objectives.Objectives) do
+            if line:IsShown() and CanSkinQuestFrame(line) then
+                QuestFont(line, true, nil, true)
+                QuestColor(line, QUEST_MUTED)
+            end
+        end
+    end
+    for _, extra in ipairs({ QuestInfoSealFrame, QuestInfoSpecialObjectivesFrame }) do
+        if extra:GetParent() == contents then QuestFontsIn(extra, true, nil, true) end
+    end
+    -- Description: the quest window's section header, QUEST_SECTION_GAP under
+    -- the text above, a rule between.
+    local header, d = QuestInfoDescriptionHeader, GetFFD(contents)
+    if header:GetParent() == contents and header:IsShown() and CanSkinQuestFrame(header) then
+        local point, relative, relativePoint, x = header:GetPoint()
+        if point then header:SetPoint(point, relative, relativePoint, x, -QUEST_SECTION_GAP) end
+        QuestFont(header, true, QUEST_SECTION_SIZE, true)
+        QuestColor(header, QUEST_YELLOW_R, QUEST_YELLOW_G, QUEST_YELLOW_B)
+        local width = QuestInfoDescriptionText:GetWidth()
+        if not d.mapQuestRule then d.mapQuestRule = QuestDivider(contents, header, width, QUEST_RULE_OFFSET) end
+        d.mapQuestRule:SetWidth(width)
+        d.mapQuestRule:Show()
+    elseif d.mapQuestRule then
+        d.mapQuestRule:Hide()
+    end
+end
+
+-- XP and money: the quest window's half card ("Experience" / "Money" over the
+-- amount), the tile's icon and ring hidden. The label is a string of ours.
+local function StyleMapGainCard(entry, isXP, width)
+    local d = GetFFD(entry)
+    local label = d.mapGainLabel
+    if not label then
+        label = entry:CreateFontString(nil, "OVERLAY", "QuestFont")
+        d.mapGainLabel = label
+    end
+    WSkin.Font(label, QUEST_MUTED, QUEST_MUTED, QUEST_MUTED, QUEST_SMALL_SIZE)
+    label:SetText(isXP and EllesmereUI.L("Experience") or EllesmereUI.L("Money"))
+    label:ClearAllPoints()
+    label:SetPoint("TOPLEFT", entry, "TOPLEFT", QUEST_GAIN_INSET, -6)
+    label:Show()
+    if entry.Icon then entry.Icon:SetAlpha(0) end
+    if d.qBorder then d.qBorder:SetAlpha(0) end
+    local name = entry.Name
+    if not CanSkinQuestFrame(name) then return end
+    QuestFont(name, false, QUEST_REWARD_SIZE, true)
+    WSkin.White(name, 1, 1, 1)
+    name:ClearAllPoints()
+    name:SetPoint("TOPLEFT", entry, "TOPLEFT", QUEST_GAIN_INSET, QUEST_GAIN_AMOUNT_Y)
+    name:SetWidth(math.max(1, width - QUEST_GAIN_INSET * 2))
+    name:SetJustifyH("LEFT")
+    -- The small tile's name box is 36 tall, its text centred in it: from the
+    -- top, the amount sits where its anchor puts it (on the card, not below).
+    name:SetJustifyV("TOP")
+    if isXP then
+        -- Blizzard writes the bare amount on each display.
+        local amount = name:GetText()
+        if amount and not issecretvalue(amount) and amount ~= "" and amount ~= d.mapXPText then
+            d.mapXPText = EllesmereUI.Lf("%s XP", amount)
+            name:SetText(d.mapXPText)
+        end
+    end
+end
+
+-- Every tile of the map's rewards frame (MapQuestInfoRewardsFrame) a half card
+-- in two columns, a heading (or a reward that is no tile) on a row of its own;
+-- "You will receive" only beside two or more choices, as the quest window.
+local function LayoutMapQuestRewards(rewards, width)
+    if not rewards:IsShown() then
+        HideQuestRewardCards(rewards)
+        return
+    end
+    local entries = QuestRewardEntries(rewards)
+    if #entries == 0 then return end
+    HideQuestRewardCards(rewards)
+    QuestFontsIn(rewards, false, QUEST_REWARD_SIZE, true)
+    local d = GetFFD(rewards)
+    d.questCards = d.questCards or {}
+    local xp, money, receive = rewards.XPFrame, rewards.MoneyFrame, rewards.ItemReceiveText
+    local choices = 0
+    for _, entry in ipairs(entries) do
+        if entry.type == "choice" then choices = choices + 1 end
+    end
+    local showReceive = choices > 1
+    if receive then receive:SetAlpha(showReceive and 1 or 0) end
+    local half = (width - QUEST_GAP) / 2
+    -- open: the row's left half holds a card and its right half is free
+    local y, rowY, cards, open = 0, 0, 0, false
+    for _, entry in ipairs(entries) do
+        if entry ~= receive or showReceive then
+            local isCard = entry.smallItemButton and entry.Icon and entry.Name and true or false
+            local x
+            if isCard and open then
+                x, open = half + QUEST_GAP, false
+            else
+                rowY = y > 0 and y + QUEST_GAP or 0
+                x, open = 0, isCard
+            end
+            entry:ClearAllPoints()
+            entry:SetPoint("TOPLEFT", rewards, "TOPLEFT", x, -rowY)
+            local height
+            if isCard then
+                height = MAP_CARD_HEIGHT
+                entry:SetSize(half, height)
+                cards = cards + 1
+                local card = QuestCard(rewards, cards, x, rowY, half, height)
+                if entry == xp or entry == money then
+                    StyleMapGainCard(entry, entry == xp, half)
+                else
+                    StyleQuestRewardItem(entry, half, card, true)
+                    MapOwn(entry.Icon, entry.Name, entry.Count, entry.NameFrame, entry.IconBorder, GetFFD(entry).qBorder)
+                end
+            else
+                if entry:IsObjectType("FontString") then
+                    QuestFont(entry, false, QUEST_SMALL_SIZE, true)
+                    FormatQuestRewardHeading(entry)
+                    MapOwn(entry)
+                    WSkin.White(entry, 0.62, 0.62, 0.62)
+                end
+                height = entry:GetHeight()
+            end
+            y = math.max(y, rowY + height)
+        end
+    end
+    -- Blizzard sizes the rewards container from this height right after.
+    rewards:SetHeight(math.max(y, 1))
+end
+
+-- The container's Rewards label: the quest window's Rewards header, left on
+-- the cards' edge, under its rule.
+local function MapRewardsHeader(container, rewards)
+    local label = container.Label
+    if not CanSkinQuestFrame(label) then return end
+    QuestFont(label, false, QUEST_SECTION_SIZE, true)
+    WSkin.White(label, QUEST_YELLOW_R, QUEST_YELLOW_G, QUEST_YELLOW_B)
+    label:ClearAllPoints()
+    label:SetPoint("TOPLEFT", container, "TOPLEFT", MAP_REWARDS_X, -MAP_LABEL_Y)
+    local d = GetFFD(container)
+    local width = rewards:GetWidth()
+    if not d.mapRewardsRule then d.mapRewardsRule = QuestDivider(container, label, width, QUEST_RULE_OFFSET) end
+    d.mapRewardsRule:SetWidth(width)
+    d.mapRewardsRule:SetShown(rewards:IsShown())
+end
+
+-- Blizzard displays the map's details twice per quest, the texts then the
+-- rewards; the texts are styled on both (the second display recolors them on
+-- a material change). Any other window: Blizzard's texts back, unless the
+-- quest window's own hook does that.
+local function OnMapQuestDisplay(_, child)
+    local kind = mapQuestChildren[child]
+    if kind then
+        if not MapQuestLookOn() then return end
+        MapQuestTexts(mapQuestContents)
+        local rewards = _G.MapQuestInfoRewardsFrame
+        if kind == "rewards" and CanSkinQuestFrame(rewards) then
+            -- the map's own frame, placed under our header (Blizzard's spot
+            -- was 52 down, 12 in); its height sets the area's, right after
+            rewards:ClearAllPoints()
+            rewards:SetPoint("TOPLEFT", child, "TOPLEFT", MAP_REWARDS_X, -MAP_REWARDS_TOP)
+            WSkin.QuestRewardTiles(rewards)
+            LayoutMapQuestRewards(rewards, rewards:GetWidth())
+            MapRewardsHeader(child, rewards)
+        end
+    elseif not npcInfoHook and next(questRegionRestores) then
+        RestoreQuestRegions(true)
+    end
+end
+
+-- A quality Blizzard sets after the display (an item's data arriving late).
+local function OnMapRewardQuality(item, quality)
+    if not item or not item.smallItemButton or not questRewardItems[item] or issecretvalue(quality) then return end
+    if item:GetParent() ~= _G.MapQuestInfoRewardsFrame or not MapQuestLookOn() then return end
+    GetFFD(item).questRewardQuality = quality
+    PaintQuestRewardQuality(item)
+end
+
+-- The rewards follow the text (owner 2026-11-30: "end text above rewards as
+-- long as it doesn't taint"). Blizzard pins its rewards container over the
+-- bottom of the details' text area, with the text running on behind it, and
+-- keeps the same height free at the text's end (the spacer: QuestInfo_Adjust-
+-- SpacerHeight from SetRewardsHeight). The container moves into that room,
+-- inside the scroll child, so the rewards scroll with the text as the quest
+-- window's do and no text is ever behind them; it is held at its full height
+-- (Blizzard shrinks it while the text is not scrolled to its end). Widget
+-- calls only, on frames that are not protected: a parent, anchors, a height;
+-- no key on Blizzard's tables, no script replaced, no Blizzard function called.
+local function HoldMapRewards(det)
+    local container = det.RewardsFrameContainer
+    local area = container and container.RewardsFrame
+    if not CanSkinQuestFrame(container) or not CanSkinQuestFrame(area) or not MapQuestLookOn() then return end
+    local height = area:GetHeight()
+    if not height or issecretvalue(height) then return end
+    if container:GetHeight() ~= height then container:SetHeight(height) end
+end
+
+local function FlowMapRewards(det)
+    local container, spacer, contents = det.RewardsFrameContainer, QuestInfoSpacerFrame, mapQuestContents
+    if not MapQuestLookOn() or not contents or not CanSkinQuestFrame(container) or not CanSkinQuestFrame(spacer)
+        or spacer:GetParent() ~= contents then return end
+    if container:GetParent() ~= contents then container:SetParent(contents) end
+    container:ClearAllPoints()
+    container:SetPoint("TOPLEFT", spacer, "TOPLEFT")
+    HoldMapRewards(det)
+end
+
+-- From the World Map pack, once its details pane is skinned; WoW Forever only
+-- (owner 2026-11-30: "all of this new restyling for the map&quest log frame
+-- should only be done on forever, NOT retail"; retail keeps the pack's older
+-- color pass).
+function ns.SkinMapQuestDetails(det)
+    if not EllesmereUI.IS_FOREVER then return end
+    local contents = det.ScrollFrame and det.ScrollFrame.Contents
+    local container = det.RewardsFrameContainer and det.RewardsFrameContainer.RewardsFrame
+    local d = GetFFD(det)
+    if not contents or not container or d.mapQuestLook then return end
+    d.mapQuestLook = true
+    mapQuestContents = contents
+    mapQuestChildren[contents], mapQuestChildren[container] = "details", "rewards"
+    hooksecurefunc("QuestInfo_Display", OnMapQuestDisplay)
+    hooksecurefunc("SetItemButtonQuality", OnMapRewardQuality)
+    -- After each quest's details are laid (SetRewardsHeight inside it), and
+    -- after Blizzard's own container sizing on every scroll (its callbacks run
+    -- from these scripts; a post-hook of ours runs after them).
+    if type(_G.QuestMapFrame_ShowQuestDetails) == "function" then
+        hooksecurefunc("QuestMapFrame_ShowQuestDetails", function() FlowMapRewards(det) end)
+    end
+    local scroll = det.ScrollFrame
+    if CanSkinQuestFrame(scroll) then
+        local function Hold() HoldMapRewards(det) end
+        scroll:HookScript("OnVerticalScroll", Hold)
+        scroll:HookScript("OnScrollRangeChanged", Hold)
+    end
+    -- a quest already shown
+    if det:IsVisible() then
+        OnMapQuestDisplay(nil, contents)
+        OnMapQuestDisplay(nil, container)
+        FlowMapRewards(det)
+    end
+end
 end
 end
 
 -------------------------------------------------------------------------------
---  Game Menu (GameMenuFrame): the pause menu. No card of its own: while its
---  switch (Tooltips & Menus > Enable Blizzard Pause Menu) is on it takes the
---  look most of the player's windows use (EllesmereUI.GameMenuWindowStyle,
---  read once here at login; owner 2026-11-30), and under Blizz Default it
---  stays Blizzard's. The window shell and window buttons, their labels in the
---  house font (owner pick). The EllesmereUI and Unlock Mode buttons are the
---  parent's (EllesmereUI.lua, in its frame data), which lays them out, labels
---  them and sets their font.
+--  Game Menu (GameMenuFrame): the pause menu, the Pause Menu card (owner
+--  2026-11-30; EllesmereUI.GameMenuWindowStyle, read once here at login).
+--  Under Blizz Default it stays Blizzard's. The window shell and window
+--  buttons, their labels in the house font (owner pick). The EllesmereUI and
+--  Unlock Mode buttons are the parent's (EllesmereUI.lua, in its frame data),
+--  which lays them out, labels them and sets their font.
 -------------------------------------------------------------------------------
 do
 -- The window button look drawn 2 in from each edge, as the menu's buttons
 -- have always been drawn (owner 2026-11-30: "the same size and spacing that
 -- they were before"): the buttons keep Blizzard's size and spacing, and the
 -- gaps between them show. The window button's fill and hover move onto the
--- inset; its border, whose strips hang on the button's own edges, is hidden
--- and drawn again on a frame of ours over the inset. Once per button.
+-- inset, and WSkin.ControlBox moves its Pixels border and its rounding there.
+-- Once per button.
 local GAME_MENU_INSET = 2
 local function InsetGameMenuButton(btn, d)
     if d.gameMenuInset then return end
@@ -12057,14 +12862,12 @@ local function InsetGameMenuButton(btn, d)
     inset:SetPoint("TOPLEFT", btn, "TOPLEFT", GAME_MENU_INSET, -GAME_MENU_INSET)
     inset:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -GAME_MENU_INSET, GAME_MENU_INSET)
     inset:SetFrameLevel(btn:GetFrameLevel())
-    WSkin.AddBorder(inset)
-    local own = (EllesmereUI.PanelPP or EllesmereUI.PP).GetBorders(btn)
-    if own then own:Hide() end
     for _, tex in ipairs({ d.bg, d.hover }) do
         tex:ClearAllPoints()
         tex:SetAllPoints(inset)
     end
     d.gameMenuInset = inset
+    WSkin.ControlBox(btn, inset)
 end
 
 local function StyleGameMenuButton(btn, ownFont)
@@ -12080,7 +12883,13 @@ local function StyleGameMenuButton(btn, ownFont)
     if not size or issecretvalue(size) then return end
     d.gameMenuFont = true
     -- One size down from Blizzard's, as the skinned menu's labels have been.
-    WSkin.Font(fs, nil, nil, nil, size - 2)
+    -- A plain SetFont, never WSkin.Font: its shadow priming swaps the label's
+    -- font object, and the button puts its own (GameFontHighlightLarge) back
+    -- on hover, which grows the text 1px past its unchanged box, so the label
+    -- wrapped or lost its last word (dev report 2026-11-30). The label keeps
+    -- Blizzard's object and its drop shadow, as the parent's EllesmereUI and
+    -- Unlock Mode buttons beside it do.
+    fs:SetFont(Theme.fontPath, size - 2, Theme.fontFlag or "")
 end
 
 -- Blizzard's buttons come from a pool on every open (InitButtons); each is
@@ -12429,7 +13238,7 @@ local function Skin_AuctionHouse()
                 for i = 1, #regions do
                     local r = regions[i]
                     if r and r ~= fsb.Icon and r ~= fd2.bg and r ~= fd2.hover
-                       and r.IsObjectType and r:IsObjectType("Texture") then
+                       and r.IsObjectType and r:GetObjectType() == "Texture" then
                         r:SetAlpha(0)
                         for _, m in ipairs({ "SetAtlas", "SetTexture", "Show" }) do
                             if type(r[m]) == "function" then
@@ -12878,7 +13687,7 @@ local function Skin_AuctionHouse()
                     local regions = { row:GetRegions() }
                     for i = 1, #regions do
                         local r = regions[i]
-                        if r and r.IsObjectType and r:IsObjectType("Texture") then
+                        if r and r.IsObjectType and r:GetObjectType() == "Texture" then
                             r:ClearAllPoints()
                             r:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
                             r:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
@@ -13018,7 +13827,7 @@ local function Skin_AuctionHouse()
             for i = 1, #regions do
                 local r = regions[i]
                 if r and r ~= fill and r ~= pd.bg and r.IsObjectType
-                   and r:IsObjectType("Texture") and r:GetDrawLayer() ~= "HIGHLIGHT" then
+                   and r:GetObjectType() == "Texture" and r:GetDrawLayer() ~= "HIGHLIGHT" then
                     r:SetAlpha(0)
                 end
             end
@@ -13156,7 +13965,7 @@ local function DimSlotArt(btn, ...)
         local r = (select(i, ...))
         if r and r ~= btn.Icon and r ~= btn.Highlight
            and r ~= btn.SelectedTexture
-           and r.IsObjectType and r:IsObjectType("Texture") then
+           and r.IsObjectType and r:GetObjectType() == "Texture" then
             r:SetAlpha(0.5)
         end
     end
@@ -13455,7 +14264,7 @@ local function Skin_Settings()
             for i = 1, #regions do
                 local r = regions[i]
                 if r and r ~= td.bg and r ~= td.activeHL and r ~= td.underline
-                   and r.IsObjectType and r:IsObjectType("Texture") then
+                   and r.IsObjectType and r:GetObjectType() == "Texture" then
                     r:SetAlpha(0)
                     for _, m in ipairs({ "SetAtlas", "SetTexture", "Show" }) do
                         if type(r[m]) == "function" then
@@ -13588,6 +14397,7 @@ local function Skin_AddonList()
             host:SetAllPoints(fld.bg)
             host:SetFrameLevel(f.ForceLoad:GetFrameLevel())
             WSkin.AddBorder(host)
+            WSkin.ControlBox(f.ForceLoad, host, 0)
         end
     end
 
@@ -14025,7 +14835,7 @@ local function Skin_CraftOrders()
         for _, k in ipairs({ "RecipeHeader", "LeftPanelBackground", "RightPanelBackground" }) do
             local el = form[k]
             if el then
-                if el.IsObjectType and el:IsObjectType("Texture") then
+                if el.IsObjectType and el:GetObjectType() == "Texture" then
                     el:SetAlpha(0)
                 else
                     WSkin.FadeRegions(el)
@@ -14195,7 +15005,7 @@ local function Skin_ItemUpgrade()
         if fd[k] then keepArt[fd[k]] = true end
     end
     local function KillArt(r)
-        if not r or keepArt[r] or not r.IsObjectType or not r:IsObjectType("Texture") then return end
+        if not r or keepArt[r] or not r.IsObjectType or r:GetObjectType() ~= "Texture" then return end
         if r.SetAtlas then r:SetAtlas("") end
         if r.SetTexture then r:SetTexture("") end
         r:SetAlpha(0)
@@ -14263,7 +15073,7 @@ local function Skin_ItemUpgrade()
         -- Provenance gate: another addon parented into this window keeps its
         -- whole subtree. depth > 0, so an explicit root call always runs.
         if depth > 0 and WSkin.IsForeignFrame(host) then return end
-        if host.IsObjectType and host:IsObjectType("Texture") then
+        if host.IsObjectType and host:GetObjectType() == "Texture" then
             if host.SetAlpha then host:SetAlpha(0) end
             return
         end
@@ -14295,7 +15105,7 @@ local function Skin_ItemUpgrade()
     for _, k in ipairs({ "BottomInset", "MoneyInset", "MoneyFrameInset", "MoneyFrameBorder" }) do
         local el = f[k] or _G["ItemUpgradeFrame" .. k]
         if el then
-            if el.IsObjectType and el:IsObjectType("Texture") then el:SetAlpha(0)
+            if el.IsObjectType and el:GetObjectType() == "Texture" then el:SetAlpha(0)
             else WSkin.Inset(el) end
         end
     end
@@ -14322,7 +15132,7 @@ local function Skin_ItemUpgrade()
             local regions2 = { host:GetRegions() }
             for i = 1, #regions2 do
                 local r = regions2[i]
-                if r and not keepArt[r] and r.IsObjectType and r:IsObjectType("Texture")
+                if r and not keepArt[r] and r.IsObjectType and r:GetObjectType() == "Texture"
                    and (r:GetAlpha() or 0) > 0 then
                     local rt, rw = Num(r:GetTop()), Num(r:GetWidth())
                     if rt and rw and rt < fb + 60 and rw > fw * 0.5 then r:SetAlpha(0) end
@@ -14924,7 +15734,7 @@ local function Skin_LootToast()
                 local regions = { host:GetRegions() }
                 for i = 1, #regions do
                     local r = regions[i]
-                    if r and not keep[r] and r.IsObjectType and r:IsObjectType("Texture") then
+                    if r and not keep[r] and r.IsObjectType and r:GetObjectType() == "Texture" then
                         if r.SetAtlas then r:SetAtlas("") end
                         if r.SetTexture then r:SetTexture("") end
                         r:SetAlpha(0)
@@ -15521,7 +16331,7 @@ function LP.FadeKeys(frame, keys)
     for i = 1, #keys do
         local t = frame[keys[i]]
         if t and t.IsObjectType then
-            if t:IsObjectType("Texture") then
+            if t:GetObjectType() == "Texture" then
                 t:SetAlpha(0)
             elseif t.TopEdge or t.TopLeftCorner then
                 -- The frame IS a NineSlice (pure border art), so fading it
@@ -15963,7 +16773,7 @@ function LP.SkinInvite(fr, roleChecks)
             local regions = { fr:GetRegions() }
             for i = 1, #regions do
                 local r = regions[i]
-                if r and r ~= d.caret and r.IsObjectType and r:IsObjectType("Texture") then
+                if r and r ~= d.caret and r.IsObjectType and r:GetObjectType() == "Texture" then
                     local hay = WSkin.TexHay(r)
                     if hay and (WSkin.TexIsIcon(hay)
                         or hay:find("role", 1, true) or hay:find("icon", 1, true)) then
@@ -16521,7 +17331,7 @@ function HP.FadeKeys(frame, keys)
     for i = 1, #keys do
         local t = frame[keys[i]]
         if t and t.IsObjectType then
-            if t:IsObjectType("Texture") then
+            if t:GetObjectType() == "Texture" then
                 t:SetAlpha(0)
             elseif t.TopEdge or t.TopLeftCorner then
                 WSkin.FadeNineSlice(t)
@@ -16629,7 +17439,7 @@ function HP.CloseButton(frame, btn)
     -- get re-textured per texture kit.
     for _, k in ipairs({ "Border", "BorderArt", "Background", "Bg" }) do
         local t = btn[k]
-        if t and t.IsObjectType and t:IsObjectType("Texture") then
+        if t and t.IsObjectType and t:GetObjectType() == "Texture" then
             if t.SetAtlas then t:SetAtlas("") end
             if t.SetTexture then t:SetTexture("") end
             t:SetAlpha(0)
@@ -16733,7 +17543,7 @@ function HP.SkinRewardTile(btn)
     if not btn then return end
     for i = 1, #HP.REWARD_ART do
         local t = btn[HP.REWARD_ART[i]]
-        if t and t.SetAlpha and t.IsObjectType and t:IsObjectType("Texture") then
+        if t and t.SetAlpha and t.IsObjectType and t:GetObjectType() == "Texture" then
             t:SetAlpha(0)
         end
     end
@@ -17560,7 +18370,7 @@ function HP.SkinTradeSlot(slot)
     if okR and regs then
         for i = 1, #regs do
             local r = regs[i]
-            if r and r ~= d.tradeBox and r.IsObjectType and r:IsObjectType("Texture")
+            if r and r ~= d.tradeBox and r.IsObjectType and r:GetObjectType() == "Texture"
                and r.SetAlpha and not (r.IsForbidden and r:IsForbidden()) then
                 r:SetAlpha(0)
             end

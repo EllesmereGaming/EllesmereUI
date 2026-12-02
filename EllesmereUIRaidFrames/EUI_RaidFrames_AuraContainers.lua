@@ -757,12 +757,17 @@ local function ApplyRFDispelSlot(button, dd, style)
     -- scripts on slot-children never dispatch).
     if not dd.overlay then
         dd.overlay = button:CreateTexture(nil, "ARTWORK", nil, 2 + def.level)
+        -- The frame's Corner Radius: the overlay joins the unit button's
+        -- rounded body, as the bar it covers.
+        if dd.rfUnitBtn then EllesmereUI.RoundedAttach(dd.rfUnitBtn, dd.overlay) end
     end
     local tex = dd.overlay
     tex:ClearAllPoints()
     if style.mode == "none" then
+        ns.RF_UnregisterBarTint(health, tex)
         tex:Hide()
     elseif style.mode == "gradient" or style.mode == "gradient_sharp" or style.mode == "gradient_reverse" then
+        ns.RF_UnregisterBarTint(health, tex)
         tex:Show()
         tex:SetAllPoints(health)
         tex:SetTexture(style.mode == "gradient" and GRADIENT_TEXTURE or GRADIENT_SHARP_TEXTURE)
@@ -774,6 +779,7 @@ local function ApplyRFDispelSlot(button, dd, style)
         end
         tex:SetVertexColor(r, g, b, alpha)
     elseif style.mode == "full" then
+        ns.RF_UnregisterBarTint(health, tex)
         tex:Show()
         tex:SetAllPoints(health)
         tex:SetTexCoord(0, 1, 0, 1)
@@ -787,6 +793,11 @@ local function ApplyRFDispelSlot(button, dd, style)
         -- Inverted Fill the rest of the bar up to the fill's HP edge, so a unit at
         -- full health still shows the wash.
         ns.RF_AnchorCurHealth(tex, health, fillTex, style.fillVert, style.fillInvert)
+        -- On the bar's tint list, so the bar's styler anchors it again whenever
+        -- the fill changes (RF_RefreshBarTints). The pet and Friendly Boss buttons
+        -- set up their auras before their bar has a fill texture: until their
+        -- styler gives it one, the anchor above is the whole bar.
+        ns.RF_RegisterBarTint(health, tex, nil, "dispel")
         tex:SetTexCoord(0, 1, 0, 1)
         tex:SetColorTexture(r, g, b, alpha)
         tex:SetVertexColor(1, 1, 1, 1)
@@ -1733,6 +1744,34 @@ local function BmUpdateBorder(dd, host, size, r, g, b, a)
     end
 end
 
+-- Corner Radius on a square: its color, swipe and border round as an icon's do
+-- (EllesmereUI.RoundAuraCorners), on the styles icons round on. The state sits
+-- in dd.bmSqRound, not dd.auraRound: the aura kit reads dd.auraRound as its own
+-- icon rounding and would take it off on every restyle of this bare style.
+-- Button calls are refused while auras are restricted outside the creation
+-- window, so the style re-runs at the lift.
+local function BmRoundSquare(button, dd, style)
+    local b = style.bmBorder
+    local radius = b and b.cornerRadius
+    if radius and (radius <= 0 or (b.edgePx or 1) <= 0
+        or (b.texture and b.texture ~= "" and not EllesmereUI.RoundedStyleOK(b.texture))) then
+        radius = nil
+    end
+    local rd = dd.bmSqRound
+    if not (radius or (rd and rd.auraRound and rd.auraRound.on)) then return end
+    if not AK.CanTouchButton(button) then
+        AK.DeferRestyle(dd.styleKey)
+        return
+    end
+    if not rd then
+        rd = {}
+        dd.bmSqRound = rd
+    end
+    local rounded = EllesmereUI.RoundAuraCorners(button, rd, dd.tex, dd.cooldown, dd.borderHost,
+        radius or 0, style.width, style.height, b and b.texture)
+    if radius and not rounded and AK.AurasRestricted() then AK.DeferRestyle(dd.styleKey) end
+end
+
 -- Bare-slot styling passes run at init (guarded: regions may not exist yet on the
 -- first ApplyStyleToRegions call) and on every Restyle, so square/bar/effect settings
 -- live-update like everything else. Each style table carries its indicator as style.ind.
@@ -1783,6 +1822,7 @@ local function BmApplySquare(button, dd, style)
         BmUpdateBorder(dd, dd.borderHost, ind.indBorderSize or 1, br, bg2, bb,
             ind.indBorderColor and ind.indBorderColor.a or 1)
     end
+    BmRoundSquare(button, dd, style)
     if dd.stackCarrier then dd.stackCarrier:SetFrameLevel(base + BM_FRAMELVL_TEXT) end
     BmRebindDurationCurve(button, dd, style)
 end
@@ -1937,6 +1977,16 @@ local function BmBarInit(button, dd, style, ind, health)
     BmApplyBar(button, dd, style)
 end
 
+-- A tint over the frame's own bar (Health Bar Color, Background Color) joins
+-- the unit button's rounded body (EllesmereUI.RoundedAttach), so a frame
+-- Corner Radius cuts it as it cuts the bar. The slot sits in a container on the
+-- unit button, its grandparent; read here, inside the creation window.
+local function BmJoinFrameBody(button, tex)
+    local container = button:GetParent()
+    local unitButton = container and container:GetParent()
+    if unitButton then EllesmereUI.RoundedAttach(unitButton, tex) end
+end
+
 local function BmEffectInit(button, dd, style, ind, health)
     if button.SetMouseMotionEnabled then button:SetMouseMotionEnabled(false) end
     if ind.type == "healthcolor" then
@@ -1952,12 +2002,14 @@ local function BmEffectInit(button, dd, style, ind, health)
         ns.RF_AnchorCurHealth(dd.tex, health,
             health.GetStatusBarTexture and health:GetStatusBarTexture())
         ns.RF_RegisterBarTint(health, dd.tex, nil, "bm")
+        BmJoinFrameBody(button, dd.tex)
     elseif ind.type == "bgcolor" then
         -- Background Color: whole health area, ARTWORK -2 = below fill (sublevel 0)
         -- and healthcolor tint (+2), above the bar's own backdrop -- reads as bg.
         button:SetFrameLevel(health:GetFrameLevel())
         dd.tex = button:CreateTexture(nil, "ARTWORK", nil, -2)
         dd.tex:SetAllPoints(health)
+        BmJoinFrameBody(button, dd.tex)
     elseif ind.type == "border" then
         local unitButton = button:GetParent() and button:GetParent():GetParent()
         if unitButton then

@@ -79,7 +79,11 @@ local updated, completeSeen = {}, {}  -- QUEST_WATCH_UPDATE probe
 -- The pass's quest log snapshot: one GetInfo per entry per pass.
 local logList = {}                                           -- every entry, log order
 local logInfo, logHeader, logIndex = {}, {}, {}  -- by questID
-local passZone, passInInstance, passInstance
+-- The log positions last read while the game sorted its log around the
+-- player's own map (see Snapshot), and whether this pass's log is sorted
+-- around another map.
+local ownIndex = {}
+local passZone, passInInstance, passInstance, passForeign
 
 -- The custom tracker (Custom.lua) sorts, filters and auto-tracks its own list
 -- with no watch edits, so the tools need no experimental switch there.
@@ -174,6 +178,20 @@ local function Snapshot()
                 logIndex[questID] = i
             end
         end
+    end
+    -- The game sorts its quest log around the map it shows quest POIs for:
+    -- Blizzard's quest log sets that to the World Map's map while the map
+    -- shows (QuestLogMixin:Refresh: SetMapForQuestPOIs, then SortQuests) and
+    -- back to the player's own at its first refresh after the map closes. So
+    -- with a quest of another zone shown on the map, the log lists that zone
+    -- first, and Quest Log Order swapped the tracker's zones (owner report
+    -- 2026-12-01). The order read around the player's map stands in while it
+    -- is another map's.
+    local poiMap, playerMap = C_QuestLog.GetMapForQuestPOIs(), C_Map.GetBestMapForUnit("player")
+    passForeign = poiMap ~= nil and playerMap ~= nil and poiMap ~= playerMap
+    if not passForeign then
+        wipe(ownIndex)
+        for questID, i in pairs(logIndex) do ownIndex[questID] = i end
     end
 end
 
@@ -346,6 +364,10 @@ local function SortKeyFor(mode, questID, rank)
         if r == 6 and info.frequency and info.frequency ~= Enum.QuestFrequency.Default then r = 7 end
         return r
     elseif mode == "log" then
+        -- The player's own log order (Snapshot): while the log is sorted
+        -- around another map, the positions read around theirs, a quest not
+        -- among them after the rest in the log's present order.
+        if passForeign then return ownIndex[questID] or (1000 + (logIndex[questID] or 0)) end
         return logIndex[questID] or 0
     elseif mode == "level" then
         local info = logInfo[questID]
@@ -746,6 +768,38 @@ local function ProgressOn()
         or Cfg("announceProgress")
 end
 
+-- An objective text as chat takes it. Chat refuses the |4 plural escape some
+-- locales put in objective texts (frFR "1/1 |4personnage tue:personnages tues;"),
+-- so each one is resolved against the number just before it, as the game draws
+-- it: one:other, or Russian's one:few:many; with no number before it, the last
+-- form. Nil while any other escape is left (chat would refuse the line).
+local ChatText
+do
+    local function Form(n, forms)
+        local one, few, many = forms:match("^([^:]*):([^:]*):([^:]*)$")
+        if one then
+            if not n then return many end
+            local d, h = n % 10, n % 100
+            if d == 1 and h ~= 11 then return one end
+            if d >= 2 and d <= 4 and (h < 12 or h > 14) then return few end
+            return many
+        end
+        local other
+        one, other = forms:match("^([^:]*):(.*)$")
+        if not one then return forms end
+        if n == 1 then return one end
+        return other
+    end
+    local function ByNumber(n, between, forms) return n .. between .. Form(tonumber(n), forms) end
+    local function Bare(forms) return Form(nil, forms) end
+    function ChatText(text)
+        text = text:gsub("(%d+)([^|%d]*)|4([^;]*);", ByNumber)
+        text = text:gsub("|4([^;]*);", Bare)
+        if text:find("|", 1, true) then return nil end
+        return text
+    end
+end
+
 -- A finished objective, with a quest link. Party or instance group only; never
 -- raids, never in chat lockdown.
 local function Announce(questID, text)
@@ -756,6 +810,8 @@ local function Announce(questID, text)
     elseif IsInGroup(LE_PARTY_CATEGORY_HOME) then chatType = "PARTY"
     else return end
     if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return end
+    text = ChatText(text)
+    if not text then return end
     local quest = GetQuestLink(questID) or C_QuestLog.GetTitleForQuestID(questID) or ""
     C_ChatInfo.SendChatMessage("[EUI] " .. quest .. ": " .. text, chatType)
 end

@@ -222,6 +222,7 @@ local function DecorateFrame(frame, barData)
     -- lit, it stayed under the border once the layout raised the icon (an icon
     -- at bar position 5 or later, lit by the appearance pass before LayoutCDMBar).
     if fd.maxStacksGlowOverlay then fd.maxStacksGlowOverlay:SetFrameLevel(baseLvl + 16) end
+    if fd.frigidGlowOverlay then fd.frigidGlowOverlay:SetFrameLevel(baseLvl + 16) end
     -- Blackout (solid-fill Cooldown State glow) sits BELOW frame.Cooldown
     -- (icon+14, +13 under a Pixels border), unlike every other glow style on glowOverlay (icon+16): a
     -- fill above it would hide the swipe and countdown. Made by

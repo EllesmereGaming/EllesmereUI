@@ -6,7 +6,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Secret-value-safe absorb shields matching UnitFrames visuals.
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFrameScale and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.NewFrameData and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.UIScaledAlpha and EllesmereUI.OnUIAlphaChanged and EllesmereUI.PREVIEW_ROSTER and EllesmereUI.SetLeftClickTarget and EllesmereUI.GetSecureTargetMacro and EllesmereUI.ForeverFamilyAura and EllesmereUI.RoundAuraOverlay and EllesmereUI.GetBorderGradientPainter and EllesmereUI.PaintBorderGradientSpan and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.Motion and EllesmereUI.CropFactor and EllesmereUI.CropTexCoords and EllesmereUI.CropRow) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Blizzard raid and party frame suppression hides and scales through the parent's HideFrame and SetFrameScale, and the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, and the Name Format asks its UnitNameFormat, and the [name:last] and [target:last] tags its OwnSurnameHidden, and the texts that show names take their font family through its ApplyModuleFontFamily and SetFontFamily, and the 3D portraits follow a faded UI through its UIScaledAlpha and OnUIAlphaChanged, and the preview names its members from its PREVIEW_ROSTER, and the unit buttons' left-click target comes from its SetLeftClickTarget, and click casting's target bindings take their macro from its GetSecureTargetMacro, and the WoW Forever Missing Buffs indicator reads a member's buffs through its ForeverFamilyAura, and the filter and pandemic borders of rounded aura icons round through its RoundAuraOverlay, and a gradient cell or Player Group Label border takes its painter from its GetBorderGradientPainter and Compact Mode's dividers their share of it through its PaintBorderGradientSpan; the health fill, background, power fill and status color Gradients paint through its Gradient, and the border, health fill, background and Player Group Label border Gradients' End modes take their color from its GradientEndColor; the Debuff Manager's and the Buff Manager's Cropped Icons take their height and texcoords from its CropFactor and CropTexCoords, and the Buff Manager's Adjust Crop row is its CropRow; the threat border and the ready check icon register for Relaxed Animations with its Motion)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFrameScale and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.NewFrameData and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.UIScaledAlpha and EllesmereUI.OnUIAlphaChanged and EllesmereUI.PREVIEW_ROSTER and EllesmereUI.SetLeftClickTarget and EllesmereUI.GetSecureTargetMacro and EllesmereUI.ForeverFamilyAura and EllesmereUI.RoundAuraOverlay and EllesmereUI.RoundedAttach and EllesmereUI.GetBorderGradientPainter and EllesmereUI.PaintBorderGradientSpan and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.Motion and EllesmereUI.SpecOverrides_OverrideTileBlock and EllesmereUI.CropFactor and EllesmereUI.CropTexCoords and EllesmereUI.CropRow) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Blizzard raid and party frame suppression hides and scales through the parent's HideFrame and SetFrameScale, and the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, and the Name Format asks its UnitNameFormat, and the [name:last] and [target:last] tags its OwnSurnameHidden, and the texts that show names take their font family through its ApplyModuleFontFamily and SetFontFamily, and the 3D portraits follow a faded UI through its UIScaledAlpha and OnUIAlphaChanged, and the preview names its members from its PREVIEW_ROSTER, and the unit buttons' left-click target comes from its SetLeftClickTarget, and click casting's target bindings take their macro from its GetSecureTargetMacro, and the WoW Forever Missing Buffs indicator reads a member's buffs through its ForeverFamilyAura, and the filter and pandemic borders of rounded aura icons round through its RoundAuraOverlay, and the Health Bar Color, Background Color and dispel overlay tints join a rounded frame through its RoundedAttach, and a gradient cell or Player Group Label border takes its painter from its GetBorderGradientPainter and Compact Mode's dividers their share of it through its PaintBorderGradientSpan; the health fill, background, power fill and status color Gradients paint through its Gradient, and the border, health fill, background and Player Group Label border Gradients' End modes take their color from its GradientEndColor; the Debuff Manager's and the Buff Manager's Cropped Icons take their height and texcoords from its CropFactor and CropTexCoords, and the Buff Manager's Adjust Crop row is its CropRow; the threat border and the ready check icon register for Relaxed Animations with its Motion; the Buff and Debuff Manager sidebars' Overrides tiles ask its SpecOverrides_OverrideTileBlock whether a group can apply to the current spec)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 
 local ERF = EllesmereUI.Lite.NewAddon(ADDON_NAME)
@@ -844,7 +844,7 @@ local defaults = {
         partyAutoResizeTrackedBuffs = true,
         -- Party portrait (Party tab PORTRAIT section, EUI_RaidFrames_Portrait.lua):
         -- party only, one value under every style. Off by default.
-        partyPortraitStyle       = "none",      -- "none" | "attached" | "detached"
+        partyPortraitStyle       = "none",      -- "none" | "attached" | "detached" | "barOverlay"
         partyPortraitMode        = "2d",        -- Art Style: "2d" | "3d" | "class"
         partyPortraitClassStyle  = "modern",    -- class art set
         partyPortraitSide        = "left",      -- left|right|top|insideleft|insideright|insidecenter
@@ -857,8 +857,10 @@ local defaults = {
         partyPortraitBorderOpacity = 100,       -- 0..100
         partyPortraitBorderSize  = 7,           -- 1..7
         partyPortraitArtScale    = 100,         -- 2D Zoom 50..100
-        partyPortrait3dZoom      = 100,         -- 3D Zoom 100..500 (above 300: whole character)
+        partyPortrait3dZoom      = 100,         -- 3D Zoom 30..500 (above 300: whole character)
         partyPortraitCharScale   = 100,         -- Character Size % 50..200 (Inside, 3D)
+        partyPortraitOverlayOpacity = 25,       -- 5..100 (Health Bar Overlay, 3D)
+        partyPortraitOverlayOffsetZ = 0,        -- -50..50 (Health Bar Overlay, 3D)
     }
 }
 
@@ -1215,6 +1217,29 @@ function ns.RF_CustomBorderOn(s)
     return ns.RF_EffBorderSize(s) > 0
 end
 
+-- The aggro border's corners round with a rounded frame's (owner report
+-- 2026-12-01: hover and target, which recolor the frame's own border, rounded;
+-- the aggro border, a border of its own on tf, stood square past the frame's
+-- corners). tf goes through the rounding engine as an owner of its own, with
+-- no body and itself as the border, so its red strips draw as one ring of
+-- their width at the frame's radius and corners. rounds: the frame's own pass
+-- rounds it (a radius above 0 on a style that rounds, not Compact Mode nor a
+-- stock look). bs: the width the border draws at, set before the pass, which
+-- fits the ring's inner corner to it; rec._thrRing keeps that width (rec: the
+-- button's FFD table, or the preview frame), so a paint at another width fits
+-- it again (RF_PaintThreat), and nil while the ring is off.
+function ns.RF_RoundThreat(tf, rec, s, rounds, bs)
+    if not (tf and PP) then return end
+    if rounds and bs and bs > 0 then
+        PP.UpdateBorder(tf, bs, 1, 0, 0, 1)
+        EllesmereUI.RoundCorners(tf, s.cornerRadius or 0, { roots = {}, border = tf, corners = s.cornerMask })
+        rec._thrRing = bs
+    elseif rec._thrRing then
+        EllesmereUI.RoundCorners(tf, 0)
+        rec._thrRing = nil
+    end
+end
+
 -- Threat highlight (aggro: status 2-3; Threat Borders size 0 = off): the red
 -- EllesmereUI border, or under a stock style the stock aggro rim. Color Custom
 -- Borders (threatCustomBorder, over a custom border only) recolors the frame's
@@ -1251,6 +1276,10 @@ function ns.RF_PaintThreat(d, s, unit, motion)
     end
     if on and not rc then
         PP.UpdateBorder(tf, bs, 1, 0, 0, 1)
+        -- A ring fitted to another width (the size changed since the frame's
+        -- style pass) is fitted again.
+        local ring = d._thrRing
+        if ring and ring ~= bs then ns.RF_RoundThreat(tf, d, s, true, bs) end
         if motion and not tf:IsShown() then tf:Show(); motion.Arrive(tf, "element") else tf:Show() end
     else
         tf:Hide()
@@ -1343,6 +1372,13 @@ ns.RF_ClearBarTints = function(bar, owner)
     for tex in pairs(reg) do
         if tex._euiTintOwner == owner then reg[tex] = nil end
     end
+end
+
+-- One overlay off the bar's list: one that now covers the whole bar, which no
+-- fill change moves (the dispel overlay's Full and Gradient modes).
+ns.RF_UnregisterBarTint = function(bar, tex)
+    local reg = bar and bar._euiBarTints
+    if reg then reg[tex] = nil end
 end
 
 ns.RF_TintOverBarFill = function(tex, bar, r, g, b, a)

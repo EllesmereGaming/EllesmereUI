@@ -118,6 +118,18 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         _tbbSelectedGroup = nil
     end
     local _tbbDDBtn              -- live management-dropdown button (picker anchor)
+
+    -- Undo: adding or deleting a bar and a buff pick are one step each over
+    -- the spec's tracking bar data and the Unlock Mode links a delete re-keys
+    -- by bar index; undo and redo rebuild the bars. TbbStep(label, tag, fn)
+    -- returns fn wrapped in that step (tag: as EllesmereUI._UndoDo's).
+    local TbbStep = EllesmereUI._UndoAction(function() return _tbbDDBtn end,
+        EllesmereUI._UndoUnlockRoot(function()
+            local key = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+            local sp = key and ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
+            return sp and sp[key]
+        end),
+        function() ns.BuildTrackedBuffBars() end)
     local _tbbNavigateFn         -- set per page build: click-to-scroll handler
 
     ---------------------------------------------------------------------------
@@ -1053,7 +1065,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 lbl:SetTextColor(baseR, baseG, baseB, baseA)
                 hl:SetColorTexture(1, 1, 1, isSelected and 0.12 or 0)
             end)
-            item:SetScript("OnClick", function()
+            item:SetScript("OnClick", TbbStep("Spell", nil, function()
                 menu:Hide()
                 barCfg.popularKey     = entry.key
                 barCfg.spellIDs       = entry.spellIDs
@@ -1067,7 +1079,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 Refresh()
                 ns.BuildTrackedBuffBars()
                 if onChanged then onChanged() end
-            end)
+            end))
             mH = mH + ITEM_H
         end
 
@@ -1177,7 +1189,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 hl:SetColorTexture(1, 1, 1, isSelected and 0.12 or 0)
                 if notLearned then EllesmereUI.HideWidgetTooltip() end
             end)
-            item:SetScript("OnClick", function()
+            item:SetScript("OnClick", TbbStep("Spell", nil, function()
                 if notLearned then EllesmereUI.HideWidgetTooltip() end
                 menu:Hide()
                 barCfg.spellID        = sp.spellID
@@ -1226,7 +1238,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 Refresh()
                 ns.BuildTrackedBuffBars()
                 if onChanged then onChanged() end
-            end)
+            end))
             mH = mH + ITEM_H
         end
 
@@ -1346,7 +1358,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     hl:SetColorTexture(1, 1, 1, isSelected and 0.12 or 0)
                     if notLearned then EllesmereUI.HideWidgetTooltip() end
                 end)
-                item:SetScript("OnClick", function()
+                item:SetScript("OnClick", TbbStep("Spell", nil, function()
                     if notLearned then EllesmereUI.HideWidgetTooltip() end
                     menu:Hide()
                     barCfg.spellID        = sp.spellID
@@ -1368,7 +1380,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     Refresh()
                     ns.BuildTrackedBuffBars()
                     if onChanged then onChanged() end
-                end)
+                end))
                 mH = mH + ITEM_H
             end
 
@@ -1843,6 +1855,31 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             if not ok then _tbbSelectedGroup = nil end
         end
 
+        -- Undo: the rows edit the selected bar or group; a step keeps this
+        -- selection and undo selects it again (EllesmereUI._UndoView). A bar
+        -- is kept as its table, not its index (a drag moves it), and found
+        -- again by it (an undone delete puts the same table back).
+        do
+            local selBar, selGroup = _tbbSelectedBar, _tbbSelectedGroup
+            local bd = not selGroup and SelectedTBB() or nil
+            local name
+            if selGroup then
+                name = (ns.TBBGroupName and ns.TBBGroupName(selGroup))
+                    or (EllesmereUI.L("Group") .. " " .. selGroup)
+            else
+                name = bd and bd.name
+            end
+            EllesmereUI._UndoView(selGroup and ("g:" .. tostring(selGroup)) or ("b:" .. tostring(bd)),
+                function()
+                    _tbbSelectedBar, _tbbSelectedGroup = selBar, selGroup
+                    if bd then
+                        for j, c in ipairs(ns.GetTrackedBuffBars().bars or {}) do
+                            if c == bd then _tbbSelectedBar = j; break end
+                        end
+                    end
+                end, name)
+        end
+
         -- The preview mirrors whatever is being edited: the selected bar, or the selected
         -- group's style source (its anchor bar).
         local function PreviewCfg()
@@ -1905,7 +1942,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
         -- Drag-and-drop move: put a bar into another group (or make it independent).
         -- Joining a group adopts its current look, same as a freshly added bar; selects the moved bar.
-        local function MoveBarToGroup(idx, gid)
+        local MoveBarToGroup = TbbStep("Group", nil, function(idx, gid)
             local t = ns.GetTrackedBuffBars()
             local cfg = t.bars and t.bars[idx]
             if not cfg then return end
@@ -1919,12 +1956,12 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             _tbbSelectedGroup = nil
             ns.BuildTrackedBuffBars()
             EllesmereUI:RefreshPage(true)
-        end
+        end)
 
         -- Drag-and-drop reorder inside the bar's own group: no style copy, the
         -- editing context stays (a selected bar follows its config to its new
         -- index) and the menu opens again on the fresh button for the next move.
-        local function ReorderBarInGroup(idx, pos)
+        local ReorderBarInGroup = TbbStep("Group", nil, function(idx, pos)
             local t = ns.GetTrackedBuffBars()
             local sel = not _tbbSelectedGroup and t.bars[_tbbSelectedBar] or nil
             ns.MoveTrackedBuffBarInGroup(idx, pos)
@@ -1935,7 +1972,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             C_Timer.After(0, function()
                 if _tbbDDBtn and _tbbDDBtn:IsShown() then _tbbDDBtn:Click() end
             end)
-        end
+        end)
 
         -------------------------------------------------------------------
         --  MANAGEMENT DROPDOWN builder ("Currently Editing:"). Creates the bar/group
@@ -2379,6 +2416,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                                     if _tbbSelectedGroup == gid then _tbbSelectedGroup = nil end
                                     ns.BuildTrackedBuffBars()
                                     EllesmereUI:RefreshPage(true)
+                                    -- Writes every spec: undo stops here.
+                                    if _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
                                 end,
                             })
                         end)
@@ -2521,10 +2560,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             title = "Delete Bar",
                             message = EllesmereUI.Lf("Delete \"%1$s\"?", displayName),
                             confirmText = "Delete", cancelText = "Cancel",
-                            onConfirm = function()
+                            onConfirm = TbbStep("Delete Bar", displayName, function()
                                 ns.RemoveTrackedBuffBar(idx)
                                 EllesmereUI:RefreshPage(true)
-                            end,
+                            end),
                         })
                     end)
 
@@ -2627,9 +2666,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             zone.rows[#zone.rows + 1] = { frame = row, idx = idx }
                         end
                     end
-                    zone.tail = AddActionItem(EllesmereUI.L("+ Add Bar to Group"), 8, function()
+                    zone.tail = AddActionItem(EllesmereUI.L("+ Add Bar to Group"), 8, TbbStep("Add Buff Bar", false, function()
                         SelectNewBar(ns.AddTrackedBuffBar(gid))
-                    end)
+                    end))
                     zone.frames[#zone.frames + 1] = zone.tail
                 end
 
@@ -2648,9 +2687,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                                 }
                                 dropZones[#dropZones + 1] = zone
                                 zone.frames[#zone.frames + 1] = AddGroupHeaderRow(lgid, gkey)
-                                zone.frames[#zone.frames + 1] = AddActionItem(EllesmereUI.L("+ Add Bar to Group"), 8, function()
+                                zone.frames[#zone.frames + 1] = AddActionItem(EllesmereUI.L("+ Add Bar to Group"), 8, TbbStep("Add Buff Bar", false, function()
                                     SelectNewBar(ns.AddTrackedBuffBar(lgid))
-                                end)
+                                end))
                             end
                         end
                     end
@@ -2679,22 +2718,36 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 div:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH - 4)
                 mH = mH + 9
 
-                AddActionItem(EllesmereUI.L("+ Add New Group"), 0, function()
+                AddActionItem(EllesmereUI.L("+ Add New Group"), 0, TbbStep("Add Buff Bar", false, function()
                     local gid = ns.TBBNextGroupID()
                     if ns.TBBResetGroupSettings then ns.TBBResetGroupSettings(gid) end
                     SelectNewBar(ns.AddTrackedBuffBar(gid))
-                end)
-                indepZone.frames[#indepZone.frames + 1] = AddActionItem(EllesmereUI.L("+ Add Independent Bar"), 0, function()
+                end))
+                indepZone.frames[#indepZone.frames + 1] = AddActionItem(EllesmereUI.L("+ Add Independent Bar"), 0, TbbStep("Add Buff Bar", false, function()
                     SelectNewBar(ns.AddTrackedBuffBar(0))
-                end)
+                end))
 
-                if #t.bars > 1 then
-                    local dragHint = inner:CreateFontString(nil, "OVERLAY")
-                    dragHint:SetFont(FONT_PATH, 10, GetCDMOptOutline())
-                    dragHint:SetTextColor(1, 1, 1, 0.35)
-                    dragHint:SetPoint("TOP", inner, "TOP", 0, -mH - 4)
-                    dragHint:SetText(EllesmereUI.L("Drag a bar to reorder it or move it into another group"))
-                    mH = mH + 20
+                -- Grey hint lines span the menu width and wrap, so a long translation
+                -- grows the menu instead of overflowing it.
+                local function AddHintLine(text)
+                    local fs = inner:CreateFontString(nil, "OVERLAY")
+                    fs:SetFont(FONT_PATH, 10, GetCDMOptOutline())
+                    fs:SetTextColor(1, 1, 1, 0.35)
+                    -- Explicit width (inner has a set width): two-point anchors resolve
+                    -- only at layout, so GetStringHeight would still measure one line.
+                    fs:SetWidth(inner:GetWidth() - 16)
+                    fs:SetPoint("TOP", inner, "TOP", 0, -mH - 4)
+                    fs:SetJustifyH("CENTER")
+                    fs:SetWordWrap(true)
+                    fs:SetText(text)
+                    mH = mH + math.max(20, math.ceil(fs:GetStringHeight()) + 8)
+                end
+
+                -- Dragging only matters once a group exists (dropZones holds the
+                -- Independent zone plus one zone per group); a single bar can still
+                -- move between a group and Independent.
+                if #t.bars > 0 and #dropZones > 1 then
+                    AddHintLine(EllesmereUI.L("Drag a bar to reorder or move to another group"))
                 end
                 -- Discoverability for the row right-click (Audio on Buff Gain/Loss): shown
                 -- while any bar can take a sound.
@@ -2703,12 +2756,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     if BarTakesSound(b) then anySoundable = true; break end
                 end
                 if anySoundable then
-                    local soundHint = inner:CreateFontString(nil, "OVERLAY")
-                    soundHint:SetFont(FONT_PATH, 10, GetCDMOptOutline())
-                    soundHint:SetTextColor(1, 1, 1, 0.35)
-                    soundHint:SetPoint("TOP", inner, "TOP", 0, -mH - 4)
-                    soundHint:SetText(EllesmereUI.L("Right-click a bar to set its sounds"))
-                    mH = mH + 20
+                    AddHintLine(EllesmereUI.L("Right-click a bar to set its sounds"))
                 end
 
                 local totalH = mH + 4
@@ -2903,6 +2951,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             onConfirm = function()
                                 if ns.RemoveBarFromAllSpecs then ns.RemoveBarFromAllSpecs(_tbbSelectedBar) end
                                 EllesmereUI:RefreshPage(true)
+                                -- Writes other specs: undo stops here.
+                                if _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
                             end,
                         })
                     else
@@ -2914,6 +2964,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             onConfirm = function()
                                 if ns.AddBarToAllSpecs then ns.AddBarToAllSpecs(_tbbSelectedBar) end
                                 EllesmereUI:RefreshPage(true)
+                                -- Writes other specs: undo stops here.
+                                if _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
                             end,
                         })
                     end
@@ -3592,6 +3644,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local orientWord = selIsVert and "Vertical" or "Horizontal"
             EllesmereUI.BuildSyncIcon({
                 region = hwRow._leftRegion,
+                undoDeep = ns.GetTrackedBuffBars,   -- tracking bars live outside the profile
                 tooltip = "Apply Height to all " .. orientWord .. " Bars",
                 isSynced = function()
                     local bd = SelectedTBB(); if not bd then return false end
@@ -3614,6 +3667,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             })
             EllesmereUI.BuildSyncIcon({
                 region = hwRow._rightRegion,
+                undoDeep = ns.GetTrackedBuffBars,   -- tracking bars live outside the profile
                 tooltip = "Apply Width to all " .. orientWord .. " Bars",
                 isSynced = function()
                     local bd = SelectedTBB(); if not bd then return false end
@@ -3817,7 +3871,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
         local nameRow
         nameRow, h = W:DualRow(parent, y,
-            { type = "dropdown", text = "Name Text",
+            { type = "dropdown", text = "Name Text", undoDeep = ns.GetTrackedBuffBars, undoCogShallow = true,
               values = TBB_POS_VALUES, order = TBB_POS_ORDER,
               disabled = function()
                   local bd = SelectedTBB()
@@ -3836,7 +3890,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                   bd.showName = (v ~= "none")
                   RefreshTBB(); EllesmereUI:RefreshPage()
               end },
-            { type = "dropdown", text = "Duration Text",
+            { type = "dropdown", text = "Duration Text", undoDeep = ns.GetTrackedBuffBars, undoCogShallow = true,
               values = TBB_POS_VALUES, order = TBB_POS_ORDER,
               getValue = function()
                   local bd = SelectedTBB(); if not bd then return "right" end
@@ -3913,6 +3967,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local rgn = nameRow._leftRegion
             EllesmereUI.BuildSyncIcon({
                 region  = rgn,
+                undoDeep = ns.GetTrackedBuffBars,   -- tracking bars live outside the profile
                 tooltip = "Apply Name Text to all Bars",
                 isSynced = function()
                     local bd = SelectedTBB(); if not bd then return false end
@@ -3999,6 +4054,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local rgn = nameRow._rightRegion
             EllesmereUI.BuildSyncIcon({
                 region  = rgn,
+                undoDeep = ns.GetTrackedBuffBars,   -- tracking bars live outside the profile
                 tooltip = "Apply Duration Text to all Bars",
                 isSynced = function()
                     local bd = SelectedTBB(); if not bd then return false end
@@ -4027,7 +4083,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         -- Stacks Text (dropdown + resize cog: size, x, y) | Bar Strata
         local stacksRow
         stacksRow, h = W:DualRow(parent, y,
-            { type = "dropdown", text = "Stacks Text",
+            { type = "dropdown", text = "Stacks Text", undoDeep = ns.GetTrackedBuffBars, undoCogShallow = true,
               values = TBB_POS_VALUES, order = TBB_POS_ORDER,
               getValue = function() local bd = SelectedTBB(); return bd and bd.stacksPosition or "center" end,
               setValue = function(v)
@@ -4091,6 +4147,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local rgn = stacksRow._leftRegion
             EllesmereUI.BuildSyncIcon({
                 region  = rgn,
+                undoDeep = ns.GetTrackedBuffBars,   -- tracking bars live outside the profile
                 tooltip = "Apply Stacks Text to all Bars",
                 isSynced = function()
                     local bd = SelectedTBB(); if not bd then return false end
@@ -4291,7 +4348,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 function(k, v)
                     local s = ns.GetTBBSmoothSettings and ns.GetTBBSmoothSettings()
                     if s then s[k] = v and true or false end
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
             rgn._lastInline = nil
@@ -4795,6 +4852,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 if EllesmereUI.BuildSyncIcon and EllesmereUI.ApplyPandemicGlowToAll then
                     EllesmereUI.BuildSyncIcon({
                         region = tbbPanRow._leftRegion,
+                        undoBarrier = true,   -- also writes Nameplates and other bars' stores
                         tooltip = "Apply this pandemic glow to Nameplates, all CDM bars, and other tracking bars. A surface that can't show a style uses its closest match.",
                         isSynced = function()
                             local src = SelectedTBB(); if not src then return true end

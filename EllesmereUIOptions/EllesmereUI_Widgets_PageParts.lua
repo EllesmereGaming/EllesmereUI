@@ -176,14 +176,50 @@ function EllesmereUI.BlankRowCfg() return { type = "label", text = "" } end
 
 function EllesmereUI.ModuleNS(folder) return EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[folder] end
 
+-- The status colors of the rows that compare a setting with a shared one
+-- (the Glows rows, the Appearance Per module rows): grey (not compared),
+-- green (matches), amber (differs).
+EllesmereUI.STATUS_COLORS = {
+    grey  = { 0.5, 0.5, 0.5 },
+    green = { 0.05, 0.82, 0.62 },
+    amber = { 0.88, 0.69, 0.31 },
+}
+
+-- A round 8 px status dot on parent in r, g, b (the caller places the frame).
+-- Returns the frame and its texture (SetColorTexture repaints it).
+local DOT_MASK = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\circle_mask.tga"
+function EllesmereUI.MakeStatusDot(parent, r, g, b)
+    local PP = EllesmereUI.PanelPP
+    local dot = CreateFrame("Frame", nil, parent)
+    PP.Size(dot, 8, 8)
+    local tex = dot:CreateTexture(nil, "OVERLAY")
+    tex:SetAllPoints()
+    tex:SetColorTexture(r, g, b, 1)
+    local mask = dot:CreateMaskTexture()
+    mask:SetTexture(DOT_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetAllPoints(tex)
+    tex:AddMaskTexture(mask)
+    return dot, tex
+end
+
+local function StatusTipEnter(hit)
+    local tip = hit._tip
+    if type(tip) == "function" then tip = tip() end
+    if tip and tip ~= "" then EllesmereUI.ShowWidgetTooltip(hit, tip) end
+end
+local function StatusTipLeave() EllesmereUI.HideWidgetTooltip() end
+
 -- Custom link row: label on the left, an Open Settings button on the right,
 -- jumping to the module page that owns a selection-bound settings family.
 -- opts.warn: the label in the warning red, for a setting there that overrides
 -- this page. opts.status: a dim line left of the button (row:SetStatus(text)
--- writes it again; the Appearance Per module rows). opts.onClick: the
--- button's click in place of the jump (a target read at the click). Returns
--- the next y and the row; row:Relink(label, module, page, section,
--- highlight) aims the same row at another setting.
+-- writes it again). opts.dot ({ r, g, b }, with status): a short status word
+-- in that color with a round dot left of it, the Glows rows' look, and
+-- opts.statusTip its hover text (a string, or a function read at hover);
+-- row:SetStatus(text, dot, tip) repaints all three (the Appearance Per module
+-- rows). opts.onClick: the button's click in place of the jump (a target
+-- read at the click). Returns the next y and the row; row:Relink(label,
+-- module, page, section, highlight) aims the same row at another setting.
 function EllesmereUI.BuildLinkRow(parent, y, label, module, page, section, highlight, opts)
     local PP = EllesmereUI.PanelPP
     local ROW_H = 40
@@ -213,7 +249,31 @@ function EllesmereUI.BuildLinkRow(parent, y, label, module, page, section, highl
         module, page, section, highlight = m, p, s, h
     end
 
-    if opts and opts.status ~= nil then
+    if opts and opts.status ~= nil and opts.dot then
+        -- The word as wide as its text, the dot left of it; the hover over
+        -- both shows the tip.
+        local st = EllesmereUI.MakeFont(row, 12, nil, 1, 1, 1, 1)
+        st:SetPoint("RIGHT", btn, "LEFT", -16, 0)
+        st:SetJustifyH("RIGHT")
+        st:SetWordWrap(false)
+        local dot, dotTex = EllesmereUI.MakeStatusDot(row, 1, 1, 1)
+        PP.Point(dot, "RIGHT", st, "LEFT", -8, 0)
+        local hit = CreateFrame("Frame", nil, row)
+        hit:SetPoint("TOPLEFT", dot, "LEFT", -4, 10)
+        hit:SetPoint("BOTTOMRIGHT", st, "RIGHT", 4, -10)
+        hit:SetFrameLevel(row:GetFrameLevel() + 2)
+        hit:SetScript("OnEnter", StatusTipEnter)
+        hit:SetScript("OnLeave", StatusTipLeave)
+        function row:SetStatus(text, c, tip)
+            c = c or EllesmereUI.STATUS_COLORS.grey
+            st:SetText(text or "")
+            st:SetTextColor(c[1], c[2], c[3], 1)
+            dotTex:SetColorTexture(c[1], c[2], c[3], 1)
+            hit._tip = tip
+            hit:EnableMouse(tip ~= nil)
+        end
+        row:SetStatus(opts.status, opts.dot, opts.statusTip)
+    elseif opts and opts.status ~= nil then
         local st = EllesmereUI.MakeFont(row, 12, nil, 1, 1, 1, 0.45)
         st:SetPoint("RIGHT", btn, "LEFT", -16, 0)
         st:SetPoint("LEFT", lbl, "RIGHT", 16, 0)
@@ -535,7 +595,9 @@ end
 -- the label's and the icon's color in place of white at 0.6 (the warning red
 -- for a banner that warns); opts.maxLines (2), the lines the label may wrap
 -- to, the banner 14 taller per line past two; opts.size, the label's font size
--- in place of 12.
+-- in place of 12; opts.onClick, the whole banner is the click (a pointer to
+-- another page, its link words in the accent inside the text): the label and
+-- icon at full strength while hovered.
 -- text may be a function returning the (translated) line,
 -- read at build and again on every page refresh: a line that names live state
 -- (the Appearance look tabs' active theme). The search prebuild never calls it.
@@ -567,6 +629,7 @@ function EllesmereUI.BuildNoteRow(parent, y, text, opts)
     end
     lbl:SetAlpha(banner and 0.6 or 0.45)
     local textLeft = 20
+    local ico
     if banner then
         local col = opts.color
         if col then
@@ -574,7 +637,7 @@ function EllesmereUI.BuildNoteRow(parent, y, text, opts)
             lbl:SetAlpha(col.a or 0.6)
         end
         if opts.icon then
-            local ico = row:CreateTexture(nil, "ARTWORK")
+            ico = row:CreateTexture(nil, "ARTWORK")
             PP.Size(ico, 16, 16)
             PP.Point(ico, "LEFT", row, "LEFT", 20, 0)
             PP.DisablePixelSnap(ico)
@@ -600,6 +663,22 @@ function EllesmereUI.BuildNoteRow(parent, y, text, opts)
         lbl:SetJustifyH("LEFT")
         lbl:SetWordWrap(true)
         lbl:SetMaxLines(maxLines)
+        local onClick = opts.onClick
+        if onClick then
+            local rest, col = lbl:GetAlpha(), opts.color
+            local function Hot(on)
+                local a = on and 1 or rest
+                lbl:SetAlpha(a)
+                -- the icon's strength is its vertex alpha (set above)
+                if ico then ico:SetVertexColor(col and col.r or 1, col and col.g or 1, col and col.b or 1, a) end
+            end
+            row:EnableMouse(true)
+            row:SetScript("OnEnter", function() Hot(true) end)
+            row:SetScript("OnLeave", function() Hot(false) end)
+            row:SetScript("OnMouseUp", function(self, mouseButton)
+                if mouseButton == "LeftButton" and self:IsMouseOver() then onClick(self) end
+            end)
+        end
     end
     Paint()
     return y - ROW_H
@@ -885,7 +964,8 @@ end
 -- (the Fn forms re-read on every page widget refresh) | iconApply(tex) (paints
 -- the icon itself, no crop), statusDot ({ r, g, b }: 8px dot, top right, left of
 -- the toggle pill when shown), posText, selected,
--- enabled, showToggle, dimmed, inheritedTooltip,
+-- enabled, showToggle, dimmed, inheritedTooltip, tooltip (a plain hover
+-- tooltip, source text: the tooltip translates it),
 -- onSelect(), onToggle(newState), onDelete(), onEdit(), onContext(tile),
 -- height (66), textRight (-52), titleUnclamped, editSize (16), editTooltip,
 -- editSnap (keep pixel snapping on the pencil). Returns height, tile.
@@ -996,15 +1076,16 @@ function EllesmereUI.BuildManagerTile(parentFrame, y, opts)
         end
     end
 
+    local tipText = opts.inheritedTooltip or opts.tooltip
     tile:SetScript("OnEnter", function()
         if not opts.selected then bg:SetColorTexture(1, 1, 1, 0.04) end
-        if opts.inheritedTooltip then
-            EllesmereUI.ShowWidgetTooltip(tile, opts.inheritedTooltip)
+        if tipText then
+            EllesmereUI.ShowWidgetTooltip(tile, tipText)
         end
     end)
     tile:SetScript("OnLeave", function()
         bg:SetColorTexture(1, 1, 1, opts.selected and 0.06 or 0)
-        if opts.inheritedTooltip then
+        if tipText then
             EllesmereUI.HideWidgetTooltip()
         end
     end)

@@ -132,12 +132,28 @@ end
 -- (owner 2026-11-30: a category row is 40 tall with its title centred, so the
 -- title stood as far from its own lines as from the lines before it).
 local ROW_LIFT = 8
--- One region's single anchor, raised by dy (Blizzard's own offsets kept;
--- its rows' Init only sets text, so the pooled row keeps it).
+-- The stat lines' label and value (owner 2026-11-30: 1 up from 10; the
+-- section titles keep 11, the average item level its own).
+local STAT_ROW_SIZE = 11
+-- One region's anchors, raised by dy (Blizzard's own offsets kept; its rows'
+-- Init only sets text, so the pooled row keeps them). The offsets are shifted
+-- by the game, never read: in combat a stat value can be a secret, its text
+-- makes the value's anchoring secret, and GetPoint then hands back secret
+-- offsets that no arithmetic may touch.
 local function LiftRegion(region, dy)
-    if not region or region:GetNumPoints() ~= 1 then return end
-    local point, rel, relPoint, x, y = region:GetPoint(1)
-    region:SetPoint(point, rel, relPoint, x, (y or 0) + dy)
+    if region then region:AdjustPointsOffset(0, dy) end
+end
+
+-- Blizzard writes a buffed or lowered stat's number with an inline color code
+-- (green or red), which beats any SetTextColor: the value drops the codes so
+-- every line takes its section's color (owner 2026-11-30). Blizzard sets the
+-- text only in the row's Init, which our initialized-frame callback follows.
+local function PlainValue(fs)
+    local text = fs:GetText()
+    if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return end
+    if not text:find("|c", 1, true) then return end
+    text = text:gsub("|cn[^:]*:", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    fs:SetText(text)
 end
 
 local function SkinRow(frame, r, g, b)
@@ -145,8 +161,8 @@ local function SkinRow(frame, r, g, b)
     if not d.done then
         d.done = true
         if frame.Background then frame.Background:SetAlpha(0) end
-        if frame.Label then frame.Label:SetFont(FontPath(), 10, "") end
-        if frame.Value then frame.Value:SetFont(FontPath(), 10, "") end
+        if frame.Label then frame.Label:SetFont(FontPath(), STAT_ROW_SIZE, "") end
+        if frame.Value then frame.Value:SetFont(FontPath(), STAT_ROW_SIZE, "") end
         -- An icon row's label hangs from its icon: raising the icon raises both.
         LiftRegion(frame.Icon or frame.Label, ROW_LIFT)
         LiftRegion(frame.Value, ROW_LIFT)
@@ -159,7 +175,10 @@ local function SkinRow(frame, r, g, b)
         d.divider = divider
     end
     if frame.Label then frame.Label:SetTextColor(0.7, 0.7, 0.7, 0.8) end
-    if frame.Value then frame.Value:SetTextColor(r, g, b, 1) end
+    if frame.Value then
+        PlainValue(frame.Value)
+        frame.Value:SetTextColor(r, g, b, 1)
+    end
 end
 
 local RESISTANCE_ATLAS_PREFIX = "UI-Character-Info-Resistance-"
@@ -672,36 +691,31 @@ local function StackWeaponText(d, anchor)
         return
     end
     if d.side == "T" then
-        -- The enchant nearest the slot, then the dps, then the stats. The
-        -- columns' bottom slots keep their inner lines within their own
-        -- height, level with these, so the stack starts at those slots' top,
-        -- else just past the bronze frame. Each line ends at the slot's right
-        -- edge and runs left into the band beside the shirt and tabard (which
-        -- carry no text), capped at the left column's text edge: a centred
-        -- stack or a shared stats and dps row would run into the right
-        -- column's text.
-        local y = SLOT_FRAME + 2
-        local col, top = _G.CharacterWristSlot, anchor:GetTop()
-        local colTop = col and col:GetTop()
-        if top and colTop and colTop - top + 2 > y then y = colTop - top + 2 end
-        local right, colRight = anchor:GetRight(), col and col:GetRight()
-        CapLines(d, right and colRight and right - colRight - EX, "RIGHT")
-        ench:SetJustifyH("RIGHT")
+        -- Enchant, dps, stats, stacked up from the wrist's top and spanning
+        -- the band: anchored, as the first paint can come before layout.
+        local band = d.band
+        local y = 2
         if d.hasEnch then
-            ench:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, y)
+            ench:SetPoint("BOTTOMRIGHT", band, "TOPRIGHT", 0, y)
+            ench:SetPoint("BOTTOMLEFT", band, "TOPLEFT", 0, y)
+            ench:SetJustifyH("RIGHT")
             y = y + ench:GetStringHeight() + 1
         end
         if d.hasDps then
-            dps:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, y)
+            dps:SetPoint("BOTTOMRIGHT", band, "TOPRIGHT", 0, y)
+            dps:SetPoint("BOTTOMLEFT", band, "TOPLEFT", 0, y)
+            dps:SetJustifyH("RIGHT")
             y = y + dps:GetStringHeight() + 1
         end
         if hasFirst then
             if d.hasIlvl then
-                ilvl:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, y)
+                ilvl:SetPoint("BOTTOMRIGHT", band, "TOPRIGHT", 0, y)
                 stats:SetPoint("BOTTOMRIGHT", ilvl, "BOTTOMLEFT", -ILVL_GAP, 0)
             else
-                stats:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, y)
+                stats:SetPoint("BOTTOMRIGHT", band, "TOPRIGHT", 0, y)
             end
+            stats:SetPoint("BOTTOMLEFT", band, "TOPLEFT", 0, y)
+            stats:SetJustifyH("RIGHT")
         end
         return
     end
@@ -739,22 +753,28 @@ local function PlaceText(d, anchor)
     end
 end
 
+-- The ranged text sits past the ammo slot while that shows. Blizzard's XML
+-- makes the ammo slot shown and the paper doll's OnShow hides it for a class
+-- without ammo, which can come after the ranged slot's own update, so the
+-- ammo slot's show and hide run this too (as does every ranged paint).
+local function FollowAmmo(d, slot)
+    local ammo = d.ammo
+    if not ammo then return end
+    local anchor = ammo:IsShown() and ammo or slot
+    if d.anchor ~= anchor then
+        d.anchor = anchor
+        PlaceText(d, anchor)
+    end
+end
+
 -- One slot's text. Runs from Blizzard's per-slot update (only while the
 -- slots are shown), from the options refreshers and from item data landing.
 local function PaintSlotText(slot)
     local d = FFD[slot]
     local stats = d and d.stats
     if not stats then return end
-    -- The ranged text sits past the ammo slot while that shows (checked
-    -- ahead of the memo: the ammo slot comes and goes with the class).
-    local ammo = d.ammo
-    if ammo then
-        local anchor = ammo:IsShown() and ammo or slot
-        if d.anchor ~= anchor then
-            d.anchor = anchor
-            PlaceText(d, anchor)
-        end
-    end
+    -- Ahead of the memo: the ammo slot comes and goes with the class.
+    FollowAmmo(d, slot)
     -- Memo: the equipped link and the settings version are every input.
     local slotID = slot:GetID()
     local link = GetInventoryItemLink("player", slotID)
@@ -896,6 +916,19 @@ end
 
 local slotOverlay   -- every slot's text; the eyeball fades it
 local ilvlOverlay   -- the item levels (above the slots); faded with it
+-- Held while the gear set flyout arrows show (the Equipment tab): they sit
+-- where the slot text does, so both layers fade out until the arrows go.
+local slotTextHeld = false
+local paintSlotTextAlpha -- the eyeball's paint, once built (it reads the hold)
+local function HoldSlotText(held)
+    held = held == true
+    if slotTextHeld == held then return end
+    slotTextHeld = held
+    if paintSlotTextAlpha then return paintSlotTextAlpha() end
+    local alpha = held and 0 or 1
+    if slotOverlay then slotOverlay:SetAlpha(alpha) end
+    if ilvlOverlay then ilvlOverlay:SetAlpha(alpha) end
+end
 
 local function BuildSlotText()
     local host = _G.PaperDollItemsFrame
@@ -921,6 +954,10 @@ local function BuildSlotText()
     ilvlLayer:SetAllPoints(host)
     ilvlLayer:SetFrameLevel(host:GetFrameLevel() + 20)
     ilvlOverlay = ilvlLayer
+    if slotTextHeld then
+        overlay:SetAlpha(0)
+        ilvlLayer:SetAlpha(0)
+    end
     local ranged = _G.CharacterRangedSlot
     local rangedShown = ranged and ranged:IsShown()
     local path = FontPath()
@@ -931,11 +968,18 @@ local function BuildSlotText()
             -- Without a ranged slot the off hand is the outer one on the
             -- right; under Blizz Default the middle one's text goes above
             -- it.
+            local wrist = _G.CharacterWristSlot
             if side == "B" then
                 if not rangedShown then side = "R"
-                elseif fv then side = "T" end
+                elseif fv and wrist then side = "T" end
             end
             local d = GetFFD(slot)
+            if side == "T" then
+                -- The lines' band: wrist slot's top, its text edge to this slot's right.
+                d.band = CreateFrame("Frame", nil, overlay)
+                d.band:SetPoint("TOPLEFT", wrist, "TOPRIGHT", EX, 0)
+                d.band:SetPoint("BOTTOMRIGHT", slot, "TOPRIGHT", 0, 0)
+            end
             d.idx, d.side, d.anchor = i, side, slot
             -- One line each: a capped width (Blizz Default) cuts the
             -- text short rather than wrapping it into the frames around.
@@ -951,7 +995,13 @@ local function BuildSlotText()
             d.ench:SetFont(path, DB("charSheetEnchantSize") or 9, "")
             d.ench:SetWordWrap(false)
             ApplyLabelFonts(d)
-            if slot == ranged then d.ammo = _G.CharacterAmmoSlot end
+            local ammo = slot == ranged and _G.CharacterAmmoSlot
+            if ammo then
+                d.ammo = ammo
+                local function Follow() FollowAmmo(d, slot) end
+                ammo:HookScript("OnShow", Follow)
+                ammo:HookScript("OnHide", Follow)
+            end
             PlaceText(d, slot)
         end
     end
@@ -1328,7 +1378,9 @@ local function ShowSheetTooltip(owner, text, errorText)
     tooltip:Show()
 end
 
-function ns.ForeverBuildItemTextEye(items, topBar, overlay, ilvlOverlay, field)
+-- held (optional): true while something else keeps the text faded whatever
+-- the eye says. Returns the button and its paint, for that holder to call.
+function ns.ForeverBuildItemTextEye(items, topBar, overlay, ilvlOverlay, field, held)
     local character = field and EllesmereUI.CharEntry()
     local hidden = character and character[field] == true
     local button = CreateFrame("Button", nil, items)
@@ -1340,8 +1392,9 @@ function ns.ForeverBuildItemTextEye(items, topBar, overlay, ilvlOverlay, field)
     art:SetPoint("CENTER")
     local function Apply()
         art:SetTexture(hidden and EllesmereUI.EYE_INVISIBLE_ICON or EllesmereUI.EYE_VISIBLE_ICON)
-        overlay:SetAlpha(hidden and 0 or 1)
-        ilvlOverlay:SetAlpha(hidden and 0 or 1)
+        local alpha = (hidden or (held and held())) and 0 or 1
+        overlay:SetAlpha(alpha)
+        ilvlOverlay:SetAlpha(alpha)
     end
     local showText = EllesmereUI.L("Show Item Text")
     local hideText = EllesmereUI.L("Hide Item Text")
@@ -1369,7 +1422,7 @@ function ns.ForeverBuildItemTextEye(items, topBar, overlay, ilvlOverlay, field)
     button:SetScript("OnHide", HideTooltip)
     SkinControlFeedback(button, art)
     Apply()
-    return button
+    return button, Apply
 end
 
 local function SkinModelControls(scene, eye, WSkin)
@@ -2063,6 +2116,44 @@ function ns.ForeverSkinSheetScrollBar(bar, WSkin, nativeArt)
     return bg, fill
 end
 
+-- The sidebar lists' steady bar strengths: idle, and while the list is hovered.
+local SHEET_BAR_STEADY_IDLE, SHEET_BAR_STEADY_HOVER = 0.25, 0.5
+
+-- The steady bar on a list that is a plain scroll frame, not a ScrollBox
+-- (the quest window's lists; owner 2026-11-30: "should match the alpha of the
+-- character sheet stat sidebar scrollbar for not hovered and hovered"): a
+-- quarter strength, half while the list or the bar is under the pointer, the
+-- thumb never brightened. Blizzard shows the bar only while the list scrolls
+-- (SetHideIfUnscrollable), so only its strength is ours. ... : frames whose
+-- enter means the pointer may have moved on or off the list (its panel, the
+-- window: a row inside the list takes the window's leave).
+--
+-- Only a frame that already takes the pointer is hooked: a mouse script hook
+-- turns a frame's clicks on, and the list and its panel take no mouse. Turned
+-- on, the list swallows the clicks of the quest greeting's title buttons
+-- (children of the panel at the list's own frame level, not of the list), so
+-- no quest could be picked from an NPC offering several. A hooked frame's
+-- click state is put back as it was read.
+function ns.ForeverSteadyBar(bar, area, ...)
+    if not (bar and area) or GetFFD(bar).steadyBar then return end
+    GetFFD(bar).steadyBar = true
+    local track = bar.Track
+    local thumb = track and track.Thumb
+    local function Update()
+        local alpha = (area:IsMouseOver() or bar:IsMouseOver()) and SHEET_BAR_STEADY_HOVER or SHEET_BAR_STEADY_IDLE
+        if bar:GetAlpha() ~= alpha then bar:SetAlpha(alpha) end
+    end
+    for _, region in pairs({ area, bar, track, thumb, ... }) do
+        if region:IsMouseMotionEnabled() then
+            local clicks = region:IsMouseClickEnabled()
+            region:HookScript("OnEnter", Update)
+            region:HookScript("OnLeave", Update)
+            if region:IsMouseClickEnabled() ~= clicks then region:SetMouseClickEnabled(clicks) end
+        end
+    end
+    Update()
+end
+
 local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent, hoverArea, steady, barTop)
     local scroll = box and box.ScrollBox
     local bar = box and box.ScrollBar
@@ -2113,8 +2204,8 @@ local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent, hoverArea, st
     -- area is hovered, and the thumb at full while the bar itself is hovered
     -- or the thumb is held. A steady bar (the sidebar's lists) is quieter:
     -- a quarter strength, half while its area is hovered, the thumb never
-    -- brightened.
-    local THUMB_ALPHA, IDLE_ALPHA, STEADY_IDLE_ALPHA = 0.45, 0.5, 0.25
+    -- brightened (SHEET_BAR_STEADY_*, shared with ns.ForeverSteadyBar).
+    local THUMB_ALPHA, IDLE_ALPHA = 0.45, 0.5
     local enabled, stockAlpha = not nativeArt, bar:GetAlpha()
     local dragging, thumbFull
     local function UpdateHover()
@@ -2125,7 +2216,7 @@ local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent, hoverArea, st
             local area = onBar or (hoverArea and hoverArea:IsMouseOver())
                 or (not hoverArea and box:IsMouseOver())
             if steady then
-                alpha = area and IDLE_ALPHA or STEADY_IDLE_ALPHA
+                alpha = area and SHEET_BAR_STEADY_HOVER or SHEET_BAR_STEADY_IDLE
             else
                 full = onBar
                 alpha = area and 1 or IDLE_ALPHA
@@ -2680,6 +2771,7 @@ local function HookEquipmentFlyout(pane, WSkin)
         local show = on and pane:IsVisible()
         if arrowsShown ~= show then
             arrowsShown = show
+            HoldSlotText(show)
             for button, entry in pairs(arrows) do
                 entry.art:SetShown(show)
                 local point = entry.point
@@ -2782,7 +2874,7 @@ local function SkinPickerDropdown(dropdown, WSkin)
         end
         painted = menu
         for _, region in ipairs({ menu:GetRegions() }) do
-            if region:IsObjectType("Texture") then
+            if region:GetObjectType() == "Texture" then
                 art[region] = region:GetAlpha()
                 region:SetAlpha(0)
             end
@@ -2843,7 +2935,7 @@ local function HookEquipmentSkin(WSkin, sheet)
     local function SaveTextures(skin, owner, keep)
         if not owner then return end
         for _, region in ipairs({ owner:GetRegions() }) do
-            if region ~= keep and region:IsObjectType("Texture") then SaveArt(skin, region) end
+            if region ~= keep and region:GetObjectType() == "Texture" then SaveArt(skin, region) end
         end
         SaveArt(skin, owner.NineSlice)
     end
@@ -3653,8 +3745,8 @@ local function SkinFrame()
     BuildSlotText()
     local eyeBtn
     if topBar and slotOverlay then
-        eyeBtn = ns.ForeverBuildItemTextEye(slotOverlay:GetParent(), topBar, slotOverlay, ilvlOverlay,
-            "foreverItemTextHidden")
+        eyeBtn, paintSlotTextAlpha = ns.ForeverBuildItemTextEye(slotOverlay:GetParent(), topBar, slotOverlay,
+            ilvlOverlay, "foreverItemTextHidden", function() return slotTextHeld end)
     end
     local scene = _G.CharacterModelScene
     local cameraButtons = scene and SkinModelControls(scene, eyeBtn, WSkin)

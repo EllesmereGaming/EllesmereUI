@@ -48,7 +48,7 @@ EllesmereUI.MIDNIGHT_VIDEO_URL = "https://youtu.be/JadIGEr4Ixc"
 -- (EllesmereUI_Release10Popup.lua) and the 10.0 patch notes banner
 -- (EllesmereUIOptions/EUI_WhatsNew_Options.lua, MakeMilestoneCard) both read
 -- it, and each leaves its link out while it is empty.
-EllesmereUI.RELEASE10_VIDEO_URL = ""
+EllesmereUI.RELEASE10_VIDEO_URL = "https://youtu.be/RLZhGV07UMY"
 
 -------------------------------------------------------------------------------
 --  EllesmereUI.BuildCopyLink(parent, opts): a link to copy, the way the 12.1

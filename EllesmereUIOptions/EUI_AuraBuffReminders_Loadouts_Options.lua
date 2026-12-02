@@ -361,6 +361,9 @@ local function True() return true end
 --    top = { { label = , onClick = }, ... }  actions above the list
 --    mplusTip  the Mythic+ Dungeons header's tooltip
 --    maxVisible (14), emptyLabel ("Select Activities")
+--    undo (false: a draft nothing saves yet), undoDeep + undoAfter: the
+--      checklist's undo (EllesmereUI.BuildVisOptsCBDropdown). Without undoDeep
+--      a click is one step over every row ("All" sets its whole group).
 --  Returns the dropdown button and its refresh (as BuildVisOptsCBDropdown).
 -------------------------------------------------------------------------------
 local function BuildActivityChecklist(parent, w, level, spec)
@@ -398,7 +401,8 @@ local function BuildActivityChecklist(parent, w, level, spec)
     local function Items()
         local items = {}
         for _, t in ipairs(spec.top or {}) do
-            items[#items + 1] = { isTopAction = true, label = t.label, onClick = t.onClick }
+            items[#items + 1] = { isTopAction = true, label = t.label, onClick = t.onClick,
+                undo = t.undo, undoDeep = t.undoDeep, undoAfter = t.undoAfter }
         end
         if FOREVER then
             for _, key in ipairs(LM.ActivityOrder()) do items[#items + 1] = Item(key, LM.ActivityLabel(key)) end
@@ -443,7 +447,9 @@ local function BuildActivityChecklist(parent, w, level, spec)
     return EllesmereUI.BuildVisOptsCBDropdown(parent, w, level, Items, Get, Set, nil,
         spec.maxVisible or 14, false, false, nil,
         { emptyLabel = spec.emptyLabel or "Select Activities", noAllLabel = true, dimLocked = true,
-          summaryFn = Summary })
+          summaryFn = Summary,
+          undo = (spec.undo == false) and false or "list",
+          undoDeep = spec.undoDeep, undoAfter = spec.undoAfter })
 end
 ns.BuildActivityChecklist = BuildActivityChecklist
 ns.ActivityKeys = ActivityKeys
@@ -554,6 +560,8 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     local actDD = BuildActivityChecklist(addRow, DD_W, level, {
         get = function(key) return pend.acts[key] == true end,
         set = function(key, on) pend.acts[key] = on or nil end,
+        -- The add form's picks: saved only by Add.
+        undo = false,
         -- Dimmed while a loadout holds it where this one lands (your spec; on
         -- WoW Forever the picked talents' spec group); adding moves it.
         dim = function(key) return LM.HolderOf(key, pend.talentKey) ~= nil end,

@@ -35,7 +35,10 @@ Looks.PreviewKit = PK
 local STOCK_R, STOCK_G, STOCK_B = 0x6b / 255, 0x55 / 255, 0x30 / 255
 PK.STOCK_RADIUS = 3
 PK.WHITE = "Interface\\Buttons\\WHITE8X8"
-local LABEL_H = 16   -- a group's label line, its samples below it
+-- A group's caption: 12 pt at 0.8 (10 pt at 0.7 until 2026-11-30, the dev's
+-- feedback: hard to read), on a line of LABEL_H, its samples below it.
+local CAPTION_SIZE, CAPTION_A = 12, 0.8
+local LABEL_H = 18
 
 -- The line shown while no group shows. The host draws no background: it
 -- sits in the page's content header, whose tint and divider every module's
@@ -65,7 +68,7 @@ function PK.Group(host, text, folders, ids)
     local f = CreateFrame("Frame", nil, host)
     f:SetFrameLevel(host:GetFrameLevel() + 2)
     f:SetSize(10, 10)
-    local lbl = EllesmereUI.MakeFont(f, 10, nil, 1, 1, 1, 0.7)
+    local lbl = EllesmereUI.MakeFont(f, CAPTION_SIZE, nil, 1, 1, 1, CAPTION_A)
     lbl:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
     lbl:SetJustifyH("LEFT")
     lbl:SetWordWrap(false)
@@ -81,6 +84,7 @@ function PK.Group(host, text, folders, ids)
     return grp
 end
 PK.LABEL_H = LABEL_H
+PK.CAPTION_SIZE, PK.CAPTION_A = CAPTION_SIZE, CAPTION_A
 
 local function IdMatches(id, words)
     if not words then return true end
@@ -175,6 +179,18 @@ function PK.Key(tab, r, ctls, extra)
     return table.concat(parts, "|")
 end
 
+-- A caption with a colored tag after the name: fmt is a translated format
+-- whose %1$s is the name and leads in every locale ("%1$s (custom)"), so
+-- the color code rides the name's end and only the tag takes it; the name
+-- keeps the caption color (owner 2026-11-30, the dev's feedback: a whole
+-- caption in another color read as a different kind of caption).
+local STYLE_CODE = EllesmereUI.HexColor(1, 0.8, 0.18)
+local CUSTOM_CODE = EllesmereUI.HexColor(0.91, 0.69, 0.29)
+PK.CUSTOM_CODE = CUSTOM_CODE
+function PK.TaggedText(code, fmt, name, ...)
+    return EllesmereUI.Lf(fmt, name .. code, ...) .. "|r"
+end
+
 -- The label: the module's name; with its style while it keeps that style's
 -- art; marked (custom) while its own value differs from the look, its hover
 -- then naming those values.
@@ -182,15 +198,13 @@ function PK.PaintLabel(grp, r)
     local lbl = grp.label
     if grp.hit then grp.hit:EnableMouse(r.state == "differs") end
     if r.state == "style" then
-        lbl:SetText(EllesmereUI.Lf("%1$s (%2$s)", grp.text, r.styleLabel or ""))
-        lbl:SetTextColor(1, 0.8, 0.18, 0.9)
+        lbl:SetText(PK.TaggedText(STYLE_CODE, "%1$s (%2$s)", grp.text, r.styleLabel or ""))
     elseif r.state == "differs" then
-        lbl:SetText(EllesmereUI.Lf("%1$s (custom)", grp.text))
-        lbl:SetTextColor(0.91, 0.69, 0.29, 0.9)
+        lbl:SetText(PK.TaggedText(CUSTOM_CODE, "%1$s (custom)", grp.text))
     else
         lbl:SetText(grp.text)
-        lbl:SetTextColor(1, 1, 1, 0.7)
     end
+    lbl:SetTextColor(1, 1, 1, CAPTION_A)
 end
 
 -- A border as the modules draw it (EllesmereUI.ApplyBorderStyle on bdr):
@@ -224,48 +238,102 @@ function PK.TexturePath(key)
 end
 
 -- Spreads the shown groups across the host (side pads, equal gaps), each on
--- the host's middle line. A group is as wide as its samples or its label;
--- while those widths would not fit the host (style names, long languages),
--- every label is cut to its samples' width instead.
+-- the host's middle line. A group is as wide as its samples or its label.
+-- A group with grp.fit (fit(grp, f) -> drawn width, height: its samples
+-- drawn at f times their size, the Icons preview's real sizes) shrinks its
+-- samples while the row would not fit the host (owner 2026-11-30, the dev's
+-- feedback: real sizes, scaled down only when needed); the largest f that
+-- fits is used, down to MIN_FIT. Only while the row still does not fit
+-- (style names, long languages) is every label cut to its samples' width.
 -- PK.ROW_PAD: the settings rows' inset from the content's sides (the header
 -- and the scroll content share one width), so a preview laid out with it
 -- starts and ends where the rows below do (owner 2026-11-30: Icons, Text and
 -- Colors).
 PK.ROW_PAD = EllesmereUI.CONTENT_PAD
 local MIN_GAP = 8
+local MIN_FIT = 0.5
+PK.MIN_FIT = MIN_FIT
+
+-- The shown groups' widths with the fit groups' samples at f (grp.w is
+-- their width at 1).
+local function RowWidth(groups, f)
+    local total = 0
+    for i = 1, #groups do
+        local grp = groups[i]
+        if grp.on then
+            local w = grp.fit and grp.w * f or grp.w
+            total = total + math.max(w, grp.lw)
+        end
+    end
+    return total
+end
+
 function PK.Layout(host, groups, pad)
     local PP = EllesmereUI.PanelPP
-    local n, natural = 0, 0
+    local n, fits = 0, false
     for i = 1, #groups do
         local grp = groups[i]
         if grp.on then
             local lbl = grp.label
             local lw = (lbl.GetUnboundedStringWidth and lbl:GetUnboundedStringWidth()) or lbl:GetStringWidth()
             grp.lw = math.ceil(lw or 0)
-            n, natural = n + 1, natural + math.max(grp.w, grp.lw)
+            n = n + 1
+            if grp.fit then fits = true end
         end
     end
     if n == 0 then return 0 end
     local W = host:GetWidth()
-    local tight = natural + MIN_GAP * (n - 1) > W - 2 * pad
+    local avail = W - 2 * pad - MIN_GAP * (n - 1)
+    local f = 1
+    if fits and RowWidth(groups, 1) > avail then
+        if RowWidth(groups, MIN_FIT) > avail then
+            f = MIN_FIT
+        else
+            local lo, hi = MIN_FIT, 1
+            for _ = 1, 10 do
+                local mid = (lo + hi) / 2
+                if RowWidth(groups, mid) > avail then hi = mid else lo = mid end
+            end
+            f = lo
+        end
+    end
+    local natural, tallest = 0, 0
+    for i = 1, #groups do
+        local grp = groups[i]
+        if grp.on then
+            if grp.fit then
+                grp.dw, grp.dh = grp.fit(grp, f)
+            else
+                grp.dw, grp.dh = grp.w, grp.h
+            end
+            natural = natural + math.max(grp.dw, grp.lw)
+            if grp.dh > tallest then tallest = grp.dh end
+        end
+    end
+    local tight = natural > avail
     local total = 0
     for i = 1, #groups do
         local grp = groups[i]
         if grp.on then
-            grp.fw = tight and grp.w or math.max(grp.w, grp.lw)
+            grp.fw = tight and grp.dw or math.max(grp.dw, grp.lw)
             -- 0: the label as wide as its text.
-            grp.label:SetWidth((tight and grp.lw > grp.w) and grp.w or 0)
-            PP.Size(grp.frame, grp.fw, grp.h)
+            grp.label:SetWidth((tight and grp.lw > grp.dw) and grp.dw or 0)
+            PP.Size(grp.frame, grp.fw, grp.dh)
             total = total + grp.fw
         end
     end
     local gap = n > 1 and math.max(MIN_GAP, (W - 2 * pad - total) / (n - 1)) or 0
     local x = n > 1 and pad or math.floor((W - total) / 2)
+    -- Every group hangs from one top line, the tallest group's centred in the
+    -- host, so the labels line up whatever each group's height (tester
+    -- feedback 2026-11-30: a shorter group, centred on its own height, sat
+    -- lower in the Icons, Bars and Text previews).
+    local top = math.floor(tallest / 2 + 0.5)
     for i = 1, #groups do
         local grp = groups[i]
         if grp.on then
             grp.frame:ClearAllPoints()
-            PP.Point(grp.frame, "LEFT", host, "LEFT", math.floor(x + 0.5), 0)
+            PP.Point(grp.frame, "TOPLEFT", host, "LEFT", math.floor(x + 0.5), top)
             x = x + grp.fw + gap
         end
     end
@@ -317,8 +385,41 @@ end
 local ICON_CTLS = { "radius", "crop", "borderStyle", "borderSize", "borderColor", "shape" }
 local ICON_ZOOM = 0.08
 local ICON_GAP = 4
+local ICONS_H = 100   -- the preview's height
+-- The largest icon the preview's height holds under a caption.
+local ICON_CAP = ICONS_H - LABEL_H - 8
 local I = "Interface\\Icons\\"
 local pvIcons = { groups = {} }
+
+-- The module's own icon size (owner 2026-11-30, the dev's feedback: the
+-- preview's icons at the size they show on screen, scaled down only when
+-- the row would not fit), read from the instances of the group's row: its
+-- first instance's size in the UI's units, else the spec's own size.
+local function FirstTbl(r)
+    local insts = Looks.Instances(r.def)
+    local inst = insts[1]
+    return inst and inst.tbl
+end
+local SIZE_OF = {
+    actionbars = function(t)
+        local w = tonumber(t.buttonWidth)
+        return (w and w > 0) and w or 45
+    end,
+    cdm = function(t) return tonumber(t.iconSize) or 36 end,
+    ufauras = function(t) return tonumber(t.buffSize) or 22 end,
+    nameplates = function(t) return tonumber(t.debuffIconSize) or 26 end,
+    battleres = function(t) return tonumber(t.iconSize) or 40 end,
+    aurabuffreminders = function(t) return 40 * (tonumber(t.scale) or 1) end,
+}
+-- The size in the preview's own units (the panel has a scale of its own).
+local function WantSize(grp, r)
+    local fn = SIZE_OF[r.def.id]
+    local t = fn and FirstTbl(r)
+    local size = (t and fn(t)) or grp.size
+    local hostScale = grp.frame:GetEffectiveScale()
+    if hostScale and hostScale > 0 then size = size * UIParent:GetEffectiveScale() / hostScale end
+    return math.max(12, math.min(ICON_CAP, math.floor(size + 0.5)))
+end
 
 local function IconSpecs()
     return {
@@ -339,12 +440,36 @@ local function IconSpecs()
     }
 end
 
+local PaintIcon   -- below
+
+-- The group's width and height with its icons at size.
+local function IconGroupSize(grp, size)
+    local n = #grp.icons
+    return n * size + (n - 1) * ICON_GAP, LABEL_H + size
+end
+
+-- The kit's fit: the icons drawn at f times the module's size (painted
+-- again only when the drawn size or the paint moved).
+local function FitIconGroup(grp, f)
+    local size = math.max(8, math.floor(grp.want * f + 0.5))
+    if size ~= grp.drawn or grp.dirty then
+        grp.drawn, grp.dirty = size, false
+        local PP = EllesmereUI.PanelPP
+        for i, ic in ipairs(grp.icons) do
+            ic.f:ClearAllPoints()
+            PP.Point(ic.f, "LEFT", grp.frame, "TOPLEFT", (i - 1) * (size + ICON_GAP), -LABEL_H - size / 2)
+            PaintIcon(ic, size, grp.vals, grp.stock)
+        end
+    end
+    return IconGroupSize(grp, size)
+end
+
 local function BuildIcons(host)
     local PP = EllesmereUI.PanelPP
     pvIcons.empty = PK.Host(host)
     for _, spec in ipairs(IconSpecs()) do
         local grp = PK.Group(host, spec.text, spec.folders)
-        grp.size, grp.icons = spec.size, {}
+        grp.size, grp.want, grp.icons, grp.fit = spec.size, spec.size, {}, FitIconGroup
         for i, file in ipairs(spec.files) do
             local f = CreateFrame("Frame", nil, grp.frame)
             f:SetFrameLevel(grp.frame:GetFrameLevel() + 1)
@@ -365,28 +490,40 @@ local function BuildIcons(host)
             local bdr = CreateFrame("Frame", nil, f)
             bdr:SetAllPoints(f)
             bdr:SetFrameLevel(f:GetFrameLevel() + 2)
+            local ic = { f = f, t = t, m = m, sb = sb, bdr = bdr }
             local small = spec.texts and spec.texts[i]
             if small then
                 local fs = EllesmereUI.MakeFont(bdr, 9, "OUTLINE", 1, 1, 1, 1)
                 fs:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
                 fs:SetText(small)
+                ic.small = fs
             end
             local big = spec.big and spec.big[i]
             if big then
                 local fs = EllesmereUI.MakeFont(bdr, 13, "OUTLINE", 1, 1, 1, 1)
                 fs:SetPoint("CENTER", f, "CENTER", 0, 0)
                 fs:SetText(big)
+                ic.big = fs
             end
-            grp.icons[i] = { f = f, t = t, m = m, sb = sb, bdr = bdr }
+            grp.icons[i] = ic
         end
-        grp.w = #spec.files * spec.size + (#spec.files - 1) * ICON_GAP
-        grp.h = LABEL_H + spec.size
+        grp.w, grp.h = IconGroupSize(grp, spec.size)
         pvIcons.groups[#pvIcons.groups + 1] = grp
     end
 end
 
-local function PaintIcon(ic, size, v, stock)
+-- An icon text at its share of the icon (the keybind and stack counts a
+-- quarter of it, the cooldown about two fifths), written on a change only.
+local function SizeIconText(fs, px)
+    if not fs then return end
+    local path, cur, flags = fs:GetFont()
+    if path and cur ~= px then fs:SetFont(path, px, flags or "OUTLINE") end
+end
+
+function PaintIcon(ic, size, v, stock)
     local PP = EllesmereUI.PanelPP
+    SizeIconText(ic.small, math.max(8, math.floor(size * 0.25 + 0.5)))
+    SizeIconText(ic.big, math.max(10, math.floor(size * 0.38 + 0.5)))
     local shape = stock and "none" or (v.shape or "none")
     local mask = EllesmereUI.SHAPE_MASKS[shape]
     local h = shape == "cropped" and EllesmereUI.CropHeight(size, v.crop) or size
@@ -431,14 +568,23 @@ local function PaintIcon(ic, size, v, stock)
     end
 end
 
+-- The paint keeps the values and marks the group; the layout's fit draws it
+-- at the size the row allows (FitIconGroup).
 local function PaintIconGroup(grp, r, v, stock)
-    for i = 1, #grp.icons do PaintIcon(grp.icons[i], grp.size, v, stock) end
+    grp.stock, grp.dirty = stock, true
+    grp.w, grp.h = IconGroupSize(grp, grp.want)
+end
+
+-- The module's size is part of the group's key (read with it).
+local function IconExtraKey(grp, r)
+    grp.want = WantSize(grp, r)
+    return grp.want
 end
 
 Looks.RegisterPreview(TAB, {
-    height = 100,
+    height = ICONS_H,
     build = BuildIcons,
-    paint = function(host) PK.PaintAll(host, pvIcons, TAB, ICON_CTLS, PaintIconGroup, nil, PK.ROW_PAD) end,
+    paint = function(host) PK.PaintAll(host, pvIcons, TAB, ICON_CTLS, PaintIconGroup, IconExtraKey, PK.ROW_PAD) end,
 })
 
 function _G._EUI_BuildAppearanceIconsPage(pageName, parent, yOffset)
