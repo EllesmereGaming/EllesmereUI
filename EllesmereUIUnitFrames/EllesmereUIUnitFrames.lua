@@ -2118,8 +2118,27 @@ do
             ApplyBarGradient(vtex, veil._gDir, veil._g1r, veil._g1g, veil._g1b, 1,
                 veil._g2r, veil._g2g, veil._g2b, 1)
         end
-        local op = veil._opacity or 0.25
-        veil:SetAlpha(1 - op)
+        -- Fill Opacity splits between veil and fill so bar areas outside the
+        -- face keep exactly the Fill Opacity at any Overlay Opacity.
+        local fA = health._euiFillA or 1
+        local v = (1 - (veil._opacity or 0.25)) * fA
+        local f = (v < 1) and (1 - (1 - fA) / (1 - v)) or 1
+        veil:SetAlpha(v)
+        if health._euiFillBaked then
+            fill:SetAlpha(fA > 0 and f / fA or 0)
+        else
+            fill:SetAlpha(f)
+        end
+    end
+
+    -- Every health Fill Opacity write; baked = the Gradient carries the alpha
+    -- in its endpoints (region alpha 1). The overlay veil reapplies the split.
+    function ns.UF_SetHealthFillAlpha(health, a, baked)
+        health._euiFillA, health._euiFillBaked = a, baked
+        local veil = health._portraitVeil
+        if veil and veil._active then return ns.UF_SyncPortraitVeil(health) end
+        local fill = health:GetStatusBarTexture()
+        if fill then fill:SetAlpha(baked and 1 or a) end
     end
 
     function ns.UF_SyncPortraitVeilGradient(health, dir, r1, g1, b1, r2, g2, b2)
@@ -2238,6 +2257,9 @@ do
             if veil and veil._active then
                 veil._active = false
                 veil:Hide()
+                if health._euiFillA then
+                    ns.UF_SetHealthFillAlpha(health, health._euiFillA, health._euiFillBaked)
+                end
             end
             return
         end
@@ -2317,10 +2339,9 @@ local function ApplyHealthBarAlpha(health, unitKey)
     -- Old profiles stored opacity as a 0-1 float instead of a 0-100 int.
     if opacity <= 1.0 then opacity = opacity * 100 end
     local fillA = opacity / 100
-    local fillTex = health:GetStatusBarTexture()
     -- With a gradient active the opacity is baked into the gradient endpoints,
     -- so region alpha must stay 1 to avoid double-dimming.
-    if fillTex then fillTex:SetAlpha((s and s.gradientEnabled) and 1 or fillA) end
+    ns.UF_SetHealthFillAlpha(health, fillA, (s and s.gradientEnabled) and true or false)
     if health.bg then ns.UF_AlphaHealthBg(health, (s and (s.customBgAlpha or 100) or 100) / 100) end
 end
 
@@ -2733,8 +2754,7 @@ local function ApplyDarkTheme(health, unit)
         local dfr, dfg, dfb, dfa = EllesmereUI.GetDarkModeFill()
         local dbr, dbg, dbb, dba = EllesmereUI.GetDarkModeBg()
         health:SetStatusBarColor(dfr, dfg, dfb)
-        local darkFillTex = health:GetStatusBarTexture()
-        if darkFillTex then darkFillTex:SetAlpha(dfa) end
+        ns.UF_SetHealthFillAlpha(health, dfa, false)
         if health.bg then
             AnchorHealthBg(health)
             -- Background opacity rides the texture alpha; region alpha stays 1 so

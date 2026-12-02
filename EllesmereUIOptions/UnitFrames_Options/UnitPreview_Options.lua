@@ -2715,7 +2715,15 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 local curTexKey2 = ns.ResolveHealthBarTextureKey(s, isMini and ds or nil)
                 local curTexPath2 = (ns.healthBarTextures or {})[curTexKey2]
                 PV_FillColor(pvVeil._tex, curTexPath2, uHR, uHG, uHB, (not isDark) and s.gradientEnabled, s.gradientColor, s.gradientDir, 1, s.gradientEndMode)
-                pvVeil:SetAlpha(1 - ((s.portraitOverlayOpacity or 25) / 100))
+                -- As live (UF_SyncPortraitVeil): Fill Opacity splits between veil and fill.
+                local pvV = (1 - ((s.portraitOverlayOpacity or 25) / 100)) * hFillA
+                pvVeil:SetAlpha(pvV)
+                if healthFill then
+                    local pvF = (pvV < 1) and (1 - (1 - hFillA) / (1 - pvV)) or 1
+                    -- A Gradient fill already carries hFillA in its endpoints.
+                    if (not isDark) and s.gradientEnabled then pvF = (hFillA > 0) and pvF / hFillA or 0 end
+                    healthFill:SetAlpha(pvF)
+                end
                 pvVeil:Show()
 
                 local pvCov = health._pvPortraitCover
