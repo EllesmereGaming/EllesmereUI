@@ -210,10 +210,9 @@ function PaletteView:Layout(paletteIndex)
     local shown = (opts.interactive and not arcCenter and not fanSide
         and n < MAX_SLOTS) and (n + 1) or n
     self.slotCount, self.shownCount = n, shown
-    -- Default Action's cell, on a live hold-and-release menu only (as pushed
-    -- to the secure button): the editor's selection is the cursor's alone.
-    self._defaultCell = not opts.interactive and ns.HoldAndRelease(p)
-        and ns.DefaultCell(slots) or nil
+    -- Default Action's cell, on a live menu only: the editor's selection is
+    -- the cursor's alone.
+    self._defaultCell = not opts.interactive and ns.DefaultCell(slots) or nil
 
     local step, arcStart = self:ArcGeom(shown)
     local radius, iconSize = self:Geom(shown)
