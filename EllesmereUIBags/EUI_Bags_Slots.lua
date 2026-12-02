@@ -84,8 +84,7 @@ local function SlotMiddleClick(self, button)
     local info = C_Container.GetContainerItemInfo(bagID, slotID)
     if not info or not info.itemID then return end
     -- If this item has a custom category assignment, middle-click unassigns it
-    local assignments = EllesmereUIDB and EllesmereUIDB.bagItemAssignments
-    if assignments and assignments[info.itemID] then
+    if EUI_CategoryManager:GetAssignment(info.itemID) then
         EUI_CategoryManager:UnassignItem(info.itemID)
         if EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
         return
