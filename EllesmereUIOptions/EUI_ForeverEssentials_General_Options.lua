@@ -867,7 +867,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         if not EllesmereUI._prebuilding then
         local refresh
         kbBtn, refresh = EllesmereUI.BuildKeybindButton(rgn, {
-            w = 140, h = 30, font = 13, wheel = true,
+            w = 140, h = 30, font = 13, wheel = true, mouse = true,
             get = function() return FI.Get("key") end,
             set = function(v)
                 SetFish("key", v)
