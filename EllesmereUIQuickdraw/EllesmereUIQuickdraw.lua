@@ -755,6 +755,15 @@ local function DefaultCell(slots)
 end
 ns.DefaultCell = DefaultCell
 
+-- Default Action is for hold-and-release only. A menu latches open (Toggle
+-- Menu Open) only with the switch on AND a Select key bound -- the press
+-- snippet's own test -- and a latched menu ignores its default.
+function ns.HoldAndRelease(p)
+    if not p or p.toggleMode ~= true then return true end
+    local key = p.confirmKey
+    return not (type(key) == "string" and key ~= "")
+end
+
 -- Marks slots[index] as the palette's default, or clears it (nil).
 function ns.SetDefaultSlot(palette, index)
     if not palette then return end

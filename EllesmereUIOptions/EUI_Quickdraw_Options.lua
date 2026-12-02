@@ -671,7 +671,8 @@ initFrame:SetScript("OnEvent", function(self)
             end
             text = EllesmereUI.L(name or slot.kind)
                 .. "\n|cff999999" .. EllesmereUI.L(caption) .. "|r"
-            if slot.isDefault and slot.kind ~= "palette" then
+            if slot.isDefault and slot.kind ~= "palette"
+               and ns.HoldAndRelease({ toggleMode = ACfg("toggleMode"), confirmKey = Cfg("confirmKey") }) then
                 text = text .. "\n|cffffd100" .. EllesmereUI.L("Default Action") .. "|r"
             end
             -- Custom macros and nested menus: Shift + right-click edits.
@@ -3596,7 +3597,8 @@ initFrame:SetScript("OnEvent", function(self)
               disabledTooltip="a Toggled Menu Select Action keybind",
               tooltip="Keeps the menu open after you let go of its keybind.",
               getValue=function() return ACfg("toggleMode") == true end,
-              setValue=function(v) ASet("toggleMode", v); Refresh() end })
+              -- Rebuilt: Default Action's row shows only for hold-and-release.
+              setValue=function(v) ASet("toggleMode", v); RebuildPage() end })
         BuildKeybindButton(row._leftRegion, {
             intro = "Uses the entry you are pointing at while a menu is kept "
                 .. "open with Toggle Menu Open. One key shared by every menu, "
@@ -3611,10 +3613,11 @@ initFrame:SetScript("OnEvent", function(self)
             -- and a nil would simply be re-merged from the defaults table.
             -- RefreshPage as well as Refresh: Toggle Menu Open beside this
             -- takes its disabled state from whether a key is bound.
+            -- Rebuilt rather than refreshed: Default Action's row also
+            -- depends on it (hold-and-release only).
             commit = function(chord)
                 Set("confirmKey", chord or "")
-                Refresh()
-                EllesmereUI:RefreshPage()
+                RebuildPage()
             end,
             -- A bare mouse button is the point of this one. See BuildKeybindButton.
             plainMouse = true,
@@ -3677,7 +3680,11 @@ initFrame:SetScript("OnEvent", function(self)
         -- Assign to Spec, and beside it Apply All Settings From while there is
         -- another menu to copy from.
         y = y - BuildApplyRow(parent, y, paletteCount > 1)
-        y = y - BuildDefaultRow(parent, y)
+        -- Default Action is hold-and-release only, so a menu kept open with
+        -- Toggle Menu Open (and a Select key to answer it) does not show it.
+        if ns.HoldAndRelease({ toggleMode = ACfg("toggleMode"), confirmKey = Cfg("confirmKey") }) then
+            y = y - BuildDefaultRow(parent, y)
+        end
 
         -----------------------------------------------------------------------
         --  LAYOUT
