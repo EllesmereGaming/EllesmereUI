@@ -1516,7 +1516,13 @@ initFrame:SetScript("OnEvent", function(self)
                       db.profile.bagSlotCountFormat = v
                       if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                   end },
-                EllesmereUI.IS_FOREVER and EllesmereUI.BlankRowCfg() or { type="toggle", text="Separate Reagent Slots",
+                EllesmereUI.IS_FOREVER and { type="toggle", text="Separate 5th Bag Slot Counter",
+                  tooltip="Shows separate slot counts for regular bags and the fifth bag, labeled by its type. Uses Slot Count Format and overrides category item counts while enabled.",
+                  getValue=function() return db.profile.bagCompactSlotCount == true end,
+                  setValue=function(v)
+                      db.profile.bagCompactSlotCount = v
+                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                  end } or { type="toggle", text="Separate Reagent Slots",
                   getValue=function() return db.profile.bagSeparateReagentSlots == true end,
                   setValue=function(v)
                       db.profile.bagSeparateReagentSlots = v
