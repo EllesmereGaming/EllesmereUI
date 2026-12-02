@@ -21,6 +21,7 @@ local BAGS_DEFAULTS = {
         bagCountFontSize      = 11,
         bagSlotCountFormat    = "used_total",
         bagSeparateReagentSlots = false,
+        bagCompactSlotCount  = false,
         itemlevelFontSize     = 12,
         showItemlevelInBags   = true,
         showUpgradeIndicator  = true,
