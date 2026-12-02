@@ -83,6 +83,27 @@ local EllesmereUI = _G.EllesmereUI
 --  values it had, whether a setter replaced it or wrote into it. Then
 --  onRestore() runs (the caller's repaint). For a gradient swatch's snapshot.
 -------------------------------------------------------------------------------
+-- What each restore captured, for SnapHolds (weak: a dropped restore goes).
+local snapOf = setmetatable({}, { __mode = "k" })
+
+-- True when the keys of a KeySnapshot restore still hold what it captured
+-- (a color table by content). Not a KeySnapshot restore: false.
+local function SnapHolds(restore)
+    local s = restore and snapOf[restore]
+    if not s then return false end
+    for i = 1, s.n do
+        local v, c = s.t[s.keys[i]], s.copies[i]
+        if c then
+            if type(v) ~= "table" then return false end
+            for k, x in pairs(c) do if v[k] ~= x then return false end end
+            for k in pairs(v) do if c[k] == nil then return false end end
+        elseif v ~= s.vals[i] then
+            return false
+        end
+    end
+    return true
+end
+
 function EllesmereUI.KeySnapshot(t, onRestore, ...)
     local n = select("#", ...)
     local keys, vals, copies = { ... }, {}, {}
@@ -95,7 +116,7 @@ function EllesmereUI.KeySnapshot(t, onRestore, ...)
             copies[i] = c
         end
     end
-    return function()
+    local function restore()
         for i = 1, n do
             local v, c = vals[i], copies[i]
             if c then
@@ -106,6 +127,8 @@ function EllesmereUI.KeySnapshot(t, onRestore, ...)
         end
         if onRestore then onRestore() end
     end
+    snapOf[restore] = { t = t, n = n, keys = keys, vals = vals, copies = copies }
+    return restore
 end
 
 -------------------------------------------------------------------------------
@@ -553,14 +576,27 @@ local function OpenPicker(swatch, parentFrame, sc, UpdateSwatch)
     -- Undo: one step per opening, a diff of the module profile. Undo and redo
     -- write its keys back, then a snapshot of what they left is restored at
     -- once: the same values again and the caller's own repaint. Without a
-    -- snapshot the writes stay barriers.
+    -- snapshot the writes stay barriers. A module with no profile of its own
+    -- (keys in EllesmereUIDB) records the opening as two snapshots instead:
+    -- before its first write and after its last. Only for a KeySnapshot
+    -- (SnapHolds can read it); any other snapshot keeps the barrier.
     local undoGroup = {}
     local undoAfter = gp.snapshot and function()
         local r = gp.snapshot()
         if r then r() end
     end
+    local undoOwn = restore and snapOf[restore] and {
+        new = function() return {} end,
+        open = function(rec) if rec.old == nil then rec.old = gp.snapshot() or false end end,
+        close = function(rec)
+            rec.new = gp.snapshot() or false
+            return rec.old and not SnapHolds(rec.old) or false
+        end,
+        holds = function(rec, side) return SnapHolds(rec[side]) end,
+        apply = function(rec, side) if rec[side] then rec[side]() end end,
+    }
     local function UndoBegin(same)
-        local u = undoAfter and same and EllesmereUI._UndoBegin(parentFrame, nil, undoAfter, "diff", nil, undoGroup, true)
+        local u = undoAfter and same and EllesmereUI._UndoBegin(parentFrame, nil, undoAfter, "diff", nil, undoGroup, true, undoOwn)
         if u and u.fresh then
             -- After the element's own name (a manager page, a module popup).
             local tag = EllesmereUI.L("Gradient")

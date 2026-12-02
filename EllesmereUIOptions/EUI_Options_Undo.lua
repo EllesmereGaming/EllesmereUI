@@ -496,7 +496,9 @@ end
 ---     module's own button); without a section it opens no jump.
 ---   keepKeys: { [key] = true } for a diff step: changes of those keys are
 ---     left out of it (an id counter that must never hand an id back).
-function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep)
+--- fallback (optional): an own record (see own below) for the step when
+--- deep finds no root (a module without a profile, keys in EllesmereUIDB).
+function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallback)
     -- A new write (recorded or not): a cancelled reload prompt can no longer
     -- hand its step back.
     pendingCancel = nil
@@ -541,8 +543,12 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep)
     end
     local module = EllesmereUI:GetActiveModule()
     local root = deep and RootOf(deep, module)
-    -- A deep row without its root: no step, its write becomes a barrier.
-    if deep and not root then return nil end
+    -- A deep row without its root: no step, its write becomes a barrier,
+    -- unless the caller records the step itself then (fallback).
+    if deep and not root then
+        if not fallback then return nil end
+        own, deep = fallback, false
+    end
     local top = list[#list]
     local view = views[ViewKey(module, EllesmereUI:GetActivePage())]
     local e
