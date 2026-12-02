@@ -785,6 +785,9 @@ ns.CD_STATE_GLOWS = {
 function ns.CdStateOf(settings, frame)
     if not settings then return nil, nil end
     if frame and ns.CdmIsInjectedFrame and ns.CdmIsInjectedFrame(frame) then return nil, nil end
+    -- A "Replace with Buff" frame shows the active buff: no cooldown-state effect.
+    local fc = frame and ns._ecmeFC[frame]
+    if fc and fc.replacesCd then return nil, nil end
     local GLOWS = ns.CD_STATE_GLOWS
     local e = settings.cdStateEffect
     local hide = e
@@ -818,6 +821,8 @@ end
 function ns.CdStateHideOf(settings, frame)
     if not settings then return nil end
     if frame and ns.CdmIsInjectedFrame and ns.CdmIsInjectedFrame(frame) then return nil end
+    local fc = frame and ns._ecmeFC[frame]
+    if fc and fc.replacesCd then return nil end
     local e = settings.cdStateEffect
     if e == false or ns.CD_STATE_GLOWS[e] then return nil end
     return e
