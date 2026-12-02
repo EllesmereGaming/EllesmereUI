@@ -2931,12 +2931,15 @@ do
         if m and not m:IsForbidden() then m:SetAlpha(0) end
     end
 
-    local armed
+    -- a tick restyles an open menu in the update pass: no veil, or what's under it shows through
+    local soonFrame
     local function Soon()
-        if armed then return end
-        armed = true
-        for _, m in ipairs(menus) do Veil(m) end
-        C_Timer.After(0, function() armed = false; Restyle() end)
+        if not soonFrame then
+            soonFrame = CreateFrame("Frame")
+            soonFrame:Hide()
+            soonFrame:SetScript("OnUpdate", function(self) self:Hide(); Restyle() end)
+        end
+        soonFrame:Show()
     end
     ns.foreverRestyleSoon = Soon
 
@@ -2973,6 +2976,10 @@ do
             if dd.OnMenuClosed and not done[dd] then
                 done[dd] = true
                 hooksecurefunc(dd, "OnMenuClosed", function() C_Timer.After(0, Restyle) end)
+                -- a tick redraws the rows on reused textures (any menu level): style them again
+                if dd.OnMenuResponse then
+                    hooksecurefunc(dd, "OnMenuResponse", function() if MenuStyleOn() then Soon() end end)
+                end
             end
         end
         if ns.foreverMenusHooked then return end
