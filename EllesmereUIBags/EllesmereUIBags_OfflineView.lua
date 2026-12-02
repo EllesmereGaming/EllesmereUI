@@ -83,6 +83,23 @@ local function TabKind(v)
     return kind or "bank", tonumber(i), one
 end
 
+-- a character's roster key: the guid an entry from an older build (keyed by
+-- "Name-Realm") carries, once the roster has it; else the key itself
+local function RosterKey(key)
+    local c = Offline.Char(key)
+    local guid = c and c.guid
+    local chars = guid and EUI.Chars()
+    if chars and type(chars[guid]) == "table" then return guid end
+    return key
+end
+
+-- whose item assignments sort a view: the shown character's; the warband
+-- tabs, shared by all, sort as the live warband view (this character's)
+local function OfflineOwner(v)
+    if v.mode == "bank" and TabKind(v) == "warband" then return nil end
+    return RosterKey(ShownKey(v))
+end
+
 -- drop a pick that doesn't resolve anymore (option off, forgotten, source changed)
 local function AltKey(v)
     if not v.key then return nil end
@@ -494,7 +511,7 @@ local function WatchCategories()
     local CM = _G.EUI_CategoryManager
     for _, m in ipairs({ "InitCategories", "SaveState", "RenameCategory", "ReorderCategory", "GroupCategories",
         "AddToGroup", "UngroupCategory", "DisbandGroup", "RenameGroup", "AddCustomCategory", "RemoveCustomCategory",
-        "AssignItem", "UnassignItem", "ToggleJunk", "OnJunkChanged", "OnEquipmentSetsChanged",
+        "AssignItem", "UnassignItem", "ToggleJunk", "OnJunkChanged", "OnEquipmentSetsChanged", "SetCategoryPerCharacter",
         "OnVirtualAnswersChanged" }) do
         if CM and type(CM[m]) == "function" then hooksecurefunc(CM, m, BumpCat) end
     end
@@ -534,9 +551,10 @@ end
 -- list, its revision, the categories or the disabled set change, so the
 -- sidebar counts and repaints share it. a pass still waiting on item data
 -- runs again. bags: it's a bags list, so the 6th container is the reagent bag.
--- src: the saved list it came from (a one-tab view wraps one of its tabs)
+-- src: the saved list it came from (a one-tab view wraps one of its tabs).
+-- owner: the roster key whose item assignments apply
 local passes = setmetatable({}, { __mode = "k" })
-local function Classified(list, bags, src)
+local function Classified(list, bags, src, owner)
     if not catHooked then WatchCategories() end
     local rev, dis = Offline.ListRev(src or list), DisabledKey()
     local separateReagentBag = bags and BP().bagCategorizeReagents ~= true
@@ -545,7 +563,8 @@ local function Classified(list, bags, src)
     if src and src ~= list then key = list[1] end
     local pass = key and passes[key]
     if pass and pass.rev == rev and pass.cat == catGen and pass.dis == dis
-        and pass.bags == bags and pass.separateReagentBag == separateReagentBag and not pass.waiting then
+        and pass.bags == bags and pass.separateReagentBag == separateReagentBag and pass.owner == owner
+        and not pass.waiting then
         return pass.items, pass.used, pass.total
     end
     local items, used, total, wait = {}, 0, 0, false
@@ -578,7 +597,7 @@ local function Classified(list, bags, src)
                 if separateReagentBag and inReagent then
                     idx = inReagent
                 elseif cats then
-                    idx = mgr:ClassifyItem(str, id, nil, nil, q or 1) or catchAll or #cats
+                    idx = mgr:ClassifyItem(str, id, nil, nil, q or 1, nil, owner) or catchAll or #cats
                 end
                 local cat = cats and cats[idx]
                 if catchAll and cat and cat._defaultName and disabled[cat._defaultName] then idx = catchAll end
@@ -594,7 +613,7 @@ local function Classified(list, bags, src)
         end
     end
     if key then
-        passes[key] = { rev = rev, cat = catGen, dis = dis, bags = bags,
+        passes[key] = { rev = rev, cat = catGen, dis = dis, bags = bags, owner = owner,
             separateReagentBag = separateReagentBag, waiting = wait,
             items = items, used = used, total = total }
     end
@@ -602,8 +621,8 @@ local function Classified(list, bags, src)
 end
 
 -- the classified items, cut down to the search and the filter's categories
-local function Collect(list, bags, query, filter, reagent, src)
-    local all, used, total = Classified(list, bags, src)
+local function Collect(list, bags, query, filter, reagent, src, owner)
+    local all, used, total = Classified(list, bags, src, owner)
     if query == "" and not (filter or reagent) then return all, used, total end
     local items = {}
     for _, it in ipairs(all) do
@@ -619,7 +638,7 @@ end
 function ns.OfflineCounts()
     local c = Offline.Char(bagsView.key)
     local counts, total = {}, 0
-    for _, it in ipairs((Classified(c and c.bags, true))) do
+    for _, it in ipairs((Classified(c and c.bags, true, nil, RosterKey(bagsView.key)))) do
         counts[it.cat] = (counts[it.cat] or 0) + 1
         if it.reagent and it.reagent ~= it.cat then
             counts[it.reagent] = (counts[it.reagent] or 0) + 1
@@ -780,7 +799,7 @@ Paint = function(v, force)
     v.child:SetWidth(math.max(width, 1))
     local titleSize = BP().bagCatTitleSize or 11
 
-    local items, used, total = Collect(list, v.mode == "bags", query, filter, reagent, src)
+    local items, used, total = Collect(list, v.mode == "bags", query, filter, reagent, src, OfflineOwner(v))
     local y, shown, nh = -6, 0, 0
     if list then
         local groups = Group(items, reagent)

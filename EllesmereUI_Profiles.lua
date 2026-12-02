@@ -2954,6 +2954,19 @@ function EllesmereUI.ImportFullAccountData(payload)
     EllesmereUIDB.setupWizardPending = nil
     EllesmereUI._firstInstallPending = nil
     if EllesmereUI._SetupWizard then EllesmereUI._SetupWizard.Settle() end
+    -- Bags: the string's assignments come with its per-character switches; the
+    -- recipient's per-character gear (never in a string or backup) stays only
+    -- for the categories switched now
+    if data.bagItemAssignments ~= nil and data.bagCategoriesPerCharacter == nil then EllesmereUIDB.bagCategoriesPerCharacter = nil end
+    if data.bagItemAssignments ~= nil or data.bagCategoriesPerCharacter ~= nil then
+        local set = EllesmereUIDB.bagCategoriesPerCharacter
+        for key, own in pairs(EllesmereUI.CharFieldMap("bagItemAssign")) do
+            for itemID, cat in pairs(own) do
+                if not (type(set) == "table" and set[cat]) then own[itemID] = nil end
+            end
+            if next(own) == nil then EllesmereUI.ForgetCharField(key, "bagItemAssign") end
+        end
+    end
     -- Match extras ride with their links: a string that carries links but no
     -- extras installs none, never the recipient's leftovers on its links.
     if data.unlockWidthMatch ~= nil and data.unlockWidthMatchExtra == nil then
