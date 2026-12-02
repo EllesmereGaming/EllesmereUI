@@ -1529,7 +1529,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                                         ns.RFC_ApplyAuraBorder(fr._bdr, fr._bdr, border,
                                             (fr._cooldown or fr):GetFrameLevel())
                                         EllesmereUI.PreviewAuraCorners(fr, fr._tex, fr._cooldown, fr._bdr,
-                                            indType == "icon" and border and border.cornerRadius,
+                                            border and border.cornerRadius,
                                             border and border.texture, border and border.size)
                                     end
                                 end

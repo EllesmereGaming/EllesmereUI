@@ -477,11 +477,12 @@ end
 --  arrival: about 24 ms per step of row plus column, the whole spread at most
 --  0.30 s. What fades is the holder around each item button (a frame of ours
 --  whose alpha nothing writes) and the grid's filler pads, never a secure
---  button; the engine writes no alpha on them, counts the wave as one start
---  and refuses it in combat. A refresh of a window already shown, a sort, a
---  search or a view change never waves: _waveAt is the showing frame's only.
---  A slot scrolled out of view keeps its alpha. The two arrays are built at
---  the first wave and reused.
+--  button; the engine writes their alpha by hand (no animation group: website
+--  bug #575), counts the wave as one start and refuses it in combat. A
+--  refresh of a window already shown, a sort, a search or a view change never
+--  waves: _waveAt is the showing frame's only. A slot scrolled out of view
+--  keeps its alpha. The two arrays are built at the first wave and reused (the
+--  engine copies them at the start).
 -------------------------------------------------------------------------------
 local WaveSlots
 do

@@ -135,12 +135,13 @@ local ROW_LIFT = 8
 -- The stat lines' label and value (owner 2026-11-30: 1 up from 10; the
 -- section titles keep 11, the average item level its own).
 local STAT_ROW_SIZE = 11
--- One region's single anchor, raised by dy (Blizzard's own offsets kept;
--- its rows' Init only sets text, so the pooled row keeps it).
+-- One region's anchors, raised by dy (Blizzard's own offsets kept; its rows'
+-- Init only sets text, so the pooled row keeps them). The offsets are shifted
+-- by the game, never read: in combat a stat value can be a secret, its text
+-- makes the value's anchoring secret, and GetPoint then hands back secret
+-- offsets that no arithmetic may touch.
 local function LiftRegion(region, dy)
-    if not region or region:GetNumPoints() ~= 1 then return end
-    local point, rel, relPoint, x, y = region:GetPoint(1)
-    region:SetPoint(point, rel, relPoint, x, (y or 0) + dy)
+    if region then region:AdjustPointsOffset(0, dy) end
 end
 
 -- Blizzard writes a buffed or lowered stat's number with an inline color code

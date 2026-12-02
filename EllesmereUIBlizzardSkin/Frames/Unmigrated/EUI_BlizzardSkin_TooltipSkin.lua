@@ -110,6 +110,11 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             if not _PP then _PP = EllesmereUI.PP end
             if _PP and _PP.HideBorder then _PP.HideBorder(owner) end
         end
+        -- A popup button's border on whole physical pixels (the button is
+        -- placed in UI units by Blizzard's layout, again on every show).
+        if prefix == "popupMenuButton" and ns.WSkin and ns.WSkin.PixelSnap then
+            ns.WSkin.PixelSnap(data.configBorder, owner)
+        end
         -- Recomputed every apply so Show Behind works live. +4 not +5: the resurrect-accept
         -- glow overlay sits at +5 on the same buttons and a tie goes to the later-created sibling, so the border must never bury it.
         data.configBorder:SetFrameLevel(db[prefix .. "BorderBehind"]
@@ -121,9 +126,15 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         -- The textured art already carries its own color. Use the white art for a tint.
         if prefix == "blizzWin" and tex == "pixels-textured"
             and (colorOverride or color.r ~= 1 or color.g ~= 1 or color.b ~= 1) then tex = "pixels" end
+        -- Rounded Buttons off (roundedButtons = false): a popup button's Pixels
+        -- border in the square-cornered art (the Pixels art turns its own corner).
+        local drawTex = tex
+        if prefix == "popupMenuButton" and EllesmereUIDB and EllesmereUIDB.roundedButtons == false then
+            drawTex = EllesmereUI.SquareBorderStyle(tex)
+        end
         EllesmereUI.SetBorderPixelSampling(data.configBorder, pixelSampling)
         EllesmereUI.ApplyBorderStyle(data.configBorder, size, color.r, color.g, color.b, alpha,
-            tex, db[prefix .. "BorderOffsetX"],
+            drawTex, db[prefix .. "BorderOffsetX"],
             db[prefix .. "BorderOffsetY"], db[prefix .. "BorderShiftX"], db[prefix .. "BorderShiftY"],
             "blizzardSkin", key, normalizeScale, px)
         -- The Gradient over the flat color just applied (which took an earlier
@@ -131,7 +142,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         -- pcall'd: a frame under a restricted anchor refuses the painter's reads.
         local gk = _borderGradientKeys[prefix]
         if gk and size > 0 and db[gk.on] then
-            local paint = EllesmereUI.GetBorderGradientPainter(tex)
+            local paint = EllesmereUI.GetBorderGradientPainter(drawTex)
             if paint then
                 local gc = db[gk.color]
                 local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
@@ -1510,7 +1521,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
 
     local _popupRoundTex = {}
-    -- The popups' buttons always round, at a radius of their own whatever the
+    -- The popups' buttons round (unless Rounded Buttons is off, below), at a radius of their own whatever the
     -- popup's (owner 2026-11-30: "force both the window skin buttons and popup
     -- buttons to have rounded corners and don't make it follow anything
     -- anymore"): the fill and the hover are the body, so the hover never
@@ -1519,14 +1530,39 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     -- ring stays as drawn. The border frame sits over the button
     -- (_applyConfiguredBorder), so the hover draws under it. The static
     -- popups, the LFG queue popup and the role check share it.
+    -- Rounded Buttons off (roundedButtons = false, owner 2026-12-01): square
+    -- buttons, the window skins' too; read at every popup show.
     local POPUP_BUTTON_RADIUS = 4
     local _popupBtnTex = {}
     local function _roundPopupButton(btn)
         local d = GetFFD(btn)
         _popupBtnTex[1], _popupBtnTex[2] = d.bg, d.hov
-        _roundConfiguredBorder(btn, "popupMenuButton", _popupBtnTex, POPUP_BUTTON_RADIUS, true)
+        local radius = (EllesmereUIDB and EllesmereUIDB.roundedButtons == false) and 0 or POPUP_BUTTON_RADIUS
+        _roundConfiguredBorder(btn, "popupMenuButton", _popupBtnTex, radius, true)
         _popupBtnTex[1], _popupBtnTex[2] = nil, nil
     end
+    -- A popup's buttons, found once and kept in its frame data: Blizzard's
+    -- dialogs hold them as ButtonContainer.Button1-4 and ExtraButton (globals
+    -- <name>Button1-4, <name>ExtraButton) with no button1 key, which only the
+    -- options preview's sample has. Every pass over the buttons (the skin, the
+    -- recap hook, the color re-sync on each show) walks this one list.
+    local function _popupButtons(popup)
+        local d = GetFFD(popup)
+        local list = d.buttons
+        if list then return list end
+        list = {}
+        local name = popup.GetName and popup:GetName()
+        local box = popup.ButtonContainer
+        for i = 1, 4 do
+            local b = popup["button" .. i] or (box and box["Button" .. i]) or (name and _G[name .. "Button" .. i])
+            if b then list[#list + 1] = b end
+        end
+        local extra = popup.extraButton or popup.ExtraButton or (name and _G[name .. "ExtraButton"])
+        if extra then list[#list + 1] = extra end
+        d.buttons = list
+        return list
+    end
+
     local function _popupSkin(popup)
         if not popup or popup:IsForbidden() then return end
         if not _pmEnabled() then return end
@@ -1562,15 +1598,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         _popupRoundTex[1] = GetFFD(popup).bg
         _roundConfiguredBorder(popup, "popupMenu", _popupRoundTex)
         _popupRoundTex[1] = nil
-        local popupBtns = {}
-        for i = 1, 4 do
-            popupBtns[#popupBtns + 1] = popup["button" .. i]
-                or _G[popup:GetName() and (popup:GetName() .. "Button" .. i)]
-        end
-        local popupName = popup.GetName and popup:GetName()
-        popupBtns[#popupBtns + 1] = popup.extraButton
-            or (popupName and _G[popupName .. "ExtraButton"])
-        for _, btn in ipairs(popupBtns) do
+        for _, btn in ipairs(_popupButtons(popup)) do
             if btn and not GetFFD(btn).skinned then
                 GetFFD(btn).skinned = true
                 local regions = { btn:GetRegions() }
@@ -1630,18 +1658,17 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         if popup.UpdateRecapButton and not GetFFD(popup).recapHooked then
             GetFFD(popup).recapHooked = true
             hooksecurefunc(popup, "UpdateRecapButton", function(self)
-                for i = 1, 4 do
-                    local b = self["button" .. i]
-                    local fn = b and GetFFD(b).refreshEnabled
+                for _, b in ipairs(_popupButtons(self)) do
+                    local fn = GetFFD(b).refreshEnabled
                     if fn then fn(b) end
                 end
             end)
         end
 
-        -- Re-sync state for popups shown already-disabled
-        for i = 1, 4 do
-            local b = popup["button" .. i]
-            local fn = b and GetFFD(b).refreshEnabled
+        -- Every show: each button's enabled state and its Element & Text Color
+        -- again (a popup shown already disabled; a color picked since its last show).
+        for _, b in ipairs(_popupButtons(popup)) do
+            local fn = GetFFD(b).refreshEnabled
             if fn then fn(b) end
         end
         local eb = popup.editBox or (popup.GetName and _G[popup:GetName() .. "EditBox"])
@@ -2000,7 +2027,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     -- _popupSkin and the resurrect glow like a live StaticPopup. Without the
     -- reskin since login it keeps Blizzard's dialog art; switched off later it
     -- dims, as the live popups wait for the reload.
-    local _pp = {}  -- f, place
+    local _pp = {}  -- f, place, w / h (the sample's size in units), k (pixels per unit last sized at)
 
     local function _ppButton(f, text)
         local b = CreateFrame("Button", nil, f)
@@ -2013,16 +2040,50 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         return b
     end
 
+    -- The sample on whole physical pixels at its scale (the options header
+    -- hangs its top left on one): an even width, so the buttons' centre line
+    -- sits on a pixel, a whole height, the buttons' size and spots whole.
+    -- Written again only when the scale changes.
+    local function _ppWhole(f)
+        local perfect = EllesmereUI.PP and EllesmereUI.PP.perfect
+        local es = f:GetEffectiveScale()
+        if not (perfect and perfect > 0 and es and es > 0) then return end
+        local k = es / perfect
+        if _pp.k == k then return end
+        _pp.k = k
+        local function Px(v) return math.floor(v * k + 0.5) / k end
+        f:SetSize(2 * math.floor(_pp.w * k / 2 + 0.5) / k, Px(_pp.h))
+        local bw, bh, gap, lift = Px(128), Px(21), Px(6), Px(16)
+        f.button1:SetSize(bw, bh)
+        f.button1:ClearAllPoints()
+        f.button1:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -gap, lift)
+        f.button2:SetSize(bw, bh)
+        f.button2:ClearAllPoints()
+        f.button2:SetPoint("BOTTOMLEFT", f, "BOTTOM", gap, lift)
+    end
+
+    -- The buttons' borders snap again where the sample now stands (the
+    -- header moves it with no show or size change of the border).
+    local function _ppResnap(f)
+        local WS = ns.WSkin
+        if not (WS and WS.PixelSnap) then return end
+        local d1, d2 = FFD[f.button1], FFD[f.button2]
+        if d1 and d1.configBorder then WS.PixelSnap(d1.configBorder, f.button1) end
+        if d2 and d2.configBorder then WS.PixelSnap(d2.configBorder, f.button2) end
+    end
+
     local function _ppPaint()
         local f = _pp.f
         if not f then return end
         if _pp.place then _pp.place(f) end
+        _ppWhole(f)
         local on = _pmEnabled()
         f:Show()
         if on then _popupSkin(f) end
         _resGlowRefresh(f)
         f:SetAlpha((on or not GetFFD(f).bg) and 1 or 0.3)
         if _pp.place then _pp.place(f, f:GetWidth(), f:GetHeight()) end
+        if on then _ppResnap(f) end
     end
 
     EllesmereUI._repaintPopupPreview = function()
@@ -2047,7 +2108,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             f.button1:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -6, 16)
             f.button2 = _ppButton(f, DECLINE)
             f.button2:SetPoint("BOTTOMLEFT", f, "BOTTOM", 6, 16)
-            f:SetSize(320, 16 + f.text:GetStringHeight() + 16 + 21 + 16)
+            _pp.w, _pp.h = 320, 16 + f.text:GetStringHeight() + 16 + 21 + 16
+            f:SetSize(_pp.w, _pp.h)
             _pp.f = f
         end
         f:SetParent(parent)

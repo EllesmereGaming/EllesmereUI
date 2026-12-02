@@ -145,7 +145,7 @@ local CARDS = {
       names = { "ItemTextFrame" } },
     { key = "quest", title = "Quest",
       desc = "The NPC quest window: quest detail, progress, and reward panels plus the multi-quest greeting list.",
-      search = { "Gossip & Quest Text Size" }, names = { "QuestFrame" } },
+      search = { "Gossip & Quest Text Size", "Blizzard Quest Styling" }, names = { "QuestFrame" } },
     { key = "inspectrecipe", title = "Inspect Recipe",
       desc = "The recipe preview window shown from a linked recipe or an inspected crafter.",
       names = { "InspectRecipeFrame" } },

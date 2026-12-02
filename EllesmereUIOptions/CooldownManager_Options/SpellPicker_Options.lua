@@ -5022,8 +5022,9 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 -- the icon while Frigid Power is down (60 s after the last Ice Barrier cast),
                 -- in the picked context, with the picked style and the Glow Effect Color;
                 -- the sound plays when the buff expires. Runtime in
-                -- EUI_CDM_ForeverFrigidPower.lua, gated by ns._cdmAnyFrigidPower.
-                if ns.CDM_IsFrigidPowerSpell and ns.CDM_IsFrigidPowerSpell(spellID) then
+                -- EUI_CDM_ForeverFrigidPower.lua, gated by ns._cdmAnyFrigidPower. Not for an
+                -- Ice Barrier added by ID, which the runtime leaves out (an injected frame).
+                if ns.CDM_IsFrigidPowerSpell and ns.CDM_IsFrigidPowerSpell(spellID) and not isCustomInjected then
                     AB.FrigidStyleGet = function() return ss.frigidGlowStyle or 3 end
                     AB.FrigidStyleSet = function(v)
                         if v == nil then return end
@@ -5061,7 +5062,13 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         end,
                         function() return ss.frigidSoundKey == nil end,
                         AddCdrSoundPreview,
-                        { searchable = true })
+                        { searchable = true,
+                          -- The sound plays only on the edge that lights the glow: the
+                          -- sounds lock while Frigid Power Glow is Off (None stays).
+                          itemState = function(si, item)
+                              if not item.val or item.val == "none" then return end
+                              SetFlyoutItemLocked(si, not ss.frigidGlow, "Requires Frigid Power Glow")
+                          end })
                 end
 
                 -- 5. Glow Effect Color (unified color for all glow types)

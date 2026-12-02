@@ -70,8 +70,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  edge art (.tools/rounded-glow/make_glow_corners.py), its peak on the
 --  rounded outline. Below half the glow width a corner piece spans the whole
 --  band and the sides start past it, so they never overlap.
---  Pieces drawn outside the body stay square: the Raid Frames aggro and
---  dispel borders and party portrait, the Unit Frames threat border.
+--  Pieces drawn outside the body stay square: the Raid Frames dispel borders
+--  and party portrait, the Unit Frames threat border. The Raid Frames aggro
+--  border rounds as an owner of its own (no body, itself the border:
+--  ns.RF_RoundThreat), its ring at its frame's radius and corners.
 --  Aura and cooldown icons (EllesmereUI.RoundAuraCorners, given the border
 --  style the caller drew) round on the same three styles: Solid as above,
 --  Glow / Shadow with the icon masked round over the border's whole rect and
@@ -333,19 +335,28 @@ local maskState = setmetatable({}, { __mode = "k" })   -- body mask -> its owner
 local ART_WAIT_MAX = 10            -- seconds: art that never loads gets its masks back
 
 -- A texture given secret art (an enemy's cast icon in restricted combat) may
--- answer secret: never tested, read as loaded.
+-- answer secret: never tested, read as loaded. So does a texture the game
+-- refuses to let us read at all: a region of an aura button while auras are
+-- restricted (a tint joined to a frame's body by EllesmereUI.RoundedAttach),
+-- where the read raises (website report 2026-12-01: an error every frame of
+-- the wait, the texture never leaving it).
 local function Loading(r)
     if not r.IsObjectLoaded then return false end
-    local loaded = r:IsObjectLoaded()
-    if issecretvalue(loaded) then return false end
+    local ok, loaded = pcall(r.IsObjectLoaded, r)
+    if not ok or issecretvalue(loaded) then return false end
     return not loaded
 end
 
-local function HasMask(tex, m)
+local function MaskOn(tex, m)
     for i = 1, tex:GetNumMaskTextures() or 0 do
         if tex:GetMaskTexture(i) == m then return true end
     end
     return false
+end
+-- False too while the texture cannot be read (above).
+local function HasMask(tex, m)
+    local ok, on = pcall(MaskOn, tex, m)
+    return ok and on
 end
 
 local function ArtWaitTick(self)
@@ -365,8 +376,12 @@ local function ArtWaitTick(self)
                 -- A body mask only while that body still holds the texture (a
                 -- radius of 0, or the texture leaving the body, dropped it
                 -- meanwhile); any other mask unless it is back on already.
-                if (not st or (st.mask == m and st.masked[tex])) and not HasMask(tex, m) then
-                    AddMask(tex, m)
+                if (not st or (st.mask == m and st.masked[tex])) and not HasMask(tex, m)
+                    and not AddMask(tex, m) and st and st.mask == m then
+                    -- Refused (a restricted aura button's region): the body's
+                    -- next walk seats it again.
+                    st.masked[tex] = nil
+                    st.missed = true
                 end
             end
         end

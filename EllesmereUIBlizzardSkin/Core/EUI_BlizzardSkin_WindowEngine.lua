@@ -399,9 +399,9 @@ end
 
 -------------------------------------------------------------------------------
 --  Rounded controls (owner 2026-11-30): the engine's buttons (WSkin.Button)
---  always round, their fill and hover alone (owner: "they should just always
---  have rounded corners"), under their Pixels border, whose own art turns the
---  corner (ButtonBorder below). While the Window Skins Corner Radius is above
+--  round, their fill and hover alone, under their Pixels border, whose own
+--  art turns the corner (ButtonBorder below), unless Rounded Buttons is off
+--  (owner 2026-12-01: an option to turn it off; ButtonsRound). While the Window Skins Corner Radius is above
 --  0, its checkboxes (WSkin.Checkbox) and page arrows (WSkin.PageButton)
 --  round too. All at a radius of their own (CONTROL_RADIUS) whatever the
 --  windows' radius, through EllesmereUI.RoundCorners on the control; a
@@ -417,12 +417,20 @@ end
 local CONTROL_RADIUS, CHECK_FILL_RADIUS = 4, 2
 local _controls = setmetatable({}, { __mode = "k" })   -- control -> true
 local controlsRound                                      -- nil until first read
+local buttonsRound                                       -- nil until first read
 local _ctlTex = {}
 local _ctlOpts = { roots = {}, textures = _ctlTex }
 
 local function ControlsRound()
     local v = EllesmereUIDB and tonumber(EllesmereUIDB.blizzWinCornerRadius)
     return v ~= nil and v > 0
+end
+
+-- Rounded Buttons (Tooltips & Menus > BLIZZARD POPUPS & MENUS; owner
+-- 2026-12-01): the buttons round unless it is off (roundedButtons = false),
+-- whatever the windows' radius. The popups' buttons read the same key.
+local function ButtonsRound()
+    return not (EllesmereUIDB and EllesmereUIDB.roundedButtons == false)
 end
 
 -- A checkbox fill inset from its box: one mask of its own over the fill and
@@ -446,9 +454,11 @@ end
 
 local function RoundControl(ctl, d)
     if controlsRound == nil then controlsRound = ControlsRound() end
-    -- A button: always, and no ring (its border is the Pixels art).
+    if buttonsRound == nil then buttonsRound = ButtonsRound() end
+    -- A button: by Rounded Buttons, and no ring (its border is the Pixels art).
     local button = d.btnBorder ~= nil
-    local on = button or controlsRound
+    local on
+    if button then on = buttonsRound else on = controlsRound end
     if not (on or d.ctlRounded) or ctl:IsForbidden() then return end
     local box = d.ctlBox or ctl
     local inset = d.ctlFillInset
@@ -488,10 +498,7 @@ function WSkin.ControlBox(ctl, box, fillInset)
     d.ctlBox = box
     if d.ctlCheck then d.ctlFillInset = (fillInset and fillInset > 0) and fillInset or nil end
     local border = d.btnBorder
-    if border then
-        border:ClearAllPoints()
-        border:SetAllPoints(box or ctl)
-    end
+    if border then WSkin.PixelSnap(border, box or ctl) end
     RoundControl(ctl, d)
 end
 
@@ -502,6 +509,130 @@ local function HandControlRing(host, d, border, style)
     if d.ctlRing == border and d.ctlRingStyle == style then return end
     d.ctlRing, d.ctlRingStyle = border, style
     RoundControl(host, d)
+end
+
+-------------------------------------------------------------------------------
+--  Whole-pixel button borders (owner 2026-12-01: the popup and window buttons'
+--  borders drew soft, a pixel larger on two sides). Blizzard places and sizes
+--  its buttons in UI units, which fall between physical pixels at most UI
+--  scales, so a border frame spanning its button drew its 1 px line across
+--  two pixels. WSkin.PixelSnap(frame, host) anchors a frame of ours to its
+--  host with each edge moved to the nearest physical pixel (half a pixel at
+--  most), and does it again a frame after the frame shows or changes size (a
+--  window's show, Blizzard's layout of a popup) or the pixel grid moves. Only
+--  our frame is anchored: the host is read, never moved. A host moved while
+--  shown, without a size change (a window dragged), is snapped at its next
+--  show.
+-------------------------------------------------------------------------------
+local QueueSnap
+do
+    local _snapHost = setmetatable({}, { __mode = "k" })   -- frame of ours -> host
+    local _snapLast = setmetatable({}, { __mode = "k" })   -- frame -> { l, b, r, t } offsets written
+    local _snapDue = {}
+    local _snapDriver
+
+    local function NearestPx(v) return math.floor(v + 0.5) end
+
+    local function SnapNow(frame, host)
+        if frame:IsForbidden() or host:IsForbidden() then return end
+        if InCombatLockdown() and frame:IsProtected() then return end
+        local perfect = EUI.PP and EUI.PP.perfect
+        local ok, l, b, w, h = pcall(host.GetRect, host)
+        local hs, fs = host:GetEffectiveScale(), frame:GetEffectiveScale()
+        local last = _snapLast[frame]
+        if not (ok and l and b and w and h and perfect and perfect > 0 and hs and fs)
+           or issecretvalue(l) or issecretvalue(b) or issecretvalue(w) or issecretvalue(h)
+           or issecretvalue(hs) or issecretvalue(fs) or hs <= 0 or fs <= 0 then
+            -- Unreadable: span the host as before.
+            if last then
+                _snapLast[frame] = nil
+                frame:ClearAllPoints()
+                frame:SetAllPoints(host)
+            end
+            return
+        end
+        local k, u = hs / perfect, hs / fs   -- pixels per host unit; one host unit in frame units
+        local r, t = l + w, b + h
+        local dl = (NearestPx(l * k) / k - l) * u
+        local db = (NearestPx(b * k) / k - b) * u
+        local dr = (NearestPx(r * k) / k - r) * u
+        local dt = (NearestPx(t * k) / k - t) * u
+        if last and last[1] == dl and last[2] == db and last[3] == dr and last[4] == dt then return end
+        if not last then last = {}; _snapLast[frame] = last end
+        last[1], last[2], last[3], last[4] = dl, db, dr, dt
+        frame:ClearAllPoints()
+        frame:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", dl, db)
+        frame:SetPoint("TOPRIGHT", host, "TOPRIGHT", dr, dt)
+    end
+
+    local function SnapDue()
+        _snapDriver:Hide()
+        for frame in pairs(_snapDue) do
+            _snapDue[frame] = nil
+            local host = _snapHost[frame]
+            if host and frame:IsVisible() then SnapNow(frame, host) end
+        end
+    end
+
+    QueueSnap = function(frame)
+        if not _snapHost[frame] then return end
+        _snapDue[frame] = true
+        if not _snapDriver then
+            _snapDriver = CreateFrame("Frame")
+            _snapDriver:Hide()
+            _snapDriver:SetScript("OnUpdate", SnapDue)
+        end
+        _snapDriver:Show()
+    end
+
+    function WSkin.PixelSnap(frame, host)
+        if not (frame and host) then return end
+        local was = _snapHost[frame]
+        if was ~= host then
+            if was == nil then
+                frame:HookScript("OnShow", QueueSnap)
+                frame:HookScript("OnSizeChanged", QueueSnap)
+            end
+            _snapHost[frame], _snapLast[frame] = host, nil
+            frame:ClearAllPoints()
+            frame:SetAllPoints(host)
+        end
+        QueueSnap(frame)
+    end
+end
+
+-- Tabs whose bottoms fall between physical pixels (WoW Forever's stacked
+-- Collections side tabs, PR #3760): each tab's accent underline (WSkin.Tab's)
+-- one physical pixel tall, its bottom lifted under a pixel onto the grid, where
+-- an unsnapped 1 px line between two pixels blends away. The caller runs it
+-- where it places or switches its tabs; only a changed height or lift is
+-- written, and a tab whose position cannot be read is left as it is.
+local _ulSnapped = setmetatable({}, { __mode = "k" })   -- underline -> { height, lift }
+function WSkin.SnapTabUnderlines(tabs)
+    local perfect = EUI.PP and EUI.PP.perfect
+    if not (perfect and perfect > 0) then return end
+    for _, t in ipairs(tabs) do
+        local d = FFD[t]
+        local u = d and d.underline
+        if u and not t:IsForbidden() then
+            local es, bottom = t:GetEffectiveScale(), t:GetBottom()
+            if es and bottom and not issecretvalue(es) and not issecretvalue(bottom) and es > 0.1 and es < 10 then
+                local px = perfect / es
+                local phys = bottom / px
+                local lift = (math.ceil(phys - 0.001) - phys) * px
+                if lift < 0 then lift = 0 end
+                local last = _ulSnapped[u]
+                if not (last and last[1] == px and last[2] == lift) then
+                    if not last then last = {}; _ulSnapped[u] = last end
+                    last[1], last[2] = px, lift
+                    u:SetHeight(px)
+                    u:ClearAllPoints()
+                    u:SetPoint("BOTTOMLEFT", t, "BOTTOMLEFT", 0, lift)
+                    u:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", 0, lift)
+                end
+            end
+        end
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -521,17 +652,26 @@ end
 local BUTTON_BORDER = { style = "pixels", step = 1, key = "thin", gray = 0.57, alpha = 0.25, level = 2 }
 local _btnBorderColor = setmetatable({}, { __mode = "k" })   -- border frame -> { r, g, b, a } of a pack
 
+-- Rounded Buttons off: the Pixels art with square corners (its own art turns
+-- the corner, so a square fill under it changed nothing to see). The apply
+-- shows the frame, so a border a pack hid stays hidden.
 local function PaintButtonBorder(border)
     local B, c = BUTTON_BORDER, _btnBorderColor[border]
     local r, g, b, a = B.gray, B.gray, B.gray, B.alpha
     if c then r, g, b, a = c[1], c[2], c[3], c[4] end
-    EUI.ApplyBorderStyle(border, B.step, r, g, b, a, B.style, nil, nil, nil, nil, "blizzardSkin", B.key)
+    if buttonsRound == nil then buttonsRound = ButtonsRound() end
+    local style = buttonsRound and B.style or EUI.SquareBorderStyle(B.style)
+    local hidden = not border:IsShown()
+    EUI.ApplyBorderStyle(border, B.step, r, g, b, a, style, nil, nil, nil, nil, "blizzardSkin", B.key)
+    if hidden then border:Hide() end
+    -- a pixel grid change (this runs again then) moves every pixel edge
+    QueueSnap(border)
 end
 
 local function ButtonBorder(btn, d)
     if d.btnBorder then return end
     local border = CreateFrame("Frame", nil, btn)
-    border:SetAllPoints(btn)
+    WSkin.PixelSnap(border, btn)
     border:SetFrameLevel(btn:GetFrameLevel() + BUTTON_BORDER.level)
     d.btnBorder = border
     -- a later WSkin.AddBorder on the button draws no second edge
@@ -570,6 +710,23 @@ function WSkin.ButtonBorderShown(btn, shown)
     local border = WSkin.ButtonBorder(btn)
     if border then border:SetShown(shown and true or false) end
 end
+
+-- Rounded Buttons changed: every button made so far rounds again or goes
+-- square at once, its fill and hover and its border's corners (nothing when
+-- the answer did not change).
+function WSkin.RefreshButtonRounding()
+    local on = ButtonsRound()
+    if on == buttonsRound then return end
+    buttonsRound = on
+    for ctl in pairs(_controls) do
+        local d = FFD[ctl]
+        if d and d.btnBorder then
+            RoundControl(ctl, d)
+            PaintButtonBorder(d.btnBorder)
+        end
+    end
+end
+EUI._RefreshButtonRounding = WSkin.RefreshButtonRounding
 
 local function ApplyShellStyle(winKey)
     local entry = _shells[winKey]

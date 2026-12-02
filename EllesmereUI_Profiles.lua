@@ -2252,6 +2252,8 @@ do
         "timerBarsCornerRadius", "timerBarsCornerMask",
         "popupMenuButtonBackgroundColor", "popupMenuButtonTextColorMode",
         "popupMenuButtonTextColor",
+        -- Rounded Buttons (unset = on): the window skins' and Blizzard popups' buttons
+        "roundedButtons",
         "accentReskinElements",
         -- The popup, menu, button and Timer Bars borders' Gradients (and End modes)
         "popupMenuBorderGradientEnabled", "popupMenuBorderGradientDir", "popupMenuBorderGradientColor",
@@ -2294,7 +2296,7 @@ do
         "reskinMerchant", "reskinAuctionHouse", "reskinMacros",
         "reskinSettings", "reskinAddonList", "reskinCraftOrders",
         "reskinTrainer", "reskinStable", "reskinKeyring", "reskinShardTransfer", "reskinGossip", "reskinQuest", "reskinInspectRecipe",
-        "gossipQuestTextScale",
+        "gossipQuestTextScale", "questBlizzardStyling",
         "reskinDelves", "reskinSocialUI",
         "reskinQueueStatus", "reskinDelvePicker", "reskinPlayerChoice",
         "reskinTrade", "reskinFlagCarriers", "reskinItemText",

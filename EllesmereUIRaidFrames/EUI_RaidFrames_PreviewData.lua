@@ -863,6 +863,10 @@ local function ApplyPreviewData(f, index, roles, classTokens)
         else
             EllesmereUI.RoundCorners(f, 0)
         end
+        -- The aggro sample's corners follow, at the width it draws (below).
+        local tbs = s.threatBorderSize or 0
+        ns.RF_RoundThreat(f._threatFrame, f, s, radius > 0 and EllesmereUI.RoundedStyleOK(s.borderTexture or "solid"),
+            tbs > 0 and tbs or 1)
     end
 
     -- Indicators visibility (eyeball toggle)
@@ -882,7 +886,9 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             f._threatFrame:Hide()
             ns.RF_StockAggro(f, showThreat and 3 or nil)
         elseif showThreat and not rc then
-            PP.UpdateBorder(f._threatFrame, bs > 0 and bs or 1, 1, 0, 0, 1)
+            local tw = bs > 0 and bs or 1
+            PP.UpdateBorder(f._threatFrame, tw, 1, 0, 0, 1)
+            if f._thrRing and f._thrRing ~= tw then ns.RF_RoundThreat(f._threatFrame, f, s, true, tw) end
             f._threatFrame:Show()
         else
             f._threatFrame:Hide()

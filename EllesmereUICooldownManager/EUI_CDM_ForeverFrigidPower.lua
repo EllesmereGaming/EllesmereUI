@@ -99,7 +99,8 @@ local function PaintAll()
 end
 
 -- The buff fell off: the only edge that plays the sound, once for all icons,
--- and only for an icon whose glow it lit (its mode's condition holds).
+-- and only for an icon whose glow it lit (its mode's condition holds). Not
+-- while Show Glows Only in Combat holds that glow back out of combat.
 local function OnExpire()
     timer = nil
     buffUp = false
@@ -110,6 +111,7 @@ local function OnExpire()
             if k and k ~= "none" then key = k end
         end
     end
+    if ns._cdmGlowOOCGate and not ns.CDMInCombat() then key = nil end
     if key and not (ns._cdmSoundSuppressed and ns._cdmSoundSuppressed()) then
         local path = ns.FOCUSKICK_SOUND_PATHS and ns.FOCUSKICK_SOUND_PATHS[key]
         if path then PlaySoundFile(path, "Master") end

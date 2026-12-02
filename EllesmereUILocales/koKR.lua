@@ -925,6 +925,10 @@ L["Missing Spells? Add as"] = "주문이 안 보이면"
 L["Tracking Bar in Blizz CDM"] = "블리자드 CDM에서 추적 바로 추가"
 -- add CooldownManager: 충전 구분선 / 중첩 바 / 반짝임 (option labels + tooltips)
 L["Max Charges Glow"] = "최대 충전 시 반짝임"
+L["Frigid Power Glow"] = "혹한의 힘 반짝임"
+L["Frigid Power Audio"] = "혹한의 힘 효과음"
+L["Only in Dungeons and Raids"] = "던전 및 공격대에서만"
+L["Requires Frigid Power Glow"] = "혹한의 힘 반짝임 필요"
 L["Charge Hash Lines"] = "충전 구분선"
 L["Charge Hash Line Settings"] = "충전 구분선 설정"
 L["Enable Charge Hash Lines first"] = "충전 구분선을 먼저 켜세요"
@@ -8425,7 +8429,6 @@ L["The dark counterpart to Lazar's Dawn. A moody, high-contrast layout that keep
 L["Unlock"] = "잠금 해제"
 L["Window & Tooltip Skins"] = "창 및 툴팁 스킨"
 L["Window Skins"] = "창 스킨"
-L["Window Mover"] = "패널 이동(편의기능)"
 -- (batch 2: 가져오기/내보내기/전환 UI)
 L["Account-wide: overwrites your own across ALL profiles."] = "계정 전체 적용: 모든 프로필에서 내 설정을 덮어씁니다."
 L["Export All Data with Profile"] = "프로필과 모든 데이터 내보내기"

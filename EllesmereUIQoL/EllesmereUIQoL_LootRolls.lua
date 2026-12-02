@@ -171,7 +171,8 @@ local sampleRows = {}  -- the on-screen preview's samples, kept apart from the l
 ns.LR_Rows, ns.LR_SampleRows = rows, sampleRows -- read only: Click to Edit Anything's row elements
 local sampling = false
 local suppressed = false
-local dropRows = {}    -- "encounterID:lootListID" -> the live row showing that drop
+local dropRows = {}    -- "encounterID:lootListID:itemID" -> the live row showing that drop (DropKey)
+local sharedKeys = {}  -- "encounterID:lootListID" -> true once two drops were seen under it
 local HISTORY = C_LootHistory and C_LootHistory.GetSortedInfoForDrop and true or false
 
 -- v when it is a readable value of type kind (never a secret one).
@@ -351,10 +352,12 @@ local function ClassRGB(class)
 end
 
 -- Class-colored names of those who picked kind, one per line, in the list's
--- order (the highest roll first once rolls are in); past PICKERS_MAX, a grey
--- "... and N more" (the roll list holds everyone). nil for none.
+-- order (the highest roll first once rolls are in), each with its roll in
+-- white once the roll is in; past PICKERS_MAX, a grey "... and N more" (the
+-- roll list holds everyone). nil for none.
 local PICKERS_MAX = 5
 local PICKERS_MORE_C = "|cff999999"
+local PICKERS_ROLL = " |cffffffff(%d)|r"
 PickersText = function(d, kind)
     local rollers = d and d.rollers
     if not rollers then return nil end
@@ -364,6 +367,7 @@ PickersText = function(d, kind)
             n = n + 1
             if n <= PICKERS_MAX then
                 local line = EllesmereUI.HexColor(ClassRGB(e.class)) .. e.name .. "|r"
+                if e.roll then line = line .. PICKERS_ROLL:format(e.roll) end
                 lines = lines and (lines .. "\n" .. line) or line
             end
         end
@@ -452,8 +456,13 @@ local function ShowRollList(d, owner)
     return true
 end
 
-local function ShowItem(d, owner, atCursor)
-    Anchor(GameTooltip, owner, atCursor)
+-- True when the item tooltip is the game's own (a live roll or an item link),
+-- which the game lays out again whenever it is set.
+local function GameItem(d)
+    return (d.rollID and not d.closed) or d.link ~= nil
+end
+
+local function FillItem(d)
     if d.rollID and not d.closed then
         GameTooltip:SetLootRollItem(d.rollID)
     elseif d.link then
@@ -463,10 +472,45 @@ local function ShowItem(d, owner, atCursor)
     else
         GameTooltip:SetText(d.name or "")
     end
+end
+
+local function ShowItem(d, owner, atCursor)
+    Anchor(GameTooltip, owner, atCursor)
+    FillItem(d)
     Settle(GameTooltip)
 end
 
+-- The game adds the item comparison as an item tooltip is set with the
+-- compare key (Shift) down, and Blizzard's own roll frame sets its tooltip
+-- again every frame. Here the icon's tooltip is set again as a modifier key
+-- goes down or up: one event, heard only while an icon's item tooltip shows.
+-- A tooltip built by hand (a sample the client has no item for) has no
+-- comparison and is left as shown: filled again, it would not be laid out.
+local modWatch, modRow
+local function WatchModifiers(r)
+    if r == modRow then return end
+    modRow = r
+    if not modWatch then
+        if not r then return end
+        modWatch = CreateFrame("Frame")
+        modWatch:SetScript("OnEvent", function()
+            local row = modRow
+            if row and row.data and row.hoverOwner == row.icon and GameTooltip:IsOwned(row.icon) then
+                if GameItem(row.data) then FillItem(row.data) end
+            else
+                WatchModifiers(nil)
+            end
+        end)
+    end
+    if r then
+        modWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
+    else
+        modWatch:UnregisterEvent("MODIFIER_STATE_CHANGED")
+    end
+end
+
 local function HideTips()
+    WatchModifiers(nil)
     GameTooltip:Hide()
     if rollTip then rollTip:Hide() end
 end
@@ -479,7 +523,9 @@ local function ShowTip(r, owner)
     if owner == r.icon then
         if rollTip then rollTip:Hide() end
         ShowItem(d, owner)
+        WatchModifiers(r)
     elseif owner == r.bar then
+        WatchModifiers(nil)
         GameTooltip:Hide()
         if not ShowRollList(d, owner) and rollTip then rollTip:Hide() end
     else
@@ -1241,6 +1287,7 @@ RemoveRow = function(r)
         if row == r then
             table.remove(rows, i)
             Release(r)
+            if not rows[1] then wipe(sharedKeys) end
             Layout()
             return
         end
@@ -1255,6 +1302,7 @@ end
 
 local function ClearRows()
     while rows[1] do Release(table.remove(rows)) end
+    wipe(sharedKeys)
     Layout()
 end
 
@@ -1360,50 +1408,102 @@ local function BindDrop(r, key)
     dropRows[key] = r
 end
 
+-- WoW Forever names the field lootListKey.
+local function ListID(drop)
+    return Plain(drop.lootListID or drop.lootListKey, "number")
+end
+
+-- A drop is named by its encounter, its list key AND its item: WoW Forever
+-- files two drops under one encounter and list key (two corpses' loot in one
+-- trash encounter), so the key alone can name another item's drop.
+local function DropKey(encounterID, listID, id)
+    return encounterID .. ":" .. listID .. ":" .. id
+end
+
 -- Binds this item's unclaimed drops in one encounter to its unclaimed rows,
 -- in order: the lowest lootListID to the oldest row. The rolls start in the
 -- order the drops were made, so two copies of an item keep their own results.
-local function PairItem(encounterID, id)
+-- Two copies under one list key cannot be told apart: the first is bound.
+-- drops: the encounter's drop list when the caller has read it already.
+local function PairItem(encounterID, id, drops)
     if not (id and C_LootHistory.GetSortedDropsForEncounter) then return end
-    local free = {}
-    for _, drop in ipairs(C_LootHistory.GetSortedDropsForEncounter(encounterID) or {}) do
-        -- WoW Forever names the field lootListKey.
-        local listID = Plain(drop.lootListID or drop.lootListKey, "number")
-        local dropLink = listID and Plain(drop.itemHyperlink, "string")
-        if dropLink and not dropRows[encounterID .. ":" .. listID] and not Finished(drop)
-            and ItemID(dropLink) == id then
-            free[#free + 1] = { listID = listID, drop = drop }
+    drops = drops or C_LootHistory.GetSortedDropsForEncounter(encounterID)
+    if not drops then return end
+    local free, seen = {}, {}
+    for i, drop in ipairs(drops) do
+        local listID = ListID(drop)
+        if listID then
+            if seen[listID] then sharedKeys[encounterID .. ":" .. listID] = true end
+            local dropLink = Plain(drop.itemHyperlink, "string")
+            if dropLink and seen[listID] ~= id and not dropRows[DropKey(encounterID, listID, id)]
+                and not Finished(drop) and ItemID(dropLink) == id then
+                free[#free + 1] = { listID = listID, drop = drop, i = i }
+                seen[listID] = id
+            else
+                seen[listID] = seen[listID] or true
+            end
         end
     end
     if not free[1] then return end
-    table.sort(free, function(a, b) return a.listID < b.listID end)
-    local i = 1
+    table.sort(free, function(a, b)
+        if a.listID ~= b.listID then return a.listID < b.listID end
+        return a.i < b.i
+    end)
+    local n = 1
     for _, r in ipairs(rows) do
-        local f = free[i]
+        local f = free[n]
         if not f then return end
         local d = r.data
         if d and not d.dropKey and ItemID(d.link) == id then
-            BindDrop(r, encounterID .. ":" .. f.listID)
+            BindDrop(r, DropKey(encounterID, f.listID, id))
             ShowDrop(r, f.drop)
-            i = i + 1
+            n = n + 1
         end
     end
+end
+
+-- One drop of an update onto the row holding its item's drop, pairing it
+-- first when no row holds it yet.
+local function TakeDrop(encounterID, listID, drop, drops)
+    local id = ItemID(Plain(drop.itemHyperlink, "string"))
+    if not id then return end
+    local key = DropKey(encounterID, listID, id)
+    if not dropRows[key] then
+        -- A finished drop nobody holds is an older one of the same item.
+        if Finished(drop) then return end
+        PairItem(encounterID, id, drops)
+    end
+    local r = dropRows[key]
+    if r then ShowDrop(r, drop) end
+end
+
+-- A live row still waiting for its history drop.
+local function Unpaired()
+    for _, r in ipairs(rows) do
+        if r.data and not r.data.dropKey then return true end
+    end
+    return false
 end
 
 local function OnDrop(encounterID, lootListID)
     if not rows[1] then return end
     encounterID, lootListID = Plain(encounterID, "number"), Plain(lootListID, "number")
     if not (encounterID and lootListID) then return end
-    local drop = C_LootHistory.GetSortedInfoForDrop(encounterID, lootListID)
-    if not drop then return end
-    local key = encounterID .. ":" .. lootListID
-    if not dropRows[key] then
-        -- A finished drop nobody holds is an older one of the same item.
-        if Finished(drop) then return end
-        PairItem(encounterID, ItemID(Plain(drop.itemHyperlink, "string")))
+    local base = encounterID .. ":" .. lootListID
+    -- Every row paired and one drop under the key: the update names its drop.
+    if not sharedKeys[base] and not Unpaired() then
+        local drop = C_LootHistory.GetSortedInfoForDrop(encounterID, lootListID)
+        if drop then TakeDrop(encounterID, lootListID, drop) end
+        return
     end
-    local r = dropRows[key]
-    if r then ShowDrop(r, drop) end
+    -- Otherwise the key may hold more than one drop, and the update does not
+    -- say which changed: every drop under it is read with its own item (the
+    -- pairing walk marks a key shared once it binds a second drop under it).
+    local drops = C_LootHistory.GetSortedDropsForEncounter and C_LootHistory.GetSortedDropsForEncounter(encounterID)
+    if not drops then return end
+    for _, drop in ipairs(drops) do
+        if ListID(drop) == lootListID then TakeDrop(encounterID, lootListID, drop, drops) end
+    end
 end
 
 -- A new roll's drop may already be in the history, picks and all.

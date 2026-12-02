@@ -8,14 +8,18 @@ local PAGE_WINDOWSKINS   = "Blizzard Window Skins"
 local PAGE_TOOLTIPS      = "Tooltips, Menus & Popups"
 local PAGE_DRAGONRIDING  = "Dragon Riding"
 local PAGE_CHATBUBBLES   = "Chat Bubbles"
--- A link tab: opens Quality of Life's Shifter (see pageLinks below).
-local PAGE_WINDOWMOVER   = "Window Mover"
 -- Display-only tab labels: the page names above stay the pages' identities
 -- (nav links, Unlock Mode, saved state).
 EllesmereUI.TAB_LABEL_OVERRIDES[PAGE_WINDOWSKINS] = "Window Skins"
 EllesmereUI.TAB_LABEL_OVERRIDES[PAGE_TOOLTIPS] = "Tooltips & Menus"
 EllesmereUI.TAB_LABEL_OVERRIDES[PAGE_DRAGONRIDING] = "Skyriding"
-EllesmereUI.TAB_LABEL_OVERRIDES[PAGE_WINDOWMOVER] = "Window Mover"
+
+-- The Window Skins page's Shifter banner: while Quality of Life is loaded and
+-- its Shifter is off (shifterEnabled, off unless true).
+function ns.WS_ShifterBannerWanted()
+    return EllesmereUI._ModuleNS["EllesmereUIQoL"] ~= nil
+        and not (EllesmereUIDB and EllesmereUIDB.shifterEnabled == true)
+end
 
 -- The look picks of the account-wide <prefix>Border* surfaces (tooltips,
 -- popups and menus, the Loot Window card, Timer Bars), the Window Skins and
@@ -442,18 +446,35 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                 end
                 local blockH = maxH + titleH
+                H = math.max(80, math.ceil(blockH + 40))
+                local setH = not building and header:IsVisible() and math.abs(header:GetHeight() - H) > 1
+                local wNow = building and hdrW or header:GetWidth()
+                local hNow = (building or setH) and H or header:GetHeight()
+                -- Pixels per header unit, and the header's top left (nil before its first layout).
+                local k = header:GetEffectiveScale() / EllesmereUI.PP.perfect
+                local hl, ht = header:GetLeft(), header:GetTop()
                 for i = 1, n do
                     local c = st[i]
                     if c and c.w then
                         local root = c.root
                         root:ClearAllPoints()
                         if titled then
-                            -- Offsets in the sample's own units, snapped to its physical pixels.
+                            -- The sample's top left on a whole physical pixel, hung from the
+                            -- header's top left (a height change leaves it in place). The
+                            -- header is an odd number of pixels wide, so its centre sits
+                            -- between two pixels, and a 1 px border hung from it drew soft.
                             local hs = root:GetScale()
-                            local onePx = EllesmereUI.PP.perfect / root:GetEffectiveScale()
-                            local function Snap(v) return math.floor(v / onePx + 0.5) * onePx end
                             local cx = (-(n - 1) / 2 + (i - 1)) * colW
-                            root:SetPoint("TOP", header, "CENTER", Snap(cx / hs), Snap((blockH / 2 - titleH) / hs))
+                            local x = wNow / 2 + cx - c.w * hs / 2
+                            local y = hNow / 2 - blockH / 2 + titleH
+                            if hl and ht then
+                                x = math.floor((hl + x) * k + 0.5) / k - hl
+                                y = ht - math.floor((ht - y) * k + 0.5) / k
+                            else
+                                x = math.floor(x * k + 0.5) / k
+                                y = math.floor(y * k + 0.5) / k
+                            end
+                            root:SetPoint("TOPLEFT", header, "TOPLEFT", x / hs, -y / hs)
                             c.fs:ClearAllPoints()
                             c.fs:SetPoint("BOTTOMLEFT", root, "TOPLEFT", 0, 3)
                             c.fs:Show()
@@ -462,8 +483,7 @@ initFrame:SetScript("OnEvent", function(self)
                         end
                     end
                 end
-                H = math.max(80, math.ceil(blockH + 40))
-                if not building and header:IsVisible() and math.abs(header:GetHeight() - H) > 1 then
+                if setH then
                     EllesmereUI:SetContentHeaderHeightSilent(H)
                 end
             end
@@ -607,6 +627,21 @@ initFrame:SetScript("OnEvent", function(self)
                 {tooltip="Custom Color",hasAlpha=false,getValue=function() local c=EllesmereUIDB.popupMenuButtonTextColor or {r=1,g=1,b=1}; return c.r,c.g,c.b end,setValue=function(r,g,b) EllesmereUIDB.popupMenuButtonTextColorMode="custom"; EllesmereUIDB.popupMenuButtonTextColor={r=r,g=g,b=b}; PopupPreviewRepaint() end,onClick=function(self) local m=EllesmereUI._getPopupMenuElementMode and EllesmereUI._getPopupMenuElementMode() or "native"; if m~="custom" then EllesmereUIDB.popupMenuButtonTextColorMode="custom"; PopupPreviewRepaint(); EllesmereUI:RefreshPage(); return end self._eabOrigClick(self) end,refreshAlpha=function() local m=EllesmereUI._getPopupMenuElementMode and EllesmereUI._getPopupMenuElementMode() or "native"; return m=="custom" and 1 or .3 end},
                 {tooltip="Class Color",hasAlpha=false,getValue=function() local _,k=UnitClass("player"); local c=RAID_CLASS_COLORS[k]; return c.r,c.g,c.b end,setValue=function() end,onClick=function() EllesmereUIDB.popupMenuButtonTextColorMode="class"; PopupPreviewRepaint(); EllesmereUI:RefreshPage() end,refreshAlpha=function() local m=EllesmereUI._getPopupMenuElementMode and EllesmereUI._getPopupMenuElementMode() or "native"; return m=="class" and 1 or .3 end},
             }}); y=y-h
+
+        -- Rounded Buttons (roundedButtons, unset = on; owner 2026-12-01): the
+        -- window skins' buttons and Blizzard popups' buttons, so the popups'
+        -- reskin switch does not grey it. Live: the window buttons at once, the
+        -- popups at their next show.
+        _,h=W:DualRow(parent,y,
+            {type="toggle",text="Rounded Buttons",
+             tooltip="Rounds the corners of the buttons in skinned windows and Blizzard popups.",
+             getValue=function() return EllesmereUIDB.roundedButtons ~= false end,
+             setValue=function(v)
+                 if v then EllesmereUIDB.roundedButtons = nil else EllesmereUIDB.roundedButtons = false end
+                 if EllesmereUI._RefreshButtonRounding then EllesmereUI._RefreshButtonRounding() end
+                 PopupPreviewRepaint()
+             end},
+            EllesmereUI.BlankRowCfg()); y=y-h
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -2999,7 +3034,8 @@ initFrame:SetScript("OnEvent", function(self)
     --  buttons, under the EllesmereUI style (DialogScaled in
     --  EllesmereUIBlizzardSkin_WindowPacks.lua; a shown window follows at once).
     ---------------------------------------------------------------------------
-    local function DialogTextContent(winKey, cardTitle)
+    -- rightCfg: the row's right half (a function returning a fresh cfg), else blank.
+    local function DialogTextContent(winKey, cardTitle, rightCfg)
         return function(parent, y)
             local W = EllesmereUI.Widgets
             local _, h = W:DualRow(parent, y,
@@ -3017,9 +3053,26 @@ initFrame:SetScript("OnEvent", function(self)
                       -- the other card's slider, when both are open
                       EllesmereUI:RefreshPage()
                   end },
-                EllesmereUI.BlankRowCfg())
+                rightCfg and rightCfg() or EllesmereUI.BlankRowCfg())
             return y - h
         end
+    end
+
+    -- Quest card: Blizzard Quest Styling (questBlizzardStyling, off unless
+    -- true; owner 2026-12-01: "an option for users to use the pre-10.0 quest
+    -- frame styles ... disabled by default so users can opt into the pre 10.0
+    -- look"). Latched per session by the quest pack, so a change reloads.
+    local function QuestStylingCfg()
+        return { type="toggle", text="Blizzard Quest Styling",
+            tooltip="Uses the quest window's look from before 10.0.",
+            disabled=function() return EllesmereUI.GetBlizzWindowStyle("quest") == "off" end,
+            disabledTooltip="Quest",
+            getValue=function() return EllesmereUIDB and EllesmereUIDB.questBlizzardStyling == true end,
+            setValue=function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                if v then EllesmereUIDB.questBlizzardStyling = true else EllesmereUIDB.questBlizzardStyling = nil end
+                WSReloadPopup("Changing Blizzard Quest Styling requires a UI reload.")
+            end }
     end
 
     ---------------------------------------------------------------------------
@@ -3681,8 +3734,8 @@ initFrame:SetScript("OnEvent", function(self)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.reskinQuest = v
             end,
-            buildContent = DialogTextContent("quest", "Quest"),
-            searchText = { "Gossip & Quest Text Size" },
+            buildContent = DialogTextContent("quest", "Quest", QuestStylingCfg),
+            searchText = { "Gossip & Quest Text Size", "Blizzard Quest Styling" },
         },
         {
             key   = "inspectrecipe",
@@ -4429,6 +4482,25 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end)
         y = y - 30 - 26
+
+        -- Moving the windows is Quality of Life's Shifter (owner 2026-12-01): a
+        -- banner whose click opens the Shifter page on its Enable Shifter toggle,
+        -- offered while Quality of Life is loaded and the Shifter is off. The
+        -- answer a real build used is kept (not the search prebuild's): the page
+        -- is rebuilt when it shows again with another (onPageCacheRestore below).
+        local wantShifterBanner = ns.WS_ShifterBannerWanted()
+        if not EllesmereUI._prebuilding then ns.WS_ShifterBannerBuilt = wantShifterBanner end
+        if wantShifterBanner then
+            y = EllesmereUI.BuildNoteRow(parent, y, function()
+                local EG = EllesmereUI.ELLESMERE_GREEN
+                return EllesmereUI.Lf("Want to move Blizzard's windows around? %s to drag any window.",
+                    EllesmereUI.HexColor(EG.r, EG.g, EG.b) .. EllesmereUI.L("Enable Shifter") .. "|r")
+            end, { banner = true, icon = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-info.png", size = 13,
+                onClick = function()
+                    EllesmereUI:NavigateToElementSettings("EllesmereUIQoL", "Shifter", "SHIFTER", nil, "Enable Shifter")
+                end })
+            y = y - 14
+        end
 
         _, h = W:SectionHeader(parent, "GLOBAL SETTINGS", y); y = y - h
         local db = EllesmereUIDB
@@ -5348,11 +5420,10 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- WoW Forever has no skyriding: the Dragon Riding tab is not registered there
     -- (its resident file returns at load, so the page would have no DB to read).
-    -- Window Mover, right after Window Skins, links to Quality of Life's Shifter,
-    -- so it is offered only while Quality of Life is loaded.
+    -- Moving windows is a banner on Window Skins that opens Quality of Life's
+    -- Shifter, not a tab of its own.
     local pages = EllesmereUI.IS_FOREVER and { PAGE_WINDOWSKINS, PAGE_TOOLTIPS, PAGE_CHATBUBBLES }
         or { PAGE_WINDOWSKINS, PAGE_TOOLTIPS, PAGE_CHATBUBBLES, PAGE_DRAGONRIDING }
-    if EllesmereUI._ModuleNS["EllesmereUIQoL"] then table.insert(pages, 2, PAGE_WINDOWMOVER) end
     -- Panel shown, or unfolded from its mini window (no page callback runs then): a shown
     -- sample catches up on writes it skipped while hidden (Unlock Mode, other pages). Each
     -- repaint checks that its own sample is the one on screen.
@@ -5371,7 +5442,6 @@ initFrame:SetScript("OnEvent", function(self)
             or "Themed Blizzard frames: window skins, tooltips, menus, popups, chat bubbles, Dragon Riding HUD.",
         searchTerms = "blizzard skin character sheet tooltip menu popup dragon riding skyriding window skins lfg group finder premade queue pause game menu great vault inspect collections mounts pets toys spellbook talents adventure guide encounter journal professions guild communities calendar achievements mail catalyst gem socket item upgrade upgrades crest loot window loot toast you received popup micro menu modern delves companion brann loot roll need greed pass disenchant loot rolls pending rolls group invite invited to a group role chat bubbles bubble speech balloon",
         pages       = pages,
-        pageLinks   = { [PAGE_WINDOWMOVER] = { module = "EllesmereUIQoL", page = "Shifter" } },
         buildPage   = function(pageName, parent, yOffset)
             if pageName == PAGE_WINDOWSKINS then
                 return BuildWindowSkinsPage(pageName, parent, yOffset)
@@ -5398,6 +5468,18 @@ initFrame:SetScript("OnEvent", function(self)
         -- A kept page shown again: its preview paints again (the Fonts and Textures pages,
         -- Unlock Mode and a profile switch write its keys from elsewhere).
         onPageCacheRestore = function(pageName)
+            -- The Shifter was switched on or off since the kept Window Skins page was
+            -- built: build it again, a frame later (the Unit Frames tabs' rule), so its
+            -- banner comes or goes.
+            if pageName == PAGE_WINDOWSKINS and ns.WS_ShifterBannerWanted() ~= ns.WS_ShifterBannerBuilt then
+                C_Timer.After(0, function()
+                    if EllesmereUI:GetActiveModule() == "EllesmereUIBlizzardSkin"
+                        and EllesmereUI:GetActivePage() == PAGE_WINDOWSKINS
+                        and ns.WS_ShifterBannerWanted() ~= ns.WS_ShifterBannerBuilt then
+                        EllesmereUI:RefreshPage(true)
+                    end
+                end)
+            end
             if pageName == PAGE_TOOLTIPS then TooltipPreviewRepaint(); PopupPreviewRepaint() end
             if pageName == PAGE_DRAGONRIDING and ns.EDR_RepaintSample then ns.EDR_RepaintSample() end
         end,
@@ -5478,6 +5560,8 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.popupMenuButtonBackgroundColor=nil
                 EllesmereUIDB.popupMenuButtonTextColorMode=nil
                 EllesmereUIDB.popupMenuButtonTextColor=nil
+                EllesmereUIDB.roundedButtons=nil
+                if EllesmereUI._RefreshButtonRounding then EllesmereUI._RefreshButtonRounding() end
                 for _,prefix in ipairs({"popupMenu","popupMenuButton","tooltip","lootWindow","lootIcon","timerBars","blizzWin"}) do
                     for _,suffix in ipairs({"BorderTexture","BorderThickness","BorderThicknessPx","BorderColor","BorderColorMode","BorderOpacity","BorderOffsetX","BorderOffsetY","BorderShiftX","BorderShiftY","BorderBehind","BorderGradientEnabled","BorderGradientDir","BorderGradientColor","BorderGradientEndMode","BorderCornerRadius"}) do
                         EllesmereUIDB[prefix..suffix]=nil
@@ -5554,6 +5638,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinItemText = nil
                 EllesmereUIDB.reskinQuest = nil
                 EllesmereUIDB.gossipQuestTextScale = nil
+                EllesmereUIDB.questBlizzardStyling = nil
                 EllesmereUIDB.reskinInspectRecipe = nil
                 EllesmereUIDB.reskinDelves = nil
                 EllesmereUIDB.reskinSocialUI = nil

@@ -595,7 +595,9 @@ end
 -- the label's and the icon's color in place of white at 0.6 (the warning red
 -- for a banner that warns); opts.maxLines (2), the lines the label may wrap
 -- to, the banner 14 taller per line past two; opts.size, the label's font size
--- in place of 12.
+-- in place of 12; opts.onClick, the whole banner is the click (a pointer to
+-- another page, its link words in the accent inside the text): the label and
+-- icon at full strength while hovered.
 -- text may be a function returning the (translated) line,
 -- read at build and again on every page refresh: a line that names live state
 -- (the Appearance look tabs' active theme). The search prebuild never calls it.
@@ -627,6 +629,7 @@ function EllesmereUI.BuildNoteRow(parent, y, text, opts)
     end
     lbl:SetAlpha(banner and 0.6 or 0.45)
     local textLeft = 20
+    local ico
     if banner then
         local col = opts.color
         if col then
@@ -634,7 +637,7 @@ function EllesmereUI.BuildNoteRow(parent, y, text, opts)
             lbl:SetAlpha(col.a or 0.6)
         end
         if opts.icon then
-            local ico = row:CreateTexture(nil, "ARTWORK")
+            ico = row:CreateTexture(nil, "ARTWORK")
             PP.Size(ico, 16, 16)
             PP.Point(ico, "LEFT", row, "LEFT", 20, 0)
             PP.DisablePixelSnap(ico)
@@ -660,6 +663,22 @@ function EllesmereUI.BuildNoteRow(parent, y, text, opts)
         lbl:SetJustifyH("LEFT")
         lbl:SetWordWrap(true)
         lbl:SetMaxLines(maxLines)
+        local onClick = opts.onClick
+        if onClick then
+            local rest, col = lbl:GetAlpha(), opts.color
+            local function Hot(on)
+                local a = on and 1 or rest
+                lbl:SetAlpha(a)
+                -- the icon's strength is its vertex alpha (set above)
+                if ico then ico:SetVertexColor(col and col.r or 1, col and col.g or 1, col and col.b or 1, a) end
+            end
+            row:EnableMouse(true)
+            row:SetScript("OnEnter", function() Hot(true) end)
+            row:SetScript("OnLeave", function() Hot(false) end)
+            row:SetScript("OnMouseUp", function(self, mouseButton)
+                if mouseButton == "LeftButton" and self:IsMouseOver() then onClick(self) end
+            end)
+        end
     end
     Paint()
     return y - ROW_H

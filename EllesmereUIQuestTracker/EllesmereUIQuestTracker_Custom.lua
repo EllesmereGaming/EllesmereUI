@@ -1259,8 +1259,8 @@ end
 -- A fold that drops the last rows listed (the whole list folded up under its
 -- header, or the last zone or quest) keeps them drawn while the bottom edge
 -- rises over them; any other fold has its rows placed at once. The fold's end
--- renders again: that hides the rows it dropped, and an Unlock Mode link and
--- a rounded background follow the height reached. No fold while a quest item
+-- hides the rows it dropped, and an Unlock Mode link and a rounded background
+-- follow the height reached (FoldDone). No fold while a quest item
 -- button shows or is wanted: those secure buttons are placed by screen
 -- position and cannot follow a moving row.
 -------------------------------------------------------------------------------
@@ -1674,12 +1674,25 @@ local function Render()
     SyncQuestCard()
 end
 
--- A fold's end: the render applies the current state at the height reached
--- (no fold glides now, so it drops the rows kept for a roll-up), and an Unlock
--- Mode link and a rounded background follow that height.
-FoldDone = function()
-    frame.renderH = nil
-    Render()
+-- A fold's end. A fold of the tracker (host) glided to the state its render
+-- laid out before the glide, so that state stands: the rows a roll-up kept go,
+-- and an Unlock Mode link and a rounded background follow the height reached.
+-- No second render there: the whole list built again as the glide ended was a
+-- hitch at the end of every fold (website bug #587). With no host (a quest's
+-- objectives folded shut, whose render waited for its glide) the render runs.
+FoldDone = function(host)
+    if not host then
+        frame.renderH = nil
+        Render()
+        return
+    end
+    -- The rows past the last render's layout belong to the fold that ended (a
+    -- fold asked meanwhile keeps its own in its queued render).
+    for i = used + 1, #lines do lines[i]:Hide() end
+    frame.renderH = EQT.CustomListHeight(contentH)
+    if not EllesmereUI._unlockActive then EllesmereUI.ReapplyOwnAnchor(UNLOCK_KEY) end
+    EQT.RefitChrome(frame.bgHolder)
+    UpdateThumb()
 end
 
 function Queue()
