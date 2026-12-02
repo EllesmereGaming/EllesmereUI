@@ -479,7 +479,14 @@ local function BuildGeneralPage(pageName, parent, yOffset)
                     message = "This feature runs continuous range checks against every visible enemy nameplate. It is one of the more expensive features in EllesmereUI and can measurably increase CPU usage in crowded areas.",
                     confirmText = "Enable",
                     cancelText = "Cancel",
-                    onConfirm = function() ApplyMode(v) end,
+                    -- Enable records the pick as its own step; the click
+                    -- itself wrote nothing.
+                    undoOwnStep = true,
+                    onConfirm = function()
+                        EllesmereUI._UndoDo(rangeCheckRow._leftRegion, nil, nil, true, function()
+                            if ns.RangeText_Apply then ns.RangeText_Apply() end
+                        end, function() ApplyMode(v) end)
+                    end,
                     onCancel = function() EllesmereUI:RefreshPage() end,
                 })
                 return
