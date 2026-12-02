@@ -14,7 +14,8 @@ end
 -- Custom text popup for any text slot. prefix names the slot's keys
 -- (<prefix>CustomFormat, ClassColor, ColorR/G/B); db is the unit's settings;
 -- onSave runs after the format is stored and selects Custom for the slot.
-function ns.UFO_EditCustomText(prefix, db, unit, onSave)
+-- undo: as TextTags.EditPopup's (the save as one step).
+function ns.UFO_EditCustomText(prefix, db, unit, onSave, undo)
     local key = prefix .. "CustomFormat"
     -- The preview in the slot's text color, as the unit preview shows it.
     local color
@@ -44,7 +45,7 @@ function ns.UFO_EditCustomText(prefix, db, unit, onSave)
         color = { r = db[prefix .. "ColorR"] or 1, g = db[prefix .. "ColorG"] or 1, b = db[prefix .. "ColorB"] or 1 }
     end
     EllesmereUI.TextTags.EditPopup({
-        cat = ns.UF_TextTags, color = color, onSave = onSave,
+        cat = ns.UF_TextTags, color = color, onSave = onSave, undo = undo,
         tagNotes = { hp = EllesmereUI.L("shows DEAD or OFFLINE") },
         get = function() return db[key] end,
         set = function(txt) db[key] = txt end,
@@ -194,12 +195,14 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         order[i], values[s.key], byKey[s.key] = s.key, s.position, s
         if textValues.custom then
             -- Custom is an action entry: it opens the format popup, and a saved
-            -- format selects it for the slot (a selection rebuilds the page).
-            s.cfg.values = ns.UFO_CustomTextValues(textValues, s.cfg.getValue, function()
+            -- format selects it for the slot (a selection rebuilds the page). The
+            -- save is one undo step on the dropdown's row (btn); rawSet, as a
+            -- content step of its own would copy the root after the template.
+            s.cfg.values = ns.UFO_CustomTextValues(textValues, s.cfg.getValue, function(btn)
                 ns.UFO_EditCustomText(s.key, opts.db(), opts.unit, function()
                     Notify(s.key)
-                    s.cfg.setValue("custom")
-                end)
+                    s.rawSet("custom")
+                end, { frame = btn, deep = opts.db, after = opts.apply })
             end)
         else
             s.cfg.values = textValues

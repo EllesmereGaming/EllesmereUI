@@ -375,67 +375,44 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
             end,
         },
     }
-    if not EllesmereUI._prebuilding then
-        local rgn = sharedHealthColorRow._rightRegion
-        -- Class-colored background swatch (shows player class color; not editable).
-        local bgClassGet = function()
-            local _, ct = UnitClass("player")
-            local cc = ct and RAID_CLASS_COLORS[ct]
-            if cc then return cc.r, cc.g, cc.b end
-            return 1, 1, 1
-        end
-        local bgClassSw, bgClassUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgClassGet, function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-        bgClassSw._eabOrigClick = bgClassSw:GetScript("OnClick")
-        bgClassSw:SetScript("OnClick", function()
-            SSet("bgClassColored", true)
-            ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage()
-        end)
-        bgClassSw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgClassSw, "Class Colored Background") end)
-        bgClassSw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        PP.Point(bgClassSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = bgClassSw
-        local bgClassAlpha = EllesmereUI.GradientSibling(rgn, bgClassSw,
-            { refreshAlpha = function() return SVal("bgClassColored", false) and 1 or 0.3 end }, healthBgGradient)
-        RegisterWidgetRefresh(function()
-            bgClassUpdate()
-            bgClassSw:SetAlpha(bgClassAlpha())
-        end)
-        bgClassSw:SetAlpha(bgClassAlpha())
-
-        -- Custom background color swatch.
-        local bgSwGet = function()
-            local c = SGet("customBgColor")
-            if c then return c.r, c.g, c.b end
-            return 17/255, 17/255, 17/255
-        end
-        local bgSwSet = function(r, g, b)
-            UNIT_DB_MAP[optState.selectedUnit]().customBgColor = { r=r, g=g, b=b }
-            ReloadAndUpdate(); UpdatePreview()
-        end
-        local bgSw, bgSwUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgSwGet, bgSwSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
-        bgSw._eabOrigClick = bgSw:GetScript("OnClick")
-        bgSw:SetScript("OnClick", function(self)
-            if SVal("bgClassColored", false) then
-                SSet("bgClassColored", false)
-                ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage()
-                return
-            end
-            if self._eabOrigClick then self._eabOrigClick(self) end
-        end)
-        bgSw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgSw, "Custom Background Color") end)
-        bgSw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        PP.Point(bgSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = bgSw
-        local bgAlpha = EllesmereUI.GradientSibling(rgn, bgSw,
-            { refreshAlpha = function() return SVal("bgClassColored", false) and 0.3 or 1 end }, healthBgGradient)
-        RegisterWidgetRefresh(function()
-            bgSwUpdate()
-            bgSw:SetAlpha(bgAlpha())
-        end)
-        bgSw:SetAlpha(bgAlpha())
+    -- The player's class color (the Class Colored Background swatch shows it; not editable).
+    local function BgClassRGB()
+        local _, ct = UnitClass("player")
+        local cc = ct and RAID_CLASS_COLORS[ct]
+        if cc then return cc.r, cc.g, cc.b end
+        return 1, 1, 1
     end
-    -- The search finds it as "Gradient" under the row, so it is built outside the prebuild guard.
-    EllesmereUI.BuildInlineSwatches(sharedHealthColorRow._rightRegion, { healthBgGradient })
+    -- Gradient, Custom, Class; outside the prebuild guard (the search finds "Gradient" under the row).
+    EllesmereUI.BuildInlineSwatches(sharedHealthColorRow._rightRegion, {
+        healthBgGradient,
+        { tooltip = "Custom Background Color", hasAlpha = false,
+          getValue = function()
+              local c = SGet("customBgColor")
+              if c then return c.r, c.g, c.b end
+              return 17/255, 17/255, 17/255
+          end,
+          setValue = function(r, g, b)
+              UNIT_DB_MAP[optState.selectedUnit]().customBgColor = { r=r, g=g, b=b }
+              ReloadAndUpdate(); UpdatePreview()
+          end,
+          onClick = function(self)
+              if SVal("bgClassColored", false) then
+                  SSet("bgClassColored", false)
+                  ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage()
+                  return
+              end
+              if self._eabOrigClick then self._eabOrigClick(self) end
+          end,
+          refreshAlpha = function() return SVal("bgClassColored", false) and 0.3 or 1 end },
+        { tooltip = "Class Colored Background", hasAlpha = false,
+          getValue = BgClassRGB,
+          setValue = function() end,
+          onClick = function()
+              SSet("bgClassColored", true)
+              ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage()
+          end,
+          refreshAlpha = function() return SVal("bgClassColored", false) and 1 or 0.3 end },
+    })
     -- Sync icon: Bar Background (right) -- background color + opacity
     if not EllesmereUI._prebuilding then
         local rgn = sharedHealthColorRow._rightRegion
@@ -733,6 +710,54 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
     end
 
 
+    -- A text slot's Custom / Class swatches (slot = "leftText", ...). notify:
+    -- the mode writes notify for exact Spec Overrides attribution (Left/Right
+    -- Text; the forced RefreshPage would otherwise resync-absorb them). Only a
+    -- real click notifies: an undo replay passes no frame.
+    local function TextColorSwatches(rgn, slot, contentDefault, notify)
+        local classKey = slot .. "ClassColor"
+        local function IsNone() return SVal(slot .. "Content", contentDefault) == "none" end
+        local function IsClass() return SVal(classKey, false) end
+        local function SetClass(self, v)
+            local real = notify and self.GetParent
+            -- Attribution read before the write: the RefreshPage below may dress
+            -- this swatch again for another slot.
+            local snap = real and EllesmereUI._SOAttribution(self)
+            SSet(classKey, v)
+            if real then EllesmereUI._NotifySettingWrite(self, snap) end
+            UpdatePreview(); EllesmereUI:RefreshPage()
+        end
+        EllesmereUI.BuildInlineSwatches(rgn, {
+            { tooltip = "Custom Colored",
+              getValue = function()
+                  return SVal(slot .. "ColorR", 1), SVal(slot .. "ColorG", 1), SVal(slot .. "ColorB", 1)
+              end,
+              setValue = function(r, g, b)
+                  SSet(slot .. "ColorR", r); SSet(slot .. "ColorG", g); SSet(slot .. "ColorB", b)
+                  UpdatePreview()
+              end,
+              onClick = function(self)
+                  if IsNone() then return end
+                  if IsClass() then SetClass(self, false); return end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function() return (IsClass() or IsNone()) and 0.3 or 1 end },
+            { tooltip = "Class Colored",
+              getValue = function()
+                  local _, classFile = UnitClass("player")
+                  local cc = classFile and EllesmereUI.GetClassColor(classFile)
+                  if cc then return cc.r, cc.g, cc.b end
+                  return 1, 1, 1
+              end,
+              setValue = function() end,
+              onClick = function(self)
+                  if IsNone() then return end
+                  SetClass(self, true)
+              end,
+              refreshAlpha = function() return (IsClass() and not IsNone()) and 1 or 0.3 end },
+        })
+    end
+
     -- Active text slots, retaining the existing inline controls.
     local textSlots = {}
     textSlots[1] = { key="leftText", position="Left Text", default="name",
@@ -867,67 +892,9 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                                         }),
                 })
             end
-            -- Inline swatches on Left Text (CDM Border Size double-swatch pattern): class
-            -- sets leftTextClassColor, custom opens the picker and switches back from class.
             if not EllesmereUI._prebuilding then
+                TextColorSwatches(rgn, "leftText", "name", true)
                 local leftRgn = rgn
-                local ltAnchor = leftRgn._lastInline or leftRgn._control
-                -- Class Colored swatch (nearest the cog): shows the player's class color.
-                local ltClassSwatch, ltUpdateClassSwatch = EllesmereUI.BuildColorSwatch(
-                    leftRgn, leftRgn:GetFrameLevel() + 5,
-                    function()
-                        local _, classFile = UnitClass("player")
-                        local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                        if cc then return cc.r, cc.g, cc.b end
-                        return 1, 1, 1
-                    end,
-                    function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(ltClassSwatch, "RIGHT", ltAnchor, "LEFT", -8, 0)
-                ltClassSwatch:SetScript("OnClick", function()
-                    if SVal("leftTextContent", "name") == "none" then return end
-                    -- Attribution read before the write: a setter that rebuilds the page
-                    -- may dress this swatch again for another slot.
-                    local snap = EllesmereUI._SOAttribution(ltClassSwatch)
-                    SSet("leftTextClassColor", true)
-                    -- Bespoke write: notify for exact Spec Overrides attribution (the
-                    -- forced RefreshPage below would otherwise resync-absorb it).
-                    EllesmereUI._NotifySettingWrite(ltClassSwatch, snap)
-                    UpdatePreview(); EllesmereUI:RefreshPage()
-                end)
-                ltClassSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(ltClassSwatch, "Class Colored") end)
-                ltClassSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                -- Custom Colored swatch (left of the class swatch): opens the color picker.
-                local ltSwGet = function()
-                    return SVal("leftTextColorR", 1), SVal("leftTextColorG", 1), SVal("leftTextColorB", 1)
-                end
-                local ltSwSet = function(r, g, b)
-                    SSet("leftTextColorR", r); SSet("leftTextColorG", g); SSet("leftTextColorB", b)
-                    UpdatePreview()
-                end
-                local ltSwatch, ltUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, ltSwGet, ltSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(ltSwatch, "RIGHT", ltClassSwatch, "LEFT", -8, 0)
-                leftRgn._lastInline = ltSwatch
-                local ltOrigClick = ltSwatch:GetScript("OnClick")
-                ltSwatch:SetScript("OnClick", function(self, ...)
-                    if SVal("leftTextContent", "name") == "none" then return end
-                    if SVal("leftTextClassColor", false) then
-                        local snap = EllesmereUI._SOAttribution(self)
-                        SSet("leftTextClassColor", false)
-                        EllesmereUI._NotifySettingWrite(self, snap)
-                        UpdatePreview(); EllesmereUI:RefreshPage(); return
-                    end
-                    if ltOrigClick then ltOrigClick(self, ...) end
-                end)
-                ltSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(ltSwatch, "Custom Colored") end)
-                ltSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local function UpdateLtSwatches()
-                    local isNone = SVal("leftTextContent", "name") == "none"
-                    local isClass = SVal("leftTextClassColor", false)
-                    ltSwatch:SetAlpha((isClass or isNone) and 0.3 or 1)
-                    ltClassSwatch:SetAlpha((isClass and not isNone) and 1 or 0.3)
-                end
-                RegisterWidgetRefresh(function() ltUpdateSwatch(); ltUpdateClassSwatch(); UpdateLtSwatches() end)
-                UpdateLtSwatches()
                 -- The class-color mode flag is written only by bespoke swatch OnClicks (no
                 -- widget getter reads it), so Spec Overrides' read-trace can't link an
                 -- override to this row without a capture accessor declared explicitly.
@@ -1073,64 +1040,9 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                                         }),
                 })
             end
-            -- Inline swatches on Right Text (CDM Border Size double-swatch pattern): class
-            -- sets rightTextClassColor, custom opens the picker and switches back from class.
             if not EllesmereUI._prebuilding then
+                TextColorSwatches(rgn, "rightText", "both", true)
                 local rightRgn = rgn
-                local rtAnchor = rightRgn._lastInline or rightRgn._control
-                local rtClassSwatch, rtUpdateClassSwatch = EllesmereUI.BuildColorSwatch(
-                    rightRgn, rightRgn:GetFrameLevel() + 5,
-                    function()
-                        local _, classFile = UnitClass("player")
-                        local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                        if cc then return cc.r, cc.g, cc.b end
-                        return 1, 1, 1
-                    end,
-                    function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(rtClassSwatch, "RIGHT", rtAnchor, "LEFT", -8, 0)
-                rtClassSwatch:SetScript("OnClick", function()
-                    if SVal("rightTextContent", "both") == "none" then return end
-                    -- Attribution read before the write (see the Left Text swatch).
-                    local snap = EllesmereUI._SOAttribution(rtClassSwatch)
-                    SSet("rightTextClassColor", true)
-                    -- Bespoke write: notify for exact Spec Overrides attribution (the
-                    -- forced RefreshPage below would otherwise resync-absorb it).
-                    EllesmereUI._NotifySettingWrite(rtClassSwatch, snap)
-                    UpdatePreview(); EllesmereUI:RefreshPage()
-                end)
-                rtClassSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(rtClassSwatch, "Class Colored") end)
-                rtClassSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local rtSwGet = function()
-                    return SVal("rightTextColorR", 1), SVal("rightTextColorG", 1), SVal("rightTextColorB", 1)
-                end
-                local rtSwSet = function(r, g, b)
-                    SSet("rightTextColorR", r); SSet("rightTextColorG", g); SSet("rightTextColorB", b)
-                    UpdatePreview()
-                end
-                local rtSwatch, rtUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, rtSwGet, rtSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(rtSwatch, "RIGHT", rtClassSwatch, "LEFT", -8, 0)
-                rightRgn._lastInline = rtSwatch
-                local rtOrigClick = rtSwatch:GetScript("OnClick")
-                rtSwatch:SetScript("OnClick", function(self, ...)
-                    if SVal("rightTextContent", "both") == "none" then return end
-                    if SVal("rightTextClassColor", false) then
-                        local snap = EllesmereUI._SOAttribution(self)
-                        SSet("rightTextClassColor", false)
-                        EllesmereUI._NotifySettingWrite(self, snap)
-                        UpdatePreview(); EllesmereUI:RefreshPage(); return
-                    end
-                    if rtOrigClick then rtOrigClick(self, ...) end
-                end)
-                rtSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(rtSwatch, "Custom Colored") end)
-                rtSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local function UpdateRtSwatches()
-                    local isNone = SVal("rightTextContent", "both") == "none"
-                    local isClass = SVal("rightTextClassColor", false)
-                    rtSwatch:SetAlpha((isClass or isNone) and 0.3 or 1)
-                    rtClassSwatch:SetAlpha((isClass and not isNone) and 1 or 0.3)
-                end
-                RegisterWidgetRefresh(function() rtUpdateSwatch(); rtUpdateClassSwatch(); UpdateRtSwatches() end)
-                UpdateRtSwatches()
                 -- Mirror of the Left Text class-flag accessor: see that comment.
                 if EllesmereUI.AddCaptureAccessor then
                     EllesmereUI.AddCaptureAccessor(rightRgn, {
@@ -1270,56 +1182,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                                         }),
                 })
             end
-            -- Inline swatches on Center Text (CDM Border Size double-swatch pattern): class
-            -- sets centerTextClassColor, custom opens the picker and switches back from class.
-            if not EllesmereUI._prebuilding then
-                local ctrRgn = rgn
-                local ctAnchor = ctrRgn._lastInline or ctrRgn._control
-                local ctClassSwatch, ctUpdateClassSwatch = EllesmereUI.BuildColorSwatch(
-                    ctrRgn, ctrRgn:GetFrameLevel() + 5,
-                    function()
-                        local _, classFile = UnitClass("player")
-                        local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                        if cc then return cc.r, cc.g, cc.b end
-                        return 1, 1, 1
-                    end,
-                    function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(ctClassSwatch, "RIGHT", ctAnchor, "LEFT", -8, 0)
-                ctClassSwatch:SetScript("OnClick", function()
-                    if SVal("centerTextContent", "none") == "none" then return end
-                    SSet("centerTextClassColor", true); UpdatePreview(); EllesmereUI:RefreshPage()
-                end)
-                ctClassSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(ctClassSwatch, "Class Colored") end)
-                ctClassSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local ctSwGet = function()
-                    return SVal("centerTextColorR", 1), SVal("centerTextColorG", 1), SVal("centerTextColorB", 1)
-                end
-                local ctSwSet = function(r, g, b)
-                    SSet("centerTextColorR", r); SSet("centerTextColorG", g); SSet("centerTextColorB", b)
-                    UpdatePreview()
-                end
-                local ctSwatch, ctUpdateSwatch = EllesmereUI.BuildColorSwatch(ctrRgn, ctrRgn:GetFrameLevel() + 5, ctSwGet, ctSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(ctSwatch, "RIGHT", ctClassSwatch, "LEFT", -8, 0)
-                ctrRgn._lastInline = ctSwatch
-                local ctOrigClick = ctSwatch:GetScript("OnClick")
-                ctSwatch:SetScript("OnClick", function(self, ...)
-                    if SVal("centerTextContent", "none") == "none" then return end
-                    if SVal("centerTextClassColor", false) then
-                        SSet("centerTextClassColor", false); UpdatePreview(); EllesmereUI:RefreshPage(); return
-                    end
-                    if ctOrigClick then ctOrigClick(self, ...) end
-                end)
-                ctSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(ctSwatch, "Custom Colored") end)
-                ctSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local function UpdateCtSwatches()
-                    local isNone = SVal("centerTextContent", "none") == "none"
-                    local isClass = SVal("centerTextClassColor", false)
-                    ctSwatch:SetAlpha((isClass or isNone) and 0.3 or 1)
-                    ctClassSwatch:SetAlpha((isClass and not isNone) and 1 or 0.3)
-                end
-                RegisterWidgetRefresh(function() ctUpdateSwatch(); ctUpdateClassSwatch(); UpdateCtSwatches() end)
-                UpdateCtSwatches()
-            end
+            TextColorSwatches(rgn, "centerText", "none")
         end,
     }
     textSlots[4] = { key="extraText", position="Extra Text (full length)", default="none",
@@ -1456,56 +1319,7 @@ function ns.UFO_BuildHealthBarSection(parent, y, ctx)
                                         }),
                 })
             end
-            -- Inline swatches on Extra Text: class sets
-            -- extraTextClassColor, custom opens the picker.
-            if not EllesmereUI._prebuilding then
-                local etrRgn = rgn
-                local etAnchor = etrRgn._lastInline or etrRgn._control
-                local etClassSwatch, etUpdateClassSwatch = EllesmereUI.BuildColorSwatch(
-                    etrRgn, etrRgn:GetFrameLevel() + 5,
-                    function()
-                        local _, classFile = UnitClass("player")
-                        local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                        if cc then return cc.r, cc.g, cc.b end
-                        return 1, 1, 1
-                    end,
-                    function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(etClassSwatch, "RIGHT", etAnchor, "LEFT", -8, 0)
-                etClassSwatch:SetScript("OnClick", function()
-                    if SVal("extraTextContent", "none") == "none" then return end
-                    SSet("extraTextClassColor", true); UpdatePreview(); EllesmereUI:RefreshPage()
-                end)
-                etClassSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(etClassSwatch, "Class Colored") end)
-                etClassSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local etSwGet = function()
-                    return SVal("extraTextColorR", 1), SVal("extraTextColorG", 1), SVal("extraTextColorB", 1)
-                end
-                local etSwSet = function(r, g, b)
-                    SSet("extraTextColorR", r); SSet("extraTextColorG", g); SSet("extraTextColorB", b)
-                    UpdatePreview()
-                end
-                local etSwatch, etUpdateSwatch = EllesmereUI.BuildColorSwatch(etrRgn, etrRgn:GetFrameLevel() + 5, etSwGet, etSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(etSwatch, "RIGHT", etClassSwatch, "LEFT", -8, 0)
-                etrRgn._lastInline = etSwatch
-                local etOrigClick = etSwatch:GetScript("OnClick")
-                etSwatch:SetScript("OnClick", function(self, ...)
-                    if SVal("extraTextContent", "none") == "none" then return end
-                    if SVal("extraTextClassColor", false) then
-                        SSet("extraTextClassColor", false); UpdatePreview(); EllesmereUI:RefreshPage(); return
-                    end
-                    if etOrigClick then etOrigClick(self, ...) end
-                end)
-                etSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(etSwatch, "Custom Colored") end)
-                etSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local function UpdateEtSwatches()
-                    local isNone = SVal("extraTextContent", "none") == "none"
-                    local isClass = SVal("extraTextClassColor", false)
-                    etSwatch:SetAlpha((isClass or isNone) and 0.3 or 1)
-                    etClassSwatch:SetAlpha((isClass and not isNone) and 1 or 0.3)
-                end
-                RegisterWidgetRefresh(function() etUpdateSwatch(); etUpdateClassSwatch(); UpdateEtSwatches() end)
-                UpdateEtSwatches()
-            end
+            TextColorSwatches(rgn, "extraText", "none")
         end,
     }
     local sharedTextRow, sharedCenterTextRow
@@ -1728,9 +1542,10 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
     end
     local ppTextFmtValues = ns.UFO_CustomTextValues(ppFmtValues,
         function() return SVal("powerTextFormat", "perpp") end,
-        function()
+        function(btn)
             ns.UFO_EditCustomText("powerText", SDB(), optState.selectedUnit,
-                function() SetPowerTextFormat("custom") end)
+                function() SetPowerTextFormat("custom") end,
+                { frame = btn, deep = true, after = function() ReloadAndUpdate(); UpdatePreview() end })
         end)
     sharedPowerRow2, h = W:DualRow(parent, y,
         { type="dropdown", text="Power Text", values=ppTextFmtValues, order=ppTextFmtOrder,
@@ -2074,62 +1889,37 @@ function ns.UFO_BuildPowerBarSection(parent, y, ctx)
             end,
         },
     }
-    if not EllesmereUI._prebuilding then
-        local rgn = sharedPowerRow3._rightRegion
-        -- Power-colored background swatch (shows the player's power color; not editable).
-        local bgPwrGet = PwrBgPowerRGB
-        local bgPwrSw, bgPwrUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgPwrGet, function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-        bgPwrSw._eabOrigClick = bgPwrSw:GetScript("OnClick")
-        bgPwrSw:SetScript("OnClick", function()
-            SSet("powerBgPowerColored", true)
-            ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage()
-        end)
-        bgPwrSw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgPwrSw, "Power Colored Background. Power colors can be adjusted in Appearance -> Colors.") end)
-        bgPwrSw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        PP.Point(bgPwrSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = bgPwrSw
-        local bgPwrAlpha = EllesmereUI.GradientSibling(rgn, bgPwrSw,
-            { refreshAlpha = function() return SVal("powerBgPowerColored", false) and 1 or 0.3 end }, powerBgGradient)
-        RegisterWidgetRefresh(function()
-            bgPwrUpdate()
-            bgPwrSw:SetAlpha(bgPwrAlpha())
-        end)
-        bgPwrSw:SetAlpha(bgPwrAlpha())
-
-        -- Custom background color swatch.
-        local bgSwGet = function()
-            local c = SGet("customPowerBgColor")
-            if c then return c.r, c.g, c.b end
-            return 17/255, 17/255, 17/255
-        end
-        local bgSwSet = function(r, g, b)
-            UNIT_DB_MAP[optState.selectedUnit]().customPowerBgColor = { r=r, g=g, b=b }
-            ReloadAndUpdate(); UpdatePreview()
-        end
-        local bgSw, bgSwUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgSwGet, bgSwSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
-        bgSw._eabOrigClick = bgSw:GetScript("OnClick")
-        bgSw:SetScript("OnClick", function(self)
-            if SVal("powerBgPowerColored", false) then
-                SSet("powerBgPowerColored", false)
-                ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage()
-                return
-            end
-            if self._eabOrigClick then self._eabOrigClick(self) end
-        end)
-        bgSw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgSw, "Custom Background Color") end)
-        bgSw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        PP.Point(bgSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = bgSw
-        local bgAlpha = EllesmereUI.GradientSibling(rgn, bgSw,
-            { refreshAlpha = function() return SVal("powerBgPowerColored", false) and 0.3 or 1 end }, powerBgGradient)
-        RegisterWidgetRefresh(function()
-            bgSwUpdate()
-            bgSw:SetAlpha(bgAlpha())
-        end)
-        bgSw:SetAlpha(bgAlpha())
-    end
-    -- The search finds it as "Gradient" under the row, so it is built outside the prebuild guard.
-    EllesmereUI.BuildInlineSwatches(sharedPowerRow3._rightRegion, { powerBgGradient })
+    -- Gradient, Custom, Power; outside the prebuild guard (the search finds "Gradient" under the row).
+    EllesmereUI.BuildInlineSwatches(sharedPowerRow3._rightRegion, {
+        powerBgGradient,
+        { tooltip = "Custom Background Color", hasAlpha = false,
+          getValue = function()
+              local c = SGet("customPowerBgColor")
+              if c then return c.r, c.g, c.b end
+              return 17/255, 17/255, 17/255
+          end,
+          setValue = function(r, g, b)
+              UNIT_DB_MAP[optState.selectedUnit]().customPowerBgColor = { r=r, g=g, b=b }
+              ReloadAndUpdate(); UpdatePreview()
+          end,
+          onClick = function(self)
+              if SVal("powerBgPowerColored", false) then
+                  SSet("powerBgPowerColored", false)
+                  ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage()
+                  return
+              end
+              if self._eabOrigClick then self._eabOrigClick(self) end
+          end,
+          refreshAlpha = function() return SVal("powerBgPowerColored", false) and 0.3 or 1 end },
+        { tooltip = "Power Colored Background. Power colors can be adjusted in Appearance -> Colors.", hasAlpha = false,
+          getValue = PwrBgPowerRGB,
+          setValue = function() end,
+          onClick = function()
+              SSet("powerBgPowerColored", true)
+              ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage()
+          end,
+          refreshAlpha = function() return SVal("powerBgPowerColored", false) and 1 or 0.3 end },
+    })
     -- Sync icon: Bar Background (right) -- background color, opacity and Gradient
     if not EllesmereUI._prebuilding then
         local rgn = sharedPowerRow3._rightRegion
@@ -3478,7 +3268,7 @@ function ns.UFO_BuildClassResourceSection(parent, y, ctx)
     if EllesmereUI.IS_FOREVER == true and EllesmereUI.BlizzStyle.Forever("unitframes")
        and ns.UF_ComboClass() then
         _, h = W:DualRow(parent, y,
-            { type="dropdown", text="Combo Points",
+            { type="dropdown", text="Combo Points", undoReload=true,
               values={ target = "Target Frame", player = "Player Frame", never = "Never" },
               order={ "target", "player", "never" },
               disabled=function() return SCPStyle() ~= "blizzard" end,
@@ -3982,40 +3772,26 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
             return "The Large Outlined Stripes styles draw their own colors."
         end,
         function() return SValSupported("healAbsorbStyle", "clean") ~= "none" end)
-    if not EllesmereUI._prebuilding then
-        local rgn = healAbsorbRow._leftRegion
-        local swatch = EllesmereUI.BuildColorSwatch(
-            rgn, healAbsorbRow:GetFrameLevel() + 3,
-            function()
-                local c = SGetSupported("healAbsorbColor")
-                if c then return c.r or 0.8, c.g or 0.15, c.b or 0.15, 1 end
-                return 0.8, 0.15, 0.15, 1
-            end,
-            function(r, g, b)
-                UNIT_DB_MAP[optState.selectedUnit]().healAbsorbColor = { r=r, g=g, b=b }
-                ReloadAndUpdate(); UpdatePreview()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-        swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = swatch
-        -- Blocking overlay: disabled for "none" and the pre-colored
-        -- "Large Outlined Stripes" heal styles (their texture is not tinted).
-        local swatchBlock = CreateFrame("Frame", nil, swatch)
-        swatchBlock:SetAllPoints()
-        swatchBlock:SetFrameLevel(swatch:GetFrameLevel() + 10)
-        swatchBlock:EnableMouse(true)
-        swatchBlock:Hide()
-        local haGradAlpha = EllesmereUI.GradientSibling(rgn, swatch, {}, healAbsorbGradient)
-        local function UpdateHealAbsorbSwatchVis()
-            local st = SValSupported("healAbsorbStyle", "clean")
-            local off = (st == "none" or st == "largeOutlinedStripes" or st == "largeOutlinedStripesR")
-            swatch:SetAlpha(off and 0.3 or haGradAlpha())
-            if off then swatchBlock:Show() else swatchBlock:Hide() end
-        end
-        RegisterWidgetRefresh(UpdateHealAbsorbSwatchVis)
-        UpdateHealAbsorbSwatchVis()
-    end
-    -- The search finds it as "Gradient" under the row, so it is built outside the prebuild guard.
-    EllesmereUI.BuildInlineSwatches(healAbsorbRow._leftRegion, { healAbsorbGradient })
+    -- The search finds the Gradient under the row, so the list is built outside the
+    -- prebuild guard. The color blocks (no tooltip) for "none" and the pre-colored
+    -- "Large Outlined Stripes" heal styles (their texture is not tinted).
+    EllesmereUI.BuildInlineSwatches(healAbsorbRow._leftRegion, {
+        healAbsorbGradient,
+        { hasAlpha = false,
+          getValue = function()
+              local c = SGetSupported("healAbsorbColor")
+              if c then return c.r or 0.8, c.g or 0.15, c.b or 0.15, 1 end
+              return 0.8, 0.15, 0.15, 1
+          end,
+          setValue = function(r, g, b)
+              UNIT_DB_MAP[optState.selectedUnit]().healAbsorbColor = { r=r, g=g, b=b }
+              ReloadAndUpdate(); UpdatePreview()
+          end,
+          disabled = function()
+              local st = SValSupported("healAbsorbStyle", "clean")
+              return st == "none" or st == "largeOutlinedStripes" or st == "largeOutlinedStripesR"
+          end },
+    })
     -- Sync icon: Heal Absorb Style + color swatch + cog settings across all frames
     if not EllesmereUI._prebuilding then
         local rgn = healAbsorbRow._leftRegion
@@ -4060,31 +3836,20 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
     -- The strip's Gradient sits left of its color, as on the bars' Fill Color.
     local absorbBarGradient = AbsorbGradient("absorbBar", "absorbBarColor", { r = 1, g = 1, b = 1 }, true,
         function() return SValSupported("absorbBarPosition", "none") == "none" end, "Absorb Bar")
-    if not EllesmereUI._prebuilding then
-        local rgn = absorbBarRow._rightRegion
-        local swatch = EllesmereUI.BuildColorSwatch(
-            rgn, absorbBarRow:GetFrameLevel() + 3,
-            function()
-                local c = SGetSupported("absorbBarColor")
-                if c then return c.r, c.g, c.b, c.a or 1 end
-                return 1, 1, 1, 1
-            end,
-            function(r, g, b, a)
-                UNIT_DB_MAP[optState.selectedUnit]().absorbBarColor = { r=r, g=g, b=b, a=a }
-                ReloadAndUpdate(); UpdatePreview()
-            end, true, EllesmereUI.INLINE_SWATCH_SIZE)
-        swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = swatch
-        local abGradAlpha = EllesmereUI.GradientSibling(rgn, swatch,
-            { refreshAlpha = function() return SValSupported("absorbBarPosition", "none") == "none" and 0.3 or 1 end },
-            absorbBarGradient)
-        local function UpdateAbsorbBarSwatchVis()
-            swatch:SetAlpha(abGradAlpha())
-        end
-        RegisterWidgetRefresh(UpdateAbsorbBarSwatchVis)
-        UpdateAbsorbBarSwatchVis()
-    end
-    EllesmereUI.BuildInlineSwatches(absorbBarRow._rightRegion, { absorbBarGradient })
+    EllesmereUI.BuildInlineSwatches(absorbBarRow._rightRegion, {
+        absorbBarGradient,
+        { hasAlpha = true,
+          getValue = function()
+              local c = SGetSupported("absorbBarColor")
+              if c then return c.r, c.g, c.b, c.a or 1 end
+              return 1, 1, 1, 1
+          end,
+          setValue = function(r, g, b, a)
+              UNIT_DB_MAP[optState.selectedUnit]().absorbBarColor = { r=r, g=g, b=b, a=a }
+              ReloadAndUpdate(); UpdatePreview()
+          end,
+          refreshAlpha = function() return SValSupported("absorbBarPosition", "none") == "none" and 0.3 or 1 end },
+    })
 
     -- Row 4: Heal Absorb Bar (position dropdown) | Bar Height (+ alpha swatch)
     local healAbsorbBarRow
@@ -4104,31 +3869,20 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
     local healAbsorbBarGradient = AbsorbGradient("healAbsorbBar", "healAbsorbBarColor",
         { r = 200/255, g = 29/255, b = 29/255 }, true,
         function() return SValSupported("healAbsorbBarPosition", "none") == "none" end, "Heal Absorb Bar")
-    if not EllesmereUI._prebuilding then
-        local rgn = healAbsorbBarRow._rightRegion
-        local swatch = EllesmereUI.BuildColorSwatch(
-            rgn, healAbsorbBarRow:GetFrameLevel() + 3,
-            function()
-                local c = SGetSupported("healAbsorbBarColor")
-                if c then return c.r, c.g, c.b, c.a or 1 end
-                return 200/255, 29/255, 29/255, 1
-            end,
-            function(r, g, b, a)
-                UNIT_DB_MAP[optState.selectedUnit]().healAbsorbBarColor = { r=r, g=g, b=b, a=a }
-                ReloadAndUpdate(); UpdatePreview()
-            end, true, EllesmereUI.INLINE_SWATCH_SIZE)
-        swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = swatch
-        local habGradAlpha = EllesmereUI.GradientSibling(rgn, swatch,
-            { refreshAlpha = function() return SValSupported("healAbsorbBarPosition", "none") == "none" and 0.3 or 1 end },
-            healAbsorbBarGradient)
-        local function UpdateHealAbsorbBarSwatchVis()
-            swatch:SetAlpha(habGradAlpha())
-        end
-        RegisterWidgetRefresh(UpdateHealAbsorbBarSwatchVis)
-        UpdateHealAbsorbBarSwatchVis()
-    end
-    EllesmereUI.BuildInlineSwatches(healAbsorbBarRow._rightRegion, { healAbsorbBarGradient })
+    EllesmereUI.BuildInlineSwatches(healAbsorbBarRow._rightRegion, {
+        healAbsorbBarGradient,
+        { hasAlpha = true,
+          getValue = function()
+              local c = SGetSupported("healAbsorbBarColor")
+              if c then return c.r, c.g, c.b, c.a or 1 end
+              return 200/255, 29/255, 29/255, 1
+          end,
+          setValue = function(r, g, b, a)
+              UNIT_DB_MAP[optState.selectedUnit]().healAbsorbBarColor = { r=r, g=g, b=b, a=a }
+              ReloadAndUpdate(); UpdatePreview()
+          end,
+          refreshAlpha = function() return SValSupported("healAbsorbBarPosition", "none") == "none" and 0.3 or 1 end },
+    })
 
     -- Max Health Style (+ eyeball, backing cog, swatch) | Max Health Opacity: Raid Frames
     -- parity; the overlay is always on the bar's far end. Boss frames use Target's.

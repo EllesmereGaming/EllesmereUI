@@ -302,18 +302,24 @@ end
 ns.UF_Ask3DPortraits = EllesmereUI.Ask3DPortraits
 
 -- Separate acknowledgement: enabling 3D does not opt into 2D model lookups.
--- onCancel (optional) replaces the plain page refresh on Cancel.
-function ns.UF_Ask2DMirroredPortraits(onConfirm, onCancel)
+-- onCancel (optional) replaces the plain page refresh on Cancel; undo as in
+-- EllesmereUI.Ask3DPortraits.
+function ns.UF_Ask2DMirroredPortraits(onConfirm, onCancel, undo)
     if EllesmereUIDB and EllesmereUIDB.dismissed2DMirrorWarning then return false end
     EllesmereUI:ShowConfirmPopup({
         title       = "2D Mirrored Portraits",
         message     = "2D mirrored portraits may cause a slight loss in performance efficiency. Do you want to enable them?",
         confirmText = "Enable",
         cancelText  = "Cancel",
+        undoOwnStep = undo and true or nil,
         onConfirm   = function()
             if not EllesmereUIDB then EllesmereUIDB = {} end
             EllesmereUIDB.dismissed2DMirrorWarning = true
-            onConfirm()
+            if undo then
+                EllesmereUI._UndoDo(undo.frame, nil, nil, true, undo.after, onConfirm)
+            else
+                onConfirm()
+            end
         end,
         onCancel    = onCancel or function()
             EllesmereUI:RefreshPage()
@@ -1330,7 +1336,6 @@ initFrame:SetScript("OnEvent", function(self)
     EllesmereUI._consumePendingUnitSelect = function()
         local pending = EllesmereUI._pendingUnitSelect
         if pending then
-            if pending ~= optState.selectedUnit then EllesmereUI._UndoWipe() end
             optState.selectedUnit = pending
             EllesmereUI._pendingUnitSelect = nil
         end
@@ -2374,6 +2379,23 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local fsShow  -- forward decl: set() below closes the popup through it
         local _
+        local function PromptReload()
+            EllesmereUI:ShowConfirmPopup({
+                title = "Reload Required",
+                message = "Changing the frame source requires a UI reload to take effect.",
+                confirmText = "Reload Now",
+                cancelText = "Later",
+                reload    = true,
+            })
+        end
+        -- Live apply after undo/redo wrote both keys back (the setter's early
+        -- return would skip it for the value a replay already wrote).
+        local function AfterUndo()
+            if opts.onBeforeSet then opts.onBeforeSet(StoredStyle()) end
+            if ns.UpdateFrameVisibility then ns.UpdateFrameVisibility() end
+            ReloadAndUpdate()
+            PromptReload()
+        end
         local rows = {
             { type = "dropdown", label = "Frame Source",
               values = { eui = "EllesmereUI", blizzard = "Blizzard Default" },
@@ -2384,6 +2406,9 @@ initFrame:SetScript("OnEvent", function(self)
               get = StoredStyle,
               set = function(v)
                   if v == StoredStyle() then return end
+                  -- One diff step over the profile: the write also flips
+                  -- enabledFrames, which the dropdown's own step cannot see.
+                  local u = EllesmereUI._UndoDoBegin(rgn, nil, nil, true, AfterUndo)
                   if opts.onBeforeSet then opts.onBeforeSet(v) end
                   -- Also re-enables a hidden frame (see ns.SetUnitFrameSource).
                   ns.SetUnitFrameSource(unitKey, v)
@@ -2397,13 +2422,9 @@ initFrame:SetScript("OnEvent", function(self)
                   if fsShow and fsShow._popupFrame and fsShow._popupFrame:IsShown() then
                       fsShow._popupFrame:Hide()
                   end
-                  EllesmereUI:ShowConfirmPopup({
-                      title = "Reload Required",
-                      message = "Changing the frame source requires a UI reload to take effect.",
-                      confirmText = "Reload Now",
-                      cancelText = "Later",
-                      reload    = true,
-                  })
+                  -- Inside the step: a deep step keeps a prompt without onConfirm.
+                  PromptReload()
+                  if u then EllesmereUI._UndoEnd(u) end
               end },
         }
         -- Callers can fold extra rows into the same popup (the Visibility row hosts
@@ -2773,6 +2794,15 @@ initFrame:SetScript("OnEvent", function(self)
         -- EllesmereUI._setUnitFrameUnit (see the matching EllesmereUI._buildingSelector
         -- comment in EUI_CooldownManager_Options.lua for the full reasoning).
         EllesmereUI._buildingSelector = { setter = EllesmereUI._setUnitFrameUnit, key = optState.selectedUnit }
+        -- Undo: the rows edit the selected unit; a step keeps this unit and undo
+        -- selects it again (the preview re-runs once the layout settled, as on a switch).
+        do
+            local unit = optState.selectedUnit
+            EllesmereUI._UndoView("unit:" .. unit, function()
+                optState.selectedUnit = unit
+                C_Timer.After(0, UpdatePreview)
+            end, unitLabels[unit] and EllesmereUI.L(unitLabels[unit]))
+        end
 
         local W = EllesmereUI.Widgets
         local y = yOffset
@@ -2798,8 +2828,6 @@ initFrame:SetScript("OnEvent", function(self)
                     -- rebuild since the header relayout can clobber the live value.
                     -- Settings sit below the fixed header, so the same offset lands on the same section for any unit.
                     local savedScroll = EllesmereUI.GetContentScroll and EllesmereUI.GetContentScroll() or 0
-                    -- Rows edit the selected unit: undo steps of another unit end here.
-                    if v ~= optState.selectedUnit then EllesmereUI._UndoWipe() end
                     optState.selectedUnit = v
                     -- One pass builds the page and its header together (buildPage
                     -- sets the header for the new unit).
@@ -2812,6 +2840,7 @@ initFrame:SetScript("OnEvent", function(self)
                     C_Timer.After(0, UpdatePreview)
                 end
             )
+            ddBtn._undoView = true   -- switches the unit only: no undo step
             PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
             ddBtn:SetHeight(DD_H)
             fy = fy - DD_H - 20
@@ -3016,7 +3045,6 @@ initFrame:SetScript("OnEvent", function(self)
     EllesmereUI._consumePendingMiniSelect = function()
         local pending = EllesmereUI._pendingMiniSelect
         if pending then
-            if pending ~= selectedMiniUnit then EllesmereUI._UndoWipe() end
             selectedMiniUnit = pending
             EllesmereUI._pendingMiniSelect = nil
         end
@@ -3034,6 +3062,14 @@ initFrame:SetScript("OnEvent", function(self)
         -- first via EllesmereUI._setMiniUnit (see the matching EllesmereUI._buildingSelector
         -- comment in EUI_CooldownManager_Options.lua for the full reasoning).
         EllesmereUI._buildingSelector = { setter = EllesmereUI._setMiniUnit, key = selectedMiniUnit }
+        -- Undo keeps the selected mini unit, as the Main Frames page does.
+        do
+            local unit = selectedMiniUnit
+            EllesmereUI._UndoView("mini:" .. unit, function()
+                selectedMiniUnit = unit
+                C_Timer.After(0, UpdatePreview)
+            end, miniUnitLabels[unit] and EllesmereUI.L(miniUnitLabels[unit]))
+        end
 
         local W = EllesmereUI.Widgets
         local y = yOffset
@@ -3055,7 +3091,6 @@ initFrame:SetScript("OnEvent", function(self)
                 miniUnitLabels, miniUnitOrder,
                 function() return selectedMiniUnit end,
                 function(v)
-                    if v ~= selectedMiniUnit then EllesmereUI._UndoWipe() end
                     selectedMiniUnit = v
                     -- One pass builds the page and its header together.
                     EllesmereUI:RefreshPage(true)
@@ -3065,6 +3100,7 @@ initFrame:SetScript("OnEvent", function(self)
                     C_Timer.After(0, UpdatePreview)
                 end
             )
+            ddBtn._undoView = true   -- switches the unit only: no undo step
             PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
             ddBtn:SetHeight(DD_H)
             fy = fy - DD_H - 20
