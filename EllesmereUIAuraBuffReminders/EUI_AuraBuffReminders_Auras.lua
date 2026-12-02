@@ -741,8 +741,8 @@ do
         return t
     end
     BLADED_SET = setFrom(W.Axe1H, W.Axe2H, W.Sword1H, W.Sword2H, W.Dagger, W.Polearm, W.Warglaive)
-    BLUNT_SET  = setFrom(W.Mace1H, W.Mace2H, W.Staff, W.Fist)
-    RANGED_SET = setFrom(W.Bow, W.Gun, W.Crossbow, W.Wand)
+    BLUNT_SET  = setFrom(W.Mace1H, W.Mace2H, W.Staff, W.Unarmed)
+    RANGED_SET = setFrom(W.Bows, W.Guns, W.Crossbow, W.Wand)
 end
 
 local function GetWeaponCategory(slotID)
