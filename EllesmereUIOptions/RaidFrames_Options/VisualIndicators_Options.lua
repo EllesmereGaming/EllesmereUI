@@ -1203,53 +1203,50 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         { type="toggle", text="Show on Bottom",
           getValue=function() return SVal("topNameBarBottom", false) end,
           setValue=function(v) SSet("topNameBarBottom", v) end });  y = y - h
-    -- Custom rightmost (opens picker), class leftmost. Clicking switches topNameBarTextColorMode; the inactive one dims. Custom is added FIRST so it sits next to the dropdown.
-    if not EllesmereUI._prebuilding then
-        local rgn = tnbRow3._leftRegion
-        local function AddTNBSwatch(getColor, setColor, mode, opensPicker, tooltip)
-            local sw = EllesmereUI.BuildColorSwatch(
-                rgn, tnbRow3:GetFrameLevel() + 3, getColor, setColor, false, EllesmereUI.INLINE_SWATCH_SIZE)
-            sw:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-            rgn._lastInline = sw
-            sw._eabOrigClick = sw:GetScript("OnClick")
-            sw:SetScript("OnClick", function(self)
-                if SVal("topNameBarTextColorMode", "class") ~= mode then
-                    SSet("topNameBarTextColorMode", mode)
-                    EllesmereUI:RefreshPage()
-                    return
-                end
-                if opensPicker and self._eabOrigClick then self._eabOrigClick(self) end
-            end)
-            if tooltip then
-                sw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, tooltip) end)
-                sw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            end
-            local function vis()
-                sw:SetAlpha(SVal("topNameBarTextColorMode", "class") == mode and 1 or 0.3)
-            end
-            EllesmereUI.RegisterWidgetRefresh(vis); vis()
+    -- Custom rightmost (opens picker), class leftmost. Clicking switches topNameBarTextColorMode; the inactive one dims. Custom is listed last so it sits next to the dropdown.
+    do
+        local function ModeAlpha(mode)
+            return function() return SVal("topNameBarTextColorMode", "class") == mode and 1 or 0.3 end
         end
-        -- Custom (rightmost): editable, opens the picker when active.
-        AddTNBSwatch(
-            function()
-                local c = SGet("topNameBarTextColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 1, 1, 1, 1
-            end,
-            function(r, g, b)
-                SWrite("topNameBarTextColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
-            end, "custom", true, "Custom Color")
-        AddTNBSwatch(
-            function()
-                local _, ct = UnitClass("player")
-                if ct and RAID_CLASS_COLORS[ct] then
-                    local cc = RAID_CLASS_COLORS[ct]
-                    return cc.r, cc.g, cc.b, 1
-                end
-                return 1, 1, 1, 1
-            end,
-            function() end, "class", false, "Class Color")
+        EllesmereUI.BuildInlineSwatches(tnbRow3._leftRegion, {
+            { tooltip = "Class Color", hasAlpha = false,
+              getValue = function()
+                  local _, ct = UnitClass("player")
+                  if ct and RAID_CLASS_COLORS[ct] then
+                      local cc = RAID_CLASS_COLORS[ct]
+                      return cc.r, cc.g, cc.b, 1
+                  end
+                  return 1, 1, 1, 1
+              end,
+              setValue = function() end,
+              onClick = function()
+                  if SVal("topNameBarTextColorMode", "class") ~= "class" then
+                      SSet("topNameBarTextColorMode", "class")
+                      EllesmereUI:RefreshPage()
+                  end
+              end,
+              refreshAlpha = ModeAlpha("class") },
+            -- Custom (rightmost): editable, opens the picker when active.
+            { tooltip = "Custom Color", hasAlpha = false,
+              getValue = function()
+                  local c = SGet("topNameBarTextColor")
+                  if c then return c.r, c.g, c.b, 1 end
+                  return 1, 1, 1, 1
+              end,
+              setValue = function(r, g, b)
+                  SWrite("topNameBarTextColor", { r=r, g=g, b=b })
+                  ReloadAndUpdate()
+              end,
+              onClick = function(self)
+                  if SVal("topNameBarTextColorMode", "class") ~= "custom" then
+                      SSet("topNameBarTextColorMode", "custom")
+                      EllesmereUI:RefreshPage()
+                      return
+                  end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = ModeAlpha("custom") },
+        })
     end
 
     -- Attach Role Icons: the role icon sits on this bar, placed by the arrow cog
