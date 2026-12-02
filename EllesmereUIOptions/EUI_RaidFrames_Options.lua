@@ -179,22 +179,7 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
             end } },
     }
 
-    local function Confirm3D(onConfirm)
-        if EllesmereUIDB and EllesmereUIDB.dismissed3DWarning then return false end
-        EllesmereUI:ShowConfirmPopup({
-            title       = "3D Portraits",
-            message     = "3D portraits may cause a slight loss in performance efficiency. Do you want to enable them?",
-            confirmText = "Enable",
-            cancelText  = "Cancel",
-            onConfirm   = function()
-                if not EllesmereUIDB then EllesmereUIDB = {} end
-                EllesmereUIDB.dismissed3DWarning = true
-                onConfirm()
-            end,
-            onCancel    = function() EllesmereUI:RefreshPage() end,
-        })
-        return true
-    end
+    local Confirm3D = EllesmereUI.Ask3DPortraits
 
     -- Row 1: Portrait Mode | Art Style. A mode change can widen the frame
     -- (the full party pass) and shows or hides the rows below (a rebuild).

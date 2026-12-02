@@ -1916,10 +1916,13 @@ do
                 else
                     PP.CreateBorder(borderFrame, r, g, b, a, sz, "OVERLAY", 7)
                 end
-                borderFrame:Show()
+                -- A protected host (an action button) is never shown or hidden
+                -- from here in combat: blocked, and its own secure code owns its
+                -- visibility (website bug #586: the button art under lockdown).
+                if not (InCombatLockdown() and borderFrame:IsProtected()) then borderFrame:Show() end
             else
                 if PP.GetBorders(borderFrame) then PP.HideBorder(borderFrame) end
-                borderFrame:Hide()
+                if not (InCombatLockdown() and borderFrame:IsProtected()) then borderFrame:Hide() end
             end
         else
             -- Textured border via BackdropTemplate
@@ -1933,7 +1936,7 @@ do
                 -- A hidden border must not come back from the UI-scale re-apply.
                 if bdFrame and bdFrame._pxEdge then bdFrame._pxEdge = nil; _px.borders[borderFrame] = nil end
                 if PP.GetBorders(borderFrame) then PP.HideBorder(borderFrame) end
-                if size <= 0 then borderFrame:Hide() end
+                if size <= 0 and not (InCombatLockdown() and borderFrame:IsProtected()) then borderFrame:Hide() end
                 return
             end
             -- Hide PP borders and zero their alpha so they can't flash
@@ -2140,7 +2143,7 @@ do
             end
             if not preserveGradient then bdFrame:SetBackdropBorderColor(r, g, b, a) end
             bdFrame:Show()
-            borderFrame:Show()
+            if not (InCombatLockdown() and borderFrame:IsProtected()) then borderFrame:Show() end
             if fill then EllesmereUI.SyncBorderEdgeFill(borderFrame) end
             -- An exact edge is pixels at UIParent scale, so a UI scale change must re-apply
             -- it (the legacy edge is UI units and needs nothing): keep the call's arguments

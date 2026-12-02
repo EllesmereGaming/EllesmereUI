@@ -1674,7 +1674,7 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
     local rows = {
         { type="toggle", label="Portrait on Right",
           disabled=unitKey == "boss" and function() return settingsTable.portraitStyle == "barOverlay" end or nil,
-          disabledTooltip=unitKey == "boss" and "Unavailable in Health Bar Overlay mode." or nil,
+          disabledTooltip=unitKey == "boss" and "This option requires a Portrait Mode other than Health Bar Overlay." or nil,
           rawTooltip=unitKey == "boss" or nil,
           get=function() return (settingsTable.portraitSide or "left") == "right" end,
           set=function(v)
@@ -1845,7 +1845,7 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
             end,
             disabledTooltip=function()
                 if unitKey == "boss" and settingsTable.portraitStyle == "barOverlay" then
-                    return "Unavailable in Health Bar Overlay mode."
+                    return "This option requires a Portrait Mode other than Health Bar Overlay."
                 end
                 if EllesmereUI.BlizzStyle.Get("unitframes") then return EllesmereUI.BlizzStyle.Label("unitframes") end
                 return "This option requires a border style with divider art and a Border Size above 0."

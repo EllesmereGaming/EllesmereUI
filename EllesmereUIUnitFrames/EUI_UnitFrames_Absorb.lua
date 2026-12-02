@@ -1597,10 +1597,12 @@ function ns.UF_SetAbsorbBarLevels(frame, barOverlay)
     -- In Health Bar Overlay mode, the 3D portrait and veil/cover sit directly on
     -- `frame` outside `_barClip` (up to frame + 6). Reparent the absorb clip
     -- frames onto `frame` at frame + 7..9 (below unifiedBorder at frame + 10)
-    -- so shields over missing health render above the cover.
+    -- so shields over missing health render above the cover. Off puts back the
+    -- levels CreateAbsorbBar gives (the clips are the health bar's children,
+    -- created at its level + 1).
     local parent = barOverlay and frame or hp
-    local clipLvl = barOverlay and (frame:GetFrameLevel() + 7) or hp:GetFrameLevel()
     local base = barOverlay and (frame:GetFrameLevel() + 7) or (hp:GetFrameLevel() + 1)
+    local clipLvl = base
     if ab._curClip then
         if ab._curClip:GetParent() ~= parent then ab._curClip:SetParent(parent) end
         ab._curClip:SetFrameLevel(clipLvl)
@@ -1628,8 +1630,17 @@ function ns.UF_SetAbsorbBarLevels(frame, barOverlay)
         if gh:GetParent() ~= parent then gh:SetParent(parent) end
         gh:SetFrameLevel(barOverlay and (base + 2) or (hp:GetFrameLevel() + 4))
     end
-    if ab._topBar then ab._topBar:SetFrameLevel(base + 2) end
-    if ab._healTopBar then ab._healTopBar:SetFrameLevel(base + 2) end
+    -- The strips take their level from the strip layout against the absorb's
+    -- new level (inside = absorb + 1, above = health + 3), as the Override lays
+    -- them out; it re-runs only on a position or height change, so lay out the
+    -- ones already placed here, or they keep this mode's level after it ends.
+    local top, heal = ab._topBar, ab._healTopBar
+    if top and top._lpPos then
+        ns.UF_ApplyStripBarLayout(top, hp, top._lpPos, top._lpH, base)
+    end
+    if heal and heal._lpPos then
+        ns.UF_ApplyStripBarLayout(heal, hp, heal._lpPos, heal._lpH, base, heal._lpAP, heal._lpAH)
+    end
 end
 
 I.ApplyAbsorbStyle, I.UpdateAbsorbBarReverseFill = ApplyAbsorbStyle, UpdateAbsorbBarReverseFill

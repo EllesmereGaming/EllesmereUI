@@ -1086,7 +1086,9 @@ ns.ButtonHasAction = ButtonHasAction
 -- counts as empty only while a pet bar is out: with no pet the [pet] driver
 -- already hides the whole bar, and a pet button hidden out of combat cannot be
 -- shown again until combat ends (the buttons are secure), so a pet called in
--- combat would bring back an empty bar.
+-- combat would bring back an empty bar. A pet with no pet bar (an engineering
+-- mind control) stays in that "never empty" state too: its icons are painted
+-- (EUI_ActionBars_Setup.lua, PaintPetSlot), its slots never hidden.
 function ns.AB_EmptySlot(btn, info)
     if info.isPetBar and not PetHasActionBar() then return false end
     return not ButtonHasAction(btn, info.blizzBtnPrefix)

@@ -758,22 +758,28 @@ local function PlaceText(d, anchor)
     end
 end
 
+-- The ranged text sits past the ammo slot while that shows. Blizzard's XML
+-- makes the ammo slot shown and the paper doll's OnShow hides it for a class
+-- without ammo, which can come after the ranged slot's own update, so the
+-- ammo slot's show and hide run this too (as does every ranged paint).
+local function FollowAmmo(d, slot)
+    local ammo = d.ammo
+    if not ammo then return end
+    local anchor = ammo:IsShown() and ammo or slot
+    if d.anchor ~= anchor then
+        d.anchor = anchor
+        PlaceText(d, anchor)
+    end
+end
+
 -- One slot's text. Runs from Blizzard's per-slot update (only while the
 -- slots are shown), from the options refreshers and from item data landing.
 local function PaintSlotText(slot)
     local d = FFD[slot]
     local stats = d and d.stats
     if not stats then return end
-    -- The ranged text sits past the ammo slot while that shows (checked
-    -- ahead of the memo: the ammo slot comes and goes with the class).
-    local ammo = d.ammo
-    if ammo then
-        local anchor = ammo:IsShown() and ammo or slot
-        if d.anchor ~= anchor then
-            d.anchor = anchor
-            PlaceText(d, anchor)
-        end
-    end
+    -- Ahead of the memo: the ammo slot comes and goes with the class.
+    FollowAmmo(d, slot)
     -- Memo: the equipped link and the settings version are every input.
     local slotID = slot:GetID()
     local link = GetInventoryItemLink("player", slotID)
@@ -987,7 +993,13 @@ local function BuildSlotText()
             d.ench:SetFont(path, DB("charSheetEnchantSize") or 9, "")
             d.ench:SetWordWrap(false)
             ApplyLabelFonts(d)
-            if slot == ranged then d.ammo = _G.CharacterAmmoSlot end
+            local ammo = slot == ranged and _G.CharacterAmmoSlot
+            if ammo then
+                d.ammo = ammo
+                local function Follow() FollowAmmo(d, slot) end
+                ammo:HookScript("OnShow", Follow)
+                ammo:HookScript("OnHide", Follow)
+            end
             PlaceText(d, slot)
         end
     end

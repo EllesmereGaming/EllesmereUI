@@ -5830,6 +5830,8 @@ L["This will create a fully unique Buff Manager for this override group. Changes
 
 -- == Raid Frames / Buff Manager Indicators ====================================
 L["All Buffs or Has Duration is selected, so every buff already shows. Use the red Hide box to exclude these instead."] = "Todos os Buffs ou Tem Duração está selecionado, então todo buff já é exibido. Use a caixa vermelha Ocultar para excluir estes."
+L["Uncheck All Buffs to only show specific filters"] = "Desmarque Todos os Buffs para mostrar apenas filtros específicos"
+L["Uncheck Has Duration to only show specific filters"] = "Desmarque Tem Duração para mostrar apenas filtros específicos"
 L["Indicators added here show on every spec in this group. The Base Icons grid lives in %1$s."] = "Indicadores adicionados aqui aparecem em todas as especializações deste grupo. A grade de Ícones Base fica em %1$s."
 L["No indicator selected"] = "Nenhum indicador selecionado"
 
@@ -11725,3 +11727,11 @@ L["Retail Bag Skin"] = "Aparência de Bolsas do Retail"
 L["Retail Bag Skin changes after a UI reload."] = "A Aparência de Bolsas do Retail muda após recarregar a interface."
 L["Shows the bag bar the way retail does: a round backpack, smaller round bag slots and the arrow that collapses them."] = "Exibe a barra de bolsas como no Retail: uma mochila redonda, espaços de bolsa menores e redondos e a seta que os recolhe."
 L["The Escape menu: its frame, title and buttons, the EllesmereUI and Unlock Mode buttons included."] = "O menu Esc: moldura, título e botões, incluindo os botões do EllesmereUI e do Modo de Desbloqueio."
+-- Health Bar Overlay 3D Portrait (EUI_UnitFrames_Portrait.lua / UnitFrames_Options)
+L["Health Bar Overlay"] = "Sobreposição na Barra de Vida"
+L["3D Framing"] = "Enquadramento 3D"
+L["Opacity of the 3D face rendered inside the filled portion of the health bar."] = "Opacidade do rosto 3D desenhado dentro da parte preenchida da barra de vida."
+L["Camera distance for the 3D portrait (lower values zoom closer onto the face)."] = "Distância da câmera do retrato 3D (valores menores aproximam mais o rosto)."
+L["This option requires a Portrait Mode other than Health Bar Overlay."] = "Esta opção requer um Modo de Retrato diferente de Sobreposição na Barra de Vida."
+L["This option requires Portrait Mode to be set to Health Bar Overlay."] = "Esta opção requer que o Modo de Retrato esteja definido como Sobreposição na Barra de Vida."
+L["This option requires Art Style to be set to 3D Portrait."] = "Esta opção requer que o Estilo de Arte esteja definido como Retrato 3D."

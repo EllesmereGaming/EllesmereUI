@@ -1549,8 +1549,11 @@ end
 -- background's color goes through here or EllesmereUI.Gradient.Solid. unit /
 -- unitKey: the unit the frame shows, read only while bgGradientEndMode is set
 -- (the end color follows that unit's class: ns.UF_GradientEndRGB).
+-- The plain color is recorded for the Health Bar Overlay cover only on a
+-- background its cover linked (bgTex._ufCoverHealth, set by
+-- UF_SetHealthPortraitCover): every other background pays one field read.
 local function PaintHealthBg(bgTex, s, r, g, b, unit, unitKey)
-    local health = bgTex and bgTex:GetParent()
+    local health = bgTex and bgTex._ufCoverHealth
     if s and s.bgGradientEnabled then
         local gc = s.bgGradientColor
         local dir = s.bgGradientDir or "HORIZONTAL"
@@ -1568,7 +1571,7 @@ local function PaintHealthBg(bgTex, s, r, g, b, unit, unitKey)
                 health._bgR, health._bgG, health._bgB, health._bgTexA = r, g, b, 1
                 health._bgGradDir, health._bgGradER, health._bgGradEG, health._bgGradEB = dir, er, eg, eb
             end
-            if health._portraitCover and health._portraitCover._active then
+            if health._portraitCover._active then
                 ns.UF_SyncPortraitCoverPaint(health)
             end
         end
@@ -1579,7 +1582,7 @@ local function PaintHealthBg(bgTex, s, r, g, b, unit, unitKey)
                 health._bgR, health._bgG, health._bgB, health._bgTexA = r, g, b, 1
                 health._bgGradDir = nil
             end
-            if health._portraitCover and health._portraitCover._active then
+            if health._portraitCover._active then
                 ns.UF_SyncPortraitCoverPaint(health)
             end
         end
@@ -2108,6 +2111,13 @@ do
         if r ~= nil then
             vtex:SetVertexColor(r, g, b, 1)
         end
+        -- The fill's Gradient as last painted (UF_SyncPortraitVeilGradient):
+        -- the settings pass seats the overlay after the color repaint, so the
+        -- flat write above must not stand in for it.
+        if veil._gOn then
+            ApplyBarGradient(vtex, veil._gDir, veil._g1r, veil._g1g, veil._g1b, 1,
+                veil._g2r, veil._g2g, veil._g2b, 1)
+        end
         local op = veil._opacity or 0.25
         veil:SetAlpha(1 - op)
     end
@@ -2115,9 +2125,14 @@ do
     function ns.UF_SyncPortraitVeilGradient(health, dir, r1, g1, b1, r2, g2, b2)
         local veil = health and health._portraitVeil
         if not (veil and veil._active and veil._tex) then return end
+        veil._gOn, veil._gDir = true, dir
+        veil._g1r, veil._g1g, veil._g1b = r1, g1, b1
+        veil._g2r, veil._g2g, veil._g2b = r2, g2, b2
         ApplyBarGradient(veil._tex, dir, r1, g1, b1, 1, r2, g2, b2, 1)
     end
 
+    -- Repaints only when an input moved (the cover's own memo): with Dynamic
+    -- Health Color PaintHealthBg reaches here on every health tick.
     function ns.UF_SyncPortraitCoverPaint(health)
         local cover = health and health._portraitCover
         if not (cover and cover._active) then return end
@@ -2127,6 +2142,20 @@ do
         local ta = health._bgTexA or 1
         local regA = health._bgRegA or 1
         local path = health._euiBgTexPath
+        local vert = health._euiBgTexVert and true or false
+        local dir = health._bgGradDir
+        local er, eg, eb
+        if dir then er, eg, eb = health._bgGradER, health._bgGradEG, health._bgGradEB end
+        if cover._mOk and cover._mR == r and cover._mG == g and cover._mB == b
+            and cover._mTA == ta and cover._mRA == regA and cover._mPath == path
+            and cover._mVert == vert and cover._mDir == dir
+            and cover._mER == er and cover._mEG == eg and cover._mEB == eb then
+            return
+        end
+        cover._mOk = true
+        cover._mR, cover._mG, cover._mB, cover._mTA, cover._mRA = r, g, b, ta, regA
+        cover._mPath, cover._mVert, cover._mDir = path, vert, dir
+        cover._mER, cover._mEG, cover._mEB = er, eg, eb
         if path then
             if not cover._texFrame then
                 local tf = CreateFrame("Frame", nil, cover)
@@ -2136,6 +2165,7 @@ do
                 tl:SetAllPoints(tf)
                 cover._texFrame = tf
                 cover._texLayer = tl
+                EllesmereUI.RoundedAttach(cover:GetParent(), tl)
             end
             cover:SetClipsChildren(true)
             cover._tex:Hide()
@@ -2200,6 +2230,7 @@ do
         if not active then
             if cover and cover._active then
                 cover._active = false
+                cover._mOk = nil
                 cover:Hide()
                 if health.bg then health.bg:Show() end
                 if health._euiBgTex and health._euiBgTexPath then health._euiBgTex:Show() end
@@ -2221,6 +2252,9 @@ do
             tex:SetAllPoints(cover)
             cover._tex = tex
             health._portraitCover = cover
+            -- Outside the bar clip the frame's Corner Radius pass never walks
+            -- them: veil and cover join its rounded body as they are made.
+            EllesmereUI.RoundedAttach(parent, tex)
         elseif cover:GetParent() ~= parent then
             cover:SetParent(parent)
         end
@@ -2231,11 +2265,16 @@ do
             vtex:SetAllPoints(veil)
             veil._tex = vtex
             health._portraitVeil = veil
+            EllesmereUI.RoundedAttach(parent, vtex)
             if not health._portraitVeilHooked then
                 health._portraitVeilHooked = true
                 hooksecurefunc(health, "SetStatusBarColor", function(self, r, g, b)
-                    if self._portraitVeil and self._portraitVeil._active then
-                        self._portraitVeil._tex:SetVertexColor(r, g, b, 1)
+                    local v = self._portraitVeil
+                    if v and v._active then
+                        -- A flat fill write; PostUpdateColor's Gradient branch
+                        -- sets the veil's Gradient again right after.
+                        v._gOn = nil
+                        v._tex:SetVertexColor(r, g, b, 1)
                     end
                 end)
             end
@@ -2250,6 +2289,14 @@ do
         veil._opacity = overlayOpacity or 0.25
         veil:SetFrameStrata(parent:GetFrameStrata())
         veil:SetFrameLevel(coverLvl - 1)
+        -- Link the background so PaintHealthBg records its color for the cover
+        -- from now on; the first link repaints it once (the settings pass and
+        -- the builders paint it before the overlay is seated).
+        local bg = health.bg
+        if bg and bg._ufCoverHealth ~= health then
+            bg._ufCoverHealth = health
+            ns.ApplyDarkTheme(health, parent._euiUnit)
+        end
         if health.bg then health.bg:Hide() end
         if health._euiBgTex then health._euiBgTex:Hide() end
         ns.UF_AnchorPortraitCover(health)

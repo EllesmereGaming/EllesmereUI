@@ -455,7 +455,7 @@ function ns._ApplyHealthBg(d, health, s, unit, connected, deadOrGhost)
             end
         end
         local ovSt = (not connected) and 3 or 2
-        if pt and pt._isBarOverlay and (bgChanged or pt._ovState ~= ovSt) and ns.RF_PtSyncBarOverlay then
+        if pt and pt._isBarOverlay and (bgChanged or pt._ovState ~= ovSt) then
             ns.RF_PtSyncBarOverlay(d, health, s, connected, deadOrGhost)
         end
         return
@@ -535,7 +535,7 @@ function ns._ApplyHealthBg(d, health, s, unit, connected, deadOrGhost)
             ns.EllesmereUI.Gradient.Solid(bg, nil, br, bgr, bb, ba)
         end
     end
-    if pt and pt._isBarOverlay and (bgChanged or pt._ovState ~= 1) and ns.RF_PtSyncBarOverlay then
+    if pt and pt._isBarOverlay and (bgChanged or pt._ovState ~= 1) then
         ns.RF_PtSyncBarOverlay(d, health, s, true, false)
     end
 end
@@ -624,6 +624,9 @@ function ns.RF_PaintHealthFill(health, s, mode, r, g, b, a, d, unit, tok)
                 er, eg, eb = ns.EllesmereUI.GradientEndColor(em, tok, false, er, eg, eb)
             end
             ns.EllesmereUI.Gradient.Repaint(tex, s.healthGradientDir, r, g, b, a, er, eg, eb, a, RF_SetBarColor)
+            -- A Health Bar Overlay portrait's fill copy takes the same Gradient
+            -- (the copy hook saw only the white write above).
+            if health._rfPtBd then ns.RF_PtFillGradient(health, s.healthGradientDir, r, g, b, er, eg, eb) end
             return
         end
     end

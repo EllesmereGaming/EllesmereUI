@@ -55,10 +55,18 @@ function ns.RF_PtClassArt(tex, ct, style)
     tex:SetTexCoord(c[1], c[2], c[3], c[4])
 end
 
+-- The style a party portrait renders: Health Bar Overlay needs a 3D Art
+-- Style and shows Attached otherwise. The one reading of the saved style.
+local function PtStyle(s)
+    local style = s.partyPortraitStyle or "none"
+    if style == "barOverlay" and (s.partyPortraitMode or "2d") ~= "3d" then return "attached" end
+    return style
+end
+
 -- The attached portrait's width in the party box (callers snap): a square
 -- the frame's full height. Detached and inside take no room.
 function ns.RF_PtReserve(s, h)
-    if (s.partyPortraitStyle or "none") ~= "attached" then return 0 end
+    if PtStyle(s) ~= "attached" then return 0 end
     return h
 end
 
@@ -103,11 +111,12 @@ local function SeatClassArt(bd, h)
     Point(t, "BOTTOMRIGHT", bd, "BOTTOMRIGHT", -ci + bd._oR, ci + bd._oB)
 end
 
--- The 3D model drops its model while hidden: every re-show repaints it.
+-- The 3D model drops its model while hidden: every re-show repaints it, but
+-- not a show from RF_PtPaint itself (bd._ptShowing), which loads it next.
 local function ModelOnShow(self)
     local bd = self._bd
     local st = bd and bd._st
-    if not (st and bd._on) then return end
+    if not (st and bd._on) or bd._ptShowing then return end
     local owner = bd._owner
     local u = bd._pvUnit or (owner and not bd._preview and owner:GetAttribute("unit"))
     if u and UnitExists(u) then ns.RF_PtPaint(st, u, "Show") end
@@ -478,7 +487,11 @@ function ns.RF_PtPaint(st, unit, event)
             or event == "UNIT_PORTRAIT_UPDATE" or event == "Show" or event == "PLAYER_ENTERING_WORLD"
             or (event == "PORTRAITS_UPDATED" and m:GetModelFileID() == nil)) then
             if avail then
-                if not m:IsShown() then m:Show() end
+                if not m:IsShown() then
+                    bd._ptShowing = true
+                    m:Show()
+                    bd._ptShowing = nil
+                end
                 m:ClearModel()
                 m:SetUnit(unit)
                 bd._state = true
@@ -491,7 +504,11 @@ function ns.RF_PtPaint(st, unit, event)
                 bd._camZ = nil
                 bd._state = false
             else
-                if not m:IsShown() then m:Show() end
+                if not m:IsShown() then
+                    bd._ptShowing = true
+                    m:Show()
+                    bd._ptShowing = nil
+                end
                 m:SetCamDistanceScale(0.25)
                 m:SetPortraitZoom(0)
                 m:SetPosition(0, 0, 0.25)
@@ -571,6 +588,7 @@ local PORTRAIT_CLICK = {
 -- current-health half) + missing-health occluder cover (hides the 3D portrait
 -- where HP is lost). Both sit directly on `owner` above bd._3d (owner + 4) and
 -- below borderFrame (owner + 8), with absorbs raised to owner + 7.
+-- Off puts back the levels the absorb build gives (EUI_RaidFrames_Absorb.lua).
 local function SetAbsorbOverlayLevels(st, health, owner, active)
     local ab = st.absorbBar or st._absorbBar
     if not ab then return end
@@ -581,11 +599,56 @@ local function SetAbsorbOverlayLevels(st, health, owner, active)
     ab:SetFrameLevel(base)
     if ab._forward then ab._forward:SetFrameLevel(base) end
     if ab._healPred then ab._healPred:SetFrameLevel(base) end
-    if ab._topBar then ab._topBar:SetFrameLevel(base) end
-    if ab._healTopBar then ab._healTopBar:SetFrameLevel(base) end
     if ab._sparkHost then ab._sparkHost:SetFrameLevel(active and base or (health:GetFrameLevel() + 4)) end
-    if ab._reducedMaxHp then ab._reducedMaxHp:SetFrameLevel(active and base or (health:GetFrameLevel() + 2)) end
-    if ab._healAbsorb then ab._healAbsorb:SetFrameLevel(active and base or (health:GetFrameLevel() + 1)) end
+    if ab._reducedMax then ab._reducedMax:SetFrameLevel(active and base or (health:GetFrameLevel() + 2)) end
+    -- Show Over Dispels keeps its own level (button + LVL_DISPEL_OVERLAY + 1,
+    -- above this mode's), set by the absorb pass only when the toggle flips.
+    local ha = ab._healAbsorb
+    if ha and not ha._lastOverDispel then
+        ha:SetFrameLevel(active and base or (health:GetFrameLevel() + 1))
+    end
+    -- The strips take their level from the strip layout against the absorb's
+    -- new level; it re-runs only on a position / height / direction change,
+    -- so lay out the ones already placed here.
+    local top, heal = ab._topBar, ab._healTopBar
+    if top and top._lpPos then
+        ns.ApplyStripBarLayout(top, ab, owner, top._lpPos, top._lpH, nil, nil, top._lpGD)
+    end
+    if heal and heal._lpPos then
+        ns.ApplyStripBarLayout(heal, ab, owner, heal._lpPos, heal._lpH, heal._lpAP, heal._lpAH, heal._lpGD)
+    end
+end
+
+-- The health fill's Gradient on the overlay's fill copy (the veil; the cover
+-- under Inverted Fill), from ns.RF_PaintHealthFill: its Gradient writes white
+-- through SetStatusBarColor first, which the copy hook takes. Kept on bd so a
+-- sync repaints it; any later flat fill write drops it (the hook).
+local function FillCopy(bd, health)
+    if health._euiInv then return bd._cover end
+    return bd._veil
+end
+function ns.RF_PtFillGradient(health, dir, r, g, b, er, eg, eb)
+    local bd = health._rfPtBd
+    if not (bd and bd._isBarOverlay) then return end
+    bd._fgOn, bd._fgDir = true, dir
+    bd._fg1r, bd._fg1g, bd._fg1b, bd._fg2r, bd._fg2g, bd._fg2b = r, g, b, er, eg, eb
+    local f = FillCopy(bd, health)
+    if f and f:IsShown() then
+        EllesmereUI.Gradient.Repaint(f._tex, dir, r, g, b, 1, er, eg, eb, 1)
+    end
+end
+
+-- The cover or veil in the background's colors: the Gradient from (r, g, b)
+-- to (er, eg, eb) with dir, else flat. Texture vertex colors, so the copy
+-- hook's direct writes leave the Gradient memo stale: Forget before Flat.
+local function PaintOverlayBg(tex, dir, r, g, b, er, eg, eb)
+    local G = EllesmereUI.Gradient
+    if dir then
+        G.Repaint(tex, dir, r, g, b, 1, er, eg, eb, 1)
+    else
+        G.Forget(tex)
+        G.Flat(tex, r, g, b, 1)
+    end
 end
 
 local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected, deadOrGhost, previewBg)
@@ -612,11 +675,16 @@ local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected
         vt:SetAllPoints(veil)
         veil._tex = vt
         bd._veil = veil
+        -- On the unit button, outside what its Corner Radius pass walks: the
+        -- veil and cover join its rounded body as they are made.
+        EllesmereUI.RoundedAttach(owner, vt)
         if not health._rfPtVeilHooked then
             health._rfPtVeilHooked = true
             hooksecurefunc(health, "SetStatusBarColor", function(self, r, g, b)
                 local b2 = self._rfPtBd
                 if not (b2 and b2._isBarOverlay) then return end
+                -- A flat fill write (a Gradient paint re-sets it right after).
+                b2._fgOn = nil
                 if self._euiInv then
                     if b2._cover and b2._cover:IsShown() then
                         b2._cover._tex:SetVertexColor(r, g, b, 1)
@@ -637,6 +705,7 @@ local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected
         ct:SetAllPoints(cov)
         cov._tex = ct
         bd._cover = cov
+        EllesmereUI.RoundedAttach(owner, ct)
     end
     local baseLvl = owner:GetFrameLevel()
     local veil, cov = bd._veil, bd._cover
@@ -675,6 +744,26 @@ local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected
     local fr, fg, fb = health:GetStatusBarColor()
     local rot = health.GetRotatesTexture and health:GetRotatesTexture()
 
+    -- The background's Gradient, as ns._ApplyHealthBg paints the bar's own
+    -- background: the status color's while dead / offline, else the alive
+    -- background's from the button's stamps (its End mode resolved there).
+    local gDir, ger, geg, geb
+    if not previewBg then
+        if isDeadOrOff then
+            local gOn, dir, gc = ns.RF_StatusGradient(s, connected == false)
+            if gOn then
+                gDir = dir or "HORIZONTAL"
+                ger, geg, geb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+            end
+        elseif st._bgGE and st._bgR ~= nil then
+            local gc = st._bgGC
+            gDir = st._bgGD or "HORIZONTAL"
+            ger = st._bgER or (gc and gc.r or 0.20)
+            geg = st._bgEG or (gc and gc.g or 0.20)
+            geb = st._bgEB or (gc and gc.b or 0.80)
+        end
+    end
+
     if isDeadOrOff then
         veil:Hide()
         cov:ClearAllPoints()
@@ -685,7 +774,8 @@ local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected
         -- the 3D model behind it even when bgDarkness < 100%; preserve visual
         -- darkness by scaling the tint into black.
         local a = ba or 1
-        cov._tex:SetVertexColor(br * a, bgG * a, bb * a, 1)
+        PaintOverlayBg(cov._tex, gDir, br * a, bgG * a, bb * a,
+            gDir and ger * a, gDir and geg * a, gDir and geb * a)
         cov:SetAlpha(1)
         cov:Show()
         if bg then bg:Hide(); bd._bgHidden = true end
@@ -704,7 +794,7 @@ local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected
         ns.RF_AnchorCurHealth(veil, health, fill, vert, true)
         veil._tex:SetTexture("Interface\\Buttons\\WHITE8X8")
         veil._tex:SetTexCoord(0, 1, 0, 1)
-        veil._tex:SetVertexColor(br, bgG, bb, 1)
+        PaintOverlayBg(veil._tex, gDir, br, bgG, bb, ger, geg, geb)
         veil:SetAlpha((1 - op) * (ba or 1))
         veil:Show()
 
@@ -715,6 +805,10 @@ local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected
         if fr ~= nil then cov._tex:SetVertexColor(fr, fg, fb, 1) end
         cov:SetAlpha(1)
         cov:Show()
+        if bd._fgOn then
+            EllesmereUI.Gradient.Repaint(cov._tex, bd._fgDir, bd._fg1r, bd._fg1g, bd._fg1b, 1,
+                bd._fg2r, bd._fg2g, bd._fg2b, 1)
+        end
     else
         -- Normal fill: fillTex paints CURRENT health, cover paints MISSING health.
         if bg then bg:Hide(); bd._bgHidden = true end
@@ -725,6 +819,10 @@ local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected
         veil._tex:SetTexture(fillPath)
         if rot then veil._tex:SetTexCoord(1, 0, 0, 0, 1, 1, 0, 1) else veil._tex:SetTexCoord(0, 1, 0, 1) end
         if fr ~= nil then veil._tex:SetVertexColor(fr, fg, fb, 1) end
+        if bd._fgOn then
+            EllesmereUI.Gradient.Repaint(veil._tex, bd._fgDir, bd._fg1r, bd._fg1g, bd._fg1b, 1,
+                bd._fg2r, bd._fg2g, bd._fg2b, 1)
+        end
         veil:SetAlpha(1 - op)
         veil:Show()
 
@@ -748,7 +846,8 @@ local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected
         -- the 3D model behind it even when bgDarkness < 100%; preserve visual
         -- darkness by scaling the tint into black.
         local a = ba or 1
-        cov._tex:SetVertexColor(br * a, bgG * a, bb * a, 1)
+        PaintOverlayBg(cov._tex, gDir, br * a, bgG * a, bb * a,
+            gDir and ger * a, gDir and geg * a, gDir and geb * a)
         cov:SetAlpha(1)
         cov:Show()
     end
@@ -768,9 +867,8 @@ end
 -- memos say changed (a mode swap clears them), so it never reloads a model
 -- that shows the right unit.
 function ns.RF_PtApply(owner, st, s, bw, bh, unit)
-    local style = s.partyPortraitStyle or "none"
+    local style = PtStyle(s)
     local mode = s.partyPortraitMode or "2d"
-    if style == "barOverlay" and mode ~= "3d" then style = "attached" end
     local bd = st.pt
     if style == "none" and not bd then return end
     local health = st.health or st._health
@@ -851,7 +949,11 @@ function ns.RF_PtApply(owner, st, s, bw, bh, unit)
     if m and bd._state and bd._camZ and (bd._camZ ~= bd._zoom3d or bd._camP ~= bd._pz3d or bd._camZOff ~= bd._zOff3d) then
         ApplyModelTransform(bd, m)
     end
-    if not bd._preview and (isBarOverlay or bd._veil or bd._cover) then
+    -- With no unit (the size path: width / height / Frame Scale drags) an
+    -- overlay already synced keeps its state: synced unknowing, it would paint
+    -- the alive look over a dead or offline member until their next change.
+    if not bd._preview and (isBarOverlay or bd._veil or bd._cover)
+        and not (isBarOverlay and not unit and bd._ovState) then
         local conn, dead
         if isBarOverlay and unit and UnitExists(unit) then
             conn = UnitIsConnected(unit)

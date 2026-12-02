@@ -823,7 +823,7 @@ local function GetFrameDimensions(unit, settingsOnly)
         if G then return G.w, G.h end
     end
     local settings = GetSettingsForUnit(unit)
-    local pStyle = ns.UF_EffectivePortraitStyle(settings, unit)
+    local pStyle = ns.UF_EffectivePortraitStyle(settings, unit, settingsOnly)
     local showPortrait = pStyle ~= "none" and settings.showPortrait ~= false
     local isAttached = pStyle == "attached"
     local pSizeAdj = settings.portraitSize or 0

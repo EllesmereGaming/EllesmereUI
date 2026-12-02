@@ -336,11 +336,14 @@ end
 ### `EllesmereUI.RegisterMerchantItemCallback(id, fn)` -> `boolean`
 
 For addons that mark vendor items (highlights, icons, overlays). The Merchant
-skin uses custom tiles or rows for **Expand Merchant UI**, **Show As List**,
-grid search or sorting, and when the six-row grid needs more than Blizzard's
-ten native vendor slots. Register here to decorate those views and keep your
-usual `MerchantFrame_UpdateMerchantInfo` hook for Blizzard's own tiles.
+skin draws every vendor on Blizzard's own tiles and pages, so your usual
+`MerchantFrame_UpdateMerchantInfo` hook on `MerchantItem1`-`10` keeps working
+there; each tile's item button stays the size of its icon. Custom tiles or rows
+are used only for **Expand Merchant UI**, **Show As List**, and while the
+player searches or sorts the grid. Register here to decorate those views too.
 Forever's Gamepad interface style uses Blizzard's native grid and pager.
+An addon that draws the vendor's items itself (hiding Blizzard's tiles) needs
+nothing: the skin leaves the layout to it and keeps only the window's look.
 
 - `id`: your addon's folder name. One registration per id.
 - `fn(itemButton, index, tile, icon, isBuyback)`: runs for every item EUI

@@ -622,6 +622,7 @@ local function CreateAbsorbBar(button, healthBar)
     backfillBar._healAbsorb   = healAbsorbBar
     backfillBar._healPred     = healPredBar
     backfillBar._reducedMax   = reducedBar
+    backfillBar._sparkHost    = sparkHost
     backfillBar._reducedMaxBg = rmhBg
     backfillBar._hpBar        = healthBar
     backfillBar._hpCalculator = hpCalc

@@ -569,11 +569,42 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
         if rgn._control then rgn._control:Hide() end
         local function AllBuffsOn() return cfg.showAllBuffs ~= false end
         local function BroadOn() return cfg.showAllBuffs ~= false or cfg.hasDuration == true end
+        -- Hovering a dimmed Show box names the broad mode to uncheck (the two
+        -- are mutually exclusive).
+        local function LockedTip()
+            if cfg.hasDuration == true then
+                return EllesmereUI.L("Uncheck Has Duration to only show specific filters")
+            end
+            return EllesmereUI.L("Uncheck All Buffs to only show specific filters")
+        end
+        -- The editor closed. Filters added in it go into this bar's Show lane,
+        -- and a broad mode (All Buffs / Has Duration) goes off so they show:
+        -- one undo step, like a pick in this dropdown. Adds, deletes and
+        -- renames all change this list, so it is read again (cbRefresh(true))
+        -- and the summary names what the bar shows now.
+        local cbRefresh
+        local function FiltersEditorClosed(ids)
+            if #ids > 0 then
+                EllesmereUI._UndoDo(rgn, nil, nil, function() return cfg end, function() apply() end, function()
+                    cfg.filters = cfg.filters or {}
+                    for i = 1, #ids do
+                        cfg.filters[ids[i]] = true
+                        if cfg.negFilters then cfg.negFilters[ids[i]] = nil end
+                    end
+                    if cfg.negFilters and not next(cfg.negFilters) then cfg.negFilters = nil end
+                    cfg.showAllBuffs = false
+                    cfg.hasDuration = nil
+                end)
+                apply()
+            end
+            if cbRefresh then cbRefresh(true) end
+            EllesmereUI:RefreshPage()
+        end
         local function FilterItems()
             local filters = DedupedFilterItems()
             local items = {
                 { isTopAction = true, label = "Edit Filters", onClick = function()
-                    ns.PABMP_ShowFilterEditor()
+                    ns.PABMP_ShowFilterEditor(FiltersEditorClosed)
                 end },
                 -- Blacklist editing only matters while broad content is on
                 -- (All Buffs / Has Duration); with neither, the bar shows
@@ -608,12 +639,13 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
             items[#items + 1] = { isHeader = true, label = "Show", rightLabel = "Hide" }
             for i = 1, #filters do
                 items[#items + 1] = { key = filters[i].id, label = filters[i].name,
-                    dual = true, showLockedFn = BroadOn }
+                    dual = true, showLockedFn = BroadOn, showLockedTooltip = LockedTip }
             end
             return items
         end
         local warnClosed
-        local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
+        local cbDD
+        cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
             FilterItems,
             function(k, neg)
@@ -1225,7 +1257,7 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
         }
     else
         sizeCfg = EllesmereUI.BorderPxSliderCfg({
-            text = "Border Size", trackWidth = 120,
+            text = "Border Size", trackWidth = 80,
             -- The step BuildStyle renders with (cfg.borderSize or 1), as a number.
             getStep = function() return cfg.borderSize or 1 end,
             setStep = function(step) cfg.borderSize = step end,
@@ -2337,7 +2369,20 @@ AttachEditorScroll = function(scroll, child, onScroll, rightInset, panelWheel)
         panelWheel = panelWheel })
 end
 
-function ns.PABMP_ShowFilterEditor()
+-- One open of the editor: the filters Add Filter made during it, and the
+-- opener's onClose(ids), handed the ones that still exist when the editor is
+-- closed (X, Escape, a click outside). Rebuilds keep it; a new open replaces it.
+local pabEditorSession
+local BuildFilterEditor
+
+-- onClose: optional; the Filters dropdowns pass one that applies the new
+-- filters to their bar.
+function ns.PABMP_ShowFilterEditor(onClose)
+    pabEditorSession = { onClose = onClose, created = {} }
+    BuildFilterEditor()
+end
+
+BuildFilterEditor = function()
     -- A shown editor is not hidden here: PoolKept below dresses the same
     -- window again, and its reset hides it first (its OnHide hooks run with
     -- the old scripts) and notes the control under a still cursor for the
@@ -2356,12 +2401,30 @@ function ns.PABMP_ShowFilterEditor()
     -- One editor for the session: every open and every Rebuild() dresses the
     -- same dimmer again, and the frames below it come back from the pool.
     local dimmer = PoolKept(ns, "pabFilterEditor", "Frame", UIParent)
+    -- The one way the editor closes. Its OnHide also runs on every Rebuild
+    -- (the pool hides the window before dressing it again), so the session
+    -- ends here, not there.
+    local function CloseEditor()
+        dimmer:Hide()
+        ns._pabFilterEditor = nil
+        local s = pabEditorSession
+        pabEditorSession = nil
+        if not (s and s.onClose) then return end
+        -- Called on every close, with no ids too: a delete or a rename also
+        -- changes the opener's list.
+        local ids = {}
+        for i = 1, #s.created do
+            local id = s.created[i]
+            if ns.PAB_GetFilter and ns.PAB_GetFilter(id) then ids[#ids + 1] = id end
+        end
+        s.onClose(ids)
+    end
     dimmer:SetFrameStrata("FULLSCREEN_DIALOG")
     dimmer:SetAllPoints(UIParent)
     dimmer:EnableMouse(true)
     dimmer:EnableMouseWheel(true)
     dimmer:SetScript("OnMouseWheel", function() end)
-    dimmer:SetScript("OnMouseDown", function() dimmer:Hide(); ns._pabFilterEditor = nil end)
+    dimmer:SetScript("OnMouseDown", CloseEditor)
     local dimTex = EllesmereUI.SolidTex(dimmer, "BACKGROUND", 0, 0, 0, 0.25); dimTex:SetAllPoints()
     ns._pabFilterEditor = dimmer
 
@@ -2392,7 +2455,7 @@ function ns.PABMP_ShowFilterEditor()
         closeIcon:SetTexelSnappingBias(0)
         close:SetScript("OnEnter", function() closeIcon:SetAlpha(0.50) end)
         close:SetScript("OnLeave", function() closeIcon:SetAlpha(0.40) end)
-        close:SetScript("OnClick", function() dimmer:Hide(); ns._pabFilterEditor = nil end)
+        close:SetScript("OnClick", CloseEditor)
     end
 
     -- Escape closes the editor alone: the key is swallowed here, so it never
@@ -2410,10 +2473,7 @@ function ns.PABMP_ShowFilterEditor()
         keys:SetScript("OnKeyDown", function(self, key)
             if InCombatLockdown() then return end
             self:SetPropagateKeyboardInput(key ~= "ESCAPE")
-            if key == "ESCAPE" then
-                dimmer:Hide()
-                ns._pabFilterEditor = nil
-            end
+            if key == "ESCAPE" then CloseEditor() end
         end)
     end
 
@@ -2424,7 +2484,7 @@ function ns.PABMP_ShowFilterEditor()
     end
     if not pabFilterSel and filters[1] then pabFilterSel = filters[1].id end
 
-    local function Rebuild() ns.PABMP_ShowFilterEditor() end
+    local function Rebuild() BuildFilterEditor() end
     local function ApplyAll()
         if ns.PAB_ApplyLiveConfig then ns.PAB_ApplyLiveConfig(true) end
         -- Every custom bar, editing-spec buckets included: a filter edit
@@ -2547,7 +2607,11 @@ function ns.PABMP_ShowFilterEditor()
             confirmText = L("Add"), cancelText = L("Cancel"),
             onConfirm = function(text)
                 local f = ns.PAB_AddFilter((text and text ~= "" and text) or L("New Filter"))
-                if f then pabFilterSel = f.id end
+                if f then
+                    pabFilterSel = f.id
+                    local s = pabEditorSession
+                    if s then s.created[#s.created + 1] = f.id end
+                end
                 Rebuild()
             end,
         })

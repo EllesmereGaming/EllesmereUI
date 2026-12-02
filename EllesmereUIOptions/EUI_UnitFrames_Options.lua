@@ -297,28 +297,9 @@ function ns.UF_ClassicCastBorderRow(W, parent, y, getS, key, onChange, sync, mat
     return h, row
 end
 
--- The 3D portrait performance warning, shown until confirmed once (account-
--- wide). Returns true when it asked (onConfirm runs on Enable, Cancel refreshes
--- the page), false when it was already dismissed and the caller applies the
--- pick itself. On ns: the page builders sit at their upvalue caps.
-function ns.UF_Ask3DPortraits(onConfirm)
-    if EllesmereUIDB and EllesmereUIDB.dismissed3DWarning then return false end
-    EllesmereUI:ShowConfirmPopup({
-        title       = "3D Portraits",
-        message     = "3D portraits may cause a slight loss in performance efficiency. Do you want to enable them?",
-        confirmText = "Enable",
-        cancelText  = "Cancel",
-        onConfirm   = function()
-            if not EllesmereUIDB then EllesmereUIDB = {} end
-            EllesmereUIDB.dismissed3DWarning = true
-            onConfirm()
-        end,
-        onCancel    = function()
-            EllesmereUI:RefreshPage()
-        end,
-    })
-    return true
-end
+-- The 3D portrait performance warning (EllesmereUI.Ask3DPortraits, the
+-- parent's one copy). On ns: the page builders sit at their upvalue caps.
+ns.UF_Ask3DPortraits = EllesmereUI.Ask3DPortraits
 
 -- Separate acknowledgement: enabling 3D does not opt into 2D model lookups.
 -- onCancel (optional) replaces the plain page refresh on Cancel.

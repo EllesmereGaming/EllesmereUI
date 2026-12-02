@@ -8335,7 +8335,7 @@ local function CreateMerchantListHeader(sf, parent)
         self:SetText("")
         self:ClearFocus()
     end)
-    sf.searchBox, sf.searchClear, sf.searchHint = search, clear, hint
+    sf.searchBox, sf.searchClear, sf.searchHint, sf.header = search, clear, hint, header
     parent:HookScript("OnHide", function()
         if EllesmereUI.ContextMenuOwner() == sort then EllesmereUI.CloseContextMenu() end
         sf.npcTitle = nil
@@ -8971,8 +8971,10 @@ EllesmereUI._Merchant_RefreshRowHeight = function()
 end
 
 local GRID_ICON_SIZE, GRID_ROW_HEIGHT, GRID_TEXT_GAP = 32, 46, 7
+-- Blizzard's sell page (five rows filling the grid): name 3 up, price 3 down.
+local GRID_FILL_ICON_SIZE, GRID_FILL_NAME_Y, GRID_FILL_PRICE_Y = 36, 10, -20
 local MERCHANT_FOOTER_DIVIDER_PAD = 9
-local GRID_PAGER_BUTTON_SIZE, GRID_PAGER_TEXT_GAP = 16, 7
+local GRID_PAGER_BUTTON_SIZE = 20
 local GRID_PAGER_HEIGHT = GRID_PAGER_BUTTON_SIZE + 2 * MERCHANT_FOOTER_DIVIDER_PAD
 
 local function CreateMerchantGridViewport(parent, footer)
@@ -8983,14 +8985,17 @@ local function CreateMerchantGridViewport(parent, footer)
     return view
 end
 
-local function SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager)
+-- fill: the rows share the whole height (Blizzard's 2 x 5 sell page); otherwise
+-- a row is at most GRID_ROW_HEIGHT.
+local function SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager, fill)
     local col = (slot - 1) % cols
     local row = math.floor((slot - 1) / cols)
     local width = view:GetWidth() - 2 * LIST_PAD
     local height = view:GetHeight() - LIST_PAD - (hasPager and GRID_PAGER_HEIGHT or 0)
     local scale = view:GetEffectiveScale()
     local snap = EllesmereUI.PP.SnapForES
-    local rowHeight = math.min(GRID_ROW_HEIGHT, math.max(1, height / rows))
+    local rowHeight = math.max(1, height / rows)
+    if not fill then rowHeight = math.min(GRID_ROW_HEIGHT, rowHeight) end
     tile:ClearAllPoints()
     local y = -LIST_PAD - snap(row * rowHeight, scale)
     tile:SetPoint("TOPLEFT", view, "TOPLEFT", LIST_PAD + snap(col * width / cols, scale), y)
@@ -9050,6 +9055,10 @@ local function SkinMerchantGridTile(tile, button)
         if button and not button:IsForbidden() and not button:IsProtected() then
             if button.NormalTexture then button.NormalTexture:SetAlpha(0) end
             SkinMerchantItemHover(button)
+            -- Hover and press fill the tile whatever the button's own size.
+            local highlight, pushed = button.HighlightTexture, button.PushedTexture
+            if highlight then highlight:ClearAllPoints(); highlight:SetAllPoints(tile) end
+            if pushed then pushed:ClearAllPoints(); pushed:SetAllPoints(tile) end
         end
     end
     return d
@@ -9061,15 +9070,32 @@ local function PaintMerchantGridTile(tile, view, slot, cols, rows, hasPager, ent
     local icon = button and (button.icon or button.Icon)
     if not icon or button:IsForbidden() or button:IsProtected() then return end
     local d = SkinMerchantGridTile(tile, button)
-    SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager)
+    -- Blizzard's sell page fills the grid with taller rows: a bigger icon, and
+    -- the name and price spread to its height.
+    local fill = not custom and not isBuyback
+    SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager, fill)
     d.gridStripe:SetShown(math.floor((slot - 1) / cols) % 2 == 1)
+    local tileHeight = tile:GetHeight()
+    local size = EllesmereUI.PP.SnapForES(math.min(fill and GRID_FILL_ICON_SIZE or GRID_ICON_SIZE,
+        math.max(1, tileHeight - 4)), tile:GetEffectiveScale())
+    local nameY = fill and GRID_FILL_NAME_Y or 7
+    local priceY = fill and GRID_FILL_PRICE_Y or -14
     button:ClearAllPoints()
-    button:SetAllPoints(tile)
     icon:ClearAllPoints()
-    icon:SetPoint("LEFT", tile, "LEFT", LIST_ICON_INSET, 0)
-    local size = EllesmereUI.PP.SnapForES(math.min(GRID_ICON_SIZE, math.max(1, tile:GetHeight() - 4)),
-        tile:GetEffectiveScale())
-    icon:SetSize(size, size)
+    if custom then
+        button:SetAllPoints(tile)
+        icon:SetPoint("LEFT", tile, "LEFT", LIST_ICON_INSET, 0)
+        icon:SetSize(size, size)
+    else
+        -- Blizzard's own tile keeps its button on the icon, where other addons
+        -- pin their marks; the whole tile still takes the clicks.
+        button:SetPoint("LEFT", tile, "LEFT", LIST_ICON_INSET, 0)
+        button:SetSize(size, size)
+        icon:SetAllPoints(button)
+        local spareY = (size - tileHeight) / 2
+        button:SetHitRectInsets(-LIST_ICON_INSET, size + LIST_ICON_INSET - tile:GetWidth(), spareY, spareY)
+        GetFFD(button).iconTile = tile
+    end
     for _, overlay in pairs({ button.IconOverlay, button.IconQuestTexture, button.IconOverlay2 }) do
         overlay:ClearAllPoints()
         overlay:SetAllPoints(icon)
@@ -9100,8 +9126,8 @@ local function PaintMerchantGridTile(tile, view, slot, cols, rows, hasPager, ent
     PaintMerchantGridCounts(button, icon, entry, isBuyback, fontSize)
     WSkin.Font(tile.Name, nil, nil, nil, fontSize)
     tile.Name:ClearAllPoints()
-    tile.Name:SetPoint("LEFT", icon, "RIGHT", GRID_TEXT_GAP, 7)
-    tile.Name:SetPoint("RIGHT", tile, "RIGHT", -LIST_PAD, 7)
+    tile.Name:SetPoint("LEFT", icon, "RIGHT", GRID_TEXT_GAP, nameY)
+    tile.Name:SetPoint("RIGHT", tile, "RIGHT", -LIST_PAD, nameY)
     tile.Name:SetText(entry.listName)
     d.gridRestricted = entry.listRestricted
     PaintMerchantItemQuality(tile, icon, entry.listQuality, entry.listRestricted)
@@ -9118,7 +9144,7 @@ local function PaintMerchantGridTile(tile, view, slot, cols, rows, hasPager, ent
     money:ClearAllPoints()
     if showMoney then
         UpdateMerchantMoney(money, price, canAfford, math.max(1, priceWidth - altWidth), fontSize)
-        money:SetPoint("LEFT", tile.Name, "LEFT", 0, -14)
+        money:SetPoint("LEFT", tile.Name, "LEFT", 0, priceY)
     end
     money:SetShown(showMoney)
     alt:ClearAllPoints()
@@ -9127,7 +9153,7 @@ local function PaintMerchantGridTile(tile, view, slot, cols, rows, hasPager, ent
         if showMoney then
             alt:SetPoint("LEFT", money, "RIGHT", 2, 0)
         else
-            alt:SetPoint("LEFT", tile.Name, "LEFT", 0, -14)
+            alt:SetPoint("LEFT", tile.Name, "LEFT", 0, priceY)
         end
     end
     alt:SetShown(altWidth > 0)
@@ -9196,6 +9222,19 @@ local LIST_FOOTER_ACTIONS = {
 
 local function MerchantFooterCanSkin(frame)
     return frame and not frame:IsForbidden() and not frame:IsProtected()
+end
+
+-- One point on the footer and a square size, written only when they drifted.
+local function SeatMerchantFooterControl(button, footer, x, size)
+    local point, relative, side, offsetX, offsetY = button:GetPoint(1)
+    if button:GetNumPoints() ~= 1 or point ~= "LEFT" or relative ~= footer
+        or side ~= "LEFT" or offsetX ~= x or offsetY ~= -3 then
+        button:ClearAllPoints()
+        button:SetPoint("LEFT", footer, "LEFT", x, -3)
+    end
+    if button:GetWidth() ~= size or button:GetHeight() ~= size then
+        button:SetSize(size, size)
+    end
 end
 
 local function CreateMerchantListBuybackArt(button)
@@ -9337,47 +9376,58 @@ local function UpdateMerchantListFooter(frame, footer, updateKind)
     end
     if updateKind == "currencies" then return end
 
-    -- Blizzard anchors its repair controls to one another on every refresh.
+    -- Blizzard anchors its repair controls to one another on every refresh, and
+    -- adds its own point to the Sell Junk button whether it shows or not.
     local x, buttonSize, gap = 0, 30, 5
+    local anyHidden = false
     for _, buttonName in ipairs(LIST_FOOTER_ACTIONS) do
         local button = _G[buttonName]
-        if MerchantFooterCanSkin(button) and button:IsShown() then
-            local point, relative, side, offsetX, offsetY = button:GetPoint(1)
-            if button:GetNumPoints() ~= 1 or point ~= "LEFT" or relative ~= footer
-                or side ~= "LEFT" or offsetX ~= x or offsetY ~= -3 then
-                button:ClearAllPoints()
-                button:SetPoint("LEFT", footer, "LEFT", x, -3)
+        if MerchantFooterCanSkin(button) then
+            if button:IsShown() then
+                SeatMerchantFooterControl(button, footer, x, buttonSize)
+                SkinMerchantIconButton(button)
+                WSkin.AddBorder(button, nil, nil, nil, nil, "OVERLAY", 7)
+                local icon = button.Icon or button.icon
+                if icon then
+                    icon:ClearAllPoints()
+                    icon:SetPoint("CENTER")
+                    icon:SetSize(23, 23)
+                end
+                x = x + buttonSize + gap
+            else
+                anyHidden = true
             end
-            if button:GetWidth() ~= buttonSize or button:GetHeight() ~= buttonSize then
-                button:SetSize(buttonSize, buttonSize)
-            end
-            SkinMerchantIconButton(button)
-            WSkin.AddBorder(button, nil, nil, nil, nil, "OVERLAY", 7)
-            local icon = button.Icon or button.icon
-            if icon then
-                icon:ClearAllPoints()
-                icon:SetPoint("CENTER")
-                icon:SetSize(23, 23)
-            end
-            x = x + buttonSize + gap
         end
     end
-    if updateKind == "repair" then return end
 
     local item = _G.MerchantBuyBackItem
     local button = item and item.ItemButton
     local visible = MerchantFooterCanSkin(item) and MerchantFooterCanSkin(button) and item:IsShown()
     local divider = footer.buybackDivider
+    local itemX = x > 0 and x + divider:GetWidth() + gap or x
+    -- Hidden controls wait on the first free square past the row. Other addons
+    -- draw their own buttons on these controls, and one left holding Blizzard's
+    -- point and ours stretches across the footer.
+    if anyHidden then
+        local spare = visible and itemX + buttonSize + gap or x
+        for _, buttonName in ipairs(LIST_FOOTER_ACTIONS) do
+            local hidden = _G[buttonName]
+            if MerchantFooterCanSkin(hidden) and not hidden:IsShown() then
+                SeatMerchantFooterControl(hidden, footer, spare, buttonSize)
+            end
+        end
+    end
+    if updateKind == "repair" then return end
+
     divider:SetShown(not not (visible and x > 0))
     if not visible then return end
 
     if x > 0 then
         divider:SetPoint("LEFT", footer, "LEFT", x, -3)
-        x = x + divider:GetWidth() + gap
     end
     item:ClearAllPoints()
     item:SetSize(buttonSize, buttonSize)
-    item:SetPoint("LEFT", footer, "LEFT", x, -3)
+    item:SetPoint("LEFT", footer, "LEFT", itemX, -3)
     button:ClearAllPoints()
     button:SetAllPoints(item)
     WSkin.FadeRegions(item)
@@ -9516,8 +9566,9 @@ end
 
 local function SeatMerchantGridPager(view, previous, following, label, page, pages)
     if not label then return end
+    local centerY = MERCHANT_FOOTER_DIVIDER_PAD + GRID_PAGER_BUTTON_SIZE / 2
     label:ClearAllPoints()
-    label:SetPoint("CENTER", view, "BOTTOM", 0, MERCHANT_FOOTER_DIVIDER_PAD + GRID_PAGER_BUTTON_SIZE / 2)
+    label:SetPoint("CENTER", view, "BOTTOM", 0, centerY)
     StyleMerchantSectionTitle(label)
     local format = EllesmereUI.L("Page %d/%d")
     local samplePage = tonumber(string.rep("8", #tostring(pages)))
@@ -9526,15 +9577,17 @@ local function SeatMerchantGridPager(view, previous, following, label, page, pag
     label:SetFormattedText(format, page, pages)
     label:SetWidth(math.ceil(math.max(width, label:GetStringWidth())))
 
+    -- The arrows sit at the grid's two edges, as on Blizzard's own page; the
+    -- chevron keeps its size in the bigger square.
     local function Seat(button, side, x)
         if not button or button:IsForbidden() or button:IsProtected() then return end
         button:ClearAllPoints()
         button:SetSize(GRID_PAGER_BUTTON_SIZE, GRID_PAGER_BUTTON_SIZE)
         button:SetHitRectInsets(-6, -6, -6, -6)
-        button:SetPoint(side == "LEFT" and "RIGHT" or "LEFT", label, side, x, 0)
+        button:SetPoint(side, view, "BOTTOM" .. side, x, centerY)
     end
-    Seat(previous, "LEFT", -GRID_PAGER_TEXT_GAP)
-    Seat(following, "RIGHT", GRID_PAGER_TEXT_GAP)
+    Seat(previous, "LEFT", LIST_PAD)
+    Seat(following, "RIGHT", -LIST_PAD)
 end
 
 local function EX_UpdatePager(f, view, numPages)
@@ -9605,7 +9658,7 @@ local function UpdateNativeMerchantGrid(view, isBuyback, cols, rows, count)
                 local d = SkinMerchantGridTile(tile, button)
                 d.gridStripe:Hide()
                 if owned.markTile then owned.markTile(tile) end
-                SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager)
+                SeatMerchantGridTile(tile, view, slot, cols, rows, hasPager, not isBuyback)
             end
         end
     end
@@ -9676,7 +9729,7 @@ local function EX_Update()
     local f = _G.MerchantFrame
     local d = f and FFD[f]
     local view = d and d.merchantGrid
-    if not view or not f:IsVisible() or WSkin.GetStyle("merchant") == "off" then return end
+    if not view or ex.yielded or not f:IsVisible() or WSkin.GetStyle("merchant") == "off" then return end
 
     local isBuyback = f.selectedTab == 2
     local count = isBuyback and GetNumBuybackItems() or GetMerchantNumItems()
@@ -9685,11 +9738,14 @@ local function EX_Update()
     local search = not gamepad and view.searchQuery or nil
     if search == "" then search = nil end
     local expanded = ExpandActive()
-    local custom = not gamepad and (expanded or search ~= nil or mode ~= "default" or (not isBuyback and count > EX_NATIVE_PER_PAGE))
+    -- Blizzard's own tiles and pages draw the vendor unless the player searches,
+    -- sorts or expands: other addons mark items on those tiles.
+    local custom = not gamepad and (expanded or search ~= nil or mode ~= "default")
     view.searchBox:SetShown(not gamepad)
     view.sortButton:SetShown(not gamepad)
     local cols, rows = EX_NATIVE_COLS, isBuyback and EX_BUYBACK_ROWS or GRID_DEFAULT_ROWS
-    if gamepad and not isBuyback then rows = EX_NATIVE_ROWS end
+    -- Blizzard's sell page holds 10: five rows that fill the grid.
+    if not custom and not isBuyback then rows = EX_NATIVE_ROWS end
     if expanded then cols, rows = ExGrid() end
     local perPage = cols * rows
     local filter = not isBuyback and GetMerchantFilter and GetMerchantFilter()
@@ -9752,11 +9808,64 @@ local function EX_Update()
 end
 ex.updateSoon = WSkin.Debounce(EX_Update)
 
+-- An addon that draws the vendor's items itself hides Blizzard's item tiles
+-- from its own post-hook on MerchantFrame_UpdateMerchantInfo; Blizzard never
+-- hides tiles 1-10 on the sell tab (Show As List does, through KillFrameShow).
+-- Our layout (grid, header, footer, window size) then steps aside for the
+-- session and the window keeps its shell.
+local function StandDownMerchantLayout(f)
+    if ex.active then
+        ex.active = false
+        for _, tile in ipairs(ex.tiles) do tile:Hide() end
+        if ex.prev then ex.prev:Hide(); ex.next:Hide(); ex.text:Hide() end
+        EX_ParkNative(false)
+    end
+    ex.nativeW, ex.nativeH = nil, nil
+    local d = FFD[f]
+    if not d then return end
+    for _, view in pairs({ grid = d.merchantGrid, list = d.merchantList }) do
+        view:Hide()
+        if view.header then view.header:Hide() end
+        view.sortButton:Hide()
+        view.searchBox:Hide()
+    end
+    if d.merchantListFooter then
+        d.merchantListFooter:Hide()
+        for _, name in ipairs({ "MerchantMoneyFrame", "MerchantMoneyInset", "MerchantMoneyBg",
+                                "MerchantFrameBottomLeftBorder" }) do
+            local region = _G[name]
+            if region and not region:IsForbidden() then region:SetAlpha(1) end
+        end
+    end
+end
+
+local function MerchantLayoutYields(f)
+    if ex.yielded then return true end
+    if not f:IsVisible() or (f.selectedTab or 1) ~= 1 then return false end
+    local first = _G.MerchantItem1
+    if not first or first:IsShown() then return false end
+    local killed = WSkin._merchantKilledShow
+    if killed and killed[first] then return false end
+    ex.yielded = true
+    StandDownMerchantLayout(f)
+    return true
+end
+
 local function EnsureExpand(view)
     if ex.hooked then return end
     local f = _G.MerchantFrame
     if not f then return end
     ex.hooked, ex.view = true, view
+    -- Blizzard's hover code anchors the tooltip to the item button on every
+    -- refresh; on Blizzard's tiles that button is the icon's size, so the
+    -- tooltip goes back beside the whole tile.
+    hooksecurefunc(GameTooltip, "SetOwner", function(tooltip, owner, anchor)
+        local data = anchor == "ANCHOR_RIGHT" and FFD[owner]
+        local tile = data and data.iconTile
+        if not tile or ex.yielded or not tile:IsVisible() then return end
+        tooltip:ClearAllPoints()
+        tooltip:SetPoint("BOTTOMLEFT", tile, "TOPRIGHT")
+    end)
     ex.holder = CreateFrame("Frame", nil, f)
     ex.holder:Hide()
     ex.nativeTiles, ex.nativeParents = {}, {}
@@ -9804,7 +9913,7 @@ local function EnsureExpand(view)
     -- grid repaints on the next frame. Blizzard calls these on every bag and
     -- inventory change even while the merchant is closed: nothing then.
     local function NativePainted()
-        if not f:IsVisible() then return end
+        if not f:IsVisible() or MerchantLayoutYields(f) then return end
         if ex.active then ex.updateSoon() else EX_Update() end
     end
     ex.nativePaintHooks = {}
@@ -10141,7 +10250,8 @@ end
 local function RefreshMerchantFooter(updateKind)
     local frame = _G.MerchantFrame
     local d = frame and FFD[frame]
-    if d and d.merchantListFooter and frame:IsVisible() and WSkin.GetStyle("merchant") ~= "off" then
+    if d and d.merchantListFooter and frame:IsVisible() and WSkin.GetStyle("merchant") ~= "off"
+        and not MerchantLayoutYields(frame) then
         UpdateMerchantListFooter(frame, d.merchantListFooter, updateKind)
     end
 end
@@ -10333,6 +10443,7 @@ local function WireMerchantControls(frame, view, repaint)
 end
 
 local _merchantHooked = false
+local BuildMerchantLayout
 local function Skin_Merchant()
     local f = _G.MerchantFrame
     if not f then return end
@@ -10374,6 +10485,52 @@ local function Skin_Merchant()
         local el = _G[n]
         if el then WSkin.FadeRegions(el); WSkin.Register(el, true) end
     end
+    for _, name in ipairs(LIST_FOOTER_ACTIONS) do SkinMerchantIconButton(_G[name]) end
+    if f:IsVisible() and not MerchantLayoutYields(f) then
+        BuildMerchantLayout(f, d)
+        if d.merchantGrid then ex.updateSoon() end
+    end
+
+    if not _merchantHooked then
+        _merchantHooked = true
+        if type(_G.MerchantFrame_UpdateCurrencies) == "function" then
+            hooksecurefunc("MerchantFrame_UpdateCurrencies", function() RefreshMerchantFooter("currencies") end)
+        end
+        if type(_G.MerchantFrame_UpdateRepairButtons) == "function" then
+            hooksecurefunc("MerchantFrame_UpdateRepairButtons", function() RefreshMerchantFooter("repair") end)
+        end
+        if type(_G.MerchantFrame_Update) == "function" then
+            local refreshList = WSkin.Debounce(function()
+                if f:IsVisible() and d.merchantList and not ex.yielded then
+                    UpdateCustomMerchantList(d.merchantList, d.merchantListChild)
+                end
+            end)
+            hooksecurefunc("MerchantFrame_Update", function()
+                if not d.merchantLayoutBuilt or MerchantLayoutYields(f) then return end
+                -- Native tab and merchant refreshes can change which footer controls are shown.
+                RefreshMerchantFooter()
+                if d.merchantList then refreshList() end
+                if d.merchantGrid and not (ex.nativePaintHooks and ex.nativePaintHooks[f.selectedTab or 1]) then
+                    ex.updateSoon()
+                end
+            end)
+        end
+        -- The first show builds the layout before the window draws: Blizzard's
+        -- OnShow has run its update (and other addons' hooks on it) by now.
+        f:HookScript("OnShow", function()
+            if d.merchantLayoutBuilt or WSkin.GetStyle("merchant") == "off" or MerchantLayoutYields(f) then return end
+            BuildMerchantLayout(f, d)
+            if d.merchantGrid then EX_Update() end
+        end)
+        WSkin.HookShow(f, WSkin.Debounce(function()
+            if f:IsVisible() then Skin_Merchant() end
+        end))
+    end
+end
+
+-- The grid or list, its header and the footer. Built at the window's first
+-- show, so an addon that draws the vendor's items itself is seen first.
+BuildMerchantLayout = function(f, d)
     if not d.merchantListFooter then d.merchantListFooter = CreateMerchantListFooter(f) end
     UpdateMerchantListFooter(f, d.merchantListFooter)
 
@@ -10412,37 +10569,7 @@ local function Skin_Merchant()
             EnsureExpand(view)
         end
     end
-
-    for _, name in ipairs(LIST_FOOTER_ACTIONS) do SkinMerchantIconButton(_G[name]) end
-    if d.merchantGrid then ex.updateSoon() end
-
-    if not _merchantHooked then
-        _merchantHooked = true
-        if type(_G.MerchantFrame_UpdateCurrencies) == "function" then
-            hooksecurefunc("MerchantFrame_UpdateCurrencies", function() RefreshMerchantFooter("currencies") end)
-        end
-        if type(_G.MerchantFrame_UpdateRepairButtons) == "function" then
-            hooksecurefunc("MerchantFrame_UpdateRepairButtons", function() RefreshMerchantFooter("repair") end)
-        end
-        if type(_G.MerchantFrame_Update) == "function" then
-            local refreshList = d.merchantList and WSkin.Debounce(function()
-                if f:IsVisible() then
-                    UpdateCustomMerchantList(d.merchantList, d.merchantListChild)
-                end
-            end)
-            hooksecurefunc("MerchantFrame_Update", function()
-                -- Native tab and merchant refreshes can change which footer controls are shown.
-                RefreshMerchantFooter()
-                if refreshList then refreshList() end
-                if d.merchantGrid and not (ex.nativePaintHooks and ex.nativePaintHooks[f.selectedTab or 1]) then
-                    ex.updateSoon()
-                end
-            end)
-        end
-        WSkin.HookShow(f, WSkin.Debounce(function()
-            if f:IsVisible() then Skin_Merchant() end
-        end))
-    end
+    d.merchantLayoutBuilt = true
 end
 
 WSkin.RegisterWindow({

@@ -271,7 +271,11 @@ end
 -- UIParent fade (EllesmereUI.UIScaledAlpha) can scale it again on change.
 do
     local mirrored = setmetatable({}, { __mode = "k" })
-    local secretMirrored = setmetatable({}, { __mode = "k" })
+    -- A model's secret mirror: its 3-slot table is kept for the session
+    -- (secretSlots) and only switched on and off (secretOn), so a boss range
+    -- tick flipping between the plain and the secret path allocates nothing.
+    local secretSlots = setmetatable({}, { __mode = "k" })
+    local secretOn = setmetatable({}, { __mode = "k" })
     local listening = false
     local function ApplySecret(m, s)
         if m.SetAlphaFromBoolean then
@@ -282,10 +286,10 @@ do
     end
     local function Reapply()
         for m, a in pairs(mirrored) do m:SetAlpha(EllesmereUI.UIScaledAlpha(a)) end
-        for m, s in pairs(secretMirrored) do ApplySecret(m, s) end
+        for m in pairs(secretOn) do ApplySecret(m, secretSlots[m]) end
     end
     function ns.UF_SetModelAlpha(model, a)
-        secretMirrored[model] = nil
+        secretOn[model] = nil
         mirrored[model] = a
         if not listening then
             listening = true
@@ -295,13 +299,13 @@ do
     end
     function ns.UF_SetModelAlphaSecret(model, inRange, a1, a2)
         mirrored[model] = nil
-        local s = secretMirrored[model]
-        if s then
-            s[1], s[2], s[3] = inRange, a1, a2
-        else
-            s = { inRange, a1, a2 }
-            secretMirrored[model] = s
+        local s = secretSlots[model]
+        if not s then
+            s = {}
+            secretSlots[model] = s
         end
+        s[1], s[2], s[3] = inRange, a1, a2
+        secretOn[model] = true
         if not listening then
             listening = true
             EllesmereUI.OnUIAlphaChanged(Reapply)
@@ -313,9 +317,12 @@ end
 -- Effective portrait style for a unit: simple mini frames (pet/ToT/FoT) stay
 -- attached; boss frames support attached, none, and barOverlay (not detached);
 -- Blizzard Style always stays attached. barOverlay requires 3D Art Style.
-function ns.UF_EffectivePortraitStyle(s, unit)
+-- ownLook: the style the unit's own settings give under the EllesmereUI look,
+-- whatever style renders (GetFrameDimensions' settingsOnly size, which Spec
+-- Overrides harvests for a stock-style frame).
+function ns.UF_EffectivePortraitStyle(s, unit, ownLook)
     local style = (s and s.portraitStyle) or (db and db.profile and db.profile.portraitStyle) or "attached"
-    if ns.UF_Blizz() then
+    if not ownLook and ns.UF_Blizz() then
         if style == "detached" or style == "none" or style == "barOverlay" then return "attached" end
         return style
     end
@@ -1824,9 +1831,7 @@ function ns.UF_ApplyPortraitBarOverlay(frame, unit, settings)
         if frame.Health._portraitCover then
             ns.UF_SetHealthPortraitCover(frame.Health, false)
         end
-        if ns.UF_SetAbsorbBarLevels then
-            ns.UF_SetAbsorbBarLevels(frame, false)
-        end
+        ns.UF_SetAbsorbBarLevels(frame, false)
         return
     end
     frame._barOverlayOn = true
@@ -1852,11 +1857,9 @@ function ns.UF_ApplyPortraitBarOverlay(frame, unit, settings)
     -- Veil (baseLevel + 5) and cover (baseLevel + 6) sit on `frame` outside
     -- _barClip so they draw above bd._3d (baseLevel + 4) and below borders/text.
     ns.UF_SetHealthPortraitCover(hp, true, baseLevel + 6, frame, op)
-    if ns.UF_SetAbsorbBarLevels then
-        ns.UF_SetAbsorbBarLevels(frame, true)
-    end
+    ns.UF_SetAbsorbBarLevels(frame, true)
     if frame.Power then
-        local ppPos = ns.UF_PowerPos and ns.UF_PowerPos(settings) or (settings.powerPosition or "below")
+        local ppPos = ns.UF_PowerPos(settings)
         if ppPos ~= "detached_top" and ppPos ~= "detached_bottom" then
             frame.Power:SetFrameLevel(math_max(frame.Power:GetFrameLevel(), hp:GetFrameLevel() + 5))
         end

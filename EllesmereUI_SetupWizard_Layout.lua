@@ -23,7 +23,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  sizes on the EllesmereUI look only), each element's own position, the
 --  Unlock Mode links (screen edges and the chains between elements, filtered
 --  to the kept modules through EllesmereUI.FilterLayoutToFolders) and the
---  first-login capture stamps, so no later capture replaces it; for Forever
+--  first-login capture stamps, so no later capture replaces it; for every
+--  set the Battle.net toast above the chat and, on WoW Forever, the world
+--  refresh timer above the toast (Layout.WriteChatToasts); for Forever
 --  Classic also Blizzard Skins+' tooltip spot, above the meter
 --  (Layout.WriteTooltip). The Edit Mode
 --  card writes nothing but, on a new install, the end caps' default (WoW
@@ -741,6 +743,8 @@ function Layout.Apply(st)
     WriteFixed(set, res, Wd, Hd, st)
     -- After the meter's own write (a set that places it moves it first).
     if set.tooltipAboveMeter then Layout.WriteTooltip(st, Wd, Hd) end
+    -- After the chat's own write (Forever Classic places it).
+    Layout.WriteChatToasts(res, obstacles, st, Wd, Hd)
     WriteLinks(res, st)
     if set.editMode == "modern" then EllesmereUI.UseModernEditMode() end
     return true
@@ -799,6 +803,84 @@ function Layout.WriteTooltip(st, Wd, Hd)
         centerY = m.t + LS.CLEAR + TOOLTIP_H / 2 - Hd / 2,
     }
     return true
+end
+
+-------------------------------------------------------------------------------
+--  The Battle.net toast and WoW Forever's world refresh timer, above the chat
+-------------------------------------------------------------------------------
+-- The chat panel reaches past its Unlock Mode overlay (ChatFrame1): the tab
+-- strip over it, the sidebar beside it, the background's own margin. How far
+-- left and up, measured on the live panel (the Chat module's
+-- ECHAT.PanelRect), else on Blizzard's own pieces (its tab dock, its button
+-- column), else a new install's numbers (CHAT_OVERHANG: the background 10
+-- left and 3 up of the frame, the 24 tall tab strip over it, the 40 wide
+-- sidebar left of it).
+local CHAT_OVERHANG = { l = 50, t = 27 }
+
+local function ChatPanelRect(live)
+    local mns = EllesmereUI._ModuleNS
+    local E = mns and mns[CH] and mns[CH].ECHAT
+    if E and type(E.PanelRect) == "function" then
+        local ok, r = pcall(E.PanelRect)
+        if ok and type(r) == "table" and r.l and r.t then return r end
+    end
+    local r = { l = live.l, b = live.b, r = live.r, t = live.t }
+    for _, f in ipairs({ _G.GeneralDockManager, _G.ChatFrame1ButtonFrame }) do
+        local p = f and f.IsShown and f:IsShown() and LiveRect(f)
+        if p then
+            r.l, r.b, r.r, r.t = min(r.l, p.l), min(r.b, p.b), max(r.r, p.r), max(r.t, p.t)
+        end
+    end
+    return r
+end
+
+-- The panel's reach left of and over the chat's overlay (two numbers, >= 0).
+local function ChatOverhang()
+    local live = LiveRect(ElementFrame("ECHAT_MainChat") or _G.ChatFrame1)
+    if not live then return CHAT_OVERHANG.l, CHAT_OVERHANG.t end
+    local p = ChatPanelRect(live)
+    return max(0, live.l - p.l), max(0, p.t - live.t)
+end
+Layout.ChatOverhang = ChatOverhang
+
+-- Every set (owner 2026-12-02): the Battle.net toast right above the chat
+-- panel, CLEAR apart, left edges in line, saved from its bottom left corner
+-- (Chat's toastPosition), so a two-line toast grows up, away from the chat;
+-- on WoW Forever the world refresh timer above the toast's tallest form
+-- (63), its minimize button (29 left of the 250 x 50 box) in line with the
+-- chat's left edge (Blizzard Skins+' shardTransferPos: the box's CENTER
+-- offsets on the profile root). Each written only while its module is kept,
+-- kept on the screen. The chat where the set leaves it: its new spot when the
+-- set places it (Forever Classic), else where it stands.
+local TOAST_W, TOAST_H = 250, 63
+local TIMER_W, TIMER_H, TIMER_BUTTON = 250, 50, 29
+function Layout.WriteChatToasts(res, obstacles, st, Wd, Hd)
+    local placed = res and res.el and res.el.ECHAT_MainChat
+    local chat = (placed and placed.rect) or (obstacles and obstacles.chat)
+    if not chat then return false end
+    local ol, ot = ChatOverhang()
+    local left = max(0, min(chat.l - ol, Wd - TOAST_W))
+    local bottom = max(0, min(chat.t + ot + LS.CLEAR, Hd - TOAST_H))
+    local wrote = false
+    if Kept(st, CH) then
+        Sub(Prof(CH, true), "chat").toastPosition =
+            { point = "BOTTOMLEFT", relPoint = "BOTTOMLEFT", x = Round(left), y = Round(bottom) }
+        wrote = true
+    end
+    if IS_FOREVER and Kept(st, BS) then
+        local bl = max(TIMER_BUTTON, min(left + TIMER_BUTTON, Wd - TIMER_W))
+        local bb = max(0, min(bottom + TOAST_H + LS.CLEAR, Hd - TIMER_H))
+        local db = EllesmereUIDB
+        if type(db.profiles) ~= "table" then db.profiles = {} end
+        local name = db.activeProfile or "Default"
+        if type(db.profiles[name]) ~= "table" then db.profiles[name] = {} end
+        db.profiles[name].shardTransferPos = {
+            centerX = Round(bl + TIMER_W / 2 - Wd / 2),
+            centerY = Round(bb + TIMER_H / 2 - Hd / 2),
+        }
+        wrote = true
+    end
+    return wrote
 end
 
 function Layout.CapturedRects(st, Wd, Hd)

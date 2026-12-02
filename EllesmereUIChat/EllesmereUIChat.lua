@@ -1368,6 +1368,51 @@ function ECHAT.PositionChatPanelsNow()
     -- The owned tab strip is anchored to the panel and follows for free.
 end
 
+-- The main chat window's whole panel as drawn, in UIParent units ({ l, b,
+-- r, t }; nil while ChatFrame1 cannot be read): ChatFrame1, its background,
+-- the tab strip over it (ours, the band behind it, Blizzard's dock) and the
+-- sidebar beside it with its band. Unlock Mode's chat element is ChatFrame1
+-- alone, so the panel reaches past it: the setup wizard's layout sets place
+-- what stands above the chat from this (EllesmereUI_SetupWizard_Layout.lua).
+-- Read only; a rect that is secret or unreadable is left out.
+function ECHAT.PanelRect()
+    local ui = UIParent:GetEffectiveScale()
+    if not ui or ui <= 0 then return nil end
+    local issec = _G.issecretvalue
+    local out
+    local function Add(f, needShown)
+        if not (f and f.GetRect) then return end
+        if needShown and not f:IsShown() then return end
+        local ok, l, b, w, h = pcall(f.GetRect, f)
+        if not ok or not (l and b and w and h) then return end
+        if issec and (issec(l) or issec(b) or issec(w) or issec(h)) then return end
+        if w < 1 or h < 1 then return end
+        local k = f:GetEffectiveScale() / ui
+        l, b, w, h = l * k, b * k, w * k, h * k
+        if not out then
+            out = { l = l, b = b, r = l + w, t = b + h }
+            return
+        end
+        if l < out.l then out.l = l end
+        if b < out.b then out.b = b end
+        if l + w > out.r then out.r = l + w end
+        if b + h > out.t then out.t = b + h end
+    end
+    local cf1 = _G.ChatFrame1
+    Add(cf1)
+    if not out then return nil end
+    local d = CFD(cf1)
+    Add(d.bg)
+    -- A Mouseover sidebar counts while hidden: it shows on hover.
+    local mouseover = (ECHAT.DB().sidebarVisibility == "mouseover")
+    Add(d.sidebar, not mouseover)
+    Add(d.sidebarExt, not mouseover)
+    Add(ns._chatBgExt, true)
+    Add(ns._chatTabStrip, true)
+    Add(_G.GeneralDockManager, true)
+    return out
+end
+
 -- Panel hosting. Blizzard's house editor is a full-screen UI panel: it hides
 -- UIParent and FCF_SetFullScreenFrame reparents the chat frames onto itself so
 -- chat stays readable while decorating. That helper only moves widgets whose
