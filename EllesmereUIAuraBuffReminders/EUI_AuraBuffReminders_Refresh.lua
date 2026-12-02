@@ -1692,8 +1692,9 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     local fo = db.profile.forever
     local itemShows = fo and not InCombat() and EABR.SectionShows(fo.whereToShow, inInstance)
     local selfShows = fo and not InCombat() and EABR.SectionShows(fo.selfWhereToShow, inInstance)
+    -- Self Buffs offers no In Combat choice; a stale in_combat = false copied from the old section must not hide this
     local hunterTracking = fo and fo.hunterTracking == true and GetPlayerClass() == "HUNTER"
-        and InCombat() and EABR.SectionShows(fo.selfWhereToShow, inInstance) or false
+        and InCombat() and EABR.SectionShows(fo.selfWhereToShow, inInstance, true) or false
     local huntersMark = selfShows and fo.huntersMark == true and GetPlayerClass() == "HUNTER" or false
     EABR.FvSyncHunterTargetEvents(hunterTracking, huntersMark)
     if hunterTracking then EABR.CollectHunterTracking(missing) end
