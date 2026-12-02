@@ -515,19 +515,6 @@ I.startSharedTickerSetters[#I.startSharedTickerSetters + 1] = function(v) StartS
 I.sharedTickerSetters[#I.sharedTickerSetters + 1] = function(v) _sharedTicker = v end
 local _targetsCache = {} -- Damage Done targets map (BuildAllPlayerTargets): { key = sessionKey, map = { [playerName] = sorted targets } }
 
--- Session events wake a window hidden by Has Data when no refresh ticker is running.
-local function CheckDataWatchers(refresh)
-    local cfg = DB()
-    if not (cfg.visOnlyHasData or cfg.visHideHasData) then return false end
-    for _, w in ipairs(_windows) do
-        if w._watchEmpty and w.curDMType ~= "threat" then
-            if not refresh then return true end
-            w.Refresh()
-        end
-    end
-    return false
-end
-
 -- Keystone start: wipe data so Overall = this dungeon run
 -- Keystone end: auto-swap windows from Current to Overall (if enabled)
 local instanceFrame = CreateFrame("Frame")
@@ -585,6 +572,7 @@ instanceFrame:SetScript("OnEvent", function(_, event)
                     -- Data-only: session updates change DATA never STYLE. _barCacheKey gates the
                     -- per-bar restyle; nilling it here made every death restyle all bars at ticker rate (the dominant profiled cost). Style invalidation belongs to the settings/palette appliers only.
                     w._cachedTargets = nil
+                    -- A window waiting on Has Data probes at the next tick (or the refresh below).
                     if w._watchEmpty then w._visibilitySessionDirty = true end
                 end
                 if not _inCombat then
@@ -592,35 +580,29 @@ instanceFrame:SetScript("OnEvent", function(_, event)
                 elseif not _sharedTicker then
                     -- Ticker died from a teardown race; a new server session is our cue to revive it
                     StartSharedTicker()
-                    if not _sharedTicker then CheckDataWatchers(true) end
                 end
             end)
         end
     elseif event == "DAMAGE_METER_CURRENT_SESSION_UPDATED" then
         -- Authoritative "Current just rolled" signal (boss-pull reset trigger, catches rolls the
         -- ticker-only model could miss between polls). Can fire continuously during combat, so a
-        -- debounced repaint per burst (each paying a session-fetch C call, multiplied across windows) would dwarf the ticker's rate.
-        -- In combat the ticker consumes the invalidation when running. Otherwise, refresh
-        -- eligible data-visibility watchers from this event so they can become visible.
+        -- debounced repaint per burst (each paying a session-fetch C call, multiplied across windows) would dwarf the ticker's rate; in combat we only invalidate
+        -- caches (ENCOUNTER_START/REGEN_DISABLED already force immediate repaints at segment
+        -- boundaries, ticker covers the rest; a window waiting on Has Data counts as a tick
+        -- viewer, so its probe also runs at the Refresh Rate). Out of combat, one debounced
+        -- repaint keeps rolls prompt.
         for _, w in ipairs(_windows) do
             -- Data caches only -- style never changes on a session roll (see SESSION_UPDATED note above)
             w._cachedTargets = nil
             if w._watchEmpty then w._visibilitySessionDirty = true end
         end
-        local watchersOnly = _inCombat or _needsFinalRefresh
-        if watchersOnly then
+        if _inCombat or _needsFinalRefresh then
             if not _sharedTicker then StartSharedTicker() end
-            if _sharedTicker or not CheckDataWatchers() then return end
-        end
-        if not instanceFrame._curSessionPending then
+        elseif not instanceFrame._curSessionPending then
             instanceFrame._curSessionPending = true
             C_Timer.After(0.1, function()
                 instanceFrame._curSessionPending = nil
-                if watchersOnly then
-                    if not _sharedTicker then CheckDataWatchers(true) end
-                else
-                    for _, w in ipairs(_windows) do w.Refresh() end
-                end
+                for _, w in ipairs(_windows) do w.Refresh() end
             end)
         end
     elseif event == "DAMAGE_METER_RESET" then

@@ -51,7 +51,6 @@ L["Are you sure you want to disable SLC for this session?"] = "Tem certeza de qu
 L["As the Loot Master, turns Simple Loot Council on or off for this raid. Anyone else takes part in it: this addon passes your group-loot rolls for the council to distribute."] = "Como Líder do saque, liga ou desliga o Simple Loot Council neste raide. Os demais participam: este addon passa as suas disputas de saque em grupo para o conselho distribuir."
 L["asking the Loot Master to start the session with %d proposed item..."] = "pedindo ao Líder do saque que inicie a sessão de saque com %d item proposto..."
 L["asking the Loot Master to start the session with %d proposed items..."] = "pedindo ao Líder do saque que inicie a sessão de saque com %d itens propostos..."
-L["Auto-promotion"] = "Promoção automática"
 L["Automatically end session when every item is awarded"] = "Encerrar a sessão automaticamente quando todos os itens forem atribuídos"
 L["Automatically start session on boss kill"] = "Iniciar a sessão automaticamente ao derrotar um chefe"
 L["Awarded to %s"] = "Atribuído a %s"
@@ -1352,3 +1351,15 @@ L["skipped %d BoE items outside their six-hour window - click one in the bags pa
 -- == Simple Loot Council: promotion tooltips ==
 L["Clear Loot Master promotion"] = "Limpar promoção de líder do saque"
 L["Clear stored auto-promotion"] = "Limpar promoção automática armazenada"
+
+-- == Simple Loot Council: Loot Master promotion ==
+L["%s is already the Loot Master."] = "%s já é o Líder do saque."
+L["%s is the Loot Master - to take it back, click the X beside their name."] = "%s é o Líder do saque - para reassumir a função, clique no X ao lado do nome."
+L["Auto-promotion stored"] = "Promoção automática armazenada"
+L["Clear the Loot Master promotion; loot goes back to the group leader"] = "Limpar a promoção de líder do saque; o saque volta para o líder do grupo"
+L["Requires the loot session to be ended. Every item in it is awarded or removed, so the Loot Master can end it."] = "Requer que a sessão de saque seja encerrada. Todos os itens dela foram atribuídos ou removidos, então o Líder do saque pode encerrá-la."
+
+-- == Simple Loot Council: attendance CSV ==
+L["Attendance CSV - %d row"] = "CSV de presença - %d linha"
+L["Attendance CSV - %d rows"] = "CSV de presença - %d linhas"
+L["no attendance to export"] = "nenhuma presença para exportar"

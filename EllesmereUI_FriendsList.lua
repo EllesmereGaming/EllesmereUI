@@ -65,7 +65,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Groups are account data in EllesmereUIDB.global (outside the profiles and
 --  outside exports): the group list, order, colors and collapsed state, and
 --  each friend's group by BattleTag. A "||EUI:Group||" tag an old Friends
---  build left in a friend note is read once and never written.
+--  build left in a friend note is never written; the notes are read until
+--  every friend was read and every tagged one keyed (friendGroupsTagMigrated:
+--  the keys done so far, then true). An empty group of the user's keeps its
+--  header while the list has friends; Favorites and Friends hide when empty.
 --
 --  Favorites is Battle.net's own favorite list shown as a section among the
 --  groups, and the friend menu offers it as one: a friend's custom group wins
@@ -269,6 +272,8 @@ local function FriendKey(info)
     return key
 end
 
+-- Kept once read, as FriendKey: a BattleTag not readable yet sorts as "" and
+-- is asked again next time.
 local function SortName(info)
     local id = info.bnetAccountID
     local name = sortById[id]
@@ -277,11 +282,10 @@ local function SortName(info)
     if type(tag) == "string" and not IsSecret(tag) and tag ~= "" then
         name = tag:lower()
         name = name:match("^(.-)#") or name
-    else
-        name = ""
+        sortById[id] = name
+        return name
     end
-    sortById[id] = name
-    return name
+    return ""
 end
 
 -- 1 online in this game, 2 another WoW, 3 another game, 4 the app, 5 offline
@@ -490,8 +494,10 @@ local function Rebuild()
     for i = 1, orderCount do
         local key = order[i]
         local list = buckets[key]
-        -- A group of the user's shows even empty, so it can still be edited
-        if (list and #list > 0) or (not searchActive and key ~= FAV and key ~= UNGROUPED) then
+        -- A group of the user's shows even empty, so it can still be edited,
+        -- while the list has friends: an empty list (Battle.net down, not
+        -- loaded yet) stays blank, as Blizzard's own does
+        if (list and #list > 0) or (total > 0 and not searchActive and key ~= FAV and key ~= UNGROUPED) then
             if not list then buckets[key] = {} end
             renderedCount = renderedCount + 1
             rendered[renderedCount] = key
@@ -1691,8 +1697,10 @@ local function TryRowDelta(index)
     local info = C_BattleNet.GetFriendAccountInfo(index)
     if not info or info.bnetAccountID ~= rec.id then return false end
     local gi = info.gameAccountInfo
+    -- A key that became readable (its BattleTag) can place the friend in its
+    -- group: a full rebuild
     if (gi ~= nil and gi.isOnline == true) ~= rec.online or Priority(gi) ~= rec.priority
-        or BucketOf(Store(), info, rec.key) ~= rec.bucket then
+        or FriendKey(info) ~= rec.key or BucketOf(Store(), info, rec.key) ~= rec.bucket then
         return false
     end
     rec.info = info

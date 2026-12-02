@@ -151,26 +151,16 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
               getValue=function() local c = cfg(); return c and c.borderTexture or "solid" end,
               setValue=function(v)
                   local c = cfg(); if not c then return end
-                  c.borderTexture = v; c.borderTextureOffset = nil; c.borderTextureOffsetY = nil; c.borderTextureShiftX = nil; c.borderTextureShiftY = nil
-                  local _bcol, _bbehind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                  c.borderR = _bcol.r; c.borderG = _bcol.g; c.borderB = _bcol.b; c.borderA = 1
-                  c.borderBehind = _bbehind
-                  local defSz = EllesmereUI.GetBorderDefaultSize("resourcebars", v)
-                  if defSz then c.borderSize = defSz end
-                  if c.borderSizePx then c.borderSizePx = false end
+                  ns.ERB_PickBorderStyle(c, v)
                   RebuildPower(); EllesmereUI:RefreshPage(true)
               end }),
             ns.ERB_ClassicBorderRow() and ns.ERB_ClassicBorderSizeCfg(cfg, powerOff, powerDisTip, RebuildPower, "ERB_Power") or
-            EllesmereUI.BlizzStyle.Gate("resourcebars", EllesmereUI.BorderPxSliderCfg({ text = "Border Size",
+            EllesmereUI.BlizzStyle.Gate("resourcebars", EllesmereUI.BorderPxSliderCfg(ns.ERB_BorderSizeSpec(cfg, 1, {
+              text = "Border Size", trackWidth = 120,
               disabled = powerOff,
               disabledTooltip = powerDisTip,
-              getStep = function() local c = cfg(); return c and c.borderSize or 1 end,
-              setStep = function(v) local c = cfg(); if c then c.borderSize = v end end,
-              getTex = function() local c = cfg(); return c and c.borderTexture or "solid" end,
-              getPx = function() local c = cfg(); return c and c.borderSizePx end,
-              setPx = function(v) local c = cfg(); if c then c.borderSizePx = v end end,
               apply = function() RebuildPower(); EllesmereUI:RefreshPage() end,
-            })));  y = y - h
+            }))));  y = y - h
         -- Width Offset | Height Offset: own row while a textured style is selected (stock styles gate it away).
         do
             local c = cfg()
@@ -197,7 +187,6 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
         end
         if not ns.ERB_ClassicBorderRow() then
             local rgn = pwrBsRow._rightRegion
-            local ctrl = rgn._control
             -- Corner Radius (EllesmereUI_RoundedCorners.lua): an inline cog on the
             -- border size control. The stock styles keep the bars square.
             do
@@ -216,41 +205,19 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                     rows = EllesmereUI.RoundedCornerRows({
                         { type = "slider", label = "Corner Radius", min = 0, max = EllesmereUI.ROUNDED_MAX_RADIUS, step = 1,
                           get = function() local c = cfg(); return c and c.cornerRadius or 0 end,
-                          set = function(v) local c = cfg(); if not c then return end; c.cornerRadius = v; RebuildPower() end },
+                          set = function(v) local c = cfg(); if not c then return end; ns.ERB_PickCornerRadius(c, v); RebuildPower() end },
                     }, function() local c = cfg(); return c and c.cornerMask end,
                        function(v) local c = cfg(); if not c then return end; c.cornerMask = v; RebuildPower() end),
                 })
             end
-            if not EllesmereUI._prebuilding then
-                local borderSwatch, updateBorderSwatch = EllesmereUI.BuildColorSwatch(
-                    rgn, pwrBsRow:GetFrameLevel() + 3,
-                    function()
-                        local c = cfg()
-                        return (c and c.borderR or 0), (c and c.borderG or 0),
-                               (c and c.borderB or 0), (c and c.borderA or 1)
-                    end,
-                    function(r, g, b, a)
-                        local c = cfg(); if not c then return end
-                        c.borderR, c.borderG, c.borderB, c.borderA = r, g, b, a
-                        SmoothRefresh(); EllesmereUI:RefreshPage()
-                    end,
-                    true, 20)
-                PP.Point(borderSwatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
-                rgn._lastInline = borderSwatch  -- left of the Corner Radius cog
-                EllesmereUI.RegisterWidgetRefresh(function() updateBorderSwatch() end)
-                local swBlock = CreateFrame("Frame", nil, borderSwatch)
-                swBlock:SetAllPoints()
-                swBlock:SetFrameLevel(borderSwatch:GetFrameLevel() + 10)
-                swBlock:EnableMouse(true)
-                swBlock:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(borderSwatch, EllesmereUI.DisabledTooltip(powerDisTip)) end)
-                swBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local function UpdateBorderSwDis()
-                    if powerOff() then borderSwatch:SetAlpha(0.3); swBlock:Show()
-                    else borderSwatch:SetAlpha(1); swBlock:Hide() end
-                end
-                EllesmereUI.RegisterWidgetRefresh(UpdateBorderSwDis)
-                UpdateBorderSwDis()
-            end
+            -- Border color, left of the cog: Gradient | Custom Color | Class Colored |
+            -- Accent Colored (ns.ERB_BorderSwatches). Outside the prebuild guard: the
+            -- search finds the Gradient (the builder returns there by itself).
+            -- Locked with the bar and at Border Size 0.
+            local swOff, swTip = ns.ERB_BorderSwatchLock(cfg, powerOff, powerDisTip)
+            EllesmereUI.BuildInlineSwatches(rgn, ns.ERB_BorderSwatches(cfg,
+                function() SmoothRefresh(); EllesmereUI:RefreshPage() end, rgn, swOff, swTip),
+                { disabled = swOff, disabledTooltip = swTip })
         end
         do
             local rgn = pwrBsRow._leftRegion
@@ -292,7 +259,6 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                     -- bar (ns.ERB_PowerLift). Kept out of the Border Style syncs. Show
                     -- Behind keeps the border under its own fill, so it greys this out.
                     { type = "toggle", label = "Draw Above GCD Bar",
-                      tooltip = "Draws the power bar's border above the GCD bar where the two overlap.",
                       disabled = function()
                           local p, c = DB(), cfg()
                           return (powerOff() or not (p and p.gcdBar.enabled) or (c and c.borderBehind)) and true or false
@@ -397,6 +363,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                         t.borderTextureOffset = s.borderTextureOffset; t.borderTextureOffsetY = s.borderTextureOffsetY
                         t.borderTextureShiftX = s.borderTextureShiftX; t.borderTextureShiftY = s.borderTextureShiftY
                         t.borderR = s.borderR; t.borderG = s.borderG; t.borderB = s.borderB; t.borderA = s.borderA
+                        ns.ERB_CopyBorderColor(t, s)
                         t.borderSize = s.borderSize
                         ns.ERB_CopyBorderPx(t, s)
                         t.borderBehind = s.borderBehind
@@ -426,16 +393,18 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                     p.secondary.borderR, p.secondary.borderG, p.secondary.borderB, p.secondary.borderA = r, g, b, a
                     p.secondary.borderSize = sz; p.secondary.borderTexture = bt; p.secondary.cornerRadius = cr; p.secondary.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.secondary, p.primary)
+                    ns.ERB_CopyBorderColor(p.secondary, p.primary)
                     p.health.borderR, p.health.borderG, p.health.borderB, p.health.borderA = r, g, b, a
                     p.health.borderSize = sz; p.health.borderTexture = bt; p.health.cornerRadius = cr; p.health.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.health, p.primary)
+                    ns.ERB_CopyBorderColor(p.health, p.primary)
                     SmoothRefresh(); EllesmereUI:RefreshPage(ns.ERB_TexturedBars(p) ~= was)
                 end,
                 isSynced = function()
                     local p = DB(); if not p then return false end
                     local sr, sg, sb, sa, ssz = p.primary.borderR, p.primary.borderG, p.primary.borderB, p.primary.borderA, p.primary.borderSize or 1
                     local sbt, scr, scm = p.primary.borderTexture or "solid", p.primary.cornerRadius or 0, p.primary.cornerMask or 15
-                    local function eq(t) return t.borderR == sr and t.borderG == sg and t.borderB == sb and t.borderA == sa and (t.borderSize or 1) == ssz and (t.borderTexture or "solid") == sbt and (t.cornerRadius or 0) == scr and (t.cornerMask or 15) == scm and ns.ERB_SameBorderPx(t, p.primary) end
+                    local function eq(t) return t.borderR == sr and t.borderG == sg and t.borderB == sb and t.borderA == sa and (t.borderSize or 1) == ssz and (t.borderTexture or "solid") == sbt and (t.cornerRadius or 0) == scr and (t.cornerMask or 15) == scm and ns.ERB_SameBorderPx(t, p.primary) and ns.ERB_SameBorderColor(t, p.primary) end
                     return eq(p.secondary) and eq(p.health)
                 end,
                 flashTargets = function() return { ctx.syncRows.powerBorder, ctx.syncRows.classBorder, ctx.syncRows.healthBorder } end,
@@ -466,33 +435,18 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
               c.fillOpacity = v; RebuildPower()
           end }
     );  y = y - h
-    do
-        local rgn = powerBorderRow._rightRegion
-        EllesmereUI.BuildInlineCog(rgn, {
-            disabled = function() local c = cfg(); return c and not c.enabled end,
-            disabledTooltip = powerDisTip,
-            title = "Fill Settings",
-            rows = {
-                { type = "toggle", label = "Enable Gradient",
-                  get = function() local c = cfg(); return c and c.gradientEnabled end,
-                  set = function(v)
-                      local c = cfg(); if not c then return end
-                      c.gradientEnabled = v; RebuildPower()
-                      EllesmereUI:RefreshPage()
-                  end },
-                { type = "dropdown", label = "Gradient Direction",
-                  values = { HORIZONTAL = "Horizontal", VERTICAL = "Vertical" },
-                  order = { "HORIZONTAL", "VERTICAL" },
-                  get = function() local c = cfg(); return c and c.gradientDir or "HORIZONTAL" end,
-                  set = function(v)
-                      local c = cfg(); if not c then return end
-                      c.gradientDir = v; RebuildPower()
-                  end },
-            },
-        })
+    -- Fill Color inline swatches: gradient / custom / power. The call sits outside
+    -- the search pre-build guard: the gradient swatch is indexed there.
+    -- gpp() is nil for specs with no primary power (BM/MM hunter: Focus is the
+    -- class resource bar) -- fall to the default swatch color rather than index
+    -- with nil.
+    local function PowerRGB()
+        local gpp = _G._ERB_GetPrimaryPowerType
+        local pt = gpp and gpp()
+        local pc = pt and _G._ERB_PowerColors and _G._ERB_PowerColors[pt]
+        if pc then return pc[1], pc[2], pc[3], 1 end
+        return 0x23/255, 0x8F/255, 0xE7/255, 1
     end
-    -- Fill Color inline swatches: gradient end / custom / power
-    if not EllesmereUI._prebuilding then
     -- Spender Colors paint the fill flat once a row names a spell, as the bar does
     -- (unless they recolor the text instead).
     local function SpendersFlatten(c, tse)
@@ -507,22 +461,20 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
         return false
     end
     EllesmereUI.BuildInlineSwatches(powerBorderRow._rightRegion, {
-            { tooltip = "Gradient End Color", hasAlpha = true,
+            { tooltip = "Gradient", hasAlpha = true,
               disabled = function()
                   local c = cfg(); if not c then return true end
                   if not c.enabled then return true end
                   local tse = _G._ERB_ResolveThresholdSpecEntry and _G._ERB_ResolveThresholdSpecEntry(c)
                   if tse and (tse.thresholdEnabled ~= false) then return true end
-                  if SpendersFlatten(c, tse) then return true end
-                  return not c.gradientEnabled
+                  return SpendersFlatten(c, tse)
               end,
               disabledTooltip = function()
                   local c = cfg()
                   if not c or not c.enabled then return powerDisTip end
                   local tse = _G._ERB_ResolveThresholdSpecEntry and _G._ERB_ResolveThresholdSpecEntry(c)
                   if tse and (tse.thresholdEnabled ~= false) then return "This option requires the threshold to be off in Threshold & Hash Lines" end
-                  if SpendersFlatten(c, tse) then return "This option requires Spender Colors to be disabled" end
-                  return "Gradient"
+                  return "This option requires Spender Colors to be disabled"
               end,
               getValue = function()
                   local c = cfg()
@@ -533,7 +485,59 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                   local c = cfg(); if not c then return end
                   c.gradientR, c.gradientG, c.gradientB, c.gradientA = r, g, b, a
                   SmoothRefresh()
-              end },
+              end,
+              -- The gradient runs from the fill color: the custom color, or the power color.
+              gradientPicker = EllesmereUI.GradientPickerKeys(cfg, "gradientEnabled", "gradientDir", RebuildPower, {
+                  start = function()
+                      local c = cfg()
+                      if c and c.customColored then return c.fillR, c.fillG, c.fillB, 1 end
+                      return PowerRGB()
+                  end,
+                  setStart = function(r, g, b)
+                      local c = cfg(); if not c then return end
+                      c.fillR, c.fillG, c.fillB = r, g, b
+                      if c.customColored then RebuildPower(); SmoothRefresh(); return end
+                      c.customColored = true
+                      RebuildPower(); EllesmereUI:RefreshPage()
+                  end,
+                  startNote = function()
+                      local c = cfg()
+                      if c and not c.customColored then return "Power Colored. Picking a color switches the fill to Custom Colored." end
+                  end,
+                  -- Start's chip: Power Colored, selected as its swatch does (the
+                  -- picker reports the write and refreshes the page).
+                  startModes = {
+                      { id = "power", label = "Power", follows = "Follows your power color", color = PowerRGB,
+                        on = function() local c = cfg(); return c ~= nil and not c.customColored end,
+                        set = function()
+                            local c = cfg(); if not c then return end
+                            c.customColored = false
+                            RebuildPower()
+                        end },
+                  },
+                  startCustom = function()
+                      local c = cfg()
+                      if not c then return 0x23/255, 0x8F/255, 0xE7/255, 1 end
+                      return c.fillR, c.fillG, c.fillB, 1
+                  end,
+                  -- End's chip: the bar's power color (gradientEndMode; unset = the picked end color),
+                  -- shown as the runtime resolves it: the bar's own power type (the spec's, a
+                  -- per-spec Power Type), not UnitPowerType's.
+                  endModes = (EllesmereUI.GradientEndModes(cfg, "gradientEndMode", RebuildPower, { "power" }, nil,
+                      { power = "Follows your power color" },
+                      { power = function()
+                          local gpp = _G._ERB_GetPrimaryPowerType
+                          local pt = gpp and gpp()
+                          local tok = pt and ns.ERB_PowerToken and ns.ERB_PowerToken(pt) or nil
+                          return EllesmereUI.GradientEndColor("power", nil, tok)
+                      end })),
+                  snapshot = function()
+                      local c = cfg()
+                      return c and EllesmereUI.KeySnapshot(c, RebuildPower, "gradientEnabled", "gradientDir",
+                          "gradientR", "gradientG", "gradientB", "gradientA", "fillR", "fillG", "fillB", "customColored",
+                          "gradientEndMode")
+                  end,
+              }) },
             { tooltip = "Custom Colored",
               hasAlpha = false,
               getValue = function()
@@ -561,16 +565,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                   return isPowerColored and 0.3 or 1
               end },
             { tooltip = "Power Colored",
-              getValue = function()
-                  -- gpp() is nil for specs with no primary power (BM/MM
-                  -- hunter: Focus is the class resource bar) -- fall to
-                  -- the default swatch color rather than index with nil.
-                  local gpp = _G._ERB_GetPrimaryPowerType
-                  local pt = gpp and gpp()
-                  local pc = pt and _G._ERB_PowerColors and _G._ERB_PowerColors[pt]
-                  if pc then return pc[1], pc[2], pc[3], 1 end
-                  return 0x23/255, 0x8F/255, 0xE7/255, 1
-              end,
+              getValue = PowerRGB,
               setValue = function() end,
               onClick = function()
                   local c = cfg(); if not c then return end
@@ -582,8 +577,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                   local isPowerColored = not c or not c.customColored
                   return isPowerColored and 1 or 0.3
               end },
-    }, { size = 20, disabled = powerOff, disabledTooltip = powerDisTip })
-    end
+    }, { disabled = powerOff, disabledTooltip = powerDisTip })
     if not ctx.advanced and ctx.syncRows and not EllesmereUI._prebuilding then
         ctx.syncRows.powerOpacity = powerBorderRow._leftRegion
         local rgn = powerBorderRow._leftRegion
@@ -632,10 +626,10 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
         local restLabel, restTip
         if cls == "HUNTER" and not fv then
             restLabel = "Show When Focus Missing"
-            restTip = "Shows the Power bar while your focus is below full, even when its Visibility setting hides it."
+            restTip = "Shows the bar while focus is below full, even if Visibility hides it."
         elseif cls == "ROGUE" or cls == "DRUID" or cls == "MONK" then
             restLabel = "Show When Energy Missing"
-            restTip = "Shows the Power bar while your energy is below full, even when its Visibility setting hides it."
+            restTip = "Shows the bar while energy is below full, even if Visibility hides it."
         end
         if restLabel then
             rows[#rows + 1] = { type = "toggle", label = restLabel, tooltip = restTip,
@@ -649,8 +643,8 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
             or cls == "DRUID" or cls == "MONK" or cls == "EVOKER" or (cls == "HUNTER" and fv) then
             rows[#rows + 1] = { type = "toggle", label = "Show When Mana Missing",
               tooltip = (fv and cls == "DRUID")
-                  and "Shows the Power bar, or your shapeshifted mana bar, while your mana is below full, even when its Visibility setting hides it."
-                  or "Shows the Power bar while your mana is below full, even when its Visibility setting hides it.",
+                  and "Shows the power or shapeshifted mana bar while mana is below full, even if Visibility hides it."
+                  or "Shows the bar while mana is below full, even if Visibility hides it.",
               get = function() local c = cfg(); return c and c.showManaWhenMissing == true end,
               set = function(v)
                   local c = cfg(); if not c then return end
@@ -797,7 +791,6 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                 { type = "dropdown", label = "Anchor",
                   values = { LEFT = "Left", CENTER = "Center", RIGHT = "Right" },
                   order = { "LEFT", "CENTER", "RIGHT" },
-						tooltip = "Anchor the text inside the bar. The X/Y offsets move it from there.",
                   get = function() local c = cfg(); return c and c.textAnchor or "CENTER" end,
                   set = function(v)
                       local c = cfg(); if not c then return end

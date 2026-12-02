@@ -131,7 +131,7 @@ local function ComputeBarLayout(key)
         btnW = btnW + SHAPE_BTN_EXPAND
         btnH = btnH + SHAPE_BTN_EXPAND
     end
-    if shape == "cropped" then btnH = btnH * 0.80 end
+    if shape == "cropped" then btnH = btnH * ns.AB_CropFactor(s) end
     local PPc = EllesmereUI and EllesmereUI.PP
     local onePxC = PPc and PPc.mult or 1
     -- Lock btnW/btnH/padding to exact physical pixel multiples so stepW/stepH
@@ -330,7 +330,7 @@ local function LayoutBar(key)
             tostring(nIcoS), tostring(#buttons),
             tostring(s.overrideNumRows or s.numRows or 1),
             tostring(s.buttonPadding or 2), tostring(s.orientation), growDirS or "-",
-            tostring(s.buttonShape), tostring(s.buttonWidth), tostring(s.buttonHeight),
+            tostring(s.buttonShape), tostring(s.iconCropPercent), tostring(s.buttonWidth), tostring(s.buttonHeight),
             tostring(s._matchExtraPixels), tostring(s._matchExtraPixelsH),
             tostring(showES), tostring(s.mouseoverEnabled),
             ns.AB_Forever() and "forever" or ns.AB_Style(),
@@ -387,7 +387,7 @@ local function LayoutBar(key)
         btnH = btnH + SHAPE_BTN_EXPAND
     end
     if shape == "cropped" then
-        btnH = btnH * 0.80
+        btnH = btnH * ns.AB_CropFactor(s)
     end
 
     -- Width/height match: distribute extra physical pixels across buttons
@@ -507,6 +507,8 @@ local function LayoutBar(key)
             else
                 btn:SetPoint(anchor, frame, anchor, xOff, yOff)
                 btn:SetSize(thisBtnW, thisBtnH)
+                -- Corner Radius at the laid-out size (one field read while unset).
+                ns.AB_RoundButton(btn, s, thisBtnW, thisBtnH)
             end
             HideSlotArt(btn)
 

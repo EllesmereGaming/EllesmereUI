@@ -236,6 +236,18 @@ local REFRESH_FNS = {
     -- key can never hit the unmapped-folder fallback's full RefreshAllAddons.
     EllesmereUIDragonRiding      = { "_EDR_Rebuild" },
 }
+-- A module's full refresh (its entries above), for the options undo (Apply
+-- to All, Appearance's Dark Mode); the map itself stays private. False for a
+-- folder that is not listed.
+function EllesmereUI.RunModuleRefresh(folder)
+    local names = REFRESH_FNS[folder]
+    if not names then return false end
+    for i = 1, #names do
+        local fn = _G[names[i]]
+        if fn then fn() end
+    end
+    return true
+end
 
 -- Class glyph sprite (toolbar button) + modern class sprite (group icons)
 local GLYPH_SPRITE  = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\\glyph.tga"
@@ -463,6 +475,15 @@ local function EntryOwning(fkey)
     if not _fkeyIndex then RebuildFKeyIndex() end
     return _fkeyIndex[fkey]
 end
+-- True when the spec store holds a value of its own for fkey under specID: the
+-- value WriteSpecValues writes for that spec in place of the shared default.
+-- The conditional layer yields such an fkey to the spec (Cond.SpecWins).
+local function SpecHolds(fkey, specID)
+    if specID == nil then return false end
+    local e = EntryOwning(fkey)
+    local m = e and e.values[specID]
+    return m ~= nil and m[fkey] ~= nil
+end
 
 -------------------------------------------------------------------------------
 --  Live profile access by fkey
@@ -572,6 +593,12 @@ local function EnsureVisLaneBlacklist()
     _visLanesDone = true
 end
 
+-- Segments excluded in every folder: bookkeeping the panel keeps inside a
+-- module's own data, never a setting. The Appearance themes' banks of each
+-- look (_themeBank, EUI_Appearance_Themes.lua) and the Style page's per-look
+-- slots (_styleSlots) are written by a theme or Style switch, never per spec.
+local SETTING_BLACKLIST_ALL = { _themeBank = true, _styleSlots = true }
+
 -- The one predicate every capture/apply/prune gate uses: folder-blacklisted
 -- OR setting-blacklisted. Enforced in BOTH directions plus prune.
 local function BlacklistedFKey(fkey)
@@ -579,10 +606,12 @@ local function BlacklistedFKey(fkey)
     local folder, path = SplitFKey(fkey)
     if not folder then return false end
     if FOLDER_BLACKLIST[folder] then return true end
+    if not path then return false end
     local set = SETTING_BLACKLIST[folder]
-    if not set or not path then return false end
+    -- Every SETTING_BLACKLIST_ALL segment starts with "_".
+    if not set and not path:find("_", 1, true) then return false end
     for seg in path:gmatch("[^\30]+") do
-        if set[seg] then return true end
+        if SETTING_BLACKLIST_ALL[seg] or (set and set[seg]) then return true end
     end
     return false
 end
@@ -861,7 +890,7 @@ EUI_NS.NewInternals(EUI_NS, "_soInternals", {
     NumAllowedFKey = NumAllowedFKey, PROFILES_MODULE = PROFILES_MODULE, PS = PS, PxCo = PxCo,
     ReadLive = ReadLive, RebuildFKeyIndex = RebuildFKeyIndex, ROLE_ICONS = ROLE_ICONS,
     ROLE_ORDER = ROLE_ORDER, RunRefreshers = RunRefreshers, SegKey = SegKey,
-    SnapValue = SnapValue, SpecInAnyGroup = SpecInAnyGroup, SpecName = SpecName,
+    SnapValue = SnapValue, SpecHolds = SpecHolds, SpecInAnyGroup = SpecInAnyGroup, SpecName = SpecName,
     SpecStrandedOnEntry = SpecStrandedOnEntry, SplitFKey = SplitFKey, WriteLive = WriteLive,
     editGroupSetters = { function(v) _editGroup = v end },
     combatFoldersSetters = { function(v) _combatFolders = v end },

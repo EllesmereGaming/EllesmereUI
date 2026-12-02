@@ -23,6 +23,7 @@ local gcdArmed, gcdStamp = false, nil
 -- Paint stamps: the texture and label on screen (nil / false = repaint).
 local paintedTexture, paintedKey = nil, false
 local moverKey = "ECME_RotationAssistIcon"
+function ns.CDM_RotationKeybindText() return keybind end   -- read only: Click to Edit Anything's keybind part
 local CB_SPELL = "AssistedCombatManager.OnAssistedHighlightSpellChange"
 local CB_ROTATION = "AssistedCombatManager.RotationSpellsUpdated"
 local CB_STATE = "AssistedCombatManager.OnSetUseAssistedHighlight"

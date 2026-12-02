@@ -1317,6 +1317,7 @@ local function ShowBuffToCDPicker(anchorFrame, targetBarKey, onChanged, onPicked
         item:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
         item:SetFrameLevel(menu:GetFrameLevel() + 2)
         local iconTex = item:CreateTexture(nil, "ARTWORK")
+        EllesmereUI.SkipListClip(iconTex)
         iconTex:SetSize(ITEM_H - 4, ITEM_H - 4)
         iconTex:SetPoint("LEFT", 4, 0)
         iconTex:SetTexture(sp.icon); iconTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)

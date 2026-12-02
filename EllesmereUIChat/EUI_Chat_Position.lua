@@ -673,7 +673,9 @@ local function GenesisSettle()
         pos.x = pos.x + (now - old) / (cf1:GetScale() or 1)
         cfg._chatGenesisFP, cfg._chatGenesisX = now, pos.x
     end
-    if not (EllesmereUIDB and EllesmereUIDB.styleChoicePending) then
+    -- Kept while a first look is still to be picked: the old style picker, or
+    -- the setup wizard (a session quit mid-way comes back to it).
+    if not (EllesmereUIDB and (EllesmereUIDB.styleChoicePending or EllesmereUIDB.setupWizardPending)) then
         cfg._chatGenesisFP, cfg._chatGenesisX = nil, nil
     end
 end

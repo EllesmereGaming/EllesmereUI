@@ -1266,7 +1266,14 @@ LayoutCDMBar = function(barKey)
         frame._barBg:ClearAllPoints()
         frame._barBg:SetPoint("TOPLEFT", 0, 0)
         frame._barBg:SetPoint("BOTTOMRIGHT", 0, 0)
-        frame._barBg:SetColorTexture(barData.barBgR or 0, barData.barBgG or 0, barData.barBgB or 0, barData.barBgA or 0.5)
+        -- The background Gradient (barBgGradientEnabled / barBgGradientDir /
+        -- barBgGradientColor, off by default) from the background color, else flat.
+        local bgA = barData.barBgA or 0.5
+        local gc = barData.barBgGradientEnabled and barData.barBgGradientColor
+        EllesmereUI.Gradient.Solid(frame._barBg,
+            barData.barBgGradientEnabled and (barData.barBgGradientDir or "HORIZONTAL") or nil,
+            barData.barBgR or 0, barData.barBgG or 0, barData.barBgB or 0, bgA,
+            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, gc and gc.a or bgA)
         frame._barBg:Show()
     elseif frame._barBg then
         frame._barBg:Hide()

@@ -26,9 +26,55 @@ local BTN_BRD_HA = EllesmereUI.BTN_BRD_HA
 local BTN_TXT_A  = EllesmereUI.BTN_TXT_A
 local BTN_TXT_HA = EllesmereUI.BTN_TXT_HA
 
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+-- Blend and Unroll: the engine's calls the styled buttons and the context menu
+-- make, kept by the same setter (nil while off).
+local M, Blend, Unroll
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v)
+    M = v
+    Blend, Unroll = v and v.Blend, v and v.Unroll
+end
+
 -------------------------------------------------------------------------------
 --  Styled Buttons
 -------------------------------------------------------------------------------
+
+-- Relaxed Animations (only while Blend is set): a styled button's fill and
+-- label ease between rest (0) and hover (1) through the engine's blend; the
+-- state lives on the button (_mSty, made at its first eased hover). The
+-- outline is left to the hover scripts, which set it at once: a caller that
+-- wraps those scripts may paint it after them.
+local STYLED_HOVER = "styledHover"
+local function StyledPaint(btn, v)
+    local st = btn._mSty
+    st.v = v
+    local c = st.c
+    st.lbl:SetTextColor(c[17] + (c[21] - c[17]) * v, c[18] + (c[22] - c[18]) * v,
+        c[19] + (c[23] - c[19]) * v, c[20] + (c[24] - c[20]) * v)
+    st.bg:SetColorTexture(c[1] + (c[5] - c[1]) * v, c[2] + (c[6] - c[2]) * v,
+        c[3] + (c[7] - c[3]) * v, c[4] + (c[8] - c[4]) * v)
+end
+-- Eases the fill and the label to hover (to = 1) or rest (0). False: nothing
+-- eases (blocked, hidden or already there): the caller paints now.
+local function StyledEase(btn, bg, lbl, c, to)
+    local st = btn._mSty
+    if not (st and st.lbl == lbl) then
+        st = { bg = bg, lbl = lbl, c = c, v = 1 - to }
+        btn._mSty = st
+    end
+    st.to = to
+    if Blend(btn, STYLED_HOVER, st.v, to, StyledPaint) then return true end
+    st.v = to
+    return false
+end
+-- A click lands a running ease on its end first, so what the click paints stays.
+local function StyledLand(btn)
+    local st = btn._mSty
+    if not st or st.v == st.to then return end
+    -- Refused for want of a paint function: drops the running blend, unwritten.
+    Blend(btn, STYLED_HOVER, st.to, st.to, nil)
+    StyledPaint(btn, st.to)
+end
 
 -- Style a button frame with bg/border/label + hover scripts.
 -- colours = { bg_r,bg_g,bg_b,bg_a, bg_hr,bg_hg,bg_hb,bg_ha,
@@ -51,17 +97,30 @@ local function MakeStyledButton(btn, text, fontSize, colours, onClick, square)
     lbl:SetTextColor(c[17], c[18], c[19], c[20])
     lbl:SetPoint("CENTER")
     lbl:SetText(EllesmereUI.L(text))
-    btn:SetScript("OnEnter", function()
+    -- Relaxed Animations: the fill and the label ease in and out, the outline
+    -- changes at once (Blend nil while off).
+    btn:SetScript("OnEnter", function(self)
+        if Blend and self and StyledEase(self, bg, lbl, c, 1) then
+            brd:SetColor(c[13], c[14], c[15], c[16])
+            return
+        end
         lbl:SetTextColor(c[21], c[22], c[23], c[24])
         brd:SetColor(c[13], c[14], c[15], c[16])
         bg:SetColorTexture(c[5], c[6], c[7], c[8])
     end)
-    btn:SetScript("OnLeave", function()
+    btn:SetScript("OnLeave", function(self)
+        if Blend and self and StyledEase(self, bg, lbl, c, 0) then
+            brd:SetColor(c[9], c[10], c[11], c[12])
+            return
+        end
         lbl:SetTextColor(c[17], c[18], c[19], c[20])
         brd:SetColor(c[9], c[10], c[11], c[12])
         bg:SetColorTexture(c[1], c[2], c[3], c[4])
     end)
-    btn:SetScript("OnClick", function() if onClick then onClick() end end)
+    btn:SetScript("OnClick", function(self)
+        if Blend and self then StyledLand(self) end
+        if onClick then onClick() end
+    end)
     return bg, brd, lbl
 end
 
@@ -223,6 +282,117 @@ end
 EllesmereUI.DisabledTooltip = DisabledTooltip
 
 -------------------------------------------------------------------------------
+--  Tooltips of ours: the game tooltip's look and Relaxed Animations (owner
+--  2026-11-27: every tooltip of ours matches the game tooltip's settings, and
+--  shows and hides at once as the game's do unless Relaxed Animations is on).
+--  The shared tooltip below and every hand-built tooltip panel (the Minimap's
+--  friends, calendar and Great Vault tooltips, ...) go through these. M is the
+--  file's Relaxed Animations table (its setter at the top of the file).
+-------------------------------------------------------------------------------
+
+-- The game tooltip's own skin (Blizzard Skins+ > Tooltips & Menus: background,
+-- border style, color and width, Rounded Corners) while it reskins the game
+-- tooltip; nil while Blizzard Skins+ is off or Reskin Tooltip is off.
+local function GameTooltipSkin()
+    local skin = EllesmereUI._skinBlizzardTooltipFrame
+    if skin and not (EllesmereUIDB and EllesmereUIDB.customTooltips == false) then return skin end
+end
+
+-- EllesmereUI.MakeTooltipLook(frame): builds the look of a tooltip of ours
+-- once, on a frame of ours: the EUI look (the tooltip background and a rounded
+-- white outline at 15%), which PaintTooltipLook swaps for the game tooltip's
+-- own skin while Blizzard Skins+ reskins it.
+function EllesmereUI.MakeTooltipLook(f)
+    local bg = f:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    f._tipBg = bg
+    f._tipBrd = EllesmereUI.MakeRoundedBorder(f, 1, 1, 1, 0.15, bg)
+end
+
+-- EllesmereUI.PaintTooltipLook(frame): paints it, on a shown frame after its
+-- size and place are set (a tooltip shown again for another owner gets no
+-- OnShow, and the outline seats on whole pixels where it now stands). Re-read
+-- every time, so a settings change shows on the next tooltip. The skin keeps
+-- its layers on the frame until a reload, as it does on the game tooltip.
+function EllesmereUI.PaintTooltipLook(f)
+    -- A panel that keeps a look of its own (no MakeTooltipLook: the Damage
+    -- Meters breakdown under WoW Forever's bronze rim) takes the fade alone.
+    if not f._tipBg then return end
+    local skin = GameTooltipSkin()
+    if skin then
+        if not f._tipSkinned then
+            f._tipSkinned = true
+            f._tipBg:Hide()
+            f._tipBrd:SetShown(false)
+        end
+        skin(f)
+        return
+    end
+    if f._tipSkinned then return end
+    f._tipBg:SetColorTexture(EllesmereUI.GetTooltipBg())
+    f._tipBrd:Fit()
+end
+
+-- EllesmereUI.TooltipLookRadius(frame): the corner radius its look draws now,
+-- in the frame's units (0: square), read after PaintTooltipLook: the game
+-- tooltip skin's rounded outline (its Corner Radius, Solid style only) or the
+-- EUI look's. For a panel whose own content runs to its edges and rounds with
+-- the look (the Damage Meters breakdown: header bar, rows and icons).
+function EllesmereUI.TooltipLookRadius(f)
+    local o
+    if f._tipSkinned then
+        local get = EllesmereUI._tooltipRoundOutline
+        o = get and get(f)
+    else
+        o = f._tipBrd
+    end
+    if not o or o.off then return 0 end
+    return o.br or o.radius or 0
+end
+
+-- EllesmereUI.TooltipFontScale(): the game tooltip's Font Size Scale while
+-- Blizzard Skins+ reskins it, else 1. Text sizes of our tooltips (or a panel's
+-- whole scale) multiply by it.
+function EllesmereUI.TooltipFontScale()
+    if GameTooltipSkin() then return (EllesmereUIDB and EllesmereUIDB.tooltipFontScale) or 1 end
+    return 1
+end
+
+local function HideTooltipNow(f) f:Hide() end
+
+-- EllesmereUI.ShowTooltipFrame(frame): shows a tooltip panel made with
+-- MakeTooltipLook, after its caller sized and placed it, and paints its look.
+-- With Relaxed Animations on it fades in from hidden; one still fading out
+-- stays up instead.
+function EllesmereUI.ShowTooltipFrame(f)
+    local was = f:IsShown()
+    if was then
+        if M then M.Stay(f) end
+    else
+        f:Show()
+    end
+    EllesmereUI.PaintTooltipLook(f)
+    if M and not was then M.Arrive(f, "tooltip") end
+end
+
+-- EllesmereUI.HideTooltipFrame(frame[, instant]): hides it at once, as the
+-- game's tooltips go, or after a fade-out with Relaxed Animations on.
+function EllesmereUI.HideTooltipFrame(f, instant)
+    if not (f and f:IsShown()) then return end
+    if M then
+        if not instant and M.Depart(f, "tooltip", HideTooltipNow) then return end
+        M.Settle(f)
+    end
+    f:Hide()
+end
+
+-- EllesmereUI.KeepTooltipFrame(frame): the cursor came back onto a tooltip
+-- panel that takes the mouse; a fade-out in progress is called off.
+function EllesmereUI.KeepTooltipFrame(f)
+    if M and f and f:IsShown() then M.Stay(f) end
+end
+
+-------------------------------------------------------------------------------
 --  Shared Tooltip  (single frame, lazily created, reused by all widgets)
 -------------------------------------------------------------------------------
 local tooltipFrame
@@ -231,29 +401,45 @@ local tooltipFrame
 local tooltipOwner = setmetatable({}, { __mode = "v" })
 function EllesmereUI._WidgetTooltipOwner() return tooltipOwner[1] end
 
+local TIP_FONT_SIZE = 10
+local TIP_FOOT_SIZE = 8   -- the footer line (opts.footer), smaller
+
 local function GetTooltipFrame()
     if not tooltipFrame then
         tooltipFrame = CreateFrame("Frame", nil, UIParent)
         tooltipFrame:SetFrameStrata("TOOLTIP")
         tooltipFrame:SetFrameLevel(200)
         tooltipFrame:SetSize(250, 40)
-        local bg = tooltipFrame:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints()
-        tooltipFrame.bg = bg
-        tooltipFrame._brd = EllesmereUI.MakeRoundedBorder(tooltipFrame, 1, 1, 1, 0.15, bg)
+        EllesmereUI.MakeTooltipLook(tooltipFrame)
         -- The panel font as a font family: the tooltip also shows friends' names
         -- and notes, whose scripts the panel font may lack.
         tooltipFrame.text = tooltipFrame:CreateFontString(nil, "OVERLAY")
-        EllesmereUI.SetFontFamily(tooltipFrame.text, EllesmereUI.EXPRESSWAY, 10, "", false)
+        EllesmereUI.SetFontFamily(tooltipFrame.text, EllesmereUI.EXPRESSWAY, TIP_FONT_SIZE, "", false)
+        tooltipFrame._fontSize = TIP_FONT_SIZE
         tooltipFrame.text:SetTextColor(1, 1, 1, 0.80)
         tooltipFrame.text:SetPoint("TOPLEFT", 8, -8)
         tooltipFrame.text:SetPoint("TOPRIGHT", -8, -8)
         tooltipFrame.text:SetWordWrap(true)
         tooltipFrame.text:SetSpacing(3)
+        tooltipFrame.foot = tooltipFrame:CreateFontString(nil, "OVERLAY")
+        EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY, TIP_FOOT_SIZE, "", false)
+        tooltipFrame.foot:SetTextColor(1, 1, 1, 0.50)
+        tooltipFrame.foot:SetPoint("TOPLEFT", tooltipFrame.text, "BOTTOMLEFT", 0, -4)
+        tooltipFrame.foot:SetPoint("TOPRIGHT", tooltipFrame.text, "BOTTOMRIGHT", 0, -4)
+        tooltipFrame.foot:SetWordWrap(true)
+        tooltipFrame.foot:Hide()
         tooltipFrame:Hide()
     end
-    -- Unified user-customizable background (shared with the Blizzard tooltip reskin via GetTooltipBg), re-applied each call so a settings change shows on the next tooltip. Border is fixed (not customizable).
-    tooltipFrame.bg:SetColorTexture(EllesmereUI.GetTooltipBg())
+    -- The game tooltip's Font Size Scale (the text and the footer), written
+    -- only when it changed.
+    local scale = EllesmereUI.TooltipFontScale()
+    local size = math.floor(TIP_FONT_SIZE * scale + 0.5)
+    if tooltipFrame._fontSize ~= size then
+        tooltipFrame._fontSize = size
+        EllesmereUI.SetFontFamily(tooltipFrame.text, EllesmereUI.EXPRESSWAY, size, "", false)
+        EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY,
+            math.floor(TIP_FOOT_SIZE * scale + 0.5), "", false)
+    end
     return tooltipFrame
 end
 
@@ -274,7 +460,8 @@ local function IsPanelFamilyAnchor(region)
     return false
 end
 
--- opts (optional): { color = {r,g,b}, width = number } overrides text color / forces width
+-- opts (optional): { color = {r,g,b}, width = number } overrides text color / forces width;
+-- footer = string or function: a smaller, dimmer line under the text
 local function ShowWidgetTooltip(label, text, opts)
     -- Suppress in M+/raid/PvP combat: frame APIs return secret values in tainted execution; opts.force bypasses.
     if not (opts and opts.force) then
@@ -307,6 +494,12 @@ local function ShowWidgetTooltip(label, text, opts)
         tt.text:SetJustifyH("CENTER")
     end
     tt.text:SetText(EllesmereUI.L(text))
+    local footer = opts and opts.footer
+    if type(footer) == "function" then footer = footer() end
+    local hasFoot = type(footer) == "string" and footer ~= ""
+    tt.foot:SetText(hasFoot and footer or "")
+    tt.foot:SetJustifyH(tt.text:GetJustifyH())
+    tt.foot:SetShown(hasFoot)
     -- Scale must be set before anchoring: the cursor branch divides by the tooltip's effective scale (reset to 1 in HideWidgetTooltip).
     local ttScaleMult = opts and opts.scale
     if not ttScaleMult then
@@ -334,12 +527,22 @@ local function ShowWidgetTooltip(label, text, opts)
     else
         tt:SetPoint("BOTTOM", label, "TOP", 0, 4)
     end
-    -- Show at alpha 0 BEFORE measuring: font geometry must be computed on a visible frame (GetStringHeight is wrong on hidden frames).
-    tt:SetAlpha(0)
-    tt:Show()
+    -- Shown BEFORE measuring: font geometry must be computed on a visible frame
+    -- (GetStringHeight is wrong on hidden frames); nothing draws before this
+    -- call ends. Shown again for another owner while it fades out, it stays up.
+    local wasShown = tt:IsShown()
+    if wasShown then
+        if M then M.Stay(tt) end
+    else
+        tt:Show()
+    end
     -- Auto-size: natural text width + padding, capped at MAX_W
     if not (opts and opts.width) then
         local sw = tt.text:GetStringWidth()
+        if hasFoot and not (issecretvalue and issecretvalue(sw)) then
+            local fw = tt.foot:GetStringWidth()
+            if (issecretvalue and issecretvalue(fw)) or fw > sw then sw = fw end
+        end
         if issecretvalue and issecretvalue(sw) then
             tt:SetWidth(MAX_W)
         else
@@ -349,6 +552,10 @@ local function ShowWidgetTooltip(label, text, opts)
     end
     tt:SetHeight(10)
     local textH = tt.text:GetStringHeight()
+    if hasFoot and not (issecretvalue and issecretvalue(textH)) then
+        local fh = tt.foot:GetStringHeight()
+        textH = (issecretvalue and issecretvalue(fh)) and textH + 15 or textH + fh + 4
+    end
     if issecretvalue and issecretvalue(textH) then
         tt:SetHeight(26)
     else
@@ -389,21 +596,17 @@ local function ShowWidgetTooltip(label, text, opts)
             end
         end
     end
-    -- Sized and placed after its show: the outline seats on whole pixels again.
-    tt._brd:Fit()
-    -- Cancel an in-progress fade-out so its OnFinished doesn't hide us
-    if tt._fadeOutAG then tt._fadeOutAG:Stop() end
-    if tt._fadeAG then tt._fadeAG:Stop() end
-    if not tt._fadeAG then
-        tt._fadeAG = tt:CreateAnimationGroup()
-        tt._fadeIn = tt._fadeAG:CreateAnimation("Alpha")
-        tt._fadeIn:SetDuration(0.25)
-        tt._fadeIn:SetSmoothing("OUT")
-    end
-    tt._fadeIn:SetFromAlpha(0)
-    tt._fadeIn:SetToAlpha(1)
-    tt._fadeAG:SetScript("OnFinished", function() tt:SetAlpha(1) end)
-    tt._fadeAG:Play()
+    -- Sized and placed after its show: the look is painted where it now stands.
+    EllesmereUI.PaintTooltipLook(tt)
+    -- Relaxed Animations: a fade-in from hidden (the game's tooltips show at once).
+    if M and not wasShown then M.Arrive(tt, "tooltip") end
+end
+
+-- The scale reset goes with the hide, after a fade-out: a fading tooltip must
+-- not resize (ShowWidgetTooltip sets the scale again before anchoring anyway).
+local function HideSharedTooltip(tt)
+    tt:Hide()
+    tt:SetScale(1)
 end
 
 local function HideWidgetTooltip(instant)
@@ -411,23 +614,12 @@ local function HideWidgetTooltip(instant)
     local tt = tooltipFrame
     tooltipOwner[1] = nil
     if not (tt and tt:IsShown()) then return end
-    if tt._fadeOutAG then tt._fadeOutAG:Stop() end
-    if tt._fadeAG then tt._fadeAG:Stop() end
-    if instant then
-        tt:SetAlpha(0); tt:Hide(); tt:SetScale(1)
-        return
+    -- At once, as the game's tooltips go, unless Relaxed Animations fades it.
+    if M then
+        if not instant and M.Depart(tt, "tooltip", HideSharedTooltip) then return end
+        M.Settle(tt)
     end
-    -- Fade out; the scale reset must wait until the fade completes, or the still-fading tooltip visibly resizes whenever panel scale ~= 1 (ShowWidgetTooltip re-sets the scale before anchoring anyway).
-    if not tt._fadeOutAG then
-        tt._fadeOutAG = tt:CreateAnimationGroup()
-        tt._fadeOut = tt._fadeOutAG:CreateAnimation("Alpha")
-        tt._fadeOut:SetDuration(0.25)
-        tt._fadeOut:SetSmoothing("IN")
-    end
-    tt._fadeOut:SetFromAlpha(tt:GetAlpha())
-    tt._fadeOut:SetToAlpha(0)
-    tt._fadeOutAG:SetScript("OnFinished", function() tt:SetAlpha(0); tt:Hide(); tt:SetScale(1) end)
-    tt._fadeOutAG:Play()
+    HideSharedTooltip(tt)
 end
 
 EllesmereUI.ShowWidgetTooltip = ShowWidgetTooltip
@@ -641,6 +833,13 @@ end
 --    icon = texture      a cropped 16px icon before the label
 --    noLoc = true        the label as given (no L())
 --    desc = "..."        a small grey line under the label (as given, no L())
+--    clickButton = btn   the row's click goes to that (Blizzard) button through
+--                        Blizzard's own secure click action, as the confirm
+--                        popup's confirmClick: for a click whose handler reaches
+--                        code that addon code would taint. Out of combat only
+--                        (the action needs it): give such an item
+--                        isDisabled = InCombatLockdown. onClick, if given, runs
+--                        after the click.
 --  opts (optional): below = true hangs the menu off `anchor`'s bottom-left edge
 --  instead of the cursor (the dropdown placement of the options widgets);
 --  minWidth widens the menu to the anchor's width so it reads as a dropdown.
@@ -688,8 +887,52 @@ local function CtxRoot(panel)
     return panel._root or panel
 end
 
+-- Relaxed Animations (only while Blend is set): a row's hover look eases
+-- between rest (0) and lit (1) through the engine's blend, painted as CtxPaint
+-- paints its two ends; the mix lives on the row (_mCtx). A row painted at once
+-- (a layout, the x's own hover) stops a running ease first.
+local CTX_HOVER = "ctxHover"
+local function CtxMixPaint(row, v)
+    row._mCtx = v
+    row._hl:SetColorTexture(1, 1, 1, (EllesmereUI.DD_ITEM_HL_A or 0.08) * v)
+    local EG = row._panel._look.lit or EllesmereUI.ELLESMERE_GREEN
+    row._lbl:SetTextColor(1 + (EG.r - 1) * v, 1 + (EG.g - 1) * v, 1 + (EG.b - 1) * v, 1)
+end
+-- Eases a row lit (to = 1) or to rest (0). False: the caller paints now.
+local function CtxEase(row, to)
+    local from = row._mCtx
+    if from == nil then
+        from = (to == 0 or (row._item and row._item.isActive)) and 1 or 0
+    end
+    if Blend(row, CTX_HOVER, from, to, CtxMixPaint) then return true end
+    row._mCtx = to
+    return false
+end
+-- Refused for want of a paint function: a running ease drops, unwritten.
+local function CtxSnap(row, lit)
+    Blend(row, CTX_HOVER, 0, 0, nil)
+    row._mCtx = lit and 1 or 0
+end
+-- A top-level menu of the plain look unrolls from its top edge, once its show
+-- has run (its outline fitted at its full height: the fit caps the outline's
+-- corners by the menu's height); the fade its show started gives way, and a
+-- menu the engine refuses fades in again. The fade stays for a menu that opens
+-- upward (hung from a bottom point), one the screen's edge holds up (it would
+-- be pushed up as it grew) and the meter looks (their art and borders reach
+-- past the panel's edge).
+local function CtxUnrollOpen(panel)
+    if panel._look ~= CTX_LOOKS.default then return end
+    local b = panel:GetBottom()
+    if not b or issecretvalue(b) or b * panel:GetEffectiveScale() < 1 then return end
+    local pt = panel:GetPoint(1)
+    if pt ~= "TOPLEFT" and pt ~= "TOP" and pt ~= "TOPRIGHT" then return end
+    M.Settle(panel)
+    if not Unroll(panel) then M.Arrive(panel, "menu") end
+end
+
 -- Lit: hovered or active.
 local function CtxPaint(row, lit)
+    if Blend then CtxSnap(row, lit) end
     row._hl:SetColorTexture(1, 1, 1, lit and (EllesmereUI.DD_ITEM_HL_A or 0.08) or 0)
     local EG = lit and (row._panel._look.lit or EllesmereUI.ELLESMERE_GREEN)
     if EG then
@@ -706,7 +949,8 @@ local function CtxRowEnter(row)
         return
     end
     local item = row._item
-    CtxPaint(row, true)
+    -- Relaxed Animations: the row eases lit (Blend nil while off).
+    if not (Blend and CtxEase(row, 1)) then CtxPaint(row, true) end
     if item.checked ~= nil then row._checkWash:Show() end
     if item.tooltip then
         CtxRoot(row._panel)._tip = true
@@ -726,7 +970,8 @@ local function CtxRowLeave(row)
         CtxRoot(row._panel)._tip = nil
         EllesmereUI.HideWidgetTooltip()
     end
-    CtxPaint(row, item.isActive)
+    -- Relaxed Animations: the row eases back to rest (Blend nil while off).
+    if not (Blend and CtxEase(row, item.isActive and 1 or 0)) then CtxPaint(row, item.isActive) end
     if item.checked ~= nil then row._checkWash:SetShown(item.checked) end
     -- A submenu stays open while the pointer moved into it.
     local sub = row._panel._sub
@@ -751,6 +996,33 @@ local function CtxRowClick(row)
     if item.onClick then item.onClick() end
 end
 
+-- clickButton rows: a button of ours over the row whose click Blizzard's own
+-- secure click action hands to the item's button (InsecureActionButtonTemplate:
+-- it acts only out of combat). Made on a row's first need; hover goes to the row.
+local function CtxSecurePostClick(self)
+    local row = self:GetParent()
+    local item = row._item
+    CtxRoot(row._panel):Hide()
+    if item and item.onClick then item.onClick() end
+end
+
+local function CtxSecure(row)
+    local s = row._secure
+    if s then return s end
+    s = CreateFrame("Button", nil, row, "InsecureActionButtonTemplate")
+    s:SetAllPoints(row)
+    -- Mouse-up clicks only, and the attribute says so (left unset, the secure
+    -- click handler follows the key-down CVar and acts on the press).
+    s:RegisterForClicks("LeftButtonUp")
+    s:SetAttribute("useOnKeyDown", false)
+    s:SetAttribute("type1", "click")
+    s:SetScript("OnEnter", function(self) CtxRowEnter(self:GetParent()) end)
+    s:SetScript("OnLeave", function(self) CtxRowLeave(self:GetParent()) end)
+    s:SetScript("PostClick", CtxSecurePostClick)
+    row._secure = s
+    return s
+end
+
 -- pickOnDown menus act on the press: a focused edit box drops its focus on
 -- a mouse down outside it, before the row's click could land.
 local function CtxRowDown(row, button)
@@ -772,6 +1044,10 @@ end
 -- Combat closes a menu: the event is registered only while it is shown.
 local function CtxPanelShown(self)
     self:RegisterEvent("PLAYER_REGEN_DISABLED")
+    -- Relaxed Animations: a top-level menu fades in as it opens (one that
+    -- unrolls instead takes that over once its show has run: CtxUnrollOpen). A
+    -- submenu, and every close, stay instant.
+    if M and self._level == 0 then M.Arrive(self, "menu") end
 end
 
 local function CtxPanelHidden(self)
@@ -1069,6 +1345,9 @@ local function CtxLayout(panel, items, minW, fontKey)
     local y = pad
     for i, item in ipairs(items) do
         local row = CtxRow(panel, i)
+        -- Relaxed Animations: a hover ease still running on the row stops before
+        -- it is laid out again (Blend nil while off).
+        if Blend then CtxSnap(row, false) end
         local lbl = row._lbl
         -- A row keeps the shadow a module font primed it with; clear it on
         -- the plain path.
@@ -1090,6 +1369,7 @@ local function CtxLayout(panel, items, minW, fontKey)
         if row._checkbox then row._checkbox:Hide() end
         if row._rm then row._rm:Hide() end
         if row._desc then row._desc:Hide() end
+        if row._secure then row._secure:Hide() end
         local desc = type(item) == "table" and item.desc
         local checkbox = type(item) == "table" and item.checked ~= nil
         local hasIcon = checkbox or (type(item) == "table" and item.icon)
@@ -1150,6 +1430,11 @@ local function CtxLayout(panel, items, minW, fontKey)
                     CtxPaint(row, item.isActive)
                 end
                 if item.onRemove and not disabled then CtxRemove(row):Show() end
+                if item.clickButton and not disabled and not InCombatLockdown() then
+                    local s = CtxSecure(row)
+                    s:SetAttribute("clickbutton1", item.clickButton)
+                    s:Show()
+                end
             end
         end
         row:SetSize(width - pad * 2, h)
@@ -1193,6 +1478,9 @@ local function ShowContextMenu(anchor, items, opts)
     end
     local look = CTX_LOOKS[opts and opts.look] or CTX_LOOKS.default
     local panel = _ctxPanels[look]
+    -- Relaxed Animations: a menu made by this call keeps the fade (its outline's
+    -- first fit lands a frame later, mid-glide; Unroll nil while off).
+    local fresh = Unroll and not panel
     if not panel then
         panel = CtxNewPanel(look, 0)
         _ctxPanels[look] = panel
@@ -1214,6 +1502,9 @@ local function ShowContextMenu(anchor, items, opts)
         if not panel._brd then EllesmereUI.PP.SetBorderSize(panel, 1) end
     end
 
+    -- Relaxed Animations: an unroll still gliding (this menu shown again before
+    -- it ended) lands before the new layout sizes it (Unroll nil while off).
+    if Unroll then M.Settle(panel) end
     CtxLayout(panel, items, opts and opts.minWidth, panel._fontKey)
 
     panel:ClearAllPoints()
@@ -1231,9 +1522,14 @@ local function ShowContextMenu(anchor, items, opts)
             UIParent, "BOTTOMLEFT", cx / scale, cy / scale)
     end
     _ctxOpen = panel
+    -- Relaxed Animations: a menu shown already (for another owner) never
+    -- animates (Unroll nil while off).
+    local wasShown = Unroll and panel:IsShown()
     panel:Show()
     -- Already shown for another owner: no OnShow, so the outline seats here.
     if panel._brd then panel._brd:Fit() end
+    -- Relaxed Animations: the menu unrolls, its show and outline done (nil while off).
+    if Unroll and not (fresh or wasShown) then CtxUnrollOpen(panel) end
 
     if opts and opts.noPoll then
         panel:SetScript("OnUpdate", nil)   -- the owner closes it
@@ -1428,7 +1724,8 @@ do
         function EllesmereUI.NameFormatMenu(get, set, opts)
             local onSaved = opts and opts.onSaved
             local warn = opts and opts.enemies and not EllesmereUI.IS_FOREVER
-            local function Edit()
+            -- btn: the dropdown button the menu hangs off (undo slot)
+            local function Edit(btn)
                 local cur = get()
                 EllesmereUI:ShowInputPopup({
                     title = EllesmereUI.L("Character Count"),
@@ -1446,7 +1743,10 @@ do
                     onConfirm = function(text)
                         local n = ParseCount(text)
                         if not n then return end
+                        local UB = btn and EllesmereUI._UndoBegin
+                        local u = UB and UB(btn, function() return get() or "full" end, set, "dropdown")
                         set(n)
+                        if u then EllesmereUI._UndoEnd(u) end
                         if onSaved then onSaved() end
                         EllesmereUI:RefreshPage()
                     end,

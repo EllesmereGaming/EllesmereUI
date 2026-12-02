@@ -244,14 +244,22 @@ function ns.WindowCornerChanged()
 end
 
 -- background color/opacity for bags and bank: the texture fades with the
--- opacity, the tint on top takes the color
+-- opacity, the tint on top takes the color, or its Gradient (bagBgGradientEnabled
+-- / Dir / Color, off by default) from that color to the Gradient color
 function ns.ApplyWindowBackground(bg, overlay)
     if not (bg and overlay) then return end
     local p = BP()
     local o = (p.bagBgOpacity or 100) / 100
     local c = p.bagBgColor
     bg:SetAlpha(o)
-    overlay:SetColorTexture(c and c.r or 0, c and c.g or 0, c and c.b or 0, c and c.a or 0.25)
+    local r, g, b, a = c and c.r or 0, c and c.g or 0, c and c.b or 0, c and c.a or 0.25
+    if p.bagBgGradientEnabled then
+        local gc = p.bagBgGradientColor
+        EUI.Gradient.Solid(overlay, p.bagBgGradientDir or "HORIZONTAL", r, g, b, a,
+            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, gc and gc.a or a)
+    else
+        EUI.Gradient.Solid(overlay, nil, r, g, b, a)
+    end
     overlay:SetAlpha(o)
 end
 
@@ -767,6 +775,9 @@ do
 
     function ns.PadStyleChanged()
         if styleAsked then return end
+        -- No prompt while the first-run setup wizard is due or showing: it
+        -- ends in a reload, which matches the bags to the style.
+        if EllesmereUI._setupWizardDue then return end
         styleAsked = true
         -- The Gamepad style's D-pad cannot reach the popup, so chat says it too.
         -- A confirm, not RequestReload: this can run outside a click, which

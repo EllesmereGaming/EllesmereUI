@@ -497,7 +497,8 @@ local function PostCell(rgn, cfg)
         if rgn._control then rgn._control:Hide() end
         local cb = cfg._cb
         local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 170, rgn:GetFrameLevel() + 2, cb.items,
-            cb.get, cb.set, nil, 14, nil, nil, cb.onClosed, { noAllLabel = true })
+            cb.get, cb.set, nil, 14, nil, nil, cb.onClosed,
+            { undo = true, undoDeep = cb.undoDeep, undoAfter = cb.undoAfter, noAllLabel = true })
         PP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = dd
         EllesmereUI.RegisterWidgetRefresh(refresh)
@@ -591,7 +592,7 @@ local function LineRows(body, y, ctx, l)
         if K.reset then
             Add(Input("Reset", function() return l.reset end, function(t) l.reset = t; Changed() end, {
                 ph = "target/combat/8",
-                tip = "When the sequence starts over: target (target change), combat (leaving combat), shift/ctrl/alt or seconds. Separate several with /." }))
+                tip = "When the sequence restarts: target, combat, shift/ctrl/alt or seconds. Separate with /." }))
         end
     end
 
@@ -601,7 +602,7 @@ local function LineRows(body, y, ctx, l)
         local v = l.variants[k]
         if k > 1 then
             Add({ type = "label", text = EllesmereUI.Lf("Else: Variant %d", k),
-                tooltip = "Variants are checked top to bottom: the first one whose conditions match is used. A variant without conditions is the fallback.",
+                tooltip = "The first variant whose conditions match is used; one with none is the fallback.",
                 _remove = function() table.remove(l.variants, k); ctx.onChange(true) end })
         end
         if K.key == "targetmarker" then
@@ -629,6 +630,10 @@ local function LineRows(body, y, ctx, l)
                 "The line only runs while the left ones are true and the right (Not) ones are false.")
             cond._cb = {
                 items = CondItems(),
+                -- Unticking drops the condition's value: undo puts back the
+                -- whole line (value and order), then rebuilds the editor.
+                undoDeep = function() return v end,
+                undoAfter = function() ctx.onChange(true) end,
                 get = function(key, neg)
                     local pk = key:match("^p:(.+)$")
                     if pk then
@@ -1219,7 +1224,6 @@ local function BuildMacroBody(parent, y, enable)
         end, { width = 170, ph = "Max. 16 characters", maxLetters = MM.MAX_NAME }),
         { type = "dropdown", text = "Saved For", values = { account = "Account", char = "Character" },
           order = LIST_ORDER,
-          tooltip = "Account macros exist on all your characters, character macros only on this one.",
           getValue = function() return cur.perChar and "char" or "account" end,
           setValue = function(v) cur.perChar = v == "char"; Dirty() end,
           -- A saved macro moves through Move, which warns that its bar buttons go.
@@ -1234,7 +1238,7 @@ local function BuildMacroBody(parent, y, enable)
               end)
           end,
           _icon = function() return cur.icon end },
-        { type = "toggle", text = "Show Spell Tooltip", tooltip = "#showtooltip: the button shows the spell's icon and tooltip.",
+        { type = "toggle", text = "Show Spell Tooltip",
           getValue = function() return cur.model.tooltip end,
           setValue = function(v) cur.model.tooltip = v; ApplyEdit(false) end },
         Input("Tooltip Spell", function() return cur.model.tooltipSpell end,
@@ -1292,7 +1296,7 @@ _G._EUI_BuildForeverMacrosPage = function(pageName, parent, yOffset)
     parent._showRowDivider = true
     _, h = W:SectionHeader(parent, "MACRO", y);  y = y - h
     local enable = { type = "toggle", text = "Enable Macro Manager",
-        tooltip = "Edit your macros by click: a line editor with every option and the live macro text. /euimacros opens this page.",
+        tooltip = "A click-by-click macro editor. /euimacros opens this page.",
         getValue = KIT.Enabled,
         setValue = function(v)
             KIT.Cfg().enabled = v

@@ -36,7 +36,7 @@ local function TT_MAX()
     return (cfg and cfg.showAllBreakdownSpells == false) and TT_DEFAULT_MAX or 15
 end
 
-local _ttFrame, _ttBars, _ttVisible = nil, {}, false
+local _ttFrame, _ttBars = nil, {}
 local _activeRow = nil
 I.ttFrameSetters[#I.ttFrameSetters + 1] = function(v) _ttFrame = v end
 I.activeRowSetters[#I.activeRowSetters + 1] = function(v) _activeRow = v end
@@ -87,27 +87,39 @@ local function ApplyInheritedBlizzardBorder(frame, prefix)
     return ok
 end
 
+-- A part built inside the body since its last rounding (a row, a target row,
+-- an enemy panel): the next show walks the body again (RoundTTBody).
+local _ttRoundR, _ttRoundStale = 0, false
+
 local function EnsureTooltipFrame()
-    if _ttFrame then
-        if not _ttFrame._fvRim then ApplyInheritedBlizzardBorder(_ttFrame, "tooltip") end
-        return
-    end
+    if _ttFrame then return end
     SetTTFrame(CreateFrame("Frame", nil, UIParent))
     _ttFrame:SetFrameStrata("TOOLTIP")
     _ttFrame:SetSize(TT_WIDTH, 10)
     _ttFrame:SetClampedToScreen(true)
-    _ttFrame._bg = _ttFrame:CreateTexture(nil, "BACKGROUND")
-    _ttFrame._bg:SetAllPoints()
-    _ttFrame._bg:SetColorTexture(0, 0, 0, 0.95)
-    -- WoW Forever: the bronze line round the outside (the rows run flush)
-    -- in place of the EUI border.
-    if not ns.DMFvFrameArt(_ttFrame, true) then
-        if EUI.MakeBorder then _ttFrame._legacyBorder = EUI.MakeBorder(_ttFrame, 0, 0, 0, 1) end
-        ApplyInheritedBlizzardBorder(_ttFrame, "tooltip")
+    -- WoW Forever: the bronze line round the outside (the rows run flush) on
+    -- a dark body. Otherwise the look every tooltip of ours wears (owner
+    -- 2026-11-30: "the breakdown tooltip should follow tooltip border/corner
+    -- radius and relaxed animations"): the game tooltip's skin while Blizzard
+    -- Skins+ reskins it (background, border, Corner Radius), else the EUI
+    -- look, painted at every show (ShowTT).
+    if ns.DMFvFrameArt(_ttFrame, true) then
+        _ttFrame._bg = _ttFrame:CreateTexture(nil, "BACKGROUND")
+        _ttFrame._bg:SetAllPoints()
+        _ttFrame._bg:SetColorTexture(0, 0, 0, 0.95)
+    else
+        EUI.MakeTooltipLook(_ttFrame)
+        -- Its outline over the body, which runs to the edges, where the
+        -- skin puts its own (the tooltip's level + 4).
+        _ttFrame._tipBrd._frame:SetFrameLevel(_ttFrame:GetFrameLevel() + 4)
     end
+    -- The body: everything the tooltip shows, so it rounds with the look.
+    local body = CreateFrame("Frame", nil, _ttFrame)
+    body:SetAllPoints()
+    _ttFrame._body = body
 
     -- Header bar
-    _ttFrame._hdr = CreateFrame("Frame", nil, _ttFrame)
+    _ttFrame._hdr = CreateFrame("Frame", nil, body)
     _ttFrame._hdr:SetHeight(TT_HDR_H)
     _ttFrame._hdr:SetPoint("TOPLEFT", _ttFrame, "TOPLEFT", 0, 0)
     _ttFrame._hdr:SetPoint("TOPRIGHT", _ttFrame, "TOPRIGHT", 0, 0)
@@ -122,7 +134,7 @@ local function EnsureTooltipFrame()
     -- Combat lockdown message (shown instead of bars), centred in the body
     -- under the header: the note's own 40-unit body, or the taller one sized
     -- for the mid-fight enemy panels.
-    local msgArea = CreateFrame("Frame", nil, _ttFrame)
+    local msgArea = CreateFrame("Frame", nil, body)
     msgArea:SetPoint("TOPLEFT", _ttFrame._hdr, "BOTTOMLEFT", 0, 0)
     msgArea:SetPoint("BOTTOMRIGHT", _ttFrame, "BOTTOMRIGHT", 0, 0)
     _ttFrame._combatMsg = _ttFrame:CreateFontString(nil, "OVERLAY")
@@ -134,15 +146,42 @@ local function EnsureTooltipFrame()
     _ttFrame._combatMsg:SetText(EllesmereUI.L("Detailed information is\nsecret while in combat"))
     _ttFrame._combatMsg:Hide()
 
-    _ttFrame:SetScript("OnShow", function() _ttVisible = true end)
-    _ttFrame:SetScript("OnHide", function() _ttVisible = false end)
-
     _ttFrame:Hide()
 end
+
+-- The body rounds with the look's outline (EllesmereUI.TooltipLookRadius: the
+-- game tooltip skin's Corner Radius, or the EUI look's), so the header bar,
+-- the rows and their icons never run past its corners. Walked again only when
+-- that radius changes or a part was built since; square under the bronze rim.
+local function RoundTTBody()
+    local r = _ttFrame._fvRim and 0 or EUI.TooltipLookRadius(_ttFrame)
+    if r == _ttRoundR and not (_ttRoundStale and r > 0) then return end
+    _ttRoundR, _ttRoundStale = r, false
+    EUI.RoundCorners(_ttFrame._body, r)
+end
+
+-- Show and hide through the helpers every tooltip of ours uses: the look is
+-- painted at each show, and with Relaxed Animations' Tooltips on it fades in
+-- from hidden and out (a show while fading out stays up). _ttFor: the row the
+-- tooltip shows for (the hover poll shows it again for any other row).
+local _ttFor
+local function ShowTT(forRow)
+    _ttFor = forRow
+    EUI.ShowTooltipFrame(_ttFrame)
+    RoundTTBody()
+end
+local function HideTT(instant)
+    _ttFor = nil
+    EUI.HideTooltipFrame(_ttFrame, instant)
+end
+-- For the window's own notes (no recap, combat), inside CreateDMWindow, which
+-- sits at Lua's upvalue cap: through ns.
+ns.DMShowTooltip, ns.DMHideTooltip = ShowTT, HideTT
 
 -- One breakdown row (fill, icon, name and amount), built hidden; the caller
 -- places it.
 local function NewTTRow(parent)
+    _ttRoundStale = true
     local b = {}
     b.row = CreateFrame("Frame", nil, parent)
     b.row:SetHeight(TT_BAR_H)
@@ -153,6 +192,9 @@ local function NewTTRow(parent)
     b.spellIcon:SetPoint("LEFT", b.row, "LEFT", 0, 0)
     b.spellIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     b.spellIcon:Hide()
+    -- Spell and spec icons at the row's left end: the rounded body gives them
+    -- one-corner caps, never its sliced mask, which blanks game icon art.
+    EUI.RoundedIcon(b.spellIcon, 5)
     local tf = CreateFrame("Frame", nil, b.fill)
     tf:SetAllPoints(b.fill); tf:SetFrameLevel(b.fill:GetFrameLevel() + 2)
     b.label = tf:CreateFontString(nil, "OVERLAY"); b.label:SetPoint("LEFT", tf, "LEFT", 2, 0); b.label:SetJustifyH("LEFT"); SetDMFont(b.label, 10)
@@ -167,7 +209,7 @@ local function EnsureTTBar(i)
     if _ttBars[i] then return _ttBars[i] end
     EnsureTooltipFrame()
     local ttStride = TTStride()
-    local b = NewTTRow(_ttFrame)
+    local b = NewTTRow(_ttFrame._body)
     b.row:SetPoint("TOPLEFT", _ttFrame, "TOPLEFT", 0, -(TT_HDR_H + (i-1) * ttStride))
     b.row:SetPoint("TOPRIGHT", _ttFrame, "TOPRIGHT", 0, -(TT_HDR_H + (i-1) * ttStride))
     _ttBars[i] = b
@@ -321,7 +363,7 @@ end
 
 local function EnsureGateHost()
     if _gateHost then return end
-    _gateHost = CreateFrame("Frame", nil, _ttFrame)
+    _gateHost = CreateFrame("Frame", nil, _ttFrame._body)
     _gateHost:EnableMouse(false)
     -- Shown one frame after a hover's feed: the clips are hung again, then
     -- the panels and the note behind them appear together.
@@ -348,6 +390,7 @@ local function EnsureGatePanel(k)
     gp.body:SetAllPoints(_gateHost)
     gp.bg = gp.body:CreateTexture(nil, "BACKGROUND")
     gp.bg:SetAllPoints()
+    _ttRoundStale = true
     _gatePanels[k] = gp
     return gp
 end
@@ -356,9 +399,10 @@ local function ShowGatePanel(gp, shown)
     gp.gateA:SetShown(shown); gp.gateB:SetShown(shown); gp.clipA:SetShown(shown)
 end
 
--- The tooltip's own background color, opaque, so a panel covers the note.
+-- The tooltip's own background color, opaque, so a panel covers the note:
+-- the tooltip background both looks paint, or the bronze rim's black body.
 local function TooltipBgRGB()
-    if BlizzardSkinBordersAvailable() and EUI.GetTooltipBg then
+    if not _ttFrame._fvRim and EUI.GetTooltipBg then
         local r, g, b = EUI.GetTooltipBg()
         return r, g, b
     end
@@ -719,7 +763,8 @@ local function PopulatePreview(bar, curSession, curSessionID, curDMType)
         if targets then
             -- Lazy-create tooltip target elements
             if not _ttFrame._tgtDivider then
-                _ttFrame._tgtDivider = _ttFrame:CreateTexture(nil, "ARTWORK")
+                _ttRoundStale = true
+                _ttFrame._tgtDivider = _ttFrame._body:CreateTexture(nil, "ARTWORK")
                 _ttFrame._tgtDivider:SetHeight(TTPhysicalPixels(1)); _ttFrame._tgtDivider:SetColorTexture(1, 1, 1, 0.15)
                 _ttFrame._tgtLabel = _ttFrame:CreateFontString(nil, "OVERLAY")
                 SetDMFont(_ttFrame._tgtLabel, 9); _ttFrame._tgtLabel:SetTextColor(0.6, 0.6, 0.6, 1)
@@ -727,7 +772,7 @@ local function PopulatePreview(bar, curSession, curSessionID, curDMType)
                 _ttFrame._tgtBars = {}
                 for ti = 1, 3 do
                     local tb = {}
-                    tb.row = CreateFrame("Frame", nil, _ttFrame); tb.row:SetHeight(TT_BAR_H)
+                    tb.row = CreateFrame("Frame", nil, _ttFrame._body); tb.row:SetHeight(TT_BAR_H)
                     tb.fill = CreateFrame("StatusBar", nil, tb.row); tb.fill:SetAllPoints(); tb.fill:SetMinMaxValues(0, 1); tb.fill:SetStatusBarTexture(BAR_TEX)
                     local tf = CreateFrame("Frame", nil, tb.fill); tf:SetAllPoints(tb.fill); tf:SetFrameLevel(tb.fill:GetFrameLevel() + 2)
                     tb.label = tf:CreateFontString(nil, "OVERLAY"); tb.label:SetPoint("LEFT", tf, "LEFT", 2, 0); tb.label:SetJustifyH("LEFT"); SetDMFont(tb.label, 10)
@@ -804,8 +849,8 @@ ns._AnchorBreakdownFrame = AnchorBreakdownFrame
 
 -- The enemy panels go with it: the window's combat note shows the tooltip
 -- again without PopulatePreview, so none may wait inside it.
-local function HideBarTooltip()
-    if _ttFrame then _ttFrame:Hide() end
+local function HideBarTooltip(instant)
+    if _ttFrame then HideTT(instant) end
     if _gateHost then _gateHost:Hide() end
 end
 
@@ -824,17 +869,20 @@ local function ShowBarTooltip(bar, curSession, curSessionID, curDMType)
     -- Always rebuild from fresh data (no GUID cache); PopulatePreview costs ~0.5ms, fine for a hover action
     if PopulatePreview(bar, curSession, curSessionID, curDMType) then
         AnchorBreakdownFrame(bar.row, bar._win and bar._win.frame)
-        _ttFrame:Show()
+        ShowTT(bar)
     else
         HideBarTooltip()
     end
 end
 
+-- While a row is hovered: shows the tooltip for it until it is up for that
+-- row (data that is not there yet is asked again each frame). A tooltip
+-- still fading out from the last row counts as not shown for this one.
 local _hoverPollFrame = CreateFrame("Frame")
 _hoverPollFrame:Hide()
 _hoverPollFrame:SetScript("OnUpdate", function()
     if not _activeRow then return end
-    if not _ttVisible and _activeRow._win then
+    if _ttFor ~= _activeRow and _activeRow._win then
         local W = _activeRow._win
         ShowBarTooltip(_activeRow, W.curSession, W.curSessionID, W.curDMType)
     end

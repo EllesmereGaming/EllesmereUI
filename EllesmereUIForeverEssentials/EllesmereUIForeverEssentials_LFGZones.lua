@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 -------------------------------------------------------------------------------
 --  EllesmereUIForeverEssentials_LFGZones.lua  (WoW Forever only)
---  Show Solo Player Zones: the zone a player listed on their own in the
+--  Show Player Zones in LFG: the zone a player listed on their own in the
 --  Looking For Group window is in, as the game sends it with the listing
 --  (areaName) but never shows it, on the result row. Groups are left out
 --  (the game sends their leader's zone only), and so is the player's own
@@ -12,7 +12,7 @@ local _, module = ...
 local PlainString = EllesmereUI.PlainString
 
 -- Settings live in EllesmereUIDB.lfgZones; unset keys read these.
---   enabled   Show Solo Player Zones
+--   enabled   Show Player Zones in LFG
 local F = module.Feature("lfgZones", { enabled = false })
 
 local hooked = false

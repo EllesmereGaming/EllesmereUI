@@ -160,6 +160,7 @@ local function Row(i)
     EllesmereUI.RoundBody(cb, r.fill, 1)
     r.fill:SetColorTexture(ACCENT.r, ACCENT.g, ACCENT.b, 1)
     r.ico = r:CreateTexture(nil, "ARTWORK")
+    EllesmereUI.SkipListClip(r.ico)
     r.ico:SetSize(ITEM_H - 4, ITEM_H - 4)
     r.ico:SetPoint("RIGHT", r, "RIGHT", -6, 0)
     r.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -338,7 +339,7 @@ function ns.BuildBarGlowWhenRow(W, parent, y, entry, onChange, ownSid)
               EllesmereUI:RefreshPage()
           end },
         { type = "toggle", text = "And",
-          tooltip = "Also require a second buff to be active (or missing) for this glow. For an \"or\", add another glow to the same button.",
+          tooltip = "Also needs a second buff. For an \"or\", add another glow.",
           getValue = function() return entry.andMode == "and" end,
           setValue = function(v)
               entry.andMode = v and "and" or nil
@@ -444,7 +445,6 @@ end
 -- Stacks has for a buff glow.
 function ns.BarGlowResourceCfg(entry)
     return { type = "toggle", text = "Require Resource",
-        tooltip = "Only glow while the ability also has the rage, energy, mana or other resource it costs.",
         getValue = function() return entry.requirePower == true end,
         setValue = function(v)
             entry.requirePower = v or nil
@@ -471,7 +471,6 @@ function ns.BuildBarGlowCombatRow(W, parent, y, entry, onChange)
     local _, h = W:DualRow(parent, y,
         combatCfg,
         { type = "dropdown", text = "Hero Talent",
-          tooltip = "Only use this glow while the chosen hero talent tree is active. Any: always.",
           values = heroValues, order = heroOrder,
           getValue = function()
               local t = tonumber(entry.heroTree)
@@ -493,7 +492,6 @@ function ns.BuildBarGlowHealthRow(W, parent, y, entry, onChange)
           -- The At Stacks comparison's words (translated as comparisons, not positions).
           values = { disabled = "Ignore", below = "Below (<)", above = "Above (>)" },
           order = { "disabled", "below", "above" },
-          tooltip = "Only glow while your health is below or above the selected percentage.",
           getValue = function()
               if tonumber(entry.healthAbove) then return "above" end
               if tonumber(entry.healthBelow) then return "below" end

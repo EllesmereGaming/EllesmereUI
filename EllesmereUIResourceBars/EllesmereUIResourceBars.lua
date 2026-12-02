@@ -6,7 +6,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  animations, combat fade, low-resource alerts, class-colored bars
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFrameScale and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.PadModeOn and EllesmereUI.TalentConditionsHold and EllesmereUI.CastChromeGeom and EllesmereUI.TextTags) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Call Totem Bar scales its Edit Mode system through the parent's SetFrameScale, the health bar's absorb glow line is the parent's AbsorbGlow, every player cast start runs the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health text formats through the parent's AbbreviateValue, and the gamepad cast bar hide follows its PadModeOn, and the WoW Forever swing timer's talent conditions read its TalentConditionsHold, and the stock cast bar art seats from its CastChromeGeom, and the Health and Power Text Custom templates bind its TextTags)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFrameScale and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.PadModeOn and EllesmereUI.TalentConditionsHold and EllesmereUI.CastChromeGeom and EllesmereUI.TextTags and EllesmereUI.Motion and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.GetBorderGradientPainter and EllesmereUI.RoundAuraCorners and EllesmereUI.RoundedIcon) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard:a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Call Totem Bar scales its Edit Mode system through the parent's SetFrameScale, the health bar's absorb glow line is the parent's AbsorbGlow, every player cast start runs the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health text formats through the parent's AbbreviateValue, and the gamepad cast bar hide follows its PadModeOn, and the WoW Forever swing timer's talent conditions read its TalentConditionsHold, and the stock cast bar art seats from its CastChromeGeom, and the Health and Power Text Custom templates bind its TextTags, and Relaxed Animations eases the bars and flashes the pips and the cast bar through its Motion; the bar gradients and flat fills paint through its Gradient, a gradient's End mode (class, power or accent) resolves through its GradientEndColor; the border Gradient of the health, power, class resource, cast and GCD bars paints through its GetBorderGradientPainter, and the totem buttons and a floating cast icon round through its RoundAuraCorners, and a rounded cast icon is marked as game icon art through its RoundedIcon)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 local ERB = EllesmereUI.Lite.NewAddon(ADDON_NAME)
 ns.ERB = ERB
@@ -49,6 +49,15 @@ local function SetRBFont(fs, font, size) EllesmereUI.ApplyModuleFont(fs, font, s
 -- Shared with EUI_ResourceBars_SwingTimer.lua (same font lane as the cast bar text).
 ns.GetRBFont = GetRBFont
 ns.SetRBFont = SetRBFont
+
+-- Font flags for the totem timer numbers' Font Outline (.timerOutline);
+-- "__global" follows the Resource Bars outline.
+function ns.TotemTimerOutline(mode)
+    if mode == "none" or mode == "outline" or mode == "thick" then
+        return EllesmereUI.OutlineFlagForMode(mode)
+    end
+    return EllesmereUI.GetFontOutlineFlag("resourceBars")
+end
 
 -- "Hide at Zero" test for the class resource text: the leading number, so "0",
 -- "0%", "0.0" and "0/5" are zero and "0.5" or "10/5" are not. Blank and secret

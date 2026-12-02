@@ -1044,6 +1044,8 @@ local function RenderPreviewIcons(box, icons, isBuff, cfg, fontPath, pool)
                     EllesmereUI.HideBorderStyle(btn.border)
                     if btn.borderState and btn.borderState._secretBorderEdges then
                         for _, tex in pairs(btn.borderState._secretBorderEdges) do tex:Hide() end
+                        -- The set is off: its drawn geometry goes with it.
+                        btn.borderState._sbEdge = nil
                     end
                     PP:ApplyMaskedShapeBorder(btn.border, btn.shapeMask, style.shapeBorderPath, style.shapeBorderSize or size, br, bg, bb, ba)
                     btn.border:Show()
@@ -1057,6 +1059,13 @@ local function RenderPreviewIcons(box, icons, isBuff, cfg, fontPath, pool)
                         appliedSize, br, bg, bb, ba, b.texture or "solid",
                         b.offsetX, b.offsetY, b.shiftX, b.shiftY,
                         b.addonKey or "unitframes", b.sizeKey or size, b.edgeScale, b.edgePx)
+                    -- The border Gradient as the live icons draw it (PAB_ApplyExtraText),
+                    -- over the flat border just drawn; a dispel-colored sample keeps
+                    -- the flat dispel color.
+                    local grad = style.pabBorderGradient
+                    if grad and not (dispel and dcMap and dcMap[dispel]) then
+                        grad.paint(btn.border, br, bg, bb, grad.r, grad.g, grad.b, ba, grad.dir)
+                    end
                     btn.borderMade = true
                 end
             else

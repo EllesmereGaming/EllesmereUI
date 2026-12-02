@@ -132,8 +132,8 @@ function _G._EUI_BuildGamepadPage(pageName, parent, yOffset)
     local barRow
     barRow, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Hide Action Bars",
-          tooltip = FV and "Checked bars hide while WoW's gamepad interface is on, the way Visibility set to Never hides them."
-              or "Checked bars hide while a controller is connected and gamepad mode is on, the way Visibility set to Never hides them.",
+          tooltip = FV and "Checked bars hide while WoW's gamepad interface is on."
+              or "Checked bars hide while a controller is connected and gamepad mode is on.",
           values = { __placeholder = "..." }, order = { "__placeholder" },
           getValue = function() return "__placeholder" end,
           setValue = function() end,
@@ -146,7 +146,7 @@ function _G._EUI_BuildGamepadPage(pageName, parent, yOffset)
         if rgn._control then rgn._control:Hide() end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 210, rgn:GetFrameLevel() + 2,
-            BarItems(abNS), BarHidden, SetBarHidden)
+            BarItems(abNS), BarHidden, SetBarHidden, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -169,8 +169,8 @@ function _G._EUI_BuildGamepadPage(pageName, parent, yOffset)
 
     _, h = W:DualRow(parent, y,
         { type = "toggle", text = "Hide Unit Frames Cast Bar",
-          tooltip = FV and "Hides the Unit Frames player cast bar while WoW's gamepad interface is on. Blizzard's gamepad interface shows its own."
-              or "Hides the Unit Frames player cast bar while a controller is connected and gamepad mode is on. Blizzard's gamepad interface shows its own.",
+          tooltip = FV and "Blizzard's gamepad interface shows its own cast bar."
+              or "Blizzard's gamepad interface shows its own cast bar.",
           getValue = function()
               local p = UFPlayer()
               return (p and p.castbarGamepadHide == true) or false
@@ -193,8 +193,8 @@ function _G._EUI_BuildGamepadPage(pageName, parent, yOffset)
               return "This option requires the Unit Frames player frame and its cast bar to be enabled"
           end },
         { type = "toggle", text = "Hide Resource Bars Cast Bar",
-          tooltip = FV and "Hides the Resource & Cast Bars cast bar while WoW's gamepad interface is on. Blizzard's gamepad interface shows its own."
-              or "Hides the Resource & Cast Bars cast bar while a controller is connected and gamepad mode is on. Blizzard's gamepad interface shows its own.",
+          tooltip = FV and "Blizzard's gamepad interface shows its own cast bar."
+              or "Blizzard's gamepad interface shows its own cast bar.",
           getValue = function()
               local cb = RBCast()
               return (cb and cb.gamepadHide == true) or false

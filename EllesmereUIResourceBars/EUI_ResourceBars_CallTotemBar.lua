@@ -27,11 +27,15 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --   look      Blizzard's frame, ring and slot art faded, icons unmasked and
 --             cropped square, our border frame on each button, the cooldown
 --             numbers shown or hidden and sized by Show Timer / Timer Size
+--   totems    (Show Totem Duration) each element slot counts down its
+--             active totem instead of the spell's cooldown
 -- On a secure button it changes texture alpha, masks and texcoords, the
 -- cooldown's countdown numbers and font, and (out of combat) its anchor;
 -- nothing is written onto a Blizzard frame (every saved value lives in the
 -- weak tables here). Off hands every piece back.
 -- Off by default: nothing is hooked or changed until it is first turned on.
+-- Show Blizzard's Totem Bar (on by default) turned off hides the bar whatever
+-- this feature's state: see ParkBar.
 -- Shamans only: no other class has call totem spells.
 -- Limits: a combat /reload or an in-combat bar update (a flyout page switch)
 -- can leave the first slot and Totemic Recall where Blizzard puts them until
@@ -39,7 +43,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- is snapped to another system in Edit Mode, resetting, reverting or hiding
 -- that system re-pins the bar here, but Edit Mode records the bar's current
 -- spot as its own, so saving the layout then keeps it for when this is
--- turned off.
+-- turned off. Show Totem Duration knows a totem from the player's cast, so one
+-- already out at a /reload shows no countdown until it is dropped again.
 
 local _, ns = ...
 local EllesmereUI = _G.EllesmereUI
@@ -127,7 +132,7 @@ local function ArtOf(btn, fn)
     if name and (btn == SUMMON or btn == RECALL) then fn(_G[name .. "Highlight"]) end
 end
 
-local function SkinButton(btn, c)
+local function SkinButton(btn, c, hideNumbers)
     ArtOf(btn, Fade)
     local icon = btn.icon
     if icon then
@@ -140,7 +145,7 @@ local function SkinButton(btn, c)
     end
     local cd = btn.cooldown
     if cd then
-        cd:SetHideCountdownNumbers(not c.showTimer)
+        cd:SetHideCountdownNumbers(hideNumbers)
         if c.showTimer and cd.SetCountdownFont then
             if homeFont[cd] == nil then
                 local fs = cd.GetCountdownFontString and cd:GetCountdownFontString()
@@ -191,13 +196,199 @@ local function UnskinButton(btn, hideNumbers)
     if o then o:Hide() end
 end
 
+-- Element (1-4) of totem button i: each flyout page has one per element.
+local function ElementOf(i)
+    return (i - 1) % 4 + 1
+end
+
+-------------------------------------------------------------------------------
+--  Totem durations (Show Totem Duration)
+-------------------------------------------------------------------------------
+
+-- Totem slot Blizzard stores on slot button e (0 while hidden).
+local function TotemSlot(e)
+    local id = SLOT[e]:GetID()
+    if type(id) ~= "number" or issecretvalue(id) or id == 0 then return nil end
+    return id
+end
+
+local countdowns = {}      -- element -> our cooldown frame on its totem button
+local totemOut = {}        -- element -> its totem is counted down now
+local castSpell = {}       -- element -> totem spell last cast for it
+local castAt = {}          -- element -> GetTime() of its last cast
+-- A replacing totem's update can land ~0.1s after its cast.
+local CAST_WINDOW = 0.5
+local spellElement = {}    -- totem button spell -> its element
+local durationEvents
+local durationsOn = false
+
+local function SpellNumbersHidden(c, e)
+    return (not c.showTimer) or (totemOut[e] == true)
+end
+
+local function ButtonAction(btn)
+    local action = btn:GetAttribute("action") or btn.action
+    if type(action) ~= "number" or issecretvalue(action) then return nil end
+    return action
+end
+
+local function SpellOf(btn)
+    local action = ButtonAction(btn)
+    if not (action and HasAction(action)) then return nil end
+    local kind, id = GetActionInfo(action)
+    if kind == "spell" and type(id) == "number" and not issecretvalue(id) then return id end
+    return nil
+end
+
+-- Spell on element e's button of the bar's current flyout page.
+local function ShownSpell(e)
+    local page = bar.currentPage
+    if type(page) ~= "number" or issecretvalue(page) then return nil end
+    local btn = ACT[(page - 1) * 4 + e]
+    return btn and SpellOf(btn) or nil
+end
+
+local function RebuildSpellMap()
+    wipe(spellElement)
+    for i = 1, #ACT do
+        local id = SpellOf(ACT[i])
+        if id then spellElement[id] = ElementOf(i) end
+    end
+end
+
+-- Feeds element e's countdown; returns whether its totem is counted down. An
+-- empty totem slot has no duration.
+local function FeedCountdown(e)
+    local cd = countdowns[e]
+    if not cd then return false end
+    local slot, spell = TotemSlot(e), castSpell[e]
+    local obj = slot and spell and spell == ShownSpell(e) and GetTotemDuration(slot)
+    if obj then
+        cd:SetCooldownFromDurationObject(obj)
+        return true
+    end
+    cd:Clear()
+    return false
+end
+
+local function UpdateElement(e)
+    totemOut[e] = FeedCountdown(e) or nil
+    local c = P()
+    if not c then return end
+    local hide = SpellNumbersHidden(c, e)
+    for i = e, #ACT, 4 do
+        local cd = ACT[i].cooldown
+        if cd then cd:SetHideCountdownNumbers(hide) end
+    end
+end
+
+local function OnTotemEvent(_, event, arg1, _, spellID)
+    if not durationsOn then return end
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        if type(spellID) ~= "number" or issecretvalue(spellID) then return end
+        local e = spellElement[spellID]
+        if e then
+            castSpell[e] = spellID
+            castAt[e] = GetTime()
+            UpdateElement(e)
+        end
+    elseif event == "ACTIONBAR_SLOT_CHANGED" then
+        if type(arg1) ~= "number" or issecretvalue(arg1) then return end
+        if arg1 == 0 then
+            RebuildSpellMap()
+            for el = 1, 4 do UpdateElement(el) end
+            return
+        end
+        for i = 1, #ACT do
+            if ButtonAction(ACT[i]) == arg1 then
+                RebuildSpellMap()
+                UpdateElement(ElementOf(i))
+                return
+            end
+        end
+    elseif event == "PLAYER_TOTEM_UPDATE" then
+        if type(arg1) ~= "number" or issecretvalue(arg1) then return end
+        for el = 1, 4 do
+            if TotemSlot(el) == arg1 then
+                -- No cast of ours just now: the totem died, expired, was
+                -- recalled or was replaced by one not on the bar.
+                if GetTime() - (castAt[el] or 0) > CAST_WINDOW then castSpell[el] = nil end
+                UpdateElement(el)
+            end
+        end
+    else
+        for el = 1, 4 do UpdateElement(el) end
+    end
+end
+
+-- Out of combat: makes the countdowns on first use, counts down what is out.
+local function StartTotemDurations()
+    RebuildSpellMap()
+    for e = 1, 4 do
+        local slot = SLOT[e]
+        local cd = countdowns[e]
+        if not cd then
+            cd = CreateFrame("Cooldown", nil, slot, "CooldownFrameTemplate")
+            -- Blizzard moves the first slot in combat; the totem buttons stay.
+            cd:SetAllPoints(ACT[e])
+            cd:SetDrawSwipe(false)
+            cd:SetDrawEdge(false)
+            cd:SetDrawBling(false)
+            cd:SetHideCountdownNumbers(false)
+            cd:SetMinimumCountdownDuration(0)
+            cd:SetCountdownFont(FONT_NAME)
+            countdowns[e] = cd
+        end
+        -- Above every page's button of this element and its border frame.
+        local lvl = slot:GetFrameLevel()
+        for i = e, #ACT, 4 do lvl = math.max(lvl, ACT[i]:GetFrameLevel()) end
+        cd:SetFrameLevel(lvl + 5)
+        cd:Show()
+        totemOut[e] = FeedCountdown(e) or nil
+    end
+    if not durationEvents then
+        durationEvents = CreateFrame("Frame")
+        durationEvents:SetScript("OnEvent", OnTotemEvent)
+    end
+    if not durationsOn then
+        durationsOn = true
+        durationEvents:RegisterEvent("PLAYER_TOTEM_UPDATE")
+        durationEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+        durationEvents:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
+        durationEvents:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    end
+end
+
+local function StopTotemDurations()
+    if durationsOn then
+        durationsOn = false
+        durationEvents:UnregisterAllEvents()
+    end
+    for e = 1, 4 do
+        local cd = countdowns[e]
+        if cd then
+            cd:Clear()
+            cd:Hide()
+        end
+        totemOut[e] = nil
+    end
+end
+
 local function SkinAll(c)
     local scale = (c.iconSize or 30) / BTN
     local size = math.max(6, math.floor((c.timerSize or 11) / scale + 0.5))
-    cdFont:SetFont(ns.GetRBFont(), size, EllesmereUI.GetFontOutlineFlag("resourceBars"))
-    if SUMMON then SkinButton(SUMMON, c) end
-    if RECALL then SkinButton(RECALL, c) end
-    for i = 1, #ACT do SkinButton(ACT[i], c) end
+    local flags = ns.TotemTimerOutline(c.timerOutline)
+    cdFont:SetFont(ns.GetRBFont(), size, flags)
+    if flags == "" then
+        cdFont:SetShadowColor(0, 0, 0, 1)
+        cdFont:SetShadowOffset(1, -1)
+    else
+        cdFont:SetShadowOffset(0, 0)
+    end
+    local hide = not c.showTimer
+    if SUMMON then SkinButton(SUMMON, c, hide) end
+    if RECALL then SkinButton(RECALL, c, hide) end
+    for i = 1, #ACT do SkinButton(ACT[i], c, SpellNumbersHidden(c, ElementOf(i))) end
     for i = 1, 4 do Fade(SLOT[i].overlayTex) end
 end
 
@@ -349,7 +540,14 @@ end
 
 local function OnBarUpdate()
     if not owned then return end
-    if Blocked() then Queue("CTRefresh", Refresh); return end
+    if Blocked() then
+        -- A flyout page switch in combat: re-check the countdowns now.
+        if durationsOn then
+            for e = 1, 4 do UpdateElement(e) end
+        end
+        Queue("CTRefresh", Refresh)
+        return
+    end
     Refresh()
 end
 
@@ -467,6 +665,7 @@ Refresh = function()
     local c = P()
     if not (owned and c) then return end
     Layout(c)
+    if c.showTimer and c.showTotemDuration then StartTotemDurations() else StopTotemDurations() end
     SkinAll(c)
 end
 
@@ -474,6 +673,7 @@ local function Release()
     if not owned then return end
     if Blocked() then Queue("CTApply", ns.CT_Apply); return end
     owned = false
+    StopTotemDurations()
     UnskinAll()
     RestoreLayout()
     ReleaseSelection()
@@ -498,16 +698,46 @@ local function Release()
     PlaceOpenFlyout()
 end
 
+-- Show Blizzard's Totem Bar off (hideBlizzard): the bar frame goes under a
+-- hidden frame of ours, the one write on it, out of combat (it holds secure
+-- buttons; a combat request waits for regen). Blizzard still shows, hides and
+-- updates it, unseen, and its key bindings still cast; the totem choices are
+-- made on it, so they wait until it shows again. Back on, it returns to the
+-- parent and frame level it had.
+local parker, homeParent, homeLevel
+local parked = false
+local function ParkBar(park)
+    if park == parked then return end
+    if Blocked() then Queue("CTApply", ns.CT_Apply); return end
+    if park then
+        if not parker then
+            parker = CreateFrame("Frame", nil, UIParent)
+            parker:Hide()
+        end
+        homeParent, homeLevel = bar:GetParent(), bar:GetFrameLevel()
+        bar:SetParent(parker)
+    else
+        bar:SetParent(homeParent or UIParent)
+        if homeLevel then bar:SetFrameLevel(homeLevel) end
+    end
+    parked = park
+end
+
 function ns.CT_Apply()
     local c = P()
-    if not (c and c.enabled) then
+    local park = (c and c.hideBlizzard == true) or false
+    if park or not (c and c.enabled) then
         Release()
         -- In combat Release waits for regen with the bar still pinned to the
         -- holder (which that makes protected); its queued pass hides it then.
         if holder and not owned then holder:Hide() end
+        -- Parked only once handed back: a release waiting for regen parks
+        -- with it.
+        if not owned then ParkBar(park) end
         return
     end
     if Blocked() then Queue("CTApply", ns.CT_Apply); return end
+    ParkBar(false)
     if not holder then
         holder = CreateFrame("Frame", "ERB_CallTotemBarFrame", UIParent)
         holder:SetFrameLevel(15)
@@ -568,7 +798,7 @@ function ns.CT_MakeUnlockElement(MK)
         key = UNLOCK_KEY, label = "Call Totem Bar", group = "Resource Bars", order = 509,
         noResize = true,
         noAnchorTarget = true,
-        isHidden = function() local c = P(); return not (c and c.enabled) end,
+        isHidden = function() local c = P(); return not (c and c.enabled) or c.hideBlizzard == true end,
         getFrame = function() return holder end,
         getSize  = function() return HolderSize(P()) end,
         savePos = save, loadPos = load, clearPos = clear, applyPos = apply,

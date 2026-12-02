@@ -236,7 +236,8 @@ local function PvAuraAnchor(icon, f, auraType, slot, totalShown)
     -- per-row centering. `slot` is the 0-based index among visible icons.
     if auraType ~= "def" then
         local sz = ns.RFC_DebuffSize(s2)
-        icon:SetSize(sz, sz)
+        -- Cropped Icons: shorter than wide, as the live debuff icons.
+        icon:SetSize(sz, ns.RFC_IconH(s2, sz))
         icon:ClearAllPoints()
         local corner, fx, fy = ns.DebuffGridPoint(s2, slot, totalShown)
         icon:SetPoint(corner, ns.RF_AnchorHost(f._health, s2), corner, fx, fy)
@@ -309,8 +310,7 @@ local function PvAuraApply(frameIndex, auraType, slotIndex)
 
     icon._tex:SetTexture(tex)
     if auraType == "db" then
-        local _z = s2.debuffIconZoom or 0.08
-        icon._tex:SetTexCoord(_z, 1 - _z, _z, 1 - _z)
+        ns.RFC_PreviewIconCoords(icon._tex, s2, s2.debuffIconZoom or 0.08)
     elseif auraType == "def" then
         local _z = s2.defIconZoom or 0.08
         icon._tex:SetTexCoord(_z, 1 - _z, _z, 1 - _z)
@@ -512,9 +512,8 @@ local function PvAuraTick()
                 if f and f._pvDebuffs and f._pvDebuffs[1] and f._health then
                     local icon = f._pvDebuffs[1]
                     icon._tex:SetTexture(5927657)
-                    local _z = s2.debuffIconZoom or 0.08
-                    icon._tex:SetTexCoord(_z, 1 - _z, _z, 1 - _z)
-                    icon:SetSize(ns.RFC_DebuffSize(s2), ns.RFC_DebuffSize(s2))
+                    ns.RFC_PreviewIconCoords(icon._tex, s2, s2.debuffIconZoom or 0.08)
+                    icon:SetSize(ns.RFC_DebuffSize(s2), ns.RFC_IconH(s2, ns.RFC_DebuffSize(s2)))
                     if icon._cooldown then
                         icon._cooldown:SetCooldown(now, dur)
                         icon._cooldown:SetDrawSwipe(s2.debuffShowSwipe ~= false)

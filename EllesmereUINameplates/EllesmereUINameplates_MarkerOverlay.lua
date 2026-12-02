@@ -29,6 +29,10 @@ local function NewHighFrame()
     return f
 end
 
+-- Plates whose raidFrame is lifted, live or pooled (a pooled one goes back into its
+-- plate on its next spawn): while none is, the settings pass has nothing to put back.
+local lifted = 0
+
 -- Full plates. Idempotent; run from FriendlyFrame:UpdateRaidIcon. Returns the frame
 -- to place: lifted, an in-plate spot the raidFrame spans, so it follows the plate's
 -- live scale through its anchors.
@@ -42,6 +46,7 @@ function ns.NP_LiftFriendlyMarker(plate)
         end
         if not plate._markerLifted then
             plate._markerLifted = true
+            lifted = lifted + 1
             rf:SetParent(UIParent)
             rf:SetFrameStrata(LIFT_STRATA)
             rf:ClearAllPoints()
@@ -51,6 +56,7 @@ function ns.NP_LiftFriendlyMarker(plate)
     end
     if plate._markerLifted then
         plate._markerLifted = nil
+        lifted = lifted - 1
         rf:SetParent(plate)
         rf:SetFrameStrata(plate:GetFrameStrata())
     end
@@ -101,20 +107,25 @@ function ns.NP_RepaintNameOnlyMarkers()
     for _, m in pairs(mirrors) do PaintMirror(m) end
 end
 
--- Settings pass: every live plate takes the current setting.
+-- Settings pass (every settings pass and the friendly style / zone pass): every live
+-- plate takes the current setting. Off with nothing lifted or copied, it reads two
+-- counts and returns.
 function ns.NP_RefreshFriendlyMarkersInFront()
-    if ns.friendlyPlates then
+    local on = Enabled()
+    if (on or lifted > 0) and ns.friendlyPlates then
         for _, plate in pairs(ns.friendlyPlates) do
             if plate.unit then plate:UpdateRaidIcon() end
         end
     end
-    if Enabled() then
-        if not ns.NP_SyncNameOnlyMarker then return end
-        local plates = C_NamePlate.GetNamePlates()
-        if not plates then return end
-        for _, nameplate in ipairs(plates) do
-            local unit = nameplate.namePlateUnitToken
-            if unit then ns.NP_SyncNameOnlyMarker(nameplate, unit) end
+    if on then
+        -- Each copy is checked against its own plate first (a style switch away from
+        -- Name Only drops it), then every friendly plate gets one where it belongs.
+        -- ns.pendingUnits (unit -> nameplate) is the live friendly set:
+        -- C_NamePlate.GetNamePlates() leaves friendly player plates out.
+        for nameplate, m in pairs(mirrors) do ns.NP_SyncNameOnlyMarker(nameplate, m.unit) end
+        local pending = ns.pendingUnits
+        if pending then
+            for unit, nameplate in pairs(pending) do ns.NP_SyncNameOnlyMarker(nameplate, unit) end
         end
     elseif next(mirrors) ~= nil then
         for nameplate in pairs(mirrors) do ns.NP_DropNameOnlyMarker(nameplate) end

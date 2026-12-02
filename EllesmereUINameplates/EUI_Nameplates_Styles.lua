@@ -1071,6 +1071,23 @@ function ns.NP_BasicBorderColor(plate, r, g, b, a)
     if plate._npRounded then EllesmereUI.RoundedBorderColor(plate.health, r, g, b, a) end
 end
 
+-- The target or hover Border Color's Gradient on an enemy plate's border, from
+-- color c to the end color, through the border engine: the Basic border's strips
+-- on the health bar, or the Custom border's own frame through its style's
+-- painter (the engine carries the rounded ring along). dir nil (off, or the
+-- border cannot draw one: ns.NP_FxBorderGradient) or a border not shown answers
+-- false, and the caller paints the flat color, whose write drops the gradient.
+function ns.NP_PaintFxBorderGradient(plate, c, dir, er, eg, eb)
+    if not dir then return false end
+    local bf, style = plate.health, "solid"
+    if ns.IsCustomBorderEnabled() then
+        if not plate._customBorder then ns.ApplyCustomBorderStyle(plate) end
+        bf, style = plate._customBorder, (p and p.customBorderTexture) or defaults.customBorderTexture
+    end
+    local paint = bf and EllesmereUI.GetBorderGradientPainter(style)
+    return (paint and paint(bf, c.r, c.g, c.b, er, eg, eb, 1, dir)) and true or false
+end
+
 -- Cast bar texture: mirrors ApplyHealthBarTexture with the same texture set (EUI built-ins +
 -- SharedMedia, appended into ns.healthBarTextures at options-build time). On ns (local cap).
 function ns.ApplyCastBarTexture(plate)
@@ -1098,6 +1115,11 @@ end
 -- background's own SetColorTexture tints the texture, so the color rows' live
 -- repaints keep it: paint these backgrounds only through SetColorTexture
 -- (SetTexture / SetAtlas go around it). Blizzard Style draws its stock art there.
+-- The health bar background's Gradient (bgGradientEnabled / Dir / Color, off by
+-- default) runs from the Background color to the Gradient color, both ends at the
+-- Background opacity, over the flat or the textured background alike; every
+-- writer of the two backgrounds goes through EllesmereUI.Gradient.Solid, whose
+-- white write goes through the textured background's own SetColorTexture.
 do
     local function PaintTinted(self, r, g, b, a) self:SetVertexColor(r, g, b, a) end
     -- A background's texture path in settings s (nil = flat); the options
@@ -1107,21 +1129,34 @@ do
         return EllesmereUI.ResolveTexturePath(ns.healthBarTextures,
             s[cast and "castBarTexture" or "healthBarTexture"] or "none", nil)
     end
+    -- The health background's Gradient in settings s: its direction and end
+    -- color, nil while off. The options preview shares it.
+    function ns.NP_HealthBgGradient(s)
+        if not (s and s.bgGradientEnabled) then return nil end
+        local c = s.bgGradientColor
+        return s.bgGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL",
+            c and c.r or 0.20, c and c.g or 0.20, c and c.b or 0.80
+    end
     -- One paint of a background that is never swapped (the options preview).
-    function ns.NP_TexBgPaint(tex, path, r, g, b, a)
+    -- dir, er, eg, eb: the Gradient (ns.NP_HealthBgGradient), nil for flat.
+    function ns.NP_TexBgPaint(tex, path, r, g, b, a, dir, er, eg, eb)
         if path then
             tex:SetTexture(path)
-            tex:SetVertexColor(r, g, b, a)
             tex._npTexBgPath = path
+            if dir then
+                EllesmereUI.Gradient.Repaint(tex, dir, r, g, b, a, er, eg, eb, a)
+            else
+                tex:SetVertexColor(r, g, b, a)
+            end
             return
         end
         if tex._npTexBgPath then
             tex._npTexBgPath = nil
             tex:SetVertexColor(1, 1, 1, 1)
         end
-        tex:SetColorTexture(r, g, b, a)
+        EllesmereUI.Gradient.Solid(tex, dir, r, g, b, a, er, eg, eb, a)
     end
-    local function Paint(bg, path, c, a)
+    local function Paint(bg, path, c, a, dir, er, eg, eb)
         if path then
             if bg._npTexBgPath ~= path then
                 bg:SetTexture(path)
@@ -1133,12 +1168,14 @@ do
             bg.SetColorTexture = nil
             bg:SetVertexColor(1, 1, 1, 1)
         end
-        bg:SetColorTexture(c.r, c.g, c.b, a)
+        EllesmereUI.Gradient.Solid(bg, dir, c.r, c.g, c.b, a, er, eg, eb, a)
     end
     function ns.ApplyBarBackgrounds(plate)
         if ns.NP_Style() == "blizzard" then return end
+        local a = (p and p.bgAlpha) or defaults.bgAlpha
+        local dir, er, eg, eb = ns.NP_HealthBgGradient(p)
         Paint(plate.healthBG, ns.NP_TexBgPath(p, false),
-            (p and p.bgColor) or defaults.bgColor, (p and p.bgAlpha) or defaults.bgAlpha)
+            (p and p.bgColor) or defaults.bgColor, a, dir, er, eg, eb)
         Paint(plate.castBG, ns.NP_TexBgPath(p, true),
             (p and p.castBgColor) or defaults.castBgColor, (p and p.castBgAlpha) or defaults.castBgAlpha)
     end

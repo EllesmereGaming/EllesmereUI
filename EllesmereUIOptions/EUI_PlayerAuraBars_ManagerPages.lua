@@ -145,6 +145,64 @@ local BORDER_SIZE_KEY = { [0] = "none", [1] = "thin", [2] = "normal", [3] = "hea
 local BORDER_SIZE_SHAPE_DISABLED = { thin = true, normal = true, heavy = true }
 local BORDER_SIZE_DEFAULT_SHAPE = "strong"
 
+-------------------------------------------------------------------------------
+--  Picks: what a Border Style, Icon Shape or Border Color pick writes on one
+--  bar's cfg. The DISPLAY rows and the Appearance look controls
+--  (EUI_Appearance_Adapters_Frames.lua) both call these, so a pick made on
+--  either writes the same keys. Nothing here repaints.
+-------------------------------------------------------------------------------
+ns.PAB_IsMaskShape = IsMaskShape
+
+-- The style, its offsets and shifts cleared, the style's color at alpha 1,
+-- its Show Behind, its default size, and a set exact size cleared (false,
+-- never nil, once it was set).
+function ns.PAB_PickBorderStyle(cfg, v)
+    cfg.borderTexture = v
+    cfg.borderTextureOffset = nil
+    cfg.borderTextureOffsetY = nil
+    cfg.borderTextureShiftX = nil
+    cfg.borderTextureShiftY = nil
+    local color, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
+    cfg.borderR, cfg.borderG, cfg.borderB, cfg.borderA = color.r, color.g, color.b, 1
+    cfg.borderBehind = behind
+    local defaultSize = EllesmereUI.GetBorderDefaultSize("unitframes", v)
+    if defaultSize then cfg.borderSize = defaultSize end
+    if cfg.borderSizePx then cfg.borderSizePx = false end
+end
+
+-- The shape; entering a mask shape on a Border Size level it cannot draw
+-- (Thin, Normal, Heavy) snaps to Strong, as Action Bars' own shape pick
+-- resets the border thickness. Returns true when the pick crossed between no
+-- shape and a mask shape (the Border Size control changes kind).
+function ns.PAB_PickIconShape(cfg, v)
+    local wasShaped = IsMaskShape(cfg.iconShape)
+    cfg.iconShape = v
+    local curKey = BORDER_SIZE_KEY[cfg.borderSize or 1] or "thin"
+    if IsMaskShape(v) and BORDER_SIZE_SHAPE_DISABLED[curKey] then
+        cfg.borderSize = BORDER_SIZE_NUM[BORDER_SIZE_DEFAULT_SHAPE]
+    end
+    return wasShaped ~= IsMaskShape(v)
+end
+
+-- The Border Color picks of the Appearance look controls, as the Border Size
+-- slot's Gradient | Border Color swatches pick them (another swatch's click
+-- turns a drawn gradient off). v = { mode = "custom", r, g, b, a } |
+-- { mode = "gradient", r, g, b, a (Start), dir, er, eg, eb (End) }.
+function ns.PAB_PickBorderColor(cfg, v)
+    if v.mode == "gradient" then
+        cfg.borderR, cfg.borderG, cfg.borderB, cfg.borderA = v.r, v.g, v.b, v.a or 1
+        cfg.borderGradientEnabled = true
+        cfg.borderGradientDir = (v.dir == "VERTICAL") and "VERTICAL" or "HORIZONTAL"
+        cfg.borderGradientColor = { r = v.er, g = v.eg, b = v.eb }
+        return
+    end
+    if cfg.borderGradientEnabled and (cfg.borderTexture or "solid") == "solid"
+       and not IsMaskShape(cfg.iconShape) and (cfg.borderSize or 1) > 0 then
+        cfg.borderGradientEnabled = false
+    end
+    cfg.borderR, cfg.borderG, cfg.borderB, cfg.borderA = v.r, v.g, v.b, v.a or 1
+end
+
 -- Every PAB bar (default Buffs/Debuffs plus any custom ones), for the sync-icon
 -- "Apply to: All | Multiple" rows. entry.cfg is the live table, not a copy.
 local function PabAllBarEntries()
@@ -543,9 +601,9 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
                       })
                   end },
                 { key = PAB_ALL_BUFFS_KEY, label = "All Buffs",
-                  tooltip = "Show every buff. Use the Hide lane below to remove specific filters." },
+                  tooltip = "Remove filters with the Hide lane below." },
                 { key = PAB_HAS_DURATION_KEY, label = "Has Duration",
-                  tooltip = "Show every buff that has a duration (hides permanent buffs). Use the Hide lane below to remove specific filters." },
+                  tooltip = "Hides permanent buffs. Remove filters with the Hide lane below." },
             }
             items[#items + 1] = { isHeader = true, label = "Show", rightLabel = "Hide" }
             for i = 1, #filters do
@@ -617,7 +675,7 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
             end,
             nil, 12, nil, nil, function()
                 if warnClosed then warnClosed() end
-            end)
+            end, { undoDeep = function() return cfg end, undoAfter = function() apply() end })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD; rgn._lastInline = nil
         EllesmereUI.RegisterWidgetRefresh(cbRefresh)
@@ -728,7 +786,7 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
                 -- lights it up too.
                 EllesmereUI:RefreshPage()
             end,
-            nil, 10, true)
+            nil, 10, true, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD; rgn._lastInline = nil
         EllesmereUI.RegisterWidgetRefresh(cbRefresh)
@@ -788,14 +846,14 @@ local function BuildAssignedDebuffsFields(frame, fontPath, sy, cfg, apply)
         local function FilterItems()
             local items = {
                 { key = PAB_ALL_DEBUFFS_KEY, label = "All Debuffs",
-                  tooltip = "Show every debuff. Use the Hide lane below to remove specific filters." },
+                  tooltip = "Remove filters with the Hide lane below." },
                 { key = PAB_DEBUFF_HAS_DUR_KEY, label = "Has Duration",
-                  tooltip = "Only show debuffs that have a duration, excluding permanent ones. Combines with the filters below; checked alone it shows every timed debuff." },
+                  tooltip = "Hides permanent debuffs. Combines with the filters below." },
                 -- Hide Exhaustion (cfg.hideExhaustion, off by default): the
                 -- Bloodlust lockouts leave the bar (DebuffCandidateExtras). Kept out
                 -- of the summary, like the Raid Frames row.
                 { key = PAB_HIDE_EXH_KEY, label = "Hide Exhaustion",
-                  tooltip = "Hides Sated, Exhaustion, Temporal Displacement and the other Bloodlust lockout debuffs.",
+                  tooltip = "Hides Bloodlust lockouts such as Sated.",
                   excludeFromSummaryFn = function() return true end },
                 -- Modifiers, not filters: how the Show picks combine (engine side:
                 -- DebuffChainFor). A radio pair over cfg.debuffMatch (nil = Match
@@ -806,11 +864,11 @@ local function BuildAssignedDebuffsFields(frame, fontPath, sy, cfg, apply)
                 { key = PAB_MATCH_ANY_KEY, label = EllesmereUI.L("Match Any Filter"), isModifier = true,
                   lockedFn = AllOn,
                   lockedTooltip = EllesmereUI.L("Uncheck All Debuffs to choose how the Show filters combine."),
-                  tooltip = EllesmereUI.L("Shows debuffs that match any checked Show filter (the default).") },
+                  tooltip = EllesmereUI.L("Matches any checked Show filter.") },
                 { key = PAB_MATCH_ALL_KEY, label = EllesmereUI.L("Match All Filters"), isModifier = true,
                   lockedFn = AllOn,
                   lockedTooltip = EllesmereUI.L("Uncheck All Debuffs to choose how the Show filters combine."),
-                  tooltip = EllesmereUI.L("Shows only debuffs that match every checked Show filter (dispel types count as one); opposites like Non-Player Auras with Cast By You show nothing.") },
+                  tooltip = EllesmereUI.L("Matches every checked Show filter; opposite filters show nothing.") },
                 { isHeader = true, label = "Show", rightLabel = "Hide" },
             }
             local classItems = ns.PAB_ClassItems and ns.PAB_ClassItems(false) or {}
@@ -920,7 +978,7 @@ local function BuildAssignedDebuffsFields(frame, fontPath, sy, cfg, apply)
             end,
             nil, 12, nil, nil, function() if warnClosed then warnClosed() end end,
             -- The summary joins picks the way they combine.
-            { separatorFn = function() return (MatchAll() and not AllOn()) and " & " or ", " end })
+            { undoDeep = function() return cfg end, undoAfter = function() apply() end, separatorFn = function() return (MatchAll() and not AllOn()) and " & " or ", " end })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD; rgn._lastInline = nil
         EllesmereUI.RegisterWidgetRefresh(cbRefresh)
@@ -1089,7 +1147,7 @@ local function BuildCoreFields(frame, fontPath, sy, cfg, apply, isBuff)
             rgn, dsRow:GetFrameLevel() + 3,
             function() return (cfg.durationColorR or 1), (cfg.durationColorG or 1), (cfg.durationColorB or 1), 1 end,
             function(r, g, b) cfg.durationColorR, cfg.durationColorG, cfg.durationColorB = r, g, b; apply() end,
-            false, 20)
+            false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         EllesmereUI.RegisterWidgetRefresh(updateSwatch)
@@ -1115,7 +1173,7 @@ local function BuildCoreFields(frame, fontPath, sy, cfg, apply, isBuff)
             rgn, dsRow:GetFrameLevel() + 3,
             function() return (cfg.stackColorR or 1), (cfg.stackColorG or 1), (cfg.stackColorB or 1), 1 end,
             function(r, g, b) cfg.stackColorR, cfg.stackColorG, cfg.stackColorB = r, g, b; apply() end,
-            false, 20)
+            false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         EllesmereUI.RegisterWidgetRefresh(updateSwatch)
@@ -1189,19 +1247,7 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
             values = textureValues, order = textureOrder,
             getValue = function() return cfg.borderTexture or "solid" end,
             setValue = function(v)
-                cfg.borderTexture = v
-                cfg.borderTextureOffset = nil
-                cfg.borderTextureOffsetY = nil
-                cfg.borderTextureShiftX = nil
-                cfg.borderTextureShiftY = nil
-                local color, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                cfg.borderR, cfg.borderG, cfg.borderB, cfg.borderA = color.r, color.g, color.b, 1
-                cfg.borderBehind = behind
-                local defaultSize = EllesmereUI.GetBorderDefaultSize("unitframes", v)
-                if defaultSize then cfg.borderSize = defaultSize end
-                -- A style pick resets the size: the exact size paired with the old
-                -- step and texture goes with it (false, never nil, once it was set).
-                if cfg.borderSizePx then cfg.borderSizePx = false end
+                ns.PAB_PickBorderStyle(cfg, v)
                 apply()
                 -- The Width Offset | Height Offset row below exists only for a
                 -- textured style: a Solid/textured crossing rebuilds the page.
@@ -1239,8 +1285,14 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
         }
         -- Debuff bars only: their engine dispel ring can take this border's art.
         if not isBuff then
+            -- Rounded icons (a Corner Radius on a style that rounds) draw the
+            -- rounded ring instead, so it greys there.
             borderCogRows[#borderCogRows + 1] = { type = "toggle", label = "Textured Dispel Ring",
-                tooltip = "Draws the dispel-colored ring in this border style's shape instead of flat lines.",
+                tooltip = "Follows the border style's shape instead of flat lines.",
+                disabled = function()
+                    return (tonumber(cfg.borderCornerRadius) or 0) > 0 and EllesmereUI.RoundedStyleOK(cfg.borderTexture or "solid")
+                end,
+                disabledTooltip = "This option requires a Corner Radius of 0. Rounded icons draw a rounded dispel ring.",
                 get = function() return cfg.borderDispelTextured == true end,
                 set = function(v) cfg.borderDispelTextured = v and true or false; apply() end }
         end
@@ -1379,19 +1431,59 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
                 if EllesmereUI.BlizzStyle.Get("playerauras") then return EllesmereUI.BlizzStyle.Label("playerauras") end
                 return "This option requires a non-custom shape to be selected"
             end))
-        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
-            rgn, styleRow:GetFrameLevel() + 3,
-            function()
-                return (cfg.borderR or 0), (cfg.borderG or 0), (cfg.borderB or 0), (cfg.borderA or 1)
-            end,
-            function(r, g, b, a)
-                cfg.borderR, cfg.borderG, cfg.borderB, cfg.borderA = r, g, b, a
-                apply()
-            end,
-            true, 20)
-        swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = swatch
-        EllesmereUI.RegisterWidgetRefresh(updateSwatch)
+        -- The border Gradient (the parent's gradient swatch over cfg's
+        -- borderGradientEnabled / borderGradientDir / borderGradientColor, drawn
+        -- by BuildStyle's pabBorderGradient): from the border color to its own
+        -- color, on a Solid square border. Then the border color.
+        EllesmereUI.BuildInlineSwatches(rgn, {
+            { tooltip = "Gradient",
+              disabled = function()
+                  return EllesmereUI.BlizzStyle.Get("playerauras")
+                      or (cfg.borderTexture or "solid") ~= "solid" or IsMaskShape(cfg.iconShape)
+                      or (cfg.borderSize or 1) <= 0
+              end,
+              disabledTooltip = function()
+                  if EllesmereUI.BlizzStyle.Get("playerauras") then
+                      return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("playerauras"), "disabled")
+                  end
+                  if (cfg.borderTexture or "solid") ~= "solid" then
+                      return "This option requires the Border Style to be set to Solid"
+                  end
+                  if IsMaskShape(cfg.iconShape) then return "This option requires a non-custom shape to be selected" end
+                  return "Border Size"
+              end,
+              getValue = function()
+                  local c = cfg.borderGradientColor
+                  if c then return c.r or 0.20, c.g or 0.20, c.b or 0.80 end
+                  return 0.20, 0.20, 0.80
+              end,
+              setValue = function(r, g, b)
+                  cfg.borderGradientColor = { r = r, g = g, b = b }; apply()
+              end,
+              gradientPicker = EllesmereUI.GradientPickerKeys(function() return cfg end,
+                  "borderGradientEnabled", "borderGradientDir", apply, {
+                  start = function()
+                      return (cfg.borderR or 0), (cfg.borderG or 0), (cfg.borderB or 0), (cfg.borderA or 1)
+                  end,
+                  setStart = function(r, g, b, a)
+                      cfg.borderR, cfg.borderG, cfg.borderB, cfg.borderA = r, g, b, a
+                      apply()
+                  end,
+                  startHasAlpha = true,
+                  snapshot = function()
+                      return EllesmereUI.KeySnapshot(cfg, apply, "borderGradientEnabled", "borderGradientDir",
+                          "borderGradientColor", "borderR", "borderG", "borderB", "borderA")
+                  end,
+              }) },
+            { tooltip = "Border Color", hasAlpha = true,
+              getValue = function()
+                  return (cfg.borderR or 0), (cfg.borderG or 0), (cfg.borderB or 0), (cfg.borderA or 1)
+              end,
+              setValue = function(r, g, b, a)
+                  cfg.borderR, cfg.borderG, cfg.borderB, cfg.borderA = r, g, b, a
+                  apply()
+              end },
+        })
     end
     do
         local rgn = styleRow._rightRegion
@@ -1512,20 +1604,12 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
             end,
             getValue = function() return cfg.iconShape or "none" end,
             setValue = function(v)
-                local wasShaped = IsMaskShape(cfg.iconShape)
-                cfg.iconShape = v
-                -- Entering shape mode with a now-disabled Border Size level selected:
-                -- snap to the shape default, same as Action Bars' own shape dropdown
-                -- resetting border thickness on every shape change.
-                local curKey = BORDER_SIZE_KEY[cfg.borderSize or 1] or "thin"
-                if IsMaskShape(v) and BORDER_SIZE_SHAPE_DISABLED[curKey] then
-                    cfg.borderSize = BORDER_SIZE_NUM[BORDER_SIZE_DEFAULT_SHAPE]
-                end
+                local crossed = ns.PAB_PickIconShape(cfg, v)
                 apply()
                 -- The Border Size slots (here and in Icon Effects) hold a pixel
                 -- slider without a shape and the None..Strong dropdown with one, so
                 -- a none/custom crossing rebuilds the page to swap the control.
-                if wasShaped ~= IsMaskShape(v) then
+                if crossed then
                     EllesmereUI:RefreshPage(true)
                 end
             end
@@ -1546,10 +1630,8 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
             disabled = function() return cfg.iconShape ~= "cropped" end,
             disabledTooltip = "This option requires Icon Shape to be set to Cropped",
             rows = {
-                { type = "slider", label = "Adjust Crop", min = 5, max = 25, step = 1,
-                  tooltip = "How much is trimmed from the icon's top and bottom, as a percentage per side. 10% is the classic cropped look.",
-                  get = function() return ns.PAB_CropPercent(cfg) end,
-                  set = function(v) cfg.iconCropPercent = v; apply() end },
+                EllesmereUI.CropRow(function() return cfg.iconCropPercent end,
+                    function(v) cfg.iconCropPercent = v; apply() end),
             },
         })
         local keys, labels = {}, {}
@@ -1623,7 +1705,6 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
         },
         {
             type = "toggle", text = "Show Tooltips",
-            tooltip = "Show aura tooltips when hovering this bar's icons.",
             getValue = function() return cfg.showTooltips ~= false end,
             setValue = function(v) cfg.showTooltips = v; apply() end
         }
@@ -1650,7 +1731,7 @@ local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
             FontOutlineField(cfg, apply),
             {
                 type = "toggle", text = "Right-Click to Cancel",
-                tooltip = "Right-clicking a buff icon cancels the buff. Turning this off makes the bar's icons click-through; tooltips still follow the Show Tooltips setting.",
+                tooltip = "Off makes the bar's icons click-through.",
                 getValue = function() return cfg.rightClickCancel ~= false end,
                 setValue = function(v) cfg.rightClickCancel = v; apply() end
             }
@@ -1675,7 +1756,7 @@ local function BuildVisibilityFields(frame, fontPath, sy, cfg)
           onChanged = apply, onOptionChanged = apply },
         {
             type = "slider", text = "Hidden Opacity", min = 0, max = 100, step = 5, trackWidth = 120,
-            tooltip = "How visible the bar stays while its Visibility conditions are not met. 0 hides it completely.",
+            tooltip = "Opacity while Visibility conditions are not met.",
             getValue = function() return cfg.hiddenOpacity or 0 end,
             setValue = function(v) cfg.hiddenOpacity = v; apply() end
         }
@@ -1711,7 +1792,6 @@ local function BuildDispelColorFields(frame, fontPath, sy, cfg, apply)
         local row
         row, hh = W:DualRow(frame, sy,
             { type = "dropdown", text = "Type Icon Position",
-              tooltip = "Shows the debuff's dispel type icon (Magic, Curse, Disease, Poison, Bleed) on the bar.",
               values = DISPEL_ICON_POS_VALUES, order = DISPEL_ICON_POS_ORDER,
               getValue = function() return cfg.dispelIconPosition or "none" end,
               setValue = function(v)
@@ -1861,7 +1941,7 @@ local function BuildFxEffects(frame, sy, cfg, apply)
                     e.filters[k] = v or nil
                     apply()
                     EllesmereUI:RefreshPage()
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD; rgn._lastInline = nil
             if cbRefresh then EllesmereUI.RegisterWidgetRefresh(cbRefresh) end
@@ -1910,7 +1990,7 @@ local function BuildFxEffects(frame, sy, cfg, apply)
                 function(r, g, b)
                     e.borderColor = { r = r, g = g, b = b }
                     apply()
-                end, false, 20)
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
         end
@@ -2146,6 +2226,22 @@ local function Apply(isBuff, barId)
         if ns.PAB_ReloadCustomDebuffBar then ns.PAB_ReloadCustomDebuffBar(barId) end
     end
 end
+
+-- Undo: a sidebar action (add, delete, copy, toggle, rename) is one step over
+-- the bar store and the Unlock Mode links a delete prunes; undo and redo
+-- reload every bar. The id counter stays out (ids are never reused).
+-- PabStep(label, tag, fn) returns fn wrapped in that step.
+local PabStep = EllesmereUI._UndoAction(function() return ns._pabRoot end,
+    EllesmereUI._UndoUnlockRoot(function()
+        local p = ns.db and ns.db.profile
+        return p and p.playerAuraBars
+    end),
+    function()
+        if ns.PAB_ReloadAllCustomBars then ns.PAB_ReloadAllCustomBars() end
+        if ns.PAB_ApplyLiveConfig then ns.PAB_ApplyLiveConfig(true); ns.PAB_ApplyLiveConfig(false) end
+        if ns.PAB_RegisterUnlock then ns.PAB_RegisterUnlock() end
+    end,
+    { nextBarId = true })
 
 -- Title bar: bar.name (falls back to the placeholder used at creation) +
 -- a static subtitle, same TOPLEFT title/BOTTOMLEFT desc metrics as
@@ -2418,6 +2514,8 @@ function ns.PABMP_ShowFilterEditor()
                         ns.PAB_DeleteFilter(f.id)
                         ApplyAll()
                         Rebuild()
+                        -- Writes into every bar, outside any step: undo stops here.
+                        if ns._pabRoot then EllesmereUI._UndoBarrier(ns._pabRoot) end
                     end,
                 })
             end)
@@ -2545,7 +2643,7 @@ function ns.PABMP_ShowFilterEditor()
                 Rebuild()
             end
         end,
-        nil, 10, true)
+        nil, 10, true, nil, nil, { undoDeep = function() return ns.PAB_GetFilter and ns.PAB_GetFilter(sel.id) end, undoAfter = function() ApplyAll() Rebuild() end })
     searchDD:ClearAllPoints()
     searchDD:SetPoint("TOPLEFT", left, "TOPLEFT", 2, -23)
     for _, r in ipairs({ searchDD:GetRegions() }) do
@@ -2650,6 +2748,7 @@ function ns.PABMP_ShowFilterEditor()
         EllesmereUI.RoundBody(box, chk, 2)
         local on = sel.spells[id] and true or false
         local ico = srow:CreateTexture(nil, "ARTWORK")
+        EllesmereUI.SkipListClip(ico)
         ico:SetSize(22, 22)
         ico:SetPoint("LEFT", box, "RIGHT", 6, 0)
         local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
@@ -2841,7 +2940,7 @@ local function ShowAddBarPopup(anchorBtn, kind, fontPath)
     popup._kind = kind
     popup._anchorBtn = anchorBtn
     popup._nameBox:SetText("")
-    popup._createBtn:SetScript("OnClick", function()
+    popup._createBtn:SetScript("OnClick", PabStep(kind == "buff" and "Add Buff Bar" or "Add Debuff Bar", false, function()
         local text = popup._nameBox:GetText()
         local name = (text and text ~= "") and text or nil
         local bar
@@ -2859,7 +2958,7 @@ local function ShowAddBarPopup(anchorBtn, kind, fontPath)
             Apply(kind == "buff", bar.id)
             EllesmereUI:RefreshPage(true)
         end
-    end)
+    end))
 
     popup:ClearAllPoints()
     local sc = anchorBtn:GetEffectiveScale() / UIParent:GetEffectiveScale()
@@ -3008,6 +3107,35 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
     if showDefaults and not pabSel then
         pabSel = { kind = "buff", id = "default" }
     end
+    -- Undo: the detail rows edit the selected bar; a step keeps this
+    -- selection and undo selects it again (EllesmereUI._UndoView).
+    do
+        local spec = pabSpecSel
+        local sel = pabSel and { kind = pabSel.kind, id = pabSel.id }
+        local inh = pabInhSel and { kind = pabInhSel.kind, group = pabInhSel.group, id = pabInhSel.id }
+        local tok, name
+        if inh then
+            tok = "i:" .. inh.kind .. ":" .. tostring(inh.group) .. ":" .. tostring(inh.id)
+            name = pabInhBar and pabInhBar.name and L(pabInhBar.name)
+        elseif sel then
+            tok = sel.kind .. ":" .. tostring(sel.id)
+            local bar
+            if sel.id ~= "default" then
+                local get = sel.kind == "buff" and ns.PAB_GetCustomBuffBar or ns.PAB_GetCustomDebuffBar
+                bar = get and get(sel.id)
+            end
+            if bar then
+                name = L(bar.name or (sel.kind == "buff" and "Buff Bar" or "Debuff Bar"))
+            else
+                name = sel.kind == "buff" and L("Buffs") or L("Debuffs")
+            end
+        end
+        EllesmereUI._UndoView(tostring(spec) .. "|" .. (tok or "-"), function()
+            pabSpecSel = spec
+            pabSel = sel and { kind = sel.kind, id = sel.id }
+            pabInhSel = inh and { kind = inh.kind, group = inh.group, id = inh.id }
+        end, name)
+    end
 
     -- Page-level "Player Aura Bars" header card removed (by request:
     -- it competed visually with the new per-bar preview box now sitting at the top of
@@ -3104,7 +3232,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
     -- whose enable action is the way back.
     fixedY = OptionRow(fixedY, L("Disable All"),
         not (ns.PAB_Enabled and ns.PAB_Enabled()),
-        L("Turns off Player Aura Bars completely."),
+        nil,
         function(v)
             if not v then return end
             if ns.PAB_SetEnabled then ns.PAB_SetEnabled(false) end
@@ -3121,7 +3249,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
     -- Use Blizzard Buffs: the built-in Buffs/Debuffs bars stand down and
     -- Blizzard's native display returns, all live; custom bars keep working.
     fixedY = OptionRow(fixedY, L("Use Blizzard Buffs"), useBlizz,
-        L("Keeps Blizzard's own buff and debuff display and turns off the built-in Buffs and Debuffs bars. Custom bars keep working."),
+        L("Turns off the built-in Buffs and Debuffs bars. Custom bars keep working."),
         function(v)
             if not sPABTop then return end
             sPABTop.useBlizzardBuffs = v and true or nil
@@ -3174,6 +3302,8 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                 pabInhSel = nil
                 EllesmereUI:RefreshPage(true)
             end)
+        -- Switches the view only: no undo step (a step keeps its own view).
+        specDD._undoView = true
         specDD:SetPoint("TOP", sidebarOuter, "TOPLEFT", floor(sidebarW / 2), fixedY)
         fixedY = fixedY - 36
     end
@@ -3286,13 +3416,13 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                         pabInhSel = { kind = kind, group = gkey, id = bar.id }
                         EllesmereUI:RefreshPage(true)
                     end,
-                    onToggle = function()
+                    onToggle = PabStep("Enabled", L(bar.name or (isBuff and "Buff Bar" or "Debuff Bar")), function()
                         if not (ns.PAB_SetInhDisabled and ns.PAB_InhDisabled) then return end
                         ns.PAB_SetInhDisabled(pabSpecSel, bar.id,
                             not ns.PAB_InhDisabled(pabSpecSel, bar.id))
                         Apply(isBuff, bar.id)
                         EllesmereUI:RefreshPage(true)
-                    end,
+                    end),
                 })
             end
         end
@@ -3321,14 +3451,14 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
             -- deleting it, custom-bar parity.
             enabled = not (defBuffCfg and defBuffCfg.enabled == false),
             showToggle = defBuffCfg ~= nil,
-            onToggle = function(v)
+            onToggle = PabStep("Enabled", L("Buffs"), function(v)
                 if not defBuffCfg then return end
                 if v then defBuffCfg.enabled = nil else defBuffCfg.enabled = false end
                 if ns.PAB_ApplyLiveConfig then ns.PAB_ApplyLiveConfig(true) end
                 -- Re-register so an open unlock session drops/restores the mover.
                 if ns.PAB_RegisterUnlock then ns.PAB_RegisterUnlock() end
                 EllesmereUI:RefreshPage(true)
-            end,
+            end),
             onSelect = function() pabSel = { kind = "buff", id = "default" }; pabInhSel = nil; EllesmereUI:RefreshPage(true) end,
         })
         end
@@ -3352,26 +3482,26 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                         title = L("Add To"),
                         fontPath = fontPath,
                         items = EllesmereUI.SpecBucketMenuItems(pabSpecSel, nil, ns.PAB_ForeverKey),
-                        onPick = function(key)
+                        onPick = PabStep("Add To", L(bar.name or "Buff Bar"), function(key)
                             local nb = ns.PAB_CopyCustomBar
                                 and ns.PAB_CopyCustomBar(true, bar, key)
                             if nb then
                                 Apply(true, nb.id)
                                 EllesmereUI:RefreshPage(true)
                             end
-                        end,
+                        end),
                     })
                 end,
-                onToggle = function(v)
+                onToggle = PabStep("Enabled", L(bar.name or "Buff Bar"), function(v)
                     bar.enabled = v and true or false
                     Apply(true, bar.id)
                     EllesmereUI:RefreshPage(true)
-                end,
+                end),
                 onEdit = function()
                     EllesmereUI:ShowInputPopup({
                         title = L("Rename Bar"), placeholder = L(bar.name or "Buff Bar"),
                         confirmText = L("Rename"), cancelText = L("Cancel"),
-                        onConfirm = function(text)
+                        onConfirm = PabStep("Rename Bar", bar.name and L(bar.name), function(text)
                             if text and text ~= "" then
                                 bar.name = text
                                 -- Re-registers this bar's Unlock Mode label from
@@ -3382,7 +3512,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                                 Apply(true, bar.id)
                             end
                             EllesmereUI:RefreshPage(true)
-                        end,
+                        end),
                     })
                 end,
                 onDelete = function()
@@ -3390,14 +3520,14 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                         title = L("Delete Bar"),
                         message = L("Delete this buff bar?"),
                         confirmText = L("Delete"), cancelText = L("Cancel"),
-                        onConfirm = function()
+                        onConfirm = PabStep("Delete Bar", L(bar.name or "Buff Bar"), function()
                             ns.PAB_DeleteCustomBuffBar(bar.id)
                             if pabSel and pabSel.kind == "buff" and pabSel.id == bar.id then
                                 pabSel = { kind = "buff", id = "default" }
                             end
                             Apply(true, bar.id)
                             EllesmereUI:RefreshPage(true)
-                        end,
+                        end),
                     })
                 end,
             })
@@ -3425,14 +3555,14 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
             -- Enable toggle (cfg.enabled, nil = enabled): custom-bar parity.
             enabled = not (defDebuffCfg and defDebuffCfg.enabled == false),
             showToggle = defDebuffCfg ~= nil,
-            onToggle = function(v)
+            onToggle = PabStep("Enabled", L("Debuffs"), function(v)
                 if not defDebuffCfg then return end
                 if v then defDebuffCfg.enabled = nil else defDebuffCfg.enabled = false end
                 if ns.PAB_ApplyLiveConfig then ns.PAB_ApplyLiveConfig(false) end
                 -- Re-register so an open unlock session drops/restores the mover.
                 if ns.PAB_RegisterUnlock then ns.PAB_RegisterUnlock() end
                 EllesmereUI:RefreshPage(true)
-            end,
+            end),
             onSelect = function() pabSel = { kind = "debuff", id = "default" }; pabInhSel = nil; EllesmereUI:RefreshPage(true) end,
         })
         end
@@ -3457,26 +3587,26 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                         title = L("Add To"),
                         fontPath = fontPath,
                         items = EllesmereUI.SpecBucketMenuItems(pabSpecSel, nil, ns.PAB_ForeverKey),
-                        onPick = function(key)
+                        onPick = PabStep("Add To", L(bar.name or "Debuff Bar"), function(key)
                             local nb = ns.PAB_CopyCustomBar
                                 and ns.PAB_CopyCustomBar(false, bar, key)
                             if nb then
                                 Apply(false, nb.id)
                                 EllesmereUI:RefreshPage(true)
                             end
-                        end,
+                        end),
                     })
                 end,
-                onToggle = function(v)
+                onToggle = PabStep("Enabled", L(bar.name or "Debuff Bar"), function(v)
                     bar.enabled = v and true or false
                     Apply(false, bar.id)
                     EllesmereUI:RefreshPage(true)
-                end,
+                end),
                 onEdit = function()
                     EllesmereUI:ShowInputPopup({
                         title = L("Rename Bar"), placeholder = L(bar.name or "Debuff Bar"),
                         confirmText = L("Rename"), cancelText = L("Cancel"),
-                        onConfirm = function(text)
+                        onConfirm = PabStep("Rename Bar", bar.name and L(bar.name), function(text)
                             if text and text ~= "" then
                                 bar.name = text
                                 -- Re-registers this bar's Unlock Mode label from
@@ -3487,7 +3617,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                                 Apply(false, bar.id)
                             end
                             EllesmereUI:RefreshPage(true)
-                        end,
+                        end),
                     })
                 end,
                 onDelete = function()
@@ -3495,14 +3625,14 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                         title = L("Delete Bar"),
                         message = L("Delete this debuff bar?"),
                         confirmText = L("Delete"), cancelText = L("Cancel"),
-                        onConfirm = function()
+                        onConfirm = PabStep("Delete Bar", L(bar.name or "Debuff Bar"), function()
                             ns.PAB_DeleteCustomDebuffBar(bar.id)
                             if pabSel and pabSel.kind == "debuff" and pabSel.id == bar.id then
                                 pabSel = { kind = "debuff", id = "default" }
                             end
                             Apply(false, bar.id)
                             EllesmereUI:RefreshPage(true)
-                        end,
+                        end),
                     })
                 end,
             })

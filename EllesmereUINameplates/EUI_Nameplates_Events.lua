@@ -297,9 +297,9 @@ end
 -- Drop the highlight tracking if `plate` is the one currently highlighted.
 -- Called from both enemy and friendly plate removal.
 function ns._ClearMouseoverPlate(plate)
-    -- Only a hovered or targeted plate going away moves what the NPC overlays show.
-    local pointed = ns._currentMouseoverPlate == plate
-        or (plate.unit and UnitIsUnit(plate.unit, "target"))
+    -- Only a hovered or targeted plate going away moves what the NPC overlays show
+    -- (the target's plate stays the cached one until after this call).
+    local pointed = ns._currentMouseoverPlate == plate or ns._cachedTargetPlate == plate
     if ns._currentMouseoverPlate == plate then
         ns._currentMouseoverPlate = nil
         if ns._mouseoverTicker then ns._mouseoverTicker:Cancel(); ns._mouseoverTicker = nil end

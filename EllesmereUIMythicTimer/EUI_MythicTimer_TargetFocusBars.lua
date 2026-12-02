@@ -39,6 +39,7 @@ local function SetFSFont(fs, size) EllesmereUI.ApplyModuleFontFamily(fs, nil, si
 --  State: two bar objects, built lazily. `bars.target` / `bars.focus`.
 --------------------------------------------------------------------------------
 local bars = {}
+ns.TFB_Bars = bars  -- read only by Click to Edit Anything (the bars' parts)
 local active = false          -- events registered
 local activeCastCount = 0     -- casts live across both bars (watcher arm/disarm)
 local castColorTicker         -- 0.2s re-tint while any cast is up
@@ -95,6 +96,9 @@ local function BuildBarChrome(which, parent)
     bar.icon = bar.iconFrame:CreateTexture(nil, "ARTWORK")
     bar.icon:SetAllPoints(bar.iconFrame)
     bar.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- Game icon art at the bar's left end: a rounded bar gives it one-corner
+    -- caps, never its sliced mask, which blanks such art.
+    EllesmereUI.RoundedIcon(bar.icon, 5)
 
     bar.sb = CreateFrame("StatusBar", nil, holder)
     -- Placeholder fill: a StatusBar has NO texture object until one is set, and
@@ -247,6 +251,34 @@ local function BuildBar(which)
 end
 
 --------------------------------------------------------------------------------
+--  Corner Radius (cornerRadius per bar, unset = square; owner pick 2026-11-27,
+--  the parity gap): the background, icon, fill, its washes and the kick tick
+--  round inside the bar's own 1px edge (EllesmereUI.RoundCorners), the spark
+--  left out as on the Cast Bars. At the end of every StyleBar pass: the live
+--  bars, the preview and the header sample. Nothing until a radius is set.
+--------------------------------------------------------------------------------
+local CORNER_TEX = {}
+local CORNER_OPTS = { roots = {}, textures = CORNER_TEX, style = "solid" }
+local function RoundBar(bar, cfg, h)
+    local radius = cfg.cornerRadius or 0
+    local cap = math.floor((h - 1) / 2)
+    if radius > cap then radius = cap end
+    if radius > 0 then
+        local t = CORNER_TEX
+        t[1], t[2], t[3] = bar.bg, bar.icon, bar.sb:GetStatusBarTexture()
+        t[4], t[5], t[6], t[7] = bar.overlay, bar.flash, bar.kickReadyFill, bar.kickTick
+        CORNER_OPTS.border = bar.frame
+        EllesmereUI.RoundCorners(bar.frame, radius, CORNER_OPTS)
+        CORNER_OPTS.border = nil
+        for i = 1, 7 do t[i] = nil end
+        bar._tfbRound = true
+    elseif bar._tfbRound then
+        bar._tfbRound = nil
+        EllesmereUI.RoundCorners(bar.frame, 0)
+    end
+end
+
+--------------------------------------------------------------------------------
 --  Style pass
 --------------------------------------------------------------------------------
 local function StyleBar(bar)
@@ -307,6 +339,8 @@ local function StyleBar(bar)
 
     bar.name:SetShown(cfg.showSpellName ~= false)
     bar.timer:SetShown(showTimer)
+    -- Over the border just drawn (one field read while unset).
+    if bar._tfbRound or cfg.cornerRadius then RoundBar(bar, cfg, h) end
 end
 
 --------------------------------------------------------------------------------

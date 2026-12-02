@@ -58,7 +58,6 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
     local row1
     row1, h = W:DualRow(parent, y,
         { type="toggle", text="Combat Alert",
-          tooltip="Shows a large on-screen text when you enter and/or leave combat (e.g. \"+Combat\" / \"-Combat\"). Use the cog to set the display text, size, colors and which transitions are shown; use Unlock Mode to reposition the alert.",
           getValue=function()
               return EllesmereUI.QoLExtrasGet("combatAlertEnabled") or false
           end,
@@ -68,7 +67,6 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
               EllesmereUI:RefreshPage()
           end },
         { type="toggle", text="Potion Ready Alert",
-          tooltip="Shows on-screen text when a potion you used is off cooldown again. Use the cog to set the text, size and color; use Unlock Mode to reposition the alerts.",
           getValue=function()
               return EllesmereUI.QoLExtrasGet("potionAlertEnabled") or false
           end,
@@ -82,7 +80,6 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
     local row2
     row2, h = W:DualRow(parent, y,
         { type="toggle", text="Unspent Talents Alert",
-          tooltip="Shows on-screen text while you have unspent talent points. It stays up until you spend them or open your talents, and returns after a level-up. Use the cog to set the text, size and color; use Unlock Mode to reposition the alerts.",
           getValue=function()
               return EllesmereUI.QoLExtrasGet("talentAlertEnabled") or false
           end,
@@ -92,7 +89,6 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
               EllesmereUI:RefreshPage()
           end },
         { type="toggle", text="Announce Group Deaths",
-          tooltip="Shows a large on-screen alert (e.g. \"Player DIED!\") whenever a party or raid member dies, so you immediately notice deaths during dungeons and raids. Use Unlock Mode to reposition the alert.",
           getValue=function()
               return EllesmereUI.QoLExtrasGet("announceGroupDeaths") or false
           end,
@@ -108,7 +104,6 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
     if EllesmereUI.IS_FOREVER then
         row3, h = W:DualRow(parent, y,
             { type="toggle", text="Unspent Legacy Points Alert",
-              tooltip="Shows on-screen text while you have Legacy points to spend, until you spend them or open the Legacy window.",
               getValue=function()
                   return EllesmereUI.QoLExtrasGet("legacyAlertEnabled") or false
               end,
@@ -273,7 +268,6 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
                     if EllesmereUI._groupDeathShowVisual then EllesmereUI._groupDeathShowVisual() end
                   end },
                 { type="toggle", label="Role Icon",
-                  tooltip="Shows the dead player's role icon if assigned, instead of the skull icon.",
                   get=function()
                     return EllesmereUI.QoLExtrasGet("groupDeathRoleIcon") or false
                   end,

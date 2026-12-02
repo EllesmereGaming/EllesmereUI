@@ -733,7 +733,8 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
             end
             RequestRefresh()
         elseif arg1 == "target" and EABR._fvHuntersMarkEvents and not InCombat() then
-            RequestRefresh()
+            -- Only a change of the target's mark state (EABR.FvMarkAuraRelevant).
+            if EABR.FvMarkAuraRelevant(arg2) then RequestRefresh() end
         else
             -- Group member aura change (fast unit-type check via first byte). Broad UNIT_AURA stays registered in combat for Evoker ownOnRaid / provider-view coverage tracking; coalesces group events into one deferred refresh.
             if arg1 and (arg1:match("^party%d+$") or arg1:match("^raid%d+$")) then
@@ -921,7 +922,12 @@ if EABR.FOREVER then
         if mark ~= (EABR._fvHuntersMarkEvents or false) then
             EABR._fvHuntersMarkEvents = mark
             if mark then mainFrame:RegisterUnitEvent("UNIT_AURA", "player", "target")
-            else mainFrame:RegisterUnitEvent("UNIT_AURA", "player") end
+            else
+                -- The docs do not say a unit registration replaces the last.
+                mainFrame:UnregisterEvent("UNIT_AURA")
+                mainFrame:RegisterUnitEvent("UNIT_AURA", "player")
+                EABR._fvMarkSeen = false
+            end
         end
     end
     -- Picker choices and stat consumable locks can change when a spell is unlearned.

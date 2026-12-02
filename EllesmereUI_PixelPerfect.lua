@@ -855,20 +855,28 @@ do
         if col then bd.container._bdColor = col end
 
         local c = bd.container
-        local wasGradient = c._borderGradient
         c._borderGradient = nil
         if c._top then c._top:SetVertexColor(r, g, b, a) end
         if c._bottom then c._bottom:SetVertexColor(r, g, b, a) end
         if c._left then c._left:SetVertexColor(r, g, b, a) end
         if c._right then c._right:SetVertexColor(r, g, b, a) end
-        if wasGradient and EllesmereUI.SyncRoundedSolidTint then
-            EllesmereUI.SyncRoundedSolidTint(frame, c)
-        end
+        -- A rounded ring over these strips takes the new color (one lookup
+        -- while none is): also a write its own pass cannot follow, such as
+        -- an edit in combat, where the rounding pass waits for combat's end.
+        -- Load order: EllesmereUI_RoundedCorners.lua loads after this file,
+        -- and a border may be colored before it has.
+        local sync = EllesmereUI.SyncRoundedSolidTint
+        if sync then sync(frame, c) end
     end
 
     function PP.SetBorderGradient(frame, r, g, b, endR, endG, endB, alpha, direction)
         local c = PP.GetBorders(frame)
-        if not (c and c:IsShown()) then return end
+        if not c then return end
+        -- Under an aura container's button the game owns Shown, so the strip
+        -- container's IsShown reads secret there even out of combat: never test
+        -- it, paint (the strips are ours, so the writes are legal).
+        local shown = c:IsShown()
+        if not (issecretvalue and issecretvalue(shown)) and not shown then return end
         direction = direction or "HORIZONTAL"
         local gradient = c._borderGradientColors
         if c._borderGradient then
@@ -894,7 +902,7 @@ do
         side2:SetGradient(gradient.direction, gradient.start, gradient.finish)
         startEdge:SetVertexColor(r, g, b, alpha)
         endEdge:SetVertexColor(endR, endG, endB, alpha)
-        if EllesmereUI.SyncRoundedSolidTint then EllesmereUI.SyncRoundedSolidTint(frame, c) end
+        EllesmereUI.SyncRoundedSolidTint(frame, c)
         return true
     end
 
@@ -1356,6 +1364,13 @@ do
           sepSize = 16,
           ring = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\pixels_ring_textured.tga",
           ringShadow = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\pixels_ring_textured_shadow.tga" },
+        -- The two Pixels styles with square corners (the same edges, the corners
+        -- joined square; owner 2026-12-01, Blizzard Skins+' Rounded Buttons off).
+        -- hidden: never listed or picked; reached only through SquareBorderStyle.
+        { key = "pixels-square", name = "Pixels Square", hidden = true, path = "Interface\\AddOns\\EllesmereUI\\media\\borders\\pixels-square",
+          defaultOffset = 0, defaultOffsetY = 0, scaleOffset = true, defaultThickness = "normal", defaultSize = 2 },
+        { key = "pixels-textured-square", name = "Pixels Textured Square", hidden = true, path = "Interface\\AddOns\\EllesmereUI\\media\\borders\\pixels-textured-square",
+          defaultOffset = 0, defaultOffsetY = 0, scaleOffset = true, defaultThickness = "normal", defaultSize = 2 },
     }
 
     --- A border style's companion art, or nil for a style without it (every style
@@ -1399,8 +1414,10 @@ do
         local list = {}
         local seen = {}
         for _, entry in ipairs(EllesmereUI._builtinBorderTextures) do
-            list[#list + 1] = { key = entry.key, name = BuiltinBorderLabel(entry) }
-            seen[entry.name] = true
+            if not entry.hidden then
+                list[#list + 1] = { key = entry.key, name = BuiltinBorderLabel(entry) }
+                seen[entry.name] = true
+            end
         end
         local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
         if LSM then
@@ -1622,7 +1639,15 @@ do
     end
 
     -- The Pixels styles: their solid line sits just past their frame's edge (texels 13-16).
-    EllesmereUI._pixelArtBorders = { pixels = true, ["pixels-textured"] = true }
+    EllesmereUI._pixelArtBorders = { pixels = true, ["pixels-textured"] = true,
+        ["pixels-square"] = true, ["pixels-textured-square"] = true }
+
+    -- A Pixels style's square-cornered art (the hidden entries above); any other
+    -- style as given.
+    local SQUARE_BORDER_STYLES = { pixels = "pixels-square", ["pixels-textured"] = "pixels-textured-square" }
+    function EllesmereUI.SquareBorderStyle(style)
+        return SQUARE_BORDER_STYLES[style] or style
+    end
 
     --- A scaleOffset texture's base offset (half its edge). For the Pixels styles a tie
     --- rounds toward the frame, or an odd size leaves their line short of the frame.
@@ -1804,8 +1829,7 @@ do
         local colors = bd._euiBackdropGradient
         if not colors then return end
         local backdropPainted = EllesmereUI.PaintBackdropBorderGradient(bd)
-        local syncRounded = EllesmereUI.SyncRoundedGlowGradient
-        local roundedPainted = not syncRounded or syncRounded(bd:GetParent(), bd)
+        local roundedPainted = EllesmereUI.SyncRoundedGlowGradient(bd:GetParent(), bd)
         colors.painted = backdropPainted and roundedPainted
     end
 
@@ -1845,12 +1869,17 @@ do
     local gradientBackdrops = {
         glow = true, shadow = true, blizz = true, lightspark = true,
         pixels = true, ["pixels-textured"] = true,
+        ["pixels-square"] = true, ["pixels-textured-square"] = true,
     }
 
     function EllesmereUI.GetBorderGradientPainter(style)
         if not style or style == "solid" then return EllesmereUI.PP.SetBorderGradient end
         if gradientBackdrops[style] then return EllesmereUI.SetBackdropBorderGradient end
     end
+    -- The disabled tooltip of a border Gradient swatch whose style has no
+    -- painter: the styles GetBorderGradientPainter paints, named once.
+    EllesmereUI.BORDER_GRADIENT_STYLES_TIP =
+        "Gradients are available for Solid, Glow, Shadow, Blizzard, Lightspark Border, Pixels and Pixels Textured."
 
     function EllesmereUI.ApplyBorderStyle(borderFrame, size, r, g, b, a, textureKey, offsetOverride, offsetYOverride, shiftX, shiftY, addonKey, sizeKey, normalizeScale, edgePx, keepGradient)
         local PP = EllesmereUI.PP
@@ -2143,6 +2172,8 @@ do
         lightspark = { 0.071, 0.071, 0.071, 0.071 },
         pixels     = { 0.357, 0.357, 0.357, 0.357 },
         ["pixels-textured"] = { 0.321, 0.321, 0.321, 0.321 },
+        ["pixels-square"] = { 0.357, 0.357, 0.357, 0.357 },
+        ["pixels-textured-square"] = { 0.321, 0.321, 0.321, 0.321 },
     }
 
     --- Where a textured border's backdrop sits around its frame, from ApplyBorderStyle's
@@ -2319,6 +2350,13 @@ do
     -- Read-only: other eight-slice sets cut from the same edge art (AuraKit's textured
     -- dispel ring) write these texcoords once at creation.
     EllesmereUI.SECRET_BORDER_UV = SECRET_BORDER_UV
+    -- Border frame -> the state that holds its eight slices, written once as the set
+    -- is made; weak-keyed. The rounded aura icons (EllesmereUI_RoundedCorners.lua)
+    -- find a textured border's slices here. While the set draws, the state carries
+    -- its geometry: _sbEdge (the edge size, nil while the set is off) and _sbL, _sbT,
+    -- _sbR, _sbB (SecretBorderGeometry's corner anchor offsets), plain numbers.
+    local _secretBorderState = setmetatable({}, { __mode = "k" })
+    EllesmereUI._secretBorderState = _secretBorderState
 
     --- edgePx: as ApplyBorderStyle's (the exact size, else the legacy EDGE_MAP path).
     function EllesmereUI.ApplySecretSafeBorderStyle(borderFrame, state, size, r, g, b, a,
@@ -2328,7 +2366,10 @@ do
         local edges = state._secretBorderEdges
         -- Inlined, not a local closure: runs per-aura-per-refresh, and a closure built on entry (before the early-outs below) is pure garbage on the common path.
         if textureKey == "" or textureKey == "solid" or size <= 0 then
-            if edges then for _, tex in pairs(edges) do tex:Hide() end end
+            if edges then
+                for _, tex in pairs(edges) do tex:Hide() end
+                state._sbEdge = nil
+            end
             if state._pxsbEdge then state._pxsbEdge = nil; _px.secret[borderFrame] = nil end
             EllesmereUI.ApplyBorderStyle(borderFrame, size, r, g, b, a, "solid",
                 nil, nil, nil, nil, nil, nil, nil, edgePx)
@@ -2336,7 +2377,10 @@ do
         end
         local path = EllesmereUI.ResolveBorderTexture(textureKey)
         if not path then
-            if edges then for _, tex in pairs(edges) do tex:Hide() end end
+            if edges then
+                for _, tex in pairs(edges) do tex:Hide() end
+                state._sbEdge = nil
+            end
             if state._pxsbEdge then state._pxsbEdge = nil; _px.secret[borderFrame] = nil end
             EllesmereUI.ApplyBorderStyle(borderFrame, 0, 0, 0, 0, 0, "solid")
             return
@@ -2351,6 +2395,7 @@ do
                 tex:SetTexCoord(unpack(uv)); edges[key] = tex
             end
             state._secretBorderEdges = edges
+            _secretBorderState[borderFrame] = state
         end
         -- Preview surfaces can cancel their own panel scale without scaling the
         -- saved 0-4 texture-size key (a fractional key would fall through EDGE_MAP).
@@ -2370,6 +2415,7 @@ do
         end
         local edgeSize, aL, aT, aR, aB = EllesmereUI.SecretBorderGeometry(borderFrame, size,
             textureKey, offsetX, offsetY, shiftX, shiftY, addonKey, sizeKey, edgeScale, edgePx)
+        state._sbEdge, state._sbL, state._sbT, state._sbR, state._sbB = edgeSize, aL, aT, aR, aB
         for _, tex in pairs(edges) do
             tex:SetTexture(path, true, true); tex:SetVertexColor(r, g, b, a or 1)
             tex:ClearAllPoints(); tex:Show()

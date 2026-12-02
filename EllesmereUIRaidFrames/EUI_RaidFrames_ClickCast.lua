@@ -1728,13 +1728,14 @@ local function ConfigureCommandClicks(frame, bindings)
         end
     end
     local attrs
-    -- Match override precedence: hover bindings win over frame bindings.
+    -- Frame bindings go last, so a frame binding wins a Command-click it shares
+    -- with a hover one on the frame, as it wins a shared key or plain click.
     for pass = 1, 2 do
         for i, b in ipairs(bindings) do
             if b.key and b.key:find("META-", 1, true) then
                 local parsed = ParseKeyString(b.key)
-                if IsCommandClick(parsed) and (pass == 1 and IsFrameBinding(b)
-                    or pass == 2 and IsHoverBinding(b)) then
+                if IsCommandClick(parsed) and (pass == 1 and IsHoverBinding(b)
+                    or pass == 2 and IsFrameBinding(b)) then
                     local aType, spellName, macrotext = ResolveBinding(b)
                     if aType then
                         SetKeyAttr(frame, i, aType, spellName, macrotext, b.oocOnly)
@@ -3683,6 +3684,7 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
             -- (its build refreshes once, before ccPickers holds this popup).
             local tabsG, _, tabsRefreshG = EllesmereUI.BuildSegmentedControl({
                 parent = popup, square = true, height = 26, width = popupWG - INSETG * 2,
+                undo = false,
                 keys = { "macro", "item", "action" },
                 labels = { macro = "Macros", item = "Items", action = "Actions" },
                 getChecked = function(key) local u = ccPickers.global; return u ~= nil and u.mode == key end,
@@ -3986,6 +3988,7 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
             -- The shared segment switch; each open sets the mode and the handler.
             local tabsQB, _, tabsRefreshQB = EllesmereUI.BuildSegmentedControl({
                 parent = popup, square = true, height = 26, width = popupWQB - QB_INSET * 2,
+                undo = false,
                 keys = { "spell", "macro", "item" },
                 labels = { spell = "Spells", macro = "Macros", item = "Items" },
                 getChecked = function(key) local u = ccPickers.qb; return u ~= nil and u.mode == key end,
@@ -4236,6 +4239,7 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
             -- The shared segment switch; each open sets the mode and the handler.
             local tabs, _, tabsRefresh = EllesmereUI.BuildSegmentedControl({
                 parent = popup, square = true, height = 26, width = popupW - INSET2 * 2,
+                undo = false,
                 keys = { "spell", "macro", "item", "action" },
                 labels = { spell = "Spells", macro = "Macros", item = "Items", action = "Actions" },
                 getChecked = function(key) local u = ccPickers.spec; return u ~= nil and u.mode == key end,
@@ -4824,7 +4828,7 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
                     if n == #CC_CTX_ORDER then selectedBinding.groupCtx = nil end
                     ns.CC_ApplyBindings()
                 end,
-                nil, #CC_CTX_ORDER)
+                nil, #CC_CTX_ORDER, nil, nil, nil, { undoDeep = function() return selectedBinding end, undoAfter = function() if ns.CC_ApplyBindings then ns.CC_ApplyBindings() end end })
             PP.Point(cbDD, "RIGHT", row, "RIGHT", -SIDE_PAD, 0)
             centerY = centerY - ROW_H
         end

@@ -17,7 +17,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  Number Format (per profile): a global Unit Style and Letter Case, plus a
 --  Precision and an abbreviation threshold per value type (health, max health,
---  absorb, boss health, meter). Precision "standard" is each consumer's own
+--  absorb, boss health, power, meter). Precision "standard" is each consumer's own
 --  pre-existing table, so an untouched profile reads exactly as before.
 --  Everything here is a breakpoint table handed to the C function, never Lua
 --  math on the value, so secret health and meter values stay secret-safe.
@@ -159,9 +159,9 @@ end
 --  Number Format settings
 --------------------------------------------------------------------------------
 -- Value types, in options-page order. "bossHealth" covers current and max
--- health on Unit Frames' boss frames; "meter" covers Damage Meters and the
--- Mythic+ run summary.
-EllesmereUI.NUMBER_FORMAT_TYPES = { "health", "maxHealth", "absorb", "bossHealth", "meter" }
+-- health on Unit Frames' boss frames; "power" current and max power text;
+-- "meter" covers Damage Meters and the Mythic+ run summary.
+EllesmereUI.NUMBER_FORMAT_TYPES = { "health", "maxHealth", "absorb", "bossHealth", "power", "meter" }
 
 local VALID_PRECISION = { standard = true, smart = true, [0] = true, [1] = true, [2] = true }
 local VALID_THRESHOLD = { [1000] = true, [10000] = true, [100000] = true }
@@ -384,9 +384,8 @@ function EllesmereUI.AbbreviateNumber(n, forceWestern)
 end
 
 -- EllesmereUI.AbbreviateValue(v, valueType) -> string
---   v as valueType under the Number Format (health, max health, absorb and boss
---   health text). "power" has no Precision row, so it follows only the Unit
---   Style. Precision "standard" keeps the default call: the client's own
+--   v as valueType under the Number Format (health, max health, absorb, boss
+--   health and power text). Precision "standard" keeps the default call: the client's own
 --   format, on WoW Forever this file's table with its 10,000 cut. v goes straight
 --   to the C function, so a secret value stays secret-safe.
 local IS_FOREVER = EllesmereUI.IS_FOREVER

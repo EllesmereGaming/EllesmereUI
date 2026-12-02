@@ -146,24 +146,19 @@ local TIMER_POS_ORDER = { "center", "topleft", "topright", "bottomleft", "bottom
 
 -- Icon Effects: one checkbox dropdown over three settings keys.
 local ICON_EFFECTS = {
-    { key = "swipe", label = "Cooldown Swipe",
-      tooltip = "The dark sweep over the icon that clears as the interrupt comes back." },
+    { key = "swipe", label = "Cooldown Swipe" },
     { key = "classBorder", label = "Class Color Border",
-      tooltip = "The icon's border in the kicker's class color; black when the game hides the kicker's class." },
-    { key = "desaturate", label = "Desaturate on Cooldown",
-      tooltip = "Grey the icon while the kicker's interrupt is on cooldown." },
+      tooltip = "Black when the game hides the kicker's class." },
+    { key = "desaturate", label = "Desaturate on Cooldown" },
 }
 
 -- Display Elements: the bars' checkbox dropdown over four settings keys.
 local BAR_ELEMENTS = {
-    { key = "barShowIcon", label = "Icon",
-      tooltip = "The interrupt's icon at the end of the row." },
-    { key = "barShowName", label = "Name",
-      tooltip = "The member's name on the row." },
-    { key = "barShowTimer", label = "Timer",
-      tooltip = "The seconds left on the interrupt, on the right of its row." },
+    { key = "barShowIcon", label = "Icon" },
+    { key = "barShowName", label = "Name" },
+    { key = "barShowTimer", label = "Timer" },
     { key = "barShowMarker", label = "Marker",
-      tooltip = "The raid marker of the enemy the member interrupted, beside their row while that interrupt is on cooldown." },
+      tooltip = "Raid marker of the enemy they interrupted." },
 }
 
 local ICON_STYLE_VALUES = { spec = "Spec Icon", kick = "Kick Icon", class = "Class Icon" }
@@ -249,7 +244,7 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
 
     row, h = W:DualRow(parent, y,
         { type="toggle", text="Enable Kick Tracker",
-          tooltip="Who in the group kicked each enemy and when their interrupt comes back, read from Blizzard's own damage meter (which must be on). Others' cooldowns follow their class, spec and talents, read before a key starts; yours follow your own talents.",
+          tooltip="Needs Blizzard's damage meter turned on.",
           getValue=On,
           setValue=EllesmereUI.SectionToggleSetValue(function(v)
               -- The runtime alone: the section rebuild that follows builds
@@ -260,7 +255,6 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
           end) },
         { type="dropdown", text="Where to Show",
           disabled=Off, disabledTooltip=REQ,
-          tooltip="The tracker runs in Mythic and Mythic+ dungeons and arenas only; untick one to turn it off there.",
           values={ __placeholder="..." }, order={ "__placeholder" },
           getValue=function() return "__placeholder" end, setValue=function() end });  y = y - h
     if not EllesmereUI._prebuilding then
@@ -269,7 +263,7 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
         local whereDD, whereRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 220, rgn:GetFrameLevel() + 2, WhereItems(),
             WhereGet, WhereSet,
-            nil, nil, nil, nil, nil, { disabled = Off, disabledTooltip = REQ, emptyLabel = "All" })
+            nil, nil, nil, nil, nil, { undo = true, disabled = Off, disabledTooltip = REQ, emptyLabel = "All" })
         EllesmereUI.PanelPP.Point(whereDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = whereDD
         rgn._lastInline = nil
@@ -278,13 +272,13 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
 
     row, h = W:DualRow(parent, y,
         { type="dropdown", text="Focus Announce",
-          tooltip="Tells the party your focus marker at ready checks.",
+          tooltip="Announces your focus marker at ready checks.",
           disabled=Off, disabledTooltip=REQ,
           values=MarkerValues(), order=MARKER_ORDER,
           getValue=function() return tostring(Get("focusMarker", 0)) end,
           setValue=function(v) Set("focusMarker", tonumber(v) or 0) end },
         { type="labeledButton", text="Edit Announce Text", buttonText="Edit", width=90,
-          tooltip="Change the line Focus Announce sends: your own words, with {marker} where your raid marker goes.",
+          tooltip="Use {marker} where your raid marker goes.",
           disabled=Off, disabledTooltip=REQ,
           onClick=EditAnnounceText });  y = y - h
     -- The red warning on the dropdown while the nameplate icons are on with
@@ -312,14 +306,13 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
 
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Show on Nameplates",
-              tooltip="Kick icons with their cooldown on the kicked enemies' nameplates.",
               getValue=PlatesOn,
               setValue=function(v)
                   Set("showPlates", v and true or false)
                   EllesmereUI:RefreshPage()
               end },
             { type="dropdown", text="Icon",
-              tooltip="The kicker's interrupt icon, their spec icon or their class icon. A kick the tracker cannot place on a member shows no icon.",
+              tooltip="A kick the tracker cannot place shows no icon.",
               disabled=PlatesOff, disabledTooltip=REQ_PLATES,
               values=ICON_STYLE_VALUES, order=ICON_STYLE_ORDER,
               getValue=function() return Get("iconStyle", "kick") end,
@@ -331,7 +324,6 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
               getValue=function() return Get("size", 28) end,
               setValue=function(v) Set("size", v) end },
             { type="dropdown", text="Position",
-              tooltip="The side of the nameplate the icon sits on.",
               disabled=PlatesOff, disabledTooltip=REQ_PLATES,
               values=POSITION_VALUES, order=POSITION_ORDER,
               getValue=function() return Get("anchor", "LEFT") end,
@@ -363,7 +355,6 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
 
         row, h = W:DualRow(parent, y,
             { type="toggle", text="Show Cooldown Timer",
-              tooltip="The seconds left on the kicker's interrupt.",
               disabled=PlatesOff, disabledTooltip=REQ_PLATES,
               getValue=function() return Get("showTimer", true) == true end,
               setValue=function(v)
@@ -371,7 +362,6 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
                   EllesmereUI:RefreshPage()
               end },
             { type="dropdown", text="Icon Effects",
-              tooltip="The cooldown swipe, a border in the kicker's class color, and greying the icon while the interrupt is on cooldown.",
               disabled=PlatesOff, disabledTooltip=REQ_PLATES,
               values={ __placeholder="..." }, order={ "__placeholder" },
               getValue=function() return "__placeholder" end, setValue=function() end });  y = y - h
@@ -384,7 +374,7 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
                 fxRgn, 220, fxRgn:GetFrameLevel() + 2, ICON_EFFECTS,
                 function(key) return Get(key, key ~= "desaturate") == true end,
                 function(key, v) Set(key, v and true or false) end,
-                nil, nil, nil, nil, nil, { disabled = PlatesOff, disabledTooltip = REQ_PLATES, emptyLabel = "None" })
+                nil, nil, nil, nil, nil, { undo = true, disabled = PlatesOff, disabledTooltip = REQ_PLATES, emptyLabel = "None" })
             EllesmereUI.PanelPP.Point(fxDD, "RIGHT", fxRgn, "RIGHT", -20, 0)
             fxRgn._control = fxDD
             fxRgn._lastInline = nil
@@ -415,7 +405,7 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
 
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Show Above Overlapping Nameplates",
-              tooltip="The icons draw over every other nameplate, so an overlapping plate never hides one. When off, an icon stays inside its own nameplate, behind any plate that covers it.",
+              tooltip="Icons draw over other nameplates instead of behind them.",
               disabled=PlatesOff, disabledTooltip=REQ_PLATES,
               getValue=function() return Get("aboveOverlap", true) ~= false end,
               setValue=function(v) Set("aboveOverlap", v and true or false) end },
@@ -429,7 +419,7 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
 
         row, h = W:DualRow(parent, y,
             { type="toggle", text="Show Bars",
-              tooltip="A row per group member with an interrupt: the interrupt's icon, their name on a bar in their class color, and the seconds left while it is on cooldown.",
+              tooltip="A row per group member showing their interrupt cooldown.",
               getValue=BarsOn,
               setValue=function(v)
                   Set("showBars", v and true or false)
@@ -454,7 +444,6 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
         if ns._MT_BuildBarTexDropdown then texValues, texOrder = ns._MT_BuildBarTexDropdown() end
         _, h = W:DualRow(parent, y,
             { type="dropdown", text="Grow Direction",
-              tooltip="Which way the rows stack.",
               disabled=BarsOff, disabledTooltip=REQ_BARS,
               values={ DOWN="Down", UP="Up" }, order={ "DOWN", "UP" },
               getValue=function() return Get("barGrowUp", false) == true and "UP" or "DOWN" end,
@@ -463,11 +452,13 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
               disabled=BarsOff, disabledTooltip=REQ_BARS,
               values=texValues, order=texOrder,
               getValue=function() return Get("texture", "none") end,
-              setValue=function(v) Set("texture", v) end });  y = y - h
+              setValue=function(v)
+                  local c = KT(); if not c then return end
+                  ns.MTO_PickBarTexture(c, "texture", v); Refresh()
+              end });  y = y - h
 
         _, h = W:DualRow(parent, y,
             { type="multiSwatch", text="Background Color",
-              tooltip="Behind each row: a darkened version of the member's class color, or one custom color.",
               disabled=BarsOff, disabledTooltip=REQ_BARS,
               swatches = {
                 -- Suite-wide convention: a mode swatch selects its mode; the
@@ -514,12 +505,10 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
 
         row, h = W:DualRow(parent, y,
             { type="dropdown", text="Display Elements",
-              tooltip="The interrupt's icon, the member's name, the seconds left on the interrupt and the raid marker of the enemy they interrupted.",
               disabled=BarsOff, disabledTooltip=REQ_BARS,
               values={ __placeholder="..." }, order={ "__placeholder" },
               getValue=function() return "__placeholder" end, setValue=function() end },
             { type="toggle", text="Include Yourself",
-              tooltip="Adds your own row, with its cooldown read from your talents.",
               disabled=BarsOff, disabledTooltip=REQ_BARS,
               getValue=function() return Get("barIncludeSelf", true) == true end,
               setValue=function(v) Set("barIncludeSelf", v and true or false) end });  y = y - h
@@ -534,7 +523,7 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
                 elRgn, 220, elRgn:GetFrameLevel() + 2, BAR_ELEMENTS,
                 function(key) return Get(key, true) == true end,
                 function(key, v) Set(key, v and true or false) end,
-                nil, nil, nil, nil, nil, { disabled = BarsOff, disabledTooltip = REQ_BARS, emptyLabel = "None" })
+                nil, nil, nil, nil, nil, { undo = true, disabled = BarsOff, disabledTooltip = REQ_BARS, emptyLabel = "None" })
             EllesmereUI.PanelPP.Point(elDD, "RIGHT", elRgn, "RIGHT", -20, 0)
             elRgn._control = elDD
             elRgn._lastInline = nil

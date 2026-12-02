@@ -794,6 +794,7 @@ end
 -------------------------------------------------------------------------------
 local session = { coin = 0, items = 0 } -- copper; start: GetTime() of the first loot
 local summary, clock
+module.LF_Parts = function() return feed, summary end -- read only: Click to Edit Anything's row elements
 
 -- 23m, 1h 5m: started minutes, so a session that has begun never reads 0m
 local function Duration(seconds)
@@ -1025,14 +1026,14 @@ local function ShowMoney(copper)
 end
 
 -- A faction's or skill line's data by name. ids keeps the id a scan of the
--- (expanded) list found, so later lookups go straight to it.
+-- (expanded) list found, so later lookups go straight to it. accept: optional filter.
 local factionIDs, skillIDs = {}, {}
-local function Lookup(ids, name, byID, count, byIndex, idKey)
+local function Lookup(ids, name, byID, count, byIndex, idKey, accept)
     local id = ids[name]
     if id then return byID(id) end
     for i = 1, count() do
         local d = byIndex(i)
-        if d and d.name == name then
+        if d and d.name == name and (not accept or accept(d)) then
             ids[name] = d[idKey]
             return d
         end
@@ -1073,9 +1074,12 @@ local function ShowCurrency(id, change)
         amount = change })
 end
 
+-- Rank-capped at 1: a class line sharing the name (Feral Combat), never a skill-up.
+local function Levels(d) return d.maxRank > 1 end
+
 local function ShowSkill(skill, rank)
     local d = Lookup(skillIDs, skill, C_SkillInfo.GetSkillLineInfoByID, C_SkillInfo.GetNumSkillLines,
-        C_SkillInfo.GetSkillLineInfo, "skillID")
+        C_SkillInfo.GetSkillLineInfo, "skillID", Levels)
     local max = d and d.maxRank > 0 and (" / " .. d.maxRank) or ""
     Emit("skill:" .. skill, { icon = SKILL_ICON, text = skill, value = rank .. max, badge = rank,
         flat = skill .. " " .. EllesmereUI.COLOR_CODES.WHITE .. rank .. max .. "|r" })

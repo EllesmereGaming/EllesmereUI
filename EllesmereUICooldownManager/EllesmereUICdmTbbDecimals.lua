@@ -310,7 +310,9 @@ local function CatIndex()
     local arranged
     local bar = ns.EnumerateCDMSettingsCatalog and evc.TrackedBar
         and ns.EnumerateCDMSettingsCatalog({ [evc.TrackedBar] = true })
-    if bar and #bar > 0 then
+    -- An empty list is read too: no Tracked Bars arranged (the default on both
+    -- clients). Only nil (Blizzard's data not built yet) means unread.
+    if bar then
         arranged = {}
         for _, ce in ipairs(bar) do arranged[ce.cdID] = true end
     end
@@ -653,21 +655,21 @@ local function PaintTwin(rec, cfg, bar)
         clip:SetFrameLevel(base + 4)
         local gt = rec.gradTex
         gt:SetTexture(texPath)
-        gt:SetVertexColor(1, 1, 1, 1)
-        gt:SetGradient(cfg.gradientDir or "HORIZONTAL", CreateColor(fR, fG, fB, fA),
-            CreateColor(cfg.gradientR or 0.20, cfg.gradientG or 0.20, cfg.gradientB or 0.80, cfg.gradientA or 1))
+        EllesmereUI.Gradient.Repaint(gt, cfg.gradientDir or "HORIZONTAL", fR, fG, fB, fA,
+            cfg.gradientR or 0.20, cfg.gradientG or 0.20, cfg.gradientB or 0.80, cfg.gradientA or 1)
         clip:Show()
     else
         clip:Hide()
         fillTex:SetVertexColor(fR, fG, fB, fA)
     end
 
-    -- Background (the whole bar only).
+    -- Background (the whole bar only): the bar's own painter, so its Gradient
+    -- and Textured Background draw here too (EUI_CDM_BuffBarFrames.lua).
     local bg, bbg = rec.bg, rec.blizzBg
     if full and not stock then
         bg:ClearAllPoints()
         bg:SetAllPoints(sb)
-        bg:SetColorTexture(cfg.bgR or 0, cfg.bgG or 0, cfg.bgB or 0, cfg.bgA or 0.4)
+        ns.PaintTBBBackground(bg, cfg, blizzBar)
         bg:Show()
     else
         bg:Hide()
@@ -741,8 +743,11 @@ local function PaintTwin(rec, cfg, bar)
     bh:SetFrameLevel(cfg.borderBehind and (base + 1) or (base + 6))
     if bSz > 0 then
         local textureKey = cfg.borderTexture or "solid"
+        -- The bar's border color mode (ns.TBBBorderRGB); the eight-slice set
+        -- draws no Gradient, so a twin keeps the Gradient's start color.
+        local bR, bG, bB = ns.TBBBorderRGB(cfg)
         EllesmereUI.ApplySecretSafeBorderStyle(bh, rec, bSz,
-            cfg.borderR or 0, cfg.borderG or 0, cfg.borderB or 0, 1,
+            bR, bG, bB, 1,
             textureKey, cfg.borderTextureOffset, cfg.borderTextureOffsetY,
             cfg.borderTextureShiftX, cfg.borderTextureShiftY,
             "resourcebars", bSz, nil, EllesmereUI.BorderPx(cfg.borderSizePx, bSz, textureKey))
@@ -1198,6 +1203,15 @@ function ns.TBBTwin_Set(bar, on)
         rec.on = on
         Due(rec)
     end
+end
+
+-- A bar restyled outside the tick (an Accent Colored border after an accent
+-- change): its engine twin paints again, border included.
+function ns.TBBTwin_Restyle(bar)
+    local rec = twinOf[bar]
+    if not rec or rec.timerOnly then return end
+    rec.needPaint = true
+    Due(rec)
 end
 
 -- The tick's timer switch for a timer twin (MirrorEngineTimer, ns.TBBEngineTimerOff

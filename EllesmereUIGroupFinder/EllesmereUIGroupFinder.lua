@@ -55,14 +55,35 @@ local function Account(key)
     return t
 end
 
--- Account-wide so profile swaps and imports never flip it.
+-- Account-wide so profile swaps and imports never flip it. WoW Forever keeps
+-- its own switch, so a retail one carried over (a full account import, a
+-- copied WTF folder) never turns the list on there, nor the other way round.
+local ENABLED_KEY = (EllesmereUI.IS_FOREVER == true) and "foreverEnabled" or "enabled"
+
 function ns.Enabled()
     local t = EllesmereUIDB and EllesmereUIDB.groupFinder
-    return type(t) == "table" and t.enabled == true or false
+    return type(t) == "table" and t[ENABLED_KEY] == true or false
 end
 
 function ns.SetEnabled(v)
-    Account("groupFinder").enabled = v and true or false
+    Account("groupFinder")[ENABLED_KEY] = v and true or false
+end
+
+-- The list icons' border color by its mode (the profile's ownList
+-- borderColorMode: unset = the custom color, "accent", "class"), on both
+-- clients; each client's list file defines ns.OwnListGet and the Custom color
+-- (ns.OwnListBorderCustomColor).
+function ns.OwnListBorderColor()
+    local mode = ns.OwnListGet("borderColorMode")
+    if mode == "accent" then
+        local a = EllesmereUI.ELLESMERE_GREEN
+        return a.r, a.g, a.b
+    elseif mode == "class" then
+        local _, cls = UnitClass("player")
+        local cc = cls and EllesmereUI.GetClassColor(cls)
+        if cc then return cc.r, cc.g, cc.b end
+    end
+    return ns.OwnListBorderCustomColor()
 end
 
 -- True while another premade groups filter that hooks the same panel is loaded:

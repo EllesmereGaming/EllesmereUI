@@ -53,8 +53,13 @@ local TRACKED_EVENTS = {
     "QUEST_LOG_UPDATE",
 }
 
--- Settings are account-wide in EllesmereUIDB.waypointArrow; unset keys read
--- these. pos is where unlock mode put the arrow. Read never creates the table.
+-- Settings follow profiles, as every element Quality of Life draws on screen:
+-- the profile's own waypointArrow table (EllesmereUI.QoLExtrasGet / Set),
+-- else the account-wide EllesmereUIDB.waypointArrow a build before kept; the
+-- first write in a profile copies that one into the profile (so a key the
+-- profile's table leaves unset reads these, never the old table). pos is where
+-- unlock mode put the arrow. Read never creates the table, and nothing reads
+-- it as the file loads (the profile store is not readable then).
 local DEFAULTS = {
     enabled   = false,
     style     = "dart",    -- a key of STYLES
@@ -65,14 +70,14 @@ local DEFAULTS = {
 }
 local NONE = {}
 local function Read()
-    return EllesmereUIDB and EllesmereUIDB.waypointArrow or NONE
+    return EllesmereUI.QoLExtrasGet("waypointArrow") or NONE
 end
 local function Cfg()
-    if not EllesmereUIDB then return {} end
-    local c = EllesmereUIDB.waypointArrow
-    if not c then
-        c = {}
-        EllesmereUIDB.waypointArrow = c
+    local old = EllesmereUIDB and EllesmereUIDB.waypointArrow
+    local c = EllesmereUI.QoLExtrasGet("waypointArrow")
+    if not c or c == old then
+        c = old and CopyTable(old) or {}
+        EllesmereUI.QoLExtrasSet("waypointArrow", c)
     end
     return c
 end
@@ -385,17 +390,26 @@ local function Build()
     text:SetPoint("BOTTOM", holder, "BOTTOM", 0, 0)
     text:Hide()
 
-    -- Shown, and so running, only while something is tracked (Sync).
-    driver = CreateFrame("Frame")
+    -- Shown, and so running, only while something is tracked (Sync); a child
+    -- of UIParent, so it stops with the UI hidden (Alt-Z), as the arrow does.
+    driver = CreateFrame("Frame", nil, UIParent)
     driver:Hide()
     driver:SetScript("OnUpdate", OnUpdate)
 
     rangeFormat = EllesmereUI.L("%s yd")
     EllesmereUI.RegAccent({ type = "callback", fn = Paint })
-    if EllesmereUI.PartySpin_Create then
-        spinRefresh = EllesmereUI.PartySpin_Create({ target = "waypointArrow", collect = CollectSpin })
-        spinRefresh()  -- Party Mode may already be on
-    end
+    spinRefresh = EllesmereUI.PartySpin_Create({ target = "waypointArrow", collect = CollectSpin })
+    spinRefresh()  -- Party Mode may already be on
+end
+
+-- The distance text's font (the Fonts page's Quality of Life face and
+-- outline): written only when either changed since the last write.
+local fontPath, fontFlags
+local function ApplyFont()
+    local path, flags = EllesmereUI.GetFontPath("extras"), EllesmereUI.GetFontOutlineFlag("extras")
+    if path == fontPath and flags == fontFlags then return end
+    fontPath, fontFlags = path, flags
+    EllesmereUI.ApplyModuleFont(text, path, 12, "extras", flags)
 end
 
 -- Starts or stops the driver with what you track: at login, from the options,
@@ -410,7 +424,7 @@ local function Sync(fresh)
     end
     if track then
         Build()
-        EllesmereUI.ApplyModuleFont(text, EllesmereUI.GetFontPath("extras"), 12, "extras")
+        ApplyFont()
         driver:Show()
     elseif holder then
         driver:Hide()
@@ -490,7 +504,7 @@ local function Restyle()
     Layout()
     Paint()
     lastRot = nil  -- the next frame turns the new art
-    if EllesmereUI._unlockActive and EllesmereUI.RepositionBarToMover then
+    if EllesmereUI._unlockActive then
         EllesmereUI.RepositionBarToMover("EUI_WaypointArrow")
     end
 end
@@ -509,6 +523,8 @@ eventFrame:SetScript("OnEvent", function(_, event, region)
         navFrame = nil
         Sync()
     elseif event == "NAVIGATION_DESTINATION_REACHED" then
+        -- Every arrival counts, whatever the payload's isWaypoint says: the
+        -- game sets it on reaching the player's own map pin.
         -- At the distance the arrow shows, or else the game's own.
         local d = dist or C_Navigation.GetDistance()
         if not IsSecret(d) then arrivedAt = d end
@@ -537,4 +553,14 @@ ns.WaypointArrow = {
     end,
 }
 
-if Enabled() then eventFrame:RegisterEvent("PLAYER_LOGIN") end
+-- A profile switch (the refresher list in EllesmereUI_Profiles.lua): the new
+-- profile's switch, style, size, color and spot. Builds nothing while off.
+function EllesmereUI._applyWaypointArrow()
+    Apply()
+    Restyle()
+    if holder then Place() end
+end
+
+-- The settings are read at login (the profile store is not readable as the
+-- file loads); with the arrow off, that login pass registers nothing.
+eventFrame:RegisterEvent("PLAYER_LOGIN")

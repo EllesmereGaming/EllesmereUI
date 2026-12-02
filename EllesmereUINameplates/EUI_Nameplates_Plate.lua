@@ -984,6 +984,9 @@ function NameplateFrame:SetUnit(unit, nameplate)
         self:ApplyAppearance()
         self._appearanceGen = ns._npAppearanceGen
     end
+    -- Border Color's Class Colored: a recycled plate takes this unit's class color
+    -- now, not at the deferred ApplyTarget (one field read while off).
+    if p and p.borderClassColored then self:ApplyBorderColor() end
     HideBlizzardFrame(nameplate, unit)
     self:RegisterUnitEvent("UNIT_HEALTH", unit)
     self:RegisterUnitEvent("UNIT_MAXHEALTH", unit)

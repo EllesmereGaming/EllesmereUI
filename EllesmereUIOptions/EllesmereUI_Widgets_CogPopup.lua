@@ -52,6 +52,16 @@ local function HidePanelPopups()
         if pf:IsShown() then pf:Hide() end
     end
 end
+-- Escape in the options window closes the newest open cog popup first.
+function EllesmereUI._HideNewestPanelPopup()
+    local newest, order
+    for pf, o in pairs(panelPopups) do
+        if pf:IsShown() and (not order or o > order) then newest, order = pf, o end
+    end
+    if not newest then return false end
+    newest:Hide()
+    return true
+end
 
 -------------------------------------------------------------------------------
 --  BuildCogPopup -- reusable cog settings popup with consistent layout
@@ -89,18 +99,25 @@ local function BuildCogPopup(opts)
     end
     -- Spec Overrides capture: a cog's settings belong to its hosting slot -- ONE setting, captured whole. When the call site passes captureRegion (the DualRow half-region the cog sits in), every row with get/set joins that slot's capture group.
     -- row.noCapture opts a single row out (same flag DualRow honors): a popup can mix capturing rows with rows that must not capture (settings stored per palette rather than under a flat key).
+    -- row.captureRows: plain rows captured in place of a row the capture cannot hold (a checkbox dropdown
+    -- that is a view over settings captured before as toggles: Corner Radius Sides, EllesmereUI_RoundedCorners.lua).
     if opts.captureRegion and EllesmereUI.AddCaptureAccessor and allRows then
+        local function Capture(row)
+            EllesmereUI.AddCaptureAccessor(opts.captureRegion, {
+                type = row.type, text = row.label, getValue = row.get, setValue = row.set,
+                min = row.min, max = row.max, step = row.step,
+                values = row.values, order = row.order,
+                -- Grouping kept so the Spec Overrides page mirrors the slot 1:1 with a real inline cog.
+                fromCog = true, cogTitle = opts.title,
+            })
+        end
         for _, row in ipairs(allRows) do
-            if row.get and row.set and not row.noCapture
+            if row.captureRows and not row.noCapture then
+                for _, cr in ipairs(row.captureRows) do Capture(cr) end
+            elseif row.get and row.set and not row.noCapture
                and row.type ~= "button" and row.type ~= "reorder"
                and row.type ~= "reordercheck" then
-                EllesmereUI.AddCaptureAccessor(opts.captureRegion, {
-                    type = row.type, text = row.label, getValue = row.get, setValue = row.set,
-                    min = row.min, max = row.max, step = row.step,
-                    values = row.values, order = row.order,
-                    -- Grouping kept so the Spec Overrides page mirrors the slot 1:1 with a real inline cog.
-                    fromCog = true, cogTitle = opts.title,
-                })
+                Capture(row)
             end
         end
     end
@@ -561,7 +578,9 @@ local function BuildCogPopup(opts)
                 UpdateToggleVisual()
                 cogToggle:SetScript("OnClick", function()
                     local cur = row.get()
+                    local u = EllesmereUI._UndoBegin(pf, row.get, row.set, "toggle")
                     row.set(not cur)
+                    if u then EllesmereUI._UndoEnd(u) end
                     UpdateToggleVisual()
                     if pf._refresh then pf._refresh() end
                 end)
@@ -645,9 +664,10 @@ local function BuildCogPopup(opts)
                             if row.onTail then row.onTail(k, ddBtn) end
                         end,
                         tailSelected = row.tailSelected,
-                        setOrder = function(keys)
-                            if row.setOrder then row.setOrder(keys) end
-                        end,
+                        summaryLabel = row.summaryLabel,
+                        setOrder = row.setOrder and function(keys) row.setOrder(keys) end,
+                        -- The row's undo (BuildReorderCBDropdown's opts).
+                        undo = row.undo, undoDeep = row.undoDeep, undoAfter = row.undoAfter,
                     })
                 local DD_SCALE = 0.9
                 ddBtn:SetScale(DD_SCALE)
@@ -680,6 +700,8 @@ local function BuildCogPopup(opts)
                         row.set(key)
                         if pf._refresh then pf._refresh() end
                     end,
+                    -- One value per row, like the cog's toggles.
+                    undo       = true,
                 })
                 seg:ClearAllPoints()
                 seg:SetPoint('RIGHT', ca, 'TOPRIGHT', -SIDE_PAD, curY - TOGGLE_ROW_H / 2)
@@ -947,10 +969,11 @@ local function BuildCogPopup(opts)
                     mswX = mswX - 20 - MSW_GAP
                     if sc.onClick then
                         swatch._eabOrigClick = swatch:GetScript('OnClick')
+                        local click = EllesmereUI._UndoSwatchClick(pf, mswSwatches, i)
                         swatch:SetScript('OnClick', function(self, ...)
                             local f = popupOwner or opts.captureRegion
                             local snap = EllesmereUI._SOAttribution(f)
-                            sc.onClick(self, ...)
+                            click(self, ...)
                             EllesmereUI._NotifySettingWrite(f, snap)
                             if pf._refresh then pf._refresh() end
                         end)

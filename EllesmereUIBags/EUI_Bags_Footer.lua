@@ -35,14 +35,59 @@ end
 
 local WARBANK_GOLD_R, WARBANK_GOLD_G, WARBANK_GOLD_B = 1, 0.8, 0.5
 
-local function UpdateBagMoneyDisplay()
+-- Relaxed Animations: the footer's gold counts up or down to a change heard
+-- as PLAYER_MONEY (a sale or a purchase), from the gold on the text, and lands
+-- at once on anything else (a first paint, the bags hidden, another
+-- on-period, Counting Numbers off). A repaint while a count heads for the
+-- gold shown lets it go on (the bag refresh after a vendor sale), writing the
+-- count's own value back over the money frame's.
+-- goldShown: the value on the text; goldTo: the gold it shows or heads for.
+-- While it counts the text is held (EllesmereUI.HoldCountText: the box of the
+-- widest text the count shows, its leading digits still), and the write of
+-- goldTo ends the hold: the count's last write and every plain paint.
+local goldShown, goldTo, goldEra
+local function WriteGold(txt, v)
+    goldShown = v
+    EUI.WriteCountText(txt, FormatNumberWithCommas(v))
+    if v == goldTo then EUI.ReleaseCountText(txt) end
+end
+local function PaintGold(M, txt, gold, live)
+    local era = ns._motionEra
+    local counting = M.Counting(txt)
+    if counting and gold == goldTo then
+        WriteGold(txt, goldShown)
+        return
+    end
+    if live and goldEra == era and goldShown ~= nil then
+        local start = goldShown
+        if M.Count(txt, goldShown, gold, WriteGold) then
+            EUI.HoldCountText(txt, FormatNumberWithCommas(gold), FormatNumberWithCommas(start))
+            goldTo = gold
+            WriteGold(txt, start)
+            return
+        end
+    elseif counting then
+        -- Not a live change: the count ends on its own value before the new one lands
+        M.Settle(txt)
+    end
+    goldEra, goldTo = era, gold
+    WriteGold(txt, gold)
+end
+
+-- event: the ledger's event when a money change repaints (nil for a refresh)
+local function UpdateBagMoneyDisplay(event)
     if not EUI_Bags.Money then return end
     MoneyFrame_UpdateMoney(EUI_Bags.Money)
     local goldBtn = _G["EUI_BagMoneyFrameGoldButton"]
     if goldBtn then
         local txt = goldBtn:GetFontString()
         if txt then
-            txt:SetText(FormatNumberWithCommas(math.floor((GoldLedger.Money() or 0) / 10000)))
+            local M = ns._motion
+            if M then
+                PaintGold(M, txt, math.floor((GoldLedger.Money() or 0) / 10000), event == "PLAYER_MONEY")
+            else
+                txt:SetText(FormatNumberWithCommas(math.floor((GoldLedger.Money() or 0) / 10000)))
+            end
         end
     end
 end
@@ -54,8 +99,8 @@ local function ResetAllGoldData()
 end
 
 -- Ledger callback: repaint the money readouts after every recorded change.
-local function OnGoldChanged()
-    UpdateBagMoneyDisplay()
+local function OnGoldChanged(event)
+    UpdateBagMoneyDisplay(event)
     local bank = _G.EUI_BankFrame
     if bank and bank.UpdateFooterGold and bank:IsVisible() then bank:UpdateFooterGold() end
 end
@@ -83,25 +128,13 @@ local _coinW = { 0, 0, 0 }
 
 local function GetGoldTooltip()
     if _goldTT then return _goldTT end
-    local f = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    f:SetBackdrop({ bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
-        edgeFile = "Interface\\ChatFrame\\ChatFrameBackground", edgeSize = 1 })
-    f:SetBackdropColor(0.06, 0.06, 0.06, 0.90)
-    f:SetBackdropBorderColor(0.25, 0.25, 0.25, 1)
+    local f = CreateFrame("Frame", nil, UIParent)
     f:SetFrameStrata("TOOLTIP")
     f:Hide()
-
-    local fadeInAG = f:CreateAnimationGroup()
-    local fadeIn = fadeInAG:CreateAnimation("Alpha")
-    fadeIn:SetDuration(0.25); fadeIn:SetSmoothing("OUT")
-    fadeInAG:SetScript("OnFinished", function() f:SetAlpha(1) end)
-    f._fadeInAG = fadeInAG; f._fadeIn = fadeIn
-
-    local fadeOutAG = f:CreateAnimationGroup()
-    local fadeOut = fadeOutAG:CreateAnimation("Alpha")
-    fadeOut:SetDuration(0.25); fadeOut:SetSmoothing("IN")
-    fadeOutAG:SetScript("OnFinished", function() f:SetAlpha(0); f:Hide() end)
-    f._fadeOutAG = fadeOutAG; f._fadeOut = fadeOut
+    -- The tooltip look (the game tooltip's while Blizzard Skins+ reskins it);
+    -- shown and hidden through the parent's tooltip helpers, which fade it
+    -- with Relaxed Animations on and otherwise show and hide it at once.
+    EllesmereUI.MakeTooltipLook(f)
 
     local title = f:CreateFontString(nil, "OVERLAY")
     title:SetFont("Fonts\\FRIZQT__.TTF", 11, "")
@@ -266,25 +299,15 @@ local function ShowGoldTooltip(anchor)
     local totalH = lastRowY + (tt._hint:GetStringHeight() or 10) + GOLD_PAD
 
     tt:SetSize(totalW, totalH)
+    -- The game tooltip's Font Size Scale, as the whole summary's scale.
+    tt:SetScale(EllesmereUI.TooltipFontScale())
     tt:ClearAllPoints()
     tt:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 4)
-
-    tt._fadeOutAG:Stop()
-    tt._fadeInAG:Stop()
-    tt:SetAlpha(0)
-    tt:Show()
-    tt._fadeIn:SetFromAlpha(0)
-    tt._fadeIn:SetToAlpha(1)
-    tt._fadeInAG:Play()
+    EllesmereUI.ShowTooltipFrame(tt)
 end
 
 local function HideGoldTooltip()
-    if not _goldTT or not _goldTT:IsShown() then return end
-    _goldTT._fadeInAG:Stop()
-    _goldTT._fadeOutAG:Stop()
-    _goldTT._fadeOut:SetFromAlpha(_goldTT:GetAlpha())
-    _goldTT._fadeOut:SetToAlpha(0)
-    _goldTT._fadeOutAG:Play()
+    EllesmereUI.HideTooltipFrame(_goldTT)
 end
 
 local function PositionBagMoney(inset)
@@ -360,10 +383,56 @@ local function CreateFooter()
     PositionBagMoney(0)
 end
 
-local function UpdateCurrencyDisplays(footerWidth)
+-- Relaxed Animations: a tracked currency's amount counts up or down when it
+-- changes (CURRENCY_DISPLAY_UPDATE, the same currency on the same text in the
+-- same on-period) and lands at once on anything else. A repaint while a count
+-- heads for the amount shown lets it go on. The final text is set first, so
+-- the layout measures the width the count ends on; the count then writes its
+-- own value back. Fields on our own font strings: _mC the currency, _mQ the
+-- amount shown or headed for, _mV the count's value, _mPre the icon text,
+-- _mE the on-period. Returns the final text's width.
+local function WriteCurrency(fs, v)
+    fs._mV = v
+    local to = fs._mQ
+    fs:SetText(fs._mPre .. ((to and v == to) and to or math.floor(v)))
+end
+local function PaintCurrency(M, fs, icon, quantity, cID, live)
+    local era = ns._motionEra
+    local plain = type(quantity) == "number" and not EllesmereUI.IsSecret(quantity)
+    local same = plain and fs._mC == cID and fs._mE == era and fs._mQ ~= nil
+    local counting = M.Counting(fs)
+    local keep = counting and same and fs._mQ == quantity
+    -- Another currency, a rebuild or a secret amount ends a count on its own value
+    if counting and not keep and not (same and live) then M.Settle(fs) end
+    local pre = "|T" .. tostring(icon) .. ":17:17:0:0:64:64:5:59:5:59|t "
+    fs:SetText(pre .. quantity)
+    local w = fs:GetStringWidth()
+    fs._mPre = pre
+    if keep then
+        WriteCurrency(fs, fs._mV)
+        return w
+    end
+    if same and live then
+        local start = counting and fs._mV or fs._mQ
+        -- A count needs a shown text: the layout hides every text first and
+        -- shows this one below, in this same call
+        fs:Show()
+        if M.Count(fs, fs._mQ, quantity, WriteCurrency) then
+            fs._mQ = quantity
+            WriteCurrency(fs, start)
+            return w
+        end
+    end
+    fs._mC, fs._mE, fs._mQ = cID, era, plain and quantity or nil
+    return w
+end
+
+-- live: a currency update (CURRENCY_DISPLAY_UPDATE), where a gain may count up
+local function UpdateCurrencyDisplays(footerWidth, live)
     local pool = EUI_Bags._currencyPool
     if not pool or not EUI_Bags.Footer then return FOOTER_H end
     local footer = EUI_Bags.Footer
+    local M = ns._motion
 
     for _, d in ipairs(pool.displays) do d:Hide() end
     for _, h in ipairs(pool.hitboxes) do h:Hide() end
@@ -424,8 +493,13 @@ local function UpdateCurrencyDisplays(footerWidth)
         local discovered = fullInfo and fullInfo.discovered
         local name = fullInfo and fullInfo.name or ""
         if icon and (discovered ~= false) then
-            display:SetText("|T" .. tostring(icon) .. ":17:17:0:0:64:64:5:59:5:59|t " .. quantity)
-            local itemWidth = display:GetStringWidth() + padding
+            local itemWidth
+            if M then
+                itemWidth = PaintCurrency(M, display, icon, quantity, info.currencyTypesID, live) + padding
+            else
+                display:SetText("|T" .. tostring(icon) .. ":17:17:0:0:64:64:5:59:5:59|t " .. quantity)
+                itemWidth = display:GetStringWidth() + padding
+            end
             if currentX + itemWidth > leftOffset + availableWidth and currentX > leftOffset then
                 currentRow = currentRow + 1
                 currentX = leftOffset
@@ -469,9 +543,10 @@ local function UpdateCurrencyDisplays(footerWidth)
 end
 
 -- Re-lay-out the currency footer and grow/shrink the bag frame by the height delta (a running max under Auto-Size, unless its Shrink is on, and on WoW Forever); reads the previous height BEFORE UpdateCurrencyDisplays stamps the new one.
-local function SyncBagFrameToFooter()
+-- live: a currency update (UpdateCurrencyDisplays)
+local function SyncBagFrameToFooter(live)
     local prev = EUI_Bags._footerH or FOOTER_H
-    local footerH = UpdateCurrencyDisplays() or FOOTER_H
+    local footerH = UpdateCurrencyDisplays(nil, live) or FOOTER_H
     if footerH == prev then return end
     if not EUI_Bags:IsVisible() then return end
     local delta = footerH - prev

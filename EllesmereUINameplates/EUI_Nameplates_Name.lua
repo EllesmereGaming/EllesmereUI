@@ -41,6 +41,9 @@ local classPowerType
 I.classPowerTypeSetters[#I.classPowerTypeSetters + 1] = function(v) classPowerType = v end
 local p
 I.profileSetters[#I.profileSetters + 1] = function(v) p = v end
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
 
 function NameplateFrame:UpdateName()
     local unit = self.unit
@@ -274,15 +277,43 @@ local function QuestTextTypeIconHide(self)
         f._qtTypeIconOn = nil
     end
 end
+-- The objective type icon's art per Icon Style: texture and per-side crop. A missing entry
+-- is the quest atlas.
+local QT_TYPE_ART = {
+    blizzard = {
+        monster = { "Interface\\Icons\\INV_Sword_04", 0 },
+        item    = { "Interface\\Icons\\INV_Misc_Bag_08", 0 },
+    },
+    eui = {
+        monster = { "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-skull.png", 0.125 },
+        item    = { "Interface\\AddOns\\EllesmereUI\\media\\micromenu\\menu-bags.png", 0 },
+        generic = { "Interface\\AddOns\\EllesmereUI\\media\\micromenu\\menu-quests.png", 0 },
+    },
+}
+function ns.NP_QuestTypeIconArt(tex, art, style)
+    local a = (QT_TYPE_ART[style] or QT_TYPE_ART.blizzard)[art]
+    if a then
+        local c = a[2]
+        tex:SetTexture(a[1])
+        tex:SetTexCoord(c, 1 - c, c, 1 - c)
+    else
+        -- SetAtlas keeps an earlier SetTexCoord (the skull's crop) unless told to reset it.
+        tex:SetTexCoord(0, 1, 0, 1)
+        tex:SetAtlas("Crosshair_Quest_64", false, nil, true)
+    end
+end
 -- The objective type icon beside the count: its size follows the text size and Icon Scale, 2 px
--- right of the count. Returns the element's width and height, the count's x offset from the
--- frame's centre, the icon's left edge from the centre and the icon's size. The options
--- preview lays its sample out with the same function.
-function ns.NP_QuestTypeIconLayout(counterW, counterH, fontSize, scale)
+-- right of the count (left of it when left is true). Returns the element's width and height, the
+-- count's x offset from the frame's centre, the icon's left edge from the centre and the icon's
+-- size. The options preview lays its sample out with the same function.
+function ns.NP_QuestTypeIconLayout(counterW, counterH, fontSize, scale, left)
     local iconSize = math.max(8, math.floor(fontSize * 0.8 * scale / 100 + 0.5))
     local gap = 2
-    return counterW + gap + iconSize, math.max(counterH, iconSize),
-        -((iconSize + gap) / 2), (counterW + gap - iconSize) / 2, iconSize
+    local w, h = counterW + gap + iconSize, math.max(counterH, iconSize)
+    if left then
+        return w, h, (iconSize + gap) / 2, -w / 2, iconSize
+    end
+    return w, h, -((iconSize + gap) / 2), (counterW + gap - iconSize) / 2, iconSize
 end
 -- Hides the frame; the name width, the target arrows and the slot's other elements follow.
 local function QuestTextHide(self, chainedBy)
@@ -359,27 +390,24 @@ function NameplateFrame:UpdateQuestText(chainedBy)
             local objectiveType = ns.GetQuestObjectiveType(unit)
             local art = objectiveType == "monster" and "monster"
                 or (objectiveType == "item" and "item" or "generic")
-            if f._qtTypeIconArt ~= art then
-                if art == "monster" then
-                    typeIcon:SetTexture("Interface\\Icons\\INV_Sword_04")
-                elseif art == "item" then
-                    typeIcon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
-                else
-                    typeIcon:SetAtlas("Crosshair_Quest_64")
-                end
-                f._qtTypeIconArt = art
+            local style = p.questObjectiveTypeIconStyle or "blizzard"
+            if f._qtTypeIconArt ~= art or f._qtTypeIconStyle ~= style then
+                ns.NP_QuestTypeIconArt(typeIcon, art, style)
+                f._qtTypeIconArt, f._qtTypeIconStyle = art, style
             end
+            local left = p.questObjectiveTypeIconSide == "left"
             local fullW, fullH, textX, iconX, iconSize = ns.NP_QuestTypeIconLayout(f._qtW, f._qtH, size,
-                p.questObjectiveTypeIconScale or 100)
-            -- Laid out again only when the count's width or the icon's size moved.
-            if not f._qtTypeIconOn or f._qtTypeIconCounterW ~= f._qtW or f._qtTypeIconW ~= iconSize then
+                p.questObjectiveTypeIconScale or 100, left)
+            -- Laid out again only when the count's width, the icon's size or its side moved.
+            if not f._qtTypeIconOn or f._qtTypeIconCounterW ~= f._qtW or f._qtTypeIconW ~= iconSize
+                or f._qtTypeIconLeft ~= left then
                 fs:ClearAllPoints()
                 fs:SetPoint("CENTER", f, "CENTER", textX, 0)
                 typeIcon:ClearAllPoints()
                 typeIcon:SetSize(iconSize, iconSize)
                 typeIcon:SetPoint("LEFT", f, "CENTER", iconX, 0)
                 f._qtTypeIconOn = true
-                f._qtTypeIconCounterW, f._qtTypeIconW = f._qtW, iconSize
+                f._qtTypeIconCounterW, f._qtTypeIconW, f._qtTypeIconLeft = f._qtW, iconSize, left
             end
             typeIcon:Show()
             w, h = fullW, fullH
@@ -785,7 +813,14 @@ function NameplateFrame:ApplyTarget()
             local ga = ns.GetTargetGlowAlpha()
             for _, t in ipairs(self.glowTextures) do t:SetVertexColor(gc.r, gc.g, gc.b, ga) end
         end
-        self.glow:Show()
+        -- Relaxed Animations: on a target gain the glow fades in from hidden; a glow
+        -- the hover effect already shows only takes the target color.
+        if M and flip and not self.glow:IsShown() then
+            self.glow:Show()
+            M.Arrive(self.glow, "element")
+        else
+            self.glow:Show()
+        end
     elseif self.glow then
         self.glow:Hide()
     end
@@ -809,7 +844,12 @@ function NameplateFrame:ApplyTarget()
     if isTarget and ns.GetTargetGlowBorderColor() then
         if PP then
             local bc = ns.GetTargetBorderColor()
-            if ns.IsCustomBorderEnabled() then
+            -- The effect's Gradient (one field read while it is off); where it cannot
+            -- draw, the flat color below.
+            if p and p.targetBorderGradientEnabled
+                and ns.NP_PaintFxBorderGradient(self, bc, ns.GetTargetBorderGradient()) then
+                -- (drawn by the border engine)
+            elseif ns.IsCustomBorderEnabled() then
                 -- Custom border replaces the simple one; recolor with the target color,
                 -- lazy-creating it if this plate is targeted before its first ApplyBorder ran.
                 if not self._customBorder then ns.ApplyCustomBorderStyle(self) end
@@ -941,7 +981,12 @@ function ns.ApplyHoverExtras(plate)
     if ns.GetHoverGlowBorderColor() and not (isTarget and ns.GetTargetGlowBorderColor()) then
         if PP then
             local bc = ns.GetHoverBorderColor()
-            if ns.IsCustomBorderEnabled() then
+            -- The effect's Gradient, on enemy plates (the enemy mixin's ApplyTarget;
+            -- friendly plates keep the flat color): one field read while it is off.
+            if p and p.hoverBorderGradientEnabled and plate.ApplyTarget == NameplateFrame.ApplyTarget
+                and ns.NP_PaintFxBorderGradient(plate, bc, ns.GetHoverBorderGradient()) then
+                -- (drawn by the border engine)
+            elseif ns.IsCustomBorderEnabled() then
                 if not plate._customBorder then ns.ApplyCustomBorderStyle(plate) end
                 if plate._customBorder and EllesmereUI.SetBorderStyleColor then
                     EllesmereUI.SetBorderStyleColor(plate._customBorder, bc.r, bc.g, bc.b, 1)

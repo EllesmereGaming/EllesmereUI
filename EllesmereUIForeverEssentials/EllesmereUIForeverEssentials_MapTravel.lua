@@ -56,6 +56,7 @@ local KIND_KEY = { boat = "boats", zeppelin = "zeppelins", skycutter = "skycutte
 local data, provider, layer, waiter, taxiWatch
 local added = false
 local pins, used = {}, 0
+module.MT_Pins = pins -- read only: Click to Edit Anything finds the map marker pins here
 local shownKey  -- what the pins show (map and toggles); nil when cleared
 local shownMap  -- the map the pins are on
 

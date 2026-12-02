@@ -28,6 +28,7 @@ local DmHarvestLayer, DmOwnerGid = I.DmHarvestLayer, I.DmOwnerGid
 local DmSessionEngage, GetBmStore = I.DmSessionEngage, I.GetBmStore
 local GetCondBmStore, GetCondDmStore = I.GetCondBmStore, I.GetCondDmStore
 local GetDmStore, LiteProfile = I.GetDmStore, I.LiteProfile
+local SpecHolds = I.SpecHolds
 
 -- This file's copies of shared names; Set<Name> keeps every copy current
 -- (the lists are built at the end of EllesmereUI_SpecOverrides.lua).
@@ -37,6 +38,8 @@ local _defaultView = false
 I.defaultViewSetters[#I.defaultViewSetters + 1] = function(v) _defaultView = v end
 local _inTransition = false
 I.inTransitionSetters[#I.inTransitionSetters + 1] = function(v) _inTransition = v end
+local _activeSpec = nil
+I.activeSpecSetters[#I.activeSpecSetters + 1] = function(v) _activeSpec = v end
 local RequestGoldWalk
 I.goldWalkSetters[#I.goldWalkSetters + 1] = function(v) RequestGoldWalk = v end
 
@@ -44,9 +47,13 @@ I.goldWalkSetters[#I.goldWalkSetters + 1] = function(v) RequestGoldWalk = v end
 --  CONDITIONAL OVERRIDES integration (engine in EllesmereUI_Conditions.lua). Same
 --  machine as spec overrides keyed by conditional GROUP instead of spec: entries
 --  carry values = { default = {fkey=v}, [gid] = {fkey=v} }; "no condition active"
---  plays the role of a non-member spec (defaults write). PRECEDENCE: a SPEC-owned
---  fkey (EntryOwning) is off-limits, checked at every conditional write, so
---  later-created spec overrides evict conditional claims silently. Unlock layouts
+--  plays the role of a non-member spec (defaults write). PRECEDENCE on an fkey the
+--  SPEC store also tracks (EntryOwning; Cond.SpecWins, checked at every conditional
+--  write and harvest): the spec keeps it while a spec-swapped view is live (the
+--  Default view, a spec session) or while the current spec holds a value of its own
+--  for it; otherwise the applied conditional's own value wins, over the spec store's
+--  default (its base, Cond.SpecBase: the conditional's own recorded default is
+--  never written or compared for such an fkey, in an editing session either). Unlock layouts
 --  ride the layer engine via the namespaced active pointer ("cond:"..gid); a spec
 --  whose group has a layout ignores conditional layouts entirely (first branch of
 --  layer resolution). Functions live in one table (file local budget).
@@ -57,9 +64,8 @@ I.goldWalkSetters[#I.goldWalkSetters + 1] = function(v) RequestGoldWalk = v end
 local EXCLUDED_CONTEXTS = {
     [PROFILES_MODULE] = true,                  -- Profiles & Presets (incl. list tab)
     ["_EUIPatchNotes"] = true,                 -- Patch Notes
-    ["_EUILegends"] = true,                    -- EUI Legends
-    ["_EUIGlobal"] = true,                     -- Global Settings (whole module)
-    -- (Global Settings -> Colors stays eligible)
+    ["_EUIGlobal"] = true,                     -- Global Settings (whole module, its EUI Legends tab too)
+    ["_EUIAppearance"] = true,                 -- Appearance (whole module: every tab)
     -- Blacklisted modules (see FOLDER_BLACKLIST): their pages are fully
     -- outside the system, so the editing-as overlay/absorb covers them too.
     ["EllesmereUIBlizzardSkin"]      = true,
@@ -237,6 +243,9 @@ end
 --- group's fork; the heal skips the page repaint because THIS build is the
 --- repaint) and returns the overlay state (nil = no overlay).
 function EllesmereUI.SpecOverrides_BmPagePrelude()
+    -- A page bound to a custom manager edits as its group (Session.lua; the
+    -- file loads after this one).
+    if EllesmereUI._SO_QueueManagerSession then EllesmereUI._SO_QueueManagerSession() end
     -- Outside any session: ensure the runtime layer the page is about to edit is
     -- actually LIVE. A spec owning a BM fork gets it auto-activated here; a stale
     -- pointer (login ordering, interrupted session) heals instead of letting the
@@ -445,6 +454,8 @@ end
 --- Page-build entry point for the Debuff Manager page (mirror of
 --- BmPagePrelude): call FIRST, before any content builds.
 function EllesmereUI.SpecOverrides_DmPagePrelude()
+    -- A page bound to a custom manager edits as its group (see the BM twin).
+    if EllesmereUI._SO_QueueManagerSession then EllesmereUI._SO_QueueManagerSession() end
     if not _editGroup and not Cond._edit then
         EllesmereUI.SpecOverrides_ApplyDm(CurrentSpecID(), false, true)
     end
@@ -595,12 +606,51 @@ function Cond.EntryOwning(fkey)
     return Cond._fkeyIndex[fkey]
 end
 
+-- The spec layer keeps an fkey the spec store tracks while a spec-swapped view
+-- holds live (the Default view, a spec session) or while the current spec holds
+-- a value of its own for it (the header's PRECEDENCE). False for an fkey the
+-- spec store does not track.
+function Cond.SpecWins(fkey)
+    if not EntryOwning(fkey) then return false end
+    if _defaultView or _editGroup then return true end
+    return SpecHolds(fkey, _activeSpec or CurrentSpecID())
+end
+
+-- True when the current spec holds a value of its own for fkey (the spec
+-- layer wins it at runtime, whatever view is open): the Overrides list and the
+-- slot tooltips name the spec group then.
+function Cond.SpecHoldsNow(fkey)
+    return SpecHolds(fkey, _activeSpec or CurrentSpecID())
+end
+
+-- A spec-tracked fkey's base: the spec store's shared default (what the spec
+-- layer writes for a spec that holds no value of its own). Also read by
+-- Cond.HarvestEdit (Session.lua).
+local function SpecBase(fkey)
+    local e = EntryOwning(fkey)
+    return e and e.values.default[fkey]
+end
+Cond.SpecBase = SpecBase
+
+-- True while the applied conditional's own value of a spec-tracked fkey is the
+-- live one: the spec harvest must not bank it as a spec value.
+function Cond.HoldsLive(fkey)
+    if not EntryOwning(fkey) or Cond.SpecWins(fkey) then return false end
+    local gid = EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid()
+    if not gid then return false end
+    local ce = Cond.EntryOwning(fkey)
+    local map = ce and ce.values[gid]
+    return map ~= nil and map[fkey] ~= nil
+end
+
 --- Writes the effective conditional values for the given active group (nil = no
 --- condition: defaults). Mirrors WriteSpecValues plus the spec-wins gate.
 --- forSession: painting an EDITING session's view (conditional-over-default),
 --- where the conditional's own values must show even for fkeys the SPEC store
---- also tracks. Runtime applies (transitions, overlays, restores) omit it --
---- spec overrides always win at apply time.
+--- also tracks. Runtime applies (transitions, overlays, restores) omit it: an
+--- fkey the spec store tracks follows Cond.SpecWins. Either way such an fkey
+--- takes its group's own value, else the spec store's base, so a session shows
+--- what the conditional will apply.
 function Cond.WriteValues(gid, forSession)
     local store = Cond.GetStore()
     if not store or #store == 0 then return nil end
@@ -609,10 +659,12 @@ function Cond.WriteValues(gid, forSession)
     for _, entry in ipairs(store) do
         local map = gid and entry.values[gid] or nil
         for fkey, def in pairs(entry.values.default) do
+            local own = map and map[fkey] ~= nil
+            local tracked = EntryOwning(fkey)
             if not BlacklistedFKey(fkey) and not MatchOwnedFKey(fkey)
-               and (forSession or not EntryOwning(fkey)) then
+               and not (tracked and not forSession and Cond.SpecWins(fkey)) then
                 local v = def
-                if map and map[fkey] ~= nil then v = map[fkey] end
+                if own then v = map[fkey] elseif tracked then v = SpecBase(fkey) end
                 if v == NIL_SENT then v = nil end
                 -- Same defaults-backed nil-poison skip as WriteSpecValues.
                 local nilPoison = (v == nil) and HasRegisteredDefault(fkey)
@@ -644,16 +696,22 @@ end
 --- shared defaults there); its one path that CAN hit this, the orphan drop in
 --- PruneOrphanEntries, carries the same restore. Guards mirror Cond.WriteValues
 --- exactly, so this only writes keys the conditional overlay could have written
---- (blacklisted/match-owned/SPEC-owned/unloaded-module skipped; NIL_SENT on a
---- defaults-backed key is harvest residue, not a real removal).
+--- (blacklisted/match-owned/unloaded-module skipped, and a spec-owned fkey the
+--- spec layer keeps, Cond.SpecWins; NIL_SENT on a defaults-backed key is harvest
+--- residue, not a real removal).
 --- touched: folder-set accumulator; the caller refreshes once.
 function Cond.RestoreEntryDefaults(entry, touched)
     local def = entry.values and entry.values.default
     if not def then return end
     for fkey, dv in pairs(def) do
+        -- A spec-tracked fkey goes back to the spec store's base (Cond.SpecWins
+        -- false: the conditional may have written it), or stays the spec's.
+        local tracked = EntryOwning(fkey)
         if not BlacklistedFKey(fkey) and not MatchOwnedFKey(fkey)
-           and not EntryOwning(fkey) and FKeyLoaded(fkey) then
-            local v = dv; if v == NIL_SENT then v = nil end
+           and not (tracked and Cond.SpecWins(fkey)) and FKeyLoaded(fkey) then
+            local v = dv
+            if tracked then v = SpecBase(fkey) end
+            if v == NIL_SENT then v = nil end
             local nilPoison = (v == nil) and HasRegisteredDefault(fkey)
             local cur = ReadLive(fkey)
             if not nilPoison and type(v) ~= "table" and type(cur) ~= "table"
@@ -724,10 +782,11 @@ function Cond.Harvest(gid)
     -- (HarvestCurrent orders its call after the canonical restore; this is the belt
     -- for any other caller.)
     local sessionLive = _defaultView or _editGroup or Cond._edit
-    -- SPEC-OWNED fkeys are never harvested in either direction: while the spec store
-    -- tracks an fkey, live reflects SPEC values (runtime applies skip it), so banking
-    -- live here would poison the conditional's default/group maps with spec-scoped
-    -- values; Cond values stay dormant until the spec override is removed. TABLE-typed
+    -- An fkey the spec store tracks is banked into the GROUP map only while the
+    -- conditional wins it (Cond.SpecWins false: live is the conditional's or the
+    -- spec base), compared with the spec base; never into the conditional's own
+    -- default (the spec store's default is the base of such an fkey), and never
+    -- while the spec layer holds it (live reflects SPEC values). TABLE-typed
     -- live values are never banked either (structure change; mirror of HarvestMap --
     -- would alias store to profile).
     for _, entry in ipairs(store) do
@@ -738,11 +797,14 @@ function Cond.Harvest(gid)
                 -- poison the maps with deletion markers. MatchOwnedFKey: match-engine
                 -- writes never bank (mirrors spec-side Harvest; Cond.WriteValues skips
                 -- these at apply time).
-                if not EntryOwning(fkey) and FKeyLoaded(fkey)
+                local tracked = EntryOwning(fkey)
+                if not (tracked and Cond.SpecWins(fkey)) and FKeyLoaded(fkey)
                    and not MatchOwnedFKey(fkey) then
                     local live = ReadLive(fkey)
                     if type(live) ~= "table" then
-                        local defVal = dv; if defVal == NIL_SENT then defVal = nil end
+                        local defVal = dv
+                        if tracked then defVal = SpecBase(fkey) end
+                        if defVal == NIL_SENT then defVal = nil end
                         if live == defVal then
                             -- Equality is NOT proof of a revert outside an edit session
                             -- (the default may have been edited onto the group's
@@ -1172,8 +1234,8 @@ function EllesmereUI.SpecOverrides_RebaselineDefaults(folderSet)
     Cond.RebuildIndex()
 end
 
---- Prune: strip blacklisted folders, spec-owned fkeys (spec-wins eviction),
---- excluded-context entries, and maps for deleted groups; drop empty entries.
+--- Prune: strip blacklisted folders, drop excluded-context entries and entries
+--- of deleted groups, and drop entries left empty.
 function Cond.PruneEntries()
     local store = Cond.GetStore()
     if not store then return end
@@ -1195,10 +1257,10 @@ function Cond.PruneEntries()
             drop = true
         end
         if not drop and e.values and e.values.default then
-            -- Blacklisted paths strip; SPEC-OWNED fkeys are deliberately KEPT (dormant):
-            -- spec wins at runtime, but the conditional's value must survive so it
-            -- resumes if the spec override is removed -- stripping here would
-            -- permanently destroy it the moment the setting gains a spec override.
+            -- Blacklisted paths strip; SPEC-OWNED fkeys are deliberately KEPT: the
+            -- conditional's value still applies on specs holding no value of their
+            -- own (Cond.SpecWins), and stripping here would destroy it the moment
+            -- the setting gains a spec override.
             for fkey in pairs(e.values.default) do
                 if BlacklistedFKey(fkey) then
                     for _, m in pairs(e.values) do

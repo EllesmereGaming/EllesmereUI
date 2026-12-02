@@ -810,6 +810,33 @@ end
 -- re-anchored on every sidebar build. It never first shows in combat (the box
 -- takes the mouse over the grid), and it waits while its row is scrolled out
 -- of the list's view.
+-- Its layer and level come from the window's at every placement and after
+-- every raise (EUI_Bags:RepinIconLevels), as the item buttons' do: the window
+-- is raised on every open and click and moved by Frame Strata.
+-- With Relaxed Animations on it shows at full alpha, carried in by the bag
+-- window's own fade, never with its own fade-in: the tip is shown right before
+-- the window's fade starts (its OnShow hooks), and the alpha it set itself
+-- during that fade went back to its alpha at the fade's start, 0, the moment
+-- the fade ended (owner report 2026-11-27: it faded in over the opening bags,
+-- then vanished as their fade stopped; his dump: shown, level 61 over the
+-- window's 1).
+function ns.RelevelCategoryTip()
+    local tip = EUI_Bags._catTip
+    if not tip then return end
+    tip:SetFrameStrata(EUI_Bags:GetFrameStrata())
+    tip:SetFrameLevel(EUI_Bags:GetFrameLevel() + 60)
+end
+
+-- The first open after a login or reload shows sidebar rows built while the
+-- window was hidden, whose rects come with that open's first layout pass: the
+-- tip is asked again once, a frame later, when its row's place cannot be read
+-- yet (it never showed on that open before).
+local _catTipRetry = false
+local function RetryCategoryTip()
+    _catTipRetry = false
+    if not EllesmereUIDB.bagCategoryTipSeen then ns.ShowCategoryTip() end
+end
+
 function ns.ShowCategoryTip()
     if EllesmereUIDB.bagCategoryTipSeen then return end
     local sidebar, sf = EUI_Bags._sidebar, EUI_Bags._sidebarSF
@@ -830,7 +857,14 @@ function ns.ShowCategoryTip()
     if not target then return end
     local _, cy = target:GetCenter()
     local top, bottom = sf:GetTop(), sf:GetBottom()
-    if not (cy and top and bottom and cy <= top and cy >= bottom) then
+    if not (cy and top and bottom) then
+        if not _catTipRetry then
+            _catTipRetry = true
+            C_Timer.After(0, RetryCategoryTip)
+        end
+        return
+    end
+    if not (cy <= top and cy >= bottom) then
         if tip then tip:Hide() end
         return
     end
@@ -846,13 +880,22 @@ function ns.ShowCategoryTip()
         })
         EUI_Bags._catTip = tip
     end
+    ns.RelevelCategoryTip()
     -- Drawn at the options panel's density (GetPopupScale on UIParent: one unit
     -- = one physical pixel x Window Scale) whatever the bag window's and the
     -- UI's scale, so it matches the panel's tips; built with PanelPP for that.
     tip:SetScale(UIParent:GetEffectiveScale() * EllesmereUI.GetPopupScale() / EUI_Bags:GetEffectiveScale())
     tip:ClearAllPoints()
     tip:SetPoint("LEFT", target, "RIGHT", 12, 0)
-    if not tip:IsShown() then EllesmereUI.ShowTipCallout(tip) end
+    if not tip:IsShown() then
+        if EllesmereUI.Motion.IsOn("windows") then
+            tip:SetScript("OnUpdate", nil)   -- an own fade left from an earlier show
+            tip:SetAlpha(1)
+            tip:Show()
+        else
+            EllesmereUI.ShowTipCallout(tip)
+        end
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -1874,6 +1917,19 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     title:SetPoint("TOPLEFT", popup, "TOPLEFT", 10, -10)
                     title:SetTextColor(1, 1, 1, 0.9)
                     title:SetText(EllesmereUI.L("New Custom Category"))
+
+                    -- Close X (the look of the module's other dialogs): closes as
+                    -- Escape and a second click on Add Category do.
+                    local close = CreateFrame("Button", nil, popup)
+                    close:SetSize(12, 12)
+                    close:SetPoint("TOPRIGHT", popup, "TOPRIGHT", -9, -9)
+                    close.icon = close:CreateTexture(nil, "OVERLAY")
+                    close.icon:SetAllPoints()
+                    close.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
+                    close.icon:SetAlpha(0.7)
+                    close:SetScript("OnEnter", function() close.icon:SetAlpha(0.9) end)
+                    close:SetScript("OnLeave", function() close.icon:SetAlpha(0.7) end)
+                    close:SetScript("OnClick", function() popup:Hide() end)
 
                     local eb = CreateFrame("EditBox", nil, popup)
                     eb:SetSize(220, 22)

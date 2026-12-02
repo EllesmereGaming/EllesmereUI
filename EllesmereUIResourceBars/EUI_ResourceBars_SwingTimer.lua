@@ -1011,8 +1011,11 @@ function ApplyRowFill(row, cfg)
         fR, fG, fB, fA = RowColor(cfg, def)
     end
     if cfg.gradientEnabled and not (pend or aim or q or act) then
+        -- The end: as picked, or the color its End mode follows (gradientEndMode).
+        local eR, eG, eB, eA = cfg.gradientR, cfg.gradientG, cfg.gradientB, cfg.gradientA
+        if cfg.gradientEndMode then eR, eG, eB, eA = EllesmereUI.GradientEndColor(cfg.gradientEndMode, nil, false, eR, eG, eB, eA) end
         ns.ApplyBarGradient(fillTex, cfg.gradientDir or "HORIZONTAL", fR, fG, fB, fA,
-            cfg.gradientR, cfg.gradientG, cfg.gradientB, cfg.gradientA)
+            eR, eG, eB, eA)
     else
         ns.ApplyBarFlat(fillTex, fR, fG, fB, fA)
     end
@@ -1272,7 +1275,16 @@ local function ApplyRowLook(row, cfg, w, h)
     bar:SetRotatesTexture(false)
     bar:SetReverseFill(false)
     row._bg:SetTexture(nil)
-    row._bg:SetColorTexture(cfg.bgR or 0, cfg.bgG or 0, cfg.bgB or 0, cfg.bgA or 0.7)
+    -- The background Gradient (bgGradientEnabled / Dir / Color, off by default)
+    -- from the Background Color, at the Background opacity, else flat.
+    local bR, bG, bB, bA = cfg.bgR or 0, cfg.bgG or 0, cfg.bgB or 0, cfg.bgA or 0.7
+    if cfg.bgGradientEnabled then
+        local gc = cfg.bgGradientColor
+        EllesmereUI.Gradient.Solid(row._bg, cfg.bgGradientDir or "HORIZONTAL", bR, bG, bB, bA,
+            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, bA)
+    else
+        EllesmereUI.Gradient.Solid(row._bg, nil, bR, bG, bB, bA)
+    end
     StyleZones(row, cfg, texPath)
     if stock then StockChrome(row, cfg, w, h) end
 

@@ -51,8 +51,8 @@ function ns.OwnListGet(k)
     if v == nil then return DISPLAY_DEFAULTS[k] end
     return v
 end
--- user's border color, else the style's
-function ns.OwnListBorderColor()
+-- the custom color: the user's border color, else the style's
+function ns.OwnListBorderCustomColor()
     local bc = ns.OwnListGet("borderColor")
     if type(bc) == "table" then return bc.r or 1, bc.g or 1, bc.b or 1 end
     local btex = ns.OwnListGet("borderTexture") or "solid"
@@ -1137,16 +1137,7 @@ local function Fill(r, id, src)
     local square = ns.OwnListGet("iconShape") == "square"
     local bpx = tonumber(ns.OwnListGet("borderSize")) or 0
     local btex = ns.OwnListGet("borderTexture") or "solid"
-    local br, bg, bb = 1, 1, 1
-    local bc = ns.OwnListGet("borderColor")
-    if type(bc) == "table" then
-        br, bg, bb = bc.r or 1, bc.g or 1, bc.b or 1
-    elseif btex ~= "solid" and square then
-        local c = EUI.GetBorderStyleSelectDefaults(btex)
-        br, bg, bb = c.r, c.g, c.b
-    elseif ns.ThemeBorder then
-        br, bg, bb = ns.ThemeBorder()
-    end
+    local br, bg, bb = ns.OwnListBorderColor()
     local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb
     local blizzMissing = ns.OwnListGet("missingIcons") ~= "ellesmere"
     local nextNeed = 1

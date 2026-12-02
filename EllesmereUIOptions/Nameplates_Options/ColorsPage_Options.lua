@@ -40,7 +40,6 @@ if EllesmereUI.IS_FOREVER then
               get=function() return get("threatPctMode") or "percent" end,
               set=function(v) set("threatPctMode", v) end },
             { type="toggle", label="Color by Threat",
-              tooltip="Colors the number. Off shows it in white.",
               get=function() return get("threatPctColorByThreat") end,
               set=function(v) set("threatPctColorByThreat", v) end },
             GapColor("threatGapAheadColor", "Ahead Color", "When your threat is higher."),
@@ -351,16 +350,14 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
                   db.debuffColorsMode = (v == "texture" or v == "name") and v or nil
               end
               ns.DebuffColors_Refresh()
-          end),
-          tooltip="Colors enemy health bars, their borders or their names while the chosen debuffs are on them." },
+          end) },
         { type="toggle", text="Only My Debuffs",
           getValue=function() return Get("debuffColorsPlayerOnly") ~= false end,
           setValue=function(v)
               ns.db.profile.debuffColorsPlayerOnly = v
               Apply()
           end,
-          disabled=Off, disabledTooltip="Debuff Coloring",
-          tooltip="Counts only the debuffs you applied." }); y = y - h
+          disabled=Off, disabledTooltip="Debuff Coloring" }); y = y - h
 
     -- Color Border's cog, built while it is picked (the dropdown rebuilds the
     -- page) and shown only over a border drawn as strips; a border change on
@@ -370,7 +367,6 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
             title = "Color Border",
             rows = {
                 { type="slider", label="Extra Border Size", min=0, max=4, step=1,
-                  tooltip="Thickens the border by this many pixels while it shows a debuff color.",
                   get=function() return Get("debuffColorsBorderExtra") or 0 end,
                   set=function(v)
                       ns.db.profile.debuffColorsBorderExtra = v
@@ -391,7 +387,6 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         local env = ns._NPO_OptEnv
         _, h = W:DualRow(parent, y,
             { type="dropdown", text="Texture", values=env.hbtValues, order=env.hbtOrder,
-              tooltip="The texture the debuff color is drawn in.",
               getValue=function() return Get("debuffColorsTexture") or Get("healthBarTexture") or "none" end,
               setValue=function(v)
                   ns.db.profile.debuffColorsTexture = v
@@ -653,7 +648,7 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         end
         -- Its class's chosen debuffs, then any spell only the combo holds.
         local function Items()
-            local items = { { key = "_remove", label = "Remove", isTopAction = true,
+            local items = { { key = "_remove", label = "Remove", isTopAction = true, undo = true,
                 onClick = function() Remove(cell) end } }
             local listed = {}
             local function Add(id)
@@ -686,7 +681,7 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
             end,
             nil, 8, false, false,
             function() if pulse then pulse() end end,
-            { notifyWrites = true, noAllLabel = true, separatorFn = function() return " + " end })
+            { undoDeep = true, undoAfter = function() if ns.DebuffColors_RequestRefresh then ns.DebuffColors_RequestRefresh() end end, notifyWrites = true, noAllLabel = true, separatorFn = function() return " + " end })
         local p1, rel, p2, ax, ay
         if ctrl then
             p1, rel, p2, ax, ay = ctrl:GetPoint(1)
@@ -976,8 +971,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
                 plate:UpdateHealthColor()
             end
             EllesmereUI:RefreshPage()
-          end),
-          tooltip="How enemy plates look while out of combat." });  y = y - h
+          end) });  y = y - h
 
     -- Change Color's flat color (MaybeDarken), inline beside the dropdown while
     -- that mode is picked.
@@ -1063,8 +1057,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
                 plate:UpdateHealthColor()
             end
             EllesmereUI:RefreshPage()
-          end,
-          tooltip="Colors enemy nameplates for quest mobs you still need to kill." });  y = y - h
+          end });  y = y - h
 
     -- Inline Quest Mob Color swatch
     if not EllesmereUI._prebuilding then
@@ -1078,7 +1071,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
             RefreshAllPlates()
         end
         local isQuestOff = function() return DBVal("questMobColorEnabled") ~= true end
-        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, questColorGet, questColorSet, nil, 20)
+        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, questColorGet, questColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
         EllesmereUI.RegisterWidgetRefresh(function()
             local off = isQuestOff()
@@ -1121,14 +1114,13 @@ local function BuildColorsPage(pageName, parent, yOffset)
             RefreshAllPlates()
             EllesmereUI:RefreshPage()
           end,
-          tooltip="Enemies not colored as Spell Casters take the Interruptible Caster or Uninterruptible Caster color once they cast a spell that can or cannot be interrupted." },
+          tooltip="Applies to enemies not colored as Spell Casters." },
         { type="toggle", text="Enemy Players Use Enemy Color",
           getValue=function() return DBVal("enemyPlayerEnemyColor") == true end,
           setValue=function(v)
             DB().enemyPlayerEnemyColor = v
             RefreshAllPlates()
-          end,
-          tooltip="Enemy players take the Enemies color instead of their class color." });  y = y - h
+          end });  y = y - h
 
     -- Inline cog with the mob types each applies to, then the Interruptible / Uninterruptible swatches.
     do
@@ -1142,7 +1134,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
         }
         local function TypeRow(label, prefix)
             -- hint replaces the widget's "Drag to Reorder": every row is fixed.
-            return { type="reordercheck", label=label, ddWidth=170, items=typeItems, hint="Enemy Types",
+            return { type="reordercheck", label=label, ddWidth=170, items=typeItems, hint="Enemy Types", undo=true,
               get=function(key) return DBVal(prefix .. key) end,
               set=function(key, v)
                 DB()[prefix .. key] = v
@@ -1202,7 +1194,6 @@ local function BuildColorsPage(pageName, parent, yOffset)
     -- Row 1: Show Threat Colors (left) ---- Tank Threat (right)
     _, h = W:DualRow(parent, y,
         { type="dropdown", text="Show Threat Colors",
-          tooltip="Where nameplates show threat colors.",
           values={ never="Never", instances="Instances", always="Group or Pet", alwaysSolo="Always" },
           order={ "never", "instances", "always", "alwaysSolo" },
           getValue=threatModeGet,
@@ -1300,7 +1291,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
               end },
           } },
         { type="toggle", text="DPS: Show Special \"No Aggro\" Color",
-          tooltip="Shows a special color for non caster/mini-boss enemies when you do not have aggro on them.",
+          tooltip="Applies to enemies that are not casters or mini-bosses.",
           disabled=threatNever, disabledTooltip="Show Threat Colors",
           getValue=function()
             local db = DB()
@@ -1322,7 +1313,6 @@ local function BuildColorsPage(pageName, parent, yOffset)
             title = "Near Aggro",
             rows = {
                 { type="toggle", label="Glow Nameplate When Near Aggro",
-                  tooltip="Adds a steady red glow around the nameplate while the Near Aggro color is active.",
                   get=function()
                     local db = DB()
                     local v = db and db.threatNearAggroGlow
@@ -1382,7 +1372,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
             },
         })
         if not EllesmereUI._prebuilding then
-            local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, dpsNoAggroColorGet, dpsNoAggroColorSet, nil, 20)
+            local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, dpsNoAggroColorGet, dpsNoAggroColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             LockThreatSwatch(swatch, updateSwatch, isDpsNoAggroDisabled, 'DPS: Show Special "No Aggro" Color')
@@ -1393,7 +1383,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
     local tankAggroRow
     tankAggroRow, h = W:DualRow(parent, y,
         { type="toggle", text="Classic Tank Aggro",
-          tooltip="Enables a three-tier tank aggro system: has aggro, losing aggro, and no aggro colors override all mob-type colors.",
+          tooltip="Aggro colors override all mob-type colors.",
           disabled=threatNever, disabledTooltip="Show Threat Colors",
           getValue=function()
             local db = DB()
@@ -1406,7 +1396,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
             EllesmereUI:RefreshPage()
           end },
         { type="toggle", text="Tank: Show Special \"Has Aggro\" Color",
-          tooltip="Shows a special color for non caster/mini-boss enemies when you have aggro on them.",
+          tooltip="Applies to enemies that are not casters or mini-bosses.",
           disabled=threatNever, disabledTooltip="Show Threat Colors",
           getValue=function()
             local db = DB()
@@ -1427,7 +1417,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
             DB().tankHasAggro = { r = r, g = g, b = b }
             RefreshAllPlates()
         end
-        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, aggroColorGet, aggroColorSet, nil, 20)
+        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, aggroColorGet, aggroColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._control, "LEFT", -12, 0)
         LockThreatSwatch(swatch, updateSwatch, isClassicTankAggroDisabled, "Classic Tank Aggro")
     end
@@ -1468,7 +1458,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
             },
         })
         if not EllesmereUI._prebuilding then
-            local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, tankAggroColorGet, tankAggroColorSet, nil, 20)
+            local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, tankAggroColorGet, tankAggroColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             LockThreatSwatch(swatch, updateSwatch, isTankHasAggroDisabled, 'Tank: Show Special "Has Aggro" Color')
@@ -1497,7 +1487,6 @@ local function BuildColorsPage(pageName, parent, yOffset)
             ns.RefreshThreatPct()
         end
         offTankRightCfg = { type="toggle", text="Show Threat % on Nameplates",
-              tooltip="Shows your threat percentage on each enemy nameplate while you are in combat with it.",
               getValue=function() return DBVal("threatPctEnabled") end,
               setValue=function(v)
                 ThreatPctSet("threatPctEnabled", v)
@@ -1512,7 +1501,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
     local offTankRow
     offTankRow, h = W:DualRow(parent, y,
         { type="toggle", text="Tank: Show Special \"Off-Tank\" Color",
-          tooltip="Shows a special color for nameplates that another tank in your raid has aggro on.",
+          tooltip="Colors enemies another tank has aggro on.",
           disabled=threatNever, disabledTooltip="Show Threat Colors",
           getValue=function()
             local db = DB()
@@ -1534,7 +1523,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
             DB().offTankAggro = { r = r, g = g, b = b }
             RefreshAllPlates()
         end
-        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, otColorGet, otColorSet, nil, 20)
+        local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, otColorGet, otColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._control, "LEFT", -12, 0)
         LockThreatSwatch(swatch, updateSwatch, isOffTankDisabled, 'Tank: Show Special "Off-Tank" Color')
     end
@@ -1601,10 +1590,10 @@ local function BuildColorsPage(pageName, parent, yOffset)
                 RefreshAllPlates()
                 -- Health Bar gates the No Aggro and Has Aggro cogs.
                 EllesmereUI:RefreshPage()
-            end)
+            end, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
-        cbDD._ttText = "Chooses which parts of the nameplate show the threat colors; with Health Bar off, the bar keeps its Enemy Types color."
+        cbDD._ttText = "With Health Bar off, the bar keeps its Enemy Types color."
         EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
         -- The checkbox dropdown has no disabled state of its own: grey it and block
         -- clicks while Show Threat Colors is Never; the placeholder's disabled overlay

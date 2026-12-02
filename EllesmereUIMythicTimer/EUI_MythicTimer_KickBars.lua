@@ -104,6 +104,7 @@ end
 --------------------------------------------------------------------------------
 local container             -- anchor frame the unlock mover drags; built lazily
 local rows = {}             -- holder pool, by slot
+ns.KTB_Rows = rows  -- read only by Click to Edit Anything (each row an element)
 local shown = 0             -- rows in use
 local sampleRows = {}       -- the options header's sample rows, by slot: built once, never in rows
 local SAMPLE_ROWS = 3       -- sample rows painted by default (the first PREVIEW entries)

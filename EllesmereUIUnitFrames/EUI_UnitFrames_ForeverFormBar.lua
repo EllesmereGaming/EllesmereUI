@@ -41,7 +41,9 @@ local evf = CreateFrame("Frame")
 -- shown (the bar shows, as the aura reserve last heard),
 -- pt / token (the form's power type as last read), text ("cur" / "pct" /
 -- "both" while the text shows, else nil) with its format strings fmtPct and
--- fmtBoth (built per apply, so a paint builds no string).
+-- fmtBoth (built per apply, so a paint builds no string), interp (Smooth
+-- Power Bars' interpolation for a value tick, else nil; a show, a form switch
+-- and an apply land at once).
 local S = { on = false, live = false, shown = false }
 
 local Secret = EllesmereUI.IsSecret
@@ -66,11 +68,15 @@ local function FormVal(s, key, base, def)
     return v
 end
 
-local function Paint()
+local function Paint(snap)
     local bar, pt = S.bar, S.pt
     if not (bar and pt) then return end
     bar:SetMinMaxValues(0, UnitPowerMax("player", pt))
-    bar:SetValue(UnitPower("player", pt))
+    if not snap and S.interp then
+        bar:SetValue(UnitPower("player", pt), S.interp)
+    else
+        bar:SetValue(UnitPower("player", pt))
+    end
     local mode = S.text
     if mode == "cur" then
         bar.text:SetFormattedText("%d", UnitPower("player", pt))
@@ -104,15 +110,17 @@ local function Color()
     else
         bar.text:SetTextColor(1, 1, 1)
     end
+    -- The power bar's background painter, Gradient included; forced, as Layout
+    -- may have swapped the Textured Background since.
     if s.powerBgPowerColored then
         local f = EllesmereUI.GetPowerBgDarkenFactor()
-        bar.bg:SetColorTexture(r * f, g * f, b * f, 1)
+        ns.UF_PaintPowerBg(bar.bg, s, r * f, g * f, b * f, true)
     else
         local c = s.customPowerBgColor
         if c then
-            bar.bg:SetColorTexture(c.r, c.g, c.b, 1)
+            ns.UF_PaintPowerBg(bar.bg, s, c.r, c.g, c.b, true)
         else
-            bar.bg:SetColorTexture(17/255, 17/255, 17/255, 1)
+            ns.UF_PaintPowerBg(bar.bg, s, 17/255, 17/255, 17/255, true)
         end
     end
 end
@@ -144,7 +152,7 @@ local function Sync(laidOut)
     if show then
         S.pt, S.token = pt, token
         Color()
-        Paint()
+        Paint(true)
     end
     SetLive(show)
     bar:SetShown(show)
@@ -261,6 +269,8 @@ local function Layout(frame, power, s)
     -- Textured Background: as the power bar's (Color() paints it next).
     ns.UF_TexBgTint(bar.bg, power.bg and power.bg._euiTexPath)
     bar:SetReverseFill(s.powerReverseFill and true or false)
+    S.interp = s.smoothPowerBars and Enum and Enum.StatusBarInterpolation
+        and Enum.StatusBarInterpolation.ExponentialEaseOut or nil
     if bs > 0 then
         PP.UpdateBorder(bar.border, bs, c and c.r or 0, c and c.g or 0, c and c.b or 0, 1)
         bar.border:Show()

@@ -54,12 +54,21 @@ will make changes to it myself.
    architecture of reskinning Blizzards chat and the dangerous taint risks
    involved in that.
 
-5. **Midnight only.** EllesmereUI targets WoW Midnight 12.1+ exclusively.
-   There is one codebase and one client, so do not add version gates or
-   compatibility branches for older builds, and do not reference APIs or
-   CVars that Midnight replaced. Aura displays go through
-   `EllesmereUI.AuraKit` and the container system rather than the pre-12.1
-   aura APIs.
+5. **Midnight and WoW Forever.** EllesmereUI runs on two clients from one
+   codebase: retail Midnight 12.1+ and WoW Forever, which runs the same 12.1
+   engine with vanilla content. Do not add version gates or compatibility
+   branches for older builds, and do not reference APIs or CVars that
+   Midnight replaced. Aura displays go through `EllesmereUI.AuraKit` and the
+   container system rather than the pre-12.1 aura APIs.
+   - A change for one client must not affect the other: WoW Forever work
+     changes nothing on retail, and retail work must not break WoW Forever.
+     Most changes apply to both, so say in the PR which clients you tested.
+   - Gate content that vanilla lacks with `EllesmereUI.IS_FOREVER`, and keep
+     such gates rare.
+   - WoW Forever lacks the legacy global spec and item functions
+     (`GetSpecialization`, `GetItemInfo` and the rest): use the `C_` forms
+     (`C_SpecializationInfo.*`, `C_Item.*`). CI's guardrails check flags
+     them.
 
 ## Code style
 

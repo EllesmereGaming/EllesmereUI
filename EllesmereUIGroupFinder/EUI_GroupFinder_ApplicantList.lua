@@ -1051,7 +1051,9 @@ local function Paint()
         local title, roles = AV.EntryName, AV.DataDisplay
         local tl, rl = title and title:GetLeft(), roles and roles:GetLeft()
         cover:ClearAllPoints()
-        if tl and rl then
+        -- The game can keep the entry name's place secret (a tester's error,
+        -- 2026-11-27): then the note hangs under the name, as with no reading.
+        if tl and rl and not Secret(tl) and not Secret(rl) then
             cover:SetPoint("LEFT", roles, "LEFT", tl - rl, 0)
         elseif title then
             cover:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -24)

@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EllesmereUIBags.lua -- Enhanced Bags System for EllesmereUI (Midnight): sidebar category filter + flat item grid layout.
 -------------------------------------------------------------------------------
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.CreateQuantityDialog and EllesmereUI.ReleaseStaleHold and EllesmereUI.ForeverLookMajority and EllesmereUI.ForeverHeavyOK and EllesmereUI.ForeverHeavy and EllesmereUI.ForeverHeavySeat and EllesmereUI.ForeverHeavyTitle and EllesmereUI.ForeverBorder and EllesmereUI.ForeverBorderSeat and EllesmereUI.ForeverBorderPaint and EllesmereUI.CharData and EllesmereUI.CharGUID and EllesmereUI.ShowIconPicker) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the stack splitter is the parent's quantity window; ReleaseStaleHold / DropHold, the sort's sound effects mute; the WoW Forever style draws the parent's Forever frames and follows its look majority; its per-character data is in the parent's roster: CharData, CharGUID; Change Icon opens the parent's icon picker: ShowIconPicker)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.CreateQuantityDialog and EllesmereUI.ReleaseStaleHold and EllesmereUI.ForeverLookMajority and EllesmereUI.ForeverHeavyOK and EllesmereUI.ForeverHeavy and EllesmereUI.ForeverHeavySeat and EllesmereUI.ForeverHeavyTitle and EllesmereUI.ForeverBorder and EllesmereUI.ForeverBorderSeat and EllesmereUI.ForeverBorderPaint and EllesmereUI.CharData and EllesmereUI.CharGUID and EllesmereUI.ShowIconPicker and EllesmereUI.Gradient and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard:a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the stack splitter is the parent's quantity window; ReleaseStaleHold / DropHold, the sort's sound effects mute; the WoW Forever style draws the parent's Forever frames and follows its look majority; its per-character data is in the parent's roster: CharData, CharGUID; Change Icon opens the parent's icon picker: ShowIconPicker; the window background's Gradient paints through its Gradient; the gold summary takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the category tip asks Motion whether Relaxed Animations is on)
 local ns = select(2, ...)
 EllesmereUI._ModuleNS["EllesmereUIBags"] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
@@ -29,6 +29,18 @@ EUI_BagsReagent:Hide()
 
 EUI_BagsWindow = CreateFrame("Frame", "EUI_BagsWindowFrame", UIParent)
 EUI_BagsWindow:Hide()
+
+-- Relaxed Animations (EllesmereUI_Motion.lua). The part files read the engine
+-- from ns._motion (their harnesses load them over a stand-in ns), set only
+-- while the engine offers the counts and the slot wave, so an older parent's
+-- engine leaves those parts as they are. ns._motionEra moves at every turn on
+-- and off: a count never starts from a value painted in an earlier on-period.
+-- The bag windows fade in only: every close hides them at once (owner
+-- 2026-11-30; their registrations pass closeAtOnce).
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v)
+    ns._motion = v and v.Count and v.Cascade and v or nil
+    ns._motionEra = (ns._motionEra or 0) + 1
+end
 
 local SLOT_SIZE, SPACING = 34, 4
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
@@ -352,12 +364,14 @@ function EUI_Bags:ApplyWindowLayering()
 end
 
 -- Item buttons hold fixed levels (ns.PinItemButton): re-pin them after anything that
--- can move a window's level, the layering above and every Raise
+-- can move a window's level, the layering above and every Raise. The category tip
+-- goes back above the window with them (one nil test while it was never built).
 function EUI_Bags:RepinIconLevels()
     local I = ns._bagsInternals
     ns.PinItemPool(I.itemSlots, self, "_slotPinLevel")
     ns.PinItemPool(I.reagentSlots, EUI_BagsReagent, "_slotPinLevel")
     ns.ResyncListRowLevels()
+    if ns.RelevelCategoryTip then ns.RelevelCategoryTip() end
 end
 layerUpdateFrame:SetScript("OnEvent", function() EUI_Bags:ApplyWindowLayering() end)
 
@@ -522,22 +536,30 @@ end
 -- they stand (as Blizzard's EditModeSystemMixin:SetScaleOverride).
 function ns.SetBagScale(s)
     local p = BP()
-    local r = (p.bagScale or 1) / s
+    -- A saved spot is in the scale it was saved at (the setting's); a window's
+    -- live points are in its own scale, which a closed bank may not have taken.
+    local savedR = (p.bagScale or 1) / s
     p.bagScale = s
-    for key, f in pairs({ bagsPosition = EUI_Bags, bankPosition = _G.EUI_BankFrame }) do
+    local function Rescale(key, f)
         local pos = p[key]
-        if pos then pos.x, pos.y = pos.x * r, pos.y * r end
+        if pos then pos.x, pos.y = pos.x * savedR, pos.y * savedR end
+        if not f then return end
+        local r = f:GetScale() / s
         for i = 1, f:GetNumPoints() do
             local point, rel, relPoint, x, y = f:GetPoint(i)
             f:SetPoint(point, rel, relPoint, x * r, y * r)
         end
-        -- The default spot was never saved: save it, or a reload puts it back
-        if not pos and f:IsShown() and f:GetNumPoints() > 0 then
+        -- The default spot was never saved: save it, shown or not, or a reload
+        -- puts it back at the new scale. In the form the corner switch asks for,
+        -- so the next show keeps its corner instead of picking one again.
+        if not pos and f:GetNumPoints() > 0 then
             local point, _, relPoint, x, y = f:GetPoint(1)
-            p[key] = { point = point, relativePoint = relPoint, x = x, y = y }
+            p[key] = { point = point, relativePoint = relPoint, x = x, y = y, corner = ns.WindowCornerOn() or nil }
         end
         f:SetScale(s)
     end
+    Rescale("bagsPosition", EUI_Bags)
+    Rescale("bankPosition", _G.EUI_BankFrame)
     ApplyBagScale()
 end
 

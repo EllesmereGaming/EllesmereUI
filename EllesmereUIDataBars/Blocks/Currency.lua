@@ -25,6 +25,20 @@ local AttachTextOffset     = K.AttachTextOffset
 local BlockColorOf         = K.BlockColorOf
 local IconColorOf          = K.IconColorOf
 
+-- Relaxed Animations (K.CountPaint): the amount text, as Refresh writes it.
+local function CurrencyCountText(_, vals)
+    local q = floor(vals[1])
+    if BreakUpLargeNumbers then return BreakUpLargeNumbers(q) end
+    return tostring(q)
+end
+
+-- A change of the same currency counts the amount up or down. Only while the feature is on.
+local function CurrencyCount(inst, fs, id, qty, text)
+    local r = K.CountRec(inst, fs)
+    r.v[1], r.n = qty, (id ~= nil and qty ~= nil) and 1 or 0
+    K.CountPaint(r, id, text, CurrencyCountText)
+end
+
 -------------------------------------------------------------------------------
 --  CURRENCY (searchable-picker driven; icon + amount + owned tooltip)
 -------------------------------------------------------------------------------
@@ -156,6 +170,8 @@ ns.BlockFactories.currency = function(blockCfg, slot, content, barCtx)
         else
             amountText:SetTextColor(cbr, cbg, cbb, 1)
         end
+        -- Relaxed Animations (ns._motion): a change counts the amount to the one above.
+        if ns._motion then CurrencyCount(inst, amountText, s.currencyId, info and info.quantity, text) end
         MaybeRelayout(inst)
     end
 

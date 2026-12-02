@@ -409,17 +409,75 @@ function EABR.FvSpellEntry(missing, id, dismissKey, label)
     return e
 end
 
+-- Hunter's Mark, before combat (its caller runs it out of combat only): a
+-- living attackable target that is no critter and carries no Hunter's Mark
+-- (any caster's, by name) shows a reminder whose click casts the highest
+-- known rank on it. The ranks, lowest first, from the WoW Forever 1.60.1 game
+-- data; a critter is UnitCreatureType's id 8 (a secret type is not skipped).
+local HUNTERS_MARK_RANKS = { 1130, 14323, 14324, 14325 }
+local CRITTER_TYPE = 8
+
+-- What the last pass saw on the target, for EABR.FvMarkAuraRelevant: false
+-- (no target the reminder can show for), "unmarked" (it shows), the mark's
+-- aura instance ID, or true (a mark whose instance ID cannot be read).
+EABR._fvMarkSeen = false
+
 function EABR.CollectHuntersMark(missing)
-    if InCombat() or not HasLivingHostileTarget() then return end
+    EABR._fvMarkSeen = false
+    if not HasLivingHostileTarget() then return end
+    local _, creatureTypeID = UnitCreatureType("target")
+    if not isSecret(creatureTypeID) and creatureTypeID == CRITTER_TYPE then return end
     if EllesmereUI.AuraKit.AurasRestricted() then return end
+    local id = EABR.FvHighest(HUNTERS_MARK_RANKS)
+    if not id or not EABR.IsRuntimeNonSecret(id) then return end
     local name = SpellName(1130)
-    local info = name and C_Spell.GetSpellInfo(name)
-    local id = info and info.spellID
-    if not id or not Known(id) or not EABR.IsRuntimeNonSecret(id) then return end
+    if not name then return end
     local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, "target", name, "HARMFUL")
-    if not ok or isSecret(aura) or aura then return end
+    if not ok or isSecret(aura) then return end
+    if aura then
+        local iid = aura.auraInstanceID
+        EABR._fvMarkSeen = (iid and not isSecret(iid)) and iid or true
+        return
+    end
+    EABR._fvMarkSeen = "unmarked"
     local entry = EABR.FvSpellEntry(missing, id, "forever:huntersmark")
     entry.unit = "target"
+end
+
+-- One target aura event against what the last pass saw: while the reminder
+-- shows, an added Hunter's Mark (by name); while a mark is up, its removal (any
+-- removal when its instance ID could not be read). A full update or a payload
+-- part that reads secret asks too. Nothing while the target can take no
+-- reminder: its death, attackability and replacement arrive through UNIT_FLAGS,
+-- UNIT_FACTION and PLAYER_TARGET_CHANGED.
+function EABR.FvMarkAuraRelevant(info)
+    local seen = EABR._fvMarkSeen
+    if not seen then return false end
+    if not info or isSecret(info) then return true end
+    local full = info.isFullUpdate
+    if isSecret(full) or full then return true end
+    if seen == "unmarked" then
+        local added = info.addedAuras
+        if not added then return false end
+        if isSecret(added) then return true end
+        local name = SpellName(1130)
+        for i = 1, #added do
+            local aura = added[i]
+            if isSecret(aura) then return true end
+            local n = aura.name
+            if isSecret(n) or n == name then return true end
+        end
+        return false
+    end
+    local removed = info.removedAuraInstanceIDs
+    if not removed then return false end
+    if isSecret(removed) then return true end
+    if seen == true then return #removed > 0 end
+    for i = 1, #removed do
+        local iid = removed[i]
+        if isSecret(iid) or iid == seen then return true end
+    end
+    return false
 end
 
 -- Whether the player's own aura of a spell is up: true, false (absent or
@@ -1138,13 +1196,14 @@ end
 
 -- Item ID, stat bonus, and aura spell ID, strongest first; an item that gives two
 -- stats is listed under both. Checked against the game's item and spell effect
--- tables for WoW Forever 1.60.1.71037.
+-- tables for WoW Forever 1.60.1.71037. Elixir of the Owl (item 250337, aura 1250940,
+-- +25 Intellect) is left out until its stacking with these and Arcane Intellect is
+-- seen in game: a wrong one-buff-at-a-time entry hides a reminder.
 local intellectConsumables = {
     label = "Intellect", dismissKey = "forever:intellect", iconSpell = 1459,
     setting = "intellectConsumableByClass", family = "ai",
     items = {
-        { 9179, 25, 11396 }, { 250328, 25, 1250918 }, { 250337, 25, 1250940 }, { 13447, 18, 17535 },
-        { 10308, 16, 12176 },
+        { 9179, 25, 11396 }, { 250328, 25, 1250918 }, { 13447, 18, 17535 }, { 10308, 16, 12176 },
         { 4419, 12, 8098 }, { 250354, 10, 1250989 }, { 2290, 8, 8097 }, { 250353, 6, 1250988 },
         { 955, 4, 8096 }, { 3383, 3, 3166 },
     },
@@ -1193,7 +1252,7 @@ local protectionConsumables = {
         { 4421, 180, 8095 }, { 3389, 150, 3220 }, { 1478, 120, 8094 }, { 3013, 60, 8091 }, { 5997, 50, 673 },
     },
 }
--- The single reminder uses the first eligible stat in dropdown order.
+-- The Elixirs rows, in the same form, checked against the same tables for WoW Forever 1.60.1.71139.
 local spellPowerConsumables = {
     label = "Spell Power", dismissKey = "forever:spellPower", iconSpell = 1245244,
     setting = "spellPowerConsumableByClass",
@@ -1603,9 +1662,10 @@ end
 -- buff: the shared Well Fed name, or one of EABR.FOOD_BUFFS), the gathering
 -- and Find Treasure trackers, a Mage's armors (EABR.CollectMageArmor), the
 -- class buffs (EABR.CollectClassBuffs), the weapon buffs
--- (EABR.CollectForeverWeapons), the Scrolls and Elixirs reminder (the ticked
--- stats of the class, while an item of the stat is in the bags and its buff
--- is missing or, with Show Stronger Buffs, weaker), the user's spell groups
+-- (EABR.CollectForeverWeapons), the Scrolls and Elixirs and the Elixirs
+-- reminders (statReminderGroups: the ticked stats of the class, while an item
+-- of the stat is in the bags and its buff is missing or, with Show Stronger
+-- Buffs, weaker), the user's spell groups
 -- (EABR.CollectForeverGroups) and custom spell IDs (each for the classes ticked
 -- on it), those a ticked class buff covers standing down outside PvP. All are
 -- absence only but the weapon buffs, the Sleeping Bag and Well Fed, which also

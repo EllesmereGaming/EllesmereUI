@@ -173,8 +173,7 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
 
     _, h = W:DualRow(parent, y,
         { type    = "toggle",
-          text    = "Enable /keys Popup (or /ekeys)",
-          tooltip = "Shows a popup with party and guild keystones when typing /keys.",
+          text    = "Enable /keys Popup (or /ekeys)", undoReload = true,
           -- DependentSetValue: the Window Scale row below is hidden while the
           -- popup is off; the flip forces the full rebuild.
           setValue = EllesmereUI.DependentSetValue(
@@ -196,7 +195,6 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
           min     = 8, max = 16, step = 1,
           disabled = function() return KeysCfg().enabled == false end,
           disabledTooltip = "/keys Popup",
-          tooltip = "Font size for keystone entries in the popup (does not affect the header).",
           getValue = function() return KeysCfg().textSize or 11 end,
           setValue = function(v)
               KeysCfg().textSize = v
@@ -210,7 +208,6 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
         { type    = "slider",
           text    = "Window Scale",
           min     = 50, max = 150, step = 5,
-          tooltip = "Scale of the /keys popup window.",
           getValue = function() return math.floor((KeysCfg().scale or 1.05) * 100 + 0.5) end,
           setValue = function(v)
               KeysCfg().scale = v / 100
@@ -234,7 +231,7 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
     _, h = W:DualRow(parent, y,
         { type    = "toggle",
           text    = "Enable LFG Reminder",
-          tooltip = "When you join a Group Finder group for a dungeon that has a teleport, shows a small movable popup with the dungeon name and a one-click teleport button. It hides when you enter the dungeon, leave the group, or enter combat.",
+          tooltip = "Shows a teleport popup for your group's dungeon.",
           getValue = function() return TeleCfg().enabled ~= false end,
           -- DependentSetValue: the Show 'Disable Feature' Text row below is
           -- hidden while the reminder is off; the flip forces the rebuild.
@@ -252,7 +249,6 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
           min     = 50, max = 150, step = 5,
           disabled = function() return TeleCfg().enabled == false end,
           disabledTooltip = "LFG Reminder",
-          tooltip = "Scale of the LFG Reminder popup window.",
           getValue = function() return math.floor((TeleCfg().scale or 1.05) * 100 + 0.5) end,
           setValue = function(v)
               TeleCfg().scale = v / 100
@@ -265,7 +261,6 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
     _, h = W:DualRow(parent, y,
         { type    = "toggle",
           text    = "Show 'Disable Feature' Text",
-          tooltip = "Shows the 'Disable Feature' text below the teleport button. When off, the text is hidden and the window is 20px shorter.",
           getValue = function() return TeleCfg().showDisable ~= false end,
           setValue = function(v)
               TeleCfg().showDisable = v
@@ -279,66 +274,26 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
     end -- not IS_FOREVER
 
     ---------------------------------------------------------------------------
-    --  WAYPOINT COMMAND (/way, runtime in EllesmereUIQoL_Waypoint.lua)
+    --  WAYPOINTS: the Waypoint Arrow (EllesmereUIQoL_WaypointArrow.lua), /way
+    --  (EllesmereUIQoL_Waypoint.lua) and /euipaste with its macro
+    --  (EllesmereUIQoL_PasteCommands.lua). One section, owner 2026-11-29.
     ---------------------------------------------------------------------------
-    _, h = W:SectionHeader(parent, "WAYPOINT COMMAND", y); y = y - h
+    local wayHdr
+    wayHdr, h = W:SectionHeader(parent, "WAYPOINTS", y); y = y - h
 
-    local wayRow
-    wayRow, h = W:DualRow(parent, y,
-        { type    = "toggle",
-          text    = "Enable /way Command",
-          tooltip = "Adds /way, which prints a map pin link.",
-          -- Off by default.
-          getValue = function() return WayCfg().enabled == true end,
-          setValue = function(v)
-              SetWay("enabled", v or nil)
-              EllesmereUI:RefreshPage()
-              EllesmereUI:ShowConfirmPopup({
-                  title = "Reload Required",
-                  message = "Changing the /way command requires a reload to update slash command registration.",
-                  confirmText = "Reload",
-                  cancelText = "Later",
-                  reload    = true,
-              })
-          end },
-        { type    = "toggle",
-          text    = "Enable /euipaste Command",
-          tooltip = "Adds /euipaste (and /paste when no other addon uses it): paste a list of /way or /euiway waypoint lines and run them at once. Other lines are skipped.",
-          getValue = function() return EllesmereUIDB and EllesmereUIDB.pasteCommands == true end,
-          setValue = function(v)
-              if not EllesmereUIDB then return end
-              EllesmereUIDB.pasteCommands = v or nil
-              EllesmereUI:RefreshPage()
-              EllesmereUI:ShowConfirmPopup({
-                  title = "Reload Required",
-                  message = "Changing the /euipaste command requires a reload to update slash command registration.",
-                  confirmText = "Reload",
-                  cancelText = "Later",
-                  reload    = true,
-              })
-          end }
-    ); y = y - h
+    local function arrowOff() return ArrowGet("enabled") ~= true end
+    EllesmereUI.BuildSectionUnlockJump(wayHdr, { key = "EUI_WaypointArrow",
+        disabled = arrowOff, disabledTooltip = "Waypoint Arrow" })
 
     local arrowValues, arrowOrder = ArrowChoices()
-    local macroRow
-    macroRow, h = W:DualRow(parent, y,
-        { type    = "labeledButton",
-          text    = "Action Bar Macro",
-          buttonText = "Create Macro",
-          width   = 130,
-          tooltip = "Creates an account macro named EUI_Paste that opens the waypoint paste window and puts it on your cursor. Click an action bar slot to place it.",
-          -- The runtime exists only after a reload with the command enabled.
-          disabled = function() return not EllesmereUI._createPasteMacro end,
-          disabledTooltip = "Enable /euipaste Command",
-          onClick = function()
-              if EllesmereUI._createPasteMacro then EllesmereUI._createPasteMacro() end
-          end },
-        -- Runtime in EllesmereUIQoL_WaypointArrow.lua; takes effect at once.
-        -- One control turns the arrow on and picks its style. None: off, the
-        -- default; the style last picked is kept for the next time.
+    local wayRow
+    wayRow, h = W:DualRow(parent, y,
+        -- Takes effect at once. One control turns the arrow on and picks its
+        -- style. None: off, the default; the style last picked is kept for the
+        -- next time.
         { type    = "dropdown",
           text    = "Waypoint Arrow",
-          tooltip = "Shows a movable arrow that points to your tracked quest or map pin, with the distance to it. Pick its style here and its color with the swatches.",
+          tooltip = "Points to your tracked quest or map pin.",
           values  = arrowValues, order = arrowOrder,
           getValue = function()
               if ArrowGet("enabled") ~= true then return "none" end
@@ -353,37 +308,51 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
                   if ArrowGet("enabled") ~= true then ArrowSet("enabled", true) end
               end
               EllesmereUI:RefreshPage()  -- the cog's disabled state
+          end },
+        { type    = "toggle",
+          text    = "Enable /way Command", undoReload = true,
+          tooltip = "Adds /way, which prints a map pin link.",
+          -- Off by default.
+          getValue = function() return WayCfg().enabled == true end,
+          setValue = function(v)
+              SetWay("enabled", v or nil)
+              EllesmereUI:RefreshPage()
+              EllesmereUI:ShowConfirmPopup({
+                  title = "Reload Required",
+                  message = "Changing the /way command requires a reload to update slash command registration.",
+                  confirmText = "Reload",
+                  cancelText = "Later",
+                  reload    = true,
+              })
           end }
     ); y = y - h
 
-    local function arrowOff() return ArrowGet("enabled") ~= true end
-    EllesmereUI.BuildInlineCog(macroRow._rightRegion, {
+    EllesmereUI.BuildInlineCog(wayRow._leftRegion, {
         title = "Waypoint Arrow Settings",
         rows = {
             { type = "slider", label = "Size", min = 24, max = 96, step = 2,
               get = function() return ArrowGet("size") or 40 end,
               set = function(v) ArrowSet("size", v) end },
             { type = "toggle", label = "Highlight When On Course",
-              tooltip = "The arrow is white until you face the destination, then takes its color.",
+              tooltip = "White until you face the destination.",
               get = function() return ArrowGet("onCourse") == true end,
               set = function(v) ArrowSet("onCourse", v) end },
         },
-        gap = 9, disabled = arrowOff, disabledTooltip = "Waypoint Arrow",
+        disabled = arrowOff, disabledTooltip = "Waypoint Arrow",
     })
     -- Built after the three dots, so the swatches land left of them.
-    EllesmereUI.BuildInlineSwatches(macroRow._rightRegion, ArrowSwatches(),
+    EllesmereUI.BuildInlineSwatches(wayRow._leftRegion, ArrowSwatches(),
         { disabled = arrowOff, disabledTooltip = "Waypoint Arrow" })
 
     -- The arrival message for hand-placed pins (off by default). The runtime
     -- reads it live and listens for arrivals only while it or a /way list
     -- needs them, so a change re-syncs that listener.
-    EllesmereUI.BuildInlineCog(wayRow._leftRegion, {
+    EllesmereUI.BuildInlineCog(wayRow._rightRegion, {
         title = "/way Command",
         disabled = function() return WayCfg().enabled ~= true end,
         disabledTooltip = "Enable /way Command",
         rows = {
             { type="toggle", label="Hand-Placed Pin Arrival",
-              tooltip="Also announces arrival at pins you place.",
               get=function() return WayCfg().manualArrival == true end,
               set=function(v)
                   SetWay("manualArrival", v or nil)
@@ -392,6 +361,36 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
               end },
         },
     })
+
+    _, h = W:DualRow(parent, y,
+        { type    = "toggle",
+          text    = "Enable /euipaste Command", undoReload = true,
+          tooltip = "Adds /euipaste to run a pasted list of /way lines.",
+          getValue = function() return EllesmereUIDB and EllesmereUIDB.pasteCommands == true end,
+          setValue = function(v)
+              if not EllesmereUIDB then return end
+              EllesmereUIDB.pasteCommands = v or nil
+              EllesmereUI:RefreshPage()
+              EllesmereUI:ShowConfirmPopup({
+                  title = "Reload Required",
+                  message = "Changing the /euipaste command requires a reload to update slash command registration.",
+                  confirmText = "Reload",
+                  cancelText = "Later",
+                  reload    = true,
+              })
+          end },
+        { type    = "labeledButton",
+          text    = "Action Bar Macro",
+          buttonText = "Create Macro",
+          width   = 130,
+          tooltip = "Puts a macro on your cursor that opens the paste window.",
+          -- The runtime exists only after a reload with the command enabled.
+          disabled = function() return not EllesmereUI._createPasteMacro end,
+          disabledTooltip = "Enable /euipaste Command",
+          onClick = function()
+              if EllesmereUI._createPasteMacro then EllesmereUI._createPasteMacro() end
+          end }
+    ); y = y - h
 
     _, h = W:Spacer(parent, y, 20); y = y - h
 
@@ -403,7 +402,6 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
     local trigRow, trigH = W:DualRow(parent, y,
         { type    = "toggle",
           text    = "Enable Auto Logging",
-          tooltip = "Automatically starts and stops combat logging when entering or leaving a loggable instance.",
           getValue = function() return Cfg().enabled == true end,
           -- DependentSetValue: the Warcraft Recorder row below is hidden
           -- while auto logging is off; the flip forces the full rebuild.
@@ -436,7 +434,7 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
                 return v
             end,
             function(k, v) Cfg()[k] = v; Recheck() end
-        )
+        , nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
         rightRgn._control = cbDD
         rightRgn._lastInline = nil
@@ -460,7 +458,7 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
     _, h = W:DualRow(parent, y,
         { type    = "toggle",
           text    = "Warcraft Recorder Compatibility",
-          tooltip = "Delays stopping combat logging by 30 seconds after leaving an instance. Recommended for Warcraft Recorder compatibility.",
+          tooltip = "Keeps logging for 30 seconds after you leave an instance.",
           getValue = function()
               local v = Cfg().delaystop
               if v == nil then return TRIGGER_DEFAULTS.delaystop end
@@ -471,7 +469,6 @@ local function BuildAutoLoggingPage(pageName, parent, yOffset)
           end },
         { type    = "toggle",
           text    = "Chat Notification",
-          tooltip = "Prints a chat message when auto logging starts or stops.",
           getValue = function() return Cfg().notify == true end,
           setValue = function(v)
               Cfg().notify = v or nil

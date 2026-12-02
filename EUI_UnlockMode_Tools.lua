@@ -913,15 +913,17 @@ local function NudgeMover(dx, dy, targetMover, skipCollapse)
     end
     AttachMoverToBar(m, bar, m._barKey, nIL, nIT)
 
-    -- Update stored mover center from bar's new position
+    -- Update stored mover center from bar's new position (the mover wraps a
+    -- below-frame extra, so its center sits half of it lower; see Sync)
     local bL, bR = bar:GetLeft(), bar:GetRight()
     local bT, bB = bar:GetTop(), bar:GetBottom()
     if bL and bR and bT and bB then
         local s = bar:GetEffectiveScale()
         local uiS = UIParent:GetEffectiveScale()
         local ratio = s / uiS
+        local nEx = elem and elem.getBottomExtra and (elem.getBottomExtra(m._barKey) or 0) or 0
         local cx = (bL + bR) * 0.5 * ratio + (nIL - nIR) * 0.5
-        local cy = (bT + bB) * 0.5 * ratio - UIParent:GetHeight() + (nIB - nIT) * 0.5
+        local cy = (bT + bB) * 0.5 * ratio - UIParent:GetHeight() + (nIB - nIT) * 0.5 - nEx * ratio * 0.5
         if m._setCenterXY then m._setCenterXY(cx, cy) end
     end
 

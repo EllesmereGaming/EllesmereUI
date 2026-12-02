@@ -1606,11 +1606,11 @@ end
 -- ending in "target" but "target" itself); the client raises. So those are
 -- matched against the live friendly plates (ns.pendingUnits, the few on
 -- screen) with UnitIsUnit, whose answer is tested for secrecy before it is
--- used; any other token ("target", "mouseover", a nameplate token) is one call
--- to the API.
+-- used; an arena token ("arena1", "arenapet2") is nil at once: always an
+-- enemy, and the API raises on it too; any other token ("target",
+-- "mouseover", a nameplate token) is one call to the API.
 local function FriendlyPlateToken(eventUnit)
     if type(eventUnit) ~= "string" then return nil end
-    -- Arena tokens are always enemies and the API raises on them.
     if eventUnit:find("^arena") then return nil end
     if eventUnit:find("^party") or eventUnit:find("^raid")
         or (eventUnit ~= "target" and eventUnit:find("target$")) then
@@ -1997,11 +1997,14 @@ hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
 end)
 
 -- Markers In Front of Nameplates on a name-only player plate: copy Blizzard's marker
--- above the plates; any other plate drops its copy.
+-- above the plates; any other plate drops its copy. A player the game does not count
+-- as a friend (the other faction, unflagged) gets no copy: Blizzard draws no marker
+-- on that plate.
 function ns.NP_SyncNameOnlyMarker(nameplate, unit)
     local uf = nameplate and nameplate.UnitFrame
     if uf and unit and ns.NP_FriendlyMarkersInFront() and IsNameOnlyMode()
-        and UnitIsPlayer(unit) and not UnitCanAttack("player", unit) and not UnitIsUnit(unit, "player")
+        and UnitIsPlayer(unit) and not UnitCanAttack("player", unit) and UnitIsFriend("player", unit)
+        and not UnitIsUnit(unit, "player")
         and not uf:IsForbidden() and uf.RaidTargetFrame then
         ns.NP_MirrorNameOnlyMarker(nameplate, unit, uf.RaidTargetFrame)
     else
@@ -2087,7 +2090,8 @@ local friendlyFrameCache = CreateFramePool("Frame", UIParent, nil, nil, false, f
         if ns.IsCustomBorderEnabled() then
             ns.ApplyCustomBorderColor(plate)
         else
-            local cr, cg, cb = ns.GetBorderColor()
+            -- The Basic border's color, or the unit's class color under Class Colored.
+            local cr, cg, cb = ns.NP_BaseBorderColor(plate)
             ns.NP_BasicBorderColor(plate, cr, cg, cb, 1)
         end
     end
@@ -3313,6 +3317,9 @@ function ns.UpdateFriendlyNameplateSystem()
 
     -- Apply friendly click-through (independent of player/NPC plate mode).
     ApplyFriendlyClickThrough()
+    -- Markers In Front of Nameplates follows a style switch: Name Only plates get
+    -- their copies, plates that left Name Only drop them (two counts while off).
+    ns.NP_RefreshFriendlyMarkersInFront()
 end
 
 -------------------------------------------------------------------------------

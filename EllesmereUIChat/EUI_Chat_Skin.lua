@@ -197,8 +197,9 @@ local function SkinChatFrame(cf)
         bgTex._euiOwned = true
         bgTex:SetAllPoints()
         -- Unpainted under the stock styles (Blizzard's own background shows;
-        -- WoW Forever fills its own framed boxes).
-        bgTex:SetColorTexture(BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
+        -- WoW Forever fills its own framed boxes). The panel's Gradient too
+        -- (ECHAT.PaintPanelFill), so a window opened later takes it.
+        ECHAT.PaintPanelFill(bgTex, "main", BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
 
         -- NO cf:HookScript("OnShow") to mirror visibility: FCF_OpenTemporary- Window
         -- shows the pooled frame partway through (via SetShown), so on any frame
@@ -232,7 +233,7 @@ local function SkinChatFrame(cf)
 
         local sbBg = sidebar:CreateTexture(nil, "BACKGROUND")
         sbBg:SetAllPoints()
-        sbBg:SetColorTexture(BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
+        ECHAT.PaintPanelFill(sbBg, "side", BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
         if ECHAT.SB_KIT and ECHAT.SB_KIT.backdrop then ECHAT.SB_BuildBackdrop(sidebar, CFD(cf)) end
 
         sidebar:EnableMouse(true)
@@ -780,7 +781,7 @@ local function SkinChatFrame(cf)
         local regions = { btnFrame:GetRegions() }
         for i = 1, #regions do
             local region = regions[i]
-            if region:IsObjectType("Texture") then region:SetTexture("") end
+            if region:GetObjectType() == "Texture" then region:SetTexture("") end
         end
     end
 
@@ -813,7 +814,7 @@ local function SkinChatFrame(cf)
                 local regions = { resizeBtn:GetRegions() }
                 for ri = 1, #regions do
                     local region = regions[ri]
-                    if region and region:IsObjectType("Texture") then
+                    if region and region:GetObjectType() == "Texture" then
                         region:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\resize_element.png")
                         region:SetDesaturated(true)
                         region:SetVertexColor(1, 1, 1)
@@ -871,7 +872,7 @@ local function SkinChatFrame(cf)
         local regions = { cf:GetRegions() }
         for i = 1, #regions do
             local region = regions[i]
-            if region and region:IsObjectType("Texture") and not region._euiOwned then
+            if region and region:GetObjectType() == "Texture" and not region._euiOwned then
                 region:SetTexture("")
                 region:SetAtlas("")
                 region:SetAlpha(0)
@@ -884,7 +885,7 @@ local function SkinChatFrame(cf)
             local regions = { cf.Background:GetRegions() }
             for i = 1, #regions do
                 local region = regions[i]
-                if region and region:IsObjectType("Texture") then
+                if region and region:GetObjectType() == "Texture" then
                     region:SetAlpha(0)
                 end
             end
@@ -907,7 +908,7 @@ local function SkinChatFrame(cf)
                 local regions = { qbf:GetRegions() }
                 for i = 1, #regions do
                     local region = regions[i]
-                    if region and region:IsObjectType("Texture") then
+                    if region and region:GetObjectType() == "Texture" then
                         region:SetAlpha(0)
                     end
                 end
@@ -967,7 +968,7 @@ local function SkinChatFrame(cf)
                             local regions = { btn:GetRegions() }
                             for j = 1, #regions do
                                 local rgn = regions[j]
-                                if rgn and rgn:IsObjectType("Texture") then
+                                if rgn and rgn:GetObjectType() == "Texture" then
                                     rgn:SetAlpha(0)
                                 end
                             end
