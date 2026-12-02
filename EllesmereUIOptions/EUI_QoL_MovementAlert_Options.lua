@@ -608,55 +608,38 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
             gap = 9, disabled = maOff, disabledTooltip = "Select an Enabled Class",
         })
 
-        if not EllesmereUI._prebuilding then
-            local dmAnchor = leftRgn._lastInline or leftRgn._control
-
-            -- Class Colored swatch (nearest the cog)
-            local dmClassSwatch, dmUpdateClassSwatch = EllesmereUI.BuildColorSwatch(
-                leftRgn, leftRgn:GetFrameLevel() + 5,
-                function()
-                    local _, classFile = UnitClass("player")
-                    local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                    if cc then return cc.r, cc.g, cc.b end
-                    return 1, 1, 1
-                end,
-                function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(dmClassSwatch, "RIGHT", dmAnchor, "LEFT", -8, 0)
-            dmClassSwatch:SetScript("OnClick", function()
-                if DMSwatchesDisabled() then return end
-                ma.textColorUseClass = true; Refresh(); EllesmereUI:RefreshPage()
-            end)
-            dmClassSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(dmClassSwatch, "Class Colored") end)
-            dmClassSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- Custom Colored swatch (left of the class swatch): opens the picker;
-            -- clicking while class color is active switches back to custom first.
-            local dmSwatch, dmUpdateSwatch = EllesmereUI.BuildColorSwatch(
-                leftRgn, leftRgn:GetFrameLevel() + 5,
-                function() return ma.textColorR or 1, ma.textColorG or 1, ma.textColorB or 1 end,
-                function(r, g, b) ma.textColorR, ma.textColorG, ma.textColorB = r, g, b; Refresh() end,
-                nil, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(dmSwatch, "RIGHT", dmClassSwatch, "LEFT", -8, 0)
-            leftRgn._lastInline = dmSwatch
-            local dmOrigClick = dmSwatch:GetScript("OnClick")
-            dmSwatch:SetScript("OnClick", function(self, ...)
-                if DMSwatchesDisabled() then return end
-                if ma.textColorUseClass then
-                    ma.textColorUseClass = false; Refresh(); EllesmereUI:RefreshPage(); return
-                end
-                if dmOrigClick then dmOrigClick(self, ...) end
-            end)
-            dmSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(dmSwatch, "Custom Colored") end)
-            dmSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            local function UpdateDmSwatches()
-                local off = DMSwatchesDisabled()
-                local isClass = ma.textColorUseClass == true
-                dmSwatch:SetAlpha((off or isClass) and 0.3 or 1)
-                dmClassSwatch:SetAlpha((isClass and not off) and 1 or 0.3)
-            end
-            EllesmereUI.RegisterWidgetRefresh(function() dmUpdateSwatch(); dmUpdateClassSwatch(); UpdateDmSwatches() end)
-            UpdateDmSwatches()
-        end
+        -- Custom Colored (left) opens the picker; clicking it while class color is
+        -- active switches back to custom first. Class Colored sits nearest the cog.
+        EllesmereUI.BuildInlineSwatches(leftRgn, {
+            { tooltip = "Custom Colored",
+              getValue = function() return ma.textColorR or 1, ma.textColorG or 1, ma.textColorB or 1 end,
+              setValue = function(r, g, b) ma.textColorR, ma.textColorG, ma.textColorB = r, g, b; Refresh() end,
+              onClick = function(self)
+                  if DMSwatchesDisabled() then return end
+                  if ma.textColorUseClass then
+                      ma.textColorUseClass = false; Refresh(); EllesmereUI:RefreshPage(); return
+                  end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function()
+                  return (DMSwatchesDisabled() or ma.textColorUseClass == true) and 0.3 or 1
+              end },
+            { tooltip = "Class Colored",
+              getValue = function()
+                  local _, classFile = UnitClass("player")
+                  local cc = classFile and EllesmereUI.GetClassColor(classFile)
+                  if cc then return cc.r, cc.g, cc.b end
+                  return 1, 1, 1
+              end,
+              setValue = function() end,
+              onClick = function()
+                  if DMSwatchesDisabled() then return end
+                  ma.textColorUseClass = true; Refresh(); EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function()
+                  return (ma.textColorUseClass == true and not DMSwatchesDisabled()) and 1 or 0.3
+              end },
+        })
     end
 
     -- TTS Voice doubles as the TTS enable ("None" = off, the default) -- a

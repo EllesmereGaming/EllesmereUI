@@ -116,6 +116,9 @@ function EllesmereUI._CombatTextFontCfg()
         tooltip="Requires a re-log or restart of WoW.",
         tooltipOpts={ color={1, 0.3, 0.3} },
         values = values, order = order,
+        -- All three keys derive from v. A glyph-restricted client shows
+        -- "default" for a stored font that misses its glyphs: undo would clear it.
+        undoReload = not EllesmereUI.LocaleGlyphFont(GetLocale()),
         getValue=function()
             local v = EllesmereUI.CurrentFontPath(EllesmereUIDB and EllesmereUIDB.fctFont)
             return v and EllesmereUI.CombatTextFontCoversLocale(v) and v or "default"

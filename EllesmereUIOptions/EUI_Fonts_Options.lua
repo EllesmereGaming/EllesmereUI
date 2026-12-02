@@ -90,6 +90,20 @@ local function PruneModuleFontEntry(folder)
     end
 end
 
+-- Module font and outline picks as undo steps over the fonts DB: undo puts
+-- back the very moduleFonts entries (a prune shifts the ones after it) and
+-- runs the reload prompt again. The step belongs to the module's card header
+-- (set when the card is built); without one the pick runs unrecorded.
+local cardHdr = {}
+local function ModuleFontStep(folder, label, display, fn)
+    local hdr = cardHdr[folder]
+    if not hdr then return fn() end
+    EllesmereUI._UndoDo(hdr, label, EllesmereUI.L(display), EllesmereUI.GetFontsDB, function()
+        FontReload()
+        EllesmereUI:RefreshPage()
+    end, fn)
+end
+
 -- Shared outline dropdown data (safe to share by reference: dropdown menus
 -- render only the keys their order lists).
 local MODULE_OUTLINE_VALUES = {
@@ -113,17 +127,19 @@ local function ModuleOutlineCfg(folder, display)
             local entry = FindModuleFontEntry(folder)
             local cur = (entry and entry.outline) or "__global"
             if v == cur then return end
-            if v == "__global" then
-                if entry then
-                    entry.outline = "__global"
-                    PruneModuleFontEntry(folder)
+            ModuleFontStep(folder, "Module Outline", display, function()
+                if v == "__global" then
+                    if entry then
+                        entry.outline = "__global"
+                        PruneModuleFontEntry(folder)
+                    end
+                else
+                    EnsureModuleFontEntry(folder, display).outline = v
                 end
-            else
-                EnsureModuleFontEntry(folder, display).outline = v
-            end
-            FontReload()
-            -- The Per module line's sentence counts the outlines.
-            EllesmereUI:RefreshPage()
+                FontReload()
+                -- The Per module line's sentence counts the outlines.
+                EllesmereUI:RefreshPage()
+            end)
         end }
 end
 
@@ -1212,6 +1228,7 @@ local function BuildFontCard(parent, y, W, tile)
         -- "Aa" glyph rendered in the module's currently resolved face, so the
         -- card shows the active font at a glance.
         glyph = function(hdr, enabled)
+            if tile.folder then cardHdr[tile.folder] = hdr end
             local PP = EllesmereUI.PanelPP
             local glyph = CreateFrame("Frame", nil, hdr)
             PP.Size(glyph, 26, 20)
@@ -1239,17 +1256,19 @@ local function BuildFontCard(parent, y, W, tile)
                     local entry = FindModuleFontEntry(tile.folder)
                     local cur = (entry and entry.font) or "__global"
                     if v == cur then return end
-                    if v == "__global" then
-                        if entry then
-                            entry.font = "__global"
-                            PruneModuleFontEntry(tile.folder)
+                    ModuleFontStep(tile.folder, "Module Font", tile.display, function()
+                        if v == "__global" then
+                            if entry then
+                                entry.font = "__global"
+                                PruneModuleFontEntry(tile.folder)
+                            end
+                        else
+                            EnsureModuleFontEntry(tile.folder, tile.display).font = v
                         end
-                    else
-                        EnsureModuleFontEntry(tile.folder, tile.display).font = v
-                    end
-                    FontReload()
-                    -- The Per module line's sentence names the fonts.
-                    EllesmereUI:RefreshPage()
+                        FontReload()
+                        -- The Per module line's sentence names the fonts.
+                        EllesmereUI:RefreshPage()
+                    end)
                 end)
             EllesmereUI.PanelPP.Point(dd, "RIGHT", hdr, "RIGHT", -44, 0)
             -- A module whose stock style keeps Blizzard's own text: the override
