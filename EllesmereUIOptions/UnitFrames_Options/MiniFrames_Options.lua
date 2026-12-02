@@ -1673,12 +1673,88 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
     local _, portraitShow
     local rows = {
         { type="toggle", label="Portrait on Right",
+          disabled=unitKey == "boss" and function() return settingsTable.portraitStyle == "barOverlay" end or nil,
+          disabledTooltip=unitKey == "boss" and "Unavailable in Health Bar Overlay mode." or nil,
+          rawTooltip=unitKey == "boss" or nil,
           get=function() return (settingsTable.portraitSide or "left") == "right" end,
           set=function(v)
               settingsTable.portraitSide = v and "right" or "left"
               ReloadAndUpdate(); UpdatePreview()
           end },
     }
+    if unitKey == "boss" then
+        rows[#rows + 1] = { type="dropdown", label="Portrait Mode",
+            values={ ["attached"] = "Attached", ["barOverlay"] = "Health Bar Overlay" },
+            order={ "attached", "barOverlay" },
+            ddWidth=165,
+            get=function()
+                return (settingsTable.portraitStyle == "barOverlay" and settingsTable.portraitMode == "3d")
+                    and "barOverlay" or "attached"
+            end,
+            set=function(v)
+                local function ApplyMode()
+                    settingsTable.portraitStyle = v
+                    if v == "barOverlay" then
+                        settingsTable.portraitMode = "3d"
+                    end
+                    ReloadAndUpdate(); UpdatePreview()
+                end
+                if v == "barOverlay" and settingsTable.portraitMode ~= "3d"
+                    and ns.UF_Ask3DPortraits(function()
+                        ApplyMode()
+                        EllesmereUI:RefreshPage()
+                    end) then
+                    if portraitShow and portraitShow._popupFrame then portraitShow._popupFrame:Hide() end
+                    return
+                end
+                ApplyMode()
+            end }
+        rows[#rows + 1] = { type="dropdown", label="Art Style",
+            values={ ["2d"] = "2D Portrait", ["3d"] = "3D Portrait" }, order={ "2d", "3d" },
+            get=function() return settingsTable.portraitMode == "3d" and "3d" or "2d" end,
+            set=function(v)
+                local function ApplyArt()
+                    settingsTable.portraitMode = v
+                    if v ~= "3d" and settingsTable.portraitStyle == "barOverlay" then
+                        settingsTable.portraitStyle = "attached"
+                    end
+                    ReloadAndUpdate(); UpdatePreview()
+                end
+                if v == "3d" and settingsTable.portraitMode ~= "3d"
+                    and ns.UF_Ask3DPortraits(function()
+                        ApplyArt()
+                        EllesmereUI:RefreshPage()
+                    end) then
+                    if portraitShow and portraitShow._popupFrame then portraitShow._popupFrame:Hide() end
+                    return
+                end
+                ApplyArt()
+            end }
+        rows[#rows + 1] = { type="slider", label="Overlay Opacity", min=5, max=100, step=1,
+            disabled=function() return settingsTable.portraitStyle ~= "barOverlay" or settingsTable.portraitMode ~= "3d" end,
+            disabledTooltip="This option requires Portrait Mode to be set to Health Bar Overlay.", rawTooltip=true,
+            get=function() return settingsTable.portraitOverlayOpacity or 25 end,
+            set=function(v)
+                settingsTable.portraitOverlayOpacity = v
+                ReloadAndUpdate(); UpdatePreview()
+            end }
+        rows[#rows + 1] = { type="slider", label="3D Zoom", min=30, max=300, step=1,
+            disabled=function() return settingsTable.portraitMode ~= "3d" end,
+            disabledTooltip="This option requires Art Style to be set to 3D Portrait.", rawTooltip=true,
+            get=function() return settingsTable.portrait3dZoom or 100 end,
+            set=function(v)
+                settingsTable.portrait3dZoom = v
+                ReloadAndUpdate(); UpdatePreview()
+            end }
+        rows[#rows + 1] = { type="slider", label="Vertical Offset", min=-50, max=50, step=1,
+            disabled=function() return settingsTable.portraitStyle ~= "barOverlay" or settingsTable.portraitMode ~= "3d" end,
+            disabledTooltip="This option requires Portrait Mode to be set to Health Bar Overlay.", rawTooltip=true,
+            get=function() return settingsTable.portraitOverlayOffsetZ or 0 end,
+            set=function(v)
+                settingsTable.portraitOverlayOffsetZ = v
+                ReloadAndUpdate(); UpdatePreview()
+            end }
+    end
     if withArtStyle then
         rows[#rows + 1] = { type="dropdown", label="Art Style",
             values={ ["2d"] = "2D Portrait", ["class"] = "Class" }, order={ "2d", "class" },
@@ -1762,11 +1838,15 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
         rows[#rows + 1] = { type="toggle", label="Vertical Border Separator",
             tooltip="Draws the border between the portrait and the bars.",
             disabled=function()
+                if unitKey == "boss" and settingsTable.portraitStyle == "barOverlay" then return true end
                 local donor = unitKey == "boss" and ns.UF_BossBorderSettings() or GetMiniDonorSettings(unitKey)
                 return EllesmereUI.BlizzStyle.Get("unitframes") or (settingsTable.borderSizeOverride or donor.borderSize or 1) <= 0
                     or not EllesmereUI.GetBorderCompanion(donor.borderTexture or "solid", "sepV")
             end,
             disabledTooltip=function()
+                if unitKey == "boss" and settingsTable.portraitStyle == "barOverlay" then
+                    return "Unavailable in Health Bar Overlay mode."
+                end
                 if EllesmereUI.BlizzStyle.Get("unitframes") then return EllesmereUI.BlizzStyle.Label("unitframes") end
                 return "This option requires a border style with divider art and a Border Size above 0."
             end,

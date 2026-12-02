@@ -1589,5 +1589,48 @@ local function CreateAbsorbBar(frame, unit, settings)
     return backfillBar
 end
 
+function ns.UF_SetAbsorbBarLevels(frame, barOverlay)
+    local hpe = frame and frame.HealthPrediction
+    local ab = hpe and hpe.damageAbsorb
+    local hp = ab and ab._hpBar
+    if not hp then return end
+    -- In Health Bar Overlay mode, the 3D portrait and veil/cover sit directly on
+    -- `frame` outside `_barClip` (up to frame + 6). Reparent the absorb clip
+    -- frames onto `frame` at frame + 7..9 (below unifiedBorder at frame + 10)
+    -- so shields over missing health render above the cover.
+    local parent = barOverlay and frame or hp
+    local clipLvl = barOverlay and (frame:GetFrameLevel() + 7) or hp:GetFrameLevel()
+    local base = barOverlay and (frame:GetFrameLevel() + 7) or (hp:GetFrameLevel() + 1)
+    if ab._curClip then
+        if ab._curClip:GetParent() ~= parent then ab._curClip:SetParent(parent) end
+        ab._curClip:SetFrameLevel(clipLvl)
+    end
+    if ab._missClip then
+        if ab._missClip:GetParent() ~= parent then ab._missClip:SetParent(parent) end
+        ab._missClip:SetFrameLevel(clipLvl)
+    end
+    if ab._healClip then
+        if ab._healClip:GetParent() ~= parent then ab._healClip:SetParent(parent) end
+        ab._healClip:SetFrameLevel(clipLvl)
+    end
+    ab:SetFrameLevel(base)
+    if ab._forward then ab._forward:SetFrameLevel(base) end
+    if ab._healAbsorb then ab._healAbsorb:SetFrameLevel(base) end
+    if ab._predHolder then ab._predHolder:SetFrameLevel(base) end
+    if ab._predOther then ab._predOther:SetFrameLevel(base) end
+    if ab._predMy then ab._predMy:SetFrameLevel(base + 1) end
+    if ab._maxHp then
+        if ab._maxHp:GetParent() ~= parent then ab._maxHp:SetParent(parent) end
+        ab._maxHp:SetFrameLevel(base + 1)
+    end
+    if ab._glow and ab._glow.host then
+        local gh = ab._glow.host
+        if gh:GetParent() ~= parent then gh:SetParent(parent) end
+        gh:SetFrameLevel(barOverlay and (base + 2) or (hp:GetFrameLevel() + 4))
+    end
+    if ab._topBar then ab._topBar:SetFrameLevel(base + 2) end
+    if ab._healTopBar then ab._healTopBar:SetFrameLevel(base + 2) end
+end
+
 I.ApplyAbsorbStyle, I.UpdateAbsorbBarReverseFill = ApplyAbsorbStyle, UpdateAbsorbBarReverseFill
 I.CreateAbsorbBar = CreateAbsorbBar

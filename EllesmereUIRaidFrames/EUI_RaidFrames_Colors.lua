@@ -437,8 +437,9 @@ function ns._ApplyHealthBg(d, health, s, unit, connected, deadOrGhost)
         -- The status color's Gradient joins the stamps (the same fields the alive
         -- path stamps its own Gradient in: a state change repaints either way).
         local gOn, gDir, gCol = ns.RF_StatusGradient(s, not connected)
-        if d._bgSt ~= st or d._bgR ~= c.r or d._bgG ~= c.g or d._bgB ~= c.b
-            or d._bgGE ~= gOn or d._bgGD ~= gDir or d._bgGC ~= gCol then
+        local bgChanged = d._bgSt ~= st or d._bgR ~= c.r or d._bgG ~= c.g or d._bgB ~= c.b
+            or d._bgGE ~= gOn or d._bgGD ~= gDir or d._bgGC ~= gCol
+        if bgChanged then
             d._bgSt, d._bgR, d._bgG, d._bgB = st, c.r, c.g, c.b
             d._bgGE, d._bgGD, d._bgGC = gOn, gDir, gCol
             d._bgTex, d._bgA = nil, nil
@@ -452,6 +453,10 @@ function ns._ApplyHealthBg(d, health, s, unit, connected, deadOrGhost)
                 elseif not connected then health:SetStatusBarColor(0.3, 0.3, 0.3, 0.3)
                 else health:SetStatusBarColor(0.3, 0.3, 0.3, 0.5) end
             end
+        end
+        local ovSt = (not connected) and 3 or 2
+        if pt and pt._isBarOverlay and (bgChanged or pt._ovState ~= ovSt) and ns.RF_PtSyncBarOverlay then
+            ns.RF_PtSyncBarOverlay(d, health, s, connected, deadOrGhost)
         end
         return
     end
@@ -515,9 +520,10 @@ function ns._ApplyHealthBg(d, health, s, unit, connected, deadOrGhost)
         ger, geg, geb = EllesmereUI.GradientEndColor(gEM, ns.RF_EndClassToken(d, unit), false,
             gCol and gCol.r or 0.20, gCol and gCol.g or 0.20, gCol and gCol.b or 0.80)
     end
-    if d._bgR ~= br or d._bgG ~= bgr or d._bgB ~= bb or d._bgA ~= ba
+    local bgChanged = d._bgR ~= br or d._bgG ~= bgr or d._bgB ~= bb or d._bgA ~= ba
         or d._bgGE ~= gOn or d._bgGD ~= gDir or d._bgGC ~= gCol
-        or (gOn and (gEM or d._bgER) and (d._bgER ~= ger or d._bgEG ~= geg or d._bgEB ~= geb)) then
+        or (gOn and (gEM or d._bgER) and (d._bgER ~= ger or d._bgEG ~= geg or d._bgEB ~= geb))
+    if bgChanged then
         d._bgR, d._bgG, d._bgB, d._bgA = br, bgr, bb, ba
         d._bgGE, d._bgGD, d._bgGC = gOn, gDir, gCol
         d._bgER, d._bgEG, d._bgEB = ger, geg, geb
@@ -528,6 +534,9 @@ function ns._ApplyHealthBg(d, health, s, unit, connected, deadOrGhost)
         else
             ns.EllesmereUI.Gradient.Solid(bg, nil, br, bgr, bb, ba)
         end
+    end
+    if pt and pt._isBarOverlay and (bgChanged or pt._ovState ~= 1) and ns.RF_PtSyncBarOverlay then
+        ns.RF_PtSyncBarOverlay(d, health, s, true, false)
     end
 end
 

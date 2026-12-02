@@ -301,10 +301,14 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 and not EllesmereUI.BlizzStyle.Get("unitframes") then
                 mode = ns.UF_ClassFallback(curSettings)
             end
+            local isBarOverlay = ns.UF_IsPortraitBarOverlay and ns.UF_IsPortraitBarOverlay(curSettings, unitKey) or false
+            local ovOp = curSettings.portraitOverlayOpacity or 25
+            local ovZ = curSettings.portraitOverlayOffsetZ or 0
             local style = curSettings.classThemeStyle or "modern"
             local zoom = (curSettings.portraitArtScale or 100) + (curSettings.portrait3dZoom or 100) * 1000
-            -- Mirror Portrait also turns 3D models; never under a stock style.
-            local mirror = (curSettings.portraitMirror
+                + (isBarOverlay and (1000000 + ovOp * 10000000 + (ovZ + 50) * 1000000000) or 0)
+            -- Mirror Portrait also turns 3D models; never under a stock style or bar overlay.
+            local mirror = (not isBarOverlay and curSettings.portraitMirror
                 and not EllesmereUI.BlizzStyle.Get("unitframes")) and true or false
             -- Skip unchanged: re-initializing PlayerModel every Update() blinks
             -- and costs massive GPU.
@@ -334,9 +338,10 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 pm:SetUnit("player")
                 pm:SetCamera(0)
                 pm:SetPortraitZoom(1)
-                pm:SetPosition(0, 0, 0)
+                pm:SetPosition(0, 0, isBarOverlay and (ovZ / 100) or 0)
                 local camScale = (curSettings.portrait3dZoom or 100) / 100
                 pm:SetCamDistanceScale(camScale)
+                pm:SetAlpha(1)
                 pm:Show()
                 ns.UF_ApplyPortraitRotation(pm, mirror)
             elseif mode == "class" then
@@ -2373,11 +2378,13 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
 
         -- Reposition name and health text based on settings
         side = s.portraitSide or unitSide[unitKey] or "left"
-        local pvPStyle = s.portraitStyle or db.profile.portraitStyle or "attached"
+        local pvPStyle = ns.UF_EffectivePortraitStyle and ns.UF_EffectivePortraitStyle(s, unitKey)
+            or (s.portraitStyle or db.profile.portraitStyle or "attached")
         local sp = hasPortraitSupport
                and pvPStyle ~= "none"
                and s.showPortrait ~= false
         local isAttached = pvPStyle == "attached"
+        local pvIsBarOverlay = sp and pvPStyle == "barOverlay" and not blizzG
         local fw = s.frameWidth or 181
         local hh = s.healthHeight or 46
         local ph = noPowerPreview and 0 or (s.powerHeight or 6)
@@ -2433,8 +2440,8 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         local pSizeAdj = sp and (s.portraitSize or 0) or 0
         local pXOff = sp and (s.portraitX or 0) or 0
         local pYOff = sp and (s.portraitY or 0) or 0
-        local pvIsInside = (side == "insideleft" or side == "insideright" or side == "insidecenter")
-        if not isAttached and not pvIsInside then pSizeAdj = pSizeAdj + 10; pYOff = pYOff + 5 end
+        local pvIsInside = (not pvIsBarOverlay) and (side == "insideleft" or side == "insideright" or side == "insidecenter")
+        if not isAttached and not pvIsInside and not pvIsBarOverlay then pSizeAdj = pSizeAdj + 10; pYOff = pYOff + 5 end
         local portraitDim = bh2 + pSizeAdj  -- portrait width & height
         if portraitDim < 8 then portraitDim = 8 end
         -- For attached, "top" and "inside*" fall back to default side
@@ -2459,12 +2466,21 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
         local pvPwAbove = (pvPpPos == "above") and ph or 0
 
         if portraitFrame and sp then
-            if pvIsInside then
+            if pvIsBarOverlay then
+                PP.Size(portraitFrame, fw, hh)
+            elseif pvIsInside then
                 PP.Size(portraitFrame, portraitDim, bh2)
             else
                 PP.Size(portraitFrame, portraitDim, portraitDim)
             end
-            if pvIsInside then
+            if pvIsBarOverlay then
+                -- Health Bar Overlay: 3D portrait fills the health bar behind the missing-health cover
+                PP.Point(health, "TOPLEFT", barArea, "TOPLEFT", 0, -cpAboveH - btbTopOff - pvPwAbove)
+                portraitFrame:SetClipsChildren(false)
+                if portraitFrame._previewBg then portraitFrame._previewBg:Hide() end
+                portraitFrame:SetPoint("TOPLEFT", health, "TOPLEFT", 0, 0)
+                portraitFrame:SetPoint("BOTTOMRIGHT", health, "BOTTOMRIGHT", 0, 0)
+            elseif pvIsInside then
                 -- Inside: portrait overlays the health bar
                 PP.Point(health, "TOPLEFT", barArea, "TOPLEFT", 0, -cpAboveH - btbTopOff - pvPwAbove)
                 portraitFrame:SetClipsChildren(true)
@@ -2507,7 +2523,12 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             portraitFrame._anchoredAttached = isAttached
             -- Raise detached portrait above the border, capped so it can't overlap
             -- dropdown menus and other UI controls.
-            if isAttached then
+            if pvIsBarOverlay then
+                portraitFrame:SetFrameLevel(health:GetFrameLevel() + 1)
+                if portraitFrame._previewModel then
+                    portraitFrame._previewModel:SetFrameLevel(health:GetFrameLevel() + 2)
+                end
+            elseif isAttached then
                 portraitFrame:SetFrameLevel(pf:GetFrameLevel() + 1)
             else
                 portraitFrame:SetFrameLevel(pf:GetFrameLevel() + 3)
@@ -2676,6 +2697,72 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 tb:SetAlpha(hBgA)
             elseif health._euiBgTex then
                 health._euiBgTex:Hide()
+            end
+            -- Health Bar Overlay preview veil + cover: parented to pf above portraitModel (health+2) and below border
+            if pvIsBarOverlay then
+                local pvVeil = health._pvPortraitVeil
+                if not pvVeil then
+                    pvVeil = CreateFrame("Frame", nil, pf)
+                    pvVeil:EnableMouse(false)
+                    local vTex = pvVeil:CreateTexture(nil, "OVERLAY", nil, 0)
+                    vTex:SetAllPoints(pvVeil)
+                    pvVeil._tex = vTex
+                    health._pvPortraitVeil = pvVeil
+                end
+                pvVeil:SetFrameLevel(health:GetFrameLevel() + 3)
+                pvVeil:ClearAllPoints()
+                pvVeil:SetAllPoints(healthFill)
+                local curTexKey2 = ns.ResolveHealthBarTextureKey(s, isMini and ds or nil)
+                local curTexPath2 = (ns.healthBarTextures or {})[curTexKey2]
+                PV_FillColor(pvVeil._tex, curTexPath2, uHR, uHG, uHB, (not isDark) and s.gradientEnabled, s.gradientColor, s.gradientDir, 1)
+                pvVeil:SetAlpha(1 - ((s.portraitOverlayOpacity or 25) / 100))
+                pvVeil:Show()
+
+                local pvCov = health._pvPortraitCover
+                if not pvCov then
+                    pvCov = CreateFrame("Frame", nil, pf)
+                    pvCov:EnableMouse(false)
+                    local pvTex = pvCov:CreateTexture(nil, "OVERLAY", nil, 0)
+                    pvTex:SetAllPoints(pvCov)
+                    pvCov._tex = pvTex
+                    health._pvPortraitCover = pvCov
+                end
+                pvCov:SetFrameLevel(health:GetFrameLevel() + 4)
+                pvCov:ClearAllPoints()
+                if s.healthVerticalFill then
+                    local hpH = math.floor(hh * (optState._previewHealthPct or 0.70) + 0.5)
+                    if s.healthReverseFill then
+                        pvCov:SetPoint("TOPLEFT", health, "TOPLEFT", 0, -hpH)
+                        pvCov:SetPoint("BOTTOMRIGHT", health, "BOTTOMRIGHT", 0, 0)
+                    else
+                        pvCov:SetPoint("TOPLEFT", health, "TOPLEFT", 0, 0)
+                        pvCov:SetPoint("BOTTOMRIGHT", health, "BOTTOMRIGHT", 0, hpH)
+                    end
+                else
+                    local hpW = math.floor(fw * (optState._previewHealthPct or 0.70) + 0.5)
+                    if s.healthReverseFill then
+                        pvCov:SetPoint("TOPLEFT", health, "TOPLEFT", 0, 0)
+                        pvCov:SetPoint("BOTTOMRIGHT", health, "BOTTOMRIGHT", -hpW, 0)
+                    else
+                        pvCov:SetPoint("TOPLEFT", health, "TOPLEFT", hpW, 0)
+                        pvCov:SetPoint("BOTTOMRIGHT", health, "BOTTOMRIGHT", 0, 0)
+                    end
+                end
+                if tbPath then
+                    pvCov._tex:SetTexture(tbPath)
+                    pvCov._tex:SetVertexColor(uBgR, uBgG, uBgB, 1)
+                    pvCov._tex:SetAlpha(hBgA)
+                    if health._euiBgTex then health._euiBgTex:Hide() end
+                else
+                    pvCov._tex:SetColorTexture(uBgR, uBgG, uBgB, 1)
+                    pvCov._tex:SetAlpha(hBgA)
+                end
+                pvCov:Show()
+                if healthBgColor then healthBgColor:Hide() end
+            else
+                if health._pvPortraitVeil then health._pvPortraitVeil:Hide() end
+                if health._pvPortraitCover then health._pvPortraitCover:Hide() end
+                if healthBgColor then healthBgColor:Show() end
             end
         end
 
@@ -2932,12 +3019,15 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                     portraitFrame:Show()
                 end
                 if portraitFrame._applyMode then portraitFrame._applyMode() end
+                if pvIsBarOverlay and portraitFrame._previewModel then
+                    portraitFrame._previewModel:SetFrameLevel(health:GetFrameLevel() + 2)
+                end
                 ApplyPreviewPortraitShape(portraitFrame, s)
                 -- Portrait Dragon (player, target, focus; any shape, attached
                 -- or detached, never a stock style): the live helper at the
                 -- preview's strata, the enemy frames showing the gold sample.
                 -- It reaches past the frame, so the preview stops clipping.
-                local pvDragon = not blizzG
+                local pvDragon = not blizzG and not pvIsBarOverlay
                     and (unitKey == "player" or unitKey == "target" or unitKey == "focus")
                     and ns.UF_DragonSettings(unitKey, s)
                 if pvDragon and pvDragon.on then
