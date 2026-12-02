@@ -53,6 +53,14 @@ local PRECISION_TIPS = {
 local selectedType = TYPES[1]
 EllesmereUI._setNumberFormatType = function(valueType) selectedType = valueType end
 
+-- Undo: a step keeps the shown type and undo selects it again. Set at the
+-- build and on a pick (a pick re-reads the page without building it). No
+-- name: the view covers the whole Text page, fonts included.
+local function RegisterView()
+    local t = selectedType
+    EllesmereUI._UndoView("nf:" .. tostring(t), function() selectedType = t end)
+end
+
 -------------------------------------------------------------------------------
 --  Settings access (the active profile's numberFormat; nil before it exists)
 -------------------------------------------------------------------------------
@@ -161,6 +169,7 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
     local y = yOffset
     local _, h
     local vt = selectedType
+    RegisterView()
 
     parent._showRowDivider = true
 
@@ -201,8 +210,8 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
             getChecked = function(key) return key == selectedType end,
             onToggle   = function(key)
                 if key == selectedType then return end
-                EllesmereUI._UndoWipe()
                 selectedType = key
+                RegisterView()
                 EllesmereUI:RefreshPage()
             end,
         })

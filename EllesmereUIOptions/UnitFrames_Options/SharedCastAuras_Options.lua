@@ -375,7 +375,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             local fillSw, fillUpdate = AddCastColorSwatch("Fill Color", "castbarFillColor", { r = 1, g = 0.7, b = 0 })
             -- The player's Gradient is on: the fill color dims, and a click on it turns it off.
             if castGradient then
-                local fillAlpha = EllesmereUI.GradientSibling(leftRgn, fillSw, {}, castGradient)
+                local fillAlpha = EllesmereUI.GradientSibling(leftRgn, fillSw, {}, castGradient, true)
                 local function applyFillAlpha()
                     if fillUpdate then fillUpdate() end
                     fillSw:SetAlpha(fillAlpha())

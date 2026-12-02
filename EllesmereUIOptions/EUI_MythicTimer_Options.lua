@@ -679,15 +679,35 @@ initFrame:SetScript("OnEvent", function(self)
         -- requirement tooltip while isDisabled() is true (mirrors _AttachInlineSwatch).
         -- followTip/followColor optionally replace the accent swatch's label and
         -- color source when the "follow" color is not the theme accent.
-        -- gradient: the row's gradient swatch entry, built left of the pair by the
-        -- caller; while it is on both dim and a click on either turns it off.
+        -- gradient: the row's gradient swatch entry, built left of the pair;
+        -- while it is on both dim and a click on either turns it off. Safe to
+        -- call in the search prebuild (the builder registers the gradient).
         local function _AttachInlineAccentSwatches(rgn, useAccentKey, colorKey, defR, defG, defB, isDisabled, disabledTip, followTip, followColor, gradient)
-            local PP = EllesmereUI.PanelPP
-
+            local list = {}
+            if gradient then list[1] = gradient end
+            -- Custom-color swatch (to the left of accent): the stored custom color.
+            list[#list + 1] = { tooltip = "Custom Color", hasAlpha = false,
+                getValue = function()
+                    local c = Cfg(colorKey)
+                    if c then return c.r or defR, c.g or defG, c.b or defB, 1 end
+                    return defR, defG, defB, 1
+                end,
+                setValue = function(r, g, b)
+                    Set(colorKey, { r = r, g = g, b = b }); Refresh()
+                end,
+                -- Preserve BuildColorSwatch's picker click, but while accent mode is on a
+                -- click just switches back to custom mode (accent turns off) instead.
+                onClick = function(self)
+                    if Cfg(useAccentKey) ~= false then
+                        Set(useAccentKey, false); Refresh(); EllesmereUI:RefreshPage()
+                        return
+                    end
+                    if self._eabOrigClick then self._eabOrigClick(self) end
+                end,
+                refreshAlpha = function() return Cfg(useAccentKey) ~= false and 0.3 or 1 end }
             -- Accent swatch (nearest the control, or the cog): live theme accent.
-            local accentSwatch, updateAccent = EllesmereUI.BuildColorSwatch(
-                rgn, rgn:GetFrameLevel() + 5,
-                function()
+            list[#list + 1] = { tooltip = followTip or "Accent Color", hasAlpha = false,
+                getValue = function()
                     local ar, ag, ab
                     if followColor then
                         ar, ag, ab = followColor()
@@ -696,76 +716,21 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                     return ar, ag, ab, 1
                 end,
-                function() end, false, 18)
-            accentSwatch:SetScript("OnClick", function()
-                Set(useAccentKey, true); Refresh(); EllesmereUI:RefreshPage()
-            end)
-            PP.Point(accentSwatch, "RIGHT", rgn._lastInline or rgn._control or rgn, "LEFT", -8, 0)
-            rgn._lastInline = accentSwatch
-
-            -- Custom-color swatch (to the left of accent): the stored custom color.
-            local customSwatch, updateCustom = EllesmereUI.BuildColorSwatch(
-                rgn, rgn:GetFrameLevel() + 5,
-                function()
-                    local c = Cfg(colorKey)
-                    if c then return c.r or defR, c.g or defG, c.b or defB, 1 end
-                    return defR, defG, defB, 1
+                setValue = function() end,
+                onClick = function()
+                    Set(useAccentKey, true); Refresh(); EllesmereUI:RefreshPage()
                 end,
-                function(r, g, b)
-                    Set(colorKey, { r = r, g = g, b = b }); Refresh()
-                end, false, 18)
-            -- Preserve BuildColorSwatch's picker click, but while accent mode is on a
-            -- click just switches back to custom mode (accent turns off) instead.
-            local openPicker = customSwatch:GetScript("OnClick")
-            customSwatch:SetScript("OnClick", function(self)
-                if Cfg(useAccentKey) ~= false then
-                    Set(useAccentKey, false); Refresh(); EllesmereUI:RefreshPage()
-                    return
-                end
-                if openPicker then openPicker(self) end
-            end)
-            PP.Point(customSwatch, "RIGHT", rgn._lastInline or rgn._control or rgn, "LEFT", -8, 0)
-            rgn._lastInline = customSwatch
-
-            -- Per-swatch hover tooltip (color name when enabled) + disabled block.
-            local function AddBlock(sw, enterTip)
-                sw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, enterTip) end)
-                sw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local block = CreateFrame("Frame", nil, sw)
-                block:SetAllPoints(); block:SetFrameLevel(sw:GetFrameLevel() + 10); block:EnableMouse(true)
-                block:SetScript("OnEnter", function()
-                    -- disabledTip may be a function, like a DualRow cfg.disabledTooltip.
+                refreshAlpha = function() return Cfg(useAccentKey) ~= false and 1 or 0.3 end }
+            EllesmereUI.BuildInlineSwatches(rgn, list, {
+                size = 18,
+                disabled = isDisabled,
+                -- disabledTip may be a function, like a DualRow cfg.disabledTooltip.
+                disabledTooltip = function()
                     local tip = disabledTip
                     if type(tip) == "function" then tip = tip() end
-                    EllesmereUI.ShowWidgetTooltip(sw, EllesmereUI.DisabledTooltip(tip or "the module"))
-                end)
-                block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                sw._block = block
-            end
-            AddBlock(accentSwatch, followTip or "Accent Color")
-            AddBlock(customSwatch, "Custom Color")
-
-            local function AccentAlpha() return Cfg(useAccentKey) ~= false and 1 or 0.3 end
-            local function CustomAlpha() return Cfg(useAccentKey) ~= false and 0.3 or 1 end
-            if gradient then
-                AccentAlpha = EllesmereUI.GradientSibling(rgn, accentSwatch, { refreshAlpha = AccentAlpha }, gradient)
-                CustomAlpha = EllesmereUI.GradientSibling(rgn, customSwatch, { refreshAlpha = CustomAlpha }, gradient)
-            end
-
-            local function UpdateState()
-                if updateAccent then updateAccent() end
-                if updateCustom then updateCustom() end
-                local disabled = isDisabled and isDisabled()
-                if disabled then
-                    accentSwatch:SetAlpha(0.15); accentSwatch._block:Show()
-                    customSwatch:SetAlpha(0.15); customSwatch._block:Show()
-                else
-                    accentSwatch:SetAlpha(AccentAlpha()); accentSwatch._block:Hide()
-                    customSwatch:SetAlpha(CustomAlpha()); customSwatch._block:Hide()
-                end
-            end
-            EllesmereUI.RegisterWidgetRefresh(UpdateState)
-            UpdateState()
+                    return tip or "the module"
+                end,
+            })
         end
 
         local timerDisplayValues = {
@@ -820,11 +785,9 @@ initFrame:SetScript("OnEvent", function(self)
               get=function() return Cfg("keyLevelTimerSpacing") or 8 end,
               set=function(v) Set("keyLevelTimerSpacing", v); Refresh() end },
         }, disabled = function() return Cfg("enabled") == false or Cfg("showTitle") == false end, disabledTooltip = ModuleOr("Show Title") })
-        if not EllesmereUI._prebuilding then
         -- Inline accent + custom color swatches on the Title Size slider.
         _AttachInlineAccentSwatches(row._rightRegion, "titleUseAccent", "titleColor", 1, 1, 1,
             function() return Cfg("enabled") == false or Cfg("showTitle") == false end, "Show Title")
-        end
         y = y - h
 
         row, h = W:DualRow(parent, y,
@@ -1226,12 +1189,8 @@ initFrame:SetScript("OnEvent", function(self)
             end,
             endModes = (EllesmereUI.GradientEndModes(DB, "enemyBarGradientEndMode", _applyTimer, { "accent" })),
         }, { "enemyBarColor", "enemyBarUseAccent", "enemyBarGradientEndMode" })
-        if not EllesmereUI._prebuilding then
         _AttachInlineAccentSwatches(row._rightRegion, "enemyBarUseAccent", "enemyBarColor", 0.35, 0.55, 0.8,
             _forcesOff, ModuleOr("Show Enemy Forces"), nil, nil, enemyGradient)
-        end
-        EllesmereUI.BuildInlineSwatches(row._rightRegion, { enemyGradient },
-            { size = 18, disabled = _forcesOff, disabledTooltip = ModuleOr("Show Enemy Forces") })
         y = y - h
 
         local function _pullBarOff()
@@ -1257,11 +1216,9 @@ initFrame:SetScript("OnEvent", function(self)
               -- Stored 0..1 internally; displayed 0..100 to the user.
               getValue=function() return (Cfg("pullBarAlpha") or 0.35) * 100 end,
               setValue=function(v) Set("pullBarAlpha", v / 100); Refresh() end })
-        if not EllesmereUI._prebuilding then
         -- Pull color: follows the enemy bar color by default, or a custom color.
         _AttachInlineAccentSwatches(row._rightRegion, "pullBarUseBarColor", "pullBarColor", 1, 0.55, 0.1,
             _pullBarOff, _pullBarReq, "Enemy Bar Color", _enemyBarColor)
-        end
         y = y - h
 
         _, h = W:SectionHeader(parent, "BOSS OBJECTIVES", y); y = y - h

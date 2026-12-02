@@ -480,7 +480,9 @@ TextTags.EDIT_ICON = EDIT_ICON
 --- template, single pipes), color (the preview's text color; nil = white), tagNotes
 --- (as TextTags.HelpText's), examples (the help's examples, in place of the schema's:
 --- for a catalog that binds only some of its keys), onSave (after the template is
---- stored). Spaces only opens the popup again with a hint instead of closing unsaved.
+--- stored), undo ({ frame = region or fn returning it, deep = true or root fn, after =
+--- fn }: the save, template and onSave, is one undo step on that row). Spaces only
+--- opens the popup again with a hint instead of closing unsaved.
 function TextTags.EditPopup(o, warning)
     local cur = o.get()
     -- The edit box holds a typed "|" doubled.
@@ -504,8 +506,18 @@ function TextTags.EditPopup(o, warning)
                 TextTags.EditPopup(o, EllesmereUI.L("Enter at least one tag or character."))
                 return
             end
-            o.set(txt)
-            if o.onSave then o.onSave() end
+            local function Save()
+                o.set(txt)
+                if o.onSave then o.onSave() end
+            end
+            local u = o.undo
+            if u and EllesmereUI._UndoDo then
+                local frame = u.frame
+                if type(frame) == "function" then frame = frame() end
+                EllesmereUI._UndoDo(frame, nil, nil, u.deep, u.after, Save)
+            else
+                Save()
+            end
         end,
     }
     TextTags.PopupOpts(o.cat, popupOpts, (o.tagNotes or o.examples)

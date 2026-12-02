@@ -3105,6 +3105,13 @@ function ns.RegisterAllUnlockElements()
     end
     if #elements > 0 then
         EllesmereUI:RegisterUnlockElements(elements, "EllesmereUIDataBars")
+        -- A mover built earlier this session keeps its label: re-read it
+        -- (rename, undo/redo of create/delete, profile switch).
+        if EllesmereUI.RefreshUnlockElementLabel then
+            for i = 1, #elements do
+                EllesmereUI.RefreshUnlockElementLabel(elements[i].key)
+            end
+        end
     end
     ns._edbUnlockRegistered = true
 end

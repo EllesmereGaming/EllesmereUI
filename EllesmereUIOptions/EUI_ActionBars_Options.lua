@@ -150,7 +150,6 @@ initFrame:SetScript("OnEvent", function(self)
         local pending = EllesmereUI._pendingActionBarSelect
         EllesmereUI._pendingActionBarSelect = nil
         if pending and barLabels[pending] then
-            if pending ~= _selectedBarKey then EllesmereUI._UndoWipe() end
             _selectedBarKey = pending
         end
     end
@@ -747,6 +746,12 @@ initFrame:SetScript("OnEvent", function(self)
         -- jump to a bar-specific setting restores this exact selection first via _setActionBarKey
         -- (full reasoning: the matching _buildingSelector comment in EUI_CooldownManager_Options.lua).
         EllesmereUI._buildingSelector = { setter = EllesmereUI._setActionBarKey, key = SelectedKey() }
+        -- Undo: a step keeps this bar and undo selects it again. No name: the
+        -- page also holds rows that are the same for every bar.
+        do
+            local key = SelectedKey()
+            EllesmereUI._UndoView("bar:" .. key, function() _selectedBarKey = key end)
+        end
 
         ShowEditOverlay(SelectedKey())
 
@@ -768,8 +773,6 @@ initFrame:SetScript("OnEvent", function(self)
                 barLabels, barOrder,
                 function() return SelectedKey() end,
                 function(v)
-                    -- Rows edit the selected bar: undo steps of another bar end here.
-                    if v ~= _selectedBarKey then EllesmereUI._UndoWipe() end
                     _selectedBarKey = v
                     -- Always force a full rebuild: visibility-only bars and StanceBar share visOnly/dataBar flags, so a conditional misses transitions.
                     -- The rebuild builds this header as well (BuildBarDisplayPage sets it), so no header is built here first.
@@ -782,6 +785,8 @@ initFrame:SetScript("OnEvent", function(self)
                     if not IsBarEnabled(key) then return EllesmereUI.DisabledTooltip("this action bar") end
                 end
             )
+            -- Switches the bar only: no undo step (a step keeps its own bar).
+            ddBtn._undoView = true
             -- The Quick Keybind Mode key button sits KB_GAP left of the
             -- dropdown, and the two are centred as one block.
             local KB_GAP = 5

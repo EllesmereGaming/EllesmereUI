@@ -1257,7 +1257,6 @@ local function BuildDisplayBars(parent, y, ctx)
 
         -- RIGHT: Spell Target inline double swatch (custom + class colored)
         local rightRgn = spellNameRow._rightRegion
-        local ctrl = rightRgn._control
 
         -- RIGHT: Spell Target inline cog for X/Y offset
         EllesmereUI.BuildInlineCog(rightRgn, {
@@ -1281,67 +1280,52 @@ local function BuildDisplayBars(parent, y, ctx)
             end,
         })
 
-        if not EllesmereUI._prebuilding then
-            -- Class colored swatch (beside the cog)
-            local ccGet = function()
-                local _, ct = UnitClass("player")
-                if ct and RAID_CLASS_COLORS[ct] then
-                    local cc = RAID_CLASS_COLORS[ct]
-                    return cc.r, cc.g, cc.b
-                end
-                return 1, 1, 1
-            end
-            local ccSwatch, ccUpdate = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, ccGet, function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(ccSwatch, "RIGHT", rightRgn._lastInline or ctrl, "LEFT", -8, 0)
-            ccSwatch:SetScript("OnClick", function()
-                DB().castTargetClassColor = true
-                for _, plate in pairs(plates) do plate:UpdateHealth() end
-                UpdatePreview()
-                EllesmereUI:RefreshPage()
-            end)
-            ccSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(ccSwatch, "Class Color") end)
-            ccSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- Custom color swatch (to the left of class swatch)
-            local stColorGet = function() return DBColor("castTargetColor") end
-            local stColorSet = function(r, g, b)
-                DB().castTargetColor = { r = r, g = g, b = b }
-                for _, plate in pairs(plates) do plate:UpdateHealth() end
-                UpdatePreview()
-            end
-            local stSwatch, stUpdate = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, stColorGet, stColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(stSwatch, "RIGHT", ccSwatch, "LEFT", -9, 0)
-            rightRgn._lastInline = stSwatch
-            stSwatch._eabOrigClick = stSwatch:GetScript("OnClick")
-            stSwatch:SetScript("OnClick", function(self)
+        do
+            local function IsCC()
                 local db = DB()
                 local cc = db and db.castTargetClassColor
                 if cc == nil then cc = defaults.castTargetClassColor end
-                if cc then
-                    DB().castTargetClassColor = false
-                    for _, plate in pairs(plates) do plate:UpdateHealth() end
-                    UpdatePreview()
-                    EllesmereUI:RefreshPage()
-                    return
-                end
-                if self._eabOrigClick then self._eabOrigClick(self) end
-            end)
-            stSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(stSwatch, "Custom Color") end)
-            stSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            EllesmereUI.RegisterWidgetRefresh(function()
-                local db = DB()
-                local isCC = db and db.castTargetClassColor
-                if isCC == nil then isCC = defaults.castTargetClassColor end
-                stSwatch:SetAlpha(isCC and 0.3 or 1)
-                ccSwatch:SetAlpha(isCC and 1 or 0.3)
-                stUpdate()
-                ccUpdate()
-            end)
-            local isCC = (DB() and DB().castTargetClassColor)
-            if isCC == nil then isCC = defaults.castTargetClassColor end
-            stSwatch:SetAlpha(isCC and 0.3 or 1)
-            ccSwatch:SetAlpha(isCC and 1 or 0.3)
+                return cc
+            end
+            EllesmereUI.BuildInlineSwatches(rightRgn, {
+                -- Custom color swatch (to the left of class swatch)
+                { tooltip = "Custom Color",
+                  getValue = function() return DBColor("castTargetColor") end,
+                  setValue = function(r, g, b)
+                      DB().castTargetColor = { r = r, g = g, b = b }
+                      for _, plate in pairs(plates) do plate:UpdateHealth() end
+                      UpdatePreview()
+                  end,
+                  onClick = function(self)
+                      if IsCC() then
+                          DB().castTargetClassColor = false
+                          for _, plate in pairs(plates) do plate:UpdateHealth() end
+                          UpdatePreview()
+                          EllesmereUI:RefreshPage()
+                          return
+                      end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function() return IsCC() and 0.3 or 1 end },
+                -- Class colored swatch (beside the cog)
+                { tooltip = "Class Color",
+                  getValue = function()
+                      local _, ct = UnitClass("player")
+                      if ct and RAID_CLASS_COLORS[ct] then
+                          local cc = RAID_CLASS_COLORS[ct]
+                          return cc.r, cc.g, cc.b
+                      end
+                      return 1, 1, 1
+                  end,
+                  setValue = function() end,
+                  onClick = function()
+                      DB().castTargetClassColor = true
+                      for _, plate in pairs(plates) do plate:UpdateHealth() end
+                      UpdatePreview()
+                      EllesmereUI:RefreshPage()
+                  end,
+                  refreshAlpha = function() return IsCC() and 1 or 0.3 end },
+            })
         end
     end
     y = y - h
