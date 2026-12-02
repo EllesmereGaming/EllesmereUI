@@ -518,9 +518,10 @@ local SNIPPET_PRE = [==[
             -- Which button the wheel snippet re-derives the hover arming
             -- for; the catcher carries a ref per palette (GetSecureButton).
             catcher:SetAttribute("eqdOwnerIdx", self:GetAttribute("eqdPalette"))
-            -- 1, not nil: the strip opens centred on its first entry and that
-            -- entry is selected from the outset. See the wheel snippet.
-            catcher:SetAttribute("eqdFanTarget", 1)
+            -- Never nil: the strip opens centred on its Default Action, or its
+            -- first entry without one, and that entry is selected from the
+            -- outset. See the wheel snippet.
+            catcher:SetAttribute("eqdFanTarget", tonumber(self:GetAttribute("eqdDefault")) or 1)
             catcher:SetAttribute("eqdShown", self:GetAttribute("eqdShown"))
             catcher:SetAttribute("eqdInvert", self:GetAttribute("eqdInvert"))
             catcher:SetAttribute("eqdOpen", 1)
@@ -779,142 +780,150 @@ local SNIPPET_PRE = [==[
         -- started cancels here while the palette still shows an entry selected.
         -- It errs toward cancelling rather than firing something unintended.
         if gx and abs(cx - gx) / s < 1 and abs(cy - gy) / s < 1 then
-            self:SetAttribute("eqdWhy", "unmoved") return nil, 1
-        end
-
-        local ox, oy
-        if self:GetAttribute("eqdFixed") then
-            ox = w * 0.5 + (tonumber(self:GetAttribute("eqdPosX")) or 0)
-            oy = h * 0.5 + (tonumber(self:GetAttribute("eqdPosY")) or 0)
-        elseif gx then
-            ox, oy = gx, gy
+            -- Unmoved: the Default Action, or a cancel without one.
+            idx = tonumber(self:GetAttribute("eqdDefault"))
+            if not idx then
+                self:SetAttribute("eqdWhy", "unmoved") return nil, 1
+            end
         else
-            self:SetAttribute("eqdWhy", "noorigin") return nil, 1
-        end
-        local dx, dy = (cx - ox) / s, (cy - oy) / s
+            local ox, oy
+            if self:GetAttribute("eqdFixed") then
+                ox = w * 0.5 + (tonumber(self:GetAttribute("eqdPosX")) or 0)
+                oy = h * 0.5 + (tonumber(self:GetAttribute("eqdPosY")) or 0)
+            elseif gx then
+                ox, oy = gx, gy
+            else
+                self:SetAttribute("eqdWhy", "noorigin") return nil, 1
+            end
+            local dx, dy = (cx - ox) / s, (cy - oy) / s
 
-        if mode == "POINTER" then
-            local pitch = tonumber(self:GetAttribute("eqdPitch")) or 1
-            if pitch <= 0 then pitch = 1 end
+            if mode == "POINTER" then
+                local pitch = tonumber(self:GetAttribute("eqdPitch")) or 1
+                if pitch <= 0 then pitch = 1 end
 
-            -- The armed claim's cells first, and by CONTAINMENT: a half-extent
-            -- is what marks a cell as one. Inside a box, that child regardless
-            -- of what the block holds underneath; outside every box, the block
-            -- answers as though the nest were not there. eqdArmed is what a
-            -- gate frame's OnEnter/OnLeave has kept current for as long as the
-            -- key has been held -- see EnsureGates and the press branch above --
-            -- so a claim the cursor never actually entered through its parent
-            -- has no cells tested here at all, however close the pointer now
-            -- sits to where they are drawn.
-            local armed = tonumber(self:GetAttribute("eqdArmed"))
-            if armed then
-                local base = tonumber(self:GetAttribute("eqdGBase" .. armed)) or 0
-                local num = tonumber(self:GetAttribute("eqdGNum" .. armed)) or 0
-                for j = 1, num do
-                    local i = base + j
-                    local hw = tonumber(self:GetAttribute("eqdHW" .. i))
-                    if hw then
-                        local bx = tonumber(self:GetAttribute("eqdBX" .. i)) or 0
-                        local by = tonumber(self:GetAttribute("eqdBY" .. i)) or 0
-                        local hh = tonumber(self:GetAttribute("eqdHH" .. i)) or 0
-                        if abs(dx - bx) <= hw and abs(dy - by) <= hh then
-                            idx = i
-                            break
+                -- The armed claim's cells first, and by CONTAINMENT: a half-extent
+                -- is what marks a cell as one. Inside a box, that child regardless
+                -- of what the block holds underneath; outside every box, the block
+                -- answers as though the nest were not there. eqdArmed is what a
+                -- gate frame's OnEnter/OnLeave has kept current for as long as the
+                -- key has been held -- see EnsureGates and the press branch above --
+                -- so a claim the cursor never actually entered through its parent
+                -- has no cells tested here at all, however close the pointer now
+                -- sits to where they are drawn.
+                local armed = tonumber(self:GetAttribute("eqdArmed"))
+                if armed then
+                    local base = tonumber(self:GetAttribute("eqdGBase" .. armed)) or 0
+                    local num = tonumber(self:GetAttribute("eqdGNum" .. armed)) or 0
+                    for j = 1, num do
+                        local i = base + j
+                        local hw = tonumber(self:GetAttribute("eqdHW" .. i))
+                        if hw then
+                            local bx = tonumber(self:GetAttribute("eqdBX" .. i)) or 0
+                            local by = tonumber(self:GetAttribute("eqdBY" .. i)) or 0
+                            local hh = tonumber(self:GetAttribute("eqdHH" .. i)) or 0
+                            if abs(dx - bx) <= hw and abs(dy - by) <= hh then
+                                idx = i
+                                break
+                            end
                         end
                     end
                 end
-            end
 
-            -- Nearest of the palette's own, by true 2D distance in cells. A grid
-            -- has no privileged axis, so projecting onto one would let sideways
-            -- movement change the choice. Past eqdReach cells from every entry
-            -- nothing is selected -- that is this layout's cancel, and it has no
-            -- dead zone: the centre of a grid can hold an entry, so cancelling
-            -- there would make the middle of an odd-sized grid unfireable.
-            if not idx then
-                local bestK
-                for i = 1, n do
-                    local bx = tonumber(self:GetAttribute("eqdBX" .. i))
-                    local by = tonumber(self:GetAttribute("eqdBY" .. i))
-                    if bx then
-                        local px, py = (dx - bx) / pitch, (dy - by) / pitch
-                        local k = (px * px + py * py) ^ 0.5
-                        if not bestK or k < bestK then idx, bestK = i, k end
+                -- Nearest of the palette's own, by true 2D distance in cells. A grid
+                -- has no privileged axis, so projecting onto one would let sideways
+                -- movement change the choice. Past eqdReach cells from every entry
+                -- nothing is selected -- that is this layout's cancel, and it has no
+                -- dead zone: the centre of a grid can hold an entry, so cancelling
+                -- there would make the middle of an odd-sized grid unfireable.
+                if not idx then
+                    local bestK
+                    for i = 1, n do
+                        local bx = tonumber(self:GetAttribute("eqdBX" .. i))
+                        local by = tonumber(self:GetAttribute("eqdBY" .. i))
+                        if bx then
+                            local px, py = (dx - bx) / pitch, (dy - by) / pitch
+                            local k = (px * px + py * py) ^ 0.5
+                            if not bestK or k < bestK then idx, bestK = i, k end
+                        end
+                    end
+                    if bestK and bestK > (tonumber(self:GetAttribute("eqdReach")) or 1) then
+                        idx = nil
                     end
                 end
-                if bestK and bestK > (tonumber(self:GetAttribute("eqdReach")) or 1) then
-                    idx = nil
+                if not idx then
+                    self:SetAttribute("eqdIdx", nil)
+                    self:SetAttribute("eqdWhy", "outofreach") return nil, 1
                 end
-            end
-            if not idx then
-                self:SetAttribute("eqdIdx", nil)
-                self:SetAttribute("eqdWhy", "outofreach") return nil, 1
-            end
-        else
-            local dist = (dx * dx + dy * dy) ^ 0.5
-            local theta = atan2(dx, dy)
-            if theta < 0 then theta = theta + 360 end
+            else
+                local dist = (dx * dx + dy * dy) ^ 0.5
+                local theta = atan2(dx, dy)
+                if theta < 0 then theta = theta + 360 end
 
-            -- The armed claim's rings, and no other's -- see the note above the
-            -- POINTER branch's own use of eqdArmed, and ArmedClaim on the live
-            -- side. A child sector reaches past its parent entry's own, which is
-            -- exactly the ground a neighbouring claim could otherwise steal
-            -- before the cursor had ever gone through its own parent to earn it.
-            local armed = tonumber(self:GetAttribute("eqdArmed"))
-            if armed then
-                local band = tonumber(self:GetAttribute("eqdCBand" .. armed))
-                if band and dist >= band then
-                    -- Which ring dist falls in -- Lo/Hi partition the RADIUS,
-                    -- not the angle, so a ring that matches the radius but
-                    -- misses the angle is the claim missing outright, not a
-                    -- reason to try the next ring out.
-                    local rows = tonumber(self:GetAttribute("eqdCRows" .. armed)) or 0
-                    for r = 1, rows do
-                        local tag = "eqdCR" .. armed .. "_" .. r
-                        local lo = tonumber(self:GetAttribute(tag .. "Lo"))
-                        local hi = tonumber(self:GetAttribute(tag .. "Hi"))
-                        if lo and dist >= lo and (not hi or dist < hi) then
-                            local cstep = tonumber(self:GetAttribute(tag .. "StepDeg")) or 0
-                            local cn = tonumber(self:GetAttribute(tag .. "N")) or 0
-                            if cstep > 0 and cn > 0 then
-                                local crel = (theta
-                                    - (tonumber(self:GetAttribute(tag .. "StartDeg")) or 0)) % 360
-                                if crel < cn * cstep then
-                                    idx = (tonumber(self:GetAttribute(tag .. "Base")) or 0)
-                                          + floor(crel / cstep) + 1
+                -- The armed claim's rings, and no other's -- see the note above the
+                -- POINTER branch's own use of eqdArmed, and ArmedClaim on the live
+                -- side. A child sector reaches past its parent entry's own, which is
+                -- exactly the ground a neighbouring claim could otherwise steal
+                -- before the cursor had ever gone through its own parent to earn it.
+                local armed = tonumber(self:GetAttribute("eqdArmed"))
+                if armed then
+                    local band = tonumber(self:GetAttribute("eqdCBand" .. armed))
+                    if band and dist >= band then
+                        -- Which ring dist falls in -- Lo/Hi partition the RADIUS,
+                        -- not the angle, so a ring that matches the radius but
+                        -- misses the angle is the claim missing outright, not a
+                        -- reason to try the next ring out.
+                        local rows = tonumber(self:GetAttribute("eqdCRows" .. armed)) or 0
+                        for r = 1, rows do
+                            local tag = "eqdCR" .. armed .. "_" .. r
+                            local lo = tonumber(self:GetAttribute(tag .. "Lo"))
+                            local hi = tonumber(self:GetAttribute(tag .. "Hi"))
+                            if lo and dist >= lo and (not hi or dist < hi) then
+                                local cstep = tonumber(self:GetAttribute(tag .. "StepDeg")) or 0
+                                local cn = tonumber(self:GetAttribute(tag .. "N")) or 0
+                                if cstep > 0 and cn > 0 then
+                                    local crel = (theta
+                                        - (tonumber(self:GetAttribute(tag .. "StartDeg")) or 0)) % 360
+                                    if crel < cn * cstep then
+                                        idx = (tonumber(self:GetAttribute(tag .. "Base")) or 0)
+                                              + floor(crel / cstep) + 1
+                                    end
+                                end
+                                break
+                            end
+                        end
+                    end
+                end
+
+                if not idx then
+                    local dz = tonumber(self:GetAttribute("eqdDeadZone")) or 24
+                    if dist < dz then
+                        -- Not pointing anywhere yet: the Default Action, or a cancel.
+                        idx = tonumber(self:GetAttribute("eqdDefault"))
+                        if not idx then
+                            self:SetAttribute("eqdWhy", "deadzone") return nil, 1
+                        end
+                    else
+                        local step = tonumber(self:GetAttribute("eqdStepDeg")) or 0
+                        if step == 0 then
+                            idx = 1
+                        else
+                            local rel = theta - (tonumber(self:GetAttribute("eqdStartDeg")) or 0)
+                            if self:GetAttribute("eqdFull") then
+                                idx = (floor(rel / step + 0.5) % n) + 1
+                            else
+                                rel = rel % 360
+                                if rel <= (n - 1) * step + step * 0.5 then
+                                    idx = floor(rel / step + 0.5) + 1
+                                    -- Exactly on the arc's outer boundary rounds up
+                                    -- past its last entry, and the bound below cannot
+                                    -- catch that once the palette nests anything: with
+                                    -- children pushed, total is larger than n, so n + 1
+                                    -- is the FIRST nested cell -- which would fire
+                                    -- without its claim ever having been armed. HitTest
+                                    -- guards the same rounding the same way.
+                                    if idx > n then idx = nil end
                                 end
                             end
-                            break
-                        end
-                    end
-                end
-            end
-
-            if not idx then
-                local dz = tonumber(self:GetAttribute("eqdDeadZone")) or 24
-                if dist < dz then
-                    self:SetAttribute("eqdWhy", "deadzone") return nil, 1
-                end
-
-                local step = tonumber(self:GetAttribute("eqdStepDeg")) or 0
-                if step == 0 then
-                    idx = 1
-                else
-                    local rel = theta - (tonumber(self:GetAttribute("eqdStartDeg")) or 0)
-                    if self:GetAttribute("eqdFull") then
-                        idx = (floor(rel / step + 0.5) % n) + 1
-                    else
-                        rel = rel % 360
-                        if rel <= (n - 1) * step + step * 0.5 then
-                            idx = floor(rel / step + 0.5) + 1
-                            -- Exactly on the arc's outer boundary rounds up
-                            -- past its last entry, and the bound below cannot
-                            -- catch that once the palette nests anything: with
-                            -- children pushed, total is larger than n, so n + 1
-                            -- is the FIRST nested cell -- which would fire
-                            -- without its claim ever having been armed. HitTest
-                            -- guards the same rounding the same way.
-                            if idx > n then idx = nil end
                         end
                     end
                 end
