@@ -40,13 +40,14 @@ end
 -- Health/Power Text values with a Custom entry: it opens the template popup (preview
 -- in color(c), help examples o.examples), then setValue("custom"). The save gives the
 -- row (o.region(), once built) the accessor and reports the write to Spec Overrides,
--- as the factory reports its own.
+-- as the factory reports its own. The save (template and Custom) is one undo step.
 function ns.ERB_CustomTextValues(values, cat, cfg, color, setValue, o)
     local TT = EllesmereUI.TextTags
     return TT.MenuValues(values, function()
         local c = cfg(); if not c then return end
         TT.EditPopup({
             cat = cat, color = color(c), examples = o.examples,
+            undo = { frame = o.region, deep = true, after = o.apply },
             get = function() return c.textCustomFormat end,
             set = function(txt) c.textCustomFormat = txt end,
             onSave = function()
@@ -2180,6 +2181,7 @@ initFrame:SetScript("OnEvent", function(self)
     -- color stops. `to` is a resource count for pip resources, or a percent/value for bars.
     -- ShowBandEditor() rebinds it to the calling bar each time it opens.
     local _bandCloseIcon = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
+    local _openThrPage  -- the one threshold editor page shown, across all sections
     local bandPopup
     local _bandRows = {}
     local _bandEntryIdx
@@ -2206,6 +2208,7 @@ initFrame:SetScript("OnEvent", function(self)
         "Stagger value can only be percent based"
 
     local function CurrentBandEntry()
+        if bandPopup and bandPopup._pin then return bandPopup._pin end
         if not _bandEntryIdx or not _bandGetBarData then return nil end
         local bd = _bandGetBarData(); if not bd or not bd.thresholdSpecs then return nil end
         return bd.thresholdSpecs[_bandEntryIdx]
@@ -2215,8 +2218,9 @@ initFrame:SetScript("OnEvent", function(self)
         table.sort(bands, function(a, b) return (a.to or 0) < (b.to or 0) end)
     end
 
-    -- Undo: a band write (boundary, add, remove) is a diff step of the entry
-    -- the popup edits; undo and redo redraw the bar and the popup. The entry
+    -- Undo: a boundary commit is a diff step of the entry the popup edits;
+    -- undo and redo redraw the bar and the popup. It may re-sort the bands:
+    -- the step keeps their tables (color steps pin them). The entry
     -- holds every band write, so a write that changed nothing is no barrier. A
     -- write landing after a page or module switch is a barrier instead, when
     -- it changed the entry.
@@ -2224,11 +2228,27 @@ initFrame:SetScript("OnEvent", function(self)
         if _bandRefreshFn then _bandRefreshFn() end
         RefreshBandEditor()
     end
+    -- The step's root: the entry edited at write time while its bar data
+    -- holds it (by undo time the popup may show another entry).
+    local function BandRoot()
+        local ent, getBar = CurrentBandEntry(), _bandGetBarData
+        return function()
+            local bd = getBar and getBar()
+            if ent and bd and bd.thresholdSpecs and tContains(bd.thresholdSpecs, ent) then return ent end
+        end
+    end
     local function BandWrite(frame, fn, ...)
-        local u = EllesmereUI._UndoInputBegin(bandPopup, frame, nil, BandAfter, "diff", nil, CurrentBandEntry)
+        local u = EllesmereUI._UndoInputBegin(bandPopup, frame, nil, BandAfter, "diff", nil, BandRoot(), true)
         if u and not u.input then u.quiet, u.softRefresh = true, true end
         fn(...)
-        if u then EllesmereUI._UndoInputEnd(u) end
+        EllesmereUI._UndoInputEnd(u)
+    end
+    -- Add and remove: undo puts back the very band tables (color steps pin them).
+    local function BandAction(frame, fn)
+        local u = EllesmereUI._UndoDoBegin(frame, nil, nil, BandRoot(), BandAfter)
+        if u then u.softRefresh = true end
+        fn()
+        if u then EllesmereUI._UndoEnd(u) end
     end
 
     local function BuildBandPopup()
@@ -2281,6 +2301,54 @@ initFrame:SetScript("OnEvent", function(self)
         -- Undo: bound to the Bands button and its entry in ShowBandEditor; the
         -- steps' names carry the popup's title. An undone color repaints here.
         bandPopup._undoTag = EllesmereUI.L("Color Bands")
+        -- A step keeps the entry (a color step also its band) it was made on
+        -- instead of the popup's binding: undo selects that entry in the open
+        -- threshold editor and writes there, also after the popup was opened
+        -- for another entry. A gone entry or band leaves the step stale.
+        bandPopup._swatchRow = {}
+        do
+            local memo = {}
+            local function Done(ok, ...)
+                bandPopup._pin, bandPopup._pinBand = nil, nil
+                if not ok then error((...), 0) end
+                return ...
+            end
+            bandPopup._undoResolve = function(set, get)
+                local ent, getBar, refresh = CurrentBandEntry(), _bandGetBarData, _bandRefreshFn
+                if not (ent and getBar) then return end
+                local row = bandPopup._swatchRow[set]
+                local band = row and ent.bands and ent.bands[row._idx]
+                local m = memo[set]
+                if not m then m = {}; memo[set] = m end
+                local r = m[band or ent]
+                if r then return r[1], r[2] end
+                local function Live()
+                    local bd = getBar()
+                    if not (bd and bd.thresholdSpecs and tContains(bd.thresholdSpecs, ent)) then return false end
+                    return not band or (ent.bands ~= nil and tContains(ent.bands, band))
+                end
+                r = {
+                    get and function()
+                        if not Live() then return {} end
+                        bandPopup._pin, bandPopup._pinBand = ent, band
+                        return Done(pcall(get))
+                    end,
+                    function(...)
+                        local o = _openThrPage
+                        if o and o._selectEntry then o._selectEntry(ent) end
+                        if bandPopup:IsShown() and CurrentBandEntry() ~= ent then bandPopup:Hide() end
+                        bandPopup._pin, bandPopup._pinBand = ent, band
+                        Done(pcall(set, ...))
+                        if refresh then refresh() end
+                        -- The replay repaints the open editor itself (not only
+                        -- through the RefreshPage hook below).
+                        if bandPopup:IsShown() and CurrentBandEntry() == ent then RefreshBandEditor() end
+                    end,
+                }
+                m[band or ent] = r
+                return r[1], r[2]
+            end
+        end
         hooksecurefunc(EllesmereUI, "RefreshPage", function()
             if not bandPopup:IsShown() then return end
             for k = 1, #_bandRows do
@@ -2398,7 +2466,7 @@ initFrame:SetScript("OnEvent", function(self)
             if _bandRefreshFn then _bandRefreshFn() end
             RefreshBandEditor()
         end
-        _bandAddBtn:SetScript("OnClick", function(self) BandWrite(self, AddBand) end)
+        _bandAddBtn:SetScript("OnClick", function(self) BandAction(self, AddBand) end)
     end
 
     -- Lazily create the widgets for band row k; returns the row table
@@ -2458,21 +2526,24 @@ initFrame:SetScript("OnEvent", function(self)
         input:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
         input:SetScript("OnEscapePressed", function(self) self._cancelCommit = true; self:ClearFocus(); RefreshBandEditor() end)
 
+        -- An undo step pins its band (bandPopup._pinBand), not this row's index.
+        local function SwatchSet(r, g, b, a)
+            local ent = CurrentBandEntry()
+            local band = bandPopup._pinBand or (ent and ent.bands and ent.bands[row._idx])
+            if band then
+                band.r, band.g, band.b, band.a = r, g, b, a
+                if _bandRefreshFn then _bandRefreshFn() end
+            end
+        end
+        bandPopup._swatchRow[SwatchSet] = row
         local swatch, swatchSnap = EllesmereUI.BuildColorSwatch(rf, rf:GetFrameLevel() + 3,
             function()
                 local ent = CurrentBandEntry()
-                local band = ent and ent.bands and ent.bands[row._idx]
+                local band = bandPopup._pinBand or (ent and ent.bands and ent.bands[row._idx])
                 if not band then return _bandDefR, _bandDefG, _bandDefB, _bandDefA end
                 return band.r or _bandDefR, band.g or _bandDefG, band.b or _bandDefB, band.a or _bandDefA
             end,
-            function(r, g, b, a)
-                local ent = CurrentBandEntry()
-                local band = ent and ent.bands and ent.bands[row._idx]
-                if band then
-                    band.r, band.g, band.b, band.a = r, g, b, a
-                    if _bandRefreshFn then _bandRefreshFn() end
-                end
-            end, true, 19)
+            SwatchSet, true, 19)
         swatch:SetPoint("LEFT", input, "RIGHT", 10, 0)
         row.swatch = swatch
         row.swatchSnap = swatchSnap
@@ -2495,7 +2566,7 @@ initFrame:SetScript("OnEvent", function(self)
                 RefreshBandEditor()
             end
         end
-        delBtn:SetScript("OnClick", function(self) BandWrite(self, DeleteBand) end)
+        delBtn:SetScript("OnClick", function(self) BandAction(self, DeleteBand) end)
         row.delBtn = delBtn
 
         _bandRows[k] = row
@@ -3166,7 +3237,6 @@ initFrame:SetScript("OnEvent", function(self)
     --                       the entries whose rules set barInput
     --    entryRules      -- fn(ent, rules, barData) adjusts the selected entry's rules (see RefreshDetail)
     -- Returns settingsBtn (the button frame).
-    local _openThrPage  -- the one editor page shown, across all sections
     local function BuildThresholdSettingsButton(cfg)
         local parentRgn = cfg.parentRgn
         local THR_FIELD = cfg.thresholdField or "thresholdPct"
@@ -3321,6 +3391,27 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             end
             return newEntry
+        end
+
+        -- Undo: an entry action (Add Specs, Add Variant, delete) is one step
+        -- over the bar's config that puts back the very entry tables. fn()
+        -- writes and returns the entry it added, copied or removed and the
+        -- selection on the other side (see thrPage._settle). Undo and redo
+        -- refresh the bar first, also with the editor closed.
+        local function EntryStep(action, rebuild, fn)
+            local subject, fallback
+            local u = EllesmereUI._UndoDoBegin(settingsBtn, nil, nil, cfg.getBarData, function()
+                if rebuild then cfg.rebuildFn() else cfg.refreshFn() end
+                local o = _openThrPage
+                if o and o._settle then o._settle(subject, fallback) end
+            end)
+            subject, fallback = fn()
+            if u then
+                u.labelTag = EllesmereUI.L(action) .. (subject and (": " .. ns.EntryLabel(subject)) or "")
+                -- A full page pass would close the editor.
+                u.softRefresh = true
+                EllesmereUI._UndoEnd(u)
+            end
         end
 
         -- Paints one row's bg/accent for the current selection state
@@ -3564,8 +3655,12 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                     if #ids == 0 then return end
                     if not bd.thresholdSpecs then bd.thresholdSpecs = {} end
-                    bd.thresholdSpecs[#bd.thresholdSpecs + 1] = NewEntry(ids, bd)
-                    EllesmereUI._UndoWipe()
+                    EntryStep("Add Specs", false, function()
+                        local specs = bd.thresholdSpecs
+                        local ent = NewEntry(ids, bd)
+                        specs[#specs + 1] = ent
+                        return ent, _selectedIdx and specs[_selectedIdx]
+                    end)
                     _selectedIdx = #bd.thresholdSpecs
                     wipe(_tempSpecSel)
                     WrappedRefresh()
@@ -3637,9 +3732,89 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- The live currently-selected entry, or nil
             local function CurEntry()
+                if thrPage._pin then return thrPage._pin end
                 local bd = cfg.getBarData()
                 if not bd or not bd.thresholdSpecs then return nil end
                 return _selectedIdx and bd.thresholdSpecs[_selectedIdx] or nil
+            end
+
+            -- Undo: a step keeps the entry it was made on (pinned while its
+            -- getter or setter runs) and first selects it in the open editor
+            -- (this one or one built since); a gone entry leaves the step
+            -- stale. The binding stays, so the open editor highlights the line.
+            do
+                local memo = {}
+                local function Done(ok, ...)
+                    thrPage._pin = nil
+                    if not ok then error((...), 0) end
+                    return ...
+                end
+                thrPage._selectEntry = function(ent)
+                    if not thrPage:IsShown() then return end
+                    local bd = cfg.getBarData()
+                    local specs = bd and bd.thresholdSpecs
+                    if not specs then return end
+                    for i = 1, #specs do
+                        if specs[i] == ent then
+                            if i ~= _selectedIdx then
+                                _selectedIdx = i
+                                RepaintRows()
+                                RedrawDetail()
+                            end
+                            return
+                        end
+                    end
+                end
+                -- Undo or redo of an entry action (EntryStep): selects subject
+                -- while this editor's bar data holds it, else fallback, else
+                -- the list clamps the selection.
+                thrPage._settle = function(subject, fallback)
+                    if not thrPage:IsShown() then return end
+                    local bd = cfg.getBarData()
+                    local specs = bd and bd.thresholdSpecs
+                    if specs then
+                        for i = 1, #specs do
+                            if specs[i] == subject then _selectedIdx = i; break end
+                            if specs[i] == fallback then _selectedIdx = i end
+                        end
+                    end
+                    if _specDDRefresh then _specDDRefresh() end
+                    RefreshSpecEntries(true)
+                    RedrawDetail()
+                end
+                thrPage._undoResolve = function(set, get)
+                    local ent = CurEntry()
+                    if not ent then return end
+                    local m = memo[set]
+                    if not m then m = {}; memo[set] = m end
+                    local r = m[ent]
+                    if not r then
+                        r = {
+                            get and function()
+                                local bd = cfg.getBarData()
+                                if not (bd and bd.thresholdSpecs and tContains(bd.thresholdSpecs, ent)) then return {} end
+                                thrPage._pin = ent
+                                return Done(pcall(get))
+                            end,
+                            function(...)
+                                local o = _openThrPage
+                                if o and o._selectEntry then o._selectEntry(ent) end
+                                thrPage._pin = ent
+                                -- The detail state (rules, talent list) of
+                                -- this editor first follows the pinned entry;
+                                -- redrawn again so its swatches show the replay.
+                                return Done(pcall(function(...)
+                                    RedrawDetail()
+                                    local a, b, c = set(...)
+                                    RedrawDetail()
+                                    return a, b, c
+                                end, ...))
+                            end,
+                        }
+                        m[ent] = r
+                    end
+                    return r[1], r[2], true
+                end
             end
 
             local _allRows = {}
@@ -4309,8 +4484,13 @@ initFrame:SetScript("OnEvent", function(self)
                     delBtn:SetScript("OnLeave", function() delIcon:SetAlpha(0.4) end)
                     delBtn:SetScript("OnClick", function()
                         local bd2 = cfg.getBarData(); if not (bd2 and ef._entryIdx) then return end
-                        table.remove(bd2.thresholdSpecs, ef._entryIdx)
-                        EllesmereUI._UndoWipe()
+                        EntryStep("Delete", false, function()
+                            local specs = bd2.thresholdSpecs
+                            local gone = table.remove(specs, ef._entryIdx)
+                            -- The entry the list selects below (the index, clamped).
+                            local i = _selectedIdx and math.min(_selectedIdx, #specs)
+                            return gone, i and specs[i]
+                        end)
                         local n = #bd2.thresholdSpecs
                         if n == 0 then _selectedIdx = nil
                         elseif _selectedIdx and _selectedIdx > n then _selectedIdx = n end
@@ -4349,11 +4529,14 @@ initFrame:SetScript("OnEvent", function(self)
                         local bd2 = cfg.getBarData(); if not bd2 then return end
                         local specs = bd2.thresholdSpecs
                         local src = specs and specs[ef._entryIdx]; if not src then return end
-                        local copy = EllesmereUI.Lite.DeepCopy(src)
-                        copy.talentSpellID = nil
-                        copy.talentName = nil
-                        table.insert(specs, ef._entryIdx + 1, copy)
-                        EllesmereUI._UndoWipe()
+                        EntryStep("Add Variant", true, function()
+                            local before = _selectedIdx and specs[_selectedIdx]
+                            local copy = EllesmereUI.Lite.DeepCopy(src)
+                            copy.talentSpellID = nil
+                            copy.talentName = nil
+                            table.insert(specs, ef._entryIdx + 1, copy)
+                            return copy, before
+                        end)
                         _selectedIdx = ef._entryIdx + 1
                         RefreshSpecEntries()
                         RedrawDetail()
@@ -4373,7 +4556,6 @@ initFrame:SetScript("OnEvent", function(self)
                     -- Whole row selects this entry: repaint + refresh the detail pane with no list rebuild, so the scroll never jumps
                     ef:SetScript("OnClick", function(self)
                         if not self._entryIdx then return end
-                        if self._entryIdx ~= _selectedIdx then EllesmereUI._UndoWipe() end
                         _selectedIdx = self._entryIdx
                         RepaintRows()
                         RedrawDetail()
@@ -4451,17 +4633,9 @@ initFrame:SetScript("OnEvent", function(self)
             wipe(_tempSpecSel)
             _specDDRefresh()
             -- Re-pick the resolver's active entry each open, then scroll to it.
-            -- The detail rows edit the selected entry: undo history goes only
-            -- when the re-pick lands on another entry (like a row click).
-            local bd = cfg.getBarData()
-            local specs = bd.thresholdSpecs
-            local prevEntry = _selectedIdx and specs and specs[_selectedIdx]
+            -- Undo steps keep their own entry (thrPage._undoResolve).
             _selectedIdx = nil
             RefreshSpecEntries(true)
-            specs = bd.thresholdSpecs
-            if prevEntry and not (_selectedIdx and specs and specs[_selectedIdx] == prevEntry) then
-                EllesmereUI._UndoWipe()
-            end
             RefreshDetail()
             thrPage._reanchor()
             thrPage:Show()
