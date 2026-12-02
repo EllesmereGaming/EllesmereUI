@@ -320,8 +320,9 @@ initFrame:SetScript("OnEvent", function(self)
               disabled = Circle, disabledTooltip = "Icon Shape: Square",
               getValue = function() return ns.OwnListGet("borderTexture") end,
               setValue = function(v)
-                  -- a new style starts on its own color
-                  ns.SetOwnListValue("borderColor", nil)
+                  -- a new style starts on its own color (an undo replay finds
+                  -- the old style and color already back: the color stays)
+                  if v ~= ns.OwnListGet("borderTexture") then ns.SetOwnListValue("borderColor", nil) end
                   ns.SetOwnListValue("borderTexture", v)
                   EUI:RefreshPage(true)
               end },
@@ -489,8 +490,9 @@ initFrame:SetScript("OnEvent", function(self)
               disabled = Circle, disabledTooltip = "Icon Shape: Square",
               getValue = function() return ns.OwnListGet("borderTexture") end,
               setValue = function(v)
-                  -- a new style starts on its own color
-                  ns.SetOwnListValue("borderColor", nil)
+                  -- a new style starts on its own color (an undo replay finds
+                  -- the old style and color already back: the color stays)
+                  if v ~= ns.OwnListGet("borderTexture") then ns.SetOwnListValue("borderColor", nil) end
                   ns.SetOwnListValue("borderTexture", v)
                   EUI:RefreshPage(true)
               end },

@@ -97,7 +97,6 @@ initFrame:SetScript("OnEvent", function(self)
     ---------------------------------------------------------------------------
     --  Visibility row builder (reused across all pages)
     ---------------------------------------------------------------------------
-    local PP = EllesmereUI.PanelPP
     -- One control for both halves (see EllesmereUI.BuildVisibilityRow): the mode axes
     -- and the option axes are Show/Hide lanes of the same list now. Storage is
     -- unchanged, so nothing else in this module had to move. The right DualRow slot
@@ -607,118 +606,85 @@ initFrame:SetScript("OnEvent", function(self)
                 }) }
 
         -- Inline accent + class + custom color swatches on the Border Size
-        -- slider. Modes are mutually exclusive: class > accent > custom.
-        if not EllesmereUI._prebuilding then
-            local rgn = borderRow._rightRegion
-            local PPl = EllesmereUI.PanelPP
-
-            -- Accent swatch (nearest the control): live theme accent.
-            local accentSwatch, updateAccent = EllesmereUI.BuildColorSwatch(
-                rgn, borderRow:GetFrameLevel() + 3,
-                function()
-                    local ar, ag, ab = EllesmereUI.GetAccentColor()
-                    return ar, ag, ab, 1
-                end,
-                function() end, false, 18)
-            accentSwatch:SetScript("OnClick", function()
-                local m = MinimapDB(); if not m then return end
-                m.useClassColor = true
-                m.borderUseClassColor = false
-                RefreshMinimap()
-                EllesmereUI:RefreshPage()
-            end)
-            PPl.Point(accentSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-            rgn._lastInline = accentSwatch
-
-            -- Class-color swatch (to the left of accent): live player class color.
-            local classSwatch, updateClass = EllesmereUI.BuildColorSwatch(
-                rgn, borderRow:GetFrameLevel() + 3,
-                function()
-                    local cc = EllesmereUI.GetClassColor(select(2, UnitClass("player")))
-                    if cc then return cc.r, cc.g, cc.b, 1 end
-                    return 1, 1, 1, 1
-                end,
-                function() end, false, 18)
-            classSwatch:SetScript("OnClick", function()
-                local m = MinimapDB(); if not m then return end
-                m.borderUseClassColor = true
-                m.useClassColor = false
-                RefreshMinimap()
-                EllesmereUI:RefreshPage()
-            end)
-            PPl.Point(classSwatch, "RIGHT", rgn._lastInline, "LEFT", -8, 0)
-            rgn._lastInline = classSwatch
-
-            -- Custom-color swatch (outermost): stored custom color.
-            local customSwatch, updateCustom = EllesmereUI.BuildColorSwatch(
-                rgn, borderRow:GetFrameLevel() + 3,
-                function()
-                    local m = MinimapDB()
-                    local c = m and m.borderColor
-                    if c then return c.r, c.g, c.b, (m.borderA) or 1 end
-                    -- Legacy: pre-style users' border color keys
-                    if m then return m.borderR or 0, m.borderG or 0, m.borderB or 0, m.borderA or 1 end
-                    return 0, 0, 0, 1
-                end,
-                function(r, g, b, a)
-                    local m = MinimapDB(); if not m then return end
-                    m.borderColor = { r = r, g = g, b = b }
-                    m.borderA = a
-                    RefreshMinimap()
-                end,
-                true, 18)
-            -- Preserve BuildColorSwatch's picker click, but while class or accent
-            -- mode is on a click just switches back to custom mode instead.
-            local openPicker = customSwatch:GetScript("OnClick")
-            customSwatch:SetScript("OnClick", function(self)
-                local m = MinimapDB()
-                if m and (m.borderUseClassColor or m.useClassColor) then
-                    m.borderUseClassColor = false
-                    m.useClassColor = false
-                    RefreshMinimap()
-                    EllesmereUI:RefreshPage()
-                    return
-                end
-                if openPicker then openPicker(self) end
-            end)
-            PPl.Point(customSwatch, "RIGHT", rgn._lastInline, "LEFT", -8, 0)
-            rgn._lastInline = customSwatch
-
-            accentSwatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(accentSwatch, "Accent Color") end)
-            accentSwatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            classSwatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(classSwatch, "Class Color") end)
-            classSwatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            customSwatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color") end)
-            customSwatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- Dimmed while the Gradient is on; a click then turns it off.
+        -- slider, left of them the Gradient. Modes are mutually exclusive:
+        -- class > accent > custom. Dimmed while the Gradient is on; a click then
+        -- turns it off. Blizzard Style draws the stock ring: every border color
+        -- is inert.
+        do
             local function ModeAlpha(mode)
-                return { refreshAlpha = function() return MapBorderMode(MinimapDB()) == mode and 1 or 0.3 end }
+                return function() return MapBorderMode(MinimapDB()) == mode and 1 or 0.3 end
             end
-            local accentAlpha = EllesmereUI.GradientSibling(rgn, accentSwatch, ModeAlpha("accent"), borderGradient)
-            local classAlpha = EllesmereUI.GradientSibling(rgn, classSwatch, ModeAlpha("class"), borderGradient)
-            local customAlpha = EllesmereUI.GradientSibling(rgn, customSwatch, ModeAlpha("custom"), borderGradient)
-
-            local function UpdateState()
-                if updateAccent then updateAccent() end
-                if updateClass then updateClass() end
-                if updateCustom then updateCustom() end
-                -- Blizzard Style draws the stock ring: every border color is inert.
-                if EllesmereUI.BlizzStyle.Get("minimap") then
-                    accentSwatch:SetAlpha(0.3); classSwatch:SetAlpha(0.3); customSwatch:SetAlpha(0.3)
-                    return
-                end
-                accentSwatch:SetAlpha(accentAlpha())
-                classSwatch:SetAlpha(classAlpha())
-                customSwatch:SetAlpha(customAlpha())
-            end
-            EllesmereUI.RegisterWidgetRefresh(UpdateState)
-            UpdateState()
-            EllesmereUI.BlizzStyle.BlockInline("minimap", accentSwatch)
-            EllesmereUI.BlizzStyle.BlockInline("minimap", classSwatch)
-            EllesmereUI.BlizzStyle.BlockInline("minimap", customSwatch)
+            EllesmereUI.BuildInlineSwatches(borderRow._rightRegion, {
+                borderGradient,
+                -- Custom-color swatch (outermost): stored custom color.
+                { tooltip = "Custom Color", hasAlpha = true,
+                  getValue = function()
+                      local m = MinimapDB()
+                      local c = m and m.borderColor
+                      if c then return c.r, c.g, c.b, (m.borderA) or 1 end
+                      -- Legacy: pre-style users' border color keys
+                      if m then return m.borderR or 0, m.borderG or 0, m.borderB or 0, m.borderA or 1 end
+                      return 0, 0, 0, 1
+                  end,
+                  setValue = function(r, g, b, a)
+                      local m = MinimapDB(); if not m then return end
+                      m.borderColor = { r = r, g = g, b = b }
+                      m.borderA = a
+                      RefreshMinimap()
+                  end,
+                  -- Preserve BuildColorSwatch's picker click, but while class or accent
+                  -- mode is on a click just switches back to custom mode instead.
+                  onClick = function(self)
+                      local m = MinimapDB()
+                      if m and (m.borderUseClassColor or m.useClassColor) then
+                          m.borderUseClassColor = false
+                          m.useClassColor = false
+                          RefreshMinimap()
+                          EllesmereUI:RefreshPage()
+                          return
+                      end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = ModeAlpha("custom") },
+                -- Class-color swatch (to the left of accent): live player class color.
+                { tooltip = "Class Color", hasAlpha = false,
+                  getValue = function()
+                      local cc = EllesmereUI.GetClassColor(select(2, UnitClass("player")))
+                      if cc then return cc.r, cc.g, cc.b, 1 end
+                      return 1, 1, 1, 1
+                  end,
+                  setValue = function() end,
+                  onClick = function()
+                      local m = MinimapDB(); if not m then return end
+                      m.borderUseClassColor = true
+                      m.useClassColor = false
+                      RefreshMinimap()
+                      EllesmereUI:RefreshPage()
+                  end,
+                  refreshAlpha = ModeAlpha("class") },
+                -- Accent swatch (nearest the control): live theme accent.
+                { tooltip = "Accent Color", hasAlpha = false,
+                  getValue = function()
+                      local ar, ag, ab = EllesmereUI.GetAccentColor()
+                      return ar, ag, ab, 1
+                  end,
+                  setValue = function() end,
+                  onClick = function()
+                      local m = MinimapDB(); if not m then return end
+                      m.useClassColor = true
+                      m.borderUseClassColor = false
+                      RefreshMinimap()
+                      EllesmereUI:RefreshPage()
+                  end,
+                  refreshAlpha = ModeAlpha("accent") },
+            }, {
+                size = 18,
+                -- BlizzStyle.BlockInline's blocker and tooltip.
+                disabled = function() return EllesmereUI.BlizzStyle.Get("minimap") and true or false end,
+                disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("minimap") end,
+                requireState = "disabled",
+            })
         end
-        EllesmereUI.BuildInlineSwatches(borderRow._rightRegion, { borderGradient }, { size = 18 })
 
         -- Reset Zoom (+ seconds) | Rotate Minimap. Off (default) keeps the
         -- rotateMinimap CVar at 0; on sets it to 1 (enforced in ApplyMinimap).
@@ -1984,66 +1950,50 @@ initFrame:SetScript("OnEvent", function(self)
             rgn._lastInline = nil
             EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
 
-            -- Accent swatch (nearest the control): live theme accent.
-            local accentSwatch, updateAccent = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                function()
-                    local ar, ag, ab = EllesmereUI.GetAccentColor()
-                    return ar, ag, ab, 1
-                end,
-                function() end, false, 18)
-            accentSwatch:SetScript("OnClick", function()
-                local m = MinimapDB(); if not m then return end
-                m.fpsUseAccent = true
-                RefreshMinimap()
-                EllesmereUI:RefreshPage()
-            end)
-            PP.Point(accentSwatch, "RIGHT", cbDD, "LEFT", -12, 0)
-            rgn._lastInline = accentSwatch
-
-            -- Custom swatch (to the left of accent): stored custom color.
-            local customSwatch, updateCustom = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                function()
-                    local m = MinimapDB()
-                    local c = m and m.fpsColor
-                    if c then return c.r or 1, c.g or 1, c.b or 1, 1 end
-                    return 1, 1, 1, 1
-                end,
-                function(r, g, b)
-                    local m = MinimapDB(); if not m then return end
-                    m.fpsColor = { r = r, g = g, b = b }
-                    RefreshMinimap()
-                end, false, 18)
-            local openPicker = customSwatch:GetScript("OnClick")
-            customSwatch:SetScript("OnClick", function(self)
+            local function UseAccent()
                 local m = MinimapDB()
-                if m and m.fpsUseAccent then
-                    m.fpsUseAccent = false
-                    RefreshMinimap()
-                    EllesmereUI:RefreshPage()
-                    return
-                end
-                if openPicker then openPicker(self) end
-            end)
-            PP.Point(customSwatch, "RIGHT", accentSwatch, "LEFT", -8, 0)
-            rgn._lastInline = customSwatch
-
-            accentSwatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(accentSwatch, "Accent Color") end)
-            accentSwatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            customSwatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color") end)
-            customSwatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            EllesmereUI.RegisterWidgetRefresh(function()
-                if updateAccent then updateAccent() end
-                if updateCustom then updateCustom() end
-                local m = MinimapDB()
-                local useAccent = m and m.fpsUseAccent
-                accentSwatch:SetAlpha(useAccent and 1 or 0.3)
-                customSwatch:SetAlpha(useAccent and 0.3 or 1)
-            end)
-            local mInit = MinimapDB()
-            local initAccent = mInit and mInit.fpsUseAccent
-            accentSwatch:SetAlpha(initAccent and 1 or 0.3)
-            customSwatch:SetAlpha(initAccent and 0.3 or 1)
+                return m and m.fpsUseAccent
+            end
+            EllesmereUI.BuildInlineSwatches(rgn, {
+                -- Custom swatch (to the left of accent): stored custom color.
+                { tooltip = "Custom Color", hasAlpha = false,
+                  getValue = function()
+                      local m = MinimapDB()
+                      local c = m and m.fpsColor
+                      if c then return c.r or 1, c.g or 1, c.b or 1, 1 end
+                      return 1, 1, 1, 1
+                  end,
+                  setValue = function(r, g, b)
+                      local m = MinimapDB(); if not m then return end
+                      m.fpsColor = { r = r, g = g, b = b }
+                      RefreshMinimap()
+                  end,
+                  onClick = function(self)
+                      local m = MinimapDB()
+                      if m and m.fpsUseAccent then
+                          m.fpsUseAccent = false
+                          RefreshMinimap()
+                          EllesmereUI:RefreshPage()
+                          return
+                      end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function() return UseAccent() and 0.3 or 1 end },
+                -- Accent swatch (nearest the control): live theme accent.
+                { tooltip = "Accent Color", hasAlpha = false,
+                  getValue = function()
+                      local ar, ag, ab = EllesmereUI.GetAccentColor()
+                      return ar, ag, ab, 1
+                  end,
+                  setValue = function() end,
+                  onClick = function()
+                      local m = MinimapDB(); if not m then return end
+                      m.fpsUseAccent = true
+                      RefreshMinimap()
+                      EllesmereUI:RefreshPage()
+                  end,
+                  refreshAlpha = function() return UseAccent() and 1 or 0.3 end },
+            }, { size = 18 })
         end
 
         return math.abs(y)

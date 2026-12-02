@@ -1640,7 +1640,7 @@ initFrame:SetScript("OnEvent", function(self)
                       local d = DDB()
                       return v ~= "none" and v ~= "cropped" and d and (d.borderTexture or "solid") ~= "solid"
                   end,
-                  itemDisabledTooltip="This option requires Border Style to be set to Solid",
+                  itemDisabledTooltip=function() return "This option requires Border Style to be set to Solid" end,
                   getValue=function() local d = DDB(); return (d and d.iconShape) or "none" end,
                   setValue=function(v)
                       local d = DDB(); if not d then return end

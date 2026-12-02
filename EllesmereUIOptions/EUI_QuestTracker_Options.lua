@@ -322,7 +322,7 @@ initFrame:SetScript("OnEvent", function(self)
                     false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(bgSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = bgSwatch
-                local bgAlpha = EllesmereUI.GradientSibling(rgn, bgSwatch, {}, bgGradient)
+                local bgAlpha = EllesmereUI.GradientSibling(rgn, bgSwatch, {}, bgGradient, true)
                 EllesmereUI.RegisterWidgetRefresh(function()
                     bgSwatchRefresh()
                     bgSwatch:SetAlpha(bgAlpha())
@@ -1029,6 +1029,7 @@ initFrame:SetScript("OnEvent", function(self)
                 _, h = W:DualRow(parent, y, autoCfg, announceCfg);  y = y - h
                 _, h = W:DualRow(parent, y, objSoundCfg, questSoundCfg);  y = y - h
             else
+                local expRgn  -- the row region, for the confirm's undo step
                 local expCfg = { type="toggle", text="Experimental Quest Tools",
                       tooltip="Unlocks sorting, filtering and zone auto-tracking.",
                       getValue=function() return Cfg("questWatchExperimental") == true end,
@@ -1044,20 +1045,32 @@ initFrame:SetScript("OnEvent", function(self)
                               message     = EllesmereUI.L("Quest sorting, filtering and zone auto-tracking are experimental and may cause occasional Lua errors. If you run into one, type /reload or turn this option off."),
                               confirmText = EllesmereUI.L("Enable"),
                               cancelText  = EllesmereUI.L("Cancel"),
+                              -- Enable records the write as its own step; the
+                              -- click itself wrote nothing.
+                              undoOwnStep = expRgn and true or nil,
                               onConfirm   = function()
-                                  Set("questWatchExperimental", true)
-                                  ApplyWatches(); EllesmereUI:RefreshPage(true)
+                                  local function Enable()
+                                      Set("questWatchExperimental", true)
+                                      ApplyWatches(); EllesmereUI:RefreshPage(true)
+                                  end
+                                  if expRgn then
+                                      EllesmereUI._UndoDo(expRgn, nil, nil, true, ApplyWatches, Enable)
+                                  else
+                                      Enable()
+                                  end
                               end,
                               onCancel    = function() EllesmereUI:RefreshPage() end,
                           })
                       end }
                 if not toolsOn then
                     -- Experimental Quest Tools | Announce Progress, then the two sounds.
-                    _, h = W:DualRow(parent, y, expCfg, announceCfg);  y = y - h
+                    row, h = W:DualRow(parent, y, expCfg, announceCfg);  y = y - h
+                    expRgn = row._leftRegion
                     _, h = W:DualRow(parent, y, objSoundCfg, questSoundCfg);  y = y - h
                 else
                     -- Experimental Quest Tools | Sort Quests (+ completed placement cog)
                     row, h = W:DualRow(parent, y, expCfg, sortCfg)
+                    expRgn = row._leftRegion
                     SortCog(row._rightRegion)
                     y = y - h
                     -- Filter Quests (+ filters cog) | Auto Track Zone Quests

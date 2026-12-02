@@ -95,6 +95,7 @@ initFrame:SetScript("OnEvent", function(self)
     local _edbStripRelayout      -- set per header build: re-solves + repositions the preview
     local _edbStripBarId         -- set per header build: the bar that preview shows
     local _edbPreviewHost        -- the preview strip frame (live theme feedback)
+    local _edbRoot               -- the page frame of the last build (undo steps of bar actions)
     local _edbHeldGlowKey        -- click-target key whose glow pulses until the
                                  -- setting is filled in; outlives page builds
     local _edbHeldGlowY          -- its section offset when last shown: sections
@@ -185,6 +186,26 @@ initFrame:SetScript("OnEvent", function(self)
         EllesmereUI:RefreshPage(true)
     end
 
+    -- Undo: a bar action (create, delete, rename) is one step over the profile
+    -- that puts back the very bar tables; undo and redo re-apply every bar.
+    -- The id counter stays out (ids are never reused), and so does the
+    -- selection (the step's view selects its bar). fn() writes and
+    -- rebuilds the page inside the step, so the step keeps the bar it ends
+    -- on; it returns the bar's name for the step.
+    local BAR_KEEP = { nextBarId = true, selectedBarId = true }
+    local function BarAfter()
+        _G._EDB_Apply()
+        EllesmereUI:InvalidateModulePageCache("EllesmereUIDataBars")
+    end
+    local function BarStep(action, fn)
+        local u = _edbRoot and EllesmereUI._UndoDoBegin(_edbRoot, action, nil, Profile, BarAfter, BAR_KEEP)
+        local name = fn()
+        if u then
+            u.labelTag = name ~= "" and name or nil
+            EllesmereUI._UndoEnd(u)
+        end
+    end
+
     -- Header-only change (template card strip open/close): the header is
     -- built again in place (under page reuse, on its kept root).
     local function HeaderOnly()
@@ -220,9 +241,12 @@ initFrame:SetScript("OnEvent", function(self)
             onConfirm = function(newName)
                 if newName then newName = strtrim(newName) else newName = "" end
                 if newName == "" or newName == oldName then return end
-                ns.RenameBar(cfg.id, newName)
-                EllesmereUI:InvalidateModulePageCache("EllesmereUIDataBars")
-                HardRefresh()
+                BarStep("Rename", function()
+                    ns.RenameBar(cfg.id, newName)
+                    EllesmereUI:InvalidateModulePageCache("EllesmereUIDataBars")
+                    HardRefresh()
+                    return newName
+                end)
             end,
         })
     end
@@ -236,13 +260,15 @@ initFrame:SetScript("OnEvent", function(self)
             confirmText = "Delete",
             cancelText = "Cancel",
             onConfirm = function()
-                ns.DeleteBar(cfg.id)
-                EllesmereUI._UndoWipe()
-                local p = Profile()
-                local bars = ns.BarsInOrder()
-                if p and bars[1] then p.selectedBarId = bars[1].id end
-                EllesmereUI:InvalidateModulePageCache("EllesmereUIDataBars")
-                HardRefresh()
+                BarStep("Delete", function()
+                    ns.DeleteBar(cfg.id)
+                    local p = Profile()
+                    local bars = ns.BarsInOrder()
+                    if p and bars[1] then p.selectedBarId = bars[1].id end
+                    EllesmereUI:InvalidateModulePageCache("EllesmereUIDataBars")
+                    HardRefresh()
+                    return delName
+                end)
                 -- The rebuilt page (possibly the zero-bar empty state) can
                 -- be shorter than the old scroll offset, which leaves the
                 -- viewport past the content = blank page. Always return to
@@ -253,9 +279,12 @@ initFrame:SetScript("OnEvent", function(self)
     end
 
     local function CreateBarFromTemplate(key)
-        ns.CreateBar(key)
-        _cardsExpanded = false
-        HardRefresh()
+        BarStep("Create", function()
+            local cfg = ns.CreateBar(key)
+            _cardsExpanded = false
+            HardRefresh()
+            return cfg and cfg.name or ""
+        end)
     end
 
     ---------------------------------------------------------------------------
@@ -572,7 +601,6 @@ initFrame:SetScript("OnEvent", function(self)
                     item:SetScript("OnClick", function()
                         menu:Hide()
                         local p = Profile()
-                        if p and p.selectedBarId ~= item._bar.id then EllesmereUI._UndoWipe() end
                         if p then p.selectedBarId = item._bar.id end
                         HardRefresh()
                     end)
@@ -1725,11 +1753,29 @@ initFrame:SetScript("OnEvent", function(self)
         -- by the search module, so that call needs no guard.)
         if not EllesmereUI._prebuilding then
             _edbNavigateFn = NavigateToSetting
+            _edbRoot = parent
         end
 
         local p = Profile()
         if not p then return math.abs(y) end
         local cfg = SelectedBar()
+        -- Undo: a step keeps this bar and undo selects it again (a bar that is
+        -- gone leaves the fallback bar: the step is skipped). Named as the
+        -- dropdown shows it. The zero-bar screen drops an id whose bar is
+        -- gone (undo of a create there leaves no selection on disk).
+        do
+            local id = cfg and cfg.id
+            local nm = cfg and cfg.name
+            EllesmereUI._UndoView("bar:" .. tostring(id or "-"), function()
+                local pr = Profile()
+                if not pr then return end
+                if id then
+                    if ns.GetBar(id) then pr.selectedBarId = id end
+                elseif pr.selectedBarId and not ns.GetBar(pr.selectedBarId) then
+                    pr.selectedBarId = nil
+                end
+            end, nm ~= "" and nm or nil)
+        end
 
         -- Bar selected -> editor chrome; zero bars -> no header, the body
         -- below renders the full starting screen.
@@ -2157,7 +2203,7 @@ initFrame:SetScript("OnEvent", function(self)
                 end)
                 blk:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
             else
-                local swAlpha = EllesmereUI.GradientSibling(rgn, swatch, {}, modernGradient)
+                local swAlpha = EllesmereUI.GradientSibling(rgn, swatch, {}, modernGradient, true)
                 local function SwAlpha() swatch:SetAlpha(swAlpha()) end
                 EllesmereUI.RegisterWidgetRefresh(SwAlpha)
                 SwAlpha()
@@ -2742,7 +2788,7 @@ initFrame:SetScript("OnEvent", function(self)
                     EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("Enable Block Background"))
                 end)
                 block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local swAlpha = EllesmereUI.GradientSibling(rgn, swatch, {}, blockGradient)
+                local swAlpha = EllesmereUI.GradientSibling(rgn, swatch, {}, blockGradient, true)
                 local function UpdateState()
                     if b.bg then
                         swatch:SetAlpha(swAlpha())
@@ -3644,8 +3690,6 @@ initFrame:SetScript("OnEvent", function(self)
             -- reads, so nothing stored = Custom white, matching the block's
             -- untinted default -- no migration and no new default key.
             if msIconRow and not EllesmereUI._prebuilding then
-                local rgn = msIconRow._rightRegion
-                local anchor = rgn._control
                 local function IconOn() return s.showIcon == true end
                 local function FlagsOff()
                     return not b.useIconClassColor and not b.useIconAccentColor
@@ -3657,43 +3701,24 @@ initFrame:SetScript("OnEvent", function(self)
                     b.useIconDefaultColor = nil
                 end
 
-                -- Built right-to-left off the toggle so they read
                 -- Custom | Class | Accent left-to-right, like Text Color.
-                local specs = {
-                    { tip = "Accent Color",
-                      get = function() return ns.GetAccent() end,
-                      click = function()
-                          ClearFlags(); b.useIconAccentColor = true
-                          ApplyBlockColor(); EllesmereUI:RefreshPage()
-                      end,
-                      on = function() return b.useIconAccentColor == true end },
-                    { tip = "Class Colored",
-                      get = function()
-                          local _, classFile = UnitClass("player")
-                          local cc = classFile and RAID_CLASS_COLORS
-                              and RAID_CLASS_COLORS[classFile]
-                          if cc then return cc.r, cc.g, cc.b end
-                          return 1, 1, 1
-                      end,
-                      click = function()
-                          ClearFlags(); b.useIconClassColor = true
-                          ApplyBlockColor(); EllesmereUI:RefreshPage()
-                      end,
-                      on = function() return b.useIconClassColor == true end },
-                    { tip = "Custom Color",
-                      get = function()
+                -- While Show Icon is off the icons are not drawn, so their
+                -- color is not editable: every swatch blocks.
+                EllesmereUI.BuildInlineSwatches(msIconRow._rightRegion, {
+                    { tooltip = "Custom Color", hasAlpha = false,
+                      getValue = function()
                           local c = b.iconColor
-                          if c then return c.r or 1, c.g or 1, c.b or 1 end
-                          return 1, 1, 1
+                          if c then return c.r or 1, c.g or 1, c.b or 1, 1 end
+                          return 1, 1, 1, 1
                       end,
-                      set = function(r, g, bl)
+                      setValue = function(r, g, bl)
                           b.iconColor = { r = r, g = g, b = bl }
                           ApplyBlockColor()
                       end,
                       -- House multiSwatch convention: a click on an inactive
                       -- custom swatch only selects custom; the picker opens on
                       -- the second click, once custom is already active.
-                      click = function(self)
+                      onClick = function(self)
                           if not FlagsOff() then
                               ClearFlags()
                               ApplyBlockColor(); EllesmereUI:RefreshPage()
@@ -3701,47 +3726,33 @@ initFrame:SetScript("OnEvent", function(self)
                           end
                           if self._eabOrigClick then self._eabOrigClick(self) end
                       end,
-                      on = FlagsOff },
-                }
-
-                for i = 1, #specs do
-                    local sp = specs[i]
-                    local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
-                        rgn, msIconRow:GetFrameLevel() + 3,
-                        function() local r, g, bl = sp.get(); return r, g, bl, 1 end,
-                        sp.set or function() end,
-                        false, EllesmereUI.INLINE_SWATCH_SIZE)
-                    swatch._eabOrigClick = swatch:GetScript("OnClick")
-                    swatch:SetScript("OnClick", function(self) sp.click(self) end)
-                    swatch:HookScript("OnEnter", function()
-                        EllesmereUI.ShowWidgetTooltip(swatch, sp.tip)
-                    end)
-                    swatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    EllesmereUI.PanelPP.Point(swatch, "RIGHT", anchor, "LEFT", -8, 0)
-                    anchor = swatch
-
-                    -- Blocking overlay while Show Icon is off: the icons are
-                    -- not drawn, so their color is not editable.
-                    local block = CreateFrame("Frame", nil, swatch)
-                    block:SetAllPoints()
-                    block:SetFrameLevel(swatch:GetFrameLevel() + 10)
-                    block:EnableMouse(true)
-                    block:SetScript("OnEnter", function()
-                        EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("Show Icon"))
-                    end)
-                    block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-                    local function UpdateState()
-                        if not IconOn() then
-                            swatch:SetAlpha(0.3); block:Show()
-                        else
-                            swatch:SetAlpha(sp.on() and 1 or 0.3); block:Hide()
-                        end
-                    end
-                    EllesmereUI.RegisterWidgetRefresh(function() updateSwatch(); UpdateState() end)
-                    UpdateState()
-                end
-                rgn._lastInline = anchor
+                      refreshAlpha = function() return FlagsOff() and 1 or 0.3 end },
+                    { tooltip = "Class Colored", hasAlpha = false,
+                      getValue = function()
+                          local _, classFile = UnitClass("player")
+                          local cc = classFile and RAID_CLASS_COLORS
+                              and RAID_CLASS_COLORS[classFile]
+                          if cc then return cc.r, cc.g, cc.b, 1 end
+                          return 1, 1, 1, 1
+                      end,
+                      setValue = function() end,
+                      onClick = function()
+                          ClearFlags(); b.useIconClassColor = true
+                          ApplyBlockColor(); EllesmereUI:RefreshPage()
+                      end,
+                      refreshAlpha = function() return b.useIconClassColor == true and 1 or 0.3 end },
+                    { tooltip = "Accent Color", hasAlpha = false,
+                      getValue = function() local r, g, bl = ns.GetAccent(); return r, g, bl, 1 end,
+                      setValue = function() end,
+                      onClick = function()
+                          ClearFlags(); b.useIconAccentColor = true
+                          ApplyBlockColor(); EllesmereUI:RefreshPage()
+                      end,
+                      refreshAlpha = function() return b.useIconAccentColor == true and 1 or 0.3 end },
+                }, {
+                    disabled = function() return not IconOn() end,
+                    disabledTooltip = "Show Icon",
+                })
             end
 
             -- Bags low space color: inline on the threshold slider, disabled

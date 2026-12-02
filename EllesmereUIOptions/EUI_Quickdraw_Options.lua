@@ -3927,110 +3927,82 @@ initFrame:SetScript("OnEvent", function(self)
               disabled=Disabled, disabledTooltip="the module",
               getValue=function() return ACfg("showActionText") == true end,
               setValue=function(v) ASet("showActionText", v); Refresh() end })
-        if not EllesmereUI._prebuilding then
+        do
             local rgn = row._leftRegion
-            local PPQ = EllesmereUI.PanelPP
-
-            local customSwatch, updateCustom = EllesmereUI.BuildColorSwatch(
-                rgn, row:GetFrameLevel() + 3,
-                function()
-                    local c = ACfg("selectColor") or {}
-                    return c[1] or 0.047, c[2] or 0.824, c[3] or 0.624
-                end,
-                function(r2, g2, b2)
-                    ASet("selectColor", { r2, g2, b2 })
-                    ASet("selectColorCustom", true)
-                    ASet("useClassColor", false)
-                    Refresh()
-                end,
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PPQ.Point(customSwatch, "RIGHT", rgn, "RIGHT", -20, 0)
-            local origClick = customSwatch:GetScript("OnClick")
-            customSwatch:SetScript("OnClick", function(self2, ...)
-                if Disabled() then return end
-                if ACfg("selectColorCustom") ~= true or ACfg("useClassColor") == true then
-                    -- First click only chooses the mode; the second opens the
-                    -- picker, exactly like the window-skin pairs.
-                    ASet("selectColorCustom", true)
-                    ASet("useClassColor", false)
-                    Refresh()
-                    return
-                end
-                if origClick then origClick(self2, ...) end
-            end)
-            customSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-            end)
-            customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            local accentSwatch, updateAccent = EllesmereUI.BuildColorSwatch(
-                rgn, row:GetFrameLevel() + 3,
-                function() return EllesmereUI.ResolveActiveAccent() end,
-                function()
-                    ASet("selectColorCustom", false)
-                    ASet("useClassColor", false)
-                    Refresh()
-                end,
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PPQ.Point(accentSwatch, "RIGHT", customSwatch, "LEFT", -8, 0)
-            accentSwatch:SetScript("OnClick", function()
-                if Disabled() then return end
-                ASet("selectColorCustom", false)
-                ASet("useClassColor", false)
-                Refresh()
-            end)
-            accentSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(accentSwatch, "Accent Color")
-            end)
-            accentSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- The Class Color swatch: the player's own class color, resolved
-            -- live like the accent. Its click chooses the mode; there is no
-            -- picker behind it, the class decides the color.
-            local classSwatch, updateClass = EllesmereUI.BuildColorSwatch(
-                rgn, row:GetFrameLevel() + 3,
-                function()
-                    local c = RAID_CLASS_COLORS
-                        and RAID_CLASS_COLORS[select(2, UnitClass("player"))]
-                    if c then return c.r, c.g, c.b end
-                    return 1, 1, 1
-                end,
-                function()
-                    ASet("useClassColor", true)
-                    Refresh()
-                end,
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PPQ.Point(classSwatch, "RIGHT", accentSwatch, "LEFT", -8, 0)
-            classSwatch:SetScript("OnClick", function()
-                if Disabled() then return end
-                ASet("useClassColor", true)
-                Refresh()
-            end)
-            classSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(classSwatch, "Class Color")
-            end)
-            classSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            rgn._lastInline = classSwatch
-
-            local function refreshSwatches()
-                updateCustom(); updateAccent(); updateClass()
-                if Disabled() then
-                    customSwatch:SetAlpha(0.3)
-                    accentSwatch:SetAlpha(0.3)
-                    classSwatch:SetAlpha(0.3)
-                else
-                    -- Exactly one of the three lit: class outranks custom,
-                    -- matching the module's SelectColor resolution.
-                    local class = ACfg("useClassColor") == true
-                    local custom = not class and ACfg("selectColorCustom") == true
-                    classSwatch:SetAlpha(class and 1 or 0.3)
-                    customSwatch:SetAlpha(custom and 1 or 0.3)
-                    accentSwatch:SetAlpha((class or custom) and 0.3 or 1)
-                end
+            -- A label half has no control: an empty anchor 12 px in from the
+            -- right edge puts the custom swatch where the slot's control sits.
+            if not EllesmereUI._prebuilding then
+                local anchor = CreateFrame("Frame", nil, rgn)
+                EllesmereUI.PanelPP.Size(anchor, 1, 1)
+                EllesmereUI.PanelPP.Point(anchor, "LEFT", rgn, "RIGHT", -12, 0)
+                rgn._lastInline = anchor
             end
-            EllesmereUI.RegisterWidgetRefresh(refreshSwatches)
-            refreshSwatches()
-
+            -- Exactly one of the three lit: class outranks custom, matching
+            -- the module's SelectColor resolution.
+            local function IsClass() return ACfg("useClassColor") == true end
+            local function IsCustom() return not IsClass() and ACfg("selectColorCustom") == true end
+            EllesmereUI.BuildInlineSwatches(rgn, {
+                -- The Class Color swatch: the player's own class color, resolved
+                -- live like the accent. Its click chooses the mode; there is no
+                -- picker behind it, the class decides the color.
+                { tooltip = "Class Color", hasAlpha = false,
+                  getValue = function()
+                      local c = RAID_CLASS_COLORS
+                          and RAID_CLASS_COLORS[select(2, UnitClass("player"))]
+                      if c then return c.r, c.g, c.b end
+                      return 1, 1, 1
+                  end,
+                  setValue = function()
+                      ASet("useClassColor", true)
+                      Refresh()
+                  end,
+                  onClick = function()
+                      if Disabled() then return end
+                      ASet("useClassColor", true)
+                      Refresh()
+                  end,
+                  refreshAlpha = function() return (not Disabled() and IsClass()) and 1 or 0.3 end },
+                { tooltip = "Accent Color", hasAlpha = false,
+                  getValue = function() return EllesmereUI.ResolveActiveAccent() end,
+                  setValue = function()
+                      ASet("selectColorCustom", false)
+                      ASet("useClassColor", false)
+                      Refresh()
+                  end,
+                  onClick = function()
+                      if Disabled() then return end
+                      ASet("selectColorCustom", false)
+                      ASet("useClassColor", false)
+                      Refresh()
+                  end,
+                  refreshAlpha = function()
+                      return (not Disabled() and not IsClass() and not IsCustom()) and 1 or 0.3
+                  end },
+                { tooltip = "Custom Color", hasAlpha = false,
+                  getValue = function()
+                      local c = ACfg("selectColor") or {}
+                      return c[1] or 0.047, c[2] or 0.824, c[3] or 0.624
+                  end,
+                  setValue = function(r2, g2, b2)
+                      ASet("selectColor", { r2, g2, b2 })
+                      ASet("selectColorCustom", true)
+                      ASet("useClassColor", false)
+                      Refresh()
+                  end,
+                  onClick = function(self2)
+                      if Disabled() then return end
+                      if ACfg("selectColorCustom") ~= true or ACfg("useClassColor") == true then
+                          -- First click only chooses the mode; the second opens the
+                          -- picker, exactly like the window-skin pairs.
+                          ASet("selectColorCustom", true)
+                          ASet("useClassColor", false)
+                          Refresh()
+                          return
+                      end
+                      if self2._eabOrigClick then self2._eabOrigClick(self2) end
+                  end,
+                  refreshAlpha = function() return (not Disabled() and IsCustom()) and 1 or 0.3 end },
+            })
         end
         -- No Selection Effects cog: the zoom and both falloffs are hardcoded
         -- off in the module (FalloffRatios / SelectedZoom), pending the
