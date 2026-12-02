@@ -395,6 +395,9 @@ function _G._EUI_BuildAppearanceBarsPage(pageName, parent, yOffset)
           values = { ["_placeholder"] = "..." }, order = { "_placeholder" },
           getValue = function() return "_placeholder" end,
           setValue = function() end });  y = y - h
+    -- Bar Texture's options undo steps keep each module's own texture, as
+    -- the look rows do (Dark Mode keeps its own undo root).
+    if fillRow then fillRow._leftRegion._undoRecord = Looks.UndoRecord end
     BuildDarkModeHalf(fillRow._rightRegion)
     y = Looks.BuildNoteSlot(parent, y, TAB, { "texture" })
 
