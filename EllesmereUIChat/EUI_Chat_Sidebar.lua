@@ -465,6 +465,11 @@ end
 -- strip height, and the divider that marks the box's lower edge.
 local INPUT_TOP_DROP = 5
 
+-- Last focus edge per box, from the focus callbacks: chat lockdown can make
+-- HasFocus secret (Battle.net whisper reply in a battleground).
+local focusEdge = setmetatable({}, { __mode = "k" })
+function ECHAT.NoteBoxFocus(box, focused) focusEdge[box] = focused end
+
 -- Input-on-top overlays the top strip of the text area, and OUR message frame
 -- hands that strip back (_smfTopExtra) so no line renders under the input.
 -- Reserving it permanently costs a line of chat even while nothing is being
@@ -494,7 +499,9 @@ local INPUT_TOP_DROP = 5
 local function BoxUp(box)
     if not box:IsShown() then return false end
     if GetCVar("chatStyle") ~= "im" then return true end
-    if box:HasFocus() then return true end
+    local focused = box:HasFocus()
+    if issecretvalue and issecretvalue(focused) then focused = focusEdge[box] end
+    if focused then return true end
     return box == ChatFrameUtil.GetActiveWindow() and not box:ShouldDeactivateChatOnEditFocusLost()
 end
 
@@ -559,9 +566,13 @@ function ECHAT.ApplyInputTopStrip(cf)
     if eb then
         local idle = ECHAT.InputOnTop(cfg) and eb:IsShown() and not BoxUp(eb)
         local ed = CFD(eb)
-        if idle and not ed.mouseOff and eb:IsMouseEnabled() then
-            eb:EnableMouse(false)
-            ed.mouseOff = true
+        if idle and not ed.mouseOff then
+            -- Chat lockdown can make this secret too; read that as enabled.
+            local on = eb:IsMouseEnabled()
+            if (issecretvalue and issecretvalue(on)) or on then
+                eb:EnableMouse(false)
+                ed.mouseOff = true
+            end
         elseif not idle and ed.mouseOff then
             eb:EnableMouse(true)
             ed.mouseOff = nil
