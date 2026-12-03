@@ -587,7 +587,10 @@ local function SetupExtraBarHolder(barKey, frameName, barInfo)
         local function SyncQueueHolderSize()
             local fw, fh = blizzFrame:GetWidth(), blizzFrame:GetHeight()
             if fw and fw > 1 and fh and fh > 1 then
-                holder:SetSize(fw, fh)
+                -- In our own units: Edit Mode's Size setting scales the button,
+                -- so the mover matches the eye as shown at any Size.
+                local k = blizzFrame:GetEffectiveScale() / holder:GetEffectiveScale()
+                holder:SetSize(fw * k, fh * k)
             end
         end
 
@@ -602,6 +605,10 @@ local function SetupExtraBarHolder(barKey, frameName, barInfo)
         RepositionQueue()
         SyncQueueHolderSize()
         blizzFrame:HookScript("OnSizeChanged", SyncQueueHolderSize)
+        -- A Size change only rescales the button (no size event).
+        if blizzFrame.UpdateSystemSettingSize then
+            hooksecurefunc(blizzFrame, "UpdateSystemSettingSize", SyncQueueHolderSize)
+        end
 
         -- Prevent Blizzard from snapping the eye back or reparenting away
         local _upGuard = false
