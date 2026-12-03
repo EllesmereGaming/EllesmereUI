@@ -10359,10 +10359,6 @@ function ns.ForeverBottomTabBorders(frame, tabs, opts)
                     local r, g, b = color.r, color.g, color.b
                     if selected then
                         r, g, b = borderColor.r, borderColor.g, borderColor.b
-                        if style == "pixels-textured" then
-                            -- Match the textured frame's baked bottom stroke on the white tab art.
-                            r, g, b = r * 54 / 255, g * 50 / 255, b * 43 / 255
-                        end
                     end
                     local top = CreateColor(r, g, b, 1)
                     local bottom = selected and goldColor or top

@@ -123,9 +123,6 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         -- Exact Border Size (the <prefix>BorderThicknessPx companion); nil = the legacy step above, unchanged.
         local px = EllesmereUI.BorderPx(db[prefix .. "BorderThicknessPx"], size, tex)
         if normalizeScale and size > 0 and not px then px = math.max(1, EllesmereUI.BorderLegacyPx(size, tex)) end
-        -- The textured art already carries its own color. Use the white art for a tint.
-        if prefix == "blizzWin" and tex == "pixels-textured"
-            and (colorOverride or color.r ~= 1 or color.g ~= 1 or color.b ~= 1) then tex = "pixels" end
         -- Rounded Buttons off (roundedButtons = false): a popup button's Pixels
         -- border in the square-cornered art (the Pixels art turns its own corner).
         local drawTex = tex

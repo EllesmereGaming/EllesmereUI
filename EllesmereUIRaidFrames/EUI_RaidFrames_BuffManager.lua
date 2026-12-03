@@ -4265,7 +4265,11 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                           local s = ind.borderStyle or "solid"
                           return bsVals[s] and s or "solid"
                       end,
-                      setValue=function(v) ind.borderStyle = v; ReloadAndRebuild() end },
+                      setValue=function(v)
+                          ind.borderStyle = v
+                          if v == "pixels-textured" then ind.color = EllesmereUI.GetBorderSelectColor(v) end
+                          ReloadAndRebuild()
+                      end },
                     bwSlot)
 
                 -- Dashes slot applies only to the dashed style; blank label otherwise (allowed on a section's last row).

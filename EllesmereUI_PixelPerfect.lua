@@ -1342,7 +1342,6 @@ do
         { key = "dialog",  name = "Blizzard Dialog",  path = "Interface\\DialogFrame\\UI-DialogBox-Border",                 defaultOffset = 4, defaultOffsetY = 4, defaultThickness = "normal" },
         -- Pixels: white art that keeps its shading, so the border color tints the face
         -- and the outline stays dark; a pick seeds selectColor (GetBorderSelectColor).
-        -- Pixels Textured has its colors baked in and picks white like the others.
         -- Both centre on the frame edge (scaleOffset), land on step 2 when picked
         -- (defaultSize, read by GetBorderDefaultSize) and carry companion art read
         -- through GetBorderCompanion: sepH / sepV = separator strip / divider files,
@@ -1359,6 +1358,7 @@ do
           ringShadow = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\pixels_ring_shadow.tga" },
         { key = "pixels-textured", name = "Pixels Textured", path = "Interface\\AddOns\\EllesmereUI\\media\\borders\\pixels-textured",
           defaultOffset = 0, defaultOffsetY = 0, scaleOffset = true, defaultThickness = "normal", defaultSize = 2,
+          selectColor = { r = 0x4B / 255, g = 0x49 / 255, b = 0x40 / 255 },
           sepH = "Interface\\AddOns\\EllesmereUI\\media\\borders\\pixels-textured-sep.tga",
           sepV = "Interface\\AddOns\\EllesmereUI\\media\\borders\\pixels-textured-vsep.tga",
           sepSize = 16,
@@ -1671,7 +1671,7 @@ do
     end
 
     --- The color a pick of this border style seeds, as a FRESH table (callers store
-    --- it in the profile), or nil for a style without one (only Pixels has one).
+    --- it in the profile), or nil for a style without one.
     --- Setters that hard-code their own pick color write this one when it answers.
     function EllesmereUI.GetBorderSelectColor(textureKey)
         if not textureKey or textureKey == "" or textureKey == "solid" then return nil end

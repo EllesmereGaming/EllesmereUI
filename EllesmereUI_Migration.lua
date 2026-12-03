@@ -3742,6 +3742,77 @@ EllesmereUI.RegisterMigration({
 })
 end
 
+do
+    local STYLE = "pixels-textured"
+    local FLAT_BORDER_MODULES = {
+        EllesmereUICooldownManager = true,
+        EllesmereUIDamageMeters = true,
+        EllesmereUIMythicTimer = true,
+        EllesmereUIResourceBars = true,
+        activeForm = true,
+        flightTimer = true,
+        lootFeed = true,
+        playerAuraBars = true,
+        threatMeter = true,
+    }
+
+    EllesmereUI.RegisterMigration({
+        id = "pixels_textured_tint_v1",
+        -- A single account stamp also covers inactive profiles and saved looks.
+        scope = "global",
+        description = "Preserve the Pixels Textured look with its new tintable artwork.",
+        body = function(ctx)
+            local tint = EllesmereUI.GetBorderSelectColor(STYLE)
+            local seen = {}
+
+            local function MigrateSettings(settings, flatBorder)
+                if seen[settings] then return end
+                seen[settings] = true
+                local writes = {}
+                for key, value in pairs(settings) do
+                    if type(value) == "table" and key ~= "chars" then
+                        MigrateSettings(value, flatBorder or FLAT_BORDER_MODULES[key])
+                    elseif value == STYLE and type(key) == "string" then
+                        local path, leaf = key:match("^(.*[\30\31])([^\30\31]+)$")
+                        leaf = leaf or key
+                        local prefix = leaf:match("^(.*[Bb]order)Texture$") or leaf:match("^(.*[Bb]order)Style$")
+                        if prefix then
+                            local stem = (path or "") .. prefix
+                            local r, g, b = stem .. "R", stem .. "G", stem .. "B"
+                            -- Spec Overrides store only the fields they own.
+                            local captured = path and path:find("\31", 1, true)
+                            if settings[r] ~= nil or settings[g] ~= nil or settings[b] ~= nil
+                                or (not path and (prefix == "auraBorder"
+                                    or (flatBorder and (prefix == "border" or prefix == "iconBorder")))) then
+                                if not captured or settings[r] ~= nil then writes[r] = tint.r end
+                                if not captured or settings[g] ~= nil then writes[g] = tint.g end
+                                if not captured or settings[b] ~= nil then writes[b] = tint.b end
+                            elseif prefix ~= "lootIconBorder" then
+                                local colorKey = (leaf == "borderStyle" and settings.borderWidth ~= nil)
+                                    and "color" or stem .. "Color"
+                                local old = settings[colorKey]
+                                if not captured or old ~= nil then
+                                    local color = { r = tint.r, g = tint.g, b = tint.b }
+                                    if type(old) == "table" then color.a, color.mode = old.a, old.mode end
+                                    writes[colorKey] = color
+                                else
+                                    for channel, component in pairs(tint) do
+                                        local componentKey = colorKey .. "\30" .. channel
+                                        if settings[componentKey] ~= nil then writes[componentKey] = component end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                for key, value in pairs(writes) do settings[key] = value end
+            end
+
+            MigrateSettings(ctx.db)
+        end,
+    })
+end
+
 local migrationFrame = CreateFrame("Frame")
 migrationFrame:RegisterEvent("ADDON_LOADED")
 migrationFrame:SetScript("OnEvent", function(self, event, addonName)

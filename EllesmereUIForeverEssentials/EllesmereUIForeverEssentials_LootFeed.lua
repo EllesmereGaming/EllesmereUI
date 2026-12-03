@@ -240,8 +240,6 @@ local function StyleBorder(r, style)
     local PP = EllesmereUI.PP
     local size, tex, host = Get("borderSize"), Get("borderTexture"), r.lootBorder
     local px = tex and EllesmereUI.BorderPx(Get("borderSizePx"), size, tex)
-    -- The white Pixels artwork takes the item's quality color without a baked-in tint.
-    if tex == "pixels-textured" and r.data.border and Get("qualityBorder") then tex = "pixels" end
     if Get("separator") or r.separator then StyleSeparator(r, style, size, tex, px) end
     if size <= 0 or ((style == "BAR" or style == "CALLOUT") and not tex) then
         PP.HideBorder(r)

@@ -1969,13 +1969,12 @@ function ns.ForeverBuildDividers(frame, topBar, modelBg, sidebarBg, inspect, hea
         local es = frame:GetEffectiveScale()
         local db = EllesmereUIDB
         local pixelArt = EllesmereUI._pixelArtBorders[style]
-        local geometryStyle = pixelArt and "pixels" or style
         local filter = pixelArt and "NEAREST" or nil
         local borderStrata, borderLevel = BorderLayer(border)
         if tabClip and not tabClip:IsProtected() then
             local edge = 0
             if style then
-                local _, reach = EllesmereUI.BorderReach(size, geometryStyle,
+                local _, reach = EllesmereUI.BorderReach(size, style,
                     db.blizzWinBorderOffsetX, db.blizzWinBorderOffsetY,
                     db.blizzWinBorderShiftX, db.blizzWinBorderShiftY, "blizzardSkin", key, px, nil, 1, es)
                 local overlap = (style == "glow" or pixelArt) and OnePixel(frame) or 0
@@ -2011,14 +2010,14 @@ function ns.ForeverBuildDividers(frame, topBar, modelBg, sidebarBg, inspect, hea
             return
         end
 
-        local thick = EllesmereUI.BorderCompanionThickness(geometryStyle, size, px, es)
+        local thick = EllesmereUI.BorderCompanionThickness(style, size, px, es)
         local art = thick and thick > 0
         local solid = style == "solid" and PP.GetBorders(border)
         local pixel = OnePixel(frame)
         local left, rightInset, top, bottom, dockBottom = 0, 0, 0, 0, 0
         local lead, join
         if art then
-            local edge, ox, oy, sx, sy = EllesmereUI.BorderPlacement(size, geometryStyle,
+            local edge, ox, oy, sx, sy = EllesmereUI.BorderPlacement(size, style,
                 db.blizzWinBorderOffsetX, db.blizzWinBorderOffsetY,
                 db.blizzWinBorderShiftX, db.blizzWinBorderShiftY, "blizzardSkin", key, px, nil, es)
             -- Inner edge of the opaque stroke in the 28 sampled texels.
