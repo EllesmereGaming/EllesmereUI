@@ -1716,8 +1716,10 @@ function ns.UFO_BuildFoTToTOptions(W, parent, y, settingsTable, unitKey)
             AttachPortraitSideCog(portraitRow._rightRegion, settingsTable, true, unitKey)
         end
         AttachFrameSourceCog(portraitRow._leftRegion, unitKey, {
-            tooltip = "Blizzard's " .. childName .. " can't hide in combat. Match the "
-                .. parentLabel .. " frame's source.",
+            -- Whole sentences, one per unit, so the catalog can translate them.
+            tooltip = (unitKey == "focustarget")
+                and "Blizzard's focus-target can't hide in combat. Match the Focus frame's source."
+                or "Blizzard's target-of-target can't hide in combat. Match the Target frame's source.",
             disabled = function() return ns.GetUnitFrameSource(parentKey) ~= "blizzard" end,
             disabledTooltip = "\"Blizzard Default\" is only available when the " .. parentLabel
                 .. " frame's source is set to Blizzard Default -- the " .. childName
