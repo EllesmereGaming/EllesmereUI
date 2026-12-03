@@ -21,6 +21,7 @@ local UnitPowerMax, UnitClass = UnitPowerMax, UnitClass
 local CLASS_COLORS, EBON_MIGHT_DURATION = I.CLASS_COLORS, I.EBON_MIGHT_DURATION
 local EBON_MIGHT_SPELL_ID, ERB, FRENZIED_REGEN = I.EBON_MIGHT_SPELL_ID, I.ERB, I.FRENZIED_REGEN
 local GetIcicleCount, GetPrimaryPowerType = I.GetIcicleCount, I.GetPrimaryPowerType
+local FIRE_BLAST_SPELL_ID = I.FIRE_BLAST_SPELL_ID
 local GetSpecialization, GUARDIAN_OF_ELUNE, IP = I.GetSpecialization, I.GUARDIAN_OF_ELUNE, I.IP
 local IRONFUR_GOE_BONUS, IRONFUR_GOE_WINDOW = I.IRONFUR_GOE_BONUS, I.IRONFUR_GOE_WINDOW
 local IRONFUR_SPELL, IronfurBaseDuration = I.IRONFUR_SPELL, I.IronfurBaseDuration
@@ -2208,6 +2209,11 @@ local function UpdateSecondaryResource()
         elseif powerType == "ICICLES" then
             cur = GetIcicleCount()
             maxC = 5
+        elseif powerType == "FIRE_BLAST" then
+            -- Secret under cooldown restrictions: the secret path fills the pips C-side.
+            local info = C_Spell.GetSpellCharges(FIRE_BLAST_SPELL_ID)
+            if info then cur = info.currentCharges end
+            isSecret = issecretvalue(cur)
         end
         -- For pips using class/resource color, prefer the per-spec resource color.
         -- skip only when the buff colors the fill
@@ -2541,6 +2547,9 @@ local function UpdateSecondaryResource()
                 secondaryFrame._countText:SetText(tostring(_enhRealCur or cur))
                 colorText(_spTextInstead, _tiTrig, tr, tg, tb, _spTextBaseR, _spTextBaseG, _spTextBaseB)
             end
+        end
+        if powerType == "FIRE_BLAST" and ns.ERB_FireBlastPaint then
+            ns.ERB_FireBlastPaint(cur, r, g, b, a)
         end
     else
         local cur = _ptsCur or UnitPower("player", powerType)

@@ -70,6 +70,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
         ["Guardian Druid Ironfur Bar"] = true, ["Show Hash Lines"] = true,
         ["Prot Warrior Ignore Pain Bar"] = true, ["Show Hash Line"] = true,
         ["Arms Warrior Sweeping Strikes Bar"] = true,
+        ["Fire Mage Fire Blast Bar"] = true,
     }
     local artRegions = {}
     local W = setmetatable({
@@ -193,6 +194,42 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                   end },
                 { type = "label", text = "" }
             );  y = y - h
+        end
+        local function _IsFireMage()
+            local _, cf = UnitClass("player")
+            if cf ~= "MAGE" then return false end
+            local s = C_SpecializationInfo.GetSpecialization()
+            local sid = s and C_SpecializationInfo.GetSpecializationInfo(s)
+            return sid == 63
+        end
+        if _IsFireMage() then
+            local fbRow
+            fbRow, h = W:DualRow(parent, y,
+                { type = "toggle", text = "Fire Mage Fire Blast Bar",
+                  tooltip = "Fire Blast charges as pips; the recharging charge fills its pip.",
+                  getValue = function() local p = DB(); return p and p.secondary.fireMageFireBlastBar end,
+                  setValue = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.fireMageFireBlastBar = v; RebuildClass()
+                      EllesmereUI:RefreshPage()
+                  end },
+                EllesmereUI.BlankRowCfg()
+            );  y = y - h
+            EllesmereUI.BuildInlineCog(fbRow._leftRegion, {
+                disabled = function() local p = DB(); return not (p and p.secondary.fireMageFireBlastBar) end,
+                disabledTooltip = "Fire Mage Fire Blast Bar",
+                title = "Fire Mage Fire Blast Bar",
+                rows = {
+                    { type = "toggle", label = "Show Recharge Timer",
+                      disabled = function() local p = DB(); return not (p and p.secondary.showText) end,
+                      disabledTooltip = "Resource Text",
+                      get = function() local p = DB(); return p and p.secondary.fireMageFireBlastTimers or false end,
+                      set = function(v)
+                          local p = DB(); if not p then return end
+                          p.secondary.fireMageFireBlastTimers = v and true or false; RebuildClass()
+                      end },
+                },
+            })
         end
     end
 
