@@ -1042,7 +1042,7 @@ do
         local get = kind == "hp" and GetHealth or GetPower
         local max, abr = sfind(key, ":max", 1, true) ~= nil, sfind(key, ":abr", 1, true) ~= nil
         local status = kind == "hp" and not max
-        local pctKey, perKey, sample = kind .. "Pct", kind .. "Per", SCHEMA[key].sample
+        local pctKey, perKey, def = kind .. "Pct", kind .. "Per", SCHEMA[key]
         local valueType = kind == "hp" and (max and "maxHealth" or "health") or "power"
         return function(unit, s, pv)
             local st = status and Status(unit, pv)
@@ -1053,7 +1053,8 @@ do
             elseif pv and pv[perKey] then
                 v = max and 100 * pv[perKey] or (pv[pctKey] or 0) * pv[perKey]
             else
-                return sample
+                -- No preview values: the schema sample as the Number Format draws it.
+                return TextTags.Sample(def)
             end
             if abr then return AbbreviateValue(v, valueType) end
             -- A preview value can be fractional: whole as %d had it.
@@ -1080,9 +1081,9 @@ do
 
     -- Full and abbreviated amounts blank at zero, as the Unit Frames' Absorb Short.
     local function Absorb(key, get)
-        local abr, sample = sfind(key, ":abr", 1, true) ~= nil, SCHEMA[key].sample
+        local abr, def = sfind(key, ":abr", 1, true) ~= nil, SCHEMA[key]
         return function(unit)
-            if not unit then return sample end
+            if not unit then return TextTags.Sample(def) end
             local v = get(unit) or 0
             if abr then
                 if IsZeroValue(v) then return "" end
