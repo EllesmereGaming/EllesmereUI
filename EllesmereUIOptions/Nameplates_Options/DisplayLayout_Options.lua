@@ -759,14 +759,13 @@ local function BuildDisplayLayout(parent, y, ctx)
         ["striped-tiny"]="Tiny Stripes",
         ["clean"]="Clean (Flat)",
         ["pixelsShield"]="Pixels Shield",
-        ["pixelsShieldEdge"]="Pixels Shield Edge",
         ["pixelsShieldFill"]="Pixels Shield Fill",
     }
     local absorbStyleOrder = {
         "blizzard", "striped",
         "striped-v2", "striped-wide-v2", "stripes-medium",
         "stripes-small-close", "stripes-small-spread", "striped-tiny",
-        "clean", "pixelsShield", "pixelsShieldEdge", "pixelsShieldFill",
+        "clean", "pixelsShield", "pixelsShieldFill",
     }
     -- Append SharedMedia statusbar textures after a divider (mirrors Bar Texture). SM keys ("sm:") were added to the shared health-bar tables by AppendSharedMediaTextures; resolution flows via ns.ResolveOverlayTexPath -> health-bar lookup, so SM keys paint correctly here.
     do
@@ -811,6 +810,7 @@ local function BuildDisplayLayout(parent, y, ctx)
         { type="dropdown", text="Absorb Style", values=absorbStyleValues, order=absorbStyleOrder,
           getValue=function() return DBVal("absorbStyle") or "blizzard" end,
           setValue=function(v)
+            if v == "pixelsShield" and DBVal("absorbStyle") ~= v then DB().absorbColor = { r=1, g=1, b=1 } end
             DB().absorbStyle = v
             -- Selecting a style sets opacity to that style's default (Blizzard/Stripes 80%, Clean 30%); slider tweaks from there.
             DB().absorbAlpha = math.floor(((ns.NP_ABSORB_STYLE_ALPHA[v] or 0.8) * 100) + 0.5)

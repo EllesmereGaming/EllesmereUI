@@ -116,6 +116,10 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                   get = function() local c = cfg(); return c and c[k.style] or "striped" end,
                   set = function(v)
                       local c = cfg(); if not c then return end
+                      if v == "pixelsShield" and c[k.style] ~= v then
+                          local old = c[k.color]
+                          c[k.color] = { r=1, g=1, b=1, a=old and old.a }
+                      end
                       c[k.style] = v; RefreshHealth()
                   end },
                 { type = "colorpicker", label = "Color", hasAlpha = true, hidden = lossOff,
@@ -151,6 +155,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
               getValue = styleOf,
               setValue = function(v)
                   local c = cfg(); if not c then return end
+                  if v == "pixelsShield" and c[k.style] ~= v then c[k.color] = { r=1, g=1, b=1 } end
                   c[k.style] = (v ~= "none") and v or nil; RefreshHealth()
                   EllesmereUI:RefreshPage()
               end },

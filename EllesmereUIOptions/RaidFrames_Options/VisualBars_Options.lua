@@ -813,6 +813,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                   glow = false
               end
               if glow ~= nil then SWrite("absorbGlowLine", glow == true) end
+              if v == "pixelsShield" and was ~= v then SWrite("absorbColor", { r=1, g=1, b=1 }) end
               SSet("absorbStyle", v)
               if v == "clean" then
                   SSet("absorbOpacity", 30)
@@ -902,6 +903,16 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                       return g == true
                   end,
                   set=function(v) SSet("absorbGlowLine", v and true or false) end },
+                { type="dropdown", label="Glow Line Texture",
+                  values = { blizzard = "Blizzard", pixelsGlow = "Pixels Glow Line", pixelsOvershield = "Pixels Overshield Line" },
+                  order = { "blizzard", "pixelsGlow", "pixelsOvershield" },
+                  disabled=function()
+                      local glow = SGetPx("absorbGlowLine", "absorbStyle")
+                      return glow == false or (glow == nil and SVal("absorbStyle", "none") ~= "blizzardModern")
+                  end,
+                  disabledTooltip="Blizzard Glow Line",
+                  get=function() return SGetPx("absorbGlowLineTexture", "absorbStyle") or "blizzard" end,
+                  set=function(v) SSet("absorbGlowLineTexture", v) end },
             },
         })
         -- Re-label on page refresh (Vertical Fill fires one) and drop any built menu so its entries rebuild with the new wording.
@@ -1031,6 +1042,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         { type="dropdown", text="Heal Absorb Style", values=absorbStyleValues, order=healAbsorbStyleOrder,
           getValue=function() return SVal("healAbsorbStyle", "clean") end,
           setValue=function(v)
+              if v == "pixelsShield" and SGet("healAbsorbStyle") ~= v then SWrite("healAbsorbColor", { r=1, g=1, b=1 }) end
               SSet("healAbsorbStyle", v)
               if v == "clean" then
                   SSet("healAbsorbOpacity", 50)
@@ -1201,7 +1213,10 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             { type="dropdown", text="Max Health Style", values=absorbStyleValues,
               order=maxHealthStyleOrder,
               getValue=function() return SVal("maxHealthStyle", "maxHealthStripes") end,
-              setValue=function(v) SSet("maxHealthStyle", v); EllesmereUI:RefreshPage() end },
+              setValue=function(v)
+                  if v == "pixelsShield" and SGet("maxHealthStyle") ~= v then SWrite("maxHealthColor", { r=1, g=1, b=1 }) end
+                  SSet("maxHealthStyle", v); EllesmereUI:RefreshPage()
+              end },
             { type="slider", text="Max Health Opacity", min=5, max=100, step=1,
               disabled=function() return SVal("maxHealthStyle", "maxHealthStripes") == "none" end,
               disabledTooltip="Max Health Style",

@@ -3485,6 +3485,9 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
               else
                   UNIT_DB_MAP[optState.selectedUnit]().absorbOpacity = 90
               end
+              if v == "pixelsShield" and SGetSupported("showPlayerAbsorb") ~= v then
+                  UNIT_DB_MAP[optState.selectedUnit]().absorbColor = { r=1, g=1, b=1 }
+              end
               SSetSupported("showPlayerAbsorb", v)
               EllesmereUI:RefreshPage()
           end },
@@ -3668,6 +3671,9 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
                   UNIT_DB_MAP[optState.selectedUnit]().healAbsorbOpacity = 50
               else
                   UNIT_DB_MAP[optState.selectedUnit]().healAbsorbOpacity = 75
+              end
+              if v == "pixelsShield" and SGetSupported("healAbsorbStyle") ~= v then
+                  UNIT_DB_MAP[optState.selectedUnit]().healAbsorbColor = { r=1, g=1, b=1 }
               end
               SSetSupported("healAbsorbStyle", v)
               EllesmereUI:RefreshPage()
@@ -3890,7 +3896,12 @@ function ns.UFO_BuildAbsorbsHealsSection(parent, y, ctx)
     maxHealthRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Max Health Style", values=absorbStyleValues, order=maxHealthStyleOrder,
           getValue=function() return SValSupported("maxHealthStyle", "none") end,
-          setValue=function(v) SSetSupported("maxHealthStyle", v); EllesmereUI:RefreshPage() end },
+          setValue=function(v)
+              if v == "pixelsShield" and SGetSupported("maxHealthStyle") ~= v then
+                  UNIT_DB_MAP[optState.selectedUnit]().maxHealthColor = { r=1, g=1, b=1 }
+              end
+              SSetSupported("maxHealthStyle", v); EllesmereUI:RefreshPage()
+          end },
         { type="slider", text="Max Health Opacity", min=5, max=100, step=1,
           disabled=function() return SValSupported("maxHealthStyle", "none") == "none" end,
           disabledTooltip="Max Health Style",

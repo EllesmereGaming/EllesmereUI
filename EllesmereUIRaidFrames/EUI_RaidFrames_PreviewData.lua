@@ -333,6 +333,7 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             local pvEm = s.absorbEdgeMode or "overlay"
             if (pvGlowSet == true or (pvGlowSet == nil and modern)) and fw and not pvGlowVert
                 and (modern or pvEm ~= "left") then
+                if fw._edgeGate then ns.RF_ApplyAbsorbGlowArt(fw, s.absorbGlowLineTexture) end
                 local ge
                 if modern then ge = 1
                 elseif pvEm == "overlay" then ge = (pvOsm == "fromleft") and 2 or 1
@@ -359,7 +360,7 @@ local function ApplyPreviewData(f, index, roles, classTokens)
                 local bsp = fw._bfSpark
                 if bsp then
                     if ge <= 2 then
-                        bsp:SetSize(16, hpH)
+                        bsp:SetHeight(hpH)
                         bsp:ClearAllPoints()
                         if not pvOvershieldOn then
                             bsp:SetPoint("CENTER", f._absorbBar, "RIGHT", -1, 0)

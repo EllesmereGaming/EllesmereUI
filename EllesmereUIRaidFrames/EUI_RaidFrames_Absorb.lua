@@ -20,6 +20,27 @@ local CreateFrame           = CreateFrame
 
 local ABSORB_STYLE_ALPHA, ABSORB_STYLE_TEX = I.ABSORB_STYLE_ALPHA, I.ABSORB_STYLE_TEX
 local GetFFD, PixelSnap = I.GetFFD, I.PixelSnap
+local Glow = EllesmereUI.AbsorbGlow
+
+function ns.RF_ApplyAbsorbGlowArt(forward, key)
+    local art = Glow.art[key] or Glow.art.blizzard
+    local scale = art[4] and EllesmereUI.PP.mult
+    if forward._glowArt == art and forward._glowScale == scale then return end
+    forward._glowScale = scale
+    local width = Glow.Width(art)
+    if forward._glowArt ~= art then
+        forward._glowArt = art
+        forward._edgeSpark:SetTexture(art[1])
+        forward._edgeSpark:SetBlendMode(art[2])
+        forward._bfSpark:SetTexture(art[1])
+        forward._bfSpark:SetBlendMode(art[2])
+    end
+    if forward._glowWidth ~= width then
+        forward._glowWidth = width
+        forward._edgeGate:SetWidth(width)
+        forward._bfSpark:SetWidth(width)
+    end
+end
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
@@ -790,6 +811,7 @@ local function UpdateAbsorb(button, unit, now)
         ab._glowGen = ns._absorbGen
         local gl = s.absorbGlowLine
         ab._glowOn = gl == true or (gl == nil and modern)
+        ab._glowTexture = ab._glowOn and s.absorbGlowLineTexture or nil
         local em = s.absorbEdgeMode or "overlay"
         if modern then
             ab._glowEdge = 1
@@ -1121,6 +1143,7 @@ local function UpdateAbsorb(button, unit, now)
     -- shield's inner edge, one spark; 5 shows it only while isClamped. Anchors move only when
     -- the placement changes or a retexture re-arms them; sizes are size-gated.
     if glowOn and fw then
+        if fw._edgeGate then ns.RF_ApplyAbsorbGlowArt(fw, ab._glowTexture) end
         local ge = ab._glowEdge or 1
         local g, sp = fw._edgeGate, fw._edgeSpark
         if g and sp then
@@ -1150,7 +1173,7 @@ local function UpdateAbsorb(button, unit, now)
         local bsp = fw._bfSpark
         if bsp then
             if ge <= 2 then
-                if bsp._szH ~= hpH then bsp._szH = hpH; bsp:SetSize(16, hpH) end
+                if bsp._szH ~= hpH then bsp._szH = hpH; bsp:SetHeight(hpH) end
                 -- 0 = health-bar RIGHT (Show Overshield off), 1 = backfill LEFT, 2 = backfill RIGHT.
                 local anc = ab._overshieldOn and ge or 0
                 if bsp._anc ~= anc then

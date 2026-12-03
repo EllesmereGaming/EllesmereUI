@@ -216,14 +216,13 @@ local function TileNameplates(parent, y, W, tile)
         ["striped-tiny"] = "Tiny Stripes",
         ["clean"] = "Clean (Flat)",
         ["pixelsShield"] = "Pixels Shield",
-        ["pixelsShieldEdge"] = "Pixels Shield Edge",
         ["pixelsShieldFill"] = "Pixels Shield Fill",
     }
     local absorbStyleOrder = {
         "blizzard", "striped",
         "striped-v2", "striped-wide-v2", "stripes-medium",
         "stripes-small-close", "stripes-small-spread", "striped-tiny",
-        "clean", "pixelsShield", "pixelsShieldEdge", "pixelsShieldFill",
+        "clean", "pixelsShield", "pixelsShieldFill",
     }
     AppendSmTail(absorbStyleValues, { absorbStyleOrder }, ns.healthBarTextureNames, ns.healthBarTextureOrder)
     absorbStyleValues._menuOpts = {
@@ -316,6 +315,7 @@ local function TileNameplates(parent, y, W, tile)
           end,
           setValue = function(v)
               local p = db(); if not p then return end
+              if v == "pixelsShield" and p.absorbStyle ~= v then p.absorbColor = { r=1, g=1, b=1 } end
               p.absorbStyle = v
               p.absorbAlpha = math.floor((((ns.NP_ABSORB_STYLE_ALPHA and ns.NP_ABSORB_STYLE_ALPHA[v]) or 0.8) * 100) + 0.5)
               if ns.ApplyAbsorbStyleAll then ns.ApplyAbsorbStyleAll() end
@@ -383,6 +383,7 @@ local function TileUnitFrames(parent, y, W, tile)
             setValue = function(v)
                 local ut = unitTable(u); if not ut then return end
                 ut.absorbOpacity = (v == "clean") and 30 or 90
+                if v == "pixelsShield" and ut.showPlayerAbsorb ~= v then ut.absorbColor = { r=1, g=1, b=1 } end
                 ut.showPlayerAbsorb = v
                 UFReload()
             end }
@@ -397,6 +398,7 @@ local function TileUnitFrames(parent, y, W, tile)
             setValue = function(v)
                 local ut = unitTable(u); if not ut then return end
                 ut.healAbsorbOpacity = (v == "clean") and 50 or 75
+                if v == "pixelsShield" and ut.healAbsorbStyle ~= v then ut.healAbsorbColor = { r=1, g=1, b=1 } end
                 ut.healAbsorbStyle = v
                 UFReload()
             end }
@@ -472,10 +474,9 @@ local function TileRaidFrames(parent, y, W, tile)
         ["maxHealthStripes"]      = "Max Health Stripes",
         ["blizzardRaid"]          = "Blizzard Raid Bar",
         ["pixelsShield"]          = "Pixels Shield",
-        ["pixelsShieldEdge"]      = "Pixels Shield Edge",
         ["pixelsShieldFill"]      = "Pixels Shield Fill",
     }
-    local absorbStyleOrder = { "none", "blizzardModern", "striped", "stripedReversed", "stripedThick", "stripedThickR", "clean", "blizzard", "largeStripes", "largeStripesR", "blizzardRaid", "pixelsShield", "pixelsShieldEdge", "pixelsShieldFill" }
+    local absorbStyleOrder = { "none", "blizzardModern", "striped", "stripedReversed", "stripedThick", "stripedThickR", "clean", "blizzard", "largeStripes", "largeStripesR", "blizzardRaid", "pixelsShield", "pixelsShieldFill" }
     local healAbsorbStyleOrder = { "none", "healBlizzModern", "striped", "stripedReversed", "stripedThick", "stripedThickR", "clean", "blizzard", "largeOutlinedStripes", "largeOutlinedStripesR", "largeStripes", "largeStripesR", "blizzardRaid", "pixelsShield" }
     local maxHealthStyleOrder = { "none", "maxHealthStripes", "striped", "stripedReversed", "stripedThick", "stripedThickR", "clean", "blizzard", "healBlizzModern", "largeOutlinedStripes", "largeOutlinedStripesR", "largeStripes", "largeStripesR", "blizzardRaid", "pixelsShield" }
     AppendSmTail(absorbStyleValues, { absorbStyleOrder, healAbsorbStyleOrder, maxHealthStyleOrder }, ns.healthBarTextureNames, ns.healthBarTextureOrder)
@@ -519,6 +520,7 @@ local function TileRaidFrames(parent, y, W, tile)
               elseif p.absorbStyle == "blizzardModern" then
                   p.absorbGlowLine = false
               end
+              if v == "pixelsShield" and p.absorbStyle ~= v then p.absorbColor = { r=1, g=1, b=1 } end
               p.absorbStyle = v
               if v == "clean" then
                   p.absorbOpacity = 30
@@ -552,6 +554,7 @@ local function TileRaidFrames(parent, y, W, tile)
           end,
           setValue = function(v)
               local p = db(); if not p then return end
+              if v == "pixelsShield" and p.healAbsorbStyle ~= v then p.healAbsorbColor = { r=1, g=1, b=1 } end
               p.healAbsorbStyle = v
               p.healAbsorbOpacity = (v == "clean") and 50 or 75
               RFReload()
@@ -563,6 +566,7 @@ local function TileRaidFrames(parent, y, W, tile)
           end,
           setValue = function(v)
               local p = db(); if not p then return end
+              if v == "pixelsShield" and p.maxHealthStyle ~= v then p.maxHealthColor = { r=1, g=1, b=1 } end
               p.maxHealthStyle = v
               RFReload()
           end });  y = y - h

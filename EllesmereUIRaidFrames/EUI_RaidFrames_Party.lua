@@ -92,7 +92,7 @@ do
         },
         absorbs = {
             "absorbStyle", "absorbOpacity", "absorbColor", "absorbEdgeMode", "showOvershield",
-            "overshieldMode", "absorbGlowLine",
+            "overshieldMode", "absorbGlowLine", "absorbGlowLineTexture",
             "absorbBarEnabled", "absorbBarPosition", "absorbBarHeight", "absorbBarColor",
             "absorbBarGrowDir",
             "healAbsorbBarPosition", "healAbsorbBarHeight", "healAbsorbBarColor",
@@ -199,6 +199,7 @@ ns._PARTY_PX_SIBLING = {
     hoverBorderSizePx  = "hoverBorderSize",
     targetBorderSizePx = "targetBorderSize",
     absorbGlowLine     = "absorbStyle",
+    absorbGlowLineTexture = "absorbStyle",
 }
 
 ns._IsPartySectionCustom = function(section)

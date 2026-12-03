@@ -67,7 +67,6 @@ ns.NP_ABSORB_STYLE_TEX = {
     striped  = "Interface\\AddOns\\EllesmereUI\\media\\textures\\shields\\striped3.tga",
     clean    = "Interface\\Buttons\\WHITE8X8",
     pixelsShield     = "Interface\\AddOns\\EllesmereUI\\media\\textures\\shields\\pixels-shield.tga",
-    pixelsShieldEdge = "Interface\\AddOns\\EllesmereUI\\media\\textures\\shields\\pixels-shield-edge.tga",
     pixelsShieldFill = "Interface\\AddOns\\EllesmereUI\\media\\textures\\shields\\pixels-shield-fill.tga",
 }
 ns.NP_ABSORB_STYLE_ALPHA = {

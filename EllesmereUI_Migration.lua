@@ -3813,6 +3813,65 @@ do
     })
 end
 
+EllesmereUI.RegisterMigration({
+    id = "pixels_shield_tint_v1",
+    scope = "global",
+    description = "Preserve the old Pixels Shield tint and replace Pixels Shield Edge with the overshield line.",
+    body = function(ctx)
+        local styles = {
+            showPlayerAbsorb = "absorbColor",
+            absorbStyle = "absorbColor",
+            healAbsorbStyle = "healAbsorbColor",
+            maxHealthStyle = "maxHealthColor",
+            maxHealthLossStyle = "maxHealthLossColor",
+        }
+        local seen = {}
+        local function Migrate(settings, nameplates)
+            if seen[settings] then return end
+            seen[settings] = true
+            local writes = {}
+            for key, value in pairs(settings) do
+                if type(value) == "table" and key ~= "chars" then
+                    Migrate(value, nameplates or key == "EllesmereUINameplates")
+                elseif (value == "pixelsShield" or value == "pixelsShieldEdge") and type(key) == "string" then
+                    local path, leaf = key:match("^(.*[\30\31])([^\30\31]+)$")
+                    leaf = leaf or key
+                    local prefix = leaf:sub(1, 6) == "party_" and "party_" or ""
+                    local color = styles[leaf:sub(#prefix + 1)]
+                    if color then
+                        local stem = (path or "") .. prefix
+                        local colorKey = stem .. color
+                        local old = settings[colorKey]
+                        local tint = { r = 0x6D / 255, g = 0x77 / 255, b = 0x91 / 255 }
+                        local captured = path and path:find("\31", 1, true)
+                        if not captured or old ~= nil then
+                            if type(old) == "table" then tint.a = old.a end
+                            writes[colorKey] = tint
+                        else
+                            for channel, component in pairs(tint) do
+                                local componentKey = colorKey .. "\30" .. channel
+                                if settings[componentKey] ~= nil then writes[componentKey] = component end
+                            end
+                        end
+                        if value == "pixelsShieldEdge" then
+                            writes[key] = "pixelsShield"
+                            if color == "absorbColor" and not nameplates
+                                and not (path and path:find("EllesmereUINameplates\31", 1, true)) then
+                                local glow = stem .. "absorbGlowLine"
+                                local art = stem .. "absorbGlowLineTexture"
+                                if not captured or settings[glow] ~= nil then writes[glow] = true end
+                                if not captured or settings[art] ~= nil then writes[art] = "pixelsOvershield" end
+                            end
+                        end
+                    end
+                end
+            end
+            for key, value in pairs(writes) do settings[key] = value end
+        end
+        Migrate(ctx.db)
+    end,
+})
+
 local migrationFrame = CreateFrame("Frame")
 migrationFrame:RegisterEvent("ADDON_LOADED")
 migrationFrame:SetScript("OnEvent", function(self, event, addonName)
