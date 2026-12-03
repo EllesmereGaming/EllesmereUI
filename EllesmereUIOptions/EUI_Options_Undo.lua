@@ -11,6 +11,27 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  A multiSwatch swatch's own click (sc.onClick) is a swatch step: it keeps
 --  which swatch of its group was lit (refreshAlpha 1) before and after, and
 --  undo clicks the one lit before, as a click on it by hand would.
+--  Undo for a new control (factory rows need nothing):
+--    row whose setter writes more than its key  cfg.undoDeep = true (or fn -> root)
+--    setter that writes, then a reload prompt   cfg.undoReload = true
+--    selector that only changes the view        frame._undoView = true
+--    hand-built write with no undo step         _NotifySettingWrite(frame, snap) after it (the barrier)
+--    write that cannot be undone, on purpose    cfg.noUndo / frame._noUndo (every control below
+--                                               that frame too; the check stays quiet)
+--    segmented control                          cfg.undo = true
+--    checkbox dropdown                          opts.undo = true (one key per row) or "list",
+--                                               opts.undoDeep + undoAfter, item.undo (action
+--                                               rows), opts.undo = false (a draft list)
+--    hand-built color swatches                  BuildInlineSwatches, or
+--                                               _UndoSwatchClick(frame, swatches, i, run)
+--    hand-built edit box commit                 _UndoInputBegin / _UndoInputEnd
+--    module action (add, delete, copy, rename)  _UndoDo(frame, label, tag, deep, after, fn, keep),
+--                                               or a page wrapper from _UndoAction
+--    confirm prompt whose Enable writes         undoOwnStep = true + _UndoDo in onConfirm
+--    one write into several modules             frame._undoRecord (see Appearance)
+--    check a new control                        /euidev (dev mode): chat names writes that notify
+--                                               without a step, blocked steps, and clicks that
+--                                               changed EllesmereUIDB with neither (silent writes)
 -------------------------------------------------------------------------------
 local EllesmereUI = _G.EllesmereUI
 local L = EllesmereUI.L
@@ -390,6 +411,180 @@ local function PushBarrier()
     Trim()
 end
 
+-- Undo check while dev mode is on (/euidev, its DEV MODE badge shows it):
+-- names every write undo cannot follow; the table at the top says what to
+-- use instead. A write that notifies nothing never gets here.
+local UndoWarn, Checking, Seen
+do
+    local IsDev = EllesmereUI.IsDevModeActive
+    function Checking() return IsDev ~= nil and IsDev() end
+    local held, heldN, upFrame = {}, 0, nil   -- a drag's lines, printed on release
+    local function Flush()
+        upFrame:UnregisterEvent("GLOBAL_MOUSE_UP")
+        for i = 1, heldN do EllesmereUI.PrintError(held[i]); held[i] = nil end
+        heldN = 0
+    end
+    -- A control no row names: its first visible texts (a segmented control's
+    -- button labels), at most three, at most three frames deep.
+    local function Texts(f, out, depth)
+        local regions = { f:GetRegions() }
+        for i = 1, #regions do
+            local r = regions[i]
+            if #out >= 3 then return end
+            if r:GetObjectType() == "FontString" and r:IsShown() then
+                local t = r:GetText()
+                if type(t) == "string" and not (isSecret and isSecret(t)) and t ~= "" then out[#out + 1] = t end
+            end
+        end
+        if depth >= 3 then return end
+        local kids = { f:GetChildren() }
+        for i = 1, #kids do
+            if #out >= 3 then return end
+            Texts(kids[i], out, depth + 1)
+        end
+    end
+    function UndoWarn(label, section, why, frame)
+        if not Checking() then return end
+        local where
+        if label then
+            where = section and (" (" .. tostring(section) .. ")") or ""
+        else
+            local out = {}
+            if type(frame) == "table" and frame.GetRegions then Texts(frame, out, 0) end
+            label = out[1] and table.concat(out, " / ") or "unnamed control"
+            where = format(" on %s / %s", tostring(EllesmereUI:GetActiveModule()), tostring(EllesmereUI:GetActivePage()))
+        end
+        local line = format("Undo check: %q%s %s (see the top of EUI_Options_Undo.lua)", tostring(label), where, why)
+        -- A drag (a slider) reports once, when the mouse button is released.
+        if IsMouseButtonDown("LeftButton") then
+            for i = 1, heldN do if held[i] == line then return end end
+            heldN = heldN + 1
+            held[heldN] = line
+            if not upFrame then
+                upFrame = CreateFrame("Frame")
+                upFrame:SetScript("OnEvent", Flush)
+            end
+            upFrame:RegisterEvent("GLOBAL_MOUSE_UP")
+            return
+        end
+        EllesmereUI.PrintError(line)
+    end
+
+    -- Silent writes: a click in the panel that changed saved data while no
+    -- write of it reached undo (no _UndoBegin, no barrier, no undo/redo).
+    -- Copies EllesmereUIDB at mouse down (the active profile, no backups or
+    -- logs) and compares one frame after mouse up, when OnClick has run.
+    -- Left out: the profiles (the active one is compared on its own), backups
+    -- and logs, the panel's own UI state (hints as /euiresethint lists them,
+    -- sidebar groups, search picks, tips) and profile management, which undo
+    -- handles by clearing its history.
+    local SKIP = { profiles = true, profileBackups = true, debugErrors = true, _anchorDebugLog = true,
+        previewHintDismissed = true, unlockTipSeen = true, sidebarUnlockTipSeen = true,
+        rfEyeHintSeen = true, bmIconHintDismissed = true, cdmButtonTipSeen = true,
+        bagCategoryTipSeen = true, inlineCogTipSeen = true, cogSeen = true, appearanceNewSeen = true,
+        sidebarCollapsed = true, searchPicks = true, patchDotPending = true,
+        videoGuidesSeen = true, tutorialTipsSeen = true, profileOrder = true, specProfiles = true }
+    local snap, snapGen, snapProfile, seen, watchFrame
+    function Seen() seen = true end
+    -- EllesmereUIDB as compared: its own keys, and the active profile under
+    -- "profiles.<name>" (a copy when copy is set).
+    local function View(copy)
+        local db = _G.EllesmereUIDB
+        if type(db) ~= "table" then return nil end
+        local v = {}
+        for k, x in pairs(db) do
+            if not SKIP[k] then v[k] = (copy and type(x) == "table") and DeepCopy(x) or x end
+        end
+        local name = db.activeProfile or "Default"
+        local p = type(db.profiles) == "table" and db.profiles[name]
+        if type(p) == "table" then v["profiles." .. tostring(name)] = copy and DeepCopy(p) or p end
+        return v
+    end
+    -- The path of the first key that differs, or nil.
+    local function FirstDiff(a, b, path, depth)
+        if a == b then return nil end
+        if type(a) ~= "table" or type(b) ~= "table" then return path end
+        if depth >= 8 then return (not Eq(a, b)) and path or nil end
+        for k, x in pairs(a) do
+            local p = FirstDiff(x, b[k], path .. "." .. tostring(k), depth + 1)
+            if p then return p end
+        end
+        for k in pairs(b) do
+            if a[k] == nil then return path .. "." .. tostring(k) end
+        end
+    end
+    local function Compare()
+        local s = snap
+        snap = nil
+        -- Not recording now: the click opened an override edit session (it
+        -- writes the override values into the profile) or closed the panel.
+        if not s or seen or gen ~= snapGen or not Checking() or not Recording() then return end
+        -- A profile switch: undo clears its history for it on its own.
+        local db = _G.EllesmereUIDB
+        if type(db) ~= "table" or db.activeProfile ~= snapProfile then return end
+        local path = FirstDiff(s, View(false), "EllesmereUIDB", 0)
+        if not path then return end
+        EllesmereUI.PrintError(format("Undo check: silent write on %s / %s: %s (no undo step, no _NotifySettingWrite; see the top of EUI_Options_Undo.lua)",
+            tostring(EllesmereUI:GetActiveModule()), tostring(EllesmereUI:GetActivePage()), path))
+    end
+    local function OnMouse(_, event, button)
+        if button ~= "LeftButton" then return end
+        if event == "GLOBAL_MOUSE_DOWN" then
+            snap = nil
+            if not Recording() then return end
+            -- Only a click on the panel or one of its popups, not on a noUndo slot.
+            local foci = GetMouseFoci and GetMouseFoci()
+            local f = foci and foci[1]
+            if type(f) ~= "table" or not f.GetParent then return end
+            local _, _, inPanel, noUndo = SlotOf(f)
+            if noUndo then return end
+            -- A page dropdown's menu sits on UIParent: an options popup counts too.
+            local n, hops = f, 0
+            while not inPanel and n and hops < 40 do
+                if n._euiOptionsPopup then inPanel = true end
+                n, hops = n.GetParent and n:GetParent() or nil, hops + 1
+            end
+            if not inPanel then return end
+            local db = _G.EllesmereUIDB
+            snap, snapGen, seen = View(true), gen, false
+            snapProfile = type(db) == "table" and db.activeProfile or nil
+        elseif snap then
+            C_Timer.After(0, Compare)
+        end
+    end
+    -- Mouse events only while dev mode is on: each /euidev toggle (and login)
+    -- calls UpdateDevModeIndicator.
+    local function SyncWatch()
+        if Checking() then
+            if not watchFrame then
+                watchFrame = CreateFrame("Frame")
+                watchFrame:SetScript("OnEvent", OnMouse)
+            end
+            watchFrame:RegisterEvent("GLOBAL_MOUSE_DOWN")
+            watchFrame:RegisterEvent("GLOBAL_MOUSE_UP")
+        elseif watchFrame then
+            watchFrame:UnregisterAllEvents()
+            snap = nil
+        end
+    end
+    SyncWatch()
+    if EllesmereUI.UpdateDevModeIndicator then
+        hooksecurefunc(EllesmereUI, "UpdateDevModeIndicator", SyncWatch)
+    end
+end
+-- Why a step ended blocked: a prompt or reload (the hooks below), or a write
+-- the step could not replay.
+local function BlockedWhy(e)
+    if e.blockedBy == "prompt" then
+        return "opened a prompt (undoReload / undoOwnStep, or noUndo if intended)"
+    elseif e.blockedBy == "swatch" then
+        return "left several swatches lit (no one swatch to click back)"
+    elseif e.blockedBy == "outside" then
+        return "changed nothing in its undo root (wrote outside it, or nothing)"
+    end
+    return "wrote something undo cannot replay (a table or secret value, a table added or removed: _UndoDo)"
+end
+
 -- The row highlight an undo or redo's jump put up lasts as long as its card
 -- (the panel keeps a jump's highlight until the next page pass otherwise).
 local navJump = false
@@ -502,6 +697,7 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallbac
     -- A new write (recorded or not): a cancelled reload prompt can no longer
     -- hand its step back.
     pendingCancel = nil
+    Seen()   -- the undo check: this click's write reached undo
     local ident = identNext
     identNext = false
     local diffOnly = kind == "diff"
@@ -579,7 +775,7 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallbac
               group = group, label = label, section = section, reload = reload,
               module = module, page = EllesmereUI:GetActivePage(),
               profile = EllesmereUI.GetActiveProfileName(), fresh = true }
-        e.headerSlot, e.card = headerSlot, card
+        e.headerSlot, e.card, e.src = headerSlot, card, frame   -- src: names an unlabeled slot (undo check)
         if own then e.own, e.rec = own, own.new() end
         if bind then
             e.bind, e.bindOwner, e.bindGen = bind, bind._undoOwner, bind._undoGen
@@ -693,7 +889,10 @@ function EllesmereUI._UndoEnd(e)
     if e.taken then
         if e.own then e.own.close(e.rec) end
         cur = nil
-        if e.blocked and e.gen == gen then PushBarrier() end
+        if e.blocked and e.gen == gen then
+            PushBarrier()
+            UndoWarn(e.label, e.section, BlockedWhy(e), e.src)
+        end
         UpdateButton()
         return
     end
@@ -724,7 +923,7 @@ function EllesmereUI._UndoEnd(e)
             -- to click back, a write undo cannot replay.
             DropCopy(e)
             drop = true
-            if not same then e.blocked = true end
+            if not same then e.blocked, e.blockedBy = true, "swatch" end
         elseif e.deep then
             if not CloseDiff(e) then
                 e.blocked = true
@@ -738,7 +937,7 @@ function EllesmereUI._UndoEnd(e)
                 -- A diff-only click that changed nothing in its root wrote
                 -- somewhere else: keep the barrier it had before. A quiet step
                 -- (Apply to All) knows it writes only there: nothing changed.
-                if drop and e.kind == "diff" and not e.quiet then e.blocked = true end
+                if drop and e.kind == "diff" and not e.quiet then e.blocked, e.blockedBy = true, "outside" end
             end
         else
             drop = same
@@ -756,7 +955,10 @@ function EllesmereUI._UndoEnd(e)
     end
     if drop then
         if not e.fresh and list[#list] == e then list[#list] = nil end
-        if e.blocked and e.gen == gen then PushBarrier() end
+        if e.blocked and e.gen == gen then
+            PushBarrier()
+            UndoWarn(e.label, e.section, BlockedWhy(e), e.src)
+        end
     elseif e.fresh then
         e.fresh = nil
         list[#list + 1] = e
@@ -778,28 +980,33 @@ hooksecurefunc(EllesmereUI, "ShowConfirmPopup", function(_, opts)
     -- A prompt whose confirm records its own step (opts.undoOwnStep): the
     -- click wrote nothing yet, its step ends empty.
     if type(opts) == "table" and opts.undoOwnStep then return end
-    cur.blocked = true
+    cur.blocked, cur.blockedBy = true, "prompt"
 end)
-hooksecurefunc(EllesmereUI, "RequestReload", function() if cur then cur.blocked = true end end)
+hooksecurefunc(EllesmereUI, "RequestReload", function() if cur then cur.blocked, cur.blockedBy = true, "prompt" end end)
 
 --- A write no step covers (text inputs, keybinds, segmented controls, checkbox
 --- dropdowns, noUndo rows, module-own writes) becomes a barrier. Options writes
 --- notify; the widgets that do not call this after their write. The factory
 --- notifies before _UndoEnd, so a recorded write still has cur set here.
 function EllesmereUI._UndoBarrier(frame)
+    Seen()
     -- A step left over from a setter that raised (older t0) is no running write.
     if cur and cur.t0 ~= GetTime() then cur = nil end
-    if cur or type(frame) ~= "table" or not list[1] or not Recording() then return end
+    if cur or type(frame) ~= "table" or not (list[1] or Checking()) or not Recording() then return end
     -- A cog swatch click notifies after its onClick; one that only opened the
     -- picker wrote nothing (the picker's writes are steps of their own).
     if pickOpenedAt == GetTime() then return end
     -- A cog swatch click recorded as a swatch step: its notify is that step.
     local top = list[#list]
     if top and top.kind == "swatch" and top.t == GetTime() then return end
-    local _, _, inPanel, _, _, _, _, _, view = SlotOf(frame)
+    local label, section, inPanel, noUndo, _, _, _, _, view = SlotOf(frame)
     if inPanel and not view then
-        PushBarrier()
-        UpdateButton()
+        -- The check names it even with no history yet (no barrier to push then).
+        if not noUndo then UndoWarn(label, section, "is no undo step", frame) end
+        if list[1] then
+            PushBarrier()
+            UpdateButton()
+        end
     end
 end
 hooksecurefunc(EllesmereUI, "_NotifySettingWrite", function(frame) EllesmereUI._UndoBarrier(frame) end)
@@ -833,8 +1040,9 @@ function EllesmereUI._UndoInputBegin(holder, frame, get, set, kind, fmt, deep, i
         identNext = false
     end
     if u then return u end
-    -- No history, or not recording: a barrier would not be kept anyway.
-    if not list[1] or not Recording() then return nil end
+    -- No history, or not recording: a barrier would not be kept anyway
+    -- (the undo check still names the write).
+    if not (list[1] or Checking()) or not Recording() then return nil end
     local t = { input = true, frame = frame, get = get }
     if get then
         t.before = {}
@@ -1406,6 +1614,7 @@ local function Apply(e, side)
     end
     popupWhileApplying = false
     applying = true
+    Seen()
     local ok, err, reached
     if e.own then
         ok, err = pcall(e.own.apply, e.rec, side)
