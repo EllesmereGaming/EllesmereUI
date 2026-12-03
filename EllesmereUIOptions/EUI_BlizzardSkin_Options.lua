@@ -850,11 +850,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- each entry on the key it has always used. It stays active with the
         -- reskin off because Detailed Tooltips (the UberTooltips CVar) works with
         -- the default Blizzard tooltip too; the reskin-driven entries lock instead.
-        -- The Bags module's item counts (Bags is not loaded: nil).
-        local function BagOffline()
-            local bags = EllesmereUI._ModuleNS["EllesmereUIBags"]
-            return bags and bags.Offline
-        end
         local lockTip = EllesmereUI.DisabledTooltip("Reskin Tooltip")
         local ttExtraItems = {
             { key="tooltipPlayerTitles", label="Player Titles", lockedFn=ttReskinOff, lockedTooltip=lockTip },
@@ -871,22 +866,11 @@ initFrame:SetScript("OnEvent", function(self)
             { key="tooltipCompactLevel", label="Compact Level Line", lockedFn=ttReskinOff, lockedTooltip=lockTip,
               tooltip="Shows just level and race, like \"90 Tauren\"." },
             { key="tooltipAFKTag", label="Away Tag", lockedFn=ttReskinOff, lockedTooltip=lockTip },
-            -- Item Counts: how many of the item each character holds, read from
-            -- the inventories the Bags module saves. The switch is that module's
-            -- account-wide one (EllesmereUIDB.bagTooltipCounts, set through its
-            -- own setter, which arms the saving and the tooltip lines), so it is
-            -- locked while Bags is not loaded; it works with the reskin off.
-            { key="bagTooltipCounts", label="Item Counts", lockedFn=function() return BagOffline() == nil end,
-              lockedTooltip=EllesmereUI.DisabledTooltip("Bags"),
-              tooltip=EllesmereUI.IS_FOREVER
-                  and "Lists how many of an item each of your characters has."
-                  or "Lists how many of an item your characters and warband bank have." },
             { key="uber", label="Detailed Tooltips" },
         }
         -- Global search sees row labels and tooltips only, so this row's entry,
         -- registered before the row (the index keeps the first one), carries the
-        -- checklist's names as search text, with the name Item Counts had on the
-        -- Bags page; it is never shown.
+        -- checklist's names as search text; it is never shown.
         if EllesmereUI._RegisterSearchEntry then
             local words = {}
             local function Word(s)
@@ -895,7 +879,6 @@ initFrame:SetScript("OnEvent", function(self)
                 if loc ~= s then words[#words + 1] = loc end
             end
             for i = 1, #ttExtraItems do Word(ttExtraItems[i].label) end
-            Word("Tooltip Item Counts")
             local label = "Tooltip Extras"
             local labelLoc = EllesmereUI.L(label)
             EllesmereUI._RegisterSearchEntry(label, labelLoc ~= label and labelLoc or nil,
@@ -937,10 +920,6 @@ initFrame:SetScript("OnEvent", function(self)
                 lrgn, 170, lrgn:GetFrameLevel() + 2, ttExtraItems,
                 function(k)
                     if k == "uber" then return GetCVar("UberTooltips") == "1" end
-                    if k == "bagTooltipCounts" then
-                        local offline = BagOffline()
-                        return offline and offline.CountsEnabled() or false
-                    end
                     local v = EllesmereUIDB and EllesmereUIDB[k]
                     if v == nil then return EXTRA_DEFAULTS[k] end
                     return v and true or false
@@ -952,9 +931,6 @@ initFrame:SetScript("OnEvent", function(self)
                         EllesmereUIDB.uberTooltipsManual = true
                         EllesmereUIDB.uberTooltips = v
                         EllesmereUI.SetCVar("UberTooltips", v and "1" or "0", "EllesmereUIBlizzardSkin")
-                    elseif k == "bagTooltipCounts" then
-                        local offline = BagOffline()
-                        if offline then offline.Set(k, v) end
                     else
                         EllesmereUIDB[k] = v
                         TooltipPreviewRepaint()
@@ -5619,11 +5595,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.tooltipGuildmateColor = nil
                 EllesmereUIDB.tooltipCompactLevel = nil
                 EllesmereUIDB.tooltipAFKTag = nil
-                -- Tooltip Extras' Item Counts: the Bags module's account-wide switch.
-                -- Cleared here with its row, but never exported with the tooltip
-                -- settings: turning it on makes Bags save inventories, which a
-                -- shared profile must not switch on for another account.
-                EllesmereUIDB.bagTooltipCounts = nil
                 EllesmereUIDB.tooltipShowBuffs = nil
                 EllesmereUIDB.tooltipBuffPosition = nil
                 EllesmereUIDB.tooltipBuffSize = nil

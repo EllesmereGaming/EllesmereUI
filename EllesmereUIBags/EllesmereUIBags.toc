@@ -6,7 +6,7 @@
 ## Author: Ellesmere
 ## Version: 10.0.7
 ## Dependencies: EllesmereUI
-## SavedVariables: EllesmereUIBagsDB, EllesmereUIBagsInventoryDB
+## SavedVariables: EllesmereUIBagsDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
 
 # Module database (options page lives in EllesmereUIOptions)
