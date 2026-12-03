@@ -2519,8 +2519,9 @@ local function BuildNameplatePreview(parent, parentW, mode)
             or (ns.IsNameElement(DBVal("textSlotTopLeft")) and DBVal("textSlotTopLeft"))
             or (ns.IsNameElement(DBVal("textSlotTopRight")) and DBVal("textSlotTopRight"))
             or "enemyName",
-            -- The slot's Name Format, as live.
-            ns.NP_FormatName(EllesmereUI.L("Enemy Name Text"), pvNameSlotKey), "player", pvNameSlotKey)
+            -- The slot's Name Format, as live; a Name | Level name cut to its box, as live.
+            ns.NP_FormatName(EllesmereUI.L("Enemy Name Text"), pvNameSlotKey), "player", pvNameSlotKey,
+            ns.NP_NameHasBox(pvNameSlotKey) and nameFS:GetWidth() or nil)
         ns.ReflowFontString(nameFS)
         if DBVal("hideEnemyNameWhileCasting") == true then nameFS:Hide() end
         LayoutPreviewNameRaidMarker()

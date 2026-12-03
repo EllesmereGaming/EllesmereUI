@@ -191,7 +191,6 @@ end
 -- Keybind cache: built once out-of-combat, looked up per tick
 local _cdmKeybindCache       = {}   -- [spellID] -> formatted key string
 local _cdmKeybindRank        = {}   -- [key] -> priority rank of the stored bind (lower wins)
-local _bonusScanSeen         = {}   -- [bonus bar offset] -> true once scanned this session
 
 -- Combat state tracked via events (InCombatLockdown() can lag behind PLAYER_REGEN_DISABLED)
 local _inCombat = false
@@ -766,7 +765,7 @@ local DEFAULTS = {
 -- the files behind it return at their first lines (same for the Hooks and
 -- Buff Bars tables).
 EllesmereUI.NewInternals(ns, "_internals", {
-    _bonusScanSeen = _bonusScanSeen, _cdmKeybindCache = _cdmKeybindCache,
+    _cdmKeybindCache = _cdmKeybindCache,
     _cdmKeybindRank = _cdmKeybindRank, _cdmMouseState = _cdmMouseState,
     _cdmViewerNames = _cdmViewerNames, _ecmeFC = _ecmeFC, _getFD = _getFD,
     _maxChargeCount = _maxChargeCount, _multiChargeSpells = _multiChargeSpells,

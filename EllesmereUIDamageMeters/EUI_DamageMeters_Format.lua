@@ -514,9 +514,13 @@ local function ResolveIcon(src, iconTex, barH)
         iconTex:SetTexture(src.specIconID)
         iconTex:SetTexCoord(zoom, 1 - zoom, zoom, 1 - zoom)
     elseif style == "spec" then
-        -- WoW Forever hides specIconID (always secret since 1.60.1): the class icon below stands in.
+        -- Retail (12.1.7) keeps specIconID secret in combat: as Blizzard's own meter does, the
+        -- secret goes straight to SetTexture (allowed tainted). WoW Forever hides it for good
+        -- (always secret since 1.60.1): the class icon below stands in there.
         local specIcon = src.specIconID
-        if specIcon and not IsSecret(specIcon) and type(specIcon) == "number" and specIcon ~= 0 then
+        local secret = specIcon ~= nil and IsSecret(specIcon)
+        if (secret and not EllesmereUI.IS_FOREVER)
+            or (specIcon and not secret and type(specIcon) == "number" and specIcon ~= 0) then
             iconTex:SetTexture(specIcon)
             iconTex:SetTexCoord(zoom, 1 - zoom, zoom, 1 - zoom)
             iconTex:SetSize(barH, barH)

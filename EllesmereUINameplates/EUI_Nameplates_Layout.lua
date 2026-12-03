@@ -735,17 +735,99 @@ do
         end
         return txt
     end
+    -- Whether a name in this slot has a width box (Top, Left, Right, Center): a name on a
+    -- corner of the bar is auto-sized and never cut.
+    function ns.NP_NameHasBox(slotKey)
+        return slotKey == "textSlotTop" or slotKey == "textSlotLeft"
+            or slotKey == "textSlotRight" or slotKey == "textSlotCenter"
+    end
+    -- Name | Level: the divider and the level always show in full, only the name is cut
+    -- (owner 2026-12-01). A font string cuts the END of its text, which here is the level
+    -- (Level | Name already ends in the name). So while the whole text on one line is
+    -- wider than the name's box (capW, the width UpdateNameWidth gave it), the name is
+    -- shortened to the longest prefix that fits with "..." before the divider. Measured on
+    -- a probe font string of ours outside the plate tree (plate regions are never
+    -- measured), in the name's font family at the slot's size. A secret name is never
+    -- measured or cut (the font string's own cut stays), nor is a name that may wrap to
+    -- two lines. Results are kept per format, box, level text and name, dropped when the
+    -- probe's font changes and after 512 names.
+    do
+        local FIT_MARGIN = 2   -- the plate's pixel-snapped box against the probe's rounding
+        local probe, pFace, pSize, pFlags
+        local memo, memoN = {}, 0
+        local floor = math.floor
+        local function Width(fmt, name, lvl)
+            probe:SetFormattedText(fmt, name, lvl)
+            return probe:GetUnboundedStringWidth()
+        end
+        function ns.NP_FitNameBeforeLevel(fmt, name, lvl, slotKey, capW)
+            if not capW or capW <= 0 or (issecretvalue and issecretvalue(name))
+                or type(name) ~= "string" or name == "" or (p and p.enemyNameWrap) then
+                return name
+            end
+            if not probe then
+                local host = CreateFrame("Frame", nil, UIParent)
+                host:SetSize(1, 1)
+                host:SetPoint("TOPLEFT")
+                host:SetAlpha(0)
+                host:EnableMouse(false)
+                probe = host:CreateFontString(nil, "OVERLAY")
+                probe:SetPoint("TOPLEFT")
+                probe:SetWordWrap(false)
+            end
+            local face, size, flags = ns.GetFont(), ns.GetTextSlotSize(slotKey), ns.GetNPOutline()
+            if face ~= pFace or size ~= pSize or flags ~= pFlags then
+                pFace, pSize, pFlags = face, size, flags
+                ns.SetFSFont(probe, size, flags)
+                wipe(memo); memoN = 0
+            end
+            if memoN >= 512 then wipe(memo); memoN = 0 end
+            local cap = floor(capW + 0.5)
+            local m = memo[fmt]
+            if not m then m = {}; memo[fmt] = m end
+            local mc = m[cap]
+            if not mc then mc = {}; m[cap] = mc end
+            local ml = mc[lvl]
+            if not ml then ml = {}; mc[lvl] = ml end
+            local fit = ml[name]
+            if fit then return fit end
+            fit = name
+            local room = cap - FIT_MARGIN
+            local w = Width(fmt, name, lvl)
+            if not (issecretvalue and issecretvalue(w)) and w > room then
+                -- The widest prefix (whole characters, no trailing space) that fits.
+                local chars = 0
+                for _ in name:gmatch("[^\128-\191]") do chars = chars + 1 end
+                local lo, hi = 0, chars - 1
+                fit = "..."
+                while lo <= hi do
+                    local mid = floor((lo + hi) / 2)
+                    local cand = EllesmereUI.Utf8Prefix(name, mid):match("^(.-)%s*$") .. "..."
+                    if Width(fmt, cand, lvl) <= room then
+                        fit, lo = cand, mid + 1
+                    else
+                        hi = mid - 1
+                    end
+                end
+            end
+            ml[name] = fit
+            memoN = memoN + 1
+            return fit
+        end
+    end
     -- Write a name-family element's text into a FontString (shared by runtime update and
     -- options preview). name may be SECRET: only ever passed as a %s display arg, never inspected.
     -- slotKey (nil = FindNameSlot's) picks the combo's materialized part colors; the rest
-    -- of the text keeps the font string's color.
-    function ns.SetNameElementText(fs, element, name, unit, slotKey)
+    -- of the text keeps the font string's color. capW: the name's box width, for Name | Level
+    -- (nil: no box, the text as it is).
+    function ns.SetNameElementText(fs, element, name, unit, slotKey, capW)
         if element == "levelName" or element == "nameLevel" then
             local f = PARTS[slotKey or ns.FindNameSlot()] or PLAIN
             local lvl = ns.GetUnitLevelText(unit, f.diff and "diff")
             if element == "levelName" then
                 fs:SetFormattedText(f.ln, lvl, name)
             else
+                if capW then name = ns.NP_FitNameBeforeLevel(f.nl, name, lvl, slotKey or ns.FindNameSlot(), capW) end
                 fs:SetFormattedText(f.nl, name, lvl)
             end
         elseif element == "level" then

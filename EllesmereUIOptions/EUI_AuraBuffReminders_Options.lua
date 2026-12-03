@@ -690,15 +690,8 @@ initFrame:SetScript("OnEvent", function(self)
         { key="in_combat",         label="In Combat" },
     }
     -- WoW Forever buckets: vanilla dungeons report Normal difficulty and its
-    -- raids the legacy 40/20-player ids (mapped in the core file), so Raid
-    -- Buffs there offers three locations plus the combat gate.
-    local FOREVER_WHERE_ITEMS = {
-        { key="open_world",        label="Open World" },
-        { key="dungeon_nonmythic", label="Dungeons" },
-        { key="raid_normal_lfr",   label="Raids" },
-        { key="in_combat",         label="In Combat" },
-    }
-    -- The WoW Forever section never shows in combat: no combat gate to offer
+    -- raids the legacy 40/20-player ids (mapped in the core file), so its
+    -- sections offer three locations. None shows in combat: no combat gate.
     local FOREVER_SECTION_WHERE_ITEMS = {
         { key="open_world",        label="Open World" },
         { key="dungeon_nonmythic", label="Dungeons" },
@@ -1640,7 +1633,7 @@ initFrame:SetScript("OnEvent", function(self)
                       local d = DDB()
                       return v ~= "none" and v ~= "cropped" and d and (d.borderTexture or "solid") ~= "solid"
                   end,
-                  itemDisabledTooltip="This option requires Border Style to be set to Solid",
+                  itemDisabledTooltip=function() return "This option requires Border Style to be set to Solid" end,
                   getValue=function() local d = DDB(); return (d and d.iconShape) or "none" end,
                   setValue=function(v)
                       local d = DDB(); if not d then return end
@@ -2047,7 +2040,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Where to Show | Show When (+ reminder sound cog)
         _, h = SectionControlRow(parent, y, {
-            whereStore = RWhere, whereItems = FOREVER and FOREVER_WHERE_ITEMS or nil,
+            whereStore = RWhere, whereItems = FOREVER and FOREVER_SECTION_WHERE_ITEMS or nil,
             whereTooltip = "Rested areas always stay hidden.",
             showWhenStore = RShowWhen,
             showWhenTooltip = "Buffs you are missing show only when a groupmate who can cast them is present.",

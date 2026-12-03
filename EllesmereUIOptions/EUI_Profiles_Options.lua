@@ -2353,6 +2353,10 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     end
                     EllesmereUI.ShowContextMenu(btn, items, { below = true, minWidth = btn:GetWidth(), scaleToAnchor = true })
                 end or def[2])
+                if def.tip then
+                    btn:HookScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, def.tip, def.tipFooter and { footer = def.tipFooter }) end)
+                    btn:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                end
                 if def.menu then
                     -- Label and arrow sit together: the button is as wide
                     -- as both, the label moves left to make room.
@@ -2460,6 +2464,21 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             })
         end
 
+        -- Saved size: the string length, in the units of the 1 MB backup limit.
+        local function SizeText(entry)
+            local len = 0
+            if type(entry.parts) == "table" then
+                for _, p in ipairs(entry.parts) do len = len + #(p.str or "") end
+            else
+                len = #(entry.str or "")
+            end
+            local kb = math.max(1, math.floor(len / 1000 + 0.5))
+            if kb >= 1000 then
+                return EllesmereUI.Lf("%1$s MB", ("%.1f"):format(len / 1000000))
+            end
+            return EllesmereUI.Lf("%1$s KB", tostring(kb))
+        end
+
         local function BuildBackupRow(parent, i, entry, totalW)
             -- entry.profile: the profile active when the backup was taken.
             local profileName = entry.profile or "Default"
@@ -2483,6 +2502,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 chips[#chips + 1] = { EllesmereUI.L("Profile"), PROFILE_C }
                 chips[#chips + 1] = { profileName, GREY }
             end
+            chips[#chips + 1] = { SizeText(entry), GREY }
             -- A renamed backup shows its name; the reason moves into the meta text.
             local title = entry.label or ReasonText(entry)
             local meta = date("%Y-%m-%d %H:%M", entry.t or 0)
@@ -2493,13 +2513,10 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             -- profiles: its account stores and migration stamps are that
             -- version's, and a full restore would run the newer migrations
             -- over the current data again.
+            -- The version sits beside the date; the Profile only button says why.
             local otherVer = entry.ver and entry.ver ~= EllesmereUI.VERSION
+            if otherVer then meta = meta .. ", v" .. tostring(entry.ver) end
             local notes = {}
-            if otherVer and entry.kind == "account" then
-                notes[#notes + 1] = EllesmereUI.Lf("Made with version %1$s: only its profiles can be restored.", tostring(entry.ver))
-            elseif otherVer then
-                notes[#notes + 1] = EllesmereUI.Lf("Made with version %1$s", tostring(entry.ver))
-            end
             if entry.reason == "reset" and entry.kind == "account" then
                 notes[#notes + 1] = EllesmereUI.L("Character data and game settings are not in the backup.")
             elseif entry.reason == "reset" and PARTIAL_RESET[entry.arg] then
@@ -2512,7 +2529,9 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
 
             local defs = {}
             if entry.kind == "account" and otherVer then
-                defs[1] = { EllesmereUI.L("Profile only"), function() RestoreProfileOnly(entry) end }
+                defs[1] = { EllesmereUI.L("Profile only"), function() RestoreProfileOnly(entry) end,
+                    tip = EllesmereUI.L("Adds a profile from this backup as a new profile."),
+                    tipFooter = EllesmereUI.Lf("Account-wide settings can only be restored from a backup of your current version (%1$s).", tostring(EllesmereUI.VERSION)) }
             elseif entry.kind == "account" then
                 defs[1] = { EllesmereUI.L("Restore"), menu = {
                     { EllesmereUI.L("Full account"), function() RestoreBackup(entry) end,
@@ -2626,9 +2645,21 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 -- One row, right-aligned: status chip, Open Settings link,
                 -- Back up now. The chip's (i) is grey while automatic
                 -- backups are off, accent while on; hovering it says what
-                -- that state means.
-                local tip = on
-                    and EllesmereUI.L("Backups are taken after an update and before a reset, an import, a profile delete or a sync.")
+                -- that state means. Over the 1 MB limit the state reads paused.
+                -- Measured when the page opens; a refresh after a list edit
+                -- (pin, rename, delete: none changes the size) or Back up now
+                -- (which measured itself) reads the last result.
+                local size, tooLarge
+                if keepPick then
+                    size, tooLarge = EllesmereUI.ProfileBackup_LastSize()
+                else
+                    size, tooLarge = EllesmereUI.ProfileBackup_ProbeSize()
+                end
+                local paused = on and tooLarge
+                local WR, WG, WB = 0.9, 0.3, 0.3   -- the warning red of BuildLinkRow
+                local tip = paused
+                    and EllesmereUI.L("Account backups are skipped while your settings are over the 1 MB backup limit.")
+                    or on and EllesmereUI.L("Backups are taken after an update and before a reset, an import, a profile delete or a sync.")
                     or EllesmereUI.L("No backup after an update or before a reset, import, delete or sync. Back up now still works.")
 
                 local nowBtn = EllesmereUI.BuildPopupButton(backupsPage, 110, BTN_H, EllesmereUI.L("Back up now"), BackUpNow)
@@ -2649,7 +2680,9 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 PP.Size(info, 14, 14)
                 PP.Point(info, "LEFT", chip, "LEFT", CHIP_PAD, 0)
                 info:SetTexture(MEDIA .. "icons\\eui-info.png")
-                if on then
+                if paused then
+                    info:SetVertexColor(WR, WG, WB)
+                elseif on then
                     info:SetVertexColor(ar, ag, ab)
                 else
                     info:SetVertexColor(0.75, 0.75, 0.75)
@@ -2658,8 +2691,19 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 if info.SetSnapToPixelGrid then info:SetSnapToPixelGrid(false); info:SetTexelSnappingBias(0) end
                 local statusFs = EllesmereUI.MakeFont(chip, 12, nil, 1, 1, 1, 0.6)
                 PP.Point(statusFs, "LEFT", info, "RIGHT", 6, 0)
-                statusFs:SetText(on and EllesmereUI.L("Automatic backups: on") or EllesmereUI.L("Automatic backups: off"))
-                PP.Size(chip, CHIP_PAD * 2 + 14 + 6 + statusFs:GetStringWidth(), 24)
+                local statusW = 0
+                if paused then
+                    -- "paused" in its own string, at full alpha like the
+                    -- warning line (the status text is dimmed).
+                    statusFs:SetText(EllesmereUI.L("Automatic backups:"))
+                    local pausedFs = EllesmereUI.MakeFont(chip, 12, nil, WR, WG, WB, 1)
+                    PP.Point(pausedFs, "LEFT", statusFs, "RIGHT", 4, 0)
+                    pausedFs:SetText(EllesmereUI.L("paused"))
+                    statusW = 4 + pausedFs:GetStringWidth()
+                else
+                    statusFs:SetText(on and EllesmereUI.L("Automatic backups: on") or EllesmereUI.L("Automatic backups: off"))
+                end
+                PP.Size(chip, CHIP_PAD * 2 + 14 + 6 + statusFs:GetStringWidth() + statusW, 24)
                 PP.Point(chip, "RIGHT", link, "LEFT", -12, 0)
                 chip:EnableMouse(true)
                 chip:SetScript("OnEnter", function()
@@ -2671,6 +2715,33 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     EllesmereUI.HideWidgetTooltip()
                 end)
                 py = py - BTN_H - 12
+
+                -- Over the 1 MB limit: account backups are skipped, so Back up
+                -- now is off. A red line links the setting that lifts the limit.
+                if tooLarge then
+                    -- Right-aligned, two whole sentences (each translates on its
+                    -- own): the size, then the link to the setting that lifts the
+                    -- limit, in the line's own red (full alpha, lighter while
+                    -- hovered) with a dashed underline.
+                    local warnLink = EllesmereUI.BuildAccentLink(backupsPage, "Turn on Include All Profiles to back up anyway.", function()
+                        EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "BACKUPS", nil, "Include All Profiles")
+                    end, { size = 11, color = { WR, WG, WB }, restAlpha = 1, hotColor = { 1, 0.5, 0.5 }, dashed = true })
+                    PP.Point(warnLink, "TOPRIGHT", backupsPage, "TOPRIGHT", -PAD, py + 6)
+                    local warnFs = EllesmereUI.MakeFont(backupsPage, 11, nil, WR, WG, WB, 1)
+                    PP.Point(warnFs, "RIGHT", warnLink, "LEFT", -4, 0)
+                    -- Rounded up, so a size just over the limit never reads as 1.0
+                    local mb = ("%.1f"):format(math.ceil(size / 100000) / 10)
+                    warnFs:SetText(EllesmereUI.Lf("Too large to back up (%1$s MB, limit 1 MB).", mb))
+                    py = py - 24
+
+                    nowBtn:Disable()
+                    nowBtn:SetMotionScriptsWhileDisabled(true)   -- so its tooltip still shows
+                    nowBtn:SetAlpha(0.4)
+                    nowBtn:SetScript("OnEnter", function(self)
+                        EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Too large to back up. Turn on Include All Profiles to back up anyway."))
+                    end)
+                    nowBtn:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                end
             end
 
             local list = EllesmereUI.ProfileBackup_List()

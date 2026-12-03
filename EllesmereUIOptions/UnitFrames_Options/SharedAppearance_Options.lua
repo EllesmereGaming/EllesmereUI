@@ -1393,29 +1393,41 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
           end,
           setValue=function(v)
               -- Any mode change flips row visibility below (Size/Position and the
-              -- dragon row hidden at None, Shape detached-only), so a real
+              -- dragon row hidden at None/BarOverlay, Shape detached-only), so a real
               -- change forces a rebuild.
               local prevStyle = SVal("portraitStyle", "attached")
-              SSet("portraitStyle", v)
-              -- Auto-set shape to "none" when entering detached + 3D
-              if v == "detached" and SVal("portraitMode", "2d") == "3d" then
-                  UNIT_DB_MAP[optState.selectedUnit]().detachedPortraitShape = "none"
-              end
-              -- Reset detached-only settings when leaving detached mode
-              if v ~= "detached" then
-                  UNIT_DB_MAP[optState.selectedUnit]().portraitSize = 0
-                  local side = UNIT_DB_MAP[optState.selectedUnit]().portraitSide
-                  if side == "top" or side == "insideleft" or side == "insideright" or side == "insidecenter" then
-                      UNIT_DB_MAP[optState.selectedUnit]().portraitSide = "left"
+              local function ApplyStyle()
+                  local d = UNIT_DB_MAP[optState.selectedUnit]()
+                  if v == "barOverlay" then
+                      d.portraitMode = "3d"
                   end
+                  SSet("portraitStyle", v)
+                  -- Auto-set shape to "none" when entering detached + 3D
+                  if v == "detached" and SVal("portraitMode", "2d") == "3d" then
+                      d.detachedPortraitShape = "none"
+                  end
+                  -- Reset detached-only settings when leaving detached mode
+                  if v ~= "detached" then
+                      d.portraitSize = 0
+                      local side = d.portraitSide
+                      if side == "top" or side == "insideleft" or side == "insideright" or side == "insidecenter" then
+                          d.portraitSide = (optState.selectedUnit == "player") and "left" or "right"
+                      end
+                  end
+                  d.showPortrait = (v ~= "none")
+                  ReloadAndUpdate(); UpdatePreview()
+                  if v ~= prevStyle then
+                      EllesmereUI:RefreshPage(true)
+                      return
+                  end
+                  C_Timer.After(0, function() local rl = EllesmereUI._widgetRefreshList; if rl then for i = 1, #rl do rl[i]() end end end)
               end
-              UNIT_DB_MAP[optState.selectedUnit]().showPortrait = (v ~= "none")
-              UpdatePreview()
-              if v ~= prevStyle then
-                  EllesmereUI:RefreshPage(true)
+              if v == "barOverlay" and SVal("portraitMode", "2d") ~= "3d"
+                  and ns.UF_Ask3DPortraits(ApplyStyle, { frame = sharedPortraitModeRow._leftRegion,
+                      after = function() ReloadAndUpdate(); UpdatePreview() end }) then
                   return
               end
-              C_Timer.After(0, function() local rl = EllesmereUI._widgetRefreshList; if rl then for i = 1, #rl do rl[i]() end end end)
+              ApplyStyle()
           end }),
         { type="dropdown", text="Art Style", undoDeep=true, values=portraitArtValues, order=portraitArtOrder,
           -- Blizzard Style renders the portrait whatever the saved mode says.
@@ -1444,7 +1456,12 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                       settings.detachedPortraitShape = "none"
                   end
                   -- 3D-only options: reset when leaving 3D
+                  local leftBarOverlay = false
                   if v ~= "3d" then
+                      if settings.portraitStyle == "barOverlay" then
+                          settings.portraitStyle = "attached"
+                          leftBarOverlay = true
+                      end
                       if settings.detachedPortraitShape == "none" then
                           settings.detachedPortraitShape = "portrait"
                       end
@@ -1454,16 +1471,19 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                       end
                   end
                   ReloadAndUpdate(); UpdatePreview()
+                  if leftBarOverlay then EllesmereUI:RefreshPage(true) end
               end
               local function ConfirmArt()
                   ApplyArt()
                   EllesmereUI:RefreshPage(true)
               end
+              local artUndo = { frame = sharedPortraitModeRow._rightRegion,
+                  after = function() ReloadAndUpdate(); UpdatePreview() end }
               if v == "3d" and SVal("portraitMode", "2d") ~= "3d"
-                  and ns.UF_Ask3DPortraits(ConfirmArt) then return end
+                  and ns.UF_Ask3DPortraits(ConfirmArt, artUndo) then return end
               if v == "2d" and SVal("portraitMode", "2d") ~= "2d"
                   and settings.portraitMirror and not EllesmereUI.BlizzStyle.Get("unitframes")
-                  and ns.UF_Ask2DMirroredPortraits(ConfirmArt) then return end
+                  and ns.UF_Ask2DMirroredPortraits(ConfirmArt, nil, artUndo) then return end
               ApplyArt()
           end });  y = y - h
     -- Sync icon: Portrait Mode (Style)
@@ -1478,6 +1498,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                     if key ~= optState.selectedUnit then
                         UNIT_DB_MAP[key]().portraitStyle = v
                         UNIT_DB_MAP[key]().showPortrait = (v ~= "none")
+                        if v == "barOverlay" then UNIT_DB_MAP[key]().portraitMode = "3d" end
                     end
                 end
                 ReloadAndUpdate(); EllesmereUI:RefreshPage()
@@ -1499,6 +1520,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                     for _, key in ipairs(checkedKeys) do
                         UNIT_DB_MAP[key]().portraitStyle = v
                         UNIT_DB_MAP[key]().showPortrait = (v ~= "none")
+                        if v == "barOverlay" then UNIT_DB_MAP[key]().portraitMode = "3d" end
                     end
                     ReloadAndUpdate(); EllesmereUI:RefreshPage()
                 end,
@@ -1629,7 +1651,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
           setValue=function(v)
               if v == "3d" and SVal("portraitNonPlayer", "2d") ~= "3d" and ns.UF_Ask3DPortraits(function()
                       SSet("portraitNonPlayer", "3d"); EllesmereUI:RefreshPage()
-                  end) then
+                  end, { frame = nonPlayerRow._leftRegion, after = ReloadAndUpdate }) then
                   return
               end
               SSet("portraitNonPlayer", v)
@@ -1672,10 +1694,32 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
     end
     end   -- close Non-Player Portrait opt-in gate
 
-    -- Row 2: Size + Position. HIDDEN entirely while Portrait Mode is None
+    -- Row 2 (Health Bar Overlay): Overlay Opacity + 3D Zoom (+ cog for Vertical Offset).
+    if not EllesmereUI.BlizzStyle.Get("unitframes") and SVal("portraitStyle", "attached") == "barOverlay" then
+        local overlayRow
+        overlayRow, h = W:DualRow(parent, y,
+            { type="slider", text="Overlay Opacity", min=5, max=100, step=1,
+              tooltip="Opacity of the 3D face rendered inside the filled portion of the health bar.",
+              getValue=function() return SVal("portraitOverlayOpacity", 25) end,
+              setValue=function(v) SSet("portraitOverlayOpacity", v); UpdatePreview() end },
+            { type="slider", text="3D Zoom", min=30, max=300, step=1,
+              tooltip="Camera distance for the 3D portrait (lower values zoom closer onto the face).",
+              getValue=function() return SVal("portrait3dZoom", 100) end,
+              setValue=function(v) SSet("portrait3dZoom", v); UpdatePreview() end });  y = y - h
+        EllesmereUI.BuildInlineCog(overlayRow._rightRegion, {
+            title = "3D Framing",
+            rows = {
+                { type="slider", label="Vertical Offset", min=-50, max=50, step=1,
+                  get=function() return SVal("portraitOverlayOffsetZ", 0) end,
+                  set=function(v) SSet("portraitOverlayOffsetZ", v); UpdatePreview() end },
+            },
+        })
+    end
+
+    -- Row 2: Size + Position. HIDDEN entirely while Portrait Mode is None or Health Bar Overlay
     -- (the mode dropdown's setValue forces the rebuild on any mode change).
     -- Blizzard Style always shows the portrait, so the row stays.
-    if EllesmereUI.BlizzStyle.Get("unitframes") or SVal("portraitStyle", "attached") ~= "none" then
+    if EllesmereUI.BlizzStyle.Get("unitframes") or (SVal("portraitStyle", "attached") ~= "none" and SVal("portraitStyle", "attached") ~= "barOverlay") then
     local portraitLocationValues = {
         ["left"] = "Left", ["right"] = "Right", ["top"] = "Top",
         ["insideleft"] = "Inside Left", ["insideright"] = "Inside Right", ["insidecenter"] = "Inside Center",
@@ -1754,7 +1798,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                 { type="slider", label="2D Zoom", min=50, max=100, step=1,
                   get=function() return SVal("portraitArtScale", 100) end,
                   set=function(v) SSet("portraitArtScale", v); UpdatePreview() end },
-                { type="slider", label="3D Zoom", min=100, max=300, step=1,
+                { type="slider", label="3D Zoom", min=30, max=300, step=1,
                   get=function() return SVal("portrait3dZoom", 100) end,
                   set=function(v) SSet("portrait3dZoom", v); UpdatePreview() end },
                 { type="slider", label="Class Zoom", min=50, max=200, step=1,
@@ -1792,7 +1836,9 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                           and ns.UF_Ask2DMirroredPortraits(function()
                               ApplyMirror()
                               EllesmereUI:RefreshPage()
-                          end) then
+                          end, nil, { frame = rgn, after = function()
+                              ns.UF_RefreshPortraitMirror(unitKey); UpdatePreview()
+                          end }) then
                           if zoomShow and zoomShow._popupFrame then zoomShow._popupFrame:Hide() end
                           return
                       end
@@ -2187,7 +2233,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
     -- a stock style gates both slots, which drops the row. Values read through
     -- ns.UF_DragonSettings (the "wingless" Elite/Rare style shows its own
     -- values); every setter pins that view first (ns.UF_PinLegacyDragon).
-    if SVal("portraitStyle", "attached") ~= "none" then
+    if SVal("portraitStyle", "attached") ~= "none" and SVal("portraitStyle", "attached") ~= "barOverlay" then
         local playerDragon = optState.selectedUnit == "player"
         local dragonName = playerDragon and "Player Frame Dragon" or "Elite Enemy Dragon"
         local function DVal(k) return ns.UF_DragonSettings(optState.selectedUnit, SDB())[k] end
@@ -2545,8 +2591,9 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
     local function BtbValues(prefix, setValue)
         return ns.UFO_CustomTextValues(btbTextValues,
             function() return SVal(prefix .. "Content", "none") end,
-            function()
-                ns.UFO_EditCustomText(prefix, ctx.SDB(), optState.selectedUnit, function() setValue("custom") end)
+            function(btn)
+                ns.UFO_EditCustomText(prefix, ctx.SDB(), optState.selectedUnit, function() setValue("custom") end,
+                    { frame = btn, deep = true, after = function() ReloadAndUpdate(); UpdatePreview() end })
             end)
     end
 
@@ -2627,81 +2674,63 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
                                 }),
         })
     end
-    -- Inline color swatches on BTB Left Text: Custom + Class (CDM Border Size
-    -- pattern). Power Color stays in the cog; the three modes are mutually exclusive.
-    if not EllesmereUI._prebuilding then
-        local btbLRgn = sharedBtbTextRow._leftRegion
-        local function blOff() return SVal("btbLeftContent", "none") == "none" or not SVal("bottomTextBar", false) end
-        local blClassSwatch, blUpdateClassSwatch = EllesmereUI.BuildColorSwatch(
-            btbLRgn, btbLRgn:GetFrameLevel() + 5,
-            function()
-                local _, classFile = UnitClass("player")
-                local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                if cc then return cc.r, cc.g, cc.b end
-                return 1, 1, 1
-            end,
-            function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(blClassSwatch, "RIGHT", btbLRgn._lastInline or btbLRgn._control, "LEFT", -8, 0)
-        blClassSwatch:SetScript("OnClick", function()
-            if blOff() then return end
-            SSet("btbLeftClassColor", true); SSet("btbLeftPowerColor", false)
+    -- A text's Power / Custom / Class swatches (prefix = "btbLeft", ...); the
+    -- three modes are mutually exclusive. Inert while the text or the bar is off.
+    local function BtbColorSwatches(rgn, prefix)
+        local classKey, powerKey = prefix .. "ClassColor", prefix .. "PowerColor"
+        local function Off() return SVal(prefix .. "Content", "none") == "none" or not SVal("bottomTextBar", false) end
+        local function SetMode(class, power)
+            SSet(classKey, class); SSet(powerKey, power)
             UpdatePreview(); EllesmereUI:RefreshPage()
-        end)
-        blClassSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(blClassSwatch, "Class Colored") end)
-        blClassSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        local blSwGet = function()
-            return SVal("btbLeftColorR", 1), SVal("btbLeftColorG", 1), SVal("btbLeftColorB", 1)
         end
-        local blSwSet = function(r, g, b)
-            SSet("btbLeftColorR", r); SSet("btbLeftColorG", g); SSet("btbLeftColorB", b)
-            UpdatePreview()
-        end
-        local blSwatch, blUpdateSwatch = EllesmereUI.BuildColorSwatch(btbLRgn, btbLRgn:GetFrameLevel() + 5, blSwGet, blSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(blSwatch, "RIGHT", blClassSwatch, "LEFT", -8, 0)
-        btbLRgn._lastInline = blSwatch
-        local blOrigClick = blSwatch:GetScript("OnClick")
-        blSwatch:SetScript("OnClick", function(self, ...)
-            if blOff() then return end
-            if SVal("btbLeftClassColor", false) or SVal("btbLeftPowerColor", false) then
-                SSet("btbLeftClassColor", false); SSet("btbLeftPowerColor", false)
-                UpdatePreview(); EllesmereUI:RefreshPage(); return
-            end
-            if blOrigClick then blOrigClick(self, ...) end
-        end)
-        blSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(blSwatch, "Custom Colored") end)
-        blSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        -- Power Color swatch: shows the player's current power color; click to
-        -- select power-colored mode. Same per-unit power resolution as the power
-        -- bar text (white fallback when the power token can't resolve).
-        local blPowerSwatch, blUpdatePowerSwatch = EllesmereUI.BuildColorSwatch(
-            btbLRgn, btbLRgn:GetFrameLevel() + 5,
-            function()
-                local _, pToken = UnitPowerType("player")
-                local info = EllesmereUI.GetPowerColor(pToken or "MANA")
-                if info then return info.r, info.g, info.b end
-                return 1, 1, 1
-            end,
-            function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(blPowerSwatch, "RIGHT", blSwatch, "LEFT", -8, 0)
-        btbLRgn._lastInline = blPowerSwatch
-        blPowerSwatch:SetScript("OnClick", function()
-            if blOff() then return end
-            SSet("btbLeftPowerColor", true); SSet("btbLeftClassColor", false)
-            UpdatePreview(); EllesmereUI:RefreshPage()
-        end)
-        blPowerSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(blPowerSwatch, "Power Colored") end)
-        blPowerSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        local function UpdateBlSwatches()
-            local off = blOff()
-            local isClass = SVal("btbLeftClassColor", false)
-            local isPower = SVal("btbLeftPowerColor", false)
-            blSwatch:SetAlpha((isClass or isPower or off) and 0.3 or 1)
-            blClassSwatch:SetAlpha((isClass and not off) and 1 or 0.3)
-            blPowerSwatch:SetAlpha((isPower and not off) and 1 or 0.3)
-        end
-        RegisterWidgetRefresh(function() blUpdateSwatch(); blUpdateClassSwatch(); blUpdatePowerSwatch(); UpdateBlSwatches() end)
-        UpdateBlSwatches()
+        EllesmereUI.BuildInlineSwatches(rgn, {
+            -- Same per-unit power resolution as the power bar text (white
+            -- fallback when the power token can't resolve).
+            { tooltip = "Power Colored",
+              getValue = function()
+                  local _, pToken = UnitPowerType("player")
+                  local info = EllesmereUI.GetPowerColor(pToken or "MANA")
+                  if info then return info.r, info.g, info.b end
+                  return 1, 1, 1
+              end,
+              setValue = function() end,
+              onClick = function()
+                  if Off() then return end
+                  SetMode(false, true)
+              end,
+              refreshAlpha = function() return (SVal(powerKey, false) and not Off()) and 1 or 0.3 end },
+            { tooltip = "Custom Colored",
+              getValue = function()
+                  return SVal(prefix .. "ColorR", 1), SVal(prefix .. "ColorG", 1), SVal(prefix .. "ColorB", 1)
+              end,
+              setValue = function(r, g, b)
+                  SSet(prefix .. "ColorR", r); SSet(prefix .. "ColorG", g); SSet(prefix .. "ColorB", b)
+                  UpdatePreview()
+              end,
+              onClick = function(self)
+                  if Off() then return end
+                  if SVal(classKey, false) or SVal(powerKey, false) then SetMode(false, false); return end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function()
+                  return (SVal(classKey, false) or SVal(powerKey, false) or Off()) and 0.3 or 1
+              end },
+            { tooltip = "Class Colored",
+              getValue = function()
+                  local _, classFile = UnitClass("player")
+                  local cc = classFile and EllesmereUI.GetClassColor(classFile)
+                  if cc then return cc.r, cc.g, cc.b end
+                  return 1, 1, 1
+              end,
+              setValue = function() end,
+              onClick = function()
+                  if Off() then return end
+                  SetMode(true, false)
+              end,
+              refreshAlpha = function() return (SVal(classKey, false) and not Off()) and 1 or 0.3 end },
+        })
     end
+    BtbColorSwatches(sharedBtbTextRow._leftRegion, "btbLeft")
     -- Cogwheel on BTB Right Text
     do
         local btbRRgn = sharedBtbTextRow._rightRegion
@@ -2760,81 +2789,7 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
                                 }),
         })
     end
-    -- Inline color swatches on BTB Right Text: Custom + Class (Power Color stays in
-    -- the cog; the three modes are mutually exclusive).
-    if not EllesmereUI._prebuilding then
-        local btbRRgn = sharedBtbTextRow._rightRegion
-        local function brOff() return SVal("btbRightContent", "none") == "none" or not SVal("bottomTextBar", false) end
-        local brClassSwatch, brUpdateClassSwatch = EllesmereUI.BuildColorSwatch(
-            btbRRgn, btbRRgn:GetFrameLevel() + 5,
-            function()
-                local _, classFile = UnitClass("player")
-                local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                if cc then return cc.r, cc.g, cc.b end
-                return 1, 1, 1
-            end,
-            function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(brClassSwatch, "RIGHT", btbRRgn._lastInline or btbRRgn._control, "LEFT", -8, 0)
-        brClassSwatch:SetScript("OnClick", function()
-            if brOff() then return end
-            SSet("btbRightClassColor", true); SSet("btbRightPowerColor", false)
-            UpdatePreview(); EllesmereUI:RefreshPage()
-        end)
-        brClassSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(brClassSwatch, "Class Colored") end)
-        brClassSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        local brSwGet = function()
-            return SVal("btbRightColorR", 1), SVal("btbRightColorG", 1), SVal("btbRightColorB", 1)
-        end
-        local brSwSet = function(r, g, b)
-            SSet("btbRightColorR", r); SSet("btbRightColorG", g); SSet("btbRightColorB", b)
-            UpdatePreview()
-        end
-        local brSwatch, brUpdateSwatch = EllesmereUI.BuildColorSwatch(btbRRgn, btbRRgn:GetFrameLevel() + 5, brSwGet, brSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(brSwatch, "RIGHT", brClassSwatch, "LEFT", -8, 0)
-        btbRRgn._lastInline = brSwatch
-        local brOrigClick = brSwatch:GetScript("OnClick")
-        brSwatch:SetScript("OnClick", function(self, ...)
-            if brOff() then return end
-            if SVal("btbRightClassColor", false) or SVal("btbRightPowerColor", false) then
-                SSet("btbRightClassColor", false); SSet("btbRightPowerColor", false)
-                UpdatePreview(); EllesmereUI:RefreshPage(); return
-            end
-            if brOrigClick then brOrigClick(self, ...) end
-        end)
-        brSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(brSwatch, "Custom Colored") end)
-        brSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        -- Power Color swatch: shows the player's current power color; click to
-        -- select power-colored mode. Same per-unit power resolution as the power
-        -- bar text (white fallback when the power token can't resolve).
-        local brPowerSwatch, brUpdatePowerSwatch = EllesmereUI.BuildColorSwatch(
-            btbRRgn, btbRRgn:GetFrameLevel() + 5,
-            function()
-                local _, pToken = UnitPowerType("player")
-                local info = EllesmereUI.GetPowerColor(pToken or "MANA")
-                if info then return info.r, info.g, info.b end
-                return 1, 1, 1
-            end,
-            function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(brPowerSwatch, "RIGHT", brSwatch, "LEFT", -8, 0)
-        btbRRgn._lastInline = brPowerSwatch
-        brPowerSwatch:SetScript("OnClick", function()
-            if brOff() then return end
-            SSet("btbRightPowerColor", true); SSet("btbRightClassColor", false)
-            UpdatePreview(); EllesmereUI:RefreshPage()
-        end)
-        brPowerSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(brPowerSwatch, "Power Colored") end)
-        brPowerSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        local function UpdateBrSwatches()
-            local off = brOff()
-            local isClass = SVal("btbRightClassColor", false)
-            local isPower = SVal("btbRightPowerColor", false)
-            brSwatch:SetAlpha((isClass or isPower or off) and 0.3 or 1)
-            brClassSwatch:SetAlpha((isClass and not off) and 1 or 0.3)
-            brPowerSwatch:SetAlpha((isPower and not off) and 1 or 0.3)
-        end
-        RegisterWidgetRefresh(function() brUpdateSwatch(); brUpdateClassSwatch(); brUpdatePowerSwatch(); UpdateBrSwatches() end)
-        UpdateBrSwatches()
-    end
+    BtbColorSwatches(sharedBtbTextRow._rightRegion, "btbRight")
     -- Sync icons: BTB Left Text (left) and BTB Right Text (right)
     if not EllesmereUI._prebuilding then
         local rgn = sharedBtbTextRow._leftRegion
@@ -2997,81 +2952,7 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
                                 }),
         })
     end
-    -- Inline color swatches on BTB Center Text: Custom + Class (Power Color stays in
-    -- the cog; the three modes are mutually exclusive).
-    if not EllesmereUI._prebuilding then
-        local btbCRgn = sharedBtbCenterRow._leftRegion
-        local function bcOff() return SVal("btbCenterContent", "none") == "none" or not SVal("bottomTextBar", false) end
-        local bcClassSwatch, bcUpdateClassSwatch = EllesmereUI.BuildColorSwatch(
-            btbCRgn, btbCRgn:GetFrameLevel() + 5,
-            function()
-                local _, classFile = UnitClass("player")
-                local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                if cc then return cc.r, cc.g, cc.b end
-                return 1, 1, 1
-            end,
-            function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(bcClassSwatch, "RIGHT", btbCRgn._lastInline or btbCRgn._control, "LEFT", -8, 0)
-        bcClassSwatch:SetScript("OnClick", function()
-            if bcOff() then return end
-            SSet("btbCenterClassColor", true); SSet("btbCenterPowerColor", false)
-            UpdatePreview(); EllesmereUI:RefreshPage()
-        end)
-        bcClassSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bcClassSwatch, "Class Colored") end)
-        bcClassSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        local bcSwGet = function()
-            return SVal("btbCenterColorR", 1), SVal("btbCenterColorG", 1), SVal("btbCenterColorB", 1)
-        end
-        local bcSwSet = function(r, g, b)
-            SSet("btbCenterColorR", r); SSet("btbCenterColorG", g); SSet("btbCenterColorB", b)
-            UpdatePreview()
-        end
-        local bcSwatch, bcUpdateSwatch = EllesmereUI.BuildColorSwatch(btbCRgn, btbCRgn:GetFrameLevel() + 5, bcSwGet, bcSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(bcSwatch, "RIGHT", bcClassSwatch, "LEFT", -8, 0)
-        btbCRgn._lastInline = bcSwatch
-        local bcOrigClick = bcSwatch:GetScript("OnClick")
-        bcSwatch:SetScript("OnClick", function(self, ...)
-            if bcOff() then return end
-            if SVal("btbCenterClassColor", false) or SVal("btbCenterPowerColor", false) then
-                SSet("btbCenterClassColor", false); SSet("btbCenterPowerColor", false)
-                UpdatePreview(); EllesmereUI:RefreshPage(); return
-            end
-            if bcOrigClick then bcOrigClick(self, ...) end
-        end)
-        bcSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bcSwatch, "Custom Colored") end)
-        bcSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        -- Power Color swatch: shows the player's current power color; click to
-        -- select power-colored mode. Same per-unit power resolution as the power
-        -- bar text (white fallback when the power token can't resolve).
-        local bcPowerSwatch, bcUpdatePowerSwatch = EllesmereUI.BuildColorSwatch(
-            btbCRgn, btbCRgn:GetFrameLevel() + 5,
-            function()
-                local _, pToken = UnitPowerType("player")
-                local info = EllesmereUI.GetPowerColor(pToken or "MANA")
-                if info then return info.r, info.g, info.b end
-                return 1, 1, 1
-            end,
-            function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(bcPowerSwatch, "RIGHT", bcSwatch, "LEFT", -8, 0)
-        btbCRgn._lastInline = bcPowerSwatch
-        bcPowerSwatch:SetScript("OnClick", function()
-            if bcOff() then return end
-            SSet("btbCenterPowerColor", true); SSet("btbCenterClassColor", false)
-            UpdatePreview(); EllesmereUI:RefreshPage()
-        end)
-        bcPowerSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bcPowerSwatch, "Power Colored") end)
-        bcPowerSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        local function UpdateBcSwatches()
-            local off = bcOff()
-            local isClass = SVal("btbCenterClassColor", false)
-            local isPower = SVal("btbCenterPowerColor", false)
-            bcSwatch:SetAlpha((isClass or isPower or off) and 0.3 or 1)
-            bcClassSwatch:SetAlpha((isClass and not off) and 1 or 0.3)
-            bcPowerSwatch:SetAlpha((isPower and not off) and 1 or 0.3)
-        end
-        RegisterWidgetRefresh(function() bcUpdateSwatch(); bcUpdateClassSwatch(); bcUpdatePowerSwatch(); UpdateBcSwatches() end)
-        UpdateBcSwatches()
-    end
+    BtbColorSwatches(sharedBtbCenterRow._leftRegion, "btbCenter")
     -- Cogwheel on Class Icon for size/location/x/y
     do
         local ciRgn = sharedBtbCenterRow._rightRegion

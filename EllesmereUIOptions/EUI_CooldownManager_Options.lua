@@ -654,6 +654,21 @@ initFrame:SetScript("OnEvent", function(self)
         if _bgSpellPickerMenu then _bgSpellPickerMenu:Hide() end
     end)
 
+    -- Undo: a glow added, removed or copied is one step over the spec's glow
+    -- assignments (undo puts back the very entries); the button picker closes
+    -- and the glows re-light. GlowTag: the step's element, the glow's spell.
+    local _glowPageRoot  -- the built Bar Glows page (the steps' frame)
+    local GlowStep = EllesmereUI._UndoAction(function() return _glowPageRoot end,
+        function() return ns.GetBarGlows().assignments end,
+        function()
+            if _bgSpellPickerMenu then _bgSpellPickerMenu:Hide() end
+            Refresh()
+        end)
+    local function GlowTag(sid)
+        sid = tonumber(sid)
+        return sid and sid > 0 and C_Spell.GetSpellName(sid) or nil
+    end
+
     local function ShowBarGlowSpellPicker(anchorFrame, barIdx, btnIdx, onChanged, overrideAssignKey)
         local bg = ns.GetBarGlows()
         local assignKey = overrideAssignKey or (barIdx .. "_" .. btnIdx)
@@ -708,28 +723,30 @@ initFrame:SetScript("OnEvent", function(self)
             usableItem = { icon = usableIcon },
             isChecked = function(sid) return assignedSet[sid] end,
             onClick = function(sp, refreshChecks)
-                if assignedSet[sp.spellID] then
-                    assignedSet[sp.spellID] = nil
-                    for idx = #buffList, 1, -1 do
-                        if buffList[idx].spellID == sp.spellID then
-                            table.remove(buffList, idx)
-                            break
+                GlowStep(assignedSet[sp.spellID] and "Remove Glow" or "Add Glow", GlowTag(sp.spellID), function()
+                    if assignedSet[sp.spellID] then
+                        assignedSet[sp.spellID] = nil
+                        for idx = #buffList, 1, -1 do
+                            if buffList[idx].spellID == sp.spellID then
+                                table.remove(buffList, idx)
+                                break
+                            end
                         end
+                    else
+                        -- Add with defaults
+                        assignedSet[sp.spellID] = true
+                        local newEntry = {
+                            spellID = sp.spellID,
+                            glowStyle = DefaultBarGlowStyle(),
+                            mode = sp.usable and "USABLE" or "ACTIVE",
+                            onlyInCombat = false,
+                        }
+                        newEntry.actionSpellID = buttonSid
+                        buffList[#buffList + 1] = newEntry
                     end
-                else
-                    -- Add with defaults
-                    assignedSet[sp.spellID] = true
-                    local newEntry = {
-                        spellID = sp.spellID,
-                        glowStyle = DefaultBarGlowStyle(),
-                        mode = sp.usable and "USABLE" or "ACTIVE",
-                        onlyInCombat = false,
-                    }
-                    newEntry.actionSpellID = buttonSid
-                    buffList[#buffList + 1] = newEntry
-                end
+                    bg.assignments[assignKey] = buffList
+                end)()
                 refreshChecks()
-                bg.assignments[assignKey] = buffList
                 Refresh()
                 ImmediateUpdate()
             end,
@@ -786,6 +803,16 @@ initFrame:SetScript("OnEvent", function(self)
         local bg = ns.GetBarGlows()
         local curBar = NormalizeSelectedBar(bg.selectedBar or "cooldowns")
         local curBtn = _glowSelectedButton  -- nil = no selection
+        if not EllesmereUI._prebuilding then _glowPageRoot = parent end
+        -- Undo: a step keeps this target and button and undo selects them
+        -- again (the rows write the assignment they were built for).
+        do
+            local bar, btn = bg.selectedBar, _glowSelectedButton
+            EllesmereUI._UndoView("glow:" .. tostring(bar) .. "|" .. tostring(btn), function()
+                ns.GetBarGlows().selectedBar = bar
+                _glowSelectedButton = btn
+            end, GetBGTargetLabel(bar or "cooldowns"))
+        end
 
         local ACCENT = EllesmereUI.ELLESMERE_GREEN or { r = 0.05, g = 0.82, b = 0.62 }
 
@@ -902,7 +929,6 @@ initFrame:SetScript("OnEvent", function(self)
                     item:SetScript("OnLeave", function() iLbl:SetTextColor(tDimR,tDimG,tDimB,tDimA); iHl:SetAlpha(isCurrent and selA or 0) end)
                     item:SetScript("OnClick", function()
                         menu:Hide()
-                        if entryVal ~= bgData.selectedBar then EllesmereUI._UndoWipe() end
                         bgData.selectedBar = entryVal
                         bgData.selectedButton = nil
                         _glowSelectedButton = nil
@@ -1641,10 +1667,12 @@ initFrame:SetScript("OnEvent", function(self)
                         local glowColorCfg = { type = "label", text = "Glow Color" }
                         local removeCfg = { type = "labeledButton", text = "", buttonText = "Remove", width = 150,
                             onClick = function()
-                                table.remove(buffList, removeAIdx)
-                                if #buffList == 0 then
-                                    bg.assignments[assignKey] = nil
-                                end
+                                GlowStep("Remove Glow", GlowTag(entry.spellID), function()
+                                    table.remove(buffList, removeAIdx)
+                                    if #buffList == 0 then
+                                        bg.assignments[assignKey] = nil
+                                    end
+                                end)()
                                 Refresh()
                                 EllesmereUI:RefreshPage(true)
                             end,
@@ -1696,7 +1724,7 @@ initFrame:SetScript("OnEvent", function(self)
                                 local dupBtn = ns.BarGlowDuplicateButton(rightRgn, btn, buffList, aIdx, function()
                                     Refresh()
                                     EllesmereUI:RefreshPage(true)
-                                end)
+                                end, function(fn) return GlowStep("Duplicate", GlowTag(entry.spellID), fn) end)
                                 local ico = ns.BarGlowSpellIcon(rightRgn, btn:GetHeight(),
                                     entry.mode == "USABLE" and (entry.actionSpellID or cdmSid) or entry.spellID)
                                 PP.Point(ico, "RIGHT", dupBtn or btn, "LEFT", -8, 0)

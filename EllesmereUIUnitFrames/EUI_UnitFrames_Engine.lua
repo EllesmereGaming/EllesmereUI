@@ -938,10 +938,11 @@ local function Frame_DisableElement(self, elementName)
 end
 
 -- Player frame pings match Blizzard's PlayerFrame: off the portrait they
--- call out the player's health instead of just the name.
+-- call out the player's health instead of just the name. A Health Bar Overlay
+-- portrait lies over the health bar itself (bd._isBarOverlay): no portrait spot.
 local function Player_OverPortrait(self)
     local pt = self.Portrait and self.Portrait.backdrop
-    return pt and pt:IsVisible() and pt:IsMouseOver()
+    return pt and not pt._isBarOverlay and pt:IsVisible() and pt:IsMouseOver()
 end
 
 -- Self Ping Only (player.pingSelfOnly) pings the whole frame like the portrait.

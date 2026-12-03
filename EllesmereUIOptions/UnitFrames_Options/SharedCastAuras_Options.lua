@@ -375,7 +375,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             local fillSw, fillUpdate = AddCastColorSwatch("Fill Color", "castbarFillColor", { r = 1, g = 0.7, b = 0 })
             -- The player's Gradient is on: the fill color dims, and a click on it turns it off.
             if castGradient then
-                local fillAlpha = EllesmereUI.GradientSibling(leftRgn, fillSw, {}, castGradient)
+                local fillAlpha = EllesmereUI.GradientSibling(leftRgn, fillSw, {}, castGradient, true)
                 local function applyFillAlpha()
                     if fillUpdate then fillUpdate() end
                     fillSw:SetAlpha(fillAlpha())
@@ -619,11 +619,16 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                       if EllesmereUI.BlizzStyle.Get("unitframes") or not GetShowIcon() then return true end
                       local s = UNIT_DB_MAP[optState.selectedUnit]()
                       return (s.portraitStyle or db.profile.portraitStyle or "attached") == "none"
+                          or ns.UF_IsPortraitBarOverlay(s, optState.selectedUnit)
                           or s.showPortrait == false
                           or (s.portraitMode or db.profile.portraitMode or "2d") == "none"
                   end,
                   disabledTooltip = function()
                       if EllesmereUI.BlizzStyle.Get("unitframes") then return EllesmereUI.BlizzStyle.Label("unitframes") end
+                      local s = UNIT_DB_MAP[optState.selectedUnit]()
+                      if ns.UF_IsPortraitBarOverlay(s, optState.selectedUnit) then
+                          return "This option requires a Portrait Mode other than Health Bar Overlay."
+                      end
                       return "This option requires a visible Portrait and Show Icon."
                   end,
                   rawTooltip = function() return not EllesmereUI.BlizzStyle.Get("unitframes") end,
@@ -1871,11 +1876,32 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                         if ps.buffSpells and #ps.buffSpells > 0 then return true end
                         return false
                     end
+                    -- The editor closed (Player Aura Bars parity). Filters added
+                    -- in it go into the Show lane and a broad mode (All Buffs /
+                    -- Has Duration) goes off so they show: one undo step. Adds,
+                    -- deletes and renames change the list, so it is read again.
+                    local function FiltersEditorClosed(ids)
+                        if #ids > 0 then
+                            EllesmereUI._UndoDo(rgn, nil, nil, true, function() ReloadAndUpdate() end, function()
+                                ps.buffFilters = ps.buffFilters or {}
+                                for i = 1, #ids do
+                                    ps.buffFilters[ids[i]] = true
+                                    if ps.buffNegFilters then ps.buffNegFilters[ids[i]] = nil end
+                                end
+                                if ps.buffNegFilters and not next(ps.buffNegFilters) then ps.buffNegFilters = nil end
+                                ps.buffShowAll = false
+                                ps.buffHasDuration = nil
+                            end)
+                            ReloadAndUpdate()
+                        end
+                        if cbRefresh then cbRefresh(true) end
+                        EllesmereUI:RefreshPage()
+                    end
                     local function FilterItems()
                         local items = {
                             { isTopAction = true, label = "Edit Filters", onClick = function()
                                 if ns.PABMP_ShowFilterEditor then
-                                    ns.PABMP_ShowFilterEditor()
+                                    ns.PABMP_ShowFilterEditor(FiltersEditorClosed)
                                     -- Filter edits change the resolved spell
                                     -- sets; refresh the frame when the modal
                                     -- closes (the editor is our own frame).

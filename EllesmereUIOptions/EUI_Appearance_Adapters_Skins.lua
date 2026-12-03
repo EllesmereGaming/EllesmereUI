@@ -1079,6 +1079,56 @@ do
 end
 
 -------------------------------------------------------------------------------
+--  Windows: Chat Bubbles (profile.chatBubbles: always the Solid style, so no
+--  style control). A profile that never turned the feature on has no table,
+--  and none is made for a look: it has no instance until it does.
+-------------------------------------------------------------------------------
+do
+    local function CB() return EllesmereUI.ChatBubbles end
+    Looks.Register({
+        tab = "windows", id = "chatbubbles", order = 65, folder = BSK,
+        label = EllesmereUI.L("Chat Bubbles"),
+        open = { BSK, "Chat Bubbles", "APPEARANCE" },
+        -- Only while Chat Bubbles is on: the page greys every row while it is off.
+        available = function()
+            local t = CB() and CB().DB(false)
+            return BLook() ~= nil and t ~= nil and t.enabled == true
+        end,
+        profile = function() return CB() and CB().DB(false) end,
+        instances = function(out)
+            local t = CB() and CB().DB(false)
+            if t then out[1] = { tbl = t, defaults = CB().Defaults(), bankPath = {} } end
+        end,
+        refresh = function() if CB() then CB().RefreshStyle() end end,
+        controls = {
+            radius = {
+                get = function(inst) return tonumber(inst.tbl.cornerRadius) or 0 end,
+                keys = function(inst, v, add) add("cornerRadius") end,
+                set = function(inst, v) BLook().CB_Radius(inst.tbl, v) end,
+            },
+            borderSize = {
+                get = function(inst) return inst.tbl.borderSize or 0 end,
+                keys = function(inst, v, add) add("borderSize") end,
+                set = function(inst, v) BLook().CB_BorderSize(inst.tbl, v) end,
+                skip = function(inst, v) if v > 4 then return UpToFour() end end,
+            },
+            borderColor = {
+                supports = { custom = true },
+                get = function(inst)
+                    local c = inst.tbl.borderColor
+                    return Custom(c and c.r, c and c.g, c and c.b, c and c.a)
+                end,
+                keys = function(inst, v, add) add("borderColor") end,
+                set = function(inst, v) BLook().CB_BorderColor(inst.tbl, v.r, v.g, v.b, v.a) end,
+                skip = function(inst)
+                    if (inst.tbl.borderSize or 0) == 0 then return NeedsSize() end
+                end,
+            },
+        },
+    })
+end
+
+-------------------------------------------------------------------------------
 --  Windows: Group Finder (the border color of its member and specialization
 --  icons). Its display table (ownList) is made on its first read, so a read
 --  here never goes through the module's getters while it is missing: the

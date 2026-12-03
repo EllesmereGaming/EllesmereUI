@@ -130,6 +130,9 @@ local function BuildWindows(host)
 
     NewWindow(G(EllesmereUI.L("Quest Tracker"), { EllesmereUIQuestTracker = true }), 148, 58, {
         { EllesmereUI.L("Quests"), 1, 0.82, 0.29, 11 }, { "0/1" }, { "3/8" } })
+
+    NewWindow(G(EllesmereUI.L("Chat Bubbles"), BS, { "bubble" }), 110, 40, {
+        { name, cr, cg, cb, 11 }, { "..." } })
 end
 
 local function PaintWindowGroup(grp, r, v, stock)

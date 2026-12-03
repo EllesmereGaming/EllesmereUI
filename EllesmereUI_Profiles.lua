@@ -3047,10 +3047,10 @@ do
         return type(EllesmereUIDB) == "table" and EllesmereUIDB.profileBackupsEnabled == true
     end
 
-    -- Include All Profiles counts only while Enable Automatic Backups is on (its row
-    -- is greyed out otherwise), so Back up now holds the active profile then.
+    -- Include All Profiles counts with or without Enable Automatic Backups, so
+    -- Back up now holds every profile with it too.
     local function AllProfilesOn()
-        return EllesmereUI.ProfileBackup_Enabled() and EllesmereUIDB.profileBackupsAllProfiles == true
+        return type(EllesmereUIDB) == "table" and EllesmereUIDB.profileBackupsAllProfiles == true
     end
 
     -- Backups to Keep as it applies now: a saved value above the cap of
@@ -3193,10 +3193,30 @@ do
         return BuildFullAccountPayload({ raw = raw, allProfiles = AllProfiles(all) })
     end
 
-    -- With all profiles the player chose the size: no limit then.
-    local function TooLarge(str, all)
-        if AllProfiles(all) then return false end
-        return #str > MAX_LEN
+    -- With all profiles the player chose the size: no limit then. Every
+    -- account backup and size probe passes here; the last one is kept for
+    -- this session (not saved), so a page can show it without measuring.
+    local lastLen, lastOver, lastAll
+    -- noLimit: an account backup while Include All Profiles is on (one that
+    -- holds the active profile only, before a restore, import or reset).
+    local function TooLarge(str, all, noLimit)
+        local allNow = AllProfiles(all)
+        local over = not (allNow or noLimit) and #str > MAX_LEN
+        if all then
+            local changed = over ~= (lastOver or false)
+            lastLen, lastOver, lastAll = #str, over, allNow
+            -- Global Settings > General shows it as "(paused)": rebuild it.
+            if changed then EllesmereUI:InvalidateModulePageCache(EllesmereUI.GLOBAL_KEY) end
+        end
+        return over
+    end
+
+    -- The last measured size of an account backup this session and whether
+    -- it was over the limit; nil when none was measured, or measured with all
+    -- profiles, or Include All Profiles is on now. Costs nothing.
+    function EllesmereUI.ProfileBackup_LastSize()
+        if not lastLen or lastAll or AllProfilesOn() then return end
+        return lastLen, lastOver
     end
 
     local function BankLiveOverrides()
@@ -3244,7 +3264,8 @@ do
             EllesmereUI.PrintError(EllesmereUI.L("Automatic backup failed. Your change goes ahead."))
             return
         end
-        if TooLarge(str, kind == "account" and (reason == "manual" or reason == "resetAll")) then
+        if TooLarge(str, kind == "account" and (reason == "manual" or reason == "resetAll"),
+                kind == "account" and AllProfilesOn()) then
             EllesmereUI.PrintError(EllesmereUI.L("Automatic backup skipped: the profile is too large."))
             return
         end
@@ -3262,6 +3283,21 @@ do
             EllesmereUI.PrintError(EllesmereUI.L("Automatic backup failed. Your change goes ahead."))
         end
         return ok and res or nil
+    end
+
+    -- Size of what Back up now would save, and whether it would be skipped
+    -- (over 1 MB while Include All Profiles is off). nil on an error. Builds
+    -- the whole string: call it when the page opens, never per frame.
+    function EllesmereUI.ProfileBackup_ProbeSize()
+        if type(EllesmereUIDB) ~= "table" then return end
+        -- All profiles: no limit, so no need to build the (large) string.
+        if AllProfiles(true) then return end
+        local ok, len, tooLarge = pcall(function()
+            -- As saved (raw): no override harvest just because a page opened.
+            local str = EncodeFullAccountPayload(AccountPayload(true, true))
+            return #str, TooLarge(str, true)
+        end)
+        if ok then return len, tooLarge end
     end
 
     -- Sync join: one row per join with that module of every profile it

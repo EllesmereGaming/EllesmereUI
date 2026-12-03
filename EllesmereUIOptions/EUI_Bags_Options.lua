@@ -1503,7 +1503,8 @@ initFrame:SetScript("OnEvent", function(self)
             AutoWindowsDropdown(autoRow._leftRegion, "bagAutoOpenWindows")
             AutoWindowsDropdown(autoRow._rightRegion, "bagAutoCloseWindows")
 
-            -- Slot Count Format | Separate Reagent Slots
+            -- Slot Count Format | Separate Reagent Slots (WoW Forever: Separate
+            -- 5th Bag Slot Counter)
             _, h = W:DualRow(parent, y,
                 { type="dropdown", text="Slot Count Format",
                   values={ used_total="Used / Total", free_total="Free / Total", free="Free" },
@@ -1516,7 +1517,13 @@ initFrame:SetScript("OnEvent", function(self)
                       db.profile.bagSlotCountFormat = v
                       if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                   end },
-                EllesmereUI.IS_FOREVER and EllesmereUI.BlankRowCfg() or { type="toggle", text="Separate Reagent Slots",
+                EllesmereUI.IS_FOREVER and { type="toggle", text="Separate 5th Bag Slot Counter",
+                  tooltip="Counts the fifth bag apart from your other bags.",
+                  getValue=function() return db.profile.bagSeparateFifthSlot == true end,
+                  setValue=function(v)
+                      db.profile.bagSeparateFifthSlot = v
+                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                  end } or { type="toggle", text="Separate Reagent Slots",
                   getValue=function() return db.profile.bagSeparateReagentSlots == true end,
                   setValue=function(v)
                       db.profile.bagSeparateReagentSlots = v

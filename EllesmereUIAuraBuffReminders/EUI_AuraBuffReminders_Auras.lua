@@ -741,19 +741,14 @@ do
         return t
     end
     BLADED_SET = setFrom(W.Axe1H, W.Axe2H, W.Sword1H, W.Sword2H, W.Dagger, W.Polearm, W.Warglaive)
-    BLUNT_SET  = setFrom(W.Mace1H, W.Mace2H, W.Staff, W.Fist)
-    RANGED_SET = setFrom(W.Bow, W.Gun, W.Crossbow, W.Wand)
+    BLUNT_SET  = setFrom(W.Mace1H, W.Mace2H, W.Staff, W.Unarmed)
+    RANGED_SET = setFrom(W.Bows, W.Guns, W.Crossbow, W.Wand)
 end
 
 local function GetWeaponCategory(slotID)
     local itemID = GetInventoryItemID("player", slotID)
     if not itemID then return nil end
-    local _, _, _, equipLoc, _, classID, subClassID
-    if C_Item and C_Item.GetItemInfoInstant then
-        _, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
-    else
-        _, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
-    end
+    local _, _, _, equipLoc, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
     if not classID or classID ~= ((Enum and Enum.ItemClass and Enum.ItemClass.Weapon) or 2) then return nil end
     if equipLoc == "INVTYPE_SHIELD" or equipLoc == "INVTYPE_HOLDABLE" then return nil end
     if subClassID and BLADED_SET[subClassID] then return "BLADED" end
@@ -768,12 +763,7 @@ end
 function EABR.HasShieldEquipped()
     local itemID = GetInventoryItemID("player", 17)
     if not itemID then return false end
-    local _, _, _, equipLoc
-    if C_Item and C_Item.GetItemInfoInstant then
-        _, _, _, equipLoc = C_Item.GetItemInfoInstant(itemID)
-    else
-        _, _, _, equipLoc = C_Item.GetItemInfoInstant(itemID)
-    end
+    local _, _, _, equipLoc = C_Item.GetItemInfoInstant(itemID)
     return equipLoc == "INVTYPE_SHIELD"
 end
 

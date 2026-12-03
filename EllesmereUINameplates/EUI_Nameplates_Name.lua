@@ -88,7 +88,7 @@ function NameplateFrame:UpdateName()
     local name = EllesmereUI.WithSurname(UnitName(unit))
     if type(name) == "string" then
         name = ns.NP_FormatName(name, slot, unit)  -- the slot's Name Format
-        ns.SetNameElementText(self.name, el, name, unit, slot)
+        ns.SetNameElementText(self.name, el, name, unit, slot, el == "nameLevel" and self._nameCapW or nil)
         -- Debuff coloring's Color Name copies follow the text (RefreshNamePosition
         -- passes it on too).
         if p and p.nameRaidMarkerEnabled == true then
@@ -99,6 +99,15 @@ function NameplateFrame:UpdateName()
     end
     -- Custom texts: name, level and target follow the unit.
     self:PaintCustomTexts()
+end
+-- Name | Level: the text again for a new name box (UpdateNameWidth), with its name cut
+-- to fit; the debuff color copy follows it.
+function NameplateFrame:WriteNameLevelText(slot)
+    local unit = self.unit
+    local name = EllesmereUI.WithSurname(UnitName(unit))
+    if type(name) ~= "string" then return end
+    ns.SetNameElementText(self.name, "nameLevel", ns.NP_FormatName(name, slot, unit), unit, slot, self._nameCapW)
+    if ns.DebuffColors_NameChanged then ns.DebuffColors_NameChanged(self) end
 end
 -- Places an icon of a Core Positions slot (the raid marker, the Elite/Rare and Quest
 -- indicators, the Quest Objective Text, the faction badge; sz: its height) by the slot's
@@ -591,10 +600,12 @@ function NameplateFrame:UpdateNameWidth()
     local nameSlot = ns.FindNameSlot()
     local nameMarkerReserve = self._nameRaidMarkerShown == true
         and (((p and p.nameRaidMarkerSize) or defaults.nameRaidMarkerSize or 14) + 3) or 0
+    local cap   -- the name's box (nil: auto-sized)
     if nameSlot == "textSlotTop" then
         -- Above the bar: reserve a fixed slot for the inline raid marker.
         local nameW = TopNameWidth(self, barW) - nameMarkerReserve
-        PP.Width(self.name, math.max(nameW * pct / 100, 20))
+        cap = math.max(nameW * pct / 100, 20)
+        PP.Width(self.name, cap)
     elseif nameSlot == "textSlotBottomLeft" or nameSlot == "textSlotBottomRight"
         or nameSlot == "textSlotTopLeft" or nameSlot == "textSlotTopRight" then
         -- On a corner of the bar the name never truncates: no width box (auto-sized).
@@ -614,10 +625,19 @@ function NameplateFrame:UpdateNameWidth()
             end
         end
         local nameW = barW - usedWidth - nameMarkerReserve
-        PP.Width(self.name, math.max(nameW * pct / 100, 20))
+        cap = math.max(nameW * pct / 100, 20)
+        PP.Width(self.name, cap)
     else
         -- Name not in any slot, use minimal width
         PP.Width(self.name, math.max(barW * pct / 100, 20))
+    end
+    -- Name | Level cuts its name to fit the box (ns.NP_FitNameBeforeLevel): a new box
+    -- writes that text again.
+    if cap ~= self._nameCapW then
+        self._nameCapW = cap
+        if nameSlot and self.unit and GetTextSlot(nameSlot) == "nameLevel" then
+            self:WriteNameLevelText(nameSlot)
+        end
     end
     if self._cuTopName then
         local fs = self.customTop

@@ -1975,6 +1975,9 @@ local function InitializeFrames()
             if bd and frame._eliteDragonHolder and frame._eliteDragonOn then
                 ns.UF_LiftDragonHolder(frame._eliteDragonHolder, bd)
             end
+            if us and ns.UF_IsPortraitBarOverlay(us, unitKey) then
+                ns.UF_ApplyPortraitBarOverlay(frame, unitKey, us)
+            end
         end
     end
 

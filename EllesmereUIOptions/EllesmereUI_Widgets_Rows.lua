@@ -516,7 +516,9 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                 ddDisabledFn = function(v)
                     if cfg.itemDisabled(v) then
                         if cfg.itemDisabledTooltip then
-                            local tip = cfg.itemDisabledTooltip(v)
+                            -- a string or a function of the item's key
+                            local tip = cfg.itemDisabledTooltip
+                            if type(tip) == "function" then tip = tip(v) end
                             -- cfg.itemRequireState: "disabled" flips the wrapper's verb
                             -- for a bare requirement noun (nil = "enabled", as before).
                             if tip then return DisabledTooltip(tip, cfg.itemRequireState) end
@@ -662,13 +664,18 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                 PP.Point(swatch, "RIGHT", region, "RIGHT", anchorX, 0)
                 anchorX = anchorX - SWATCH_SZ - SWATCH_GAP
                 leftmostSwatch = swatch
-                -- Optional click override (e.g. class color toggle), as an undo step
+                -- Optional click override (e.g. class color toggle)
                 if sc.onClick then
                     swatch._eabOrigClick = swatch:GetScript("OnClick")
-                    swatch:SetScript("OnClick", EllesmereUI._UndoSwatchClick(region, swatches, i))
+                    swatch:SetScript("OnClick", sc.onClick)
                 end
                 local refreshAlpha = sc.refreshAlpha
-                if gsc and sc ~= gsc then refreshAlpha = EllesmereUI.GradientSibling(region, swatch, sc, gsc) end
+                local sibling = gsc and sc ~= gsc
+                if sibling then refreshAlpha = EllesmereUI.GradientSibling(region, swatch, sc, gsc) end
+                -- One undo step over the whole click, the gradient it turns off included.
+                if sc.onClick or sibling then
+                    swatch:SetScript("OnClick", EllesmereUI._UndoSwatchClick(region, swatches, i, swatch:GetScript("OnClick")))
+                end
                 -- Effective disabled = row-level cfg.disabled OR per-swatch sc.disabled
                 local function SwatchEffectiveDisabled()
                     if cfg.disabled and cfg.disabled() then return true end
@@ -995,7 +1002,9 @@ function WidgetFactory:TripleRow(parent, yOffset, leftCfg, midCfg, rightCfg, spl
                 ddDisabledFn = function(v)
                     if cfg.itemDisabled(v) then
                         if cfg.itemDisabledTooltip then
-                            local tip = cfg.itemDisabledTooltip(v)
+                            -- a string or a function of the item's key
+                            local tip = cfg.itemDisabledTooltip
+                            if type(tip) == "function" then tip = tip(v) end
                             -- cfg.itemRequireState: "disabled" flips the wrapper's verb
                             -- for a bare requirement noun (nil = "enabled", as before).
                             if tip then return DisabledTooltip(tip, cfg.itemRequireState) end

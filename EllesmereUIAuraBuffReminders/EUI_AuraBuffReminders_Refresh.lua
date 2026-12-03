@@ -1692,8 +1692,9 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     local fo = db.profile.forever
     local itemShows = fo and not InCombat() and EABR.SectionShows(fo.whereToShow, inInstance)
     local selfShows = fo and not InCombat() and EABR.SectionShows(fo.selfWhereToShow, inInstance)
+    -- Self Buffs offers no In Combat choice: Target Tracking reads its locations only
     local hunterTracking = fo and fo.hunterTracking == true and GetPlayerClass() == "HUNTER"
-        and InCombat() and EABR.SectionShows(fo.selfWhereToShow, inInstance) or false
+        and InCombat() and EABR.SectionShows(fo.selfWhereToShow, inInstance, true) or false
     local huntersMark = selfShows and fo.huntersMark == true and GetPlayerClass() == "HUNTER" or false
     EABR.FvSyncHunterTargetEvents(hunterTracking, huntersMark)
     if hunterTracking then EABR.CollectHunterTracking(missing) end
@@ -2081,8 +2082,9 @@ function EABR.CollectForeverRaidBuffs(missing, playerClass, inInstance)
     local castSpell, castUnit
     local provided, covered, idle, idleFirst = false, false, nil, nil
     local lockdown = InCombatLockdown()
-    local noExtras = lockdown or InCombat()
-    if rb and EABR.SectionShows(rb.whereToShow, inInstance) then
+    -- Raid buffs are not readable in combat here (not whitelisted as on retail),
+    -- so the section never shows in combat and offers no In Combat choice.
+    if rb and not InCombat() and EABR.SectionShows(rb.whereToShow, inInstance, true) then
         local sw = rb.showWhen
         local othersMissing = not sw or sw.othersMissing ~= false
         local iAmMissing = sw and sw.iAmMissing == true
@@ -2109,12 +2111,7 @@ function EABR.CollectForeverRaidBuffs(missing, playerClass, inInstance)
                     end
                     if iCast then
                         if not idle then idle, idleFirst = buff, first end
-                        -- Under lockdown: the spell the button casts, a rank or
-                        -- group version of the one buff that may show.
-                        local bound = lockdown and EABR._providerCastSpell
-                        isMissing = isMissing and not (provided and noExtras)
-                            and not _dismissedUntilLoad[buff.dismissKey]
-                            and not (bound and not (tContains(fam.single, bound) or tContains(fam.group, bound)))
+                        isMissing = isMissing and not _dismissedUntilLoad[buff.dismissKey]
                         if isMissing and provided then
                             -- A further buff: its own icon, never the provider's.
                             isExtra = true
@@ -2122,9 +2119,7 @@ function EABR.CollectForeverRaidBuffs(missing, playerClass, inInstance)
                             if not extraCast then isMissing = false end
                         elseif isMissing then
                             provided = true
-                            if not lockdown then
-                                castSpell, castUnit = EABR.FvPickCast(buff, first)
-                            end
+                            castSpell, castUnit = EABR.FvPickCast(buff, first)
                         end
                     end
                     if isMissing then
@@ -2137,8 +2132,7 @@ function EABR.CollectForeverRaidBuffs(missing, playerClass, inInstance)
                             e.groupTotal = total
                         end
                         if iCast then
-                            -- The provider button casts it; in combat it keeps
-                            -- the cast bound before the pull.
+                            -- The provider button casts it.
                             e.mode = "spell"
                             if isExtra then
                                 e.spellID, e.unit, e.fvExtra = extraCast, extraUnit, true

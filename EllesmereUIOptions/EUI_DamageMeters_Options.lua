@@ -727,7 +727,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- Inline dual swatches on Icon Size: right = Custom, left = Accent
         do
             local rgn = hdrBorderRow._rightRegion
-            local ctrl = rgn._control
 
             -- Inline cog: icon visibility
             EllesmereUI.BuildInlineCog(rgn, {
@@ -739,83 +738,54 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
 
-            if not EllesmereUI._prebuilding then
-                local customSwatch, updateCustom = EllesmereUI.BuildColorSwatch(
-                    rgn, hdrBorderRow:GetFrameLevel() + 3,
-                    function()
-                        local c = Cfg("iconColor")
-                        if c then return c.r or 1, c.g or 1, c.b or 1 end
-                        return 1, 1, 1
-                    end,
-                    function(r, g, b)
-                        Set("iconColorUseAccent", false)
-                        Set("iconColor", { r = r, g = g, b = b })
-                        if ns.ApplyIconColor then ns.ApplyIconColor() end
-                        EllesmereUI:RefreshPage()
-                    end,
-                    false, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(customSwatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
-                local origIconClick = customSwatch:GetScript("OnClick")
-                customSwatch:SetScript("OnClick", function(self, ...)
-                    if Cfg("iconColorUseAccent") then
-                        Set("iconColorUseAccent", false)
-                        if ns.ApplyIconColor then ns.ApplyIconColor() end
-                        EllesmereUI:RefreshPage()
-                        return
-                    end
-                    if origIconClick then origIconClick(self, ...) end
-                end)
-                customSwatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-                end)
-                customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-                local accentSwatch, updateAccent = EllesmereUI.BuildColorSwatch(
-                    rgn, hdrBorderRow:GetFrameLevel() + 3,
-                    function()
-                        return EllesmereUI.ResolveActiveAccent()
-                    end,
-                    function()
-                        Set("iconColorUseAccent", true)
-                        if ns.ApplyIconColor then ns.ApplyIconColor() end
-                        EllesmereUI:RefreshPage()
-                    end,
-                    false, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(accentSwatch, "RIGHT", customSwatch, "LEFT", -8, 0)
-                accentSwatch:SetScript("OnClick", function()
-                    Set("iconColorUseAccent", true)
-                    if ns.ApplyIconColor then ns.ApplyIconColor() end
-                    EllesmereUI:RefreshPage()
-                end)
-                accentSwatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(accentSwatch, "Accent Color")
-                end)
-                accentSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                rgn._lastInline = accentSwatch
-
-                -- Classic WoW UI paints every header icon with vanilla art that
-                -- carries its own colors, and WoW Forever tints the glyphs its
-                -- own tan on their plates: both swatches inert. (Blizzard Style
-                -- keeps the EUI glyphs, so the tint stays live there.)
-                local stockIcons = EllesmereUI.BlizzStyle.Active("damagemeters") == "classic"
-                    or EllesmereUI.BlizzStyle.Forever("damagemeters")
-                local function refreshHdrIcon()
-                    updateCustom(); updateAccent()
-                    if stockIcons then
-                        customSwatch:SetAlpha(0.3); accentSwatch:SetAlpha(0.3)
-                        return
-                    end
-                    local useAccent = Cfg("iconColorUseAccent")
-                    customSwatch:SetAlpha(useAccent and 0.3 or 1)
-                    accentSwatch:SetAlpha(useAccent and 1 or 0.3)
-                end
-                EllesmereUI.RegisterWidgetRefresh(refreshHdrIcon)
-                refreshHdrIcon()
-                if stockIcons then
-                    EllesmereUI.BlizzStyle.BlockInline("damagemeters", customSwatch)
-                    EllesmereUI.BlizzStyle.BlockInline("damagemeters", accentSwatch)
-                end
-            end
+            -- Classic WoW UI paints every header icon with vanilla art that
+            -- carries its own colors, and WoW Forever tints the glyphs its
+            -- own tan on their plates: both swatches inert. (Blizzard Style
+            -- keeps the EUI glyphs, so the tint stays live there.)
+            local stockIcons = EllesmereUI.BlizzStyle.Active("damagemeters") == "classic"
+                or EllesmereUI.BlizzStyle.Forever("damagemeters")
+            EllesmereUI.BuildInlineSwatches(rgn, {
+                { tooltip = "Accent Color", hasAlpha = false,
+                  getValue = function() return EllesmereUI.ResolveActiveAccent() end,
+                  setValue = function()
+                      Set("iconColorUseAccent", true)
+                      if ns.ApplyIconColor then ns.ApplyIconColor() end
+                      EllesmereUI:RefreshPage()
+                  end,
+                  onClick = function()
+                      Set("iconColorUseAccent", true)
+                      if ns.ApplyIconColor then ns.ApplyIconColor() end
+                      EllesmereUI:RefreshPage()
+                  end,
+                  refreshAlpha = function() return (not stockIcons and Cfg("iconColorUseAccent")) and 1 or 0.3 end },
+                { tooltip = "Custom Color", hasAlpha = false,
+                  getValue = function()
+                      local c = Cfg("iconColor")
+                      if c then return c.r or 1, c.g or 1, c.b or 1 end
+                      return 1, 1, 1
+                  end,
+                  setValue = function(r, g, b)
+                      Set("iconColorUseAccent", false)
+                      Set("iconColor", { r = r, g = g, b = b })
+                      if ns.ApplyIconColor then ns.ApplyIconColor() end
+                      EllesmereUI:RefreshPage()
+                  end,
+                  onClick = function(self)
+                      if Cfg("iconColorUseAccent") then
+                          Set("iconColorUseAccent", false)
+                          if ns.ApplyIconColor then ns.ApplyIconColor() end
+                          EllesmereUI:RefreshPage()
+                          return
+                      end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function() return (stockIcons or Cfg("iconColorUseAccent")) and 0.3 or 1 end },
+            }, {
+                -- BlizzStyle.BlockInline's blocker and tooltip.
+                disabled = function() return stockIcons and EllesmereUI.BlizzStyle.Get("damagemeters") and true or false end,
+                disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("damagemeters") end,
+                requireState = "disabled",
+            })
         end
         y = y - h
 
@@ -830,7 +800,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- Inline dual swatches on Text Size: right = Custom, left = Accent
         do
             local rgn = hdrRow2._leftRegion
-            local ctrl = rgn._control
 
             -- Inline cog: header text X/Y offset
             EllesmereUI.BuildInlineCog(rgn, {
@@ -845,65 +814,39 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
 
-            if not EllesmereUI._prebuilding then
-                local customSwatch, updateCustom = EllesmereUI.BuildColorSwatch(
-                    rgn, hdrRow2:GetFrameLevel() + 3,
-                    function()
-                        local c = Cfg("hdrTextColor")
-                        if c then return c.r or 1, c.g or 1, c.b or 1 end
-                        return 1, 1, 1
-                    end,
-                    function(r, g, b)
-                        Set("hdrTextUseAccent", false)
-                        Set("hdrTextColor", { r = r, g = g, b = b })
-                        ApplyHdr(); EllesmereUI:RefreshPage()
-                    end,
-                    false, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(customSwatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
-                local origHdrTextClick = customSwatch:GetScript("OnClick")
-                customSwatch:SetScript("OnClick", function(self, ...)
-                    if Cfg("hdrTextUseAccent") ~= false then
-                        Set("hdrTextUseAccent", false)
-                        ApplyHdr(); EllesmereUI:RefreshPage()
-                        return
-                    end
-                    if origHdrTextClick then origHdrTextClick(self, ...) end
-                end)
-                customSwatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-                end)
-                customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-                local accentSwatch, updateAccent = EllesmereUI.BuildColorSwatch(
-                    rgn, hdrRow2:GetFrameLevel() + 3,
-                    function()
-                        return EllesmereUI.ResolveActiveAccent()
-                    end,
-                    function()
-                        Set("hdrTextUseAccent", true)
-                        ApplyHdr(); EllesmereUI:RefreshPage()
-                    end,
-                    false, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(accentSwatch, "RIGHT", customSwatch, "LEFT", -8, 0)
-                accentSwatch:SetScript("OnClick", function()
-                    Set("hdrTextUseAccent", true)
-                    ApplyHdr(); EllesmereUI:RefreshPage()
-                end)
-                accentSwatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(accentSwatch, "Accent Color")
-                end)
-                accentSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                rgn._lastInline = accentSwatch
-
-                local function refreshHdrText()
-                    updateCustom(); updateAccent()
-                    local useAccent = Cfg("hdrTextUseAccent") ~= false
-                    customSwatch:SetAlpha(useAccent and 0.3 or 1)
-                    accentSwatch:SetAlpha(useAccent and 1 or 0.3)
-                end
-                EllesmereUI.RegisterWidgetRefresh(refreshHdrText)
-                refreshHdrText()
-            end
+            EllesmereUI.BuildInlineSwatches(rgn, {
+                { tooltip = "Accent Color", hasAlpha = false,
+                  getValue = function() return EllesmereUI.ResolveActiveAccent() end,
+                  setValue = function()
+                      Set("hdrTextUseAccent", true)
+                      ApplyHdr(); EllesmereUI:RefreshPage()
+                  end,
+                  onClick = function()
+                      Set("hdrTextUseAccent", true)
+                      ApplyHdr(); EllesmereUI:RefreshPage()
+                  end,
+                  refreshAlpha = function() return Cfg("hdrTextUseAccent") ~= false and 1 or 0.3 end },
+                { tooltip = "Custom Color", hasAlpha = false,
+                  getValue = function()
+                      local c = Cfg("hdrTextColor")
+                      if c then return c.r or 1, c.g or 1, c.b or 1 end
+                      return 1, 1, 1
+                  end,
+                  setValue = function(r, g, b)
+                      Set("hdrTextUseAccent", false)
+                      Set("hdrTextColor", { r = r, g = g, b = b })
+                      ApplyHdr(); EllesmereUI:RefreshPage()
+                  end,
+                  onClick = function(self)
+                      if Cfg("hdrTextUseAccent") ~= false then
+                          Set("hdrTextUseAccent", false)
+                          ApplyHdr(); EllesmereUI:RefreshPage()
+                          return
+                      end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function() return Cfg("hdrTextUseAccent") ~= false and 0.3 or 1 end },
+            })
         end
         y = y - h
 
@@ -1302,79 +1245,57 @@ initFrame:SetScript("OnEvent", function(self)
         -- Inline custom + class color swatches on Background (right region).
         -- Custom paints a fixed track color; class tints each bar's track with
         -- that player's class color. Mirrors the Left/Right Text Size swatches.
-        if not EllesmereUI._prebuilding then
-            local rgn = bdRow._rightRegion
-            local ctrl = rgn._control
-            local barBgSwatch, barBgSwatchRefresh = EllesmereUI.BuildColorSwatch(
-                rgn, bdRow:GetFrameLevel() + 3,
-                function()
-                    return (Cfg("barBgR") or 0), (Cfg("barBgG") or 0), (Cfg("barBgB") or 0)
-                end,
-                function(r, g, b)
-                    Set("barBgUseClassColor", false)
-                    Set("barBgR", r); Set("barBgG", g); Set("barBgB", b)
-                    if ns.ApplyBarBg then ns.ApplyBarBg() end
-                    EllesmereUI:RefreshPage()
-                end,
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(barBgSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-            local origClick = barBgSwatch:GetScript("OnClick")
-            barBgSwatch:SetScript("OnClick", function(self, ...)
-                if Cfg("barBgUseClassColor") then
-                    Set("barBgUseClassColor", false)
-                    if ns.ApplyBarBg then ns.ApplyBarBg() end
-                    EllesmereUI:RefreshPage()
-                    return
-                end
-                if origClick then origClick(self, ...) end
-            end)
-            barBgSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(barBgSwatch, "Custom Color")
-            end)
-            barBgSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            local barBgClassSwatch, barBgClassRefresh = EllesmereUI.BuildColorSwatch(
-                rgn, bdRow:GetFrameLevel() + 3,
-                function()
-                    local clr = EllesmereUI._playerClass and EllesmereUI.GetClassColor(EllesmereUI._playerClass)
-                    if clr then return clr.r, clr.g, clr.b end
-                    return 1, 1, 1
-                end,
-                function()
-                    Set("barBgUseClassColor", true)
-                    if ns.ApplyBarBg then ns.ApplyBarBg() end
-                    EllesmereUI:RefreshPage()
-                end,
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(barBgClassSwatch, "RIGHT", barBgSwatch, "LEFT", -8, 0)
-            barBgClassSwatch:SetScript("OnClick", function()
-                Set("barBgUseClassColor", true)
-                if ns.ApplyBarBg then ns.ApplyBarBg() end
-                EllesmereUI:RefreshPage()
-            end)
-            barBgClassSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(barBgClassSwatch, "Class Color")
-            end)
-            barBgClassSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            local function refreshBarBg()
-                barBgSwatchRefresh(); barBgClassRefresh()
-                -- Blizzard Style rows use the stock shadow track: both swatches inert.
-                if DMBlizzArt() then
-                    barBgSwatch:SetAlpha(0.3); barBgClassSwatch:SetAlpha(0.3)
-                    return
-                end
-                local useClass = Cfg("barBgUseClassColor")
-                barBgSwatch:SetAlpha(useClass and 0.3 or 1)
-                barBgClassSwatch:SetAlpha(useClass and 1 or 0.3)
-            end
-            EllesmereUI.RegisterWidgetRefresh(refreshBarBg)
-            refreshBarBg()
-            if DMBlizzArt() then
-                EllesmereUI.BlizzStyle.BlockInline("damagemeters", barBgSwatch)
-                EllesmereUI.BlizzStyle.BlockInline("damagemeters", barBgClassSwatch)
-            end
-        end
+        EllesmereUI.BuildInlineSwatches(bdRow._rightRegion, {
+            { tooltip = "Class Color", hasAlpha = false,
+              getValue = function()
+                  local clr = EllesmereUI._playerClass and EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+                  if clr then return clr.r, clr.g, clr.b end
+                  return 1, 1, 1
+              end,
+              setValue = function()
+                  Set("barBgUseClassColor", true)
+                  if ns.ApplyBarBg then ns.ApplyBarBg() end
+                  EllesmereUI:RefreshPage()
+              end,
+              onClick = function()
+                  Set("barBgUseClassColor", true)
+                  if ns.ApplyBarBg then ns.ApplyBarBg() end
+                  EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function()
+                  if DMBlizzArt() then return 0.3 end
+                  return Cfg("barBgUseClassColor") and 1 or 0.3
+              end },
+            { tooltip = "Custom Color", hasAlpha = false,
+              getValue = function()
+                  return (Cfg("barBgR") or 0), (Cfg("barBgG") or 0), (Cfg("barBgB") or 0)
+              end,
+              setValue = function(r, g, b)
+                  Set("barBgUseClassColor", false)
+                  Set("barBgR", r); Set("barBgG", g); Set("barBgB", b)
+                  if ns.ApplyBarBg then ns.ApplyBarBg() end
+                  EllesmereUI:RefreshPage()
+              end,
+              onClick = function(self)
+                  if Cfg("barBgUseClassColor") then
+                      Set("barBgUseClassColor", false)
+                      if ns.ApplyBarBg then ns.ApplyBarBg() end
+                      EllesmereUI:RefreshPage()
+                      return
+                  end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              -- Blizzard Style rows use the stock shadow track: both swatches inert.
+              refreshAlpha = function()
+                  if DMBlizzArt() then return 0.3 end
+                  return Cfg("barBgUseClassColor") and 0.3 or 1
+              end },
+        }, {
+            -- BlizzStyle.BlockInline's blocker and tooltip.
+            disabled = function() return DMBlizzArt() and EllesmereUI.BlizzStyle.Get("damagemeters") and true or false end,
+            disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("damagemeters") end,
+            requireState = "disabled",
+        })
         do
             local rgn = bdRow._leftRegion
             EllesmereUI.BuildInlineCog(rgn, {
@@ -1454,7 +1375,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- Left text inline swatches
         do
             local rgn = btRow._leftRegion
-            local ctrl = rgn._control
 
             -- Inline cog: left text X/Y offsets (live via ns.ApplyBarTextOffsets),
             -- headed by the Name Format (players' names; in combat other players'
@@ -1486,72 +1406,47 @@ initFrame:SetScript("OnEvent", function(self)
                 rows = leftRows,
             })
 
-            if not EllesmereUI._prebuilding then
-                local customSwatch, updateCustom = EllesmereUI.BuildColorSwatch(
-                    rgn, btRow:GetFrameLevel() + 3,
-                    function()
-                        local c = Cfg("leftTextColor")
-                        if c then return c.r or 1, c.g or 1, c.b or 1 end
-                        return 1, 1, 1
-                    end,
-                    function(r, g, b)
-                        Set("leftTextUseClassColor", false)
-                        Set("leftTextColor", { r = r, g = g, b = b })
-                        Refresh(); EllesmereUI:RefreshPage()
-                    end,
-                    false, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(customSwatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
-                local origClick = customSwatch:GetScript("OnClick")
-                customSwatch:SetScript("OnClick", function(self, ...)
-                    if Cfg("leftTextUseClassColor") then
-                        Set("leftTextUseClassColor", false)
-                        Refresh(); EllesmereUI:RefreshPage()
-                        return
-                    end
-                    if origClick then origClick(self, ...) end
-                end)
-                customSwatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-                end)
-                customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-                local classSwatch, updateClass = EllesmereUI.BuildColorSwatch(
-                    rgn, btRow:GetFrameLevel() + 3,
-                    function()
-                        local clr = EllesmereUI._playerClass and EllesmereUI.GetClassColor(EllesmereUI._playerClass)
-                        if clr then return clr.r, clr.g, clr.b end
-                        return 1, 1, 1
-                    end,
-                    function()
-                        Set("leftTextUseClassColor", true)
-                        Refresh(); EllesmereUI:RefreshPage()
-                    end,
-                    false, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(classSwatch, "RIGHT", customSwatch, "LEFT", -8, 0)
-                classSwatch:SetScript("OnClick", function()
-                    Set("leftTextUseClassColor", true)
-                    Refresh(); EllesmereUI:RefreshPage()
-                end)
-                classSwatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(classSwatch, "Class Color")
-                end)
-                classSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                rgn._lastInline = classSwatch
-
-                local function refreshLeft()
-                    updateCustom(); updateClass()
-                    local useClass = Cfg("leftTextUseClassColor")
-                    customSwatch:SetAlpha(useClass and 0.3 or 1)
-                    classSwatch:SetAlpha(useClass and 1 or 0.3)
-                end
-                EllesmereUI.RegisterWidgetRefresh(refreshLeft)
-                refreshLeft()
-            end
+            EllesmereUI.BuildInlineSwatches(rgn, {
+                { tooltip = "Class Color", hasAlpha = false,
+                  getValue = function()
+                      local clr = EllesmereUI._playerClass and EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+                      if clr then return clr.r, clr.g, clr.b end
+                      return 1, 1, 1
+                  end,
+                  setValue = function()
+                      Set("leftTextUseClassColor", true)
+                      Refresh(); EllesmereUI:RefreshPage()
+                  end,
+                  onClick = function()
+                      Set("leftTextUseClassColor", true)
+                      Refresh(); EllesmereUI:RefreshPage()
+                  end,
+                  refreshAlpha = function() return Cfg("leftTextUseClassColor") and 1 or 0.3 end },
+                { tooltip = "Custom Color", hasAlpha = false,
+                  getValue = function()
+                      local c = Cfg("leftTextColor")
+                      if c then return c.r or 1, c.g or 1, c.b or 1 end
+                      return 1, 1, 1
+                  end,
+                  setValue = function(r, g, b)
+                      Set("leftTextUseClassColor", false)
+                      Set("leftTextColor", { r = r, g = g, b = b })
+                      Refresh(); EllesmereUI:RefreshPage()
+                  end,
+                  onClick = function(self)
+                      if Cfg("leftTextUseClassColor") then
+                          Set("leftTextUseClassColor", false)
+                          Refresh(); EllesmereUI:RefreshPage()
+                          return
+                      end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function() return Cfg("leftTextUseClassColor") and 0.3 or 1 end },
+            })
         end
         -- Right text inline swatches
         do
             local rgn = btRow._rightRegion
-            local ctrl = rgn._control
 
             -- Inline cog: right text X/Y offsets (live via ns.ApplyBarTextOffsets)
             EllesmereUI.BuildInlineCog(rgn, {
@@ -1572,84 +1467,61 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
 
-            if not EllesmereUI._prebuilding then
-                local customSwatch, updateCustom = EllesmereUI.BuildColorSwatch(
-                    rgn, btRow:GetFrameLevel() + 3,
-                    function()
-                        local c = Cfg("rightTextColor")
-                        if c then return c.r or 1, c.g or 1, c.b or 1 end
-                        return 1, 1, 1
-                    end,
-                    function(r, g, b)
-                        Set("rightTextUseClassColor", false)
-                        Set("rightTextUseThreatGradient", false)
-                        Set("rightTextColor", { r = r, g = g, b = b })
-                        Refresh(); EllesmereUI:RefreshPage()
-                    end,
-                    false, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(customSwatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
-                local origClick = customSwatch:GetScript("OnClick")
-                customSwatch:SetScript("OnClick", function(self, ...)
-                    if Cfg("rightTextUseClassColor") or Cfg("rightTextUseThreatGradient") then
-                        Set("rightTextUseClassColor", false)
-                        Set("rightTextUseThreatGradient", false)
-                        Refresh(); EllesmereUI:RefreshPage()
-                        return
-                    end
-                    if origClick then origClick(self, ...) end
-                end)
-                customSwatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-                end)
-                customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-                local classSwatch, updateClass = EllesmereUI.BuildColorSwatch(
-                    rgn, btRow:GetFrameLevel() + 3,
-                    function()
-                        local clr = EllesmereUI._playerClass and EllesmereUI.GetClassColor(EllesmereUI._playerClass)
-                        if clr then return clr.r, clr.g, clr.b end
-                        return 1, 1, 1
-                    end,
-                    function()
-                        Set("rightTextUseClassColor", true)
-                        Set("rightTextUseThreatGradient", false)
-                        Refresh(); EllesmereUI:RefreshPage()
-                    end,
-                    false, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(classSwatch, "RIGHT", customSwatch, "LEFT", -8, 0)
-                classSwatch:SetScript("OnClick", function()
-                    Set("rightTextUseClassColor", true)
-                    Set("rightTextUseThreatGradient", false)
-                    Refresh(); EllesmereUI:RefreshPage()
-                end)
-                classSwatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(classSwatch, "Class Color")
-                end)
-                classSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-                local function refreshRight()
-                    updateCustom(); updateClass()
-                    local useClass = Cfg("rightTextUseClassColor")
-                    local gradient = Cfg("rightTextUseThreatGradient")
-                    customSwatch:SetAlpha((useClass or gradient) and 0.3 or 1)
-                    classSwatch:SetAlpha((useClass and not gradient) and 1 or 0.3)
-                end
-                EllesmereUI.RegisterWidgetRefresh(refreshRight)
-                refreshRight()
-
-                -- Value gradient: a swatch showing its color scale, toggled by a click.
-                rgn._lastInline = classSwatch
-                EllesmereUI.BuildInlineSwatches(rgn, {
-                    { tooltip = "Colors each value on a green to red scale.",
-                      gradient = { { 0, 1, 0 }, { 1, 1, 0 }, { 1, 0, 0 } },
-                      getValue = function() return 1, 1, 1 end, setValue = function() end,
-                      refreshAlpha = function() return Cfg("rightTextUseThreatGradient") and 1 or 0.3 end,
-                      onClick = function()
-                          Set("rightTextUseThreatGradient", not Cfg("rightTextUseThreatGradient"))
+            -- Value gradient (a swatch showing its color scale, toggled by a click),
+            -- Class, Custom: one list, so undo brings back whichever was lit.
+            EllesmereUI.BuildInlineSwatches(rgn, {
+                { tooltip = "Colors each value on a green to red scale.",
+                  gradient = { { 0, 1, 0 }, { 1, 1, 0 }, { 1, 0, 0 } },
+                  getValue = function() return 1, 1, 1 end, setValue = function() end,
+                  refreshAlpha = function() return Cfg("rightTextUseThreatGradient") and 1 or 0.3 end,
+                  onClick = function()
+                      Set("rightTextUseThreatGradient", not Cfg("rightTextUseThreatGradient"))
+                      Refresh(); EllesmereUI:RefreshPage()
+                  end },
+                { tooltip = "Class Color", hasAlpha = false,
+                  getValue = function()
+                      local clr = EllesmereUI._playerClass and EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+                      if clr then return clr.r, clr.g, clr.b end
+                      return 1, 1, 1
+                  end,
+                  setValue = function()
+                      Set("rightTextUseClassColor", true)
+                      Set("rightTextUseThreatGradient", false)
+                      Refresh(); EllesmereUI:RefreshPage()
+                  end,
+                  onClick = function()
+                      Set("rightTextUseClassColor", true)
+                      Set("rightTextUseThreatGradient", false)
+                      Refresh(); EllesmereUI:RefreshPage()
+                  end,
+                  refreshAlpha = function()
+                      return (Cfg("rightTextUseClassColor") and not Cfg("rightTextUseThreatGradient")) and 1 or 0.3
+                  end },
+                { tooltip = "Custom Color", hasAlpha = false,
+                  getValue = function()
+                      local c = Cfg("rightTextColor")
+                      if c then return c.r or 1, c.g or 1, c.b or 1 end
+                      return 1, 1, 1
+                  end,
+                  setValue = function(r, g, b)
+                      Set("rightTextUseClassColor", false)
+                      Set("rightTextUseThreatGradient", false)
+                      Set("rightTextColor", { r = r, g = g, b = b })
+                      Refresh(); EllesmereUI:RefreshPage()
+                  end,
+                  onClick = function(self)
+                      if Cfg("rightTextUseClassColor") or Cfg("rightTextUseThreatGradient") then
+                          Set("rightTextUseClassColor", false)
+                          Set("rightTextUseThreatGradient", false)
                           Refresh(); EllesmereUI:RefreshPage()
-                      end },
-                })
-            end
+                          return
+                      end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function()
+                      return (Cfg("rightTextUseClassColor") or Cfg("rightTextUseThreatGradient")) and 0.3 or 1
+                  end },
+            })
         end
         y = y - h
 
@@ -2248,83 +2120,40 @@ initFrame:SetScript("OnEvent", function(self)
               setValue = function(v) SHDB().barOpacity = v; RefreshSH() end }
         );  y = y - h
 
-        if not EllesmereUI._prebuilding then
-            local rgn = textRow._rightRegion
-            local ctrl = rgn._control
-
-            local customSwatch, updateCustom = EllesmereUI.BuildColorSwatch(
-                rgn, textRow:GetFrameLevel() + 3,
-                function()
-                    local c = SHDB().textColor
-                    if c then return c.r or 1, c.g or 1, c.b or 1 end
-                    return 1, 1, 1
-                end,
-                function(r, g, b)
-                    SHDB().textColorUseAccent = false
-                    SHDB().textColor = { r = r, g = g, b = b }
-                    RefreshSH(); EllesmereUI:RefreshPage()
-                end,
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(customSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-            local origClick = customSwatch:GetScript("OnClick")
-            customSwatch:SetScript("OnClick", function(self, ...)
-                if SHDB().textColorUseAccent then
-                    SHDB().textColorUseAccent = false
-                    RefreshSH(); EllesmereUI:RefreshPage()
-                    return
-                end
-                if origClick then origClick(self, ...) end
-            end)
-            customSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-            end)
-            customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            local accentSwatch, updateAccent = EllesmereUI.BuildColorSwatch(
-                rgn, textRow:GetFrameLevel() + 3,
-                function()
-                    return EllesmereUI.ResolveActiveAccent()
-                end,
-                function()
-                    SHDB().textColorUseAccent = true
-                    RefreshSH(); EllesmereUI:RefreshPage()
-                end,
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(accentSwatch, "RIGHT", customSwatch, "LEFT", -8, 0)
-            accentSwatch:SetScript("OnClick", function()
-                SHDB().textColorUseAccent = true
-                RefreshSH(); EllesmereUI:RefreshPage()
-            end)
-            accentSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(accentSwatch, "Accent Color")
-            end)
-            accentSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            local function MakeSwatchBlock(swatch)
-                local block = CreateFrame("Frame", nil, swatch)
-                block:SetAllPoints(); block:SetFrameLevel(swatch:GetFrameLevel() + 10)
-                block:EnableMouse(true)
-                block:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("Bar History"))
-                end)
-                block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                return block
-            end
-            local customBlock = MakeSwatchBlock(customSwatch)
-            local accentBlock = MakeSwatchBlock(accentSwatch)
-
-            local function refreshTextSwatches()
-                updateCustom(); updateAccent()
-                local off = barOff()
-                local useAccent = SHDB().textColorUseAccent
-                customSwatch:SetAlpha(off and 0.3 or (useAccent and 0.3 or 1))
-                accentSwatch:SetAlpha(off and 0.3 or (useAccent and 1 or 0.3))
-                if off then customBlock:Show(); accentBlock:Show()
-                else customBlock:Hide(); accentBlock:Hide() end
-            end
-            EllesmereUI.RegisterWidgetRefresh(refreshTextSwatches)
-            refreshTextSwatches()
-        end
+        -- Accent + Custom on Text Color; inert while Bar History is off.
+        EllesmereUI.BuildInlineSwatches(textRow._rightRegion, {
+            { tooltip = "Accent Color", hasAlpha = false,
+              getValue = function() return EllesmereUI.ResolveActiveAccent() end,
+              setValue = function()
+                  SHDB().textColorUseAccent = true
+                  RefreshSH(); EllesmereUI:RefreshPage()
+              end,
+              onClick = function()
+                  SHDB().textColorUseAccent = true
+                  RefreshSH(); EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function() return SHDB().textColorUseAccent and 1 or 0.3 end },
+            { tooltip = "Custom Color", hasAlpha = false,
+              getValue = function()
+                  local c = SHDB().textColor
+                  if c then return c.r or 1, c.g or 1, c.b or 1 end
+                  return 1, 1, 1
+              end,
+              setValue = function(r, g, b)
+                  SHDB().textColorUseAccent = false
+                  SHDB().textColor = { r = r, g = g, b = b }
+                  RefreshSH(); EllesmereUI:RefreshPage()
+              end,
+              onClick = function(self)
+                  if SHDB().textColorUseAccent then
+                      SHDB().textColorUseAccent = false
+                      RefreshSH(); EllesmereUI:RefreshPage()
+                      return
+                  end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function() return SHDB().textColorUseAccent and 0.3 or 1 end },
+        }, { disabled = barOff, disabledTooltip = "Bar History" })
 
         return math.abs(y)
     end

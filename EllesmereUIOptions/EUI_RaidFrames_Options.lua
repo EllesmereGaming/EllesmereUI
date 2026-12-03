@@ -135,16 +135,26 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
     _, h = W:SectionHeader(parent, "PORTRAIT", y); y = y - h
 
     -- An Art Style pick, with the side effects of leaving and entering 3D
-    -- (Inside positions and the None shape are 3D only).
+    -- (Inside positions, Bar Overlay, and the None shape are 3D only).
     local function SetArt(v)
         local p = db.profile
         p.partyPortraitMode = v
+        local leftBarOverlay = false
         if v == "3d" and p.partyPortraitStyle == "detached" then p.partyPortraitShape = "none" end
         if v ~= "3d" then
+            if p.partyPortraitStyle == "barOverlay" then
+                p.partyPortraitStyle = "attached"
+                leftBarOverlay = true
+            end
             if p.partyPortraitShape == "none" then p.partyPortraitShape = "portrait" end
             if IsInside(p.partyPortraitSide) then p.partyPortraitSide = "left" end
         end
-        Refresh()
+        if leftBarOverlay then
+            PSSet("partyPortraitStyle", "attached")
+            EllesmereUI:RefreshPage(true)
+        else
+            Refresh()
+        end
     end
 
     -- Art Style: 2D, 3D, or class art in one of seven sets (the flyout).
@@ -169,14 +179,16 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
             end } },
     }
 
+    local Confirm3D = EllesmereUI.Ask3DPortraits
+
     -- Row 1: Portrait Mode | Art Style. A mode change can widen the frame
     -- (the full party pass) and shows or hides the rows below (a rebuild).
     local modeRow
     modeRow, h = W:DualRow(parent, y,
         ns.RF_PartyKitGate({ type="dropdown", text="Portrait Mode",
           tooltip="Attached widens each frame by the portrait.",
-          values={ none = "None", attached = "Attached", detached = "Detached" },
-          order={ "none", "attached", "detached" },
+          values={ none = "None", attached = "Attached", detached = "Detached", barOverlay = "Health Bar Overlay" },
+          order={ "none", "attached", "detached", "barOverlay" },
           getValue=function()
               if kit then return "attached" end
               return PV("partyPortraitStyle", "none")
@@ -185,14 +197,25 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
               local p = db.profile
               local prev = p.partyPortraitStyle or "none"
               if v == prev then return end
-              if v == "detached" and (p.partyPortraitMode or "2d") == "3d" then p.partyPortraitShape = "none" end
-              if v ~= "detached" then
-                  p.partyPortraitSize = 0
-                  local sd = p.partyPortraitSide
-                  if sd == "top" or IsInside(sd) then p.partyPortraitSide = "left" end
+              local function ApplyMode()
+                  if v == "barOverlay" then
+                      p.partyPortraitMode = "3d"
+                  end
+                  if v == "detached" and (p.partyPortraitMode or "2d") == "3d" then p.partyPortraitShape = "none" end
+                  if v ~= "detached" then
+                      p.partyPortraitSize = 0
+                      local sd = p.partyPortraitSide
+                      if sd == "top" or IsInside(sd) then p.partyPortraitSide = "left" end
+                  end
+                  PSSet("partyPortraitStyle", v)
+                  EllesmereUI:RefreshPage(true)
               end
-              PSSet("partyPortraitStyle", v)
-              EllesmereUI:RefreshPage(true)
+              -- Undo after the prompt: the full party pass (the mode sets the box width).
+              local function After() PSSet("partyPortraitStyle", db.profile.partyPortraitStyle) end
+              if v == "barOverlay" and (p.partyPortraitMode or "2d") ~= "3d" and Confirm3D(ApplyMode, { frame = modeRow._leftRegion, after = After }) then
+                  return
+              end
+              ApplyMode()
           end }),
         { type="dropdown", text="Art Style", values=artValues, order={ "3d", "2d", "class" },
           disabled=function() return not kit and PV("partyPortraitStyle", "none") == "none" end,
@@ -208,21 +231,10 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
               return m
           end,
           setValue=function(v)
-              if v == "3d" and PV("partyPortraitMode", "2d") ~= "3d"
-                  and not (EllesmereUIDB and EllesmereUIDB.dismissed3DWarning) then
-                  EllesmereUI:ShowConfirmPopup({
-                      title       = "3D Portraits",
-                      message     = "3D portraits may cause a slight loss in performance efficiency. Do you want to enable them?",
-                      confirmText = "Enable",
-                      cancelText  = "Cancel",
-                      onConfirm   = function()
-                          if not EllesmereUIDB then EllesmereUIDB = {} end
-                          EllesmereUIDB.dismissed3DWarning = true
-                          SetArt("3d")
-                          EllesmereUI:RefreshPage(true)
-                      end,
-                      onCancel    = function() EllesmereUI:RefreshPage() end,
-                  })
+              if v == "3d" and PV("partyPortraitMode", "2d") ~= "3d" and Confirm3D(function()
+                      SetArt("3d")
+                      EllesmereUI:RefreshPage(true)
+                  end, { frame = modeRow._rightRegion, after = Refresh }) then
                   return
               end
               SetArt(v)
@@ -259,6 +271,29 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
     })
 
     if kit or PV("partyPortraitStyle", "none") == "none" then return y end
+
+    -- Row 2 (Health Bar Overlay): Overlay Opacity | 3D Zoom (+ cog for Vertical Offset).
+    if PV("partyPortraitStyle", "none") == "barOverlay" then
+        local overlayRow
+        overlayRow, h = W:DualRow(parent, y,
+            { type="slider", text="Overlay Opacity", min=5, max=100, step=1,
+              tooltip="Opacity of the 3D face rendered inside the filled portion of the health bar.",
+              getValue=function() return PV("partyPortraitOverlayOpacity", 25) end,
+              setValue=function(v) PtSet("partyPortraitOverlayOpacity", v) end },
+            { type="slider", text="3D Zoom", min=30, max=ns.RF_PT_ZOOM3D_MAX, step=1,
+              tooltip="Camera distance for the 3D portrait (lower values zoom closer onto the face).",
+              getValue=function() return PV("partyPortrait3dZoom", 100) end,
+              setValue=function(v) PtSet("partyPortrait3dZoom", v) end });  y = y - h
+        EllesmereUI.BuildInlineCog(overlayRow._rightRegion, {
+            title = "3D Framing",
+            rows = {
+                { type="slider", label="Vertical Offset", min=-50, max=50, step=1,
+                  get=function() return PV("partyPortraitOverlayOffsetZ", 0) end,
+                  set=function(v) PtSet("partyPortraitOverlayOffsetZ", v) end },
+            },
+        })
+        return y
+    end
 
     -- Row 2: Size | Position.
     local sizePosRow
@@ -299,7 +334,7 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
         { type="slider", label="2D Zoom", min=50, max=100, step=1,
           get=function() return PV("partyPortraitArtScale", 100) end,
           set=function(v) PtSet("partyPortraitArtScale", v) end },
-        { type="slider", label="3D Zoom", min=100, max=ns.RF_PT_ZOOM3D_MAX, step=1,
+        { type="slider", label="3D Zoom", min=30, max=ns.RF_PT_ZOOM3D_MAX, step=1,
           tooltip="Above 300 the camera pulls back to show the whole character.",
           get=function() return PV("partyPortrait3dZoom", 100) end,
           set=function(v) PtSet("partyPortrait3dZoom", v) end },
@@ -484,71 +519,44 @@ function ns.RF_BuildPartyTargets(parent, y, W)
         setStop = function(key, r, g, b) PtSet(key, { r=r, g=g, b=b }) end,
     })
     -- Background Custom + Class swatch pair: clicking either toggles partyTargetBgClassColored, the inactive one dims (mirrors the fill picker).
-    if not EllesmereUI._prebuilding then
-        local rgn = row._rightRegion
+    -- Blocked in Dark Mode, which has no background.
+    EllesmereUI.BuildInlineSwatches(row._rightRegion, {
+        { tooltip = "Custom Background Color", hasAlpha = false,
+          getValue = function()
+              local c = db.profile.partyTargetCustomBgColor
+              if c then return c.r, c.g, c.b, 1 end
+              return 17/255, 17/255, 17/255, 1
+          end,
+          setValue = function(r, g, b)
+              PtSet("partyTargetCustomBgColor", { r=r, g=g, b=b })
+          end,
+          onClick = function(self)
+              if PV("partyTargetBgClassColored", false) then
+                  PtSet("partyTargetBgClassColored", false)
+                  EllesmereUI:RefreshPage()
+                  return
+              end
+              if self._eabOrigClick then self._eabOrigClick(self) end
+          end,
+          refreshAlpha = function() return PV("partyTargetBgClassColored", false) and 0.3 or 1 end },
         -- Class swatch shows the player's class color and is not editable.
-        local bgClassSwatch = EllesmereUI.BuildColorSwatch(
-            rgn, row:GetFrameLevel() + 3,
-            function()
-                local _, ct = UnitClass("player")
-                local cc = ct and EllesmereUI.GetClassColor(ct)
-                if cc then return cc.r, cc.g, cc.b, 1 end
-                return 1, 1, 1, 1
-            end,
-            function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-        bgClassSwatch:SetScript("OnClick", function()
-            PtSet("partyTargetBgClassColored", true)
-            EllesmereUI:RefreshPage()
-        end)
-        bgClassSwatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgClassSwatch, "Class Colored Background") end)
-        bgClassSwatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        bgClassSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = bgClassSwatch
-
-        local bgSwatch = EllesmereUI.BuildColorSwatch(
-            rgn, row:GetFrameLevel() + 3,
-            function()
-                local c = db.profile.partyTargetCustomBgColor
-                if c then return c.r, c.g, c.b, 1 end
-                return 17/255, 17/255, 17/255, 1
-            end,
-            function(r, g, b)
-                PtSet("partyTargetCustomBgColor", { r=r, g=g, b=b })
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-        bgSwatch._eabOrigClick = bgSwatch:GetScript("OnClick")
-        bgSwatch:SetScript("OnClick", function(self)
-            if PV("partyTargetBgClassColored", false) then
-                PtSet("partyTargetBgClassColored", false)
-                EllesmereUI:RefreshPage()
-                return
-            end
-            if self._eabOrigClick then self._eabOrigClick(self) end
-        end)
-        bgSwatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgSwatch, "Custom Background Color") end)
-        bgSwatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        bgSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = bgSwatch
-        -- Blocking overlay spans BOTH swatches: Dark Mode has no background.
-        local bgBlock = CreateFrame("Frame", nil, rgn)
-        bgBlock:SetPoint("TOPLEFT", bgSwatch, "TOPLEFT", 0, 0)
-        bgBlock:SetPoint("BOTTOMRIGHT", bgClassSwatch, "BOTTOMRIGHT", 0, 0)
-        bgBlock:SetFrameLevel(bgClassSwatch:GetFrameLevel() + 10)
-        bgBlock:EnableMouse(true)
-        bgBlock:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgSwatch, DARK_TIP) end)
-        bgBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        local function UpdateBgSwatchVis()
-            if PV("partyTargetHealthColorMode", "class") == "dark" then
-                bgSwatch:SetAlpha(0.3); bgClassSwatch:SetAlpha(0.3); bgBlock:Show()
-            else
-                bgBlock:Hide()
-                local classOn = PV("partyTargetBgClassColored", false)
-                bgSwatch:SetAlpha(classOn and 0.3 or 1)
-                bgClassSwatch:SetAlpha(classOn and 1 or 0.3)
-            end
-        end
-        EllesmereUI.RegisterWidgetRefresh(UpdateBgSwatchVis)
-        UpdateBgSwatchVis()
-    end
+        { tooltip = "Class Colored Background", hasAlpha = false,
+          getValue = function()
+              local _, ct = UnitClass("player")
+              local cc = ct and EllesmereUI.GetClassColor(ct)
+              if cc then return cc.r, cc.g, cc.b, 1 end
+              return 1, 1, 1, 1
+          end,
+          setValue = function() end,
+          onClick = function()
+              PtSet("partyTargetBgClassColored", true)
+              EllesmereUI:RefreshPage()
+          end,
+          refreshAlpha = function() return PV("partyTargetBgClassColored", false) and 1 or 0.3 end },
+    }, {
+        disabled = function() return PV("partyTargetHealthColorMode", "class") == "dark" end,
+        disabledTooltip = DARK_TIP, rawTooltip = true,
+    })
 
     -- Row 3: Width | Height (absolute, not scaled with the party frames).
     _, h = W:DualRow(parent, y,

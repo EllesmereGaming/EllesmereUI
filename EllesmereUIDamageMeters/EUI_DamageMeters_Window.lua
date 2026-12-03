@@ -1760,10 +1760,14 @@ local function CreateDMWindow(winIdx)
         -- re-pointed at whatever source holds the player's rank.
         local classFile = src.classFilename
         local specIcon = src.specIconID
-        if issecretvalue(specIcon) then specIcon = nil end  -- WoW Forever 1.60.1: always secret
-        if classFile ~= W._stickyClassCache or specIcon ~= W._stickySpecCache then
+        -- Secret: in retail combat (12.1.7) and always on WoW Forever.
+        local secretSpec = issecretvalue(specIcon)
+        if secretSpec then specIcon = nil end
+        if classFile ~= W._stickyClassCache or specIcon ~= W._stickySpecCache
+            or secretSpec ~= W._stickySecretSpec then
             W._stickyClassCache = classFile
             W._stickySpecCache = specIcon
+            W._stickySecretSpec = secretSpec
             local iconOffset = showIcon and ResolveIcon(src, bar.classIcon, barH) or 0
             if not showIcon then bar.classIcon:Hide() end
             if bar._iconBorderFrame then bar._iconBorderFrame:SetShown(c.customIconBorder and (c.iconBorderSize or 0) > 0 and bar.classIcon:IsShown()) end
@@ -1778,6 +1782,9 @@ local function CreateDMWindow(winIdx)
             -- Repaint class-colored background for the new class (no-op when off); bar._class set here so ApplyBg reads the current class
             bar._class = classFile
             if c.barBgUseClassColor then bar.ApplyBg() end
+        elseif secretSpec and showIcon and iconStyle == "spec" and not EUI.IS_FOREVER then
+            -- The pinned row follows the player's rank: re-set a secret icon.
+            bar.classIcon:SetTexture(src.specIconID)
         end
         -- Accent / custom fill: outside the class memo (as the rows paint it), so Use Accent,
         -- Custom Color and a live accent change reach the pinned row.
@@ -1954,10 +1961,14 @@ local function CreateDMWindow(winIdx)
                         -- and the row kept the previous player's spec icon.
                         local classFile = src.classFilename
                         local specIcon = src.specIconID
-                        if issecretvalue(specIcon) then specIcon = nil end  -- WoW Forever 1.60.1: always secret
-                        if classFile ~= bar._cachedClass or specIcon ~= bar._cachedSpecIcon then
+                        -- Secret: in retail combat (12.1.7) and always on WoW Forever.
+                        local secretSpec = issecretvalue(specIcon)
+                        if secretSpec then specIcon = nil end
+                        if classFile ~= bar._cachedClass or specIcon ~= bar._cachedSpecIcon
+                            or secretSpec ~= bar._cachedSecretSpec then
                             bar._cachedClass = classFile
                             bar._cachedSpecIcon = specIcon
+                            bar._cachedSecretSpec = secretSpec
                             local iconOffset = showIcon and ResolveIcon(src, bar.classIcon, barH) or 0
                             if not showIcon then bar.classIcon:Hide() end
                             if bar._iconBorderFrame then bar._iconBorderFrame:SetShown(c.customIconBorder and (c.iconBorderSize or 0) > 0 and bar.classIcon:IsShown()) end
@@ -1967,6 +1978,9 @@ local function CreateDMWindow(winIdx)
                             -- Repaint class-colored background for the new class (no-op when off); bar._class set here so ApplyBg reads the current class
                             bar._class = classFile
                             if c.barBgUseClassColor then bar.ApplyBg() end
+                        elseif secretSpec and showIcon and iconStyle == "spec" and not EUI.IS_FOREVER then
+                            -- Rows follow rank and a secret cannot be compared: re-set it.
+                            bar.classIcon:SetTexture(src.specIconID)
                         end
 
                         -- Fill value

@@ -688,7 +688,10 @@ end
 -- it), resting at 0.7 of the accent and full while hovered, and it follows a
 -- live accent change. opts: size (12), color ({ r, g, b } in place of the
 -- accent: the error red { 1, 0.3, 0.3 } for a delete), tip (a hover tooltip),
--- onEnter / onLeave (run after its own). The caller places it; link.fs is its
+-- onEnter / onLeave (run after its own), restAlpha (0.7: the text's alpha at
+-- rest), hotColor ({ r, g, b } while hovered, in place of the color at full),
+-- dashed (a dashed underline in the color, lighter while hovered: a link inside
+-- a line of text of the same color). The caller places it; link.fs is its
 -- text. Returns nil during the search prebuild.
 function EllesmereUI.BuildAccentLink(parent, text, onClick, opts)
     if EllesmereUI._prebuilding then return end
@@ -702,10 +705,29 @@ function EllesmereUI.BuildAccentLink(parent, text, onClick, opts)
     link:SetSize(math.ceil(fs:GetStringWidth()) + 2, (opts.size or 12) + 4)
     link:SetHitRectInsets(-3, -3, -4, -4)
     link.fs = fs
+    local dashes
+    if opts.dashed then
+        local PP = EllesmereUI.PanelPP
+        local DASH, GAP = 3, 2
+        local lineW = math.floor(fs:GetStringWidth())
+        dashes = {}
+        for dx = 0, lineW - DASH, DASH + GAP do
+            local dash = link:CreateTexture(nil, "ARTWORK")
+            PP.Size(dash, DASH, 1)
+            PP.Point(dash, "TOPLEFT", fs, "BOTTOMLEFT", dx, -1)
+            dashes[#dashes + 1] = dash
+        end
+    end
     local hot = false
     local function Paint()
-        local a = hot and 1 or 0.7
-        if col then fs:SetTextColor(col[1], col[2], col[3], a) else fs:SetTextColor(EG.r, EG.g, EG.b, a) end
+        local a = hot and 1 or (opts.restAlpha or 0.7)
+        local r, g, b
+        if col then r, g, b = col[1], col[2], col[3] else r, g, b = EG.r, EG.g, EG.b end
+        local hc = hot and opts.hotColor
+        if hc then fs:SetTextColor(hc[1], hc[2], hc[3], 1) else fs:SetTextColor(r, g, b, a) end
+        if dashes then
+            for i = 1, #dashes do dashes[i]:SetColorTexture(r, g, b, hot and 0.6 or 1) end
+        end
     end
     Paint()
     link:SetScript("OnEnter", function(self)

@@ -2783,7 +2783,8 @@ end
 -- trackParent (sf), level (2, above trackParent), trackAlpha (0.02), thumbAlpha (0.27),
 -- child (range = child height - sf height, else SafeScrollRange), onScroll(v), thumb (false = wheel only),
 -- panelWheel (true: a surface inside the options panel, where Shift + wheel scales the panel instead),
--- passWheel (true: while there is nothing to scroll, the wheel goes on to the options page; a surface inside a page).
+-- passWheel (true: while there is nothing to scroll, the wheel goes on to the options page; a surface inside a page),
+-- smooth (false: the wheel and the controller steps move at once, no glide).
 -- Returns UpdateThumb, ScrollTo(v) (immediate: stops the lerp, clamps, syncs the thumb).
 -- While a controller is in use the bar also carries step arrows and a page strip.
 -- On a page-pool host (EllesmereUI_FramePool.lua) its parts are pooled with the
@@ -2867,6 +2868,7 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
     end)
     sf:EnableMouseWheel(true)
     local panelWheel, passWheel = opts.panelWheel, opts.passWheel
+    local instant = opts.smooth == false
     sf:SetScript("OnMouseWheel", function(self, delta)
         if panelWheel and EllesmereUI._ShiftWheelScale(delta) then return end
         local maxScroll = MaxScroll()
@@ -2878,6 +2880,7 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
         end
         local base = smoothing and target or self:GetVerticalScroll()
         target = math.max(0, math.min(maxScroll, base - delta * step))
+        if instant then Set(target) return end
         if not smoothing then smoothing = true; smoothFrame:Show() end
     end)
 
@@ -2905,6 +2908,7 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
         if maxScroll <= 0 then return end
         local base = smoothing and target or sf:GetVerticalScroll()
         target = math.max(0, math.min(maxScroll, base + delta))
+        if instant then Set(target) return end
         if not smoothing then smoothing = true; smoothFrame:Show() end
     end
     local function PadArrow(point, icon, delta)
@@ -3578,7 +3582,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "10.0.4"
+EllesmereUI.VERSION = "10.0.6"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end
@@ -4685,7 +4689,7 @@ initFrame:SetScript("OnEvent", function(self, event)
             end
             if showUnlock then
                 unlockBtn:Show()
-                unlockBtn:SetText(brandHex .. "EUI|r |cffffffffUnlock Mode|r")
+                unlockBtn:SetText(brandHex .. "EUI|r |cffffffff" .. EllesmereUI.L("Unlock Mode") .. "|r")
                 if _reskinMenu then
                     local fs2 = unlockBtn:GetFontString()
                     if fs2 then fs2:SetFont(euiFont, btnFontSize, "") end

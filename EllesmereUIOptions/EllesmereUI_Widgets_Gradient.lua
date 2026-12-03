@@ -83,6 +83,27 @@ local EllesmereUI = _G.EllesmereUI
 --  values it had, whether a setter replaced it or wrote into it. Then
 --  onRestore() runs (the caller's repaint). For a gradient swatch's snapshot.
 -------------------------------------------------------------------------------
+-- What each restore captured, for SnapHolds (weak: a dropped restore goes).
+local snapOf = setmetatable({}, { __mode = "k" })
+
+-- True when the keys of a KeySnapshot restore still hold what it captured
+-- (a color table by content). Not a KeySnapshot restore: false.
+local function SnapHolds(restore)
+    local s = restore and snapOf[restore]
+    if not s then return false end
+    for i = 1, s.n do
+        local v, c = s.t[s.keys[i]], s.copies[i]
+        if c then
+            if type(v) ~= "table" then return false end
+            for k, x in pairs(c) do if v[k] ~= x then return false end end
+            for k in pairs(v) do if c[k] == nil then return false end end
+        elseif v ~= s.vals[i] then
+            return false
+        end
+    end
+    return true
+end
+
 function EllesmereUI.KeySnapshot(t, onRestore, ...)
     local n = select("#", ...)
     local keys, vals, copies = { ... }, {}, {}
@@ -95,7 +116,7 @@ function EllesmereUI.KeySnapshot(t, onRestore, ...)
             copies[i] = c
         end
     end
-    return function()
+    local function restore()
         for i = 1, n do
             local v, c = vals[i], copies[i]
             if c then
@@ -106,6 +127,8 @@ function EllesmereUI.KeySnapshot(t, onRestore, ...)
         end
         if onRestore then onRestore() end
     end
+    snapOf[restore] = { t = t, n = n, keys = keys, vals = vals, copies = copies }
+    return restore
 end
 
 -------------------------------------------------------------------------------
@@ -550,12 +573,50 @@ local function OpenPicker(swatch, parentFrame, sc, UpdateSwatch)
     -- The chip row for the whole session while either stop has modes.
     local reserve = ModesOf(gp, "start") ~= nil or ModesOf(gp, "end") ~= nil
 
+    -- Undo: one step per opening, a diff of the module profile. Undo and redo
+    -- write its keys back, then a snapshot of what they left is restored at
+    -- once: the same values again and the caller's own repaint. Without a
+    -- snapshot the writes stay barriers. A module with no profile of its own
+    -- (keys in EllesmereUIDB) records the opening as two snapshots instead:
+    -- before its first write and after its last. Only for a KeySnapshot
+    -- (SnapHolds can read it); any other snapshot keeps the barrier.
+    local undoGroup = {}
+    local undoAfter = gp.snapshot and function()
+        local r = gp.snapshot()
+        if r then r() end
+    end
+    local undoOwn = restore and snapOf[restore] and {
+        new = function() return {} end,
+        open = function(rec) if rec.old == nil then rec.old = gp.snapshot() or false end end,
+        close = function(rec)
+            rec.new = gp.snapshot() or false
+            return rec.old and not SnapHolds(rec.old) or false
+        end,
+        holds = function(rec, side) return SnapHolds(rec[side]) end,
+        apply = function(rec, side) if rec[side] then rec[side]() end end,
+    }
+    local function UndoBegin(same)
+        local u = undoAfter and same and EllesmereUI._UndoBegin(parentFrame, nil, undoAfter, "diff", nil, undoGroup, true, undoOwn)
+        if u and u.fresh then
+            -- After the element's own name (a manager page, a module popup).
+            local tag = EllesmereUI.L("Gradient")
+            u.labelTag = u.labelTag and (u.labelTag .. ", " .. tag) or tag
+        elseif u then
+            -- A later write of the opening: its first one proved the keys
+            -- live in the root, so back at the start is no barrier.
+            u.quiet = true
+        end
+        return u
+    end
+
     local function Write(fn, ...)
         local same = SameDress()
+        local u = UndoBegin(same)
         fn(...)
         changed = true
         EllesmereUI._NotifySettingWrite(same and parentFrame or nil, openSlot)
         EllesmereUI._settingsChanged = true
+        if u then EllesmereUI._UndoEnd(u) end
         if same and SameDress() then UpdateSwatch() end
     end
 
@@ -713,6 +774,7 @@ local function OpenPicker(swatch, parentFrame, sc, UpdateSwatch)
         if not changed then return end
         changed = false
         local same = SameDress()
+        local u = UndoBegin(same)
         if restore then
             restore()
         else
@@ -728,6 +790,11 @@ local function OpenPicker(swatch, parentFrame, sc, UpdateSwatch)
         end
         EllesmereUI._NotifySettingWrite(same and parentFrame or nil, openSlot)
         EllesmereUI._settingsChanged = true
+        -- Back where the opening started: the step goes without a barrier.
+        if u then
+            u.quiet = true
+            EllesmereUI._UndoEnd(u)
+        end
         if same and SameDress() then UpdateSwatch() end
     end
 
@@ -759,7 +826,7 @@ end
 --  over a color the bar is not drawing. The swatch builders call these for
 --  every other entry of a list that holds a gradient that can be off.
 --  EllesmereUI.GradientOf(swatches) -> that gradient entry, or nil.
---  EllesmereUI.GradientSibling(parentFrame, swatch, sc, gsc) -> the sibling's
+--  EllesmereUI.GradientSibling(parentFrame, swatch, sc, gsc, undo) -> the sibling's
 --  alpha function (wraps its click; call after the entry's own onClick is set).
 --  sc.offOnly (optional fn): while it answers true, a click with the gradient
 --  on only turns the gradient off, never the swatch's own click: for a row
@@ -788,11 +855,13 @@ function EllesmereUI.GradientOf(swatches)
     end
 end
 
-function EllesmereUI.GradientSibling(parentFrame, swatch, sc, gsc)
+-- undo (optional): a hand-built sibling records its click as a swatch step over
+-- itself and the gradient, as the builders do; they leave it nil (they wrap it).
+function EllesmereUI.GradientSibling(parentFrame, swatch, sc, gsc, undo)
     local own = swatch:GetScript("OnClick")
     local ownAlpha = sc.refreshAlpha
     local offOnly = sc.offOnly
-    swatch:SetScript("OnClick", function(self, ...)
+    local function click(self, ...)
         if GradientShown(gsc) then
             -- Already the row's color under the gradient (or a swatch that is
             -- no mode of its own): this click only turns the gradient off.
@@ -805,11 +874,15 @@ function EllesmereUI.GradientSibling(parentFrame, swatch, sc, gsc)
             end
         end
         if own then return own(self, ...) end
-    end)
-    return function()
+    end
+    local function alpha()
         if GradientShown(gsc) then return 0.3 end
         return ownAlpha and ownAlpha() or 1
     end
+    local undoClick = undo and EllesmereUI._UndoSwatchClick
+    swatch:SetScript("OnClick", undoClick
+        and undoClick(parentFrame, { { refreshAlpha = alpha }, gsc }, 1, click) or click)
+    return alpha
 end
 
 -------------------------------------------------------------------------------
@@ -853,9 +926,17 @@ local function BuildGradientSwatch(parentFrame, baseLevel, sc, overrideSize)
 
     -- The row's swatch convention: a click on a dimmed (off) one only turns it
     -- on; the picker opens on a lit one.
+    -- Turning it on is an undo step of its own: undo turns it off again.
+    local function ReplayOn(on) gp.setEnabled(on) end
     swatch:SetScript("OnClick", function()
         if not IsOn(gp) then
+            local u = EllesmereUI._UndoBegin(parentFrame, gp.enabled, ReplayOn, "toggle")
             SetGradientOn(sc, parentFrame, true)
+            if u then
+                local tag = EllesmereUI.L("Gradient")
+                u.labelTag = u.labelTag and (u.labelTag .. ", " .. tag) or tag
+                EllesmereUI._UndoEnd(u)
+            end
             EllesmereUI:RefreshPage()
             return
         end

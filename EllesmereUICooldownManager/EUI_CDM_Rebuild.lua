@@ -418,6 +418,7 @@ local _barBindingDefs = {
 -- pages don't have this problem: multibars are explicit EAB bar assignments,
 -- and bonus pages are gated by real, meaningful game state (stealth/form/
 -- skyriding), not "whatever a stray scroll last revealed."
+local _TIER_MAINBAR_ACTIVE = 0   -- the bonus page the main bar shows now
 local _TIER_MAINBAR_HOME  = 1    -- page 1        -> slots 1-12
 local _TIER_MAINBAR_BONUS = 11   -- pages 7-11    -> slots 73-132  (+ pg - 7)
 -- A macro-sourced bind is always outranked by a direct one, whatever the bar.
@@ -645,45 +646,48 @@ local function _ResolveSlotBinding(slot, key, tier)
     end
 end
 
+-- The page the main bar shows now. Prefer the EAB main bar's actionpage
+-- attribute (set by its secure page handler, covers override/vehicle pages
+-- too). Without it (Action Bars module disabled), derive the page from the
+-- client: bonus bars (forms) map to pages 7+, but only when page 1 is
+-- otherwise active -- a manual page beats the form/skyriding swap, same
+-- priority order the engine itself uses.
+local function _ActiveMainPage()
+    local mbf = _G["EABBar_MainBar"]
+    local pg = mbf and tonumber(mbf:GetAttribute("actionpage"))
+    if pg then return pg end
+    local bonus = GetBonusBarOffset and GetBonusBarOffset() or 0
+    local page = (GetActionBarPage and GetActionBarPage()) or 1
+    if bonus > 0 and page == 1 then return 6 + bonus end
+    return page
+end
+
 -- Stable scan: resolve ACTIONBUTTONn against the pages that reliably reflect
 -- something the player actually set up -- home page plus the bonus pages
--- (forms, stealth, stances, skyriding), not the page that happens to be
--- active right now. That makes the cache independent of bar swaps, so a
--- keybind only ever changes when the player actually moves the ability or
--- rebinds the key.
+-- (forms, stealth, stances, skyriding) -- so a spell the bar has swapped away
+-- keeps its key. A spell on the bonus page the bar shows now takes that page's
+-- key first: it is the key that fires, and one spell often sits under a
+-- different key on each stance or form page (web bug #592: a warrior's never
+-- shown page 1 and Battle Stance page outranked the stance in use). The cache
+-- therefore follows page swaps (ns.CDMKeybindPageSwap).
 --
 -- Deliberately excluded: manually-paged pages 2-6 (see the tier comment
 -- above) and the vehicle/override/temp-shapeshift pages. The latter's
 -- contents are server-pushed and transient rather than a layout the player
 -- configured, and their page indices can overlap the slot ranges of action
 -- bars 6-8 (145-180), which are already scanned via _barBindingDefs.
-local function _ScanMainBarStable(i, key)
+local function _ScanMainBarStable(i, key, active)
     _ResolveSlotBinding(i, key, _TIER_MAINBAR_HOME)
     -- Bonus bars 1-5 (forms, stealth, stances, skyriding) = pages 7-11.
     for pg = 7, 11 do
-        _ResolveSlotBinding(i + (pg - 1) * 12, key, _TIER_MAINBAR_BONUS + pg - 7)
+        _ResolveSlotBinding(i + (pg - 1) * 12, key,
+            pg == active and _TIER_MAINBAR_ACTIVE or _TIER_MAINBAR_BONUS + pg - 7)
     end
 end
 
 -- Legacy scan: resolve ACTIONBUTTONn against the currently active page only.
--- Prefer the EAB main bar's actionpage attribute (set by its secure page
--- handler, covers override/vehicle pages too). Without it (Action Bars module
--- disabled), derive the page from the client: bonus bars (forms) map to pages
--- 7+, but only when page 1 is otherwise active -- a manual page beats the
--- form/skyriding swap, same priority order the engine itself uses.
-local function _ScanMainBarLive(i, key)
-    local mbf = _G["EABBar_MainBar"]
-    local pg = mbf and tonumber(mbf:GetAttribute("actionpage"))
-    if not pg then
-        local bonus = GetBonusBarOffset and GetBonusBarOffset() or 0
-        local page = (GetActionBarPage and GetActionBarPage()) or 1
-        if bonus > 0 and page == 1 then
-            pg = 6 + bonus
-        else
-            pg = page
-        end
-    end
-    _ResolveSlotBinding(i + (pg - 1) * 12, key, _TIER_MAINBAR_HOME)
+local function _ScanMainBarLive(i, key, active)
+    _ResolveSlotBinding(i + (active - 1) * 12, key, _TIER_MAINBAR_HOME)
 end
 
 -- Global toggle for the stable scan. Default ON via DEFAULTS; the strict
@@ -695,26 +699,24 @@ local function StableKeybindsEnabled()
 end
 ns.CDMStableKeybindsEnabled = StableKeybindsEnabled
 
--- A page swap in live mode. The live scan reads the page from the Action Bars
--- frames, whose state driver applies it a frame after the page event fires, so
--- with Action Bars loaded the bars' own page edge (their "state-page" write,
--- after _onstate-page has set actionpage) rebuilds the cache, on the next
--- frame; without them the event does (GetBonusBarOffset reads the new bonus
--- bar at once). A swap never waits for the slot-storm debounce: the spells the
--- new page brings would show no key until it ran. The hooks go in at the first
--- live rebuild that finds each bar; stable mode ignores them.
+-- A page swap. Both scans read the page from the Action Bars frames, whose
+-- state driver applies it a frame after the page event fires, so with Action
+-- Bars loaded the bars' own page edge (their "state-page" write, after
+-- _onstate-page has set actionpage) rebuilds the cache, on the next frame;
+-- without them the event does (GetBonusBarOffset reads the new bonus bar at
+-- once). A swap never waits for the slot-storm debounce: the spells the new
+-- page brings would show the old key until it ran. The hooks go in at the
+-- first rebuild that finds each bar.
 local _PAGE_EDGE_BARS = { "EABBar_MainBar", "EABBar_Bar9", "EABBar_Bar10" }
 local _pageEdgeHooked = {}
 local _pageFlush = CreateFrame("Frame")
 _pageFlush:Hide()
 _pageFlush:SetScript("OnUpdate", function(self)
     self:Hide()
-    if not StableKeybindsEnabled() then UpdateCDMKeybinds() end
+    UpdateCDMKeybinds()
 end)
 local function OnBarAttributeChanged(_, name)
-    -- Runs inside the state driver's secure pass: only queue the rebuild (the
-    -- flush reads the setting itself, so a mode changed since the last rebuild
-    -- cannot drop or add one).
+    -- Runs inside the state driver's secure pass: only queue the rebuild.
     if name == "state-page" then _pageFlush:Show() end
 end
 local function HookBarPageEdges()
@@ -729,9 +731,9 @@ local function HookBarPageEdges()
         end
     end
 end
--- The page events' route in live mode (EUI_CDM_Events.lua). A bar built since
--- the last rebuild is hooked here, at the event, ahead of the page edge the
--- state driver writes on its next update.
+-- The page events' route (EUI_CDM_Events.lua). A bar built since the last
+-- rebuild is hooked here, at the event, ahead of the page edge the state
+-- driver writes on its next update.
 function ns.CDMKeybindPageSwap()
     HookBarPageEdges()
     if _pageEdgeHooked.EABBar_MainBar then return end
@@ -744,7 +746,7 @@ local function RebuildKeybindCache()
     -- Latch the mode for this whole rebuild so the multi-page scan and the
     -- macro body scan can never disagree about it mid-pass.
     _stableMode = StableKeybindsEnabled()
-    if not _stableMode then HookBarPageEdges() end
+    HookBarPageEdges()
     for _, def in ipairs(_barBindingDefs) do
         for i = 1, 12 do
             local key = GetBindingKey(def.prefix .. i)
@@ -768,9 +770,10 @@ local function RebuildKeybindCache()
         end
     end
     local scanMainBar = _stableMode and _ScanMainBarStable or _ScanMainBarLive
+    local active = _ActiveMainPage()
     for i = 1, 12 do
         local key = GetBindingKey("ACTIONBUTTON" .. i)
-        if key then scanMainBar(i, key) end
+        if key then scanMainBar(i, key, active) end
     end
 end
 
