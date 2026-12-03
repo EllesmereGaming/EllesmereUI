@@ -1881,6 +1881,7 @@ initFrame:SetScript("OnEvent", function(self)
         local euiBtnItems = {
             { key = "pause",   label = "Hide Pause Menu Button" },
             { key = "unlock",  label = "Hide Unlock Mode Menu Button" },
+            { key = "reload",  label = "Hide Reload UI Menu Button" },
             { key = "minimap", label = "Show Minimap Button" },
         }
         local euiBtnRow
@@ -1911,6 +1912,8 @@ initFrame:SetScript("OnEvent", function(self)
                         return EllesmereUIDB and EllesmereUIDB.hideGameMenuButton or false
                     elseif k == "unlock" then
                         return not EllesmereUIDB or EllesmereUIDB.hideUnlockMenuButton ~= false
+                    elseif k == "reload" then
+                        return not EllesmereUIDB or EllesmereUIDB.hideReloadMenuButton ~= false
                     elseif k == "minimap" then
                         return not (EllesmereUIDB and EllesmereUIDB.showMinimapButton == false)
                     end
@@ -1922,6 +1925,8 @@ initFrame:SetScript("OnEvent", function(self)
                         EllesmereUIDB.hideGameMenuButton = v
                     elseif k == "unlock" then
                         EllesmereUIDB.hideUnlockMenuButton = v
+                    elseif k == "reload" then
+                        EllesmereUIDB.hideReloadMenuButton = v
                     elseif k == "minimap" then
                         EllesmereUIDB.showMinimapButton = v
                         if v then EllesmereUI.ShowMinimapButton() else EllesmereUI.HideMinimapButton() end
