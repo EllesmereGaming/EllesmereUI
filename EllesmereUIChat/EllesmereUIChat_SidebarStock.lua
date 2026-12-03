@@ -37,6 +37,7 @@ local GOLD_R, GOLD_G, GOLD_B = 1, 0.82, 0
 local function PNG(name)
     return { file = MEDIA .. name, w = 18, h = 18, gold = true }
 end
+local COMMUNITIES_GLYPH = PNG("chat_communities.png")
 -- A kit entry: the base button's fields, then the entry's own.
 local function Entry(base, t)
     t = t or {}
@@ -83,6 +84,7 @@ ECHAT.SB_KITS = {
         friends    = Entry(QJ),
         guild      = Entry(PLATE, { count = "below", glyph = {
                         { atlas = "friends-icon-tab-guildmates", w = 17, h = 17 }, PNG("chat_guild.png") } }),
+        communities = Entry(PLATE, { count = "below", glyph = { COMMUNITIES_GLYPH } }),
         durability = Entry(PLATE, { count = "below", alert = true, glyph = { PNG("chat_durability.png") } }),
         copy       = Entry(PLATE, { glyph = { PNG("chat_copy.png") } }),
         portals    = Entry(PLATE, { glyph = { PNG("chat_portal.png") } }),
@@ -107,6 +109,7 @@ ECHAT.SB_KITS = {
         col = { dx = 1, top = -4, bot = 4 }, gap = 4, flash = "blink",
         friends    = Entry(QJ),
         guild      = Entry(BEVEL, { count = "below", glyph = { PNG("chat_guild.png") } }),
+        communities = Entry(BEVEL, { count = "below", glyph = { COMMUNITIES_GLYPH } }),
         durability = Entry(BEVEL, { count = "below", alert = true, glyph = { PNG("chat_durability.png") } }),
         copy       = Entry(BEVEL, { glyph = {
                         { file = "Interface\\Buttons\\UI-GuildButton-PublicNote-Up", probe = true,
@@ -140,7 +143,7 @@ ECHAT.SB_KITS.classic.scroll.chat = Entry(ECHAT.SB_KITS.classic.scroll.sidebar, 
 -- own alertColors would override it.
 ECHAT.SB_ALERT = { [0] = { GOLD_R, GOLD_G, GOLD_B, 1 }, { 1, 0.5, 0.1, 1 }, { 0.93, 0.07, 0.07, 1 } }
 ECHAT.SB_REF = {
-    friends = "friendsBtn", guild = "guildBtn", durability = "durabilityBtn", copy = "copyBtn",
+    friends = "friendsBtn", guild = "guildBtn", communities = "communitiesBtn", durability = "durabilityBtn", copy = "copyBtn",
     portals = "portalBtn", voice = "voiceBtn", chatmenu = "chatMenuBtn", settings = "settingsBtn",
 }
 ECHAT._sbBdMemo = {}
@@ -509,8 +512,9 @@ end
 -- Sizes, pads and free-move heights from the kit and Icon Size (constants,
 -- never a geometry read). The build call (force) only stamps; a slider change
 -- re-runs the chain (through the width pass when the width follows Icon Size).
-local COUNT_REF = { "friendsCount", "guildCount", "durabilityPct" }
-local COUNT_OWNER = { friendsCount = "friendsBtn", guildCount = "guildBtn", durabilityPct = "durabilityBtn" }
+local COUNT_REF = { "friendsCount", "guildCount", "communitiesCount", "durabilityPct" }
+local COUNT_OWNER = { friendsCount = "friendsBtn", guildCount = "guildBtn", communitiesCount = "communitiesBtn",
+    durabilityPct = "durabilityBtn" }
 function ECHAT.SB_ApplyScale(d, s, force)
     -- Memo inputs: the scale and the count font (a profile swap can change
     -- the font alone).

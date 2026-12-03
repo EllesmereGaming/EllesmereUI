@@ -674,6 +674,7 @@ initFrame:SetScript("OnEvent", function(self)
         local SIDEBAR_ICON_LABELS = {
             showFriends    = "Friends",
             showGuild      = "Guild",
+            showCommunities = "Communities",
             showDurability = "Durability",
             showCopy       = "Copy Chat",
             showPortals    = "M+ Portals",
@@ -856,6 +857,33 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
         end
         y = y - h
+
+        -- Communities icon: which communities its count includes (account-wide,
+        -- shared with the minimap Friends Online tooltip). Waits for the icon.
+        local COMM = EllesmereUI.Communities
+        if COMM and COMM.Available() then
+            local function CommOff() return Cfg("showCommunities") ~= true end
+            local commRow
+            commRow, h = W:DualRow(parent, y,
+                { type="dropdown", text="Shown Communities",
+                  tooltip="Communities counted by the Communities icon.",
+                  disabled=CommOff, disabledTooltip="Communities",
+                  values={ __placeholder="..." }, order={ "__placeholder" },
+                  getValue=function() return "__placeholder" end, setValue=function() end },
+                EllesmereUI.BlankRowCfg()
+            );  y = y - h
+            if not EllesmereUI._prebuilding then
+                local rgn = commRow._leftRegion
+                if rgn._control then rgn._control:Hide() end
+                local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 210, rgn:GetFrameLevel() + 2,
+                    COMM.PickerItems, COMM.IsShown, COMM.SetShown, nil, 10, #COMM.List() > 12, nil, nil,
+                    { undo = true, disabled = CommOff, disabledTooltip = "Communities", countLabel = true })
+                EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
+                rgn._control = dd
+                rgn._lastInline = nil
+                EllesmereUI.RegisterWidgetRefresh(refresh)
+            end
+        end
 
         -- Row 3: Sidebar Icon Size (+ cog: Icon Spacing) | Free Move Icons
         local sizeRow

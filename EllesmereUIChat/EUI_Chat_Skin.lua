@@ -316,6 +316,7 @@ local function SkinChatFrame(cf)
         local icfg = ECHAT.DB()
         local showFriends    = icfg.showFriends ~= false
         local showGuild      = icfg.showGuild ~= false
+        local showCommunities = icfg.showCommunities == true
         local showDurability = icfg.showDurability ~= false
 
         -- Extended background grows the sidebar upward by the tab-strip height,
@@ -328,6 +329,7 @@ local function SkinChatFrame(cf)
         local anchor = nil
         local friendsBtn, friendsCount, durabilityBtn, durabilityPct, copyBtn, portalBtn, voiceBtn, settingsBtn
         local guildBtn, guildCount, chatMenuBtn
+        local communitiesBtn, communitiesCount
 
         local function ChainAnchor(btn)
             btn:ClearAllPoints()
@@ -450,6 +452,72 @@ local function SkinChatFrame(cf)
             anchor = guildCount
         end
 
+        -- Communities (opt-in, off by default): how many people are online in
+        -- the communities picked in settings (EllesmereUI.Communities), and
+        -- the Communities window on click.
+        local function CreateCommunitiesIcon()
+            local COMM = EllesmereUI.Communities
+            communitiesBtn = MakeSidebarIcon(sidebar, MEDIA .. "chat_communities.png", nil, nil, nil, "communities")
+            communitiesBtn:SetSize(26, 26)
+            ChainAnchor(communitiesBtn)
+
+            if ECHAT.SB_KIT then
+                communitiesCount = ECHAT.SB_MakeCount(communitiesBtn, sidebar, "communities")
+            else
+            communitiesCount = sidebar:CreateFontString(nil, "OVERLAY")
+            communitiesCount:SetFont(GetFont(), 9, "")
+            communitiesCount:SetTextColor(1, 1, 1, 0.5)
+            communitiesCount:SetPoint("TOP", communitiesBtn, "BOTTOM", 0, 7)
+            end
+            communitiesCount:SetText("0")
+
+            communitiesBtn:HookScript("OnEnter", function(self)
+                if not ECHAT.SB_KIT then communitiesCount:SetTextColor(1, 1, 1, 0.9) end
+                if not self._freeMoveJustDragged then ShowSidebarIconTooltip(self, "Communities") end
+            end)
+            communitiesBtn:HookScript("OnLeave", function(self)
+                if not ECHAT.SB_KIT then communitiesCount:SetTextColor(1, 1, 1, 0.5) end
+                HideSidebarIconTooltip(self)
+            end)
+
+            -- Presence changes arrive one member at a time (a busy community
+            -- sends many): one recount a second after the first, and none in
+            -- combat (it defers itself to the combat queue).
+            local ccLast, ccPending
+            local function UpdateCommunitiesCount()
+                ccPending = false
+                if InCombatLockdown() then
+                    ns.CombatQueue.Defer(UpdateCommunitiesCount, UpdateCommunitiesCount)
+                    return
+                end
+                local total = COMM.CountOnline()
+                if total ~= ccLast then
+                    ccLast = total
+                    communitiesCount:SetText(total)
+                end
+            end
+            local function QueueCommunitiesCount()
+                if ccPending then return end
+                ccPending = true
+                C_Timer.After(1, UpdateCommunitiesCount)
+            end
+
+            local ccEvents = CreateFrame("Frame")
+            ccEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+            ccEvents:RegisterEvent("INITIAL_CLUBS_LOADED")
+            ccEvents:RegisterEvent("CLUB_ADDED")
+            ccEvents:RegisterEvent("CLUB_REMOVED")
+            ccEvents:RegisterEvent("CLUB_MEMBER_ADDED")
+            ccEvents:RegisterEvent("CLUB_MEMBER_REMOVED")
+            ccEvents:RegisterEvent("CLUB_MEMBER_PRESENCE_UPDATED")
+            ccEvents:SetScript("OnEvent", QueueCommunitiesCount)
+            -- The settings' community list changed: count again.
+            COMM.OnChanged(QueueCommunitiesCount)
+
+            CFD(cf).communitiesCount = communitiesCount
+            anchor = communitiesCount
+        end
+
         local function CreateDurabilityIcon()
             durabilityBtn = MakeSidebarIcon(sidebar, MEDIA .. "chat_durability.png", nil, nil, nil, "durability")
             ChainAnchor(durabilityBtn)
@@ -522,6 +590,7 @@ local function SkinChatFrame(cf)
         local SPECIAL_CREATORS = {
             showFriends    = { show = showFriends,    create = CreateFriendsIcon },
             showGuild      = { show = showGuild,      create = CreateGuildIcon },
+            showCommunities = { show = showCommunities, create = CreateCommunitiesIcon },
             showDurability = { show = showDurability, create = CreateDurabilityIcon },
         }
         local MIDDLE_DEFS = {
@@ -621,6 +690,12 @@ local function SkinChatFrame(cf)
         end)
         end
 
+        if communitiesBtn then
+        communitiesBtn:SetScript("OnClick", function()
+            EllesmereUI.Communities.ToggleFrame()
+        end)
+        end
+
         if portalBtn then
         portalBtn:SetScript("OnClick", function(self)
             if InCombatLockdown() then return end
@@ -670,6 +745,7 @@ local function SkinChatFrame(cf)
         local sbd = CFD(cf)
         sbd.friendsBtn = friendsBtn
         sbd.guildBtn = guildBtn
+        sbd.communitiesBtn = communitiesBtn
         sbd.durabilityBtn = durabilityBtn
         sbd.copyBtn = copyBtn
         sbd.portalBtn = portalBtn

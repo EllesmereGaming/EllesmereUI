@@ -120,6 +120,8 @@ local CHAT_DEFAULTS = {
             -- off (chat_sidebar_icon_defaults_existing_v1, EllesmereUI_Migration.lua).
             showFriends = true,
             showGuild = false,
+            -- Opt-in: online members of the chosen communities (EllesmereUI.Communities).
+            showCommunities = false,
             showDurability = (EllesmereUI.IS_FOREVER == true),
             showCopy = true,
             showPortals = true,

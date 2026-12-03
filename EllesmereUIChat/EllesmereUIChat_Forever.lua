@@ -389,6 +389,7 @@ if EUI.IS_FOREVER and Entry and ECHAT.SB_KITS then
                         A("socialqueuing-icon-group", 20, 17, 5), P("chat_friends.png", 5) } }),
         guild      = Entry(FSQ, { count = "below", glyph = {
                         A("friends-icon-tab-guildmates", 17, 17), P("chat_guild.png") } }),
+        communities = Entry(FSQ, { count = "below", glyph = { P("chat_communities.png") } }),
         durability = Entry(FSQ, { count = "inside", alert = true, glyph = { P("chat_durability.png", 5) },
                         alertColors = { [0] = { TAN[1], TAN[2], TAN[3], 1 },
                                         { 1, 0.5, 0.1, 1 }, { 0.93, 0.07, 0.07, 1 } } }),

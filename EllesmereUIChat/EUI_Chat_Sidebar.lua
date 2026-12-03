@@ -99,14 +99,16 @@ function ECHAT.ApplyIconColor()
     local ICON_HOVER_ALPHA = 0.9
     local d = CFD(cf1)
     local ICON_LABELS = {
-        friendsBtn = "Friends", guildBtn = "Guild", durabilityBtn = "Durability", copyBtn = "Copy Chat",
+        friendsBtn = "Friends", guildBtn = "Guild", communitiesBtn = "Communities",
+        durabilityBtn = "Durability", copyBtn = "Copy Chat",
         portalBtn = "M+ Portals", voiceBtn = "Voice/Channels", chatMenuBtn = "Chat Menu", settingsBtn = "Settings",
         scrollBtn = "Scroll to Bottom",
     }
     local fc = d.friendsCount
     local gc = d.guildCount
+    local cmc = d.communitiesCount
     local dp = d.durabilityPct
-    for _, key in ipairs({ "friendsBtn", "guildBtn", "durabilityBtn", "copyBtn", "portalBtn", "voiceBtn", "chatMenuBtn",
+    for _, key in ipairs({ "friendsBtn", "guildBtn", "communitiesBtn", "durabilityBtn", "copyBtn", "portalBtn", "voiceBtn", "chatMenuBtn",
         "settingsBtn", "scrollBtn" }) do
         local btn = CFD(cf1)[key]
         if btn and btn._icon then
@@ -134,6 +136,18 @@ function ECHAT.ApplyIconColor()
                 btn:SetScript("OnLeave", function(self)
                     btn._icon:SetVertexColor(r, g, b, ICON_ALPHA)
                     gc:SetTextColor(r, g, b, 0.5)
+                    HideSidebarIconTooltip(self)
+                end)
+            elseif key == "communitiesBtn" and cmc then
+                cmc:SetTextColor(r, g, b, 0.5)
+                btn:SetScript("OnEnter", function(self)
+                    btn._icon:SetVertexColor(r, g, b, ICON_HOVER_ALPHA)
+                    cmc:SetTextColor(r, g, b, 0.9)
+                    if not self._freeMoveJustDragged then ShowSidebarIconTooltip(self, label) end
+                end)
+                btn:SetScript("OnLeave", function(self)
+                    btn._icon:SetVertexColor(r, g, b, ICON_ALPHA)
+                    cmc:SetTextColor(r, g, b, 0.5)
                     HideSidebarIconTooltip(self)
                 end)
             elseif key == "durabilityBtn" and dp then
@@ -227,6 +241,15 @@ function ECHAT.ApplySidebarIconScale()
     if CFD(cf1).guildCount then
         CFD(cf1).guildCount:SetFont(GetFont(), max(7, BASE_FONT * scale), "")
         CFD(cf1).guildCount._freeMoveH = max(7, BASE_FONT * scale)
+    end
+
+    if CFD(cf1).communitiesBtn then
+        CFD(cf1).communitiesBtn:SetSize(BASE_FRIEND * scale, BASE_FRIEND * scale)
+        CFD(cf1).communitiesBtn._freeMoveH = BASE_FRIEND * scale
+    end
+    if CFD(cf1).communitiesCount then
+        CFD(cf1).communitiesCount:SetFont(GetFont(), max(7, BASE_FONT * scale), "")
+        CFD(cf1).communitiesCount._freeMoveH = max(7, BASE_FONT * scale)
     end
 
     if CFD(cf1).durabilityPct then
@@ -383,6 +406,7 @@ function ECHAT.ApplyIconFreeMove()
     local btns = {
         { ref = "friendsBtn",    key = "friends" },
         { ref = "guildBtn",      key = "guild" },
+        { ref = "communitiesBtn", key = "communities" },
         { ref = "durabilityBtn", key = "durability" },
         { ref = "copyBtn",       key = "copy" },
         { ref = "portalBtn",     key = "portals" },
