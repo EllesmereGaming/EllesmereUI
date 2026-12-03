@@ -504,6 +504,7 @@ Character Macros
 Character data and game settings are not in the backup.
 Characters
 Chat
+Chat Bubbles
 Chat recall is unavailable here. Use Alt+Up and Alt+Down.
 Check All
 Check the spelling or try a different word
