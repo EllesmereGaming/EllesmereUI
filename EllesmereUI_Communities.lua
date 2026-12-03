@@ -196,15 +196,29 @@ function C.GatherOnline()
     return sections
 end
 
--- How many different people are online across the shown communities.
+-- How many different people are online across the shown communities, or nil
+-- in chat lockdown (no answer: keep the last count). Presence events come
+-- about once a second in a busy community, so this reads only what it needs
+-- (self, presence, guid) and builds no entries. A member with no guid counts
+-- once per community.
 function C.CountOnline()
+    if C.Locked() then return nil end
     local seen, n = {}, 0
-    for _, sec in ipairs(C.GatherOnline()) do
-        for _, e in ipairs(sec.list) do
-            local k = e.guid or e.full or e.name
-            if not seen[k] then
-                seen[k] = true
-                n = n + 1
+    for _, club in ipairs(C.List()) do
+        if C.IsShown(club.clubId) then
+            local ids = C_Club.GetClubMembers(club.clubId)
+            if Readable(ids) then
+                for _, memberId in ipairs(ids) do
+                    memberId = Plain(memberId)
+                    local m = memberId and C_Club.GetMemberInfo(club.clubId, memberId)
+                    if Readable(m) and Plain(m.isSelf) ~= true and ONLINE[Plain(m.presence)] then
+                        local k = PlainString(m.guid) or (tostring(club.clubId) .. ":" .. memberId)
+                        if not seen[k] then
+                            seen[k] = true
+                            n = n + 1
+                        end
+                    end
+                end
             end
         end
     end

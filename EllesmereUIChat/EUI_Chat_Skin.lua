@@ -482,7 +482,9 @@ local function SkinChatFrame(cf)
 
             -- Presence changes arrive one member at a time (a busy community
             -- sends many): one recount a second after the first, and none in
-            -- combat (it defers itself to the combat queue).
+            -- combat (it defers itself to the combat queue). In chat lockdown
+            -- (a whole M+ run) C_Club is not read: the last count stays, and
+            -- ADDON_RESTRICTION_STATE_CHANGED counts again once it lifts.
             local ccLast, ccPending
             local function UpdateCommunitiesCount()
                 ccPending = false
@@ -491,7 +493,7 @@ local function SkinChatFrame(cf)
                     return
                 end
                 local total = COMM.CountOnline()
-                if total ~= ccLast then
+                if total and total ~= ccLast then
                     ccLast = total
                     communitiesCount:SetText(total)
                 end
@@ -510,7 +512,12 @@ local function SkinChatFrame(cf)
             ccEvents:RegisterEvent("CLUB_MEMBER_ADDED")
             ccEvents:RegisterEvent("CLUB_MEMBER_REMOVED")
             ccEvents:RegisterEvent("CLUB_MEMBER_PRESENCE_UPDATED")
-            ccEvents:SetScript("OnEvent", QueueCommunitiesCount)
+            ccEvents:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+            ccEvents:SetScript("OnEvent", function(_, event)
+                -- Presence changes in lockdown: nothing to count until it lifts.
+                if event ~= "ADDON_RESTRICTION_STATE_CHANGED" and COMM.Locked() then return end
+                QueueCommunitiesCount()
+            end)
             -- The settings' community list changed: count again.
             COMM.OnChanged(QueueCommunitiesCount)
 
