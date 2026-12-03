@@ -444,9 +444,9 @@ function EABR.CurrentWhereBucket(inInstance)
 end
 
 -- Per-section gate. "In Combat" is an orthogonal state gate layered on top of
--- the location buckets.
-function EABR.SectionShows(whereToShow, inInstance)
-    if whereToShow and whereToShow.in_combat == false and InCombat() then return false end
+-- the location buckets; ignoreCombat skips it for sections that do not offer it.
+function EABR.SectionShows(whereToShow, inInstance, ignoreCombat)
+    if not ignoreCombat and whereToShow and whereToShow.in_combat == false and InCombat() then return false end
     local bucket = EABR.CurrentWhereBucket(inInstance)
     if not bucket then return true end
     if not whereToShow then return true end
