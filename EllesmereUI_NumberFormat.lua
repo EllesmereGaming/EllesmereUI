@@ -39,6 +39,7 @@ local EllesmereUI = EllesmereUI
 local tonumber = tonumber
 local wipe = wipe
 local AbbreviateNumbers = AbbreviateNumbers
+local AbbreviateLargeNumbers = AbbreviateLargeNumbers
 local CreateAbbreviateConfig = CreateAbbreviateConfig
 
 -- English/default breakpoint table -- there's no locale-agnostic "generic"
@@ -163,7 +164,9 @@ end
 -- "meter" covers Damage Meters and the Mythic+ run summary.
 EllesmereUI.NUMBER_FORMAT_TYPES = { "health", "maxHealth", "absorb", "bossHealth", "power", "meter" }
 
-local VALID_PRECISION = { standard = true, smart = true, [0] = true, [1] = true, [2] = true }
+-- "blizzard": the client's own unit frame format (thousands separators), see
+-- AbbreviateValue. Older builds read it as "standard".
+local VALID_PRECISION = { standard = true, smart = true, blizzard = true, [0] = true, [1] = true, [2] = true }
 local VALID_THRESHOLD = { [1000] = true, [10000] = true, [100000] = true }
 
 -- The active profile table, read only; nil until the saved variables and the
@@ -180,7 +183,7 @@ end
 --   writers pass create = true. nil until the active profile exists either way,
 --   so an early call never seeds a throwaway DB.
 --   Shape: { units = "auto"|"western", case = "upper"|"lower",
---            types = { [valueType] = { precision = "standard"|"smart"|0|1|2,
+--            types = { [valueType] = { precision = "standard"|"smart"|"blizzard"|0|1|2,
 --                                      threshold = 1000|10000|100000 } } }
 function EllesmereUI.GetNumberFormatDB(create)
     local active = ActiveProfile()
@@ -208,6 +211,9 @@ local function TypeSettings(nf, valueType)
     local t = nf and nf.types and nf.types[valueType]
     local precision = t and t.precision
     if not VALID_PRECISION[precision] then precision = "standard" end
+    -- Not offered for meters: Blizzard's table reads "12345 K" and has no
+    -- K/M/B override for Force English Units.
+    if precision == "blizzard" and valueType == "meter" then precision = "standard" end
     local threshold = t and t.threshold
     if not VALID_THRESHOLD[threshold] then threshold = DEFAULT_THRESHOLD end
     return precision, threshold
@@ -284,8 +290,12 @@ local optsByType = {}
 local optsByTypeW = {}
 local cfgBySpec = {}
 
--- valueType, forceWestern -> opts | false, cacheable (false before the active
--- profile exists). forceWestern: a module's own K/M/B override (Damage Meters'
+-- Resolved opts of Precision "blizzard": a marker for AbbreviateValue, never
+-- handed to the C function and never returned by NumberFormatOptions.
+local BLIZZARD = {}
+
+-- valueType, forceWestern -> opts | false | BLIZZARD, cacheable (false before
+-- the active profile exists). forceWestern: a module's own K/M/B override (Damage Meters'
 -- Force English Units) over the Unit Style; Precision and threshold stay, the
 -- case only where the Unit Style lets the user set it (else upper, as on CJK).
 local function ResolveOptions(valueType, forceWestern)
@@ -295,6 +305,8 @@ local function ResolveOptions(valueType, forceWestern)
     local glyphs, western = ActiveUnits(nf)
     local lower = nf ~= nil and nf.case == "lower" and not glyphs
     if forceWestern then glyphs, western = nil, true end
+
+    if precision == "blizzard" then return BLIZZARD, active ~= nil end
 
     if precision == "standard" then
         if western then return BuildConfig(true), active ~= nil end
@@ -314,12 +326,8 @@ end
 -- The "meter" opts again as plain upvalues: AbbreviateNumber's warm path.
 local meterOpts, meterOptsW
 
--- EllesmereUI.NumberFormatOptions(valueType, forceWestern) -> opts | nil
---   The AbbreviateNumbers options for valueType under the active profile's
---   Number Format. nil means Precision "standard" on a type whose consumer keeps
---   its own default call (plain AbbreviateNumbers, or ForeverAbbreviateNumbers);
---   "meter" always returns a config. forceWestern: K/M/B whatever the Unit Style.
-function EllesmereUI.NumberFormatOptions(valueType, forceWestern)
+-- valueType, forceWestern -> opts | false | BLIZZARD, cached until RefreshNumberFormat.
+local function CachedOptions(valueType, forceWestern)
     local cache = forceWestern and optsByTypeW or optsByType
     local o = cache[valueType]
     if o == nil then
@@ -333,6 +341,18 @@ function EllesmereUI.NumberFormatOptions(valueType, forceWestern)
             end
         end
     end
+    return o
+end
+
+-- EllesmereUI.NumberFormatOptions(valueType, forceWestern) -> opts | nil
+--   The AbbreviateNumbers options for valueType under the active profile's
+--   Number Format. nil means Precision "standard" (or "blizzard", which only
+--   AbbreviateValue draws) on a type whose consumer keeps
+--   its own default call (plain AbbreviateNumbers, or ForeverAbbreviateNumbers);
+--   "meter" always returns a config. forceWestern: K/M/B whatever the Unit Style.
+function EllesmereUI.NumberFormatOptions(valueType, forceWestern)
+    local o = CachedOptions(valueType, forceWestern)
+    if o == BLIZZARD then return nil end
     return o or nil
 end
 local NumberFormatOptions = EllesmereUI.NumberFormatOptions
@@ -386,11 +406,15 @@ end
 -- EllesmereUI.AbbreviateValue(v, valueType) -> string
 --   v as valueType under the Number Format (health, max health, absorb, boss
 --   health and power text). Precision "standard" keeps the default call: the client's own
---   format, on WoW Forever this file's table with its 10,000 cut. v goes straight
---   to the C function, so a secret value stays secret-safe.
+--   format, on WoW Forever this file's table with its 10,000 cut. Precision
+--   "blizzard" is the text of Blizzard's own unit frames on both clients
+--   (capNumericDisplay): AbbreviateLargeNumbers without options (3,595 /
+--   83,284 / 832 K); the separators only come from that call without options.
+--   v goes straight to the C function, so a secret value stays secret-safe.
 local IS_FOREVER = EllesmereUI.IS_FOREVER
 function EllesmereUI.AbbreviateValue(v, valueType)
-    local opts = NumberFormatOptions(valueType)
+    local opts = CachedOptions(valueType)
+    if opts == BLIZZARD then return AbbreviateLargeNumbers(v) end
     if opts then return AbbreviateNumbers(v, opts) end
     if IS_FOREVER then return AbbreviateNumbers(v, BuildConfig(false)) end
     return AbbreviateNumbers(v)

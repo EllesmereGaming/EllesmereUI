@@ -75,9 +75,12 @@ local function Threshold(valueType)
     return threshold
 end
 
+-- Letter Case only reaches Smart and the decimal precisions: Standard and
+-- Blizzard keep the client's own units.
 local function AllStandard()
     for i = 1, #TYPES do
-        if Precision(TYPES[i]) ~= "standard" then return false end
+        local p = Precision(TYPES[i])
+        if p ~= "standard" and p ~= "blizzard" then return false end
     end
     return true
 end
@@ -109,8 +112,13 @@ local function SetGlobalField(key, v)
 end
 
 local PRECISION_VALUES = { standard = "Standard", smart = "Smart (3 Digits)",
-                           [0] = "0 Decimals", [1] = "1 Decimal", [2] = "2 Decimals" }
-local PRECISION_ORDER = { "standard", "smart", 0, 1, 2 }
+                           [0] = "0 Decimals", [1] = "1 Decimal", [2] = "2 Decimals",
+                           blizzard = "Blizzard" }
+local PRECISION_ORDER = { "standard", "smart", 0, 1, 2, "blizzard" }
+local BLIZZARD_TIP = "Blizzard reads as Blizzard's own unit frames: separators below 100,000 (83,284), then K (832 K)."
+local BLIZZARD_THRESHOLD_LOCK = "Blizzard's format sets its own cut at 100,000"
+-- Blizzard's own cut: up to five digits stay whole (AbbreviateLargeNumbers).
+local BLIZZARD_THRESHOLD = 100000
 local THRESHOLD_VALUES = { [1000] = "1,000", [10000] = "10,000", [100000] = "100,000" }
 local THRESHOLD_ORDER = { 1000, 10000, 100000 }
 local THRESHOLD_TIP = "Numbers below this stay whole."
@@ -158,7 +166,9 @@ local PREVIEW_COL_W = 130  -- one preview column per value
 
 local function PrecisionTip(valueType)
     local L = EllesmereUI.L
-    return L(PRECISION_TIPS[valueType]) .. "\n\n" .. EllesmereUI.L("Numbers are cut, not rounded.")
+    local tip = L(PRECISION_TIPS[valueType]) .. "\n\n" .. EllesmereUI.L("Numbers are cut, not rounded.")
+    if valueType == "meter" then return tip end
+    return tip .. "\n\n" .. L(BLIZZARD_TIP)
 end
 
 -- Builds the section at y on the Text page and returns the y below it.
@@ -246,15 +256,27 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
     local precCfg = { type = "dropdown", text = PRECISION_LABELS[vt], tooltip = PrecisionTip(vt),
         values = PRECISION_VALUES, order = PRECISION_ORDER,
         getValue = function() return Precision(selectedType) end,
-        setValue = function(v) SetTypeField(selectedType, "precision", v) end }
+        setValue = function(v) SetTypeField(selectedType, "precision", v) end,
+        itemDisabled = function(v) return v == "blizzard" and selectedType == "meter" end,
+        itemDisabledTooltip = "This option is not available for Damage Meters" }
     local precRow
     precRow, h = W:DualRow(parent, y, precCfg,
         { type = "dropdown", text = "Start Abbreviating At", tooltip = THRESHOLD_TIP,
           values = THRESHOLD_VALUES, order = THRESHOLD_ORDER,
-          getValue = function() return Threshold(selectedType) end,
+          getValue = function()
+              -- Blizzard's own cut is shown while it applies; nothing is written.
+              if Precision(selectedType) == "blizzard" then return BLIZZARD_THRESHOLD end
+              return Threshold(selectedType)
+          end,
           setValue = function(v) SetTypeField(selectedType, "threshold", v) end,
-          disabled = function() return Precision(selectedType) == "standard" end,
-          disabledTooltip = THRESHOLD_LOCK,
+          disabled = function()
+              local p = Precision(selectedType)
+              return p == "standard" or p == "blizzard"
+          end,
+          disabledTooltip = function()
+              if Precision(selectedType) == "blizzard" then return BLIZZARD_THRESHOLD_LOCK end
+              return THRESHOLD_LOCK
+          end,
           rawTooltip = true });  y = y - h
     if not EllesmereUI._prebuilding and precRow then
         local rgn = precRow._leftRegion
@@ -270,7 +292,7 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
 
     _, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Letter Case",
-          tooltip = "Applies when Precision is not Standard.",
+          tooltip = L("Applies when Precision is not Standard.") .. " " .. L("Blizzard counts as Standard here."),
           values = { upper = "K M B", lower = "k m b" },
           order = { "upper", "lower" },
           getValue = function()
@@ -285,7 +307,7 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
           end,
           rawTooltip = true },
         { type = "dropdown", text = "Unit Style",
-          tooltip = "Client Language uses your language's own units, like Chinese ten-thousands.",
+          tooltip = L("Client Language uses your language's own units, like Chinese ten-thousands.") .. " " .. L("Does not apply to Precision Blizzard."),
           values = { auto = "Client Language", western = "Western (K, M, B)" },
           order = { "auto", "western" },
           getValue = function()
