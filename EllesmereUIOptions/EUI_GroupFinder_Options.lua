@@ -678,7 +678,7 @@ initFrame:SetScript("OnEvent", function(self)
             local labelLoc = EllesmereUI.L(VIS_LABEL)
             EllesmereUI._RegisterSearchEntry(VIS_LABEL, labelLoc ~= VIS_LABEL and labelLoc or nil,
                 table.concat(words, " "), EllesmereUI._buildingModule, EllesmereUI._buildingPage,
-                parent._currentSection and parent._currentSection._sectionName)
+                EllesmereUI._SearchSection(parent))
         end
 
         -- built-in textures, then sharedmedia's

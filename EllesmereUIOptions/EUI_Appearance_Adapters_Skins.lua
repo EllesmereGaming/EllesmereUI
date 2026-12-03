@@ -1089,7 +1089,11 @@ do
         tab = "windows", id = "chatbubbles", order = 65, folder = BSK,
         label = EllesmereUI.L("Chat Bubbles"),
         open = { BSK, "Chat Bubbles", "APPEARANCE" },
-        available = function() return BLook() ~= nil and CB() ~= nil and EllesmereUIDB ~= nil end,
+        -- Only while Chat Bubbles is on: the page greys every row while it is off.
+        available = function()
+            local t = CB() and CB().DB(false)
+            return BLook() ~= nil and t ~= nil and t.enabled == true
+        end,
         profile = function() return CB() and CB().DB(false) end,
         instances = function(out)
             local t = CB() and CB().DB(false)

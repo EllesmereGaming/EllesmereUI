@@ -1010,6 +1010,8 @@ local function ClickSwatch(swatches, i)
         local gp = g.gradientPicker
         if (gp.enabled() and true or false) ~= on then gp.setEnabled(on) end
         if on then return end
+        -- The real click on a sibling already lit only turned the gradient off.
+        if i ~= 0 and LitSwatch(swatches) == i then return end
     end
     if i == 0 then i = LitSwatch(swatches) end
     local sc = i and swatches[i]
@@ -1051,12 +1053,14 @@ for _, name in ipairs({ "SwitchProfile", "ApplyProfileData", "SpecOverrides_OnSp
 end
 -- A deep link that pre-selects a unit, bar or type (search, Unlock Mode, What's New):
 -- the target page's view selects a step's element again before undo replays it.
--- A link that did not land (page refused, e.g. during an override session) still
--- clears: its pre-select changed a selection no live build recorded.
+-- A link that did not land (page refused, e.g. during an override session), or
+-- one that landed on a page with no view (a plugin's selector page), still
+-- clears: its pre-select changed a selection no step can select back.
 hooksecurefunc(EllesmereUI, "NavigateToElementSettings", function(_, m, p, s, preSelectFn)
     if not preSelectFn or InCombatLockdown() then return end
     m, p = EllesmereUI._ResolveMovedPage(m, p, s)
-    if EllesmereUI:GetActiveModule() ~= m or EllesmereUI:GetActivePage() ~= p then Wipe() end
+    if EllesmereUI:GetActiveModule() ~= m or EllesmereUI:GetActivePage() ~= p
+        or not views[ViewKey(m, p)] then Wipe() end
 end)
 
 -------------------------------------------------------------------------------
@@ -1609,8 +1613,15 @@ UpdateButton = function()
     end
     -- Lit only when a click would do something: matches the tooltip.
     local on = list[1] and not SessionActive() and not PickerOpen() and NextShown() ~= nil
+    btn._undoOn = on and true or false
     btn._baseAlpha = on and 0.9 or 0.3
-    if not btn:IsMouseOver() then btn:SetAlpha(btn._baseAlpha) end
+    -- Under the cursor it keeps its hover light only while a click still does
+    -- something (undoing the last step leaves it dim at once).
+    if not btn:IsMouseOver() or not on then
+        btn:SetAlpha(btn._baseAlpha)
+    else
+        btn:SetAlpha(1)
+    end
 end
 
 local function PlaceButton()
@@ -1626,9 +1637,10 @@ local function PlaceButton()
         tex:SetTexture(EllesmereUI.UNDO_ICON)
         btn:SetScript("OnEnter", function(self)
             -- No hover at all while the picker is open (the button waits),
-            -- no hover light while undo is off (override editing).
+            -- no hover light while a click would do nothing (nothing to undo,
+            -- override editing): the same test that lights the button.
             if PickerOpen() then return end
-            if not SessionActive() then self:SetAlpha(1) end
+            if self._undoOn then self:SetAlpha(1) end
             EllesmereUI.ShowWidgetTooltip(self, TipText, TIP_OPTS)
         end)
         btn:SetScript("OnLeave", function(self)

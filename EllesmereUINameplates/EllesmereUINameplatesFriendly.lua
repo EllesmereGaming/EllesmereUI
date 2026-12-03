@@ -1426,6 +1426,30 @@ local function WriteNameOnlySub(nameFS, unit, guild)
     fs:Show()
 end
 
+-- Show Realm Names (retail; friendlyShowRealmName, off): "Name-Realm" for a
+-- friendly player with a realm, else the bare name. Blizzard's own names follow
+-- nameplateShowFriendlyRealmName, whose off state appends FOREIGN_SERVER_LABEL
+-- (" (*)") from 12.1.7 on, so the names we write carry the bare form; inside
+-- instances the plates are Blizzard's and off reads "Name (*)" there.
+local function UnitRealmText(unit)
+    if EllesmereUI.IS_FOREVER then return nil end
+    local _, realm = UnitName(unit)
+    if realm == nil or issecretvalue(realm) or realm == "" then return nil end
+    return realm
+end
+local function ShowRealmNames()
+    local fp = FP()
+    return fp ~= nil and fp.friendlyShowRealmName == true
+end
+local REALM_SEP = Constants and Constants.CharacterNameSeparatorConsts
+    and Constants.CharacterNameSeparatorConsts.CHARACTERNAME_REALMNAME_SEPARATOR or "-"
+local function WithRealm(unit, name)
+    if not name or issecretvalue(name) or not ShowRealmNames() then return name end
+    local realm = UnitRealmText(unit)
+    if realm then return name .. REALM_SEP .. realm end
+    return name
+end
+
 -- Compose and write the full name-only string: name (+ inline title) plus an
 -- optional guild line below it. Also the restore path -- with the Subtitle Text
 -- setting off this resolves to the plain single-line name.
@@ -1471,6 +1495,7 @@ local function UpdateNameOnlyText(nameFS)
     if isPlayer and FriendlyNameFormat() then
         want = FormatFriendlyName(unit, want, ModeHasTitle(mode))
     end
+    want = WithRealm(unit, want)
     -- Blizzard's away/busy tag, on the name itself so it takes the name's color
     -- and rides inside the group brackets. Off unless Status Tags asks for
     -- it (PlayerStatusTag answers nil then).
@@ -1543,6 +1568,9 @@ local function NeedsNameOnlyTextUpdate(unit)
     -- An away or busy player's name carries the tag, which only we write: on an
     -- otherwise untouched plate that is the one reason to compose at all.
     if PlayerStatusTag(unit) then return true end
+    -- Realm names hidden: Blizzard's name for a player with a realm carries
+    -- " (*)", so we write the bare name.
+    if not ShowRealmNames() and UnitRealmText(unit) then return true end
     return ns.Allied.HasPlayerOverride(fp)
 end
 
@@ -2385,6 +2413,7 @@ function FriendlyFrame:UpdateName()
     if fmt and isPlayer and unitName then
         unitName = FormatFriendlyName(unit, unitName, hasTitle)
     end
+    unitName = WithRealm(unit, unitName)
     -- Blizzard's away/busy tag, on the same text and color as the name. A secret
     -- name cannot be concatenated, so it is left without one.
     local tag
@@ -3118,7 +3147,7 @@ local function FriendlySystemKey()
     return (IsFriendlyEnabled() and "b" or "-") .. (IsNameOnlyMode() and "n" or "-")
         .. (fp.friendlyNameOnly ~= false and "1" or "0")
         .. (fp.showFriendlyNPCs == true and "1" or "0")
-        .. tostring(ns.FriendlyNameClassCVar(fp))
+        .. tostring(ns.FriendlyNameClassCVar(fp)) .. tostring(ns.FriendlyRealmCVar(fp))
 end
 local appliedSystemKey -- nil until the login pass
 
@@ -3280,6 +3309,9 @@ function ns.UpdateFriendlyNameplateSystem()
     -- combat skip is caught by the visibility retry above.
     if (nameOnly or shouldEnable) and not InCombatLockdown() then
         pcall(EllesmereUI.SetCVar, "nameplateUseClassColorForFriendlyPlayerUnitNames", ns.FriendlyNameClassCVar(_fp), "EllesmereUINameplates")
+        -- Show Realm Names: Blizzard's own names (instances, Name Only) follow it.
+        local realm = ns.FriendlyRealmCVar(_fp)
+        if realm then pcall(EllesmereUI.SetCVar, "nameplateShowFriendlyRealmName", realm, "EllesmereUINameplates") end
     end
     if nameOnly and showFriendly then
         ApplyFriendlyFontOverride()

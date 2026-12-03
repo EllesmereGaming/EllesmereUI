@@ -516,7 +516,9 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                 ddDisabledFn = function(v)
                     if cfg.itemDisabled(v) then
                         if cfg.itemDisabledTooltip then
-                            local tip = cfg.itemDisabledTooltip(v)
+                            -- a string or a function of the item's key
+                            local tip = cfg.itemDisabledTooltip
+                            if type(tip) == "function" then tip = tip(v) end
                             -- cfg.itemRequireState: "disabled" flips the wrapper's verb
                             -- for a bare requirement noun (nil = "enabled", as before).
                             if tip then return DisabledTooltip(tip, cfg.itemRequireState) end
@@ -1000,7 +1002,9 @@ function WidgetFactory:TripleRow(parent, yOffset, leftCfg, midCfg, rightCfg, spl
                 ddDisabledFn = function(v)
                     if cfg.itemDisabled(v) then
                         if cfg.itemDisabledTooltip then
-                            local tip = cfg.itemDisabledTooltip(v)
+                            -- a string or a function of the item's key
+                            local tip = cfg.itemDisabledTooltip
+                            if type(tip) == "function" then tip = tip(v) end
                             -- cfg.itemRequireState: "disabled" flips the wrapper's verb
                             -- for a bare requirement noun (nil = "enabled", as before).
                             if tip then return DisabledTooltip(tip, cfg.itemRequireState) end

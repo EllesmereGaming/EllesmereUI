@@ -376,10 +376,13 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             { tooltip = "Custom Color",
               getValue = function() local c = DBVal("targetArrowColor") or defaults.targetArrowColor; return c.r, c.g, c.b end,
               setValue = function(r, g, b)
+                  local wasClass = UseClass()
                   DB().targetArrowColor = { r = r, g = g, b = b }
                   DB().targetArrowClassColor = false
                   for _, plate in pairs(plates) do plate:ApplyTarget() end
                   UpdatePreview()
+                  -- the Class swatch dims (only when it flips: a drag writes per tick)
+                  if wasClass then EllesmereUI:RefreshPage() end
               end,
               onClick = function(self)
                   if arrowOff() then return end
@@ -392,7 +395,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
                   if self._eabOrigClick then self._eabOrigClick(self) end
               end,
               refreshAlpha = function() return arrowOff() and 0.15 or (UseClass() and 0.3 or 1) end },
-        })
+        }, { disabled = arrowOff, disabledTooltip = "Target Arrows" })
     end
 
     -- Target Color ---- Target Texture

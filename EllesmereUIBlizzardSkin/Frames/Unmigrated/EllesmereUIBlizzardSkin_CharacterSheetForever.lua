@@ -608,7 +608,7 @@ local function ApplyLabelFonts(d)
     d.fontVer = textVer
 end
 
--- Blizz Default: a weapon slot's lines capped at the room they have
+-- Blizz Default: an outer weapon slot's lines capped at the room they have
 -- (the stats and dps take its width, justified to their anchored side; the
 -- enchant shrinks to it when wider), cut short rather than run past it.
 -- Room the item level takes at the head of the first line.
@@ -693,6 +693,8 @@ local function StackWeaponText(d, anchor)
     if d.side == "T" then
         -- Enchant, dps, stats, stacked up from the wrist's top and spanning
         -- the band: anchored, as the first paint can come before layout.
+        -- Right-aligned, never centred: a centred line would run into the
+        -- right column's text.
         local band = d.band
         local y = 2
         if d.hasEnch then
@@ -858,7 +860,8 @@ local function PaintSlotText(slot)
     -- to Colored Text gives it retail's name look (outlined, tinted from the
     -- item's color). Capped at 45% of the gap between the columns, as on
     -- retail, less Blizz Default's extra inset on each side (so the two
-    -- columns' enchants keep a gap in the middle).
+    -- columns' enchants keep a gap in the middle); the off hand above the
+    -- wrist takes its band's width instead (its two anchors decide).
     local name = DB("showEnchants") ~= false and EnchantName(slotID) or ""
     ench:SetText(name)
     if name ~= "" then
@@ -960,6 +963,7 @@ local function BuildSlotText()
     end
     local ranged = _G.CharacterRangedSlot
     local rangedShown = ranged and ranged:IsShown()
+    local wrist = _G.CharacterWristSlot
     local path = FontPath()
     for i = 1, #SLOTS do
         local name = SLOTS[i]
@@ -968,7 +972,6 @@ local function BuildSlotText()
             -- Without a ranged slot the off hand is the outer one on the
             -- right; under Blizz Default the middle one's text goes above
             -- it.
-            local wrist = _G.CharacterWristSlot
             if side == "B" then
                 if not rangedShown then side = "R"
                 elseif fv and wrist then side = "T" end
@@ -1012,6 +1015,23 @@ local function BuildSlotText()
         local slot = _G[SLOTS[i]]
         if slot and slot:IsVisible() then PaintSlotText(slot) end
     end
+    -- That first paint comes before the sheet has its size, so the enchant
+    -- caps and the side weapon lines' pane caps read no rects and the lines
+    -- stay uncut: one repaint a frame later, once (a hidden frame shown only
+    -- here, which hides itself first).
+    local settle = CreateFrame("Frame")
+    settle:SetScript("OnUpdate", function(self)
+        self:Hide()
+        self:SetScript("OnUpdate", nil)
+        for i = 1, #SLOTS do
+            local slot = _G[SLOTS[i]]
+            local d = slot and FFD[slot]
+            if d and slot:IsVisible() then
+                d.paintLink = nil
+                PaintSlotText(slot)
+            end
+        end
+    end)
 end
 
 -- Options refreshers: the retail slot text setters (Show Item Level, Show

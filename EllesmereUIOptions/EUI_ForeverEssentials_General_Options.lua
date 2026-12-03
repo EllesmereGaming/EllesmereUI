@@ -214,7 +214,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         local labelLoc = EllesmereUI.L(CW_LABEL)
         EllesmereUI._RegisterSearchEntry(CW_LABEL, labelLoc ~= CW_LABEL and labelLoc or nil,
             table.concat(words, " "), EllesmereUI._buildingModule, EllesmereUI._buildingPage,
-            parent._currentSection and parent._currentSection._sectionName)
+            EllesmereUI._SearchSection(parent))
     end
 
     local generalRow

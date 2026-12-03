@@ -770,7 +770,8 @@ local function CreateBrezFrame()
     cooldownFrame:SetHideCountdownNumbers(true)  -- we render our own duration text
     cooldownFrame:SetFrameLevel(frame:GetFrameLevel() + 1)
 
-    -- Texts above the border (frame + 2); a child of the swipe so they still hide with it.
+    -- Texts on frame + 3, above the border (frame + 2); a child of the swipe so
+    -- they still hide with it.
     local textOverlay = CreateFrame("Frame", nil, cooldownFrame)
     textOverlay:SetAllPoints(frame)
     textOverlay:SetFrameLevel(frame:GetFrameLevel() + 3)

@@ -3416,6 +3416,14 @@ initFrame:SetScript("OnEvent", function(self)
         -- The search index prebuild leaves no page behind for the watcher to
         -- keep current, so the watcher waits for the first live build.
         if not EllesmereUI._prebuilding then EnsureBindWatcher() end
+        -- The rows edit the selected action menu: undo selects a step's menu again.
+        do
+            local cur = editPalette
+            local pal = PaletteRead(cur)
+            EllesmereUI._UndoView("palette:" .. cur, function()
+                if PaletteRead(cur) then editPalette = cur end
+            end, (pal and pal.name) or AutoName(cur))
+        end
 
         local W = EllesmereUI.Widgets
         local y = yOffset

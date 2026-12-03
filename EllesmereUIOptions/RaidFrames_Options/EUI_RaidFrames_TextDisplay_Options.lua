@@ -171,7 +171,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
             end, { frame = btn, deep = true, after = ReloadAndUpdate })
             return
         end
-        -- One undo step, taking over the menu pick's own.
+        -- One undo step (the menu pick itself records none).
         local u = EllesmereUI._UndoDoBegin(btn, nil, nil, true, ReloadAndUpdate)
         if t.kind == "name" then
             SWrite(t.pos, FreePos("topleft"))
@@ -322,7 +322,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         -- undoDeep: Remove of a Name, Level or Custom text writes only its
         -- position, which the shown value (ModeOf) does not read.
         local cfg = { type = "dropdown", text = POS[cell.pos] or cell.pos, order = MODE_ORDER[t.kind],
-            undoDeep = true, undoCogShallow = true,
+            undoDeep = true, undoCogShallow = true, undoColorShallow = true,
             getValue = function() return ModeOf(t) end,
             setValue = function(v) SetMode(t, v) end }
         if t.kind == "pp" then
@@ -416,7 +416,9 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         end
         EllesmereUI.BuildRowLabelMenu(rgn, { order = POSITIONS, values = POS,
             getValue = function() return PosOf(t) end,
-            setValue = function(v) Move(t, v) end })
+            setValue = function(v)
+                EllesmereUI._UndoDo(rgn, nil, nil, true, ReloadAndUpdate, function() Move(t, v) end)
+            end })
         Decorate(rgn, cell)
         if t.kind == "custom" then CustomText.AddAccessor(rgn, t.label, t.fmt) end
         local pending = ns._rfTextNotify

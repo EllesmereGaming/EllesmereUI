@@ -8184,12 +8184,47 @@ local function AnchorMerchantListRow(row, child, index, rowHeight)
     row:SetPoint("TOPRIGHT", child, "TOPRIGHT", -LIST_PAD, y)
 end
 
+-- Blizzard's class filter (FilterDropdown, anchored once in its XML) sits on
+-- the search row, between the search box and the sort button, so it takes no
+-- row of its own. Blizzard's spot and size come back while the search box is
+-- hidden (WoW Forever's Gamepad style) and when the layout steps aside.
+-- Returns true while it is on the row.
+local LIST_FILTER_WIDTH = 120
+local function SeatMerchantFilter(view, parent)
+    local filter = parent.FilterDropdown
+    local search, sort = view.searchBox, view.sortButton
+    if not (filter and search and sort) or filter:IsForbidden() then return false end
+    local fd = GetFFD(filter)
+    if not fd.home then
+        local p, rel, rp, x, y = filter:GetPoint(1)
+        if not p then return false end
+        fd.home = { p, rel, rp, x, y, filter:GetWidth(), filter:GetHeight() }
+    end
+    local onRow = search:IsShown()
+    local shown = onRow and filter:IsShown()
+    if fd.row == view and fd.onRow == onRow and fd.shown == shown then return onRow end
+    fd.row, fd.onRow, fd.shown = view, onRow, shown
+    filter:ClearAllPoints()
+    if onRow then
+        filter:SetSize(LIST_FILTER_WIDTH, LIST_SEARCH_HEIGHT)
+        filter:SetPoint("BOTTOMRIGHT", sort, "BOTTOMLEFT", -LIST_SEARCH_GAP, 0)
+    else
+        local home = fd.home
+        filter:SetSize(home[6], home[7])
+        filter:SetPoint(home[1], home[2], home[3], home[4], home[5])
+    end
+    search:SetPoint("BOTTOMRIGHT", shown and filter or sort, "BOTTOMLEFT", -LIST_SEARCH_GAP, 0)
+    return onRow
+end
+
 local function LayoutMerchantScrollList(sf, parent)
     local topBar = GetFFD(parent).topBar
-    local filter = parent.FilterDropdown
     local top = topBar and topBar:GetBottom()
-    local filterBottom = filter and filter:IsShown() and filter:GetBottom()
-    if filterBottom and top then top = math.min(top, filterBottom) end
+    if not (sf.searchBox and SeatMerchantFilter(sf, parent)) then
+        local filter = parent.FilterDropdown
+        local filterBottom = filter and filter:IsShown() and filter:GetBottom()
+        if filterBottom and top then top = math.min(top, filterBottom) end
+    end
     local parentTop = parent:GetTop()
     local topInset = parentTop and top and parentTop - top or 25
     local controlsHeight = LIST_HEADER_HEIGHT
@@ -8381,34 +8416,41 @@ end
 -- Build the ScrollFrame (once).
 local function CreateMerchantScrollList(parent, footer)
     local forever = EllesmereUI.IS_FOREVER
-    local sf = CreateFrame(forever and "Frame" or "ScrollFrame", "WSkinMerchantScrollFrame", parent,
-        not forever and "UIPanelScrollFrameTemplate" or nil)
-    if forever then
-        -- Clip the child directly so the viewport's alpha gradient applies to the rows.
-        sf:SetClipsChildren(true)
-        LayoutMerchantScrollList(sf, parent)
-    else
-        sf:SetPoint("TOPLEFT", parent, "TOPLEFT", 20, -70 - LIST_HEADER_HEIGHT - LIST_SEARCH_HEIGHT - LIST_SEARCH_GAP)
-    end
-    sf:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", forever and LIST_PAD or LIST_INSET - 32, 0)
+    local sf = CreateFrame(forever and "Frame" or "ScrollFrame", "WSkinMerchantScrollFrame", parent)
+    -- Clip the child directly so the viewport's alpha gradient applies to the rows.
+    if forever then sf:SetClipsChildren(true) end
+    -- The grid's width and top on both clients: the scroll bar sits inside.
+    LayoutMerchantScrollList(sf, parent)
+    sf:SetPoint("BOTTOMRIGHT", footer, "TOPRIGHT", LIST_PAD, 0)
     sf:SetAlphaGradient(1, CreateVector2D(0, LIST_FADE_HEIGHT))
 
     local child = CreateFrame("Frame", "WSkinMerchantScrollChild", sf)
     child:SetPoint("TOPLEFT")
     child:SetSize(1, 1)
     sf.rows, sf.emptyRows, sf.visibleRows = {}, {}, {}
-    sf.moneyMeasure = child:CreateFontString(nil, "OVERLAY")
-    sf.moneyMeasure:Hide()
     if forever then
         child:SetWidth(math.max(1, sf:GetWidth()))
         SkinMerchantListScroll(sf, child, parent)
     else
-        child:SetPoint("TOPRIGHT")
         sf:SetScrollChild(child)
-        sf.resetScroll = function() sf:SetVerticalScroll(0) end
+        -- A scroll child's width is set, never left to an anchor on its scroll
+        -- frame: rows anchor both sides to it, so a width of 1 drew only icons.
+        child:SetWidth(math.max(1, sf:GetWidth()))
+        -- The thin bar of the character sheet's stats, shown only while the
+        -- list overflows, 1 px past the list's right edge; the wheel scrolls at
+        -- once (no glide).
+        local updateThumb, scrollTo = EllesmereUI.AttachSmoothScrollbar(sf, {
+            child = child, width = 3, thumbMin = 20, thumbAlpha = 0.2, trackAlpha = 0,
+            rightInset = -1, topInset = LIST_PAD, smooth = false,
+        })
+        sf.refreshRange = updateThumb
+        sf.resetScroll = function() scrollTo(0) end
     end
     CreateMerchantListHeader(sf, parent)
-    sf:HookScript("OnSizeChanged", function() LayoutMerchantListRows(sf, child) end)
+    sf:HookScript("OnSizeChanged", function(_, width)
+        if not forever and width and width > 1 and child:GetWidth() ~= width then child:SetWidth(width) end
+        LayoutMerchantListRows(sf, child)
+    end)
     return sf, child
 end
 
@@ -8629,46 +8671,66 @@ local function AnchorMerchantListCoin(button, moneyFrame, offset, numberGap)
     return button:IsShown() and offset + button:GetWidth() or 0
 end
 
-local function MeasureMerchantListMoney(measure, fontSize)
-    WSkin.Font(measure, nil, nil, nil, fontSize)
-    if GetCVarBool("colorblindMode") then
-        measure:SetText("00" .. SILVER_AMOUNT_SYMBOL)
-        local silverWidth = measure:GetStringWidth()
-        measure:SetText("00" .. COPPER_AMOUNT_SYMBOL)
-        return math.max(silverWidth, measure:GetStringWidth())
+-- Our coin fonts (vendor prices, quest money): one font object per Blizzard
+-- money font (its color) and size. A coin button puts its own font object back
+-- on its text by itself, so a plain SetFont on the text does not last, and
+-- Blizzard's bigger font in a button sized for ours cuts the number to "...".
+-- The button takes ours as its font object instead, so whatever it puts back is
+-- ours. coinBase: ours -> the Blizzard object it copies (a coin already on ours
+-- never makes a copy of a copy).
+local coinFonts, coinBase, coinFontCount = {}, {}, 0
+local function CoinFont(fo, size)
+    if not fo or not size then return end
+    fo = coinBase[fo] or fo
+    local bySize = coinFonts[fo]
+    if not bySize then bySize = {}; coinFonts[fo] = bySize end
+    local ours = bySize[size]
+    if ours then return ours end
+    coinFontCount = coinFontCount + 1
+    ours = CreateFont("EUIMerchantCoinFont" .. coinFontCount)
+    ours:CopyFontObject(fo)
+    ours:SetFont(Theme.fontPath, size, Theme.fontFlag or "")
+    -- The house shadow, as WSkin.Font primes it
+    if Theme.fontShadow then
+        ours:SetShadowColor(0, 0, 0, 1)
+        ours:SetShadowOffset(1, -1)
+    else
+        ours:SetShadowColor(0, 0, 0, 0)
+        ours:SetShadowOffset(0, 0)
     end
-    measure:SetText("00")
-    return measure:GetStringWidth()
+    bySize[size] = ours
+    coinBase[ours] = fo
+    return ours
 end
 
-local function UpdateMerchantMoney(moneyFrame, price, canAfford, maxWidth, fontSize, amountWidth, forceShow)
+local function SetCoinFont(button, fontSize)
+    local ours = CoinFont(button:GetNormalFontObject(), fontSize)
+    if ours then button:SetNormalFontObject(ours) end
+end
+
+-- wide: the list's and the footer's coin spacing. Every price shows only its
+-- own coins, flush right (no empty column kept for a coin it lacks).
+local function UpdateMerchantMoney(moneyFrame, price, canAfford, maxWidth, fontSize, wide, forceShow)
     local name = moneyFrame:GetName()
-    -- Blizzard's color setter assigns font objects, so style before measuring the price.
+    -- Blizzard's color setter assigns its font objects (the color): ours at our
+    -- size go on after it, before the price is measured.
     SetMoneyFrameColor(name, canAfford == false and "gray" or nil)
-    WSkin.Font(moneyFrame.GoldButton:GetFontString(), nil, nil, nil, fontSize)
-    WSkin.Font(moneyFrame.SilverButton:GetFontString(), nil, nil, nil, fontSize)
-    WSkin.Font(moneyFrame.CopperButton:GetFontString(), nil, nil, nil, fontSize)
+    SetCoinFont(moneyFrame.GoldButton, fontSize)
+    SetCoinFont(moneyFrame.SilverButton, fontSize)
+    SetCoinFont(moneyFrame.CopperButton, fontSize)
     MoneyFrame_SetMaxDisplayWidth(moneyFrame, maxWidth)
     MoneyFrame_Update(name, price, forceShow)
 
     local copper, silver, gold = moneyFrame.CopperButton, moneyFrame.SilverButton, moneyFrame.GoldButton
     local scale = moneyFrame:GetScale()
-    local numberGap = (amountWidth and 2 or 1) / scale
+    local numberGap = (wide and 2 or 1) / scale
     local copperWidth = AnchorMerchantListCoin(copper, moneyFrame, 0, numberGap)
-    local groupGap = (amountWidth and 4 or 2) / scale
-    local silverOffset, goldOffset
-    if amountWidth then
-        local icon = not moneyFrame.colorblind and copper:GetNormalTexture()
-        -- Keep the list's denomination columns fixed.
-        silverOffset = amountWidth + (icon and icon:GetWidth() + numberGap or 0) + groupGap
-        goldOffset = 2 * silverOffset
-    else
-        silverOffset = copperWidth > 0 and copperWidth + groupGap or 0
-    end
-    local silverWidth = AnchorMerchantListCoin(silver, moneyFrame, silverOffset, numberGap)
+    local groupGap = (wide and 4 or 2) / scale
+    local silverWidth = AnchorMerchantListCoin(silver, moneyFrame,
+        copperWidth > 0 and copperWidth + groupGap or 0, numberGap)
     local lowerWidth = math.max(copperWidth, silverWidth)
     local goldWidth = AnchorMerchantListCoin(gold, moneyFrame,
-        goldOffset or (lowerWidth > 0 and lowerWidth + groupGap or 0), numberGap)
+        lowerWidth > 0 and lowerWidth + groupGap or 0, numberGap)
     moneyFrame:SetWidth(math.max(1, copperWidth, silverWidth, goldWidth))
 end
 
@@ -8811,16 +8873,14 @@ local function UpdateCustomMerchantList(sf, child)
     local rowFontSize = MerchantListBaseFontSize() * (rowHeight / LIST_DEFAULT_ROW_HEIGHT)
     local moneyScale = rowHeight / LIST_MONEY_BASE_HEIGHT
     local moneyFontSize = rowFontSize / moneyScale
-    local amountWidth = MeasureMerchantListMoney(sf.moneyMeasure, moneyFontSize)
     local searchQuery = sf.searchQuery
     local searching = searchQuery and searchQuery ~= ""
     local hidingOwned = not isBuyback and owned.on and EllesmereUIDB.merchantHideKnown
-    local forever = EllesmereUI.IS_FOREVER
     local sortMode = MerchantListSortMode()
     local visibleRows = sf.visibleRows
     wipe(visibleRows)
     PaintMerchantListSort(sf.sortButton, sortMode)
-    if forever then LayoutMerchantScrollList(sf, MerchantFrame) end
+    LayoutMerchantScrollList(sf, MerchantFrame)
     local playerMoney = GetMoney()
     local MAX_MONEY_DISPLAY_WIDTH = 120
 
@@ -8899,7 +8959,7 @@ local function UpdateCustomMerchantList(sf, child)
             local priceInset = LIST_ICON_PAD / 2
             if showMoney then
                 UpdateMerchantMoney(moneyFrame, price, canAfford,
-                    (MAX_MONEY_DISPLAY_WIDTH - altCurrencyWidth) / moneyScale, moneyFontSize, amountWidth)
+                    (MAX_MONEY_DISPLAY_WIDTH - altCurrencyWidth) / moneyScale, moneyFontSize, true)
                 moneyFrame:SetPoint("RIGHT", row, "RIGHT", -priceInset / moneyScale, 0)
             end
             moneyFrame:SetShown(showMoney)
@@ -9332,15 +9392,11 @@ local function CreateMerchantListFooter(frame)
     local moneyScale = LIST_DEFAULT_ROW_HEIGHT / LIST_MONEY_BASE_HEIGHT
     funds:SetScale(moneyScale)
     funds:SetPoint("BOTTOMRIGHT", 0, 3 / moneyScale)
-    local measure = footer:CreateFontString(nil, "OVERLAY")
-    measure:Hide()
     local function UpdateFunds()
         local balance = GetMoney()
         local fontSize = MerchantListBaseFontSize()
         WSkin.Font(label, 0.55, 0.55, 0.55, fontSize)
-        local moneyFontSize = fontSize / moneyScale
-        local amountWidth = MeasureMerchantListMoney(measure, moneyFontSize)
-        UpdateMerchantMoney(funds, balance, true, 120 / moneyScale, moneyFontSize, amountWidth, balance == 0)
+        UpdateMerchantMoney(funds, balance, true, 120 / moneyScale, fontSize / moneyScale, true, balance == 0)
     end
     footer:SetScript("OnEvent", UpdateFunds)
     footer:SetScript("OnShow", function(self)
@@ -9811,8 +9867,11 @@ ex.updateSoon = WSkin.Debounce(EX_Update)
 -- An addon that draws the vendor's items itself hides Blizzard's item tiles
 -- from its own post-hook on MerchantFrame_UpdateMerchantInfo; Blizzard never
 -- hides tiles 1-10 on the sell tab (Show As List does, through KillFrameShow).
+-- An addon that lays out a page of another size changes Blizzard's
+-- MERCHANT_ITEMS_PER_PAGE (10 on both clients) and places its own tiles.
 -- Our layout (grid, header, footer, window size) then steps aside for the
 -- session and the window keeps its shell.
+local BLIZZ_MERCHANT_PAGE_ITEMS = 10
 local function StandDownMerchantLayout(f)
     if ex.active then
         ex.active = false
@@ -9828,6 +9887,7 @@ local function StandDownMerchantLayout(f)
         if view.header then view.header:Hide() end
         view.sortButton:Hide()
         view.searchBox:Hide()
+        SeatMerchantFilter(view, f)
     end
     if d.merchantListFooter then
         d.merchantListFooter:Hide()
@@ -9841,11 +9901,13 @@ end
 
 local function MerchantLayoutYields(f)
     if ex.yielded then return true end
-    if not f:IsVisible() or (f.selectedTab or 1) ~= 1 then return false end
-    local first = _G.MerchantItem1
-    if not first or first:IsShown() then return false end
-    local killed = WSkin._merchantKilledShow
-    if killed and killed[first] then return false end
+    if _G.MERCHANT_ITEMS_PER_PAGE == BLIZZ_MERCHANT_PAGE_ITEMS then
+        if not f:IsVisible() or (f.selectedTab or 1) ~= 1 then return false end
+        local first = _G.MerchantItem1
+        if not first or first:IsShown() then return false end
+        local killed = WSkin._merchantKilledShow
+        if killed and killed[first] then return false end
+    end
     ex.yielded = true
     StandDownMerchantLayout(f)
     return true
@@ -11075,7 +11137,8 @@ end
 
 -- A gossip string at its own size (Blizzard's, read before our first write and
 -- kept per string: the rows are pooled) times Gossip & Quest Text Size.
--- Returns true when the size it draws at changed.
+-- Returns true when its height may have changed: the first write (our face
+-- measures apart from Blizzard's) or a new size.
 local function GossipFont(label, r, g, b)
     local d = GetFFD(label)
     if not d.gossipSize then
@@ -11087,7 +11150,7 @@ local function GossipFont(label, r, g, b)
         d.gossipSize = size
     end
     local size = DialogScaled(d.gossipSize)
-    local changed = size ~= (d.gossipApplied or math.floor(d.gossipSize + 0.5))
+    local changed = d.gossipApplied == nil or size ~= d.gossipApplied
     d.gossipApplied = size
     WSkin.Font(label, r, g, b, size)
     return changed
@@ -11143,6 +11206,9 @@ local function ApplyGossipLayout(f)
     sb:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 8, FOOTER_TOP + QUEST_GAP)
     sb:RegisterCallback(ScrollBoxListMixin.Event.OnDataProviderReassigned, StyleGossipMeasurements, sb)
     if sb:GetView() and sb:HasDataProvider() then
+        -- The first window's list was handed over before the callback was
+        -- in place: its measuring rows take our font before it is measured again.
+        StyleGossipMeasurements(sb)
         sb:Rebuild(ScrollBoxConstants.RetainScrollPosition)
     end
 end
@@ -11172,8 +11238,8 @@ local function RefreshGossipRows()
 end
 
 -- A text size change while the window shows: the shown rows at the new size,
--- then the list laid out again (its measuring rows take the size through
--- StyleGossipMeasurements). Not in combat: the next show takes it.
+-- then its measuring rows, then the list laid out again. Not in combat: the
+-- next show takes it.
 gossipTextRefresh = function()
     local f = _G.GossipFrame
     if not f or not f:IsVisible() or not GetFFD(f).gossipLayout or InCombatLockdown() then return end
@@ -11181,6 +11247,7 @@ gossipTextRefresh = function()
     if not sb or EllesmereUI.GetBlizzWindowStyle("gossip") ~= "eui" then return end
     RefreshGossipRows()
     if sb:GetView() and sb:HasDataProvider() then
+        StyleGossipMeasurements(sb)
         sb:Rebuild(ScrollBoxConstants.RetainScrollPosition)
     end
 end
@@ -11529,6 +11596,7 @@ local function RememberQuestRegion(region, ...)
             elseif key == "font" then
                 properties.font = { region:GetFont() }
                 properties.fontObject = region:GetFontObject()
+            elseif key == "buttonFont" then properties.buttonFont = region:GetNormalFontObject()
             end
         end
     end
@@ -11565,6 +11633,9 @@ local function RestoreQuestRegions(reparented, within)
             if properties.height then region:SetHeight(properties.height) end
             if properties.alpha then region:SetAlpha(properties.alpha) end
             if properties.texCoord then region:SetTexCoord(unpack(properties.texCoord)) end
+            if properties.buttonFont and region:GetNormalFontObject() ~= properties.buttonFont then
+                region:SetNormalFontObject(properties.buttonFont)
+            end
             if properties.text then
                 local text = region:GetText()
                 if not issecretvalue(text) and text == properties.textApplied then region:SetText(properties.text) end
@@ -11618,11 +11689,29 @@ local function QuestFontsIn(frame, shared, size, fixed)
     end
 end
 
+-- A coin keeps the size its text was given (QuestFont) as a font object of
+-- ours (CoinFont): the button puts its own font object back by itself, and
+-- Blizzard's in a coin sized for ours would cut the amount short. True when it
+-- changed. shared: Blizzard's object is put back by RestoreQuestRegions.
+local function QuestCoinObject(coin, label, shared)
+    if not CanSkinQuestFrame(label) then return end
+    local _, size = label:GetFont()
+    if not size or issecretvalue(size) then return end
+    if shared then RememberQuestRegion(coin, "buttonFont") end
+    local ours = CoinFont(coin:GetNormalFontObject(), size)
+    if not ours or coin:GetNormalFontObject() == ours then return end
+    coin:SetNormalFontObject(ours)
+    return true
+end
+
 local function QuestMoneyFont(money, shared)
     if not CanSkinQuestFrame(money) or not money:IsShown() then return end
     local changed
     for _, coin in ipairs({ money.GoldButton, money.SilverButton, money.CopperButton }) do
-        if CanSkinQuestFrame(coin) and QuestFont(coin.Text, shared) then changed = true end
+        if CanSkinQuestFrame(coin) then
+            if QuestFont(coin.Text, shared) then changed = true end
+            if QuestCoinObject(coin, coin.Text, shared) then changed = true end
+        end
     end
     local amount = money.lastArgMoney
     if changed and not issecretvalue(amount) and type(amount) == "number" then
@@ -11666,6 +11755,8 @@ local function LayoutQuestMoney(money, card, split)
         if CanSkinQuestFrame(coin) and coin:IsShown() then
             local label, icon = coin.Text, not money.colorblind and coin:GetNormalTexture()
             if CanSkinQuestFrame(label) and (not icon or CanSkinQuestFrame(icon)) then
+                -- The amount's width is fixed below: its font must stay ours.
+                QuestCoinObject(coin, label, true)
                 local textWidth = label:GetStringWidth()
                 if issecretvalue(textWidth) then return end
                 local width = math.ceil(textWidth)

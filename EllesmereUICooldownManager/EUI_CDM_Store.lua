@@ -777,17 +777,25 @@ ns.CD_STATE_GLOWS = {
     glowOnCD             = "glowOnCD",
 }
 
+-- A "Replace with Buff" frame shows the buff while the spell is on cooldown,
+-- so the spell's cooldown effects stay off it: the On CD hides (Hidden (On CD),
+-- Until Usable, Until Castable, their Shift forms), Lower Alpha (On CD) and
+-- Glow (On CD). Its ready glows, Hidden (CD Ready) and Hidden Outside
+-- Form/Stance still apply.
+local function StandsIn(frame)
+    local fc = frame and ns._ecmeFC and ns._ecmeFC[frame]
+    return fc and fc.replacesCd and true or false
+end
+local function StandInHide(hide)
+    if hide == "lowerAlphaOnCD" then return nil end
+    local m = hide and ns.CD_STATE_HIDE[hide]
+    if m and m.base == "hiddenOnCD" and not m.form then return nil end
+    return hide
+end
+
 -- hide, glow for a settings table (nil for none). The glow comes back as saved,
--- so a single-value button* name keeps implying its style. Frames we inject
--- read nothing here: the preset menus store their effect in
--- customActiveStates, None included, so an old spell-family or bar-tier effect
--- never shows behind that menu's back.
-function ns.CdStateOf(settings, frame)
-    if not settings then return nil, nil end
-    if frame and ns.CdmIsInjectedFrame and ns.CdmIsInjectedFrame(frame) then return nil, nil end
-    -- A "Replace with Buff" frame shows the active buff: no cooldown-state effect.
-    local fc = frame and ns._ecmeFC[frame]
-    if fc and fc.replacesCd then return nil, nil end
+-- so a single-value button* name keeps implying its style.
+local function CdStatePair(settings)
     local GLOWS = ns.CD_STATE_GLOWS
     local e = settings.cdStateEffect
     local hide = e
@@ -817,14 +825,27 @@ function ns.CdStateOf(settings, frame)
     return hide, nil
 end
 
+-- Frames we inject read nothing here: the preset menus store their effect in
+-- customActiveStates, None included, so an old spell-family or bar-tier effect
+-- never shows behind that menu's back.
+function ns.CdStateOf(settings, frame)
+    if not settings then return nil, nil end
+    if frame and ns.CdmIsInjectedFrame and ns.CdmIsInjectedFrame(frame) then return nil, nil end
+    local hide, glow = CdStatePair(settings)
+    if StandsIn(frame) then
+        hide = StandInHide(hide)
+        if glow and ns.CD_STATE_GLOWS[glow] == "glowOnCD" then glow = nil end
+    end
+    return hide, glow
+end
+
 -- The hide half alone (the same gate, no glow walk).
 function ns.CdStateHideOf(settings, frame)
     if not settings then return nil end
     if frame and ns.CdmIsInjectedFrame and ns.CdmIsInjectedFrame(frame) then return nil end
-    local fc = frame and ns._ecmeFC[frame]
-    if fc and fc.replacesCd then return nil end
     local e = settings.cdStateEffect
     if e == false or ns.CD_STATE_GLOWS[e] then return nil end
+    if StandsIn(frame) then return StandInHide(e) end
     return e
 end
 

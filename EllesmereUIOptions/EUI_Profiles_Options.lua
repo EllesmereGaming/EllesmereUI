@@ -2719,36 +2719,19 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 -- Over the 1 MB limit: account backups are skipped, so Back up
                 -- now is off. A red line links the setting that lifts the limit.
                 if tooLarge then
-                    -- Right-aligned, built from the right: tail, link, head.
-                    local tailFs = EllesmereUI.MakeFont(backupsPage, 11, nil, WR, WG, WB, 1)
-                    PP.Point(tailFs, "TOPRIGHT", backupsPage, "TOPRIGHT", -PAD, py + 4)
-                    tailFs:SetText(EllesmereUI.L("to back up anyway."))
-                    -- The link in the line's own red (full alpha, as the text
-                    -- around it; lighter while hovered), with a dashed underline.
-                    local underline
-                    local function LinkRest(self) self.fs:SetTextColor(WR, WG, WB, 1); underline:SetAlpha(1) end
-                    local function LinkHot(self) self.fs:SetTextColor(1, 0.5, 0.5, 1); underline:SetAlpha(0.6) end
-                    local warnLink = EllesmereUI.BuildAccentLink(backupsPage, "Include All Profiles", function()
+                    -- Right-aligned, two whole sentences (each translates on its
+                    -- own): the size, then the link to the setting that lifts the
+                    -- limit, in the line's own red (full alpha, lighter while
+                    -- hovered) with a dashed underline.
+                    local warnLink = EllesmereUI.BuildAccentLink(backupsPage, "Turn on Include All Profiles to back up anyway.", function()
                         EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "BACKUPS", nil, "Include All Profiles")
-                    end, { size = 11, color = { WR, WG, WB }, onEnter = LinkHot, onLeave = LinkRest })
-                    local DASH, GAP = 3, 2
-                    local lineW = math.floor(warnLink.fs:GetStringWidth())
-                    underline = CreateFrame("Frame", nil, warnLink)
-                    PP.Size(underline, lineW, 1)
-                    PP.Point(underline, "TOPLEFT", warnLink.fs, "BOTTOMLEFT", 0, -1)
-                    for dx = 0, lineW - DASH, DASH + GAP do
-                        local dash = underline:CreateTexture(nil, "ARTWORK")
-                        dash:SetColorTexture(WR, WG, WB, 1)
-                        PP.Size(dash, DASH, 1)
-                        PP.Point(dash, "LEFT", underline, "LEFT", dx, 0)
-                    end
-                    LinkRest(warnLink)
-                    PP.Point(warnLink, "RIGHT", tailFs, "LEFT", -4, 0)
+                    end, { size = 11, color = { WR, WG, WB }, restAlpha = 1, hotColor = { 1, 0.5, 0.5 }, dashed = true })
+                    PP.Point(warnLink, "TOPRIGHT", backupsPage, "TOPRIGHT", -PAD, py + 6)
                     local warnFs = EllesmereUI.MakeFont(backupsPage, 11, nil, WR, WG, WB, 1)
                     PP.Point(warnFs, "RIGHT", warnLink, "LEFT", -4, 0)
                     -- Rounded up, so a size just over the limit never reads as 1.0
                     local mb = ("%.1f"):format(math.ceil(size / 100000) / 10)
-                    warnFs:SetText(EllesmereUI.Lf("Too large to back up (%1$s MB, limit 1 MB). Turn on", mb))
+                    warnFs:SetText(EllesmereUI.Lf("Too large to back up (%1$s MB, limit 1 MB).", mb))
                     py = py - 24
 
                     nowBtn:Disable()

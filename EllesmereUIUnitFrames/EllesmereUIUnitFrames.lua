@@ -2077,8 +2077,20 @@ do
         end
     end
 
+    -- Fill Opacity fA split between the veil and the fill under it, so the two
+    -- together give exactly fA at any Overlay Opacity: veil v = (1 - overlay) * fA,
+    -- fill f with v + f * (1 - v) = fA. Returns the veil's alpha and the fill
+    -- region's alpha (divided by fA when a Gradient carries fA in its endpoints).
+    -- Shared by the live veil and the options preview.
+    function ns.UF_PortraitVeilSplit(fA, overlay, baked)
+        local v = (1 - overlay) * fA
+        local f = (v < 1) and (1 - (1 - fA) / (1 - v)) or 1
+        if baked then f = (fA > 0) and f / fA or 0 end
+        return v, f
+    end
+
     -- 2D health-bar veil drawn above the 3D model over the filled portion
-    -- (alpha = 1 - overlayOpacity) so the face blends into the bar fill.
+    -- (alpha from UF_PortraitVeilSplit) so the face blends into the bar fill.
     function ns.UF_SyncPortraitVeil(health, r, g, b)
         local veil = health and health._portraitVeil
         if not (veil and veil._active) then return end
@@ -2120,15 +2132,9 @@ do
         end
         -- Fill Opacity splits between veil and fill so bar areas outside the
         -- face keep exactly the Fill Opacity at any Overlay Opacity.
-        local fA = health._euiFillA or 1
-        local v = (1 - (veil._opacity or 0.25)) * fA
-        local f = (v < 1) and (1 - (1 - fA) / (1 - v)) or 1
+        local v, f = ns.UF_PortraitVeilSplit(health._euiFillA or 1, veil._opacity or 0.25, health._euiFillBaked)
         veil:SetAlpha(v)
-        if health._euiFillBaked then
-            fill:SetAlpha(fA > 0 and f / fA or 0)
-        else
-            fill:SetAlpha(f)
-        end
+        fill:SetAlpha(f)
     end
 
     -- Every health Fill Opacity write; baked = the Gradient carries the alpha
@@ -2340,7 +2346,8 @@ local function ApplyHealthBarAlpha(health, unitKey)
     if opacity <= 1.0 then opacity = opacity * 100 end
     local fillA = opacity / 100
     -- With a gradient active the opacity is baked into the gradient endpoints,
-    -- so region alpha must stay 1 to avoid double-dimming.
+    -- so region alpha stays 1 to avoid double-dimming (under the Health Bar
+    -- Overlay the veil split sets it instead).
     ns.UF_SetHealthFillAlpha(health, fillA, (s and s.gradientEnabled) and true or false)
     if health.bg then ns.UF_AlphaHealthBg(health, (s and (s.customBgAlpha or 100) or 100) / 100) end
 end

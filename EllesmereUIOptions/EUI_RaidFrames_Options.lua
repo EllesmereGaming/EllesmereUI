@@ -210,7 +210,9 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
                   PSSet("partyPortraitStyle", v)
                   EllesmereUI:RefreshPage(true)
               end
-              if v == "barOverlay" and (p.partyPortraitMode or "2d") ~= "3d" and Confirm3D(ApplyMode, { frame = modeRow._leftRegion, after = Refresh }) then
+              -- Undo after the prompt: the full party pass (the mode sets the box width).
+              local function After() PSSet("partyPortraitStyle", db.profile.partyPortraitStyle) end
+              if v == "barOverlay" and (p.partyPortraitMode or "2d") ~= "3d" and Confirm3D(ApplyMode, { frame = modeRow._leftRegion, after = After }) then
                   return
               end
               ApplyMode()

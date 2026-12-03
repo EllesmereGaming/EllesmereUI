@@ -2509,8 +2509,7 @@ end
 --  blizzard builds the menus and handles every click; we only recolour what
 --  it already drew, from our own timer once it's done (never inside its menu
 --  code: that taints it). blizzard redraws the rows on every tick, so each
---  tick restyles them again. off under the gamepad interface style, as the
---  skin's menus are.
+--  tick restyles them again on the next frame (any menu level).
 -------------------------------------------------------------------------------
 local HookMenus
 do

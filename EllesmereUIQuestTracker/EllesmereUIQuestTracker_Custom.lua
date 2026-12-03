@@ -1129,8 +1129,13 @@ local function ItemButton(i)
     b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     b.count:SetPoint("BOTTOMRIGHT", -1, 1)
     b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b.questItem = true  -- OnLineEnter shows no quest card over an item button
     b:SetScript("OnEnter", function(self)
         UpdateHover()
+        -- The item's tooltip takes the quest card's place: both stand beside
+        -- the tracker, so they overlapped. Leaving the button for the quest's
+        -- rows shows the card again (the overlay's enter).
+        EQT.HideQuestCard(true)
         GameTooltip:SetOwner(self, TooltipSide())
         local logIndex = C_QuestLog.GetLogIndexForQuestID(self.questID)
         if logIndex then GameTooltip:SetQuestLogSpecialItem(logIndex) end
@@ -2050,7 +2055,11 @@ function OnLineEnter(self)
     if self.kind == "recipe" then ShowOverlay(self); return end
     if self.kind ~= "quest" then return end
     ShowOverlay(self)
-    -- Our quest card (EllesmereUIQuestTracker_Details.lua), beside the tracker.
+    -- Our quest card (EllesmereUIQuestTracker_Details.lua), beside the tracker;
+    -- none while the cursor is on a quest item button, whose own tooltip shows
+    -- (Quest Details closing re-hovers the quest under the cursor).
+    local focus = GetMouseFoci()[1]
+    if focus and not focus:IsForbidden() and focus.questItem then return end
     EQT.ShowQuestCard(self, self.id)
 end
 

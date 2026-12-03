@@ -3206,9 +3206,7 @@ do
             local changed = over ~= (lastOver or false)
             lastLen, lastOver, lastAll = #str, over, allNow
             -- Global Settings > General shows it as "(paused)": rebuild it.
-            if changed and EllesmereUI.InvalidateModulePageCache then
-                EllesmereUI:InvalidateModulePageCache(EllesmereUI.GLOBAL_KEY)
-            end
+            if changed then EllesmereUI:InvalidateModulePageCache(EllesmereUI.GLOBAL_KEY) end
         end
         return over
     end

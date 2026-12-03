@@ -221,8 +221,7 @@ local function BuildBarAppearance(parent, y, ctx)
             if loc ~= s then text[#text + 1] = loc end
         end
         local labelLoc = EllesmereUI.L(label)
-        local section = parent._currentSection and parent._currentSection._sectionName
-        if type(section) ~= "string" then section = nil end
+        local section = EllesmereUI._SearchSection(parent)
         local sel = EllesmereUI._buildingSelector
         local setter, selKey = sel and sel.setter, sel and sel.key
         if barKey then setter, selKey = EllesmereUI._setActionBarKey, barKey end
