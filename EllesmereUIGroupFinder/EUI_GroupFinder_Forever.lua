@@ -3067,7 +3067,7 @@ do
         end
         local function Tip()
             GameTooltip:SetOwner(cb, "ANCHOR_RIGHT")
-            GameTooltip:SetText(LFG_LIST_IGNORE_SUGGESTED_LEVEL or "Show All Level Ranges", 1, 1, 1)
+            GameTooltip:SetText(LFG_LIST_IGNORE_SUGGESTED_LEVEL or EUI.L("Show All Level Ranges"), 1, 1, 1)
             GameTooltip:AddLine(EUI.L("Off: only dungeons for your level are listed and searched."), 0.8, 0.8, 0.8)
             GameTooltip:AddLine(EUI.L("On: every dungeon is listed and searched, whatever your level."), 0.8, 0.8, 0.8)
             GameTooltip:Show()
