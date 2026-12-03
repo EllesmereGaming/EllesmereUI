@@ -385,8 +385,9 @@ local function ApplyShape()
         end
 
         -- The border (Border Style, Corner Radius): the PP strips for Solid.
+        -- Pinned above the swipe (cooldownFrame is frame + 1), as Bloodlust.
         local r, g, b, a = _resolveBorderColor(p)
-        _applySquareBorder(frame, iconTex, cooldownFrame, fw, fh, nil, p.borderSize, p.borderTexture,
+        _applySquareBorder(frame, iconTex, cooldownFrame, fw, fh, frame:GetFrameLevel() + 2, p.borderSize, p.borderTexture,
             p.borderBehind, p.borderCornerRadius, r, g, b, a,
             _gradientEnd(p.borderGradientEnabled, p.borderGradientDir, p.borderGradientColor,
                 p.borderGradientEnabled and p.borderGradientEndMode))
@@ -769,11 +770,16 @@ local function CreateBrezFrame()
     cooldownFrame:SetHideCountdownNumbers(true)  -- we render our own duration text
     cooldownFrame:SetFrameLevel(frame:GetFrameLevel() + 1)
 
-    durationFS = cooldownFrame:CreateFontString(nil, "OVERLAY")
+    -- Texts above the border (frame + 2); a child of the swipe so they still hide with it.
+    local textOverlay = CreateFrame("Frame", nil, cooldownFrame)
+    textOverlay:SetAllPoints(frame)
+    textOverlay:SetFrameLevel(frame:GetFrameLevel() + 3)
+
+    durationFS = textOverlay:CreateFontString(nil, "OVERLAY")
     SetBrezIconFont(durationFS, 14)
     durationFS:SetText("")
 
-    countFS = cooldownFrame:CreateFontString(nil, "OVERLAY")
+    countFS = textOverlay:CreateFontString(nil, "OVERLAY")
     SetBrezIconFont(countFS, 12)
     countFS:SetText("")
 

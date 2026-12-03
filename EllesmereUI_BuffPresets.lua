@@ -89,6 +89,9 @@ local function ForeverCatalogue()
                 -- Regrowth (rank 2 primary: retail curates rank 1 unchecked)
                 [8938] = { class = "DRUID", alts = { 8936, 8939, 8940, 8941, 9750, 9856, 9857,
                     9858 } },
+                -- Wild Growth (ranks 1 to 3; the heal over time lands under the
+                -- rank's own id)
+                [408120] = { class = "DRUID", alts = { 1238214, 1238215 } },
                 -- Riptide (ranks 1 to 3; the heal over time lands under the rank's
                 -- own id)
                 [408521] = { class = "SHAMAN", alts = { 1239242, 1239243 } },

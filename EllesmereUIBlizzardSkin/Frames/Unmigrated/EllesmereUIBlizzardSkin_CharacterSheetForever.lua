@@ -691,36 +691,31 @@ local function StackWeaponText(d, anchor)
         return
     end
     if d.side == "T" then
-        -- The enchant nearest the slot, then the dps, then the stats. The
-        -- columns' bottom slots keep their inner lines within their own
-        -- height, level with these, so the stack starts at those slots' top,
-        -- else just past the bronze frame. Each line ends at the slot's right
-        -- edge and runs left into the band beside the shirt and tabard (which
-        -- carry no text), capped at the left column's text edge: a centred
-        -- stack or a shared stats and dps row would run into the right
-        -- column's text.
-        local y = SLOT_FRAME + 2
-        local col, top = _G.CharacterWristSlot, anchor:GetTop()
-        local colTop = col and col:GetTop()
-        if top and colTop and colTop - top + 2 > y then y = colTop - top + 2 end
-        local right, colRight = anchor:GetRight(), col and col:GetRight()
-        CapLines(d, right and colRight and right - colRight - EX, "RIGHT")
-        ench:SetJustifyH("RIGHT")
+        -- Enchant, dps, stats, stacked up from the wrist's top and spanning
+        -- the band: anchored, as the first paint can come before layout.
+        local band = d.band
+        local y = 2
         if d.hasEnch then
-            ench:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, y)
+            ench:SetPoint("BOTTOMRIGHT", band, "TOPRIGHT", 0, y)
+            ench:SetPoint("BOTTOMLEFT", band, "TOPLEFT", 0, y)
+            ench:SetJustifyH("RIGHT")
             y = y + ench:GetStringHeight() + 1
         end
         if d.hasDps then
-            dps:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, y)
+            dps:SetPoint("BOTTOMRIGHT", band, "TOPRIGHT", 0, y)
+            dps:SetPoint("BOTTOMLEFT", band, "TOPLEFT", 0, y)
+            dps:SetJustifyH("RIGHT")
             y = y + dps:GetStringHeight() + 1
         end
         if hasFirst then
             if d.hasIlvl then
-                ilvl:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, y)
+                ilvl:SetPoint("BOTTOMRIGHT", band, "TOPRIGHT", 0, y)
                 stats:SetPoint("BOTTOMRIGHT", ilvl, "BOTTOMLEFT", -ILVL_GAP, 0)
             else
-                stats:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, y)
+                stats:SetPoint("BOTTOMRIGHT", band, "TOPRIGHT", 0, y)
             end
+            stats:SetPoint("BOTTOMLEFT", band, "TOPLEFT", 0, y)
+            stats:SetJustifyH("RIGHT")
         end
         return
     end
@@ -973,11 +968,18 @@ local function BuildSlotText()
             -- Without a ranged slot the off hand is the outer one on the
             -- right; under Blizz Default the middle one's text goes above
             -- it.
+            local wrist = _G.CharacterWristSlot
             if side == "B" then
                 if not rangedShown then side = "R"
-                elseif fv then side = "T" end
+                elseif fv and wrist then side = "T" end
             end
             local d = GetFFD(slot)
+            if side == "T" then
+                -- The lines' band: wrist slot's top, its text edge to this slot's right.
+                d.band = CreateFrame("Frame", nil, overlay)
+                d.band:SetPoint("TOPLEFT", wrist, "TOPRIGHT", EX, 0)
+                d.band:SetPoint("BOTTOMRIGHT", slot, "TOPRIGHT", 0, 0)
+            end
             d.idx, d.side, d.anchor = i, side, slot
             -- One line each: a capped width (Blizz Default) cuts the
             -- text short rather than wrapping it into the frames around.
