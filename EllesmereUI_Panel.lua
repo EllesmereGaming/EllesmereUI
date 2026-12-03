@@ -6264,7 +6264,7 @@ end
 --  (a module can opt out of the latter with searchPrebuild = false).
 --  Developer guide: PLUGINS_API.md.
 -------------------------------------------------------------------------------
-EllesmereUI.PLUGIN_API_VERSION = 7
+EllesmereUI.PLUGIN_API_VERSION = 8
 
 do
     local PREFIX          = EUI_NS.PLUGIN_PREFIX
