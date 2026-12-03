@@ -11,7 +11,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  Member data is read live on demand (C_Club keeps it for subscribed clubs).
 --  Every string and number from C_Club is checked for secret values before it
---  is compared or kept.
+--  is compared or kept, and every table before it is indexed. The three
+--  C_Club calls are SecretInChatMessagingLockdown (M+, raid encounters), so
+--  while chat is locked down nothing here calls them: there are no
+--  communities and no one online until it lifts.
 -------------------------------------------------------------------------------
 local C = {}
 EllesmereUI.Communities = C
@@ -25,6 +28,19 @@ local function PlainString(v)
     v = Plain(v)
     if type(v) ~= "string" or v == "" then return nil end
     return v
+end
+
+-- A table that can be indexed: not secret, and not one the client keeps from
+-- insecure code.
+local function Readable(t)
+    if issecretvalue and issecretvalue(t) then return false end
+    return type(t) == "table" and (not canaccesstable or canaccesstable(t))
+end
+
+-- Chat messaging lockdown: C_Club answers with secrets, so do not ask.
+function C.Locked()
+    return C_ChatInfo ~= nil and C_ChatInfo.InChatMessagingLockdown ~= nil
+        and C_ChatInfo.InChatMessagingLockdown() == true
 end
 
 function C.Available()
@@ -70,12 +86,12 @@ end
 -- { { clubId, name, isBNet }, ... }
 function C.List()
     local out = {}
-    if not C.Available() then return out end
+    if not C.Available() or C.Locked() then return out end
     local clubs = C_Club.GetSubscribedClubs()
-    if type(clubs) ~= "table" then return out end
+    if not Readable(clubs) then return out end
     for _, info in ipairs(clubs) do
-        local clubType = Plain(info.clubType)
-        local clubId = Plain(info.clubId)
+        local clubType = Readable(info) and Plain(info.clubType)
+        local clubId = Readable(info) and Plain(info.clubId)
         if clubId and clubType ~= GUILD_TYPE then
             out[#out + 1] = {
                 clubId = clubId,
@@ -112,10 +128,11 @@ local function ClassFile(classID)
 end
 
 -- One member as a tooltip entry, or nil when the member is not in the game
--- (or is the player).
+-- (or is the player). memberId is a plain number: a secret one never goes
+-- back into GetMemberInfo.
 local function MemberEntry(clubId, memberId, isBNet)
     local m = C_Club.GetMemberInfo(clubId, memberId)
-    if not m then return nil end
+    if not Readable(m) then return nil end
     if Plain(m.isSelf) == true then return nil end
     local presence = Plain(m.presence)
     if not ONLINE[presence] then return nil end
@@ -155,9 +172,10 @@ function C.GatherOnline()
         if C.IsShown(club.clubId) then
             local ids = C_Club.GetClubMembers(club.clubId)
             local list = {}
-            if type(ids) == "table" then
+            if Readable(ids) then
                 for _, memberId in ipairs(ids) do
-                    local e = MemberEntry(club.clubId, memberId, club.isBNet)
+                    memberId = Plain(memberId)
+                    local e = memberId and MemberEntry(club.clubId, memberId, club.isBNet)
                     if e then list[#list + 1] = e end
                 end
             end
