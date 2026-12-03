@@ -38,6 +38,8 @@
 %1$s Examples
 %1$s Extra Ability
 %1$s Issue
+%1$s KB
+%1$s MB
 %1$s Module
 %1$s Options
 %1$s Removed in 12.1 Unless API Changes
@@ -146,6 +148,7 @@
 (no spells)
 (one per slot)
 (one slot per element)
+(paused)
 (seconds)
 *Please enter a profile name
 + Add Band
@@ -211,7 +214,9 @@ Accepted
 Account
 Account Macros
 Account and character parts of this reset are not in the backup.
+Account backups are skipped while your settings are over the 1 MB backup limit.
 Account gold tracking is disabled
+Account-wide settings can only be restored from a backup of your current version (%1$s).
 Action Bar 1
 Action Bar Spells
 Action Bars
@@ -262,6 +267,7 @@ Additional Features
 Addon
 Addon authors: this guide shows how to add your settings to EllesmereUI.
 Addon not loaded
+Adds a profile from this backup as a new profile.
 Adds one profile of the backup as a new profile. Your account-wide settings stay.
 Adjust Crop
 After anchoring, drag to an edge and choose a grow direction to maintain its corner spot as bars change size.
@@ -367,6 +373,7 @@ Automatic backup at login failed.
 Automatic backup failed. Your change goes ahead.
 Automatic backup skipped: the profile is too large.
 Automatic backups are off, so no backup of your current settings is taken.
+Automatic backups:
 Automatic backups: off
 Automatic backups: on
 Available funds
@@ -488,6 +495,7 @@ Censer
 Center
 Change Icon
 Change buff
+Change if the backup should include every profile or only the active one. Also applies to Back up now.\n- On: every profile, with no size limit. Only the %1$d newest backups are kept, since these get large.\n- Off: only the active profile. A backup larger than 1 MB of saved data is skipped.
 Change your spec to edit base settings or other overrides.
 Changes the crosshair color when your current target is out of range.
 Character
@@ -1225,8 +1233,6 @@ Macro Created
 Macro Factory
 Macro Text
 Macros can't be changed in combat.
-Made with version %1$s
-Made with version %1$s: only its profiles can be restored.
 Mageblood Elixirs
 Mageblood Elixirs do not stack with Elixir of Wicked Regeneration.
 Main Bags (%d / %d)
@@ -2133,6 +2139,8 @@ Toggle On/Off Keybind
 Tonight belongs to your bench.
 Tonight's kill is already in the logs. Go collect it.
 Tonight's mechanics have your name on them.
+Too large to back up (%1$s MB, limit 1 MB). Turn on
+Too large to back up. Turn on Include All Profiles to back up anyway.
 Too long: %1$d / %2$d characters.
 Tooltip
 Tooltips
@@ -2231,7 +2239,6 @@ Up to
 Up to %1$d debuffs can be Missing.
 Up/Down: select   Tab/Enter: insert   Esc: close
 Update Sync Group
-Update, daily, manual and Reset ALL backups hold every profile, with no size limit, and at most %1$d are kept. Off: only the active profile, and a backup over 1 MB is skipped.
 Upranked %1$s on %2$d action slots.
 Upranked %s on 1 action slot.
 Usable First
@@ -2454,6 +2461,7 @@ nobody of your class yet
 on %1$s
 one or two dps
 or
+paused
 right
 room for a healer and a dps
 room for a tank
@@ -2468,6 +2476,7 @@ this ability
 this spec
 three players or fewer so far
 timer, forces and cast bars
+to back up anyway.
 totem bar
 two or more of those classes
 unexpected \
