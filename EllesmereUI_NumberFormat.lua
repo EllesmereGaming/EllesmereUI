@@ -429,7 +429,8 @@ end
 
 -- EllesmereUI.NumberFormatSeparators() -> bool
 --   True when the active profile's Thousands Separators toggle is on: the
---   full-number tags ([hp], [hp:max], [hp:missing], [pp], [pp:max]) read
+--   full-number tags ([hp], [hp:max], [hp:missing], [pp], [pp:max], [absorb],
+--   [healabsorb]) read
 --   832,846 instead of 832846. Cached until RefreshNumberFormat.
 function EllesmereUI.NumberFormatSeparators()
     if separatorsOn == nil then
@@ -471,6 +472,19 @@ do
         probe:SetText(C_StringUtil.TruncateWhenZero(v))
         return not probe:GetText()
     end
+end
+
+-- EllesmereUI.FormatFullAmount(v) -> string
+--   A full-number tag that is blank at zero ([absorb], [healabsorb],
+--   [hp:missing]): TruncateWhenZero as before, or with Thousands Separators on
+--   BreakUpLargeNumbers, blank at zero through IsZeroValue (its probe runs
+--   only while the toggle is on).
+function EllesmereUI.FormatFullAmount(v)
+    if NumberFormatSeparators() then
+        if EllesmereUI.IsZeroValue(v) then return "" end
+        return BreakUpLargeNumbers(v)
+    end
+    return C_StringUtil.TruncateWhenZero(v)
 end
 
 -- EllesmereUI.AbbreviateNumberFixed(n, forceEnglish) -> string

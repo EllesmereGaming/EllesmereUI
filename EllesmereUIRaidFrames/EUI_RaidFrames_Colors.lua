@@ -1088,7 +1088,7 @@ do
                 if IsZeroValue(v) then return "" end
                 return AbbreviateValue(v, "absorb")
             end
-            return C_StringUtil.TruncateWhenZero(v)
+            return ns.EllesmereUI.FormatFullAmount(v)
         end
     end
 

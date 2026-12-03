@@ -323,7 +323,7 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
     -- (owner 2026-12-03); only the full-number custom text tags read it.
     _, h = W:DualRow(parent, y,
         { type = "toggle", text = "Thousands Separators",
-          tooltip = "Adds thousands separators to the custom text tags [hp], [hp:max], [hp:missing], [pp] and [pp:max]: 832,846 instead of 832846.",
+          tooltip = "Adds thousands separators to the custom text tags [hp], [hp:max], [hp:missing], [pp], [pp:max], [absorb] and [healabsorb]: 832,846 instead of 832846.",
           getValue = function()
               local nf = EllesmereUI.GetNumberFormatDB()
               return nf ~= nil and nf.separators == true

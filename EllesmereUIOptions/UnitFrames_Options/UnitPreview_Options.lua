@@ -690,9 +690,9 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 elseif key == "pp:max" then v = EllesmereUI.FormatFullValue(maxPP)
                 elseif key == "pp:max:abr" then v = ns.AbbreviateValue(maxPP, "power")
                 elseif key == "pp:pct" then v = tostring(math.floor(ppPct * 100))
-                elseif key == "absorb" then v = PreviewTextForContent("absorb", s, prefix)
+                elseif key == "absorb" then v = EllesmereUI.FormatFullValue(math.floor(maxHP * 0.14))
                 elseif key == "absorb:abr" then v = PreviewTextForContent("absorbshort", s, prefix)
-                elseif key == "healabsorb" then v = PreviewTextForContent("healabsorb", s, prefix)
+                elseif key == "healabsorb" then v = EllesmereUI.FormatFullValue(math.floor(maxHP * 0.08))
                 else v = PreviewTextForContent("healabsorbshort", s, prefix) end
                 vals[i] = v
             end

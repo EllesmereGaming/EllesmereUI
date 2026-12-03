@@ -993,13 +993,7 @@ do
         if not u or not UnitExists(u) then return "" end
         if not UnitIsConnected(u) then return EllesmereUI.L("OFFLINE") end
         if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
-        local m = UnitHealthMissing(u) or 0
-        -- With separators: blank at zero (the probe only runs while it is on).
-        if EllesmereUI.NumberFormatSeparators() then
-            if EllesmereUI.IsZeroValue(m) then return "" end
-            return EllesmereUI.FormatFullValue(m)
-        end
-        return sf("%s", C_StringUtil.TruncateWhenZero(m))
+        return sf("%s", EllesmereUI.FormatFullAmount(UnitHealthMissing(u) or 0))
     end
     P.curppfull = function(u)
         local pType = _G._EUI_ResolvedPowerType[u] or UnitPowerType(u)
@@ -1044,6 +1038,16 @@ do
     end
     P.absorbshorttag = AbsorbShortTag(UnitGetTotalAbsorbs)
     P.healabsorbshorttag = AbsorbShortTag(UnitGetTotalHealAbsorbs)
+    -- [absorb] / [healabsorb]: the full amount with Thousands Separators, kept
+    -- apart from the Absorb text modes (P.absorb, P.healabsorb).
+    P.absorbtag = function(u)
+        if not u or not UnitExists(u) then return "" end
+        return sf("%s", EllesmereUI.FormatFullAmount(UnitGetTotalAbsorbs(u) or 0))
+    end
+    P.healabsorbtag = function(u)
+        if not u or not UnitExists(u) then return "" end
+        return sf("%s", EllesmereUI.FormatFullAmount(UnitGetTotalHealAbsorbs(u) or 0))
+    end
     P.group = function(u)
         if not IsInRaid() then return "" end
         local idx = UnitInRaid(u)
@@ -1153,6 +1157,7 @@ do
         [P.absorb] = "abs", [P.absorbshort] = "abs",
         [P.healabsorb] = "habs", [P.healabsorbshort] = "habs",
         [P.absorbshorttag] = "abs", [P.healabsorbshorttag] = "habs",
+        [P.absorbtag] = "abs", [P.healabsorbtag] = "habs",
         [P.name] = "id", [P.level] = "id", [P.levelcol] = "id", [P.levelcolall] = "id",
         [P.group] = "roster",
     }
@@ -1230,8 +1235,8 @@ do
         ["hp:pct"] = P.perhp,
         ["pp"] = P.curppfull, ["pp:abr"] = P.curpp, ["pp:max"] = P.maxppfull,
         ["pp:max:abr"] = P.maxpp, ["pp:pct"] = P.perpp,
-        ["absorb"] = P.absorb, ["absorb:abr"] = P.absorbshorttag,
-        ["healabsorb"] = P.healabsorb, ["healabsorb:abr"] = P.healabsorbshorttag,
+        ["absorb"] = P.absorbtag, ["absorb:abr"] = P.absorbshorttag,
+        ["healabsorb"] = P.healabsorbtag, ["healabsorb:abr"] = P.healabsorbshorttag,
         ["name"] = P.name, ["name:first"] = P.namefirst, ["name:last"] = P.namelast, ["name:abbr"] = P.nameabbr,
         ["target"] = P.tgtname, ["target:first"] = P.tgtfirst, ["target:last"] = P.tgtlast, ["target:abbr"] = P.tgtabbr,
         ["level"] = P.level, ["group"] = P.group,
