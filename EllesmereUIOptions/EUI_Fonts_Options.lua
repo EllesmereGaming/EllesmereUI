@@ -1325,7 +1325,7 @@ end
 --  card content (same pattern as the Window Skins page). A jump to a section
 --  above the line (Global Font, Numbers) leaves both as they are.
 -------------------------------------------------------------------------------
-local TOP_SECTIONS = { "GLOBAL FONT", "NUMBERS" }
+local TOP_SECTIONS = { "GLOBAL FONT", "ABBREVIATED NUMBERS", "FULL NUMBERS" }
 local function IsTopSection(name)
     if type(name) ~= "string" then return false end
     for i = 1, #TOP_SECTIONS do
