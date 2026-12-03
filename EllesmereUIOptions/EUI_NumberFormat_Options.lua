@@ -99,12 +99,16 @@ end
 -- (not a type pick, a cache restore, a profile switch or an undo).
 local flashArmed = false
 
+-- True when the shown type's override note differs from what the live build
+-- laid out (defined with the overrides below): the page is built again then.
+local NoteMismatch
+
 -- The preview, the picker and the Precision row repaint through the page's
 -- widget refresh.
 local function Apply()
     EllesmereUI.RefreshNumberFormat()
     flashArmed = true
-    EllesmereUI:RefreshPage()
+    EllesmereUI:RefreshPage(NoteMismatch())
     flashArmed = false
 end
 
@@ -169,6 +173,13 @@ local function OverrideNote(valueType)
     end
     return UFDecimalsOn(), "Unit Frames' Show Decimal on Health Text overrides this on Unit Frames",
         "EllesmereUIUnitFrames", "Main Frames", "DISPLAY", "Show Decimal on Health Text"
+end
+
+-- Whether the live build holds the note row (nil: no live build yet).
+local builtNote
+NoteMismatch = function()
+    if builtNote == nil then return false end
+    return ((OverrideNote(selectedType)) and true or false) ~= builtNote
 end
 
 -------------------------------------------------------------------------------
@@ -299,7 +310,7 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
                 if key == selectedType then return end
                 selectedType = key
                 RegisterView()
-                EllesmereUI:RefreshPage()
+                EllesmereUI:RefreshPage(NoteMismatch())
             end,
         })
         seg:SetFrameLevel(block:GetFrameLevel() + 5)
@@ -415,20 +426,39 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
           disabledTooltip = "Only East Asian clients have their own units",
           rawTooltip = true });  y = y - h
 
-    -- A module toggle overriding the shown type, with a jump to it. The toggle
-    -- lives on another page, so the row is always built (last, so hiding it
-    -- shifts nothing) and aimed and shown in place on every refresh (a type
-    -- pick, a cache restore). The inline search leaves it alone: its clear
-    -- shows every row it collected.
+    -- A module toggle overriding the shown type, with a jump to it, inside
+    -- the row block. Built only while an override applies, so without one it
+    -- takes no room; a change of that state builds the page again (a type
+    -- pick or a change here at once, a toggle on the module's own page once
+    -- the cache-restore refresh is done). A shown row is aimed in place on
+    -- every refresh. The inline search leaves it alone: its clear shows every
+    -- row it collected.
     local on, note, nModule, nPage, section, highlight = OverrideNote(vt)
+    on = on and true or false
+    if not EllesmereUI._prebuilding then builtNote = on end
     local noteRow
-    y, noteRow = EllesmereUI.BuildLinkRow(parent, y, note, nModule, nPage, section, highlight, { warn = true })
-    noteRow._searchIgnore = true
-    noteRow:SetShown(on)
+    if on then
+        y, noteRow = EllesmereUI.BuildLinkRow(parent, y, note, nModule, nPage, section, highlight, { warn = true })
+        noteRow._searchIgnore = true
+    end
+    local rebuildPending = false
     EllesmereUI.RegisterWidgetRefresh(function()
-        local shown, n, m, p, s, hl = OverrideNote(selectedType)
-        noteRow:Relink(n, m, p, s, hl)
-        noteRow:SetShown(shown)
+        if NoteMismatch() then
+            if rebuildPending then return end
+            rebuildPending = true
+            C_Timer.After(0, function()
+                rebuildPending = false
+                if NoteMismatch() and EllesmereUI:GetActiveModule() == module
+                   and EllesmereUI:GetActivePage() == page then
+                    EllesmereUI:RefreshPage(true)
+                end
+            end)
+            return
+        end
+        if noteRow then
+            local _, n, m, p, s, hl = OverrideNote(selectedType)
+            noteRow:Relink(n, m, p, s, hl)
+        end
     end)
 
     _, h = W:Spacer(parent, y, 20);  y = y - h
