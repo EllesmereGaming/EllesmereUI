@@ -974,18 +974,18 @@ do
         local pType = _G._EUI_ResolvedPowerType[u] or UnitPowerType(u)
         return ns.AbbreviateValue(UnitPowerMax(u, pType), "power")
     end
-    -- Full numbers for the custom text tags ([hp], [hp:max], [pp], [pp:max]).
-    -- %d formats a secret value like P.perpp does; [hp] names the status as
-    -- curhpshort does.
+    -- Full numbers for the custom text tags ([hp], [hp:max], [pp], [pp:max]):
+    -- FormatFullValue is %d, or BreakUpLargeNumbers with Thousands Separators
+    -- on; both take a secret value. [hp] names the status as curhpshort does.
     P.curhp = function(u)
         if not u or not UnitExists(u) then return "" end
         if not UnitIsConnected(u) then return EllesmereUI.L("OFFLINE") end
         if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
-        return sf("%d", UnitHealth(u) or 0)
+        return EllesmereUI.FormatFullValue(UnitHealth(u) or 0)
     end
     P.maxhp = function(u)
         if not u or not UnitExists(u) then return "" end
-        return sf("%d", UnitHealthMax(u) or 0)
+        return EllesmereUI.FormatFullValue(UnitHealthMax(u) or 0)
     end
     -- [hp:missing]: the full number, empty at full health as [hp:missing:abr]
     -- (Health Missing #) is, the status named as [hp] does.
@@ -993,15 +993,21 @@ do
         if not u or not UnitExists(u) then return "" end
         if not UnitIsConnected(u) then return EllesmereUI.L("OFFLINE") end
         if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
-        return sf("%s", C_StringUtil.TruncateWhenZero(UnitHealthMissing(u) or 0))
+        local m = UnitHealthMissing(u) or 0
+        -- With separators: blank at zero (the probe only runs while it is on).
+        if EllesmereUI.NumberFormatSeparators() then
+            if EllesmereUI.IsZeroValue(m) then return "" end
+            return EllesmereUI.FormatFullValue(m)
+        end
+        return sf("%s", C_StringUtil.TruncateWhenZero(m))
     end
     P.curppfull = function(u)
         local pType = _G._EUI_ResolvedPowerType[u] or UnitPowerType(u)
-        return sf("%d", UnitPower(u, pType))
+        return EllesmereUI.FormatFullValue(UnitPower(u, pType))
     end
     P.maxppfull = function(u)
         local pType = _G._EUI_ResolvedPowerType[u] or UnitPowerType(u)
-        return sf("%d", UnitPowerMax(u, pType))
+        return EllesmereUI.FormatFullValue(UnitPowerMax(u, pType))
     end
     P.absorb = function(u)
         if not u or not UnitExists(u) then return "" end

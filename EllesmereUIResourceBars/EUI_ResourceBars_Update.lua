@@ -80,21 +80,23 @@ ns.AbbreviateValue = EllesmereUI.AbbreviateValue
 do
     local TT, unpack = EllesmereUI.TextTags, unpack
     local function Num(v) return format("%d", v) end
+    -- Full-number tags: Thousands Separators applies (not to [hp:pct]).
+    local function Full(v) return EllesmereUI.FormatFullValue(v) end
+    local function FullMax(_, mx) return EllesmereUI.FormatFullValue(mx) end
     local function Abr(kind, max)
         if max then return function(_, mx) return ns.AbbreviateValue(mx, kind) end end
         return function(cur) return ns.AbbreviateValue(cur, kind) end
     end
-    local function Max(_, mx) return Num(mx) end
     local function Pct(_, _, pct) return Num(pct) end
     -- The bars' own help examples for the popup (the unit schema's name tags the bars do not bind).
     ns.ERB_HealthTagExamples = { "[hp:pct]%", "[hp:abr] / [hp:max:abr]", "[hp:abr] | [hp:pct]%" }
     ns.ERB_PowerTagExamples = { "[pp:pct]%", "[pp:abr] / [pp:max:abr]", "[pp:abr] | [pp:pct]%" }
     ns.ERB_HealthTags = TT.Bind(TT.UNIT, {
-        ["hp"] = Num, ["hp:abr"] = Abr("health"), ["hp:max"] = Max,
+        ["hp"] = Full, ["hp:abr"] = Abr("health"), ["hp:max"] = FullMax,
         ["hp:max:abr"] = Abr("maxHealth", true), ["hp:pct"] = Pct,
     })
     ns.ERB_PowerTags = TT.Bind(TT.UNIT, {
-        ["pp"] = Num, ["pp:abr"] = Abr("power"), ["pp:max"] = Max,
+        ["pp"] = Full, ["pp:abr"] = Abr("power"), ["pp:max"] = FullMax,
         ["pp:max:abr"] = Abr("power", true), ["pp:pct"] = Pct,
     })
     local args = {}

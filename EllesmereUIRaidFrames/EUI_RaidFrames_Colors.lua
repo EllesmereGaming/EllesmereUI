@@ -1056,7 +1056,9 @@ do
                 return sample
             end
             if abr then return AbbreviateValue(v, valueType) end
-            return sformat("%d", v)
+            -- A preview value can be fractional: whole as %d had it.
+            if not unit then v = math.floor(v) end
+            return ns.EllesmereUI.FormatFullValue(v)
         end
     end
 

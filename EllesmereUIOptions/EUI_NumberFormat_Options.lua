@@ -3,7 +3,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EUI_NumberFormat_Options.lua -- the NUMBERS section of Appearance > Text.
 --  How large numbers are shortened (EllesmereUI_NumberFormat.lua): Precision
 --  and threshold per value type, picked in the section, plus the global Unit
---  Style and Letter Case. Every value lives in the active profile's
+--  Style, Letter Case and Thousands Separators. Every value lives in the active profile's
 --  numberFormat table; this section only writes it and calls
 --  RefreshNumberFormat. The Text tab builds it between the fonts and the
 --  module font cards (EUI_Appearance_Options.lua).
@@ -157,8 +157,8 @@ end
 
 -------------------------------------------------------------------------------
 --  The section: the value type picker over a live preview, the picked type's
---  Precision and threshold, then the Unit Style and Letter Case every type
---  shares. Every row reads the picked type live, so a pick only refreshes;
+--  Precision and threshold, then the Unit Style, Letter Case and Thousands
+--  Separators every type shares. Every row reads the picked type live, so a pick only refreshes;
 --  the Precision row's label and tooltip follow it from the page's refresh.
 -------------------------------------------------------------------------------
 local PICK_H = 31          -- the type picker's height
@@ -318,6 +318,18 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
           disabled = function() return not EllesmereUI.LocaleHasNumberAbbreviation() end,
           disabledTooltip = "Only East Asian clients have their own units",
           rawTooltip = true });  y = y - h
+
+    -- Thousands Separators: every value type at once, so a row of its own
+    -- (owner 2026-12-03); only the full-number custom text tags read it.
+    _, h = W:DualRow(parent, y,
+        { type = "toggle", text = "Thousands Separators",
+          tooltip = "Adds thousands separators to the custom text tags [hp], [hp:max], [hp:missing], [pp] and [pp:max]: 832,846 instead of 832846.",
+          getValue = function()
+              local nf = EllesmereUI.GetNumberFormatDB()
+              return nf ~= nil and nf.separators == true
+          end,
+          setValue = function(v) SetGlobalField("separators", v and true or nil) end },
+        EllesmereUI.BlankRowCfg());  y = y - h
 
     -- A module toggle overriding the shown type, with a jump to it. The toggle
     -- lives on another page, so the row is always built (last, so hiding it

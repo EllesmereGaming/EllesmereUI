@@ -40,6 +40,8 @@ local tonumber = tonumber
 local wipe = wipe
 local AbbreviateNumbers = AbbreviateNumbers
 local AbbreviateLargeNumbers = AbbreviateLargeNumbers
+local BreakUpLargeNumbers = BreakUpLargeNumbers
+local format = string.format
 local CreateAbbreviateConfig = CreateAbbreviateConfig
 
 -- English/default breakpoint table -- there's no locale-agnostic "generic"
@@ -182,7 +184,7 @@ end
 --   mean the defaults). Readers pass nothing and get nil while it is unset;
 --   writers pass create = true. nil until the active profile exists either way,
 --   so an early call never seeds a throwaway DB.
---   Shape: { units = "auto"|"western", case = "upper"|"lower",
+--   Shape: { units = "auto"|"western", case = "upper"|"lower", separators = true|nil,
 --            types = { [valueType] = { precision = "standard"|"smart"|"blizzard"|0|1|2,
 --                                      threshold = 1000|10000|100000 } } }
 function EllesmereUI.GetNumberFormatDB(create)
@@ -274,7 +276,8 @@ local function Signature()
     local active = ActiveProfile()
     local nf = active and active.numberFormat
     local _, western = ActiveUnits(nf)
-    local parts = { western and "w" or "a", (nf and nf.case == "lower") and "l" or "u" }
+    local parts = { western and "w" or "a", (nf and nf.case == "lower") and "l" or "u",
+                    (nf and nf.separators == true) and "s" or "-" }
     for i = 1, #TYPES do
         local precision, threshold = TypeSettings(nf, TYPES[i])
         parts[#parts + 1] = precision .. "," .. threshold
@@ -325,6 +328,9 @@ end
 
 -- The "meter" opts again as plain upvalues: AbbreviateNumber's warm path.
 local meterOpts, meterOptsW
+-- Thousands Separators on the full-number tags (FormatFullValue); nil = not
+-- resolved since the last RefreshNumberFormat.
+local separatorsOn
 
 -- valueType, forceWestern -> opts | false | BLIZZARD, cached until RefreshNumberFormat.
 local function CachedOptions(valueType, forceWestern)
@@ -375,6 +381,7 @@ function EllesmereUI.RefreshNumberFormat()
     wipe(optsByType)
     wipe(optsByTypeW)
     meterOpts, meterOptsW = nil, nil
+    separatorsOn = nil
     local signature = Signature()
     if signature == lastSignature then return end
     local drawn = lastSignature ~= nil
@@ -418,6 +425,32 @@ function EllesmereUI.AbbreviateValue(v, valueType)
     if opts then return AbbreviateNumbers(v, opts) end
     if IS_FOREVER then return AbbreviateNumbers(v, BuildConfig(false)) end
     return AbbreviateNumbers(v)
+end
+
+-- EllesmereUI.NumberFormatSeparators() -> bool
+--   True when the active profile's Thousands Separators toggle is on: the
+--   full-number tags ([hp], [hp:max], [hp:missing], [pp], [pp:max]) read
+--   832,846 instead of 832846. Cached until RefreshNumberFormat.
+function EllesmereUI.NumberFormatSeparators()
+    if separatorsOn == nil then
+        local active = ActiveProfile()
+        local nf = active and active.numberFormat
+        local on = nf ~= nil and nf.separators == true
+        -- The first drawn value records the format (RefreshNumberFormat repaints).
+        if not lastSignature then lastSignature = Signature() end
+        if not active then return on end
+        separatorsOn = on
+    end
+    return separatorsOn
+end
+local NumberFormatSeparators = EllesmereUI.NumberFormatSeparators
+
+-- EllesmereUI.FormatFullValue(v) -> string
+--   A full-number tag's text: BreakUpLargeNumbers with the toggle on, else
+--   "%d" as before. Both take a secret value as it is.
+function EllesmereUI.FormatFullValue(v)
+    if NumberFormatSeparators() then return BreakUpLargeNumbers(v) end
+    return format("%d", v)
 end
 
 -- EllesmereUI.IsZeroValue(v) -> bool
