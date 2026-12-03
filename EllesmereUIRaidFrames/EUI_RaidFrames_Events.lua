@@ -196,6 +196,24 @@ local function OnEvent(self, event, arg1, ...)
         if ns._CombatIconEnabled() and ns._UpdateCombatIcons then ns._UpdateCombatIcons() end
     elseif event == "PLAYER_REGEN_ENABLED" then
         SetInCombat(false)
+
+        -- idempotent wrapper for ReloadFrames and ns.ReloadPartyFrames
+        local reloadedFrames = false
+        local reloadedPartyFrames = false
+        local ReloadFramesOnce = function ()
+            if not reloadedFrames then
+                ReloadFrames()
+                reloadedFrames = true
+            end
+        end
+        local ReloadPartyFramesOnce = function ()
+            if not reloadedPartyFrames and ns.ReloadPartyFrames then
+                ns.ReloadPartyFrames()
+                reloadedPartyFrames = true;
+            end
+        end
+
+        local rcMouseHandlersDirty = ns._rcMouseHandlersDirtyInCombat
         local frameStrataDirty = ns._frameStrataDirty
         if frameStrataDirty and ns.ApplyFrameStrata then ns.ApplyFrameStrata() end
         -- Combat ended: restore any role/leader icons suppressed during combat.
@@ -226,7 +244,7 @@ local function OnEvent(self, event, arg1, ...)
             if framesVisible then
                 if sizeTierDirty then
                     -- Size tier crossed during combat: full reload now safe
-                    ReloadFrames()
+                    ReloadFramesOnce()
                 else
                     LayoutGroups()
                 end
@@ -275,8 +293,8 @@ local function OnEvent(self, event, arg1, ...)
         local kitDirty = ns._partyKitDirtyInCombat
         ns._partyKitDirtyInCombat = nil
         if frameStrataDirty then
-            if not (sizeTierDirty and framesVisible) then ReloadFrames() end
-            if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
+            if not (sizeTierDirty and framesVisible) then ReloadFramesOnce() end
+            ReloadPartyFramesOnce()
             -- The re-stack reset the child levels the Color Custom Borders copies took at
             -- their last restyle, which ran in combat before the strata applied; the
             -- fingerprint-gated reload above will not restyle them again.
@@ -286,9 +304,15 @@ local function OnEvent(self, event, arg1, ...)
                 AK.RestyleSoon("rf:dispel:party")
                 AK.RestyleSoon("rf:dispel:extra")
             end
-        elseif kitDirty and ns.ReloadPartyFrames then
-            ns.ReloadPartyFrames()
+        elseif kitDirty then
+            ReloadPartyFramesOnce()
         end
+
+        if rcMouseHandlersDirty then
+            ReloadFramesOnce()
+            ReloadPartyFramesOnce()
+        end
+
         -- Pet frames: the roster changes and applies deferred through combat, after the layout above.
         ns.PF_Flush()
     elseif event == "ENCOUNTER_START" then

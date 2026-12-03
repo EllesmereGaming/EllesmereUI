@@ -935,36 +935,47 @@ local function StyleButton(button)
     local function ToggleReadyCheckMouseHandlers()
         local s = LiveS()
 
-        if not s.showInOtherPhase and not s.showInOtherParty then
-            readyCheck:SetPropagateMouseMotion(false)
-            readyCheck:SetPropagateMouseClicks(false)
-            readyCheck:SetScript("OnEnter", nil)
-            readyCheck:SetScript("OnLeave", nil)
+        if InCombatLockdown() then
+            ns._rcMouseHandlersDirtyInCombat = true
             return
         end
 
-        readyCheck:SetScript("OnEnter", function(self)
-            if ns.RaidFrameTooltipAllowed(button) and self.tooltip then
-                local tooltip = GetAppropriateTooltip()
-                tooltip:SetOwner(self, "ANCHOR_RIGHT")
-                tooltip:SetText(self.tooltip, nil, nil, nil, nil, true)
-                tooltip:Show()
-            end
-        end)
-        readyCheck:SetScript("OnLeave", function(self)
-            if ns.RaidFrameTooltipAllowed(button) and self.tooltip then
-                GetAppropriateTooltip():Hide()
+        ns._rcMouseHandlersDirtyInCombat = nil
 
-                -- Show unit tooltip if we haven't left the button yet
-                C_Timer.After(0.15, function()
-                    if d._hovered then
-                        ShowUnitTooltip(button)
-                    end
-                end)
+        local enable = s.showInOtherPhase or s.showInOtherParty
+
+        if readyCheck.mouseHandlersEnabled then
+            if not enable then
+                readyCheck:SetPropagateMouseMotion(false)
+                readyCheck:SetPropagateMouseClicks(false)
+                readyCheck:SetScript("OnEnter", nil)
+                readyCheck:SetScript("OnLeave", nil)
+                readyCheck:EnableMouse(false)
+                readyCheck.mouseHandlersEnabled = false
             end
-        end)
-        readyCheck:SetPropagateMouseMotion(true)
-        readyCheck:SetPropagateMouseClicks(true)
+
+            return
+        end
+
+        if enable then
+            readyCheck.mouseHandlersEnabled = true
+            readyCheck:SetScript("OnEnter", function(self)
+                if ns.RaidFrameTooltipAllowed(button) and self.tooltip then
+                    local tooltip = GetAppropriateTooltip()
+                    tooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    tooltip:SetText(self.tooltip, nil, nil, nil, nil, true)
+                    tooltip:Show()
+                end
+            end)
+            readyCheck:SetScript("OnLeave", function(self)
+                if ns.RaidFrameTooltipAllowed(button) and self.tooltip then
+                    GetAppropriateTooltip():Hide()
+                    if button:IsMouseOver() then ShowUnitTooltip(button) end
+                end
+            end)
+            readyCheck:SetPropagateMouseMotion(true)
+            readyCheck:SetPropagateMouseClicks(true)
+        end
     end
     ToggleReadyCheckMouseHandlers()
     d.ToggleReadyCheckMouseHandlers = ToggleReadyCheckMouseHandlers
