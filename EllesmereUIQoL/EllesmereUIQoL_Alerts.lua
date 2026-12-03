@@ -481,10 +481,44 @@ do
         return line
     end
 
+    -- Clicking the alert opens the talents through the same secure route as the
+    -- micro menu block. The overlay sits on UIParent, anchored to the line's frame
+    -- (a protected frame cannot anchor to the text), and changes only out of combat.
+    local clicker
+    local function SyncClicker()
+        local target = _G.EUI_TalentsRoute or _G.TalentMicroButton
+        if not target then return end
+        if InCombatLockdown() then ns.CombatQueue.Defer("TalentAlertClick", SyncClicker); return end
+        local line = Line()
+        if not clicker then
+            clicker = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+            clicker:SetFrameStrata("HIGH")
+            clicker:SetFrameLevel(70)
+            clicker:RegisterForClicks("AnyUp")
+            clicker:SetAttribute("type", "click")
+            clicker:SetAttribute("useOnKeyDown", false)
+            clicker:SetScript("OnEnter", function(self)
+                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Click to open your talents"))
+            end)
+            clicker:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+            line.frame:HookScript("OnHide", SyncClicker)
+        end
+        if line.persistentShown and line.frame:IsShown() then
+            clicker:SetAttribute("clickbutton", target)
+            clicker:ClearAllPoints()
+            clicker:SetPoint("CENTER", line.frame, "CENTER")
+            clicker:SetSize(line.text:GetStringWidth() + 16, line.frame:GetHeight())
+            clicker:Show()
+        else
+            clicker:Hide()
+        end
+    end
+
     local function ShowAlert(preview)
         local D = Alerts.DEFAULTS.talentAlert
         local r, g, b = Alerts.Color("talentAlert", D.color.r, D.color.g, D.color.b)
         Line().Show(DB("talentAlertText") or D.text, r, g, b, preview)
+        if not preview then SyncClicker() end
     end
 
     local function Evaluate()
