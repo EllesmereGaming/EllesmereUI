@@ -2846,7 +2846,7 @@ L["Enable Boss Frames"] = "우두머리 프레임 활성화"
 L["Enable Focus Target"] = "주시 대상 활성화"
 L["Enable Pet Frame"] = "소환수 프레임 활성화"
 L["This option needs the Player frame on Blizzard Default."] = "이 옵션은 플레이어 프레임이 블리자드 기본이어야 합니다."
-L["This option needs the Focus frame on Blizzard Default."] = "이 옵션은 주시 프레임이 블리자드 기본이어야 합니다."
+L["This option needs the Focus frame on Blizzard Default."] = "이 옵션은 주시 대상 프레임이 블리자드 기본이어야 합니다."
 L["This option needs the Target frame on Blizzard Default."] = "이 옵션은 대상 프레임이 블리자드 기본이어야 합니다."
 L["Enable Private Auras"] = "비공개 오라 활성화"
 L["Enable Styled Buffs & Debuffs"] = "강화/약화 효과 스타일 사용"
@@ -4909,7 +4909,7 @@ L["Already used by another card for this spec"] = "이 전문화의 다른 카�
 L["Arms Warrior Sweeping Strikes Bar"] = "무기 전사 휩쓸기 일격 바"
 L["Fire Mage Fire Blast Bar"] = "화염 마법사 화염 작렬 바"
 L["Fire Blast charges as pips; the recharging charge fills its pip."] = "화염 작렬 충전을 칸으로 표시하며, 재충전 중인 충전이 해당 칸을 채웁니다."
-L["Show Recharge Timer"] = "재충전 시간 표시"
+L["Show Recharge Timer"] = "재충전 초읽기 표시"
 L["Fire Blast"] = "화염 작렬"
 L["Bear"] = "곰"
 L["Buff Colors"] = "강화 효과 색상"
@@ -15493,3 +15493,17 @@ L["Wild Growth is now part of the Buff Manager's Core Healing Buffs."] = "급속
 L["A translucent health bar no longer turns nearly solid under a Health Bar Overlay portrait at low Overlay Opacity."] = "'오버레이 불투명도'가 낮을 때 '생명력 바 오버레이' 초상화 아래의 반투명 생명력 바가 거의 불투명하게 보이던 문제를 수정했습니다."
 L["The options show the language picked in EUI Options Language again instead of English."] = "설정 창이 영어로 되돌아가지 않고 'EUI 설정 언어'에서 선택한 언어로 다시 정상 표시됩니다."
 L["Spanish, Korean and Traditional Chinese translations updated."] = "스페인어, 한국어 및 중국어 번체 번역을 업데이트했습니다."
+
+-- ============================================================================
+-- v10.0.7 패치 노트 (Patch Notes v10.0.7)
+-- ============================================================================
+-- 주요 기능 (Features)
+L["Fire mages can show Fire Blast charges as class resource pips, with an optional recharge timer"] = "화염 마법사가 화염 작렬 충전 횟수를 직업 자원 칸으로 표시할 수 있으며, 선택적으로 재충전 초읽기도 함께 표시할 수 있습니다"
+
+-- 수정 사항 (Fixes)
+L["Opening a quest that rewards or requires money no longer causes a Lua error."] = "보상이나 요구 조건에 금액이 포함된 퀘스트를 열 때 발생하던 Lua 오류를 수정했습니다."
+L["World map quest log: campaign headers keep Blizzard's own look."] = "세계 지도 퀘스트 목록: 대장정 머리글이 블리자드 기본 외형을 유지합니다."
+L["A cropped minimap (Rectangular, or a WoW Forever square with its title bar) keeps the game's arrows for distant map and quest icons inside the map."] = "잘린 미니맵(직사각형 또는 제목 표시줄이 있는 WoW 포에버 사각형)에서도 멀리 있는 지도 및 퀘스트 아이콘의 방향 화살표가 미니맵 안쪽에 유지됩니다."
+L["Name Only: the guild line under a friendly player's name no longer jitters while the nameplate moves."] = "이름만 표시: 이름표가 움직일 때 아군 플레이어 이름 아래의 길드 줄이 떨리던 문제를 수정했습니다."
+L["Unlock Mode: the quest tracker's Width and Height are greyed out and point you to Blizzard's Edit Mode, which controls its size."] = "잠금 해제 모드: 퀘스트 추적기의 너비와 높이가 비활성화되며, 크기를 조절하는 블리자드 편집 모드로 안내합니다."
+L["With an EllesmereUI Player frame, a Pet frame set to Blizzard Default no longer disappears: it shows the EllesmereUI pet frame, since Blizzard's pet frame only exists alongside Blizzard's player frame."] = "EllesmereUI 플레이어 프레임을 사용할 때 소환수 프레임을 '블리자드 기본'으로 설정해도 사라지지 않고 EllesmereUI 소환수 프레임을 표시합니다 (블리자드 소환수 프레임은 블리자드 플레이어 프레임과 함께 있을 때만 존재합니다)."
