@@ -466,6 +466,7 @@ local EBON_MIGHT_SPELL_ID = 395296
 local EBON_MIGHT_DURATION = 20
 
 local ICICLES_SPELL_ID = 205473
+local FIRE_BLAST_SPELL_ID = 108853
 
 -- Prot Warrior Ignore Pain: stacking buff 190456 (0-100 stacks). ALL player aura fields
 -- are SECRET even out of combat (field-confirmed: spellId, name, applications) and the
@@ -621,6 +622,14 @@ local function GetSecondaryResource()
     elseif classFile == "MAGE" and spec == 1 then
         local mx = UnitPowerMax("player", PT.ARCANE)
         return { power = PT.ARCANE, max = (not issecretvalue or not issecretvalue(mx)) and mx or 4, type = "points" }
+    elseif classFile == "MAGE" and spec == 2
+           and ERB.db and ERB.db.profile and ERB.db.profile.secondary
+           and ERB.db.profile.secondary.fireMageFireBlastBar then
+        -- Fire Blast charges (opt-in, default off; EUI_ResourceBars_FireBlast.lua).
+        -- The max follows talents and is never secret.
+        local ci = C_Spell.GetSpellCharges(FIRE_BLAST_SPELL_ID)
+        if not ci then return nil end
+        return { power = "FIRE_BLAST", max = ci.maxCharges, type = "custom" }
     elseif classFile == "MAGE" and spec == 3 then
         return { power = "ICICLES", max = 5, type = "custom" }
     elseif classFile == "DEMONHUNTER" then
@@ -698,7 +707,8 @@ end
 EllesmereUI.NewInternals(ns, "_internals", {
     CHANNEL_TICK_DATA = CHANNEL_TICK_DATA, CLASS_COLORS = CLASS_COLORS, DARK_BG_A = DARK_BG_A,
     DARK_FILL_A = DARK_FILL_A, EBON_MIGHT_DURATION = EBON_MIGHT_DURATION,
-    EBON_MIGHT_SPELL_ID = EBON_MIGHT_SPELL_ID, ERB = ERB, FRENZIED_REGEN = FRENZIED_REGEN,
+    EBON_MIGHT_SPELL_ID = EBON_MIGHT_SPELL_ID, ERB = ERB, FIRE_BLAST_SPELL_ID = FIRE_BLAST_SPELL_ID,
+    FRENZIED_REGEN = FRENZIED_REGEN,
     GetIcicleCount = GetIcicleCount, GetPrimaryPowerType = GetPrimaryPowerType,
     GetRBFont = GetRBFont, GetSecondaryResource = GetSecondaryResource,
     GetSpecialization = GetSpecialization, GUARDIAN_OF_ELUNE = GUARDIAN_OF_ELUNE, IP = IP,
