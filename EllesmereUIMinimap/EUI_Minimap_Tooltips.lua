@@ -448,13 +448,17 @@ function ShowFriendsTooltip(anchor)
     if EllesmereUI._clickToEditActive then return end
     CancelFTTHide()
     local guild, favorites, friends = GatherOnlineFriends()
+    local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
+    -- Opt-in: one section per community with someone online (EllesmereUI_Communities.lua).
+    local communities = (mp and mp.friendsCommunities and EllesmereUI.Communities
+        and EllesmereUI.Communities.GatherOnline()) or {}
     local tt = GetFriendsTT()
     -- Scale the whole tooltip to the user's Custom Tooltip Size and the game
     -- tooltip's Font Size Scale (re-applied each show).
     tt:SetScale(GetCustomTooltipScale() * EllesmereUI.TooltipFontScale())
     local total = #guild + #favorites + #friends
+    for _, sec in ipairs(communities) do total = total + #sec.list end
 
-    local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
     local maxRows = mp and tonumber(mp.friendsMaxRows) or 0
     if maxRows and maxRows < 0 then maxRows = 0 end
     -- Hard cap 30 rows per section, even at 0 ("no cap") or stale over-max values -- big guilds otherwise build enormous tooltips. Overflow gets "...and N more".
@@ -509,6 +513,10 @@ function ShowFriendsTooltip(anchor)
     if #favorites > 0 then sections[#sections + 1] = { title = "Favorites", list = favorites } end
     if #guild > 0 then sections[#sections + 1] = { title = "Guild", list = guild } end
     if #friends > 0 then sections[#sections + 1] = { title = "Friends", list = friends } end
+    -- Community names are the players' own: shown as written, never translated.
+    for _, sec in ipairs(communities) do
+        sections[#sections + 1] = { title = sec.title, list = sec.list, rawTitle = true }
+    end
 
     local rowIdx = 0
     local hdrIdx = 0
@@ -532,10 +540,10 @@ function ShowFriendsTooltip(anchor)
         curY = curY - 5  -- spacing above header
         hdrIdx = hdrIdx + 1
         local hdr = EnsureFTTHeader(hdrIdx)
-        hdr:SetFont(font, 12, "")
+        if sec.rawTitle then FTTNameFont(hdr, 12) else hdr:SetFont(font, 12, "") end
         local ac = EllesmereUI.ELLESMERE_GREEN or EllesmereUI._accentColor
         local acHex = ac and format("%02x%02x%02x", (ac.r or 0.05) * 255, (ac.g or 0.82) * 255, (ac.b or 0.62) * 255) or "0cd29f"
-        hdr:SetText(EllesmereUI.L(sec.title) .. " (|cff" .. acHex .. #sec.list .. "|r)")
+        hdr:SetText((sec.rawTitle and sec.title or EllesmereUI.L(sec.title)) .. " (|cff" .. acHex .. #sec.list .. "|r)")
         hdr:ClearAllPoints()
         hdr:SetPoint("TOP", tt, "TOP", 0, curY)
         hdr:Show()
@@ -575,7 +583,8 @@ function ShowFriendsTooltip(anchor)
             end
 
             row.button._entry = e
-            FTTSetRowTarget(row.button, e.full or e.name, e.bnetName)
+            -- A Battle.net community member has no character name (no e.full): no target.
+            FTTSetRowTarget(row.button, e.full or (e.kind ~= "community" and e.name) or nil, e.bnetName)
             row.button:ClearAllPoints()
             row.button:SetPoint("TOPLEFT", tt, "TOPLEFT", FTT_PAD, curY)
             row.button:SetPoint("TOPRIGHT", tt, "TOPRIGHT", -FTT_PAD, curY)
