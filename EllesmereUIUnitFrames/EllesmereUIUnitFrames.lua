@@ -3059,10 +3059,14 @@ function ns.GetUnitFrameSource(unit)
         -- of TargetFrame/FocusFrame, lives only while that parent does), so
         -- "blizzard" is honored for them ONLY when the parent is itself on
         -- Blizzard's frame; else fall back to the EllesmereUI frame.
+        -- The pet likewise: Blizzard's PetFrame is a child of PlayerFrame (its XML
+        -- parent), so it is hidden with the player frame we take over.
         if unit == "targettarget" then
             return ns.GetUnitFrameSource("target") == "blizzard" and "blizzard" or "eui"
         elseif unit == "focustarget" then
             return ns.GetUnitFrameSource("focus") == "blizzard" and "blizzard" or "eui"
+        elseif unit == "pet" then
+            return ns.GetUnitFrameSource("player") == "blizzard" and "blizzard" or "eui"
         end
         return "blizzard"
     end

@@ -7389,11 +7389,14 @@ local function Skin_WorldMap()
             if qs.ScrollBar then WSkin.ScrollBar(qs.ScrollBar) end
             if EllesmereUI.IS_FOREVER then SkinQuestLogTop(qs, f) end
             -- Collapsible section headers: pooled, re-skinned on every quest
-            -- log update.
+            -- log update. Retail's campaign headers (the big campaign card and
+            -- its minimal form) keep Blizzard's own art: only the regular
+            -- headers are ours there.
+            local headerPools = EllesmereUI.IS_FOREVER
+                and { "headerFramePool", "campaignHeaderFramePool", "campaignHeaderMinimalFramePool" }
+                or { "headerFramePool" }
             local function SkinQuestHeaders()
-                for _, poolKey in ipairs({ "headerFramePool",
-                                           "campaignHeaderFramePool",
-                                           "campaignHeaderMinimalFramePool" }) do
+                for _, poolKey in ipairs(headerPools) do
                     local pool = qs[poolKey]
                     if pool and pool.EnumerateActive then
                         local kind = (poolKey == "campaignHeaderFramePool" and "campaign")
@@ -8131,6 +8134,8 @@ end
 --  Merchant (MerchantFrame). Shell + tabs + item tiles as flat cards (mail-row
 --  treatment); repair/sell-junk icon buttons and the buyback money display stay stock content.
 -------------------------------------------------------------------------------
+-- Set inside the block below; the quest window's money (QuestCoinObject) reads it too.
+local CoinFont
 do
 -- Hide Blizzard's native pagination and 10-slot grid permanently, via the
 -- achievements-pack Kill pattern: a reentry-safe hooksecurefunc re-hiding on
@@ -8679,7 +8684,7 @@ end
 -- ours. coinBase: ours -> the Blizzard object it copies (a coin already on ours
 -- never makes a copy of a copy).
 local coinFonts, coinBase, coinFontCount = {}, {}, 0
-local function CoinFont(fo, size)
+function CoinFont(fo, size)
     if not fo or not size then return end
     fo = coinBase[fo] or fo
     local bySize = coinFonts[fo]

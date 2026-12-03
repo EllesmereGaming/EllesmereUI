@@ -3054,6 +3054,9 @@ EllesmereUI._IS_STANDALONE  = IS_STANDALONE
 --               sectionName, preSelectFn, highlightText }. module may be a
 --               plugin's (EllesmereUI.GetPluginModuleKey)
 --    noResize   (boolean) true for Blizzard elements that cannot be resized
+--    sizeNote   (string) the cog's Width / Height boxes show the element's
+--               size (getSize) greyed, with this tooltip, and take no input
+--               (a size another tool owns, as Blizzard's Edit Mode)
 --    sizeFixedByLook (boolean) the current look fixes the element's size
 --               (Blizzard Style unit frames): getSize reports that look's size,
 --               not the element's own setting. Stored width/height matches to
@@ -3102,6 +3105,7 @@ function EllesmereUI.MakeUnlockElement(opts)
         linkedKeys    = opts.linkedKeys,
         elementOptions = opts.elementOptions,
         noResize          = opts.noResize,
+        sizeNote          = opts.sizeNote,
         linkedDimensions  = opts.linkedDimensions,
         -- noInitHook: self-positioning element; ApplySavedPositions /
         -- NotifyElementResized (EUI_UnlockMode) must not re-apply its stored position.
@@ -3582,7 +3586,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "10.0.6"
+EllesmereUI.VERSION = "10.0.7"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end

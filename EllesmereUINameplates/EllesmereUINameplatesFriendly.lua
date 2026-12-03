@@ -1367,6 +1367,11 @@ local _titledNameGuard = false
 -- name, weak-keyed by the name it hangs under (pooled name strings are never
 -- freed), anchored to the name's bottom and hidden while there is no guild.
 local nameOnlySubs = setmetatable({}, { __mode = "k" })   -- nameFS -> guild font string
+-- A plate rescales continuously with distance. Every text in Blizzard's plate
+-- (the name included) is declared smoothScaling="true", so its height follows
+-- that scale; a plain font string snaps its height to whole numbers at each
+-- scale step and hops against the name. The guild line takes the same flag once,
+-- at creation (lines are pooled with their name strings; not a protected call).
 local function NameOnlySub(nameFS)
     local fs = nameOnlySubs[nameFS]
     if fs then return fs end
@@ -1377,6 +1382,7 @@ local function NameOnlySub(nameFS)
     fs:SetMaxLines(1)
     -- Relative to the name, so Blizzard re-anchoring the name carries the line.
     fs:SetPoint("TOP", nameFS, "BOTTOM", 0, -1)
+    fs:SetSmoothScaling(true)
     fs:Hide()
     nameOnlySubs[nameFS] = fs
     return fs
