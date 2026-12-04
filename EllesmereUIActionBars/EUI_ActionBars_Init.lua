@@ -38,6 +38,10 @@ function EAB:OnInitialize()
     -- the bag bar out (nil on retail, where its file returns).
     if ns.AB_RetailBagsInit then ns.AB_RetailBagsInit() end
     self:RefreshCustomFadeGate()
+
+    -- Copy the main bar's Masque setting to the stance bar for older profiles.
+    self.db.profile.bars.StanceBar.masqueEnabled = self.db.profile.bars.MainBar.masqueEnabled == true
+
     -- Expose for ApplyAnchorPosition's growth-direction edge read.
     EllesmereUI._abBarPositions = self.db.profile.barPositions
 
