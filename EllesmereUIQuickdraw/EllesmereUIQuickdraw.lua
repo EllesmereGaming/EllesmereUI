@@ -742,6 +742,27 @@ local function ChildIndex(slot)
 end
 ns.ChildIndex = ChildIndex
 
+-- Default Action: one of a palette's own entries carries isDefault, so the
+-- mark follows the entry through a reorder. A nest entry fires nothing and
+-- cannot be the default.
+local function DefaultCell(slots)
+    if not slots then return nil end
+    for i = 1, #slots do
+        local slot = slots[i]
+        if slot.isDefault and slot.kind ~= "palette" then return i end
+    end
+    return nil
+end
+ns.DefaultCell = DefaultCell
+
+-- Marks slots[index] as the palette's default, or clears it (nil).
+function ns.SetDefaultSlot(palette, index)
+    if not palette then return end
+    for i = 1, #palette.slots do
+        palette.slots[i].isDefault = (i == index) or nil
+    end
+end
+
 -- Assigned with the usability filter in EUI_Quickdraw_Actions.lua (it needs
 -- SpecIndexFor; see SetUsableSlots); ChildSlots reads through it so a nested
 -- menu contributes only what this character can use, under the nested
