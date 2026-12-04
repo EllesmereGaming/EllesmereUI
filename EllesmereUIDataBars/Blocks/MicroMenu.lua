@@ -454,6 +454,27 @@ end
 -- enabled, non-deleted bar sets settings.disableBlizzardMicroMenu. Recomputed on
 -- every micromenu Refresh/Destroy and every bar enable/disable/delete (engine calls this from AfterBarStateChange).
 local mmLastApplied = nil  -- last driver state pushed ("hide"/"show"); nil = never touched
+
+-- Blizzard's micro button alerts (HelpTip system "MicroButtons", such as unspent
+-- talent points) point at its micro buttons, so while they are hidden the tip
+-- floats over empty space. Hide those tips then; the hook installs on the first hide.
+local function MMHideMicroTips()
+    for tip in HelpTip.framePool:EnumerateActive() do
+        if tip:IsShown() and tip.info and tip.info.system == "MicroButtons" then tip:Hide() end
+    end
+end
+local function MMMicroTipsCheck()
+    if mmLastApplied ~= "hide" then return end
+    if not (HelpTip and HelpTip.framePool and HelpTip.framePool.EnumerateActive) then return end
+    pcall(MMHideMicroTips)
+end
+local mmTipHooked = false
+local function MMHookMicroTips()
+    if mmTipHooked or not (HelpTip and HelpTip.Show) then return end
+    mmTipHooked = true
+    hooksecurefunc(HelpTip, "Show", MMMicroTipsCheck)
+end
+
 -- force: re-push the driver even when the wanted state is unchanged. The driver registers
 -- a CONSTANT state string, so its snippet runs once and never re-evaluates: anything that
 -- hides the container later (a pet battle) is never undone, and the steady-state guard below
@@ -482,6 +503,10 @@ function ns.RefreshMicroMenuHider(force)
     local want = hide and "hide" or "show"
     if not force and want == mmLastApplied then return end
     mmLastApplied = want
+    if want == "hide" then
+        MMHookMicroTips()
+        MMMicroTipsCheck()
+    end
     ns.DeferUntilOOC("edb_mm_blizz", function()
         -- Build the target list without array holes (any of these globals may be absent on a given client).
         local targets = {}
