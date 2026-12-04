@@ -1009,7 +1009,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         -- Show Communities | Shown Communities (opt-in; the community list is
-        -- account-wide)
+        -- account-wide and shared with the chat Communities button)
         local COMM = EllesmereUI.Communities
         if COMM and COMM.Available() then
             local function CommOff()

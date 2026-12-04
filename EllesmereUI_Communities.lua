@@ -2,9 +2,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EllesmereUI_Communities.lua
 --  Online members of the player's WoW and Battle.net communities, for the
---  minimap Friends Online tooltip (opt-in): nothing here runs until it asks.
+--  minimap Friends Online tooltip and the chat sidebar's Communities button.
+--  Both are opt-in: nothing here runs until one of them asks.
 --
---  Which communities show is one account-wide list:
+--  Which communities show is one account-wide list shared by both places:
 --  EllesmereUIDB.communityHidden[clubId] = true hides a community. A newly
 --  joined community shows until it is unticked. Club ids are unique per
 --  account, so the list holds no per-character data.
@@ -75,11 +76,18 @@ function C.IsShown(clubId)
     return not (h and h[tostring(clubId)])
 end
 
+local _listeners = {}
+function C.OnChanged(fn) _listeners[#_listeners + 1] = fn end
+local function FireChanged()
+    for i = 1, #_listeners do pcall(_listeners[i]) end
+end
+
 function C.SetShown(clubId, shown)
     local h = HiddenMap(true)
     if not h then return end
     h[tostring(clubId)] = (not shown) or nil
     if next(h) == nil then EllesmereUIDB.communityHidden = nil end
+    FireChanged()
 end
 
 -- The player's communities (the guild excluded), sorted by name:
@@ -186,4 +194,65 @@ function C.GatherOnline()
         end
     end
     return sections
+end
+
+-- The communities the last CountOnline covered, by club id as a string: an
+-- event for any other club (the guild, an unticked community) changes
+-- nothing that is counted.
+local counted = {}
+function C.Counted(clubId)
+    clubId = Plain(clubId)
+    return clubId ~= nil and counted[tostring(clubId)] == true
+end
+
+-- How many different people are online across the shown communities, or nil
+-- in chat lockdown (no answer: keep the last count). Presence events come
+-- about once a second in a busy community, so this reads only what it needs
+-- (self, presence, guid) and builds no entries. A member with no guid counts
+-- once per community.
+function C.CountOnline()
+    if C.Locked() then return nil end
+    wipe(counted)
+    local seen, n = {}, 0
+    for _, club in ipairs(C.List()) do
+        if C.IsShown(club.clubId) then
+            counted[tostring(club.clubId)] = true
+            local ids = C_Club.GetClubMembers(club.clubId)
+            if Readable(ids) then
+                for _, memberId in ipairs(ids) do
+                    memberId = Plain(memberId)
+                    local m = memberId and C_Club.GetMemberInfo(club.clubId, memberId)
+                    if Readable(m) and Plain(m.isSelf) ~= true and ONLINE[Plain(m.presence)] then
+                        local k = PlainString(m.guid) or (tostring(club.clubId) .. ":" .. memberId)
+                        if not seen[k] then
+                            seen[k] = true
+                            n = n + 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return n
+end
+
+-- Refused in combat and in chat lockdown: opened from our code in lockdown,
+-- the Communities window's OnShow hands secret club data to
+-- C_Club.SetAvatarTexture under our taint.
+function C.ToggleFrame()
+    if InCombatLockdown() then
+        if UIErrorsFrame then UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1.0, 0.3, 0.3, 1.0) end
+        return
+    end
+    if C.Locked() then
+        if UIErrorsFrame and ERR_CLIENT_LOCKED_OUT then
+            UIErrorsFrame:AddMessage(ERR_CLIENT_LOCKED_OUT, 1.0, 0.3, 0.3, 1.0)
+        end
+        return
+    end
+    if ToggleCommunitiesFrame then
+        ToggleCommunitiesFrame()
+    elseif ToggleGuildFrame then
+        ToggleGuildFrame()
+    end
 end
