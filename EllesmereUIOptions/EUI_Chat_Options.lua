@@ -282,6 +282,12 @@ initFrame:SetScript("OnEvent", function(self)
                                   reload      = true,
                               })
                           end },
+                        { type="slider", label="Line Spacing", min=0, max=10, step=1,
+                          get=function() return Cfg("lineSpacing") or 0 end,
+                          set=function(v)
+                              Set("lineSpacing", v)
+                              if ECHAT.ApplyFonts then ECHAT.ApplyFonts() end
+                          end },
                     },
                 })
             end
