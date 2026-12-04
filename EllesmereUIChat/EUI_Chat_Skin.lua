@@ -483,17 +483,22 @@ local function SkinChatFrame(cf)
             -- Presence changes arrive one member at a time (a busy community
             -- sends many): one recount a second after the first, and none in
             -- combat (it defers itself to the combat queue). In chat lockdown
-            -- (a whole M+ run) C_Club is not read: the last count stays, and
-            -- ADDON_RESTRICTION_STATE_CHANGED counts again once it lifts.
-            local ccLast, ccPending
+            -- (a whole M+ run) C_Club is not read: the last count stays, a
+            -- flag notes the skipped count, and the shared restriction-lift
+            -- watcher counts once when lockdown is over.
+            local ccLast, ccPending, ccWaitLift
             local function UpdateCommunitiesCount()
                 ccPending = false
+                -- Hidden meanwhile: OnShow counts again.
+                if not communitiesBtn:IsVisible() then return end
                 if InCombatLockdown() then
                     ns.CombatQueue.Defer(UpdateCommunitiesCount, UpdateCommunitiesCount)
                     return
                 end
                 local total = COMM.CountOnline()
-                if total and total ~= ccLast then
+                if total == nil then
+                    ccWaitLift = true
+                elseif total ~= ccLast then
                     ccLast = total
                     communitiesCount:SetText(total)
                 end
@@ -504,22 +509,50 @@ local function SkinChatFrame(cf)
                 C_Timer.After(1, UpdateCommunitiesCount)
             end
 
+            local AK = EllesmereUI.AuraKit
+            if AK and AK.OnRestrictionLift then
+                AK.OnRestrictionLift(function()
+                    if not ccWaitLift or COMM.Locked() then return end
+                    ccWaitLift = nil
+                    QueueCommunitiesCount()
+                end)
+            end
+
+            -- Club events only while the icon is shown: OnShow registers them
+            -- and counts once, OnHide (Sidebar Visibility Never, faded on
+            -- mouseover, icon unticked) drops them.
+            local CC_EVENTS = {
+                "PLAYER_ENTERING_WORLD", "INITIAL_CLUBS_LOADED", "CLUB_ADDED", "CLUB_REMOVED",
+                "CLUB_MEMBER_ADDED", "CLUB_MEMBER_REMOVED", "CLUB_MEMBER_PRESENCE_UPDATED",
+            }
+            -- Member events for a club the count does not include (the guild,
+            -- an unticked community) change nothing.
+            local CC_MEMBER_EVENT = {
+                CLUB_MEMBER_ADDED = true, CLUB_MEMBER_REMOVED = true, CLUB_MEMBER_PRESENCE_UPDATED = true,
+            }
             local ccEvents = CreateFrame("Frame")
-            ccEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
-            ccEvents:RegisterEvent("INITIAL_CLUBS_LOADED")
-            ccEvents:RegisterEvent("CLUB_ADDED")
-            ccEvents:RegisterEvent("CLUB_REMOVED")
-            ccEvents:RegisterEvent("CLUB_MEMBER_ADDED")
-            ccEvents:RegisterEvent("CLUB_MEMBER_REMOVED")
-            ccEvents:RegisterEvent("CLUB_MEMBER_PRESENCE_UPDATED")
-            ccEvents:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
-            ccEvents:SetScript("OnEvent", function(_, event)
-                -- Presence changes in lockdown: nothing to count until it lifts.
-                if event ~= "ADDON_RESTRICTION_STATE_CHANGED" and COMM.Locked() then return end
+            ccEvents:SetScript("OnEvent", function(_, event, clubId)
+                -- In lockdown the club id may be secret: note the change and
+                -- count when it lifts.
+                if COMM.Locked() then
+                    ccWaitLift = true
+                    return
+                end
+                if CC_MEMBER_EVENT[event] and not COMM.Counted(clubId) then return end
                 QueueCommunitiesCount()
             end)
+            local function StartCommunitiesEvents()
+                for _, ev in ipairs(CC_EVENTS) do ccEvents:RegisterEvent(ev) end
+                QueueCommunitiesCount()
+            end
+            communitiesBtn:HookScript("OnShow", StartCommunitiesEvents)
+            communitiesBtn:HookScript("OnHide", function() ccEvents:UnregisterAllEvents() end)
+            if communitiesBtn:IsVisible() then StartCommunitiesEvents() end
+
             -- The settings' community list changed: count again.
-            COMM.OnChanged(QueueCommunitiesCount)
+            COMM.OnChanged(function()
+                if communitiesBtn:IsVisible() then QueueCommunitiesCount() end
+            end)
 
             CFD(cf).communitiesCount = communitiesCount
             anchor = communitiesCount

@@ -196,6 +196,15 @@ function C.GatherOnline()
     return sections
 end
 
+-- The communities the last CountOnline covered, by club id as a string: an
+-- event for any other club (the guild, an unticked community) changes
+-- nothing that is counted.
+local counted = {}
+function C.Counted(clubId)
+    clubId = Plain(clubId)
+    return clubId ~= nil and counted[tostring(clubId)] == true
+end
+
 -- How many different people are online across the shown communities, or nil
 -- in chat lockdown (no answer: keep the last count). Presence events come
 -- about once a second in a busy community, so this reads only what it needs
@@ -203,9 +212,11 @@ end
 -- once per community.
 function C.CountOnline()
     if C.Locked() then return nil end
+    wipe(counted)
     local seen, n = {}, 0
     for _, club in ipairs(C.List()) do
         if C.IsShown(club.clubId) then
+            counted[tostring(club.clubId)] = true
             local ids = C_Club.GetClubMembers(club.clubId)
             if Readable(ids) then
                 for _, memberId in ipairs(ids) do
@@ -225,9 +236,18 @@ function C.CountOnline()
     return n
 end
 
+-- Refused in combat and in chat lockdown: opened from our code in lockdown,
+-- the Communities window's OnShow hands secret club data to
+-- C_Club.SetAvatarTexture under our taint.
 function C.ToggleFrame()
     if InCombatLockdown() then
         if UIErrorsFrame then UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1.0, 0.3, 0.3, 1.0) end
+        return
+    end
+    if C.Locked() then
+        if UIErrorsFrame then
+            UIErrorsFrame:AddMessage(EllesmereUI.L("Communities cannot be opened right now"), 1.0, 0.3, 0.3, 1.0)
+        end
         return
     end
     if ToggleCommunitiesFrame then
