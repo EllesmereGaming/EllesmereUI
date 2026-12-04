@@ -37,14 +37,6 @@ local function GetFont() return EUI.GetFontPath("bags") end
 local SetFont = ns.SetBagFont
 local Hex = Offline.ClassHex
 
--- how old a save is, "3 days ago" style
-local function Age(t)
-    if type(t) ~= "number" then return nil end
-    local s = math.max(time() - t, 0)
-    if s < 60 then return EllesmereUI.L("just now") end
-    return EllesmereUI.Lf("%1$s ago", SecondsToTime(s, false, false, 1))
-end
-
 -------------------------------------------------------------------------------
 --  views: one per window. v.key is the picked alt (nil = this character),
 --  v.mode is what the panel shows ("bags" | "bank" | nil).
@@ -127,7 +119,7 @@ end
 local function AskForget(c)
     EUI:ShowConfirmPopup({
         title       = "Delete Saved Data",
-        message     = EllesmereUI.Lf("Delete %1$s's saved bags and bank? They are saved again the next time you log in on that character.", c.name),
+        message     = EllesmereUI.Lf("Delete %1$s's saved data from Syndicator? It is saved again the next time you log in on that character.", c.name),
         confirmText = "Delete",
         cancelText  = "Cancel",
         onConfirm   = function()
@@ -267,7 +259,7 @@ EUI_Bags:HookScript("OnHide", function()
 end)
 
 -------------------------------------------------------------------------------
---  the panel: a bar (bank/warband, saved time, gold) over a scrolling grid
+--  the panel: a bar (bank/warband, gold) over a scrolling grid
 -------------------------------------------------------------------------------
 local function TabButton(v, text, key)
     local b = CreateFrame("Button", nil, v.bar)
@@ -364,11 +356,6 @@ local function Build(v)
     end)
     moneyHit:SetScript("OnLeave", function() EUI.HideWidgetTooltip() end)
 
-    v.info = bar:CreateFontString(nil, "OVERLAY")
-    SetFont(v.info, 11)
-    v.info:SetTextColor(0.6, 0.6, 0.6)
-    v.info:SetJustifyH("RIGHT")
-
     local scroll = CreateFrame("ScrollFrame", nil, panel)
     scroll:SetPoint("TOPLEFT", 0, -BAR_H)
     scroll:SetPoint("BOTTOMRIGHT")
@@ -461,27 +448,26 @@ end
 -------------------------------------------------------------------------------
 --  content
 -------------------------------------------------------------------------------
--- the containers behind the view, when they were saved, and the saved list
--- they come from (its revision says when they changed)
+-- the containers behind the view and the list they come from (its revision
+-- says when they changed). nil when Syndicator has nothing for it yet
 local function Containers(v)
-    local list, saved
+    local list
     local kind, i = TabKind(v)
     if v.mode == "bank" and kind == "warband" then
-        local w = Offline.Warband()
-        list, saved = w.tabs, w.time
+        list = Offline.Warband().tabs
     else
         local c = Offline.Char(ShownKey(v))
         if not c then return nil end
-        if v.mode == "bags" then return c.bags, c.bagsTime, c.bags end
-        list, saved = c.bank, c.bankTime
+        list = v.mode == "bags" and c.bags or c.bank
     end
+    if #list == 0 then return nil end
     -- one tab picked in the bank window's sidebar: the view keeps one wrapper so the memo holds
-    if i and v.mode == "bank" and type(list) == "table" and list[i] then
+    if i and v.mode == "bank" and list[i] then
         local one = v.one or {}
         v.one, one[1] = one, list[i]
-        return one, saved, list
+        return one, list
     end
-    return list, saved, list
+    return list, list
 end
 
 -- category edits bump this, so the memo and a paint know the grouping moved.
@@ -709,29 +695,21 @@ local function PaintGold(v, gold)
     else
         money:Hide()
     end
-    v.info:ClearAllPoints()
-    if money:IsShown() then
-        v.info:SetPoint("RIGHT", money, "LEFT", -14, 0)
-    else
-        v.info:SetPoint("RIGHT", bar, "RIGHT", dx, 0)
-    end
 end
 
--- the gold for whoever's showing (the gold ledger keeps everyone's)
+-- the gold for whoever's showing: live for this character and the warbank,
+-- Syndicator's for an alt
 local function Gold(v)
     local GL = EUI.GetGoldLedger()
     if v.mode == "bank" and TabKind(v) == "warband" then return GL.WarbandMoney() end
     local key = ShownKey(v)
     if key == Offline.CurrentKey() then return GL.Money() end
-    -- The roster keys by GUID; an entry from an older build by "Name-Realm".
     local c = Offline.Char(key)
-    local money = c and c.guid and GL.MoneyOf(c.guid) or nil
-    if money == nil then money = GL.MoneyOf(key) end
-    return money
+    return c and c.money
 end
 
 -- everything the grid draws from; the same signature twice means nothing moved.
--- gold and the saved time are painted on their own, outside it
+-- gold is painted on its own, outside it
 local function Signature(v, list, src, query)
     local p = BP()
     local sel, group = ns.GetSelection()
@@ -761,18 +739,17 @@ Paint = function(v, force)
     if not (v.panel and v.panel:IsShown()) then return end
     local query = Query()
     local filter, reagent = Filter(v)
-    local list, saved, src = Containers(v)
-    -- saved time and gold on the bar, every time (cheap; they change on every loot)
-    local age = Age(saved)
-    v.info:SetText(age and EllesmereUI.Lf("Saved %1$s", age) or "")
-    PaintGold(v, Gold(v))
+    local list, src = Containers(v)
+    -- gold on the bar, every time (cheap; it changes on every loot)
     local sig = Signature(v, list, src, query)
     if not force and sig == v.sig then
+        PaintGold(v, Gold(v))
         PaintCount(v)
         return
     end
     v.sig = sig
     PaintTabs(v)
+    PaintGold(v, Gold(v))
 
     local width = v.panel:GetWidth()
     local cols = math.max(math.floor((width - PAD * 2 - 10) / (SLOT_SIZE + SPACING)), 1)
