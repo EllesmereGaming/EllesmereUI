@@ -640,7 +640,21 @@ initFrame:SetScript("OnEvent", function(self)
                   if ns.SetDMPreview then ns.SetDMPreview(not ns._dmPreview) end
                   EllesmereUI:RefreshPage()
               end },
-            EllesmereUI.BlankRowCfg())
+            -- Auto is Blizzard's own setting (Advanced Options), so the game decides
+            -- what a new instance is; Ask is EllesmereUI's popup.
+            { type="dropdown", text="Reset on New Instance",
+              tooltip="Auto: the game resets all damage meter data when you enter a new instance. Ask: a popup offers the reset when you enter an instance. Reloads and corpse runs never reset.",
+              values = { off = "Off", auto = "Auto", ask = "Ask" },
+              order  = { "off", "auto", "ask" },
+              getValue = function()
+                  if GetCVarBool("damageMeterResetOnNewInstance") then return "auto" end
+                  return Cfg("resetAskOnInstance") and "ask" or "off"
+              end,
+              setValue = function(v)
+                  if InCombatLockdown() then return end
+                  EllesmereUI.SetCVar("damageMeterResetOnNewInstance", v == "auto" and "1" or "0", "EllesmereUIDamageMeters")
+                  Set("resetAskOnInstance", v == "ask")
+              end })
         y = y - h
 
         -- ── HEADER ──────────────────────────────────────────────────────
