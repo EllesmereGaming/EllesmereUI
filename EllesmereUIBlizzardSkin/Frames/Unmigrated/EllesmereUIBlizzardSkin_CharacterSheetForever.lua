@@ -409,14 +409,13 @@ end
 -- clears the frames of the columns' bottom slots (set at the build, the
 -- style being latched for the session).
 local SLOT_FRAME = 9
+local MID_GAP = 3    -- the middle weapon slot's lines off its top and bottom edges
 local stockPane      -- Blizz Default: the left pane, which the side weapon lines stop at
 
--- Where each slot's text sits: "R" right of it, "L" left of it, "B" below
--- it, "T" above it. The inner side for the two columns; the outer side for
--- the outer weapon slots (the ranged text past the ammo slot while that
--- shows); below the middle weapon slot, whose sides are taken and whose top
--- holds the flyout arrow, or above it under Blizz Default (Blizzard's frame
--- border leaves no room under it). Shirt, tabard and ammo carry none
+-- Where each slot's text sits: "R" right of it, "L" left of it, "B" round
+-- the middle weapon slot (its sides are taken). The inner side for the two
+-- columns; the outer side for the outer weapon slots (the ranged text past
+-- the ammo slot while that shows). Shirt, tabard and ammo carry none
 -- (shirt and tabard carry none on retail either).
 local TEXT_SIDE = {
     CharacterHeadSlot = "R", CharacterNeckSlot = "R", CharacterShoulderSlot = "R",
@@ -643,10 +642,9 @@ end
 -- enchant, a line moving up when the one above it is empty. Beside a slot
 -- the first line sits where retail's item level does (at the slot's centre
 -- under Blizz Default) and the enchant keeps its retail spot unless the dps
--- line pushes it down; below the middle weapon slot the lines stack centred
--- under it, stats and dps sharing a row; above it (Blizz Default) they stack
--- upward, ending at its right edge. Re-run after each paint (the lines'
--- contents and heights decide the stack).
+-- line pushes it down; the middle weapon slot's enchant sits centred above
+-- it and its stats and dps share a centred row under it. Re-run after each
+-- paint (the lines' contents and heights decide the stack).
 -- The first line beside a slot: the item level on the slot side (when
 -- shown), the stats running on past it.
 local function FirstLine(d, anchor, point, rel, x, y)
@@ -668,9 +666,9 @@ local function StackWeaponText(d, anchor)
     if d.side == "B" then
         -- About 30px sit between the weapon row and the frame's bottom edge:
         -- three lines do not fit, so under the middle slot the stats and the
-        -- dps share one row, centred as a pair.
+        -- dps share one row, centred as a pair, and the enchant goes above.
         -- The item level heads the row.
-        local top = -3
+        local top = -MID_GAP
         local row, gaps = rowLines, rowGaps
         wipe(row); wipe(gaps)
         if d.hasIlvl then row[#row + 1] = ilvl end
@@ -686,39 +684,8 @@ local function StackWeaponText(d, anchor)
             for i = 2, #row do row[i]:SetPoint("LEFT", row[i - 1], "RIGHT", gaps[i], 0) end
             top = top - rh - 1
         end
-        ench:SetPoint("TOP", anchor, "BOTTOM", 0, top)
+        ench:SetPoint("BOTTOM", anchor, "TOP", 0, MID_GAP)
         ench:SetJustifyH("CENTER")
-        return
-    end
-    if d.side == "T" then
-        -- Enchant, dps, stats, stacked up from the wrist's top and spanning
-        -- the band: anchored, as the first paint can come before layout.
-        -- Right-aligned, never centred: a centred line would run into the
-        -- right column's text.
-        local band = d.band
-        local y = 2
-        if d.hasEnch then
-            ench:SetPoint("BOTTOMRIGHT", band, "TOPRIGHT", 0, y)
-            ench:SetPoint("BOTTOMLEFT", band, "TOPLEFT", 0, y)
-            ench:SetJustifyH("RIGHT")
-            y = y + ench:GetStringHeight() + 1
-        end
-        if d.hasDps then
-            dps:SetPoint("BOTTOMRIGHT", band, "TOPRIGHT", 0, y)
-            dps:SetPoint("BOTTOMLEFT", band, "TOPLEFT", 0, y)
-            dps:SetJustifyH("RIGHT")
-            y = y + dps:GetStringHeight() + 1
-        end
-        if hasFirst then
-            if d.hasIlvl then
-                ilvl:SetPoint("BOTTOMRIGHT", band, "TOPRIGHT", 0, y)
-                stats:SetPoint("BOTTOMRIGHT", ilvl, "BOTTOMLEFT", -ILVL_GAP, 0)
-            else
-                stats:SetPoint("BOTTOMRIGHT", band, "TOPRIGHT", 0, y)
-            end
-            stats:SetPoint("BOTTOMLEFT", band, "TOPLEFT", 0, y)
-            stats:SetJustifyH("RIGHT")
-        end
         return
     end
     local point, rel, x = "LEFT", "RIGHT", EX
@@ -860,8 +827,7 @@ local function PaintSlotText(slot)
     -- to Colored Text gives it retail's name look (outlined, tinted from the
     -- item's color). Capped at 45% of the gap between the columns, as on
     -- retail, less Blizz Default's extra inset on each side (so the two
-    -- columns' enchants keep a gap in the middle); the off hand above the
-    -- wrist takes its band's width instead (its two anchors decide).
+    -- columns' enchants keep a gap in the middle).
     local name = DB("showEnchants") ~= false and EnchantName(slotID) or ""
     ench:SetText(name)
     if name ~= "" then
@@ -877,10 +843,7 @@ local function PaintSlotText(slot)
         local lr, rl = head and head:GetRight(), hands and hands:GetLeft()
         ench:SetWidth((lr and rl and rl > lr) and (rl - lr - 2 * (EX - EX_LOOK)) * 0.45 or 0)
     end
-    if dps then
-        d.hasEnch = name ~= ""
-        StackWeaponText(d, d.anchor)
-    end
+    if dps then StackWeaponText(d, d.anchor) end
 end
 
 -- The slots went away (tab, pet view, close): nothing waits any more; a
@@ -939,7 +902,7 @@ local function BuildSlotText()
     -- Blizz Default: the text goes past Blizzard's bronze slot frames.
     local fv = ns.CharSheetForever()
     if fv then
-        EX, WY = SLOT_FRAME + 4, 0
+        EX, WY, MID_GAP = SLOT_FRAME + 4, 0, SLOT_FRAME + 2
         stockPane = _G.CharacterFrame and _G.CharacterFrame.LeftPaneHost
     end
     itemWatch = CreateFrame("Frame")
@@ -963,26 +926,15 @@ local function BuildSlotText()
     end
     local ranged = _G.CharacterRangedSlot
     local rangedShown = ranged and ranged:IsShown()
-    local wrist = _G.CharacterWristSlot
     local path = FontPath()
     for i = 1, #SLOTS do
         local name = SLOTS[i]
         local side, slot = TEXT_SIDE[name], _G[name]
         if side and slot then
             -- Without a ranged slot the off hand is the outer one on the
-            -- right; under Blizz Default the middle one's text goes above
-            -- it.
-            if side == "B" then
-                if not rangedShown then side = "R"
-                elseif fv and wrist then side = "T" end
-            end
+            -- right.
+            if side == "B" and not rangedShown then side = "R" end
             local d = GetFFD(slot)
-            if side == "T" then
-                -- The lines' band: wrist slot's top, its text edge to this slot's right.
-                d.band = CreateFrame("Frame", nil, overlay)
-                d.band:SetPoint("TOPLEFT", wrist, "TOPRIGHT", EX, 0)
-                d.band:SetPoint("BOTTOMRIGHT", slot, "TOPRIGHT", 0, 0)
-            end
             d.idx, d.side, d.anchor = i, side, slot
             -- One line each: a capped width (Blizz Default) cuts the
             -- text short rather than wrapping it into the frames around.
