@@ -377,7 +377,11 @@ local function SetupAuraCVars()
         -- Blizzard's own settings. Friendly NPC and enemy pet CVars are always managed.
         if showPlayers then
             EllesmereUI.SetCVar("nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
-            EllesmereUI.SetCVar("UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
+            -- Name Only's names need this only while names are not force-shown;
+            -- otherwise it is Blizzard's world-name checkbox and stays the user's.
+            if not GetCVarBool("nameplateForceShowUnitName") then
+                EllesmereUI.SetCVar("UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
+            end
             -- Visibility is NOT re-asserted: nameplateShowFriends/nameplateShowFriendlyPlayers
             -- persist across sessions, so forcing them each login would re-show plates the user
             -- deliberately hid. The one-time seed below covers a first install only.
