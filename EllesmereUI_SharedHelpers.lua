@@ -797,10 +797,16 @@ do
     local function isEnabled()
         return not EllesmereUIDB or EllesmereUIDB.brightenSwiftmend ~= false
     end
+    -- The hook outlives the slot's contents (a paged form spell reuses the
+    -- icon), so only brighten while the texture still shows Swiftmend.
+    local function showsSwiftmend(tex)
+        local t = tex:GetTexture()
+        return not issecretvalue(t) and t == EllesmereUI._SWIFTMEND_ICON
+    end
     function EllesmereUI._HookSwiftmendIcon(tex)
         if not tex or hooked[tex] then
             -- Already hooked; just force bright if re-enabling
-            if tex and hooked[tex] and isEnabled() then
+            if tex and hooked[tex] and isEnabled() and showsSwiftmend(tex) then
                 tex:SetVertexColor(1, 1, 1)
             end
             return
@@ -808,7 +814,8 @@ do
         hooked[tex] = true
         local vcGuard = false
         hooksecurefunc(tex, "SetVertexColor", function(_, r, g, b)
-            if not vcGuard and isEnabled() and not (r == 1 and g == 1 and b == 1) then
+            if not vcGuard and isEnabled() and not (r == 1 and g == 1 and b == 1)
+                and showsSwiftmend(tex) then
                 vcGuard = true
                 tex:SetVertexColor(1, 1, 1)
                 vcGuard = false
