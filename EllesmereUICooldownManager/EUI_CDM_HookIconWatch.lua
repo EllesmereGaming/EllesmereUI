@@ -728,6 +728,56 @@ function ns.CdmSpellNotCastable(liveSid)
     return ns.CdmSpellNotUsable(liveSid, true)
 end
 
+-- Show Before Ready (per-spell cdShowEarly seconds, the Hidden (On CD) modes):
+-- the icon comes back that many seconds before its cooldown ends, with no glow
+-- and no power test until it is ready. The remaining time comes from the
+-- cooldown read while it is readable; where cooldowns are secret it is the
+-- spell's static base cooldown counted from when the icon first saw it start.
+-- One timer per cooldown re-runs the deferred evaluator (fd._cdStatePending)
+-- as the window opens: no polling. True inside the window.
+function ns.CdmShowEarlyWindow(fd, liveSid, info, early)
+    if not fd then return false end
+    local now = GetTime()
+    local s, d = info and info.startTime, info and info.duration
+    local remain
+    if type(s) == "number" and type(d) == "number"
+       and not (issecretvalue and (issecretvalue(s) or issecretvalue(d))) and d > 0 then
+        remain = s + d - now
+    else
+        local ms = GetSpellBaseCooldown and GetSpellBaseCooldown(liveSid)
+        if type(ms) ~= "number" or (issecretvalue and issecretvalue(ms)) or ms <= 0 then
+            return false
+        end
+        fd._cdEarlyStart = fd._cdEarlyStart or now
+        remain = ms / 1000 - (now - fd._cdEarlyStart)
+    end
+    if remain <= early then return true end
+    local pending = fd._cdStatePending
+    if pending then
+        local at = now + remain - early
+        -- Repaints while on cooldown keep the armed timer unless the end moved.
+        if not (fd._cdEarlyTimer and math.abs((fd._cdEarlyAt or 0) - at) < 0.1) then
+            if fd._cdEarlyTimer then fd._cdEarlyTimer:Cancel() end
+            fd._cdEarlyAt = at
+            fd._cdEarlyTimer = C_Timer.NewTimer(remain - early + 0.05, function()
+                fd._cdEarlyTimer = nil
+                if pending.early then pending:Show() end
+            end)
+        end
+    end
+    return false
+end
+
+-- Off cooldown or the setting gone: drop the timer and the counted start.
+function ns.CdmShowEarlyReset(fd)
+    if not fd then return end
+    fd._cdEarlyStart = nil
+    if fd._cdEarlyTimer then
+        fd._cdEarlyTimer:Cancel()
+        fd._cdEarlyTimer = nil
+    end
+end
+
 -- Hidden Outside Form/Stance: the spell's form requirement line, which Blizzard
 -- draws red while the current form or stance does not meet it. That answer
 -- changes only with the form, so it is kept per spell and form ID: once a pair
@@ -1192,7 +1242,7 @@ end
 -- evaluation (charge spells report isActive with charges left, GCD tail races).
 -- The OnUpdate script is installed ONCE per frame object: the hook fires per
 -- repaint, so per-arm work stays plain field writes, never closure creation.
-local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent, usable, form, stance, stanceOnly, power)
+local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent, usable, form, stance, stanceOnly, power, early)
     local pending = fd._cdStatePending
     if not pending then
         pending = CreateFrame("Frame")
@@ -1229,6 +1279,21 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
             -- whatever its cooldown, so that read is skipped.
             if self.form then
                 onCD = ns.CdmSpellOutsideForm(liveSid)
+            elseif self.early and self.cse == "hiddenOnCD" then
+                -- Show Before Ready: the cooldown first, then usability with
+                -- the power test dropped inside the window.
+                local info = C_Spell.GetSpellCooldown(liveSid)
+                local inWindow = false
+                if ns.CdmOnRealCD(frame, info) then
+                    inWindow = ns.CdmShowEarlyWindow(fd, liveSid, info, self.early)
+                    onCD = not inWindow
+                else
+                    ns.CdmShowEarlyReset(fd)
+                    onCD = false
+                end
+                if not onCD and self.usable then
+                    onCD = ns.CdmSpellNotUsable(liveSid, self.power and not inWindow)
+                end
             elseif self.usable and ns.CdmSpellNotUsable(liveSid, self.power) then
                 onCD = true
             else
@@ -1276,6 +1341,8 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
     pending.hideUntilSpent = hideUntilSpent
     pending.usable = usable
     pending.power = power
+    pending.early = (early and early > 0 and not form and not stanceOnly) and early or nil
+    if not pending.early and fd._cdEarlyTimer then ns.CdmShowEarlyReset(fd) end
     pending.form = form
     pending.stance = stance
     pending.stanceOnly = stanceOnly
@@ -1524,9 +1591,11 @@ do
                             base, only = cse, false
                         end
                         ArmCdStateEval(frame, fd, base, shift, (ss and ss.cdStateLowerAlpha) or 0.5,
-                            ss and ss.chargeHideUntilSpent, us, fo, stance, only, m and m.power)
+                            ss and ss.chargeHideUntilSpent, us, fo, stance, only, m and m.power,
+                            ss and tonumber(ss.cdShowEarly))
                     else
-                        ArmCdStateEval(frame, fd, m.base, m.shift, nil, nil, m.usable, m.form, nil, nil, m.power)
+                        ArmCdStateEval(frame, fd, m.base, m.shift, nil, nil, m.usable, m.form, nil, nil, m.power,
+                            ss and tonumber(ss.cdShowEarly))
                     end
                 end
             else

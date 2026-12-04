@@ -4791,6 +4791,45 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     end)
                 end
 
+                -- 4a. Show Before Ready (cdShowEarly seconds): a Hidden (On CD) effect
+                -- brings the icon back that many seconds before the cooldown ends.
+                -- Shown only while such an effect is picked (the menu rebuilds on a pick).
+                local hideM = ns.CD_STATE_HIDE[ns.CdStateHideOf(ss) or ""]
+                if not isCustomInjected and hideM and hideM.base == "hiddenOnCD" and not hideM.form then
+                    local function EarlyPopup()
+                        local cur = tonumber(ss.cdShowEarly) or 0
+                        menu:Hide()
+                        ShowThresholdSecondsPopup(cur > 0 and cur or nil, function(v)
+                            EnsureSS(); SetOwn("cdShowEarly", (v and v > 0) and v or nil)
+                            if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
+                        end, EllesmereUI.L("Show Before Ready"),
+                            EllesmereUI.L("Seconds before the cooldown ends when the icon shows again (0 = off)"),
+                            600)
+                    end
+                    MakeSubnavRow("Show Before Ready", {
+                            { val = nil, label = "Off" },
+                            { val = "seconds", label = "Seconds",
+                              tooltip = "Shows the icon this many seconds before its cooldown ends, without the glow. Short-on-resource tint is the game's.",
+                              dynamicLabel = function()
+                                  local base = EllesmereUI.L("Seconds")
+                                  local s = tonumber(ss.cdShowEarly) or 0
+                                  if s > 0 then return base .. " (" .. s .. "s)" end
+                                  return base
+                              end },
+                        },
+                        function() return (tonumber(ss.cdShowEarly) or 0) > 0 and "seconds" or nil end,
+                        function(v)
+                            if v == nil then
+                                EnsureSS(); SetOwn("cdShowEarly", nil)
+                                if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
+                            end
+                        end,
+                        function() return (tonumber(ss.cdShowEarly) or 0) <= 0 end,
+                        function(si, item)
+                            if item.val == "seconds" then si:SetScript("OnClick", EarlyPopup) end
+                        end)
+                end
+
                 -- 4b. Glow Style: the style the CD Ready and On CD glows use, shown only
                 -- while a glow is picked in Cooldown State Effect.
                 if not isCustomInjected and hadGlow then
