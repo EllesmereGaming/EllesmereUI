@@ -51,6 +51,26 @@ local RANGE_ITEMS = {
     { range = 80, id  = 35278 },                     -- Reinforced Net
 }
 
+-- WoW Forever lacks every post-vanilla item: the client re-requests their
+-- data from the server on each range query, so keep only the ones it has.
+if EllesmereUI.IS_FOREVER == true then
+    local FOREVER_ITEMS = {
+        [8149] = true, [17626] = true, [10699] = true, [10645] = true,
+        [21519] = true, [13289] = true, [17202] = true, [835] = true,
+        [7734] = true, [18904] = true, [18640] = true,
+    }
+    local kept = {}
+    for i = 1, #RANGE_ITEMS do
+        local e = RANGE_ITEMS[i]
+        local ids = {}
+        for _, id in ipairs(e.ids or { e.id }) do
+            if FOREVER_ITEMS[id] then ids[#ids + 1] = id end
+        end
+        if #ids > 0 then kept[#kept + 1] = { range = e.range, ids = ids } end
+    end
+    RANGE_ITEMS = kept
+end
+
 local RG = {
     ladder = {},       -- ascending { range = yds, spells = { sid, ... } }
     ladderBuilt = false,
