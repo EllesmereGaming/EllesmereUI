@@ -177,7 +177,8 @@ local function EnemyWatcherOnEvent(self, event, u)
         pendingUnits[u] = currentPlate
         pendingWatchers[u] = AcquirePendingWatcher(u)
         if ns.TryAddFriendlyPlate then ns.TryAddFriendlyPlate(u) end
-        ns.NP_SyncNameOnlyMarker(currentPlate, u)
+        -- A UNIT_FLAGS-only flip reaches no Blizzard name update; redo ours.
+        ns.NP_RestoreNameOnlyPlayer(currentPlate, u)
     end
 end
 
@@ -201,6 +202,11 @@ AcquireEnemyWatcher = function(unit)
         enemyWatcherFrames[unit] = watcher
     end
     watcher:RegisterUnitEvent("UNIT_FLAGS", unit)
+    -- Blizzard's frame needs its own faction event back (HideBlizzardFrame cut it)
+    -- to leave its health-bar layout at duel end; else that bar shows, frozen.
+    local np = C_NamePlate.GetNamePlateForUnit(unit)
+    local uf = np and np.UnitFrame
+    if uf and not uf:IsForbidden() then uf:RegisterUnitEvent("UNIT_FACTION", unit) end
     return watcher
 end
 
@@ -456,6 +462,11 @@ manager:SetScript("OnEvent", function(self, event, unit)
         pendingUnits[unit] = nil
         if wasPending then DropFriendlySide(unit, nameplate) end
         local plate = AttachEnemyPlate(unit, nameplate)
+        -- A duel or Mind Control target re-added while hostile still needs the
+        -- duel-end switch back to friendly (open world only, where duels happen).
+        if factionFrameActive and UnitIsPlayer(unit) then
+            enemyWatchers[unit] = AcquireEnemyWatcher(unit)
+        end
         -- If this plate is the current target, update the cached ref so class power pips
         -- track it immediately: no PLAYER_TARGET_CHANGED fires on recycle for the same target.
         if UnitIsUnit(unit, "target") then

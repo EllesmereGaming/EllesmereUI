@@ -54,14 +54,17 @@ end
 -- the custom color: the user's border color, else the style's
 function ns.OwnListBorderCustomColor()
     local bc = ns.OwnListGet("borderColor")
-    if type(bc) == "table" then return bc.r or 1, bc.g or 1, bc.b or 1 end
+    if type(bc) == "table" then return bc.r or 1, bc.g or 1, bc.b or 1, bc.a or 1 end
     local btex = ns.OwnListGet("borderTexture") or "solid"
     if btex ~= "solid" and ns.OwnListGet("iconShape") == "square" then
         local c = EUI.GetBorderStyleSelectDefaults(btex)
-        return c.r, c.g, c.b
+        return c.r, c.g, c.b, 1
     end
-    if ns.ThemeBorder then return ns.ThemeBorder() end
-    return 1, 1, 1
+    if ns.ThemeBorder then
+        local r, g, b = ns.ThemeBorder()
+        return r, g, b, 1
+    end
+    return 1, 1, 1, 1
 end
 function ns.SetOwnListValue(k, v)
     DB()[k] = v
@@ -454,7 +457,7 @@ local PERSON_TEX = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-person.png
 local PLAYERS_COLOR = { 0.4, 0.4, 0.42 }
 -- a count circle's border, the same as the member icons get (ring when round,
 -- border style when square)
-local function CircleEdge(p, round, px, cr, cg, cb, tex, key)
+local function CircleEdge(p, round, px, cr, cg, cb, ca, tex, key)
     p.ring:Hide()
     p.edge:Hide()
     if px <= 0 then return end
@@ -462,12 +465,12 @@ local function CircleEdge(p, round, px, cr, cg, cb, tex, key)
         p.ring:ClearAllPoints()
         p.ring:SetPoint("TOPLEFT", p.bg, "TOPLEFT", -px, px)
         p.ring:SetPoint("BOTTOMRIGHT", p.bg, "BOTTOMRIGHT", px, -px)
-        p.ring:SetColorTexture(cr, cg, cb, 1)
+        p.ring:SetColorTexture(cr, cg, cb, ca)
         p.ring:Show()
     else
         if p.edge._key ~= key then
             p.edge._key = key
-            EUI.ApplyBorderStyle(p.edge, px, cr, cg, cb, 1, tex)
+            EUI.ApplyBorderStyle(p.edge, px, cr, cg, cb, ca, tex)
         end
         p.edge:Show()
     end
@@ -1137,8 +1140,8 @@ local function Fill(r, id, src)
     local square = ns.OwnListGet("iconShape") == "square"
     local bpx = tonumber(ns.OwnListGet("borderSize")) or 0
     local btex = ns.OwnListGet("borderTexture") or "solid"
-    local br, bg, bb = ns.OwnListBorderColor()
-    local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb
+    local br, bg, bb, ba = ns.OwnListBorderColor()
+    local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb .. ":" .. ba
     local blizzMissing = ns.OwnListGet("missingIcons") ~= "ellesmere"
     local nextNeed = 1
     for k = 1, 5 do
@@ -1176,7 +1179,7 @@ local function Fill(r, id, src)
                 if bpx > 0 then
                     if bf._key ~= bkey then
                         bf._key = bkey
-                        EUI.ApplyBorderStyle(bf, bpx, br, bg, bb, 1, btex)
+                        EUI.ApplyBorderStyle(bf, bpx, br, bg, bb, ba, btex)
                     end
                     bf:Show()
                 end
@@ -1188,7 +1191,7 @@ local function Fill(r, id, src)
                     ring:ClearAllPoints()
                     ring:SetPoint("TOPLEFT", t, "TOPLEFT", -bpx, bpx)
                     ring:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", bpx, -bpx)
-                    ring:SetColorTexture(br, bg, bb, 1)
+                    ring:SetColorTexture(br, bg, bb, ba)
                     ring:Show()
                 end
             end
@@ -1250,7 +1253,7 @@ local function Fill(r, id, src)
                 p.bg:SetColorTexture(c[1], c[2], c[3], 1)
                 if round and not p.masked then p.bg:AddMaskTexture(p.mask); p.masked = true
                 elseif not round and p.masked then p.bg:RemoveMaskTexture(p.mask); p.masked = nil end
-                CircleEdge(p, round, bpx, br, bg, bb, btex, bkey)
+                CircleEdge(p, round, bpx, br, bg, bb, ba, btex, bkey)
                 p.icon:SetAtlas(NEED_ATLAS[role])
                 local gsz = math.floor(isz * 0.7 + 0.5)
                 p.icon:SetSize(gsz, gsz)
@@ -1294,7 +1297,7 @@ local function Fill(r, id, src)
         pc.bg:ClearAllPoints()
         pc.bg:SetPoint("RIGHT", r.mid, "RIGHT", x, 0)
         pc.bg:Show()
-        CircleEdge(pc, round, bpx, br, bg, bb, btex, bkey)
+        CircleEdge(pc, round, bpx, br, bg, bb, ba, btex, bkey)
         local gsz = math.floor(isz * 0.7 + 0.5)
         pc.icon:SetTexture(PERSON_TEX)
         pc.icon:SetSize(gsz, gsz)
