@@ -1575,7 +1575,8 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Row 3: Show Tooltips | Beacon M+ Reminders (retail Holy Paladins only). WoW Forever has no
         -- Beacon, so its Action Picker takes the slot.
-        _, h = W:DualRow(parent, y,
+        local pickerRow
+        pickerRow, h = W:DualRow(parent, y,
             { type="toggle", text="Show Tooltips",
               getValue=function() local d = DDB(); return not d or d.showTooltips ~= false end,
               setValue=function(v)
@@ -1584,7 +1585,7 @@ initFrame:SetScript("OnEvent", function(self)
             (function()
                 if FOREVER then
                     return { type="toggle", text="Action Picker",
-                      tooltip="Right-click a reminder to pick its spell or item. Scroll over a spell to pick its rank.",
+                      tooltip="Right-click a reminder to pick its spell or item.",
                       getValue=function() local f = FDB(); return f and f.pickerEnabled == true end,
                       setValue=function(v)
                           local f = FDB(); if not f then return end; f.pickerEnabled = v
@@ -1604,6 +1605,19 @@ initFrame:SetScript("OnEvent", function(self)
                   end }
             end)()
         );  y = y - h
+        if FOREVER then
+            EllesmereUI.BuildInlineCog(pickerRow._rightRegion, {
+                title = "Action Picker",
+                disabled = function() local f = FDB(); return not (f and f.pickerEnabled) end,
+                disabledTooltip = "Action Picker",
+                rows = {
+                    { type="toggle", label="Show Spell Ranks",
+                      tooltip="Shows spell ranks and lets you scroll to pick a rank. Turning this off uses the highest known rank.",
+                      get=function() local f = FDB(); return not f or f.pickerSpellRanks ~= false end,
+                      set=function(v) local f = FDB(); if f then f.pickerSpellRanks = v; RefreshAll() end end },
+                },
+            })
+        end
 
         -----------------------------------------------------------------------
         --  DISPLAY section
