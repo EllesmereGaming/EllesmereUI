@@ -571,8 +571,9 @@ local function CollectLines(missing, auraLock, ids, lines, last, dismissKey, lab
 end
 
 do
-    -- Use the client's localized name for the food family, shared by many spell IDs.
-    local NUTRITIOUS_FOOD = 1248377
+    -- Use the client's localized names for the food and drink families, shared by many spell IDs.
+    -- Both grant Well Fed (the drink one: smoothies).
+    local NUTRITIOUS_FOOD, NUTRITIOUS_DRINK = 1248377, 1249919
     local watch, watching, foods, pending, invalidated
     local isFood = {}  -- [itemID] = whether its use spell is the food family's, kept once its data has loaded
     local spare        -- the table of a bag scan that found nothing new
@@ -582,14 +583,15 @@ do
     end
 
     -- true or false once the item's data has loaded (an item's use spell never
-    -- changes), nil until then or while the family's name is missing.
-    local function IsFood(id, name)
+    -- changes), nil until then or while a family's name is missing.
+    local function IsFood(id, name, drink)
         local food = isFood[id]
-        if food == nil and name then
+        if food == nil and name and drink then
             if select(6, C_Item.GetItemInfoInstant(id)) ~= Enum.ItemClass.Consumable then
                 food = false
             elseif C_Item.IsItemDataCachedByID(id) then
-                food = C_Item.GetItemSpell(id) == name
+                local spell = C_Item.GetItemSpell(id)
+                food = spell == name or spell == drink
             end
             isFood[id] = food
         end
@@ -598,12 +600,12 @@ do
 
     -- The bags' food into found, [itemID] = count. An item whose data has not
     -- loaded is asked for and left out until its answer.
-    local function Scan(found, name)
+    local function Scan(found, name, drink)
         for bag = 0, NUM_BAG_SLOTS do
             for slot = 1, C_Container.GetContainerNumSlots(bag) do
                 local id = C_Container.GetContainerItemID(bag, slot)
                 if id and not pending[id] then
-                    local food = IsFood(id, name)
+                    local food = IsFood(id, name, drink)
                     if food then
                         local info = C_Container.GetContainerItemInfo(bag, slot)
                         found[id] = (found[id] or 0) + (info and info.stackCount or 1)
@@ -631,12 +633,13 @@ do
         if foods then return foods end
         local found = {}
         invalidated = false
-        local name = SpellName(NUTRITIOUS_FOOD)
-        if name then
-            Scan(found, name)
+        local name, drink = SpellName(NUTRITIOUS_FOOD), SpellName(NUTRITIOUS_DRINK)
+        if name and drink then
+            Scan(found, name, drink)
         elseif not watch:IsEventRegistered("SPELL_DATA_LOAD_RESULT") then
             watch:RegisterEvent("SPELL_DATA_LOAD_RESULT")
-            C_Spell.RequestLoadSpellData(NUTRITIOUS_FOOD)
+            if not name then C_Spell.RequestLoadSpellData(NUTRITIOUS_FOOD) end
+            if not drink then C_Spell.RequestLoadSpellData(NUTRITIOUS_DRINK) end
         end
         -- A synchronous load result queues another refresh. Leave the cache empty for that pass.
         if not invalidated then foods = found end
@@ -697,24 +700,26 @@ do
                     if not next(pending) then watch:UnregisterEvent(event) end
                     if not success then return end
                     -- A loaded item that is no food changes nothing.
-                    if IsFood(id, SpellName(NUTRITIOUS_FOOD)) == false then return end
+                    if IsFood(id, SpellName(NUTRITIOUS_FOOD), SpellName(NUTRITIOUS_DRINK)) == false then return end
                 elseif event == "SPELL_DATA_LOAD_RESULT" then
-                    if id ~= NUTRITIOUS_FOOD then return end
+                    if id ~= NUTRITIOUS_FOOD and id ~= NUTRITIOUS_DRINK then return end
+                    if not success then watch:UnregisterEvent(event); return end
+                    -- Wait for the other family's name too.
+                    if not (SpellName(NUTRITIOUS_FOOD) and SpellName(NUTRITIOUS_DRINK)) then return end
                     watch:UnregisterEvent(event)
-                    if not success then return end
                 elseif event == "PLAYER_LEVEL_UP" then
                     -- A food left out for its level may be usable now: the next pass reads the level again.
                     if _G._EABR_RequestRefresh then _G._EABR_RequestRefresh() end
                     return
                 elseif foods then
                     -- A bag change: the reminders refresh only when the food itself changed.
-                    local name = SpellName(NUTRITIOUS_FOOD)
-                    if name then
+                    local name, drink = SpellName(NUTRITIOUS_FOOD), SpellName(NUTRITIOUS_DRINK)
+                    if name and drink then
                         local found = spare or {}
                         spare = nil
                         wipe(found)
                         invalidated = false
-                        Scan(found, name)
+                        Scan(found, name, drink)
                         if invalidated then
                             -- a load answered inside the scan and asked for the refresh itself
                             spare = found
