@@ -246,7 +246,9 @@ function C.ToggleFrame()
     end
     if C.Locked() then
         if UIErrorsFrame then
-            UIErrorsFrame:AddMessage(EllesmereUI.L("Communities cannot be opened right now"), 1.0, 0.3, 0.3, 1.0)
+            -- Blizzard's generic "can't do that right now", when the client has it.
+            local msg = ERR_CLIENT_LOCKED_OUT or EllesmereUI.L("Communities cannot be opened right now")
+            UIErrorsFrame:AddMessage(msg, 1.0, 0.3, 0.3, 1.0)
         end
         return
     end
