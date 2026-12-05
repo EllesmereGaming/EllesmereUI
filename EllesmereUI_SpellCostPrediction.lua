@@ -42,7 +42,7 @@ local MANA = Enum.PowerType.Mana
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP",
     "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
-    "UNIT_SPELLCAST_SUCCEEDED" }
+    "UNIT_SPELLCAST_SUCCEEDED", "UNIT_DISPLAYPOWER" }
 
 local hosts = {}   -- key -> host record while attached
 local built = {}   -- bar -> host record (kept across detach)
@@ -190,7 +190,19 @@ local function HideAll()
 end
 
 local function OnEvent(_, event, _, guid, spellID)
+    -- A form change mid-cast (mana returns) draws the cast on the new type.
+    if event == "UNIT_DISPLAYPOWER" then
+        if castGUID then
+            for _, h in pairs(hosts) do
+                if h.bar:IsVisible() then Show(h) end
+            end
+        end
+        return
+    end
     if event == "UNIT_SPELLCAST_START" then
+        -- Casting from a form fires a second START with no castGUID: take the
+        -- running cast's ID so its own end event still clears it.
+        if guid == nil then guid = select(7, UnitCastingInfo("player")) end
         castGUID, castSpell, costRead = guid, spellID, false
         castSeq = castSeq + 1
         for _, h in pairs(hosts) do
