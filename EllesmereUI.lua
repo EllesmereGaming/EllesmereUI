@@ -2655,6 +2655,7 @@ do
         265100, -- Corewarden's Hearthstone
         142298, -- Astonishingly Scarlet Slippers
         264367, -- Mushroom
+        281615 -- Shadeweaver's Hearthstone
     }
     local SHAMAN_ASTRAL_RECALL = 556
     local DALARAN_HS = 253629
@@ -2710,9 +2711,11 @@ do
 
     -- Resolve slot 1: For Shamans with Astral Recall known:
     --   In M+/raid combat -> always Astral Recall (no CD checks, no secret values)
-    --   If any owned toy is on CD -> Astral Recall (shorter CD)
-    --   Otherwise -> random owned toy (variety)
-    -- For non-Shamans: random owned toy HS, fallback to item 6948
+    --   If any candidate toy is on CD -> Astral Recall (shorter CD)
+    --   Otherwise -> random candidate toy (variety)
+    -- For non-Shamans: random candidate toy HS, fallback to item 6948
+    -- Candidates are favorite owned toys when Prioritize Favorite Hearthstones is enabled
+    -- (and at least one favorite toy is owned & usable), otherwise all owned usable toys.
     -- noAstralRecall: resolve as a non-Shaman (Quickdraw's Random Hearthstone).
     function EllesmereUI.ResolveHearthSlot(noAstralRecall)
         local _, cls = UnitClass("player")
@@ -2724,18 +2727,27 @@ do
             return "spell", SHAMAN_ASTRAL_RECALL, info and info.iconID or 136010
         end
 
+        local preferFav = _G._EMM_DB and _G._EMM_DB.profile and _G._EMM_DB.profile.minimap
+            and _G._EMM_DB.profile.minimap.prioritizeFavoriteHearthstones
+        local isFavFn = C_ToyBox and C_ToyBox.GetIsFavorite
+
         -- Collect owned hearthstone toys (6948 is always in bags, not a toy)
-        local owned = {}
+        local owned, favOwned = {}, {}
         for _, id in ipairs(HEARTH_TOYS) do
             local hasToy = PlayerHasToy and PlayerHasToy(id)
             if hasToy and CanUseHearthToy(id) then
                 owned[#owned + 1] = id
+                if preferFav and isFavFn and isFavFn(id) then
+                    favOwned[#favOwned + 1] = id
+                end
             end
         end
 
-        if isShaman and #owned > 0 then
+        local pool = (#favOwned > 0) and favOwned or owned
+
+        if isShaman and #pool > 0 then
             local anyOnCD = false
-            for _, id in ipairs(owned) do
+            for _, id in ipairs(pool) do
                 if IsHearthOnCD(id) then anyOnCD = true; break end
             end
             if anyOnCD then
@@ -2744,11 +2756,11 @@ do
             end
         end
 
-        if #owned == 0 then
+        if #pool == 0 then
             local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(6948) or 134414
             return "item", 6948, icon
         end
-        local pick = owned[math.random(#owned)]
+        local pick = pool[math.random(#pool)]
         return "item", pick, ToyIcon(pick)
     end
 
