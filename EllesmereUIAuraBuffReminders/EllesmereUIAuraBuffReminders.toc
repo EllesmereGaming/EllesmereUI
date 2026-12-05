@@ -28,7 +28,12 @@ EllesmereUIABR_BeaconMPlus.lua
 # Talent Reminders (standalone, no ABR dependency)
 EllesmereUIABR_TalentReminders.lua
 
+# Talent Builds engine (retail; the Loadout Manager applies builds through it)
+EUI_AuraBuffReminders_TalentBuilds.lua
+EUI_AuraBuffReminders_Bosses.lua
+
 # Loadout Manager (its own switch, both clients; after Talent Reminders, whose zone list names the season's raid)
 EUI_AuraBuffReminders_Loadouts.lua
+EUI_AuraBuffReminders_TalentsWindow.lua
 
 # Options
