@@ -3,7 +3,6 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 -- Quest Item Sparkles (WoW Forever only); graphics presets reset the CVar, so it is set again after each.
 local _, module = ...
 
--- was: the CVar's value before the hold (false when it read nil), kept while held.
 local F = module.Feature("lootSparkles", { enabled = false })
 
 local CVAR, OWNER = "outlineModeShowLootEffectWhenDisabled", "EllesmereUIForeverEssentials"
@@ -15,9 +14,12 @@ local WATCHED = {
 
 local ev = CreateFrame("Frame")
 
+-- EllesmereUIDB.lootSparklesWas: the CVar before the hold (false: it read nil); not exported.
 local function Apply()
+    local db = EllesmereUIDB
+    if not db then return end
     local on = F.Enabled()
-    if not on and F.Read().was == nil then
+    if not on and db.lootSparklesWas == nil then
         ev:UnregisterEvent("CVAR_UPDATE")
         return
     end
@@ -27,16 +29,18 @@ local function Apply()
     end
     local cur = C_CVar.GetCVar(CVAR)
     if on then
-        local cfg = F.Cfg()
-        if cfg.was == nil then cfg.was = cur or false end
+        if db.lootSparklesWas == nil then db.lootSparklesWas = cur or false end
         if cur ~= "1" then EllesmereUI.HoldCVar(CVAR, "1", OWNER) end
         ev:RegisterEvent("CVAR_UPDATE")
     else
         ev:UnregisterEvent("CVAR_UPDATE")
-        local cfg = F.Cfg()
-        local was = cfg.was
-        cfg.was = nil
-        if was and cur ~= was then EllesmereUI.ReleaseCVar(CVAR, was, OWNER) end
+        local was = db.lootSparklesWas
+        db.lootSparklesWas = nil
+        if was and cur ~= was then
+            EllesmereUI.ReleaseCVar(CVAR, was, OWNER)
+        else
+            EllesmereUI.DropHold(CVAR, OWNER)
+        end
     end
 end
 
