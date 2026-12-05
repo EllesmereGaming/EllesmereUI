@@ -1425,6 +1425,8 @@ do
                         local host = EnsureActionHost()
                         host:ClearAllPoints()
                         host:SetAllPoints(tip)
+                        -- Rows are placed in the tip's units: match its font scale.
+                        host:SetScale(tip:GetScale())
                         -- Follow the tip up if it outranked GameTooltip this show.
                         local hw = tip:GetFrameLevel() + 10
                         if host:GetFrameLevel() < hw then host:SetFrameLevel(hw) end
