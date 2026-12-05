@@ -5,8 +5,8 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  Fishing helpers, each its own setting (all off by default):
 --  Fishing Key      one key casts; it first equips a pole when none is in
 --                   hand and applies a lure (cog). With Reel In (cog), once
---                   soft interact targets the bobber the key reels in; the
---                   Bobber Indicator (cog) shows whether it does.
+--                   the line is out the key uses native Interact to reel in;
+--                   the Bobber Indicator (cog) shows when reel mode is active.
 --  Double-Click     a pole in hand: a quick second right-click on the world
 --                   casts (its own Apply Lure in its cog).
 --  Fishing Sounds   sound and effects on and up, music and ambience down,
@@ -40,9 +40,6 @@ local FISHING_SPELLS = { 18248, 7732, 7731, 7620 }
 -- Lures, best first (item ID): Aquadynamic Fish Attractor, Bright Baubles,
 -- Flesh Eating Worm, Nightcrawlers, Aquadynamic Fish Lens, Shiny Bauble.
 local LURES = { 6533, 6532, 7307, 6530, 6811, 6529 }
-
--- The bobber (game object ID).
-local BOBBER = 35591
 
 local DOUBLE_CLICK_DELAY = 0.4  -- seconds at most between the two right-clicks
 local DISARM_DELAY = 1          -- no release by then: the right-click goes back to the game
@@ -139,14 +136,6 @@ local function BestLure()
     end
 end
 
--- The game object ID in a "GameObject-0-...-35591-..." GUID, or nil.
-local function ObjectID(guid)
-    if not guid or issecretvalue(guid) then return nil end
-    -- Only the object's ID field is read: the server and spawn fields before
-    -- and after it may be obfuscated.
-    return tonumber(guid:match("^GameObject%-[^-]*%-[^-]*%-[^-]*%-[^-]*%-(%d+)%-"))
-end
-
 -------------------------------------------------------------------------------
 --  Held CVars
 -------------------------------------------------------------------------------
@@ -184,15 +173,15 @@ end
 
 -------------------------------------------------------------------------------
 --  Bobber Indicator: while the line is in the water, an icon with a green
---  border when the key reels in, red when the bobber is not targeted; the key
+--  border when the key is in reel mode; the key
 --  sits on it and the full sentence is its tooltip. Placed in Unlock Mode.
 -------------------------------------------------------------------------------
 local INDICATOR_SIZE = 40
 local ICON = "Interface\\Icons\\Trade_Fishing"  -- the Fishing profession
 
 local function IndicatorTip()
-    if reeling then return EllesmereUI.Lf("Bobber found: %s reels in", GetBindingText(F.Get("key"))) end
-    return EllesmereUI.L("Bobber not found: keep it on screen, cast again, or right-click it to reel in.")
+    if reeling then return EllesmereUI.Lf("Line out: %s uses Interact to reel in", GetBindingText(F.Get("key"))) end
+    return EllesmereUI.L("Reel mode inactive. Keep the bobber on screen or right-click it to reel in.")
 end
 
 local function BuildIndicator()
@@ -289,6 +278,22 @@ local function StopReel()
     UpdateIndicator()
 end
 
+-- Use the native Interact binding while fishing. Bobber GUIDs can be secret;
+-- no target identity is inspected, compared, or used to select the action.
+local function UpdateReel()
+    if InCombatLockdown() then return end
+    if ReelOn() and lineOut then
+        if not reeling then
+            reeling = true
+            ClearOverrideBindings(castButton)
+            SetOverrideBinding(castButton, true, F.Get("key"), "INTERACTTARGET")
+        end
+        UpdateIndicator()
+    else
+        StopReel()
+    end
+end
+
 -- The right-click back to the game. Out of combat only.
 local function Disarm()
     if clickArmed and not InCombatLockdown() then
@@ -312,7 +317,6 @@ local function StartSession()
     if inSession then return end
     inSession = true
     ev:RegisterEvent("PLAYER_STARTED_MOVING")
-    if ReelOn() then ev:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED") end
 end
 
 local function EndSession()
@@ -322,7 +326,6 @@ local function EndSession()
     if not inSession then return end
     inSession = false
     ev:UnregisterEvent("PLAYER_STARTED_MOVING")
-    ev:UnregisterEvent("PLAYER_SOFT_INTERACT_CHANGED")
 end
 
 -- Built out of combat (the caller checks).
@@ -384,26 +387,13 @@ end
 --  Events
 -------------------------------------------------------------------------------
 ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
-    if event == "PLAYER_SOFT_INTERACT_CHANGED" then
-        -- arg2: the new soft interact target. The bobber with the line in the
-        -- water: the key reels in. Anything else: it casts again.
-        if InCombatLockdown() then return end
-        if ReelOn() and lineOut and ObjectID(arg2) == BOBBER then
-            if not reeling then
-                reeling = true
-                ClearOverrideBindings(castButton)
-                SetOverrideBinding(castButton, true, F.Get("key"), "INTERACTTARGET")
-                UpdateIndicator()
-            end
-        else
-            StopReel()
-        end
-    elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
+    if event == "UNIT_SPELLCAST_CHANNEL_START" then
         -- arg3: the spell ID
         if not (fishingName and arg3) or issecretvalue(arg3) then return end
         if C_Spell.GetSpellName(arg3) == fishingName then
             lineOut = true
             StartSession()
+            UpdateReel()
             UpdateIndicator()
         end
     elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
