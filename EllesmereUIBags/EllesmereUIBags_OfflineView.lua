@@ -217,7 +217,8 @@ local function SyncTitle(v, title, count)
     local p = v.pick
     if p then p.btn:SetShown(on) end
     if on then
-        local c = Offline.Char(ShownKey(v))
+        -- this character's from the game: reading it from Syndicator would rebuild its lists
+        local c = v.key and Offline.Char(v.key)
         local name = (c and c.name) or UnitName("player") or ""
         local class = (c and c.class) or select(2, UnitClass("player"))
         title:SetText(v.word(Hex(class) .. name .. "|r"))
@@ -349,7 +350,7 @@ local function Build(v)
         if v.mode == "bank" and TabKind(v) == "warband" then
             text = EllesmereUI.L("Warband Currency")
         else
-            local c = Offline.Char(ShownKey(v))
+            local c = v.key and Offline.Char(v.key)
             text = EllesmereUI.Lf("%1$s's Currency", (c and c.name) or UnitName("player") or "")
         end
         EUI.ShowWidgetTooltip(self, text)
@@ -857,11 +858,16 @@ local function SyncEvents()
     end
     ev:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
 end
--- this character's own bags never show in a panel (they're live), so their
--- saves don't repaint anything
-Offline.OnChange(function(what)
-    if what == "bags" then return end
-    for _, v in ipairs(views) do if v.panel and v.panel:IsVisible() then Soon(v) end end
+-- a change repaints only the views showing whoever changed (nil: all of them)
+local function Shows(v, key)
+    if not key then return true end
+    if key == "warband" then return v.mode == "bank" end
+    return ShownKey(v) == key
+end
+Offline.OnChange(function(_, key)
+    for _, v in ipairs(views) do
+        if v.panel and v.panel:IsVisible() and Shows(v, key) then Soon(v) end
+    end
 end)
 
 -- the window's own content under the panel: faded out, never hidden or moved

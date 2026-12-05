@@ -2,12 +2,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EllesmereUIBags_Offline.lua
 --  syndicator compatibility: other characters' bags and banks, the warband
---  bank and their currencies, read from the Syndicator addon through its
+--  bank and their gold, read from the Syndicator addon through its
 --  public api (Syndicator.API). nothing is saved here: without Syndicator
 --  installed the option does nothing.
 --
 --  the viewer reads Syndicator's data in this shape:
---    char      = { key, name, realm, class, money, currency = { [id] = qty },
+--    char      = { key, name, realm, class, money,
 --                  bags = { container... }, bank = { container... } }
 --    warband   = { tabs = { container... } }
 --    container = { size, name?, icon?, bag?, items = { [slot] = item string },
@@ -15,7 +15,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  bags[i] is bag i - 1 (false when that bag slot's empty), bank[i] and
 --  tabs[i] are the i-th bank tab. bag: the bag item's name, for bags 1-4.
 --  key = Syndicator's "Name-Realm". a character's lists are built when first
---  shown and again after Syndicator says that character's data changed.
+--  shown; after Syndicator says its bags or bank changed only that part is
+--  built again, on the next read.
 --
 --  the switch is account-wide (EllesmereUIDB.bagOfflineBank), set on the
 --  bags' bank page through Offline.Set.
@@ -73,8 +74,9 @@ local function Bump(list)
 end
 function Offline.ListRev(list) return list and listRev[list] or 0 end
 
-local function Changed(what)
-    for _, fn in ipairs(listeners) do fn(what) end
+-- key: the character that changed, "warband", or nil for everyone
+local function Changed(what, key)
+    for _, fn in ipairs(listeners) do fn(what, key) end
 end
 function Offline.OnChange(fn) listeners[#listeners + 1] = fn end
 
@@ -182,7 +184,7 @@ end
 --  characters
 -------------------------------------------------------------------------------
 local chars = {}        -- key -> our view of that character
-local stale = {}        -- key -> rebuild on the next read
+local stale = {}        -- key -> { bags, bank }: parts to rebuild on the next read
 local warband = { tabs = {} }
 local warbandStale = true
 
@@ -196,8 +198,10 @@ end
 function Offline.Char(key)
     local src = Source(key)
     if not src then return nil end
-    local c = chars[key]
-    if c and c.src == src and not stale[key] then return c end
+    local c, s = chars[key], stale[key]
+    if c and c.src == src and not s then return c end
+    -- a new character or a new table from Syndicator: everything
+    if not c or c.src ~= src then s = nil end
     local d = type(src.details) == "table" and src.details or _emptyP
     if not c then c = { key = key, bags = {}, bank = {} }; chars[key] = c end
     c.src = src
@@ -205,9 +209,8 @@ function Offline.Char(key)
     c.realm = d.realm or d.realmNormalized or ""
     c.class = d.className
     c.money = src.money
-    c.currency = type(src.currencies) == "table" and src.currencies or _emptyP
-    BuildBags(src, c.bags)
-    BuildBank(src, c.bank)
+    if not s or s.bags then BuildBags(src, c.bags) end
+    if not s or s.bank then BuildBank(src, c.bank) end
     stale[key] = nil
     return c
 end
@@ -257,38 +260,71 @@ function Offline.Characters()
 end
 
 -------------------------------------------------------------------------------
---  Syndicator's callbacks (registered once Syndicator's there and the option's on)
+--  Syndicator's callbacks (registered while Syndicator's there and the option's on)
 -------------------------------------------------------------------------------
-local function MarkCurrent(what)
-    local me = Offline.CurrentKey()
-    if me then stale[me] = true end
-    Changed(what)
+-- which parts a BagCacheUpdate touched: anything that isn't the bags counts
+-- as the bank, and no payload means both
+local function Parts(updates)
+    if type(updates) ~= "table" then return true, true end
+    local bags, bank = false, false
+    for k, v in pairs(updates) do
+        if type(v) ~= "table" or next(v) ~= nil then
+            if k == "bags" then bags = true else bank = true end
+        end
+    end
+    return bags, bank
 end
+
+local handlers = {
+    BagCacheUpdate = function(_, key, updates)
+        if type(key) ~= "string" then key = Offline.CurrentKey() end
+        if not key then return end
+        local bags, bank = Parts(updates)
+        if not (bags or bank) then return end
+        -- only a character that's been read has lists to rebuild
+        if chars[key] then
+            local s = stale[key] or {}
+            s.bags, s.bank = s.bags or bags, s.bank or bank
+            stale[key] = s
+        end
+        -- this character's own bags are live, never drawn from here
+        if bank or key ~= Offline.CurrentKey() then Changed("items", key) end
+    end,
+    WarbandBankCacheUpdate = function()
+        warbandStale = true
+        Changed("items", "warband")
+    end,
+    CharacterDeleted = function(_, key)
+        if key then chars[key], stale[key] = nil, nil else wipe(chars); wipe(stale) end
+        Changed("forget")
+    end,
+    Ready = function()
+        wipe(chars); wipe(stale); warbandStale = true
+        Changed("forget")
+        if Offline.SyncButton then Offline.SyncButton() end
+    end,
+}
 
 local hooked = false
 function Offline.Sync()
-    if hooked or not Offline.Enabled() then return end
     local reg = _G.Syndicator and _G.Syndicator.CallbackRegistry
     if not (reg and reg.RegisterCallback) then return end
-    hooked = true
-    -- callbacks can't be taken back off, so they bail while the option's off
-    local function On(event, fn)
-        reg:RegisterCallback(event, function(...)
-            if Offline.Enabled() then fn(...) end
-        end, Offline)
+    local on = Offline.Enabled()
+    if on == hooked then return end
+    -- a registry that can't take them back keeps them; they bail while off
+    if not on and not reg.UnregisterCallback then return end
+    hooked = on
+    for event, fn in pairs(handlers) do
+        if on then
+            reg:RegisterCallback(event, function(...)
+                if Offline.Enabled() then fn(...) end
+            end, Offline)
+        else
+            reg:UnregisterCallback(event, Offline)
+        end
     end
-    On("BagCacheUpdate", function() MarkCurrent("bank") end)
-    On("CurrencyCacheUpdate", function() MarkCurrent("currency") end)
-    On("WarbandBankCacheUpdate", function() warbandStale = true; Changed("bank") end)
-    On("CharacterDeleted", function(_, key)
-        if key then chars[key], stale[key] = nil, nil else wipe(chars) end
-        Changed("forget")
-    end)
-    On("Ready", function()
-        wipe(chars); warbandStale = true
-        Changed("forget")
-        if Offline.SyncButton then Offline.SyncButton() end
-    end)
+    -- nothing tracked it while off, so read it all fresh next time
+    if not on then wipe(chars); wipe(stale); warbandStale = true end
 end
 
 -- an options toggle (bagOfflineBank)
