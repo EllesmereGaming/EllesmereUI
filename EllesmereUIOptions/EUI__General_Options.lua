@@ -2126,8 +2126,9 @@ initFrame:SetScript("OnEvent", function(self)
                 setValue=function(v)
                     if not EllesmereUIDB then EllesmereUIDB = {} end
                     EllesmereUIDB.brightenSwiftmend = v
+                    -- The action bar scan hooks on and restores tints on off.
+                    if _G._EAB_ScanSwiftmend then _G._EAB_ScanSwiftmend() end
                     if v then
-                        if _G._EAB_ScanSwiftmend then _G._EAB_ScanSwiftmend() end
                         if _G._ECDM_ScanSwiftmend then _G._ECDM_ScanSwiftmend() end
                     end
                 end }

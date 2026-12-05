@@ -71,7 +71,8 @@ local function ApplyRangeTint(btn, outOfRange, barSettings)
     local rfd = EFD(btn)
     if outOfRange and barSettings.outOfRangeColoring then
         local c = barSettings.outOfRangeColor or { r = 0.7, g = 0.2, b = 0.2 }
-        ico:SetVertexColor(c.r, c.g, c.b)
+        -- Through the Swiftmend hook so Swiftmend shows range color too.
+        EllesmereUI._SetIconTintPassSwiftmend(ico, c.r, c.g, c.b)
         rfd.rangeTinted = true
     elseif rfd.rangeTinted then
         rfd.rangeTinted = nil
