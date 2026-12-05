@@ -13186,6 +13186,7 @@ local function StyleGameMenuButtons()
     local pd = EllesmereUI._GetFFD(f)
     StyleGameMenuButton(pd.euiBtn, true)
     StyleGameMenuButton(pd.unlockBtn, true)
+    StyleGameMenuButton(pd.reloadBtn, true)
 end
 
 local function Skin_GameMenu()
@@ -13214,6 +13215,8 @@ local function Skin_GameMenu()
             title:SetJustifyH("CENTER")
         end
     end
+    -- The Reload UI button is built on first use, after this pass.
+    EllesmereUI._StyleGameMenuButton = function(btn) StyleGameMenuButton(btn, true) end
     StyleGameMenuButtons()
     hooksecurefunc(f, "InitButtons", StyleGameMenuButtons)
 end

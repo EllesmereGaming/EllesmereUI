@@ -4589,10 +4589,10 @@ initFrame:SetScript("OnEvent", function(self, event)
     -- Create native minimap button
     EllesmereUI.CreateMinimapButton()
 
-    -- Add EllesmereUI + Unlock Mode buttons to the Game Menu (pause menu); both share a single Layout hook to avoid double-push conflicts.
+    -- Add EllesmereUI + Unlock Mode + Reload UI buttons to the Game Menu (pause menu); all share a single Layout hook to avoid double-push conflicts.
     if GameMenuFrame and not EllesmereUI._GetFFD(GameMenuFrame).euiBtn then
         -- The pause menu's skin lives in Blizzard Skins+ (its window packs, the
-        -- Pause Menu card), which also dresses these two buttons as window
+        -- Pause Menu card), which also dresses these buttons as window
         -- buttons. While it skins the menu, their labels take the house font
         -- here, as the menu's own buttons do. Defined only while Blizzard
         -- Skins+ loads.
@@ -4633,21 +4633,36 @@ initFrame:SetScript("OnEvent", function(self, event)
         end)
         EllesmereUI._GetFFD(GameMenuFrame).unlockBtn = unlockBtn
 
+        -- Reload UI button: built on first use, while its toggle is on.
+        local reloadBtn
+        local function GetReloadBtn()
+            if reloadBtn then return reloadBtn end
+            reloadBtn = CreateFrame("Button", "EllesmereUI_ReloadMenuButton", GameMenuFrame, "MainMenuFrameButtonTemplate")
+            reloadBtn:SetSize(200, 35)
+            reloadBtn:SetScript("OnClick", function() EllesmereUI.RequestReload() end)
+            EllesmereUI._GetFFD(GameMenuFrame).reloadBtn = reloadBtn
+            if EllesmereUI._StyleGameMenuButton then EllesmereUI._StyleGameMenuButton(reloadBtn) end
+            return reloadBtn
+        end
+
         local _gameMenuBaseHeight = nil
         hooksecurefunc(GameMenuFrame, "Layout", function()
             if InCombatLockdown() then
                 btn:Hide()
                 unlockBtn:Hide()
+                if reloadBtn then reloadBtn:Hide() end
                 return
             end
 
             -- Determine which buttons are visible
             local showEUI = not (EllesmereUIDB and EllesmereUIDB.hideGameMenuButton)
             local showUnlock = EllesmereUIDB and EllesmereUIDB.hideUnlockMenuButton == false
+            local showReload = EllesmereUIDB and EllesmereUIDB.hideReloadMenuButton == false
 
             if not showEUI then btn:Hide() end
             if not showUnlock then unlockBtn:Hide() end
-            if not showEUI and not showUnlock then return end
+            if not showReload and reloadBtn then reloadBtn:Hide() end
+            if not showEUI and not showUnlock and not showReload then return end
 
             -- Find the Shop button to anchor below (fall back to Options)
             local anchorBtn
@@ -4667,6 +4682,7 @@ initFrame:SetScript("OnEvent", function(self, event)
             if anchorW and anchorW > 0 then
                 btn:SetSize(anchorW, anchorH or 35)
                 unlockBtn:SetSize(anchorW, anchorH or 35)
+                if showReload then GetReloadBtn():SetSize(anchorW, anchorH or 35) end
             end
 
             -- Position our buttons in a chain below the anchor
@@ -4700,6 +4716,19 @@ initFrame:SetScript("OnEvent", function(self, event)
                 end
                 unlockBtn:ClearAllPoints()
                 unlockBtn:SetPoint("TOP", lastBtn, "BOTTOM", 0, showEUI and -4 or -12)
+                lastBtn = unlockBtn
+                extraH = extraH + 40
+            end
+            if showReload then
+                local rlBtn = GetReloadBtn()
+                rlBtn:Show()
+                rlBtn:SetText(brandHex .. "EUI|r |cffffffff" .. EllesmereUI.L("Reload UI") .. "|r")
+                if _reskinMenu then
+                    local fs3 = rlBtn:GetFontString()
+                    if fs3 then fs3:SetFont(euiFont, btnFontSize, "") end
+                end
+                rlBtn:ClearAllPoints()
+                rlBtn:SetPoint("TOP", lastBtn, "BOTTOM", 0, lastBtn == anchorBtn and -12 or -4)
                 extraH = extraH + 40
             end
 
