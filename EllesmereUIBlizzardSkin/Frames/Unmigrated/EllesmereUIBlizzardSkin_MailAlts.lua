@@ -82,7 +82,6 @@ local wipe, sort = wipe, table.sort
 
 local DEFAULT_MAX, DEFAULT_MIN_LEVEL, DEFAULT_SORT = 10, 1, "recent"
 local MAX_ROWS   = 20       -- the Max Characters Shown slider's top
-local FRIEND_KEEP = 90 * 86400  -- a friend's character unseen this long is forgotten
 -- WoW Forever lists "Name Surname": a wider panel.
 local PANEL_W    = FOREVER and 200 or 170
 local ROW_H      = 22
@@ -110,10 +109,8 @@ local hooked = false
 local blizzLook                   -- latched at login: the mail window wears Blizzard's look
 local topH, inset, gap
 local placedTo, placedSide        -- the panel's current anchor
-local connected                   -- this realm's connected realms, read once a session
 local shown = {}                  -- player GUIDs in display order (reused)
 local mailable = 0                -- characters this page could mail before the card's filters
-local sortRoster                  -- the roster the comparators read during one sort
 local menuGuid                    -- the row the right-click menu was opened on
 local myGuid                      -- this character, read at login (never in its own list)
 local paintedGen, paintedFaction  -- the class color palette and faction the list was painted with
@@ -144,17 +141,10 @@ local function NumberSetting(key, default)
     return v and math.floor(v) or default
 end
 
--- Every recorded character not removed: { [guid] = roster entry } (a new
--- table each call).
-local function Roster()
-    local out = {}
-    for guid, c in pairs(EllesmereUI.Chars() or {}) do
-        if type(c) == "table" and type(c.name) == "string" and c.realmKey and not c.mailAltRemoved then
-            out[guid] = c
-        end
-    end
-    return out
-end
+-- Who can be mailed and how far mail reaches them: the shared
+-- EllesmereUI_MailContacts.lua (the roster, guild, Battle.net friends, reach).
+local MC = EUI.MailContacts
+local Roster, Hidden, Describe = MC.Roster, MC.Hidden, MC.Describe
 
 local TAB_KEYS = { alts = true, guild = true, friends = true }
 local function Tab()
@@ -163,168 +153,15 @@ local function Tab()
     return TAB_KEYS[t] and t or "alts"
 end
 
--- The characters Shown Characters leaves out: { [guid] = true }, or nil.
-local function Hidden()
-    local chars = EllesmereUI.Chars()
-    local h
-    for guid, c in pairs(chars or {}) do
-        if type(c) == "table" and c.mailAltHidden then
-            h = h or {}
-            h[guid] = true
-        end
-    end
-    return h
-end
-
-
--- "Level 80 Mage, Horde": the hover line of a list row and of the Shown
--- Characters entries, in Blizzard's own strings.
-local function Describe(e)
-    local class = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[e.class]) or e.class or ""
-    local text = e.level and UNIT_TYPE_LEVEL_TEMPLATE:format(e.level, class) or class
-    local faction = e.faction and _G["FACTION_" .. e.faction:upper()]
-    if faction then text = text .. ", " .. faction end
-    return text
-end
-
 -------------------------------------------------------------------------------
 --  Who the list shows: every other character, minus Shown Characters and
 --  Minimum Level. Any mail reaches this realm or a connected one, either
 --  faction; Warbound items reach every character on the account.
 -------------------------------------------------------------------------------
--- This character's realm key, as the roster stores it.
-local function OwnRealmKey()
-    if FOREVER then return PlainString(EUI.RealmGroupName()) end
-    return PlainString(GetNormalizedRealmName())
-end
+local OwnRealmKey = MC.OwnRealmKey
 
--- WoW Forever: the ruleset this character's realm name ends in ("PvE"), the
--- form a friend's is read in. Kept once read: it never changes in a session.
-local ownRules
-local function OwnRules()
-    if not ownRules then ownRules = EUI.RealmRulesetSuffix(GetNormalizedRealmName()) end
-    return ownRules
-end
-
-local function ConnectedRealms()
-    if connected then return connected end
-    local own = OwnRealmKey()
-    local set = {}
-    if own then set[own] = true end
-    local list = not FOREVER and C_AutoComplete.GetAutoCompleteRealms()
-    if type(list) == "table" then
-        for i = 1, #list do
-            local r = PlainString(list[i])
-            if r then set[r] = true end
-        end
-    end
-    -- Kept once this realm is known: the set never changes in a session.
-    if own then connected = set end
-    return set
-end
-
-local function ByName(a, b)
-    local ea, eb = sortRoster[a], sortRoster[b]
-    if ea.name ~= eb.name then return strcmputf8i(ea.name, eb.name) < 0 end
-    if ea.realmKey ~= eb.realmKey then return ea.realmKey < eb.realmKey end
-    return a < b
-end
-local function ByLevel(a, b)
-    local la, lb = sortRoster[a].level or 0, sortRoster[b].level or 0
-    if la ~= lb then return la > lb end
-    return ByName(a, b)
-end
-local function ByRecent(a, b)
-    local sa, sb = sortRoster[a].seen or 0, sortRoster[b].seen or 0
-    if sa ~= sb then return sa > sb end
-    return ByName(a, b)
-end
-local SORTS = { recent = ByRecent, level = ByLevel, name = ByName }
-
-local function PlainLevel(level)
-    if type(level) == "number" and not IsSecret(level) and level > 0 then return level end
-end
-
-local function ClassFile(classID, localized)
-    local info = classID and not IsSecret(classID) and C_CreatureInfo.GetClassInfo(classID)
-    if info and info.classFile then return info.classFile end
-    return EUI.ClassTokenFromLocalized(localized)
-end
-
--- Guild: every member but this character, online ones seen now and the
--- others at their last time online (the game counts it in hours).
-local guildEntries = {}   -- one table per listed member, reused from paint to paint
-local function GatherGuild(me, now)
-    if not IsInGuild() then return end
-    local used = 0
-    for i = 1, GetNumGuildMembers() do
-        local name, _, _, level, _, _, _, _, online, _, class, _, _, _, _, _, guid = GetGuildRosterInfo(i)
-        name, class = PlainString(name), PlainString(class)
-        if name and class and PlainString(guid) ~= me then
-            local seen = now
-            if not online and GetGuildRosterLastOnline then
-                local y, m, d, h = GetGuildRosterLastOnline(i)
-                seen = now - ((((y or 0) * 12 + (m or 0)) * 30 + (d or 0)) * 24 + (h or 0)) * 3600
-            end
-            local target = Ambiguate(name, "mail")
-            used = used + 1
-            local e = guildEntries[used]
-            if not e then
-                e = {}
-                guildEntries[used] = e
-            end
-            e.name, e.target, e.class, e.level, e.seen = Ambiguate(name, "guild"), target, class, PlainLevel(level), seen
-            contacts[target] = e
-        end
-    end
-end
-
--- The Battle.net friends' characters seen in this game, by mail address.
-local function Friends()
-    local db = EllesmereUIDB
-    if type(db) ~= "table" then return nil end
-    if type(db.mailAltFriends) ~= "table" then db.mailAltFriends = {} end
-    return db.mailAltFriends
-end
-
--- A Battle.net friend playing this game: its character kept.
-local function RememberFriend(acc, now)
-    local ga = acc and acc.gameAccountInfo
-    if not (ga and ga.isOnline and ga.clientProgram == BNET_CLIENT_WOW) then return end
-    if ga.wowProjectID and ga.wowProjectID ~= WOW_PROJECT_ID then return end
-    local name = PlainString(ga.characterName)
-    local class = ClassFile(ga.classID, ga.className)
-    local store = Friends()
-    if not (name and class and store) then return end
-    local e = store[name]
-    if type(e) ~= "table" then
-        e = {}
-        store[name] = e
-    end
-    e.name, e.target, e.class = name, name, class
-    e.level = PlainLevel(ga.characterLevel) or e.level
-    e.faction = PlainString(ga.factionName) or e.faction
-    -- Another region: listed, but mail cannot reach it.
-    e.far = (ga.isInCurrentRegion == false) or nil
-    -- Its ruleset, as its realm name ends: mail stays inside one (Paint).
-    e.rules = EUI.RealmRulesetSuffix(ga.realmName) or e.rules
-    e.seen = now
-end
-
--- The Battle.net friends' characters, those online now recorded first.
-local function GatherFriends(now)
-    for i = 1, BNGetNumFriends() do RememberFriend(C_BattleNet.GetFriendAccountInfo(i), now) end
-    local store = Friends()
-    if not store then return end
-    local cutoff = now - FRIEND_KEEP
-    for key, e in pairs(store) do
-        if type(e) ~= "table" or (tonumber(e.seen) or 0) < cutoff then
-            store[key] = nil
-        elseif type(e.name) == "string" and e.class then
-            contacts[key] = e
-        end
-    end
-end
+-- Guild members' entry tables, reused from paint to paint.
+local guildEntries = {}
 
 local function Collect()
     wipe(shown)
@@ -358,14 +195,17 @@ local function Collect()
     else
         wipe(contacts)
         source = contacts
-        if tab == "guild" then GatherGuild(me, time()) else GatherFriends(time()) end
+        if tab == "guild" then
+            MC.GatherGuild(contacts, guildEntries, me, time())
+        else
+            MC.GatherFriends(contacts, time())
+        end
         for key, e in pairs(contacts) do
             mailable = mailable + 1
             if (e.level or 0) >= minLevel then shown[#shown + 1] = key end
         end
     end
-    local comparator = SORTS[Setting("mailAltListSort", DEFAULT_SORT)] or ByRecent
-    sortRoster = source
+    local comparator = MC.Sorter(Setting("mailAltListSort", DEFAULT_SORT), source)
     sort(shown, comparator)
     for i = #shown, Clamp(NumberSetting("mailAltListMax", DEFAULT_MAX), 1, MAX_ROWS) + 1, -1 do shown[i] = nil end
     -- The ignored ones, when asked: after the others, up to the list's top.
@@ -377,7 +217,6 @@ local function Collect()
             if #shown >= MAX_ROWS then ignoredShown[extra[i]] = nil else shown[#shown + 1] = extra[i] end
         end
     end
-    sortRoster = nil
 end
 
 -------------------------------------------------------------------------------
@@ -714,42 +553,19 @@ Paint = function()
     dirty = false
     paintedGen = EUI._dmGen
     Collect()
-    local own = OwnRealmKey()
-    local realms = ConnectedRealms()
-    local myFaction = FOREVER and paintedFaction
-    local myRules = FOREVER and OwnRules() or nil
+    local ctx = MC.ReachContext()
     local n = #shown
     for i = 1, n do
         local guid = shown[i]
         local e = source[guid]
         local r = rows[i] or NewRow(i)
-        -- A guild member or a friend (e.target): its mail address as the game gave it.
-        local foreign = not e.target and e.realmKey ~= own
-        -- Any mail reaches this realm or a connected one, either faction;
-        -- another realm takes Warbound items only and shows dimmed. WoW
-        -- Forever: the same ruleset only (Collect; a friend's by its realm
-        -- name, while both it and ours are known), and the same faction.
-        local limited
-        if e.target then
-            limited = FOREVER and (e.far and "region"
-                or (myRules ~= nil and e.rules ~= nil and e.rules ~= myRules) and "ruleset"
-                or (myFaction ~= nil and e.faction ~= nil and e.faction ~= myFaction))
-        elseif FOREVER then
-            limited = myFaction ~= nil and e.faction ~= nil and e.faction ~= myFaction
-        else
-            limited = not realms[e.realmKey]
-        end
+        -- The mail address, and how far mail reaches it (EllesmereUI_MailContacts.lua):
+        -- another realm takes Warbound items only and shows dimmed; WoW Forever
+        -- keeps to one ruleset and faction.
+        local target, foreign, limited = MC.Reach(e, ctx)
         local ignored = ignoredShown[guid] == true
         r._guid, r._foreign, r._limited, r._ignored = guid, foreign, limited, ignored
-        -- Mail addresses another realm's character as "Name-Realm", and a
-        -- WoW Forever character by its full name, "Name Surname" (the roster's name).
-        if e.target then
-            r._target = e.target
-        elseif FOREVER then
-            r._target = e.name
-        else
-            r._target = foreign and (e.name .. "-" .. e.realmKey) or e.name
-        end
+        r._target = target
         DressIcon(r._icon, e.class)
         local c = EUI.GetClassColor(e.class)
         if e.target or FOREVER then
@@ -886,9 +702,7 @@ MENU = {
               confirmText = "Remove",
               cancelText  = "Cancel",
               onConfirm   = function()
-                  e.mailAltRemoved = true
-                  e.mailAltHidden = nil
-                  Changed()
+                  if MC.RemoveChar(guid) then Changed() end
               end,
           })
       end },
@@ -899,11 +713,7 @@ local FRIEND_MENU = {
     { text = "Remove Character",
       tooltip = "Forgets this character until it is seen online again.",
       onClick = function()
-          local store = Friends()
-          if store and menuGuid then
-              store[menuGuid] = nil
-              Changed()
-          end
+          if MC.ForgetFriend(menuGuid) then Changed() end
       end },
 }
 
@@ -965,7 +775,7 @@ local function OnContacts(event, arg1)
     -- Not in combat: a friend seen then is caught by a later update, or by the
     -- Friends tab's own paint, which reads every friend online.
     if event == "BN_FRIEND_INFO_CHANGED" and arg1 and not InCombatLockdown() then
-        RememberFriend(C_BattleNet.GetFriendAccountInfo(arg1), time())
+        MC.RememberFriend(C_BattleNet.GetFriendAccountInfo(arg1), time())
     end
     local tab = Tab()
     if tab == "alts" or not (panel and panel:IsVisible()) then return end

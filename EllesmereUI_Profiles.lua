@@ -59,6 +59,9 @@ local ADDON_DB_MAP = {
     -- EllesmereUIDragonRiding addon. Without this it would always be stripped.
     { folder = "EllesmereUIDragonRiding",      display = "Dragon Riding",       svName = "EllesmereUIDragonRidingDB",      suffix = "DragonRiding",     hostAddon = "EllesmereUIBlizzardSkin" },
     { folder = "EllesmereUIBags",              display = "Bags",                svName = "EllesmereUIBagsDB",              suffix = "Bags"              },
+    -- optIn: off until the player turns it on (TOC DefaultState: disabled);
+    -- an imported pack may turn it off, never on.
+    { folder = "EllesmereUIMail",              display = "Mail",                svName = "EllesmereUIMailDB",              suffix = "Mail",             optIn = true },
     { folder = "EllesmereUIFriends",           display = "Friends List",        svName = "EllesmereUIFriendsDB",           suffix = "Friends"           },
     { folder = "EllesmereUIMythicTimer",       display = "Mythic+ Tools",       svName = "EllesmereUIMythicTimerDB",       suffix = "MythicTimer"       },
     { folder = "EllesmereUIQuestTracker",      display = "Quest Tracker",       svName = "EllesmereUIQuestTrackerDB",      suffix = "QuestTracker"      },
@@ -1468,6 +1471,8 @@ local REFRESH_ADDON_STEPS = {
     end,
     -- Damage Meters
     function() if _G._EDM_Apply then _G._EDM_Apply() end end,
+    -- Mail (the switch, the window's look and columns)
+    function() if _G._EML_Apply then _G._EML_Apply() end end,
     -- DataBars (bar set + blocks + layout + positions are all per-profile)
     function() if _G._EDB_Apply then _G._EDB_Apply() end end,
     -- Quickdraw (enable state + palette count drive the override bindings),
@@ -6133,18 +6138,18 @@ function EllesmereUI.ImportProfileSilent(opts)
     if disable and C_AddOns and C_AddOns.EnableAddOn then
         local exists = C_AddOns.DoesAddOnExist
         local seen = {}
-        local function apply(folder)
+        local function apply(folder, optIn)
             if seen[folder] then return end
             seen[folder] = true
             if exists and not exists(folder) then return end
             if disable[folder] then
                 C_AddOns.DisableAddOn(folder)
-            else
+            elseif not optIn then
                 C_AddOns.EnableAddOn(folder)
             end
         end
         for _, e in ipairs(ADDON_DB_MAP) do
-            apply(e.hostAddon or e.folder)
+            apply(e.hostAddon or e.folder, e.optIn)
         end
         -- The pack made the bags decision; keep the bag-addon auto-disable
         -- from overriding it later.

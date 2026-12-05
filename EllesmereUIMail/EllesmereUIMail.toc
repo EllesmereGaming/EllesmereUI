@@ -1,0 +1,22 @@
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 16001
+## Title: |cff0cd29fEllesmereUI|r Mail
+## Category: |cff0cd29fEllesmere|rUI
+## Group: EllesmereUI
+## Notes: A mailbox window in the EllesmereUI style: open mail by type, read mail in a popup, send with an address book.
+## Author: Ellesmere
+## Version: 10.0.7
+## Dependencies: EllesmereUI
+## DefaultState: disabled
+## SavedVariables: EllesmereUIMailDB
+## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
+
+# Main Luas
+EllesmereUIMail.lua
+EUI_Mail_Widgets.lua
+EUI_Mail_Inbox.lua
+EUI_Mail_Opener.lua
+EUI_Mail_Send.lua
+EUI_Mail_AddressBook.lua
+EUI_Mail_Window.lua
+
+# Options

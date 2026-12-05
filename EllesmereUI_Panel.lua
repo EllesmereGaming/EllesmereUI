@@ -4551,6 +4551,7 @@ do
         EllesmereUIChat = true,
         EllesmereUIDamageMeters = true,
         EllesmereUIBags = true,
+        EllesmereUIMail = true,
         EllesmereUIDataBars = true,
         EllesmereUIQuickdraw = true,
         EllesmereUIGroupFinder = true,

@@ -375,6 +375,7 @@ EllesmereUI._addonKeyToFolder = {
     dataBars     = "EllesmereUIDataBars",
     raidFrames   = "EllesmereUIRaidFrames",
     bags         = "EllesmereUIBags",
+    mail         = "EllesmereUIMail",
     quickdraw    = "EllesmereUIQuickdraw",
     lootCouncil  = "EllesmereUISimpleLootCouncil",
 }
