@@ -162,6 +162,7 @@ function ns.ShowHoverEffect(plate)
             plate.hoverOverlayFill:SetAlpha(ha)
             plate.hoverOverlayFill:SetVertexColor(hc.r, hc.g, hc.b)
             plate.hoverOverlayBg:SetTexture(texPath)
+            ns.NP_OverlayArtChanged(plate.hoverOverlayFill, plate.hoverOverlayBg)
             plate.hoverOverlayBg:SetAlpha(bgAlpha)
             plate.hoverOverlayBg:SetVertexColor(hc.r, hc.g, hc.b)
         end
