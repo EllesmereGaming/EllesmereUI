@@ -572,6 +572,7 @@ Click to filter by this boss
 Click to link it in chat.
 Click to mail, right-click for options.
 Click to mail.
+Click to open your talents
 Click to redo
 Click to skip it
 Click to toggle
