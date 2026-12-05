@@ -1366,7 +1366,8 @@ local function DecorateFrame(frame, barData)
                 if cse == "hiddenOnCD" or cse == "hiddenReady" or cse == "lowerAlphaOnCD" then
                     ArmCdStateEval(frame, fd, cse, cseShift,
                         (ss2 and ss2.cdStateLowerAlpha) or 0.5,
-                        ss2 and ss2.chargeHideUntilSpent, cseUsable, cseForm, stance, stanceOnly, csePower)
+                        ss2 and ss2.chargeHideUntilSpent, cseUsable, cseForm, stance, stanceOnly, csePower,
+                        ss2 and tonumber(ss2.cdShowEarly))
                     -- Proc, form, stance bar and power edges never fire this hook:
                     -- the watch re-arms on SPELL_UPDATE_USABLE /
                     -- UPDATE_SHAPESHIFT_FORM / UPDATE_BONUS_ACTIONBAR, and for Hidden
