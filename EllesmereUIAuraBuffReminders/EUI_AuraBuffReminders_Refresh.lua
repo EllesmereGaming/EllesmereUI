@@ -70,6 +70,10 @@ local function PickerEnabled()
     return fo ~= nil and fo.pickerEnabled == true
 end
 
+function EABR.PickerRanksEnabled()
+    return db.profile.forever.pickerSpellRanks ~= false
+end
+
 function EABR.ForeverFamily(id)
     local fams = EABR._fvFams
     if not (fams and fams[id]) or EABR._fvFamDirty
@@ -173,7 +177,7 @@ function EABR.ForeverGroupCastSpell(group, spellID, family)
     end
     if type(ranks) ~= "table" then return end
     local settings = group.settings or group
-    local pinned = settings.castRanks and settings.castRanks[spellID]
+    local pinned = EABR.PickerRanksEnabled() and settings.castRanks and settings.castRanks[spellID]
     if pinned then
         for i, id in ipairs(ranks) do
             if id == pinned then
@@ -188,13 +192,14 @@ function EABR.ForeverGroupCastSpell(group, spellID, family)
 end
 
 local function SetForeverPickerSpell(entry, group, id, ranks)
-    local macro, rank = EABR.ForeverPickerSpellData(id, #ranks > 1)
+    local ranksEnabled = EABR.PickerRanksEnabled()
+    local macro, rank = EABR.ForeverPickerSpellData(id, ranksEnabled and #ranks > 1)
     if not macro then return end
     entry.mode = "macro"
     entry.macro = macro
     entry.spellID = id
     entry.foreverGroup = group
-    entry.spellRank = rank
+    entry.spellRank = ranksEnabled and rank or nil
 end
 
 -- The click of a WoW Forever reminder that casts its spell by name (a spell
