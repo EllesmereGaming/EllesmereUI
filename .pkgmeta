@@ -18,6 +18,7 @@ move-folders:
   EllesmereUI/EllesmereUIFriends: EllesmereUIFriends
   EllesmereUI/EllesmereUIGroupFinder: EllesmereUIGroupFinder
   EllesmereUI/EllesmereUILocales: EllesmereUILocales
+  EllesmereUI/EllesmereUIMail: EllesmereUIMail
   EllesmereUI/EllesmereUIMinimap: EllesmereUIMinimap
   EllesmereUI/EllesmereUIMythicTimer: EllesmereUIMythicTimer
   EllesmereUI/EllesmereUINameplates: EllesmereUINameplates
