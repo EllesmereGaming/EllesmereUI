@@ -2666,6 +2666,7 @@ local FULL_EXPORT_EXCLUDED = {
     mailAltFriends        = true, -- Mail card Alt List: friends' characters seen
     kickMarkers           = true, -- Kick Tracker: the group's announced markers of one instance
     loadoutManager        = true, -- Loadout Manager's General settings (its loadouts are in the character roster, never exported)
+    talentBuilds          = true, -- Talent Builds: those loadouts name builds by ID, so another account's would stand in; Export Build shares one
     dataBarsGold          = true, -- legacy gold keys: on disk until Bags or
     characterGold         = true, -- DataBars loads and absorbs them
     warbandGold           = true,

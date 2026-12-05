@@ -21,6 +21,7 @@ if not LM then return end  -- module disabled: no tab
 
 local PAGE_NAME = "Loadout Manager"
 local FOREVER = EllesmereUI.IS_FOREVER == true
+local TB = ns.TalentBuilds  -- Talent Builds (nil on WoW Forever)
 local PP = EllesmereUI.PanelPP
 
 -- The add row's picks and the open cards, kept for the session across the
@@ -63,6 +64,16 @@ local GROUPS = {
     { all = "__allbgs", prefix = "b:", allLabel = "All Battlegrounds",
       allText = function() return EllesmereUI.L("All Battlegrounds") end,
       list = function() return LM.PvpMaps("pvp") end },
+    -- This season's raid bosses: the Loadout Manager's checklist only.
+    { all = "__allbosses", prefix = "e:", allLabel = "All Raid Bosses",
+      allText = function() return EllesmereUI.L("All Raid Bosses") end,
+      list = function()
+          local out = {}
+          for _, b in ipairs(LM.RaidBosses()) do
+              out[#out + 1] = { id = b.key:sub(3), name = b.label, head = b.raid }
+          end
+          return out
+      end },
 }
 local GROUP_BY_ALL = {}
 for _, g in ipairs(GROUPS) do GROUP_BY_ALL[g.all] = g end
@@ -133,6 +144,7 @@ local function ActivitiesText(acts, skip)
     else
         GroupText(out, acts, GROUPS[1], skip)
         Keys(RAID_KEYS)
+        GroupText(out, acts, GROUPS[4], skip)
         GroupText(out, acts, GROUPS[2], skip)
         GroupText(out, acts, GROUPS[3], skip)
         Keys(OTHER_KEYS)
@@ -158,11 +170,23 @@ local function GearEntries()
     return entries, table.concat(sig, "\n")
 end
 
+-- The talent picker's list: Blizzard's loadouts, then this spec's EUI builds.
+local function TalentList()
+    local list = {}
+    for _, loadout in ipairs(LM.ListTalentLoadouts()) do list[#list + 1] = loadout end
+    for _, build in ipairs(LM.ListBuilds()) do list[#list + 1] = build end
+    return list
+end
+local function TalentKey(loadout)
+    return loadout.buildID and ("b:" .. loadout.buildID) or tostring(loadout.configID)
+end
+
 local function TalentEntries()
     local entries, sig = {}, {}
-    for _, loadout in ipairs(LM.ListTalentLoadouts()) do
-        local key = tostring(loadout.configID)
-        entries[#entries + 1] = { key = key, text = loadout.name }
+    for _, loadout in ipairs(TalentList()) do
+        local key = TalentKey(loadout)
+        local text = loadout.buildID and (loadout.name .. Grey("  " .. EllesmereUI.L("EUI Build"))) or loadout.name
+        entries[#entries + 1] = { key = key, text = text }
         sig[#sig + 1] = key .. "=" .. tostring(loadout.name)
     end
     return entries, table.concat(sig, "\n")
@@ -330,8 +354,8 @@ local function GroupKeys(g)
     return keys
 end
 
--- Every activity the checklist lists, in its order.
-local function ActivityKeys()
+-- Every activity the checklist lists, in its order (bosses: with the raid bosses).
+local function ActivityKeys(bosses)
     local keys = {}
     if FOREVER then
         for _, k in ipairs(LM.ActivityOrder()) do keys[#keys + 1] = k end
@@ -339,6 +363,9 @@ local function ActivityKeys()
     end
     for _, k in ipairs(GroupKeys(GROUPS[1])) do keys[#keys + 1] = k end
     for _, k in ipairs(RAID_KEYS) do keys[#keys + 1] = k end
+    if bosses then
+        for _, k in ipairs(GroupKeys(GROUPS[4])) do keys[#keys + 1] = k end
+    end
     for _, k in ipairs(GroupKeys(GROUPS[2])) do keys[#keys + 1] = k end
     for _, k in ipairs(GroupKeys(GROUPS[3])) do keys[#keys + 1] = k end
     for _, k in ipairs(OTHER_KEYS) do keys[#keys + 1] = k end
@@ -360,6 +387,7 @@ local function True() return true end
 --    dim(key) -> bool, dimTooltip(key)  a row resting dimmed, still clickable
 --    top = { { label = , onClick = }, ... }  actions above the list
 --    mplusTip  the Mythic+ Dungeons header's tooltip
+--    bosses  lists this season's raid bosses too
 --    maxVisible (14), emptyLabel ("Select Activities")
 --    undo (false: a draft nothing saves yet), undoDeep + undoAfter: the
 --      checklist's undo (EllesmereUI.BuildVisOptsCBDropdown). Without undoDeep
@@ -424,11 +452,20 @@ local function BuildActivityChecklist(parent, w, level, spec)
                     end
                     return spec.groupLockedTooltip
                 end }
-            for _, e in ipairs(g.list()) do items[#items + 1] = Item(g.prefix .. e.id, e.name) end
+            local head
+            for _, e in ipairs(g.list()) do
+                -- Raid bosses sit under their raid's name.
+                if e.head and e.head ~= head then
+                    head = e.head
+                    items[#items + 1] = { isHeader = true, label = head }
+                end
+                items[#items + 1] = Item(g.prefix .. e.id, e.name)
+            end
         end
         Group(GROUPS[1], "Mythic+ Dungeons", spec.mplusTip or "On Mythic and in keys. Normal and Heroic runs swap nothing.")
         items[#items + 1] = { isHeader = true, label = "Raids" }
         for _, key in ipairs(RAID_KEYS) do items[#items + 1] = Item(key, LM.ActivityLabel(key)) end
+        if spec.bosses and #GROUPS[4].list() > 0 then Group(GROUPS[4], "Raid Bosses") end
         Group(GROUPS[2], "Arenas")
         Group(GROUPS[3], "Battlegrounds")
         items[#items + 1] = { isHeader = true, label = "Other" }
@@ -438,7 +475,7 @@ local function BuildActivityChecklist(parent, w, level, spec)
     -- The button reads as a loadout row does ("All Arenas, Murder Row").
     local function Summary()
         local set = {}
-        for _, k in ipairs(ActivityKeys()) do
+        for _, k in ipairs(ActivityKeys(spec.bosses)) do
             if spec.get(k) then set[k] = true end
         end
         if not next(set) then return nil end
@@ -462,6 +499,7 @@ local REFUSALS = {
     nospec     = "Choose a specialization first.",
     nochar     = "Your character's data is not ready yet. Try again in a moment.",
     ridinggear = "Riding needs a gear set.",
+    gone       = "That loadout is no longer there.",
 }
 
 function ns._BuildLoadoutPage(_, parent, yOffset)
@@ -533,6 +571,19 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
           setValue = function(v) DB().announce = v and true or false end }
     ); y = y - h
 
+    if TB then
+        _, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Talents Window Panel",
+              tooltip = "Show an EUI button on the Talents window that opens a panel of this spec's Talent Builds, to apply, view or save them.",
+              getValue = function() return DB().talentsSelector == true end,
+              setValue = function(v)
+                  DB().talentsSelector = v and true or false
+                  if ns.RefreshTalentsSelector then ns.RefreshTalentsSelector() end
+              end },
+            EllesmereUI.BlankRowCfg()
+        ); y = y - h
+    end
+
     -- The add row and the cards are frames of their own: the search pre-build
     -- indexes the rows above, never these.
     if EllesmereUI._prebuilding then
@@ -552,22 +603,28 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     local rowW = parent:GetWidth() - CONTENT_PAD * 2
     PP.Size(addRow, rowW, DD_H + 12)
     PP.Point(addRow, "TOPLEFT", parent, "TOPLEFT", CONTENT_PAD, y)
+    local addRowY = y
     -- Each 260 wide, narrower when the row cannot hold three.
     local DD_W = math.min(260, math.floor((rowW - DD_GAP * 2) / 3))
     local startX = math.floor((rowW - (DD_W * 3 + DD_GAP * 2)) / 2)
     local level = addRow:GetFrameLevel() + 2
 
     local actDD = BuildActivityChecklist(addRow, DD_W, level, {
+        bosses = true,
         get = function(key) return pend.acts[key] == true end,
         set = function(key, on) pend.acts[key] = on or nil end,
         -- The add form's picks: saved only by Add.
         undo = false,
         -- Dimmed while a loadout holds it where this one lands (your spec; on
         -- WoW Forever the picked talents' spec group); adding moves it.
-        dim = function(key) return LM.HolderOf(key, pend.talentKey) ~= nil end,
+        -- (While editing, the edited loadout's own activities are not taken from anyone.)
+        dim = function(key)
+            local lo = LM.HolderOf(key, pend.talentKey)
+            return lo ~= nil and not (pend.edit and lo == pend.edit.lo)
+        end,
         dimTooltip = function(key)
             local lo = LM.HolderOf(key, pend.talentKey)
-            if not lo then return nil end
+            if not lo or (pend.edit and lo == pend.edit.lo) then return nil end
             return EllesmereUI.Lf("Used by %s. Adding moves it to the new loadout.", LoadoutName(lo))
         end,
     })
@@ -624,9 +681,35 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     PP.Size(addFrame, parent:GetWidth() or 400, 38)
     PP.Point(addFrame, "TOPLEFT", parent, "TOPLEFT", 0, y)
     local eg = EllesmereUI.ELLESMERE_GREEN
-    local addBtn = EllesmereUI.MakeActionButton(addFrame, EllesmereUI.EXPRESSWAY, EllesmereUI.L("Add Loadout"),
-        eg.r, eg.g, eg.b, { w = 160 })
-    PP.Point(addBtn, "CENTER", addFrame, "CENTER", 0, 0)
+    -- An Edit fills the row above with that loadout: Save replaces it, Cancel empties the row.
+    local editing = pend.edit
+    local function ClearPend()
+        wipe(pend.acts)
+        pend.gear, pend.talentKey, pend.edit = nil, nil, nil
+    end
+    local addBtn = EllesmereUI.MakeActionButton(addFrame, EllesmereUI.EXPRESSWAY,
+        editing and EllesmereUI.L("Save Loadout") or EllesmereUI.L("Add Loadout"), eg.r, eg.g, eg.b, { w = 160 })
+    PP.Point(addBtn, "CENTER", addFrame, "CENTER", editing and -85 or 0, 0)
+    if editing then
+        local cancel = EllesmereUI.MakeActionButton(addFrame, EllesmereUI.EXPRESSWAY, EllesmereUI.L("Cancel"),
+            eg.r, eg.g, eg.b, { w = 160 })
+        PP.Point(cancel, "CENTER", addFrame, "CENTER", 85, 0)
+        cancel:SetScript("OnClick", function() ClearPend() Refresh(true) end)
+        -- Just after an Edit: the page scrolls up to the row and outlines it and
+        -- its buttons, as a search hit is, with even padding all round.
+        if editing.flash then
+            editing.flash = nil
+            local box = CreateFrame("Frame", nil, addRow)
+            box:SetPoint("TOPLEFT", actDD, "TOPLEFT", -12, 12)
+            box:SetPoint("TOPRIGHT", talentDD, "TOPRIGHT", 12, 12)
+            C_Timer.After(0.15, function()
+                if not addRow:IsVisible() or pend.edit ~= editing then return end
+                box:SetHeight(actDD:GetTop() - addBtn:GetBottom() + 24)
+                EllesmereUI.SmoothScrollTo(math.abs(addRowY) - 52)
+                EllesmereUI.PlaySearchHighlight(EllesmereUI.GetSearchHighlight(), box)
+            end)
+        end
+    end
     local onEnter, onLeave = addBtn:GetScript("OnEnter"), addBtn:GetScript("OnLeave")
     addBtn:SetScript("OnLeave", function(self) onLeave(self) EllesmereUI.HideWidgetTooltip() end)
     addBtn:SetScript("OnEnter", onEnter)
@@ -634,13 +717,24 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
         local talent
         local key = TalentPickKey()
         if key then
-            for _, loadout in ipairs(LM.ListTalentLoadouts()) do
-                if tostring(loadout.configID) == key then talent = LM.StoreTalentLoadout(loadout) break end
+            for _, loadout in ipairs(TalentList()) do
+                if TalentKey(loadout) == key then talent = LM.StoreTalentLoadout(loadout) break end
             end
         end
         local acts = {}
         for k in pairs(pend.acts) do acts[k] = true end
-        local ok, why, bucket = LM.AddLoadout(GearPick(), talent, acts)
+        -- A spec change since the Edit: the loadout stays in its own spec's card.
+        if pend.edit and not FOREVER and pend.edit.bucket ~= LM.BucketKey() then
+            ClearPend()
+            Refresh(true)
+            return
+        end
+        local ok, why, bucket
+        if pend.edit then
+            ok, why, bucket = LM.ReplaceLoadout(pend.edit.bucket, pend.edit.lo, GearPick(), talent, acts)
+        else
+            ok, why, bucket = LM.AddLoadout(GearPick(), talent, acts)
+        end
         if not ok then
             if why == "noacts" then
                 CardPulse(actDD)
@@ -653,8 +747,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
             end
             return
         end
-        wipe(pend.acts)
-        pend.gear, pend.talentKey = nil, nil
+        ClearPend()
         -- The card it went to opens (WoW Forever: its talents' spec group).
         if bucket ~= nil then cardOpen[bucket] = true end
         Refresh(true)
@@ -673,6 +766,41 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     local outline = EllesmereUI.GetFontOutlineFlag("auraBuff")
     local ROW_H, SIDE_PAD = 50, 20
 
+    -- A row's two lines, x from its left and up to its leftmost button: the
+    -- white name and the grey line under it.
+    local function RowText(row, x)
+        local function Line(size, shade, point, dy)
+            local fs = row:CreateFontString(nil, "OVERLAY")
+            fs:SetFont(fontPath, size, outline)
+            fs:SetTextColor(shade, shade, shade, 1)
+            fs:SetJustifyH("LEFT")
+            fs:SetWordWrap(false)
+            fs:SetMaxLines(1)
+            fs:SetPoint(point, row, "LEFT", x, dy)
+            fs:SetPoint("RIGHT", row._lastInline, "LEFT", -12, 0)
+            return fs
+        end
+        local nameFS, subFS = Line(14, 1, "BOTTOMLEFT", 1), Line(12, 0.6, "TOPLEFT", -3)
+        -- A cut line shows whole on hover.
+        row:SetScript("OnEnter", function()
+            if subFS:IsTruncated() or nameFS:IsTruncated() then
+                EllesmereUI.ShowWidgetTooltip(row, nameFS:GetText() .. "\n" .. subFS:GetText())
+            end
+        end)
+        row:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+        return nameFS, subFS
+    end
+
+    local function EmptyRow(text)
+        local row = CardRow(parent, y, ROW_H, false)
+        local emptyFS = row:CreateFontString(nil, "OVERLAY")
+        emptyFS:SetFont(fontPath, 13, outline)
+        emptyFS:SetTextColor(0.5, 0.5, 0.5, 1)
+        emptyFS:SetPoint("CENTER")
+        emptyFS:SetText(text)
+        y = y - ROW_H
+    end
+
     -- One loadout: its gear set's icon, its gear and talents, its activities
     -- under them, and Delete at the right.
     local function BuildLoadoutRow(bucket, index, lo, cy, shade)
@@ -683,38 +811,26 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
         icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         icon:SetTexture((lo.gear and gearIcons[lo.gear]) or 134400)
 
-        local del = EllesmereUI.BuildInlineButton(row, "Delete", function()
+        EllesmereUI.BuildInlineButton(row, "Delete", function()
+            if pend.edit and pend.edit.lo == lo then pend.edit = nil end
             LM.DeleteLoadout(bucket, index)
             Refresh(true)
         end, { width = 70, tip = "Delete this loadout." })
+        -- Your spec's loadouts only: the talent picker lists this spec's talents.
+        if bucket == LM.BucketKey() then
+            EllesmereUI.BuildInlineButton(row, "Edit", function()
+                wipe(pend.acts)
+                for act in pairs(type(lo.acts) == "table" and lo.acts or {}) do pend.acts[act] = true end
+                pend.gear = lo.gear
+                pend.talentKey = lo.talent and TalentKey(lo.talent) or nil
+                pend.edit = { bucket = bucket, lo = lo, flash = true }
+                Refresh(true)
+            end, { width = 70, tip = "Load this loadout into the row above to change it." })
+        end
 
-        local nameFS = row:CreateFontString(nil, "OVERLAY")
-        nameFS:SetFont(fontPath, 14, outline)
-        nameFS:SetTextColor(1, 1, 1, 1)
-        nameFS:SetJustifyH("LEFT")
-        nameFS:SetWordWrap(false)
-        nameFS:SetMaxLines(1)
-        nameFS:SetPoint("BOTTOMLEFT", row, "LEFT", SIDE_PAD + 26 + 10, 1)
-        nameFS:SetPoint("RIGHT", del, "LEFT", -12, 0)
+        local nameFS, actFS = RowText(row, SIDE_PAD + 26 + 10)
         nameFS:SetText(LoadoutName(lo))
-
-        local actFS = row:CreateFontString(nil, "OVERLAY")
-        actFS:SetFont(fontPath, 12, outline)
-        actFS:SetTextColor(0.6, 0.6, 0.6, 1)
-        actFS:SetJustifyH("LEFT")
-        actFS:SetWordWrap(false)
-        actFS:SetMaxLines(1)
-        actFS:SetPoint("TOPLEFT", row, "LEFT", SIDE_PAD + 26 + 10, -3)
-        actFS:SetPoint("RIGHT", del, "LEFT", -12, 0)
         actFS:SetText(ActivitiesText(type(lo.acts) == "table" and lo.acts or {}))
-
-        -- A cut line shows whole on hover.
-        row:SetScript("OnEnter", function()
-            if actFS:IsTruncated() or nameFS:IsTruncated() then
-                EllesmereUI.ShowWidgetTooltip(row, nameFS:GetText() .. "\n" .. actFS:GetText())
-            end
-        end)
-        row:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         return ROW_H
     end
 
@@ -733,15 +849,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     for _, spec in ipairs(LM.GetSpecList()) do Take(spec.id) end
     for key in pairs(buckets) do Take(key) end
 
-    if #ordered == 0 then
-        local row = CardRow(parent, y, ROW_H, false)
-        local emptyFS = row:CreateFontString(nil, "OVERLAY")
-        emptyFS:SetFont(fontPath, 13, outline)
-        emptyFS:SetTextColor(0.5, 0.5, 0.5, 1)
-        emptyFS:SetPoint("CENTER")
-        emptyFS:SetText(EllesmereUI.L("No loadouts yet"))
-        y = y - ROW_H
-    end
+    if #ordered == 0 then EmptyRow(EllesmereUI.L("No loadouts yet")) end
 
     -- Your spec's card starts open, the others closed (WoW Forever: the shared
     -- card while your spec group has no card of its own).
@@ -791,6 +899,140 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
                 })
             end })
         CardClassTitle(tile, class)
+    end
+
+    ---------------------------------------------------------------------------
+    --  Talent builds: the library of your spec's builds (retail only), its
+    --  actions centred under the header as Add Loadout is
+    ---------------------------------------------------------------------------
+    if TB then
+        _, h = W:Spacer(parent, y, 15); y = y - h
+        _, h = W:SectionHeader(parent, "TALENT BUILDS", y); y = y - h
+
+        local function Saved() Refresh(true) end
+        local actions = {
+            { EllesmereUI.L("New Build"), function()
+                EllesmereUI.ShowTalentBuildPopup({ title = EllesmereUI.L("New Build"),
+                    onSave = function(str) TB.SaveAs(str, Saved) end })
+            end },
+            { EllesmereUI.L("Import Build"), function() TB.ImportPrompt(Saved) end },
+            { EllesmereUI.L("Save Current Talents"), function() TB.SaveAs(TB.ExportActive(), Saved) end },
+            { EllesmereUI.L("Copy Blizzard Loadouts"), function() if TB.ImportBlizzard() > 0 then Saved() end end },
+        }
+
+        local actFrame = CreateFrame("Frame", nil, parent)
+        PP.Size(actFrame, parent:GetWidth() or 400, 38)
+        PP.Point(actFrame, "TOPLEFT", parent, "TOPLEFT", 0, y)
+        local BTN_W, BTN_GAP = 165, 10
+        local x = -math.floor(((BTN_W + BTN_GAP) * #actions - BTN_GAP) / 2)
+        for _, a in ipairs(actions) do
+            local btn = EllesmereUI.MakeActionButton(actFrame, EllesmereUI.EXPRESSWAY, a[1],
+                eg.r, eg.g, eg.b, { w = BTN_W })
+            PP.Point(btn, "LEFT", actFrame, "CENTER", x, 0)
+            btn:SetScript("OnClick", a[2])
+            x = x + BTN_W + BTN_GAP
+        end
+        y = y - 38 - 15
+
+        -- The tag filter, while any build has a tag.
+        local builds = TB.BuildsFor(TB.CurrentSpecID())
+        local tagValues, tagOrder = { _noLoc = true, [NONE] = EllesmereUI.L("All Tags") }, { NONE }
+        for _, b in ipairs(builds) do
+            for _, t in ipairs(b.tags or {}) do
+                if not tagValues["t:" .. t] then
+                    tagValues["t:" .. t] = t
+                    tagOrder[#tagOrder + 1] = "t:" .. t
+                end
+            end
+        end
+        if not tagValues[pend.tag] then pend.tag = NONE end
+        if #tagOrder > 1 then
+            local tagDD = EllesmereUI.BuildDropdownControl(parent, DD_W, parent:GetFrameLevel() + 2, tagValues, tagOrder,
+                function() return pend.tag end,
+                function(v) pend.tag = v Refresh(true) end)
+            PP.Size(tagDD, DD_W, DD_H)
+            PP.Point(tagDD, "TOPRIGHT", parent, "TOPRIGHT", -CONTENT_PAD, y)
+            y = y - DD_H - 10
+        end
+        local function Tagged(b)
+            if pend.tag == NONE then return true end
+            for _, t in ipairs(b.tags or {}) do
+                if "t:" .. t == pend.tag then return true end
+            end
+        end
+
+        -- One build: its name, its status and tags under it, its actions at the right.
+        local function BuildRow(b, cy, shade)
+            local row = CardRow(parent, cy, ROW_H, shade)
+            local function Btn(text, fn) EllesmereUI.BuildInlineButton(row, text, fn, { width = 70 }) end
+            local function Ask(title, text, initial, allowEmpty, onText)
+                EllesmereUI:ShowInputPopup({ title = title, message = text, initialText = initial,
+                    allowEmpty = allowEmpty, confirmText = "Save", maxLetters = 200,
+                    onConfirm = function(v) onText(v:match("^%s*(.-)%s*$")) Refresh(true) end })
+            end
+            Btn("Delete", function()
+                EllesmereUI:ShowConfirmPopup({
+                    title = "Delete Build",
+                    message = EllesmereUI.Lf("Delete %s? Loadouts that use it will show it as missing.", b.name),
+                    confirmText = "Delete",
+                    cancelText = "Cancel",
+                    onConfirm = function() TB.Delete(b) Refresh(true) end,
+                })
+            end)
+            Btn("Tags", function()
+                Ask("Build Tags", "Comma-separated, for example: raid, aoe", table.concat(b.tags or {}, ", "), true,
+                    function(v)
+                        local tags = {}
+                        for t in v:gmatch("[^,]+") do
+                            t = t:match("^%s*(.-)%s*$")
+                            if t ~= "" then tags[#tags + 1] = t end
+                        end
+                        b.tags = tags
+                    end)
+            end)
+            Btn("Rename", function()
+                Ask("Rename Build", nil, b.name, false, function(v) if v ~= "" then b.name = v end end)
+            end)
+            Btn("Export", function()
+                EllesmereUI:ShowCopyPopup(EllesmereUI.L("Export Build"),
+                    EllesmereUI.L("Copy the string below and share it"), b.str)
+            end)
+            Btn("View/Edit", function()
+                TB.Heal(b) -- a build a patch outdated reads again (not over unapplied talents)
+                EllesmereUI.ShowTalentBuildPopup({ title = b.name, str = b.str,
+                    onSave = function(newStr) if TB.Update(b, newStr) then Refresh(true) end end })
+            end)
+            Btn("Apply", function() TB.Apply(b) end)
+
+            local nameFS, subFS = RowText(row, SIDE_PAD)
+            nameFS:SetText(b.name)
+            -- Re-read on every refresh: applying a build or a patch changes it.
+            local function Status()
+                local parts = {}
+                if TB.Outdated(b.str) then
+                    parts[1] = Red(EllesmereUI.L("Outdated"))
+                elseif TB.Matches(b.str) then
+                    -- Matches counts unapplied picks: shown that way, the build is a preview.
+                    local activeID = C_ClassTalents.GetActiveConfigID()
+                    parts[1] = (activeID and C_Traits.ConfigHasStagedChanges(activeID)) and Grey(EllesmereUI.L("Preview"))
+                        or (EllesmereUI.COLOR_CODES.BRAND .. EllesmereUI.L("Active") .. "|r")
+                end
+                if b.tags and #b.tags > 0 then parts[#parts + 1] = table.concat(b.tags, ", ") end
+                return table.concat(parts, "  ")
+            end
+            subFS:SetText(Status())
+            EllesmereUI.RegisterWidgetRefresh(function() subFS:SetText(Status()) end)
+            return ROW_H
+        end
+
+        local shown = 0
+        for _, b in ipairs(builds) do
+            if Tagged(b) then
+                shown = shown + 1
+                y = y - BuildRow(b, y, shown % 2 == 0)
+            end
+        end
+        if shown == 0 then EmptyRow(EllesmereUI.L("No talent builds yet")) end
     end
 
     _, h = W:Spacer(parent, y, 20); y = y - h
