@@ -735,8 +735,13 @@ end
 -- spell's static base cooldown counted from when the icon first saw it start.
 -- One timer per cooldown re-runs the deferred evaluator (fd._cdStatePending)
 -- as the window opens: no polling. True inside the window.
-function ns.CdmShowEarlyWindow(fd, liveSid, info, early)
+function ns.CdmShowEarlyWindow(frame, fd, liveSid, info, early)
     if not fd then return false end
+    -- A reused frame (spec or talent swap) drops the last spell's timer and start.
+    if fd._cdEarlySid ~= liveSid then
+        ns.CdmShowEarlyReset(fd)
+        fd._cdEarlySid = liveSid
+    end
     local now = GetTime()
     local s, d = info and info.startTime, info and info.duration
     local remain
@@ -761,7 +766,18 @@ function ns.CdmShowEarlyWindow(fd, liveSid, info, early)
             fd._cdEarlyAt = at
             fd._cdEarlyTimer = C_Timer.NewTimer(remain - early + 0.05, function()
                 fd._cdEarlyTimer = nil
-                if pending.early then pending:Show() end
+                -- Act only while the frame still shows the spell this was armed for.
+                local fc = _ecmeFC[frame]
+                local sid = fc and fc.spellID
+                local live = sid
+                if sid and C_SpellBook and C_SpellBook.FindSpellOverrideByID then
+                    live = C_SpellBook.FindSpellOverrideByID(sid) or sid
+                end
+                if pending.early and live == liveSid then
+                    pending:Show()
+                else
+                    ns.CdmShowEarlyReset(fd)
+                end
             end)
         end
     end
@@ -772,6 +788,7 @@ end
 function ns.CdmShowEarlyReset(fd)
     if not fd then return end
     fd._cdEarlyStart = nil
+    fd._cdEarlySid = nil
     if fd._cdEarlyTimer then
         fd._cdEarlyTimer:Cancel()
         fd._cdEarlyTimer = nil
@@ -1285,7 +1302,7 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
                 local info = C_Spell.GetSpellCooldown(liveSid)
                 local inWindow = false
                 if ns.CdmOnRealCD(frame, info) then
-                    inWindow = ns.CdmShowEarlyWindow(fd, liveSid, info, self.early)
+                    inWindow = ns.CdmShowEarlyWindow(frame, fd, liveSid, info, self.early)
                     onCD = not inWindow
                 else
                     ns.CdmShowEarlyReset(fd)
@@ -1341,8 +1358,9 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
     pending.hideUntilSpent = hideUntilSpent
     pending.usable = usable
     pending.power = power
-    pending.early = (early and early > 0 and not form and not stanceOnly) and early or nil
-    if not pending.early and fd._cdEarlyTimer then ns.CdmShowEarlyReset(fd) end
+    pending.early = (cse == "hiddenOnCD" and early and early > 0 and not form and not stanceOnly)
+        and early or nil
+    if not pending.early and (fd._cdEarlyTimer or fd._cdEarlyStart) then ns.CdmShowEarlyReset(fd) end
     pending.form = form
     pending.stance = stance
     pending.stanceOnly = stanceOnly

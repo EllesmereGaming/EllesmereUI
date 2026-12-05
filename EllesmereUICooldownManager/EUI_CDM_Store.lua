@@ -786,16 +786,10 @@ local function StandsIn(frame)
     local fc = frame and ns._ecmeFC and ns._ecmeFC[frame]
     return fc and fc.replacesCd and true or false
 end
-local function StandInHide(hide, settings)
+local function StandInHide(hide)
     if hide == "lowerAlphaOnCD" then return nil end
     local m = hide and ns.CD_STATE_HIDE[hide]
-    if m and m.base == "hiddenOnCD" and not m.form then
-        -- Show Before Ready set on the spell: the buff icon keeps the hide, so it
-        -- appears only in the last seconds of the cooldown, like the spell would.
-        local early = settings and tonumber(settings.cdShowEarly)
-        if early and early > 0 then return hide end
-        return nil
-    end
+    if m and m.base == "hiddenOnCD" and not m.form then return nil end
     return hide
 end
 
@@ -839,7 +833,7 @@ function ns.CdStateOf(settings, frame)
     if frame and ns.CdmIsInjectedFrame and ns.CdmIsInjectedFrame(frame) then return nil, nil end
     local hide, glow = CdStatePair(settings)
     if StandsIn(frame) then
-        hide = StandInHide(hide, settings)
+        hide = StandInHide(hide)
         if glow and ns.CD_STATE_GLOWS[glow] == "glowOnCD" then glow = nil end
     end
     return hide, glow
@@ -851,7 +845,7 @@ function ns.CdStateHideOf(settings, frame)
     if frame and ns.CdmIsInjectedFrame and ns.CdmIsInjectedFrame(frame) then return nil end
     local e = settings.cdStateEffect
     if e == false or ns.CD_STATE_GLOWS[e] then return nil end
-    if StandsIn(frame) then return StandInHide(e, settings) end
+    if StandsIn(frame) then return StandInHide(e) end
     return e
 end
 

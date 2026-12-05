@@ -1264,7 +1264,7 @@ local function RefreshCDMIconAppearance(barKey)
                     -- Show Before Ready: shown (no power test) inside the window.
                     local csEarly = cse == "hiddenOnCD" and tonumber(csSs.cdShowEarly)
                     if realCD and csEarly and csEarly > 0 then
-                        csInWindow = ns.CdmShowEarlyWindow(ifd, csLive, csInfo, csEarly)
+                        csInWindow = ns.CdmShowEarlyWindow(icon, ifd, csLive, csInfo, csEarly)
                         onCD = not csInWindow
                     end
                 end
