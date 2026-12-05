@@ -1025,6 +1025,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             EllesmereUIDamageMeters      = "Lightweight damage meters with simple but powerful customization.",
             EllesmereUIChat              = "Modern chat enhancements with useful utilities.",
             EllesmereUIBags              = "A beautiful visual refresh of Blizzard Bags with intuitive organization.",
+            EllesmereUIMail              = "A mailbox window with quick-open buttons by mail type and a Send page with an address book.",
             EllesmereUIQuickdraw         = "Hold a key to open a menu of actions; point or scroll to choose, release to fire.",
         }
 
@@ -3263,6 +3264,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             EllesmereUIDamageMeters      = "Lightweight damage meters with simple but powerful customization.",
             EllesmereUIChat              = "Modern chat enhancements with useful utilities.",
             EllesmereUIBags              = "A beautiful visual refresh of Blizzard Bags with intuitive organization.",
+            EllesmereUIMail              = "A mailbox window with quick-open buttons by mail type and a Send page with an address book.",
             EllesmereUIQuickdraw         = "Hold a key to open a menu of actions; point or scroll to choose, release to fire.",
         }
 

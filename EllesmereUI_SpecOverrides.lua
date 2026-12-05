@@ -197,6 +197,7 @@ local FOLDER_BLACKLIST = {
     EllesmereUIQuestTracker      = true,
     EllesmereUIFriends           = true,
     EllesmereUIBags              = true,
+    EllesmereUIMail              = true,
     EllesmereUIQoL               = true,
     EllesmereUIAuraBuffReminders = true,
     EllesmereUIForeverEssentials = true,

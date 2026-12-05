@@ -1192,6 +1192,7 @@ local TILE_BUILDERS = {
     EllesmereUIChat              = { TileChat,             "Chat windows, tabs and the input field" },
     EllesmereUIDamageMeters      = { TileDamageMeters,     "Window header, bar and timer text" },
     EllesmereUIBags              = { TileBags,             "Item count, item level, category and label text" },
+    EllesmereUIMail              = { TileFontOnly,         "Font face and outline only" },
     EllesmereUIDataBars          = { TileDataBars,         "Per-bar text scale" },
     EllesmereUIQuickdraw         = { TileFontOnly,         "Font face and outline only" },
     EllesmereUISimpleLootCouncil = { TileFontOnly,         "Font face and outline only" },
