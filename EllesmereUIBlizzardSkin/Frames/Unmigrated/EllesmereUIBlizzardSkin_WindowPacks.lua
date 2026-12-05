@@ -5781,7 +5781,7 @@ local function PaintForeverWeaponSkillRows(detail, topDivider)
         if not row:IsForbidden() and not row:IsProtected() then
             local label = row.Label
             local text = label:GetText()
-            if text and text ~= "" then
+            if text and not issecretvalue(text) and text ~= "" then
                 local d = GetFFD(row)
                 WSkin.Font(label, 1, 1, 1)
                 -- Use Blizzard's highlight order so the localized phrases stay intact.
@@ -5799,7 +5799,9 @@ local function PaintForeverWeaponSkillRows(detail, topDivider)
                     return fallback
                 end)
                 if text ~= d.skillPaintedText then label:SetText(d.skillPaintedText) end
-                row:SetHeight(math.max(1, label:GetStringHeight()))
+                -- A pooled label that held secret text keeps a secret height.
+                local height = label:GetStringHeight()
+                if not issecretvalue(height) then row:SetHeight(math.max(1, height)) end
             end
         end
     end
