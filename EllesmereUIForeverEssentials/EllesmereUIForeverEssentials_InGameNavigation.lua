@@ -120,7 +120,11 @@ end
 -- when one of them changes: the time counts down in seconds up to 89, in
 -- whole minutes above (SecondsToTime with one unit turns to minutes at 90 s).
 local function UpdateTexts()
-    local yards = math.floor(C_Navigation.GetDistance() + 0.5)
+    -- The game can have a frame but no distance (a battleground, a target on
+    -- another map): nothing to write until it has one.
+    local dist = C_Navigation.GetDistance()
+    if dist == nil or IsSecret(dist) then return end
+    local yards = math.floor(dist + 0.5)
     local eta
     local speed = GetUnitSpeed("player")
     if not IsSecret(speed) and speed > 0 then
@@ -182,7 +186,10 @@ local function Refresh()
     if not navFrame then return end
     -- Hidden once the game says you got there, until you walk back out a few
     -- yards past that distance (coming back in, it says so again).
-    if arrivedAt and C_Navigation.GetDistance() > arrivedAt + ARRIVE_MARGIN then arrivedAt = nil end
+    if arrivedAt then
+        local d = C_Navigation.GetDistance()
+        if d and not IsSecret(d) and d > arrivedAt + ARRIVE_MARGIN then arrivedAt = nil end
+    end
     -- Only in the state Forever reports, where the game shows no marker.
     local show = not arrivedAt and C_Navigation.HasValidScreenPosition()
         and C_Navigation.GetTargetState() == NS.Invalid
@@ -340,7 +347,8 @@ eventFrame:SetScript("OnEvent", function(_, event, region)
         if event == "SUPER_TRACKING_CHANGED" then
             UpdateTarget()
         elseif event == "NAVIGATION_DESTINATION_REACHED" then
-            arrivedAt = C_Navigation.GetDistance()
+            local d = C_Navigation.GetDistance()
+            if d and not IsSecret(d) then arrivedAt = d end
         end
         Refresh()
     elseif event == "SUPER_TRACKING_CHANGED" then
