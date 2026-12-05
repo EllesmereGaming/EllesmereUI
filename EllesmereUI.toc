@@ -104,6 +104,9 @@ EllesmereUI_FriendsKit.lua
 # Custom friends list: rows of our own over the Social UI friends list, for a
 # tile height and friend groups (its hosts start it after the kit's tiles)
 EllesmereUI_FriendsList.lua
+# Who the player can mail (own characters, guild, Battle.net friends) and how
+# far mail reaches them, for the Blizzard Skins+ Alt List
+EllesmereUI_MailContacts.lua
 # Online community members for the minimap friends tooltip and the chat
 # Communities button (both opt-in)
 EllesmereUI_Communities.lua
