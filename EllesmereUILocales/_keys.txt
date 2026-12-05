@@ -429,8 +429,6 @@ Bloodlust is turned off
 BoE
 BoP
 Boat to %s
-Bobber found: %s reels in
-Bobber not found: keep it on screen, cast again, or right-click it to reel in.
 Bog Lurker
 Bold
 Bonus Roll Confirmation
@@ -1200,6 +1198,7 @@ Light (Strength)
 Lights up the grid lines around the cursor. Needs the grid lines to be on.
 Like all current kick trackers, this feature is experimental and may stop working if\nBlizzard decides to hotfix the workaround that makes this possible.
 Limited to every %d seconds to prevent lock-out
+Line out: %s uses Interact to reel in
 Link copied - paste it into your browser
 Linked by Anchor/Width/Height Matching to: %1$s. These export together.
 Linked by Anchor/Width/Height Matching to: %1$s. These import together.
@@ -1627,6 +1626,7 @@ Reagent Bag (%d / %d)
 Rebirth (Druid)
 Recent Colors
 Recent Items
+Reel mode inactive. Keep the bobber on screen or right-click it to reel in.
 Region
 Relaxed adds calm fades, glides and count-ups to windows, bars and menus. Pick a side for everything, or move each kind of motion between the two lists. Changes apply at once.
 Releasing too early
