@@ -1225,6 +1225,8 @@ local function RefreshCDMIconAppearance(barKey)
         local fc = _ecmeFC[icon]
         local csSid = fc and fc.spellID
         local csBk = fc and fc.barKey
+        -- Set when Show Before Ready runs on this icon below (reset after if not).
+        local csEarlyRan = false
         if csSid and csBk and csBk:sub(1, 7) ~= "__ghost" then
             local csSd = ns.GetBarSpellData(csBk)
             -- Shared resolver: direct hit + full identity/override matching
@@ -1250,7 +1252,7 @@ local function RefreshCDMIconAppearance(barKey)
                 end
                 -- realCD is the plain cooldown read the glow runs on; onCD is
                 -- what the hide runs on (the form alone, or unusable counting too).
-                local realCD, onCD
+                local realCD, onCD, csInWindow
                 if stanceOnly then
                     onCD = false
                 elseif cseForm then
@@ -1258,11 +1260,19 @@ local function RefreshCDMIconAppearance(barKey)
                     onCD = ns.CdmSpellOutsideForm(csLive)
                     ns.WatchCdUsable(icon, true)
                 else
-                    realCD = ns.CdmOnRealCD(icon, C_Spell.GetSpellCooldown(csLive))
+                    local csInfo = C_Spell.GetSpellCooldown(csLive)
+                    realCD = ns.CdmOnRealCD(icon, csInfo)
                     onCD = realCD
+                    -- Show Before Ready: shown (no power test) inside the window.
+                    local csEarly = cse == "hiddenOnCD" and tonumber(csSs.cdShowEarly)
+                    if realCD and csEarly and csEarly > 0 then
+                        csInWindow = ns.CdmShowEarlyWindow(icon, ifd, csLive, csInfo, csEarly)
+                        csEarlyRan = true
+                        onCD = not csInWindow
+                    end
                 end
                 if cseUsable then
-                    if not onCD then onCD = ns.CdmSpellNotUsable(csLive, csePower) end
+                    if not onCD then onCD = ns.CdmSpellNotUsable(csLive, csePower and not csInWindow) end
                     -- Proc edges change only usability: SPELL_UPDATE_USABLE watch
                     -- (and the power edge for Hidden Until Castable).
                     ns.WatchCdUsable(icon, nil, nil, true, csePower)
@@ -1366,6 +1376,12 @@ local function RefreshCDMIconAppearance(barKey)
                     if ns.SetCdStateShiftHidden then ns.SetCdStateShiftHidden(fc, false) end
                 end
             end
+        end
+        -- Show Before Ready off, another effect, off cooldown or no spell: drop a
+        -- timer armed earlier (the hook never arms for None or a glow alone) and
+        -- the kept start and end.
+        if not csEarlyRan and ifd and (ifd._cdEarlyTimer or ifd._cdEarlyStart or ifd._cdEarlyEnd) then
+            ns.CdmShowEarlyReset(ifd)
         end
         -- Ignore Resource Cost: repaint now, as a settings change brings no
         -- Blizzard tint write for the hook to follow (one flag read when unused).
