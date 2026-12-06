@@ -49,6 +49,8 @@ Frames\Unmigrated\EllesmereUIBlizzardSkin_StableForever.lua
 Frames\Unmigrated\EllesmereUIBlizzardSkin_KeyringForever.lua
 # WoW Forever only: the world refresh timer toast (ShardTransferImminentFrame), its skin and Unlock Mode box
 Frames\EUI_BlizzardSkin_ShardTransfer.lua
+# Both clients: the flight master maps (TaxiFrame, FlightMapFrame)
+Frames\EUI_BlizzardSkin_FlightMap.lua
 Core\EUI_BlizzardSkin_SkinAPI.lua
 
 # Options
