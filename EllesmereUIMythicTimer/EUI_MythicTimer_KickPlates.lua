@@ -758,6 +758,18 @@ local function PlaceEdge(b)
     end
 end
 
+do
+local KickPositions = { off = PlaceEdge, sideOff = SideRow }
+function ns.KT_SetAuraPositionMode(enabled, x, y)
+    if enabled and not KickPositions.sideOn then
+        KickPositions.sideOn = function() return nil end
+    end
+    SideRow = enabled and KickPositions.sideOn or KickPositions.sideOff
+    PlaceEdge = KickPositions.off
+    if ns.KT_ConfigureIndependentAnchor then ns.KT_ConfigureIndependentAnchor(enabled, x or 0, y or 0) end
+end
+end
+
 -- Whether the icon's cooldown is still running. The modeled cooldowns are
 -- plain numbers. A ghost counts as on cooldown until the driver lets it go
 -- (Ghosts.Tick), so it never sorts among the ready icons meanwhile.
@@ -852,6 +864,81 @@ local function AnchorIcon(b)
         Gate.HangWhole(b.clip, b.fill, b.gate)
         if b.cCur ~= nil then b.feed = true end
     end
+end
+
+do
+local native, current, lastX, lastY = AnchorIcon
+local function AnchorIndependent(b, x, y)
+    if not b.euiPlate then return native(b) end
+    local rel = b.rel
+    if b.row then
+        PlaceEdge(b)
+        rel = b.edge
+    end
+    local ratio = PlateRatio(b.euiPlate)
+    local ox, oy = b.ox + x / ratio, b.oy + y / ratio
+    local bottom = b.euiPlate.health
+    local f = b.wrap or b
+    f:ClearAllPoints()
+    if b.isRail then
+        if sAnchor == "LEFT" then
+            PP.Point(f, "RIGHT", rel, "LEFT", ox, oy)
+        elseif sAnchor == "RIGHT" then
+            PP.Point(f, "LEFT", rel, "RIGHT", ox, oy)
+        elseif sAnchor == "TOP" then
+            PP.Point(f, "BOTTOMLEFT", rel, "TOP", ox - sSize / 2, oy)
+        else
+            PP.Point(f, "TOPLEFT", bottom, "BOTTOM", ox - sSize / 2, oy)
+        end
+        return
+    end
+    local half = PP.Scale(sSize) / 2
+    local hang, prev = b.hang, b.prevEl
+    if hang then
+        local const = b.hangConst or 0
+        if sAnchor == "LEFT" then
+            PP.Point(f, "RIGHT", hang, "CENTER", const, 0)
+        elseif sAnchor == "RIGHT" then
+            PP.Point(f, "LEFT", hang, "CENTER", -const, 0)
+        elseif sAnchor == "TOP" then
+            PP.Point(f, "BOTTOMLEFT", hang, "CENTER", -const, -half)
+        else
+            PP.Point(f, "TOPLEFT", hang, "CENTER", -const, half)
+        end
+    elseif prev then
+        local ef, ep, eo = Gate.ElementEnd(prev)
+        if sAnchor == "LEFT" then
+            PP.Point(f, "RIGHT", ef, ep, eo, 0)
+        elseif sAnchor == "RIGHT" then
+            PP.Point(f, "LEFT", ef, ep, eo, 0)
+        elseif sAnchor == "TOP" then
+            PP.Point(f, "BOTTOMLEFT", ef, ep, eo, -half)
+        else
+            PP.Point(f, "TOPLEFT", ef, ep, eo, half)
+        end
+    else
+        if sAnchor == "LEFT" then
+            PP.Point(f, "RIGHT", rel, "LEFT", ox, oy)
+        elseif sAnchor == "RIGHT" then
+            PP.Point(f, "LEFT", rel, "RIGHT", ox, oy)
+        elseif sAnchor == "TOP" then
+            PP.Point(f, "BOTTOM", rel, "TOP", ox, oy)
+        else
+            PP.Point(f, "TOP", bottom, "BOTTOM", ox, oy)
+        end
+    end
+    if b.gate then
+        Gate.HangWhole(b.clip, b.fill, b.gate)
+        if b.cCur ~= nil then b.feed = true end
+    end
+end
+function ns.KT_ConfigureIndependentAnchor(enabled, x, y)
+    if enabled and (not current or x ~= lastX or y ~= lastY) then
+        lastX, lastY = x, y
+        current = function(b) return AnchorIndependent(b, x, y) end
+    end
+    AnchorIcon = enabled and current or native
+end
 end
 
 local function OnCastShown(self)
@@ -3454,6 +3541,12 @@ end
 -- Options call this after every Kick Tracker settings write, and the module's
 -- profile apply (_EMT_Apply) after a profile switch or a Spec Override flip.
 function ns.KT_Refresh()
+    local reg = EllesmereUI._ModuleNS
+    local np = reg and reg.EllesmereUINameplates
+    local profile = np and np.NP_GetProfile and np.NP_GetProfile()
+    local x, y = 0, 0
+    if np and np.NP_AuraPosition then x, y = np.NP_AuraPosition(profile, "kick") end
+    ns.KT_SetAuraPositionMode(profile and profile.independentAuraPositions == true and profile.auraPositionSchema == 2, x, y)
     -- The bars (EUI_MythicTimer_KickBars.lua) read the same settings table.
     if ns.KTB_Refresh then ns.KTB_Refresh() end
     local cfg = Cfg()
@@ -3473,6 +3566,22 @@ function ns.KT_Refresh()
     MTWhere.Subscribe(WHERE_KEY, OnWhere)
     SyncState()
     RestyleLive()
+end
+
+-- Configuration-only refresh: row identity does not change on an offset edit.
+function ns.KT_RefreshAuraPositions()
+    for _, list in pairs(onPlate) do
+        for i = 1, #list do
+            local b = list[i]
+            if b.euiPlate then
+                Place(b, b.euiPlate, true)
+                if b.isGhost then b.feed = true end
+            end
+        end
+    end
+    for _, rail in pairs(Rails.railOf) do
+        if rail.euiPlate then Place(rail, rail.euiPlate, true) end
+    end
 end
 
 -- Sample icons on the live plates (the harness; the options page shows its

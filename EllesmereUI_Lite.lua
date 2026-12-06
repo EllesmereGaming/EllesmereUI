@@ -318,6 +318,9 @@ function EUILite.NewDB(svName, defaults, defaultToCharKey)
 
     --- Reset the current profile to defaults.
     function db:ResetProfile()
+        if self.folder == "EllesmereUINameplates" and EllesmereUI.NP_InvalidateContext then
+            EllesmereUI.NP_InvalidateContext("reset_profile")
+        end
         wipe(self.profile)
         if self._profileDefaults then
             DeepMergeDefaults(self.profile, self._profileDefaults)

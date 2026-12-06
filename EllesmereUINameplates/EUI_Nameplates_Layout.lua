@@ -1399,6 +1399,7 @@ end
 ns.GetClassPowerYOffset = function()
     return (p and p.classPowerYOffset) or defaults.classPowerYOffset
 end
+I.GetNativeClassPowerYOffset = ns.GetClassPowerYOffset
 ns.GetClassPowerXOffset = function()
     return (p and p.classPowerXOffset) or defaults.classPowerXOffset
 end
@@ -2113,6 +2114,33 @@ local function PlaceArrow(plate, arrow, side, extent, aw, ah)
         end
     end
     PP.Width(arrow, aw)
+end
+
+local ArrowPositions = { off = PlaceArrow }
+function ns.NP_PrepareArrowPosition(enabled, dx, dy)
+    dx, dy = dx or 0, dy or 0
+    if enabled and (not ArrowPositions.on or ArrowPositions.x ~= dx or ArrowPositions.y ~= dy) then
+        ArrowPositions.x, ArrowPositions.y = dx, dy
+        ArrowPositions.on = (function()
+            local offsetY = dy
+            return function(plate, arrow, side, extent, aw, ah)
+                local barH = GetHealthBarHeight()
+                local x = 8 + aw / 2 + ns.NP_SideIconPush(plate, side, offsetY, ah)
+                local vdy = (ah - barH) / 2
+                local edge = side == "left" and "LEFT" or "RIGHT"
+                if side == "left" then x = -x end
+                arrow:ClearAllPoints()
+                arrow:SetPoint("TOP", plate.health, "TOP" .. edge, PP.Scale(x) + dx, PP.Scale(vdy) + offsetY)
+                arrow:SetPoint("BOTTOM", plate.health, "BOTTOM" .. edge, PP.Scale(x) + dx, PP.Scale(-vdy) + offsetY)
+                PP.Width(arrow, aw)
+            end
+        end)()
+    end
+    return enabled and ArrowPositions.on or ArrowPositions.off
+end
+
+function ns.NP_PublishArrowPosition(ref)
+    PlaceArrow = ref
 end
 
 -- Position target arrows outside the side elements they meet: the cast icon, the side-slot

@@ -1663,6 +1663,11 @@ function CTE.Enter()
     EUI:RegisterUnlockModeListener(K.OWNER, OnUnlock)
     -- A listener that ran at once (an Unlock Mode session) left already.
     if not S.active then return false end
+    do
+        local reg = EUI._ModuleNS
+        local np = reg and reg.EllesmereUINameplates
+        if np and np.NPO_CancelAuraPositionEdit then pcall(np.NPO_CancelAuraPositionEdit, true) end
+    end
     ClosePanel()
     o:EnableKeyboard(true)
     o:SetPropagateKeyboardInput(true)

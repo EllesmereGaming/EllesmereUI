@@ -791,9 +791,258 @@ local function StampUnlockLayoutIfMissing(prof)
     prof.unlockLayout = snap
 end
 
+--- Nameplates Independent Positioning: memory-only context generation,
+--- single invalidation point, and atomic block validation (D-03 + Stage 4.C).
+--- Never persisted to SavedVariables.
+EllesmereUI.NP_INDEPENDENT_KEYS = {
+    "independentAuraPositions",
+    "auraPositionSchema",
+    "auraPositionOffsets",
+    "elementPositionOffsets",
+    "independentPositionArchive",
+    "independentLastSlots",
+    "elementStrataOverrides",
+    "elementGrowthOverrides",
+    "elementAnchors",
+}
+EllesmereUI._npContextGen = EllesmereUI._npContextGen or 1
+
+function EllesmereUI.NP_GetContextGen()
+    return EllesmereUI._npContextGen or 1
+end
+
+function EllesmereUI.NP_InvalidateContext(reason)
+    EllesmereUI._npContextGen = (EllesmereUI._npContextGen or 1) + 1
+    local reg = EllesmereUI._ModuleNS
+    local np = reg and reg.EllesmereUINameplates
+    if np and np.NPO_OnContextInvalidated then
+        pcall(np.NPO_OnContextInvalidated, reason, EllesmereUI._npContextGen)
+    elseif np and np.NPO_CancelAuraPositionEdit then
+        pcall(np.NPO_CancelAuraPositionEdit)
+    end
+end
+
+do
+    local function FiniteNum(v)
+        return type(v) == "number" and v == v and math.abs(v) ~= math.huge
+    end
+    local function CheckPlainTree(v, seen)
+        local tv = type(v)
+        if tv ~= "table" then
+            if tv == "function" or tv == "userdata" or tv == "thread" then return false end
+            if tv == "number" and not FiniteNum(v) then return false end
+            return true
+        end
+        seen = seen or {}
+        if seen[v] then return false end
+        seen[v] = true
+        for k, val in pairs(v) do
+            if not CheckPlainTree(k, seen) or not CheckPlainTree(val, seen) then
+                seen[v] = nil
+                return false
+            end
+        end
+        seen[v] = nil
+        return true
+    end
+    local AURA_KINDS = { "debuffs", "buffs", "cc", "kick", "arrows" }
+    local function StructuralArchiveOK(a)
+        if a == nil then return true end
+        if type(a) ~= "table" or a.version ~= 1 or type(a.records) ~= "table"
+            or not FiniteNum(a.revision) or a.revision < 0 or a.revision ~= math.floor(a.revision) then
+            return false
+        end
+        for k in pairs(a) do
+            if k ~= "version" and k ~= "records" and k ~= "revision" then return false end
+        end
+        local count = 0
+        for k in pairs(a.records) do
+            if type(k) ~= "number" or k < 1 or k > a.revision or k ~= math.floor(k) then return false end
+            count = count + 1
+        end
+        if count ~= a.revision then return false end
+        for i = 1, a.revision do
+            local r = a.records[i]
+            if type(r) ~= "table" or r.id ~= i
+                or r.action ~= (i % 2 == 1 and "activate" or "restore")
+                or type(r.before) ~= "table" or r.before.version ~= 1
+                or type(r.before.values) ~= "table" or type(r.before.present) ~= "table" then
+                return false
+            end
+        end
+        return CheckPlainTree(a)
+    end
+
+    local CORE_INDEP_KINDS = {
+        debuffs = true, buffs = true, cc = true, raidMarker = true,
+        rareIndicator = true, questIndicator = true, questText = true, factionIndicator = true,
+    }
+    local AURA_GROWTH_KINDS = { debuffs = true, buffs = true, cc = true }
+    local VALID_LAST_SLOTS = { top = true, bottom = true, left = true, right = true, topleft = true, topright = true }
+    local VALID_GROWTHS = { left = true, right = true, up = true }
+    local ANCHOR_POINTS = {
+        TOPLEFT = true, TOP = true, TOPRIGHT = true,
+        LEFT = true, CENTER = true, RIGHT = true,
+        BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
+    }
+    local ANCHOR_CHILDREN = {
+        nameText = true, levelBox = true,
+        castBar = true, castIcon = true, castText = true, castTime = true, castTarget = true,
+        raidMarker = true, rareIndicator = true, questIndicator = true, questText = true, factionIndicator = true,
+        debuffs = true, buffs = true, cc = true, classPower = true, arrows = true,
+    }
+    local ANCHOR_PARENTS = {
+        nameText = true, levelBox = true,
+        castBar = true, castIcon = true, castText = true, castTime = true, castTarget = true,
+        raidMarker = true, rareIndicator = true, questIndicator = true, questText = true, factionIndicator = true,
+    }
+    local function ValidateAnchorsTable(anchors)
+        if type(anchors) ~= "table" or not CheckPlainTree(anchors) then return false, "invalid_anchors" end
+        for child, entry in pairs(anchors) do
+            if not ANCHOR_CHILDREN[child] or type(entry) ~= "table" then return false, "invalid_anchor_entry" end
+            for k in pairs(entry) do
+                if k ~= "parent" and k ~= "point" and k ~= "relPoint" and k ~= "x" and k ~= "y" then
+                    return false, "invalid_anchor_entry"
+                end
+            end
+            local parent = entry.parent
+            if not ANCHOR_PARENTS[parent] or parent == child then return false, "invalid_anchor_parent" end
+            if not ANCHOR_POINTS[entry.point] or not ANCHOR_POINTS[entry.relPoint] then return false, "invalid_anchor_point" end
+            local x, y = entry.x, entry.y
+            if (_G.issecretvalue and (_G.issecretvalue(x) or _G.issecretvalue(y)))
+                or not FiniteNum(x) or not FiniteNum(y)
+                or x < -500 or x > 500 or y < -500 or y > 500
+                or x ~= math.floor(x) or y ~= math.floor(y) then
+                return false, "invalid_anchor_offset"
+            end
+        end
+        -- Bounded 3-color DFS cycle detection (0=unvisited, 1=visiting, 2=visited)
+        local state = {}
+        local function HasCycle(node, depth)
+            if depth > 32 then return true end
+            local st = state[node]
+            if st == 1 then return true end
+            if st == 2 then return false end
+            state[node] = 1
+            local entry = anchors[node]
+            if entry and entry.parent and anchors[entry.parent] then
+                if HasCycle(entry.parent, depth + 1) then return true end
+            end
+            state[node] = 2
+            return false
+        end
+        for child in pairs(anchors) do
+            if HasCycle(child, 0) then return false, "invalid_anchor_cycle" end
+        end
+        return true
+    end
+
+    function EllesmereUI.NP_HasIndependentBlock(tbl)
+        if type(tbl) ~= "table" then return false end
+        local ind = rawget(tbl, "independentAuraPositions")
+        if ind == true then return true end
+        return rawget(tbl, "auraPositionSchema") ~= nil
+            or rawget(tbl, "auraPositionOffsets") ~= nil
+            or rawget(tbl, "elementPositionOffsets") ~= nil
+            or rawget(tbl, "independentPositionArchive") ~= nil
+            or rawget(tbl, "independentLastSlots") ~= nil
+            or rawget(tbl, "elementStrataOverrides") ~= nil
+            or rawget(tbl, "elementGrowthOverrides") ~= nil
+            or rawget(tbl, "elementAnchors") ~= nil
+    end
+
+    function EllesmereUI.NP_ValidateIndependentBlock(tbl)
+        if type(tbl) ~= "table" then return false, "invalid_table" end
+        local ind = rawget(tbl, "independentAuraPositions")
+        local schema = rawget(tbl, "auraPositionSchema")
+        local auraOff = rawget(tbl, "auraPositionOffsets")
+        local elOff = rawget(tbl, "elementPositionOffsets")
+        local arch = rawget(tbl, "independentPositionArchive")
+        local lastSlots = rawget(tbl, "independentLastSlots")
+        local strataOv = rawget(tbl, "elementStrataOverrides")
+        local growthOv = rawget(tbl, "elementGrowthOverrides")
+        local anchors = rawget(tbl, "elementAnchors")
+        if ind == nil and schema == nil and auraOff == nil and elOff == nil and arch == nil
+            and lastSlots == nil and strataOv == nil and growthOv == nil and anchors == nil then
+            return true, "slot_based"
+        end
+        if ind ~= nil and type(ind) ~= "boolean" then return false, "invalid_independent_flag" end
+        if schema ~= nil and schema ~= 2 then return false, "invalid_schema" end
+        if ind == true and schema ~= 2 then return false, "missing_schema_for_independent" end
+        if ind == false and schema == nil and auraOff == nil and elOff == nil and arch == nil
+            and lastSlots == nil and strataOv == nil and growthOv == nil and anchors == nil then
+            return true, "slot_based"
+        end
+        if auraOff ~= nil then
+            if type(auraOff) ~= "table" or not CheckPlainTree(auraOff) then return false, "invalid_aura_offsets" end
+            for i = 1, #AURA_KINDS do
+                local pt = auraOff[AURA_KINDS[i]]
+                if pt ~= nil then
+                    if type(pt) ~= "table" or not FiniteNum(pt.x) or not FiniteNum(pt.y)
+                        or pt.x < -500 or pt.x > 500 or pt.y < -500 or pt.y > 500 then
+                        return false, "invalid_aura_offset_entry"
+                    end
+                end
+            end
+        end
+        if elOff ~= nil then
+            if type(elOff) ~= "table" or not CheckPlainTree(elOff) then return false, "invalid_element_offsets" end
+            for _, pt in pairs(elOff) do
+                if type(pt) ~= "table" or not FiniteNum(pt.x) or not FiniteNum(pt.y)
+                    or pt.x < -500 or pt.x > 500 or pt.y < -500 or pt.y > 500
+                    or pt.x ~= math.floor(pt.x) or pt.y ~= math.floor(pt.y) then
+                    return false, "invalid_element_offset_entry"
+                end
+            end
+        end
+        if lastSlots ~= nil then
+            if type(lastSlots) ~= "table" or not CheckPlainTree(lastSlots) then return false, "invalid_last_slots" end
+            for k, v in pairs(lastSlots) do
+                if not CORE_INDEP_KINDS[k] or not VALID_LAST_SLOTS[v] then
+                    return false, "invalid_last_slot_entry"
+                end
+            end
+        end
+        if strataOv ~= nil then
+            if type(strataOv) ~= "table" or not CheckPlainTree(strataOv) then return false, "invalid_strata_overrides" end
+            for k, v in pairs(strataOv) do
+                if not CORE_INDEP_KINDS[k] or type(v) ~= "boolean" then
+                    return false, "invalid_strata_override_entry"
+                end
+            end
+        end
+        if growthOv ~= nil then
+            if type(growthOv) ~= "table" or not CheckPlainTree(growthOv) then return false, "invalid_growth_overrides" end
+            for k, v in pairs(growthOv) do
+                if not AURA_GROWTH_KINDS[k] or not VALID_GROWTHS[v] then
+                    return false, "invalid_growth_override_entry"
+                end
+            end
+        end
+        if anchors ~= nil then
+            local okAnch, anchReason = ValidateAnchorsTable(anchors)
+            if not okAnch then return false, anchReason end
+        end
+        if arch ~= nil then
+            local reg = EllesmereUI._ModuleNS
+            local np = reg and reg.EllesmereUINameplates
+            local mig = np and np.NPO_PositionMigration
+            if mig and mig.ArchiveOK then
+                if not mig.ArchiveOK(arch) then return false, "invalid_archive" end
+            elseif not StructuralArchiveOK(arch) then
+                return false, "invalid_archive"
+            end
+        end
+        return true, (ind == true and schema == 2) and "independent" or "dormant"
+    end
+end
+
 --- Re-point all db.profile references to the given profile name.
 --- Called when switching profiles so addons see the new data immediately.
 local function RepointAllDBs(profileName)
+    if EllesmereUI.NP_InvalidateContext then
+        EllesmereUI.NP_InvalidateContext("repoint_profile")
+    end
     if not EllesmereUIDB.profiles then EllesmereUIDB.profiles = {} end
     if type(EllesmereUIDB.profiles[profileName]) ~= "table" then
         EllesmereUIDB.profiles[profileName] = {}
@@ -1139,6 +1388,9 @@ function EllesmereUI.ApplyProfileData(profileData)
     if EllesmereUI._unlockModeSessionActive and EllesmereUI.ForceCloseUnlockDiscard then
         EllesmereUI.ForceCloseUnlockDiscard()
     end
+    if EllesmereUI.NP_InvalidateContext then
+        EllesmereUI.NP_InvalidateContext("apply_profile_data")
+    end
 
     -- Any open editing-as session (spec group / conditional / Default view) must close
     -- BEFORE the live tables are wiped and refilled: the exits bank against the
@@ -1159,7 +1411,17 @@ function EllesmereUI.ApplyProfileData(profileData)
 
     for _, entry in ipairs(ADDON_DB_MAP) do
         local snap = profileData.addons[entry.folder]
-        if snap and IsAddonLoaded(entry.folder) then
+        local validSnap = true
+        if snap and entry.folder == "EllesmereUINameplates" and EllesmereUI.NP_ValidateIndependentBlock then
+            local okBlock, reason = EllesmereUI.NP_ValidateIndependentBlock(snap)
+            if not okBlock then
+                validSnap = false
+                EllesmereUI._npLastImportError = reason
+            else
+                EllesmereUI._npLastImportError = nil
+            end
+        end
+        if snap and validSnap and IsAddonLoaded(entry.folder) then
             local db = dbByFolder[entry.folder]
             if db then
                 local profile = db.profile
@@ -4903,6 +5165,9 @@ function EllesmereUI.SwitchProfile(name)
     if EllesmereUI._unlockModeSessionActive and EllesmereUI.ForceCloseUnlockDiscard then
         EllesmereUI.ForceCloseUnlockDiscard()
     end
+    if EllesmereUI.NP_InvalidateContext then
+        EllesmereUI.NP_InvalidateContext("apply_profile_data")
+    end
 
     -- Close any editing-as session against the OUTGOING profile first (the
     -- exits bank their edits), so the harvest below runs unguarded and the
@@ -5201,6 +5466,9 @@ do
         -- apply runs. Combat parity is free: the whole handler defers to REGEN above.
         if specTransition and EllesmereUI.ForceCloseUnlockDiscard then
             EllesmereUI.ForceCloseUnlockDiscard()
+        end
+        if specTransition and EllesmereUI.NP_InvalidateContext then
+            EllesmereUI.NP_InvalidateContext("spec_transition")
         end
 
         -- Spec Overrides: harvest the outgoing spec's live values into the still-active

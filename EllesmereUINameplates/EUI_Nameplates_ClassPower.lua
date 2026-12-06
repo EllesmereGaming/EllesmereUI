@@ -25,6 +25,7 @@ ns.NP_ENERGY_BAR = EllesmereUI.IS_FOREVER == true and (PLAYER_CLASS == "ROGUE" o
 local defaults, GetClassPowerClassColors = I.defaults, I.GetClassPowerClassColors
 local GetClassPowerCustomColor = I.GetClassPowerCustomColor
 local GetShowClassPower, SetClassPowerTopPush = I.GetShowClassPower, I.SetClassPowerTopPush
+local GetNativeClassPowerYOffset = I.GetNativeClassPowerYOffset or ns.GetClassPowerYOffset
 
 local p
 I.profileSetters[#I.profileSetters + 1] = function(v) p = v end
@@ -881,7 +882,7 @@ GetClassPowerTopPush = function(plate)
     if ns.GetClassPowerPos() ~= "top" then return 0 end
     if not plate or not plate.unit or not UnitIsUnit(plate.unit, "target") then return 0 end
     local cpScale = ns.GetClassPowerScale()
-    local cpYOff = ns.GetClassPowerYOffset()
+    local cpYOff = GetNativeClassPowerYOffset()
     -- Square-footprint shapes are taller than the flat rectangle pip.
     local h = ns.CP_SHAPE.SQUARE[ns.GetClassPowerShape()] and CP_PIP_W or CP_PIP_H
     local push = h * cpScale + cpYOff
