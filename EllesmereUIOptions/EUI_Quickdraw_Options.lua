@@ -1051,7 +1051,7 @@ initFrame:SetScript("OnEvent", function(self)
         local function AddBlock(first, count)
             for i = first, first + (count or 0) - 1 do
                 local name, icon = GetMacroInfo(i)
-                if name then
+                if name and EllesmereUI.MacroUsableHere(i) then
                     -- Stored by name, matching SlotFromCursor: the index moves
                     -- when the macro list is reordered, the name does not.
                     out[#out + 1] = { icon = icon, name = name,

@@ -1894,3 +1894,107 @@ do
         return true
     end
 end
+
+-- Spell and macro usability for this character.
+do
+    -- Player or pet book.
+    local function KnownForm(sid)
+        if not sid or sid <= 0 then return false end
+        if C_SpellBook.IsSpellKnown(sid) then return true end
+        local inBook = C_SpellBook.IsSpellKnownOrInSpellBook
+        if not inBook then return false end
+        if inBook(sid) then return true end
+        local pet = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Pet
+        return pet ~= nil and inBook(sid, pet) or false
+    end
+
+    -- Errs toward yes (any stored/override/base form; bad id): hiding a castable entry is worse than showing a dead one.
+    local function SpellKnownHere(id)
+        if type(id) ~= "number" or id <= 0 then return true end
+        if KnownForm(id) then return true end
+        local ovr = C_SpellBook and C_SpellBook.FindSpellOverrideByID
+            and C_SpellBook.FindSpellOverrideByID(id)
+        if ovr ~= id and KnownForm(ovr) then return true end
+        local base = C_Spell.GetBaseSpell and C_Spell.GetBaseSpell(id)
+        return base ~= id and KnownForm(base)
+    end
+    EllesmereUI.SpellKnownHere = SpellKnownHere
+
+    local function MountCollected(sid)
+        local journal = C_MountJournal
+        local mountID = journal and journal.GetMountFromSpell and journal.GetMountFromSpell(sid)
+        if not mountID then return false end
+        local isCollected = select(11, journal.GetMountInfoByID(mountID))
+        return isCollected or false
+    end
+
+    -- Only the list commands take comma-separated entries; spell names can contain commas.
+    local SLASH_KINDS = {
+        CAST         = { use = false, list = false },
+        CASTSEQUENCE = { use = false, list = true },
+        CASTRANDOM   = { use = false, list = true },
+        USE          = { use = true,  list = false },
+        USERANDOM    = { use = true,  list = true },
+    }
+    local slashKinds
+    local function SlashKinds()
+        if slashKinds then return slashKinds end
+        slashKinds = {}
+        for key, kind in pairs(SLASH_KINDS) do
+            for i = 1, 20 do
+                local cmd = _G["SLASH_" .. key .. i]
+                if not cmd then break end
+                slashKinds[strlower(cmd)] = kind
+            end
+        end
+        return slashKinds
+    end
+
+    -- Forever ranks are part of the name ("Create Soulstone (Minor)"), so the full name goes first.
+    local function SpellIDByName(name)
+        local info = C_Spell.GetSpellInfo(name)
+        if not info then
+            local unranked = name:gsub("%s*%(.-%)$", "")
+            if unranked ~= name then info = C_Spell.GetSpellInfo(unranked) end
+        end
+        return info and info.spellID
+    end
+
+    -- true: usable here; false: a spell this character lacks; nil: cannot tell.
+    local function TokenVerdict(token, isUse)
+        token = strtrim(token):gsub("^!%s*", "")
+        if token == "" or token:find("^%d+$") then return nil end
+        local itemID = tonumber(token:match("^item:(%d+)"))
+            or (C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(token))
+        if itemID then return nil end
+        local sid = SpellIDByName(token)
+        if sid and (SpellKnownHere(sid) or MountCollected(sid)) then return true end
+        if isUse and not sid then return nil end
+        return false
+    end
+
+    -- Hidden only when the macro casts spells and this character knows none of them; items count neither way.
+    function EllesmereUI.MacroUsableHere(nameOrIndex)
+        local idx = nameOrIndex
+        if type(idx) ~= "number" then idx = idx and GetMacroIndexByName(idx) end
+        if not idx or idx <= 0 then return false end
+        local body = GetMacroBody(idx)
+        if not body then return false end
+        local sid = GetMacroSpell(idx)
+        if sid and SpellKnownHere(sid) then return true end
+        local kinds, sawUnknown = SlashKinds(), false
+        for line in body:gmatch("[^\r\n]+") do
+            local cmd, args = line:match("^%s*(/%S+)%s*(.*)$")
+            local kind = cmd and kinds[strlower(cmd)]
+            if kind then
+                args = args:gsub("%b[]", ""):gsub("reset=%S+", "")
+                for token in args:gmatch(kind.list and "[^;,]+" or "[^;]+") do
+                    local verdict = TokenVerdict(token, kind.use)
+                    if verdict then return true end
+                    if verdict == false then sawUnknown = true end
+                end
+            end
+        end
+        return not sawUnknown
+    end
+end
