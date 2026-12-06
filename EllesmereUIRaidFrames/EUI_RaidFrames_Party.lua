@@ -23,7 +23,7 @@ local GetNumGroupMembers    = GetNumGroupMembers
 local CreateFrame           = CreateFrame
 
 local GetFFD, PixelSnap, UpdateButton = I.GetFFD, I.PixelSnap, I.UpdateButton
-local UpdateReadyCheck = I.UpdateReadyCheck
+local UpdateReadyCheck, UpdateDistance = I.UpdateReadyCheck, I.UpdateDistance
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
@@ -137,7 +137,7 @@ do
             "missingBuffsGlowType", "missingBuffsGlowColorMode", "missingBuffsGlowR", "missingBuffsGlowG", "missingBuffsGlowB",
             "missingBuffsGlowLines", "missingBuffsGlowThickness", "missingBuffsGlowSpeed", "missingBuffsGlowBackground",
             "missingBuffsGlowBackgroundR", "missingBuffsGlowBackgroundG", "missingBuffsGlowBackgroundB",
-            "showReadyCheck", "showSummonPending", "showIncomingRez",
+            "showReadyCheck", "showSummonPending", "showIncomingRez", "showInOtherPhase", "showInOtherParty",
             "readyCheckSize", "readyCheckPosition", "readyCheckOffsetX", "readyCheckOffsetY",
             "statusTextPosition", "statusTextOffsetX", "statusTextOffsetY", "statusTextSize", "statusTextColor",
             "statusShowAFK",
@@ -676,6 +676,7 @@ ns._UpdateAllPartyButtons = function()
         local u = btn:GetAttribute("unit")
         if u and btn:IsVisible() then
             UpdateButton(btn)
+            UpdateDistance(btn, u)
             UpdateReadyCheck(btn, u)
         end
     end

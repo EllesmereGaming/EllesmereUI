@@ -174,10 +174,8 @@ initFrame:SetScript("OnEvent", function(self)
                     -- runs on UPDATE_(FLOATING_)CHAT_WINDOWS, so chat text grew
                     -- on every login, reload and tab switch.
                     local sz = GetFrameFontSize(cf:GetID())
-                    local fam = ECHAT.EngineFontFamily
-                        and ECHAT.EngineFontFamily(cf:GetID(), wantFont, sz, wantOutline)
-                    if fam then
-                        cf:SetFontObject(fam)
+                    if ECHAT.EngineSetFrameFont then
+                        ECHAT.EngineSetFrameFont(cf, cf:GetID(), wantFont, sz, wantOutline)
                     else
                         cf:SetFont(wantFont, sz, wantOutline)
                     end
@@ -236,6 +234,9 @@ initFrame:SetScript("OnEvent", function(self)
             if ECHAT.SyncChatFrameState then ECHAT.SyncChatFrameState() end
             if ECHAT.PositionChatPanelsNow then ECHAT.PositionChatPanelsNow() end
             if ECHAT.EngineUpdateCombatLogHost then ECHAT.EngineUpdateCombatLogHost() end
+            -- Edit Mode can rescale a chat window; Line Spacing is in its
+            -- pixels. Re-fonts only when the pixel size moved.
+            if ECHAT.EngineRefreshLineSpacing then ECHAT.EngineRefreshLineSpacing() end
         end)
     end
     ECHAT.QueueTabPass = QueueTabPass
@@ -249,6 +250,10 @@ initFrame:SetScript("OnEvent", function(self)
         C_Timer.After(0, function()
             _fullPassQueued = false
             SkinPass()
+            -- UI_SCALE_CHANGED / DISPLAY_SIZE_CHANGED: Line Spacing is in
+            -- physical pixels, so a new pixel size needs a new spacing. Runs
+            -- after SkinPass so a new window is fonted first.
+            if ECHAT.EngineRefreshLineSpacing then ECHAT.EngineRefreshLineSpacing() end
             -- New frames (temp whisper windows, user-created windows) join
             -- the engine here: visual children parked, bridge installed, our
             -- window built and backfilled. Idempotent for known frames.

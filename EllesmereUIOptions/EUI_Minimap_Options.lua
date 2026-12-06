@@ -1168,6 +1168,20 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
+        -- Prioritize Favorite Hearthstones | (empty)
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Prioritize Favorite Hearthstones",
+              tooltip="Only use Hearthstone toys marked as Favorite in your Toy Box when available.",
+              getValue=function() local m = MinimapDB(); return m and m.prioritizeFavoriteHearthstones or false end,
+              setValue=function(v)
+                local m = MinimapDB(); if not m then return end
+                m.prioritizeFavoriteHearthstones = v and true or false
+                if EllesmereUI.RefreshHearthButtons then EllesmereUI.RefreshHearthButtons() end
+                RefreshMinimap()
+              end },
+            { type="label", text="" }
+        );  y = y - h
+
         y = y - 10
 
         -- BLIZZARD ELEMENTS section header

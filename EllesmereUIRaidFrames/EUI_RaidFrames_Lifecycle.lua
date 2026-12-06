@@ -479,6 +479,12 @@ function ERF:OnEnable()
     -- UNIT_FLAGS is opt-in: only registered while the combat icon is enabled.
     if ns.UpdateCombatEventRegistration then ns.UpdateCombatEventRegistration() end
 
+    -- UNIT_DISTANCE_CHECK_UPDATE is opt-in: only registered while the "in other phase" icon is enabled
+    if ns.UpdateDistanceEventRegistration then ns.UpdateDistanceEventRegistration() end
+
+    -- UNIT_OTHER_PARTY_CHANGED is opt-in: only registered while the "in other party" icon is enabled
+    if ns.UpdateOtherPartyEventRegistration then ns.UpdateOtherPartyEventRegistration() end
+
     -- Dynamically register/unregister UNIT_POWER_UPDATE per unit based on
     -- role and power display settings. Called after roster changes and
     -- when the user changes power bar role filters. The trackers are shared

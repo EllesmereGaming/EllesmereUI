@@ -328,7 +328,8 @@ function ns.Open(paletteIndex)
         -- cell from every entry deselects again -- these layouts' dead zone.
         liveView:ArmMovementGate()
         liveView:AdvanceGrid(true)
-        liveView:SetSelection(nil)
+        -- The Default Action, if there is one, is what an unmoved release fires.
+        liveView:SetSelection(liveView._defaultCell)
     elseif liveView:IsFan() then
         -- Open with the centred entry ALREADY selected, so the entry the strip
         -- opens on costs no ticks at all and the first tick moves by one --
@@ -336,8 +337,10 @@ function ns.Open(paletteIndex)
         -- cannot be chosen without scrolling off it and back. Cancelling is
         -- FanCancelled's job -- throw the pointer clear of the strip.
         liveView:ArmMovementGate()
-        liveView.fanTarget = 1
-        liveView.fanVisual = 1
+        -- On the Default Action, as the press seeded the wheel.
+        local first = liveView._defaultCell or 1
+        liveView.fanTarget = first
+        liveView.fanVisual = first
         liveView:ApplyFanGeometry()
         -- Guarded: an empty palette has no entry 1 to select, and painting one
         -- would caption the hub with a slot that is not drawn. Under exclusive
@@ -350,7 +353,7 @@ function ns.Open(paletteIndex)
         local pinned = pOpen and pOpen.centerMode == "SCREEN"
         local paintFirst = liveView:ShownCount() > 0
             and not (hoverOnly and pinned)
-        liveView:SetSelection(paintFirst and 1 or nil)
+        liveView:SetSelection(paintFirst and first or nil)
     else
         -- Through the same pass every later frame goes through, so the ring is
         -- drawn on the first frame exactly as the tick would draw it. With the
