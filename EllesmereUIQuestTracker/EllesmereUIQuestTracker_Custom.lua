@@ -884,7 +884,8 @@ local function PaintTimer(l, now)
     end
     local total = l.timerTotal
     local pct = total and math.min(left / total, 1) or 1
-    l.text:SetTextColor(TimerRGB(pct))
+    local r, g, b = TimerRGB(pct)
+    l.text:SetTextColor(r, g, b, 1)
     local bar = total and l.bar
     if bar then
         bar:SetValue(pct)
@@ -1026,7 +1027,8 @@ local function AddRecipeList(list, isRecraft, y, width, titleX, objX)
         if isRecraft then name = PROFESSIONS_CRAFTING_FORM_RECRAFTING_HEADER:format(name) end
         local l, h = AcquireLine("recipe", id, name, titleX, y, math.max(TITLE_MIN_W, width - titleX))
         local first = used
-        l.text:SetTextColor(EQT.GetTitleRGB())
+        local r, g, b = EQT.GetTitleRGB()
+        l.text:SetTextColor(r, g, b, 1)
         y = y + h + 2
         -- Modifying reagent slots first, as Blizzard lists them.
         local slots = schematic.reagentSlotSchematics
@@ -1594,7 +1596,10 @@ local function Render()
                 local l, h = AcquireLine("quest", questID, QuestTitle(questID), titleX, y,
                     math.max(TITLE_MIN_W, width - titleX - itemW - hookW - 18))
                 local first = used
-                l.text:SetTextColor(TitleRGB(questID, complete))
+                -- Alpha given: a pooled row keeps the alpha it last had, such
+                -- as a finished objective's Dim Completed Objectives fade.
+                local r, g, b = TitleRGB(questID, complete)
+                l.text:SetTextColor(r, g, b, 1)
                 if rowHooks[1] then RunRowHooks(l, questID) end
                 if icons then
                     ShowFocusButton(l, questID, complete, focusSize)
