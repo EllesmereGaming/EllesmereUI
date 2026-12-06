@@ -9251,13 +9251,14 @@ local function SkinMerchantIconButton(btn, itemIcon)
             icon:ClearAllPoints()
             icon:SetPoint("TOPLEFT", 1, -1)
             icon:SetPoint("BOTTOMRIGHT", -1, 1)
+            if not itemIcon and icon.GetTexCoord and icon.SetTexCoord then
+                -- Zoom within the icon's own atlas cell. The art carries its own
+                -- border, which shows plainly once Blizzard grays the button out.
+                local left, top, _, bottom, right = icon:GetTexCoord()
+                local dx, dy = (right - left) * 0.09, (bottom - top) * 0.09
+                icon:SetTexCoord(left + dx, right - dx, top + dy, bottom - dy)
+            end
             if EllesmereUI.IS_FOREVER then
-                if not itemIcon then
-                    -- Zoom within the icon's own atlas cell.
-                    local left, top, _, bottom, right = icon:GetTexCoord()
-                    local dx, dy = (right - left) * 0.09, (bottom - top) * 0.09
-                    icon:SetTexCoord(left + dx, right - dx, top + dy, bottom - dy)
-                end
                 WSkin.AddBorder(btn, nil, nil, nil, nil, "OVERLAY", 7)
                 WSkin.RegisterWindowIconBorder(btn, (EllesmereUI.PanelPP or EllesmereUI.PP).GetBorders(btn))
             end
