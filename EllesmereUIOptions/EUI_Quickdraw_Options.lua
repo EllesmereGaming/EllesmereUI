@@ -2039,9 +2039,16 @@ initFrame:SetScript("OnEvent", function(self)
     --  from what THIS character knows or carries at the moment the chooser
     --  opens -- a preset must never seed a slot that cannot fire. A preset
     --  whose builder comes back empty is left out of the chooser, which is
-    --  also how the class-specific ones gate themselves: IsPlayerSpell answers
+    --  also how the class-specific ones gate themselves: KnowsSpell answers
     --  no to every spell on the wrong class.
     ---------------------------------------------------------------------------
+    -- IsPlayerSpell is a deprecated global, loaded only behind loadDeprecationFallbacks.
+    local function KnowsSpell(spellID)
+        return C_SpellBook.IsSpellKnown(spellID)
+            or (C_SpellBook.IsSpellKnownOrInSpellBook
+                and C_SpellBook.IsSpellKnownOrInSpellBook(spellID)) or false
+    end
+
     local function TargetMarkerSlots()
         local out = {}
         for i = 1, 8 do out[#out + 1] = { kind = "raidtarget", id = i } end
@@ -2165,7 +2172,7 @@ initFrame:SetScript("OnEvent", function(self)
         local out, dropped = {}, 0
         local list = TELEPORT_SPELLS[select(2, UnitClass("player"))]
         for _, spellID in ipairs(list or {}) do
-            if IsPlayerSpell(spellID) then
+            if KnowsSpell(spellID) then
                 if #out < MAX_SLOTS then
                     out[#out + 1] = { kind = "spell", id = spellID }
                 else
@@ -2203,7 +2210,7 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- Every form a druid can be in, plus the two that are really ways of
     -- moving between them. Aquatic and Flight are listed even though Travel
-    -- Form has absorbed both on most builds: IsPlayerSpell is what decides,
+    -- Form has absorbed both on most builds: KnowsSpell is what decides,
     -- and a spell nobody has simply does not appear.
     local FORM_SPELLS = {
         5487,    -- Bear Form
@@ -2218,7 +2225,7 @@ initFrame:SetScript("OnEvent", function(self)
     local function FormSlots()
         local out, dropped = {}, 0
         for _, spellID in ipairs(FORM_SPELLS) do
-            if IsPlayerSpell(spellID) then
+            if KnowsSpell(spellID) then
                 if #out < MAX_SLOTS then
                     out[#out + 1] = { kind = "spell", id = spellID }
                 else
@@ -2249,7 +2256,32 @@ initFrame:SetScript("OnEvent", function(self)
     local function StanceSlots()
         local out, dropped = {}, 0
         for _, spellID in ipairs(STANCE_SPELLS[select(2, UnitClass("player"))] or {}) do
-            if IsPlayerSpell(spellID) then
+            if KnowsSpell(spellID) then
+                if #out < MAX_SLOTS then
+                    out[#out + 1] = { kind = "spell", id = spellID }
+                else
+                    dropped = dropped + 1
+                end
+            end
+        end
+        return out, dropped
+    end
+
+    -- Warlock demons and hunter pet slots; Infernal and Doomguard are cooldowns, not pets.
+    local PET_SPELLS = {
+        688,     -- Summon Imp
+        697,     -- Summon Voidwalker
+        712,     -- Summon Succubus
+        713,     -- Summon Incubus
+        366222,  -- Summon Sayaad
+        691,     -- Summon Felhunter
+        30146,   -- Summon Felguard
+        883, 83242, 83243, 83244, 83245,  -- Call Pet 1-5
+    }
+    local function PetSlots()
+        local out, dropped = {}, 0
+        for _, spellID in ipairs(PET_SPELLS) do
+            if KnowsSpell(spellID) then
                 if #out < MAX_SLOTS then
                     out[#out + 1] = { kind = "spell", id = spellID }
                 else
@@ -2360,6 +2392,7 @@ initFrame:SetScript("OnEvent", function(self)
         { label = "Potions",        build = PotionSlots },
         { label = "Druid Forms",    build = FormSlots },
         { label = "Stances",        build = StanceSlots },
+        { label = "Pets",           build = PetSlots },
         { label = "Specializations", build = SpecSlots },
         { label = "Professions",    build = ProfessionSlots },
         { label = "Quest Items",    build = QuestItemSlots },
