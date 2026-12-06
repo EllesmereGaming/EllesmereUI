@@ -1020,6 +1020,9 @@ local function BuildDisplayLayout(parent, y, ctx)
     -----------------------------------------------------------------------
     local coreHeader
     coreHeader, h = W:SectionHeader(parent, "CORE POSITIONS", y);  y = y - h
+    if ns.NPO_BuildAuraPositionControls then
+        y = ns.NPO_BuildAuraPositionControls(parent, y, W, DB, UpdatePreview)
+    end
 
     -- Subtitle hint next to the section header's title (the header's own label:
     -- a page built again keeps its earlier dresses' font strings, idle, among
@@ -1160,7 +1163,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             if v then
                 local old = DBVal("debuffSlot")
                 local merged = DBVal("debuffIncludeCC") == true
-                if DBVal("ccSlot") == pos then
+                if DBVal("ccSlot") == pos and (db.independentAuraPositions ~= true or db.auraPositionSchema ~= 2) then
                     -- CC already here on its own: the two become Debuffs + CC.
                     db.ccSlot = "none"
                     merged = true
@@ -1181,7 +1184,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             end
         elseif k == "ccs" then
             if v then
-                if DBVal("debuffSlot") == pos then
+                if DBVal("debuffSlot") == pos and (db.independentAuraPositions ~= true or db.auraPositionSchema ~= 2) then
                     db.debuffIncludeCC = true
                     db.ccSlot = "none"
                 else
@@ -1985,7 +1988,12 @@ local function BuildDisplayLayout(parent, y, ctx)
         local db = DB()
         for k in pairs(CoreCog.AURA) do
             if CoreHas(pos, k) then
-                if field == "size" then db[ns.NP_CORE_SIZE_KEY[k]] = v else ns.NPO_AuraWrite(db, k, field, v) end
+                if field == "size" then
+                    if ns.NPO_SetAuraElementSize then ns.NPO_SetAuraElementSize(db, k, v)
+                    else db[ns.NP_CORE_SIZE_KEY[k]] = v end
+                else
+                    ns.NPO_AuraWrite(db, k, field, v)
+                end
             end
         end
     end

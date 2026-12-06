@@ -1435,6 +1435,9 @@ Cond.ExitEdit = function(noRestore, noRecheck)
     EllesmereUI.SpecOverrides_BmSessionRelease(noRestore and true or false)
     EllesmereUI.SpecOverrides_DmSessionRelease(noRestore and true or false)
     local g = Cond._edit
+    if g ~= nil and EllesmereUI.NP_InvalidateContext then
+        EllesmereUI.NP_InvalidateContext("cond_edit_session")
+    end
     Cond._edit = nil
     Cond.SweepUncapturedEdit(g)
     Cond.HarvestEdit(g)
@@ -1519,6 +1522,9 @@ Cond.EnterEdit = function(g, force)
     else
         EllesmereUI.SpecOverrides_HarvestCurrent()
         touched = WriteDefaultValues()
+    end
+    if Cond._edit ~= g and EllesmereUI.NP_InvalidateContext then
+        EllesmereUI.NP_InvalidateContext("cond_edit_session")
     end
     Cond._edit = g
     local t2 = Cond.WriteValues(g.id, true)

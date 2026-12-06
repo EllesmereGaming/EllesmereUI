@@ -74,6 +74,7 @@ local function ChainPreview(cx)
             if seen[id] then return end
             seen[id] = true
             local r, ic = cx.rows[id], cx.icons[id]
+            if r and DBVal("independentAuraPositions") and DBVal("auraPositionSchema") == 2 then return end
             local at = (r and r.slot) or (ic and ic.slot) or "none"
             if at == pos then members[#members + 1] = id end
         end
@@ -211,6 +212,34 @@ local function ChainPreview(cx)
     end
 end
 
+-- Deterministic Class Power top push matching runtime GetClassPowerTopPush
+-- (EUI_Nameplates_ClassPower.lua): square-footprint shapes use pip width (8)
+-- instead of pip height (3), include classPowerYOffset, and include the
+-- Forever Energy bar height, gap, and positive outer Y offset when active.
+local CP_TOP_SQUARE = { square = true, circle = true, diamond = true, hexagon = true, shield = true }
+function ns.NPO_ClassPowerTopPush(db, defaults, energyOn)
+    local function val(key)
+        if db and db[key] ~= nil then return db[key] end
+        return defaults and defaults[key]
+    end
+    if val("showClassPower") ~= true then return 0 end
+    if (val("classPowerPos") or "bottom") ~= "top" then return 0 end
+    local cpScale = val("classPowerScale") or 1
+    local cpYOff = val("classPowerYOffset") or 0
+    local cpShape = val("classPowerShape") or "rectangle"
+    local sq = (ns.CP_SHAPE and ns.CP_SHAPE.SQUARE) or CP_TOP_SQUARE
+    local h = (sq and sq[cpShape]) and 8 or 3
+    local push = h * cpScale + cpYOff
+    if energyOn then
+        local cpGap = val("classPowerGap") or 0
+        push = push + (val("classPowerEnergyHeight") or 0) + math.max(cpGap * cpScale, 1)
+        if (val("classPowerEnergyAnchor") or "outer") ~= "inner" then
+            push = push + math.max(val("classPowerEnergyYOffset") or 0, 0)
+        end
+    end
+    return push
+end
+
 -- Core Text slot colors by the slot's Text Coloring mode. The preview is a
 -- hostile NPC at the player's level: Hostility / Class shows the Hostile name
 -- color, Level Difficulty that level's difficulty color (friendly levels
@@ -218,9 +247,9 @@ end
 -- File level, so the custom text popup (DisplayLayout_Options.lua) shares it
 -- without holding a preview build. PV_LVL_COLOR is reused by every level read.
 local PV_LVL_COLOR = { r = 1, g = 1, b = 1 }
-function ns.NPO_PreviewSlotColor(slotKey)
+function ns.NPO_PreviewSlotColor(slotKey, dbOverride)
     local env = ns._NPO_OptEnv
-    local db, defaults = env.DB(), env.defaults
+    local db, defaults = dbOverride or env.DB(), env.defaults
     local mode = ns.NP_SlotColorMode(slotKey, db)
     if mode == "class" then
         return (db and db.enemyNameHostileColor) or defaults.hostile
@@ -245,10 +274,20 @@ end
 ---                        (the Target, Focus & Hover page's preview, kept in
 ---                        optState.tfhPreview); nil: an untargeted plate (the
 ---                        Display page's, kept in optState.activePreview)
+--- @param standalone boolean? render without updating the options header
 --- @return number height consumed
-local function BuildNameplatePreview(parent, parentW, mode)
+--- @return Frame preview
+local function BuildNameplatePreview(parent, parentW, mode, standalone, profileSource)
     local env = ns._NPO_OptEnv
     local ADDON_NAME, BAR_W, DB, DBVal = env.ADDON_NAME, env.BAR_W, env.DB, env.DBVal
+    if profileSource then
+        DB = profileSource
+        DBVal = function(key)
+            local db = DB()
+            if db[key] ~= nil then return db[key] end
+            return env.defaults[key]
+        end
+    end
     local defaults, displayCastIcons, GetNPOptOutline, NAME_RAID_MARKER_GAP = env.defaults, env.displayCastIcons, env.GetNPOptOutline, env.NAME_RAID_MARKER_GAP
     local optState, pcall, PP, RandomizePreviewValues = env.optState, env.pcall, env.PP, env.RandomizePreviewValues
     local SetPVFont = env.SetPVFont
@@ -261,11 +300,11 @@ local function BuildNameplatePreview(parent, parentW, mode)
 
     -- Container sized in Update()
     local pf = CreateFrame("Frame", nil, parent)
-    pf:SetPoint("TOP", parent, "TOP", 0, 0)
 
     -- Scale so the preview matches real nameplate size: real plates render at UIParent's effective scale, the panel's is smaller; this ratio keeps pixel values (bar/font/icon) physically sized, and Snap() still works via pf:GetEffectiveScale().
     local previewScale = UIParent:GetEffectiveScale() / parent:GetEffectiveScale()
     pf:SetScale(previewScale)
+    pf:SetPoint("TOP", parent, "TOP", 0, 0)
     -- parentW in preview-local coordinates (used for centering the bar)
     local localParentW = parentW / previewScale
 
@@ -1298,7 +1337,9 @@ local function BuildNameplatePreview(parent, parentW, mode)
         end
     end
     -- Core Text slot colors (file level, shared with the custom text popup).
-    previewGlow.slotColor = ns.NPO_PreviewSlotColor
+    previewGlow.slotColor = profileSource
+        and function(slotKey) return ns.NPO_PreviewSlotColor(slotKey, DB()) end
+        or ns.NPO_PreviewSlotColor
 
     -- Cached position values for the health bar anchor (see health block).
     local _cachedRawBarW, _cachedXOff
@@ -1495,7 +1536,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
         local barW       = IsDragging() and rawBarW or Snap(rawBarW)
         local castH      = Snap(DBVal("castBarHeight") or defaults.castBarHeight)
         -- Target Arrows: on the target's plate only.
-        local showArrows = self._mode == "target" and DBVal("showTargetArrows") == true
+        local showArrows = (self._mode == "target" or standalone) and DBVal("showTargetArrows") == true
         local arrowStyleKey = DBVal("targetArrowStyle") or (DBVal("targetArrowDouble") and "double") or "simple"
         local arrowSt = ns.TARGET_ARROW_STYLES[arrowStyleKey] or ns.TARGET_ARROW_STYLES.simple
         local arrowScale = DBVal("targetArrowScale") or defaults.targetArrowScale or 1.0
@@ -1516,22 +1557,11 @@ local function BuildNameplatePreview(parent, parentW, mode)
         -- The class resource: on the Display page's plate only (the Target, Focus & Hover
         -- preview is bare). Read by UpdateCP too.
         previewGlow.cpOn = DBVal("showClassPower") == true and not self._mode
-        -- Class power top push: extra offset for name/auras when pips sit above the bar
+        -- Class power top push: matches runtime GetClassPowerTopPush so preview and migration
+        -- agree on square-shape height, classPowerYOffset, and Forever Energy bar Y offset.
         local cpPush = 0
         if previewGlow.cpOn then
-            local cpPos = DBVal("classPowerPos") or defaults.classPowerPos
-            if cpPos == "top" then
-                local cpScale = DBVal("classPowerScale") or defaults.classPowerScale
-                -- Reserve only the base pip height above the bar; the Y offset is
-                -- NOT added here so the preview frame never grows with the offset.
-                -- UpdateCP clamps the pips inside the plate and badges the real value.
-                cpPush = CP.PIP_H * cpScale
-                if CP.EnergyOn() then
-                    local cpGap = DBVal("classPowerGap") or defaults.classPowerGap
-                    cpPush = cpPush + (DBVal("classPowerEnergyHeight") or defaults.classPowerEnergyHeight)
-                        + math.max(cpGap * cpScale, 1)
-                end
-            end
+            cpPush = ns.NPO_ClassPowerTopPush(DB(), defaults, CP.EnergyOn())
         end
         -- Apply current random preview values (regenerated on tab switch only)
         local curHpPct = optState._previewHpPct or 70
@@ -1740,8 +1770,9 @@ local function BuildNameplatePreview(parent, parentW, mode)
         end
         if previewGlow.classic then borderVisible = true end
         previewGlow.borderOn = borderVisible
-        -- (never on the bare preview: it draws no cast bar to wrap)
+        -- (never on the bare preview: it draws no cast bar to wrap; or while the cast bar moved independently)
         local wrapActive = wrapOn and borderVisible and not self._mode
+            and not (ns.NP_ElementPositions and ns.NP_ElementPositions.CastBarDetached and ns.NP_ElementPositions.CastBarDetached(DB()))
         if wrapActive or self._wrapPrev then
             local bottomF = healthWrapper
             if wrapActive then bottomF = cast end
@@ -1784,10 +1815,16 @@ local function BuildNameplatePreview(parent, parentW, mode)
         -- Here: text health+10/+11, auras +9, raised auras +13 (hit overlays +15).
         do
             local hl = health:GetFrameLevel()
+            local dbNow = DB()
+            local indepOn = dbNow and dbNow.independentAuraPositions == true and dbNow.auraPositionSchema == 2
+                and ns.NP_ElementPositions and ns.NP_ElementPositions.ElementRaiseStrata
             for k = 1, 3 do
                 local list = (k == 1 and debuffs) or (k == 2 and buffs) or ccs
                 local slotVal = (k == 1 and debuffSlotVal) or (k == 2 and buffSlotVal) or ccSlotVal
-                local lvl = hl + ((slotVal ~= "none" and DBVal(slotVal .. "SlotRaiseStrata")) and 13 or 9)
+                local kindName = (k == 1 and "debuffs") or (k == 2 and "buffs") or "cc"
+                local raised = indepOn and ns.NP_ElementPositions.ElementRaiseStrata(dbNow, kindName)
+                    or (slotVal ~= "none" and DBVal(slotVal .. "SlotRaiseStrata"))
+                local lvl = hl + (raised and 13 or 9)
                 for i = 1, #list do
                     local f = list[i]
                     if f:GetFrameLevel() ~= lvl then
@@ -1834,7 +1871,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
             optState._sliderDragShowClassification = false
         end
 
-        local showRM = optState.showRaidMarkerPreview or optState._sliderDragShowRaidMarker
+        local showRM = standalone or optState.showRaidMarkerPreview or optState._sliderDragShowRaidMarker
 
         -- Cast spell icon settings (mirror ns.GetCastIconReserve), computed once and reused by the core icons, cast bar, and target arrows below; barH/castH are already-snapped profile numbers in scope.
         local icdb = DB()
@@ -1907,7 +1944,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
         local hideRare = DBVal("classificationHideRare")
         -- The elite sample at the Elite/Rare Indicator's own size.
         local reIconSz = ns.NP_ElementSize("rare", DB())
-        local showCL = optState.showClassificationPreview or optState._sliderDragShowClassification
+        local showCL = standalone or optState.showClassificationPreview or optState._sliderDragShowClassification
         classIcon:SetSize(reIconSz, reIconSz)
         -- Its box off (the WoW Forever look's seed can leave that): live plates draw no
         -- elite or rare mark.
@@ -2029,7 +2066,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
             local pos = self._mode and "none" or ns.NP_GetQuestTextSlot(DB())
             qt.pos = pos
             f:ClearAllPoints()
-            if pos == "none" or not optState.showQuestTextPreview then
+            if pos == "none" or (not standalone and not optState.showQuestTextPreview) then
                 qt.shown = false
                 f:Hide()
                 if qt.icon then qt.icon:Hide() end
@@ -2639,7 +2676,11 @@ local function BuildNameplatePreview(parent, parentW, mode)
         -- Name/target/timer widths are set per-element above (each uses its configured % of bar width; timer uses its reserved slot) to mirror the in-game layout.
 
         -- Helper: position a single preview frame into a slot
-        local function PlaceInSlot(frame, slotName, index, count, iconW, iconH, slotSpacing, sxOff, syOff)
+        local function PlaceInSlot(frame, slotName, index, count, iconW, iconH, slotSpacing, sxOff, syOff, kind)
+            if DBVal("independentAuraPositions") and DBVal("auraPositionSchema") == 2 then
+                ns.NPO_PlaceIndependentPreview(frame, health, DB(), kind, slotName, index, count, iconW, iconH, slotSpacing)
+                return
+            end
             sxOff = sxOff or 0
             syOff = syOff or 0
             -- Vertical center-to-center distance: cropped icons are shorter, so "up"-growth stacked slots pack tighter. slotSpacing is horizontal (gap+width); swap width for height here (equal when uncropped).
@@ -2824,7 +2865,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 debuffs[i].durationText:SetTextColor(debuffDurC.r, debuffDurC.g, debuffDurC.b, 1)
                 ApplyTimerPos(debuffs[i].durationText, debuffs[i], debuffTPos, debuffDurSz, debuffDurX, debuffDurY, debuffDurC)
                 ApplyStackPos(debuffs[i].stackText, debuffs[i])
-                PlaceInSlot(debuffs[i], debuffSlotVal, i, PV_CONST.DEBUFF_COUNT, debuffSz, debuffH, debuffSpacing, debuffXOff, debuffYOff)
+                PlaceInSlot(debuffs[i], debuffSlotVal, i, PV_CONST.DEBUFF_COUNT, debuffSz, debuffH, debuffSpacing, debuffXOff, debuffYOff, "debuffs")
             end
         end
 
@@ -2842,7 +2883,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 buffs[i].durationText:SetFont(fontPath, buffDurSz, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
                 buffs[i].durationText:SetTextColor(buffDurC.r, buffDurC.g, buffDurC.b, 1)
                 ApplyTimerPos(buffs[i].durationText, buffs[i], buffTPos, buffDurSz, buffDurX, buffDurY, buffDurC)
-                PlaceInSlot(buffs[i], buffSlotVal, i, PV_CONST.BUFF_COUNT, buffSz, buffH, buffSpacing, buffXOff, buffYOff)
+                PlaceInSlot(buffs[i], buffSlotVal, i, PV_CONST.BUFF_COUNT, buffSz, buffH, buffSpacing, buffXOff, buffYOff, "buffs")
                 -- Dispel glow preview: the live buff row's glow. StartSpecGlow
                 -- restarts it only when the style or a setting changed.
                 local previewType = PreviewDispelType()
@@ -2865,7 +2906,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 ccs[i].durationText:SetFont(fontPath, ccDurSz, EllesmereUI.SlugFlag("OUTLINE, SLUG"))
                 ccs[i].durationText:SetTextColor(ccDurC.r, ccDurC.g, ccDurC.b, 1)
                 ApplyTimerPos(ccs[i].durationText, ccs[i], ccTPos, ccDurSz, ccDurX, ccDurY, ccDurC)
-                PlaceInSlot(ccs[i], ccSlotVal, i, PV_CONST.CC_COUNT, ccSz, ccH, ccSpacing, ccXOff, ccYOff)
+                PlaceInSlot(ccs[i], ccSlotVal, i, PV_CONST.CC_COUNT, ccSz, ccH, ccSpacing, ccXOff, ccYOff, "cc")
             end
         end
 
@@ -2873,11 +2914,12 @@ local function BuildNameplatePreview(parent, parentW, mode)
         -- after another (ChainPreview, mirroring the live chain); its inputs ride one
         -- kept table (this function is near Lua 5.1's 200-local cap).
         do
-            local cx = optState._pvChain
+            local state = standalone and pf or optState
+            local cx = state._pvChain
             if not cx then
                 cx = { rows = { debuffs = {}, buffs = {}, ccs = {} },
                        icons = { raidmarker = {}, class = {}, quest = {}, qtext = {}, faction = {} }, sideEnd = {} }
-                optState._pvChain = cx
+                state._pvChain = cx
             end
             cx.DBVal, cx.defaults = DBVal, defaults
             cx.barH, cx.arrowH, cx.debuffY = barH, arrowH, debuffY
@@ -2961,7 +3003,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
             end
             -- A side chain's outermost element is hugged at its outer bottom corner,
             -- the arrow centred on the bar, as live.
-            local chainEnd = optState._pvChain.sideEnd
+            local chainEnd = (standalone and pf or optState)._pvChain.sideEnd
             if chainEnd.left then
                 arrows.left:SetPoint("RIGHT", chainEnd.left.frame, "BOTTOMLEFT", sideOff - 8, barH / 2 - chainEnd.left.y)
             else
@@ -3031,7 +3073,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
             local effectiveDebuffY = (hasTopAura or slotTop ~= "none") and debuffY or 0
             local topStackH = topTextH + effectiveDebuffY + stackExtent
             -- 15 matches the bottom margin below the cast bar in totalH
-            healthFromTop = Snap(15 + math.max(topStackH, cornerExtent) + cpPush)
+            healthFromTop = Snap(15 + math.max(topStackH, cornerExtent) + math.max(0, cpPush))
         end
         health:ClearAllPoints()
         health:SetSize(barW, barH)
@@ -3096,7 +3138,13 @@ local function BuildNameplatePreview(parent, parentW, mode)
             -- badged when clamped, so the preview frame size never changes with
             -- the offset.
             local cpCenterX = xOff + barW / 2   -- health-bar center (barW is shadowed in branches)
-            local castBotY  = -healthFromTop - barH + pCastY - castH
+            local castIndepDy = 0
+            if DBVal("independentAuraPositions") == true and DBVal("auraPositionSchema") == 2
+                and ns.NP_ElementPositions and ns.NP_ElementPositions.Offset then
+                local _, dy = ns.NP_ElementPositions.Offset(DB(), "castBar")
+                castIndepDy = dy or 0
+            end
+            local castBotY  = -healthFromTop - barH + pCastY + castIndepDy - castH
             -- Bottom pips sit under the cast bar only when it hangs below the
             -- health bar, as live; a raised cast bar leaves them on the health bar.
             local cpBotFrame, cpBotY = cast, castBotY
@@ -3413,17 +3461,74 @@ local function BuildNameplatePreview(parent, parentW, mode)
         -- Absorb preview: update and toggle
         ToggleAbsorbPreview()
 
-        -- Notify framework so the scroll area adjusts: report full content header height (preset offset + bottom padding, not just the preview frame), converting totalH from preview-local to parent-space.
-        -- Only while this preview is the header on screen: an update of the preview
-        -- left on another page (stashed, or in its hidden kept header root) must not
-        -- resize that page's header.
-        if self:IsVisible() then
-            local headerExtra = pf._headerExtra or 0
-            -- The page's click hint while it shows. The Target, Focus & Hover header
-            -- follows the plate, so its height without the hint is handed in too.
+        if DBVal("independentAuraPositions") and DBVal("auraPositionSchema") == 2 then
+            ns.NPO_IndependentPreviewArrows(health, arrows, arrowW, arrowH,
+                ns.NP_ClassicSide and ns.NP_ClassicSide("left") or 0,
+                ns.NP_ClassicSide and ns.NP_ClassicSide("right") or 0, DB(), self)
+        elseif DBVal("independentAuraPositions") then
+            ns.NPO_OffsetPreviewAuras(self, DB(), raidFrame, classIcon, pf._qi.icon,
+                pf._qt.frame, factionIcon, arrows.left, arrows.right)
+        end
+
+        if standalone then
+            local kdb = _G._EMT_AceDB
+            local kcfg = kdb and kdb.profile and kdb.profile.kickTracker
+            local kOn = kcfg and kcfg.enabled == true and kcfg.showPlates ~= false
+            if kOn then
+                if not pf._kickFrame then
+                    local kf = CreateFrame("Frame", nil, pf)
+                    kf:SetFrameLevel(health:GetFrameLevel() + 5)
+                    kf._icons = {}
+                    for ki = 1, 2 do
+                        local ic = kf:CreateTexture(nil, "ARTWORK")
+                        ic:SetTexture("Interface\\Icons\\Ability_Kick")
+                        ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                        kf._icons[ki] = ic
+                    end
+                    pf._kickFrame = kf
+                end
+                local kf = pf._kickFrame
+                local kSz = (type(kcfg.iconSize) == "number" and kcfg.iconSize >= 10 and kcfg.iconSize <= 60) and kcfg.iconSize or 24
+                local kGap = (type(kcfg.spacing) == "number" and kcfg.spacing >= 0 and kcfg.spacing <= 20) and kcfg.spacing or 2
+                local kSide = kcfg.side or kcfg.anchor or "left"
+                local kxOff = type(kcfg.xOffset) == "number" and kcfg.xOffset or 0
+                local kyOff = type(kcfg.yOffset) == "number" and kcfg.yOffset or 0
+                local kx, ky = 0, 0
+                if DBVal("independentAuraPositions") and DBVal("auraPositionSchema") == 2 and ns.NP_AuraPosition then
+                    kx, ky = ns.NP_AuraPosition(DB(), "kick")
+                end
+                kf:SetSize(kSz * 2 + kGap, kSz)
+                kf._icons[1]:ClearAllPoints()
+                kf._icons[1]:SetSize(kSz, kSz)
+                kf._icons[1]:SetPoint("LEFT", kf, "LEFT", 0, 0)
+                kf._icons[2]:ClearAllPoints()
+                kf._icons[2]:SetSize(kSz, kSz)
+                kf._icons[2]:SetPoint("LEFT", kf._icons[1], "RIGHT", kGap, 0)
+                kf:ClearAllPoints()
+                if kSide == "right" then
+                    kf:SetPoint("LEFT", health, "RIGHT", 4 + kxOff + kx, kyOff + ky)
+                elseif kSide == "top" then
+                    kf:SetPoint("BOTTOM", health, "TOP", kxOff + kx, 4 + kyOff + ky)
+                elseif kSide == "bottom" then
+                    kf:SetPoint("TOP", health, "BOTTOM", kxOff + kx, -4 + kyOff + ky)
+                else
+                    kf:SetPoint("RIGHT", health, "LEFT", -4 + kxOff + kx, kyOff + ky)
+                end
+                kf:Show()
+            elseif pf._kickFrame then
+                pf._kickFrame:Hide()
+            end
+        end
+
+        if ns.NP_ElementPositions then ns.NP_ElementPositions.Preview(self, DB()) end
+
+        -- Standalone previews render the same plate without owning an options header.
+        if not standalone and self:IsVisible() then
+            local base = totalH * previewScale + (pf._headerExtra or 0)
             local hintH = ns._NPO_OptEnv.Nav.HintH(self._mode and ns._NPO_OptEnv.PAGE_TFH or ns._NPO_OptEnv.PAGE_DISPLAY,
-                self._mode and (totalH * previewScale + headerExtra) or nil)
-            EllesmereUI:UpdateContentHeaderHeight(totalH * previewScale + headerExtra + hintH)
+                self._mode and base or nil)
+            EllesmereUI:UpdateContentHeaderHeight(base + hintH)
+            if not self._mode and ns.NPO_RefreshOpenAuraEditor then ns.NPO_RefreshOpenAuraEditor() end
         end
 
         -- Refresh text overlay sizes (font/text may have changed)
@@ -3459,6 +3564,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
     pf._healthWrapper = healthWrapper
     pf._cpPips       = CP.pips
     pf._cpBar        = CP.bar
+    pf._cpEnergy     = CP.energy
     pf._cpMax        = CP.MAX_POSSIBLE
     -- The parts of a state the Target, Focus & Hover page's click overlays sit on
     if mode then
@@ -3482,10 +3588,9 @@ local function BuildNameplatePreview(parent, parentW, mode)
 
     -- Each page's header keeps its own preview: the one on screen is the one repainted.
     pf._mode = mode
-    optState[mode and "tfhPreview" or "activePreview"] = pf
+    if not standalone then optState[mode and "tfhPreview" or "activePreview"] = pf end
     pf:Update()
-    -- Return visual height in parent-scale pixels (pf:GetHeight() is local, scale it)
-    return pf:GetHeight() * previewScale
+    return pf:GetHeight() * previewScale, pf
 end
 
 -- Used by EUI_Nameplates_Options.lua

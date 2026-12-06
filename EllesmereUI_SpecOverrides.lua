@@ -548,6 +548,17 @@ local SETTING_BLACKLIST = {
     EllesmereUINameplates = {
         nameplateSize = true, -- reload-gated Blizzard Nameplate Size (the game reads its CVar at load)
         showFriendlyPets = true, -- its pet and minion CVars are written by the toggle's click alone (ns.ApplyPetCVars)
+        -- Independent Nameplate Positioning atomic block: belongs exclusively to the
+        -- base profile (D-03 + Stage 4.C), never captured/written/pruned piecemeal by spec or conditional layers.
+        independentAuraPositions = true,
+        auraPositionSchema = true,
+        auraPositionOffsets = true,
+        elementPositionOffsets = true,
+        independentPositionArchive = true,
+        independentLastSlots = true,
+        elementStrataOverrides = true,
+        elementGrowthOverrides = true,
+        elementAnchors = true,
     },
 }
 
@@ -892,10 +903,23 @@ EUI_NS.NewInternals(EUI_NS, "_soInternals", {
     ROLE_ORDER = ROLE_ORDER, RunRefreshers = RunRefreshers, SegKey = SegKey,
     SnapValue = SnapValue, SpecHolds = SpecHolds, SpecInAnyGroup = SpecInAnyGroup, SpecName = SpecName,
     SpecStrandedOnEntry = SpecStrandedOnEntry, SplitFKey = SplitFKey, WriteLive = WriteLive,
-    editGroupSetters = { function(v) _editGroup = v end },
+    editGroupSetters = { function(v)
+        if _editGroup ~= v and EllesmereUI.NP_InvalidateContext then
+            EllesmereUI.NP_InvalidateContext("spec_edit_session")
+        end
+        _editGroup = v
+    end },
     combatFoldersSetters = { function(v) _combatFolders = v end },
     goldWalkSetters = { function(v) RequestGoldWalk = v end },
-    defaultViewSetters = {}, enterSnapSetters = {}, inTransitionSetters = {},
+    defaultViewSetters = { function(v)
+        local active = v == true
+        if EllesmereUI._npDefaultView ~= active then
+            EllesmereUI._npDefaultView = active
+            if EllesmereUI.NP_InvalidateContext then
+                EllesmereUI.NP_InvalidateContext("default_view")
+            end
+        end
+    end }, enterSnapSetters = {}, inTransitionSetters = {},
     activeSpecSetters = {}, watchResyncSetters = {}, exitGroupEditSetters = {},
     sweepSetters = {}, teardownSetters = {}, panelShownSetters = {},
     enterDefaultViewSetters = {}, updateIndicatorSetters = {}, refreshCardsSetters = {},
@@ -910,3 +934,7 @@ EUI_NS.NewInternals(EUI_NS, "_soInternals", {
     SetUpdateIndicator = "updateIndicatorSetters", SetRefreshCardsPopup = "refreshCardsSetters",
 }, "EUI_NS")
 SetCombatFolders = EUI_NS._soInternals.SetCombatFolders
+
+function EllesmereUI.SpecOverrides_DefaultViewActive()
+    return EllesmereUI._npDefaultView == true
+end

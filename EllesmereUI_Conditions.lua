@@ -332,6 +332,9 @@ function EllesmereUI.Conditions_Recheck()
     if EllesmereUI._unlockModeSessionActive and EllesmereUI.ForceCloseUnlockDiscard then
         EllesmereUI.ForceCloseUnlockDiscard()
     end
+    if EllesmereUI.NP_InvalidateContext then
+        EllesmereUI.NP_InvalidateContext("condition_change")
+    end
     local handler = EllesmereUI.SpecOverrides_CondTransition
     if not handler then return end
     -- Consume the establish request BEFORE the handler runs: anything inside
