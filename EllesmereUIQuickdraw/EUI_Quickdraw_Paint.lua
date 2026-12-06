@@ -209,6 +209,7 @@ function PaletteView:Layout(paletteIndex)
     local infoMode = ns.ActionInfoMode(p)
     self._hubNameOnly = infoMode == "text"
     self._tipMode = infoMode == "tooltip"
+    if not self._tipMode then self:HideSlotTooltip() end
     local shown = (opts.interactive and not arcCenter and not fanSide
         and n < MAX_SLOTS) and (n + 1) or n
     self.slotCount, self.shownCount = n, shown
@@ -865,6 +866,50 @@ function PaletteView:UpdateNestShown(index)
     end
 end
 
+function PaletteView:HideSlotTooltip()
+    local owner = self._tipOwner
+    self._tipOwner = nil
+    if owner and GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
+end
+
+-- Placed like the caption, except on the ring: there it opens away from the centre.
+function PaletteView:ShowSlotTooltip(index)
+    local slot, claim = self:CellSlot(index)
+    local aw = self.widgets[claim and claim.parent or index]
+    if not aw then return self:HideSlotTooltip() end
+    local tip = GameTooltip
+    tip:SetOwner(aw, "ANCHOR_NONE")
+    if self.widgets[index].isPlaceholder then
+        tip:SetText(EllesmereUI.L("Add Action"))
+    elseif not (slot and ns.SlotTooltip(tip, slot)) then
+        tip:Hide()
+        self._tipOwner = nil
+        return
+    end
+    tip:ClearAllPoints()
+    if self:LayoutMode() == "ARC" then
+        local x = aw:GetCenter()
+        local cx = self:GetFrame():GetCenter()
+        if x and cx and x < cx then
+            tip:SetPoint("TOPRIGHT", aw, "TOPLEFT", -10, 0)
+        else
+            tip:SetPoint("TOPLEFT", aw, "TOPRIGHT", 10, 0)
+        end
+    elseif self:FanHoriz() or self:IsGrid() then
+        if aw.isPlaceholder then
+            tip:SetPoint("BOTTOM", aw, "TOP", 0, 6)
+        else
+            tip:SetPoint("TOP", aw, "BOTTOM", 0, -6)
+        end
+    elseif not self.opts.interactive or aw.isPlaceholder then
+        tip:SetPoint("RIGHT", aw, "LEFT", -10, 0)
+    else
+        tip:SetPoint("LEFT", aw, "RIGHT", 10, 0)
+    end
+    tip:Show()
+    self._tipOwner = aw
+end
+
 -- Paint selection state. Called from OnUpdate whenever the hovered slot
 -- changes, and once from Open so the initial state is drawn.
 function PaletteView:SetSelection(index)
@@ -888,7 +933,7 @@ function PaletteView:SetSelection(index)
         local w = widgets[index]
         ApplySlotVisual(w, true, index == self._armedParent)
 
-        -- The caption ("Show Action Text Label") rides the SELECTION on
+        -- The caption ("Action Text") rides the SELECTION on
         -- every layout: hover can select any drawn entry, so a name parked
         -- at a fixed point floated beside the wrong icon. Anchored to the
         -- selected entry's own widget -- which also carries it through the
@@ -933,6 +978,8 @@ function PaletteView:SetSelection(index)
             end
         end
 
+        if self._tipMode then self:ShowSlotTooltip(index) end
+
         -- The connector line to the chosen entry, always drawn where one is
         -- drawn at all (the Show Direction Needle setting was removed; a
         -- showNeedle key left in stored profiles is never read). Only the
@@ -949,6 +996,7 @@ function PaletteView:SetSelection(index)
             -- selected action's name.
             hub.text:SetText("")
         end
+        self:HideSlotTooltip()
         self:HideNeedle()
     end
 end
