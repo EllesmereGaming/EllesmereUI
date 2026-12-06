@@ -687,11 +687,12 @@ local function FindOurIconForBlizzChild(barKey, blizzChild)
         if icon == blizzChild or bc == blizzChild then return icon end
     end
     -- Fallback: match by spellID (covers override spells like HST -> Storm Stream)
+    -- A Replace with Buff frame carries the cooldown's spellID but not its proc: never a match.
     local alertSid, alertBase = ResolveBlizzChildSpellID(blizzChild)
     if alertSid then
         for _, icon in ipairs(icons) do
             local ifc = _ecmeFC[icon]
-            local isid = ifc and ifc.spellID
+            local isid = ifc and not ifc.replacesCd and ifc.spellID
             -- Second compare: the alert child's cooldownInfo carries its BASE id, so an icon
             -- assigned the base of a transformed spell matches on a plain field compare -- no per-icon API translation.
             if isid == alertSid or (alertBase and isid == alertBase) then return icon end
@@ -699,7 +700,7 @@ local function FindOurIconForBlizzChild(barKey, blizzChild)
         -- Override mapping (base <-> override). Last resort: only reachable when the icon's assigned id and the alert's base id differ yet still override-resolve to the alert spell.
         for _, icon in ipairs(icons) do
             local ifc = _ecmeFC[icon]
-            local iconSid = ifc and ifc.spellID
+            local iconSid = ifc and not ifc.replacesCd and ifc.spellID
             if iconSid and C_SpellBook and C_SpellBook.FindSpellOverrideByID then
                 local ovr = C_SpellBook.FindSpellOverrideByID(iconSid)
                 if ovr and ovr == alertSid then return icon end
@@ -888,6 +889,13 @@ local function InstallProcGlowHooks()
 
     hooksecurefunc(ActionButtonSpellAlertManager, "HideAlert", function(_, frame)
         if not frame then return end
+        -- The alerted frame's own glow first: a cooldown set aside by Replace with Buff
+        -- is not found below, and would come back still glowing.
+        local afd = _getFD(frame)
+        if afd and afd.procGlowActive then
+            StopProcGlow(frame)
+            FC(frame).lastTex = nil
+        end
         local barKey, cdmChild = GetBarKeyForBlizzChild(frame)
         if not barKey or not cdmChild then return end
         local ourIcon = FindOurIconForBlizzChild(barKey, cdmChild)
