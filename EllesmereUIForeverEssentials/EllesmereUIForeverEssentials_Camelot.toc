@@ -5,7 +5,7 @@
 ## Group: EllesmereUI
 ## Notes: Essential tools for WoW Forever.
 ## Author: Ellesmere
-## Version: 10.0.6
+## Version: 10.0.7
 ## Dependencies: EllesmereUI
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
 
@@ -32,6 +32,7 @@ EllesmereUIForeverEssentials_ClassicSpellbook.lua
 EllesmereUIForeverEssentials_ClassicTalents.lua
 EllesmereUIForeverEssentials_LFGLanguages.lua
 EllesmereUIForeverEssentials_LFGZones.lua
+EllesmereUIForeverEssentials_LootSparkles.lua
 EllesmereUIForeverEssentials_JunkItems.lua
 EllesmereUIForeverEssentials_SimplifiedStats.lua
 EllesmereUIForeverEssentials_GatherSkill.lua

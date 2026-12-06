@@ -727,23 +727,23 @@ _qkbHookFrame:SetScript("OnEvent", function(self, event, addonName)
 end)
 
 -------------------------------------------------------------------------------
---  Swiftmend Brightness Fix (action bar scan): scans all EABButton slots for
---  Swiftmend by matching icon file ID. Re-scans on slot changes so bar
---  rearrangement is covered.
+--  Swiftmend Brightness Fix (action bar scan): hooks every EABButton icon so a
+--  paged-in Swiftmend is covered; the hooks decide per texture. Nothing is
+--  hooked while the option is off. Re-scans on slot changes for new buttons.
 -------------------------------------------------------------------------------
 ;(function()
     local function ScanABSwiftmend()
         local _, cls = UnitClass("player")
         if cls ~= "DRUID" then return end
-        local hook   = EllesmereUI and EllesmereUI._HookSwiftmendIcon
-        local iconID = EllesmereUI and EllesmereUI._SWIFTMEND_ICON
-        if not hook or not iconID then return end
+        local hook = EllesmereUI and EllesmereUI._HookSwiftmendIcon
+        if not hook then return end
+        if not EllesmereUI._SwiftmendEnabled() then
+            EllesmereUI._RestoreSwiftmendIcons()
+            return
+        end
         for slot = 1, 180 do
             local btn = _G["EABButton" .. slot]
-            if btn and btn.icon then
-                local t = btn.icon:GetTexture()
-                if not issecretvalue(t) and t == iconID then hook(btn.icon) end
-            end
+            if btn and btn.icon then hook(btn.icon) end
         end
     end
     _G._EAB_ScanSwiftmend = ScanABSwiftmend

@@ -3905,8 +3905,6 @@ eventFrame:SetScript("OnEvent", function(_, event)
             EUI_Bank:RefreshBank()
             if RefreshBankBags then RefreshBankBags() end
             EUI_Bank:UpdateFooterGold()
-            -- Money data is ready once the tabs are: the open event can land before it.
-            EUI.GetGoldLedger().RecordWarband()
         end)
 
     elseif event == "BANKFRAME_CLOSED" then

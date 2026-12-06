@@ -53,16 +53,16 @@ function ns.SetOwnListValue(k, v) DB()[k] = v; Restyled() end
 -- mode; the mode itself is resolved by ns.OwnListBorderColor, the main file)
 function ns.OwnListBorderCustomColor()
     local bc = ns.OwnListGet("borderColor")
-    if type(bc) == "table" then return bc.r or 1, bc.g or 1, bc.b or 1 end
+    if type(bc) == "table" then return bc.r or 1, bc.g or 1, bc.b or 1, bc.a or 1 end
     local btex = ns.OwnListGet("borderTexture") or "solid"
     if btex ~= "solid" and ns.OwnListGet("iconShape") == "square" then
         local c = EUI.GetBorderStyleSelectDefaults(btex)
-        if c then return c.r, c.g, c.b end
+        if c then return c.r, c.g, c.b, 1 end
     end
     local m = EUI._ModuleNS.EllesmereUIBlizzardSkin
     local T = m and m.WSkin and m.WSkin.Theme
-    if T and T.brdR then return T.brdR, T.brdG, T.brdB end
-    return 0.25, 0.25, 0.25
+    if T and T.brdR then return T.brdR, T.brdG, T.brdB, 1 end
+    return 0.25, 0.25, 0.25, 1
 end
 function ns.OwnListRowHeight() return tonumber(DB().rowHeight) or 50 end
 function ns.SetOwnListRowHeight(v) DB().rowHeight = v; Restyled() end
@@ -475,8 +475,8 @@ local function ReadLook()
     look.round = look.blizz or ns.OwnListGet("iconShape") ~= "square"
     look.px = look.blizz and 0 or (tonumber(ns.OwnListGet("borderSize")) or 0)
     look.tex = ns.OwnListGet("borderTexture") or "solid"
-    look.r, look.g, look.b = ns.OwnListBorderColor()
-    look.key = look.tex .. ":" .. look.px .. ":" .. look.r .. ":" .. look.g .. ":" .. look.b
+    look.r, look.g, look.b, look.a = ns.OwnListBorderColor()
+    look.key = look.tex .. ":" .. look.px .. ":" .. look.r .. ":" .. look.g .. ":" .. look.b .. ":" .. look.a
     look.missing = ns.OwnListGet("missingIcons") or "blizzard"
     local cat = BF and BF.CategoryDropdown
     local catID = cat and cat.GetValue and cat:GetValue()
@@ -490,12 +490,12 @@ local function Edge(p)
         p.ring:ClearAllPoints()
         p.ring:SetPoint("TOPLEFT", p.bg, "TOPLEFT", -look.px, look.px)
         p.ring:SetPoint("BOTTOMRIGHT", p.bg, "BOTTOMRIGHT", look.px, -look.px)
-        p.ring:SetColorTexture(look.r, look.g, look.b, 1)
+        p.ring:SetColorTexture(look.r, look.g, look.b, look.a)
         p.ring:Show()
     else
         if p.edge._key ~= look.key then
             p.edge._key = look.key
-            EUI.ApplyBorderStyle(p.edge, look.px, look.r, look.g, look.b, 1, look.tex)
+            EUI.ApplyBorderStyle(p.edge, look.px, look.r, look.g, look.b, look.a, look.tex)
         end
         p.edge:Show()
     end

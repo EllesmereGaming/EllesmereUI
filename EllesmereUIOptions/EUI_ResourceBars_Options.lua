@@ -956,7 +956,7 @@ initFrame:SetScript("OnEvent", function(self)
                 txt = ns.ERB_CustomText(ns.ERB_PowerTags, c.textCustomFormat, math.floor(mx * pct / 100), mx, pct)
             else txt = curStr end
         end
-        SetPVFont(text, FONT_PATH, c.textSize or 11)
+        SetPVFont(text, ns.GetRBFont(c.textFont) or FONT_PATH, c.textSize or 11)
         text:ClearAllPoints()
         local ta = c.textAnchor or "CENTER"
         text:SetPoint(ta, bar, ta, c.textXOffset or 0, c.textYOffset or 0)

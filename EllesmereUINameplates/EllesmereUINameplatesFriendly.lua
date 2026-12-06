@@ -1367,6 +1367,11 @@ local _titledNameGuard = false
 -- name, weak-keyed by the name it hangs under (pooled name strings are never
 -- freed), anchored to the name's bottom and hidden while there is no guild.
 local nameOnlySubs = setmetatable({}, { __mode = "k" })   -- nameFS -> guild font string
+-- A plate rescales continuously with distance. Every text in Blizzard's plate
+-- (the name included) is declared smoothScaling="true", so its height follows
+-- that scale; a plain font string snaps its height to whole numbers at each
+-- scale step and hops against the name. The guild line takes the same flag once,
+-- at creation (lines are pooled with their name strings; not a protected call).
 local function NameOnlySub(nameFS)
     local fs = nameOnlySubs[nameFS]
     if fs then return fs end
@@ -1377,6 +1382,7 @@ local function NameOnlySub(nameFS)
     fs:SetMaxLines(1)
     -- Relative to the name, so Blizzard re-anchoring the name carries the line.
     fs:SetPoint("TOP", nameFS, "BOTTOM", 0, -1)
+    fs:SetSmoothScaling(true)
     fs:Hide()
     nameOnlySubs[nameFS] = fs
     return fs
@@ -1933,6 +1939,51 @@ function ns.RemoveFriendlyNPCOverlayForUnit(unit, nameplate)
     RestoreBlizzardUF(unit, nameplate)
 end
 
+-- Name-only player plate setup, run on the plate's add and again at duel end.
+local function SetupNameOnlyPlayer(nameplate, unit)
+    if nameplate and nameplate.UnitFrame and nameplate.UnitFrame.name then
+        -- Name-only player plates render ONLY the name, but Blizzard's
+        -- CompactUnitFrame keeps its full ~47-event surface live behind
+        -- every one of them (incl. UNIT_AURA and UPDATE_MOUSEOVER_UNIT).
+        -- Kill it; keep the name channel plus the soft-target trio. Self-
+        -- healing: the driver's secure SetUnit re-registers everything on
+        -- the plate's next occupant, and the name-only mode toggle writes
+        -- nameplate CVars, which trigger the driver's own full re-setup.
+        local uf = nameplate.UnitFrame
+        if not uf:IsForbidden() then
+            uf:UnregisterAllEvents()
+            uf:RegisterUnitEvent("UNIT_NAME_UPDATE", unit)
+            uf:RegisterUnitEvent("UNIT_FACTION", unit)
+            uf:RegisterUnitEvent("UNIT_FLAGS", unit)
+            uf:RegisterEvent("PLAYER_TARGET_CHANGED")
+            uf:RegisterEvent("PLAYER_SOFT_FRIEND_CHANGED")
+            uf:RegisterEvent("PLAYER_SOFT_ENEMY_CHANGED")
+            -- Blizzard's RaidTargetFrame is the marker display on this path and
+            -- its OnUnitSet drives it from this event alone; without it the marker
+            -- froze until the plate was re-acquired.
+            uf:RegisterEvent("RAID_TARGET_UPDATE")
+        end
+        EnsureNameUnconstrained(nameplate.UnitFrame.name)
+        -- Subtitle Text (inline title + guild line), the Name Format, a
+        -- level, brackets, Name Color's Custom color and the target
+        -- highlights, all composed onto this same FontString.
+        if NeedsNameOnlyTextUpdate(unit) then
+            AttachNameOnlyText(nameplate.UnitFrame.name, unit)
+        end
+    end
+    ns.NP_SyncNameOnlyMarker(nameplate, unit)
+end
+-- Duel end: the plate stays, so redo the name-only setup a re-add would run.
+function ns.NP_RestoreNameOnlyPlayer(nameplate, unit)
+    if not (IsNameOnlyMode() and UnitIsPlayer(unit)) then
+        ns.NP_SyncNameOnlyMarker(nameplate, unit)
+        return
+    end
+    local fs = nameplate.UnitFrame and nameplate.UnitFrame.name
+    if fs then nameFSText[fs] = nil end
+    SetupNameOnlyPlayer(nameplate, unit)
+end
+
 -------------------------------------------------------------------------------
 --  NamePlateDriverFrame hooks -- suppress Blizzard UFs at the earliest moment
 --  These fire synchronously inside Blizzard's nameplate creation, BEFORE
@@ -1990,37 +2041,7 @@ hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
     -- Name-only mode (players): remove Blizzard's width constraint on the
     -- name FontString so long names are never truncated with "...".
     if IsNameOnlyMode() and UnitIsPlayer(unit) then
-        if nameplate and nameplate.UnitFrame and nameplate.UnitFrame.name then
-            -- Name-only player plates render ONLY the name, but Blizzard's
-            -- CompactUnitFrame keeps its full ~47-event surface live behind
-            -- every one of them (incl. UNIT_AURA and UPDATE_MOUSEOVER_UNIT).
-            -- Kill it; keep the name channel plus the soft-target trio. Self-
-            -- healing: the driver's secure SetUnit re-registers everything on
-            -- the plate's next occupant, and the name-only mode toggle writes
-            -- nameplate CVars, which trigger the driver's own full re-setup.
-            local uf = nameplate.UnitFrame
-            if not uf:IsForbidden() then
-                uf:UnregisterAllEvents()
-                uf:RegisterUnitEvent("UNIT_NAME_UPDATE", unit)
-                uf:RegisterUnitEvent("UNIT_FACTION", unit)
-                uf:RegisterUnitEvent("UNIT_FLAGS", unit)
-                uf:RegisterEvent("PLAYER_TARGET_CHANGED")
-                uf:RegisterEvent("PLAYER_SOFT_FRIEND_CHANGED")
-                uf:RegisterEvent("PLAYER_SOFT_ENEMY_CHANGED")
-                -- Blizzard's RaidTargetFrame is the marker display on this path and
-                -- its OnUnitSet drives it from this event alone; without it the marker
-                -- froze until the plate was re-acquired.
-                uf:RegisterEvent("RAID_TARGET_UPDATE")
-            end
-            EnsureNameUnconstrained(nameplate.UnitFrame.name)
-            -- Subtitle Text (inline title + guild line), the Name Format, a
-            -- level, brackets, Name Color's Custom color and the target
-            -- highlights, all composed onto this same FontString.
-            if NeedsNameOnlyTextUpdate(unit) then
-                AttachNameOnlyText(nameplate.UnitFrame.name, unit)
-            end
-        end
-        ns.NP_SyncNameOnlyMarker(nameplate, unit)
+        SetupNameOnlyPlayer(nameplate, unit)
     end
 end)
 

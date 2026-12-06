@@ -1008,6 +1008,41 @@ initFrame:SetScript("OnEvent", function(self)
             })
         end
 
+        -- Show Communities | Shown Communities (opt-in; the community list is
+        -- account-wide and shared with the chat Communities button)
+        local COMM = EllesmereUI.Communities
+        if COMM and COMM.Available() then
+            local function CommOff()
+                local m = MinimapDB(); return not (m and m.friendsCommunities)
+            end
+            local commRow
+            commRow, h = W:DualRow(parent, y,
+                { type="toggle", text="Show Communities",
+                  tooltip="Adds a section for each of your communities to the Friends Online tooltip.",
+                  getValue=function() local m = MinimapDB(); return m and m.friendsCommunities or false end,
+                  setValue=function(v)
+                    local m = MinimapDB(); if not m then return end
+                    m.friendsCommunities = v
+                    EllesmereUI:RefreshPage()
+                  end },
+                { type="dropdown", text="Shown Communities",
+                  disabled=CommOff, disabledTooltip="Show Communities",
+                  values={ __placeholder="..." }, order={ "__placeholder" },
+                  getValue=function() return "__placeholder" end, setValue=function() end }
+            );  y = y - h
+            if not EllesmereUI._prebuilding then
+                local rgn = commRow._rightRegion
+                if rgn._control then rgn._control:Hide() end
+                local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 210, rgn:GetFrameLevel() + 2,
+                    COMM.PickerItems, COMM.IsShown, COMM.SetShown, nil, 10, #COMM.List() > 12, nil, nil,
+                    { undo = true, disabled = CommOff, disabledTooltip = "Show Communities", countLabel = true })
+                EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
+                rgn._control = dd
+                rgn._lastInline = nil
+                EllesmereUI.RegisterWidgetRefresh(refresh)
+            end
+        end
+
         -- Shared row-position choices (QoL button row + Blizzard element row).
         -- The two rows are mutually exclusive per position: a value picked on
         -- one dropdown is disabled on the other.
@@ -1132,6 +1167,20 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI.RegisterWidgetRefresh(UpdateResetVis)
             end
         end
+
+        -- Prioritize Favorite Hearthstones | (empty)
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Prioritize Favorite Hearthstones",
+              tooltip="Only use Hearthstone toys marked as Favorite in your Toy Box when available.",
+              getValue=function() local m = MinimapDB(); return m and m.prioritizeFavoriteHearthstones or false end,
+              setValue=function(v)
+                local m = MinimapDB(); if not m then return end
+                m.prioritizeFavoriteHearthstones = v and true or false
+                if EllesmereUI.RefreshHearthButtons then EllesmereUI.RefreshHearthButtons() end
+                RefreshMinimap()
+              end },
+            { type="label", text="" }
+        );  y = y - h
 
         y = y - 10
 

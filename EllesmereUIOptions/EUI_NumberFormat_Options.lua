@@ -1,9 +1,10 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
---  EUI_NumberFormat_Options.lua -- the NUMBERS section of Appearance > Text.
---  How large numbers are shortened (EllesmereUI_NumberFormat.lua): Precision
+--  EUI_NumberFormat_Options.lua -- the ABBREVIATED NUMBERS and FULL NUMBERS
+--  sections of Appearance > Text (EllesmereUI_NumberFormat.lua): Precision
 --  and threshold per value type, picked in the section, plus the global Unit
---  Style and Letter Case. Every value lives in the active profile's
+--  Style and Letter Case; then Thousands Separators for the full-number
+--  custom text tags. Every value lives in the active profile's
 --  numberFormat table; this section only writes it and calls
 --  RefreshNumberFormat. The Text tab builds it between the fonts and the
 --  module font cards (EUI_Appearance_Options.lua).
@@ -16,6 +17,15 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
 local PREVIEW_VALUES = { 8765, 45320, 1234567, 2345678901 }
+-- The [tag:abr] column: the [hp] example below, under the picked type.
+local TAG_ABR_VALUE = 832846
+-- The FULL NUMBERS examples: each full tag over its :abr twin, in the value
+-- type that twin reads on most frames (boss frames read Boss Health).
+local FULL_EXAMPLES = {
+    { tag = "[hp]",     v = 832846, abr = "[hp:abr]",     abrType = "health" },
+    { tag = "[hp:max]", v = 912437, abr = "[hp:max:abr]", abrType = "maxHealth" },
+    { tag = "[absorb]", v = 67154,  abr = "[absorb:abr]", abrType = "absorb", amount = true },
+}
 -- The section's order: the engine's, with Power right after Health (owner
 -- 2026-11-30). The engine's own list keeps its order.
 local TYPES = {}
@@ -75,18 +85,31 @@ local function Threshold(valueType)
     return threshold
 end
 
+-- Letter Case only reaches Smart and the decimal precisions: Standard and
+-- Blizzard keep the client's own units.
 local function AllStandard()
     for i = 1, #TYPES do
-        if Precision(TYPES[i]) ~= "standard" then return false end
+        local p = Precision(TYPES[i])
+        if p ~= "standard" and p ~= "blizzard" then return false end
     end
     return true
 end
+
+-- Only a change made on this section flashes the preview values it changed
+-- (not a type pick, a cache restore, a profile switch or an undo).
+local flashArmed = false
+
+-- True when the shown type's override note differs from what the live build
+-- laid out (defined with the overrides below): the page is built again then.
+local NoteMismatch
 
 -- The preview, the picker and the Precision row repaint through the page's
 -- widget refresh.
 local function Apply()
     EllesmereUI.RefreshNumberFormat()
-    EllesmereUI:RefreshPage()
+    flashArmed = true
+    EllesmereUI:RefreshPage(NoteMismatch())
+    flashArmed = false
 end
 
 -- Writes one field of a value type; "standard" is stored as nil.
@@ -109,8 +132,13 @@ local function SetGlobalField(key, v)
 end
 
 local PRECISION_VALUES = { standard = "Standard", smart = "Smart (3 Digits)",
-                           [0] = "0 Decimals", [1] = "1 Decimal", [2] = "2 Decimals" }
-local PRECISION_ORDER = { "standard", "smart", 0, 1, 2 }
+                           [0] = "0 Decimals", [1] = "1 Decimal", [2] = "2 Decimals",
+                           blizzard = "Blizzard" }
+local PRECISION_ORDER = { "standard", "smart", 0, 1, 2, "blizzard" }
+local BLIZZARD_TIP = "Blizzard reads as Blizzard's own unit frames: separators below 100,000 (83,284), then K (832 K)."
+local BLIZZARD_THRESHOLD_LOCK = "Blizzard's format sets its own cut at 100,000"
+-- Blizzard's own cut: up to five digits stay whole (AbbreviateLargeNumbers).
+local BLIZZARD_THRESHOLD = 100000
 local THRESHOLD_VALUES = { [1000] = "1,000", [10000] = "10,000", [100000] = "100,000" }
 local THRESHOLD_ORDER = { 1000, 10000, 100000 }
 local THRESHOLD_TIP = "Numbers below this stay whole."
@@ -147,18 +175,80 @@ local function OverrideNote(valueType)
         "EllesmereUIUnitFrames", "Main Frames", "DISPLAY", "Show Decimal on Health Text"
 end
 
+-- Whether the live build holds the note row (nil: no live build yet).
+local builtNote
+NoteMismatch = function()
+    if builtNote == nil then return false end
+    return ((OverrideNote(selectedType)) and true or false) ~= builtNote
+end
+
 -------------------------------------------------------------------------------
 --  The section: the value type picker over a live preview, the picked type's
 --  Precision and threshold, then the Unit Style and Letter Case every type
---  shares. Every row reads the picked type live, so a pick only refreshes;
+--  shares; below, FULL NUMBERS with its examples and the Thousands Separators
+--  toggle. Every row reads the picked type live, so a pick only refreshes;
 --  the Precision row's label and tooltip follow it from the page's refresh.
 -------------------------------------------------------------------------------
 local PICK_H = 31          -- the type picker's height
 local PREVIEW_COL_W = 130  -- one preview column per value
+local PREVIEW_DIV_GAP = 20 -- extra room round the divider before [tag:abr]
+local FULL_COL_W = 170     -- one FULL NUMBERS column per example tag
 
 local function PrecisionTip(valueType)
     local L = EllesmereUI.L
-    return L(PRECISION_TIPS[valueType]) .. "\n\n" .. EllesmereUI.L("Numbers are cut, not rounded.")
+    local tip = L(PRECISION_TIPS[valueType]) .. "\n\n" .. EllesmereUI.L("Numbers are cut, not rounded.")
+    if valueType == "meter" then return tip end
+    return tip .. "\n\n" .. L(BLIZZARD_TIP)
+end
+
+-- The texts a header reaches, right on its title line: word, a dot, tag.
+local function AddHeaderHint(hdr, word, tag)
+    if EllesmereUI._prebuilding or not hdr then return end
+    local PP = EllesmereUI.PanelPP
+    local a = EllesmereUI.ELLESMERE_GREEN
+    local tagFs = EllesmereUI.MakeFont(hdr, 11, nil, a.r, a.g, a.b, 0.6)
+    tagFs:SetText(tag)
+    PP.Point(tagFs, "BOTTOMRIGHT", hdr, "BOTTOMRIGHT", 0, 8)
+    local dot = hdr:CreateTexture(nil, "ARTWORK")
+    dot:SetColorTexture(a.r, a.g, a.b, 0.6)
+    PP.Size(dot, 2, 2)
+    PP.Point(dot, "RIGHT", tagFs, "LEFT", -6, 0)
+    local wordFs = EllesmereUI.MakeFont(hdr, 11, nil, a.r, a.g, a.b, 0.6)
+    wordFs:SetText(word)
+    PP.Point(wordFs, "RIGHT", dot, "LEFT", -6, 0)
+end
+
+-- A preview value that flashes when a change on this section rewrites it: a
+-- white copy over it, faded out by an Alpha animation that stops by itself.
+-- The copy's holder is dressed invisible on every build, so a stop at any
+-- point (a pool park or reset, a rebuild) leaves nothing on top. Returns the
+-- value's font string and set(text, flash).
+local FLASH_TIME = 0.7
+local function MakePreviewValue(block, size, r, g, b, a, x, y)
+    local PP = EllesmereUI.PanelPP
+    local fs = EllesmereUI.MakeFont(block, size, nil, r, g, b, a)
+    PP.Point(fs, "TOP", block, "TOP", x, y)
+    local holder = CreateFrame("Frame", nil, block)
+    holder:SetAllPoints(block)
+    holder:SetFrameLevel(block:GetFrameLevel() + 2)
+    holder:SetAlpha(0)
+    local white = EllesmereUI.MakeFont(holder, size, nil, 1, 1, 1, 1)
+    white:SetPoint("CENTER", fs, "CENTER", 0, 0)
+    local ag = holder:CreateAnimationGroup()
+    local fade = ag:CreateAnimation("Alpha")
+    fade:SetFromAlpha(1)
+    fade:SetToAlpha(0)
+    fade:SetDuration(FLASH_TIME)
+    local function Set(text, flash)
+        if fs:GetText() == text then return end
+        fs:SetText(text)
+        if flash then
+            white:SetText(text)
+            ag:Stop()
+            ag:Play()
+        end
+    end
+    return fs, Set
 end
 
 -- Builds the section at y on the Text page and returns the y below it.
@@ -173,7 +263,15 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
 
     parent._showRowDivider = true
 
-    _, h = W:SectionHeader(parent, "NUMBERS", y);  y = y - h
+    -- Two parts (owner 2026-12-03): abbreviated texts (text modes, :abr tags)
+    -- follow the per-type Precision; the full-number custom text tags follow
+    -- Thousands Separators. Each header says which texts it reaches.
+    local hdr
+    hdr, h = W:SectionHeader(parent, "ABBREVIATED NUMBERS", y,
+        L("Health, power and absorb text modes, and custom text tags ending in :abr.") .. " "
+        .. L("Text modes are the ready-made choices of the modules' text dropdowns, every one except Custom.") .. " "
+        .. L("For thousands separators here, set Precision to Blizzard."));  y = y - h
+    AddHeaderHint(hdr, EllesmereUI.L("Text Modes"), "[tag:abr]")
 
     -- Search: the Precision row shows one type at a time, so every type's label
     -- is registered here, before the row, with its type as selector key: a jump
@@ -185,7 +283,7 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
         local label = PRECISION_LABELS[t]
         local loc = L(label)
         EllesmereUI._RegisterSearchEntry(label, loc ~= label and loc or nil, PRECISION_TIPS[t],
-            module, page, "NUMBERS", EllesmereUI._setNumberFormatType, t)
+            module, page, "ABBREVIATED NUMBERS", EllesmereUI._setNumberFormatType, t)
     end
 
     -- The type picker and the preview: one block of our own frames (the search
@@ -212,33 +310,52 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
                 if key == selectedType then return end
                 selectedType = key
                 RegisterView()
-                EllesmereUI:RefreshPage()
+                EllesmereUI:RefreshPage(NoteMismatch())
             end,
         })
         seg:SetFrameLevel(block:GetFrameLevel() + 5)
         PP.Point(seg, "TOP", block, "TOP", 0, -12)
 
+        -- The four values, then after a divider the [tag:abr] column; the row
+        -- is centred with the column. No :abr tag reads the Damage Meter type,
+        -- so there the column hides and the four stay where they are.
         local accent = EllesmereUI.ELLESMERE_GREEN
         local top = -(12 + PICK_H + 18)
-        local results = {}
-        for i = 1, #PREVIEW_VALUES do
-            local v = PREVIEW_VALUES[i]
-            local x = (i - (#PREVIEW_VALUES + 1) / 2) * PREVIEW_COL_W
+        local n = #PREVIEW_VALUES
+        local shift = (PREVIEW_COL_W + PREVIEW_DIV_GAP) / 2
+        local sets = {}
+        for i = 1, n do
+            local x = (i - (n + 1) / 2) * PREVIEW_COL_W - shift
             local raw = EllesmereUI.MakeFont(block, 11, nil, 1, 1, 1, 0.4)
-            raw:SetText(BreakUpLargeNumbers(v))
+            raw:SetText(BreakUpLargeNumbers(PREVIEW_VALUES[i]))
             PP.Point(raw, "TOP", block, "TOP", x, top)
-            local res = EllesmereUI.MakeFont(block, 20, nil, accent.r, accent.g, accent.b, 1)
-            PP.Point(res, "TOP", block, "TOP", x, top - 16)
-            results[i] = res
+            local _, set = MakePreviewValue(block, 20, accent.r, accent.g, accent.b, 1, x, top - 16)
+            sets[i] = set
         end
-        local function Repaint()
-            for i = 1, #PREVIEW_VALUES do
-                results[i]:SetText(EllesmereUI.AbbreviateValue(PREVIEW_VALUES[i], selectedType))
+        local lastX = ((n - 1) / 2) * PREVIEW_COL_W - shift
+        local div = block:CreateTexture(nil, "ARTWORK")
+        div:SetColorTexture(1, 1, 1, 0.1)
+        PP.Size(div, 1, 36)
+        PP.Point(div, "TOP", block, "TOP", lastX + shift, top)
+        local tagX = lastX + PREVIEW_COL_W + PREVIEW_DIV_GAP
+        local tagRaw = EllesmereUI.MakeFont(block, 11, nil, 1, 1, 1, 0.4)
+        tagRaw:SetText("[tag:abr]")
+        PP.Point(tagRaw, "TOP", block, "TOP", tagX, top)
+        local tagRes, tagSet = MakePreviewValue(block, 20, accent.r, accent.g, accent.b, 1, tagX, top - 16)
+        local function Repaint(flash)
+            local t = selectedType
+            for i = 1, n do
+                sets[i](EllesmereUI.AbbreviateValue(PREVIEW_VALUES[i], t), flash)
             end
+            local tagged = t ~= "meter"
+            div:SetShown(tagged)
+            tagRaw:SetShown(tagged)
+            tagRes:SetShown(tagged)
+            if tagged then tagSet(EllesmereUI.AbbreviateValue(TAG_ABR_VALUE, t), flash) end
             if segRefresh then segRefresh() end
         end
-        Repaint()
-        EllesmereUI.RegisterWidgetRefresh(Repaint)
+        Repaint(false)
+        EllesmereUI.RegisterWidgetRefresh(function() Repaint(flashArmed) end)
     end
     y = y - BLOCK_H
 
@@ -246,15 +363,27 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
     local precCfg = { type = "dropdown", text = PRECISION_LABELS[vt], tooltip = PrecisionTip(vt),
         values = PRECISION_VALUES, order = PRECISION_ORDER,
         getValue = function() return Precision(selectedType) end,
-        setValue = function(v) SetTypeField(selectedType, "precision", v) end }
+        setValue = function(v) SetTypeField(selectedType, "precision", v) end,
+        itemDisabled = function(v) return v == "blizzard" and selectedType == "meter" end,
+        itemDisabledTooltip = "This option is not available for Damage Meters" }
     local precRow
     precRow, h = W:DualRow(parent, y, precCfg,
         { type = "dropdown", text = "Start Abbreviating At", tooltip = THRESHOLD_TIP,
           values = THRESHOLD_VALUES, order = THRESHOLD_ORDER,
-          getValue = function() return Threshold(selectedType) end,
+          getValue = function()
+              -- Blizzard's own cut is shown while it applies; nothing is written.
+              if Precision(selectedType) == "blizzard" then return BLIZZARD_THRESHOLD end
+              return Threshold(selectedType)
+          end,
           setValue = function(v) SetTypeField(selectedType, "threshold", v) end,
-          disabled = function() return Precision(selectedType) == "standard" end,
-          disabledTooltip = THRESHOLD_LOCK,
+          disabled = function()
+              local p = Precision(selectedType)
+              return p == "standard" or p == "blizzard"
+          end,
+          disabledTooltip = function()
+              if Precision(selectedType) == "blizzard" then return BLIZZARD_THRESHOLD_LOCK end
+              return THRESHOLD_LOCK
+          end,
           rawTooltip = true });  y = y - h
     if not EllesmereUI._prebuilding and precRow then
         local rgn = precRow._leftRegion
@@ -270,7 +399,7 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
 
     _, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Letter Case",
-          tooltip = "Applies when Precision is not Standard.",
+          tooltip = "Applies when Precision is not Standard or Blizzard.",
           values = { upper = "K M B", lower = "k m b" },
           order = { "upper", "lower" },
           getValue = function()
@@ -281,11 +410,11 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
           disabled = function() return AllStandard() or EllesmereUI.NumberFormatUsesGlyphs() end,
           disabledTooltip = function()
               if EllesmereUI.NumberFormatUsesGlyphs() then return "Your client's units have no letter case" end
-              return "This option requires a value type with a Precision other than Standard"
+              return "This option requires a value type with a Precision other than Standard or Blizzard"
           end,
           rawTooltip = true },
         { type = "dropdown", text = "Unit Style",
-          tooltip = "Client Language uses your language's own units, like Chinese ten-thousands.",
+          tooltip = L("Client Language uses your language's own units, like Chinese ten-thousands.") .. " " .. L("Does not apply to Precision Blizzard."),
           values = { auto = "Client Language", western = "Western (K, M, B)" },
           order = { "auto", "western" },
           getValue = function()
@@ -297,21 +426,90 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
           disabledTooltip = "Only East Asian clients have their own units",
           rawTooltip = true });  y = y - h
 
-    -- A module toggle overriding the shown type, with a jump to it. The toggle
-    -- lives on another page, so the row is always built (last, so hiding it
-    -- shifts nothing) and aimed and shown in place on every refresh (a type
-    -- pick, a cache restore). The inline search leaves it alone: its clear
-    -- shows every row it collected.
+    -- A module toggle overriding the shown type, with a jump to it, inside
+    -- the row block. Built only while an override applies, so without one it
+    -- takes no room; a change of that state builds the page again (a type
+    -- pick or a change here at once, a toggle on the module's own page once
+    -- the cache-restore refresh is done). A shown row is aimed in place on
+    -- every refresh. The inline search leaves it alone: its clear shows every
+    -- row it collected.
     local on, note, nModule, nPage, section, highlight = OverrideNote(vt)
+    on = on and true or false
+    if not EllesmereUI._prebuilding then builtNote = on end
     local noteRow
-    y, noteRow = EllesmereUI.BuildLinkRow(parent, y, note, nModule, nPage, section, highlight, { warn = true })
-    noteRow._searchIgnore = true
-    noteRow:SetShown(on)
+    if on then
+        y, noteRow = EllesmereUI.BuildLinkRow(parent, y, note, nModule, nPage, section, highlight, { warn = true })
+        noteRow._searchIgnore = true
+    end
+    local rebuildPending = false
     EllesmereUI.RegisterWidgetRefresh(function()
-        local shown, n, m, p, s, hl = OverrideNote(selectedType)
-        noteRow:Relink(n, m, p, s, hl)
-        noteRow:SetShown(shown)
+        if NoteMismatch() then
+            if rebuildPending then return end
+            rebuildPending = true
+            C_Timer.After(0, function()
+                rebuildPending = false
+                if NoteMismatch() and EllesmereUI:GetActiveModule() == module
+                   and EllesmereUI:GetActivePage() == page then
+                    EllesmereUI:RefreshPage(true)
+                end
+            end)
+            return
+        end
+        if noteRow then
+            local _, n, m, p, s, hl = OverrideNote(selectedType)
+            noteRow:Relink(n, m, p, s, hl)
+        end
     end)
+
+    _, h = W:Spacer(parent, y, 20);  y = y - h
+
+    -- FULL NUMBERS: the custom text tags without :abr. Each example tag shows
+    -- its full value (what the toggle changes) over its :abr twin (what it
+    -- leaves to the Precision above).
+    hdr, h = W:SectionHeader(parent, "FULL NUMBERS", y,
+        L("Custom text tags without :abr: [hp], [hp:max], [hp:missing], [pp], [pp:max], [absorb] and [healabsorb]."));  y = y - h
+    AddHeaderHint(hdr, EllesmereUI.L("Custom Text"), "[tag]")
+
+    local FULL_H = 12 + 16 + 24 + 6 + 14 + 12
+    if not EllesmereUI._prebuilding then
+        local block = CreateFrame("Frame", nil, parent)
+        PP.Size(block, parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2, FULL_H)
+        PP.Point(block, "TOPLEFT", parent, "TOPLEFT", EllesmereUI.CONTENT_PAD, y)
+        block._skipRowDivider = true
+        local accent = EllesmereUI.ELLESMERE_GREEN
+        local fullSets, abrSets = {}, {}
+        for i = 1, #FULL_EXAMPLES do
+            local x = (i - (#FULL_EXAMPLES + 1) / 2) * FULL_COL_W
+            local raw = EllesmereUI.MakeFont(block, 11, nil, 1, 1, 1, 0.4)
+            raw:SetText(FULL_EXAMPLES[i].tag)
+            PP.Point(raw, "TOP", block, "TOP", x, -12)
+            local _, fullSet = MakePreviewValue(block, 20, accent.r, accent.g, accent.b, 1, x, -28)
+            local _, abrSet = MakePreviewValue(block, 11, 1, 1, 1, 0.3, x, -(28 + 24 + 6))
+            fullSets[i], abrSets[i] = fullSet, abrSet
+        end
+        local function RepaintFull(flash)
+            for i = 1, #FULL_EXAMPLES do
+                local ex = FULL_EXAMPLES[i]
+                local full = ex.amount and EllesmereUI.FormatFullAmount(ex.v) or EllesmereUI.FormatFullValue(ex.v)
+                fullSets[i](full, flash)
+                abrSets[i](ex.abr .. "  " .. EllesmereUI.AbbreviateValue(ex.v, ex.abrType), flash)
+            end
+        end
+        RepaintFull(false)
+        EllesmereUI.RegisterWidgetRefresh(function() RepaintFull(flashArmed) end)
+    end
+    y = y - FULL_H
+
+    -- Thousands Separators: every value type at once, so a row of its own.
+    _, h = W:DualRow(parent, y,
+        { type = "toggle", text = "Thousands Separators",
+          tooltip = "Adds thousands separators to the custom text tags [hp], [hp:max], [hp:missing], [pp], [pp:max], [absorb] and [healabsorb]: 832,846 instead of 832846.",
+          getValue = function()
+              local nf = EllesmereUI.GetNumberFormatDB()
+              return nf ~= nil and nf.separators == true
+          end,
+          setValue = function(v) SetGlobalField("separators", v and true or nil) end },
+        EllesmereUI.BlankRowCfg());  y = y - h
 
     _, h = W:Spacer(parent, y, 20);  y = y - h
 

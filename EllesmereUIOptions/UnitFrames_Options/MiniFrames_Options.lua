@@ -1693,9 +1693,7 @@ function ns.UFO_BuildFoTToTOptions(W, parent, y, settingsTable, unitKey)
         -- parent target/focus frame is itself on Blizzard's frame (its native
         -- child target-of-target is then alive; see ns.GetUnitFrameSource);
         -- the cog's dropdown is blocked otherwise with an explanation.
-        local parentLabel = (unitKey == "focustarget") and "Focus" or "Target"
         local parentKey = (unitKey == "focustarget") and "focus" or "target"
-        local childName = (unitKey == "focustarget") and "focus-target" or "target-of-target"
         portraitRow, h = Ww:DualRow(pp, yy,
             { type="toggle", text=enableText, undoReload=true,
               getValue=function() return db.profile.enabledFrames[unitKey] ~= false end,
@@ -1721,9 +1719,9 @@ function ns.UFO_BuildFoTToTOptions(W, parent, y, settingsTable, unitKey)
                 and "Blizzard's focus-target can't hide in combat. Match the Focus frame's source."
                 or "Blizzard's target-of-target can't hide in combat. Match the Target frame's source.",
             disabled = function() return ns.GetUnitFrameSource(parentKey) ~= "blizzard" end,
-            disabledTooltip = "\"Blizzard Default\" is only available when the " .. parentLabel
-                .. " frame's source is set to Blizzard Default -- the " .. childName
-                .. " then comes from Blizzard's " .. parentKey .. " frame.",
+            disabledTooltip = (unitKey == "focustarget")
+                and "This option needs the Focus frame on Blizzard Default."
+                or "This option needs the Target frame on Blizzard Default.",
         })
         return portraitRow, h
     end
@@ -1783,6 +1781,10 @@ function ns.UFO_BuildPetOptions(W, parent, y)
             AttachPortraitSideCog(portraitRow._rightRegion, db.profile.pet)
         end
         AttachFrameSourceCog(portraitRow._leftRegion, "pet", {
+            -- Blizzard's pet frame is a child of its player frame, so it lives only
+            -- while the Player frame is Blizzard's too (ns.GetUnitFrameSource).
+            disabled = function() return ns.GetUnitFrameSource("player") ~= "blizzard" end,
+            disabledTooltip = "This option needs the Player frame on Blizzard Default.",
             extraRows = {
                 { type = "toggle", label = "Always Show Pet Frame",
                   tooltip = "Ignores the Player frame's visibility settings.",
