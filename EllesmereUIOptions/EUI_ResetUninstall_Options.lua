@@ -52,8 +52,6 @@ local function ResetAllNow()
     for _, name in ipairs(svNames) do
         _G[name] = {}
     end
-    -- Bags' offline bank keeps every character's saved bags and banks outside them too
-    EllesmereUIBagsInventoryDB = nil
     local oldScale = EllesmereUIDB and EllesmereUIDB.ppUIScale
     local oldScaleAuto = EllesmereUIDB and EllesmereUIDB.ppUIScaleAuto
     -- Preserve friend group data across reset

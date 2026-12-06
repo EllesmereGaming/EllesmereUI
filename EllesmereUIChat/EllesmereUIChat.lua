@@ -79,6 +79,7 @@ local CHAT_DEFAULTS = {
             font = "__global",
             outlineMode = "__global",
             fontSize = 12,
+            lineSpacing = 0,  -- extra physical pixels between chat lines
             tabFont = "__global",
             tabFontSize = 11,
             tabFontColor = { r=1, g=1, b=1, a=0.65 },
@@ -947,9 +948,8 @@ function ECHAT.ApplyFonts()
             -- Same per-window font FAMILY as our display view (CJK members):
             -- the invisible Blizzard frame owns hyperlink hit-zones, so its
             -- glyph metrics must match ours on lines carrying CJK text.
-            local fam = ECHAT.EngineFontFamily and ECHAT.EngineFontFamily(i, font, size, outline)
-            if fam then
-                cf:SetFontObject(fam)
+            if ECHAT.EngineSetFrameFont then
+                ECHAT.EngineSetFrameFont(cf, i, font, size, outline)
             else
                 cf:SetFont(font, size, outline)
             end
@@ -1782,6 +1782,12 @@ do
                         end
                     end
                     if lastFontSize[i] and ECHAT.EngineApplyFontTo then
+                        -- The tab menu raw-SetFonts Blizzard's frame, dropping
+                        -- the family and its line spacing: re-attach it so the
+                        -- hit-zones keep the spacing our view draws.
+                        if ECHAT.EngineSetFrameFont then
+                            ECHAT.EngineSetFrameFont(cf, i, GetFont(), size, GetOutlineFlag())
+                        end
                         ECHAT.EngineApplyFontTo(cf)
                     end
                     lastFontSize[i] = size

@@ -394,6 +394,11 @@ ns.ReloadPartyFrames = function(skipButtons)
     -- overwrites db.profile), so a section sync/unsync that flips the party's
     -- effective combat-icon state turns the party trackers on/off in step.
     if ns.UpdateCombatEventRegistration then ns.UpdateCombatEventRegistration() end
+    -- UNIT_DISTANCE_CHECK_UPDATE
+    if ns.UpdateDistanceEventRegistration then ns.UpdateDistanceEventRegistration() end
+    -- UNIT_OTHER_PARTY_CHANGED
+    if ns.UpdateOtherPartyEventRegistration then ns.UpdateOtherPartyEventRegistration() end
+
     local p = ns._partyProxy  -- reads party_ keys with fallthrough
     local raw = db.profile
     -- Scaled reads for everything in INDICATOR_SCALE_KEYS (role/leader/marker
@@ -567,6 +572,7 @@ ns.ReloadPartyFrames = function(skipButtons)
             local rcSz = PixelSnap(pp.readyCheckSize or 20)
             d.readyCheck:SetSize(rcSz, rcSz)
             if d.AnchorReadyCheck then d.AnchorReadyCheck() end
+            if d.ToggleReadyCheckMouseHandlers then d.ToggleReadyCheckMouseHandlers() end
         end
 
         -- Combat icon

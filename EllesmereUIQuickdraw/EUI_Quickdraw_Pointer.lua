@@ -371,6 +371,11 @@ function PaletteView:AdvanceArc()
     local best = self:HitTest(theta, dist)
 
     local _, iconSize, deadZone = self:Geom()
+    -- Not pointing anywhere yet (unmoved, or inside the dead zone): the
+    -- Default Action, the same cell the release snippet falls back to.
+    if not best and self._defaultCell and (not theta or dist < deadZone) then
+        best = self._defaultCell
+    end
     local decay, aDecay = FalloffRatios(p)
     local minS   = p.fanMinScale or 0.30
     local minA   = p.fanMinAlpha or 0.12

@@ -2977,6 +2977,7 @@ local FULL_EXPORT_EXCLUDED = {
     setupWizardPreview    = true,
     setupWizardNewProfile = true, -- a new profile's wizard run, asked for before a reload
     chatClassColorWas     = true, -- the game's chatClassColorOverride before Chat's Name of Chatter hold
+    lootSparklesWas       = true, -- the game's loot sparkle CVar before Quest Item Sparkles' hold
     -- Opened inline cogs: their notification dots stay for the importer
     cogSeen               = true,
     -- Appearance opened once: the sidebar's NEW badge stays for the importer

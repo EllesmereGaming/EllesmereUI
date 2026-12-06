@@ -27,6 +27,9 @@ local UnitIsConnected       = UnitIsConnected
 local UnitIsDeadOrGhost     = UnitIsDeadOrGhost
 local UnitHasIncomingResurrection = UnitHasIncomingResurrection
 local UnitIsUnit            = UnitIsUnit
+local UnitInOtherParty      = UnitInOtherParty
+local UnitPhaseReason       = UnitPhaseReason
+local UnitDistanceSquared   = UnitDistanceSquared
 local GetReadyCheckStatus   = GetReadyCheckStatus
 local C_IncomingSummon      = C_IncomingSummon
 local GetRaidTargetIndex    = GetRaidTargetIndex
@@ -825,8 +828,8 @@ ns._RFRezShown = function(unit)
     return true
 end
 
--- d.readyCheck is shared by the ready-check, incoming-summon and incoming-rez indicators (rez only
--- on dead units). Priority: active ready check > pending summon > incoming rez.
+-- d.readyCheck is shared by the ready-check, incoming-summon, incoming-rez, other phase and other party indicators (rez only
+-- on dead units). Priority: active ready check > pending summon > incoming rez > other phase > other party.
 local function UpdateReadyCheck(button, unit)
     local d = GetFFD(button)
     local tex = d.readyCheck
@@ -839,6 +842,9 @@ local function UpdateReadyCheck(button, unit)
 
     local sz = PixelSnap(s.readyCheckSize or 20)
     tex:SetSize(sz, sz)
+
+    -- Reset tooltip
+    tex.tooltip = nil
 
     -- Ready check (priority)
     if s.showReadyCheck and readyCheckActive then
@@ -877,14 +883,100 @@ local function UpdateReadyCheck(button, unit)
     end
 
     -- Incoming resurrection (cast in flight, or the latched unaccepted-offer window
-    -- -- see ns._RFRezShown). Lowest priority; shows a body is already being picked up.
+    -- -- see ns._RFRezShown). Shows a body is already being picked up.
     if s.showIncomingRez and unit and ns._RFRezShown(unit) then
         tex:SetAtlas("RaidFrame-Icon-Rez")
         tex:Show()
         return
     end
 
+    -- UnitPhaseReason() only returns reliable results within ~250 yards. We gate it with a cached UnitDistanceSquared.
+    if s.showInOtherPhase and unit and (d._isWithinDistance or false) then
+        local phaseReason = UnitPhaseReason(unit);
+
+        if not EllesmereUI.IsSecret(phaseReason) and phaseReason then
+            tex.tooltip = PartyUtil.GetPhasedReasonString(phaseReason, unit);
+            tex:SetAtlas("RaidFrame-Icon-Phasing")
+            tex:Show()
+            return
+        end
+    end
+
+    if s.showInOtherParty and unit and UnitInOtherParty(unit) then
+        tex.tooltip = PARTY_IN_PUBLIC_GROUP_MESSAGE;
+        tex:SetAtlas("RaidFrame-Icon-LFR")
+        tex:Show()
+        return
+    end
+
     tex:Hide()
+end
+
+local DISTANCE_THRESHOLD_SQUARED = 250 * 250;
+
+local function UpdateDistance(button, unit)
+    local d = GetFFD(button)
+    local s = d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile
+
+    if not s.showInOtherPhase then
+        return false
+    end
+
+	local distance, checkedDistance = UnitDistanceSquared(unit);
+
+	if checkedDistance then
+		local inDistance = distance < DISTANCE_THRESHOLD_SQUARED;
+		if inDistance ~= d._isWithinDistance then
+			d._isWithinDistance = inDistance;
+			return true
+		end
+	end
+
+    return false
+end
+
+function ns.UpdateDistanceEventRegistration()
+    if not (db and db.profile) then return end
+
+    local raidWant  = db.profile.showInOtherPhase and true or false
+    local partyWant = ns._partyProxy.showInOtherPhase and true or false
+    for unit, tracker in pairs(unitTrackers) do
+        local want
+        if unit == "player" then
+            want = raidWant or partyWant
+        elseif unit:find("^party%d") then
+            want = partyWant
+        else
+            want = raidWant
+        end
+        if want then
+            tracker:RegisterUnitEvent("UNIT_DISTANCE_CHECK_UPDATE", unit)
+        else
+            tracker:UnregisterEvent("UNIT_DISTANCE_CHECK_UPDATE")
+        end
+    end
+end
+
+function ns.UpdateOtherPartyEventRegistration()
+    if not (db and db.profile) then return end
+
+    local raidWant  = db.profile.showInOtherParty and true or false
+    local partyWant = ns._partyProxy.showInOtherParty and true or false
+    for unit, tracker in pairs(unitTrackers) do
+        local want
+        if unit == "player" then
+            want = raidWant or partyWant
+        elseif unit:find("^party%d") then
+            want = partyWant
+        else
+            want = raidWant
+        end
+        if want then
+            tracker:RegisterUnitEvent("UNIT_OTHER_PARTY_CHANGED", unit)
+        else
+            tracker:UnregisterEvent("UNIT_OTHER_PARTY_CHANGED")
+        end
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -936,6 +1028,7 @@ local function UpdateAllButtons()
             if not (d._fpAt == now and d._fpUnit == u and d._fpGen == gen) then
                 d._fpAt = now; d._fpUnit = u; d._fpGen = gen
                 UpdateButton(btn)
+                UpdateDistance(btn, u)
                 UpdateReadyCheck(btn, u)
             end
         end
@@ -953,6 +1046,7 @@ ns._RefreshAssignedButton = function(button, unit)
     if d._fpAt == now and d._fpUnit == unit and d._fpGen == ns._paintGen then return end
     d._fpAt = now; d._fpUnit = unit; d._fpGen = ns._paintGen
     UpdateButton(button)
+    UpdateDistance(button, unit)
     UpdateReadyCheck(button, unit)
 end
 
@@ -1303,5 +1397,5 @@ ns._ResettleButtonHealth = function(button)
 end
 
 I.RebuildUnitMap, I.UpdateAllButtons = RebuildUnitMap, UpdateAllButtons
-I.UpdateButton, I.UpdateReadyCheck = UpdateButton, UpdateReadyCheck
+I.UpdateButton, I.UpdateReadyCheck, I.UpdateDistance = UpdateButton, UpdateReadyCheck, UpdateDistance
 I.broken = false

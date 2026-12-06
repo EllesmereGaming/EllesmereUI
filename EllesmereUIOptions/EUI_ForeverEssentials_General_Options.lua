@@ -179,7 +179,8 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     --  Gathering Skill in Tooltips (EllesmereUIForeverEssentials_GatherSkill.lua;
     --  its cog: Skinning), then Auto Summon Pet | Favorites per
     --  Character, then Show Player Zones in LFG
-    --  (EllesmereUIForeverEssentials_LFGZones.lua). Every control reads and
+    --  (EllesmereUIForeverEssentials_LFGZones.lua) | Quest Item Sparkles
+    --  (EllesmereUIForeverEssentials_LootSparkles.lua). Every control reads and
     --  writes its feature's own key and runs that feature's own apply.
     ---------------------------------------------------------------------------
     local QR, GS = EllesmereUI._QuestRewards, EllesmereUI._GatherSkill
@@ -307,7 +308,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         );  y = y - h
     end
 
-    local LZ = EllesmereUI._LFGZones
+    local LZ, LS = EllesmereUI._LFGZones, EllesmereUI._LootSparkles
     _, h = W:DualRow(parent, y,
         { type = "toggle", text = "Show Player Zones in LFG",
           tooltip = "Shows solo players' zones in the Looking For Group list.",
@@ -316,7 +317,13 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
               LZ.Cfg().enabled = v
               LZ.Apply()
           end },
-        BLANK()
+        { type = "toggle", text = "Quest Item Sparkles",
+          tooltip = "Makes lootable quest objects sparkle, like in retail.",
+          getValue = function() return LS.Get("enabled") end,
+          setValue = function(v)
+              LS.Cfg().enabled = v
+              LS.Apply()
+          end }
     );  y = y - h
 
     ---------------------------------------------------------------------------
