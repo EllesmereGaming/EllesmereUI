@@ -1506,11 +1506,6 @@ local function SidebarPanel(frame, topBar)
     return tex
 end
 
-local STRATA_ORDER = {
-    BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5,
-    FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8,
-}
-
 local function BuildModeTabEffects(tab, WSkin, icon, mask)
     local border = CreateFrame("Frame", nil, tab)
     border:SetAllPoints(icon)
@@ -1876,75 +1871,21 @@ local function BuildBottomModeTabs(frame, WSkin, inspect)
 end
 ns.ForeverBuildBottomModeTabs = BuildBottomModeTabs
 
-local function TopLayer(strata, level, owner)
-    local layer = owner:GetFrameStrata()
-    if (STRATA_ORDER[layer] or 0) > (STRATA_ORDER[strata] or 0) then strata = layer end
-    return strata, math.max(level, owner:GetFrameLevel())
-end
+local BorderLayer = ns.WSkin.WindowBorderLayer
+local PaintHorizontalCompanion = ns.WSkin.PaintHorizontalBorderDivider
 
-local function BorderLayer(border)
-    local strata, level = border:GetFrameStrata(), border:GetFrameLevel()
-    local strips = EllesmereUI.PP.GetBorders(border)
-    if strips and strips:IsShown() then strata, level = TopLayer(strata, level, strips) end
-    local backdrop = EllesmereUI._bdBorderData[border]
-    if backdrop and backdrop:IsShown() then strata, level = TopLayer(strata, level, backdrop) end
-    return strata, level
-end
-ns.ForeverBorderLayer = BorderLayer
-
-local function PaintHorizontalCompanion(line, style, thickness, pixel)
-    local pixels = EllesmereUI._pixelArtBorders[style]
-    local wrap = pixels and "CLAMPTOBLACKADDITIVE" or nil
-    line:SetTexture(EllesmereUI.GetBorderCompanion(style, "sepH"), wrap, wrap, pixels and "NEAREST" or nil)
-    local phase = 0
-    if pixels then
-        -- Seat the bright texel on a pixel center rather than its shaded neighbor.
-        local height = math.max(1, math.floor(thickness / pixel + 0.5))
-        local stroke = 26.5 / 32
-        phase = (math.floor(stroke * height) + 0.5) / height - stroke
-        line:SetSnapToPixelGrid(true)
-        line:SetTexelSnappingBias(0)
-    end
-    line:SetTexCoord(0, 1, 1 + phase, phase)
-end
-
-local accentBorderHooked
-function ns.ForeverBuildDividers(frame, topBar, modelBg, sidebarBg, inspect, headerOnly, bottomTabs)
-    local right = not headerOnly and frame.RightPaneHost
+function ns.ForeverBuildDividers(frame, topBar, modelBg, sidebarBg, inspect, bottomTabs)
     if not topBar then return end
-    if not accentBorderHooked then
-        accentBorderHooked = true
-        EllesmereUI.RegAccent({ type = "callback", fn = function()
-            if EllesmereUIDB and EllesmereUIDB.blizzWinBorderColorMode == "accent" then
-                ns.WSkin.RefreshBorders()
-            end
-        end })
-    end
-    local PP = EllesmereUI.PP
-    local header = CreateFrame("Frame", nil, frame)
-    header:SetAllPoints(frame)
-    local horizontal = header:CreateTexture(nil, "OVERLAY")
-    local seam = right and CreateFrame("Frame", nil, right)
-    local vertical = seam and seam:CreateTexture(nil, "OVERLAY")
-    local backgrounds = { modelBg, sidebarBg }
-    local skinModeTabs, tabClip
-    if not (headerOnly or bottomTabs) then skinModeTabs, tabClip = BuildModeTabSkin(frame, ns.WSkin, inspect) end
+    local WSkin = ns.WSkin
 
-    local border, style, size, key, color, px, dock
-    local dockSeam, dockLine
-    local function Paint()
-        if not border then return end
-        if InCombatLockdown() then
-            ns.CombatQueue.Defer(header, Paint)
-            return
-        end
-        local es = frame:GetEffectiveScale()
-        local db = EllesmereUIDB
-        local pixelArt = EllesmereUI._pixelArtBorders[style]
-        local geometryStyle = pixelArt and "pixels" or style
-        local filter = pixelArt and "NEAREST" or nil
-        local borderStrata, borderLevel = BorderLayer(border)
+    local skinModeTabs, tabClip
+    if not bottomTabs then skinModeTabs, tabClip = BuildModeTabSkin(frame, WSkin, inspect) end
+    local function PositionTabs(style, size, key, px, dock, borderStrata, borderLevel)
         if tabClip and not tabClip:IsProtected() then
+            local db = EllesmereUIDB
+            local es = frame:GetEffectiveScale()
+            local pixelArt = EllesmereUI._pixelArtBorders[style]
+            local geometryStyle = pixelArt and "pixels" or style
             local edge = 0
             if style then
                 local _, reach = EllesmereUI.BorderReach(size, geometryStyle,
@@ -1963,146 +1904,13 @@ function ns.ForeverBuildDividers(frame, topBar, modelBg, sidebarBg, inspect, hea
                 tabClip:SetFrameLevel(frame:GetFrameLevel() + 2)
             end
         end
-        local strata, level = borderStrata, borderLevel
-        for _, bg in pairs(backgrounds) do
-            strata, level = TopLayer(strata, level, bg:GetParent())
-        end
-        if dock then strata, level = TopLayer(strata, level, dock) end
-        if not style then
-            header:SetFrameStrata(borderStrata)
-            -- Leave one level for the vertical seam below the atlas shadow.
-            header:SetFrameLevel(borderLevel - (seam and 2 or 1))
-        else
-            header:SetFrameStrata(strata)
-            header:SetFrameLevel(level + (dock and 4 or 2))
-        end
-        if size == 0 then
-            horizontal:Hide()
-            if vertical then vertical:Hide() end
-            if dockSeam then dockSeam:Hide() end
-            return
-        end
-
-        local thick = EllesmereUI.BorderCompanionThickness(geometryStyle, size, px, es)
-        local art = thick and thick > 0
-        local solid = style == "solid" and PP.GetBorders(border)
-        local pixel = OnePixel(frame)
-        local left, rightInset, top, bottom, dockBottom = 0, 0, 0, 0, 0
-        local lead, join
-        if art then
-            local edge, ox, oy, sx, sy = EllesmereUI.BorderPlacement(size, geometryStyle,
-                db.blizzWinBorderOffsetX, db.blizzWinBorderOffsetY,
-                db.blizzWinBorderShiftX, db.blizzWinBorderShiftY, "blizzardSkin", key, px, nil, es)
-            -- Inner edge of the opaque stroke in the 28 sampled texels.
-            local ink = edge * 16 / 28
-            -- Round towards the border at the left and bottom joins so the
-            -- antialiased inner texel meets the separator on the pixel grid.
-            left = math.floor((ink - ox + sx) / pixel) * pixel
-            rightInset = PP.SnapForES(ink - ox - sx, es)
-            top = math.ceil((ink - oy - sy) / pixel) * pixel
-            bottom = math.floor((ink - oy + sy) / pixel) * pixel
-            dockBottom = math.ceil((ink - oy + sy) / pixel) * pixel
-            lead = PP.SnapForES(thick * 6 / 32, es)
-            join = PP.SnapForES(thick * 4 / 32, es)
-            PaintHorizontalCompanion(horizontal, style, thick, pixel)
-        else
-            thick = pixel * (style == "solid" and (px or size) or 1)
-            if not style then left, rightInset, top, bottom, dockBottom = pixel, pixel, pixel, pixel, pixel end
-            lead, join = PP.SnapForES(thick / 2, es), 0
-            horizontal:SetColorTexture(1, 1, 1, 1)
-            horizontal:SetTexCoord(0, 1, 0, 1)
-        end
-        horizontal:SetSnapToPixelGrid(not solid)
-        horizontal:ClearAllPoints()
-        if solid then
-            horizontal:SetPoint("LEFT", solid._left, "RIGHT", -pixel, 0)
-            if dock then
-                horizontal:SetPoint("RIGHT", topBar, "RIGHT")
-            else
-                horizontal:SetPoint("RIGHT", solid._right, "LEFT", pixel, 0)
-            end
-            horizontal:SetPoint("BOTTOM", topBar, "BOTTOM", 0, -lead)
-        else
-            horizontal:SetPoint("BOTTOMLEFT", topBar, "BOTTOMLEFT", left - pixel, -lead)
-            horizontal:SetPoint("BOTTOMRIGHT", topBar, "BOTTOMRIGHT", dock and 0 or pixel - rightInset, -lead)
-        end
-        horizontal:SetHeight(thick)
-        horizontal:Show()
-
-        local r, g, b = 0.25, 0.25, 0.25
-        if color then r, g, b = color.r, color.g, color.b end
-        horizontal:SetVertexColor(r, g, b, 1)
-        if not seam then return end
-        seam:SetFrameStrata(header:GetFrameStrata())
-        seam:SetFrameLevel(header:GetFrameLevel() + 1)
-        vertical:SetSnapToPixelGrid(not solid)
-        if pixelArt then vertical:SetTexelSnappingBias(0) end
-        seam:ClearAllPoints()
-        seam:SetPoint("TOP", horizontal, "BOTTOM", 0, join)
-        seam:SetPoint("LEFT", right, "LEFT", 0, 0)
-        if solid then
-            seam:SetPoint("BOTTOM", solid._bottom, "TOP", 0, -pixel)
-        else
-            seam:SetPoint("BOTTOM", frame, "BOTTOM", 0, bottom - pixel)
-        end
-        seam:SetWidth(thick)
-        if art then
-            EllesmereUI.PlaceBorderDividerV(vertical, seam, true, true, style, size, px, es, filter)
-        else
-            vertical:SetColorTexture(1, 1, 1, 1)
-            vertical:SetTexCoord(0, 1, 0, 1)
-            vertical:ClearAllPoints()
-            vertical:SetPoint("TOP", seam, "TOPLEFT", 0, 0)
-            vertical:SetPoint("BOTTOM", seam, "BOTTOMLEFT", 0, 0)
-            vertical:SetWidth(thick)
-            vertical:Show()
-        end
-        vertical:SetVertexColor(r, g, b, 1)
-        if dock then
-            if not dockSeam then
-                dockSeam = CreateFrame("Frame", nil, frame)
-                dockLine = dockSeam:CreateTexture(nil, "OVERLAY")
-            end
-            dockSeam:SetFrameStrata(style and strata or borderStrata)
-            dockSeam:SetFrameLevel(style and level + 3 or borderLevel - 1)
-            dockSeam:SetWidth(thick)
-            dockSeam:ClearAllPoints()
-            local offset = 0
-            if pixelArt then
-                -- The mirrored companion's inner stroke begins six texels from its lead.
-                local stroke = PP.SnapForES(thick * 6 / 32, es)
-                local overhang = PP.SnapForES(thick * 2 / EllesmereUI.GetBorderCompanion(style, "sepSize"), es)
-                offset = stroke - overhang
-            end
-            dockSeam:SetPoint("LEFT", frame, "RIGHT", offset, 0)
-            if solid then
-                dockSeam:SetPoint("TOP", solid._top, "BOTTOM")
-                dockSeam:SetPoint("BOTTOM", solid._bottom, "TOP")
-            else
-                local extension = pixelArt and 2 * pixel or 0
-                dockSeam:SetPoint("TOP", frame, "TOP", 0, -top + extension)
-                dockSeam:SetPoint("BOTTOM", frame, "BOTTOM", 0, dockBottom - extension)
-            end
-            dockLine:SetSnapToPixelGrid(not solid)
-            if pixelArt then dockLine:SetTexelSnappingBias(0) end
-            if art then
-                EllesmereUI.PlaceBorderDividerV(dockLine, dockSeam, true, true, style, size, px, es, filter)
-            else
-                dockLine:ClearAllPoints()
-                dockLine:SetAllPoints(dockSeam)
-                dockLine:SetColorTexture(1, 1, 1, 1)
-                dockLine:SetTexCoord(0, 1, 0, 1)
-                dockLine:Show()
-            end
-            dockLine:SetVertexColor(r, g, b, 1)
-        end
-        if dockSeam then dockSeam:SetShown(dock ~= nil) end
     end
-    EllesmereUI.RegisterPxReapply(header, Paint)
-    return function(outer, texture, step, thickness, tint, exact, attachment)
-        border, style, size, key, color, px, dock = outer, texture, step, thickness, tint, exact, attachment
-        if skinModeTabs then skinModeTabs(style) end
-        Paint()
+    local paint, header = WSkin.BuildWindowDividers(frame, topBar, frame.RightPaneHost, { modelBg, sidebarBg }, tabClip and PositionTabs)
+    if not skinModeTabs then return paint, header end
+    return function(...)
+        local _, style = ...
+        skinModeTabs(style)
+        paint(...)
     end, header
 end
 
@@ -3886,7 +3694,7 @@ local function SkinFrame()
     local bottomTabs
     if not ns.ForeverSideTabsEnabled() then bottomTabs = BuildBottomModeTabs(frame, WSkin) end
     ns.ForeverNoteTabsBuilt(frame, bottomTabs ~= nil)
-    local dividers = ns.ForeverBuildDividers(frame, topBar, modelBg, sidebarBg, nil, nil, bottomTabs)
+    local dividers = ns.ForeverBuildDividers(frame, topBar, modelBg, sidebarBg, nil, bottomTabs)
     local equipment = HookEquipmentSkin(WSkin, frame)
     WSkin.SetWindowBorderDetails(frame, modelBg, function(...)
         if dividers then dividers(...) end
