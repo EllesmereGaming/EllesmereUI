@@ -293,12 +293,8 @@ local DB_DEFAULTS = {
         -- the arc draws the logo at 40, full alpha (see Layout). hubIcon*
         -- keys left in stored profiles are never read.
 
-        -- The caption ("Show Action Text Label"): the selected action's NAME
-        -- beside the selection, one switch for every layout -- it took over
-        -- the fan's own Show Action Text. Off by default: the icons read as
-        -- a palette on their own, and the tooltip already names whatever is
-        -- selected.
-        showActionText = false,
+        -- What a selection says about itself: "NONE", "TEXT" (its name) or "TOOLTIP".
+        actionInfo = "NONE",
         -- Per-slot labels are FIXED off, the arc's connector needle FIXED
         -- on, and the palette-name-and-keybind rest caption is simply gone
         -- (the Show Slot Labels, Show Direction Needle and Show Center Text
@@ -413,10 +409,20 @@ local function MigrateNames(p)
     -- the moment it could be drawn as a strip or a grid.
     if p.rings then p.palettes, p.rings = p.rings, nil end
     if p.ringCount then p.paletteCount, p.ringCount = p.ringCount, nil end
+
+    -- The Show Action Text Label switch became the Action Info choice.
+    local function ActionInfoFrom(t)
+        if t and t.showActionText ~= nil then
+            t.actionInfo = t.showActionText and "TEXT" or "NONE"
+            t.showActionText = nil
+        end
+    end
+    ActionInfoFrom(p)
     -- Auto-generated names only. A palette the user has named keeps its name.
     for i, palette in pairs(p.palettes or {}) do
         if palette.name == "Ring " .. i then palette.name = AutoPaletteName(i) end
         if palette.name == "Palette " .. i then palette.name = AutoPaletteName(i) end
+        ActionInfoFrom(palette.appearance)
         -- A nested entry used to be handed a COPY of the palette's name when it
         -- was created, which then went stale the moment that palette was
         -- renamed. SlotDisplay reads the palette's own name whenever the entry
@@ -611,7 +617,7 @@ local APPEARANCE_KEYS = {
     radius = true, iconSize = true,
     nestBand = true, nestScale = true, gridNestStyle = true,
     arcChildOverflow = true, arcChildMaxSpan = true,
-    showCooldowns = true, showUsability = true, showActionText = true,
+    showCooldowns = true, showUsability = true, actionInfo = true,
     hideUnusable = true,
     selectColorCustom = true, selectColor = true, useClassColor = true,
     -- Per palette on purpose: a marker ring wants the flick it has always had,

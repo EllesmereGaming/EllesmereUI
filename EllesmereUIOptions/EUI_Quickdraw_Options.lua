@@ -695,7 +695,11 @@ initFrame:SetScript("OnEvent", function(self)
                 .. "\n|cff66ccffLeft-click to pick an action from a list."
                 .. "\nYou can also drop an action from the cursor here.|r")
         end
-        EllesmereUI.ShowWidgetTooltip(widget, text)
+        local side = previewView and previewView:SlotTooltipSide()
+        EllesmereUI.ShowWidgetTooltip(widget, text,
+            (side == "above" and { anchor = "below" })
+            or (side == "left" and { anchor = "right" })
+            or (side == "right" and { anchor = "left" }) or nil)
     end
 
     local function HidePreviewTooltip()
@@ -2993,6 +2997,8 @@ initFrame:SetScript("OnEvent", function(self)
             w:SetAlpha(0.4)
             w:SetFrameLevel(previewView:GetFrame():GetFrameLevel() + 20)
             HidePreviewTooltip()
+            previewView.tipSuppressed = true
+            previewView:HideSlotTooltip()
         end
         -- The entry under the cursor. The "+" entry resolves to the
         -- last real slot, so dropping there means "move to the end".
@@ -3012,6 +3018,7 @@ initFrame:SetScript("OnEvent", function(self)
             w:SetFrameLevel(previewView:GetFrame():GetFrameLevel() + 1)
         end
         dragFrom, dragging = nil, false
+        previewView.tipSuppressed = nil
         if previewBlock then previewBlock:SetScript("OnUpdate", nil) end
         previewView:SetSelection(nil)
     end
@@ -3176,6 +3183,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- panel down by itself. OnHide propagates from the wrapper, so
                 -- this covers closing the window and switching page alike.
                 HidePicker()
+                if previewView then previewView:SetSelection(nil) end
             end)
 
             -- Blocks the preview outright while the module is off, matching the
@@ -3458,6 +3466,9 @@ initFrame:SetScript("OnEvent", function(self)
 
         local orientValues = { HORIZONTAL = "Horizontal", VERTICAL = "Vertical" }
         local orientOrder  = { "HORIZONTAL", "VERTICAL" }
+
+        local infoValues = { NONE = "None", TEXT = "Action Text", TOOLTIP = "Tooltip" }
+        local infoOrder  = { "NONE", "TEXT", "TOOLTIP" }
 
 
         -----------------------------------------------------------------------
@@ -3931,10 +3942,11 @@ initFrame:SetScript("OnEvent", function(self)
         -- is a stand-in with no frame to build on.
         row, h = W:DualRow(parent, y,
             { type="label", text="Selection Color" },
-            { type="toggle", text="Show Action Text Label",
+            { type="dropdown", text="Action Info",
               disabled=Disabled, disabledTooltip="the module",
-              getValue=function() return ACfg("showActionText") == true end,
-              setValue=function(v) ASet("showActionText", v); Refresh() end })
+              values=infoValues, order=infoOrder,
+              getValue=function() return ACfg("actionInfo") or "NONE" end,
+              setValue=function(v) ASet("actionInfo", v); Refresh() end })
         do
             local rgn = row._leftRegion
             -- A label half has no control: an empty anchor 12 px in from the
