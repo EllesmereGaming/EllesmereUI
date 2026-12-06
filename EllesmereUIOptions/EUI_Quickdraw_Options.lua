@@ -671,6 +671,9 @@ initFrame:SetScript("OnEvent", function(self)
             end
             text = EllesmereUI.L(name or slot.kind)
                 .. "\n|cff999999" .. EllesmereUI.L(caption) .. "|r"
+            if slot.isDefault and slot.kind ~= "palette" then
+                text = text .. "\n|cffffd100" .. EllesmereUI.L("Default Action") .. "|r"
+            end
             -- Custom macros and nested menus: Shift + right-click edits.
             if slot.kind == "palette" then
                 text = text .. EllesmereUI.L("\n|cff66ccffDrag to reorder."
@@ -711,6 +714,8 @@ initFrame:SetScript("OnEvent", function(self)
         if widget.isPlaceholder then
             if not ns.AddSlot(palette, slot) then return end
         else
+            -- A replaced Default Action stays the default.
+            slot.isDefault = palette.slots[widget.index].isDefault
             palette.slots[widget.index] = slot
         end
         ClearCursor()
@@ -1365,6 +1370,8 @@ initFrame:SetScript("OnEvent", function(self)
             -- every removal path closes the picker, but a guard is cheaper
             -- than the certainty.
             if not palette.slots[pickerReplaceIndex] then return false end
+            -- A replaced Default Action stays the default.
+            slot.isDefault = palette.slots[pickerReplaceIndex].isDefault
             palette.slots[pickerReplaceIndex] = slot
         elseif not ns.AddSlot(palette, slot) then
             -- ns.AddSlot refuses a full palette. Unreachable from here -- a
@@ -3409,6 +3416,69 @@ initFrame:SetScript("OnEvent", function(self)
         return ROW_H
     end
 
+    -- "Default Action": the entry a release fires when the pointer never chose
+    -- another (unmoved, or in the arc's dead zone), stored as isDefault on the
+    -- slot (ns.SetDefaultSlot). Lists the edited menu's own entries except
+    -- nests, which fire nothing; refilled on every page refresh, since adding,
+    -- removing or reordering entries changes the list.
+    local function BuildDefaultRow(parent, y)
+        local PPQ = EllesmereUI.PanelPP
+        local palIdx = editPalette
+        local ROW_H = 40
+        if EllesmereUI._prebuilding then return ROW_H end
+        local contentPad = EllesmereUI.CONTENT_PAD or 45
+        local rowFrame = CreateFrame("Frame", nil, parent)
+        PPQ.Size(rowFrame, parent:GetWidth() - contentPad * 2, ROW_H)
+        PPQ.Point(rowFrame, "TOPLEFT", parent, "TOPLEFT", contentPad, y)
+
+        local values, order = {}, {}
+        local function Fill()
+            wipe(values)
+            wipe(order)
+            values[0] = EllesmereUI.L("None")
+            order[1] = 0
+            local pal = Palette(palIdx)
+            for i, slot in ipairs(pal and pal.slots or {}) do
+                if slot.kind ~= "palette" then
+                    local _, name = ns.SlotDisplay(slot)
+                    values[i] = name and EllesmereUI.L(name)
+                        or EllesmereUI.Lf("Action %1$s", i)
+                    order[#order + 1] = i
+                end
+            end
+        end
+        Fill()
+
+        local DD_W, GAP = 220, 12
+        local dd = EllesmereUI.BuildDropdownControl(
+            rowFrame, DD_W, rowFrame:GetFrameLevel() + 2, values, order,
+            function()
+                local pal = Palette(palIdx)
+                return (pal and ns.DefaultCell(pal.slots)) or 0
+            end,
+            function(i)
+                ns.SetDefaultSlot(Palette(palIdx), i ~= 0 and i or nil)
+                Refresh()
+            end)
+        EllesmereUI.RegisterWidgetRefresh(function()
+            Fill()
+            dd._invalidateMenu()
+        end)
+        dd:HookScript("OnEnter", function(s)
+            local tip = EllesmereUI.L("Fires when you release the keybind without pointing at another action.")
+            EllesmereUI.ShowWidgetTooltip(s, tip)
+        end)
+        dd:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+
+        local label = EllesmereUI.MakeFont(rowFrame, 14, nil, 1, 1, 1)
+        label:SetText(EllesmereUI.L("Default Action"))
+        label:SetTextColor(1, 1, 1, 0.6)
+        local totalW = label:GetStringWidth() + GAP + DD_W
+        label:SetPoint("LEFT", rowFrame, "CENTER", -totalW / 2, 0)
+        dd:SetPoint("LEFT", label, "RIGHT", GAP, 0)
+        return ROW_H
+    end
+
     ---------------------------------------------------------------------------
     --  Build Page
     ---------------------------------------------------------------------------
@@ -3615,6 +3685,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Assign to Spec, and beside it Apply All Settings From while there is
         -- another menu to copy from.
         y = y - BuildApplyRow(parent, y, paletteCount > 1)
+        y = y - BuildDefaultRow(parent, y)
 
         -----------------------------------------------------------------------
         --  LAYOUT

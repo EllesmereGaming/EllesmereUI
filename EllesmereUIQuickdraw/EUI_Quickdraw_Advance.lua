@@ -100,6 +100,8 @@ function PaletteView:AdvanceGrid(noPointer)
         end
         if bestK and bestK > GRID_REACH then best = nil end
     end
+    -- Unmoved on a live menu: the Default Action, as the release fires it.
+    if not dx and not noPointer then best = self._defaultCell end
 
     -- Which nest is open, settled before anything is drawn: a style that fades
     -- the block behind it has to know while the block is being painted, not a
