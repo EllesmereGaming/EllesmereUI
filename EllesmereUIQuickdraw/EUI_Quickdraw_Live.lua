@@ -236,6 +236,7 @@ local function OnPaletteUpdate(_, elapsed)
     -- the cursor moving, and that is the whole gesture this answers.
     liveView:AdvanceLiveIcons()
     liveView:AdvancePendingIcons()
+    liveView:KeepSlotTooltip()
     -- Outside the steer skip: the connector line's grow-in and sweep both
     -- keep moving under a cursor that is holding still. Costs two table
     -- reads per frame when no line is up.
