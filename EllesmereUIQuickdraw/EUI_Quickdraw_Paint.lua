@@ -209,7 +209,6 @@ function PaletteView:Layout(paletteIndex)
     local infoMode = ns.ActionInfoMode(p)
     self._hubNameOnly = infoMode == "text"
     self._tipMode = infoMode == "tooltip"
-    if not self._tipMode then self:HideSlotTooltip() end
     local shown = (opts.interactive and not arcCenter and not fanSide
         and n < MAX_SLOTS) and (n + 1) or n
     self.slotCount, self.shownCount = n, shown
@@ -520,6 +519,7 @@ function PaletteView:Layout(paletteIndex)
     -- selection writes just the action's name -- see SetSelection.
     hub.text:SetText("")
     hub.hint:SetText("")
+    self:HideSlotTooltip()
 end
 
 -- Redraw the cells whose icon can move, if anything they follow has moved since
@@ -877,11 +877,10 @@ function PaletteView:ShowSlotTooltip(index)
     local slot, claim = self:CellSlot(index)
     local aw = self.widgets[claim and claim.parent or index]
     if not aw then return self:HideSlotTooltip() end
+    if self.widgets[index].isPlaceholder then return self:HideSlotTooltip() end
     local tip = GameTooltip
     tip:SetOwner(aw, "ANCHOR_NONE")
-    if self.widgets[index].isPlaceholder then
-        tip:SetText(EllesmereUI.L("Add Action"))
-    elseif not (slot and ns.SlotTooltip(tip, slot)) then
+    if not (slot and ns.SlotTooltip(tip, slot)) then
         tip:Hide()
         self._tipOwner = nil
         return
@@ -896,12 +895,8 @@ function PaletteView:ShowSlotTooltip(index)
             tip:SetPoint("TOPLEFT", aw, "TOPRIGHT", 10, 0)
         end
     elseif self:FanHoriz() or self:IsGrid() then
-        if aw.isPlaceholder then
-            tip:SetPoint("BOTTOM", aw, "TOP", 0, 6)
-        else
-            tip:SetPoint("TOP", aw, "BOTTOM", 0, -6)
-        end
-    elseif not self.opts.interactive or aw.isPlaceholder then
+        tip:SetPoint("TOP", aw, "BOTTOM", 0, -6)
+    elseif not self.opts.interactive then
         tip:SetPoint("RIGHT", aw, "LEFT", -10, 0)
     else
         tip:SetPoint("LEFT", aw, "RIGHT", 10, 0)

@@ -1018,7 +1018,7 @@ function ns.SlotTooltip(tt, slot)
         if index and index > 0 then
             local macroSpell = GetMacroSpell(index)
             if macroSpell then tt:SetSpellByID(macroSpell) return true end
-            local _, link = GetMacroItem(index)
+            local link = GetMacroItem and select(2, GetMacroItem(index))
             if link then tt:SetHyperlink(link) return true end
         end
     end
