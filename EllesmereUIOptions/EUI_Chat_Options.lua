@@ -206,31 +206,19 @@ initFrame:SetScript("OnEvent", function(self)
                         "bgGradientColor", "bgR", "bgG", "bgB")
                 end,
             }) }
-        if not EllesmereUI._prebuilding then
-            local rgn = bgRow._leftRegion
-            local ctrl = rgn._control
-            local bgSwatch, bgSwatchRefresh = EllesmereUI.BuildColorSwatch(
-                rgn, bgRow:GetFrameLevel() + 3,
-                function()
-                    return (Cfg("bgR") or 0.03), (Cfg("bgG") or 0.045), (Cfg("bgB") or 0.05)
-                end,
-                function(r, g, b)
-                    Set("bgR", r); Set("bgG", g); Set("bgB", b)
-                    RefreshAll()
-                end,
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(bgSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-            rgn._lastInline = bgSwatch
-            -- Dimmed while the Gradient is on; a click then turns it off.
-            local bgSwatchAlpha = EllesmereUI.GradientSibling(rgn, bgSwatch, {}, bgGradient)
-            local function RefreshBgSwatch()
-                bgSwatchRefresh()
-                bgSwatch:SetAlpha(bgSwatchAlpha())
-            end
-            EllesmereUI.RegisterWidgetRefresh(RefreshBgSwatch)
-            RefreshBgSwatch()
-        end
-        EllesmereUI.BuildInlineSwatches(bgRow._leftRegion, { bgGradient })
+        -- The Gradient, then the background color: dimmed while the Gradient is on;
+        -- a click then turns it off.
+        EllesmereUI.BuildInlineSwatches(bgRow._leftRegion, {
+            bgGradient,
+            { hasAlpha = false,
+              getValue = function()
+                  return (Cfg("bgR") or 0.03), (Cfg("bgG") or 0.045), (Cfg("bgB") or 0.05)
+              end,
+              setValue = function(r, g, b)
+                  Set("bgR", r); Set("bgG", g); Set("bgB", b)
+                  RefreshAll()
+              end },
+        })
         y = y - h
         end -- not STOCK or FV
 
@@ -239,7 +227,7 @@ initFrame:SetScript("OnEvent", function(self)
             local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
             local fontRow
             fontRow, h = W:DualRow(parent, y,
-                { type="dropdown", text="Font",
+                { type="dropdown", text="Font", undoReload=true,  -- its Outline Mode cog too
                   values=fontValues, order=fontOrder,
                   getValue=function() return Cfg("font") or "__global" end,
                   setValue=function(v)
@@ -293,6 +281,12 @@ initFrame:SetScript("OnEvent", function(self)
                                   cancelText  = "Later",
                                   reload      = true,
                               })
+                          end },
+                        { type="slider", label="Line Spacing", min=0, max=10, step=1,
+                          get=function() return Cfg("lineSpacing") or 0 end,
+                          set=function(v)
+                              Set("lineSpacing", v)
+                              if ECHAT.ApplyFonts then ECHAT.ApplyFonts() end
                           end },
                     },
                 })
@@ -515,82 +509,45 @@ initFrame:SetScript("OnEvent", function(self)
                         end,
                     }) }
 
-            -- Accent, custom, and class-color selectors beside Border Size.
-            if not EllesmereUI._prebuilding then
-                local rgn = borderRow._rightRegion
-                local ctrl = rgn._control
-                local ApplyMode = PanelBorderSetMode
-
-                local classSwatch, refreshClass = EllesmereUI.BuildColorSwatch(
-                    rgn, borderRow:GetFrameLevel() + 3,
-                    function()
-                        local _, class = UnitClass("player")
-                        local c = EllesmereUI.GetRawClassColor(class) or { r = 1, g = 1, b = 1 }
-                        return c.r, c.g, c.b
-                    end,
-                    function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(classSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-                classSwatch:SetScript("OnClick", function() ApplyMode("class") end)
-                classSwatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(classSwatch, "Class Color")
-                end)
-                classSwatch:SetScript("OnLeave", EllesmereUI.HideWidgetTooltip)
-
-                local accentSwatch, refreshAccent = EllesmereUI.BuildColorSwatch(
-                    rgn, borderRow:GetFrameLevel() + 3,
-                    function() return EllesmereUI.GetAccentColor() end,
-                    function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(accentSwatch, "RIGHT", classSwatch, "LEFT", -8, 0)
-                accentSwatch:SetScript("OnClick", function() ApplyMode("accent") end)
-                accentSwatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(accentSwatch, "Accent Color")
-                end)
-                accentSwatch:SetScript("OnLeave", EllesmereUI.HideWidgetTooltip)
-
-                local customSwatch, refreshCustom = EllesmereUI.BuildColorSwatch(
-                    rgn, borderRow:GetFrameLevel() + 3,
-                    function()
-                        local c = Cfg("panelBorderColor") or { r=1, g=1, b=1 }
-                        return c.r, c.g, c.b, Cfg("panelBorderOpacity") or 0.18
-                    end,
-                    function(r, g, b, a)
-                        Look.SetBorderCustom(DB(), r, g, b, a)
-                        if ECHAT.ApplyExtendedBackground then ECHAT.ApplyExtendedBackground() end
-                    end,
-                    true, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(customSwatch, "RIGHT", accentSwatch, "LEFT", -8, 0)
-                local customClick = customSwatch:GetScript("OnClick")
-                customSwatch:SetScript("OnClick", function(self, ...)
-                    if (Cfg("panelBorderColorMode") or "custom") ~= "custom" then
-                        ApplyMode("custom")
-                        return
-                    end
-                    if customClick then customClick(self, ...) end
-                end)
-                customSwatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-                end)
-                customSwatch:SetScript("OnLeave", EllesmereUI.HideWidgetTooltip)
-                rgn._lastInline = customSwatch
-
-                -- Dimmed while the Gradient is on; a click then turns it off.
-                local function ModeAlpha(mode)
-                    return { refreshAlpha = function() return PanelBorderMode() == mode and 1 or 0.3 end }
-                end
-                local customAlpha = EllesmereUI.GradientSibling(rgn, customSwatch, ModeAlpha("custom"), borderGradient)
-                local accentAlpha = EllesmereUI.GradientSibling(rgn, accentSwatch, ModeAlpha("accent"), borderGradient)
-                local classAlpha = EllesmereUI.GradientSibling(rgn, classSwatch, ModeAlpha("class"), borderGradient)
-
-                local function RefreshBorderSwatches()
-                    refreshCustom(); refreshAccent(); refreshClass()
-                    customSwatch:SetAlpha(customAlpha())
-                    accentSwatch:SetAlpha(accentAlpha())
-                    classSwatch:SetAlpha(classAlpha())
-                end
-                EllesmereUI.RegisterWidgetRefresh(RefreshBorderSwatches)
-                RefreshBorderSwatches()
+            -- Gradient, then the Custom, Accent and Class selectors beside Border Size.
+            -- The modes dim while the Gradient is on; a click then turns it off.
+            local function ModeAlpha(mode)
+                return function() return PanelBorderMode() == mode and 1 or 0.3 end
             end
-            EllesmereUI.BuildInlineSwatches(borderRow._rightRegion, { borderGradient })
+            EllesmereUI.BuildInlineSwatches(borderRow._rightRegion, {
+                borderGradient,
+                { tooltip = "Custom Color", hasAlpha = true,
+                  getValue = function()
+                      local c = Cfg("panelBorderColor") or { r=1, g=1, b=1 }
+                      return c.r, c.g, c.b, Cfg("panelBorderOpacity") or 0.18
+                  end,
+                  setValue = function(r, g, b, a)
+                      Look.SetBorderCustom(DB(), r, g, b, a)
+                      if ECHAT.ApplyExtendedBackground then ECHAT.ApplyExtendedBackground() end
+                  end,
+                  onClick = function(self)
+                      if (Cfg("panelBorderColorMode") or "custom") ~= "custom" then
+                          PanelBorderSetMode("custom")
+                          return
+                      end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = ModeAlpha("custom") },
+                { tooltip = "Accent Color", hasAlpha = false,
+                  getValue = function() return EllesmereUI.GetAccentColor() end,
+                  setValue = function() end,
+                  onClick = function() PanelBorderSetMode("accent") end,
+                  refreshAlpha = ModeAlpha("accent") },
+                { tooltip = "Class Color", hasAlpha = false,
+                  getValue = function()
+                      local _, class = UnitClass("player")
+                      local c = EllesmereUI.GetRawClassColor(class) or { r = 1, g = 1, b = 1 }
+                      return c.r, c.g, c.b
+                  end,
+                  setValue = function() end,
+                  onClick = function() PanelBorderSetMode("class") end,
+                  refreshAlpha = ModeAlpha("class") },
+            })
         end -- not STOCK
 
         -- WoW Forever: the frame its kit draws round the panel, input box,
@@ -723,6 +680,7 @@ initFrame:SetScript("OnEvent", function(self)
         local SIDEBAR_ICON_LABELS = {
             showFriends    = "Friends",
             showGuild      = "Guild",
+            showCommunities = "Communities",
             showDurability = "Durability",
             showCopy       = "Copy Chat",
             showPortals    = "M+ Portals",
@@ -870,6 +828,9 @@ initFrame:SetScript("OnEvent", function(self)
             local rightRgn = iconOptionsRow._rightRegion
             if rightRgn._control then rightRgn._control:Hide() end
             local pendingIconReload = false
+            -- The Shown Communities row below is built only while the Communities
+            -- icon is on: turning the icon on or off rebuilds the page.
+            local commRowBuilt = Cfg("showCommunities") == true
             local cbDD, cbDDRefresh = EllesmereUI.BuildReorderCBDropdown(
                 rightRgn, 210, rightRgn:GetFrameLevel() + 2,
                 sidebarIconItems,
@@ -889,6 +850,9 @@ initFrame:SetScript("OnEvent", function(self)
                         Set("sidebarIconOrder", map)
                     end,
                     onClose = function(orderChanged)
+                        if (Cfg("showCommunities") == true) ~= commRowBuilt then
+                            EllesmereUI:RefreshPage(true)
+                        end
                         if not orderChanged and not pendingIconReload then return end
                         pendingIconReload = false
                         EllesmereUI:ShowConfirmPopup({
@@ -905,6 +869,32 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
         end
         y = y - h
+
+        -- Communities icon: which communities its count includes (account-wide,
+        -- shared with the minimap Friends Online tooltip). Only while the icon is
+        -- on: the Sidebar Icons dropdown rebuilds the page when it turns on or off.
+        local COMM = EllesmereUI.Communities
+        if COMM and COMM.Available() and Cfg("showCommunities") == true then
+            local commRow
+            commRow, h = W:DualRow(parent, y,
+                { type="dropdown", text="Shown Communities",
+                  tooltip="Communities counted by the Communities icon.",
+                  values={ __placeholder="..." }, order={ "__placeholder" },
+                  getValue=function() return "__placeholder" end, setValue=function() end },
+                EllesmereUI.BlankRowCfg()
+            );  y = y - h
+            if not EllesmereUI._prebuilding then
+                local rgn = commRow._leftRegion
+                if rgn._control then rgn._control:Hide() end
+                local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 210, rgn:GetFrameLevel() + 2,
+                    COMM.PickerItems, COMM.IsShown, COMM.SetShown, nil, 10, #COMM.List() > 12, nil, nil,
+                    { undo = true, countLabel = true })
+                EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
+                rgn._control = dd
+                rgn._lastInline = nil
+                EllesmereUI.RegisterWidgetRefresh(refresh)
+            end
+        end
 
         -- Row 3: Sidebar Icon Size (+ cog: Icon Spacing) | Free Move Icons
         local sizeRow
@@ -1564,37 +1554,37 @@ initFrame:SetScript("OnEvent", function(self)
                 })
             end
 
-            if not EllesmereUI._prebuilding then
-                local rgn, ctrl = borderRow._rightRegion, borderRow._rightRegion._control
+            do
                 local function SetMode(mode)
                     if tabBordersDisabled() then return end
                     Set("tabBorderColorMode", mode); ECHAT.ApplyTabBorders(); EllesmereUI:RefreshPage()
                 end
-                local classSw, refreshClass = EllesmereUI.BuildColorSwatch(rgn, borderRow:GetFrameLevel()+3,
-                    function() local _,cl=UnitClass("player"); local c=cl and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cl]; return c and c.r or 1,c and c.g or 1,c and c.b or 1 end,
-                    function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(classSw,"RIGHT",ctrl,"LEFT",-8,0); classSw:SetScript("OnClick",function() SetMode("class") end)
-                local accentSw, refreshAccent = EllesmereUI.BuildColorSwatch(rgn, borderRow:GetFrameLevel()+3,
-                    function() return EllesmereUI.GetAccentColor() end, function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(accentSw,"RIGHT",classSw,"LEFT",-8,0); accentSw:SetScript("OnClick",function() SetMode("accent") end)
-                local customSw, refreshCustom = EllesmereUI.BuildColorSwatch(rgn, borderRow:GetFrameLevel()+3,
-                    function() local c=Cfg("tabBorderColor") or {r=1,g=1,b=1}; return c.r,c.g,c.b,Cfg("tabBorderOpacity") or 0.18 end,
-                    function(r,g,b,a) Set("tabBorderColor",{r=r,g=g,b=b}); Set("tabBorderOpacity",a); Set("tabBorderColorMode","custom"); ECHAT.ApplyTabBorders() end,
-                    true,EllesmereUI.INLINE_SWATCH_SIZE)
-                PP.Point(customSw,"RIGHT",accentSw,"LEFT",-8,0)
-                local orig=customSw:GetScript("OnClick")
-                customSw:SetScript("OnClick",function(self,...)
-                    if tabBordersDisabled() then return end
-                    if (Cfg("tabBorderColorMode") or "custom") ~= "custom" then SetMode("custom") elseif orig then orig(self,...) end
-                end)
-                local function Refresh()
-                    refreshClass(); refreshAccent(); refreshCustom()
-                    local off, mode=tabBordersDisabled(), Cfg("tabBorderColorMode") or "custom"
-                    customSw:SetAlpha(off and .15 or (mode=="custom" and 1 or .3))
-                    accentSw:SetAlpha(off and .15 or (mode=="accent" and 1 or .3))
-                    classSw:SetAlpha(off and .15 or (mode=="class" and 1 or .3))
+                local function ModeAlpha(mode)
+                    return function()
+                        if tabBordersDisabled() then return .15 end
+                        return (Cfg("tabBorderColorMode") or "custom") == mode and 1 or .3
+                    end
                 end
-                EllesmereUI.RegisterWidgetRefresh(Refresh); Refresh()
+                EllesmereUI.BuildInlineSwatches(borderRow._rightRegion, {
+                    { hasAlpha = true,
+                      getValue = function() local c=Cfg("tabBorderColor") or {r=1,g=1,b=1}; return c.r,c.g,c.b,Cfg("tabBorderOpacity") or 0.18 end,
+                      setValue = function(r,g,b,a) Set("tabBorderColor",{r=r,g=g,b=b}); Set("tabBorderOpacity",a); Set("tabBorderColorMode","custom"); ECHAT.ApplyTabBorders() end,
+                      onClick = function(self)
+                          if tabBordersDisabled() then return end
+                          if (Cfg("tabBorderColorMode") or "custom") ~= "custom" then SetMode("custom") elseif self._eabOrigClick then self._eabOrigClick(self) end
+                      end,
+                      refreshAlpha = ModeAlpha("custom") },
+                    { hasAlpha = false,
+                      getValue = function() return EllesmereUI.GetAccentColor() end,
+                      setValue = function() end,
+                      onClick = function() SetMode("accent") end,
+                      refreshAlpha = ModeAlpha("accent") },
+                    { hasAlpha = false,
+                      getValue = function() local _,cl=UnitClass("player"); local c=cl and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cl]; return c and c.r or 1,c and c.g or 1,c and c.b or 1 end,
+                      setValue = function() end,
+                      onClick = function() SetMode("class") end,
+                      refreshAlpha = ModeAlpha("class") },
+                })
             end
 
             -- Row: Active Tab Border (+ inline color swatch)
@@ -1776,9 +1766,7 @@ initFrame:SetScript("OnEvent", function(self)
                   Set("whisperSoundKey", v)
                   ECHAT.ApplyWhisperMute()
               end })
-        if not EllesmereUI._prebuilding then
-            local rgn = extrasBorderRow._leftRegion
-            local ctrl = rgn._control
+        do
             local function SetInnerMode(mode)
                 if Cfg("hideBorders") then return end
                 Set("innerBorderColorMode", mode)
@@ -1787,59 +1775,47 @@ initFrame:SetScript("OnEvent", function(self)
                 if ECHAT.ApplyTabSeparators then ECHAT.ApplyTabSeparators() end
                 EllesmereUI:RefreshPage()
             end
-            local swatch, refreshSwatch = EllesmereUI.BuildColorSwatch(
-                rgn, extrasBorderRow:GetFrameLevel() + 3,
-                function()
-                    local c = Cfg("innerBorderColor") or { r=1, g=1, b=1, a=0.06 }
-                    return c.r, c.g, c.b, c.a == nil and 0.06 or c.a
-                end,
-                function(r, g, b, a)
-                    Set("innerBorderColor", { r=r, g=g, b=b, a=a })
-                    Set("innerBorderColorMode", "custom")
-                    if ECHAT.ApplyBorders then ECHAT.ApplyBorders() end
-                    if ECHAT.ApplyExtendedBackground then ECHAT.ApplyExtendedBackground() end
-                    if ECHAT.ApplyTabSeparators then ECHAT.ApplyTabSeparators() end
-                end,
-                true, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
+            local function InnerAlpha(mode)
+                return function()
+                    local off = Cfg("hideBorders") or STOCK
+                    return off and 0.3 or ((Cfg("innerBorderColorMode") or "custom") == mode and 1 or 0.3)
+                end
+            end
             -- Accent mode swatch sits left of the custom one (select-mode-
             -- first convention, matching the tab border color trio).
-            local accentSw, refreshAccent = EllesmereUI.BuildColorSwatch(
-                rgn, extrasBorderRow:GetFrameLevel() + 3,
-                function() return EllesmereUI.GetAccentColor() end,
-                function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(accentSw, "RIGHT", swatch, "LEFT", -8, 0)
-            accentSw:SetScript("OnClick", function() SetInnerMode("accent") end)
-            accentSw:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(accentSw, "Accent Inner Border Color")
-            end)
-            accentSw:SetScript("OnLeave", EllesmereUI.HideWidgetTooltip)
-            local origClick = swatch:GetScript("OnClick")
-            swatch:SetScript("OnClick", function(self, ...)
-                if Cfg("hideBorders") then return end
-                if (Cfg("innerBorderColorMode") or "custom") ~= "custom" then
-                    SetInnerMode("custom")
-                elseif origClick then
-                    origClick(self, ...)
-                end
-            end)
-            swatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(swatch, "Inner Border Color")
-            end)
-            swatch:SetScript("OnLeave", EllesmereUI.HideWidgetTooltip)
-            local function RefreshInner()
-                refreshSwatch(); refreshAccent()
-                local off = Cfg("hideBorders") or STOCK
-                local mode = Cfg("innerBorderColorMode") or "custom"
-                swatch:SetAlpha(off and 0.3 or (mode == "custom" and 1 or 0.3))
-                accentSw:SetAlpha(off and 0.3 or (mode == "accent" and 1 or 0.3))
-            end
-            EllesmereUI.RegisterWidgetRefresh(RefreshInner)
-            RefreshInner()
-            if BS then
-                BS.BlockInline("chat", swatch)
-                BS.BlockInline("chat", accentSw)
-            end
+            EllesmereUI.BuildInlineSwatches(extrasBorderRow._leftRegion, {
+                { tooltip = "Accent Inner Border Color", hasAlpha = false,
+                  getValue = function() return EllesmereUI.GetAccentColor() end,
+                  setValue = function() end,
+                  onClick = function() SetInnerMode("accent") end,
+                  refreshAlpha = InnerAlpha("accent") },
+                { tooltip = "Inner Border Color", hasAlpha = true,
+                  getValue = function()
+                      local c = Cfg("innerBorderColor") or { r=1, g=1, b=1, a=0.06 }
+                      return c.r, c.g, c.b, c.a == nil and 0.06 or c.a
+                  end,
+                  setValue = function(r, g, b, a)
+                      Set("innerBorderColor", { r=r, g=g, b=b, a=a })
+                      Set("innerBorderColorMode", "custom")
+                      if ECHAT.ApplyBorders then ECHAT.ApplyBorders() end
+                      if ECHAT.ApplyExtendedBackground then ECHAT.ApplyExtendedBackground() end
+                      if ECHAT.ApplyTabSeparators then ECHAT.ApplyTabSeparators() end
+                  end,
+                  onClick = function(self)
+                      if Cfg("hideBorders") then return end
+                      if (Cfg("innerBorderColorMode") or "custom") ~= "custom" then
+                          SetInnerMode("custom")
+                      elseif self._eabOrigClick then
+                          self._eabOrigClick(self)
+                      end
+                  end,
+                  refreshAlpha = InnerAlpha("custom") },
+            }, {
+                -- BlizzStyle.BlockInline's blocker and tooltip.
+                disabled = function() return BS and BS.Get("chat") and true or false end,
+                disabledTooltip = function() return BS.Label("chat") end,
+                requireState = "disabled",
+            })
         end
         y = y - h
 

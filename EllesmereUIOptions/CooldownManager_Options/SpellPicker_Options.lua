@@ -4720,8 +4720,14 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 -- CD_STATE_ITEMS); each pick keeps the other half. Pairs that can never
                 -- show both grey out, and the glows lock while a Proc Glow is set.
                 -- Picking or clearing a glow (or a bar apply doing so) rebuilds the menu,
-                -- which adds or drops the Glow Style row below.
+                -- which adds or drops the Glow Style row below. Moving into or out of a
+                -- Hidden (On CD) effect does the same for the Show Before Ready row.
                 local hadGlow = ns.CdStateGlowOf(ss) ~= nil
+                local function EarlyEligible()
+                    local m = ns.CD_STATE_HIDE[ns.CdStateHideOf(ss) or ""]
+                    return (not isCustomInjected and m and m.base == "hiddenOnCD" and not m.form) and true or false
+                end
+                local hadEarly = EarlyEligible()
                 local cdStateRow = MakeSubnavRow("Cooldown State Effect", CD_STATE_ITEMS,
                     function() return ns.CdStateHideOf(ss) end,
                     function(v)
@@ -4754,7 +4760,9 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                           return (ss.procGlow and ss.procGlow > 0) and true or false
                       end),
                       onRefresh = function()
-                          if (ns.CdStateGlowOf(ss) ~= nil) ~= hadGlow then menu._rebuildPending = true end
+                          if (ns.CdStateGlowOf(ss) ~= nil) ~= hadGlow or EarlyEligible() ~= hadEarly then
+                              menu._rebuildPending = true
+                          end
                       end,
                       apply = { confirmRA = true,
                                 keys = { "cdStateEffect", "cdStateLowerAlpha" },
@@ -4789,6 +4797,44 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     cdStateRow:SetScript("OnLeave", function()
                         EllesmereUI.HideWidgetTooltip()
                     end)
+                end
+
+                -- 4a. Show Before Ready (cdShowEarly seconds): a Hidden (On CD) effect
+                -- brings the icon back that many seconds before the cooldown ends.
+                -- Shown only while such an effect is picked (the menu rebuilds when that flips).
+                if hadEarly then
+                    local function EarlyPopup()
+                        local cur = tonumber(ss.cdShowEarly) or 0
+                        menu:Hide()
+                        ShowThresholdSecondsPopup(cur > 0 and cur or nil, function(v)
+                            EnsureSS(); SetOwn("cdShowEarly", (v and v > 0) and v or nil)
+                            if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
+                        end, EllesmereUI.L("Show Before Ready"),
+                            EllesmereUI.L("Seconds before the cooldown ends when the icon shows again (0 = off)"),
+                            600)
+                    end
+                    MakeSubnavRow("Show Before Ready", {
+                            { val = nil, label = "Off" },
+                            { val = "seconds", label = "Seconds",
+                              tooltip = "Shows the icon this many seconds before its cooldown ends, without the glow. Short-on-resource tint is the game's.",
+                              dynamicLabel = function()
+                                  local base = EllesmereUI.L("Seconds")
+                                  local s = tonumber(ss.cdShowEarly) or 0
+                                  if s > 0 then return base .. " (" .. s .. "s)" end
+                                  return base
+                              end },
+                        },
+                        function() return (tonumber(ss.cdShowEarly) or 0) > 0 and "seconds" or nil end,
+                        function(v)
+                            if v == nil then
+                                EnsureSS(); SetOwn("cdShowEarly", nil)
+                                if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
+                            end
+                        end,
+                        function() return (tonumber(ss.cdShowEarly) or 0) <= 0 end,
+                        function(si, item)
+                            if item.val == "seconds" then si:SetScript("OnClick", EarlyPopup) end
+                        end)
                 end
 
                 -- 4b. Glow Style: the style the CD Ready and On CD glows use, shown only
@@ -5335,7 +5381,8 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
         menu._openSub = nil  -- track open subnav for close checks
         menu:SetScript("OnUpdate", function(m)
             -- A glow picked or cleared in Cooldown State Effect adds or drops the
-            -- Glow Style row: rebuild the menu here, outside the click that asked
+            -- Glow Style row, and a move into or out of Hidden (On CD) the Show
+            -- Before Ready row: rebuild the menu here, outside the click that asked
             -- for it, and reopen the Cooldown State Effect flyout where it was.
             if m._rebuildPending then
                 m._rebuildPending = nil

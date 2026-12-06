@@ -293,8 +293,8 @@ end
 -- Constants hoisted out of the per-item path (built once at load).
 local ARMORY_IDS = {
     wand     = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Wand) or 19,
-    bow      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Bow) or 2,
-    gun      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Gun) or 3,
+    bow      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Bows) or 2,
+    gun      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Guns) or 3,
     crossbow = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Crossbow) or 18,
     cosmetic = Enum.ItemArmorSubclass and Enum.ItemArmorSubclass.Cosmetic,
 }

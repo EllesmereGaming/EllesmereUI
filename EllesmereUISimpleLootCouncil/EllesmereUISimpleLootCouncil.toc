@@ -5,7 +5,7 @@
 ## Notes: Lets a raid's loot council vote on item distribution over addon comms.
 ## Author: Laxx
 ## X-License: All Rights Reserved
-## Version: 10.0.5
+## Version: 10.0.7
 ## X-SLC-Version: 1.4.2
 ## X-SLC-Commit: fbdd15ec9df3
 ## X-SLC-Port-Commit: ff23382a3792

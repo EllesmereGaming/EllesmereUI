@@ -332,14 +332,27 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     -- XP Bar Style | Visibility (its cog: Click Through); a Never flip
     -- rebuilds the page.
     local visOpts = K.VisOpts(XP, "Visibility", _blizzDis, BLIZZ_DIS_TIP, true)
+    local visRow
+    -- Undo/redo wrote xpArt and the Blizzard switch back: apply both live (the
+    -- setters skip a switch whose stored flag already matches).
+    local function AfterStyleUndo()
+        local reload = ns.SetUseBlizzardDataBars(EAB.db.profile.useBlizzardDataBars and true or false)
+        reload = EllesmereUI._SetXPBarStyle(EllesmereUI._GetXPBarStyle()) or reload
+        K.AfterSwitch(reload)
+    end
     visOpts.leftCfg = { type="dropdown", text="XP Bar Style", values=styleValues, order=styleOrder,
           -- A frame art this client lacks shows as the EllesmereUI bar it draws.
           getValue=function()
               local v = EllesmereUI._GetXPBarStyle()
               return styleValues[v] and v or "eui"
           end,
-          setValue=function(v) K.AfterSwitch(EllesmereUI._SetXPBarStyle(v)) end }
-    local visRow
+          -- Writes xpArt and maybe the Blizzard switch: one diff step over the
+          -- profile, with the reload prompt inside it.
+          setValue=function(v)
+              local u = visRow and EllesmereUI._UndoDoBegin(visRow._leftRegion, nil, nil, true, AfterStyleUndo)
+              K.AfterSwitch(EllesmereUI._SetXPBarStyle(v))
+              if u then EllesmereUI._UndoEnd(u) end
+          end }
     visRow, h = EllesmereUI.BuildVisibilityRow(W, parent, y, visOpts);  y = y - h
     if chrome then
         local rgn = visRow._rightRegion
@@ -568,10 +581,13 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     end
     -- Moves a text to the first free place at another position: its value and
     -- Show Rested, with its size and offsets unless either end is the bar text.
-    local function MoveSlot(stem, i, toStem)
+    -- One undo step on frame's row (it rewrites two slots); it takes over the
+    -- menu pick's own step.
+    local function MoveSlot(stem, i, toStem, frame)
         if toStem == stem then return end
         local j = FreeIndex(toStem)
         if not j then return end
+        local u = EllesmereUI._UndoDoBegin(frame, nil, nil, true, Rebuild)
         local s, from, to = S(), SlotKey(stem, i), SlotKey(toStem, j)
         local v = SlotRaw(stem, i)
         -- The bar text shows a value it does not know as Default: so it moves.
@@ -588,13 +604,16 @@ local function BuildXPBarPage(pageName, parent, yOffset)
             s[to .. "YOffset"] = carry and oy or nil
         end
         Rebuild()
+        if u then EllesmereUI._UndoEnd(u) end
     end
     -- Add Text Slot: a fresh text at the first free place of the position the
     -- player picked from the button's list, showing Current % with Show
     -- Rested on. The rebuild is immediate, so the new row reports the write.
-    local function AddAt(stem)
+    -- One undo step on frame (the button), taking over the pick's step.
+    local function AddAt(stem, frame)
         local idx = FreeIndex(stem)
         if not idx then return end
+        local u = EllesmereUI._UndoDoBegin(frame, nil, nil, true, Rebuild)
         local s, key = S(), SlotKey(stem, idx)
         if not IsBarText(stem, idx) then ClearSlot(stem, idx) end
         s[key] = "pct"
@@ -602,6 +621,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         addedKey = key
         Rebuild()
         addedKey = nil
+        if u then EllesmereUI._UndoEnd(u) end
     end
     -- Room for another text: any free place, or on a vertical bar the bar
     -- text's own place (the only text a vertical bar draws).
@@ -877,8 +897,6 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         arrow:SetPoint("LEFT", label, "LEFT", math.ceil(label:GetStringWidth()) + 6, -1)
         btn:SetPoint("TOPLEFT", label, "TOPLEFT", -4, 5)
         btn:SetPoint("BOTTOMRIGHT", arrow, "BOTTOMRIGHT", 2, -2)
-        -- The move rewrites two slots; undo would restore only one.
-        btn._noUndo = true
         local menu
         -- The name takes the chevron's color while lit (its own white back).
         local function Lit(on)
@@ -916,7 +934,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
             local refresh
             menu, _, refresh = EllesmereUI.BuildDropdownMenu(btn, 170, POS_ORDER, POS_VALUES,
                 function() return e.pos.stem end,
-                function(v) MoveSlot(e.pos.stem, e.i, v) end,
+                function(v) MoveSlot(e.pos.stem, e.i, v, rgn) end,
                 proxyLbl, "regular",
                 function(v)
                     if v == e.pos.stem then return nil end
@@ -962,7 +980,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
             local refresh
             menu, _, refresh = EllesmereUI.BuildDropdownMenu(btn, ADD_W, POS_ORDER, POS_VALUES,
                 function() return nil end,
-                function(v) AddAt(v) end,
+                function(v) AddAt(v, btn) end,
                 proxyLbl, "regular",
                 function(v)
                     if Vertical() then

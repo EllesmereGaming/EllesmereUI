@@ -1890,8 +1890,8 @@ local ARMORY_SLOT_KEYS = {
     INVTYPE_TRINKET  = { 150, "INVTYPE_TRINKET" },
 }
 local ARM_WAND     = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Wand) or 19
-local ARM_BOW      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Bow) or 2
-local ARM_GUN      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Gun) or 3
+local ARM_BOW      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Bows) or 2
+local ARM_GUN      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Guns) or 3
 local ARM_CROSSBOW = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Crossbow) or 18
 local ARM_COSMETIC = Enum.ItemArmorSubclass and Enum.ItemArmorSubclass.Cosmetic
 
@@ -3905,8 +3905,6 @@ eventFrame:SetScript("OnEvent", function(_, event)
             EUI_Bank:RefreshBank()
             if RefreshBankBags then RefreshBankBags() end
             EUI_Bank:UpdateFooterGold()
-            -- Money data is ready once the tabs are: the open event can land before it.
-            EUI.GetGoldLedger().RecordWarband()
         end)
 
     elseif event == "BANKFRAME_CLOSED" then

@@ -774,14 +774,21 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
         { type = "label", text = "Threshold & Hash Lines" }
     );  y = y - h
     ns.ERB_AddCustomFormatAccessor(powerTextSizeRow._leftRegion, "Power Text", cfg, RefreshPower)
-    -- Power Text inline cog: percent sign, anchor, x/y offsets
     do
         local rgn = powerTextSizeRow._leftRegion
+        local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
         local cogBtn = EllesmereUI.BuildInlineCog(rgn, {
             disabled = function() local c = cfg(); return c and not c.enabled end,
             disabledTooltip = "Power Bar",
             title = "Power Text",
             rows = {
+                { type = "dropdown", label = "Font",
+                  values = fontValues, order = fontOrder,
+                  get = function() local c = cfg(); return (c and c.textFont) or "__global" end,
+                  set = function(v)
+                      local c = cfg(); if not c then return end
+                      c.textFont = v; RefreshPower()
+                  end },
                 { type = "toggle", label = "Show %",
                   get = function() local c = cfg(); return (not c) or c.showPercent ~= false end,
                   set = function(v)

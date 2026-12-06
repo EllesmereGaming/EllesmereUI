@@ -1425,6 +1425,8 @@ do
                         local host = EnsureActionHost()
                         host:ClearAllPoints()
                         host:SetAllPoints(tip)
+                        -- Rows are placed in the tip's units: match its font scale.
+                        host:SetScale(tip:GetScale())
                         -- Follow the tip up if it outranked GameTooltip this show.
                         local hw = tip:GetFrameLevel() + 10
                         if host:GetFrameLevel() < hw then host:SetFrameLevel(hw) end
@@ -3105,6 +3107,13 @@ function ns.RegisterAllUnlockElements()
     end
     if #elements > 0 then
         EllesmereUI:RegisterUnlockElements(elements, "EllesmereUIDataBars")
+        -- A mover built earlier this session keeps its label: re-read it
+        -- (rename, undo/redo of create/delete, profile switch).
+        if EllesmereUI.RefreshUnlockElementLabel then
+            for i = 1, #elements do
+                EllesmereUI.RefreshUnlockElementLabel(elements[i].key)
+            end
+        end
     end
     ns._edbUnlockRegistered = true
 end

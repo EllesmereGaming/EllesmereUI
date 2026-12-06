@@ -680,19 +680,21 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 elseif key == "level" then v = PreviewTextForContent("level", s, prefix)
                 elseif key == "classification" or key == "classification:abbr" then
                     v = ns.UF_TextTags.schema.keys[key].sample
-                elseif key == "hp" then v = tostring(curHP)
+                elseif key == "hp" then v = EllesmereUI.FormatFullValue(curHP)
                 elseif key == "hp:abr" then v = _pvAbbrev(curHP, "health")
-                elseif key == "hp:max" then v = tostring(maxHP)
+                elseif key == "hp:max" then v = EllesmereUI.FormatFullValue(maxHP)
                 elseif key == "hp:max:abr" then v = _pvAbbrev(maxHP, "maxHealth")
                 elseif key == "hp:pct" then v = _pvPct(optState._previewHealthPct or 0.70)
-                elseif key == "pp" then v = tostring(curPP)
+                elseif key == "hp:missing" then v = EllesmereUI.FormatFullAmount(maxHP - curHP)
+                elseif key == "hp:missing:abr" then v = (maxHP - curHP == 0) and "" or _pvAbbrev(maxHP - curHP, "health")
+                elseif key == "pp" then v = EllesmereUI.FormatFullValue(curPP)
                 elseif key == "pp:abr" then v = ns.AbbreviateValue(curPP, "power")
-                elseif key == "pp:max" then v = tostring(maxPP)
+                elseif key == "pp:max" then v = EllesmereUI.FormatFullValue(maxPP)
                 elseif key == "pp:max:abr" then v = ns.AbbreviateValue(maxPP, "power")
                 elseif key == "pp:pct" then v = tostring(math.floor(ppPct * 100))
-                elseif key == "absorb" then v = PreviewTextForContent("absorb", s, prefix)
+                elseif key == "absorb" then v = EllesmereUI.FormatFullValue(math.floor(maxHP * 0.14))
                 elseif key == "absorb:abr" then v = PreviewTextForContent("absorbshort", s, prefix)
-                elseif key == "healabsorb" then v = PreviewTextForContent("healabsorb", s, prefix)
+                elseif key == "healabsorb" then v = EllesmereUI.FormatFullValue(math.floor(maxHP * 0.08))
                 else v = PreviewTextForContent("healabsorbshort", s, prefix) end
                 vals[i] = v
             end
@@ -2680,7 +2682,7 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
             -- Apply health bar alpha from unified opacity setting
             local hFillA, hBgA
             if isDark then
-                hFillA = 0.90
+                hFillA = select(4, EllesmereUI.GetDarkModeFill()) or 0.90
                 hBgA   = 1
             else
                 local barOp = (s.healthBarOpacity or 90) / 100
@@ -2715,7 +2717,11 @@ function ns.UFO_BuildUnitPreview(parent, unitKey, side)
                 local curTexKey2 = ns.ResolveHealthBarTextureKey(s, isMini and ds or nil)
                 local curTexPath2 = (ns.healthBarTextures or {})[curTexKey2]
                 PV_FillColor(pvVeil._tex, curTexPath2, uHR, uHG, uHB, (not isDark) and s.gradientEnabled, s.gradientColor, s.gradientDir, 1, s.gradientEndMode)
-                pvVeil:SetAlpha(1 - ((s.portraitOverlayOpacity or 25) / 100))
+                -- As live: Fill Opacity splits between veil and fill (a Gradient carries it in its endpoints).
+                local pvV, pvF = ns.UF_PortraitVeilSplit(hFillA, (s.portraitOverlayOpacity or 25) / 100,
+                    (not isDark) and s.gradientEnabled and true or false)
+                pvVeil:SetAlpha(pvV)
+                if healthFill then healthFill:SetAlpha(pvF) end
                 pvVeil:Show()
 
                 local pvCov = health._pvPortraitCover

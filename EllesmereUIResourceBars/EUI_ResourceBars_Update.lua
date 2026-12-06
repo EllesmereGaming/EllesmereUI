@@ -21,6 +21,7 @@ local UnitPowerMax, UnitClass = UnitPowerMax, UnitClass
 local CLASS_COLORS, EBON_MIGHT_DURATION = I.CLASS_COLORS, I.EBON_MIGHT_DURATION
 local EBON_MIGHT_SPELL_ID, ERB, FRENZIED_REGEN = I.EBON_MIGHT_SPELL_ID, I.ERB, I.FRENZIED_REGEN
 local GetIcicleCount, GetPrimaryPowerType = I.GetIcicleCount, I.GetPrimaryPowerType
+local FIRE_BLAST_SPELL_ID = I.FIRE_BLAST_SPELL_ID
 local GetSpecialization, GUARDIAN_OF_ELUNE, IP = I.GetSpecialization, I.GUARDIAN_OF_ELUNE, I.IP
 local IRONFUR_GOE_BONUS, IRONFUR_GOE_WINDOW = I.IRONFUR_GOE_BONUS, I.IRONFUR_GOE_WINDOW
 local IRONFUR_SPELL, IronfurBaseDuration = I.IRONFUR_SPELL, I.IronfurBaseDuration
@@ -79,21 +80,23 @@ ns.AbbreviateValue = EllesmereUI.AbbreviateValue
 do
     local TT, unpack = EllesmereUI.TextTags, unpack
     local function Num(v) return format("%d", v) end
+    -- Full-number tags: Thousands Separators applies (not to [hp:pct]).
+    local function Full(v) return EllesmereUI.FormatFullValue(v) end
+    local function FullMax(_, mx) return EllesmereUI.FormatFullValue(mx) end
     local function Abr(kind, max)
         if max then return function(_, mx) return ns.AbbreviateValue(mx, kind) end end
         return function(cur) return ns.AbbreviateValue(cur, kind) end
     end
-    local function Max(_, mx) return Num(mx) end
     local function Pct(_, _, pct) return Num(pct) end
     -- The bars' own help examples for the popup (the unit schema's name tags the bars do not bind).
     ns.ERB_HealthTagExamples = { "[hp:pct]%", "[hp:abr] / [hp:max:abr]", "[hp:abr] | [hp:pct]%" }
     ns.ERB_PowerTagExamples = { "[pp:pct]%", "[pp:abr] / [pp:max:abr]", "[pp:abr] | [pp:pct]%" }
     ns.ERB_HealthTags = TT.Bind(TT.UNIT, {
-        ["hp"] = Num, ["hp:abr"] = Abr("health"), ["hp:max"] = Max,
+        ["hp"] = Full, ["hp:abr"] = Abr("health"), ["hp:max"] = FullMax,
         ["hp:max:abr"] = Abr("maxHealth", true), ["hp:pct"] = Pct,
     })
     ns.ERB_PowerTags = TT.Bind(TT.UNIT, {
-        ["pp"] = Num, ["pp:abr"] = Abr("power"), ["pp:max"] = Max,
+        ["pp"] = Full, ["pp:abr"] = Abr("power"), ["pp:max"] = FullMax,
         ["pp:max:abr"] = Abr("power", true), ["pp:pct"] = Pct,
     })
     local args = {}
@@ -2208,6 +2211,11 @@ local function UpdateSecondaryResource()
         elseif powerType == "ICICLES" then
             cur = GetIcicleCount()
             maxC = 5
+        elseif powerType == "FIRE_BLAST" then
+            -- Secret under cooldown restrictions: the secret path fills the pips C-side.
+            local info = C_Spell.GetSpellCharges(FIRE_BLAST_SPELL_ID)
+            if info then cur = info.currentCharges end
+            isSecret = issecretvalue(cur)
         end
         -- For pips using class/resource color, prefer the per-spec resource color.
         -- skip only when the buff colors the fill
@@ -2541,6 +2549,9 @@ local function UpdateSecondaryResource()
                 secondaryFrame._countText:SetText(tostring(_enhRealCur or cur))
                 colorText(_spTextInstead, _tiTrig, tr, tg, tb, _spTextBaseR, _spTextBaseG, _spTextBaseB)
             end
+        end
+        if powerType == "FIRE_BLAST" and ns.ERB_FireBlastPaint then
+            ns.ERB_FireBlastPaint(cur, r, g, b, a)
         end
     else
         local cur = _ptsCur or UnitPower("player", powerType)

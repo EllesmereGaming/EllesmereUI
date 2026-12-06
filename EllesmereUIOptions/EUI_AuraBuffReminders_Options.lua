@@ -690,15 +690,8 @@ initFrame:SetScript("OnEvent", function(self)
         { key="in_combat",         label="In Combat" },
     }
     -- WoW Forever buckets: vanilla dungeons report Normal difficulty and its
-    -- raids the legacy 40/20-player ids (mapped in the core file), so Raid
-    -- Buffs there offers three locations plus the combat gate.
-    local FOREVER_WHERE_ITEMS = {
-        { key="open_world",        label="Open World" },
-        { key="dungeon_nonmythic", label="Dungeons" },
-        { key="raid_normal_lfr",   label="Raids" },
-        { key="in_combat",         label="In Combat" },
-    }
-    -- The WoW Forever section never shows in combat: no combat gate to offer
+    -- raids the legacy 40/20-player ids (mapped in the core file), so its
+    -- sections offer three locations. None shows in combat: no combat gate.
     local FOREVER_SECTION_WHERE_ITEMS = {
         { key="open_world",        label="Open World" },
         { key="dungeon_nonmythic", label="Dungeons" },
@@ -1582,7 +1575,8 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Row 3: Show Tooltips | Beacon M+ Reminders (retail Holy Paladins only). WoW Forever has no
         -- Beacon, so its Action Picker takes the slot.
-        _, h = W:DualRow(parent, y,
+        local pickerRow
+        pickerRow, h = W:DualRow(parent, y,
             { type="toggle", text="Show Tooltips",
               getValue=function() local d = DDB(); return not d or d.showTooltips ~= false end,
               setValue=function(v)
@@ -1591,7 +1585,7 @@ initFrame:SetScript("OnEvent", function(self)
             (function()
                 if FOREVER then
                     return { type="toggle", text="Action Picker",
-                      tooltip="Right-click a reminder to pick its spell or item. Scroll over a spell to pick its rank.",
+                      tooltip="Right-click a reminder to pick its spell or item.",
                       getValue=function() local f = FDB(); return f and f.pickerEnabled == true end,
                       setValue=function(v)
                           local f = FDB(); if not f then return end; f.pickerEnabled = v
@@ -1611,6 +1605,19 @@ initFrame:SetScript("OnEvent", function(self)
                   end }
             end)()
         );  y = y - h
+        if FOREVER then
+            EllesmereUI.BuildInlineCog(pickerRow._rightRegion, {
+                title = "Action Picker",
+                disabled = function() local f = FDB(); return not (f and f.pickerEnabled) end,
+                disabledTooltip = "Action Picker",
+                rows = {
+                    { type="toggle", label="Show Spell Ranks",
+                      tooltip="Shows spell ranks and lets you scroll to pick a rank. Turning this off uses the highest known rank.",
+                      get=function() local f = FDB(); return not f or f.pickerSpellRanks ~= false end,
+                      set=function(v) local f = FDB(); if f then f.pickerSpellRanks = v; RefreshAll() end end },
+                },
+            })
+        end
 
         -----------------------------------------------------------------------
         --  DISPLAY section
@@ -1640,7 +1647,7 @@ initFrame:SetScript("OnEvent", function(self)
                       local d = DDB()
                       return v ~= "none" and v ~= "cropped" and d and (d.borderTexture or "solid") ~= "solid"
                   end,
-                  itemDisabledTooltip="This option requires Border Style to be set to Solid",
+                  itemDisabledTooltip=function() return "This option requires Border Style to be set to Solid" end,
                   getValue=function() local d = DDB(); return (d and d.iconShape) or "none" end,
                   setValue=function(v)
                       local d = DDB(); if not d then return end
@@ -2047,7 +2054,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Where to Show | Show When (+ reminder sound cog)
         _, h = SectionControlRow(parent, y, {
-            whereStore = RWhere, whereItems = FOREVER and FOREVER_WHERE_ITEMS or nil,
+            whereStore = RWhere, whereItems = FOREVER and FOREVER_SECTION_WHERE_ITEMS or nil,
             whereTooltip = "Rested areas always stay hidden.",
             showWhenStore = RShowWhen,
             showWhenTooltip = "Buffs you are missing show only when a groupmate who can cast them is present.",

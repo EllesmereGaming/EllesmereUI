@@ -106,6 +106,7 @@ local defaults = {
             hideCraftingOrder    = false,
             friendsMaxRows       = 0,   -- 0 = no cap; else cap per section, show "...and N more"
             friendsShowNotes     = false,  -- guild/friend note on a second line under each row
+            friendsCommunities   = false,  -- opt-in: a section per community (EllesmereUI.Communities)
             hideExtraBtns        = { greatVault = false, portals = false, friendsOnline = false, groupButton = false },
             mouseoverExtraBtns   = false,  -- extra buttons only show on minimap mouseover
             greatVaultExtraInfo  = true,

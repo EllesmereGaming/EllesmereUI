@@ -26,6 +26,7 @@ grep -rhoE 'EllesmereUI\.Lf?\("[^"]*"' \
   --exclude-dir='Libs' \
   --exclude-dir='EllesmereUILocales' \
   --exclude-dir='.release' \
+  --exclude-dir='.tools' \
   --exclude='EllesmereUI_LocaleDev.lua' \
   . \
   | sed -E 's/^EllesmereUI\.Lf?\("//; s/"$//' \

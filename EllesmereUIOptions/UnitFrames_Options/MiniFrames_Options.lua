@@ -701,6 +701,43 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
         end
     end
 
+    -- A text slot's Custom / Class swatches (slot = "leftText", ...), inert
+    -- while the slot shows nothing.
+    local function TextColorSwatches(rgn, slot, contentDefault)
+        local classKey = slot .. "ClassColor"
+        local function IsNone() return MVal(slot .. "Content", contentDefault) == "none" end
+        local function IsClass() return MVal(classKey, false) end
+        EllesmereUI.BuildInlineSwatches(rgn, {
+            { tooltip = "Custom Colored",
+              getValue = function()
+                  return MVal(slot .. "ColorR", 1), MVal(slot .. "ColorG", 1), MVal(slot .. "ColorB", 1)
+              end,
+              setValue = function(r, g, b)
+                  settingsTable[slot .. "ColorR"] = r; settingsTable[slot .. "ColorG"] = g; settingsTable[slot .. "ColorB"] = b
+                  ReloadAndUpdate()
+              end,
+              onClick = function(self)
+                  if IsNone() then return end
+                  if IsClass() then MSet(classKey, false); EllesmereUI:RefreshPage(); return end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function() return (IsClass() or IsNone()) and 0.3 or 1 end },
+            { tooltip = "Class Colored",
+              getValue = function()
+                  local _, classFile = UnitClass("player")
+                  local cc = classFile and EllesmereUI.GetClassColor(classFile)
+                  if cc then return cc.r, cc.g, cc.b end
+                  return 1, 1, 1
+              end,
+              setValue = function() end,
+              onClick = function()
+                  if IsNone() then return end
+                  MSet(classKey, true); EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function() return (IsClass() and not IsNone()) and 1 or 0.3 end },
+        })
+    end
+
     -- Active text slots share the Main Frames list workflow.
     local textSlots = {}
     textSlots[1] = { key="leftText", position="Left Text", default="name",
@@ -783,52 +820,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                                         }),
                 })
 
-                if not EllesmereUI._prebuilding then
-                    local classSw, classSwUp = EllesmereUI.BuildColorSwatch(
-                        rgn, rgn:GetFrameLevel() + 5,
-                        function()
-                            local _, classFile = UnitClass("player")
-                            local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                            if cc then return cc.r, cc.g, cc.b end
-                            return 1, 1, 1
-                        end,
-                        function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                    PP.Point(classSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-                    classSw:SetScript("OnClick", function()
-                        if MVal("leftTextContent", "name") == "none" then return end
-                        MSet("leftTextClassColor", true); EllesmereUI:RefreshPage()
-                    end)
-                    classSw:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(classSw, "Class Colored") end)
-                    classSw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    local swGet = function()
-                        return MVal("leftTextColorR", 1), MVal("leftTextColorG", 1), MVal("leftTextColorB", 1)
-                    end
-                    local swSet = function(r, g, b)
-                        settingsTable.leftTextColorR = r; settingsTable.leftTextColorG = g; settingsTable.leftTextColorB = b
-                        ReloadAndUpdate()
-                    end
-                    local sw, swUp = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, swGet, swSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                    PP.Point(sw, "RIGHT", classSw, "LEFT", -8, 0)
-                    rgn._lastInline = sw
-                    local origClick = sw:GetScript("OnClick")
-                    sw:SetScript("OnClick", function(self, ...)
-                        if MVal("leftTextContent", "name") == "none" then return end
-                        if MVal("leftTextClassColor", false) then
-                            MSet("leftTextClassColor", false); EllesmereUI:RefreshPage(); return
-                        end
-                        if origClick then origClick(self, ...) end
-                    end)
-                    sw:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, "Custom Colored") end)
-                    sw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    local function UpdSwatches()
-                        local isNone = MVal("leftTextContent", "name") == "none"
-                        local isClass = MVal("leftTextClassColor", false)
-                        sw:SetAlpha((isClass or isNone) and 0.3 or 1)
-                        classSw:SetAlpha((isClass and not isNone) and 1 or 0.3)
-                    end
-                    RegisterWidgetRefresh(function() swUp(); classSwUp(); UpdSwatches() end)
-                    UpdSwatches()
-                end
+                TextColorSwatches(rgn, "leftText", "name")
             end
         end,
     }
@@ -912,52 +904,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                                         }),
                 })
 
-                if not EllesmereUI._prebuilding then
-                    local classSw, classSwUp = EllesmereUI.BuildColorSwatch(
-                        rgn, rgn:GetFrameLevel() + 5,
-                        function()
-                            local _, classFile = UnitClass("player")
-                            local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                            if cc then return cc.r, cc.g, cc.b end
-                            return 1, 1, 1
-                        end,
-                        function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                    PP.Point(classSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-                    classSw:SetScript("OnClick", function()
-                        if MVal("rightTextContent", "none") == "none" then return end
-                        MSet("rightTextClassColor", true); EllesmereUI:RefreshPage()
-                    end)
-                    classSw:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(classSw, "Class Colored") end)
-                    classSw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    local swGet = function()
-                        return MVal("rightTextColorR", 1), MVal("rightTextColorG", 1), MVal("rightTextColorB", 1)
-                    end
-                    local swSet = function(r, g, b)
-                        settingsTable.rightTextColorR = r; settingsTable.rightTextColorG = g; settingsTable.rightTextColorB = b
-                        ReloadAndUpdate()
-                    end
-                    local sw, swUp = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, swGet, swSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                    PP.Point(sw, "RIGHT", classSw, "LEFT", -8, 0)
-                    rgn._lastInline = sw
-                    local origClick = sw:GetScript("OnClick")
-                    sw:SetScript("OnClick", function(self, ...)
-                        if MVal("rightTextContent", "none") == "none" then return end
-                        if MVal("rightTextClassColor", false) then
-                            MSet("rightTextClassColor", false); EllesmereUI:RefreshPage(); return
-                        end
-                        if origClick then origClick(self, ...) end
-                    end)
-                    sw:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, "Custom Colored") end)
-                    sw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    local function UpdSwatches()
-                        local isNone = MVal("rightTextContent", "none") == "none"
-                        local isClass = MVal("rightTextClassColor", false)
-                        sw:SetAlpha((isClass or isNone) and 0.3 or 1)
-                        classSw:SetAlpha((isClass and not isNone) and 1 or 0.3)
-                    end
-                    RegisterWidgetRefresh(function() swUp(); classSwUp(); UpdSwatches() end)
-                    UpdSwatches()
-                end
+                TextColorSwatches(rgn, "rightText", "none")
             end
         end,
     }
@@ -1036,52 +983,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                                         }),
                 })
 
-                if not EllesmereUI._prebuilding then
-                    local classSw, classSwUp = EllesmereUI.BuildColorSwatch(
-                        rgn, rgn:GetFrameLevel() + 5,
-                        function()
-                            local _, classFile = UnitClass("player")
-                            local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                            if cc then return cc.r, cc.g, cc.b end
-                            return 1, 1, 1
-                        end,
-                        function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                    PP.Point(classSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-                    classSw:SetScript("OnClick", function()
-                        if MVal("centerTextContent", "none") == "none" then return end
-                        MSet("centerTextClassColor", true); EllesmereUI:RefreshPage()
-                    end)
-                    classSw:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(classSw, "Class Colored") end)
-                    classSw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    local swGet = function()
-                        return MVal("centerTextColorR", 1), MVal("centerTextColorG", 1), MVal("centerTextColorB", 1)
-                    end
-                    local swSet = function(r, g, b)
-                        settingsTable.centerTextColorR = r; settingsTable.centerTextColorG = g; settingsTable.centerTextColorB = b
-                        ReloadAndUpdate()
-                    end
-                    local sw, swUp = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, swGet, swSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                    PP.Point(sw, "RIGHT", classSw, "LEFT", -8, 0)
-                    rgn._lastInline = sw
-                    local origClick = sw:GetScript("OnClick")
-                    sw:SetScript("OnClick", function(self, ...)
-                        if MVal("centerTextContent", "none") == "none" then return end
-                        if MVal("centerTextClassColor", false) then
-                            MSet("centerTextClassColor", false); EllesmereUI:RefreshPage(); return
-                        end
-                        if origClick then origClick(self, ...) end
-                    end)
-                    sw:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, "Custom Colored") end)
-                    sw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    local function UpdSwatches()
-                        local isNone = MVal("centerTextContent", "none") == "none"
-                        local isClass = MVal("centerTextClassColor", false)
-                        sw:SetAlpha((isClass or isNone) and 0.3 or 1)
-                        classSw:SetAlpha((isClass and not isNone) and 1 or 0.3)
-                    end
-                    RegisterWidgetRefresh(function() swUp(); classSwUp(); UpdSwatches() end)
-                    UpdSwatches()
-                end
+                TextColorSwatches(rgn, "centerText", "none")
             end
         end,
     }
@@ -1165,52 +1067,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                                             }),
                     })
 
-                    if not EllesmereUI._prebuilding then
-                        local classSw, classSwUp = EllesmereUI.BuildColorSwatch(
-                            rgn, rgn:GetFrameLevel() + 5,
-                            function()
-                                local _, classFile = UnitClass("player")
-                                local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                                if cc then return cc.r, cc.g, cc.b end
-                                return 1, 1, 1
-                            end,
-                            function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                        PP.Point(classSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-                        classSw:SetScript("OnClick", function()
-                            if MVal("extraTextContent", "none") == "none" then return end
-                            MSet("extraTextClassColor", true); EllesmereUI:RefreshPage()
-                        end)
-                        classSw:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(classSw, "Class Colored") end)
-                        classSw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                        local swGet = function()
-                            return MVal("extraTextColorR", 1), MVal("extraTextColorG", 1), MVal("extraTextColorB", 1)
-                        end
-                        local swSet = function(r, g, b)
-                            settingsTable.extraTextColorR = r; settingsTable.extraTextColorG = g; settingsTable.extraTextColorB = b
-                            ReloadAndUpdate()
-                        end
-                        local sw, swUp = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, swGet, swSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                        PP.Point(sw, "RIGHT", classSw, "LEFT", -8, 0)
-                        rgn._lastInline = sw
-                        local swOrigClick = sw:GetScript("OnClick")
-                        sw:SetScript("OnClick", function(self, ...)
-                            if MVal("extraTextContent", "none") == "none" then return end
-                            if MVal("extraTextClassColor", false) then
-                                MSet("extraTextClassColor", false); EllesmereUI:RefreshPage(); return
-                            end
-                            if swOrigClick then swOrigClick(self, ...) end
-                        end)
-                        sw:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, "Custom Colored") end)
-                        sw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                        local function UpdSwatches()
-                            local isNone = MVal("extraTextContent", "none") == "none"
-                            local isClass = MVal("extraTextClassColor", false)
-                            sw:SetAlpha((isClass or isNone) and 0.3 or 1)
-                            classSw:SetAlpha((isClass and not isNone) and 1 or 0.3)
-                        end
-                        RegisterWidgetRefresh(function() swUp(); classSwUp(); UpdSwatches() end)
-                        UpdSwatches()
-                    end
+                    TextColorSwatches(rgn, "extraText", "none")
                 end
             end,
         }
@@ -1384,115 +1241,72 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                 end,
             },
         }
-        if not EllesmereUI._prebuilding then
-            local rgn = pwrRow2._leftRegion
-            local bgPwrGet = PwrBgPowerRGB
-            local bgPwrSw, bgPwrUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgPwrGet, function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-            bgPwrSw._eabOrigClick = bgPwrSw:GetScript("OnClick")
-            bgPwrSw:SetScript("OnClick", function()
-                settingsTable.powerBgPowerColored = true
-                ReloadAndUpdate(); EllesmereUI:RefreshPage()
-            end)
-            bgPwrSw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgPwrSw, "Power Colored Background. Power colors can be adjusted in Appearance -> Colors.") end)
-            bgPwrSw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            PP.Point(bgPwrSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-            rgn._lastInline = bgPwrSw
-            local bgPwrAlpha = EllesmereUI.GradientSibling(rgn, bgPwrSw,
-                { refreshAlpha = function() return MVal("powerBgPowerColored", false) and 1 or 0.3 end }, powerBgGradient)
-            RegisterWidgetRefresh(function()
-                bgPwrUpdate()
-                bgPwrSw:SetAlpha(bgPwrAlpha())
-            end)
-            bgPwrSw:SetAlpha(bgPwrAlpha())
-
-            local bgGet = function()
-                local c = MGet("customPowerBgColor")
-                if c then return c.r, c.g, c.b end
-                return 17/255, 17/255, 17/255
-            end
-            local bgSet = function(r, g, b)
-                settingsTable.customPowerBgColor = { r=r, g=g, b=b }
-                ReloadAndUpdate()
-            end
-            local bgSw, bgSwUp = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgGet, bgSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
-            bgSw._eabOrigClick = bgSw:GetScript("OnClick")
-            bgSw:SetScript("OnClick", function(self)
-                if MVal("powerBgPowerColored", false) then
-                    settingsTable.powerBgPowerColored = false
-                    ReloadAndUpdate(); EllesmereUI:RefreshPage()
-                    return
-                end
-                if self._eabOrigClick then self._eabOrigClick(self) end
-            end)
-            bgSw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgSw, "Custom Background Color") end)
-            bgSw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            PP.Point(bgSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-            rgn._lastInline = bgSw
-            local bgAlpha = EllesmereUI.GradientSibling(rgn, bgSw,
-                { refreshAlpha = function() return MVal("powerBgPowerColored", false) and 0.3 or 1 end }, powerBgGradient)
-            RegisterWidgetRefresh(function()
-                bgSwUp()
-                bgSw:SetAlpha(bgAlpha())
-            end)
-            bgSw:SetAlpha(bgAlpha())
-        end
-        -- The search finds it as "Gradient" under the row, so it is built outside the prebuild guard.
-        EllesmereUI.BuildInlineSwatches(pwrRow2._leftRegion, { powerBgGradient })
-        -- Inline Power Colored + Custom fill swatches on Fill Color (right
-        -- region); both toggle powerPercentPowerColor (default on = power
-        -- colored), the inactive one dims to 0.3.
-        if not EllesmereUI._prebuilding then
-            local rgn = pwrRow2._rightRegion
-            local fPwrGet = function()
-                local _, pToken = UnitPowerType("player")
-                local info = EllesmereUI.GetPowerColor(pToken or "MANA")
-                return info.r, info.g, info.b
-            end
-            local fPwrSw, fPwrUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, fPwrGet, function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-            fPwrSw._eabOrigClick = fPwrSw:GetScript("OnClick")
-            fPwrSw:SetScript("OnClick", function()
-                settingsTable.powerPercentPowerColor = true
-                ReloadAndUpdate(); EllesmereUI:RefreshPage()
-            end)
-            fPwrSw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(fPwrSw, "Power Colored Fill. Power colors can be adjusted in Appearance -> Colors.") end)
-            fPwrSw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            PP.Point(fPwrSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-            rgn._lastInline = fPwrSw
-            RegisterWidgetRefresh(function()
-                fPwrUpdate()
-                fPwrSw:SetAlpha((MVal("powerPercentPowerColor", true) ~= false) and 1 or 0.3)
-            end)
-            fPwrSw:SetAlpha((MVal("powerPercentPowerColor", true) ~= false) and 1 or 0.3)
-
-            local fGet = function()
-                local c = MGet("customPowerFillColor")
-                if c then return c.r, c.g, c.b end
-                return 0, 0, 1
-            end
-            local fSet = function(r, g, b)
-                settingsTable.customPowerFillColor = { r=r, g=g, b=b }
-                ReloadAndUpdate()
-            end
-            local fSw, fSwUp = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, fGet, fSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
-            fSw._eabOrigClick = fSw:GetScript("OnClick")
-            fSw:SetScript("OnClick", function(self)
-                if MVal("powerPercentPowerColor", true) ~= false then
-                    settingsTable.powerPercentPowerColor = false
-                    ReloadAndUpdate(); EllesmereUI:RefreshPage()
-                    return
-                end
-                if self._eabOrigClick then self._eabOrigClick(self) end
-            end)
-            fSw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(fSw, "Custom Colored Fill") end)
-            fSw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            PP.Point(fSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-            rgn._lastInline = fSw
-            RegisterWidgetRefresh(function()
-                fSwUp()
-                fSw:SetAlpha((MVal("powerPercentPowerColor", true) ~= false) and 0.3 or 1)
-            end)
-            fSw:SetAlpha((MVal("powerPercentPowerColor", true) ~= false) and 0.3 or 1)
-        end
+        -- Gradient, Custom, Power; outside the prebuild guard (the search finds "Gradient" under the row).
+        EllesmereUI.BuildInlineSwatches(pwrRow2._leftRegion, {
+            powerBgGradient,
+            { tooltip = "Custom Background Color", hasAlpha = false,
+              getValue = function()
+                  local c = MGet("customPowerBgColor")
+                  if c then return c.r, c.g, c.b end
+                  return 17/255, 17/255, 17/255
+              end,
+              setValue = function(r, g, b)
+                  settingsTable.customPowerBgColor = { r=r, g=g, b=b }
+                  ReloadAndUpdate()
+              end,
+              onClick = function(self)
+                  if MVal("powerBgPowerColored", false) then
+                      settingsTable.powerBgPowerColored = false
+                      ReloadAndUpdate(); EllesmereUI:RefreshPage()
+                      return
+                  end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function() return MVal("powerBgPowerColored", false) and 0.3 or 1 end },
+            { tooltip = "Power Colored Background. Power colors can be adjusted in Appearance -> Colors.", hasAlpha = false,
+              getValue = PwrBgPowerRGB,
+              setValue = function() end,
+              onClick = function()
+                  settingsTable.powerBgPowerColored = true
+                  ReloadAndUpdate(); EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function() return MVal("powerBgPowerColored", false) and 1 or 0.3 end },
+        })
+        -- Custom + Power Colored fill swatches on Fill Color (right region); both
+        -- toggle powerPercentPowerColor (default on = power colored).
+        EllesmereUI.BuildInlineSwatches(pwrRow2._rightRegion, {
+            { tooltip = "Custom Colored Fill", hasAlpha = false,
+              getValue = function()
+                  local c = MGet("customPowerFillColor")
+                  if c then return c.r, c.g, c.b end
+                  return 0, 0, 1
+              end,
+              setValue = function(r, g, b)
+                  settingsTable.customPowerFillColor = { r=r, g=g, b=b }
+                  ReloadAndUpdate()
+              end,
+              onClick = function(self)
+                  if MVal("powerPercentPowerColor", true) ~= false then
+                      settingsTable.powerPercentPowerColor = false
+                      ReloadAndUpdate(); EllesmereUI:RefreshPage()
+                      return
+                  end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function() return (MVal("powerPercentPowerColor", true) ~= false) and 0.3 or 1 end },
+            { tooltip = "Power Colored Fill. Power colors can be adjusted in Appearance -> Colors.", hasAlpha = false,
+              getValue = function()
+                  local _, pToken = UnitPowerType("player")
+                  local info = EllesmereUI.GetPowerColor(pToken or "MANA")
+                  return info.r, info.g, info.b
+              end,
+              setValue = function() end,
+              onClick = function()
+                  settingsTable.powerPercentPowerColor = true
+                  ReloadAndUpdate(); EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function() return (MVal("powerPercentPowerColor", true) ~= false) and 1 or 0.3 end },
+        })
 
         -- Row 3: Power Text (format) + Text Position -- ported from Main Frames.
         -- Reads/writes the same per-unit keys; MSet -> ReloadAndUpdate live-updates
@@ -1513,9 +1327,10 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
               values = ns.UFO_CustomTextValues(
                   { ["none"]="None", ["smart"]="Smart Text", ["curpp"]="Power Value", ["perpp"]="Power %", ["both"]="Value | %" },
                   function() return MVal("powerTextFormat", "perpp") end,
-                  function()
+                  function(btn)
                       ns.UFO_EditCustomText("powerText", settingsTable, unitKey,
-                          function() SetPowerTextFormat("custom") end)
+                          function() SetPowerTextFormat("custom") end,
+                          { frame = btn, deep = true, after = ReloadAndUpdate })
                   end),
               -- WoW Forever lists no Smart Text (EllesmereUI.PowerTextFormat).
               order  = EllesmereUI.PowerTextFormatOrder({ "none", "---", "custom", "---", "smart", "curpp", "perpp", "both" }),
@@ -1540,59 +1355,44 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
                 { none = true, curpp = true },
                 function(v) MSet("powerShowPercent", v) end))
         end
-        -- Inline Text Color swatches on Power Text (left): Custom + Power Colored,
-        -- mutually exclusive (mirrors Main Frames' Text Color multiSwatch). Custom
-        -- click: first clears power-colored (selecting custom), second opens the
-        -- picker. Power-colored click: selects power-colored + clears custom.
-        if not EllesmereUI._prebuilding then
-            local rgn = pwrTextRow._leftRegion
-            local customSw, customSwUp = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                function()
-                    local c = MGet("powerTextColor")
-                    if c then return c.r, c.g, c.b end
-                    return 1, 1, 1
-                end,
-                function(r, g, b)
-                    settingsTable.powerTextColor = { r=r, g=g, b=b }
-                    ReloadAndUpdate()
-                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(customSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-            rgn._lastInline = customSw
-            local customOrigClick = customSw:GetScript("OnClick")
-            customSw:SetScript("OnClick", function(self, ...)
-                if MVal("powerPercentTextPowerColor", false) then
-                    settingsTable.powerPercentTextPowerColor = false
-                    ReloadAndUpdate(); EllesmereUI:RefreshPage(); return
-                end
-                if customOrigClick then customOrigClick(self, ...) end
-            end)
-            customSw:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(customSw, "Custom Text Color") end)
-            customSw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            local powerSw, powerSwUp = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                function()
-                    local _, pToken = UnitPowerType("player")
-                    local info = EllesmereUI.GetPowerColor(pToken or "MANA")
-                    if info then return info.r, info.g, info.b end
-                    return 1, 1, 1
-                end,
-                function() end, false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(powerSw, "RIGHT", customSw, "LEFT", -8, 0)
-            rgn._lastInline = powerSw
-            powerSw:SetScript("OnClick", function()
-                settingsTable.powerPercentTextPowerColor = true
-                settingsTable.powerTextColor = nil
-                ReloadAndUpdate(); EllesmereUI:RefreshPage()
-            end)
-            powerSw:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(powerSw, "Power Colored Text") end)
-            powerSw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            local function UpdSwatches()
-                local isPower = MVal("powerPercentTextPowerColor", false)
-                customSw:SetAlpha(isPower and 0.3 or 1)
-                powerSw:SetAlpha(isPower and 1 or 0.3)
-            end
-            RegisterWidgetRefresh(function() customSwUp(); powerSwUp(); UpdSwatches() end)
-            UpdSwatches()
-        end
+        -- Text Color swatches on Power Text (left): Power + Custom, mutually
+        -- exclusive (mirrors Main Frames' Text Color multiSwatch). Custom click:
+        -- first clears power-colored, second opens the picker. Power-colored
+        -- click: selects power-colored + clears custom.
+        EllesmereUI.BuildInlineSwatches(pwrTextRow._leftRegion, {
+            { tooltip = "Power Colored Text", hasAlpha = false,
+              getValue = function()
+                  local _, pToken = UnitPowerType("player")
+                  local info = EllesmereUI.GetPowerColor(pToken or "MANA")
+                  if info then return info.r, info.g, info.b end
+                  return 1, 1, 1
+              end,
+              setValue = function() end,
+              onClick = function()
+                  settingsTable.powerPercentTextPowerColor = true
+                  settingsTable.powerTextColor = nil
+                  ReloadAndUpdate(); EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function() return MVal("powerPercentTextPowerColor", false) and 1 or 0.3 end },
+            { tooltip = "Custom Text Color", hasAlpha = false,
+              getValue = function()
+                  local c = MGet("powerTextColor")
+                  if c then return c.r, c.g, c.b end
+                  return 1, 1, 1
+              end,
+              setValue = function(r, g, b)
+                  settingsTable.powerTextColor = { r=r, g=g, b=b }
+                  ReloadAndUpdate()
+              end,
+              onClick = function(self)
+                  if MVal("powerPercentTextPowerColor", false) then
+                      settingsTable.powerPercentTextPowerColor = false
+                      ReloadAndUpdate(); EllesmereUI:RefreshPage(); return
+                  end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function() return MVal("powerPercentTextPowerColor", false) and 0.3 or 1 end },
+        })
         -- Size + X/Y offsets cog on Text Position (right)
         do
             local rgn = pwrTextRow._rightRegion
@@ -1703,7 +1503,7 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
                     and ns.UF_Ask3DPortraits(function()
                         ApplyMode()
                         EllesmereUI:RefreshPage()
-                    end) then
+                    end, { frame = rgn, after = function() ReloadAndUpdate(); UpdatePreview() end }) then
                     if portraitShow and portraitShow._popupFrame then portraitShow._popupFrame:Hide() end
                     return
                 end
@@ -1724,7 +1524,7 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
                     and ns.UF_Ask3DPortraits(function()
                         ApplyArt()
                         EllesmereUI:RefreshPage()
-                    end) then
+                    end, { frame = rgn, after = function() ReloadAndUpdate(); UpdatePreview() end }) then
                     if portraitShow and portraitShow._popupFrame then portraitShow._popupFrame:Hide() end
                     return
                 end
@@ -1769,7 +1569,7 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
                     and ns.UF_Ask2DMirroredPortraits(function()
                         ApplyArt()
                         EllesmereUI:RefreshPage()
-                    end) then
+                    end, nil, { frame = rgn, after = function() ReloadAndUpdate(); UpdatePreview() end }) then
                     if portraitShow and portraitShow._popupFrame then portraitShow._popupFrame:Hide() end
                     return
                 end
@@ -1829,7 +1629,9 @@ local function AttachPortraitSideCog(rgn, settingsTable, withArtStyle, unitKey)
                     and ns.UF_Ask2DMirroredPortraits(function()
                         ApplyMirror()
                         EllesmereUI:RefreshPage()
-                    end) then
+                    end, nil, { frame = rgn, after = function()
+                        ns.UF_RefreshPortraitMirror(unitKey); UpdatePreview()
+                    end }) then
                     if portraitShow and portraitShow._popupFrame then portraitShow._popupFrame:Hide() end
                     return
                 end
@@ -1891,11 +1693,9 @@ function ns.UFO_BuildFoTToTOptions(W, parent, y, settingsTable, unitKey)
         -- parent target/focus frame is itself on Blizzard's frame (its native
         -- child target-of-target is then alive; see ns.GetUnitFrameSource);
         -- the cog's dropdown is blocked otherwise with an explanation.
-        local parentLabel = (unitKey == "focustarget") and "Focus" or "Target"
         local parentKey = (unitKey == "focustarget") and "focus" or "target"
-        local childName = (unitKey == "focustarget") and "focus-target" or "target-of-target"
         portraitRow, h = Ww:DualRow(pp, yy,
-            { type="toggle", text=enableText,
+            { type="toggle", text=enableText, undoReload=true,
               getValue=function() return db.profile.enabledFrames[unitKey] ~= false end,
               setValue=function(v)
                 db.profile.enabledFrames[unitKey] = v
@@ -1914,12 +1714,14 @@ function ns.UFO_BuildFoTToTOptions(W, parent, y, settingsTable, unitKey)
             AttachPortraitSideCog(portraitRow._rightRegion, settingsTable, true, unitKey)
         end
         AttachFrameSourceCog(portraitRow._leftRegion, unitKey, {
-            tooltip = "Blizzard's " .. childName .. " can't hide in combat. Match the "
-                .. parentLabel .. " frame's source.",
+            -- Whole sentences, one per unit, so the catalog can translate them.
+            tooltip = (unitKey == "focustarget")
+                and "Blizzard's focus-target can't hide in combat. Match the Focus frame's source."
+                or "Blizzard's target-of-target can't hide in combat. Match the Target frame's source.",
             disabled = function() return ns.GetUnitFrameSource(parentKey) ~= "blizzard" end,
-            disabledTooltip = "\"Blizzard Default\" is only available when the " .. parentLabel
-                .. " frame's source is set to Blizzard Default -- the " .. childName
-                .. " then comes from Blizzard's " .. parentKey .. " frame.",
+            disabledTooltip = (unitKey == "focustarget")
+                and "This option needs the Focus frame on Blizzard Default."
+                or "This option needs the Target frame on Blizzard Default.",
         })
         return portraitRow, h
     end
@@ -1960,7 +1762,7 @@ function ns.UFO_BuildPetOptions(W, parent, y)
     local function enableRow(Ww, pp, yy)
         local isEUI = ns.GetUnitFrameSource("pet") == "eui"
         portraitRow, h = Ww:DualRow(pp, yy,
-            { type="toggle", text="Enable Pet Frame",
+            { type="toggle", text="Enable Pet Frame", undoReload=true,
               getValue=function() return db.profile.enabledFrames.pet ~= false end,
               setValue=function(v)
                 db.profile.enabledFrames.pet = v
@@ -1979,6 +1781,10 @@ function ns.UFO_BuildPetOptions(W, parent, y)
             AttachPortraitSideCog(portraitRow._rightRegion, db.profile.pet)
         end
         AttachFrameSourceCog(portraitRow._leftRegion, "pet", {
+            -- Blizzard's pet frame is a child of its player frame, so it lives only
+            -- while the Player frame is Blizzard's too (ns.GetUnitFrameSource).
+            disabled = function() return ns.GetUnitFrameSource("player") ~= "blizzard" end,
+            disabledTooltip = "This option needs the Player frame on Blizzard Default.",
             extraRows = {
                 { type = "toggle", label = "Always Show Pet Frame",
                   tooltip = "Ignores the Player frame's visibility settings.",
@@ -2278,7 +2084,7 @@ function ns.UFO_BuildBossOptions(W, parent, y)
         local isEUI = ns.GetUnitFrameSource("boss") == "eui"
         local eh
         portraitRow, eh = Ww:DualRow(pp, yy,
-            { type="toggle", text="Enable Boss Frames",
+            { type="toggle", text="Enable Boss Frames", undoReload=true,
               getValue=function() return db.profile.enabledFrames.boss ~= false end,
               setValue=function(v)
                 db.profile.enabledFrames.boss = v

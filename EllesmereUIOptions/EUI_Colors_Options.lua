@@ -588,6 +588,7 @@ function _G._EUI_BuildColorsPage(pageName, parent, yOffset)
             { key = "HolyPower",       label = "Holy Power"       },
             { key = "ArcaneCharges",   label = "Arcane Charges"   },
             { key = "Icicles",         label = "Icicles"          },
+            { key = "FireBlast",       label = "Fire Blast"       },
             { key = "Chi",             label = "Chi"              },
             { key = "Essence",         label = "Essence"          },
             { key = "SoulFragments",   label = "Soul Fragments"   },

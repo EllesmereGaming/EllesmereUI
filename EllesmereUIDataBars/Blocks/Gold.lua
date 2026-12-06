@@ -42,12 +42,6 @@ local goldEventFrame
 -- Account-level store shared with Bags: EllesmereUI.GetGoldLedger() (EllesmereUI_GoldLedger.lua).
 local GL = EllesmereUI.GetGoldLedger()
 
--- Drop a character the player no longer has (renamed, deleted, transferred).
-local function GoldForgetCharacter(key)
-    GL.Forget(key)
-    for gi in pairs(goldInstances) do gi:QueueRefresh() end
-end
-
 -- The tooltip roster: `keys` holds store keys sorted richest first. Past
 -- `maxRows` rows the rest are left out unless `all` is set (Shift held); the
 -- live character (`selfKey`) always shows. The shown rows go under the realm
@@ -74,17 +68,6 @@ local function GoldRosterByRealm(store, keys, all, selfKey, maxRows)
     end
     tsort(realms)
     return realms, byRealm, hiddenRows
-end
-
--- Every character and the warbank figure gone, as the Bags gold button's reset
--- does (a list holding characters that never update, from another account):
--- this character and the warbank are recorded again at once, the others when
--- they next log in.
-local function GoldResetAll()
-    GL.Reset()
-    GL.RecordCharacter()
-    GL.RecordWarband()
-    for gi in pairs(goldInstances) do gi:QueueRefresh() end
 end
 
 -- Ledger callback, after it recorded. `money` is the live balance for character events (nil for warband ones or an unusable read, which the ledger refuses, so session math only ever sees numbers).
@@ -388,11 +371,11 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
         local charCount, unlisted = 0, 0
         if showChars then
             local store = GL.Chars()
-            -- The list holds store KEYS (GUIDs): a delete needs the key, and the entry itself does not carry one.
+            -- characters from Syndicator, by its Name-Realm key
             local selfKey = GL.CharKey()
             -- Roster shows only balances above 10,000 gold (copper threshold) plus the live char; filtered chars still count into the total.
             -- WoW Forever has no floor: its vanilla balances rarely come near one.
-            -- Hovered with Shift held, it shows every character, with no floor and no row cap, so any one can be removed.
+            -- Hovered with Shift held, it shows every character, with no floor and no row cap.
             local all = IsShiftKeyDown()
             local minCopper = 10000 * 10000
             local noFloor = all or EllesmereUI.IS_FOREVER
@@ -432,15 +415,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
                         end
                         local label = char.name or "?"
                         local tokens = ns.MoneyTokens(char.money, sm, ci, true)
-                        -- Every row gets the same hover affordance; the live character's
-                        -- click is inert (it re-saves on every money event, so a delete returns instantly).
-                        ns.Tip_AddClickableColumns(label, tokens, function(mouseButton)
-                            if key == selfKey then return end
-                            if mouseButton ~= "LeftButton" then return end
-                            if not (IsControlKeyDown() and IsAltKeyDown()) then return end
-                            GoldForgetCharacter(key)
-                            ns.Tip_Hide(goldButton)
-                        end, cr, cg, cb)
+                        ns.Tip_AddColumns(label, tokens, cr, cg, cb)
                     end
                 end
                 if hiddenRows > 0 then
@@ -450,10 +425,8 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
             end
             -- Warbank rides the character list as its final row, no separator under a single realm:
             -- it reads as one more entry. Under several realms a blank line sets it apart, since it
-            -- belongs to none of them. Live when readable, otherwise the ledger's last known balance.
-            GL.RecordWarband()
-            local wband = GL.Data().warband
-            local wbank = wband and wband.money
+            -- belongs to none of them. Live when readable, otherwise Syndicator's.
+            local wbank = GL.WarbandMoney()
             if wbank and wbank > 0 then
                 if realmCount > 1 then ns.Tip_AddLine(" ") end
                 ns.Tip_AddColumns(EllesmereUI.L("Warbank"), ns.MoneyTokens(wbank, sm, ci, true), 1, 0.82, 0)
@@ -463,7 +436,9 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
             ns.Tip_AddDouble(L["TOTAL"], ns.FormatMoney(total, true, sm, ci), ar, ag, ab, 1, 1, 1)
         elseif not tracking and D().tipCharacters ~= false then
             ns.Tip_AddLine(" ")
-            ns.Tip_AddLine(EllesmereUI.L("Account gold tracking is disabled"), 0.6, 0.6, 0.6)
+            local why = GL.Available() and EllesmereUI.L("Account gold tracking is disabled")
+                or EllesmereUI.L("Requires the Syndicator addon.")
+            ns.Tip_AddLine(why, 0.6, 0.6, 0.6)
         end
         if showToken and goldLedger.tokenPrice and goldLedger.tokenPrice > 0 then
             ns.Tip_AddLine(" ")
@@ -473,12 +448,6 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
         ns.Tip_AddDouble(L["LEFT_CLICK"],       L["OPEN_BAGS"],       1, 1, 1, ar, ag, ab)
         ns.Tip_AddDouble(L["RIGHT_CLICK"],      L["OPEN_CURRENCIES"], 1, 1, 1, ar, ag, ab)
         ns.Tip_AddDouble(L["CTRL_RIGHT_CLICK"], L["RESET_SESSION"],   1, 1, 1, ar, ag, ab)
-        if showChars then
-            ns.Tip_AddDouble(L["CTRL_SHIFT_RIGHT_CLICK"], L["RESET_ALL_DATA"], 1, 1, 1, ar, ag, ab)
-        end
-        if charCount > 1 then
-            ns.Tip_AddDouble(L["CTRL_ALT_LEFT_CLICK"], L["REMOVE_CHARACTER"], 1, 1, 1, ar, ag, ab)
-        end
         if unlisted > 0 then
             ns.Tip_AddDouble(L["SHIFT_HOVER"], L["SHOW_EVERY_CHARACTER"], 1, 1, 1, ar, ag, ab)
         end
@@ -486,21 +455,11 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
     end)
     goldButton:SetScript("OnLeave", function()
         mouseOver = false
-        -- The character rows are clickable, so the tooltip has to survive the cursor leaving the block to be reachable at all.
         ns.Tip_HideUnlessInteractive(goldButton)
         inst:Refresh()
     end)
     goldButton:SetScript("OnClick", function(_, button)
-        if button == "RightButton" and IsControlKeyDown() and IsShiftKeyDown() then
-            ns.Tip_Hide(goldButton)
-            EllesmereUI:ShowConfirmPopup({
-                title = "Reset Gold Data",
-                message = "Clear the gold of every character and the warbank? This character and the warbank are recorded again at once, the others when they next log in.",
-                confirmText = "Reset",
-                cancelText = "Cancel",
-                onConfirm = GoldResetAll,
-            })
-        elseif IsControlKeyDown() and button == "RightButton" then
+        if IsControlKeyDown() and button == "RightButton" then
             goldLedger.profit = 0; goldLedger.spent = 0
             inst:Refresh()
             -- The tooltip stays up through the click: drawn again, it shows the
@@ -520,7 +479,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
     function inst:Enable()
         content:Show()
         if goldLedger.lastMoney == nil then
-            goldLedger.lastMoney = GL.RecordCharacter()
+            goldLedger.lastMoney = GL.Money()
             goldLedger.profit = 0
             goldLedger.spent = 0
         end

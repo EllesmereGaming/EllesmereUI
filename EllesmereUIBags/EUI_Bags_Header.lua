@@ -236,7 +236,8 @@ local function CreateHeader()
     -- registered only during that wait.
     local sortTail
 
-    -- mergeOnly (category views): consolidate partial stacks, then the visual sort.
+    -- mergeOnly (category views): consolidate partial stacks, fill special and
+    -- reagent bags, then the visual sort.
     local function DoPhysicalSort(mergeOnly)
         if InCombatLockdown() or physicalActive then return end  -- confirm popup can outlive the pull
         physicalActive = true
@@ -687,8 +688,104 @@ local function CreateHeader()
             WaitSettled(routeFrame, runToken, 0, 5, NextPass)
         end
 
+        -- WoW Forever: fills special bags (and a fifth-slot bag with a family) with
+        -- items of their family from bags 0-4, as Blizzard's sort does.
+        local function RouteSpecialOnce(special, refused, family)
+            if InCombatLockdown() then return false end
+            local targets = {}
+            for b in pairs(special) do targets[#targets + 1] = b end
+            local fifth = ns.FifthSlotFamily()
+            if fifth and fifth ~= 0 then targets[#targets + 1] = 5 end
+            table.sort(targets)
+            local moved = false
+            for _, tb in ipairs(targets) do
+                local _, bagFamily = C_Container.GetContainerNumFreeSlots(tb)
+                local free = {}
+                for slot = 1, C_Container.GetContainerNumSlots(tb) do
+                    if not C_Container.GetContainerItemInfo(tb, slot) then free[#free + 1] = slot end
+                end
+                local nextFree = 1
+                for bag = 0, 4 do
+                    if not special[bag] then
+                        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                            if nextFree > #free then break end
+                            local info = C_Container.GetContainerItemInfo(bag, slot)
+                            local id = info and info.itemID
+                            if id and not info.isLocked and not refused[id] then
+                                local f = family[id]
+                                if f == nil then
+                                    -- A bag (quivers and ammo pouches too) reports the family it holds: never moved in.
+                                    local classID = select(6, C_Item.GetItemInfoInstant(id))
+                                    if classID == Enum.ItemClass.Container or classID == Enum.ItemClass.Quiver then f = 0
+                                    else f = C_Item.GetItemFamily(id) end
+                                    if f ~= nil then family[id] = f end
+                                end
+                                if f and f ~= 0 and bagFamily and bit.band(f, bagFamily) ~= 0 then
+                                    C_Container.PickupContainerItem(bag, slot)
+                                    C_Container.PickupContainerItem(tb, free[nextFree])
+                                    -- Still on the cursor: refused, so no bag update will come for it.
+                                    if CursorHasItem() then
+                                        ClearCursor()
+                                        refused[id] = true
+                                    else
+                                        nextFree = nextFree + 1
+                                        moved = true
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                -- Once nothing is filled in, pack the bag's items to the front: no gaps left.
+                if nextFree == 1 then
+                    local lo, hi = 1, C_Container.GetContainerNumSlots(tb)
+                    while true do
+                        while lo < hi and C_Container.GetContainerItemInfo(tb, lo) do lo = lo + 1 end
+                        local info = C_Container.GetContainerItemInfo(tb, hi)
+                        while lo < hi and (not info or info.isLocked) do
+                            hi = hi - 1
+                            info = C_Container.GetContainerItemInfo(tb, hi)
+                        end
+                        if lo >= hi then break end
+                        C_Container.PickupContainerItem(tb, hi)
+                        C_Container.PickupContainerItem(tb, lo)
+                        if CursorHasItem() then ClearCursor(); break end
+                        moved = true
+                        lo, hi = lo + 1, hi - 1
+                    end
+                end
+            end
+            return moved
+        end
+
+        local function RouteSpecial(onDone)
+            local special = ns.SpecialBags() or {}
+            local fifth = ns.FifthSlotFamily()
+            local refused, family = {}, {}
+            if (not next(special) and not (fifth and fifth ~= 0))
+               or not RouteSpecialOnce(special, refused, family) then
+                onDone()
+                return
+            end
+            local passes = 1
+            if not routeFrame then routeFrame = CreateFrame("Frame") end
+            local runToken = {}
+            routeFrame._runToken = runToken
+            local function NextPass()
+                passes = passes + 1
+                local sp = ns.SpecialBags() or {}
+                if passes <= 3 and RouteSpecialOnce(sp, refused, family) then
+                    WaitSettled(routeFrame, runToken, 0, 5, NextPass)
+                else
+                    routeFrame:SetScript("OnEvent", nil)
+                    onDone()
+                end
+            end
+            WaitSettled(routeFrame, runToken, 0, 5, NextPass)
+        end
+
         local function RunSort()
-            RouteReagents(function()
+            RouteSpecial(function() RouteReagents(function()
                 RunRetryLoop(0, 4, function()
                     if C_Container.GetContainerNumSlots(5) > 0 then
                         RunRetryLoop(5, 5, FinishSort)
@@ -696,7 +793,7 @@ local function CreateHeader()
                         FinishSort()
                     end
                 end)
-            end)
+            end) end)
         end
 
         -- Registered after the mute (CVAR_UPDATE is synchronous: the mute's own
@@ -719,8 +816,11 @@ local function CreateHeader()
         end)
         sortCombatStop:RegisterEvent("PLAYER_REGEN_DISABLED")
         sortCombatStop:RegisterEvent("CVAR_UPDATE")
-        -- mergeOnly: the display sort saves its order and FinishSort refreshes the bags.
-        ConsolidateStacks(mergeOnly and function() DoVisualSort(true); FinishSort() end or RunSort)
+        -- mergeOnly: special and reagent bags still fill; the display sort saves its
+        -- order and FinishSort refreshes the bags.
+        ConsolidateStacks(mergeOnly and function()
+            RouteSpecial(function() RouteReagents(function() DoVisualSort(true); FinishSort() end) end)
+        end or RunSort)
     end
 
     -- skipRefresh: the caller refreshes the bags (a category sort's merge run).

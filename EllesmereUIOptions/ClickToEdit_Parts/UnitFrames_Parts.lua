@@ -33,8 +33,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Aura icons, the unit frames' buffs and debuffs and every Player Aura Bars
 --  bar's (2026-11-30, tester feedback): each icon by itself, found from the
 --  mouse focus (the engine's focus entries: AuraFocus below), never by a rect
---  (the containers and their buttons read secret) and never by a bar's mover
---  box (its whole icon grid, not the icons shown).
+--  (the containers and their buttons read secret). A Player Aura Bars bar is
+--  also offered whole (owner 2026-12-03), by its mover box: the full icon grid,
+--  since the shown count is secret; its icons sit above it, Alt + click steps
+--  down. Blizzard's own buff and debuff frames are offered while they show
+--  (Player Aura Bars off or on Use Blizzard Buffs), linking to the page.
 --  Not offered (nothing a click could take somewhere honest): the aura icons'
 --  duration and stack texts and the Dispel Overlay's type icon (engine aura
 --  buttons and containers, secret), the absorb and heal absorb fills (drawn
@@ -605,6 +608,35 @@ for i = 1, #OUT do
     ELEMENTS[#ELEMENTS + 1] = { id = o.id, label = o.label, frames = OutFrames(o), nav = OutNav(o) }
 end
 
+-- Blizzard's own buff and debuff frames while they are the ones showing
+-- (Player Aura Bars off, or on with Use Blizzard Buffs; read only, as Unlock
+-- Mode's Blizzard frame boxes read them): the click opens Player Aura Bars at
+-- its Enable button, or at its Use Blizzard Buffs row.
+local function PabNativeState()
+    local p = Profile()
+    local s = p and p.playerAuraBars
+    if not (s and s.enabled == true) then return "off" end
+    if s.useBlizzardBuffs == true then return "blizzard" end
+    return nil
+end
+local function NativeAuraFrames(global)
+    local out = {}
+    return function()
+        out[1] = PabNativeState() and _G[global] or nil
+        return out
+    end
+end
+local function NativeAuraNav()
+    local state = PabNativeState()
+    if state == "off" then return FOLDER, "Player Aura Bars", nil, "Enable Player Aura Bars", nil end
+    if state == "blizzard" then return FOLDER, "Player Aura Bars", nil, "Use Blizzard Buffs", nil end
+    return nil
+end
+ELEMENTS[#ELEMENTS + 1] = { id = "pab.nativeBuffs", label = "Buffs", frames = NativeAuraFrames("BuffFrame"),
+    nav = NativeAuraNav }
+ELEMENTS[#ELEMENTS + 1] = { id = "pab.nativeDebuffs", label = "Debuffs", frames = NativeAuraFrames("DebuffFrame"),
+    nav = NativeAuraNav }
+
 -- The Unlock Mode elements' links: each frame's health bar row, the class
 -- resource and cast bar rows, each with its unit selected.
 local function UnitLink(key, section, row)
@@ -627,6 +659,14 @@ local LINKS = {
     UnitLink("targetCastbar", "CAST BAR", "Show Cast Bar"),
     UnitLink("focusCastbar", "CAST BAR", "Show Cast Bar"),
     UnitLink("petCastbar", "CAST BAR", "Cast Bar Width"),
+    -- A Player Aura Bars bar as a whole (PAB_Buffs, PAB_Debuffs, PAB_Custom*):
+    -- its mover box, the bar's full icon grid; the bar's CORE section with the
+    -- bar selected. Its icons stay offered one by one above it (AuraFocus).
+    { prefix = "PAB_", nav = function(ctx)
+        local map = EllesmereUI._ELEMENT_SETTINGS_MAP
+        local m = map and ctx.unlockKey and map[ctx.unlockKey]
+        return FOLDER, "Player Aura Bars", "CORE", nil, m and m.preSelectFn or nil
+    end },
 }
 
 -------------------------------------------------------------------------------

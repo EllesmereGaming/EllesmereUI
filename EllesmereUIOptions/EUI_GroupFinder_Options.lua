@@ -17,7 +17,7 @@ local PAGE_APPS = "Mythic+ Tracker"
 local Look = {}
 ns.EGF_Look = Look
 function Look.PickMode(mode) ns.SetOwnListValue("borderColorMode", mode ~= "custom" and mode or nil) end
-function Look.SetCustom(r, g, b) ns.SetOwnListValue("borderColor", { r = r, g = g, b = b }) end
+function Look.SetCustom(r, g, b, a) ns.SetOwnListValue("borderColor", { r = r, g = g, b = b, a = a }) end
 
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
@@ -39,13 +39,12 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local function ModeAlpha(mode) return function() return Mode() == mode and 1 or 0.3 end end
         EUI.BuildInlineSwatches(rgn, {
-            { tooltip = "Custom Color", hasAlpha = false,
+            { tooltip = "Custom Color", hasAlpha = true,
               getValue = function()
-                  local r, g, b = ns.OwnListBorderCustomColor()
-                  return r, g, b, 1
+                  return ns.OwnListBorderCustomColor()
               end,
-              setValue = function(r, g, b)
-                  Look.SetCustom(r, g, b)
+              setValue = function(r, g, b, a)
+                  Look.SetCustom(r, g, b, a)
               end,
               onClick = function(self)
                   if Mode() ~= "custom" then PickMode("custom"); return end
@@ -320,8 +319,9 @@ initFrame:SetScript("OnEvent", function(self)
               disabled = Circle, disabledTooltip = "Icon Shape: Square",
               getValue = function() return ns.OwnListGet("borderTexture") end,
               setValue = function(v)
-                  -- a new style starts on its own color
-                  ns.SetOwnListValue("borderColor", nil)
+                  -- a new style starts on its own color (an undo replay finds
+                  -- the old style and color already back: the color stays)
+                  if v ~= ns.OwnListGet("borderTexture") then ns.SetOwnListValue("borderColor", nil) end
                   ns.SetOwnListValue("borderTexture", v)
                   EUI:RefreshPage(true)
               end },
@@ -489,8 +489,9 @@ initFrame:SetScript("OnEvent", function(self)
               disabled = Circle, disabledTooltip = "Icon Shape: Square",
               getValue = function() return ns.OwnListGet("borderTexture") end,
               setValue = function(v)
-                  -- a new style starts on its own color
-                  ns.SetOwnListValue("borderColor", nil)
+                  -- a new style starts on its own color (an undo replay finds
+                  -- the old style and color already back: the color stays)
+                  if v ~= ns.OwnListGet("borderTexture") then ns.SetOwnListValue("borderColor", nil) end
                   ns.SetOwnListValue("borderTexture", v)
                   EUI:RefreshPage(true)
               end },
@@ -676,7 +677,7 @@ initFrame:SetScript("OnEvent", function(self)
             local labelLoc = EllesmereUI.L(VIS_LABEL)
             EllesmereUI._RegisterSearchEntry(VIS_LABEL, labelLoc ~= VIS_LABEL and labelLoc or nil,
                 table.concat(words, " "), EllesmereUI._buildingModule, EllesmereUI._buildingPage,
-                parent._currentSection and parent._currentSection._sectionName)
+                EllesmereUI._SearchSection(parent))
         end
 
         -- built-in textures, then sharedmedia's

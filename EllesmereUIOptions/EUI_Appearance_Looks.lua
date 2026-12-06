@@ -393,19 +393,21 @@ end
 
 -- Still the data the record was made on: same profile, spec and table
 -- generation, the modules' profile tables, and every key as written.
-local function Valid(rec)
+-- side: "now" (default, as written) or "had" (as before the record).
+local function Valid(rec, side)
     if not rec then return false end
     if not Fresh(rec) then return false end
     for id, box in pairs(rec.dbs) do
         local def = rec.adapters[id]
         if def and def.profile and Call(def.profile) ~= box.t then return false end
     end
+    side = side or "now"
     for i = 1, #rec.entries do
         local e = rec.entries[i]
-        local cur = rawget(e.t, e.k)
-        if e.now == UNSET then
+        local cur, v = rawget(e.t, e.k), e[side]
+        if v == UNSET then
             if cur ~= nil then return false end
-        elseif not Same(e.now, cur) then
+        elseif not Same(v, cur) then
             return false
         end
     end
@@ -463,6 +465,15 @@ local function Flush()
         for i = 1, #held.entries do
             local e = held.entries[i]
             e.now = Raw(e.t, e.k)
+        end
+    end
+    -- Options undo steps closed before this flush: their after values too.
+    local recent = Looks._undoRecent
+    if recent then
+        Looks._undoRecent = nil
+        for j = 1, #recent do
+            local es = recent[j].entries
+            for i = 1, #es do es[i].now = Raw(es[i].t, es[i].k) end
         end
     end
     writeGen = writeGen + 1
@@ -596,6 +607,12 @@ function Looks.SetAll(tab, ctl, value, omit)
     if not list or not CONTROLS[ctl] or value == nil then return end
     local want = Looks.ValueKey(ctl, value)
     if not AnyDiffers(list, ctl, want, omit) then return held end
+    -- The options undo's step record this write adds to (Looks.UndoRecord);
+    -- on its first write, the old values it writes over (olds) and the
+    -- value the control showed before (read before the record takes it).
+    local u = Looks._undoOpen
+    local shown = u and not u.counted and {}
+    local shownKey = shown and Looks.ValueKey(ctl, Looks.Shown(tab, ctl))
     if held and not (held.tab == tab and held.ctl == ctl and Valid(held)) then Looks.Drop() end
     local rec = held or NewRecord(tab, ctl)
     local cap = Looks.BuildCaptured()
@@ -620,12 +637,18 @@ function Looks.SetAll(tab, ctl, value, omit)
                     else
                         Tally(olds, ctl, now, i)
                         Snapshot(rec, c, inst, value)
+                        if u then Snapshot(u, c, inst, value) end
+                        if shown and now ~= nil then shown[Looks.ValueKey(ctl, now)] = true end
                         todo = todo or {}
                         todo[#todo + 1] = inst
                     end
                 end
             end
             if todo then
+                if u then
+                    u.adapters[def.id] = def
+                    if def.profile and u.dbs[def.id] == nil then u.dbs[def.id] = { t = Call(def.profile) } end
+                end
                 queue[#queue + 1] = { set = c.set, todo = todo }
                 rec.adapters[def.id] = def
                 if not rec.written[def.id] then Looks.StalePages(def) end
@@ -639,6 +662,14 @@ function Looks.SetAll(tab, ctl, value, omit)
             end
             rec.skipped[def.id] = skips
         end
+    end
+    -- Several old values written over, or one the control did not show:
+    -- undo names no single old value.
+    if shown then
+        u.counted = true
+        local n, only = 0, nil
+        for k in pairs(shown) do n, only = n + 1, k end
+        u.mixed = n > 1 or (n == 1 and only ~= shownKey)
     end
     busy = true
     for _, q in ipairs(queue) do
@@ -656,6 +687,26 @@ function Looks.SetAll(tab, ctl, value, omit)
     return rec
 end
 
+-- Writes side ("had" in reverse, "now" in order) of a record back raw; the
+-- held record goes, and every module it reached applies and rebuilds its
+-- pages at the flush.
+function Looks.WriteSide(rec, side)
+    local es = rec.entries
+    local first, last, step = 1, #es, 1
+    if side == "had" then first, last, step = #es, 1, -1 end
+    for i = first, last, step do
+        local e = es[i]
+        local v = e[side]
+        if v == UNSET then rawset(e.t, e.k, nil) else rawset(e.t, e.k, DeepCopy(v)) end
+    end
+    Looks.Drop()
+    for _, def in pairs(rec.adapters) do
+        dirty[def] = true
+        Looks.StalePages(def)
+    end
+    Flush()
+end
+
 function Looks.Undo()
     local rec = held
     if not rec then return false end
@@ -666,18 +717,45 @@ function Looks.Undo()
         EllesmereUI:RefreshPage()
         return false
     end
-    for i = #rec.entries, 1, -1 do
-        local e = rec.entries[i]
-        if e.had == UNSET then rawset(e.t, e.k, nil) else rawset(e.t, e.k, DeepCopy(e.had)) end
-    end
-    held = nil
-    for _, def in pairs(rec.adapters) do
-        dirty[def] = true
-        Looks.StalePages(def)
-    end
-    Flush()
+    Looks.WriteSide(rec, "had")
     return true
 end
+
+-------------------------------------------------------------------------------
+--  Options undo (a slot's own record, EUI_Options_Undo.lua): a look control's
+--  write is one step that keeps, as the page's Undo does, every key's raw
+--  value before the step (had) and after it (now). Undo writes had, redo now.
+--  A step holds while the profile, spec, table generation, the modules'
+--  profile tables and every key it wrote are as it left them.
+-------------------------------------------------------------------------------
+Looks.UndoRecord = {
+    new = function()
+        return { entries = {}, idx = {}, adapters = {}, dbs = {},
+            profile = ProfileName(), spec = EllesmereUI._specID, epoch = epoch }
+    end,
+    open = function(u) Looks._undoOpen = u end,
+    close = function(u)
+        if Looks._undoOpen == u then Looks._undoOpen = nil end
+        local changed = false
+        for i = 1, #u.entries do
+            local e = u.entries[i]
+            e.now = Raw(e.t, e.k)
+            if not changed and not Same(e.had, e.now) then changed = true end
+        end
+        -- The modules' applies at the flush may still adjust what was written.
+        if changed and flushFrame and flushFrame:IsShown() then
+            local r = Looks._undoRecent or {}
+            Looks._undoRecent = r
+            r[#r + 1] = u
+        end
+        return changed
+    end,
+    holds = function(u, side) return Valid(u, side == "old" and "had" or "now") end,
+    apply = function(u, side)
+        if flushFrame and flushFrame:IsShown() then Flush() end
+        Looks.WriteSide(u, side == "old" and "had" or "now")
+    end,
+}
 
 -------------------------------------------------------------------------------
 --  Shown values and the Per module data
@@ -1189,7 +1267,10 @@ function Looks.BuildLookRows(parent, y, tab)
         if pair[2] then rowCtls[#rowCtls + 1] = pair[2] end
         -- A control's inline cog (outside every prebuild guard: the cog
         -- registers its rows for the search and builds nothing then).
+        -- Options undo: the control's steps keep each module's own values
+        -- (Looks.UndoRecord), never a set-all replay of the shown value.
         for side, ctl in ipairs(pair) do
+            if row then row[side == 1 and "_leftRegion" or "_rightRegion"]._undoRecord = Looks.UndoRecord end
             local cogCtl = t.cogs and t.cogs[ctl]
             if cogCtl and row then
                 Looks.BuildControlCog(row[side == 1 and "_leftRegion" or "_rightRegion"], tab, ctl, cogCtl)

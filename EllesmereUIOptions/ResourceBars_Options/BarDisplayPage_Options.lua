@@ -546,6 +546,9 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
     local texRow
     texRow, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Texture", values = hbtValues, order = hbtOrder,
+          -- For its cog: the one prompt there (Blizzard Class Resource Bar
+          -- Texture) only informs after a one-key write.
+          undoReload = true,
           getValue = function()
               local p = DB(); if not p then return "none" end
               return p.general.barTexture or "none"

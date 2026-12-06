@@ -145,6 +145,7 @@ local DM_DEFAULTS = {
             refreshRate = 1,
             unsafeRefreshRate = false, -- opt-in: lets refreshRate go below the 0.5s floor
             hideResetButton = false, -- display the "reset data" button on the damage meter header
+            resetAskOnInstance = false, -- offer a data reset on entering an instance
             -- toggleWindowsKey (unset by default) is the hotkey that hides/shows every
             -- meter window at once. Runtime only: the hidden state is never saved, so a
             -- reload restores the configured visibility.

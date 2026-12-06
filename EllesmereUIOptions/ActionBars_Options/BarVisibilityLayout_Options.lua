@@ -50,7 +50,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
         local sel = EllesmereUI._buildingSelector
         EllesmereUI._RegisterSearchEntry(label, labelLoc ~= label and labelLoc or nil,
             table.concat(text, " "), EllesmereUI._buildingModule, EllesmereUI._buildingPage,
-            parent._currentSection and parent._currentSection._sectionName,
+            EllesmereUI._SearchSection(parent),
             sel and sel.setter, sel and sel.key)
     end
 

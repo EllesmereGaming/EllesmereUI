@@ -1246,11 +1246,16 @@ local function BuildInlineSwatches(region, swatches, opts)
         if sc.gradient then PaintSwatchGradient(swatch, sc.gradient) end
         if sc.onClick then
             swatch._eabOrigClick = swatch:GetScript("OnClick")
-            swatch:SetScript("OnClick", EllesmereUI._UndoSwatchClick(region, swatches, i))
+            swatch:SetScript("OnClick", sc.onClick)
         end
         -- The list's gradient is on: this swatch dims and a click turns it off.
         local refreshAlpha = sc.refreshAlpha
-        if gsc and sc ~= gsc then refreshAlpha = EllesmereUI.GradientSibling(region, swatch, sc, gsc) end
+        local sibling = gsc and sc ~= gsc
+        if sibling then refreshAlpha = EllesmereUI.GradientSibling(region, swatch, sc, gsc) end
+        -- One undo step over the whole click, the gradient it turns off included.
+        if sc.onClick or sibling then
+            swatch:SetScript("OnClick", EllesmereUI._UndoSwatchClick(region, swatches, i, swatch:GetScript("OnClick")))
+        end
         local function SwatchEffectiveDisabled()
             if opts.disabled and opts.disabled() then return true end
             if sc.disabled ~= nil then
@@ -1438,7 +1443,7 @@ local function BuildCursorAnchorRow(opts)
     local onApply    = opts.onApply
 
     local row, h = W:DualRow(parent, opts.y,
-        { type = "toggle", text = "Anchor to Cursor",
+        { type = "toggle", text = "Anchor to Cursor", undoReload = true,
           disabled = opts.disabledFn,
           disabledTooltip = opts.disabledTip,
           getValue = function() return getData().anchorTo == "mouse" end,

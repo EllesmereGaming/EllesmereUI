@@ -53,16 +53,16 @@ function ns.SetOwnListValue(k, v) DB()[k] = v; Restyled() end
 -- mode; the mode itself is resolved by ns.OwnListBorderColor, the main file)
 function ns.OwnListBorderCustomColor()
     local bc = ns.OwnListGet("borderColor")
-    if type(bc) == "table" then return bc.r or 1, bc.g or 1, bc.b or 1 end
+    if type(bc) == "table" then return bc.r or 1, bc.g or 1, bc.b or 1, bc.a or 1 end
     local btex = ns.OwnListGet("borderTexture") or "solid"
     if btex ~= "solid" and ns.OwnListGet("iconShape") == "square" then
         local c = EUI.GetBorderStyleSelectDefaults(btex)
-        if c then return c.r, c.g, c.b end
+        if c then return c.r, c.g, c.b, 1 end
     end
     local m = EUI._ModuleNS.EllesmereUIBlizzardSkin
     local T = m and m.WSkin and m.WSkin.Theme
-    if T and T.brdR then return T.brdR, T.brdG, T.brdB end
-    return 0.25, 0.25, 0.25
+    if T and T.brdR then return T.brdR, T.brdG, T.brdB, 1 end
+    return 0.25, 0.25, 0.25, 1
 end
 function ns.OwnListRowHeight() return tonumber(DB().rowHeight) or 50 end
 function ns.SetOwnListRowHeight(v) DB().rowHeight = v; Restyled() end
@@ -475,8 +475,8 @@ local function ReadLook()
     look.round = look.blizz or ns.OwnListGet("iconShape") ~= "square"
     look.px = look.blizz and 0 or (tonumber(ns.OwnListGet("borderSize")) or 0)
     look.tex = ns.OwnListGet("borderTexture") or "solid"
-    look.r, look.g, look.b = ns.OwnListBorderColor()
-    look.key = look.tex .. ":" .. look.px .. ":" .. look.r .. ":" .. look.g .. ":" .. look.b
+    look.r, look.g, look.b, look.a = ns.OwnListBorderColor()
+    look.key = look.tex .. ":" .. look.px .. ":" .. look.r .. ":" .. look.g .. ":" .. look.b .. ":" .. look.a
     look.missing = ns.OwnListGet("missingIcons") or "blizzard"
     local cat = BF and BF.CategoryDropdown
     local catID = cat and cat.GetValue and cat:GetValue()
@@ -490,12 +490,12 @@ local function Edge(p)
         p.ring:ClearAllPoints()
         p.ring:SetPoint("TOPLEFT", p.bg, "TOPLEFT", -look.px, look.px)
         p.ring:SetPoint("BOTTOMRIGHT", p.bg, "BOTTOMRIGHT", look.px, -look.px)
-        p.ring:SetColorTexture(look.r, look.g, look.b, 1)
+        p.ring:SetColorTexture(look.r, look.g, look.b, look.a)
         p.ring:Show()
     else
         if p.edge._key ~= look.key then
             p.edge._key = look.key
-            EUI.ApplyBorderStyle(p.edge, look.px, look.r, look.g, look.b, 1, look.tex)
+            EUI.ApplyBorderStyle(p.edge, look.px, look.r, look.g, look.b, look.a, look.tex)
         end
         p.edge:Show()
     end
@@ -2509,8 +2509,7 @@ end
 --  blizzard builds the menus and handles every click; we only recolour what
 --  it already drew, from our own timer once it's done (never inside its menu
 --  code: that taints it). blizzard redraws the rows on every tick, so each
---  tick restyles them again. off under the gamepad interface style, as the
---  skin's menus are.
+--  tick restyles them again on the next frame (any menu level).
 -------------------------------------------------------------------------------
 local HookMenus
 do
@@ -2931,12 +2930,15 @@ do
         if m and not m:IsForbidden() then m:SetAlpha(0) end
     end
 
-    local armed
+    -- a tick restyles an open menu in the update pass: no veil, or what's under it shows through
+    local soonFrame
     local function Soon()
-        if armed then return end
-        armed = true
-        for _, m in ipairs(menus) do Veil(m) end
-        C_Timer.After(0, function() armed = false; Restyle() end)
+        if not soonFrame then
+            soonFrame = CreateFrame("Frame")
+            soonFrame:Hide()
+            soonFrame:SetScript("OnUpdate", function(self) self:Hide(); Restyle() end)
+        end
+        soonFrame:Show()
     end
     ns.foreverRestyleSoon = Soon
 
@@ -2973,6 +2975,10 @@ do
             if dd.OnMenuClosed and not done[dd] then
                 done[dd] = true
                 hooksecurefunc(dd, "OnMenuClosed", function() C_Timer.After(0, Restyle) end)
+                -- a tick redraws the rows on reused textures (any menu level): style them again
+                if dd.OnMenuResponse then
+                    hooksecurefunc(dd, "OnMenuResponse", function() if MenuStyleOn() then Soon() end end)
+                end
             end
         end
         if ns.foreverMenusHooked then return end
@@ -3060,7 +3066,7 @@ do
         end
         local function Tip()
             GameTooltip:SetOwner(cb, "ANCHOR_RIGHT")
-            GameTooltip:SetText(LFG_LIST_IGNORE_SUGGESTED_LEVEL or "Show All Level Ranges", 1, 1, 1)
+            GameTooltip:SetText(LFG_LIST_IGNORE_SUGGESTED_LEVEL or EUI.L("Show All Level Ranges"), 1, 1, 1)
             GameTooltip:AddLine(EUI.L("Off: only dungeons for your level are listed and searched."), 0.8, 0.8, 0.8)
             GameTooltip:AddLine(EUI.L("On: every dungeon is listed and searched, whatever your level."), 0.8, 0.8, 0.8)
             GameTooltip:Show()

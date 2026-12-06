@@ -1,7 +1,7 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 local GetSpecialization = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
 local addonName, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.PadGamepadUI and EllesmereUI.SetEditModeChildInert and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.PadModeOn and EllesmereUI.UIScaledAlpha and EllesmereUI.OnUIAlphaChanged and EllesmereUI.CastChromeGeom and EllesmereUI.SetLeftClickTarget and EllesmereUI.ForeverDruidLacksCat and EllesmereUI.FitFactionArt and EllesmereUI.FactionBoxCenter and EllesmereUI.RoundAuraOverlay and EllesmereUI.AuraKit and EllesmereUI.AuraKit.DurationFmtStamp and EllesmereUI.TextTags and EllesmereUI.TextTags.UNIT.keys["classification:abbr"] and EllesmereUI.TextTags.UNIT.keys["hp:missing:abr"] and EllesmereUI.GetBorderGradientPainter and EllesmereUI.Motion and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.CropFactor and EllesmereUI.CropPercent and EllesmereUI.CropHeight and EllesmereUI.RoundedAttach and EllesmereUI.RoundedIcon) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Blizzard frame suppression hides through the parent's HideFrame, the player absorb glow line is the parent's AbsorbGlow, the player cast bar's Full Craft Time is the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, and the Name Format asks its UnitNameFormat, the [name:last] and [target:last] tags its OwnSurnameHidden, and the WoW Forever gamepad target menu keeps Blizzard's TargetFrame live through its PadGamepadUI and SetEditModeChildInert, and the frame texts take their font family through its ApplyModuleFontFamily, and the gamepad cast bar hide follows its PadModeOn, and the 3D portraits follow a faded UI through its UIScaledAlpha and OnUIAlphaChanged, and the stock cast bar art seats from its CastChromeGeom, and the unit buttons' left-click target comes from its SetLeftClickTarget, and a WoW Forever druid without Cat Form gets no combo point row through its ForeverDruidLacksCat, and the Faction/PvP Indicator sizes and centres its art through its FitFactionArt and FactionBoxCenter, and Player Aura Bars round a rounded icon's filter border through its RoundAuraOverlay, and the [classification] and [hp:missing] tags bind its TextTags schema keys, and a gradient frame border takes its painter from its GetBorderGradientPainter, and the bars, cast bars and class resource pips register for Relaxed Animations with its Motion; the bar, background, absorb, class resource, cast bar and shape border gradients paint through its Gradient, a gradient's End mode resolves through its GradientEndColor, and the aura Adjust Crop sizes its icons through its CropFactor and CropHeight, and the dispel overlay joins a rounded frame through its RoundedAttach, and a rounded cast icon is marked as game icon art through its RoundedIcon)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.FormatFullValue and EllesmereUI.FormatFullAmount and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.PadGamepadUI and EllesmereUI.SetEditModeChildInert and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.PadModeOn and EllesmereUI.UIScaledAlpha and EllesmereUI.OnUIAlphaChanged and EllesmereUI.CastChromeGeom and EllesmereUI.SetLeftClickTarget and EllesmereUI.ForeverDruidLacksCat and EllesmereUI.FitFactionArt and EllesmereUI.FactionBoxCenter and EllesmereUI.RoundAuraOverlay and EllesmereUI.AuraKit and EllesmereUI.AuraKit.DurationFmtStamp and EllesmereUI.TextTags and EllesmereUI.TextTags.UNIT.keys["classification:abbr"] and EllesmereUI.TextTags.UNIT.keys["hp:missing:abr"] and EllesmereUI.GetBorderGradientPainter and EllesmereUI.Motion and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.CropFactor and EllesmereUI.CropPercent and EllesmereUI.CropHeight and EllesmereUI.RoundedAttach and EllesmereUI.RoundedIcon) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Blizzard frame suppression hides through the parent's HideFrame, the player absorb glow line is the parent's AbsorbGlow, the player cast bar's Full Craft Time is the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, the full-number tags format through its FormatFullValue and FormatFullAmount, and the Name Format asks its UnitNameFormat, the [name:last] and [target:last] tags its OwnSurnameHidden, and the WoW Forever gamepad target menu keeps Blizzard's TargetFrame live through its PadGamepadUI and SetEditModeChildInert, and the frame texts take their font family through its ApplyModuleFontFamily, and the gamepad cast bar hide follows its PadModeOn, and the 3D portraits follow a faded UI through its UIScaledAlpha and OnUIAlphaChanged, and the stock cast bar art seats from its CastChromeGeom, and the unit buttons' left-click target comes from its SetLeftClickTarget, and a WoW Forever druid without Cat Form gets no combo point row through its ForeverDruidLacksCat, and the Faction/PvP Indicator sizes and centres its art through its FitFactionArt and FactionBoxCenter, and Player Aura Bars round a rounded icon's filter border through its RoundAuraOverlay, and the [classification] and [hp:missing] tags bind its TextTags schema keys, and a gradient frame border takes its painter from its GetBorderGradientPainter, and the bars, cast bars and class resource pips register for Relaxed Animations with its Motion; the bar, background, absorb, class resource, cast bar and shape border gradients paint through its Gradient, a gradient's End mode resolves through its GradientEndColor, and the aura Adjust Crop sizes its icons through its CropFactor and CropHeight, and the dispel overlay joins a rounded frame through its RoundedAttach, and a rounded cast icon is marked as game icon art through its RoundedIcon)
 EllesmereUI._ModuleNS[addonName] = ns  -- LOD options files read this module ns via the registry
 
 local math_floor, math_ceil, math_max, math_min, math_abs =
@@ -2077,8 +2077,20 @@ do
         end
     end
 
+    -- Fill Opacity fA split between the veil and the fill under it, so the two
+    -- together give exactly fA at any Overlay Opacity: veil v = (1 - overlay) * fA,
+    -- fill f with v + f * (1 - v) = fA. Returns the veil's alpha and the fill
+    -- region's alpha (divided by fA when a Gradient carries fA in its endpoints).
+    -- Shared by the live veil and the options preview.
+    function ns.UF_PortraitVeilSplit(fA, overlay, baked)
+        local v = (1 - overlay) * fA
+        local f = (v < 1) and (1 - (1 - fA) / (1 - v)) or 1
+        if baked then f = (fA > 0) and f / fA or 0 end
+        return v, f
+    end
+
     -- 2D health-bar veil drawn above the 3D model over the filled portion
-    -- (alpha = 1 - overlayOpacity) so the face blends into the bar fill.
+    -- (alpha from UF_PortraitVeilSplit) so the face blends into the bar fill.
     function ns.UF_SyncPortraitVeil(health, r, g, b)
         local veil = health and health._portraitVeil
         if not (veil and veil._active) then return end
@@ -2118,8 +2130,21 @@ do
             ApplyBarGradient(vtex, veil._gDir, veil._g1r, veil._g1g, veil._g1b, 1,
                 veil._g2r, veil._g2g, veil._g2b, 1)
         end
-        local op = veil._opacity or 0.25
-        veil:SetAlpha(1 - op)
+        -- Fill Opacity splits between veil and fill so bar areas outside the
+        -- face keep exactly the Fill Opacity at any Overlay Opacity.
+        local v, f = ns.UF_PortraitVeilSplit(health._euiFillA or 1, veil._opacity or 0.25, health._euiFillBaked)
+        veil:SetAlpha(v)
+        fill:SetAlpha(f)
+    end
+
+    -- Every health Fill Opacity write; baked = the Gradient carries the alpha
+    -- in its endpoints (region alpha 1). The overlay veil reapplies the split.
+    function ns.UF_SetHealthFillAlpha(health, a, baked)
+        health._euiFillA, health._euiFillBaked = a, baked
+        local veil = health._portraitVeil
+        if veil and veil._active then return ns.UF_SyncPortraitVeil(health) end
+        local fill = health:GetStatusBarTexture()
+        if fill then fill:SetAlpha(baked and 1 or a) end
     end
 
     function ns.UF_SyncPortraitVeilGradient(health, dir, r1, g1, b1, r2, g2, b2)
@@ -2238,6 +2263,9 @@ do
             if veil and veil._active then
                 veil._active = false
                 veil:Hide()
+                if health._euiFillA then
+                    ns.UF_SetHealthFillAlpha(health, health._euiFillA, health._euiFillBaked)
+                end
             end
             return
         end
@@ -2317,10 +2345,10 @@ local function ApplyHealthBarAlpha(health, unitKey)
     -- Old profiles stored opacity as a 0-1 float instead of a 0-100 int.
     if opacity <= 1.0 then opacity = opacity * 100 end
     local fillA = opacity / 100
-    local fillTex = health:GetStatusBarTexture()
     -- With a gradient active the opacity is baked into the gradient endpoints,
-    -- so region alpha must stay 1 to avoid double-dimming.
-    if fillTex then fillTex:SetAlpha((s and s.gradientEnabled) and 1 or fillA) end
+    -- so region alpha stays 1 to avoid double-dimming (under the Health Bar
+    -- Overlay the veil split sets it instead).
+    ns.UF_SetHealthFillAlpha(health, fillA, (s and s.gradientEnabled) and true or false)
     if health.bg then ns.UF_AlphaHealthBg(health, (s and (s.customBgAlpha or 100) or 100) / 100) end
 end
 
@@ -2733,8 +2761,7 @@ local function ApplyDarkTheme(health, unit)
         local dfr, dfg, dfb, dfa = EllesmereUI.GetDarkModeFill()
         local dbr, dbg, dbb, dba = EllesmereUI.GetDarkModeBg()
         health:SetStatusBarColor(dfr, dfg, dfb)
-        local darkFillTex = health:GetStatusBarTexture()
-        if darkFillTex then darkFillTex:SetAlpha(dfa) end
+        ns.UF_SetHealthFillAlpha(health, dfa, false)
         if health.bg then
             AnchorHealthBg(health)
             -- Background opacity rides the texture alpha; region alpha stays 1 so
@@ -3032,10 +3059,14 @@ function ns.GetUnitFrameSource(unit)
         -- of TargetFrame/FocusFrame, lives only while that parent does), so
         -- "blizzard" is honored for them ONLY when the parent is itself on
         -- Blizzard's frame; else fall back to the EllesmereUI frame.
+        -- The pet likewise: Blizzard's PetFrame is a child of PlayerFrame (its XML
+        -- parent), so it is hidden with the player frame we take over.
         if unit == "targettarget" then
             return ns.GetUnitFrameSource("target") == "blizzard" and "blizzard" or "eui"
         elseif unit == "focustarget" then
             return ns.GetUnitFrameSource("focus") == "blizzard" and "blizzard" or "eui"
+        elseif unit == "pet" then
+            return ns.GetUnitFrameSource("player") == "blizzard" and "blizzard" or "eui"
         end
         return "blizzard"
     end

@@ -596,6 +596,22 @@ if EllesmereUI.IS_FOREVER then
         itemID     = 5232,
         altItemIDs = { 16896, 16895, 16893, 16892 },
     }
+
+    CDM_ITEM_PRESETS[#CDM_ITEM_PRESETS + 1] = {
+        key          = "forever_healing_potion",
+        name         = "Healing Potion",
+        icon         = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(13446)) or 134834,
+        itemID       = 13446,
+        displayOrder = { 13446, 3928, 1710, 929, 858, 118 },
+    }
+
+    CDM_ITEM_PRESETS[#CDM_ITEM_PRESETS + 1] = {
+        key          = "forever_mana_potion",
+        name         = "Mana Potion",
+        icon         = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(13444)) or 134856,
+        itemID       = 13444,
+        displayOrder = { 13444, 13443, 6149, 3827, 3385, 2455 },
+    }
 end
 
 -- WoW Forever has no Pandemic Glow: its auras carry no time over on a refresh, so

@@ -3244,9 +3244,11 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
         L.knob:SetPoint("TOPLEFT", L._frame, "TOPLEFT", L.on and (wp - pad - d) or pad, -pad)
     end
 
-    -- Toggle row helper (label left, tile-style pill right).
-    local function OptionRow(y, label, state, tooltip, onToggle)
+    -- Toggle row helper (label left, tile-style pill right). navKey: the row's
+    -- English label, so a deep link can highlight a row outside every section.
+    local function OptionRow(y, label, state, tooltip, onToggle, navKey)
         local row = CreateFrame("Frame", nil, sidebarOuter)
+        if navKey then EllesmereUI._NavTarget("EllesmereUIUnitFrames::Player Aura Bars", navKey, row) end
         row:SetSize(sidebarW, 26)
         row:SetPoint("TOPLEFT", sidebarOuter, "TOPLEFT", 0, y)
         row:SetFrameLevel(sidebarOuter:GetFrameLevel() + 1)
@@ -3319,7 +3321,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
             sPABTop.useBlizzardBuffs = v and true or nil
             if ns.PAB_ApplyUseBlizzard then ns.PAB_ApplyUseBlizzard() end
             EllesmereUI:RefreshPage(true)
-        end)
+        end, "Use Blizzard Buffs")
     -- No divider under the toggles (user call): just breathing room before
     -- the Editing Spec block.
     fixedY = fixedY - 9
@@ -3778,6 +3780,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
             text = L("Replaces Blizzard's default buff and debuff display with fully customizable bars."),
             buttonLabel = L("Enable Player Aura Bars"),
         })
+        EllesmereUI._NavTarget("EllesmereUIUnitFrames::Player Aura Bars", "Enable Player Aura Bars", btn)
         btn:SetScript("OnClick", function()
             if ns.PAB_SetEnabled then ns.PAB_SetEnabled(true) end
             EllesmereUI:RefreshPage(true)

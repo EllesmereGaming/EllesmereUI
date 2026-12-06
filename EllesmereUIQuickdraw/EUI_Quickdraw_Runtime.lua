@@ -402,6 +402,9 @@ local function PushPalette(index)
     btn:SetAttribute("eqdMode", model)
     btn:SetAttribute("eqdShown", n)
     btn:SetAttribute("eqdInvert", p.fanInvert == true)
+    -- Default Action: the cell a release fires when the pointer never chose
+    -- another. Off the usable list, so a hidden default fires nothing.
+    btn:SetAttribute("eqdDefault", ns.DefaultCell(slotsEff))
 
     -- Toggle Menu Open, and the key a latched menu answers to. Both are read by
     -- the press branch of SNIPPET_PRE, which latches only when it has the two of

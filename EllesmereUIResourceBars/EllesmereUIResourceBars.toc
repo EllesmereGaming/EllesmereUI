@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: Custom Resource Bars with thresholds, hash lines and more.
 ## Author: Ellesmere
-## Version: 10.0.5
+## Version: 10.0.7
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIResourceBarsDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -31,6 +31,7 @@ EUI_ResourceBars_MirrorTimer.lua
 EUI_ResourceBars_ForeverDruidMana.lua
 EUI_ResourceBars_CallTotemBar.lua
 EUI_ResourceBars_WarriorCharges.lua
+EUI_ResourceBars_FireBlast.lua
 EUI_ResourceBars_BlizzClassArt.lua
 
 # Options
