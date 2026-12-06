@@ -293,6 +293,8 @@ ns.BuildBarButtons = function(info, frame, skipProtected)
     -- in combat), behind the same not-skipProtected guard as SetParent.
     local function ApplyShapeHitRects(btn, shape)
         if not btn then return end
+        -- Masque handles button shapes and their click areas; skip our custom hit rects
+        if EFD(btn).masqueOwned then return end
         local w, h = btn:GetSize()
         if not w or w == 0 then w = 45 end
         if not h or h == 0 then h = 45 end
