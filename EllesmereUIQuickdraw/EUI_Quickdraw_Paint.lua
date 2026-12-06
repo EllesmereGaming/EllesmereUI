@@ -673,6 +673,7 @@ function PaletteView:AdvanceLiveIcons()
             local icon = SlotDisplay(slot)
             ns.SetIconTexture(w.icon, icon)
             ApplyIconCrop(w.icon, icon)
+            if self._tipMode and index == self.selection then self:ShowSlotTooltip(index) end
         end
     end
 end
@@ -719,6 +720,7 @@ function PaletteView:AdvancePendingIcons()
                 local icon = SlotDisplay(slot)
                 ns.SetIconTexture(w.icon, icon)
                 ApplyIconCrop(w.icon, icon)
+                if self._tipMode and index == self.selection then self:ShowSlotTooltip(index) end
             end
             tremove(cells, k)
         end
@@ -887,9 +889,16 @@ function PaletteView:ShowSlotTooltip(index)
     end
     tip:ClearAllPoints()
     if self:LayoutMode() == "ARC" then
-        local x = aw:GetCenter()
-        local cx = self:GetFrame():GetCenter()
-        if x and cx and x < cx then
+        local x, y = aw:GetCenter()
+        local cx, cy = self:GetFrame():GetCenter()
+        local dx, dy = (x or 0) - (cx or 0), (y or 0) - (cy or 0)
+        if abs(dy) > abs(dx) then
+            if dy > 0 then
+                tip:SetPoint("BOTTOM", aw, "TOP", 0, 6)
+            else
+                tip:SetPoint("TOP", aw, "BOTTOM", 0, -6)
+            end
+        elseif dx < 0 then
             tip:SetPoint("TOPRIGHT", aw, "TOPLEFT", -10, 0)
         else
             tip:SetPoint("TOPLEFT", aw, "TOPRIGHT", 10, 0)
@@ -903,6 +912,14 @@ function PaletteView:ShowSlotTooltip(index)
     end
     tip:Show()
     self._tipOwner = aw
+end
+
+-- Takes the tooltip back from whatever claimed it while the selection stood still.
+function PaletteView:KeepSlotTooltip()
+    local owner = self._tipOwner
+    if owner and self.selection and not GameTooltip:IsOwned(owner) then
+        self:ShowSlotTooltip(self.selection)
+    end
 end
 
 -- Paint selection state. Called from OnUpdate whenever the hovered slot
