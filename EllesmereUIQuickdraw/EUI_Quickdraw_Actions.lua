@@ -997,6 +997,37 @@ local function SlotItemID(slot)
     return nil
 end
 
+-- Fills an owned tooltip with the entry's game tooltip, or its name where it has none.
+function ns.SlotTooltip(tt, slot)
+    local spellID = SlotSpellID(slot)
+    if spellID then tt:SetSpellByID(spellID) return true end
+    local itemID = SlotItemID(slot)
+    if itemID then
+        if slot.kind == "toy" then tt:SetToyByItemID(itemID) else tt:SetItemByID(itemID) end
+        return true
+    end
+    if slot.kind == "mount" and type(slot.id) == "number" then
+        local mountSpell = slot.spellID or select(2, C_MountJournal.GetMountInfoByID(slot.id))
+        if mountSpell then
+            if tt.SetMountBySpellID then tt:SetMountBySpellID(mountSpell) else tt:SetSpellByID(mountSpell) end
+            return true
+        end
+    elseif slot.kind == "macro" then
+        local index = slot.name or slot.id
+        if type(index) ~= "number" then index = GetMacroIndexByName(index) end
+        if index and index > 0 then
+            local macroSpell = GetMacroSpell(index)
+            if macroSpell then tt:SetSpellByID(macroSpell) return true end
+            local _, link = GetMacroItem(index)
+            if link then tt:SetHyperlink(link) return true end
+        end
+    end
+    local _, name = SlotDisplay(slot)
+    if not name or name == "" then return false end
+    tt:SetText(name)
+    return true
+end
+
 -- Display data the client only has once it has been ASKED for: GetSpellInfo
 -- answers nothing for a spell whose data has not been loaded this session
 -- (SpellDocumentation.lua:800-803), and the toy and item getters answer nothing
