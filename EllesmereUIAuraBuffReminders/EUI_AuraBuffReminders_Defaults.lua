@@ -242,6 +242,7 @@ if EABR.FOREVER then
         -- with more than one spell picks the spell its click casts, and the
         -- wheel over a spell picks its rank; opt-in.
         pickerEnabled = false,
+        pickerSpellRanks = true,
         classBuffActions = {},  -- class buff key -> { castSpellID, castRanks = { spell ID -> pinned rank } }
         classBuffPicks = {},  -- class buff key -> ticked (unset: the buff's own default)
         whereToShow = {},   -- Consumables' "Where to Show" (an absent bucket = shown)

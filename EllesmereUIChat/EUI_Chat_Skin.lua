@@ -831,10 +831,8 @@ local function SkinChatFrame(cf)
     do
         -- Family over raw file (CJK members) -- same object the engine view
         -- uses, keeping both layouts congruent.
-        local fam = ECHAT.EngineFontFamily
-            and ECHAT.EngineFontFamily(cfId, GetFont(), GetFrameFontSize(cfId), GetOutlineFlag())
-        if fam then
-            cf:SetFontObject(fam)
+        if ECHAT.EngineSetFrameFont then
+            ECHAT.EngineSetFrameFont(cf, cfId, GetFont(), GetFrameFontSize(cfId), GetOutlineFlag())
         else
             cf:SetFont(GetFont(), GetFrameFontSize(cfId), GetOutlineFlag())
         end

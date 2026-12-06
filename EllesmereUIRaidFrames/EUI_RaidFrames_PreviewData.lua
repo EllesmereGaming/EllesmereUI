@@ -1064,6 +1064,8 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             f._pvDispelDebuff:Hide()
         end
     end
+    
+    local indicator = previewRoles._indicators[index];
 
     -- Hover/target are recolored onto the single border (f._ApplyBorderColor),
     -- applied above with the border style; no separate hover/target frames.
@@ -1071,12 +1073,12 @@ local function ApplyPreviewData(f, index, roles, classTokens)
     -- Raid marker (1 random in group 1, 1 random in group 4)
     if f._raidMarker then
         local isMarked = indVis and s.showRaidMarker and
-            (index == previewRoles._markerSlot1 or index == previewRoles._markerSlot2)
+            (indicator == "marker1" or indicator == "marker2")
         if isMarked then
             local rmSz = PixelSnap(s.raidMarkerSize or 16)
             f._raidMarker:SetSize(rmSz, rmSz)
             -- Use custom marker PNGs
-            if index == previewRoles._markerSlot1 then
+            if indicator == "marker1" then
                 f._raidMarker:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\marker.png")
                 f._raidMarker:SetTexCoord(0, 1, 0, 1)
             else
@@ -1119,14 +1121,12 @@ local function ApplyPreviewData(f, index, roles, classTokens)
 
     -- Ready check icon
     if f._readyCheck then
-        local rcStatuses = previewRoles._readyCheck
-        local rcStatus = rcStatuses and rcStatuses[index]
-        local isSummon = rcStatus and rcStatus:sub(1, 6) == "summon"
-        local isRez    = rcStatus == "rez"
-        local showRC = indVis and rcStatus and (
-            (isRez and s.showIncomingRez) or
-            (isSummon and s.showSummonPending) or
-            (not isSummon and not isRez and s.showReadyCheck)
+        local showRC = indVis and indicator and (
+            (indicator and indicator:sub(1, 6) == "summon" and s.showSummonPending) or
+            (indicator and indicator:sub(1, 2) == "rc" and s.showReadyCheck) or
+            (indicator == "rez" and s.showIncomingRez) or
+            (indicator == "other_phase" and s.showInOtherPhase) or
+            (indicator == "other_party" and s.showInOtherParty)
         )
         if showRC then
             local rcSz = PixelSnap(s.readyCheckSize or 20)
@@ -1156,20 +1156,24 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             else -- center
                 f._readyCheck:SetPoint("CENTER", rcHost, "CENTER", ox, oy)
             end
-            if rcStatus == "ready" then
+            if indicator == "rc_ready" then
                 f._readyCheck:SetAtlas("UI-LFG-ReadyMark-Raid")
-            elseif rcStatus == "notready" then
+            elseif indicator == "rc_notready" then
                 f._readyCheck:SetAtlas("UI-LFG-DeclineMark-Raid")
-            elseif rcStatus == "pending" then
+            elseif indicator == "rc_pending" then
                 f._readyCheck:SetAtlas("UI-LFG-PendingMark-Raid")
-            elseif rcStatus == "summon_pending" then
+            elseif indicator == "summon_pending" then
                 f._readyCheck:SetAtlas("RaidFrame-Icon-SummonPending")
-            elseif rcStatus == "summon_accepted" then
+            elseif indicator == "summon_accepted" then
                 f._readyCheck:SetAtlas("RaidFrame-Icon-SummonAccepted")
-            elseif rcStatus == "summon_declined" then
+            elseif indicator == "summon_declined" then
                 f._readyCheck:SetAtlas("RaidFrame-Icon-SummonDeclined")
-            elseif rcStatus == "rez" then
+            elseif indicator == "rez" then
                 f._readyCheck:SetAtlas("RaidFrame-Icon-Rez")
+            elseif indicator == "other_phase" then
+                f._readyCheck:SetAtlas("RaidFrame-Icon-Phasing")
+            elseif indicator == "other_party" then
+                f._readyCheck:SetAtlas("RaidFrame-Icon-LFR")
             end
             f._readyCheck:Show()
         else
@@ -1187,13 +1191,13 @@ local function ApplyPreviewData(f, index, roles, classTokens)
     -- Dead/offline/AFK states (only when indicators eyeball is on). The rez slot is
     -- a second corpse (dimmed, no "DEAD" text) that shows an incoming-rez icon in
     -- place of the status text -- mirrors the live "hide DEAD while rezzing" behavior.
-    local isRezCorpse = indVis and index == previewRoles._rezSlot
-    local isDead      = indVis and (index == previewRoles._deadSlot or isRezCorpse)
-    local isOffline   = indVis and index == previewRoles._offlineSlot
+    local isRezCorpse = indVis and indicator == "rez"
+    local isDead      = indVis and (indicator == "dead" or isRezCorpse)
+    local isOffline   = indVis and indicator == "offline"
     -- Mark dead/offline preview frames so the animated-preview ticker skips them
     -- (their health bar is emptied and health text hidden -- never animated).
     f._pvHideHealthText = (isDead or isOffline) or nil
-    local isAfk     = indVis and index == previewRoles._afkSlot
+    local isAfk     = indVis and indicator == "afk" and s.statusShowAFK
 
     -- The texts from this member's made-up values, kept on the frame (f._pv) for the
     -- animated previews: health and power as its bars show them, a heal absorb of 3000 per

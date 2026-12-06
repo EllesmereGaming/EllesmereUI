@@ -668,7 +668,7 @@ ns.BlockFactories.travel = function(blockCfg, slot, content, barCtx)
         -- Click-to-use when ready (shared overlay), always a hearthstone: the left click's when
         -- it is one. White while ready, M+ "On Cooldown" gray otherwise; plain label so state and
         -- hover color the whole line; the plain-state row is pad-marked to match the clickable row.
-        local hsLabel = L["HEARTHSTONE"] .. " (" .. (GetBindLocation() or "?") .. ")"
+        local hsLabel = EllesmereUI.L(L["HEARTHSTONE"]) .. " (" .. (GetBindLocation() or "?") .. ")"
         local hsMacro
         if ready then
             local choice = TravelClickChoice(D(), 1)
