@@ -108,6 +108,9 @@ local function CreateTrackedBuffBarFrame(parent, idx)
     local iconTex = icon:CreateTexture(nil, "ARTWORK")
     iconTex:SetAllPoints()
     iconTex:SetTexCoord(0.06, 0.94, 0.06, 0.94)
+    -- Game icon art: rounded only by its own whole end mask (FitEndIcon),
+    -- never a sliced one, and a new image never takes that mask off.
+    EllesmereUI.RoundedIcon(iconTex)
     icon._tex = iconTex
     wrapFrame._icon = icon
 
@@ -676,6 +679,8 @@ I.restoreNormalFillSetters[#I.restoreNormalFillSetters + 1] = function(v) _resto
 function ns.SetTBBIconTexture(icon, file)
     icon._tex:SetTexture(file)
     if icon._roundSide then icon._joinTex:SetTexture(file) end
+    -- A rounded bar's icon is masked: new art still loading waits unmasked.
+    EllesmereUI.RoundedArtChanged(icon._tex)
 end
 
 -- Both halves sample the same full icon. Only the outward half uses the
@@ -706,7 +711,8 @@ local function FitEndIcon(icon)
     end
     if icon._maskSide == side and icon._maskShape == shape and icon._maskInset == edge then return end
     if icon._maskSide then
-        icon._tex:RemoveMaskTexture(mask)
+        -- Guarded: an icon waiting for its art carries no mask (RoundedArtChanged).
+        pcall(icon._tex.RemoveMaskTexture, icon._tex, mask)
     else
         icon._tex:SetParent(icon._outerClip)
         icon._tex:SetAllPoints(icon)
@@ -729,6 +735,8 @@ local function FitEndIcon(icon)
     second:SetPoint("TOPLEFT", mask, horizontal and "TOP" or "LEFT")
     second:SetPoint("BOTTOMRIGHT", mask, "BOTTOMRIGHT")
     icon._tex:AddMaskTexture(mask)
+    -- The mask's shape art may still be loading: then the icon waits unmasked.
+    EllesmereUI.RoundedArtChanged(icon._tex)
     icon._maskSide, icon._maskShape, icon._maskInset = side, shape, edge
 end
 
@@ -1336,7 +1344,9 @@ local function ApplyTrackedBuffBarSettings(bar, cfg)
         FitEndIcon(icon)
     elseif icon and icon._roundSide then
         EllesmereUI.RegisterPxReapply(icon, nil)
-        icon._tex:RemoveMaskTexture(icon._endMask)
+        -- A wait for the icon's art never puts the mask back once it is off.
+        EllesmereUI.RoundedArtForget(icon._tex)
+        pcall(icon._tex.RemoveMaskTexture, icon._tex, icon._endMask)
         icon._tex:SetParent(icon)
         icon._tex:SetAllPoints(icon)
         icon._outerClip:Hide()

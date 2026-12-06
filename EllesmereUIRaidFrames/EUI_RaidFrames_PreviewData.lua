@@ -92,35 +92,35 @@ local function ApplyPreviewData(f, index, roles, classTokens)
         f._classToken = classToken
 
         local mode = s.healthColorMode or "class"
-        local fillTex = f._health:GetStatusBarTexture()
+        local fa = (s.healthBarOpacity or 100) / 100
         if mode == "dark" then
             local dfr, dfg, dfb, dfa = EllesmereUI.GetDarkModeFill()
             f._health:SetStatusBarColor(dfr, dfg, dfb, 1)
-            if fillTex then fillTex:SetAlpha(dfa) end
+            ns.RF_SetHealthFillAlpha(f._health, dfa, false)
         elseif mode == "classic" then
-            if fillTex then fillTex:SetAlpha(1) end
+            ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local pct = healthPct / 100
             local r = pct < 0.5 and 1 or (1 - (pct - 0.5) * 2)
             local g = pct > 0.5 and 1 or (pct * 2)
-            f._health:SetStatusBarColor(r, g, 0, (s.healthBarOpacity or 100) / 100)
+            f._health:SetStatusBarColor(r, g, 0, fa)
         elseif mode == "customDynamic" then
-            if fillTex then fillTex:SetAlpha(1) end
+            ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local r, g, b = ns.ResolveDynamicColor(s, healthPct / 100)
-            f._health:SetStatusBarColor(r, g, b, (s.healthBarOpacity or 100) / 100)
+            f._health:SetStatusBarColor(r, g, b, fa)
         elseif mode == "classReactive" then
-            if fillTex then fillTex:SetAlpha(1) end
+            ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local r, g, b = ns.ResolveClassReactiveColor(s, classToken, healthPct / 100)
-            f._health:SetStatusBarColor(r, g, b, (s.healthBarOpacity or 100) / 100)
+            f._health:SetStatusBarColor(r, g, b, fa)
         elseif mode == "custom" then
-            if fillTex then fillTex:SetAlpha(1) end
+            ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local c = s.customFillColor
-            ns.RF_PaintHealthFill(f._health, s, mode, c.r, c.g, c.b, (s.healthBarOpacity or 100) / 100,
+            ns.RF_PaintHealthFill(f._health, s, mode, c.r, c.g, c.b, fa,
                 nil, nil, classToken or false)
         else
-            if fillTex then fillTex:SetAlpha(1) end
+            ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local cc = EllesmereUI.GetClassColor(classToken)
             if cc then
-                ns.RF_PaintHealthFill(f._health, s, mode, cc.r, cc.g, cc.b, (s.healthBarOpacity or 100) / 100,
+                ns.RF_PaintHealthFill(f._health, s, mode, cc.r, cc.g, cc.b, fa,
                     nil, nil, classToken or false)
             end
         end
@@ -863,6 +863,10 @@ local function ApplyPreviewData(f, index, roles, classTokens)
         else
             EllesmereUI.RoundCorners(f, 0)
         end
+        -- The aggro sample's corners follow, at the width it draws (below).
+        local tbs = s.threatBorderSize or 0
+        ns.RF_RoundThreat(f._threatFrame, f, s, radius > 0 and EllesmereUI.RoundedStyleOK(s.borderTexture or "solid"),
+            tbs > 0 and tbs or 1)
     end
 
     -- Indicators visibility (eyeball toggle)
@@ -882,7 +886,9 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             f._threatFrame:Hide()
             ns.RF_StockAggro(f, showThreat and 3 or nil)
         elseif showThreat and not rc then
-            PP.UpdateBorder(f._threatFrame, bs > 0 and bs or 1, 1, 0, 0, 1)
+            local tw = bs > 0 and bs or 1
+            PP.UpdateBorder(f._threatFrame, tw, 1, 0, 0, 1)
+            if f._thrRing and f._thrRing ~= tw then ns.RF_RoundThreat(f._threatFrame, f, s, true, tw) end
             f._threatFrame:Show()
         else
             f._threatFrame:Hide()

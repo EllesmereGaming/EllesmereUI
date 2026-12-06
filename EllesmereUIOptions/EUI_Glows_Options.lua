@@ -176,7 +176,8 @@ local function IsActive(site)
     return CanTake(site) and GO.IsCustomGlow(site.desc)
 end
 
-local ST_GREY, ST_GREEN, ST_AMBER = { 0.5, 0.5, 0.5 }, { 0.05, 0.82, 0.62 }, { 0.88, 0.69, 0.31 }
+local ST = EllesmereUI.STATUS_COLORS
+local ST_GREY, ST_GREEN, ST_AMBER = ST.grey, ST.green, ST.amber
 -- The card summary wears the status dots' colors: amber "differ", green "all match".
 local AMBER_CODE = EllesmereUI.HexColor(ST_AMBER[1], ST_AMBER[2], ST_AMBER[3])
 local GREEN_CODE = EllesmereUI.HexColor(ST_GREEN[1], ST_GREEN[2], ST_GREEN[3])
@@ -332,23 +333,14 @@ local function UnindexedDualRow(W, parent, y, left, right)
     return row, h
 end
 
--- Round status dot left of a label half's text (the core's circle-mask dot).
-local DOT_MASK = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\circle_mask.tga"
+-- Round status dot left of a label half's text (EllesmereUI.MakeStatusDot).
 local function StatusDot(rgn, color)
     local lbl = rgn._label
     if not lbl then return end
     local PP = EllesmereUI.PanelPP
     local p, rel, rp, x, y = lbl:GetPoint(1)
-    local dot = CreateFrame("Frame", nil, rgn)
-    PP.Size(dot, 8, 8)
+    local dot, tex = EllesmereUI.MakeStatusDot(rgn, color[1], color[2], color[3])
     dot:SetPoint(p, rel, rp, x, y)
-    local tex = dot:CreateTexture(nil, "OVERLAY")
-    tex:SetAllPoints()
-    tex:SetColorTexture(color[1], color[2], color[3], 1)
-    local mask = dot:CreateMaskTexture()
-    mask:SetTexture(DOT_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    mask:SetAllPoints(tex)
-    tex:AddMaskTexture(mask)
     lbl:ClearAllPoints()
     PP.Point(lbl, "LEFT", dot, "RIGHT", 8, 0)
     lbl:SetTextColor(color[1], color[2], color[3], 1)

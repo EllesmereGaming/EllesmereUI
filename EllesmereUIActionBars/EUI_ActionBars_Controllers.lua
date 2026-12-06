@@ -112,17 +112,102 @@ local BTN_ON_SHOW_HIDE = [[
     self:RunAttribute("UpdateShown")
 ]]
 
+-- Un-park a filled slot (website bug #586): with Always Show Buttons off an
+-- empty slot is parked statehidden, and only the insecure pass (out of combat)
+-- and the page snippets clear it. A spell or item dropped or moved onto a
+-- parked slot in combat was shown by the drag's grid reveal and hidden again by
+-- the drop's UpdateShown and the drag end's SetShowGrid, which honored the
+-- stale park: an empty-looking slot whose action still fired from its key.
+-- The page snippets' rule: a slot is parked only while it is within the icon
+-- cutoff, its bar hides empty slots (eab-showempty 0) and it holds no action.
+-- Needs the locals hasAct and hidden; clears hidden when it un-parks.
+local BTN_UNPARK_FILLED = [[
+        if hidden and hasAct and self:GetAttribute("eab-showempty") == 0
+            and (self:GetAttribute("eab-withincutoff") or 1) ~= 0 then
+            self:SetAttribute("statehidden", nil)
+            hidden = nil
+        end
+]]
+
+-- Clear ActionButton1's showgrid (all: every bit, else only bit 1) inside the
+-- controller, so the value stays secure for Blizzard's next read of it (an
+-- attribute written by addon code would taint Blizzard's pickup handler).
+-- Out of combat only; a combat call waits for combat to end.
+local CVAR_GRID_REASON = ACTION_BUTTON_SHOW_GRID_REASON_CVAR or 1
+local function ClearMonitorGrid(all)
+    local ab1 = ActionButton1
+    if not ab1 then return end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer(all and "EABMonitorGridAll" or "EABMonitorGrid", function() ClearMonitorGrid(all) end)
+        return
+    end
+    local cur = ab1:GetAttribute("showgrid") or 0
+    if cur == 0 or (not all and cur % 2 == 0) then return end
+    ActionButtonController:SetFrameRef("eab-ab1", ab1)
+    ActionButtonController:Execute(all and [[
+        self:GetFrameRef("eab-ab1"):SetAttribute("showgrid", 0)
+    ]] or [[
+        local b = self:GetFrameRef("eab-ab1")
+        local cur = b:GetAttribute("showgrid") or 0
+        if cur % 2 == 1 then b:SetAttribute("showgrid", cur - 1) end
+    ]])
+end
+
 -- Showgrid monitor: when Blizzard changes ActionButton1's showgrid
--- (e.g. during spell drag in combat), propagate to all our buttons.
+-- (a spell, item or action picked up, in combat too), propagate to all our
+-- buttons. Blizzard writes it only when the whole value flips
+-- (BaseActionButtonMixin:SetShowGrid compares GetShowGrid(), any bit, with the
+-- new state), and Edit Mode keeps bit 1 (its CVAR reason) set while Action Bar
+-- 1's Always Show Buttons is on (UpdateSystemSettingAlwaysShowButtons): with
+-- it on no pickup ever wrote the attribute, and no empty slot showed for a
+-- spell or item picked up in combat (website bug #586). ActionButton1 is
+-- hidden for good, so the bit draws nothing: it is cleared after every Edit
+-- Mode write, and the whole value once at setup.
+-- Edges only (the last value seen is kept in _eabMonLast). A grid-on edge
+-- reveals only in combat: out of combat the settled Lua path (OnGridChange)
+-- does it, and every pickup / place pair of a scripted bag sort (hundreds per
+-- frame) would otherwise run the broadcast over every button. A grid-off edge
+-- always reaches the controller, which acts only while its own bit is set (a
+-- combat reveal, or the OnDragStart belt); in combat it is forced, so a drag
+-- that began out of combat, whose bits the Lua path set on the buttons
+-- themselves, ends hidden too.
 local function InitShowGridMonitor()
     if not ActionButton1 then return end
     ActionButtonController:WrapScript(ActionButton1, "OnAttributeChanged", [[
         if name ~= "showgrid" then return end
+        local v = value or 0
+        local last = _eabMonLast or 0
+        _eabMonLast = v
+        local combat = PlayerInCombat()
         for r = 2, 4, 2 do
-            local on = value % (r * 2) >= r
-            control:RunAttribute("SetShowGrid", on, r)
+            local on = v % (r * 2) >= r
+            if on ~= (last % (r * 2) >= r) then
+                if not on then
+                    control:RunAttribute("SetShowGrid", false, r, combat)
+                elseif combat then
+                    control:RunAttribute("SetShowGrid", true, r)
+                end
+            end
         end
     ]])
+    if type(ActionButton1.SetShowGrid) == "function" then
+        hooksecurefunc(ActionButton1, "SetShowGrid", function(_, show, reason)
+            if show and reason == CVAR_GRID_REASON then ClearMonitorGrid(false) end
+        end)
+    end
+    ClearMonitorGrid(true)
+end
+
+-- The controller's own transient bits (2, 4) come back off only through the
+-- monitor; a combat drag whose end never reached it left them set, and every
+-- later combat drag from one of our buttons then broadcast nothing (the
+-- OnDragStart reveal saw no change). Healed out of combat with no drag on
+-- (ApplyAlwaysShowButtons' heal of the per-button bits).
+function ns._eabHealControllerGrid()
+    if InCombatLockdown() then return end
+    local cur = ActionButtonController:GetAttribute("showgrid") or 0
+    local transient = bit.band(cur, SHOWGRID.GAME_EVENT + SHOWGRID.SPELLBOOK)
+    if transient ~= 0 then ActionButtonController:SetAttribute("showgrid", cur - transient) end
 end
 
 -- Register a button with the controller (adds WrapScript handlers + secure table entry)
@@ -186,6 +271,9 @@ local function RegisterButtonWithController(btn)
 
         if (prev ~= cur) or force then
             self:SetAttribute("showgrid", cur)
+            local hasAct = HasAction(self:GetAttribute("action") or 0)
+            local hidden = self:GetAttribute("statehidden")
+    ]] .. BTN_UNPARK_FILLED .. [[
             local vis
             -- >= 2, NOT > 0: Blizzard's own SetShowGrid writes this same
             -- attribute on native buttons, and its CVAR reason is bit 1 --
@@ -195,8 +283,7 @@ local function RegisterButtonWithController(btn)
             if (cur % 32) >= 2 and (self:GetAttribute("eab-withincutoff") or 1) ~= 0 then
                 vis = true
             else
-                vis = (cur > 0 or HasAction(self:GetAttribute("action") or 0))
-                    and not self:GetAttribute("statehidden")
+                vis = (cur > 0 or hasAct) and not hidden
             end
             if vis then
                 if not self:IsShown() then
@@ -219,6 +306,7 @@ local function RegisterButtonWithController(btn)
         local cur = self:GetAttribute("showgrid") or 0
         local hasAct = HasAction(self:GetAttribute("action") or 0)
         local hidden = self:GetAttribute("statehidden")
+    ]] .. BTN_UNPARK_FILLED .. [[
         local vis
         -- >= 2, not > 0: bit 1 is Blizzard's CVAR reason (see SetShowGrid
         -- above) and must never count as a transient reveal.

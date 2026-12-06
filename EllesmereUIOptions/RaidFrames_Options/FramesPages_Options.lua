@@ -1014,7 +1014,7 @@ local function BuildMainPage(pageName, parent, yOffset)
                     if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
                     return SVal(arKeyMap[k], false)
                 end,
-                function(k, v) SSet(arKeyMap[k], v) end)
+                function(k, v) SSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
             rightRgn._control = cbDD
         end
@@ -1037,12 +1037,12 @@ local function BuildMainPage(pageName, parent, yOffset)
     -- value comes back when it is off.
     local spacingRow
     spacingRow, h = W:DualRow(parent, y,
-        { type="slider", pixel=true, text="Frame Spacing", min=-5, max=15, step=1,
+        { type="slider", pixel=true, text="Frame Spacing", min=-5, max=50, step=1,
           disabled=function() return ns.RF_CompactOn(db.profile, false) end,
           disabledTooltip="Compact Mode", requireState="disabled",
           getValue=function() return SVal("cellSpacing", 2) end,
           setValue=function(v) SSet("cellSpacing", v) end },
-        { type="slider", pixel=true, text="Group Spacing", min=-5, max=15, step=1,
+        { type="slider", pixel=true, text="Group Spacing", min=-5, max=50, step=1,
           disabled=function() return ns.RF_GridOn(db.profile) end,
           disabledTooltip="Grid Mode", requireState="disabled",
           getValue=function() return SVal("groupSpacing", 8) end,
@@ -1230,7 +1230,7 @@ local function BuildMainPage(pageName, parent, yOffset)
                 function(k, v)
                     SSet(hbKeyMap[k], v)
                     if UpdateHBSwatchVis then UpdateHBSwatchVis() end
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
             rightRgn._control = cbDD
             rightRgn._lastInline = nil
@@ -1562,7 +1562,7 @@ local function BuildMainPage(pageName, parent, yOffset)
             if useCustomOrder then
                 cbDD, cbDDRefresh = EllesmereUI.BuildReorderCBDropdown(
                     rgn, 170, rgn:GetFrameLevel() + 2,
-                    groupItems, GroupVisible, SetGroupVisible, {
+                    groupItems, GroupVisible, SetGroupVisible, { undoDeep = true, undoAfter = function() ReloadAndUpdate() end,
                         hint = EllesmereUI.L("Drag to Reorder Groups"),
                         canReorder = function() return not InCombatLockdown() and not db.profile.mergeGroups end,
                         setOrder = function(order)
@@ -1583,7 +1583,7 @@ local function BuildMainPage(pageName, parent, yOffset)
             else
                 cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                     rgn, 170, rgn:GetFrameLevel() + 2,
-                    groupItems, GroupVisible, SetGroupVisible)
+                    groupItems, GroupVisible, SetGroupVisible, nil, nil, nil, nil, nil, { undo = true })
             end
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
@@ -1897,13 +1897,23 @@ local function BuildPartyPage(pageName, parent, yOffset)
                             message = "This will discard your custom party settings for this section and use raid settings instead.",
                             confirmText = "Sync",
                             cancelText = "Cancel",
+                            -- The confirm drops the section's party values: one
+                            -- undo step over the profile (the click itself wrote
+                            -- nothing, so the prompt leaves no barrier).
+                            undoOwnStep = true,
                             onConfirm = function()
+                                local u = syncDD and EllesmereUI._UndoInputBegin(nil, syncDD, nil, function()
+                                    if ns._RefreshProxyModes then ns._RefreshProxyModes() end
+                                    if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
+                                    if ns._syncDDRefresh then ns._syncDDRefresh() end
+                                end, "diff", nil, true)
                                 for key, section in pairs(ns._PARTY_KEY_SECTION) do
                                     if section == k then
                                         db.profile["party_" .. key] = nil
                                     end
                                 end
                                 ApplySync()
+                                if u then EllesmereUI._UndoInputEnd(u) end
                             end,
                         })
                         return
@@ -1911,7 +1921,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
                 end
 
                 ApplySync()
-            end)
+            end, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -2050,7 +2060,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
         -- (The Party Frames kit keeps its own spacing, set in its Frame
         -- Scale cog, so the Raid Frames layout's value survives a switch
         -- between the two.)
-        ns.RF_PartyKitGate({ type="slider", pixel=true, text="Frame Spacing", min=-5, max=15, step=1,
+        ns.RF_PartyKitGate({ type="slider", pixel=true, text="Frame Spacing", min=-5, max=50, step=1,
           -- Compact Mode (this slot's cog) uses one pixel instead.
           disabled=function() return ns.RF_CompactOn(db.profile, true) end,
           disabledTooltip="Compact Mode", requireState="disabled",
@@ -2095,7 +2105,7 @@ local function BuildPartyPage(pageName, parent, yOffset)
                     if k == "trackedBuffs" then return SVal(arKeyMap[k], true) end
                     return SVal(arKeyMap[k], false)
                 end,
-                function(k, v) PSSet(arKeyMap[k], v) end)
+                function(k, v) PSSet(arKeyMap[k], v) end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
             leftRgn._control = cbDD
         end

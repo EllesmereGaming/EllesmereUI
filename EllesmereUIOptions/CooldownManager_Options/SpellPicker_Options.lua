@@ -5018,6 +5018,59 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     end)
                 end
 
+                -- 4d. Frigid Power Glow / Audio (WoW Forever Mages, Ice Barrier only): glow
+                -- the icon while Frigid Power is down (60 s after the last Ice Barrier cast),
+                -- in the picked context, with the picked style and the Glow Effect Color;
+                -- the sound plays when the buff expires. Runtime in
+                -- EUI_CDM_ForeverFrigidPower.lua, gated by ns._cdmAnyFrigidPower. Not for an
+                -- Ice Barrier added by ID, which the runtime leaves out (an injected frame).
+                if ns.CDM_IsFrigidPowerSpell and ns.CDM_IsFrigidPowerSpell(spellID) and not isCustomInjected then
+                    AB.FrigidStyleGet = function() return ss.frigidGlowStyle or 3 end
+                    AB.FrigidStyleSet = function(v)
+                        if v == nil then return end
+                        EnsureSS()
+                        SetOwn("frigidGlowStyle", v ~= 3 and v or nil)
+                        if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
+                    end
+                    AB.FRIGID_ITEMS = {
+                        { val = nil,        label = "Off" },
+                        { val = "always",   label = "Always" },
+                        { val = "instance", label = "Only in Dungeons and Raids" },
+                        { val = "combat",   label = "Only in Combat" },
+                        { divider = true },
+                    }
+                    for i = 1, #ACTIVE_GLOW_ITEMS do
+                        if ACTIVE_GLOW_ITEMS[i].val then
+                            AB.FRIGID_ITEMS[#AB.FRIGID_ITEMS + 1] = {
+                                val = ACTIVE_GLOW_ITEMS[i].val, label = ACTIVE_GLOW_ITEMS[i].label,
+                                choiceGet = AB.FrigidStyleGet, choiceSet = AB.FrigidStyleSet }
+                        end
+                    end
+                    MakeSubnavRow("Frigid Power Glow", AB.FRIGID_ITEMS,
+                        function() return ss.frigidGlow or nil end,
+                        function(v)
+                            EnsureSS()
+                            SetOwn("frigidGlow", v)
+                            if v then ns._cdmAnyFrigidPower = true end
+                        end,
+                        function() return not ss.frigidGlow end)
+                    MakeSubnavRow("Frigid Power Audio", CDR_AUDIO_ITEMS,
+                        function() return ss.frigidSoundKey or "none" end,
+                        function(v)
+                            EnsureSS()
+                            SetOwn("frigidSoundKey", (v ~= "none" and v) or nil)
+                        end,
+                        function() return ss.frigidSoundKey == nil end,
+                        AddCdrSoundPreview,
+                        { searchable = true,
+                          -- The sound plays only on the edge that lights the glow: the
+                          -- sounds lock while Frigid Power Glow is Off (None stays).
+                          itemState = function(si, item)
+                              if not item.val or item.val == "none" then return end
+                              SetFlyoutItemLocked(si, not ss.frigidGlow, "Requires Frigid Power Glow")
+                          end })
+                end
+
                 -- 5. Glow Effect Color (unified color for all glow types)
                 local GLOW_COLOR_ITEMS = {
                     { val = nil,      label = "Default" },

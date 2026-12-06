@@ -4,11 +4,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  The game tooltip in the EllesmereUI style, with static popups, context
 --  menus, the resurrect glow and the LFG queue popup.
---  Reads EllesmereUIBlizzardSkin.lua through ns._internals.
+--  Reads EUI_BlizzardSkin_Core.lua through ns._internals.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local I = ns._internals
--- EllesmereUIBlizzardSkin.lua or an earlier EUI_BlizzardSkin_*.lua file
+-- EUI_BlizzardSkin_Core.lua or an earlier EUI_BlizzardSkin_*.lua file
 -- failed to load.
 if not I or I.last ~= "main" then return end
 
@@ -33,7 +33,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
     -- Popups + context menus reskin. customTooltips governs ONLY the game tooltip; reskinPopupsMenus
     -- is seeded from it once at login then independent. BLIZZARD WINDOW RESKINS (queue popup, game menu, group finder, great vault) are independent of BOTH masters
-    -- (the game menu takes the windows' look: EllesmereUI.GameMenuWindowStyle).
+    -- (the game menu is a window skin: its Pause Menu card, EllesmereUI.GameMenuWindowStyle).
     local function _pmEnabled()
         return not EllesmereUIDB or EllesmereUIDB.reskinPopupsMenus ~= false
     end
@@ -75,7 +75,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
 
     -- The border Gradient of the popup, menu and button borders (Tooltips &
-    -- Menus > BLIZZARD POPUPS & GAME MENU), the Timer Bars' and the Loot
+    -- Menus > BLIZZARD POPUPS & MENUS), the Timer Bars' and the Loot
     -- Window card's: <prefix>BorderGradientEnabled / Dir / Color, off by
     -- default, from the border's color (a caller's override included) to the
     -- Gradient color, or to the color its End mode follows
@@ -110,6 +110,11 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             if not _PP then _PP = EllesmereUI.PP end
             if _PP and _PP.HideBorder then _PP.HideBorder(owner) end
         end
+        -- A popup button's border on whole physical pixels (the button is
+        -- placed in UI units by Blizzard's layout, again on every show).
+        if prefix == "popupMenuButton" and ns.WSkin and ns.WSkin.PixelSnap then
+            ns.WSkin.PixelSnap(data.configBorder, owner)
+        end
         -- Recomputed every apply so Show Behind works live. +4 not +5: the resurrect-accept
         -- glow overlay sits at +5 on the same buttons and a tie goes to the later-created sibling, so the border must never bury it.
         data.configBorder:SetFrameLevel(db[prefix .. "BorderBehind"]
@@ -121,9 +126,15 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         -- The textured art already carries its own color. Use the white art for a tint.
         if prefix == "blizzWin" and tex == "pixels-textured"
             and (colorOverride or color.r ~= 1 or color.g ~= 1 or color.b ~= 1) then tex = "pixels" end
+        -- Rounded Buttons off (roundedButtons = false): a popup button's Pixels
+        -- border in the square-cornered art (the Pixels art turns its own corner).
+        local drawTex = tex
+        if prefix == "popupMenuButton" and EllesmereUIDB and EllesmereUIDB.roundedButtons == false then
+            drawTex = EllesmereUI.SquareBorderStyle(tex)
+        end
         EllesmereUI.SetBorderPixelSampling(data.configBorder, pixelSampling)
         EllesmereUI.ApplyBorderStyle(data.configBorder, size, color.r, color.g, color.b, alpha,
-            tex, db[prefix .. "BorderOffsetX"],
+            drawTex, db[prefix .. "BorderOffsetX"],
             db[prefix .. "BorderOffsetY"], db[prefix .. "BorderShiftX"], db[prefix .. "BorderShiftY"],
             "blizzardSkin", key, normalizeScale, px)
         -- The Gradient over the flat color just applied (which took an earlier
@@ -131,7 +142,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         -- pcall'd: a frame under a restricted anchor refuses the painter's reads.
         local gk = _borderGradientKeys[prefix]
         if gk and size > 0 and db[gk.on] then
-            local paint = EllesmereUI.GetBorderGradientPainter(tex)
+            local paint = EllesmereUI.GetBorderGradientPainter(drawTex)
             if paint then
                 local gc = db[gk.color]
                 local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
@@ -156,26 +167,34 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     -- of the box over the background and then grow inward"; a body masked inside
     -- the ring left a see-through border a pixel outside the box). A style that
     -- does not round (only Solid, Glow and Shadow do), or no border built yet,
-    -- stays square. Runs where the caller applies the border; nothing is made
-    -- while the radius is unset on a frame never rounded.
+    -- stays square; with bodyAlways (the popup buttons) the body rounds on any
+    -- style and only the ring stays as its style draws it (the Pixels art
+    -- turns its own corner). Runs where the caller applies the border; nothing
+    -- is made while the radius is unset on a frame never rounded.
     local _bodyOpts = { roots = {} }
     local _ringOpts = { roots = {} }
     local _noTextures = {}
     local _roundedOwners = setmetatable({}, { __mode = "k" })  -- owner -> its border frame
-    local function _roundConfiguredBorder(owner, prefix, textures, radius)
+    local function _roundConfiguredBorder(owner, prefix, textures, radius, bodyAlways)
         if not owner then return end
         local db = EllesmereUIDB or {}
         radius = radius or tonumber(db[prefix .. "BorderCornerRadius"]) or 0
         local data = FFD[owner]
         local border = data and data.configBorder
         local style = db[prefix .. "BorderTexture"] or "solid"
-        if radius > 0 and border and EllesmereUI.RoundedStyleOK(style) then
+        local ring = EllesmereUI.RoundedStyleOK(style)
+        if radius > 0 and border and (ring or bodyAlways) then
             _bodyOpts.textures = textures
             EllesmereUI.RoundCorners(owner, radius, _bodyOpts)
             _bodyOpts.textures = nil
-            _ringOpts.border, _ringOpts.style, _ringOpts.textures = border, style, _noTextures
-            EllesmereUI.RoundCorners(border, radius, _ringOpts)
-            _ringOpts.border = nil
+            if ring then
+                _ringOpts.border, _ringOpts.style, _ringOpts.textures = border, style, _noTextures
+                EllesmereUI.RoundCorners(border, radius, _ringOpts)
+                _ringOpts.border = nil
+            else
+                -- a style picked since that does not round: its ring square again
+                EllesmereUI.RoundCorners(border, 0)
+            end
             _roundedOwners[owner] = border
         elseif _roundedOwners[owner] then
             EllesmereUI.RoundCorners(owner, 0)
@@ -353,6 +372,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     -- The same look for Blizzard's tooltip-like frames that are not GameTooltips
     -- (their window packs call it on show).
     EllesmereUI._skinBlizzardTooltipFrame = _ttSkin
+    -- The rounded outline the skin drew on a frame (nil: none yet; its off
+    -- field is set while the skin draws the square border instead), for
+    -- EllesmereUI.TooltipLookRadius.
+    EllesmereUI._tooltipRoundOutline = function(tt)
+        local d = tt and FFD[tt]
+        return d and d.round
+    end
 
     -- Face, outline and the two line sizes, with Blizzard's shared tooltip font objects
     -- synced to them. Lines another addon adds after OnShow (Raider.IO, Archon Tooltip)
@@ -1495,6 +1521,48 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
 
     local _popupRoundTex = {}
+    -- The popups' buttons round (unless Rounded Buttons is off, below), at a radius of their own whatever the
+    -- popup's (owner 2026-11-30: "force both the window skin buttons and popup
+    -- buttons to have rounded corners and don't make it follow anything
+    -- anymore"): the fill and the hover are the body, so the hover never
+    -- shows past the corners, and the button border is the ring on a style
+    -- that rounds; on any other (Pixels, whose art turns its own corner) the
+    -- ring stays as drawn. The border frame sits over the button
+    -- (_applyConfiguredBorder), so the hover draws under it. The static
+    -- popups, the LFG queue popup and the role check share it.
+    -- Rounded Buttons off (roundedButtons = false, owner 2026-12-01): square
+    -- buttons, the window skins' too; read at every popup show.
+    local POPUP_BUTTON_RADIUS = 4
+    local _popupBtnTex = {}
+    local function _roundPopupButton(btn)
+        local d = GetFFD(btn)
+        _popupBtnTex[1], _popupBtnTex[2] = d.bg, d.hov
+        local radius = (EllesmereUIDB and EllesmereUIDB.roundedButtons == false) and 0 or POPUP_BUTTON_RADIUS
+        _roundConfiguredBorder(btn, "popupMenuButton", _popupBtnTex, radius, true)
+        _popupBtnTex[1], _popupBtnTex[2] = nil, nil
+    end
+    -- A popup's buttons, found once and kept in its frame data: Blizzard's
+    -- dialogs hold them as ButtonContainer.Button1-4 and ExtraButton (globals
+    -- <name>Button1-4, <name>ExtraButton) with no button1 key, which only the
+    -- options preview's sample has. Every pass over the buttons (the skin, the
+    -- recap hook, the color re-sync on each show) walks this one list.
+    local function _popupButtons(popup)
+        local d = GetFFD(popup)
+        local list = d.buttons
+        if list then return list end
+        list = {}
+        local name = popup.GetName and popup:GetName()
+        local box = popup.ButtonContainer
+        for i = 1, 4 do
+            local b = popup["button" .. i] or (box and box["Button" .. i]) or (name and _G[name .. "Button" .. i])
+            if b then list[#list + 1] = b end
+        end
+        local extra = popup.extraButton or popup.ExtraButton or (name and _G[name .. "ExtraButton"])
+        if extra then list[#list + 1] = extra end
+        d.buttons = list
+        return list
+    end
+
     local function _popupSkin(popup)
         if not popup or popup:IsForbidden() then return end
         if not _pmEnabled() then return end
@@ -1530,21 +1598,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         _popupRoundTex[1] = GetFFD(popup).bg
         _roundConfiguredBorder(popup, "popupMenu", _popupRoundTex)
         _popupRoundTex[1] = nil
-        local popupBtns = {}
-        for i = 1, 4 do
-            popupBtns[#popupBtns + 1] = popup["button" .. i]
-                or _G[popup:GetName() and (popup:GetName() .. "Button" .. i)]
-        end
-        local popupName = popup.GetName and popup:GetName()
-        popupBtns[#popupBtns + 1] = popup.extraButton
-            or (popupName and _G[popupName .. "ExtraButton"])
-        for _, btn in ipairs(popupBtns) do
+        for _, btn in ipairs(_popupButtons(popup)) do
             if btn and not GetFFD(btn).skinned then
                 GetFFD(btn).skinned = true
                 local regions = { btn:GetRegions() }
                 for j = 1, #regions do
                     local r = regions[j]
-                    if r and r:IsObjectType("Texture") and r ~= btn:GetFontString() then
+                    if r and r:GetObjectType() == "Texture" and r ~= btn:GetFontString() then
                         r:SetTexture(nil)
                         if r.SetAtlas then r:SetAtlas("") end
                     end
@@ -1553,11 +1613,12 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 btnBg:SetAllPoints()
                 GetFFD(btnBg).owned = true
                 GetFFD(btn).bg = btnBg
-                -- 10% white wash; the HIGHLIGHT layer only renders while the button is enabled and hovered.
+                -- 5% white wash; the HIGHLIGHT layer only renders while the button is enabled and hovered.
                 local hov = btn:CreateTexture(nil, "HIGHLIGHT")
-                hov:SetColorTexture(1, 1, 1, 0.1)
+                hov:SetColorTexture(1, 1, 1, 0.05)
                 hov:SetAllPoints()
                 GetFFD(hov).owned = true
+                GetFFD(btn).hov = hov
 
                 -- Mirror Blizzard's enabled/disabled state so buttons visibly dim when locked out (e.g. Release in boss combat).
                 local function _euiRefreshEnabled(self)
@@ -1589,6 +1650,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 local c = EllesmereUIDB and EllesmereUIDB.popupMenuButtonBackgroundColor or { r=.1,g=.1,b=.1,a=.8 }
                 if GetFFD(btn).bg then GetFFD(btn).bg:SetColorTexture(c.r, c.g, c.b, c.a == nil and .8 or c.a) end
                 _applyConfiguredBorder(btn, "popupMenuButton", 1)
+                _roundPopupButton(btn)
             end
         end
 
@@ -1596,18 +1658,17 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         if popup.UpdateRecapButton and not GetFFD(popup).recapHooked then
             GetFFD(popup).recapHooked = true
             hooksecurefunc(popup, "UpdateRecapButton", function(self)
-                for i = 1, 4 do
-                    local b = self["button" .. i]
-                    local fn = b and GetFFD(b).refreshEnabled
+                for _, b in ipairs(_popupButtons(self)) do
+                    local fn = GetFFD(b).refreshEnabled
                     if fn then fn(b) end
                 end
             end)
         end
 
-        -- Re-sync state for popups shown already-disabled
-        for i = 1, 4 do
-            local b = popup["button" .. i]
-            local fn = b and GetFFD(b).refreshEnabled
+        -- Every show: each button's enabled state and its Element & Text Color
+        -- again (a popup shown already disabled; a color picked since its last show).
+        for _, b in ipairs(_popupButtons(popup)) do
+            local fn = GetFFD(b).refreshEnabled
             if fn then fn(b) end
         end
         local eb = popup.editBox or (popup.GetName and _G[popup:GetName() .. "EditBox"])
@@ -1966,7 +2027,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     -- _popupSkin and the resurrect glow like a live StaticPopup. Without the
     -- reskin since login it keeps Blizzard's dialog art; switched off later it
     -- dims, as the live popups wait for the reload.
-    local _pp = {}  -- f, place
+    local _pp = {}  -- f, place, w / h (the sample's size in units), k (pixels per unit last sized at)
 
     local function _ppButton(f, text)
         local b = CreateFrame("Button", nil, f)
@@ -1979,16 +2040,50 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         return b
     end
 
+    -- The sample on whole physical pixels at its scale (the options header
+    -- hangs its top left on one): an even width, so the buttons' centre line
+    -- sits on a pixel, a whole height, the buttons' size and spots whole.
+    -- Written again only when the scale changes.
+    local function _ppWhole(f)
+        local perfect = EllesmereUI.PP and EllesmereUI.PP.perfect
+        local es = f:GetEffectiveScale()
+        if not (perfect and perfect > 0 and es and es > 0) then return end
+        local k = es / perfect
+        if _pp.k == k then return end
+        _pp.k = k
+        local function Px(v) return math.floor(v * k + 0.5) / k end
+        f:SetSize(2 * math.floor(_pp.w * k / 2 + 0.5) / k, Px(_pp.h))
+        local bw, bh, gap, lift = Px(128), Px(21), Px(6), Px(16)
+        f.button1:SetSize(bw, bh)
+        f.button1:ClearAllPoints()
+        f.button1:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -gap, lift)
+        f.button2:SetSize(bw, bh)
+        f.button2:ClearAllPoints()
+        f.button2:SetPoint("BOTTOMLEFT", f, "BOTTOM", gap, lift)
+    end
+
+    -- The buttons' borders snap again where the sample now stands (the
+    -- header moves it with no show or size change of the border).
+    local function _ppResnap(f)
+        local WS = ns.WSkin
+        if not (WS and WS.PixelSnap) then return end
+        local d1, d2 = FFD[f.button1], FFD[f.button2]
+        if d1 and d1.configBorder then WS.PixelSnap(d1.configBorder, f.button1) end
+        if d2 and d2.configBorder then WS.PixelSnap(d2.configBorder, f.button2) end
+    end
+
     local function _ppPaint()
         local f = _pp.f
         if not f then return end
         if _pp.place then _pp.place(f) end
+        _ppWhole(f)
         local on = _pmEnabled()
         f:Show()
         if on then _popupSkin(f) end
         _resGlowRefresh(f)
         f:SetAlpha((on or not GetFFD(f).bg) and 1 or 0.3)
         if _pp.place then _pp.place(f, f:GetWidth(), f:GetHeight()) end
+        if on then _ppResnap(f) end
     end
 
     EllesmereUI._repaintPopupPreview = function()
@@ -2013,7 +2108,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             f.button1:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -6, 16)
             f.button2 = _ppButton(f, DECLINE)
             f.button2:SetPoint("BOTTOMLEFT", f, "BOTTOM", 6, 16)
-            f:SetSize(320, 16 + f.text:GetStringHeight() + 16 + 21 + 16)
+            _pp.w, _pp.h = 320, 16 + f.text:GetStringHeight() + 16 + 21 + 16
+            f:SetSize(_pp.w, _pp.h)
             _pp.f = f
         end
         f:SetParent(parent)
@@ -2110,7 +2206,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 if frame then
                     for i = 1, _select("#", frame:GetRegions()) do
                         local r = _select(i, frame:GetRegions())
-                        if r and r:IsObjectType("Texture") and not GetFFD(r).owned and not keepTextures[r] then
+                        if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned and not keepTextures[r] then
                             r:SetTexture(nil)
                             if r.SetAtlas then r:SetAtlas("") end
                         end
@@ -2125,7 +2221,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             if closeBtn then
                 for i = 1, _select("#", closeBtn:GetRegions()) do
                     local r = _select(i, closeBtn:GetRegions())
-                    if r and r:IsObjectType("Texture") and not GetFFD(r).owned then
+                    if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
                         r:SetAlpha(0)
                     end
                 end
@@ -2177,7 +2273,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                         local regions = { btn:GetRegions() }
                         for j = 1, #regions do
                             local r = regions[j]
-                            if r and r:IsObjectType("Texture") and not GetFFD(r).owned and r ~= btn:GetFontString() then
+                            if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned and r ~= btn:GetFontString() then
                                 r:SetAlpha(0)
                             end
                         end
@@ -2202,16 +2298,18 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                             btnBg:SetAllPoints()
                             GetFFD(btnBg).owned = true
                             GetFFD(btn).bg = btnBg
-                            -- 10% white wash; marked owned so the every-show re-strip above leaves it alone.
+                            -- 5% white wash; marked owned so the every-show re-strip above leaves it alone.
                             local hov = btn:CreateTexture(nil, "HIGHLIGHT")
-                            hov:SetColorTexture(1, 1, 1, 0.1)
+                            hov:SetColorTexture(1, 1, 1, 0.05)
                             hov:SetAllPoints()
                             GetFFD(hov).owned = true
+                            GetFFD(btn).hov = hov
                         end
                         -- Colors re-applied every show.
                         local c = EllesmereUIDB and EllesmereUIDB.popupMenuButtonBackgroundColor or { r=.1,g=.1,b=.1,a=.8 }
                         if GetFFD(btn).bg then GetFFD(btn).bg:SetColorTexture(c.r,c.g,c.b,c.a == nil and .8 or c.a) end
                         _applyConfiguredBorder(btn, "popupMenuButton", 1)
+                        _roundPopupButton(btn)
                         local fs = btn:GetFontString()
                         if fs then
                             -- Native mode text is plain white.
@@ -2361,7 +2459,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             -- Textures re-stripped every show.
             for i = 1, _select("#", status:GetRegions()) do
                 local r = _select(i, status:GetRegions())
-                if r and r:IsObjectType("Texture") and not GetFFD(r).owned then
+                if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
                     r:SetTexture(nil)
                     if r.SetAtlas then r:SetAtlas("") end
                 end
@@ -2399,7 +2497,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             local regions = { btn:GetRegions() }
             for j = 1, #regions do
                 local r = regions[j]
-                if r and r:IsObjectType("Texture") and not GetFFD(r).owned and r ~= btn:GetFontString() then
+                if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned and r ~= btn:GetFontString() then
                     r:SetAlpha(0)
                 end
             end
@@ -2421,13 +2519,15 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 GetFFD(btnBg).owned = true
                 GetFFD(btn).bg = btnBg
                 local hov = btn:CreateTexture(nil, "HIGHLIGHT")
-                hov:SetColorTexture(1, 1, 1, 0.1)
+                hov:SetColorTexture(1, 1, 1, 0.05)
                 hov:SetAllPoints()
                 GetFFD(hov).owned = true
+                GetFFD(btn).hov = hov
             end
             local c = EllesmereUIDB and EllesmereUIDB.popupMenuButtonBackgroundColor or { r=.1,g=.1,b=.1,a=.8 }
             if GetFFD(btn).bg then GetFFD(btn).bg:SetColorTexture(c.r,c.g,c.b,c.a == nil and .8 or c.a) end
             _applyConfiguredBorder(btn, "popupMenuButton", 1)
+            _roundPopupButton(btn)
             local fs = btn:GetFontString()
             if fs then
                 if _elementColorMode() == "native" then
@@ -2449,7 +2549,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             if not popup or not IsQueueReskinOn() then return end
             for i = 1, _select("#", popup:GetRegions()) do
                 local r = _select(i, popup:GetRegions())
-                if r and r:IsObjectType("Texture") and not GetFFD(r).owned then
+                if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
                     r:SetTexture(nil)
                     if r.SetAtlas then r:SetAtlas("") end
                 end

@@ -4,11 +4,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  Quick Keybind frame, premade group invite, LFG application dialog and
 --  the game menu.
---  Reads EllesmereUIBlizzardSkin.lua through ns._internals.
+--  Reads EUI_BlizzardSkin_Core.lua through ns._internals.
 -------------------------------------------------------------------------------
 local _, ns = ...
 local I = ns._internals
--- EllesmereUIBlizzardSkin.lua or an earlier EUI_BlizzardSkin_*.lua file
+-- EUI_BlizzardSkin_Core.lua or an earlier EUI_BlizzardSkin_*.lua file
 -- failed to load.
 if not I or I.last ~= "TooltipSkin" then return end
 
@@ -35,7 +35,7 @@ do
         local regions = { qkb:GetRegions() }
         for i = 1, #regions do
             local r = regions[i]
-            if r and r:IsObjectType("Texture") and not GetFFD(r).owned then
+            if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
                 r:SetAlpha(0)
             end
         end
@@ -80,7 +80,7 @@ do
                 local regions2 = { btn:GetRegions() }
                 for j = 1, #regions2 do
                     local r = regions2[j]
-                    if r and r:IsObjectType("Texture") and not GetFFD(r).owned and r ~= btn:GetFontString() then
+                    if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned and r ~= btn:GetFontString() then
                         r:SetAlpha(0)
                     end
                 end
@@ -190,7 +190,7 @@ do
                 local regions = { btn:GetRegions() }
                 for j = 1, #regions do
                     local r = regions[j]
-                    if r and r:IsObjectType("Texture") and not GetFFD(r).owned and r ~= btn:GetFontString() then
+                    if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned and r ~= btn:GetFontString() then
                         r:SetAlpha(0)
                     end
                 end
@@ -275,7 +275,7 @@ do
             local regions = { desc:GetRegions() }
             for i = 1, #regions do
                 local r = regions[i]
-                if r and r:IsObjectType("Texture") and not GetFFD(r).owned then
+                if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
                     r:SetAlpha(0)
                 end
             end
@@ -300,7 +300,7 @@ do
                 local regions = { btn:GetRegions() }
                 for j = 1, #regions do
                     local r = regions[j]
-                    if r and r:IsObjectType("Texture") and not GetFFD(r).owned and r ~= btn:GetFontString() then
+                    if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned and r ~= btn:GetFontString() then
                         r:SetAlpha(0)
                     end
                 end
@@ -346,7 +346,7 @@ do
     end)
 end
 
--- The pause menu (GameMenuFrame) is a window pack: it takes the look
--- most of the player's windows use (EllesmereUIBlizzardSkin_WindowPacks.lua, Game Menu).
+-- The pause menu (GameMenuFrame) is a window pack with a Window Skins card
+-- of its own (EllesmereUIBlizzardSkin_WindowPacks.lua, Game Menu).
 
 I.last = "Dialogs"

@@ -1848,11 +1848,15 @@ end
 local autoAcceptFrame, autoAcceptSettings
 local autoAcceptHidePopup = false
 
-local function AutoAcceptOnEvent(self, event, _, _, _, _, _, _, inviterGUID)
+local function AutoAcceptOnEvent(self, event, ...)
     if event == "PARTY_INVITE_REQUEST" then
         local fp = autoAcceptSettings and autoAcceptSettings()
         if not fp or fp.enabled == false or not fp.autoAcceptFriendInvites then return end
-        if not inviterGUID or inviterGUID == "" or IsInGroup() then return end
+        -- The inviter's GUID is the payload's 8th value (isCrossShard comes
+        -- before it); a payload without isCrossShard carries it 7th.
+        local inviterGUID = select(8, ...)
+        if type(inviterGUID) ~= "string" then inviterGUID = select(7, ...) end
+        if type(inviterGUID) ~= "string" or inviterGUID == "" or IsInGroup() then return end
         local isFriend = false
         if C_BattleNet and C_BattleNet.GetGameAccountInfoByGUID then
             isFriend = C_BattleNet.GetGameAccountInfoByGUID(inviterGUID) ~= nil

@@ -18,6 +18,10 @@ local PP = EUI.PP
 local C_CVar, C_Timer = C_CVar, C_Timer
 local InCombatLockdown, IsInInstance, GetTime = InCombatLockdown, IsInInstance, GetTime
 
+local floor = math.floor
+local _roundTex = {}
+local _roundOpts = { roots = {}, textures = _roundTex, style = "solid" }
+
 local MIN_WIDTH = 40
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 -- Recent chat lines, kept to tell which channel and speaker a bubble belongs to. Count-capped
@@ -81,6 +85,8 @@ local DEFAULTS = {
     bgAlpha = 0.5,
     borderSize = 1,
     borderColor = { r = 0, g = 0, b = 0, a = 1 },
+    -- 0 = square.
+    cornerRadius = 0,
     -- Key into the shared font registry; "__global" follows the EUI global font.
     font = "__global",
     fontSize = 12,
@@ -518,6 +524,20 @@ local function Layout(f, cfg)
     f.text:ClearAllPoints()
     f.text:SetPoint("CENTER", f, "CENTER", 0, bottom and nameH / 2 or -nameH / 2)
     PP.Size(f, w + padding * 2, h + nameH + padding * 2)
+
+    -- Rounded corners (EllesmereUI_RoundedCorners.lua): after the sizing, since the shape is
+    -- fitted to the frame's size. The border ring is the frame's own PP border.
+    local radius = floor(tonumber(cfg.cornerRadius or d.cornerRadius) or 0)
+    if radius > 0 then
+        _roundTex[1] = f.bg
+        _roundOpts.border = f
+        EUI.RoundCorners(f, radius, _roundOpts)
+        _roundOpts.border, _roundTex[1] = nil, nil
+        f.rounded = true
+    elseif f.rounded then
+        EUI.RoundCorners(f, 0)
+        f.rounded = nil
+    end
 end
 
 local _anchorFrame, _anchorTo, _anchorOff

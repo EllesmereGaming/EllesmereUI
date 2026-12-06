@@ -7,7 +7,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local _, ns = ...
 local I = ns._internals
--- EllesmereUIBlizzardSkin.lua or an earlier EUI_BlizzardSkin_*.lua file
+-- EUI_BlizzardSkin_Core.lua or an earlier EUI_BlizzardSkin_*.lua file
 -- failed to load.
 if not I or I.last ~= "Dialogs" then return end
 

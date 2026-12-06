@@ -11,21 +11,30 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  status bars). EllesmereUI_SetupWizard_Layout.lua draws the cards from it
 --  and writes the picked set at Finish.
 --
---  How a set holds on every screen: what hugs a screen edge is linked to that
---  edge (the Relative to Screen links, SCREEN_BOTTOM and kin, a cross-axis
---  edge for a corner); a formation (the bottom bars, the center column) is a
---  chain of point links between its elements with fixed gaps, rooted at one
---  element linked to the bottom edge. A root's height is worked out for this
---  screen when the set is written: a fraction of the screen, raised until
---  its chain clears the bars, the chat and Blizzard's bottom row under it.
---  So the game places every element from the real frame sizes at each login,
---  whatever the look or class, and only a root's height is the screen's.
+--  How a set is built: a formation (the bottom bars, the center column) is a
+--  chain of placements relative to each other with fixed gaps, rooted at one
+--  element placed from the bottom edge. A root's height is worked out for
+--  this screen when the set is written: a fraction of the screen, raised
+--  until its chain clears the bars, the chat and Blizzard's bottom row under
+--  it. Every placed element is written as its own saved spot.
+--
+--  What is written as an Unlock Mode anchor (new users get the simple form
+--  only, and only where an element must follow another at runtime): a
+--  placement candidate that names anchor = "TOP" | "BOTTOM" | "LEFT" |
+--  "RIGHT" is written as the simple anchor to its target on that side (the
+--  child centered on the target's cross axis plus an offset, the offsets
+--  worked out from the resolved rects); nothing else is anchored, and no
+--  element is linked to a screen edge. A set marked pointLinks (Forever
+--  Classic, the owner's measured arrangement) keeps the full form: its
+--  relative placements written as point anchors, its screen placements as
+--  Relative to Screen links.
 --
 --  A placement lists candidates; the resolver takes the first whose target
 --  is placed, that stays on screen and overlaps nothing placed before it nor
 --  a frame the set never moves (unless the candidate allows that one):
---    { to = key, p = point, tp = targetPoint, x = n, y = n }  point link
---    { scr = point, p = point, x = n, y = n }  screen link (p defaults to scr)
+--    { to = key, p = point, tp = targetPoint, x = n, y = n, anchor = side }
+--        relative to a placed element (anchor: written as the simple anchor)
+--    { scr = point, p = point, x = n, y = n }  from the screen (p defaults to scr)
 --  x / y: a number or a token: "FLOOR" (the bottom edge, above Blizzard's
 --  bottom row where it lies under the element), ROOT (a formation's root),
 --  UFX (the unit frames' distance from the column axis), WIDE (wide apart),
@@ -176,17 +185,19 @@ function LS.Offered(id, look)
 end
 
 -- Boss frames: left of the quest tracker, their tops level with it, else
--- higher up beside it, else the game's own spot under the minimap (over the
--- tracker, as Blizzard's boss frames sit).
+-- Blizzard's own spot centered on the right edge over the tracker, else on
+-- that edge right under the minimap, else (a short screen) the edge's center
+-- over the minimap's foot, last the top right corner over the minimap. None
+-- stands left of the minimap near the screen top: the player's buffs and
+-- debuffs are there (Blizzard's, and Player Aura Bars, which copies their
+-- spots), and the obstacles do not model them.
 local function Boss()
     return { "boss", leaf = true,
         { scr = "TOPRIGHT", x = LEFTOF("tracker", 24), y = TOPOF("tracker") },
-        { scr = "TOPRIGHT", x = LEFTOF("tracker", 24), y = TOPOF("minimap", -24) },
-        { scr = "TOPRIGHT", x = LEFTOF("tracker", 24), y = UNDER("databars") },
-        { scr = "TOPRIGHT", x = LEFTOF("tracker", 24), y = -SIDE },
-        { scr = "TOPRIGHT", x = -60, y = -250, allow = { "tracker" } },
-        { scr = "TOPRIGHT", x = -10, y = -250, allow = { "tracker", "minimap" } },
-        { scr = "TOPRIGHT", x = -10, y = -SIDE, allow = { "tracker", "minimap" } } }
+        { scr = "RIGHT", x = -10, y = 0, allow = { "tracker" } },
+        { scr = "TOPRIGHT", x = -10, y = UNDER("minimap"), allow = { "tracker" } },
+        { scr = "RIGHT", x = -10, y = 0, allow = { "tracker", "minimap" } },
+        { scr = "TOPRIGHT", x = -4, y = -SIDE, allow = { "tracker", "minimap" } } }
 end
 -- The meter: the bottom right corner, above Blizzard's bags; narrower on
 -- the EllesmereUI look where a frame stands in its way.
@@ -228,259 +239,580 @@ local function Append(list, more)
     return list
 end
 
--- 1. Classic Center: three full bars at the bottom, the cooldowns and
---    resources in one column under the character, player and target either
---    side of it, the party beside the player, the raid in the top left.
+-- 1. Classic Center: three full bars at the bottom and, under the character,
+--    one centered column with the frames on either side of it. Top down:
+--    the buffs, the cooldowns, the utility, then the power bar, the class
+--    resource and the cast bar, one width on the EllesmereUI look, with the
+--    player and target frames level with those three, their tops in line
+--    with the power bar's; the focus under the column, the party filling up
+--    beside the player, the raid in the top left, the meter in the bottom
+--    right. The three cooldown bars, whose width changes with the spec,
+--    all stand above the frames, so they can grow to any width without
+--    meeting them; only bars of a fixed width stand beside the frames.
+--    The anchors are the resource stack's own: the cast bar hangs from the
+--    class resource's bottom edge and the class resource from the power
+--    bar's, and Resource Bars' Shift Elements if No Resource / if No Power
+--    (Up) lift what hangs below into the place of a bar the spec does not
+--    have (no class resource for about a quarter of the specs; no power bar
+--    for Beast Mastery and Marksmanship Hunters, whose Focus is the class
+--    resource), so the column shows no hole. The buffs and the cast bar,
+--    which come and go, are the column's two ends, so an empty one leaves
+--    no gap inside it. Every other element is its own saved spot.
+-- The fixed-width rows the frames stand beside (their distance from the axis).
+local CC_ROWS = { "ERB_Health", "ERB_Power", "ERB_ClassResource", "ERB_CastBar" }
 SETS.classic = {
     id = "classic", name = "Classic Center",
-    eui = { ab = 40, small = 28, cd = 42, ut = 34, bf = 30, rb = 230, cast = 230,
+    eui = { ab = 40, small = 28, cd = 42, ut = 34, bf = 30, rb = 280, cast = 260,
             rf = { 110, 52 }, dm = { 330, 150 } },
-    ufx = 248,
+    ufx = 140,
     ab = { MainBar = { rows = 1 }, Bar2 = { rows = 1 }, Bar3 = { rows = 1 } },
     cdm = { cooldowns = { grow = "CENTER", rows = 1 }, utility = { grow = "CENTER", rows = 1 },
             buffs = { grow = "CENTER", rows = 1 } },
+    -- The utility drawn at a usual retail count, about the resource bars'
+    -- width (the position written is its center either way).
+    cdmCount = { utility = 8 },
     rf = { groupGrowth = "RIGHT", unitGrowth = "DOWN", partyHorizontal = false },
-    shiftNoResource = "Down",
+    shiftNoResource = "Up",
+    shiftNoPower = "Up",
+    -- Added to each shift, so a lifted bar keeps the stack's own step (the
+    -- shift alone is the missing bar's height, which leaves the gaps above
+    -- and below it both).
+    shiftExtraY = 3,
 }
-SETS.classic.place = Append({
+SETS.classic.place = {
     { "MainBar",   { scr = "BOTTOM", y = BASE() } },
     { "Bar2",      { to = "MainBar", p = "BOTTOM", tp = "TOP", y = 4 } },
     { "Bar3",      { to = "Bar2", p = "BOTTOM", tp = "TOP", y = 4 } },
     { "StanceBar", { to = "Bar3", p = "BOTTOMLEFT", tp = "TOPLEFT", y = 4 } },
     { "PetBar",    { to = "Bar3", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 4 } },
-    { "CDM_cooldowns", { scr = "BOTTOM", y = ROOT(0.30) } },
-    { "CDM_utility",   { to = "CDM_cooldowns", p = "TOP", tp = "BOTTOM", y = -4 } },
-    { "ERB_CastBar",
+    -- The column's root: the cooldowns, raised until everything under them
+    -- (the frames, the target's cast bar and debuffs included) clears the
+    -- bars, and by a little more the chat and the meter. Each element under
+    -- it hangs from the nearest one placed over it, else stands at about the
+    -- same height on a root of its own (a module or bar that is off).
+    { "CDM_cooldowns", { scr = "BOTTOM", y = ROOT(0.38) } },
+    { "CDM_utility",
+        { to = "CDM_cooldowns", p = "TOP", tp = "BOTTOM", y = -4 },
+        { scr = "BOTTOM", y = ROOT(0.345) } },
+    { "ERB_Health",
         { to = "CDM_utility", p = "TOP", tp = "BOTTOM", y = -6 },
         { to = "CDM_cooldowns", p = "TOP", tp = "BOTTOM", y = -6 },
-        { to = "Bar3", p = "BOTTOM", tp = "TOP", y = 46 } },
-}, ResourceStack("CDM_cooldowns", 6, 0.31))
-Append(SETS.classic.place, {
+        { scr = "BOTTOM", y = ROOT(0.34) } },
+    { "ERB_Power",
+        { to = "ERB_Health", p = "TOP", tp = "BOTTOM", y = -3 },
+        { to = "CDM_utility", p = "TOP", tp = "BOTTOM", y = -6 },
+        { to = "CDM_cooldowns", p = "TOP", tp = "BOTTOM", y = -6 },
+        { scr = "BOTTOM", y = ROOT(0.325) } },
+    -- The class resource hangs from the power bar's bottom edge where the set
+    -- shifts for a spec with no power (it and the cast bar on it rise by the
+    -- power bar's height plus the step), else it is its own spot.
+    { "ERB_ClassResource",
+        { to = "ERB_Power", p = "TOP", tp = "BOTTOM", y = -3,
+          anchor = SETS.classic.shiftNoPower and "BOTTOM" or nil },
+        { to = "ERB_Health", p = "TOP", tp = "BOTTOM", y = -3 },
+        { to = "CDM_utility", p = "TOP", tp = "BOTTOM", y = -6 },
+        { to = "CDM_cooldowns", p = "TOP", tp = "BOTTOM", y = -6 },
+        { scr = "BOTTOM", y = ROOT(0.305) } },
+    -- The cast bar hangs from the class resource's bottom edge (it rises by
+    -- the class resource's height plus the step for a spec without one).
+    { "ERB_CastBar",
+        { to = "ERB_ClassResource", p = "TOP", tp = "BOTTOM", y = -6, anchor = "BOTTOM" },
+        { to = "ERB_Power", p = "TOP", tp = "BOTTOM", y = -6 },
+        { to = "ERB_Health", p = "TOP", tp = "BOTTOM", y = -6 },
+        { to = "CDM_utility", p = "TOP", tp = "BOTTOM", y = -6 },
+        { to = "CDM_cooldowns", p = "TOP", tp = "BOTTOM", y = -6 },
+        { scr = "BOTTOM", y = ROOT(0.28) } },
+    -- The buffs on top; with no cooldown bars, over the resource bars.
     { "CDM_buffs",
+        { to = "CDM_cooldowns", p = "BOTTOM", tp = "TOP", y = 6 },
+        { to = "CDM_utility", p = "BOTTOM", tp = "TOP", y = 6 },
         { to = "ERB_Health", p = "BOTTOM", tp = "TOP", y = 6 },
-        { to = "ERB_ClassResource", p = "BOTTOM", tp = "TOP", y = 6 },
         { to = "ERB_Power", p = "BOTTOM", tp = "TOP", y = 6 },
-        { to = "CDM_cooldowns", p = "BOTTOM", tp = "TOP", y = 6 } },
+        { scr = "BOTTOM", y = ROOT(0.38) } },
+    -- The frames: tops level with the highest fixed-width row (the power bar
+    -- on a new install), else just under the utility (WoW Forever, where
+    -- the power bar and class resource start off: the cast bar alone).
     { "player",
-        { to = "CDM_cooldowns", p = "TOPRIGHT", tp = "TOP", x = UFX(-1) },
-        { to = "ERB_Power", p = "TOPRIGHT", tp = "TOP", x = UFX(-1) },
-        { scr = "BOTTOM", p = "TOPRIGHT", x = UFX(-1), y = ROOT(0.36) } },
+        { to = "ERB_Health", p = "TOPRIGHT", tp = "TOP", x = UFX(-1, CC_ROWS) },
+        { to = "ERB_Power", p = "TOPRIGHT", tp = "TOP", x = UFX(-1, CC_ROWS) },
+        { to = "ERB_ClassResource", p = "TOPRIGHT", tp = "TOP", x = UFX(-1, CC_ROWS) },
+        { to = "CDM_utility", p = "TOPRIGHT", tp = "BOTTOM", x = UFX(-1, CC_ROWS), y = -6 },
+        { to = "CDM_cooldowns", p = "TOPRIGHT", tp = "BOTTOM", x = UFX(-1, CC_ROWS), y = -6 },
+        { to = "ERB_CastBar", p = "TOPRIGHT", tp = "TOP", x = UFX(-1, CC_ROWS) },
+        { scr = "BOTTOM", p = "TOPRIGHT", x = UFX(-1, CC_ROWS), y = ROOT(0.34) } },
     { "target",
-        { to = "CDM_cooldowns", p = "TOPLEFT", tp = "TOP", x = UFX(1) },
-        { to = "ERB_Power", p = "TOPLEFT", tp = "TOP", x = UFX(1) },
-        { to = "player", p = "TOPLEFT", tp = "TOPRIGHT", x = UFX(2) } },
-    { "targettarget", leaf = true, { to = "target", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 6 } },
+        { to = "ERB_Health", p = "TOPLEFT", tp = "TOP", x = UFX(1, CC_ROWS) },
+        { to = "ERB_Power", p = "TOPLEFT", tp = "TOP", x = UFX(1, CC_ROWS) },
+        { to = "ERB_ClassResource", p = "TOPLEFT", tp = "TOP", x = UFX(1, CC_ROWS) },
+        { to = "CDM_utility", p = "TOPLEFT", tp = "BOTTOM", x = UFX(1, CC_ROWS), y = -6 },
+        { to = "CDM_cooldowns", p = "TOPLEFT", tp = "BOTTOM", x = UFX(1, CC_ROWS), y = -6 },
+        { to = "ERB_CastBar", p = "TOPLEFT", tp = "TOP", x = UFX(1, CC_ROWS) },
+        { to = "player", p = "TOPLEFT", tp = "TOPRIGHT", x = UFX(2, CC_ROWS) },
+        { scr = "BOTTOM", p = "TOPLEFT", x = UFX(1, CC_ROWS), y = ROOT(0.34) } },
+    -- The target of target over the target's right end, under the cooldown
+    -- bars and far out from the utility (no plausible utility bar reaches
+    -- it), else beside the target's top right (the stock looks' taller art).
+    { "targettarget", leaf = true,
+        { to = "target", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 6 },
+        { to = "target", p = "TOPLEFT", tp = "TOPRIGHT", x = 6 } },
     Meter(),
     Boss(),
-    Focus(30),
+    -- The focus centered under the column at the column's own step, else
+    -- right of the target or of the target of target. Its own spot: a lifted
+    -- cast bar (a spec without a class resource or power bar) only widens
+    -- the gap over it.
+    { "focus", leaf = true,
+        { to = "ERB_CastBar", p = "TOP", tp = "BOTTOM", y = -6 },
+        { to = "target", p = "TOPLEFT", tp = "TOPRIGHT", x = 24 },
+        { to = "targettarget", p = "TOPLEFT", tp = "TOPRIGHT", x = 24 },
+        { to = "ERB_ClassResource", p = "TOP", tp = "BOTTOM", y = -6 },
+        { to = "ERB_Power", p = "TOP", tp = "BOTTOM", y = -6 } },
+    -- The pet under the player, else beside it on the outer side, tops
+    -- level. The party beside the player, bottoms level (8 over the default
+    -- chat window where it lies under that spot), else beside the pet.
     { "pet", leaf = true,
         { to = "player", p = "TOPLEFT", tp = "BOTTOMLEFT", y = -8 },
         { to = "player", p = "TOPRIGHT", tp = "TOPLEFT", x = -10 } },
-    { "RF_RaidFrames", leaf = true, { scr = "TOPLEFT", x = SIDE, y = -SIDE } },
+    -- The raid in the top left, its top under EllesmereUI's XP and
+    -- reputation bars, so a raid of seven or eight groups growing right
+    -- passes under them; the corner where there are none.
+    { "RF_RaidFrames", leaf = true,
+        { scr = "TOPLEFT", x = SIDE, y = UNDER("databars") },
+        { scr = "TOPLEFT", x = SIDE, y = -SIDE } },
     { "RF_PartyFrames", leaf = true,
         { to = "player", p = "BOTTOMRIGHT", tp = "BOTTOMLEFT", x = -14, with = UP },
+        { to = "player", p = "BOTTOMRIGHT", tp = "BOTTOMLEFT", x = -14, y = 9, with = UP },
+        { to = "pet", p = "BOTTOMRIGHT", tp = "BOTTOMLEFT", x = -14, with = UP },
         { scr = "TOPLEFT", x = SIDE, y = -SIDE } },
-})
+}
 
 -- 2. Healer Hub (owner 2026-11-29: "the raid frames below the unit frames with
 --    action bar in the middle and cdm bar above action bar. so basically my
---    ellesmereui layout"): one bar in the middle with your frames on either
---    side of it, the stance and pet bars on its ends, the cast bar, resources
---    and cooldowns stacked over them, and the group frames right under it in
---    rows of five, groups growing down. The bar is the root: it rises until
---    the group frames under it clear the bottom edge and Blizzard's bottom row.
--- The room over the bar the stance and pet bars take, under the column.
-local HUB_LIFT = 42
--- How far the healer frames stand from the axis: clear of the bar and of the
--- group frames under it (the target's cast bar and debuffs hang down beside
--- them; the stock looks' group frames are wider than the bar).
+--    ellesmereui layout"): one action bar under the screen's middle, the
+--    player and target level with it on either side, the group frames right
+--    under it in rows of five (groups growing down, the party one centered
+--    row), and one centered column over it: the cast bar, health and power,
+--    then the cooldowns with the utility bar and the buffs bar stacked on top
+--    of them, as the owner's own profile has them. The stance bar sits on
+--    the player frame, the pet bar beside the player on the bar's line and
+--    the pet frame under it; the target of target on the target's top right,
+--    the focus beside the target.
+--    The column's bars are all centered and grow from their centers, so a
+--    spec that tracks more or fewer spells widens or narrows a bar in place
+--    with nothing beside it to meet. The class resource stands between the
+--    utility bar and the buffs bar, the one element on it: a spec with none
+--    (Shift Elements if No Resource: Down) drops the buffs bar into its
+--    place, its one anchor. Every other element is its own saved spot.
+-- The bar's bottom, a share of the screen height (the owner's own profile
+-- has it at 0.308): room under it for seven groups of the set's group frames
+-- on a 1080 tall screen, the column's top under the middle.
+local HUB_ROOT = 0.305
+-- Between the bar and the group frames; the bar's room where Action Bars is
+-- off (the frames and the column stand where they would over a bar).
+local HUB_GAP, HUB_BAR = 12, 40
+-- The rows the player and target stand beside: the bar and the group frames
+-- (the stock looks' group frames are wider than the bar).
 local HUB_ROWS = { "MainBar", "RF_RaidFrames", "RF_PartyFrames" }
+-- The hub's root: HUB_ROOT of the screen, raised only until the group
+-- frames clear the screen's edge and Blizzard's bottom row. The chat and the
+-- meter never lift it: on a short screen the lift a root may take cannot
+-- clear them and would carry the column over the character, so the overlap
+-- is reported instead.
+local function HUB_BASE(frac)
+    local r = ROOT(frac or HUB_ROOT, {}, { "micro", "bags", "status" })
+    r.soft = {}
+    return r
+end
 SETS.healer = {
     id = "healer", name = "Healer Hub",
-    eui = { ab = 38, small = 26, cd = 34, ut = 28, bf = 28, rb = 240, cast = 200,
-            rf = { 96, 42 }, dm = { 300, 150 } },
+    eui = { ab = 40, small = 26, cd = 36, ut = 26, bf = 26, rb = 240, cast = 220,
+            rf = { 100, 42 }, dm = { 300, 150 } },
     ufx = 200,
     ab = { MainBar = { rows = 1 } },
-    cdm = { cooldowns = { grow = "CENTER", rows = 1 }, utility = { grow = "LEFT", rows = 1 },
-            buffs = { grow = "RIGHT", rows = 1 } },
+    cdm = { cooldowns = { grow = "CENTER", rows = 1 }, utility = { grow = "CENTER", rows = 1 },
+            buffs = { grow = "CENTER", rows = 1 } },
     rf = { groupGrowth = "DOWN", unitGrowth = "RIGHT", partyHorizontal = true },
+    -- A big raid's sizes that the rows under the bar cannot hold run eight
+    -- columns of five under it (LS.BigRaidTiers).
+    bigRaid = true,
     shiftNoResource = "Down",
 }
 -- A column element: on the nearest of under that is placed (each name with
--- its gap), else the lift over the bar, else over the group frames (no bar),
--- else a root of its own (neither).
-local function OnHub(key, under)
+-- its gap), else lift over the bar, else where the bar would put it over the
+-- group frames (Action Bars off), else a root of its own (neither).
+local function OnHub(key, under, lift)
+    lift = lift or 6
     local e = { key }
     for i = 1, #under, 2 do
         e[#e + 1] = { to = under[i], p = "BOTTOM", tp = "TOP", y = under[i + 1] }
     end
-    e[#e + 1] = { to = "MainBar", p = "BOTTOM", tp = "TOP", y = HUB_LIFT }
-    e[#e + 1] = { to = "RF_RaidFrames", p = "BOTTOM", tp = "TOP", y = HUB_LIFT }
-    e[#e + 1] = { scr = "BOTTOM", y = ROOT(0.30) }
+    e[#e + 1] = { to = "MainBar", p = "BOTTOM", tp = "TOP", y = lift }
+    e[#e + 1] = { to = "RF_RaidFrames", p = "BOTTOM", tp = "TOP", y = HUB_GAP + HUB_BAR + lift }
+    e[#e + 1] = { scr = "BOTTOM", y = HUB_BASE(HUB_ROOT + 0.04) }
     return e
 end
+-- The buffs bar: on the class resource as its simple anchor (what Shift
+-- Elements if No Resource moves: a spec with none drops it by the class
+-- resource's height, 4 over the utility bar, as where it is not placed), else
+-- on what lies under it.
+local HUB_BUFFS = OnHub("CDM_buffs", { "ERB_ClassResource", 2, "CDM_utility", 4, "CDM_cooldowns", 4 })
+HUB_BUFFS[2].anchor = "TOP"
+-- The player and target: level with the bar, their inner edges UFX from the
+-- axis; where Action Bars is off, level with where the bar would be.
+local function HubFrame(key, sign)
+    local p = sign < 0 and "RIGHT" or "LEFT"
+    return { key,
+        { to = "MainBar", p = p, tp = "CENTER", x = UFX(sign, HUB_ROWS) },
+        { to = "RF_RaidFrames", p = p, tp = "TOP", x = UFX(sign, HUB_ROWS), y = HUB_GAP + HUB_BAR / 2 },
+        { scr = "BOTTOM", p = p, x = UFX(sign, HUB_ROWS), y = HUB_BASE() } }
+end
+-- The meter in the bottom right corner, as in the other sets; where a short
+-- screen leaves it no room there, the top left corner, which this set keeps
+-- free (its group frames are in the hub).
+local HUB_METER = Append(Meter(), { { scr = "TOPLEFT", x = SIDE, y = -SIDE } })
+-- The boss frames left of the quest tracker, their tops level with it (the
+-- other sets' spot), else under the minimap over the tracker (where
+-- Blizzard's own boss frames sit), else the top left corner, then the spots
+-- over the minimap, then under the meter. Never higher up beside the
+-- minimap: Blizzard's own buffs and debuffs run leftward from there.
+local HUB_BOSS = { "boss", leaf = true,
+    { scr = "TOPRIGHT", x = LEFTOF("tracker", 24), y = TOPOF("tracker") },
+    { scr = "TOPRIGHT", x = -60, y = UNDER("minimap"), allow = { "tracker" } },
+    { scr = "TOPLEFT", x = SIDE, y = -SIDE },
+    { scr = "TOPRIGHT", x = -10, y = -250, allow = { "tracker", "minimap" } },
+    { scr = "TOPRIGHT", x = -10, y = -SIDE, allow = { "tracker", "minimap" } },
+    { to = "EDM_Win1", p = "TOPLEFT", tp = "BOTTOMLEFT", y = -16 } }
 SETS.healer.place = {
-    { "MainBar",   { scr = "BOTTOM", y = ROOT(0.20, {}) } },
+    { "MainBar",   { scr = "BOTTOM", y = HUB_BASE() } },
     { "RF_RaidFrames",
-        { to = "MainBar", p = "TOP", tp = "BOTTOM", y = -14 },
-        { scr = "BOTTOM", p = "TOP", y = ROOT(0.22, {}) } },
+        { to = "MainBar", p = "TOP", tp = "BOTTOM", y = -HUB_GAP },
+        { scr = "BOTTOM", p = "TOP", y = HUB_BASE() } },
     { "RF_PartyFrames",
-        { to = "MainBar", p = "TOP", tp = "BOTTOM", y = -14, with = CENTERED },
-        { scr = "BOTTOM", p = "TOP", y = ROOT(0.22, {}), with = CENTERED } },
-    { "StanceBar", { to = "MainBar", p = "BOTTOMLEFT", tp = "TOPLEFT", y = 4 } },
-    { "PetBar",    { to = "MainBar", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 4 } },
+        { to = "MainBar", p = "TOP", tp = "BOTTOM", y = -HUB_GAP, with = CENTERED },
+        { scr = "BOTTOM", p = "TOP", y = HUB_BASE(), with = CENTERED } },
+    HubFrame("player", -1),
+    HubFrame("target", 1),
+    -- The stance bar centered on the player frame (it is as wide as the
+    -- class's forms, centered on its spot); Unit Frames off: where the
+    -- player would be.
+    { "StanceBar",
+        { to = "player", p = "BOTTOM", tp = "TOP", y = 4 },
+        { to = "MainBar", p = "RIGHT", tp = "LEFT", x = -12 } },
+    -- The column, bottom to top: cast bar, health, power, cooldowns, utility,
+    -- class resource, buffs (a missing one is skipped).
     OnHub("ERB_CastBar", {}),
-    OnHub("ERB_Power", { "ERB_CastBar", 6 }),
-    OnHub("ERB_ClassResource", { "ERB_Power", 3, "ERB_CastBar", 6 }),
-    OnHub("ERB_Health", { "ERB_ClassResource", 3, "ERB_Power", 3, "ERB_CastBar", 6 }),
-    OnHub("CDM_cooldowns", { "ERB_Health", 6, "ERB_ClassResource", 6, "ERB_Power", 6, "ERB_CastBar", 6 }),
-    { "CDM_utility",   { to = "CDM_cooldowns", p = "RIGHT", tp = "LEFT", x = -12 } },
-    { "CDM_buffs",     { to = "CDM_cooldowns", p = "LEFT", tp = "RIGHT", x = 12 } },
-    { "player",
-        { to = "MainBar", p = "RIGHT", tp = "CENTER", x = UFX(-1, HUB_ROWS) },
-        { to = "RF_RaidFrames", p = "BOTTOMRIGHT", tp = "TOP", x = UFX(-1, HUB_ROWS), y = 14 },
-        { scr = "BOTTOM", p = "BOTTOMRIGHT", x = UFX(-1, HUB_ROWS), y = ROOT(0.28) } },
-    { "target",
-        { to = "MainBar", p = "LEFT", tp = "CENTER", x = UFX(1, HUB_ROWS) },
-        { to = "RF_RaidFrames", p = "BOTTOMLEFT", tp = "TOP", x = UFX(1, HUB_ROWS), y = 14 },
-        { to = "player", p = "TOPLEFT", tp = "TOPRIGHT", x = UFX(2, HUB_ROWS) } },
-    { "targettarget", leaf = true, { to = "target", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 6 } },
-    Meter(),
-    Boss(),
-    Focus(30),
+    OnHub("ERB_Health", { "ERB_CastBar", 4 }),
+    OnHub("ERB_Power", { "ERB_Health", 3, "ERB_CastBar", 4 }),
+    OnHub("CDM_cooldowns", { "ERB_Power", 4, "ERB_Health", 4, "ERB_CastBar", 4 }),
+    OnHub("CDM_utility", { "CDM_cooldowns", 4, "ERB_Power", 4, "ERB_Health", 4, "ERB_CastBar", 4 }),
+    OnHub("ERB_ClassResource", { "CDM_utility", 2, "CDM_cooldowns", 2, "ERB_Power", 3, "ERB_Health", 3,
+                                 "ERB_CastBar", 4 }),
+    HUB_BUFFS,
+    -- The pet bar left of the player on the bar's line, else under the
+    -- player, else where the target would be (Unit Frames off), else over the
+    -- stance bar (a short screen).
+    { "PetBar", leaf = true,
+        { to = "player", p = "RIGHT", tp = "LEFT", x = -12 },
+        { to = "player", p = "TOPRIGHT", tp = "BOTTOMRIGHT", y = -6 },
+        { to = "MainBar", p = "LEFT", tp = "RIGHT", x = 12 },
+        { to = "StanceBar", p = "BOTTOM", tp = "TOP", y = 4 } },
+    HUB_METER,
+    HUB_BOSS,
+    -- The target of target on the target's top right; beside the target
+    -- where the boss frames (placed first) come down to that spot, under the
+    -- target's cast bar and debuffs where both are taken.
+    { "targettarget", leaf = true,
+        { to = "target", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 4 },
+        { to = "target", p = "TOPLEFT", tp = "TOPRIGHT", x = 6 },
+        { to = "target", p = "TOPRIGHT", tp = "BOTTOMRIGHT", y = -42 } },
+    -- The focus beside the target, as far off it as the pet bar is off the
+    -- player, or beside, under or over the target of target wherever that
+    -- went, else over the player.
+    { "focus", leaf = true,
+        { to = "target", p = "TOPLEFT", tp = "TOPRIGHT", x = 12 },
+        { to = "targettarget", p = "TOPLEFT", tp = "TOPRIGHT", x = 12 },
+        { to = "targettarget", p = "TOPRIGHT", tp = "BOTTOMRIGHT", y = -6 },
+        { to = "targettarget", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 24 },
+        { to = "player", p = "BOTTOMLEFT", tp = "TOPLEFT", y = 24 } },
+    -- The pet frame under the player, as far off it as the stance bar is
+    -- over it, else over the pet bar, else beside the player.
     { "pet", leaf = true,
-        { to = "player", p = "TOPLEFT", tp = "BOTTOMLEFT", y = -8 },
+        { to = "player", p = "TOPLEFT", tp = "BOTTOMLEFT", y = -4 },
+        { to = "PetBar", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 4 },
         { to = "player", p = "TOPRIGHT", tp = "TOPLEFT", x = -10 } },
 }
-
--- 3. Low Profile: the bottom of the screen left free: two smaller bars hang
---    right under the cooldowns, close to the character, the frames tight
---    beside the column, the group frames out of the way in the top left.
-local LOW_ROWS = { "CDM_cooldowns", "ERB_Power", "ERB_ClassResource", "ERB_Health", "Bar2", "MainBar" }
+-- 3. Low Profile: everything in one small block just under your character,
+--    the bottom of the screen left free. One centered column, top to bottom:
+--    the tracked buffs, the class resource, power and health bars (the
+--    module's own order), the cooldowns, the utility cooldowns, the cast bar,
+--    then bars 2 and 1 with the stance and pet bars hanging off bar 1's ends.
+--    The player and target flank the cooldowns, tops level with them, clear
+--    of a row of twelve cooldowns; the target of target and the pet frame
+--    sit on their outer ends, the focus right of the target, the party left
+--    of the player filling up from its bottom, the raid in the top left in
+--    rows of five, groups growing down, the boss frames on the right side
+--    clear of the player's buffs and debuffs.
+-- The column's root is the cooldowns, a third of the way up. It rises for
+-- Blizzard's bottom row (and a little for the meter), never for the chat:
+-- where the bars meet the chat (a narrow screen) they cover its corner
+-- rather than lift the column over the character.
+local function LowRoot(frac) return ROOT(frac, {}, BOTTOM_ROW) end
+-- The rows the frames stand clear of, 12 past the widest. The cooldowns are
+-- sized for twelve (cdmCount), so a spec tracking up to twelve never reaches
+-- the frames: on the EllesmereUI look that row is exactly the bars' width, on
+-- the stock looks (50 px icons) it is wider than the bars and sets the
+-- distance.
+local LOW_ROWS = { "CDM_cooldowns", "CDM_utility", "ERB_Health", "ERB_Power", "ERB_ClassResource",
+                   "ERB_CastBar", "Bar2", "MainBar" }
+-- A column element under the first of over that is placed (each name with
+-- its gap), else a root of its own at frac.
+local function LowUnder(key, over, frac)
+    local e = { key }
+    for i = 1, #over, 2 do
+        e[#e + 1] = { to = over[i], p = "TOP", tp = "BOTTOM", y = -over[i + 1] }
+    end
+    e[#e + 1] = { scr = "BOTTOM", y = LowRoot(frac) }
+    return e
+end
+-- A column element on the first of under that is placed, else a root.
+local function LowOn(key, under, frac)
+    local e = { key }
+    for i = 1, #under, 2 do
+        e[#e + 1] = { to = under[i], p = "BOTTOM", tp = "TOP", y = under[i + 1] }
+    end
+    e[#e + 1] = { scr = "BOTTOM", y = LowRoot(frac) }
+    return e
+end
+-- A unit frame beside the column (sign -1 left, +1 right), its top level with
+-- the cooldowns' top, else the power bar's, the class resource's or bar 2's.
+local function LowFrame(key, sign)
+    local p = sign < 0 and "TOPRIGHT" or "TOPLEFT"
+    local x = UFX(sign, LOW_ROWS)
+    return { key,
+        { to = "CDM_cooldowns", p = p, tp = "TOP", x = x },
+        { to = "ERB_Power", p = p, tp = "TOP", x = x },
+        { to = "ERB_ClassResource", p = p, tp = "TOP", x = x },
+        { to = "Bar2", p = p, tp = "TOP", x = x },
+        { scr = "BOTTOM", p = p, x = x, y = LowRoot(0.36) } }
+end
+-- The meter in the bottom right corner (Meter), else on the bottom edge left
+-- of Blizzard's micro menu.
+local function LowMeter()
+    local m = Meter()
+    m[#m + 1] = { scr = "BOTTOMRIGHT", x = LEFTOF("micro", 24), y = "FLOOR" }
+    return m
+end
+-- The focus right of the target, tops level (Focus), else right of the
+-- target of target, else over it, else over the player.
+local function LowFocus()
+    local f = Focus(24)
+    table.insert(f, 3, { to = "targettarget", p = "TOPLEFT", tp = "TOPRIGHT", x = 24 })
+    return f
+end
 SETS.lowprofile = {
     id = "lowprofile", name = "Low Profile",
     eui = { ab = 36, small = 22, cd = 36, ut = 30, bf = 28, rb = 200, cast = 200,
             rf = { 100, 44 }, dm = { 300, 130 } },
-    ufx = 214,
+    -- The bars' half width and 12: the frames stand there without bars too.
+    ufx = 239,
+    -- The frames beside the cooldowns stand clear of a row of twelve.
+    cdmCount = { cooldowns = 12 },
     ab = { MainBar = { rows = 1 }, Bar2 = { rows = 1 } },
     cdm = { cooldowns = { grow = "CENTER", rows = 1 }, utility = { grow = "CENTER", rows = 1 },
             buffs = { grow = "CENTER", rows = 1 } },
-    rf = { groupGrowth = "RIGHT", unitGrowth = "DOWN", partyHorizontal = false },
+    rf = { groupGrowth = "DOWN", unitGrowth = "RIGHT", partyHorizontal = false },
+    -- A spec with no class resource closes its slot: the buffs bar, the one
+    -- element standing on it, is anchored to it and drops into its place
+    -- (the health bar stands under the power bar, so nothing else moves).
     shiftNoResource = "Down",
+    -- A spec with no power bar (Beast Mastery and Marksmanship Hunters, whose
+    -- Focus is the class resource) closes its slot the same way: the class
+    -- resource is anchored to it and drops into its place, the buffs bar
+    -- with it.
+    shiftNoPower = "Down",
+    -- Added to each shift: the step between the power bar and the class
+    -- resource, so a dropped bar keeps the step under the slot it closes.
+    shiftExtraY = 3,
 }
-SETS.lowprofile.place = Append({
-    { "CDM_cooldowns", { scr = "BOTTOM", y = ROOT(0.33, {}) } },
-    { "CDM_utility",   { to = "CDM_cooldowns", p = "TOP", tp = "BOTTOM", y = -4 } },
-    { "Bar2",
-        { to = "CDM_utility", p = "TOP", tp = "BOTTOM", y = -8 },
-        { to = "CDM_cooldowns", p = "TOP", tp = "BOTTOM", y = -8 },
-        { scr = "BOTTOM", y = ROOT(0.26, {}) } },
-    { "MainBar",
-        { to = "Bar2", p = "TOP", tp = "BOTTOM", y = -4 },
-        { scr = "BOTTOM", y = ROOT(0.24, {}) } },
+-- The class resource on the power bar, anchored to it while the set shifts
+-- for a spec with no power bar.
+local LOW_CR = LowOn("ERB_ClassResource", { "ERB_Power", 3, "ERB_Health", 3, "CDM_cooldowns", 5, "CDM_utility", 5 },
+    0.31)
+LOW_CR[2].anchor = SETS.lowprofile.shiftNoPower and "TOP" or nil
+SETS.lowprofile.place = {
+    { "CDM_cooldowns", { scr = "BOTTOM", y = LowRoot(0.33) } },
+    LowUnder("CDM_utility", { "CDM_cooldowns", 4 }, 0.31),
+    -- The resources on the cooldowns: health lowest, then power, the class
+    -- resource on top (a missing one is skipped).
+    LowOn("ERB_Health", { "CDM_cooldowns", 5, "CDM_utility", 5 }, 0.31),
+    LowOn("ERB_Power", { "ERB_Health", 3, "CDM_cooldowns", 5, "CDM_utility", 5 }, 0.31),
+    LOW_CR,
+    -- The buffs bar on top: on the class resource it is anchored to it (the
+    -- slot the shift closes), anywhere else its own spot.
+    { "CDM_buffs",
+        { to = "ERB_ClassResource", p = "BOTTOM", tp = "TOP", y = 5, anchor = "TOP" },
+        { to = "ERB_Power", p = "BOTTOM", tp = "TOP", y = 5 },
+        { to = "ERB_Health", p = "BOTTOM", tp = "TOP", y = 5 },
+        { to = "CDM_cooldowns", p = "BOTTOM", tp = "TOP", y = 5 },
+        { to = "CDM_utility", p = "BOTTOM", tp = "TOP", y = 5 },
+        { scr = "BOTTOM", y = LowRoot(0.40) } },
+    -- Under the cooldowns (else under the lowest resource): the cast bar,
+    -- then the two bars, the stance and pet bars on bar 1's ends.
+    LowUnder("ERB_CastBar", { "CDM_utility", 6, "CDM_cooldowns", 6, "ERB_Health", 6, "ERB_Power", 6,
+                              "ERB_ClassResource", 6 }, 0.28),
+    LowUnder("Bar2", { "ERB_CastBar", 6, "CDM_utility", 6, "CDM_cooldowns", 6, "ERB_Health", 6,
+                       "ERB_Power", 6, "ERB_ClassResource", 6 }, 0.24),
+    LowUnder("MainBar", { "Bar2", 4 }, 0.20),
     { "StanceBar", { to = "MainBar", p = "TOPLEFT", tp = "BOTTOMLEFT", y = -4 } },
     { "PetBar",    { to = "MainBar", p = "TOPRIGHT", tp = "BOTTOMRIGHT", y = -4 } },
-    { "ERB_CastBar",
-        { to = "MainBar", p = "TOP", tp = "BOTTOM", y = -36 },
-        { to = "CDM_utility", p = "TOP", tp = "BOTTOM", y = -8 },
-        { scr = "BOTTOM", y = ROOT(0.22, {}) } },
-}, ResourceStack("CDM_cooldowns", 5, 0.33))
-Append(SETS.lowprofile.place, {
-    { "CDM_buffs",
-        { to = "ERB_Health", p = "BOTTOM", tp = "TOP", y = 5 },
-        { to = "ERB_ClassResource", p = "BOTTOM", tp = "TOP", y = 5 },
-        { to = "ERB_Power", p = "BOTTOM", tp = "TOP", y = 5 },
-        { to = "CDM_cooldowns", p = "BOTTOM", tp = "TOP", y = 5 } },
-    { "player",
-        { to = "CDM_cooldowns", p = "TOPRIGHT", tp = "TOP", x = UFX(-1, LOW_ROWS) },
-        { to = "ERB_Power", p = "TOPRIGHT", tp = "TOP", x = UFX(-1, LOW_ROWS) },
-        { scr = "BOTTOM", p = "TOPRIGHT", x = UFX(-1, LOW_ROWS), y = ROOT(0.38, {}) } },
-    { "target",
-        { to = "CDM_cooldowns", p = "TOPLEFT", tp = "TOP", x = UFX(1, LOW_ROWS) },
-        { to = "ERB_Power", p = "TOPLEFT", tp = "TOP", x = UFX(1, LOW_ROWS) },
-        { to = "player", p = "TOPLEFT", tp = "TOPRIGHT", x = UFX(2, LOW_ROWS) } },
-    { "targettarget", leaf = true, { to = "target", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 6 } },
-    Meter(),
+    LowFrame("player", -1),
+    LowFrame("target", 1),
+    { "targettarget", leaf = true, { to = "target", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 4 } },
+    LowMeter(),
     Boss(),
-    Focus(24),
+    LowFocus(),
+    -- The pet frame on the player's outer end, else beside it, else under it.
     { "pet", leaf = true,
-        { to = "player", p = "BOTTOMLEFT", tp = "TOPLEFT", y = 6 },
-        { to = "player", p = "TOPRIGHT", tp = "TOPLEFT", x = -10 } },
-    { "RF_RaidFrames", leaf = true, { scr = "TOPLEFT", x = SIDE, y = -SIDE } },
+        { to = "player", p = "BOTTOMLEFT", tp = "TOPLEFT", y = 4 },
+        { to = "player", p = "TOPRIGHT", tp = "TOPLEFT", x = -10 },
+        { to = "player", p = "TOPLEFT", tp = "BOTTOMLEFT", y = -4 } },
+    -- The raid in the top left corner, else under the XP bars where its rows
+    -- would reach them (a narrow screen).
+    { "RF_RaidFrames", leaf = true,
+        { scr = "TOPLEFT", x = SIDE, y = -SIDE },
+        { scr = "TOPLEFT", x = SIDE, y = UNDER("databars") } },
     { "RF_PartyFrames", leaf = true,
         { to = "player", p = "BOTTOMRIGHT", tp = "BOTTOMLEFT", x = -14, with = UP },
         { scr = "TOPLEFT", x = SIDE, y = -SIDE } },
-})
+}
 
--- 4. Wide Angle: symmetric and spread out for big and ultrawide screens: a
---    wall of three bars with a square block on each side, two cooldown grids
---    meeting in the middle, the frames far out toward the edges.
+-- 4. Wide Angle: for big and ultrawide screens: a wall of bars at the bottom
+--    (bars 1 to 3 stacked as one grid, bars 4 and 5 as towers of three by
+--    four either side), one compact column in the middle (the cooldowns as a
+--    block of two rows, utility and the cast bar under it, the resources and
+--    the buffs over it), the player and target far out to either side, level
+--    with the column. Two anchors: the buffs on the class resource, so a
+--    spec without one closes the gap (Shift Elements if No Resource), and the
+--    class resource on the power bar, so a spec without a power bar (Beast
+--    Mastery and Marksmanship Hunters) closes that one (if No Power). The rest
+--    holds on its own saved spot: every cooldown bar grows from its center and
+--    nothing stands beside one (the frames are WIDE apart, far past any count
+--    of cooldowns), and the wall, the resource bars and the frames keep their
+--    sizes.
 SETS.wide = {
     id = "wide", name = "Wide Angle",
-    eui = { ab = 40, small = 28, cd = 38, ut = 38, bf = 30, rb = 200, cast = 240,
+    -- The resource bars and the cast bar with its icon as wide as the
+    -- cooldowns block (five icons of 40), utility and buffs six of 32.
+    eui = { ab = 40, small = 28, cd = 40, ut = 32, bf = 32, rb = 208, cast = 188,
             rf = { 116, 54 }, dm = { 360, 160 } },
     ufx = 300,
     wide = { wf = 0.22, hf = 0.40 },
     ab = { MainBar = { rows = 1 }, Bar2 = { rows = 1 }, Bar3 = { rows = 1 },
-           Bar4 = { rows = 3 }, Bar5 = { rows = 3 } },
+           Bar4 = { rows = 4 }, Bar5 = { rows = 4 } },
     caps = { "Bar4", "Bar5" },
-    cdm = { cooldowns = { grow = "LEFT", rows = 2 }, utility = { grow = "RIGHT", rows = 2 },
+    cdm = { cooldowns = { grow = "CENTER", rows = 2 }, utility = { grow = "CENTER", rows = 1 },
             buffs = { grow = "CENTER", rows = 1 } },
     rf = { groupGrowth = "RIGHT", unitGrowth = "DOWN", partyHorizontal = false },
+    shiftNoResource = "Down",
+    shiftNoPower = "Down",
+    -- Added to each shift: the step between the power bar and the class
+    -- resource, so a dropped bar keeps the step under the slot it closes.
+    shiftExtraY = 3,
 }
+-- A column element over the cooldowns: on the first of under that is placed
+-- (each name with its gap), centered on it, else a root of its own.
+local function WideOver(key, under)
+    local e = { key }
+    for i = 1, #under, 2 do
+        e[#e + 1] = { to = under[i], p = "BOTTOM", tp = "TOP", y = under[i + 1] }
+    end
+    e[#e + 1] = { scr = "BOTTOM", y = ROOT(0.36) }
+    return e
+end
+-- The class resource on the power bar, anchored to it while the set shifts
+-- for a spec with no power bar.
+local WIDE_CR = WideOver("ERB_ClassResource",
+    { "ERB_Power", 3, "ERB_Health", 3, "CDM_cooldowns", 6, "CDM_utility", 6 })
+WIDE_CR[2].anchor = SETS.wide.shiftNoPower and "TOP" or nil
 SETS.wide.place = {
+    -- The wall: bars 1 to 3 two apart (the button gap), so their rows line up
+    -- with the towers' first three; the stance and pet bars over bar 3's ends,
+    -- level with the towers' fourth row.
     { "MainBar",   { scr = "BOTTOM", y = BASE() } },
-    { "Bar2",      { to = "MainBar", p = "BOTTOM", tp = "TOP", y = 4 } },
-    { "Bar3",      { to = "Bar2", p = "BOTTOM", tp = "TOP", y = 4 } },
+    { "Bar2",      { to = "MainBar", p = "BOTTOM", tp = "TOP", y = 2 } },
+    { "Bar3",      { to = "Bar2", p = "BOTTOM", tp = "TOP", y = 2 } },
     { "Bar4",      { to = "MainBar", p = "BOTTOMRIGHT", tp = "BOTTOMLEFT", x = -12 } },
     { "Bar5",      { to = "MainBar", p = "BOTTOMLEFT", tp = "BOTTOMRIGHT", x = 12 } },
-    { "StanceBar", { to = "Bar3", p = "BOTTOMLEFT", tp = "TOPLEFT", y = 4 } },
-    { "PetBar",    { to = "Bar3", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 4 } },
-    { "CDM_cooldowns", { scr = "BOTTOM", p = "BOTTOMRIGHT", x = -6, y = ROOT(0.27) } },
+    { "StanceBar", { to = "Bar3", p = "BOTTOMLEFT", tp = "TOPLEFT", y = 8 } },
+    { "PetBar",    { to = "Bar3", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 8 } },
+    -- The column, centered on the screen: the cooldowns block's top edge at
+    -- the frames' line, a share of the screen up (raised until what hangs
+    -- under it stands CLEAR over the wall: the stock looks on WoW Forever,
+    -- whose XP bars lift the wall, and the small screens), utility under the
+    -- block, the cast bar under utility.
+    { "CDM_cooldowns", { scr = "BOTTOM", p = "TOP", y = ROOT(0.35, nil, nil, CLEAR) } },
     { "CDM_utility",
-        { to = "CDM_cooldowns", p = "BOTTOMLEFT", tp = "BOTTOMRIGHT", x = 12 },
-        { scr = "BOTTOM", p = "BOTTOMLEFT", x = 6, y = ROOT(0.27) } },
-    { "ERB_Power",
-        { to = "CDM_cooldowns", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 6 },
-        { scr = "BOTTOM", p = "BOTTOMRIGHT", x = -6, y = ROOT(0.30) } },
-    { "ERB_ClassResource",
-        { to = "ERB_Power", p = "BOTTOMLEFT", tp = "BOTTOMRIGHT", x = 12 },
-        { to = "CDM_utility", p = "BOTTOMLEFT", tp = "TOPLEFT", y = 6 },
-        { scr = "BOTTOM", p = "BOTTOMLEFT", x = 6, y = ROOT(0.30) } },
-    { "ERB_Health",
-        { to = "ERB_Power", p = "BOTTOM", tp = "TOP", y = 3 },
-        { to = "CDM_cooldowns", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 6 },
-        { scr = "BOTTOM", p = "BOTTOMRIGHT", x = -6, y = ROOT(0.30) } },
+        { to = "CDM_cooldowns", p = "TOP", tp = "BOTTOM", y = -4 },
+        { scr = "BOTTOM", p = "TOP", y = ROOT(0.35, nil, nil, CLEAR) } },
+    -- Over the block: health (when shown), power and the class resource,
+    -- then the buffs on top. A bar that is off at Finish is skipped, so it
+    -- leaves no gap; a power bar the module hides at runtime (Beast Mastery
+    -- and Marksmanship Hunters, whose Focus is the class resource) is closed
+    -- by the class resource dropping into its slot (WIDE_CR).
+    WideOver("ERB_Health", { "CDM_cooldowns", 6, "CDM_utility", 6 }),
+    WideOver("ERB_Power", { "ERB_Health", 3, "CDM_cooldowns", 6, "CDM_utility", 6 }),
+    WIDE_CR,
     { "ERB_CastBar",
-        { to = "ERB_ClassResource", p = "BOTTOM", tp = "TOPLEFT", x = -6, y = 8 },
-        { to = "ERB_Health", p = "BOTTOM", tp = "TOPRIGHT", x = 6, y = 8 },
-        { to = "ERB_Power", p = "BOTTOM", tp = "TOPRIGHT", x = 6, y = 8 },
-        { to = "CDM_cooldowns", p = "BOTTOM", tp = "TOPRIGHT", x = 6, y = 8 },
-        { scr = "BOTTOM", y = ROOT(0.33) } },
+        { to = "CDM_utility", p = "TOP", tp = "BOTTOM", y = -6 },
+        { to = "CDM_cooldowns", p = "TOP", tp = "BOTTOM", y = -6 },
+        { to = "ERB_Health", p = "TOP", tp = "BOTTOM", y = -6 },
+        { to = "ERB_Power", p = "TOP", tp = "BOTTOM", y = -6 },
+        { to = "ERB_ClassResource", p = "TOP", tp = "BOTTOM", y = -6 },
+        { scr = "BOTTOM", y = ROOT(0.32) } },
+    -- The buffs on the class resource (anchored: they follow it down when the
+    -- spec has none), else on the highest bar under them.
     { "CDM_buffs",
-        { to = "ERB_CastBar", p = "BOTTOM", tp = "TOP", y = 6 },
-        { to = "ERB_ClassResource", p = "BOTTOM", tp = "TOPLEFT", x = -6, y = 8 },
-        { to = "CDM_cooldowns", p = "BOTTOM", tp = "TOPRIGHT", x = 6, y = 8 } },
-    { "player",
-        { to = "CDM_cooldowns", p = "BOTTOMRIGHT", tp = "BOTTOMRIGHT", x = WIDE(-1), y = 30 },
-        { scr = "BOTTOM", p = "BOTTOMRIGHT", x = WIDE(-1), y = ROOT(0.30) } },
+        { to = "ERB_ClassResource", p = "BOTTOM", tp = "TOP", y = 6, anchor = "TOP" },
+        { to = "ERB_Power", p = "BOTTOM", tp = "TOP", y = 6 },
+        { to = "ERB_Health", p = "BOTTOM", tp = "TOP", y = 6 },
+        { to = "CDM_cooldowns", p = "BOTTOM", tp = "TOP", y = 6 },
+        { to = "CDM_utility", p = "BOTTOM", tp = "TOP", y = 6 },
+        { scr = "BOTTOM", y = ROOT(0.40) } },
+    -- The player and target WIDE apart from the middle, a root of their own
+    -- at the column's share of the screen: their bottom edges level with the
+    -- cooldowns block's top edge (beside the resources over it) wherever the
+    -- column stands at its share, and they stay low where the column has to
+    -- rise to clear the wall. The target level with the player, the target
+    -- of target over the target's outer end.
+    { "player", { scr = "BOTTOM", p = "BOTTOMRIGHT", x = WIDE(-1), y = ROOT(0.35) } },
     { "target",
-        { to = "CDM_utility", p = "BOTTOMLEFT", tp = "BOTTOMLEFT", x = WIDE(1), y = 30 },
-        { to = "player", p = "BOTTOMLEFT", tp = "BOTTOMRIGHT", x = WIDE(2) } },
+        { to = "player", p = "BOTTOMLEFT", tp = "BOTTOMRIGHT", x = WIDE(2) },
+        { scr = "BOTTOM", p = "BOTTOMLEFT", x = WIDE(1), y = ROOT(0.35) } },
     { "targettarget", leaf = true, { to = "target", p = "BOTTOMRIGHT", tp = "TOPRIGHT", y = 6 } },
     Meter(),
+    -- The boss frames before the focus, so they keep a spot clear of the
+    -- player's buffs (left of the tracker, else Blizzard's own on the right
+    -- edge); the focus right of the target, 30 out (the party frames stand
+    -- 16 from the player) to leave room for the elite and rare art the stock
+    -- looks draw round the target's portrait, else over the target of target
+    -- or the player.
     Boss(),
     Focus(30),
+    -- The pet under the player, else over it, else beside it toward the middle.
     { "pet", leaf = true,
         { to = "player", p = "TOPLEFT", tp = "BOTTOMLEFT", y = -8 },
-        { to = "player", p = "BOTTOMLEFT", tp = "TOPLEFT", y = 6 } },
-    { "RF_RaidFrames", leaf = true, { scr = "TOPLEFT", x = SIDE, y = -SIDE } },
+        { to = "player", p = "BOTTOMLEFT", tp = "TOPLEFT", y = 6 },
+        { to = "player", p = "BOTTOMLEFT", tp = "BOTTOMRIGHT", x = 10 } },
+    -- The raid in the top left under the top center XP and reputation bars
+    -- (groups grow right: seven or eight would reach them), else the corner.
+    { "RF_RaidFrames", leaf = true,
+        { scr = "TOPLEFT", x = SIDE, y = UNDER("databars") },
+        { scr = "TOPLEFT", x = SIDE, y = -SIDE } },
     { "RF_PartyFrames", leaf = true,
         { to = "player", p = "BOTTOMRIGHT", tp = "BOTTOMLEFT", x = -16, with = UP },
         { scr = "LEFT", x = SIDE, y = 0, with = CENTERED },
         { scr = "TOPLEFT", x = SIDE, y = -SIDE } },
 }
-
 -- 5. Forever Classic (owner 2026-11-29: "my current profile in wow forever
 --    savedvariables should be a layout ONLY for wow forever theme as the
 --    default selected theme called 'Forever Classic'"): the owner's own WoW
@@ -510,6 +842,10 @@ local FC_CLEAR = { "MainBar", "Bar2", "Bar3", "Bar4", "StanceBar", "PetBar", "ER
 SETS.foreverclassic = {
     id = "foreverclassic", name = "Forever Classic",
     foreverOnly = true,
+    -- The owner's measured arrangement keeps its full links (point anchors
+    -- and Relative to Screen links); every other set anchors only what must
+    -- follow, in the simple form.
+    pointLinks = true,
     -- Finish makes Blizzard's Edit Mode Modern preset the active layout and
     -- places the set round that preset's micro menu, bags and XP bars
     -- (LS.DefaultObstacles), not round where the current layout has them.
@@ -726,7 +1062,10 @@ end
 --  The cards and the harness use these; Finish reads the live frames first.
 --  bottom = a frame of Blizzard's bottom row ("FLOOR" and BASE lift above it).
 -------------------------------------------------------------------------------
-function LS.DefaultObstacles(W, H, forever)
+-- ownBars: WoW Forever with Action Bars' own XP and reputation bars in place
+-- of Blizzard's (the setup wizard's EllesmereUI Style pick); retail has them
+-- by default.
+function LS.DefaultObstacles(W, H, forever, ownBars)
     local mid = W / 2
     local o = {}
     local function Add(name, l, b, w, h, bottom)
@@ -740,18 +1079,23 @@ function LS.DefaultObstacles(W, H, forever)
         local ml = mid + 116.5 - mw / 2
         Add("micro", ml, 6, mw, 40, true)
         Add("bags", ml + mw + 7, 2, 6 * 45 + 33 + 12, 45, true)
-        -- Blizzard's XP and reputation bars: the stack Edit Mode keeps above
-        -- its own action bar 1 (left of the micro menu), as wide as the row;
-        -- one = one bar's height (Edit Mode stacks only the bars shown).
-        local barL = ml - 4.5 - (12 * 45 + 11 * 2)
-        Add("status", barL, 51, 1192, 30, true)
-        o.status.one = 13
+        if not ownBars then
+            -- Blizzard's XP and reputation bars: the stack Edit Mode keeps above
+            -- its own action bar 1 (left of the micro menu), as wide as the row;
+            -- one = one bar's height (Edit Mode stacks only the bars shown).
+            local barL = ml - 4.5 - (12 * 45 + 11 * 2)
+            Add("status", barL, 51, 1192, 30, true)
+            o.status.one = 13
+        end
     else
         Add("chat", 75, 50, 430, 170)
         local mw = 12 * 32 - 11 * 5
         Add("micro", W - 4 - mw, 4, mw, 40, true)
         Add("bags", W - 4 - 208, 52, 208, 48, true)
-        -- EllesmereUI's own XP and reputation bars at the top center.
+    end
+    if ownBars or not forever then
+        -- EllesmereUI's own XP and reputation bars at the top center (both
+        -- clients place them there: EUI_ActionBars_DataBars.lua).
         Add("databars", mid - 200, H - 104, 400, 36)
     end
     return o
@@ -826,6 +1170,86 @@ local function FloorFor(env, l, r)
         end
     end
     return ceil(y)
+end
+
+-- Big raids under a set's bar (the set's bigRaid; Healer Hub, owner pick
+-- 2026-12-01). The group frames there grow down in rows of five, and the
+-- rows a big raid needs can run onto Blizzard's bottom row or off the screen
+-- (WoW Forever's 40 player raids). Each Raid & Party Frames size tier whose
+-- groups the rows cannot hold (25: five groups, 30: six, 40: eight) runs
+-- eight columns of five instead, centered under the bar (Center Groups),
+-- from just under what hangs below the elements beside the bar (the frames'
+-- cast bars and debuffs), in frames as large as the set's own (fw0, fh0) but
+-- held to the room down to the bottom row and across to the chat, the meter
+-- and anything else in that band. Where that room is too short for frames
+-- BIG_MIN_H tall (a small screen), the block starts at the bar instead, held
+-- in between the frames beside it, if that gives taller frames. The rows
+-- keep every size they hold. Returns nil (the rows hold every size, or no
+-- raid placed), else { tiers = { [25] = true, ... }, w, h, oy }: the frame
+-- size and the tier's top below the base box's top (Raid & Party Frames'
+-- tier offsetY). The module's group and cell spacing is -1 (borders
+-- overlap), as LS.RaidFootprint has it.
+local BIG_TIERS = { { 25, 5 }, { 30, 6 }, { 40, 8 } }
+local BIG_MIN_H = 24
+function LS.BigRaidTiers(set, res, fw0, fh0, W)
+    local rf = set.bigRaid and res and res.el and res.el.RF_RaidFrames
+    if not rf then return nil end
+    local base, obst = rf.rect, res.obstacles or {}
+    local env = { obstacles = obst }
+    local gs, cs = -1, -1
+    -- Rows of five that fit from the base box's top down to the bottom row.
+    local room = base.t - FloorFor(env, base.l, base.r)
+    local fit = floor((room + gs) / (fh0 + gs))
+    local tiers, any = {}, false
+    for _, t in ipairs(BIG_TIERS) do
+        if fit < t[2] then tiers[t[1]] = true; any = true end
+    end
+    if not any then return nil end
+    local cx = (base.l + base.r) / 2
+    local maxHalf = (8 * fw0 + 7 * gs) / 2
+    local function Other(key) return key ~= "RF_RaidFrames" and key ~= "RF_PartyFrames" end
+    -- The block's top: under every footprint that crosses it within the
+    -- widest the block can be (each drop may bring another into reach).
+    local top = base.t
+    for _ = 1, 8 do
+        local lower = top
+        for key, e in pairs(res.el) do
+            if Other(key) then
+                local f = Footprint(key, e.rect)
+                if f.b < lower and f.t > lower and f.l < cx + maxHalf and f.r > cx - maxHalf then
+                    lower = f.b - CLEAR
+                end
+            end
+        end
+        if lower == top then break end
+        top = lower
+    end
+    local fl = FloorFor(env, cx - maxHalf, cx + maxHalf)
+    -- The frame size for a block from y down to the floor: whatever stands in
+    -- that band, left or right of the bar's center, holds it in from that side.
+    local function Size(y)
+        local lo, hi = SIDE, W - SIDE
+        local function Side(l, b, r, t)
+            if t > fl and b < y then
+                if (l + r) / 2 < cx then lo = max(lo, r + CLEAR) else hi = min(hi, l - CLEAR) end
+            end
+        end
+        for _, o in pairs(obst) do Side(o.l, o.b, o.r, o.t) end
+        for key, e in pairs(res.el) do
+            if Other(key) then
+                local f = Footprint(key, e.rect)
+                Side(f.l, f.b, f.r, f.t)
+            end
+        end
+        local half = min(cx - lo, hi - cx)
+        return min(fw0, floor((2 * half - 7 * gs) / 8)), min(fh0, floor((y - fl - 4 * cs) / 5))
+    end
+    local w, h = Size(top)
+    if h < BIG_MIN_H and top < base.t then
+        local w2, h2 = Size(base.t)
+        if h2 > h then w, h, top = w2, h2, base.t end
+    end
+    return { tiers = tiers, w = max(w, 32), h = max(h, 16), oy = floor(top - base.t) }
 end
 
 -- Distance of the unit frames from the column axis: the set's own, or half
@@ -971,6 +1395,22 @@ function LS.ScreenAnchor(link, r, W, H)
     return nil
 end
 
+-- The simple Unlock Mode anchor (EUI_UnlockMode_Positions.lua
+-- ApplyAnchorPosition's offset form) that lands rect r on side of target
+-- rect t: TOP / BOTTOM center the child on the target's center plus offsetX,
+-- its near edge offsetY from the target's edge; LEFT / RIGHT the same across.
+function LS.SideAnchor(target, side, r, t)
+    local cx, cy = (r.l + r.r) / 2, (r.b + r.t) / 2
+    local tcx, tcy = (t.l + t.r) / 2, (t.b + t.t) / 2
+    local ox, oy
+    if side == "TOP" then ox, oy = cx - tcx, r.b - t.t
+    elseif side == "BOTTOM" then ox, oy = cx - tcx, r.t - t.b
+    elseif side == "LEFT" then ox, oy = r.r - t.l, cy - tcy
+    elseif side == "RIGHT" then ox, oy = r.l - t.r, cy - tcy
+    else return nil end
+    return { target = target, side = side, offsetX = Snap(ox), offsetY = Snap(oy) }
+end
+
 -- Whether two elements may overlap: party and raid frames everywhere, and
 -- the pairs a set names (its overlap table).
 local function MayOverlap(set, a, b)
@@ -1025,7 +1465,7 @@ local function Pass(set, env, shift)
                     local pen = Penalty(set, env, key, Footprint(key, r), placed, allow)
                     if not best or pen < bestPen then
                         best, bestPen = { r = r, link = link, root = root, allow = c.allow, cand = ci - 1,
-                                          fitW = fitW, with = c.with }, pen
+                                          fitW = fitW, with = c.with, side = c.to and c.anchor or nil }, pen
                     end
                     -- A spine element takes the first candidate it can link
                     -- (the later ones stand in for a missing target); its root
@@ -1038,7 +1478,7 @@ local function Pass(set, env, shift)
                 if best.fitW then sizes[key] = { best.fitW, h } end
                 out[key] = { rect = best.r, link = best.link, cand = best.cand, penalty = bestPen,
                              folder = KEY_FOLDER[key], allow = best.allow, fitW = best.fitW, with = best.with,
-                             own = def.own or nil }
+                             own = def.own or nil, side = best.side }
                 order[#order + 1] = key
                 if best.root then roots[key] = best.root end
                 if def.leaf then leaf[key] = true end
@@ -1112,7 +1552,9 @@ end
 -- { l, b, r, t, bottom } } }. Returns { set, el = { [key] = { rect, anchor,
 -- cand, penalty, folder, fitW, own } }, order = { key, ... }, fits, moved =
 -- { [obstacle name] = true } }, every rect in UI units with its origin at the
--- screen's bottom left. An own element has no anchor (its spot alone).
+-- screen's bottom left. An element with no anchor is written as its spot
+-- alone: an own one, and in a set without pointLinks every one whose
+-- placement asks for none.
 function LS.Resolve(id, env)
     local set = SETS[id]
     if not set or type(env) ~= "table" or not env.W or not env.H or not env.size then return nil end
@@ -1169,10 +1611,17 @@ function LS.Resolve(id, env)
         local e = out[key]
         if e.own then
             e.anchor = nil
-        elseif e.link.mode == "POINT" then
-            e.anchor = e.link
+        elseif set.pointLinks then
+            if e.link.mode == "POINT" then
+                e.anchor = e.link
+            else
+                e.anchor = LS.ScreenAnchor(e.link, e.rect, env.W, env.H)
+            end
         else
-            e.anchor = LS.ScreenAnchor(e.link, e.rect, env.W, env.H)
+            -- Its own saved spot alone, unless its placement asked for the
+            -- simple anchor to the element it stands against.
+            local t = e.side and e.link.mode == "POINT" and out[e.link.target]
+            e.anchor = t and LS.SideAnchor(e.link.target, e.side, e.rect, t.rect) or nil
         end
         if not OnScreen(Footprint(key, e.rect), env.W, env.H) then fits = false end
     end

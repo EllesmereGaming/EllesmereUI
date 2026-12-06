@@ -478,7 +478,7 @@ local function PreSkinCharacterSheet()
     local regions = { frame:GetRegions() }
     for i = 1, #regions do
         local region = regions[i]
-        if region and region:IsObjectType("Texture") then
+        if region and region:GetObjectType() == "Texture" then
             region:SetAlpha(0)
         end
     end
@@ -782,11 +782,25 @@ local function PreSkinCharacterSheet()
 
 
 
-    -- Weapon-slot regions 16/17 are the ornamented border/frame textures. Shifting texcoords off-atlas is cheaper than SetTexture("") and survives Blizzard re-applying the atlas.
-    do local r = select(16, _G.CharacterMainHandSlot:GetRegions()) if r then r:SetTexCoord(.8,.8,.8,.8,.8,.8,.8,.8) end end
-    do local r = select(17, _G.CharacterMainHandSlot:GetRegions()) if r then r:SetTexCoord(.8,.8,.8,.8,.8,.8,.8,.8) end end
-    do local r = select(16, _G.CharacterSecondaryHandSlot:GetRegions()) if r then r:SetTexCoord(.8,.8,.8,.8,.8,.8,.8,.8) end end
-    do local r = select(17, _G.CharacterSecondaryHandSlot:GetRegions()) if r then r:SetTexCoord(.8,.8,.8,.8,.8,.8,.8,.8) end end
+    -- The weapon slots' ornamented frame art: the slot's <name>Frame texture and
+    -- the edge texture anchored to it, found by identity (a client that adds a
+    -- region to item buttons moves their place in GetRegions). Shifting texcoords
+    -- off-atlas is cheaper than SetTexture("") and survives Blizzard re-applying the atlas.
+    local function HideWeaponSlotArt(slot)
+        local frameTex = slot and _G[slot:GetName() .. "Frame"]
+        if not frameTex then return end
+        frameTex:SetTexCoord(.8, .8, .8, .8, .8, .8, .8, .8)
+        local regions = { slot:GetRegions() }
+        for i = 1, #regions do
+            local r = regions[i]
+            if r ~= frameTex and r:GetObjectType() == "Texture" and r:GetNumPoints() > 0
+                    and select(2, r:GetPoint(1)) == frameTex then
+                r:SetTexCoord(.8, .8, .8, .8, .8, .8, .8, .8)
+            end
+        end
+    end
+    HideWeaponSlotArt(_G.CharacterMainHandSlot)
+    HideWeaponSlotArt(_G.CharacterSecondaryHandSlot)
 
     -- Strip icon borders and crop icon texcoords so icons fill the slot cleanly.
     local slotsToHide = {
@@ -808,7 +822,7 @@ local function PreSkinCharacterSheet()
             local iconTexture = _G[slotName .. "IconTexture"]
             if iconTexture then
                 local z = (EllesmereUIDB and EllesmereUIDB.charSheetIconZoom) or 0.07
-                ns.WSkin.SetIconCrop(iconTexture, z)
+                ns.WSkin.KeepIconCrop(slot, iconTexture, z)
             end
             local normalTexture = _G[slotName .. "NormalTexture"]
             if normalTexture then
@@ -817,11 +831,9 @@ local function PreSkinCharacterSheet()
         end
     end
 
-    -- Re-apply 16/17: the loop above includes the weapon slots and clobbers them.
-    do local r = select(16, _G.CharacterMainHandSlot:GetRegions()) if r then r:SetTexCoord(0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8) end end
-    do local r = select(17, _G.CharacterMainHandSlot:GetRegions()) if r then r:SetTexCoord(0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8) end end
-    do local r = select(16, _G.CharacterSecondaryHandSlot:GetRegions()) if r then r:SetTexCoord(0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8) end end
-    do local r = select(17, _G.CharacterSecondaryHandSlot:GetRegions()) if r then r:SetTexCoord(0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8, 0.8) end end
+    -- Re-apply: the loop above includes the weapon slots and clobbers them.
+    HideWeaponSlotArt(_G.CharacterMainHandSlot)
+    HideWeaponSlotArt(_G.CharacterSecondaryHandSlot)
 
     local slotNames = {
         "CharacterHeadSlot", "CharacterNeckSlot", "CharacterShoulderSlot", "CharacterBackSlot",
@@ -912,7 +924,7 @@ local function SkinCharacterSheet()
             local regions = { tab:GetRegions() }
             for j = 1, #regions do
                 local region = regions[j]
-                if region and region:IsObjectType("Texture") then
+                if region and region:GetObjectType() == "Texture" then
                     region:SetTexture("")
                     if region.SetAtlas then region:SetAtlas("") end
                 end
@@ -3075,7 +3087,7 @@ local function SkinCharacterSheet()
 
         if slot.icon then
             local z = (EllesmereUIDB and EllesmereUIDB.charSheetIconZoom) or 0.07
-            ns.WSkin.SetIconCrop(slot.icon, z)
+            ns.WSkin.KeepIconCrop(slot, slot.icon, z)
         end
 
         local normalTexture = _G[slotName .. "NormalTexture"]
@@ -5053,7 +5065,7 @@ function EllesmereUI._refreshCharacterSheetColors()
     end
 end
 
--- Re-apply the equipment-icon crop when Icon Zoom changes (texcoord persists across item swaps, so only slider changes need this).
+-- Re-apply the equipment-icon crop when Icon Zoom changes (KeepIconCrop keeps it across item swaps, so only slider changes need this).
 function EllesmereUI._refreshCharSheetIconZoom()
     -- Only the themed sheet crops its slot icons; if off, slots show Blizzard's default icons, which we must not re-crop.
     if EllesmereUIDB and (EllesmereUIDB.themedCharacterSheet == false or EllesmereUI.BlizzWindowSkinsKilled()) then return end
@@ -5063,7 +5075,7 @@ function EllesmereUI._refreshCharSheetIconZoom()
     for _, slotName in ipairs(EUI_ALL_SLOTS) do
         local slot = _G[slotName]
         if slot and slot.icon then
-            ns.WSkin.SetIconCrop(slot.icon, z)
+            ns.WSkin.KeepIconCrop(slot, slot.icon, z)
         end
     end
 end

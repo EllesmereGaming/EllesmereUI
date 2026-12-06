@@ -521,13 +521,18 @@ local _setNames = {}
 -- WoW Forever: itemID -> setID of the sets' items, refilled each pass
 local _foreverSetItems = {}
 
+-- When the lookup was last built (frame time) and whether it took the names:
+-- the bank's label pass reuses a build its own refresh made this frame.
+local _setGearBuiltAt, _setGearBuiltNames = nil, false
+
 local function BuildSetGearLookup()
     wipe(_setGearLookup)
     wipe(_setNames)
-    local setIDs = C_EquipmentSet.GetEquipmentSetIDs()
-    if not setIDs then return end
     -- Names only feed the on-item label; skip the API calls when it's off
     local wantNames = BP().bagShowSetGearName == true
+    _setGearBuiltAt, _setGearBuiltNames = GetTime(), wantNames
+    local setIDs = C_EquipmentSet.GetEquipmentSetIDs()
+    if not setIDs then return end
     -- WoW Forever crashes the client inside GetItemLocations for some sets:
     -- there the sets' item IDs are matched against the container slots instead.
     local foreverItems = EllesmereUI.IS_FOREVER and _foreverSetItems
@@ -574,10 +579,12 @@ function CategoryManager:GetSetGearLookup()
     return _setGearLookup
 end
 
--- Bank buttons' set name label: one lookup build per bank refresh, none while off
+-- Bank buttons' set name label: none while off; else the lookup, reusing one
+-- built this frame with the names (the bank's own classifying pass builds it
+-- right before, once per category run), else built once for this refresh.
 function CategoryManager:PrepareSetNames()
     if BP().bagShowSetGearName ~= true then return false end
-    BuildSetGearLookup()
+    if not (_setGearBuiltNames and _setGearBuiltAt == GetTime()) then BuildSetGearLookup() end
     return true
 end
 
@@ -1283,7 +1290,7 @@ end
 -------------------------------------------------------------------------------
 CategoryManager.JUNK_KEY = "Junk"
 
--- The Junk Icon of Bag Top Bar Icons switches the whole Junk Marker
+-- The Junk entry of Top Bar Icons switches the whole Junk Marker
 function CategoryManager:IsJunkMarkerEnabled()
     return BP().bagShowJunkIcon ~= false
 end

@@ -3684,6 +3684,7 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
             -- (its build refreshes once, before ccPickers holds this popup).
             local tabsG, _, tabsRefreshG = EllesmereUI.BuildSegmentedControl({
                 parent = popup, square = true, height = 26, width = popupWG - INSETG * 2,
+                undo = false,
                 keys = { "macro", "item", "action" },
                 labels = { macro = "Macros", item = "Items", action = "Actions" },
                 getChecked = function(key) local u = ccPickers.global; return u ~= nil and u.mode == key end,
@@ -3987,6 +3988,7 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
             -- The shared segment switch; each open sets the mode and the handler.
             local tabsQB, _, tabsRefreshQB = EllesmereUI.BuildSegmentedControl({
                 parent = popup, square = true, height = 26, width = popupWQB - QB_INSET * 2,
+                undo = false,
                 keys = { "spell", "macro", "item" },
                 labels = { spell = "Spells", macro = "Macros", item = "Items" },
                 getChecked = function(key) local u = ccPickers.qb; return u ~= nil and u.mode == key end,
@@ -4237,6 +4239,7 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
             -- The shared segment switch; each open sets the mode and the handler.
             local tabs, _, tabsRefresh = EllesmereUI.BuildSegmentedControl({
                 parent = popup, square = true, height = 26, width = popupW - INSET2 * 2,
+                undo = false,
                 keys = { "spell", "macro", "item", "action" },
                 labels = { spell = "Spells", macro = "Macros", item = "Items", action = "Actions" },
                 getChecked = function(key) local u = ccPickers.spec; return u ~= nil and u.mode == key end,
@@ -4825,7 +4828,7 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
                     if n == #CC_CTX_ORDER then selectedBinding.groupCtx = nil end
                     ns.CC_ApplyBindings()
                 end,
-                nil, #CC_CTX_ORDER)
+                nil, #CC_CTX_ORDER, nil, nil, nil, { undoDeep = function() return selectedBinding end, undoAfter = function() if ns.CC_ApplyBindings then ns.CC_ApplyBindings() end end })
             PP.Point(cbDD, "RIGHT", row, "RIGHT", -SIDE_PAD, 0)
             centerY = centerY - ROW_H
         end

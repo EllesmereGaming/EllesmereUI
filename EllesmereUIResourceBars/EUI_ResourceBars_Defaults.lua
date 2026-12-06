@@ -149,6 +149,7 @@ local DEFAULTS = {
             bgR         = 0x11/255, bgG = 0x11/255, bgB = 0x11/255, bgA = 0.75,
             textFormat  = "perpp",  -- "none","smart","curpp","curmaxpp","perpp","both"
             showPercent = true,
+            textFont    = "__global",
             textSize    = 10,
             textXOffset = 0,
             textYOffset = 0,
@@ -285,6 +286,8 @@ local DEFAULTS = {
             protIgnorePainBar = true,      -- Prot Warrior: Ignore Pain bar (absorbs vs the IP cap = 30% max health; aura stacks are secret). New-user default; existing profiles pinned off by migration "resourcebars_protwar_ignorepain_existing_off_v1".
             protIgnorePainHashLine = true, -- Prot Ignore Pain: draw the moving duration hash line (resets on cast)
             armsSweepingStrikesBar = false, -- Arms Warrior: Sweeping Strikes charge pips on the resource bar (opt-in, default off). Unit Frames + personal Nameplate show them regardless.
+            fireMageFireBlastBar = false,    -- Fire Mage: Fire Blast charge pips on the resource bar (opt-in, default off)
+            fireMageFireBlastTimers = false, -- Fire Mage Fire Blast Bar: a countdown on the recharging pip
             runesSimple = false,  -- DK: treat runes as flat pips (no recharge animation/timer)
             runesCustomRecharge = false,  -- DK: use a custom color for recharging runes instead of a dimmed version of the rune color
             runesRechargeR = 0.5, runesRechargeG = 0.5, runesRechargeB = 0.5, runesRechargeA = 1,

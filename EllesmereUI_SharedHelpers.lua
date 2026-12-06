@@ -789,34 +789,76 @@ function EllesmereUI.SetPlayerCastBarSuppressed(owner, suppressed)
 end
 
 -------------------------------------------------------------------------------
---  Swiftmend Brightness Fix (shared hook utility) -- Blizzard dims Swiftmend based on
---  Efflorescence state (secret value in Midnight). Child addons call this on icon textures they identify as Swiftmend; the hook prevents vertex-color dimming and desaturation.
+--  Swiftmend Brightness Fix (shared hook utility) -- Blizzard dims Swiftmend's
+--  icon via SetVertexColor. Child addons hook every icon that can show it; the
+--  hooks keep Swiftmend white and leave other spells' tints alone. Tint args are
+--  only stored and passed back, never compared (they can be secret).
 -------------------------------------------------------------------------------
 do
-    local hooked = {}
+    local state = {}            -- [tex] = { r, g, b, a, has=, whitened=, passed= }
+    local vcGuard, passTint = false, false
     local function isEnabled()
         return not EllesmereUIDB or EllesmereUIDB.brightenSwiftmend ~= false
     end
-    function EllesmereUI._HookSwiftmendIcon(tex)
-        if not tex or hooked[tex] then
-            -- Already hooked; just force bright if re-enabling
-            if tex and hooked[tex] and isEnabled() then
-                tex:SetVertexColor(1, 1, 1)
-            end
-            return
-        end
-        hooked[tex] = true
-        local vcGuard = false
-        hooksecurefunc(tex, "SetVertexColor", function(_, r, g, b)
-            if not vcGuard and isEnabled() and not (r == 1 and g == 1 and b == 1) then
-                vcGuard = true
-                tex:SetVertexColor(1, 1, 1)
-                vcGuard = false
-            end
-        end)
-        -- Force bright immediately (icon may already be dimmed before hook)
-        if isEnabled() then tex:SetVertexColor(1, 1, 1) end
+    local function showsSwiftmend(tex)
+        local t = tex:GetTexture()
+        return not issecretvalue(t) and t == EllesmereUI._SWIFTMEND_ICON
     end
+    local function paint(tex, r, g, b, a)
+        vcGuard = true
+        tex:SetVertexColor(r, g, b, a or 1)
+        vcGuard = false
+    end
+    local function restore(tex, s)
+        s.whitened = false
+        if s.has then paint(tex, s[1], s[2], s[3], s[4]) end
+    end
+    local function onVertexColor(tex, r, g, b, a)
+        if vcGuard or not isEnabled() then return end
+        local s = state[tex]
+        s[1], s[2], s[3], s[4] = r, g, b, a
+        s.has, s.whitened, s.passed = true, false, passTint
+        if not passTint and showsSwiftmend(tex) then
+            paint(tex, 1, 1, 1)
+            s.whitened = true
+        end
+    end
+    -- Blizzard tints before it swaps the texture on a page change, so decide
+    -- again once the new texture lands.
+    local function onTexture(tex)
+        if not isEnabled() then return end
+        local s = state[tex]
+        if showsSwiftmend(tex) then
+            if not s.passed then
+                paint(tex, 1, 1, 1)
+                s.whitened = true
+            end
+        elseif s.whitened then
+            restore(tex, s)
+        end
+    end
+    function EllesmereUI._HookSwiftmendIcon(tex)
+        if not tex then return end
+        if not state[tex] then
+            state[tex] = {}
+            hooksecurefunc(tex, "SetVertexColor", onVertexColor)
+            hooksecurefunc(tex, "SetTexture", onTexture)
+        end
+        onTexture(tex)
+    end
+    -- Option turned off: give whitened icons back the tint last asked for.
+    function EllesmereUI._RestoreSwiftmendIcons()
+        for tex, s in pairs(state) do
+            if s.whitened then restore(tex, s) end
+        end
+    end
+    -- Tints that should show on Swiftmend too (Out of Range coloring).
+    function EllesmereUI._SetIconTintPassSwiftmend(tex, r, g, b)
+        passTint = true
+        tex:SetVertexColor(r, g, b)
+        passTint = false
+    end
+    EllesmereUI._SwiftmendEnabled = isEnabled
     EllesmereUI._SWIFTMEND_SPELL = 18562
     EllesmereUI._SWIFTMEND_ICON  = 134914
 end
@@ -1060,12 +1102,21 @@ end
 --      Paint or Flat paints.
 --  Never on a Blizzard texture or for text (no color gradient exists for a
 --  font string). The memo is weak-keyed: nothing is written on the texture.
+--  Each texture's memo table is made once and kept: Repaint, a secret write and
+--  Forget only mark it stale (m.ok false), so painting allocates nothing after
+--  a texture's first paint (bars repaint on health and power events).
 -------------------------------------------------------------------------------
 do
     local G = {}
     EllesmereUI.Gradient = G
     local memo = setmetatable({}, { __mode = "k" })
     local colorA, colorB = CreateColor(1, 1, 1, 1), CreateColor(1, 1, 1, 1)
+
+    -- The texture's color may no longer be what its memo says.
+    local function Stale(tex)
+        local m = memo[tex]
+        if m then m.ok = false end
+    end
 
     local function Write(tex, setVC, r, g, b, a)
         if setVC then setVC(tex, r, g, b, a) else tex:SetVertexColor(r, g, b, a) end
@@ -1075,13 +1126,13 @@ do
         sa, ea = sa or 1, ea or 1
         if issecretvalue(sr) or issecretvalue(sg) or issecretvalue(sb) or issecretvalue(sa)
             or issecretvalue(er) or issecretvalue(eg) or issecretvalue(eb) or issecretvalue(ea) then
-            memo[tex] = nil
+            Stale(tex)
             Write(tex, setVC, sr, sg, sb, sa)
             return false
         end
         dir = dir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
         local m = memo[tex]
-        if m and m.grad and m.dir == dir and m[1] == sr and m[2] == sg and m[3] == sb and m[4] == sa
+        if m and m.ok and m.grad and m.dir == dir and m[1] == sr and m[2] == sg and m[3] == sb and m[4] == sa
             and m[5] == er and m[6] == eg and m[7] == eb and m[8] == ea then
             return true
         end
@@ -1089,7 +1140,7 @@ do
             m = {}
             memo[tex] = m
         end
-        m.grad, m.dir = true, dir
+        m.ok, m.grad, m.dir = true, true, dir
         m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8] = sr, sg, sb, sa, er, eg, eb, ea
         Write(tex, setVC, 1, 1, 1, 1)
         colorA:SetRGBA(sr, sg, sb, sa)
@@ -1099,30 +1150,30 @@ do
     end
 
     function G.Repaint(tex, ...)
-        memo[tex] = nil
+        Stale(tex)
         return G.Paint(tex, ...)
     end
 
     function G.Flat(tex, r, g, b, a, setVC)
         a = a or 1
         if issecretvalue(r) or issecretvalue(g) or issecretvalue(b) or issecretvalue(a) then
-            memo[tex] = nil
+            Stale(tex)
             Write(tex, setVC, r, g, b, a)
             return
         end
         local m = memo[tex]
-        if m and not m.grad and m[1] == r and m[2] == g and m[3] == b and m[4] == a then return end
+        if m and m.ok and not m.grad and m[1] == r and m[2] == g and m[3] == b and m[4] == a then return end
         if not m then
             m = {}
             memo[tex] = m
         end
-        m.grad, m.dir = false, nil
+        m.ok, m.grad, m.dir = true, false, nil
         m[1], m[2], m[3], m[4] = r, g, b, a
         Write(tex, setVC, r, g, b, a)
     end
 
     function G.Forget(tex)
-        memo[tex] = nil
+        Stale(tex)
     end
 
     -- Solid(tex, dir, sr, sg, sb, sa, er, eg, eb, ea): a solid-color texture
@@ -1141,7 +1192,8 @@ do
         -- White first, then the color: an owner that turns SetColorTexture into
         -- a vertex tint (a textured background) keeps its tint.
         if tinted[tex] then
-            tinted[tex], memo[tex] = nil, nil
+            tinted[tex] = nil
+            Stale(tex)
             tex:SetVertexColor(1, 1, 1, 1)
         end
         tex:SetColorTexture(sr, sg, sb, sa or 1)

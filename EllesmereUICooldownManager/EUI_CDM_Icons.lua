@@ -1383,6 +1383,8 @@ ns.RefreshCDMIconAppearance = RefreshCDMIconAppearance
 -- Per-icon menu setters: a buff's settings also style its "Replace with Buff" icons on cd/util bars.
 function ns.RefreshCDMIconSettings(barKey)
     RefreshCDMIconAppearance(barKey)
+    -- WoW Forever Mages: a lit Frigid Power Glow takes a new mode, style or color.
+    if ns.CDM_FrigidPowerSync then ns.CDM_FrigidPowerSync() end
     -- Desaturate Inactive (fd._desatOverride, stashed above) is drawn by the
     -- dirty-gated buff ticker.
     ns._btDirty = true

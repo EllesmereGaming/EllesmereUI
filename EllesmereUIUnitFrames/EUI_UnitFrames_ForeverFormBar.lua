@@ -41,7 +41,9 @@ local evf = CreateFrame("Frame")
 -- shown (the bar shows, as the aura reserve last heard),
 -- pt / token (the form's power type as last read), text ("cur" / "pct" /
 -- "both" while the text shows, else nil) with its format strings fmtPct and
--- fmtBoth (built per apply, so a paint builds no string).
+-- fmtBoth (built per apply, so a paint builds no string), interp (Smooth
+-- Power Bars' interpolation for a value tick, else nil; a show, a form switch
+-- and an apply land at once).
 local S = { on = false, live = false, shown = false }
 
 local Secret = EllesmereUI.IsSecret

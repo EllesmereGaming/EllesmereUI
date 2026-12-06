@@ -224,6 +224,7 @@ local function CanSwing(swingType)
     elseif swingType == SWING.Ranged then speed = ranged
     else return false end
     if not Plain(speed) then return nil end
+    if swingType == SWING.Ranged and type(speed) == "number" and speed > 0 then S.rSpeed = speed end
     return type(speed) == "number" and speed > 0
 end
 
@@ -705,7 +706,7 @@ local function IdleRow(row, cfg)
         row._waiting, row._aiming = nil, nil
         if cfg then ApplyRowFill(row, cfg) end
     end
-    row._aimAt = nil
+    row._aimAt, row._reset = nil, nil
     if row._live then
         row._live = nil
         S.live = S.live - 1
@@ -856,6 +857,7 @@ local function StartRow(row, dur, cfg)
     end
     row._end = start + dur
     row._due = row._end
+    row._reset = nil
     row._dur = dur
     row._start = start
     row._rtt = NetLatency() or 0
@@ -951,7 +953,8 @@ function EndEdge()
         if row._live and not row._waiting and row._aimAt and not row._aiming and now >= row._aimAt - END_SLACK
             and WindRow(row, cfg) then
             if not AttackOn(row._def) then
-                IdleRow(row, cfg)
+                -- A melee reset keeps its reload running, the shot may come back on.
+                if not row._reset then IdleRow(row, cfg) end
             elseif S.moving then
                 EnterWaiting(row, cfg)
             else
@@ -1457,6 +1460,21 @@ local function ApplyMoveEvents(cfg)
     end
 end
 
+-- Hunter: a melee swing resets Auto Shot, but no Ranged swing comes with it.
+-- Restart the Ranged row from the melee hit with the full ranged speed.
+local function ResetRanged(cfg)
+    local row = S.byType[SWING.Ranged]
+    if not (row and row:IsShown()) then return end
+    -- Speeds are secret in combat: fall back to the last plain one
+    -- (an Auto Shot's own duration or an out-of-combat read).
+    local _, _, speed = UnitAttackSpeed("player")
+    if Plain(speed) and type(speed) == "number" and speed > 0 then S.rSpeed = speed else speed = S.rSpeed end
+    if not speed then return end
+    row._due = nil
+    StartRow(row, speed, cfg)
+    if row._live then row._reset = true end
+end
+
 shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
     local cfg = P()
     if not (cfg and cfg.enabled and S.built) then return end
@@ -1464,6 +1482,7 @@ shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
         -- a1 = swingDuration, a2 = swingType
         if not (Plain(a1) and Plain(a2)) then return end
         local row = S.byType[a2]
+        if a2 == SWING.Ranged and type(a1) == "number" and a1 > 0 then S.rSpeed = a1 end
         if row then
             -- A swing proves its slot can swing: a row hidden only because its
             -- speed read was restricted comes back with it.
@@ -1473,6 +1492,7 @@ shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
             end
             if row:IsShown() then StartRow(row, a1, cfg) end
         end
+        if a2 == SWING.MainHand and playerClass == "HUNTER" then ResetRanged(cfg) end
         PaintQueue(cfg)
     elseif event == "ACTIONBAR_UPDATE_STATE" then
         PaintQueue(cfg)
@@ -1484,6 +1504,19 @@ shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
             if row and row._aiming then IdleRow(row, cfg) end
         end
         ApplyMoveEvents(cfg)
+        -- Shot back on past a melee reset's Stop by: aim from now, to its end at the earliest.
+        local row = S.byType[SWING.Ranged]
+        if S.repeatOn and row and row._reset and row._live and not row._waiting and not row._aiming
+            and WindRow(row, cfg) and row._aimAt and GetTime() >= row._aimAt - END_SLACK then
+            if S.moving then
+                EnterWaiting(row, cfg)
+            else
+                local now = GetTime()
+                local shot = math.max(row._end, now + AIM_TIME + (NetLatency() or 0))
+                EnterAim(row, cfg, now, shot)
+                row._due = shot
+            end
+        end
         SyncWaiting(cfg)
         PaintActive(cfg)
     elseif event == "PLAYER_STARTED_MOVING" then

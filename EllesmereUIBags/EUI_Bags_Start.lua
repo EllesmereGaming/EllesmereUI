@@ -1301,6 +1301,9 @@ local function StartAddon()
             -- categories built from the old set list.
             EUI_Bags.InvalidateSetCategories()
             if EUI_Bags:IsVisible() then ScheduleRefresh() end
+            -- The bank's set names and Item Set Gear too (debounced, shown only)
+            local bank = _G.EUI_BankFrame
+            if bank and bank.ScheduleRefresh then bank.ScheduleRefresh() end
             return
         end
         if event == "CHALLENGE_MODE_COMPLETED" or event == "CHALLENGE_MODE_RESET"

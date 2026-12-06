@@ -23,7 +23,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  sizes on the EllesmereUI look only), each element's own position, the
 --  Unlock Mode links (screen edges and the chains between elements, filtered
 --  to the kept modules through EllesmereUI.FilterLayoutToFolders) and the
---  first-login capture stamps, so no later capture replaces it; for Forever
+--  first-login capture stamps, so no later capture replaces it; for every
+--  set the Battle.net toast above the chat and, on WoW Forever, the world
+--  refresh timer above the toast (Layout.WriteChatToasts); for Forever
 --  Classic also Blizzard Skins+' tooltip spot, above the meter
 --  (Layout.WriteTooltip). The Edit Mode
 --  card writes nothing but, on a new install, the end caps' default (WoW
@@ -275,9 +277,19 @@ end
 -- modern: the set is placed for Blizzard's Edit Mode Modern preset, which
 -- Finish makes the active layout (a set's editMode): Blizzard's bottom row
 -- (micro menu, bags, XP bars) is taken where that preset puts it (the
--- defaults), not where the current layout has it.
-function Layout.Obstacles(Wd, Hd, modern)
-    local o = LS.DefaultObstacles(Wd, Hd, IS_FOREVER)
+-- defaults), not where the current layout has it. st (optional): the
+-- wizard's picks; a new install that picked EllesmereUI Style ends with
+-- Action Bars' own XP and reputation bars (a new-user seed, W.PickedEui), so
+-- their room at the top center is kept in place of Blizzard's stack.
+function Layout.Obstacles(Wd, Hd, modern, st)
+    -- Blizzard's XP and reputation bars, while Action Bars keeps them (WoW
+    -- Forever's default, an option on retail): the room of both, shown or not
+    -- (a bar that shows later must not cover a bar).
+    local ab = Prof(AB)
+    local blizzBars = IS_FOREVER
+    if ab and ab.useBlizzardDataBars ~= nil then blizzBars = ab.useBlizzardDataBars == true end
+    if W.PickedEui(st) then blizzBars = false end
+    local o = LS.DefaultObstacles(Wd, Hd, IS_FOREVER, not blizzBars)
     local function Take(name, f, bottom)
         local r = LiveRect(f)
         if r then
@@ -294,15 +306,9 @@ function Layout.Obstacles(Wd, Hd, modern)
         local bags = _G.BagsBar
         if bags and bags:IsShown() then Take("bags", bags, true) end
     end
-    -- Blizzard's XP and reputation bars, while Action Bars keeps them (WoW
-    -- Forever's default, an option on retail): the room of both, shown or not
-    -- (a bar that shows later must not cover a bar).
-    local ab = Prof(AB)
-    local blizzBars = IS_FOREVER
-    if ab and ab.useBlizzardDataBars ~= nil then blizzBars = ab.useBlizzardDataBars == true end
-    if not blizzBars then
-        o.status = nil
-    elseif not modern then
+    -- The defaults hold Blizzard's stack only while it stays (ownBars above);
+    -- the live frames take its place where they can be read.
+    if blizzBars and not modern then
         local a = LiveRect(_G.MainStatusTrackingBarContainer)
         local b = LiveRect(_G.SecondaryStatusTrackingBarContainer)
         if a or b then
@@ -351,7 +357,7 @@ function Layout.Resolve(id, st, Wd, Hd, obstacles)
     local set = LS.SETS[id]
     if not set then return nil end
     if not Wd then Wd, Hd = UIParent:GetSize() end
-    obstacles = obstacles or Layout.Obstacles(Wd, Hd, Layout.ModernFor(set))
+    obstacles = obstacles or Layout.Obstacles(Wd, Hd, Layout.ModernFor(set), st)
     return LS.Resolve(id, EnvFor(set, st, Wd, Hd, obstacles)), Wd, Hd, obstacles
 end
 
@@ -430,6 +436,21 @@ local function WriteActionBars(set, eui, res, Wd, Hd)
     for key, e in pairs(res.el) do
         if KEY_FOLDER[key] == AB then pos[key] = CenterPos(e.rect, Wd, Hd) end
     end
+    -- The stance bar is drawn for six stances. Lined up by an edge (bar 3's
+    -- left end), it is written from that edge and grows away from it, as
+    -- Action Bars saves a growing bar, so a class with fewer stances keeps
+    -- the edge; a centered one stays centered. Forever Classic keeps its own
+    -- write.
+    local stance = res.el.StanceBar
+    local link = stance and not set.pointLinks and stance.link
+    local sp = link and link.mode == "POINT" and link.sourcePoint
+    local side = sp and ((sp:find("LEFT") and "LEFT") or (sp:find("RIGHT") and "RIGHT")) or nil
+    if side then
+        local r = stance.rect
+        Sub(bars, "StanceBar").growDirection = (side == "LEFT") and "RIGHT" or "LEFT"
+        pos.StanceBar = { point = side, relPoint = "CENTER",
+            x = Round(((side == "LEFT") and r.l or r.r) - Wd / 2), y = Round((r.b + r.t) / 2 - Hd / 2) }
+    end
     EllesmereUIDB._capturedOnce_EAB = true
 end
 
@@ -488,9 +509,20 @@ local function WriteResourceBars(set, eui, res, Wd, Hd)
         end
     end
     -- What stands on the class resource drops into its place for a class
-    -- with none (Resource Bars' Shift Elements if No Resource).
+    -- with none (Resource Bars' Shift Elements if No Resource), and what
+    -- stands on the power bar into its place for a spec with none (Shift
+    -- Elements if No Power: Beast Mastery and Marksmanship Hunters, whose
+    -- Focus is the class resource). Each takes the set's Extra Y Offset, the
+    -- stack's own step, so a moved bar keeps the step under it.
     if set.shiftNoResource and res.el.ERB_ClassResource then
-        Sub(p, "secondary").shiftElementsIfNoResource = set.shiftNoResource
+        local s = Sub(p, "secondary")
+        s.shiftElementsIfNoResource = set.shiftNoResource
+        s.shiftElementsIfNoResourceExtraY = set.shiftExtraY
+    end
+    if set.shiftNoPower and res.el.ERB_Power and res.el.ERB_ClassResource then
+        local s = Sub(p, "primary")
+        s.shiftElementsIfNoPower = set.shiftNoPower
+        s.shiftElementsIfNoPowerExtraY = set.shiftExtraY
     end
 end
 
@@ -538,6 +570,27 @@ local function WriteRaidFrames(set, eui, res, Wd, Hd)
         p.partyUnlockPos = CenterPos(party.rect, Wd, Hd)
     end
     if eui and eui.rf then p.frameWidth, p.frameHeight = eui.rf[1], eui.rf[2] end
+    -- A big raid's sizes the set's rows cannot hold (Healer Hub): eight
+    -- columns of five centered under the bar, as Raid & Party Frames' size
+    -- tiers (LS.BigRaidTiers). A tier table is made in the module's current
+    -- offset scheme (both conversion markers stamped, as the module's own
+    -- creation point does); one the profile already holds is written only
+    -- when it is in that scheme too, so no pending conversion runs on ours.
+    local fr = (eui and eui.rf) or LS.RF_DEFAULT
+    local big = res.el.RF_RaidFrames and LS.BigRaidTiers(set, res, fr[1], fr[2], Wd)
+    if big then
+        local ov = p.raidSizeOverrides
+        if type(ov) ~= "table" then
+            ov = { _topLeftAnchored = true, _cornerAnchored = true }
+            p.raidSizeOverrides = ov
+        end
+        if ov._topLeftAnchored and ov._cornerAnchored then
+            for tier in pairs(big.tiers) do
+                ov[tier] = { width = big.w, height = big.h, unitGrowth = "DOWN", groupGrowth = "RIGHT",
+                             groupGrowthCentered = true, offsetX = 0, offsetY = big.oy }
+            end
+        end
+    end
     EllesmereUIDB._capturedOnce_RF = true
 end
 
@@ -561,11 +614,26 @@ end
 -- no ownership reset), the WoW Forever quest tracker's top-left with the
 -- set's width and most height (a spot of its own stops it taking Blizzard's;
 -- the height kept to the room under its top).
+-- The minimap's size now, measured as the module's first-login capture
+-- measures it (nil while the map cannot be read).
+local function LiveMapSize()
+    local map = _G.Minimap
+    if not (map and map.GetWidth and UIParent) then return nil end
+    local w, h = map:GetWidth(), map:GetHeight()
+    if not (w and h) or w <= 10 then return nil end
+    local k = map:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return floor(max(w, h) * k + 0.5)
+end
+
 local function WriteFixed(set, res, Wd, Hd, st)
     local e = res.el.EBS_Minimap
     if e and Kept(st, MM) then
         local m = Sub(Prof(MM, true), "minimap")
         m.position = CenterPos(e.rect, Wd, Hd)
+        -- The stamp stops that capture, which also takes the map's size: a
+        -- profile with none (a new profile made through the wizard) keeps the
+        -- size the map has now, the one the layout was planned around.
+        if not tonumber(m.mapSize) then m.mapSize = LiveMapSize() end
         m._capturedOnce = true
     end
     e = res.el.ECHAT_MainChat
@@ -635,6 +703,8 @@ end
 function Layout.Apply(st)
     local id = st and st.layout
     if not id then return false end
+    -- A new profile has no Edit Mode card: a set is always written.
+    if id == "editmode" and st.newProfile then id = "classic" end
     if id == "editmode" then
         if not st.resume then WriteCapsDefault(st, false) end
         return false
@@ -648,7 +718,7 @@ function Layout.Apply(st)
     if type(EllesmereUIDB) ~= "table" then EllesmereUIDB = {} end
     local Wd, Hd = UIParent:GetSize()
     local eui = (look == "eui") and LS.EuiSizes(set, Hd) or nil
-    local obstacles = Layout.Obstacles(Wd, Hd, Layout.ModernFor(set))
+    local obstacles = Layout.Obstacles(Wd, Hd, Layout.ModernFor(set), st)
     -- Where everything goes, from the sizes the writes below give: the set's
     -- own on the EllesmereUI look, the saved ones on a stock look.
     local res = LS.Resolve(id, EnvFor(set, st, Wd, Hd, obstacles))
@@ -657,7 +727,7 @@ function Layout.Apply(st)
         id = "classic"
         set = LS.SETS[id]
         eui = (look == "eui") and LS.EuiSizes(set, Hd) or nil
-        obstacles = Layout.Obstacles(Wd, Hd, Layout.ModernFor(set))
+        obstacles = Layout.Obstacles(Wd, Hd, Layout.ModernFor(set), st)
         res = LS.Resolve(id, EnvFor(set, st, Wd, Hd, obstacles))
     end
     if not res then return false end
@@ -673,6 +743,8 @@ function Layout.Apply(st)
     WriteFixed(set, res, Wd, Hd, st)
     -- After the meter's own write (a set that places it moves it first).
     if set.tooltipAboveMeter then Layout.WriteTooltip(st, Wd, Hd) end
+    -- After the chat's own write (Forever Classic places it).
+    Layout.WriteChatToasts(res, obstacles, st, Wd, Hd)
     WriteLinks(res, st)
     if set.editMode == "modern" then EllesmereUI.UseModernEditMode() end
     return true
@@ -731,6 +803,84 @@ function Layout.WriteTooltip(st, Wd, Hd)
         centerY = m.t + LS.CLEAR + TOOLTIP_H / 2 - Hd / 2,
     }
     return true
+end
+
+-------------------------------------------------------------------------------
+--  The Battle.net toast and WoW Forever's world refresh timer, above the chat
+-------------------------------------------------------------------------------
+-- The chat panel reaches past its Unlock Mode overlay (ChatFrame1): the tab
+-- strip over it, the sidebar beside it, the background's own margin. How far
+-- left and up, measured on the live panel (the Chat module's
+-- ECHAT.PanelRect), else on Blizzard's own pieces (its tab dock, its button
+-- column), else a new install's numbers (CHAT_OVERHANG: the background 10
+-- left and 3 up of the frame, the 24 tall tab strip over it, the 40 wide
+-- sidebar left of it).
+local CHAT_OVERHANG = { l = 50, t = 27 }
+
+local function ChatPanelRect(live)
+    local mns = EllesmereUI._ModuleNS
+    local E = mns and mns[CH] and mns[CH].ECHAT
+    if E and type(E.PanelRect) == "function" then
+        local ok, r = pcall(E.PanelRect)
+        if ok and type(r) == "table" and r.l and r.t then return r end
+    end
+    local r = { l = live.l, b = live.b, r = live.r, t = live.t }
+    for _, f in ipairs({ _G.GeneralDockManager, _G.ChatFrame1ButtonFrame }) do
+        local p = f and f.IsShown and f:IsShown() and LiveRect(f)
+        if p then
+            r.l, r.b, r.r, r.t = min(r.l, p.l), min(r.b, p.b), max(r.r, p.r), max(r.t, p.t)
+        end
+    end
+    return r
+end
+
+-- The panel's reach left of and over the chat's overlay (two numbers, >= 0).
+local function ChatOverhang()
+    local live = LiveRect(ElementFrame("ECHAT_MainChat") or _G.ChatFrame1)
+    if not live then return CHAT_OVERHANG.l, CHAT_OVERHANG.t end
+    local p = ChatPanelRect(live)
+    return max(0, live.l - p.l), max(0, p.t - live.t)
+end
+Layout.ChatOverhang = ChatOverhang
+
+-- Every set (owner 2026-12-02): the Battle.net toast right above the chat
+-- panel, CLEAR apart, left edges in line, saved from its bottom left corner
+-- (Chat's toastPosition), so a two-line toast grows up, away from the chat;
+-- on WoW Forever the world refresh timer above the toast's tallest form
+-- (63), its minimize button (29 left of the 250 x 50 box) in line with the
+-- chat's left edge (Blizzard Skins+' shardTransferPos: the box's CENTER
+-- offsets on the profile root). Each written only while its module is kept,
+-- kept on the screen. The chat where the set leaves it: its new spot when the
+-- set places it (Forever Classic), else where it stands.
+local TOAST_W, TOAST_H = 250, 63
+local TIMER_W, TIMER_H, TIMER_BUTTON = 250, 50, 29
+function Layout.WriteChatToasts(res, obstacles, st, Wd, Hd)
+    local placed = res and res.el and res.el.ECHAT_MainChat
+    local chat = (placed and placed.rect) or (obstacles and obstacles.chat)
+    if not chat then return false end
+    local ol, ot = ChatOverhang()
+    local left = max(0, min(chat.l - ol, Wd - TOAST_W))
+    local bottom = max(0, min(chat.t + ot + LS.CLEAR, Hd - TOAST_H))
+    local wrote = false
+    if Kept(st, CH) then
+        Sub(Prof(CH, true), "chat").toastPosition =
+            { point = "BOTTOMLEFT", relPoint = "BOTTOMLEFT", x = Round(left), y = Round(bottom) }
+        wrote = true
+    end
+    if IS_FOREVER and Kept(st, BS) then
+        local bl = max(TIMER_BUTTON, min(left + TIMER_BUTTON, Wd - TIMER_W))
+        local bb = max(0, min(bottom + TOAST_H + LS.CLEAR, Hd - TIMER_H))
+        local db = EllesmereUIDB
+        if type(db.profiles) ~= "table" then db.profiles = {} end
+        local name = db.activeProfile or "Default"
+        if type(db.profiles[name]) ~= "table" then db.profiles[name] = {} end
+        db.profiles[name].shardTransferPos = {
+            centerX = Round(bl + TIMER_W / 2 - Wd / 2),
+            centerY = Round(bb + TIMER_H / 2 - Hd / 2),
+        }
+        wrote = true
+    end
+    return wrote
 end
 
 function Layout.CapturedRects(st, Wd, Hd)
@@ -826,7 +976,11 @@ local CARD_KEYS = { "foreverclassic", "classic", "healer", "lowprofile", "wide",
 -- the WoW Forever look where it is offered, else Classic Center), as the
 -- windows step follows the style.
 local picked = false
-local COLS, GAP, ROW_GAP = 3, 24, 22
+local COLS, GAP, ROW_GAP = 3, 24, 26
+-- The DEFAULT badge over the suggested card: a 13 px line 6 above its top
+-- edge, as on the other card steps (the room above the first row and the
+-- row gap hold it).
+local BADGE_H, BADGE_GAP = 14, 6
 local STAGE_H, STAGE_PAD = 136, 14
 local TITLE_GAP, BLURB_GAP = 12, 6
 local CARD_H = STAGE_PAD + STAGE_H + TITLE_GAP + 18 + BLURB_GAP + 32 + 14
@@ -871,8 +1025,20 @@ local function BuildLayoutStep(host, st, cx)
     local cardW = floor((cx.W - (COLS - 1) * GAP) / COLS)
     local rows = 2
     local totalH = rows * CARD_H + (rows - 1) * ROW_GAP
-    local top = max(0, floor((cx.H - totalH) / 2))
+    local top = max(0, floor((cx.H - totalH - BADGE_H - BADGE_GAP) / 2)) + BADGE_H + BADGE_GAP
     local stageW = cardW - 2 * STAGE_PAD
+
+    -- The suggested card: Forever Classic under the WoW Forever look where it
+    -- is offered, else Classic Center (a resume: its current layout).
+    local function DefaultKey()
+        if st.resume then return "editmode" end
+        if LookOf(st) == "forever" then
+            for _, c in ipairs(cards) do
+                if c.key == "foreverclassic" and c.offered then return "foreverclassic" end
+            end
+        end
+        return "classic"
+    end
 
     local function PaintCard(c)
         local on = st.layout == c.key
@@ -888,6 +1054,14 @@ local function BuildLayoutStep(host, st, cx)
         end
         if c.brd.accent then c.brd.accent:SetShown(on) end
         c.blurb:SetTextColor(1, 1, 1, on and 0.6 or 0.45)
+        -- DEFAULT in the accent over the picked card, light gray otherwise
+        -- (the other card steps' badge).
+        if on then
+            c.badge:SetTextColor(EG.r, EG.g, EG.b, 1)
+        else
+            c.badge:SetTextColor(0.78, 0.78, 0.78, 1)
+        end
+        c.badge:SetShown(c.offered == true and c.key == DefaultKey())
     end
 
     -- The card's small screen: a box at the player's aspect inside the stage.
@@ -932,8 +1106,9 @@ local function BuildLayoutStep(host, st, cx)
         local list, moved
         local shown = obstacles
         if c.key == "editmode" then
-            c.offered = true
-            list = Layout.CapturedRects(st, Wd, Hd)
+            -- Not for a new profile (owner 2026-11-30): it has no captures.
+            c.offered = not st.newProfile
+            list = c.offered and Layout.CapturedRects(st, Wd, Hd) or {}
         else
             local res = Layout.Resolve(c.key, st, Wd, Hd, obstacles)
             c.offered = LS.OfferedOn(c.key, LookOf(st), res)
@@ -1010,14 +1185,24 @@ local function BuildLayoutStep(host, st, cx)
         PP.Width(blurb, stageW)
         PP.Point(blurb, "TOPLEFT", title, "BOTTOMLEFT", 0, -BLURB_GAP)
 
+        -- On the host, above the card, as the card shell draws its badge
+        -- on the cards' parent; PaintCard shows it on the suggested card.
+        local badge = host:CreateFontString(nil, "OVERLAY")
+        badge:SetFont(font, 13, "")
+        PP.Point(badge, "BOTTOM", b, "TOP", 0, BADGE_GAP)
+        badge:SetText(L("DEFAULT"))
+        badge:Hide()
+
         local c = { key = key, button = b, brd = brd, tint = tint, screen = screen, empty = empty,
-                    title = title, blurb = blurb, shapes = {}, obst = {} }
+                    title = title, blurb = blurb, badge = badge, shapes = {}, obst = {} }
         cards[#cards + 1] = c
+        -- A click picks and moves on (the core's Advance; not on the last step).
         b:SetScript("OnClick", function()
             picked = true
             st.layout = key
             for _, o in ipairs(cards) do PaintCard(o) end
             cx.Changed()
+            if cx.Advance then cx.Advance() end
         end)
         b:SetScript("OnEnter", function() c.hover = true; PaintCard(c) end)
         b:SetScript("OnLeave", function() c.hover = nil; PaintCard(c) end)
@@ -1040,13 +1225,13 @@ local function BuildLayoutStep(host, st, cx)
         for _, f in ipairs(LS.FOLDERS) do sig = sig .. (Kept(st, f) and "1" or "0") end
         if not force and sig == lastSig then return end
         lastSig = sig
-        local obstacles = Layout.Obstacles(Wd, Hd)
+        local obstacles = Layout.Obstacles(Wd, Hd, nil, st)
         local modernObst
         for _, c in ipairs(cards) do
             local o = obstacles
             -- A set built round the Modern preset: Blizzard's bottom row there.
             if Layout.ModernFor(LS.SETS[c.key]) then
-                modernObst = modernObst or Layout.Obstacles(Wd, Hd, true)
+                modernObst = modernObst or Layout.Obstacles(Wd, Hd, true, st)
                 o = modernObst
             end
             DrawCard(c, Wd, Hd, o)
@@ -1054,17 +1239,19 @@ local function BuildLayoutStep(host, st, cx)
     end
     handle.DrawAll = DrawAll
 
-    -- The shown cards in two rows, three then the rest, each row centered.
+    -- The shown cards in two rows, three then the rest (four: two and two),
+    -- each row centered.
     local function Flow()
         local shown = {}
         for _, c in ipairs(cards) do
             if c.offered then shown[#shown + 1] = c end
             c.button:SetShown(c.offered == true)
         end
+        local per = (#shown == 4) and 2 or COLS
         for i, c in ipairs(shown) do
-            local row = (i <= COLS) and 0 or 1
-            local inRow = (row == 0) and min(COLS, #shown) or (#shown - COLS)
-            local col = (row == 0) and (i - 1) or (i - COLS - 1)
+            local row = (i <= per) and 0 or 1
+            local inRow = (row == 0) and min(per, #shown) or (#shown - per)
+            local col = (row == 0) and (i - 1) or (i - per - 1)
             local rowW = inRow * cardW + (inRow - 1) * GAP
             local x0 = floor((cx.W - rowW) / 2)
             c.button:ClearAllPoints()
@@ -1081,15 +1268,7 @@ local function BuildLayoutStep(host, st, cx)
         for _, c in ipairs(cards) do if c.key == st.layout then cur = c end end
         if picked and cur and cur.offered then return end
         picked = false
-        if st.resume then
-            st.layout = "editmode"
-            return
-        end
-        st.layout = "classic"
-        if LookOf(st) ~= "forever" then return end
-        for _, c in ipairs(cards) do
-            if c.key == "foreverclassic" and c.offered then st.layout = "foreverclassic" end
-        end
+        st.layout = DefaultKey()
     end
 
     function handle.refresh()

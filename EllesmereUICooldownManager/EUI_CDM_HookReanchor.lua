@@ -2585,6 +2585,8 @@ local function CollectAndReanchor()
     end
     -- WoW Forever: the Swing Timer swipe follows the icons this pass placed.
     if ns.CDM_SwingSweepSync then ns.CDM_SwingSweepSync() end
+    -- WoW Forever Mages: the Frigid Power Glow follows the icons this pass placed.
+    if ns.CDM_FrigidPowerSync then ns.CDM_FrigidPowerSync() end
     -- Tracking Bars: a spell change's owed re-sync, once Blizzard's viewers settled.
     if ns.TBBDecimals_PayOwed then ns.TBBDecimals_PayOwed() end
 end

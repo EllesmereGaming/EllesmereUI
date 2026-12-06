@@ -69,7 +69,7 @@ initFrame:SetScript("OnEvent", function(self)
 
                 -- Bank Display: a view over bankListView + bankCompactView (List wins when both are set)
                 _, h = W:DualRow(parent, y,
-                    { type="dropdown", text="Bank Display",
+                    { type="dropdown", text="Bank Display", undoReload=true,
                       values = { grid="Grid", list="List", compact="Compact" },
                       order  = { "grid", "list", "compact" },
                       getValue=function() return BagsNS.BankDisplayMode(db.profile) end,
@@ -222,23 +222,6 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                 end
 
-                -- offline bank. account-wide, like the data it saves
-                local Offline = BagsNS and BagsNS.Offline
-                if Offline then
-                    _, h = W:SectionHeader(parent, "OFFLINE BANK", y); y = y - h
-                    _, h = W:DualRow(parent, y,
-                        { type="toggle", text="Offline Bank",
-                          tooltip=EllesmereUI.IS_FOREVER
-                              and "Saves each character's bags and bank for viewing anywhere. Applies to all characters."
-                              or "Saves each character's bags, bank and the warband bank for viewing anywhere. Applies to all characters.",
-                          getValue=function() return Offline.Enabled() end,
-                          setValue=function(v) Offline.Set("bagOfflineBank", v) end },
-                        -- The item counts in tooltips that read the same saved inventories
-                        -- are switched in Blizzard Skins+ > Tooltips & Menus > Tooltip Extras.
-                        EllesmereUI.BlankRowCfg()
-                    ); y = y - h
-                end
-
                 _, h = W:Spacer(parent, y, 20); y = y - h
                 return math.abs(y)
                 end) -- end pcall
@@ -297,6 +280,24 @@ initFrame:SetScript("OnEvent", function(self)
             end
             local NO_SLOT_GRID = "This option requires the Grid or Compact display in the bags or the bank"
 
+            -- syndicator compatibility: other characters' bags and banks come from
+            -- the Syndicator addon, so the toggle is greyed out without it. account-wide
+            local Offline = BagsNS and BagsNS.Offline
+            if Offline then
+                _, h = W:SectionHeader(parent, "SYNDICATOR", y); y = y - h
+                _, h = W:DualRow(parent, y,
+                    { type="toggle", text="Syndicator Compatibility",
+                      tooltip=EllesmereUI.IS_FOREVER
+                          and "Shows your other characters' bags, bank and currencies from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and Bank in the bags sidebar for their bank, from anywhere. Applies to all characters."
+                          or "Shows your other characters' bags, bank and currencies, and the warband bank, from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and Bank in the bags sidebar for their bank or the warband bank, from anywhere. Applies to all characters.",
+                      disabled=function() return not Offline.Available() end,
+                      disabledTooltip="Requires the Syndicator addon.",
+                      getValue=function() return Offline.Enabled() end,
+                      setValue=function(v) Offline.Set("bagOfflineBank", v) end },
+                    EllesmereUI.BlankRowCfg()
+                ); y = y - h
+            end
+
             ---------------------------------------------------------------------------
             --  LAYOUT
             ---------------------------------------------------------------------------
@@ -307,7 +308,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Background Color | Background Opacity | Slot Background |
             -- Keep Layout While Taking Items Out (not in List), two per row
             local layoutSlots = {
-                { type="dropdown", text="Bag Style",
+                { type="dropdown", text="Bag Style", undoReload=true,
                   values = { grid="Grid", list="List", compact="Compact" },
                   order  = { "grid", "list", "compact" },
                   getValue=function() return BagDisplayValue() end,
@@ -687,7 +688,7 @@ initFrame:SetScript("OnEvent", function(self)
                                 end)
                             end
                             EllesmereUI:RefreshPage()
-                        end, nil, 10, true)
+                        end, nil, 10, true, nil, nil, { undo = true })
                     PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
                     leftRgn._control = cbDD
                     leftRgn._lastInline = nil
@@ -955,9 +956,10 @@ initFrame:SetScript("OnEvent", function(self)
                     })
                 end
 
-                -- Show Set Name on Gear (+ inline cog: Text Size) | Nest by Expansion:
-                -- bags only, so not built while only the bank uses this display
-                if not bagList then
+                -- Show Set Name on Gear (+ inline cog: Text Size; the bags' and the
+                -- bank's slot buttons) | Nest by Expansion (bags only, a blank half
+                -- while only the bank uses this display)
+                do
                     local setNameRow
                     setNameRow, h = W:DualRow(parent, y,
                         { type="toggle", text="Show Set Name on Gear",
@@ -966,8 +968,11 @@ initFrame:SetScript("OnEvent", function(self)
                               db.profile.bagShowSetGearName = v
                               if _G.EUI_Bags and _G.EUI_Bags.UpdateSetEventRegistration then _G.EUI_Bags.UpdateSetEventRegistration() end
                               if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                              local bank = _G.EUI_BankFrame
+                              if bank and bank.RefreshBank then bank:RefreshBank() end
                               EllesmereUI:RefreshPage()  -- refresh the cog's disabled state
                           end },
+                        bagList and EllesmereUI.BlankRowCfg() or
                         { type="toggle", text="Nest by Expansion",
                           tooltip="Only in the All Items bag view.",
                           getValue=function() return db.profile.bagNestByExpansion == true end,
@@ -990,6 +995,8 @@ initFrame:SetScript("OnEvent", function(self)
                                   set=function(v)
                                       db.profile.bagSetNameFontSize = v
                                       if _G.EUI_Bags and _G.EUI_Bags.RefreshTextSizes then _G.EUI_Bags:RefreshTextSizes() end
+                                      local bank = _G.EUI_BankFrame
+                                      if bank and bank.RefreshTextSizes then bank:RefreshTextSizes() end
                                   end },
                             },
                         })
@@ -1092,7 +1099,7 @@ initFrame:SetScript("OnEvent", function(self)
                         function(key, v)
                             db.profile[key] = v and true or false
                             if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                        end, nil, 10)
+                        end, nil, 10, nil, nil, nil, { undo = true })
                     PP.Point(splitDD, "RIGHT", splitRgn, "RIGHT", -20, 0)
                     splitRgn._control = splitDD
                     splitRgn._lastInline = nil
@@ -1195,20 +1202,22 @@ initFrame:SetScript("OnEvent", function(self)
                         if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                         local bank = _G.EUI_BankFrame
                         if bank and bank.RefreshBank then bank:RefreshBank() end
-                    end, nil, 10)
+                    end, nil, 10, nil, nil, nil, { undo = true })
                 PP.Point(junkDD, "RIGHT", junkRgn, "RIGHT", -20, 0)
                 junkRgn._control = junkDD
                 junkRgn._lastInline = nil
                 EllesmereUI.RegisterWidgetRefresh(junkDDRefresh)
             end
 
-            -- Bag Top Bar Icons (+ inline cog: Sort to Bottom) | Gold Tracking and History (+ inline cog: Show Coins)
+            -- Top Bar Icons (+ inline cog: Sort to Bottom) | Gold Tracking and History (+ inline cog: Show Coins)
             local iconsRow
             iconsRow, h = W:DualRow(parent, y,
-                { type="label", text="Bag Top Bar Icons",
+                { type="label", text="Top Bar Icons",
                   tooltip="The Junk Icon is the Junk Marker." },
                 { type="toggle", text="Gold Tracking and History",
-                  tooltip="Shows gold from all your characters on hover.",
+                  tooltip="Shows the gold of all your characters on hover, from Syndicator.",
+                  disabled=function() return not EllesmereUI.GetGoldLedger().Available() end,
+                  disabledTooltip="Requires the Syndicator addon.",
                   getValue=function() return EllesmereUI.GetGoldLedger().IsTracking() end,
                   setValue=function(v)
                       EllesmereUI.GetGoldLedger().SetTracking(v)
@@ -1216,18 +1225,18 @@ initFrame:SetScript("OnEvent", function(self)
                   end }
             ); y = y - h
 
-            -- Bag Top Bar Icons dropdown (left side), its Sort Options cog to the left
+            -- Top Bar Icons dropdown (left side), its Sort Options cog to the left
             do
                 local leftRgn = iconsRow._leftRegion
                 if not EllesmereUI._prebuilding then
                     local TOP_BAR_ICONS = {
-                        { key = "bagShowBagsIcon", label = "Bags Icon" },
-                        { key = "bagShowJunkIcon", label = "Junk Icon" },
-                        { key = "bagShowQuickIcon", label = "Quick Actions Icon" },
-                        { key = "bagShowSortIcon", label = "Sort Icon" },
+                        { key = "bagShowBagsIcon", label = "Bags" },
+                        { key = "bagShowJunkIcon", label = "Junk" },
+                        { key = "bagShowQuickIcon", label = "Quick Actions" },
+                        { key = "bagShowSortIcon", label = "Sort" },
                     }
                     if EllesmereUI.IS_FOREVER then
-                        TOP_BAR_ICONS[#TOP_BAR_ICONS + 1] = { key = "bagShowKeyringIcon", label = "Keyring Icon" }
+                        TOP_BAR_ICONS[#TOP_BAR_ICONS + 1] = { key = "bagShowKeyringIcon", label = "Keyring" }
                     end
                     local iconsDD, iconsDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         leftRgn, 210, leftRgn:GetFrameLevel() + 2, TOP_BAR_ICONS,
@@ -1253,7 +1262,7 @@ initFrame:SetScript("OnEvent", function(self)
                                 end
                             end
                             EllesmereUI:RefreshPage()  -- the Sort Options cog follows Sort Icon
-                        end, nil, 10)
+                        end, nil, 10, nil, nil, nil, { undo = true })
                     PP.Point(iconsDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
                     leftRgn._control = iconsDD
                     leftRgn._lastInline = nil
@@ -1444,7 +1453,14 @@ initFrame:SetScript("OnEvent", function(self)
                                     if _G.EUI_Bags:IsVisible() then _G.EUI_Bags:RefreshInventory() end
                                 end)
                             end
-                        end, nil, 10, true)
+                        end, nil, 10, true, nil, nil,
+                        -- A tick appends at the end: undo puts the order back.
+                        { undoDeep = function()
+                              return EllesmereUI._BagsCurrencyOrder and EllesmereUI._BagsCurrencyOrder()
+                          end,
+                          undoAfter = function()
+                              if _G.EUI_Bags and _G.EUI_Bags:IsVisible() then _G.EUI_Bags:RefreshInventory() end
+                          end })
                     PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
                     leftRgn._control = cbDD
                     leftRgn._lastInline = nil
@@ -1481,7 +1497,7 @@ initFrame:SetScript("OnEvent", function(self)
                         local t = db.profile[setting]
                         if not t then t = {}; db.profile[setting] = t end
                         if v then t[key] = nil else t[key] = false end
-                    end)
+                    end, nil, nil, nil, nil, nil, { undo = true })
                 PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
                 rgn._control = cbDD
                 rgn._lastInline = nil
@@ -1490,7 +1506,8 @@ initFrame:SetScript("OnEvent", function(self)
             AutoWindowsDropdown(autoRow._leftRegion, "bagAutoOpenWindows")
             AutoWindowsDropdown(autoRow._rightRegion, "bagAutoCloseWindows")
 
-            -- Slot Count Format | Separate Reagent Slots
+            -- Slot Count Format | Separate Reagent Slots (WoW Forever: Separate
+            -- 5th Bag Slot Counter)
             _, h = W:DualRow(parent, y,
                 { type="dropdown", text="Slot Count Format",
                   values={ used_total="Used / Total", free_total="Free / Total", free="Free" },
@@ -1503,7 +1520,13 @@ initFrame:SetScript("OnEvent", function(self)
                       db.profile.bagSlotCountFormat = v
                       if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                   end },
-                EllesmereUI.IS_FOREVER and EllesmereUI.BlankRowCfg() or { type="toggle", text="Separate Reagent Slots",
+                EllesmereUI.IS_FOREVER and { type="toggle", text="Separate 5th Bag Slot Counter",
+                  tooltip="Counts the fifth bag apart from your other bags.",
+                  getValue=function() return db.profile.bagSeparateFifthSlot == true end,
+                  setValue=function(v)
+                      db.profile.bagSeparateFifthSlot = v
+                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                  end } or { type="toggle", text="Separate Reagent Slots",
                   getValue=function() return db.profile.bagSeparateReagentSlots == true end,
                   setValue=function(v)
                       db.profile.bagSeparateReagentSlots = v
@@ -1542,9 +1565,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.dataBarsGold = nil
                 EllesmereUIDB.warbandGold = nil
                 EllesmereUI.ClearCharField("bagCurrency")
-                -- offline bank: its switches and every saved inventory (the tooltip
-                -- counts' row stands on the Blizzard Skins+ page; the saved
-                -- inventories they read are this module's, so this reset ends them too)
+                -- syndicator compatibility (bagTooltipCounts: the old tooltip item counts)
                 EllesmereUIDB.bagOfflineBank = nil
                 EllesmereUIDB.bagTooltipCounts = nil
                 -- auto deposit/withdraw
@@ -1554,11 +1575,7 @@ initFrame:SetScript("OnEvent", function(self)
             end
             local bagsNS = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS["EllesmereUIBags"]
             local Offline = bagsNS and bagsNS.Offline
-            if Offline then
-                Offline.Wipe()
-                Offline.Sync()
-                Offline.SyncButton()
-            end
+            if Offline then Offline.SyncButton() end
             if bagsNS and bagsNS.AutoGold then bagsNS.AutoGold.Sync() end
             EllesmereUI:InvalidatePageCache()
         end,

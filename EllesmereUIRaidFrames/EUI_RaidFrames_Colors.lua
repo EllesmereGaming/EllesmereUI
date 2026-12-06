@@ -437,8 +437,9 @@ function ns._ApplyHealthBg(d, health, s, unit, connected, deadOrGhost)
         -- The status color's Gradient joins the stamps (the same fields the alive
         -- path stamps its own Gradient in: a state change repaints either way).
         local gOn, gDir, gCol = ns.RF_StatusGradient(s, not connected)
-        if d._bgSt ~= st or d._bgR ~= c.r or d._bgG ~= c.g or d._bgB ~= c.b
-            or d._bgGE ~= gOn or d._bgGD ~= gDir or d._bgGC ~= gCol then
+        local bgChanged = d._bgSt ~= st or d._bgR ~= c.r or d._bgG ~= c.g or d._bgB ~= c.b
+            or d._bgGE ~= gOn or d._bgGD ~= gDir or d._bgGC ~= gCol
+        if bgChanged then
             d._bgSt, d._bgR, d._bgG, d._bgB = st, c.r, c.g, c.b
             d._bgGE, d._bgGD, d._bgGC = gOn, gDir, gCol
             d._bgTex, d._bgA = nil, nil
@@ -452,6 +453,10 @@ function ns._ApplyHealthBg(d, health, s, unit, connected, deadOrGhost)
                 elseif not connected then health:SetStatusBarColor(0.3, 0.3, 0.3, 0.3)
                 else health:SetStatusBarColor(0.3, 0.3, 0.3, 0.5) end
             end
+        end
+        local ovSt = (not connected) and 3 or 2
+        if pt and pt._isBarOverlay and (bgChanged or pt._ovState ~= ovSt) then
+            ns.RF_PtSyncBarOverlay(d, health, s, connected, deadOrGhost)
         end
         return
     end
@@ -515,9 +520,10 @@ function ns._ApplyHealthBg(d, health, s, unit, connected, deadOrGhost)
         ger, geg, geb = EllesmereUI.GradientEndColor(gEM, ns.RF_EndClassToken(d, unit), false,
             gCol and gCol.r or 0.20, gCol and gCol.g or 0.20, gCol and gCol.b or 0.80)
     end
-    if d._bgR ~= br or d._bgG ~= bgr or d._bgB ~= bb or d._bgA ~= ba
+    local bgChanged = d._bgR ~= br or d._bgG ~= bgr or d._bgB ~= bb or d._bgA ~= ba
         or d._bgGE ~= gOn or d._bgGD ~= gDir or d._bgGC ~= gCol
-        or (gOn and (gEM or d._bgER) and (d._bgER ~= ger or d._bgEG ~= geg or d._bgEB ~= geb)) then
+        or (gOn and (gEM or d._bgER) and (d._bgER ~= ger or d._bgEG ~= geg or d._bgEB ~= geb))
+    if bgChanged then
         d._bgR, d._bgG, d._bgB, d._bgA = br, bgr, bb, ba
         d._bgGE, d._bgGD, d._bgGC = gOn, gDir, gCol
         d._bgER, d._bgEG, d._bgEB = ger, geg, geb
@@ -528,6 +534,9 @@ function ns._ApplyHealthBg(d, health, s, unit, connected, deadOrGhost)
         else
             ns.EllesmereUI.Gradient.Solid(bg, nil, br, bgr, bb, ba)
         end
+    end
+    if pt and pt._isBarOverlay and (bgChanged or pt._ovState ~= 1) then
+        ns.RF_PtSyncBarOverlay(d, health, s, true, false)
     end
 end
 
@@ -615,6 +624,9 @@ function ns.RF_PaintHealthFill(health, s, mode, r, g, b, a, d, unit, tok)
                 er, eg, eb = ns.EllesmereUI.GradientEndColor(em, tok, false, er, eg, eb)
             end
             ns.EllesmereUI.Gradient.Repaint(tex, s.healthGradientDir, r, g, b, a, er, eg, eb, a, RF_SetBarColor)
+            -- A Health Bar Overlay portrait's fill copy takes the same Gradient
+            -- (the copy hook saw only the white write above).
+            if health._rfPtBd then ns.RF_PtFillGradient(health, s.healthGradientDir, r, g, b, er, eg, eb) end
             return
         end
     end
@@ -1030,7 +1042,7 @@ do
         local get = kind == "hp" and GetHealth or GetPower
         local max, abr = sfind(key, ":max", 1, true) ~= nil, sfind(key, ":abr", 1, true) ~= nil
         local status = kind == "hp" and not max
-        local pctKey, perKey, sample = kind .. "Pct", kind .. "Per", SCHEMA[key].sample
+        local pctKey, perKey, def = kind .. "Pct", kind .. "Per", SCHEMA[key]
         local valueType = kind == "hp" and (max and "maxHealth" or "health") or "power"
         return function(unit, s, pv)
             local st = status and Status(unit, pv)
@@ -1041,10 +1053,13 @@ do
             elseif pv and pv[perKey] then
                 v = max and 100 * pv[perKey] or (pv[pctKey] or 0) * pv[perKey]
             else
-                return sample
+                -- No preview values: the schema sample as the Number Format draws it.
+                return TextTags.Sample(def)
             end
             if abr then return AbbreviateValue(v, valueType) end
-            return sformat("%d", v)
+            -- A preview value can be fractional: whole as %d had it.
+            if not unit then v = math.floor(v) end
+            return ns.EllesmereUI.FormatFullValue(v)
         end
     end
 
@@ -1066,15 +1081,15 @@ do
 
     -- Full and abbreviated amounts blank at zero, as the Unit Frames' Absorb Short.
     local function Absorb(key, get)
-        local abr, sample = sfind(key, ":abr", 1, true) ~= nil, SCHEMA[key].sample
+        local abr, def = sfind(key, ":abr", 1, true) ~= nil, SCHEMA[key]
         return function(unit)
-            if not unit then return sample end
+            if not unit then return TextTags.Sample(def) end
             local v = get(unit) or 0
             if abr then
                 if IsZeroValue(v) then return "" end
                 return AbbreviateValue(v, "absorb")
             end
-            return C_StringUtil.TruncateWhenZero(v)
+            return ns.EllesmereUI.FormatFullAmount(v)
         end
     end
 

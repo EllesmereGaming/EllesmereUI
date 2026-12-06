@@ -505,7 +505,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- assign over the windows set up below
         _buildGen = _buildGen + 1
         -- Hide tooltip
-        if _ttFrame then _ttFrame:Hide() end
+        if _ttFrame then ns.DMHideTooltip(true) end
         SetActiveRow(nil); _hoverPollFrame:Hide()
         local c = DB()
         -- Clear the hotkey toggle so a profile swap never lands in a hidden state whose

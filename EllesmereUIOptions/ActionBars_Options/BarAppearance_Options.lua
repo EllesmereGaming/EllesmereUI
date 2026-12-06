@@ -222,8 +222,7 @@ local function BuildBarAppearance(parent, y, ctx)
             if loc ~= s then text[#text + 1] = loc end
         end
         local labelLoc = EllesmereUI.L(label)
-        local section = parent._currentSection and parent._currentSection._sectionName
-        if type(section) ~= "string" then section = nil end
+        local section = EllesmereUI._SearchSection(parent)
         local sel = EllesmereUI._buildingSelector
         local setter, selKey = sel and sel.setter, sel and sel.key
         if barKey then setter, selKey = EllesmereUI._setActionBarKey, barKey end
@@ -247,12 +246,15 @@ local function BuildBarAppearance(parent, y, ctx)
     -- The checklist in `rgn` (a half built from ChecklistCfg). Spec Overrides
     -- see each click as it happens (the slot's capture); onMenuClosed runs
     -- each time its open menu hides. The search prebuild builds none.
-    local function BuildChecklist(rgn, items, get, set, onMenuClosed)
+    -- undoDeep/undoAfter: the click's undo over that root (a setter that
+    -- writes more than its key); without, each click is a step of its key.
+    local function BuildChecklist(rgn, items, get, set, onMenuClosed, undoDeep, undoAfter)
         if EllesmereUI._prebuilding then return end
         if rgn._control then rgn._control:Hide() end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2, items, get, set,
-            nil, nil, nil, nil, onMenuClosed, { notifyWrites = true, dimLocked = true })
+            nil, nil, nil, nil, onMenuClosed, { notifyWrites = true, dimLocked = true,
+                undo = not undoDeep or nil, undoDeep = undoDeep, undoAfter = undoAfter })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -569,7 +571,6 @@ local function BuildBarAppearance(parent, y, ctx)
 
     do
         local rightRgn = abBsRow._rightRegion
-        local ctrl = rightRgn._control
 
         -- Corner Radius cog (borderCornerRadius, 0 to 16, unset = square;
         -- ns.AB_RoundRadius), nearest the control with the color swatches left
@@ -598,17 +599,6 @@ local function BuildBarAppearance(parent, y, ctx)
         radiusCog.captureRegion = rightRgn
         EllesmereUI.BuildInlineCog(rightRgn, radiusCog)
 
-        local classBorderSwatch, updateClassBorderSwatch = EllesmereUI.BuildColorSwatch(
-            rightRgn, abBsRow:GetFrameLevel() + 3,
-            function()
-                local _, ct = UnitClass("player")
-                local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-                if cc then return cc.r, cc.g, cc.b end
-                return 1, 1, 1
-            end,
-            function() end,
-            false, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(classBorderSwatch, "RIGHT", rightRgn._lastInline or ctrl, "LEFT", -8, 0)
         -- Every write of the border color: ns.ABO_PickBorderColor.
         local function PickColor(v)
             ns.ABO_PickBorderColor(SB(), v)
@@ -617,50 +607,6 @@ local function BuildBarAppearance(parent, y, ctx)
             EAB:ApplyShapesForBar(k)
             EllesmereUI:RefreshPage()
         end
-        classBorderSwatch:SetScript("OnClick", function()
-            PickColor({ mode = "class" })
-            SUpdatePreview()
-            EllesmereUI:RefreshPage()
-        end)
-        classBorderSwatch:SetScript("OnEnter", function()
-            EllesmereUI.ShowWidgetTooltip(classBorderSwatch, "Class Colored")
-        end)
-        classBorderSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-        local customSwatch, updateCustomSwatch = EllesmereUI.BuildColorSwatch(
-            rightRgn, abBsRow:GetFrameLevel() + 3,
-            function()
-                local c = SGet("borderColor")
-                if not c then return 0, 0, 0 end
-                return c.r, c.g, c.b
-            end,
-            function(r, g, b)
-                -- The square and the shape border colors.
-                PickColor({ mode = "custom", r = r, g = g, b = b })
-                SUpdatePreview()
-            end,
-            false, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(customSwatch, "RIGHT", classBorderSwatch, "LEFT", -8, 0)
-        customSwatch:SetScript("OnEnter", function()
-            EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-        end)
-        customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-        -- Click the dimmed custom swatch to switch back from class color (no block overlay)
-        local origClick = customSwatch:GetScript("OnClick")
-        customSwatch:SetScript("OnClick", function(self, ...)
-            if SGet("borderClassColor") then
-                -- Custom Color with the stored color: Class Colored off.
-                PickColor({ mode = "custom" })
-                SUpdatePreview()
-                EllesmereUI:RefreshPage()
-                return
-            end
-            -- No border selected: allow swapping boxes but do not open the color picker
-            if (SGet("borderThickness") or "thin") == "none" then return end
-            if origClick then origClick(self, ...) end
-        end)
-
         -- The Border Gradient (the parent's gradient swatch), left of the two
         -- color swatches it starts from: the button border runs from its color
         -- (Custom or Class Colored) to the Gradient color (borderGradientEnabled /
@@ -669,7 +615,6 @@ local function BuildBarAppearance(parent, y, ctx)
         -- under the stock looks, a custom shape (its ring stays flat), no border
         -- and a Border Style the border gradient engine cannot paint. The search
         -- finds it, so the list is built outside every prebuild guard.
-        rightRgn._lastInline = customSwatch
         local function BorderNone() return (SGet("borderThickness") or "thin") == "none" end
         local function BorderRestyle()
             local k = SelectedKey()
@@ -765,21 +710,48 @@ local function BuildBarAppearance(parent, y, ctx)
                 end,
             }),
         }
-        EllesmereUI.BuildInlineSwatches(rightRgn, { borderGradient })
-        local function CustomOwnAlpha() return (SGet("borderClassColor") or BorderNone()) and 0.3 or 1 end
-        local function ClassOwnAlpha() return (SGet("borderClassColor") and not BorderNone()) and 1 or 0.3 end
-        local customAlpha, classAlpha = CustomOwnAlpha, ClassOwnAlpha
-        if not EllesmereUI._prebuilding then
-            customAlpha = EllesmereUI.GradientSibling(rightRgn, customSwatch, { refreshAlpha = CustomOwnAlpha }, borderGradient)
-            classAlpha = EllesmereUI.GradientSibling(rightRgn, classBorderSwatch, { refreshAlpha = ClassOwnAlpha }, borderGradient)
-        end
-
-        local function UpdateBorderSwatchState()
-            customSwatch:SetAlpha(customAlpha())
-            classBorderSwatch:SetAlpha(classAlpha())
-        end
-        EllesmereUI.RegisterWidgetRefresh(function() updateCustomSwatch(); updateClassBorderSwatch(); UpdateBorderSwatchState() end)
-        UpdateBorderSwatchState()
+        EllesmereUI.BuildInlineSwatches(rightRgn, {
+            borderGradient,
+            { tooltip = "Custom Color", hasAlpha = false,
+              getValue = function()
+                  local c = SGet("borderColor")
+                  if not c then return 0, 0, 0 end
+                  return c.r, c.g, c.b
+              end,
+              setValue = function(r, g, b)
+                  -- The square and the shape border colors.
+                  PickColor({ mode = "custom", r = r, g = g, b = b })
+                  SUpdatePreview()
+              end,
+              -- Click the dimmed custom swatch to switch back from class color (no block overlay)
+              onClick = function(self)
+                  if SGet("borderClassColor") then
+                      -- Custom Color with the stored color: Class Colored off.
+                      PickColor({ mode = "custom" })
+                      SUpdatePreview()
+                      EllesmereUI:RefreshPage()
+                      return
+                  end
+                  -- No border selected: allow swapping boxes but do not open the color picker
+                  if (SGet("borderThickness") or "thin") == "none" then return end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function() return (SGet("borderClassColor") or BorderNone()) and 0.3 or 1 end },
+            { tooltip = "Class Colored", hasAlpha = false,
+              getValue = function()
+                  local _, ct = UnitClass("player")
+                  local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
+                  if cc then return cc.r, cc.g, cc.b end
+                  return 1, 1, 1
+              end,
+              setValue = function() end,
+              onClick = function()
+                  PickColor({ mode = "class" })
+                  SUpdatePreview()
+                  EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function() return (SGet("borderClassColor") and not BorderNone()) and 1 or 0.3 end },
+        })
     end
 
     do
@@ -1320,7 +1292,7 @@ local function BuildBarAppearance(parent, y, ctx)
             { disabled = BgDisabled, disabledTooltip = "Bar Background" })
         if not EllesmereUI._prebuilding then
             local ctrl = region._control
-            local ctrlAlpha = EllesmereUI.GradientSibling(region, ctrl, {}, bgGradient)
+            local ctrlAlpha = EllesmereUI.GradientSibling(region, ctrl, {}, bgGradient, true)
             local function CtrlAlpha()
                 if not BgDisabled() then ctrl:SetAlpha(ctrlAlpha()) end
             end
@@ -2452,7 +2424,10 @@ local function BuildBarAppearance(parent, y, ctx)
                 r, h = W:DualRow(parent, y, slots[i], slots[i + 1] or EllesmereUI.BlankRowCfg());  y = y - h
                 pagingRow = pagingRow or r
             end
-            BuildChecklist(pagingRow._leftRegion, pagingItems, PagingGet, PagingSet, PagingMenuClosed)
+            -- A paging click settles the other group's keys too: one step
+            -- over the profile.
+            BuildChecklist(pagingRow._leftRegion, pagingItems, PagingGet, PagingSet, PagingMenuClosed,
+                true, function() if _G._EAB_Apply then _G._EAB_Apply() end end)
 
             if isMain then
                 local rRgn = pagingRow._rightRegion

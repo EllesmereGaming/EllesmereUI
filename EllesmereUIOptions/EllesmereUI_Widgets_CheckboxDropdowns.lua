@@ -160,6 +160,14 @@ end
 --  opts.disabled (fn) + disabledTooltip/rawTooltip/requireState (as
 --  ResolveDisabledTip): greyed and click-blocked while it answers true, the
 --  reason on hover, re-checked with the page's widgets.
+--  opts.undo: true = each click is an undo step of its row's key (setFn
+--  writes that key alone); "list" = one step over every row's value (a click
+--  that changes other rows too); false = a draft nothing saves yet, no step.
+--  opts.undoDeep (true or fn -> root table) + opts.undoAfter (fn): each click
+--  is an undo step over every key of that root it changed; undo writes them
+--  back, then calls undoAfter. For setters that write several keys.
+--  Action rows and top actions with item.undo are steps the same way.
+--  Without an option each click is an undo barrier.
 --  Returns: ddBtn, refreshFn. refreshFn(true) also reads a dynamic items list
 --  again while the menu is closed, for a change made outside the menu.
 -------------------------------------------------------------------------------
@@ -181,6 +189,54 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
     -- painters leave it alone (a setter's own rebuild, a kept refresher).
     local dressGen = PoolGen(ddBtn)
     PP.Size(ddBtn, ddW, 30)
+    -- Closes a click's undo step; a click no step recorded is a barrier,
+    -- so undo never jumps back over it.
+    local function EndUndo(u)
+        if u then
+            EllesmereUI._UndoEnd(u)
+        elseif opts.undo ~= false then
+            EllesmereUI._UndoBarrier(ddBtn)
+        end
+    end
+    -- An action row's step (it may set every row): a diff over opts.undoDeep,
+    -- or with opts.undo one step over the value of every row (both lanes of a
+    -- dual row), replayed through setFn for the rows that differ.
+    local SummaryLabel
+    local function BeginListUndo()
+        local UB = EllesmereUI._UndoBegin
+        if opts.undoDeep then
+            return UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+        end
+        if not opts.undo then return nil end
+        local list = items
+        local function get()
+            local t, n = {}, 0
+            for _, it in ipairs(list) do
+                if it.key ~= nil and not (it.isHeader or it.isTopAction or it.isAction) then
+                    n = n + 1; t[n] = getFn(it.key) and true or false
+                    if it.dual then n = n + 1; t[n] = getFn(it.key, true) and true or false end
+                end
+            end
+            return unpack(t, 1, n)
+        end
+        local function set(...)
+            local n = 0
+            for _, it in ipairs(list) do
+                if it.key ~= nil and not (it.isHeader or it.isTopAction or it.isAction) then
+                    n = n + 1
+                    local v = (select(n, ...))
+                    if (getFn(it.key) and true or false) ~= v then setFn(it.key, v) end
+                    if it.dual then
+                        n = n + 1
+                        v = (select(n, ...))
+                        if (getFn(it.key, true) and true or false) ~= v then setFn(it.key, v, true) end
+                    end
+                end
+            end
+            if onChanged then onChanged() end
+        end
+        return UB(ddBtn, get, set, "list", SummaryLabel)
+    end
     ddBtn:SetFrameLevel(fLevel)
     local ddBg = ddBtn:CreateTexture(nil, "BACKGROUND")
     ddBg:SetAllPoints()
@@ -199,7 +255,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
     ddLbl:SetPoint("RIGHT", arrow, "LEFT", -5, 0)
 
     local menu
-    local function SummaryLabel()
+    function SummaryLabel()
         local names = {}
         local total = 0
         local hiddenCount = 0
@@ -499,7 +555,22 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 row:SetScript("OnClick", function()
                     if TALocked() then return end
                     menu:Hide()
+                    -- item.undo: the action writes the list's values (Remove,
+                    -- Select All): one step like an action row's, or over
+                    -- item.undoDeep's root (an action that writes outside it).
+                    local u
+                    if item.undo then
+                        local UB = item.undoDeep and EllesmereUI._UndoBegin
+                        if UB then
+                            u = UB(ddBtn, nil, item.undoAfter, "diff", SummaryLabel, nil, item.undoDeep)
+                        else
+                            u = BeginListUndo()
+                        end
+                    end
                     if item.onClick then item.onClick() end
+                    -- Without item.undo the click is a barrier (the contract
+                    -- above), so undo never reaches past what it wrote.
+                    EndUndo(u)
                 end)
                 ay = ay - ITEM_H
             end
@@ -727,6 +798,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 row:SetScript("OnLeave", function() UpdateActionLocked(); hl:SetColorTexture(1, 1, 1, 0) end)
                 row:SetScript("OnClick", function()
                     if item.lockedFn and item.lockedFn() then return end
+                    local u = BeginListUndo()
                     setFn(item.key, true)
                     -- Refresh all checkbox visuals + dynamic action labels
                     for _, r in ipairs(_allRows) do
@@ -736,6 +808,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                     end
                     for i = 1, #_taTints do _taTints[i]() end
                     UpdateLabel()
+                    EndUndo(u)
                 end)
                 _allRows[#_allRows + 1] = { frame = row, isHeader = false, isAction = true, label = item.label, height = ITEM_H }
                 yOff = yOff - ITEM_H
@@ -909,6 +982,18 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             UpdateLocked()
             -- snap: the slot snapshot the click took before its setter ran
             -- (EllesmereUI._SOAttribution), or nil.
+            -- Opens the click's undo step (opts.undo / opts.undoDeep), or nil.
+            local function BeginUndo(neg)
+                local UB = EllesmereUI._UndoBegin
+                if opts.undoDeep or opts.undo == "list" then return BeginListUndo() end
+                if not opts.undo then return nil end
+                local k = item.key
+                return UB(ddBtn, function() return getFn(k, neg) and true or false end,
+                    function(v)
+                        setFn(k, v, neg)
+                        if onChanged then onChanged() end
+                    end, "toggle", item.label)
+            end
             local function AfterToggle(snap)
                 -- opts.notifyWrites: join the primary capture path every other widget's
                 -- setter uses. Without it a checklist has only the polling fallback,
@@ -950,20 +1035,26 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 local snap = opts.notifyWrites and EllesmereUI._SOAttribution(ddBtn) or nil
                 -- The slot's Apply to link stays a few seconds after the pick.
                 EllesmereUI._SyncPickNotice(ddBtn)
+                local u
                 if negBox and ShowLaneLocked() then
+                    u = BeginUndo(true)
                     setFn(item.key, not getFn(item.key, true), true)
                 else
+                    u = BeginUndo(nil)
                     setFn(item.key, not getFn(item.key))
                 end
                 AfterToggle(snap)
+                EndUndo(u)
             end)
             if negBox then
                 negBox:SetScript("OnClick", function()
                     if RowLocked() then return end
                     local snap = opts.notifyWrites and EllesmereUI._SOAttribution(ddBtn) or nil
                     EllesmereUI._SyncPickNotice(ddBtn)
+                    local u = BeginUndo(true)
                     setFn(item.key, not getFn(item.key, true), true)
                     AfterToggle(snap)
+                    EndUndo(u)
                 end)
                 negBox:SetScript("OnEnter", function()
                     if row._isLocked then
@@ -1621,7 +1712,15 @@ end
 --      onTail   = function(key),
 --      tailSelected = function(key) -> boolean,  -- shows a tail row as the current choice
 --      openOrder = function() -> keys | nil,     -- on every open: these movable rows first, in this
---  }                                             -- order, the rest in their first order
+--                                                --   order, the rest in their first order
+--      undo     = true,                          -- each row click is an undo step for its key (setFn  -- eui-style: allow comment-budget (option reference)
+--                                                --   writes that key alone)
+--      undoDeep = true | function() -> root,     -- each click or drop is an undo step over every key
+--      undoAfter = function(),                   --   of that root it changed; undo writes them back,
+--  }                                             --   then calls undoAfter
+--  The head and tail rows' picks and a writing onClose are steps the same
+--  way. Without undoDeep each of them is an undo barrier; undo = false: a
+--  draft list, no step and no barrier.
 --  A plain row calls its callback, then closes the menu (onClose sees the pick).
 --  Returns ddBtn, RefreshAll (same contract as BuildVisOptsCBDropdown).
 -------------------------------------------------------------------------------
@@ -1694,6 +1793,27 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
         ddLbl:SetText(SummaryLabel())
     end
     UpdateLabel()
+    -- The click's or drop's undo step (opts.undoDeep), or nil.
+    -- item: the clicked row (row clicks only); order: the movable keys then.
+    local function BeginUndo(item, order)
+        local UB = EllesmereUI._UndoBegin
+        if opts.undoDeep then
+            return UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+        end
+        if not (item and opts.undo) then return nil end
+        local k = item.key
+        return UB(ddBtn, function() return getFn(k) and true or false end,
+            function(v) setFn(k, v, order) end, "toggle", item.label)
+    end
+    local picking = false   -- a head/tail pick runs: its step covers the close
+    -- Closes the click's or drop's step; one no step recorded is a barrier.
+    local function EndUndo(u)
+        if u then
+            EllesmereUI._UndoEnd(u)
+        elseif opts.undo ~= false then
+            EllesmereUI._UndoBarrier(ddBtn)
+        end
+    end
 
     local menu
     local orderChanged = false
@@ -1785,9 +1905,14 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
             row:SetScript("OnLeave", function() hover = false; Paint() end)
             row:SetScript("OnClick", function()
                 hover = false
+                local u = onPick and BeginUndo()
+                -- The pick's step covers what the close then writes.
+                picking = true
                 if onPick then onPick(item.key) end
                 menu:Hide()
+                picking = false
                 UpdateLabel()
+                if onPick then EndUndo(u) end
             end)
         end
         for i = 1, #head do
@@ -1882,12 +2007,15 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
             row:SetScript("OnClick", function()
                 if row._suppressClick then row._suppressClick = nil; return end
                 if dragState.dragging then return end
-                setFn(row._item.key, not getFn(row._item.key), MovableKeys())
+                local order = MovableKeys()
+                local u = BeginUndo(row._item, order)
+                setFn(row._item.key, not getFn(row._item.key), order)
                 UpdateLabel()
                 for _, r in ipairs(allRows) do
                     if r._updateCheck then r._updateCheck() end
                 end
                 PaintPlainRows()
+                EndUndo(u)
             end)
             allRows[#allRows + 1] = row
             return row
@@ -1920,8 +2048,10 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
             end,
             onDrop = function(keys)
                 orderChanged = true
+                local u = opts.setOrder and BeginUndo()
                 if opts.setOrder then opts.setOrder(keys) end
                 UpdateLabel()
+                if opts.setOrder then EndUndo(u) end
             end,
         })
 
@@ -1956,7 +2086,10 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
 
         -- Every open: the caller's row order (opts.openOrder), then the check
         -- and choice visuals.
-        menu:HookScript("OnShow", function()
+        menu:HookScript("OnShow", function(self)
+            -- The open list: Escape in the window closes it first, and popup
+            -- outside-click watchers leave clicks on it alone.
+            EllesmereUI._openDropdownMenu = self
             if opts.openOrder then
                 local keys = opts.openOrder()
                 local byKey, used, n = {}, {}, 0
@@ -1986,7 +2119,8 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
         end)
 
         -- One close notification per open/close cycle (reload prompts hook this)
-        menu:HookScript("OnHide", function()
+        menu:HookScript("OnHide", function(self)
+            if EllesmereUI._openDropdownMenu == self then EllesmereUI._openDropdownMenu = nil end
             for _, row in ipairs(movableRows) do row:_cancelDrag() end
             dragState.dragging = false
             insLine:Hide()
@@ -1996,7 +2130,20 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
             if ddBtn:IsMouseOver() then EllesmereUI._widgetInternals.ShowDropdownTip(ddBtn, ddLbl) end
             local changed = orderChanged
             orderChanged = false
-            if opts.onClose then opts.onClose(changed) end
+            if opts.onClose then
+                -- A close that writes (a slot emptied by the clicks) joins
+                -- the history; one that writes nothing adds nothing.
+                local u = not picking and BeginUndo() or nil
+                if u then u.quiet = true end
+                opts.onClose(changed)
+                if u then
+                    EllesmereUI._UndoEnd(u)
+                elseif changed and not picking then
+                    -- Without undoDeep a close that writes a new order holds
+                    -- no step: a barrier (the contract above).
+                    EndUndo(nil)
+                end
+            end
         end)
 
         EllesmereUI.TrackOverlay(menu)

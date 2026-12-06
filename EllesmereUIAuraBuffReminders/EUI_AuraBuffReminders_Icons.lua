@@ -1645,6 +1645,7 @@ ShowForeverGroupMenu = function(btn)
     local group = btn._foreverGroup
     local profile = db.profile
     local forever = profile.forever
+    local ranksEnabled = EABR.PickerRanksEnabled()
     local settings = group.settings
     if not group.actions then settings = group end
     local function SaveSettings()
@@ -1674,7 +1675,7 @@ ShowForeverGroupMenu = function(btn)
     end
     local function IsCurrent()
         if InCombat() or db.profile ~= profile or profile.forever ~= forever or not (forever and forever.pickerEnabled)
-            or btn._foreverGroup ~= group or not btn:IsVisible() then return false end
+            or EABR.PickerRanksEnabled() ~= ranksEnabled or btn._foreverGroup ~= group or not btn:IsVisible() then return false end
         if group.actions then
             return forever and forever.classBuffActions == group.actions and group.actions[group.key] == settings
         end
@@ -1684,10 +1685,10 @@ ShowForeverGroupMenu = function(btn)
         return IsCurrent() and tContains(group.ids, spellID)
     end
     local function ApplySpell(id, ranked)
-        local macro, rank = EABR.ForeverPickerSpellData(id, ranked)
+        local macro, rank = EABR.ForeverPickerSpellData(id, ranksEnabled and ranked)
         if not macro then return end
         SetIconMacro(btn, macro, Tex(id), id)
-        EABR.ApplyIconBagCount(btn, nil, nil, nil, rank)
+        EABR.ApplyIconBagCount(btn, nil, nil, nil, ranksEnabled and rank or nil)
     end
     local function SelectSpell(spellID)
         if not CanChange(spellID) then return end
@@ -1755,7 +1756,7 @@ ShowForeverGroupMenu = function(btn)
                 local spellID = EABR.ForeverGroupCastSpell(group, description:GetData())
                 if spellID then tooltip:SetSpellByID(spellID) end
             end)
-            AddRankControl(button, id)
+            if ranksEnabled then AddRankControl(button, id) end
         end
     end)
 end

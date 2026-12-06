@@ -38,6 +38,8 @@ local WARN_BTN = {
 -------------------------------------------------------------------------------
 -- Reset ALL's wipe: every EUI addon back to its defaults.
 local function ResetAllNow()
+    -- Automatic backup first: the active profile and the account settings.
+    EllesmereUI.ProfileBackup_Take("resetAll", nil, "account")
     -- Nuclear wipe: same logic as the beta-exit popup
     local svNames = {
         "EllesmereUIActionBarsDB",
@@ -50,8 +52,6 @@ local function ResetAllNow()
     for _, name in ipairs(svNames) do
         _G[name] = {}
     end
-    -- Bags' offline bank keeps every character's saved bags and banks outside them too
-    EllesmereUIBagsInventoryDB = nil
     local oldScale = EllesmereUIDB and EllesmereUIDB.ppUIScale
     local oldScaleAuto = EllesmereUIDB and EllesmereUIDB.ppUIScaleAuto
     -- Preserve friend group data across reset
@@ -82,6 +82,11 @@ local function ResetAllNow()
         "persistSignupNote", "signupNote", "hideBlizzardPartyFrame",
         "instanceResetAnnounce", "instanceResetAnnounceMsg",
         "macroFactory",
+        -- The backup list and its settings (Global Settings > General): a
+        -- backup restore leaves the settings out, so a reset would turn them
+        -- off for good.
+        "profileBackups", "profileBackupsEnabled", "profileBackupsKeep",
+        "profileBackupsDaily", "profileBackupsDailyDay", "profileBackupsAllProfiles",
     }
     local savedQoL = {}
     for _, k in ipairs(qolKeys) do

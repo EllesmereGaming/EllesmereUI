@@ -17,8 +17,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  Theme (step 4) is the Theme tab's cards and previews for the six built-in
 --  themes (EllesmereUI._BuildThemeCards, EUI_Appearance_Theme.lua), Clean
---  preselected, with one line under them while the Style step's pick is a
---  stock look (a theme there changes only bar textures and Dark Mode).
+--  preselected. It shows only while the Style step's pick is EllesmereUI
+--  Style; with a stock look the step is skipped and the install keeps Clean.
 --
 --  Both steps need the options addon (needsOptions: the core loads it before
 --  either builds and before Finish). Nothing here writes saved data before
@@ -50,11 +50,6 @@ local BADGE_PAD = 22
 -- title).
 local THEME_CARD_W, THEME_CARD_H, THEME_ROW_GAP, THEME_PER_ROW = 264, 216, 26, 3
 local THEME_STAGE_DROP = 10
--- The line under the cards: one line, its font shrunk to fit down to
--- NOTE_MIN, else two lines at NOTE_MIN (NOTE_H holds two).
-local NOTE_GAP, NOTE_H, NOTE_SIZE, NOTE_MIN = 8, 28, 13, 11
--- The Style step's stock looks, named as their cards name them.
-local STOCK_NAMES = { blizzard = "Blizzard Style", classic = "Classic WoW UI", forever = "WoW Forever" }
 
 local function Changed(ctx)
     if ctx and ctx.Changed then ctx.Changed() end
@@ -145,15 +140,18 @@ W.Register({
             store = MotionStore(state),
             heading = false,
             cardsTop = BADGE_PAD,
-            -- The picked side's button reads Selected and stays lit, and its
-            -- badge SELECTED (nothing is in use before Finish), as the Style
-            -- step's cards. English: the card shell translates.
-            inUseText = "Selected",
-            badgeText = "SELECTED",
+            -- DEFAULT over the client's preselection, as the Style step's
+            -- cards; the side every kind is on stays lit with its own word,
+            -- and a click picks and moves on. English: the card shell
+            -- translates.
+            inUseText = false,
+            badgeText = "DEFAULT",
+            badgeKey = IsForever(ctx) and "relaxed" or "instant",
             inUsePickable = true,
             onPick = function()
                 hero.refresh()
                 Changed(ctx)
+                if ctx and ctx.Advance then ctx.Advance() end
             end,
             onChanged = function() Changed(ctx) end,
         })
@@ -231,13 +229,29 @@ end
 -- same scope (EllesmereUI_SetupWizard.lua, the seed kit).
 W.WithProfileStyles = WithProfileStyles
 
+-- Chat, Damage Meters and the Quest Tracker (the core's W.SQUARE_WINDOWS)
+-- back to Corner Radius 0, through the Windows tab's own control aimed at
+-- those three alone (every other instance of the tab left out), so its gates
+-- hold as for any pick; no Undo is kept.
+local function KeepWindowsSquare()
+    local Looks = EllesmereUI._Looks
+    local square, others = W.SQUARE_WINDOWS, {}
+    for _, def in ipairs(Looks.Adapters("windows")) do
+        if not square[def.id] then others[def.id] = true end
+    end
+    Looks.SetAll("windows", "radius", 0, others)
+    Looks.Drop()
+end
+
 W.Register({
     key = "theme",
     order = 4,
     title = "Pick your theme",
     subtitle = "Corners, borders and bar textures for the EllesmereUI Style look. Fine-tune it later under Appearance.",
     needsOptions = true,
-    available = function() return true end,
+    -- EllesmereUI Style only (owner 2026-11-30): another look skips the step,
+    -- so its apply never runs and the install keeps Clean (no switch).
+    available = function(st) return st.style == "eui" end,
 
     init = function(state)
         state.theme = "clean"
@@ -254,14 +268,17 @@ W.Register({
             cardW = THEME_CARD_W, cardH = THEME_CARD_H, rowGap = THEME_ROW_GAP,
             perRow = THEME_PER_ROW, stageDrop = THEME_STAGE_DROP,
             buttonText = "Select",
-            pickedText = "Selected",
-            badgeText = "SELECTED",
+            -- DEFAULT over Clean; the pick stays lit, and a click picks and
+            -- moves on.
+            badgeText = "DEFAULT",
+            badgeKey = "clean",
             pickedPickable = true,
             isPicked = function(id) return state.theme == id end,
             onPick = function(id)
                 state.theme = id
                 cs.Repaint()
                 Changed(ctx)
+                if ctx and ctx.Advance then ctx.Advance() end
             end,
         })
         if not cs then return handle end
@@ -271,64 +288,27 @@ W.Register({
         local inRow = math.min(n, THEME_PER_ROW)
         local blockW = inRow * THEME_CARD_W + (inRow - 1) * SHELL_GAP
         local cardsH = BADGE_PAD + rows * THEME_CARD_H + (rows - 1) * THEME_ROW_GAP
+        FitBox(box, ctx, blockW, cardsH)
 
-        -- The line under the cards while the Style step's pick is a stock
-        -- look; the box grows by it, so the step stays centered either way.
-        local font = (ctx and ctx.font) or EllesmereUI.EXPRESSWAY
-        local note = box:CreateFontString(nil, "OVERLAY")
-        note:SetTextColor(1, 1, 1, 0.5)  -- the wizard's note look (W.NoteStyle)
-        note:SetJustifyH("CENTER")
-        note:SetJustifyV("MIDDLE")
-        note:SetPoint("BOTTOM", box, "BOTTOM", 0, 0)
-        note:SetWidth(blockW)
-        note:SetHeight(NOTE_H)
-        note:Hide()
-        local noteFor = false
-        local function PaintNote()
-            local style = state.style
-            local name = style and STOCK_NAMES[style]
-            if (name and style or nil) == noteFor then return end
-            noteFor = name and style or nil
-            if not name then
-                note:Hide()
-                FitBox(box, ctx, blockW, cardsH)
-                return
-            end
-            note:SetWordWrap(false)
-            note:SetFont(font, NOTE_SIZE, "")
-            note:SetText(EllesmereUI.Lf("Themes are made for EllesmereUI Style. With %1$s, a theme changes only bar textures and Dark Mode.",
-                EllesmereUI.L(name)))
-            local w = note.GetUnboundedStringWidth and note:GetUnboundedStringWidth() or note:GetStringWidth()
-            if w and w > blockW then
-                note:SetFont(font, math.max(NOTE_MIN, math.floor(NOTE_SIZE * blockW / w)), "")
-                w = note.GetUnboundedStringWidth and note:GetUnboundedStringWidth() or note:GetStringWidth()
-                if w and w > blockW then
-                    note:SetFont(font, NOTE_MIN, "")
-                    note:SetWordWrap(true)
-                end
-            end
-            if note.SetMaxLines then note:SetMaxLines(2) end
-            note:Show()
-            FitBox(box, ctx, blockW, cardsH + NOTE_GAP + NOTE_H)
-        end
-        PaintNote()
-
-        function handle.refresh()
-            cs.Repaint()
-            PaintNote()
-        end
+        function handle.refresh() cs.Repaint() end
         return handle
     end,
 
     -- Clean is a fresh install's look: nothing to write. Another theme
     -- switches through the theme engine after the style (its own red line
-    -- when it refuses: combat, an override being edited). The windows'
-    -- Corner Radius 6 is a new-user seed, run after every step.
+    -- when it refuses: combat, an override being edited); under every one
+    -- but Soft, Chat, Damage Meters and the Quest Tracker then go back to
+    -- square (owner 2026-11-30: of those themes only Nightfall rounds them).
+    -- The windows' Corner Radius 6 is a new-user seed, run after every step,
+    -- which leaves those three out.
     apply = function(state)
         local id = state.theme
         local Themes = EllesmereUI._Themes
         if id ~= nil and id ~= "clean" and Themes and Themes.IsTheme(id) then
-            WithProfileStyles(function() Themes.Switch(id) end)
+            WithProfileStyles(function()
+                Themes.Switch(id)
+                if id ~= "soft" then KeepWindowsSquare() end
+            end)
         end
     end,
 })

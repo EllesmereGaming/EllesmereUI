@@ -120,8 +120,9 @@ if Enum and Enum.BagIndex then
             CHARACTER_BANK_BAGS[#CHARACTER_BANK_BAGS + 1] = Enum.BagIndex[key]
         end
     end
-    -- Warband bank: AccountBankTab_1 through AccountBankTab_5
-    for i = 1, 5 do
+    -- Warband bank: AccountBankTab_1 through _9 (Blizzard's own bank range);
+    -- only the tabs C_Bank reports as bought, with slots, are shown.
+    for i = 1, 9 do
         local key = "AccountBankTab_" .. i
         if Enum.BagIndex[key] then
             WARBAND_BANK_BAGS[#WARBAND_BANK_BAGS + 1] = Enum.BagIndex[key]
@@ -1889,8 +1890,8 @@ local ARMORY_SLOT_KEYS = {
     INVTYPE_TRINKET  = { 150, "INVTYPE_TRINKET" },
 }
 local ARM_WAND     = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Wand) or 19
-local ARM_BOW      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Bow) or 2
-local ARM_GUN      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Gun) or 3
+local ARM_BOW      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Bows) or 2
+local ARM_GUN      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Guns) or 3
 local ARM_CROSSBOW = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Crossbow) or 18
 local ARM_COSMETIC = Enum.ItemArmorSubclass and Enum.ItemArmorSubclass.Cosmetic
 
@@ -2859,8 +2860,9 @@ function EUI_Bank:RefreshBank()
     -- as on the bank's list rows (read once per refresh)
     local junkOn = _G.EUI_CategoryManager:IsJunkMarkerEnabled()
     local desatJunk = BP().bagDesaturateJunkItems == true
-    -- Show Set Name on Gear, as on the bag buttons
-    local setNames = _G.EUI_CategoryManager:PrepareSetNames()
+    -- Show Set Name on Gear, as on the bag buttons (the slot buttons only:
+    -- List rows show none, so List builds no lookup for it)
+    local setNames = not EUI_Bank.IsListMode() and _G.EUI_CategoryManager:PrepareSetNames()
     local PaintSetName = ns.PaintSetName
     local function RenderSlotContent(btn, bagID, slot, cachedInfo)
         if btn.ProfessionQualityOverlay then btn.ProfessionQualityOverlay:SetAlpha(0) end
@@ -3392,7 +3394,7 @@ function BuildBankSidebar()
                 local tabData = _allTabs[self._viewIdx]
                 if tabData then
                     -- The bagID is the tab ID UpdateBankTabSettings expects:
-                    -- Enum.BagIndex.CharacterBankTab_1..6 / AccountBankTab_1..5
+                    -- Enum.BagIndex.CharacterBankTab_* / AccountBankTab_*
                     EnsureBankTabConfigFrame()
                     if EUI_BankTabConfigFrame.OpenBankTabSettings then
                         EUI_BankTabConfigFrame:OpenBankTabSettings(tabData, tabData.bagID)
@@ -3808,6 +3810,10 @@ local function ScheduleBankRefresh()
         end
     end)
 end
+-- The debounced refresh for other files (the bags' EQUIPMENT_SETS_CHANGED), shown only.
+EUI_Bank.ScheduleRefresh = function()
+    if EUI_Bank:IsVisible() then ScheduleBankRefresh() end
+end
 -- A watched tooltip finished loading and changed an item's red tint: repaint.
 EUI_Bank._tintRetry = function()
     if EUI_Bank:IsVisible() then ScheduleBankRefresh() end
@@ -3899,8 +3905,6 @@ eventFrame:SetScript("OnEvent", function(_, event)
             EUI_Bank:RefreshBank()
             if RefreshBankBags then RefreshBankBags() end
             EUI_Bank:UpdateFooterGold()
-            -- Money data is ready once the tabs are: the open event can land before it.
-            EUI.GetGoldLedger().RecordWarband()
         end)
 
     elseif event == "BANKFRAME_CLOSED" then

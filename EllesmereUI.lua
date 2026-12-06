@@ -859,7 +859,7 @@ EllesmereUI.FOREVER_ONLY_ADDONS = {
 -- folder by a tester build stays inert (its runtime returns on this list).
 EllesmereUI.HELD_BACK_ADDONS = {
     EllesmereUISimpleLootCouncil = true,
-    EllesmereUILoadoutManager = true,
+    EllesmereUILoadoutManager = true, -- NOT a module (an AuraBuff Reminders tab): keeps an old tester folder inert
 }
 -- The set the running client leaves out.
 do
@@ -2655,6 +2655,7 @@ do
         265100, -- Corewarden's Hearthstone
         142298, -- Astonishingly Scarlet Slippers
         264367, -- Mushroom
+        281615 -- Shadeweaver's Hearthstone
     }
     local SHAMAN_ASTRAL_RECALL = 556
     local DALARAN_HS = 253629
@@ -2710,9 +2711,11 @@ do
 
     -- Resolve slot 1: For Shamans with Astral Recall known:
     --   In M+/raid combat -> always Astral Recall (no CD checks, no secret values)
-    --   If any owned toy is on CD -> Astral Recall (shorter CD)
-    --   Otherwise -> random owned toy (variety)
-    -- For non-Shamans: random owned toy HS, fallback to item 6948
+    --   If any candidate toy is on CD -> Astral Recall (shorter CD)
+    --   Otherwise -> random candidate toy (variety)
+    -- For non-Shamans: random candidate toy HS, fallback to item 6948
+    -- Candidates are favorite owned toys when Prioritize Favorite Hearthstones is enabled
+    -- (and at least one favorite toy is owned & usable), otherwise all owned usable toys.
     -- noAstralRecall: resolve as a non-Shaman (Quickdraw's Random Hearthstone).
     function EllesmereUI.ResolveHearthSlot(noAstralRecall)
         local _, cls = UnitClass("player")
@@ -2724,18 +2727,27 @@ do
             return "spell", SHAMAN_ASTRAL_RECALL, info and info.iconID or 136010
         end
 
+        local preferFav = _G._EMM_DB and _G._EMM_DB.profile and _G._EMM_DB.profile.minimap
+            and _G._EMM_DB.profile.minimap.prioritizeFavoriteHearthstones
+        local isFavFn = C_ToyBox and C_ToyBox.GetIsFavorite
+
         -- Collect owned hearthstone toys (6948 is always in bags, not a toy)
-        local owned = {}
+        local owned, favOwned = {}, {}
         for _, id in ipairs(HEARTH_TOYS) do
             local hasToy = PlayerHasToy and PlayerHasToy(id)
             if hasToy and CanUseHearthToy(id) then
                 owned[#owned + 1] = id
+                if preferFav and isFavFn and isFavFn(id) then
+                    favOwned[#favOwned + 1] = id
+                end
             end
         end
 
-        if isShaman and #owned > 0 then
+        local pool = (#favOwned > 0) and favOwned or owned
+
+        if isShaman and #pool > 0 then
             local anyOnCD = false
-            for _, id in ipairs(owned) do
+            for _, id in ipairs(pool) do
                 if IsHearthOnCD(id) then anyOnCD = true; break end
             end
             if anyOnCD then
@@ -2744,11 +2756,11 @@ do
             end
         end
 
-        if #owned == 0 then
+        if #pool == 0 then
             local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(6948) or 134414
             return "item", 6948, icon
         end
-        local pick = owned[math.random(#owned)]
+        local pick = pool[math.random(#pool)]
         return "item", pick, ToyIcon(pick)
     end
 
@@ -2783,7 +2795,8 @@ end
 -- trackParent (sf), level (2, above trackParent), trackAlpha (0.02), thumbAlpha (0.27),
 -- child (range = child height - sf height, else SafeScrollRange), onScroll(v), thumb (false = wheel only),
 -- panelWheel (true: a surface inside the options panel, where Shift + wheel scales the panel instead),
--- passWheel (true: while there is nothing to scroll, the wheel goes on to the options page; a surface inside a page).
+-- passWheel (true: while there is nothing to scroll, the wheel goes on to the options page; a surface inside a page),
+-- smooth (false: the wheel and the controller steps move at once, no glide).
 -- Returns UpdateThumb, ScrollTo(v) (immediate: stops the lerp, clamps, syncs the thumb).
 -- While a controller is in use the bar also carries step arrows and a page strip.
 -- On a page-pool host (EllesmereUI_FramePool.lua) its parts are pooled with the
@@ -2867,6 +2880,7 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
     end)
     sf:EnableMouseWheel(true)
     local panelWheel, passWheel = opts.panelWheel, opts.passWheel
+    local instant = opts.smooth == false
     sf:SetScript("OnMouseWheel", function(self, delta)
         if panelWheel and EllesmereUI._ShiftWheelScale(delta) then return end
         local maxScroll = MaxScroll()
@@ -2878,6 +2892,7 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
         end
         local base = smoothing and target or self:GetVerticalScroll()
         target = math.max(0, math.min(maxScroll, base - delta * step))
+        if instant then Set(target) return end
         if not smoothing then smoothing = true; smoothFrame:Show() end
     end)
 
@@ -2905,6 +2920,7 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
         if maxScroll <= 0 then return end
         local base = smoothing and target or sf:GetVerticalScroll()
         target = math.max(0, math.min(maxScroll, base + delta))
+        if instant then Set(target) return end
         if not smoothing then smoothing = true; smoothFrame:Show() end
     end
     local function PadArrow(point, icon, delta)
@@ -3050,6 +3066,9 @@ EllesmereUI._IS_STANDALONE  = IS_STANDALONE
 --               sectionName, preSelectFn, highlightText }. module may be a
 --               plugin's (EllesmereUI.GetPluginModuleKey)
 --    noResize   (boolean) true for Blizzard elements that cannot be resized
+--    sizeNote   (string) the cog's Width / Height boxes show the element's
+--               size (getSize) greyed, with this tooltip, and take no input
+--               (a size another tool owns, as Blizzard's Edit Mode)
 --    sizeFixedByLook (boolean) the current look fixes the element's size
 --               (Blizzard Style unit frames): getSize reports that look's size,
 --               not the element's own setting. Stored width/height matches to
@@ -3098,6 +3117,7 @@ function EllesmereUI.MakeUnlockElement(opts)
         linkedKeys    = opts.linkedKeys,
         elementOptions = opts.elementOptions,
         noResize          = opts.noResize,
+        sizeNote          = opts.sizeNote,
         linkedDimensions  = opts.linkedDimensions,
         -- noInitHook: self-positioning element; ApplySavedPositions /
         -- NotifyElementResized (EUI_UnlockMode) must not re-apply its stored position.
@@ -3578,7 +3598,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "10.0"
+EllesmereUI.VERSION = "10.0.7"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end
@@ -4581,13 +4601,13 @@ initFrame:SetScript("OnEvent", function(self, event)
     -- Create native minimap button
     EllesmereUI.CreateMinimapButton()
 
-    -- Add EllesmereUI + Unlock Mode buttons to the Game Menu (pause menu); both share a single Layout hook to avoid double-push conflicts.
+    -- Add EllesmereUI + Unlock Mode + Reload UI buttons to the Game Menu (pause menu); all share a single Layout hook to avoid double-push conflicts.
     if GameMenuFrame and not EllesmereUI._GetFFD(GameMenuFrame).euiBtn then
-        -- The pause menu's skin lives in Blizzard Skins+ (its window packs): the
-        -- look most of the player's windows use, which also dresses these two
-        -- buttons as window buttons. While it skins the menu, their labels take
-        -- the house font here, as the menu's own buttons do. Defined only while
-        -- Blizzard Skins+ loads.
+        -- The pause menu's skin lives in Blizzard Skins+ (its window packs, the
+        -- Pause Menu card), which also dresses these buttons as window
+        -- buttons. While it skins the menu, their labels take the house font
+        -- here, as the menu's own buttons do. Defined only while Blizzard
+        -- Skins+ loads.
         local _reskinMenu = EllesmereUI.GameMenuWindowStyle ~= nil and EllesmereUI.GameMenuWindowStyle() == "eui"
 
         local btn = CreateFrame("Button", "EllesmereUI_GameMenuButton", GameMenuFrame, "MainMenuFrameButtonTemplate")
@@ -4625,21 +4645,36 @@ initFrame:SetScript("OnEvent", function(self, event)
         end)
         EllesmereUI._GetFFD(GameMenuFrame).unlockBtn = unlockBtn
 
+        -- Reload UI button: built on first use, while its toggle is on.
+        local reloadBtn
+        local function GetReloadBtn()
+            if reloadBtn then return reloadBtn end
+            reloadBtn = CreateFrame("Button", "EllesmereUI_ReloadMenuButton", GameMenuFrame, "MainMenuFrameButtonTemplate")
+            reloadBtn:SetSize(200, 35)
+            reloadBtn:SetScript("OnClick", function() EllesmereUI.RequestReload() end)
+            EllesmereUI._GetFFD(GameMenuFrame).reloadBtn = reloadBtn
+            if EllesmereUI._StyleGameMenuButton then EllesmereUI._StyleGameMenuButton(reloadBtn) end
+            return reloadBtn
+        end
+
         local _gameMenuBaseHeight = nil
         hooksecurefunc(GameMenuFrame, "Layout", function()
             if InCombatLockdown() then
                 btn:Hide()
                 unlockBtn:Hide()
+                if reloadBtn then reloadBtn:Hide() end
                 return
             end
 
             -- Determine which buttons are visible
             local showEUI = not (EllesmereUIDB and EllesmereUIDB.hideGameMenuButton)
             local showUnlock = EllesmereUIDB and EllesmereUIDB.hideUnlockMenuButton == false
+            local showReload = EllesmereUIDB and EllesmereUIDB.hideReloadMenuButton == false
 
             if not showEUI then btn:Hide() end
             if not showUnlock then unlockBtn:Hide() end
-            if not showEUI and not showUnlock then return end
+            if not showReload and reloadBtn then reloadBtn:Hide() end
+            if not showEUI and not showUnlock and not showReload then return end
 
             -- Find the Shop button to anchor below (fall back to Options)
             local anchorBtn
@@ -4659,6 +4694,7 @@ initFrame:SetScript("OnEvent", function(self, event)
             if anchorW and anchorW > 0 then
                 btn:SetSize(anchorW, anchorH or 35)
                 unlockBtn:SetSize(anchorW, anchorH or 35)
+                if showReload then GetReloadBtn():SetSize(anchorW, anchorH or 35) end
             end
 
             -- Position our buttons in a chain below the anchor
@@ -4685,13 +4721,26 @@ initFrame:SetScript("OnEvent", function(self, event)
             end
             if showUnlock then
                 unlockBtn:Show()
-                unlockBtn:SetText(brandHex .. "EUI|r |cffffffffUnlock Mode|r")
+                unlockBtn:SetText(brandHex .. "EUI|r |cffffffff" .. EllesmereUI.L("Unlock Mode") .. "|r")
                 if _reskinMenu then
                     local fs2 = unlockBtn:GetFontString()
                     if fs2 then fs2:SetFont(euiFont, btnFontSize, "") end
                 end
                 unlockBtn:ClearAllPoints()
                 unlockBtn:SetPoint("TOP", lastBtn, "BOTTOM", 0, showEUI and -4 or -12)
+                lastBtn = unlockBtn
+                extraH = extraH + 40
+            end
+            if showReload then
+                local rlBtn = GetReloadBtn()
+                rlBtn:Show()
+                rlBtn:SetText(brandHex .. "EUI|r |cffffffff" .. EllesmereUI.L("Reload UI") .. "|r")
+                if _reskinMenu then
+                    local fs3 = rlBtn:GetFontString()
+                    if fs3 then fs3:SetFont(euiFont, btnFontSize, "") end
+                end
+                rlBtn:ClearAllPoints()
+                rlBtn:SetPoint("TOP", lastBtn, "BOTTOM", 0, lastBtn == anchorBtn and -12 or -4)
                 extraH = extraH + 40
             end
 

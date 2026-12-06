@@ -160,17 +160,22 @@ do
         end
         local max = UnitPowerMax(unit, pnum)
         element:SetMinMaxValues(0, max)
+        -- Relaxed Animations eases a value tick of the power type the bar
+        -- already showed (never a boss slot, whose occupant can change with
+        -- no event); a show, a unit or type change and every other paint snap,
+        -- Smooth Power Bars included, as the health bar does.
+        local interp = element.smoothing
+        if M and M.ease then
+            interp = (prevP and event == "UNIT_POWER_UPDATE" and element._euiPNum == prevP
+                and not unit:find("^boss")) and M.ease or Enum.StatusBarInterpolation.Immediate
+        end
         local cur
         if UnitIsConnected(unit) then
             cur = UnitPower(unit, pnum)
-            -- Relaxed Animations eases a value tick of the power type the bar
-            -- already showed (never a boss slot, whose occupant can change with
-            -- no event); a show, a unit or type change and every other paint snap.
-            element:SetValue(cur, (prevP and event == "UNIT_POWER_UPDATE" and element._euiPNum == prevP
-                and not unit:find("^boss")) and M.ease or element.smoothing)
+            element:SetValue(cur, interp)
         else
             cur = max
-            element:SetValue(max, element.smoothing)
+            element:SetValue(max, interp)
         end
         if element.colorPower then
             local color = ns.Colors.power[pnum] or (ptoken and ns.Colors.power[ptoken])
@@ -969,18 +974,18 @@ do
         local pType = _G._EUI_ResolvedPowerType[u] or UnitPowerType(u)
         return ns.AbbreviateValue(UnitPowerMax(u, pType), "power")
     end
-    -- Full numbers for the custom text tags ([hp], [hp:max], [pp], [pp:max]).
-    -- %d formats a secret value like P.perpp does; [hp] names the status as
-    -- curhpshort does.
+    -- Full numbers for the custom text tags ([hp], [hp:max], [pp], [pp:max]):
+    -- FormatFullValue is %d, or BreakUpLargeNumbers with Thousands Separators
+    -- on; both take a secret value. [hp] names the status as curhpshort does.
     P.curhp = function(u)
         if not u or not UnitExists(u) then return "" end
         if not UnitIsConnected(u) then return EllesmereUI.L("OFFLINE") end
         if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
-        return sf("%d", UnitHealth(u) or 0)
+        return EllesmereUI.FormatFullValue(UnitHealth(u) or 0)
     end
     P.maxhp = function(u)
         if not u or not UnitExists(u) then return "" end
-        return sf("%d", UnitHealthMax(u) or 0)
+        return EllesmereUI.FormatFullValue(UnitHealthMax(u) or 0)
     end
     -- [hp:missing]: the full number, empty at full health as [hp:missing:abr]
     -- (Health Missing #) is, the status named as [hp] does.
@@ -988,15 +993,15 @@ do
         if not u or not UnitExists(u) then return "" end
         if not UnitIsConnected(u) then return EllesmereUI.L("OFFLINE") end
         if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
-        return sf("%s", C_StringUtil.TruncateWhenZero(UnitHealthMissing(u) or 0))
+        return sf("%s", EllesmereUI.FormatFullAmount(UnitHealthMissing(u) or 0))
     end
     P.curppfull = function(u)
         local pType = _G._EUI_ResolvedPowerType[u] or UnitPowerType(u)
-        return sf("%d", UnitPower(u, pType))
+        return EllesmereUI.FormatFullValue(UnitPower(u, pType))
     end
     P.maxppfull = function(u)
         local pType = _G._EUI_ResolvedPowerType[u] or UnitPowerType(u)
-        return sf("%d", UnitPowerMax(u, pType))
+        return EllesmereUI.FormatFullValue(UnitPowerMax(u, pType))
     end
     P.absorb = function(u)
         if not u or not UnitExists(u) then return "" end
@@ -1033,6 +1038,16 @@ do
     end
     P.absorbshorttag = AbsorbShortTag(UnitGetTotalAbsorbs)
     P.healabsorbshorttag = AbsorbShortTag(UnitGetTotalHealAbsorbs)
+    -- [absorb] / [healabsorb]: the full amount with Thousands Separators, kept
+    -- apart from the Absorb text modes (P.absorb, P.healabsorb).
+    P.absorbtag = function(u)
+        if not u or not UnitExists(u) then return "" end
+        return sf("%s", EllesmereUI.FormatFullAmount(UnitGetTotalAbsorbs(u) or 0))
+    end
+    P.healabsorbtag = function(u)
+        if not u or not UnitExists(u) then return "" end
+        return sf("%s", EllesmereUI.FormatFullAmount(UnitGetTotalHealAbsorbs(u) or 0))
+    end
     P.group = function(u)
         if not IsInRaid() then return "" end
         local idx = UnitInRaid(u)
@@ -1142,6 +1157,7 @@ do
         [P.absorb] = "abs", [P.absorbshort] = "abs",
         [P.healabsorb] = "habs", [P.healabsorbshort] = "habs",
         [P.absorbshorttag] = "abs", [P.healabsorbshorttag] = "habs",
+        [P.absorbtag] = "abs", [P.healabsorbtag] = "habs",
         [P.name] = "id", [P.level] = "id", [P.levelcol] = "id", [P.levelcolall] = "id",
         [P.group] = "roster",
     }
@@ -1219,8 +1235,8 @@ do
         ["hp:pct"] = P.perhp,
         ["pp"] = P.curppfull, ["pp:abr"] = P.curpp, ["pp:max"] = P.maxppfull,
         ["pp:max:abr"] = P.maxpp, ["pp:pct"] = P.perpp,
-        ["absorb"] = P.absorb, ["absorb:abr"] = P.absorbshorttag,
-        ["healabsorb"] = P.healabsorb, ["healabsorb:abr"] = P.healabsorbshorttag,
+        ["absorb"] = P.absorbtag, ["absorb:abr"] = P.absorbshorttag,
+        ["healabsorb"] = P.healabsorbtag, ["healabsorb:abr"] = P.healabsorbshorttag,
         ["name"] = P.name, ["name:first"] = P.namefirst, ["name:last"] = P.namelast, ["name:abbr"] = P.nameabbr,
         ["target"] = P.tgtname, ["target:first"] = P.tgtfirst, ["target:last"] = P.tgtlast, ["target:abbr"] = P.tgtabbr,
         ["level"] = P.level, ["group"] = P.group,

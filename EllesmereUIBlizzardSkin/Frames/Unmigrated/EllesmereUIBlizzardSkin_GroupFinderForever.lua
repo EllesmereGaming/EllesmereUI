@@ -254,7 +254,8 @@ local function RetailCheck(cb)
     -- the row's name lights the box through blizzard's lock
     hooksecurefunc(cb, "LockHighlight", function() Hover(true) end)
     hooksecurefunc(cb, "UnlockHighlight", function() Hover(false) end)
-    cb:HookScript("OnClick", Paint)
+    -- PostClick: blizzard SetScripts OnClick on every row setup, which drops a hook there
+    cb:HookScript("PostClick", Paint)
     cb:HookScript("OnEnable", Paint)
     cb:HookScript("OnDisable", Paint)
     hooksecurefunc(cb, "SetChecked", Paint)

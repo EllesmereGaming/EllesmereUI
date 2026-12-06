@@ -96,6 +96,9 @@ local function BuildBarChrome(which, parent)
     bar.icon = bar.iconFrame:CreateTexture(nil, "ARTWORK")
     bar.icon:SetAllPoints(bar.iconFrame)
     bar.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- Game icon art at the bar's left end: a rounded bar gives it one-corner
+    -- caps, never its sliced mask, which blanks such art.
+    EllesmereUI.RoundedIcon(bar.icon, 5)
 
     bar.sb = CreateFrame("StatusBar", nil, holder)
     -- Placeholder fill: a StatusBar has NO texture object until one is set, and

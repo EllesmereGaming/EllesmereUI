@@ -1091,6 +1091,7 @@ local function StyleButton(button)
             EllesmereUI.ApplyBorderStyle(d.borderFrame, 0, 0, 0, 0, 0, "solid")
             ApplyBorderColor()
             EllesmereUI.RoundCorners(button, 0)
+            ns.RF_RoundThreat(d.threatFrame, d, s, false)
             return
         end
         -- Stock styles: the EllesmereUI border stands down for the stock edge
@@ -1101,6 +1102,7 @@ local function StyleButton(button)
             d.borderFrame._hlBorderSize = nil
             ApplyBorderColor()
             EllesmereUI.RoundCorners(button, 0)
+            ns.RF_RoundThreat(d.threatFrame, d, s, false)
             return
         end
         if d.stockEdge then
@@ -1110,6 +1112,7 @@ local function StyleButton(button)
             ns.RF_StockSeat(d)
             ApplyBorderColor()
             EllesmereUI.RoundCorners(button, 0)
+            ns.RF_RoundThreat(d.threatFrame, d, s, false)
             return
         end
         d.borderFrame:SetFrameLevel(s.borderBehind and math.max(0, pl - 1) or (pl + 8))
@@ -1131,6 +1134,8 @@ local function StyleButton(button)
         else
             EllesmereUI.RoundCorners(button, 0)
         end
+        -- The aggro border's corners follow (ns.RF_RoundThreat).
+        ns.RF_RoundThreat(d.threatFrame, d, s, radius > 0 and EllesmereUI.RoundedStyleOK(texKey), s.threatBorderSize or 0)
     end
     if ns.RF_Stock() and not d.kit then ns.RF_StockBuild(button, d, d.power) end
     UpdateBorder()

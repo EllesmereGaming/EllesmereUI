@@ -7,7 +7,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Does NOT parse secret values works around restricted APIs.
 -------------------------------------------------------------------------------
 local _, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI._Pool and EllesmereUI.NewFrameData and EllesmereUI.TalentConditionsHold and EllesmereUI.CharData and EllesmereUI.CharEntry and EllesmereUI.IsSecret and EllesmereUI.PlainString and EllesmereUI.ForeverNextSwingOf and EllesmereUI.ForeverNextSwingNames and EllesmereUI.StampSpecProfile and EllesmereUI.MaskRoundedIconLayer and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.CropPercent and EllesmereUI.CropFactor and EllesmereUI.Motion and EllesmereUI.GradientEndColor) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the loot roll placement uses the parent's frame placer, the hooks file its frame-data constructor, Talent Conditions the parent's talent check; its per-character data is in the parent's roster: CharData, CharEntry; Buff Stacks and the aura icon files read the parent's secret test, IsSecret; the WoW Forever swing readers its PlainString and its attack lookup, ForeverNextSwingOf and ForeverNextSwingNames; a spec's new spell data takes the parent's migration flags, StampSpecProfile; rounded icons and Tracking Bars use its aura corner kit, MaskRoundedIconLayer and the calls that came with it; the Tracking Bars gradients and the bar background Gradient paint through its Gradient; the icon border Gradient through its border gradient painter, GetBorderGradientPainter; the Tracking Bars register for Relaxed Animations with its Motion; the icon border and Tracking Bars border Gradients' End modes resolve through GradientEndColor)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI._Pool and EllesmereUI.NewFrameData and EllesmereUI.TalentConditionsHold and EllesmereUI.CharData and EllesmereUI.CharEntry and EllesmereUI.IsSecret and EllesmereUI.PlainString and EllesmereUI.ForeverNextSwingOf and EllesmereUI.ForeverNextSwingNames and EllesmereUI.StampSpecProfile and EllesmereUI.MaskRoundedIconLayer and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.CropPercent and EllesmereUI.CropFactor and EllesmereUI.Motion and EllesmereUI.GradientEndColor and EllesmereUI.RoundedArtChanged and EllesmereUI.RoundedArtForget and EllesmereUI.RoundedIcon) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the loot roll placement uses the parent's frame placer, the hooks file its frame-data constructor, Talent Conditions the parent's talent check; its per-character data is in the parent's roster: CharData, CharEntry; Buff Stacks and the aura icon files read the parent's secret test, IsSecret; the WoW Forever swing readers its PlainString and its attack lookup, ForeverNextSwingOf and ForeverNextSwingNames; a spec's new spell data takes the parent's migration flags, StampSpecProfile; rounded icons and Tracking Bars use its aura corner kit, MaskRoundedIconLayer and the calls that came with it; the Tracking Bars gradients and the bar background Gradient paint through its Gradient; the icon border Gradient through its border gradient painter, GetBorderGradientPainter; the Tracking Bars register for Relaxed Animations with its Motion; the icon border and Tracking Bars border Gradients' End modes resolve through GradientEndColor; a rounded Tracking Bar's icon waits for its art through RoundedArtChanged and RoundedArtForget and is marked as game icon art through RoundedIcon)
 EllesmereUI._ModuleNS["EllesmereUICooldownManager"] = ns  -- LOD options files read this module ns via the registry
 
 -- CPU-attribution shell pool: the engine bills a handler's call tree to the addon
@@ -17,7 +17,7 @@ EllesmereUI._ModuleNS["EllesmereUICooldownManager"] = ns  -- LOD options files r
 -- events/scripts. No release -- throwaways use CreateFrame directly.
 do
     local pool = {}
-    local n = 52 -- keep above every shell this module takes, with spare (49 call sites)
+    local n = 53 -- keep above every shell this module takes, with spare (50 call sites)
     for i = 1, n do pool[i] = CreateFrame("Frame") end
     ns.TakeShell = function()
         if n > 0 then
@@ -191,7 +191,6 @@ end
 -- Keybind cache: built once out-of-combat, looked up per tick
 local _cdmKeybindCache       = {}   -- [spellID] -> formatted key string
 local _cdmKeybindRank        = {}   -- [key] -> priority rank of the stored bind (lower wins)
-local _bonusScanSeen         = {}   -- [bonus bar offset] -> true once scanned this session
 
 -- Combat state tracked via events (InCombatLockdown() can lag behind PLAYER_REGEN_DISABLED)
 local _inCombat = false
@@ -597,6 +596,22 @@ if EllesmereUI.IS_FOREVER then
         itemID     = 5232,
         altItemIDs = { 16896, 16895, 16893, 16892 },
     }
+
+    CDM_ITEM_PRESETS[#CDM_ITEM_PRESETS + 1] = {
+        key          = "forever_healing_potion",
+        name         = "Healing Potion",
+        icon         = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(13446)) or 134834,
+        itemID       = 13446,
+        displayOrder = { 13446, 3928, 1710, 929, 858, 118 },
+    }
+
+    CDM_ITEM_PRESETS[#CDM_ITEM_PRESETS + 1] = {
+        key          = "forever_mana_potion",
+        name         = "Mana Potion",
+        icon         = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(13444)) or 134856,
+        itemID       = 13444,
+        displayOrder = { 13444, 13443, 6149, 3827, 3385, 2455 },
+    }
 end
 
 -- WoW Forever has no Pandemic Glow: its auras carry no time over on a refresh, so
@@ -766,7 +781,7 @@ local DEFAULTS = {
 -- the files behind it return at their first lines (same for the Hooks and
 -- Buff Bars tables).
 EllesmereUI.NewInternals(ns, "_internals", {
-    _bonusScanSeen = _bonusScanSeen, _cdmKeybindCache = _cdmKeybindCache,
+    _cdmKeybindCache = _cdmKeybindCache,
     _cdmKeybindRank = _cdmKeybindRank, _cdmMouseState = _cdmMouseState,
     _cdmViewerNames = _cdmViewerNames, _ecmeFC = _ecmeFC, _getFD = _getFD,
     _maxChargeCount = _maxChargeCount, _multiChargeSpells = _multiChargeSpells,

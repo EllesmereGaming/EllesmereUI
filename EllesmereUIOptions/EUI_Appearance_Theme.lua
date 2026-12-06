@@ -361,16 +361,32 @@ local function SpellText(id, fallback)
     return name
 end
 
--- One column per piece group, spaced evenly across the stage, each centered
--- on the stage's height.
+-- One column per piece group, spaced evenly across the stage, each under a
+-- caption naming what it shows, as the other Appearance previews' groups
+-- (owner 2026-11-30, the dev's feedback: the Theme preview had none).
+local function BigHeads()
+    return {
+        EllesmereUI.L("Unit Frames") .. " / " .. EllesmereUI.L("Raid & Party Frames"),
+        EllesmereUI.L("Action Bars"),
+        EllesmereUI.L("Nameplates"),
+        EllesmereUI.L("Tooltip"),
+    }
+end
+
 local function BuildBig(host)
     local PP = EllesmereUI.PanelPP
+    local PK = Looks.PreviewKit
     local b = { cells = {}, icons = {}, captions = {} }
     local cols = {}
-    for i = 1, 4 do
+    for i, text in ipairs(BigHeads()) do
         local c = CreateFrame("Frame", nil, host)
         c:SetFrameLevel(host:GetFrameLevel() + 1)
         cols[i] = c
+        local head = EllesmereUI.MakeFont(c, PK.CAPTION_SIZE, nil, 1, 1, 1, PK.CAPTION_A)
+        head:SetPoint("TOPLEFT", c, "TOPLEFT", 0, PK.LABEL_H)
+        head:SetJustifyH("LEFT")
+        head:SetWordWrap(false)
+        head:SetText(text)
     end
     b.cols = cols
 
@@ -396,7 +412,7 @@ local function BuildBig(host)
         cell.class = cls
         b.cells[i] = cell
     end
-    b.captions.uf = BigText(c1, 9, 1, 0.8, 0.18, 1)
+    b.captions.uf = BigText(c1, 9, 1, 1, 1, 0.8)
     b.captions.uf:SetPoint("TOPLEFT", b.cells[1].bar, "BOTTOMLEFT", 0, -5)
 
     -- 2: the action buttons and the cast bar
@@ -422,7 +438,7 @@ local function BuildBig(host)
     PP.Point(b.cast.bar, "TOPLEFT", c2, "TOPLEFT", 0, -(BIG_ICON + 10))
     b.castText = BigText(b.cast.bdr, 10)
     b.castText:SetPoint("CENTER", b.cast.bar, "CENTER", 0, 0)
-    b.captions.ab = BigText(c2, 9, 1, 0.8, 0.18, 1)
+    b.captions.ab = BigText(c2, 9, 1, 1, 1, 0.8)
     b.captions.ab:SetPoint("TOPLEFT", b.cast.bar, "BOTTOMLEFT", 0, -5)
 
     -- 3: the nameplate
@@ -458,26 +474,35 @@ local function BuildBig(host)
     return b
 end
 
--- The columns' places on the stage: spaced evenly across its width.
+-- The columns' places on the stage: spaced evenly across its width, each
+-- hanging from one top line under its caption (the tallest column and its
+-- caption centred on the stage's height), so the captions line up.
 local function PlaceBig(b, w)
     local PP = EllesmereUI.PanelPP
-    local total = 0
-    for i = 1, 4 do total = total + b.cols[i]:GetWidth() end
+    local labelH = Looks.PreviewKit.LABEL_H
+    local total, tallest = 0, 0
+    for i = 1, 4 do
+        total = total + b.cols[i]:GetWidth()
+        tallest = math.max(tallest, b.cols[i]:GetHeight())
+    end
     local gap = math.max(12, (w - total) / 5)
+    local top = math.floor((BIG_H - labelH - tallest) / 2 + 0.5) + labelH
     local x = gap
     for i = 1, 4 do
         local c = b.cols[i]
         c:ClearAllPoints()
-        PP.Point(c, "LEFT", page.bigHost, "LEFT", x, 0)
+        PP.Point(c, "TOPLEFT", page.bigHost, "TOPLEFT", math.floor(x + 0.5), -top)
         x = x + c:GetWidth() + gap
     end
 end
 
--- The caption of a module on another style ("Unit Frames - Blizzard Style").
+-- The caption of a module on another style ("Unit Frames - Blizzard Style"):
+-- only the style in the style color, as the look previews' captions.
+local STYLE_CODE = EllesmereUI.HexColor(1, 0.8, 0.18)
 local function BigCaption(fs, label, mods)
     for _, m in ipairs(mods) do
         if m.label == label then
-            fs:SetText(label .. " - " .. table.concat(m.styles, ", "))
+            fs:SetText(label .. " - " .. STYLE_CODE .. table.concat(m.styles, ", ") .. "|r")
             fs:Show()
             return label .. "=" .. table.concat(m.styles, ",")
         end
@@ -762,7 +787,9 @@ end
 --  card's title), buttonText (the button's word), pickedText (its word on the
 --  picked card), pickedPickable (true: the picked card's button stays lit; a
 --  click there picks it again), badgeText (the badge over the picked card in
---  place of the card shell's "IN USE"). Built once per call (the caller keeps the set); returns
+--  place of the card shell's "IN USE"), badgeKey (the card that wears the
+--  badge in place of the picked one: the card shell's badgeKey). Built once
+--  per call (the caller keeps the set); returns
 --  { handles, Repaint() }, or nil without the card shell. Repaint sets each
 --  card's state from isPicked and paints a preview only where what it shows
 --  moved (the tab's memo, per set).
@@ -785,6 +812,7 @@ function EllesmereUI._BuildThemeCards(host, opts)
     -- The card picked wears the accent, the rest light gray (the tab's look).
     local handles = EllesmereUI.BuildStyleCards(host, opts.topY or -TOP_PAD, {
         defs = defs, buttonText = opts.buttonText or "Use Theme", badgeSize = 13, badgeText = opts.badgeText,
+        badgeKey = opts.badgeKey,
         cardW = opts.cardW, cardH = opts.cardH or CARD_H, stageH = STAGE_H,
         perRow = opts.perRow or 3, rowGap = opts.rowGap or ROW_GAP,
         stateColors = true,

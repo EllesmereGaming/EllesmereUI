@@ -379,8 +379,13 @@ end
 --                      badge stays whole
 --    badgeSize         the IN USE badge's font size (11)
 --    badgeText         the badge's English text in place of "IN USE" (the
---                      setup wizard's SELECTED: nothing is in use before it
+--                      setup wizard's DEFAULT: nothing is in use before it
 --                      finishes)
+--    badgeKey          the card that wears the badge, a key or a function
+--                      returning one (read at every SetState), in place of
+--                      the card IN USE: the setup wizard's DEFAULT over its
+--                      suggestion while the pick stays lit. The look cards
+--                      then tag every card by its art (no DEFAULT tag)
 --    defs              the caller's own cards in place of the looks (the
 --                      Appearance Motion tab): a list of { key, r, g, b,
 --                      title, tag, caption, draw(stage, PP, MakeBorder, teal,
@@ -443,7 +448,10 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
     -- Another default look: its card takes the DEFAULT tag where it stands,
     -- so the EllesmereUI card still leads the row.
     local dk = opts.defaultKey
-    if dk and dk ~= "eui" and not display and not custom then
+    if opts.badgeKey ~= nil and not display and not custom then
+        -- The badge names the default: the tags name each card's art.
+        DEFS[1].tag = "FLAT & MODERN"
+    elseif dk and dk ~= "eui" and not display and not custom then
         for i = 2, #DEFS do
             if DEFS[i].key == dk then
                 DEFS[1].tag = "FLAT & MODERN"
@@ -491,6 +499,13 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
         PP.Point(badge, "BOTTOM", card, "TOP", 0, 6)
         badge:SetText(L(opts.badgeText or "IN USE"))
         badge:Hide()
+        -- The badge goes with IN USE, or stays on opts.badgeKey's card.
+        local function Badge(on)
+            local bk = opts.badgeKey
+            if bk == nil then return on end
+            if type(bk) == "function" then bk = bk() end
+            return bk == def.key
+        end
 
         -- stateColors: the card's color follows its IN USE state (the band,
         -- title, tag and badge here; the border and button in each paint).
@@ -538,7 +553,7 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
                 SetState = function(_, isInUse)
                     local on = isInUse and true or false
                     Tint(on)
-                    badge:SetShown(on)
+                    badge:SetShown(Badge(on))
                     card:SetAlpha(on and inUseAlpha or 1)
                     if on then
                         brd:SetColor(accentR, accentG, accentB, 0.9)
@@ -611,7 +626,7 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
                 SetState = function(_, isInUse, canPick, label)
                     inUse, pickable = isInUse and true or false, canPick ~= false
                     Tint(inUse)
-                    badge:SetShown(inUse)
+                    badge:SetShown(Badge(inUse))
                     card:SetAlpha(inUse and inUseAlpha or 1)
                     SetLabel(L(label or btnText))
                     Paint()

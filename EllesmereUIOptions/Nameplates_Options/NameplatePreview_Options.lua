@@ -2045,12 +2045,17 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 if DBVal("showQuestObjectiveTypeIcon") == true then
                     local scale = DBVal("questObjectiveTypeIconScale") or 100
                     local textX, iconX, iconSize
-                    w, h, textX, iconX, iconSize = ns.NP_QuestTypeIconLayout(counterW, counterH, textSize, scale)
+                    w, h, textX, iconX, iconSize = ns.NP_QuestTypeIconLayout(counterW, counterH, textSize, scale,
+                        DBVal("questObjectiveTypeIconSide") == "left")
                     local icon = qt.icon
                     if not icon then
                         icon = f:CreateTexture(nil, "ARTWORK")
-                        icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
                         qt.icon = icon
+                    end
+                    local style = DBVal("questObjectiveTypeIconStyle") or "blizzard"
+                    if qt.iconStyle ~= style then
+                        ns.NP_QuestTypeIconArt(icon, "item", style)
+                        qt.iconStyle = style
                     end
                     fs:ClearAllPoints()
                     fs:SetPoint("CENTER", f, "CENTER", textX, 0)
@@ -2514,8 +2519,9 @@ local function BuildNameplatePreview(parent, parentW, mode)
             or (ns.IsNameElement(DBVal("textSlotTopLeft")) and DBVal("textSlotTopLeft"))
             or (ns.IsNameElement(DBVal("textSlotTopRight")) and DBVal("textSlotTopRight"))
             or "enemyName",
-            -- The slot's Name Format, as live.
-            ns.NP_FormatName(EllesmereUI.L("Enemy Name Text"), pvNameSlotKey), "player", pvNameSlotKey)
+            -- The slot's Name Format, as live; a Name | Level name cut to its box, as live.
+            ns.NP_FormatName(EllesmereUI.L("Enemy Name Text"), pvNameSlotKey), "player", pvNameSlotKey,
+            ns.NP_NameHasBox(pvNameSlotKey) and nameFS:GetWidth() or nil)
         ns.ReflowFontString(nameFS)
         if DBVal("hideEnemyNameWhileCasting") == true then nameFS:Hide() end
         LayoutPreviewNameRaidMarker()

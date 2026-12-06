@@ -470,6 +470,24 @@ local function FormatSlots(used, total, reagent, format)
     return EllesmereUI.Lf("%d / %d Slots", used, total)
 end
 
+-- WoW Forever's Separate 5th Bag Slot Counter: the fifth bag's half, named by
+-- the client's own word for its kind ("Herb Bag", "Soul Bag"; a plain bag
+-- "5th Bag"), in the same three formats.
+local function FifthBagName()
+    local itemID = GetInventoryItemID("player", C_Container.ContainerIDToInventoryID(5))
+    if itemID then
+        local _, _, subType, _, _, _, subclassID = C_Item.GetItemInfoInstant(itemID)
+        if subType and subType ~= "" and subclassID ~= 0 then return subType end
+    end
+    return EllesmereUI.L("5th Bag")
+end
+local function FormatFifthSlots(used, total, format)
+    local name = FifthBagName()
+    if format == "free" then return EllesmereUI.Lf("%s: %d free", name, total - used) end
+    if format == "free_total" then return EllesmereUI.Lf("%s: %d / %d free", name, total - used, total) end
+    return EllesmereUI.Lf("%s: %d / %d", name, used, total)
+end
+
 -------------------------------------------------------------------------------
 --  Relaxed Animations: the bag cascade. A bag window that showed in this
 --  frame (its OnShow stamps _waveAt, only while the feature is on) fades the
@@ -477,11 +495,12 @@ end
 --  arrival: about 24 ms per step of row plus column, the whole spread at most
 --  0.30 s. What fades is the holder around each item button (a frame of ours
 --  whose alpha nothing writes) and the grid's filler pads, never a secure
---  button; the engine writes no alpha on them, counts the wave as one start
---  and refuses it in combat. A refresh of a window already shown, a sort, a
---  search or a view change never waves: _waveAt is the showing frame's only.
---  A slot scrolled out of view keeps its alpha. The two arrays are built at
---  the first wave and reused.
+--  button; the engine writes their alpha by hand (no animation group: website
+--  bug #575), counts the wave as one start and refuses it in combat. A
+--  refresh of a window already shown, a sort, a search or a view change never
+--  waves: _waveAt is the showing frame's only. A slot scrolled out of view
+--  keeps its alpha. The two arrays are built at the first wave and reused (the
+--  engine copies them at the start).
 -------------------------------------------------------------------------------
 local WaveSlots
 do
@@ -633,7 +652,11 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
     if EUI_Bags.Header and EUI_Bags.Header.itemCount then
         -- Optional capacity formats count physical slots, not filtered items.
         local format = BP().bagSlotCountFormat
-        local separate = not EllesmereUI.IS_FOREVER and BP().bagSeparateReagentSlots == true
+        -- Retail: Separate Reagent Slots, the reagent bag on a second line.
+        -- WoW Forever: Separate 5th Bag Slot Counter, the fifth bag on the same
+        -- line (its header keeps one).
+        local fifth = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
+        local separate = fifth or (not EllesmereUI.IS_FOREVER and BP().bagSeparateReagentSlots == true)
         local countText
         -- A virtual view shows the whole bag, so it counts slots as All Items does.
         if not separate and format ~= "free" and format ~= "free_total"
@@ -642,7 +665,9 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
             countText = EllesmereUI.Lf("%d Items", totalCount)
         elseif separate then
             countText = FormatSlots(regularUsed, regularTotal, false, format)
-            if reagentTotal > 0 then
+            if reagentTotal > 0 and fifth then
+                countText = countText .. "  |  " .. FormatFifthSlots(reagentUsed, reagentTotal, format)
+            elseif reagentTotal > 0 then
                 countText = countText .. "\n" .. FormatSlots(reagentUsed, reagentTotal, true, format)
             end
         else
@@ -726,13 +751,15 @@ function EUI_Bags:RefreshInventory()
     local regularUsed, regularTotal = 0, 0
     local reagentUsed, reagentTotal = 0, 0
     local special = ns.SpecialBags()
+    -- Separate 5th Bag Slot Counter: the fifth bag counts apart whatever it holds.
+    local fifthApart = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
     -- the option read first: an off pass makes no Hold call
     local holdOn = BP().bagHoldLayout == true and ns.Hold.On("bags")
 
     for bag = 0, 5 do
         local numSlots = C_Container.GetContainerNumSlots(bag)
         local restricted = special and special[bag]
-        if bag == 5 and EllesmereUI.IS_FOREVER then
+        if bag == 5 and EllesmereUI.IS_FOREVER and not fifthApart then
             -- The fifth slot is the reagent bag slot, so a bag that takes
             -- materials counts there: a reagent bag (family 0) and a profession
             -- bag alike. Only one that holds nothing but arrows (1), bullets (2)

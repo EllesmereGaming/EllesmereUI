@@ -79,6 +79,7 @@ local CHAT_DEFAULTS = {
             font = "__global",
             outlineMode = "__global",
             fontSize = 12,
+            lineSpacing = 0,  -- extra physical pixels between chat lines
             tabFont = "__global",
             tabFontSize = 11,
             tabFontColor = { r=1, g=1, b=1, a=0.65 },
@@ -120,6 +121,8 @@ local CHAT_DEFAULTS = {
             -- off (chat_sidebar_icon_defaults_existing_v1, EllesmereUI_Migration.lua).
             showFriends = true,
             showGuild = false,
+            -- Opt-in: online members of the chosen communities (EllesmereUI.Communities).
+            showCommunities = false,
             showDurability = (EllesmereUI.IS_FOREVER == true),
             showCopy = true,
             showPortals = true,
@@ -852,8 +855,10 @@ function ECHAT.ApplyExtendedBackground()
                 local r, g, b = EllesmereUI.GetAccentColor()
                 color = { r=r, g=g, b=b }
             elseif mode == "class" then
+                -- Custom class colors, without Dark Mode's Class Color Darken
+                -- (a border is an accent, not a bar fill).
                 local _, class = UnitClass("player")
-                color = EllesmereUI.GetClassColor(class)
+                color = EllesmereUI.GetRawClassColor(class) or { r=1, g=1, b=1 }
             else
                 color = cfg.panelBorderColor or { r=1, g=1, b=1 }
             end
@@ -943,9 +948,8 @@ function ECHAT.ApplyFonts()
             -- Same per-window font FAMILY as our display view (CJK members):
             -- the invisible Blizzard frame owns hyperlink hit-zones, so its
             -- glyph metrics must match ours on lines carrying CJK text.
-            local fam = ECHAT.EngineFontFamily and ECHAT.EngineFontFamily(i, font, size, outline)
-            if fam then
-                cf:SetFontObject(fam)
+            if ECHAT.EngineSetFrameFont then
+                ECHAT.EngineSetFrameFont(cf, i, font, size, outline)
             else
                 cf:SetFont(font, size, outline)
             end
@@ -1366,6 +1370,51 @@ function ECHAT.PositionChatPanelsNow()
     -- The owned tab strip is anchored to the panel and follows for free.
 end
 
+-- The main chat window's whole panel as drawn, in UIParent units ({ l, b,
+-- r, t }; nil while ChatFrame1 cannot be read): ChatFrame1, its background,
+-- the tab strip over it (ours, the band behind it, Blizzard's dock) and the
+-- sidebar beside it with its band. Unlock Mode's chat element is ChatFrame1
+-- alone, so the panel reaches past it: the setup wizard's layout sets place
+-- what stands above the chat from this (EllesmereUI_SetupWizard_Layout.lua).
+-- Read only; a rect that is secret or unreadable is left out.
+function ECHAT.PanelRect()
+    local ui = UIParent:GetEffectiveScale()
+    if not ui or ui <= 0 then return nil end
+    local issec = _G.issecretvalue
+    local out
+    local function Add(f, needShown)
+        if not (f and f.GetRect) then return end
+        if needShown and not f:IsShown() then return end
+        local ok, l, b, w, h = pcall(f.GetRect, f)
+        if not ok or not (l and b and w and h) then return end
+        if issec and (issec(l) or issec(b) or issec(w) or issec(h)) then return end
+        if w < 1 or h < 1 then return end
+        local k = f:GetEffectiveScale() / ui
+        l, b, w, h = l * k, b * k, w * k, h * k
+        if not out then
+            out = { l = l, b = b, r = l + w, t = b + h }
+            return
+        end
+        if l < out.l then out.l = l end
+        if b < out.b then out.b = b end
+        if l + w > out.r then out.r = l + w end
+        if b + h > out.t then out.t = b + h end
+    end
+    local cf1 = _G.ChatFrame1
+    Add(cf1)
+    if not out then return nil end
+    local d = CFD(cf1)
+    Add(d.bg)
+    -- A Mouseover sidebar counts while hidden: it shows on hover.
+    local mouseover = (ECHAT.DB().sidebarVisibility == "mouseover")
+    Add(d.sidebar, not mouseover)
+    Add(d.sidebarExt, not mouseover)
+    Add(ns._chatBgExt, true)
+    Add(ns._chatTabStrip, true)
+    Add(_G.GeneralDockManager, true)
+    return out
+end
+
 -- Panel hosting. Blizzard's house editor is a full-screen UI panel: it hides
 -- UIParent and FCF_SetFullScreenFrame reparents the chat frames onto itself so
 -- chat stays readable while decorating. That helper only moves widgets whose
@@ -1733,6 +1782,12 @@ do
                         end
                     end
                     if lastFontSize[i] and ECHAT.EngineApplyFontTo then
+                        -- The tab menu raw-SetFonts Blizzard's frame, dropping
+                        -- the family and its line spacing: re-attach it so the
+                        -- hit-zones keep the spacing our view draws.
+                        if ECHAT.EngineSetFrameFont then
+                            ECHAT.EngineSetFrameFont(cf, i, GetFont(), size, GetOutlineFlag())
+                        end
                         ECHAT.EngineApplyFontTo(cf)
                     end
                     lastFontSize[i] = size

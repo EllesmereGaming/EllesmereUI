@@ -9,7 +9,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  While every category is off nothing here exists but these function
 --  definitions and a few tables (EllesmereUI.Motion, its setters list, the
---  category list): no frame, event, animation group or texture. While any is
+--  category list): no frame, event, animation group or texture, until the
+--  level-up toast first shows (Motion.Toast: the toast's motion is the
+--  feature's own and plays whatever the picks). While any is
 --  on, a start of a category that is off is refused like any blocked start
 --  (its caller lands the end state itself). A file that animates keeps one
 --  file-local M, nil while every category is off, fed by one setter it
@@ -24,7 +26,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  appended later (the LoadOnDemand options files) gets M at once through the
 --  list's metatable, and table.insert sets raw and skips that.
 --
---  M (the same table for every setter, built at the first turn on):
+--  M (the same table for every setter, built at the first turn on or the
+--  level-up toast's first show):
 --    M.Arrive(host, kind)         fade a shown frame of ours in, from a lower
 --                                 alpha to the alpha it has now
 --    M.ArriveShared(target, kind) the same with a group the engine owns, for
@@ -54,9 +57,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    M.Count(owner, from, to, write[, lead])  an eased count from from to
 --                                 to, up or down: write(owner, v) each frame,
 --                                 write(owner, to) last; false = write to
---                                 yourself now; lead = a one-off show's
---                                 count, never refused by the quiet window or
---                                 the storm cap, 1 s long (the level-up toast's)
+--                                 yourself now; lead = the level-up toast's
+--                                 count: played whatever the picks, never
+--                                 refused by the quiet window or the storm
+--                                 cap, 1 s long whatever the Animation Speed
 --    M.Counting(owner)            true while a count runs on owner
 --    M.Sweep(owner, from, to, apply)  a progress fill eased from from to to
 --                                 (the Bar Fill category): apply(owner, v)
@@ -87,8 +91,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    M.Draw(tex)                  a shown, text-free texture of ours (a toast's
 --                                 accent line) draws out from its centre to its
 --                                 width, its alpha rising, on the engine's one
---                                 draw group (the Toasts category); false =
---                                 nothing plays (it stands drawn)
+--                                 draw group (a toast's start: whatever the
+--                                 picks); false = nothing plays (it stands
+--                                 drawn)
 --    M.Cascade(frames, n, delayOf)  frames[1..n] fade in as a wave, frame i
 --                                 after delayOf(i) s; each ends (or stops) on
 --                                 the alpha it had at the start, written back;
@@ -104,8 +109,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --                                 departure is called off, host stays shown;
 --                                 a fold lands on its height and runs its done;
 --                                 an unroll lands on its height; a tween of
---                                 host's ends on its end value; a pop or a
---                                 wave's fade on host stops
+--                                 host's ends on its end value; a pop on host
+--                                 stops; a wave's fade on host lands on its
+--                                 alpha
 --    M.Quiet(seconds)             nothing animates for that long (0.25 s)
 --    M.ease                       the status bar interpolation for bars (nil
 --                                 while the Bar Fill category is off: a
@@ -113,15 +119,18 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  The categories (Motion.CATEGORIES, the dropdown's order) and what each
 --  gates: windows (window arrivals and departures), menus (menu arrivals,
---  unrolls), tooltips (tooltip fades, the game tooltip's fade-in), toasts
---  (toast arrivals and departures, draws), settings
+--  unrolls), tooltips (tooltip fades, the game tooltip's fade-in), settings
 --  (the settings page change, blends, turns, pops, the knob), bars (M.ease,
 --  sweeps), counts (counts), folds (folds), effects (element arrivals,
 --  flashes), cascade (the bag wave).
 --
 --  An Alpha group that plays owns its host's alpha: a SetAlpha by anyone else
 --  while it plays is lost when it ends, so a host has no other alpha writer or
---  its module calls M.Settle(host) right before its own write. Never a texture
+--  its module calls M.Settle(host) right before its own write. A window's
+--  arrival and the wave are no groups (the frame a group starts in pays for
+--  everything its host holds, website bug #575): the tween driver writes their
+--  alpha every frame, and the same rule holds (another writer's alpha is
+--  replaced the next frame). Never a texture
 --  or font string, a Blizzard frame, a protected frame, an aura button or a
 --  frame that parents an aura container, a frame whose alpha is secret or set
 --  from a boolean, a frame holding a 3D model, or a frame whose alpha other
@@ -137,8 +146,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  both refuse a font string and a frame. Layout movement (a fold's or an
 --  unroll's height) lands on whole physical pixels. In combat an arrival
 --  takes the element profile, a toast's excepted. A toast's starts (its
---  arrival, departure and draw, and the count it asks with lead) are never
---  refused by the quiet window or the storm cap.
+--  arrival, departure and draw, and the count it asks with lead) belong to no
+--  category: they play whatever the picks and the Animation Speed, and are
+--  never refused by the quiet window or the storm cap.
 --
 --  The engine never shows, hides, anchors, moves or scales a host, and sizes
 --  one only through a fold or an unroll: its
@@ -149,8 +159,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  only out of combat, and one still playing when combat starts lands right
 --  before the lockdown (PLAYER_REGEN_DISABLED). Every group on a host is
 --  created on the host inside the module's own call, so its animation time is
---  billed to that module. The tweens (counts, blends, turns) run on one frame
---  of the engine's, shown only while a tween runs.
+--  billed to that module. The tweens (counts, blends, turns, window arrivals
+--  and waves) run on one frame of the engine's, shown only while a tween runs.
 -------------------------------------------------------------------------------
 local EUI = EllesmereUI
 if EUI.Motion then return end
@@ -194,6 +204,13 @@ local WAVE_FADE = 0.22       -- seconds of each frame's fade in a wave
 local WAVE_SPREAD = 0.30     -- no frame of a wave starts later than this
 local WAVE_CAP = 1024        -- frames one wave reads at most
 local KNOB_DUR = 0.18        -- seconds of a switch knob's glide (the switch's own OnUpdate)
+-- Animation Speed (owner 2026-11-30, the dev's feedback): one factor on
+-- every duration above and every kind's but the level-up toast's (its
+-- arrival, departure, draw and count keep their own pace), read as each
+-- animation starts, so a change is live. EllesmereUIDB.relaxedAnimationsSpeed holds the key (unset =
+-- Normal). The bars' easing is the game's own and keeps its pace.
+local SPEEDS = { slower = 1.5, faster = 0.65 }
+local SPEED = 1
 
 local on = false             -- the engine is on: at least one category is
 local booted = false
@@ -213,8 +230,6 @@ local CATEGORIES = {
       tooltip = "Dropdowns and right-click menus unroll, and popups fade in." },
     { key = "tooltips", label = "Tooltips",
       tooltip = "Tooltips fade in and out." },
-    { key = "toasts",   label = "Toasts",
-      tooltip = "The level-up toast fades in, draws its line and fades out slowly." },
     { key = "settings", label = "Settings Window",
       tooltip = "In the settings window, pages fade in, and hover colors, switches and checkboxes move smoothly." },
     { key = "bars",     label = "Bar Fill",
@@ -231,10 +246,11 @@ local CATEGORIES = {
 Motion.CATEGORIES = CATEGORIES
 local catOn = {}             -- category key -> true / false (every known key)
 local catRead = false        -- the saved picks were read into catOn
--- The category an arrival or departure kind belongs to.
-local CAT_OF_KIND = { window = "windows", panel = "settings", menu = "menus", tooltip = "tooltips", element = "effects", toast = "toasts" }
+-- The category an arrival or departure kind belongs to (a toast's is none: it
+-- always plays, Motion.Toast).
+local CAT_OF_KIND = { window = "windows", panel = "settings", menu = "menus", tooltip = "tooltips", element = "effects" }
 
--- Built at the first turn on, then kept for the session.
+-- Built at the first turn on (or the toast's first show), then kept for the session.
 local M                      -- the table every setter receives
 local EASE                   -- the status bar interpolation M.ease hands out while Bar Fill is on
 local KINDS, FLASHES         -- arrival and flash profiles
@@ -256,10 +272,12 @@ local CH_COUNT, CH_TURN, CH_SWEEP, CH_REVEAL  -- the channels of counts, turns, 
 local revealRec              -- the one reveal or conceal: { holder, host, parent, level, from, to, w, px, conceal, done }
 local ConcealOff             -- calls a conceal on host off (set with the reveals); true when one ran
 local bwinRec                -- Blizzard window -> { last, off } while its fade runs
-local CH_BWIN                -- the channel of a Blizzard window's fade
+local CH_BWIN, CH_WIN        -- the channels of a Blizzard window's fade and of a window's arrival
+local WinOn, WinArrive, WinTake  -- a window's arrival on the tween driver (set with the Blizzard windows)
 local popRec                 -- the shared pop: { group, scale, alpha, region, final }
 local drawRec                -- the shared draw: { group, scale, alpha, region, final }
-local waveRec                -- frame -> { group, hold, fade }
+local waveRec                -- frame -> { final, w, i }: the alpha a wave fades it to, the wave fading it now and its place there
+local wavePool, CH_WAVE      -- the wave records (reused) and their tween channel
 local tipRec                 -- game tooltip -> { group, anim, final }
 local tipHid                 -- game tooltip -> GetTime() of its last hide
 local landList               -- reused by the combat-start landing
@@ -269,15 +287,17 @@ local lateMeta               -- the setters list's metatable while on
 local IsSecret
 
 -- True when nothing may start now (cat: the start's category, refused while
--- it is off). lead: a one-off show the player waits for (the level-up toast
--- and its count), which the quiet window and the storm cap never refuse: a
+-- it is off). lead: a start of the level-up toast (its arrival, departure,
+-- draw and count), which plays whatever the picks, with every category off
+-- too (owner 2026-12-01: "that's just the feature itself, it's supposed to
+-- animate"), and which the quiet window and the storm cap never refuse: a
 -- level-up comes in a burst that opens both (module rebuilds, the XP bar's
 -- count, a new spell; owner 2026-11-29: the real toast snapped in while the
 -- preview played). Counts nothing: a start counts itself.
 local function Blocked(cat, lead)
+    if lead then return loading or EUI._unlockActive end
     if not on or loading or EUI._unlockActive then return true end
     if cat and not catOn[cat] then return true end
-    if lead then return false end
     local now = GetTime()
     if now < quietUntil then return true end
     if now ~= stormAt then stormAt, stormN = now, 0 end
@@ -331,10 +351,12 @@ end
 local function Profile(kind, final)
     local k = KINDS[kind]
     if not k then return nil end
-    -- A toast keeps its own pace in combat: a level-up mostly ends a fight
-    -- (owner 2026-11-29).
-    if kind ~= "toast" and InCombatLockdown() then k = KINDS.element end
-    return final * k.from, k.dur
+    -- A toast keeps its own pace, in combat (a level-up mostly ends a fight,
+    -- owner 2026-11-29) and whatever the Animation Speed: its motion is the
+    -- feature's own, not a Relaxed Animations pick.
+    if kind == "toast" then return final * k.from, k.dur end
+    if InCombatLockdown() then k = KINDS.element end
+    return final * k.from, k.dur * SPEED
 end
 
 -- The shared record playing on target, if any.
@@ -404,11 +426,15 @@ local function Arrive(host, kind)
     CallOff(host)
     if Blocked(CAT_OF_KIND[kind], kind == "toast") or not host:IsShown() then return end
     local r = rec[host]
-    if (r and r.group:IsPlaying()) or SharedOn(host) or UnrollOn(host) then return end
+    if (r and r.group:IsPlaying()) or SharedOn(host) or UnrollOn(host) or WinOn(host) then return end
     local final = host:GetAlpha()
     if IsSecret(final) then return end
     local from, dur = Profile(kind, final)
     if not from or final <= from then return end
+    if kind == "window" then
+        WinArrive(host, from, final, dur)
+        return
+    end
     if not r then
         local g = host:CreateAnimationGroup()
         local a = g:CreateAnimation("Alpha")
@@ -446,7 +472,7 @@ local function ArriveShared(target, kind)
     CallOff(target)
     if Blocked(CAT_OF_KIND[kind]) or not target:IsShown() then return end
     local r = rec[target]
-    if (r and r.group:IsPlaying()) or SharedOn(target) or UnrollOn(target) then return end
+    if (r and r.group:IsPlaying()) or SharedOn(target) or UnrollOn(target) or WinOn(target) then return end
     local final = target:GetAlpha()
     if IsSecret(final) then return end
     local from, dur = Profile(kind, final)
@@ -506,11 +532,16 @@ local function Depart(host, kind, done)
         final, stopped = r.final, true
         r.group:Stop()
     else
-        local s = SharedOn(host)
-        if s then
-            final, stopped = s.final, true
-            s.group:Stop()
-            s.target = nil
+        local wf = WinTake(host)
+        if wf then
+            final, stopped = wf, true
+        else
+            local s = SharedOn(host)
+            if s then
+                final, stopped = s.final, true
+                s.group:Stop()
+                s.target = nil
+            end
         end
     end
     if IsSecret(start) or start <= 0 then
@@ -530,7 +561,7 @@ local function Depart(host, kind, done)
     end
     d.final, d.done = final, done
     d.anim:SetFromAlpha(start)
-    d.anim:SetDuration(dk.dur)
+    d.anim:SetDuration(kind == "toast" and dk.dur or dk.dur * SPEED)
     stormN = stormN + 1
     d.group:Play()
     return true
@@ -645,7 +676,7 @@ local function Fold(host, fromH, toH, done, snap)
     f.px = snap and PxOf(host) or nil
     host:SetHeight(start)
     local opening = toH > start
-    f.anim:SetDuration(opening and FOLD_OPEN or FOLD_CLOSE)
+    f.anim:SetDuration((opening and FOLD_OPEN or FOLD_CLOSE) * SPEED)
     f.anim:SetSmoothing(opening and "OUT" or "IN_OUT")
     stormN = stormN + 1
     f.group:Play()
@@ -801,6 +832,8 @@ local function UnrollStart(host, useShared)
     local from = final * UNROLL_FROM
     u.alpha:SetFromAlpha(from)
     u.alpha:SetToAlpha(final)
+    u.anim:SetDuration(UNROLL_DUR * SPEED)
+    u.alpha:SetDuration(UNROLL_FADE * SPEED)
     -- The from alpha before Play, or the first frame shows the final one.
     host:SetAlpha(from)
     stormN = stormN + 1
@@ -898,8 +931,9 @@ end
 
 -- Starts owner's tween on channel ch, or lets a running one go on from where
 -- it stands (one already heading for to keeps its course). False when there
--- is nothing to tween (it stands at to): the caller writes to.
-local function TweenStart(owner, ch, r, from, to, dur, fn)
+-- is nothing to tween (it stands at to): the caller writes to. dur is scaled
+-- by the Animation Speed unless fixed (the level-up toast's count).
+local function TweenStart(owner, ch, r, from, to, dur, fn, fixed)
     if r and r.slot > 0 then
         r.fn = fn
         if r.to == to then return true end
@@ -920,7 +954,7 @@ local function TweenStart(owner, ch, r, from, to, dur, fn)
         r = { slot = 0 }
         t[ch] = r
     end
-    r.owner, r.fn, r.from, r.to, r.cur, r.dur, r.start = owner, fn, from, to, from, dur, GetTime()
+    r.owner, r.fn, r.from, r.to, r.cur, r.dur, r.start = owner, fn, from, to, from, fixed and dur or dur * SPEED, GetTime()
     TweenAdd(r)
     stormN = stormN + 1
     return true
@@ -931,7 +965,8 @@ end
 -- owner goes on from where it stands. False (the module writes to now; a
 -- count running on owner is dropped): blocked, owner hidden, a value that is
 -- not a plain number, or nothing to count (to where the count stands). lead:
--- a one-off show's count (the level-up toast's; Blocked).
+-- the level-up toast's count, played whatever the picks, at its own pace
+-- (Blocked).
 local function Count(owner, from, to, write, lead)
     local r = TweenOf(owner, CH_COUNT)
     local running = r ~= nil and r.slot > 0
@@ -940,7 +975,7 @@ local function Count(owner, from, to, write, lead)
         if running then TweenDrop(r) end
         return false
     end
-    return TweenStart(owner, CH_COUNT, r, from, to, lead and LEAD_COUNT_DUR or COUNT_DUR, write)
+    return TweenStart(owner, CH_COUNT, r, from, to, lead and LEAD_COUNT_DUR or COUNT_DUR, write, lead)
 end
 
 -- A progress fill (a quest's ring) eased from from to to, apply(owner, v)
@@ -1236,6 +1271,46 @@ local function ArriveBlizzard(frame)
     return true
 end
 
+-------------------------------------------------------------------------------
+--  A window of ours arriving (M.Arrive with the window kind): the tween
+--  driver writes the window's own alpha, eased from its from alpha to the
+--  alpha it had, as for a Blizzard window. Never an animation group: the
+--  frame a group starts on a window in pays for everything the window holds
+--  (website bug #575, the owner's timing of the bag window 2026-12-01: its
+--  group added 34 ms to the opening frame, the same fade written by hand 3 ms;
+--  the frames during either fade cost the same). A group's rule holds: a
+--  module that writes the window's alpha while it fades calls M.Settle first,
+--  or its write is replaced the next frame.
+-------------------------------------------------------------------------------
+local function WinApply(host, v)
+    host:SetAlpha(v)
+end
+
+WinOn = function(host)
+    local r = TweenOf(host, CH_WIN)
+    return r ~= nil and r.slot > 0
+end
+
+-- host's fade from from to final over dur seconds (already scaled by the
+-- Animation Speed); from is written now, or the window's first frame shows it
+-- whole.
+WinArrive = function(host, from, final, dur)
+    host:SetAlpha(from)
+    if not TweenStart(host, CH_WIN, TweenOf(host, CH_WIN), from, final, dur, WinApply, true) then
+        host:SetAlpha(final)
+    end
+end
+
+-- A departure takes the window's fade over: it stops where it stands and its
+-- end alpha is handed back (nil while none runs).
+WinTake = function(host)
+    local r = TweenOf(host, CH_WIN)
+    if not (r and r.slot > 0) then return nil end
+    local final = r.to
+    TweenDrop(r)
+    return final
+end
+
 -- Ends owner's running tweens on their end values. A function may start
 -- another tween on owner, so the walk starts again after each end (capped).
 local function SettleTweens(owner)
@@ -1303,6 +1378,8 @@ local function Pop(region)
     local p = popRec or BuildPop()
     if not (p.scale:SetTarget(region) and p.alpha:SetTarget(region)) then return false end
     p.region, p.final = region, final
+    p.scale:SetDuration(POP_DUR * SPEED)
+    p.alpha:SetDuration(POP_DUR * SPEED)
     p.alpha:SetToAlpha(final)
     region:SetAlpha(0)
     stormN = stormN + 1
@@ -1350,17 +1427,20 @@ local function BuildDraw()
     return p
 end
 
--- True when the draw plays. False: blocked (the Toasts category), not a
--- texture, hidden, a secret or zero alpha. A draw playing (on this texture or
--- another) lands first.
+-- True when the draw plays. False: blocked (a loading screen, Unlock Mode),
+-- not a texture, hidden, a secret or zero alpha. A draw playing (on this
+-- texture or another) lands first. A toast's start: it plays whatever the
+-- picks, at its own pace.
 local function Draw(region)
-    if Blocked("toasts", true) or not IsTexture(region) or not Visible(region) then return false end
+    if Blocked(nil, true) or not IsTexture(region) or not Visible(region) then return false end
     if drawRec then StopDraw() end
     local final = region:GetAlpha()
     if not Plain(final) or final <= 0 then return false end
     local p = drawRec or BuildDraw()
     if not (p.scale:SetTarget(region) and p.alpha:SetTarget(region)) then return false end
     p.region, p.final = region, final
+    p.scale:SetDuration(DRAW_DUR)
+    p.alpha:SetDuration(DRAW_FADE)
     p.alpha:SetToAlpha(final)
     region:SetAlpha(0)
     stormN = stormN + 1
@@ -1370,31 +1450,59 @@ end
 
 -------------------------------------------------------------------------------
 --  The wave (a bag window's slots arriving): each of the first n frames fades
---  from 0 to the alpha it has, after its own delay. One group per frame,
---  built on the frame inside the call and kept: a hold at alpha 0 for the
---  delay, then the fade. Not final-alpha: the game puts back the alpha of the
---  moment of Play when the group stops or ends, and WaveLand writes that
---  alpha (c.final) again itself, since a window hidden mid-wave left slots
---  at 0 (tester report 2026-11-29; the game's restore was measured on a
---  shown frame only, PROBE-RESULTS 4). A module alpha write on a slot during
---  its fade is lost when the fade ends (PROBE-RESULTS 3): the module calls
---  M.Settle(slot) before such a write. The engine writes no from alpha, so a
---  slot's first frame can show it at its own alpha (PROBE-RESULTS 1): start
---  the wave in the same call as its window's M.Arrive, whose alpha 0 hides
---  that frame. Never in combat.
+--  from 0 to the alpha it has, after its own delay. The tween driver writes
+--  the alphas, one record per wave (its frames and delays, copied from the
+--  caller's lists at the start, so a caller may reuse them): never a group
+--  per frame, whose Play costs the window's opening frame what each frame
+--  holds (website bug #575, the owner's timing 2026-12-01: 132 slots' groups
+--  added 48 ms to the opening frame, the same wave written by hand nothing to
+--  measure; the frames during either cost the same). Every waved frame is at
+--  0 from the call on (written there, so its first frame never shows it
+--  whole), a frame still waiting for its delay is not written again, and each
+--  lands on the alpha it had, also when its window hides mid-wave (the driver
+--  is the engine's, so the wave runs on: a slot left at 0 never recovers).
+--  A module alpha write on a slot during its fade is replaced the next frame:
+--  the module calls M.Settle(slot) before such a write, which lands that slot
+--  alone. Never in combat.
 -------------------------------------------------------------------------------
--- A wave's group stopped or ended: its frame back on the alpha it faded to.
-local function WaveLand(g)
-    local f = g:GetParent()
-    local c = f and waveRec[f]
-    if c and Plain(c.final) then f:SetAlpha(c.final) end
+-- Writes a wave's frames for the time since its start. v = 1 is its end (the
+-- driver's last call, Settle and off; a tween's eased value stays below 1
+-- until then): every frame still in it lands.
+local function WaveStep(w, v)
+    local t = GetTime() - w.start
+    local fade, last = w.fade, v >= 1
+    local wf, wd = w.f, w.d
+    for i = 1, w.n do
+        local f = wf[i]
+        if f then
+            local c = waveRec[f]
+            local p = last and 1 or (t - wd[i]) / fade
+            if p >= 1 then
+                wf[i] = nil
+                c.w = nil
+                f:SetAlpha(c.final)
+            elseif p > 0 then
+                f:SetAlpha(c.final * Out(p))
+            end
+        end
+    end
+end
+
+-- f lands on its alpha now and leaves its wave (Settle).
+local function WaveSettle(f)
+    local c = waveRec[f]
+    local w = c and c.w
+    if not w then return end
+    w.f[c.i] = nil
+    c.w = nil
+    f:SetAlpha(c.final)
 end
 
 -- True when at least one frame's fade started; the whole wave is ONE start
 -- against the storm cap. False: combat, blocked, n not at least 1, or no
 -- frame to fade. A frame that is hidden, has a secret or zero alpha, or
 -- already fades (a wave or an arrival of ours) is skipped, except that a
--- frame an earlier wave faded and that now reads 0 with no fade playing gets
+-- frame an earlier wave faded and that now reads 0 with no fade running gets
 -- that wave's alpha back first (a slot left at 0 never recovers otherwise:
 -- a zero alpha is skipped), so a module never hides a waved frame by alpha 0.
 -- delayOf(i) gives frame i's delay in seconds, kept between 0 and
@@ -1403,13 +1511,28 @@ local function Cascade(frames, n, delayOf)
     if Blocked("cascade") or InCombatLockdown() or type(frames) ~= "table" or not Plain(n) or n < 1 then return false end
     if n > WAVE_CAP then n = WAVE_CAP end
     local delayFn = type(delayOf) == "function" and delayOf or nil
-    local played = 0
+    -- A record whose wave ended, else a new one (two bag windows can wave at once).
+    local w
+    for k = 1, #wavePool do
+        local x = wavePool[k]
+        local r = TweenOf(x, CH_WAVE)
+        if not (r and r.slot > 0) then
+            w = x
+            break
+        end
+    end
+    if not w then
+        w = { f = {}, d = {}, n = 0 }
+        wavePool[#wavePool + 1] = w
+    end
+    local wf, wd = w.f, w.d
+    local played, longest = 0, 0
     for i = 1, n do
         local f = frames[i]
         if Visible(f) then
             local c = waveRec[f]
             local r = rec[f]
-            if not ((c and c.group:IsPlaying()) or (r and r.group:IsPlaying())) then
+            if not ((c and c.w) or (r and r.group:IsPlaying())) then
                 local a = f:GetAlpha()
                 if c and Plain(a) and a == 0 and Plain(c.final) and c.final > 0 then
                     f:SetAlpha(c.final)
@@ -1417,35 +1540,27 @@ local function Cascade(frames, n, delayOf)
                 end
                 if Plain(a) and a > 0 then
                     if not c then
-                        local g = f:CreateAnimationGroup()
-                        local hold = g:CreateAnimation("Alpha")
-                        hold:SetOrder(1)
-                        hold:SetFromAlpha(0)
-                        hold:SetToAlpha(0)
-                        local fade = g:CreateAnimation("Alpha")
-                        fade:SetOrder(2)
-                        fade:SetFromAlpha(0)
-                        fade:SetDuration(WAVE_FADE)
-                        fade:SetSmoothing("OUT")
-                        g:SetToFinalAlpha(false)
-                        g:SetScript("OnStop", WaveLand)
-                        g:SetScript("OnFinished", WaveLand)
-                        c = { group = g, hold = hold, fade = fade }
+                        c = {}
                         waveRec[f] = c
                     end
                     local d = delayFn and delayFn(i) or 0
                     if not Plain(d) or d < 0 then d = 0 elseif d > WAVE_SPREAD then d = WAVE_SPREAD end
-                    c.hold:SetDuration(d)
-                    c.final = a
-                    c.fade:SetToAlpha(a)
-                    c.group:Play()
+                    d = d * SPEED
+                    if d > longest then longest = d end
                     played = played + 1
+                    wf[played], wd[played] = f, d
+                    c.final, c.w, c.i = a, w, played
+                    f:SetAlpha(0)
                 end
             end
         end
     end
+    for i = played + 1, w.n do wf[i], wd[i] = nil, nil end
+    w.n = played
     if played == 0 then return false end
-    stormN = stormN + 1
+    w.start, w.fade = GetTime(), WAVE_FADE * SPEED
+    -- The start counts against the storm cap (TweenStart).
+    TweenStart(w, CH_WAVE, TweenOf(w, CH_WAVE), 0, 1, longest + w.fade, WaveStep, true)
     return true
 end
 
@@ -1486,6 +1601,8 @@ local function Flash(host, kind)
     f.tex:SetVertexColor(fk.r, fk.g, fk.b, 1)
     f.up:SetToAlpha(fk.peak)
     f.down:SetFromAlpha(fk.peak)
+    f.up:SetDuration(0.06 * SPEED)
+    f.down:SetDuration(0.24 * SPEED)
     stormN = stormN + 1
     f.group:Play()
 end
@@ -1533,12 +1650,12 @@ local function Settle(host)
     -- An unroll lands on its height, its clip and alpha back.
     local u = UnrollOn(host)
     if u then UnrollStop(u) end
-    -- A tween ends on its end value; a pop, a draw or a wave's fade stops.
+    -- A tween ends on its end value; a pop or a draw stops; a wave's fade on
+    -- host lands on its alpha.
     SettleTweens(host)
     if popRec and popRec.region == host then StopPop() end
     if drawRec and drawRec.region == host then StopDraw() end
-    local c = waveRec[host]
-    if c and c.group:IsPlaying() then c.group:Stop() end
+    WaveSettle(host)
 end
 
 local function SettleAll()
@@ -1579,13 +1696,11 @@ local function SettleAll()
     end
     if unrollSh and unrollSh.group:IsPlaying() then UnrollStop(unrollSh) end
     -- Every tween ends on its end value (nothing new starts while off), the
-    -- driver hidden with the last; the pop, the draw and every wave's fade stop.
+    -- driver hidden with the last: every window arrival and every wave lands
+    -- with them. The pop and the draw stop.
     while tweenN > 0 do TweenEnd(tweenRun[tweenN]) end
     if popRec then StopPop() end
     if drawRec then StopDraw() end
-    for _, c in pairs(waveRec) do
-        if c.group:IsPlaying() then c.group:Stop() end
-    end
 end
 
 -- Right before combat lockdown starts (PLAYER_REGEN_DISABLED, while protected
@@ -1683,6 +1798,22 @@ local function TipPlay(tt)
     tt:SetAlpha(from)
     stormN = stormN + 1
     t.group:Play()
+    -- For TipReshown: the frame this fade started in, and its start alpha.
+    t.at, t.from = GetTime(), from
+end
+
+-- A tooltip shown again in the frame its fade started: the game puts a
+-- tooltip's alpha back to full on every Show, and the fade's animation draws
+-- only from the next frame, so that frame drew the tooltip whole before the
+-- fade (owner's debug trace 2026-11-30: the Spell ID lines' post-call shows
+-- the tooltip again inside SetSpellByID; the Item ID, Max Stack and item
+-- level lines do the same). The start alpha goes back after each such Show.
+-- A post-hook on the tooltip's Show, installed with the others.
+local function TipReshown(tt)
+    if not on then return end
+    local t = tipRec[tt]
+    if not (t and t.at == GetTime() and t.group:IsPlaying()) then return end
+    pcall(tt.SetAlpha, tt, t.from)
 end
 
 -- A hand-off (the tooltip back within TIP_HANDOFF of its hide) never fades: it
@@ -1733,6 +1864,7 @@ local function HookTips()
         if tt and tt.HookScript then
             tt:HookScript("OnShow", TipShown)
             tt:HookScript("OnHide", TipHidden)
+            hooksecurefunc(tt, "Show", TipReshown)
         end
     end
 end
@@ -1825,8 +1957,9 @@ local function Build()
     unrollRec = setmetatable({}, { __mode = "k" })
     tweenRec = setmetatable({}, { __mode = "k" })
     bwinRec = setmetatable({}, { __mode = "k" })
-    CH_BWIN = {}
+    CH_BWIN, CH_WIN, CH_WAVE = {}, {}, {}
     waveRec = setmetatable({}, { __mode = "k" })
+    wavePool = {}
     tipRec = setmetatable({}, { __mode = "k" })
     tipHid = setmetatable({}, { __mode = "k" })
     shared = {}
@@ -1855,6 +1988,7 @@ end
 local function ReadSaved()
     catRead = true
     local db = EllesmereUIDB
+    SPEED = SPEEDS[db and db.relaxedAnimationsSpeed] or 1
     local base = db ~= nil and db.relaxedAnimations == true
     local ex = db and db.relaxedAnimationsExcept
     if type(ex) ~= "table" then ex = nil end
@@ -1891,7 +2025,7 @@ end
 -- The fields of M a category decides.
 local function CatFields()
     M.ease = catOn.bars and EASE or nil
-    M.KNOB_DUR = catOn.settings and KNOB_DUR or nil
+    M.KNOB_DUR = catOn.settings and KNOB_DUR * SPEED or nil
 end
 
 -- Puts the engine in line with catOn: on while any category is, off (every
@@ -1966,6 +2100,23 @@ function Motion.IsOn(key)
     return catOn[key] == true
 end
 
+-- Animation Speed: "slower", "normal" or "faster". Live, no reload; Normal
+-- saves nothing.
+function Motion.Speed()
+    EnsureRead()
+    local db = EllesmereUIDB
+    local k = db and db.relaxedAnimationsSpeed
+    return SPEEDS[k] and k or "normal"
+end
+function Motion.SetSpeed(key)
+    EnsureRead()
+    if not SPEEDS[key] then key = nil end
+    local db = EllesmereUIDB
+    if db then db.relaxedAnimationsSpeed = key end
+    SPEED = SPEEDS[key] or 1
+    if on then CatFields() end
+end
+
 -- True while every category is picked.
 function Motion.AllOn()
     EnsureRead()
@@ -1973,6 +2124,17 @@ function Motion.AllOn()
         if not catOn[CATEGORIES[i].key] then return false end
     end
     return true
+end
+
+-- The engine for the level-up toast (Quality of Life), whatever the picks:
+-- its starts (Arrive and Depart of the "toast" kind, Draw, Count with lead)
+-- play with every category off, at their own pace; every other start through
+-- this M is refused while the engine is off, as through a setter's. Built at
+-- the toast's first show, so nothing exists before one; it registers no
+-- event (a loading screen is known only while a category is on).
+function Motion.Toast()
+    Build()
+    return M
 end
 
 -- Once, from the parent's login: reads the picks, turns the engine on when

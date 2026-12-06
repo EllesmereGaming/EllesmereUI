@@ -1,14 +1,14 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 16001
 ## Title: |cff0cd29fEllesmereUI|r Simple Loot Council
 ## Category: Loot
 ## Group: EllesmereUI
 ## Notes: Lets a raid's loot council vote on item distribution over addon comms.
 ## Author: Laxx
 ## X-License: All Rights Reserved
-## Version: 10.0
-## X-SLC-Version: 1.4.1
-## X-SLC-Commit: b09a8a2aa6b3
-## X-SLC-Port-Commit: 467d6d4184d7
+## Version: 10.0.7
+## X-SLC-Version: 1.4.2
+## X-SLC-Commit: fbdd15ec9df3
+## X-SLC-Port-Commit: ff23382a3792
 ## Dependencies: EllesmereUI
 # Held back (EllesmereUI.HELD_BACK_ADDONS): load on demand, and nothing loads
 # it, so it never loads and its saved data stays untouched. Drop this to ship.

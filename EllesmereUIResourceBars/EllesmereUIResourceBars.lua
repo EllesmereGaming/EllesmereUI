@@ -6,7 +6,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  animations, combat fade, low-resource alerts, class-colored bars
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFrameScale and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.PadModeOn and EllesmereUI.TalentConditionsHold and EllesmereUI.CastChromeGeom and EllesmereUI.TextTags and EllesmereUI.Motion and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.GetBorderGradientPainter and EllesmereUI.RoundAuraCorners) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard:a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Call Totem Bar scales its Edit Mode system through the parent's SetFrameScale, the health bar's absorb glow line is the parent's AbsorbGlow, every player cast start runs the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health text formats through the parent's AbbreviateValue, and the gamepad cast bar hide follows its PadModeOn, and the WoW Forever swing timer's talent conditions read its TalentConditionsHold, and the stock cast bar art seats from its CastChromeGeom, and the Health and Power Text Custom templates bind its TextTags, and Relaxed Animations eases the bars and flashes the pips and the cast bar through its Motion; the bar gradients and flat fills paint through its Gradient, a gradient's End mode (class, power or accent) resolves through its GradientEndColor; the border Gradient of the health, power, class resource, cast and GCD bars paints through its GetBorderGradientPainter, and the totem buttons and a floating cast icon round through its RoundAuraCorners)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFrameScale and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.FormatFullValue and EllesmereUI.PadModeOn and EllesmereUI.TalentConditionsHold and EllesmereUI.CastChromeGeom and EllesmereUI.TextTags and EllesmereUI.Motion and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.GetBorderGradientPainter and EllesmereUI.RoundAuraCorners and EllesmereUI.RoundedIcon) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard:a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Call Totem Bar scales its Edit Mode system through the parent's SetFrameScale, the health bar's absorb glow line is the parent's AbsorbGlow, every player cast start runs the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health text formats through the parent's AbbreviateValue, the full-number tags format through its FormatFullValue, and the gamepad cast bar hide follows its PadModeOn, and the WoW Forever swing timer's talent conditions read its TalentConditionsHold, and the stock cast bar art seats from its CastChromeGeom, and the Health and Power Text Custom templates bind its TextTags, and Relaxed Animations eases the bars and flashes the pips and the cast bar through its Motion; the bar gradients and flat fills paint through its Gradient, a gradient's End mode (class, power or accent) resolves through its GradientEndColor; the border Gradient of the health, power, class resource, cast and GCD bars paints through its GetBorderGradientPainter, and the totem buttons and a floating cast icon round through its RoundAuraCorners, and a rounded cast icon is marked as game icon art through its RoundedIcon)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 local ERB = EllesmereUI.Lite.NewAddon(ADDON_NAME)
 ns.ERB = ERB
@@ -44,7 +44,13 @@ local GetShapeshiftFormID = GetShapeshiftFormID
 -------------------------------------------------------------------------------
 --  Constants
 -------------------------------------------------------------------------------
-local function GetRBFont() return EllesmereUI.GetFontPath("resourceBars") end
+local function GetRBFont(key)
+    if key and key ~= "__global" and EllesmereUI.ResolveFontName then
+        local path = EllesmereUI.ResolveFontName(key)
+        if path then return path end
+    end
+    return EllesmereUI.GetFontPath("resourceBars")
+end
 local function SetRBFont(fs, font, size) EllesmereUI.ApplyModuleFont(fs, font, size, "resourceBars") end
 -- Shared with EUI_ResourceBars_SwingTimer.lua (same font lane as the cast bar text).
 ns.GetRBFont = GetRBFont
@@ -466,6 +472,7 @@ local EBON_MIGHT_SPELL_ID = 395296
 local EBON_MIGHT_DURATION = 20
 
 local ICICLES_SPELL_ID = 205473
+local FIRE_BLAST_SPELL_ID = 108853
 
 -- Prot Warrior Ignore Pain: stacking buff 190456 (0-100 stacks). ALL player aura fields
 -- are SECRET even out of combat (field-confirmed: spellId, name, applications) and the
@@ -621,6 +628,14 @@ local function GetSecondaryResource()
     elseif classFile == "MAGE" and spec == 1 then
         local mx = UnitPowerMax("player", PT.ARCANE)
         return { power = PT.ARCANE, max = (not issecretvalue or not issecretvalue(mx)) and mx or 4, type = "points" }
+    elseif classFile == "MAGE" and spec == 2
+           and ERB.db and ERB.db.profile and ERB.db.profile.secondary
+           and ERB.db.profile.secondary.fireMageFireBlastBar then
+        -- Fire Blast charges (opt-in, default off; EUI_ResourceBars_FireBlast.lua).
+        -- The max follows talents and is never secret.
+        local ci = C_Spell.GetSpellCharges(FIRE_BLAST_SPELL_ID)
+        if not ci then return nil end
+        return { power = "FIRE_BLAST", max = ci.maxCharges, type = "custom" }
     elseif classFile == "MAGE" and spec == 3 then
         return { power = "ICICLES", max = 5, type = "custom" }
     elseif classFile == "DEMONHUNTER" then
@@ -698,7 +713,8 @@ end
 EllesmereUI.NewInternals(ns, "_internals", {
     CHANNEL_TICK_DATA = CHANNEL_TICK_DATA, CLASS_COLORS = CLASS_COLORS, DARK_BG_A = DARK_BG_A,
     DARK_FILL_A = DARK_FILL_A, EBON_MIGHT_DURATION = EBON_MIGHT_DURATION,
-    EBON_MIGHT_SPELL_ID = EBON_MIGHT_SPELL_ID, ERB = ERB, FRENZIED_REGEN = FRENZIED_REGEN,
+    EBON_MIGHT_SPELL_ID = EBON_MIGHT_SPELL_ID, ERB = ERB, FIRE_BLAST_SPELL_ID = FIRE_BLAST_SPELL_ID,
+    FRENZIED_REGEN = FRENZIED_REGEN,
     GetIcicleCount = GetIcicleCount, GetPrimaryPowerType = GetPrimaryPowerType,
     GetRBFont = GetRBFont, GetSecondaryResource = GetSecondaryResource,
     GetSpecialization = GetSpecialization, GUARDIAN_OF_ELUNE = GUARDIAN_OF_ELUNE, IP = IP,
