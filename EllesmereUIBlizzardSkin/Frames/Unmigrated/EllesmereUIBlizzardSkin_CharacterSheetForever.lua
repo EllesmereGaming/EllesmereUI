@@ -1787,6 +1787,8 @@ local function BuildBottomModeTabs(frame, WSkin, inspect)
             if tab:IsForbidden() or tab:IsProtected() then return end
             if tab:IsShown() then
                 local size = labelSizes[i]
+                -- Fresh each pass: a CJK face can measure short at skin time.
+                size.text = size.label:GetUnboundedStringWidth()
                 count = count + 1
                 textWidth = textWidth + size.text
                 minPad = math.min(minPad, size.minPad)
@@ -1808,7 +1810,12 @@ local function BuildBottomModeTabs(frame, WSkin, inspect)
                 local labelWidth = math.max(1, size.text * fit)
                 local width = math.max(1, 2 * pad + labelWidth - rightTrim)
                 if tab:GetWidth() ~= width then tab:SetWidth(width) end
-                if size.label:GetWidth() ~= labelWidth then size.label:SetWidth(labelWidth) end
+                -- Clip only when the row is short; a fitting label stays unbounded.
+                local clip = fit < 1 and labelWidth or 0
+                if size.clip ~= clip then
+                    size.clip = clip
+                    size.label:SetWidth(clip)
+                end
                 local point, relative, relativePoint, offset, y = tab:GetPoint(1)
                 if tab:GetNumPoints() ~= 1 or point ~= "TOPLEFT" or relative ~= host
                     or relativePoint ~= "TOPLEFT" or offset ~= x or y ~= 0 then
@@ -1834,7 +1841,7 @@ local function BuildBottomModeTabs(frame, WSkin, inspect)
         local label = art.label
         label:SetWordWrap(false)
         local minPad = math.max(0, (height - label:GetStringHeight()) / 2)
-        labelSizes[i] = { label = label, text = label:GetStringWidth(), minPad = minPad }
+        labelSizes[i] = { label = label, text = 0, minPad = minPad }
         label:ClearAllPoints()
         label:SetPoint("CENTER", tab, "CENTER", 0, 0)
         label:SetJustifyH("CENTER")
@@ -2179,6 +2186,9 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, tabSize, levelSize
         for _, entry in ipairs(tabs) do
             if entry.tab:IsShown() then
                 if entry.tab:IsProtected() then return end
+                -- Fresh each pass: a CJK face can measure short at skin time.
+                entry.width = math.max(1, entry.label:GetUnboundedStringWidth())
+                entry.underline:SetWidth(entry.width)
                 total = total + entry.width
                 count = count + 1
             end
@@ -2191,6 +2201,8 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, tabSize, levelSize
             if tab:IsShown() then
                 local w = entry.width * ratio + gap
                 tab:SetWidth(w)
+                -- Clip only when the row is short; a fitting label stays unbounded.
+                entry.label:SetWidth(ratio < 1 and entry.width * ratio or 0)
                 tab:ClearAllPoints()
                 tab:SetPoint("TOPLEFT", tabHost, "TOP", x, tabTop)
                 x = x + w
@@ -2207,8 +2219,7 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, tabSize, levelSize
             label:SetWordWrap(false)
             label:SetText(name)
             local width = math.max(1, label:GetStringWidth())
-            label:SetPoint("LEFT", tab, "LEFT", gap / 2, 0)
-            label:SetPoint("RIGHT", tab, "RIGHT", -gap / 2, 0)
+            label:SetPoint("CENTER", tab, "CENTER", 0, 0)
             label:SetJustifyH("CENTER")
             local underline = tab:CreateTexture(nil, "OVERLAY")
             underline:SetSize(width, OnePixel(tab))
@@ -2234,6 +2245,7 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, tabSize, levelSize
     end
     hooksecurefunc("PaperDollFrame_UpdateSidebarTabLayout", Layout)
     hooksecurefunc("PaperDollFrame_UpdateSidebarTabs", Sync)
+    tabHost:HookScript("OnShow", Layout)
     Layout()
     Sync()
 end
