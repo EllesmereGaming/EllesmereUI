@@ -3931,10 +3931,15 @@ initFrame:SetScript("OnEvent", function(self)
         -- is a stand-in with no frame to build on.
         row, h = W:DualRow(parent, y,
             { type="label", text="Selection Color" },
-            { type="toggle", text="Show Action Text Label",
+            { type="dropdown", text="Action Info",
               disabled=Disabled, disabledTooltip="the module",
-              getValue=function() return ACfg("showActionText") == true end,
-              setValue=function(v) ASet("showActionText", v); Refresh() end })
+              values={ none="None", text="Action Text", tooltip="Tooltip" },
+              order={ "none", "text", "tooltip" },
+              getValue=function()
+                  return ns.ActionInfoMode({ actionInfo = ACfg("actionInfo"),
+                      showActionText = ACfg("showActionText") })
+              end,
+              setValue=function(v) ASet("actionInfo", v); Refresh() end })
         do
             local rgn = row._leftRegion
             -- A label half has no control: an empty anchor 12 px in from the

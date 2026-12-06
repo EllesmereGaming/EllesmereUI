@@ -200,13 +200,15 @@ function PaletteView:Layout(paletteIndex)
     -- windows and scrolls exactly the way the live strip does.
     local fanSide = opts.interactive and self:LayoutMode() == "FAN"
     self._fanCrossOff = (fanSide and self:FanHoriz()) and -14 or nil
-    -- The caption ("Show Action Text Label"): the selected action's NAME and
+    -- The caption ("Action Text"): the selected action's NAME and
     -- nothing else, on every layout -- no palette name at rest, no hint
-    -- line, no center text, and no text at all while the switch is off.
+    -- line, no center text, and no text at all in the other modes.
     -- SetSelection writes the name and anchors it beside the selection. (It
     -- took over the fan's own Show Action Text; a fanShowText key left in
     -- stored profiles is never read.)
-    self._hubNameOnly = p.showActionText == true
+    local infoMode = ns.ActionInfoMode(p)
+    self._hubNameOnly = infoMode == "text"
+    self._tipMode = infoMode == "tooltip"
     local shown = (opts.interactive and not arcCenter and not fanSide
         and n < MAX_SLOTS) and (n + 1) or n
     self.slotCount, self.shownCount = n, shown

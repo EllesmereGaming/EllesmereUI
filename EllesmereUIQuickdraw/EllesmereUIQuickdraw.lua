@@ -293,11 +293,7 @@ local DB_DEFAULTS = {
         -- the arc draws the logo at 40, full alpha (see Layout). hubIcon*
         -- keys left in stored profiles are never read.
 
-        -- The caption ("Show Action Text Label"): the selected action's NAME
-        -- beside the selection, one switch for every layout -- it took over
-        -- the fan's own Show Action Text. Off by default: the icons read as
-        -- a palette on their own, and the tooltip already names whatever is
-        -- selected.
+        -- Read only as the fallback for a palette's actionInfo (ns.ActionInfoMode).
         showActionText = false,
         -- Per-slot labels are FIXED off, the arc's connector needle FIXED
         -- on, and the palette-name-and-keybind rest caption is simply gone
@@ -612,6 +608,7 @@ local APPEARANCE_KEYS = {
     nestBand = true, nestScale = true, gridNestStyle = true,
     arcChildOverflow = true, arcChildMaxSpan = true,
     showCooldowns = true, showUsability = true, showActionText = true,
+    actionInfo = true,
     hideUnusable = true,
     selectColorCustom = true, selectColor = true, useClassColor = true,
     -- Per palette on purpose: a marker ring wants the flick it has always had,
@@ -626,6 +623,13 @@ local APPEARANCE_KEYS = {
     worldMarkerPip = true,
 }
 ns.APPEARANCE_KEYS = APPEARANCE_KEYS
+
+-- "none", "text" or "tooltip"; a palette saved before actionInfo keeps its old switch.
+function ns.ActionInfoMode(p)
+    local mode = p.actionInfo
+    if mode == "none" or mode == "text" or mode == "tooltip" then return mode end
+    return p.showActionText == true and "text" or "none"
+end
 
 -- One READ-ONLY view per palette, with that palette's overrides in front of
 -- the profile. Handing this back as `p` is what let the whole renderer stay
