@@ -731,10 +731,53 @@ end
 -- Show Before Ready (per-spell cdShowEarly seconds, the Hidden (On CD) modes):
 -- the icon comes back that many seconds before its cooldown ends, with no glow
 -- and no power test until it is ready. The remaining time comes from the
--- cooldown read while it is readable; where cooldowns are secret it is the
--- spell's static base cooldown counted from when the icon first saw it start.
+-- cooldown read while it is readable, and that end is kept for when it turns
+-- secret partway (cast before the pull); a cooldown first seen secret counts the
+-- spell's static base cooldown from when the icon first saw it start.
 -- One timer per cooldown re-runs the deferred evaluator (fd._cdStatePending)
 -- as the window opens: no polling. True inside the window.
+
+-- The seconds the frame's spell runs Show Before Ready with now (its effect a
+-- Hidden (On CD) mode other than the form one), else nil.
+local function CdmShowEarlyOf(frame, fc)
+    local sid, bk = fc and fc.spellID, fc and fc.barKey
+    if not sid or not bk then return nil end
+    local ss = ResolveSpellSettings(frame, sid, ns.GetBarSpellData(bk))
+    local m = ns.CD_STATE_HIDE[ns.CdStateOf(ss, frame) or ""]
+    local e = m and m.base == "hiddenOnCD" and not m.form and tonumber(ss.cdShowEarly)
+    return (e and e > 0) and e or nil
+end
+
+-- The timer callback, made once per frame: a re-arm only creates the timer. It
+-- acts only while the frame still shows the spell the timer was armed for
+-- (fd._cdEarlySid) and that spell still runs Show Before Ready, with the
+-- evaluator armed for plain Hidden (On CD); otherwise it resets.
+local function CdmShowEarlyFire(frame, fd)
+    local fire = fd._cdEarlyFire
+    if fire then return fire end
+    fire = function()
+        fd._cdEarlyTimer = nil
+        local fc = _ecmeFC[frame]
+        local sid = fc and fc.spellID
+        local live = sid
+        if sid and C_SpellBook and C_SpellBook.FindSpellOverrideByID then
+            live = C_SpellBook.FindSpellOverrideByID(sid) or sid
+        end
+        local early = live and live == fd._cdEarlySid and CdmShowEarlyOf(frame, fc)
+        local pending = fd._cdStatePending
+        if early and pending and pending.cse == "hiddenOnCD" and not pending.form
+           and not pending.stanceOnly then
+            -- The seconds as set now (turned on, or changed, since the arm).
+            pending.early = early
+            pending:Show()
+        else
+            ns.CdmShowEarlyReset(fd)
+        end
+    end
+    fd._cdEarlyFire = fire
+    return fire
+end
+
 function ns.CdmShowEarlyWindow(frame, fd, liveSid, info, early)
     if not fd then return false end
     -- A reused frame (spec or talent swap) drops the last spell's timer and start.
@@ -747,8 +790,13 @@ function ns.CdmShowEarlyWindow(frame, fd, liveSid, info, early)
     local remain
     if type(s) == "number" and type(d) == "number"
        and not (issecretvalue and (issecretvalue(s) or issecretvalue(d))) and d > 0 then
+        fd._cdEarlyEnd = s + d
         remain = s + d - now
+    elseif fd._cdEarlyEnd and fd._cdEarlyEnd > now then
+        -- Read before it turned secret: that end still holds.
+        remain = fd._cdEarlyEnd - now
     else
+        fd._cdEarlyEnd = nil
         local ms = GetSpellBaseCooldown and GetSpellBaseCooldown(liveSid)
         if type(ms) ~= "number" or (issecretvalue and issecretvalue(ms)) or ms <= 0 then
             return false
@@ -757,37 +805,24 @@ function ns.CdmShowEarlyWindow(frame, fd, liveSid, info, early)
         remain = ms / 1000 - (now - fd._cdEarlyStart)
     end
     if remain <= early then return true end
-    local pending = fd._cdStatePending
-    if pending then
+    if fd._cdStatePending then
         local at = now + remain - early
         -- Repaints while on cooldown keep the armed timer unless the end moved.
         if not (fd._cdEarlyTimer and math.abs((fd._cdEarlyAt or 0) - at) < 0.1) then
             if fd._cdEarlyTimer then fd._cdEarlyTimer:Cancel() end
             fd._cdEarlyAt = at
-            fd._cdEarlyTimer = C_Timer.NewTimer(remain - early + 0.05, function()
-                fd._cdEarlyTimer = nil
-                -- Act only while the frame still shows the spell this was armed for.
-                local fc = _ecmeFC[frame]
-                local sid = fc and fc.spellID
-                local live = sid
-                if sid and C_SpellBook and C_SpellBook.FindSpellOverrideByID then
-                    live = C_SpellBook.FindSpellOverrideByID(sid) or sid
-                end
-                if pending.early and live == liveSid then
-                    pending:Show()
-                else
-                    ns.CdmShowEarlyReset(fd)
-                end
-            end)
+            fd._cdEarlyTimer = C_Timer.NewTimer(remain - early + 0.05, CdmShowEarlyFire(frame, fd))
         end
     end
     return false
 end
 
--- Off cooldown or the setting gone: drop the timer and the counted start.
+-- Off cooldown or the setting gone: drop the timer, the counted start and the
+-- kept end.
 function ns.CdmShowEarlyReset(fd)
     if not fd then return end
     fd._cdEarlyStart = nil
+    fd._cdEarlyEnd = nil
     fd._cdEarlySid = nil
     if fd._cdEarlyTimer then
         fd._cdEarlyTimer:Cancel()
@@ -1360,7 +1395,9 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
     pending.power = power
     pending.early = (cse == "hiddenOnCD" and early and early > 0 and not form and not stanceOnly)
         and early or nil
-    if not pending.early and (fd._cdEarlyTimer or fd._cdEarlyStart) then ns.CdmShowEarlyReset(fd) end
+    if not pending.early and (fd._cdEarlyTimer or fd._cdEarlyStart or fd._cdEarlyEnd) then
+        ns.CdmShowEarlyReset(fd)
+    end
     pending.form = form
     pending.stance = stance
     pending.stanceOnly = stanceOnly
