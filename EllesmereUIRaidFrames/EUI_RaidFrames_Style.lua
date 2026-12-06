@@ -523,28 +523,23 @@ function ns.RF_ApplyTopNameDivider(tnb, s, preview)
     ns.RF_ApplyPowerBorderArt(host, s, true, preview, true)
 end
 
--- Unit tooltip and hover border for a raid/party button; the detached
--- portrait's click button replays them (EUI_RaidFrames_Portrait.lua).
-local function ButtonOnEnter(self)
-    local fd = GetFFD(self)
-    fd._hovered = true
-    if fd.ApplyBorderColor then fd.ApplyBorderColor() end
+local function ShowUnitTooltip(button)
     -- Aura icons enable mouse and propagate motion up to this button, so entering an icon fires
     -- its OnEnter (aura tooltip) then bubbles here, clobbering it with the unit tooltip. Bail
     -- when the cursor is over one of our aura icons (stashed _tipIID).
     local foci = GetMouseFoci()
     if foci then
         for _, mf in ipairs(foci) do
-            if mf ~= self and mf._tipIID ~= nil then return end
+            if mf ~= button and mf._tipIID ~= nil then return end
         end
     end
     -- Unit-tooltip gating: see ns.RaidFrameTooltipAllowed. It reads through the party-aware
     -- proxy, NOT raw db.profile -- else party_<key> overrides from a custom party
     -- "Range & Tooltip" section are never seen.
-    if not ns.RaidFrameTooltipAllowed(self) then return end
-    local u = self:GetAttribute("unit")
+    if not ns.RaidFrameTooltipAllowed(button) then return end
+    local u = button:GetAttribute("unit")
     if u and UnitExists(u) then
-        GameTooltip_SetDefaultAnchor(GameTooltip, self)
+        GameTooltip_SetDefaultAnchor(GameTooltip, button)
         -- Populate with a freshly-built clean literal token (GUID-matched) rather than the
         -- secure unit attribute: a literal "raidN"/"partyN"/"player" string lacks the
         -- secure-frame origin that makes GameTooltip:GetUnit() return a secret, so external
@@ -570,6 +565,15 @@ local function ButtonOnEnter(self)
         GameTooltip:SetUnit(tip)
         GameTooltip:Show()
     end
+end
+
+-- Unit tooltip and hover border for a raid/party button; the detached
+-- portrait's click button replays them (EUI_RaidFrames_Portrait.lua).
+local function ButtonOnEnter(self)
+    local fd = GetFFD(self)
+    fd._hovered = true
+    if fd.ApplyBorderColor then fd.ApplyBorderColor() end
+    ShowUnitTooltip(self)
 end
 local function ButtonOnLeave(self)
     local fd = GetFFD(self)
@@ -887,7 +891,7 @@ local function StyleButton(button)
     AnchorRaidMarker()
     d.AnchorRaidMarker = AnchorRaidMarker
 
-    -- Ready check icon (shared with incoming-summon / incoming-rez; above name text)
+    -- Ready check icon (shared with incoming-summon / incoming-rez / other phase / other party; above name text)
     local readyCheck = markerCarrier:CreateTexture(nil, "OVERLAY")
     readyCheck:SetSize(PixelSnap(s.readyCheckSize or 20), PixelSnap(s.readyCheckSize or 20))
     readyCheck:Hide()
@@ -927,6 +931,54 @@ local function StyleButton(button)
     end
     AnchorReadyCheck()
     d.AnchorReadyCheck = AnchorReadyCheck
+
+    local function ToggleReadyCheckMouseHandlers()
+        local s = LiveS()
+
+        if InCombatLockdown() then
+            ns._rcMouseHandlersDirtyInCombat = true
+            return
+        end
+
+        ns._rcMouseHandlersDirtyInCombat = nil
+
+        local enable = s.showInOtherPhase or s.showInOtherParty
+
+        if readyCheck.mouseHandlersEnabled then
+            if not enable then
+                readyCheck:SetPropagateMouseMotion(false)
+                readyCheck:SetPropagateMouseClicks(false)
+                readyCheck:SetScript("OnEnter", nil)
+                readyCheck:SetScript("OnLeave", nil)
+                readyCheck:EnableMouse(false)
+                readyCheck.mouseHandlersEnabled = false
+            end
+
+            return
+        end
+
+        if enable then
+            readyCheck.mouseHandlersEnabled = true
+            readyCheck:SetScript("OnEnter", function(self)
+                if ns.RaidFrameTooltipAllowed(button) and self.tooltip then
+                    local tooltip = GetAppropriateTooltip()
+                    tooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    tooltip:SetText(self.tooltip, nil, nil, nil, nil, true)
+                    tooltip:Show()
+                end
+            end)
+            readyCheck:SetScript("OnLeave", function(self)
+                if ns.RaidFrameTooltipAllowed(button) and self.tooltip then
+                    GetAppropriateTooltip():Hide()
+                    if button:IsMouseOver() then ShowUnitTooltip(button) end
+                end
+            end)
+            readyCheck:SetPropagateMouseMotion(true)
+            readyCheck:SetPropagateMouseClicks(true)
+        end
+    end
+    ToggleReadyCheckMouseHandlers()
+    d.ToggleReadyCheckMouseHandlers = ToggleReadyCheckMouseHandlers
 
     -- Combat icon (marker carrier, above the border): members currently affecting combat; 9-position anchor mirrors the role icon.
     local combatIcon = markerCarrier:CreateTexture(nil, "OVERLAY", nil, 1)
