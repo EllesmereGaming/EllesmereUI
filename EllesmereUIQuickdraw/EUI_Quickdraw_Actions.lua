@@ -1008,7 +1008,7 @@ function ns.SlotTooltip(tt, slot)
     elseif kind == "mount" and type(slot.id) == "number" then
         local mountSpell = slot.spellID or select(2, C_MountJournal.GetMountInfoByID(slot.id))
         if mountSpell then
-            if tt.SetMountBySpellID then tt:SetMountBySpellID(mountSpell) else tt:SetSpellByID(mountSpell) end
+            tt:SetMountBySpellID(mountSpell)
         end
     elseif kind == "macro" then
         local index = slot.name or slot.id
@@ -1022,7 +1022,7 @@ function ns.SlotTooltip(tt, slot)
     if tt:NumLines() > 0 then return true end
     local _, name = SlotDisplay(slot)
     if not name or name == "" then return false end
-    tt:SetText(name)
+    tt:SetText(EllesmereUI.L(name))
     return true
 end
 

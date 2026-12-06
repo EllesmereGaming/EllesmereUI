@@ -206,9 +206,8 @@ function PaletteView:Layout(paletteIndex)
     -- SetSelection writes the name and anchors it beside the selection. (It
     -- took over the fan's own Show Action Text; a fanShowText key left in
     -- stored profiles is never read.)
-    local infoMode = ns.ActionInfoMode(p)
-    self._hubNameOnly = infoMode == "text"
-    self._tipMode = infoMode == "tooltip"
+    self._hubNameOnly = p.actionInfo == "TEXT"
+    self._tipMode = p.actionInfo == "TOOLTIP"
     local shown = (opts.interactive and not arcCenter and not fanSide
         and n < MAX_SLOTS) and (n + 1) or n
     self.slotCount, self.shownCount = n, shown
@@ -870,56 +869,64 @@ end
 
 function PaletteView:HideSlotTooltip()
     local owner = self._tipOwner
-    self._tipOwner = nil
+    self._tipOwner, self._tipSide = nil, nil
     if owner and GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
 end
 
--- Placed like the caption, except on the ring: there it opens away from the centre.
+-- Placed like the caption, except on the arc: there it opens away from the centre.
 function PaletteView:ShowSlotTooltip(index)
     local slot, claim = self:CellSlot(index)
-    local aw = self.widgets[claim and claim.parent or index]
-    if not aw then return self:HideSlotTooltip() end
-    if self.widgets[index].isPlaceholder then return self:HideSlotTooltip() end
+    local w, aw = self.widgets[index], self.widgets[claim and claim.parent or index]
+    if self.tipSuppressed or not (slot and w and aw) or w.isPlaceholder then
+        return self:HideSlotTooltip()
+    end
     local tip = GameTooltip
     tip:SetOwner(aw, "ANCHOR_NONE")
-    if not (slot and ns.SlotTooltip(tip, slot)) then
-        tip:Hide()
-        self._tipOwner = nil
-        return
-    end
+    self._tipOwner = aw
+    if not ns.SlotTooltip(tip, slot) then return self:HideSlotTooltip() end
     tip:ClearAllPoints()
+    local side
     if self:LayoutMode() == "ARC" then
         local x, y = aw:GetCenter()
         local cx, cy = self:GetFrame():GetCenter()
         local dx, dy = (x or 0) - (cx or 0), (y or 0) - (cy or 0)
         if abs(dy) > abs(dx) then
-            if dy > 0 then
-                tip:SetPoint("BOTTOM", aw, "TOP", 0, 6)
-            else
-                tip:SetPoint("TOP", aw, "BOTTOM", 0, -6)
-            end
-        elseif dx < 0 then
-            tip:SetPoint("TOPRIGHT", aw, "TOPLEFT", -10, 0)
+            side = dy > 0 and "above" or "below"
         else
-            tip:SetPoint("TOPLEFT", aw, "TOPRIGHT", 10, 0)
+            side = dx < 0 and "left" or "right"
         end
-    elseif self:FanHoriz() or self:IsGrid() then
-        tip:SetPoint("TOP", aw, "BOTTOM", 0, -6)
-    elseif not self.opts.interactive then
-        tip:SetPoint("RIGHT", aw, "LEFT", -10, 0)
+    elseif self:LayoutMode() ~= "FAN" or self:FanHoriz() then
+        side = "below"
     else
-        tip:SetPoint("LEFT", aw, "RIGHT", 10, 0)
+        side = self.opts.interactive and "right" or "left"
+    end
+    if side == "above" then
+        tip:SetPoint("BOTTOM", aw, "TOP", 0, 6)
+    elseif side == "below" then
+        tip:SetPoint("TOP", aw, "BOTTOM", 0, -6)
+    elseif side == "left" then
+        tip:SetPoint("TOPRIGHT", aw, "TOPLEFT", -10, 0)
+    else
+        tip:SetPoint("TOPLEFT", aw, "TOPRIGHT", 10, 0)
     end
     tip:Show()
-    self._tipOwner = aw
+    self._tipSide = side
 end
 
--- Takes the tooltip back from whatever claimed it while the selection stood still.
+-- Which side of its entry the action tooltip opened on, or nil when none is up.
+function PaletteView:SlotTooltipSide()
+    local owner = self._tipOwner
+    return owner and GameTooltip:IsOwned(owner) and self._tipSide or nil
+end
+
+-- Takes the tooltip back from whatever claimed it, at most four times a second.
 function PaletteView:KeepSlotTooltip()
     local owner = self._tipOwner
-    if owner and self.selection and not GameTooltip:IsOwned(owner) then
-        self:ShowSlotTooltip(self.selection)
-    end
+    if not (owner and self.selection) or GameTooltip:IsOwned(owner) then return end
+    local now = GetTime()
+    if now - (self._tipRetake or 0) < 0.25 then return end
+    self._tipRetake = now
+    self:ShowSlotTooltip(self.selection)
 end
 
 -- Paint selection state. Called from OnUpdate whenever the hovered slot
@@ -955,8 +962,8 @@ function PaletteView:SetSelection(index)
         -- PARENT, the fixed thing the eye tracks the nest by. The editor
         -- deviates only around its add button: a vertical strip's entries
         -- caption on the RIGHT (the "+" sits left), and the "+"'s own
-        -- caption mirrors away from the entries. Off, the palette draws no
-        -- text at all and none of this work is done.
+        -- caption mirrors away from the entries. In the other modes the palette
+        -- draws no text and none of this work is done.
         if self._hubNameOnly then
             local slot, claim = self:CellSlot(index)
             local _, name = SlotDisplay(slot)
