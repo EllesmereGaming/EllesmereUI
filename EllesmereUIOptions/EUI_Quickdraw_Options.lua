@@ -3183,7 +3183,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- panel down by itself. OnHide propagates from the wrapper, so
                 -- this covers closing the window and switching page alike.
                 HidePicker()
-                if previewView then previewView:HideSlotTooltip() end
+                if previewView then previewView:SetSelection(nil) end
             end)
 
             -- Blocks the preview outright while the module is off, matching the

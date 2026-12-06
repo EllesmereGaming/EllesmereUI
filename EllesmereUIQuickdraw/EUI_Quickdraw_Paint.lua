@@ -203,9 +203,7 @@ function PaletteView:Layout(paletteIndex)
     -- The caption ("Action Text"): the selected action's NAME and
     -- nothing else, on every layout -- no palette name at rest, no hint
     -- line, no center text, and no text at all in the other modes.
-    -- SetSelection writes the name and anchors it beside the selection. (It
-    -- took over the fan's own Show Action Text; a fanShowText key left in
-    -- stored profiles is never read.)
+    -- SetSelection writes the name and anchors it beside the selection.
     self._hubNameOnly = p.actionInfo == "TEXT"
     self._tipMode = p.actionInfo == "TOOLTIP"
     local shown = (opts.interactive and not arcCenter and not fanSide

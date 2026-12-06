@@ -687,14 +687,26 @@ local QUESTION_MARK_ID = GetFileIDFromPath and GetFileIDFromPath(QUESTION_MARK)
 -- or resolve the dynamic one itself -- because in the resolving case a "?" macro
 -- never reaches here with a question mark to begin with.
 --
--- By macro NAME resolved to an index, which is the pairing the rest of the suite
--- settled on (EllesmereUICooldownManager.lua:6986-6992): the id a macro action
--- carries is not reliably a macro index, and these two want the index.
-local function MacroIcon(nameOrIndex)
+function ns.MacroIndex(nameOrIndex)
     if not nameOrIndex then return nil end
     local index = nameOrIndex
     if type(index) ~= "number" then index = GetMacroIndexByName(index) end
     if not index or index <= 0 then return nil end
+    return index
+end
+
+-- A mount's summon spell; slot.id is a mountID, never a spellID.
+function ns.MountSpellID(slot)
+    if slot.spellID or type(slot.id) ~= "number" then return slot.spellID end
+    return (select(2, C_MountJournal.GetMountInfoByID(slot.id)))
+end
+
+-- By macro NAME resolved to an index, which is the pairing the rest of the suite
+-- settled on (EllesmereUICooldownManager.lua:6986-6992): the id a macro action
+-- carries is not reliably a macro index, and these two want the index.
+local function MacroIcon(nameOrIndex)
+    local index = ns.MacroIndex(nameOrIndex)
+    if not index then return nil end
 
     local spellID = GetMacroSpell(index)
     if spellID then
@@ -1005,15 +1017,12 @@ function ns.SlotTooltip(tt, slot)
         tt:SetSpellByID(spellID)
     elseif itemID then
         if kind == "toy" then tt:SetToyByItemID(itemID) else tt:SetItemByID(itemID) end
-    elseif kind == "mount" and type(slot.id) == "number" then
-        local mountSpell = slot.spellID or select(2, C_MountJournal.GetMountInfoByID(slot.id))
-        if mountSpell then
-            tt:SetMountBySpellID(mountSpell)
-        end
+    elseif kind == "mount" then
+        local mountSpell = ns.MountSpellID(slot)
+        if mountSpell then tt:SetMountBySpellID(mountSpell) end
     elseif kind == "macro" then
-        local index = slot.name or slot.id
-        if type(index) == "string" then index = GetMacroIndexByName(index) end
-        if type(index) == "number" and index > 0 then
+        local index = ns.MacroIndex(slot.name or slot.id)
+        if index then
             local macroSpell = GetMacroSpell(index)
             local link = not macroSpell and GetMacroItem and select(2, GetMacroItem(index))
             if macroSpell then tt:SetSpellByID(macroSpell) elseif link then tt:SetHyperlink(link) end
@@ -1079,7 +1088,7 @@ local function SlotCooldown(slot)
         if k == "mount" then
             -- No falling back to slot.id here: that is a mountID, and looking
             -- a mountID up as a spellID reports some unrelated spell's cooldown.
-            id = slot.spellID or select(2, C_MountJournal.GetMountInfoByID(slot.id))
+            id = ns.MountSpellID(slot)
         elseif k == "outfit" then
             id = Constants.TransmogOutfitDataConsts.EQUIP_TRANSMOG_OUTFIT_MANUAL_SPELL_ID
         else
