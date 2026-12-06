@@ -1966,16 +1966,14 @@ do
         if token == "" or token:find("^%d+$") then return nil end
         local itemID = tonumber(token:match("^item:(%d+)"))
             or (C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(token))
-        if itemID then
-            return C_Item.GetItemCount(itemID) > 0 or (PlayerHasToy and PlayerHasToy(itemID)) or nil
-        end
+        if itemID then return nil end
         local sid = SpellIDByName(token)
         if sid and (SpellKnownHere(sid) or MountCollected(sid)) then return true end
         if isUse and not sid then return nil end
         return false
     end
 
-    -- Hidden only when the macro casts spells and this character knows none of them; items alone never hide it.
+    -- Hidden only when the macro casts spells and this character knows none of them; items count neither way.
     function EllesmereUI.MacroUsableHere(nameOrIndex)
         local idx = nameOrIndex
         if type(idx) ~= "number" then idx = idx and GetMacroIndexByName(idx) end

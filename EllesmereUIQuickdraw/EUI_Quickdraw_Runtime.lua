@@ -1060,12 +1060,11 @@ function SetEventsEnabled(on)
         -- Which palettes load (Assign to Spec)
         EQD:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED", SpecSync)
         -- The usability filter's inputs (Hide Unavailable Actions): the
-        -- spellbook, the macro set and the bags. A change re-pushes -- deferred and
+        -- spellbook and the macro set. A change re-pushes -- deferred and
         -- coalesced by RequestPush, refused in combat and paid off by
         -- PLAYER_REGEN_ENABLED like every other push.
         EQD:RegisterEvent("SPELLS_CHANGED", RequestPush)
         EQD:RegisterEvent("UPDATE_MACROS", RequestPush)
-        EQD:RegisterEvent("BAG_UPDATE_DELAYED", RequestPush)
         -- Re-resolve player-facing indexes after outfits change order.
         EQD:RegisterEvent("TRANSMOG_OUTFITS_CHANGED", RequestPush)
         EQD:RegisterEvent("EQUIPMENT_SETS_CHANGED", RequestPush)
@@ -1135,7 +1134,6 @@ function SetEventsEnabled(on)
         EQD:UnregisterEvent("PLAYER_SPECIALIZATION_CHANGED")
         EQD:UnregisterEvent("SPELLS_CHANGED")
         EQD:UnregisterEvent("UPDATE_MACROS")
-        EQD:UnregisterEvent("BAG_UPDATE_DELAYED")
         EQD:UnregisterEvent("TRANSMOG_OUTFITS_CHANGED")
         EQD:UnregisterEvent("EQUIPMENT_SETS_CHANGED")
         EQD:UnregisterEvent("RAID_TARGET_UPDATE")
