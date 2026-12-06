@@ -287,39 +287,14 @@ end
 -- ones go).
 local usableMemo = setmetatable({}, { __mode = "k" })
 
--- KnownForm, SpellKnownHere and SlotUsable are private to UsableSlots, and
--- are scoped so they cost no main-chunk local: as one file the module's main
--- chunk was at Lua's ceiling of 200 locals, and merging two features into it
--- went over. usableMemo stays outside the block -- PushAllPalettes wipes it.
+-- Scoped so SlotUsable costs no main-chunk local: this chunk sits at Lua's 200-local cap.
 do
--- Is this one spell id in either of this character's books, player or pet?
-local function KnownForm(sid)
-    return (sid and sid > 0)
-        and (C_SpellBook.IsSpellKnown(sid)
-             or (C_SpellBook.IsSpellKnownOrInSpellBook
-                 and C_SpellBook.IsSpellKnownOrInSpellBook(sid)))
-        or false
-end
-
--- Whether this character's books hold the spell in ANY of its forms: the
--- stored id, its talent override, and its base form. Generous on purpose --
--- hiding a castable entry is a worse failure than drawing a dead one, so
--- every form is checked before answering no, and a malformed id answers yes
--- and leaves the slot to render as the placeholder it always was.
-local function SpellKnownHere(id)
-    if type(id) ~= "number" or id <= 0 then return true end
-    if KnownForm(id) then return true end
-    local ovr = C_SpellBook and C_SpellBook.FindSpellOverrideByID
-        and C_SpellBook.FindSpellOverrideByID(id)
-    if ovr ~= id and KnownForm(ovr) then return true end
-    local base = C_Spell.GetBaseSpell and C_Spell.GetBaseSpell(id)
-    return base ~= id and KnownForm(base)
-end
+local SpellKnownHere, MacroUsableHere = EllesmereUI.SpellKnownHere, EllesmereUI.MacroUsableHere
 
 -- Can this character do anything with the slot? Only the kinds that resolve
 -- against one character's own kit are tested -- another class's
 -- specialization, a profession position this character does not reach, a
--- spell no book here holds, a macro this character does not have, a
+-- spell no book here holds, a macro this character lacks or whose spells it knows none of, a
 -- resurrection this class has none of. Everything else (items, toys,
 -- mounts, pets, markers, nested menus) is account-wide or self-resolving
 -- and stays.
@@ -332,7 +307,7 @@ local function SlotUsable(slot)
     elseif k == "spell" then
         return SpellKnownHere(tonumber(slot.id))
     elseif k == "macro" then
-        return GetMacroInfo(slot.name or slot.id) ~= nil
+        return MacroUsableHere(slot.name or slot.id)
     elseif k == "outfit" then
         return ns.OutfitInfo(slot) ~= nil
     elseif k == "equipmentset" then
