@@ -473,14 +473,14 @@ local function UpdateButton(button)
 
         if connected and not deadOrGhost then
             local r, g, b = GetHealthColor(unit, s)
-            local fillTex = health:GetStatusBarTexture()
             if s.healthColorMode == "dark" then
                 health:SetStatusBarColor(r, g, b, 1)
                 -- 4th return of GetDarkModeFill() is the Dark Mode Fill Opacity.
-                if fillTex then fillTex:SetAlpha(select(4, EllesmereUI.GetDarkModeFill())) end
+                ns.RF_SetHealthFillAlpha(health, select(4, EllesmereUI.GetDarkModeFill()), false)
             else
-                if fillTex then fillTex:SetAlpha(1) end
-                ns.RF_PaintHealthFill(health, s, s.healthColorMode or "class", r, g, b, (s.healthBarOpacity or 100) / 100, d, unit)
+                local a = (s.healthBarOpacity or 100) / 100
+                ns.RF_SetHealthFillAlpha(health, a, true)
+                ns.RF_PaintHealthFill(health, s, s.healthColorMode or "class", r, g, b, a, d, unit)
             end
         end
     end
@@ -1250,20 +1250,19 @@ ns._UpdateButtonHealth = function(button, unit)
                 r, g, b = GetHealthColor(unit, s)
             end
             if mode == "classic" or mode == "customDynamic" or mode == "classReactive" then
-                local fillTex = health:GetStatusBarTexture()
-                if fillTex then fillTex:SetAlpha(1) end
-                health:SetStatusBarColor(r, g, b, (s.healthBarOpacity or 100) / 100)
+                local a = (s.healthBarOpacity or 100) / 100
+                ns.RF_SetHealthFillAlpha(health, a, true)
+                health:SetStatusBarColor(r, g, b, a)
             else
                 local a = (mode == "dark") and 1 or (s.healthBarOpacity or 100) / 100
                 if d._hcR ~= r or d._hcG ~= g or d._hcB ~= b or d._hcA ~= a or d._hcM ~= mode then
                     d._hcR, d._hcG, d._hcB, d._hcA, d._hcM = r, g, b, a, mode
-                    local fillTex = health:GetStatusBarTexture()
                     if mode == "dark" then
                         health:SetStatusBarColor(r, g, b, 1)
                         -- 4th return of GetDarkModeFill() is the Dark Mode Fill Opacity.
-                        if fillTex then fillTex:SetAlpha(select(4, EllesmereUI.GetDarkModeFill())) end
+                        ns.RF_SetHealthFillAlpha(health, select(4, EllesmereUI.GetDarkModeFill()), false)
                     else
-                        if fillTex then fillTex:SetAlpha(1) end
+                        ns.RF_SetHealthFillAlpha(health, a, true)
                         ns.RF_PaintHealthFill(health, s, mode, r, g, b, a, d, unit)
                     end
                 end

@@ -706,7 +706,7 @@ local function BuildBars()
         primaryBar._text:ClearAllPoints()
         local _ppTA = pp.textAnchor or "CENTER"
         primaryBar._text:SetPoint(_ppTA, primaryBar, _ppTA, pp.textXOffset, pp.textYOffset)
-        SetRBFont(primaryBar._text, GetRBFont(), pp.textSize)
+        SetRBFont(primaryBar._text, GetRBFont(pp.textFont), pp.textSize)
         -- Text color: power-type color when textCustomColored == false, else custom (default custom)
         if pp.textCustomColored == false then
             local tpc = POWER_COLORS[cachedPrimary]

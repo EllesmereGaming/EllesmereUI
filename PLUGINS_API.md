@@ -92,14 +92,18 @@ every other module that can't be overridden.
 
 ## Reference
 
-`EllesmereUI.PLUGIN_API_VERSION` is `7`. The API only ever grows; existing
+`EllesmereUI.PLUGIN_API_VERSION` is `8`. The API only ever grows; existing
 functions and fields will not change. Version 2 added
 `EllesmereUI.GetCDMIconsForSpell`, version 3 `EllesmereUI.RequestCDMRepopulate`,
 version 4 `EllesmereUI.GetCDMRepopulateStatus`, version 5
 `EllesmereUI.RegisterQuestTrackerRow` and `EllesmereUI.RefreshQuestTrackerRows`,
 version 6 `EllesmereUI.RegisterMerchantItemCallback` and
 `EllesmereUI.RefreshMerchantItems`, version 7 the `elementOptions` field of
-[Unlock Mode movers](#unlock-mode-movers-elementoptions).
+[Unlock Mode movers](#unlock-mode-movers-elementoptions), version 8 the
+[optional mover fields](#optional-mover-fields),
+[`EllesmereUI.NotifyElementResized`](#ellesmereuinotifyelementresizedkey), the
+[Unlock Mode and panel callbacks](#unlock-mode-and-panel-callbacks) and the
+[font helpers](#fonts).
 
 ### `EllesmereUI.RegisterPlugin(id, spec)` -> `boolean`
 
@@ -461,8 +465,70 @@ EllesmereUI:RegisterUnlockElements({
             page = "Display",
         },
     }),
-})
+}, "MyAddon")
 ```
+
+#### Optional mover fields
+
+| Field | Meaning |
+|---|---|
+| `setWidth(key, w)` | Lets the cog's Width box and width matches set your frame's width: store it and rebuild. `w` may be `nil`: re-apply your stored width. Without it the element can't be resized or width-matched from Unlock Mode. |
+| `setHeight(key, h)` | The same for height. |
+| `isHidden(key)` | Return `true` while your frame is turned off; Unlock Mode hides its mover. |
+| `noInitHook` | `true` when your addon places the frame itself (for example a window that grows from one edge). EUI never applies its stored position to it: at login it leaves the frame alone, and after a resize, a size match or a revert it calls your `applyPos` instead. |
+| `noSpecLayout` | `true` keeps the element out of per-spec Unlock Mode layouts: one position for every spec. |
+
+`EllesmereUI:RegisterUnlockElements(elements [, folder])`: pass your addon's
+folder name as `folder` so layout export and import attribute your elements,
+and their anchor and match links, to your addon.
+
+### `EllesmereUI.NotifyElementResized(key)`
+
+Call it after your element's size changes outside Unlock Mode (a setting in
+your own options, a rebuild), so elements width- or height-matched to it, or
+anchored to it, follow. It does nothing while Unlock Mode is open, and EUI
+ignores calls made while it is applying a match itself, so calling it from a
+rebuild that `setWidth` triggered is safe. Calls are throttled per key; the
+last size of a burst is always applied.
+
+### Unlock Mode and panel callbacks
+
+`EllesmereUI:RegisterUnlockModeListener(owner, fn)`: `fn(active, closeAction)`
+runs when an Unlock Mode session opens (`active` is `true`) and when it closes
+(`false`). Registering while a session is open calls `fn(true)` at once.
+Combat pausing Unlock Mode does not end the session. Use your folder name as
+`owner`; one listener per owner. `EllesmereUI:UnregisterUnlockModeListener(owner)`
+removes it, and `EllesmereUI:IsUnlockModeActive()` tells whether a session is
+open. `closeAction` is:
+
+- `"save"`: positions were committed through `savePos` before `fn` runs.
+- `"exit"`: closed with no changes, or with Exit Without Saving, after EUI
+  restored positions by calling `savePos` with the values `loadPos` gave when
+  the session opened.
+- `"discard"`: EUI closed the session itself because the layout changed;
+  unsaved positions are reverted the same way.
+
+So `savePos` must accept a position your `loadPos` returned and put the frame
+back there.
+
+`EllesmereUI:RegisterOnShow(fn)` / `EllesmereUI:RegisterOnHide(fn)`: `fn()`
+runs each time the options panel opens or closes, for example to apply a font
+the player changed in EUI's Fonts settings. They can be called any time after
+EUI has loaded, and cannot be unregistered.
+
+### Fonts
+
+To match EUI's text:
+
+- `EllesmereUI.GetFontPath([addonKey])` -> font file path.
+- `EllesmereUI.GetFontOutlineFlag([addonKey])` -> `"OUTLINE, SLUG"`,
+  `"THICKOUTLINE, SLUG"` or `""` (none or shadow), with "Never Show Slug"
+  already applied.
+- `EllesmereUI.GetFontUseShadow([addonKey])` -> `true` when the outline mode
+  is "none" or "shadow" (text gets EUI's drop shadow rather than an outline).
+
+Leave `addonKey` out for the global setting. EUI's own modules pass their
+font key (`"unitFrames"`, ...) for their per-module override.
 
 ## Building pages
 
@@ -539,6 +605,15 @@ guards your callbacks and lets you pick your section's label and position.
 | Adds a page or tab to an EUI module, for example by wrapping `EllesmereUI.RegisterModule` | Move that page into your own section with `RegisterPlugin` |
 | Builds its own rows into EUI's sidebar, or draws its pages over EUI's content area | Register a plugin: EUI builds your rows and hands each page a frame to draw into |
 | Inserts rows into one of EUI's sidebar sections | Register your own section; for now those rows are moved into one for you |
+
+## Naming your addon
+
+- Don't start your addon's folder name with `EllesmereUI`. EUI treats every
+  such folder as one of its own modules: **Uninstall EllesmereUI** turns them
+  off, and messages strip the prefix as if the folder were an EUI module.
+- Use your folder name as the plugin id, the `folder` of
+  `RegisterUnlockElements`, the `owner` of `RegisterUnlockModeListener`, and
+  the prefix of your mover keys (`MyAddon_Frame`).
 
 ## Before you release
 

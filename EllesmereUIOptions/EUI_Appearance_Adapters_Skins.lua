@@ -1172,16 +1172,16 @@ do
                     if mode == "class" or mode == "accent" then return { mode = mode } end
                     -- Over a copy of the defaults (none for the table): the
                     -- color an unset border draws.
-                    local r, g, b = 1, 1, 1
+                    local r, g, b, a = 1, 1, 1, 1
                     if own and inst.tbl == inst.live and ns.OwnListBorderCustomColor then
-                        r, g, b = ns.OwnListBorderCustomColor()
+                        r, g, b, a = ns.OwnListBorderCustomColor()
                     elseif own and type(own.borderColor) == "table" then
                         local c = own.borderColor
-                        r, g, b = c.r or 1, c.g or 1, c.b or 1
+                        r, g, b, a = c.r or 1, c.g or 1, c.b or 1, c.a or 1
                     elseif ns.ThemeBorder then
                         r, g, b = ns.ThemeBorder()
                     end
-                    return Custom(r, g, b, 1)
+                    return Custom(r, g, b, a)
                 end,
                 keys = function(inst, v, add)
                     if inst.missing then add(inst.missing) else add("borderColorMode"); add("borderColor") end
@@ -1189,7 +1189,7 @@ do
                 set = function(inst, v)
                     local L = Look()
                     L.PickMode(v.mode)
-                    if v.mode == "custom" then L.SetCustom(v.r, v.g, v.b) end
+                    if v.mode == "custom" then L.SetCustom(v.r, v.g, v.b, v.a) end
                 end,
             },
         },

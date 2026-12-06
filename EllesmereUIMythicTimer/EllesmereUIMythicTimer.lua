@@ -1346,11 +1346,6 @@ local function ApplyBorderTo(parent, anchor, key, p, size, texKey, r, g, b, a, p
     if not bf then
         bf = CreateFrame("Frame", nil, parent)
         bf:EnableMouse(false)
-        -- Clip every border (including textured styles with an outward
-        -- offsetX/offsetY, e.g. Glow/Blizzard) strictly to the area of "bf"
-        -- (== the bar/segment). Without this, textured border styles spill past
-        -- the segment edges and overlap in the gaps between segments.
-        bf:SetClipsChildren(true)
         parent[key] = bf
         parent._emtBordersBuilt = true
     end

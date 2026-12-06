@@ -23,6 +23,8 @@ EllesmereUI.TextTags = TextTags
 --  reads: the value a key shows -- "hp", "pp", "abs", "habs", "id" (name or
 --  level, changes on identity events only), "tgt" (the unit's target),
 --  "roster" (group membership). width: estimated pixels. sample: preview value.
+--  num: the sample amount of a number key, drawn as the frame would (abr: its
+--  Number Format type, else the full number with Thousands Separators).
 -------------------------------------------------------------------------------
 TextTags.UNIT = {
     mods = { "max", "missing", "abr", "pct", "first", "last", "abbr" },  -- order of the modifiers inside a key
@@ -39,22 +41,22 @@ TextTags.UNIT = {
         { tag = "group", keys = { "group" } },
     },
     keys = {
-        ["hp"]             = { reads = "hp", width = 45, sample = "132456" },
-        ["hp:abr"]         = { reads = "hp", width = 38, sample = "132 K" },
-        ["hp:max"]         = { reads = "hp", width = 45, sample = "150000" },
-        ["hp:max:abr"]     = { reads = "hp", width = 38, sample = "150 K" },
-        ["hp:missing"]     = { reads = "hp", width = 45, sample = "17544" },
-        ["hp:missing:abr"] = { reads = "hp", width = 38, sample = "18 K" },
+        ["hp"]             = { reads = "hp", width = 45, sample = "132456", num = 132456 },
+        ["hp:abr"]         = { reads = "hp", width = 38, sample = "132 K", num = 132456, abr = "health" },
+        ["hp:max"]         = { reads = "hp", width = 45, sample = "150000", num = 150000 },
+        ["hp:max:abr"]     = { reads = "hp", width = 38, sample = "150 K", num = 150000, abr = "maxHealth" },
+        ["hp:missing"]     = { reads = "hp", width = 45, sample = "17544", num = 17544 },
+        ["hp:missing:abr"] = { reads = "hp", width = 38, sample = "18 K", num = 17544, abr = "health" },
         ["hp:pct"]         = { reads = "hp", width = 30, sample = "88" },
-        ["pp"]             = { reads = "pp", width = 45, sample = "31250" },
-        ["pp:abr"]         = { reads = "pp", width = 38, sample = "31 K" },
-        ["pp:max"]         = { reads = "pp", width = 45, sample = "50000" },
-        ["pp:max:abr"]     = { reads = "pp", width = 38, sample = "50 K" },
+        ["pp"]             = { reads = "pp", width = 45, sample = "31250", num = 31250 },
+        ["pp:abr"]         = { reads = "pp", width = 38, sample = "31 K", num = 31250, abr = "power" },
+        ["pp:max"]         = { reads = "pp", width = 45, sample = "50000", num = 50000 },
+        ["pp:max:abr"]     = { reads = "pp", width = 38, sample = "50 K", num = 50000, abr = "power" },
         ["pp:pct"]         = { reads = "pp", width = 30, sample = "62" },
-        ["absorb"]         = { reads = "abs", width = 45, sample = "12345" },
-        ["absorb:abr"]     = { reads = "abs", width = 38, sample = "12 K" },
-        ["healabsorb"]     = { reads = "habs", width = 45, sample = "4200" },
-        ["healabsorb:abr"] = { reads = "habs", width = 38, sample = "4 K" },
+        ["absorb"]         = { reads = "abs", width = 45, sample = "12345", num = 12345 },
+        ["absorb:abr"]     = { reads = "abs", width = 38, sample = "12 K", num = 12345, abr = "absorb" },
+        ["healabsorb"]     = { reads = "habs", width = 45, sample = "4200", num = 4200 },
+        ["healabsorb:abr"] = { reads = "habs", width = 38, sample = "4 K", num = 4200, abr = "absorb" },
         ["name"]           = { reads = "id", width = 80, sample = "Thrall" },
         ["name:first"]     = { reads = "id", width = 48, sample = "Thrall" },
         ["name:last"]      = { reads = "id", width = 64, sample = "Stormrage" },
@@ -248,11 +250,20 @@ local function Descs(cat)
 end
 local DIM, MOD, UNKNOWN = EllesmereUI.COLOR_CODES.DIM, "|cffffd27a", "|cffffa633"
 
+--- A key's preview text: a number key through the Number Format, so a preview
+--- reads like the frame (Precision, Thousands Separators); else its sample.
+function TextTags.Sample(def)
+    local n = def.num
+    if not n then return def.sample end
+    if def.abr then return EllesmereUI.AbbreviateValue(n, def.abr) end
+    return EllesmereUI.FormatFullValue(n)
+end
+
 --- The parse filled with the schema's samples. mark (a color escape such as
 --- "|cffffa633"), when given, colors the unknown tags left as text.
 function TextTags.Preview(cat, parsed, mark)
     local keys, defs = parsed.keys, cat.schema.keys
-    for i = 1, #keys do scratch[i] = defs[keys[i]].sample end
+    for i = 1, #keys do scratch[i] = TextTags.Sample(defs[keys[i]]) end
     local out = sformat(parsed.fmt, unpack(scratch, 1, #keys))
     if mark then
         local unknown = parsed.unknown

@@ -514,6 +514,8 @@ qolFrame:SetScript("OnEvent", function(self)
             -- opened just because its bind type was not known yet.
             if not bindType then return true end
             if WARBOUND_BIND_TYPES[bindType] == true then return true end
+            -- Some warbound containers report OnAcquire and carry an account-bind flag instead.
+            if C_Item.IsItemBindToAccount and C_Item.IsItemBindToAccount(info.hyperlink or info.itemID) then return true end
             -- Warbound Until Equipped containers report bindType == OnEquip, same as
             -- an ordinary BoE item (no dedicated GetItemInfo enum value -- see
             -- EUI_Bags.SetBindTypeText's "WuE items report bindType == OnEquip"), so

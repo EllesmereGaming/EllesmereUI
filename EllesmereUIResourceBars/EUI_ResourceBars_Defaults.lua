@@ -149,6 +149,7 @@ local DEFAULTS = {
             bgR         = 0x11/255, bgG = 0x11/255, bgB = 0x11/255, bgA = 0.75,
             textFormat  = "perpp",  -- "none","smart","curpp","curmaxpp","perpp","both"
             showPercent = true,
+            textFont    = "__global",
             textSize    = 10,
             textXOffset = 0,
             textYOffset = 0,

@@ -104,6 +104,9 @@ EllesmereUI_FriendsKit.lua
 # Custom friends list: rows of our own over the Social UI friends list, for a
 # tile height and friend groups (its hosts start it after the kit's tiles)
 EllesmereUI_FriendsList.lua
+# Online community members for the minimap friends tooltip and the chat
+# Communities button (both opt-in)
+EllesmereUI_Communities.lua
 # First-run setup wizard (suite only). The core decides at the parent's
 # ADDON_LOADED and arms the first-install handshake before the files below
 # read it; its steps follow it, then the retired pickers' aliases.

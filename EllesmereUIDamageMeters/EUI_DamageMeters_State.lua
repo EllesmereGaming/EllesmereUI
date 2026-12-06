@@ -515,6 +515,41 @@ I.startSharedTickerSetters[#I.startSharedTickerSetters + 1] = function(v) StartS
 I.sharedTickerSetters[#I.sharedTickerSetters + 1] = function(v) _sharedTicker = v end
 local _targetsCache = {} -- Damage Done targets map (BuildAllPlayerTargets): { key = sessionKey, map = { [playerName] = sorted targets } }
 
+-- "Ask" reset (resetAskOnInstance): offers a reset on entering an instance from
+-- outside it. A reload and a corpse run (left as a ghost, back to the same
+-- instance) do not ask. The "Auto" mode is Blizzard's damageMeterResetOnNewInstance.
+local _prevInstanceID, _lastInstanceID, _corpseRun
+local function ResetAllData()
+    if not (C_DamageMeter and C_DamageMeter.ResetAllCombatSessions) then return end
+    C_DamageMeter.ResetAllCombatSessions()
+    SetCombatEndTime(0); SetCurViewFrozenDur(0)
+    for _, w in ipairs(_windows) do w.Refresh() end
+end
+local function CheckAskReset(isLogin, isReload)
+    local db = DB()
+    if not (db and db.resetAskOnInstance) then return end
+    local id = IsInInstance() and select(8, GetInstanceInfo()) or nil
+    local prevID, lastID, corpseRun = _prevInstanceID, _lastInstanceID, _corpseRun
+    _prevInstanceID = id
+    if id then
+        _lastInstanceID = id; _corpseRun = nil
+    elseif UnitIsDeadOrGhost("player") then
+        _corpseRun = true
+    end
+    if isLogin or isReload or not id or id == prevID then return end
+    if corpseRun and id == lastID then return end
+    if UnitAffectingCombat("player") then return end
+    local sess = C_DamageMeter and C_DamageMeter.GetAvailableCombatSessions and C_DamageMeter.GetAvailableCombatSessions()
+    if not sess or #sess == 0 then return end
+    EUI:ShowConfirmPopup({
+        title       = "Reset Damage Meters",
+        message     = "You entered an instance. Reset all damage meter data?",
+        confirmText = "Reset",
+        cancelText  = "Keep",
+        onConfirm   = ResetAllData,
+    })
+end
+
 -- Keystone start: wipe data so Overall = this dungeon run
 -- Keystone end: auto-swap windows from Current to Overall (if enabled)
 local instanceFrame = CreateFrame("Frame")
@@ -524,7 +559,7 @@ instanceFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 instanceFrame:RegisterEvent("DAMAGE_METER_RESET")
 instanceFrame:RegisterEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED")
 instanceFrame:RegisterEvent("DAMAGE_METER_CURRENT_SESSION_UPDATED")
-instanceFrame:SetScript("OnEvent", function(_, event)
+instanceFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "CHALLENGE_MODE_START" then
         if C_DamageMeter and C_DamageMeter.ResetAllCombatSessions then
             C_DamageMeter.ResetAllCombatSessions()
@@ -642,6 +677,7 @@ instanceFrame:SetScript("OnEvent", function(_, event)
             -- Freeze (pin) the timer if combat was still live
             if wasLive and _combatEndTime == 0 then FreezeCombat() end
         end
+        CheckAskReset(arg1, arg2)
         -- Refresh after zone-in to pick up visibility/data changes (window 1's
         -- refresh also applies the standalone timer's visibility)
         for _, w in ipairs(_windows) do
