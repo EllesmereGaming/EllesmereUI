@@ -871,22 +871,23 @@ function PaletteView:HideSlotTooltip()
     if owner and GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
 end
 
--- Placed like the caption, except on the arc: there it opens away from the centre.
+-- Placed like the caption, except on the arc (away from the centre) and in a nest (away from its parent).
 function PaletteView:ShowSlotTooltip(index)
     local slot, claim = self:CellSlot(index)
-    local w, aw = self.widgets[index], self.widgets[claim and claim.parent or index]
-    if self.tipSuppressed or not (slot and w and aw) or w.isPlaceholder then
+    local w = self.widgets[index]
+    local origin = claim and self.widgets[claim.parent]
+    if self.tipSuppressed or not (slot and w) or w.isPlaceholder or (claim and not origin) then
         return self:HideSlotTooltip()
     end
     local tip = GameTooltip
-    tip:SetOwner(aw, "ANCHOR_NONE")
-    self._tipOwner = aw
+    tip:SetOwner(w, "ANCHOR_NONE")
+    self._tipOwner = w
     if not ns.SlotTooltip(tip, slot) then return self:HideSlotTooltip() end
     tip:ClearAllPoints()
     local side
-    if self:LayoutMode() == "ARC" then
-        local x, y = aw:GetCenter()
-        local cx, cy = self:GetFrame():GetCenter()
+    if origin or self:LayoutMode() == "ARC" then
+        local x, y = w:GetCenter()
+        local cx, cy = (origin or self:GetFrame()):GetCenter()
         local dx, dy = (x or 0) - (cx or 0), (y or 0) - (cy or 0)
         if abs(dy) > abs(dx) then
             side = dy > 0 and "above" or "below"
@@ -899,13 +900,13 @@ function PaletteView:ShowSlotTooltip(index)
         side = self.opts.interactive and "right" or "left"
     end
     if side == "above" then
-        tip:SetPoint("BOTTOM", aw, "TOP", 0, 6)
+        tip:SetPoint("BOTTOM", w, "TOP", 0, 6)
     elseif side == "below" then
-        tip:SetPoint("TOP", aw, "BOTTOM", 0, -6)
+        tip:SetPoint("TOP", w, "BOTTOM", 0, -6)
     elseif side == "left" then
-        tip:SetPoint("TOPRIGHT", aw, "TOPLEFT", -10, 0)
+        tip:SetPoint("TOPRIGHT", w, "TOPLEFT", -10, 0)
     else
-        tip:SetPoint("TOPLEFT", aw, "TOPRIGHT", 10, 0)
+        tip:SetPoint("TOPLEFT", w, "TOPRIGHT", 10, 0)
     end
     tip:Show()
     self._tipSide = side
