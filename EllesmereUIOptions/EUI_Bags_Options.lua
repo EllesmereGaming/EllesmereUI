@@ -222,6 +222,32 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                 end
 
+                local Offline = BagsNS and BagsNS.Offline
+                if Offline then
+                    _, h = W:SectionHeader(parent, "OFFLINE BANK", y); y = y - h
+                    _, h = W:DualRow(parent, y,
+                        { type="dropdown", text="Default Selected Bank",
+                          values = { all="All Items", onebag="OneBag", multibag="MultiBag" },
+                          order = { "all", "onebag", "multibag" },
+                          disabled=function() return not Offline.Enabled() end,
+                          disabledTooltip="Enable Syndicator Compatibility on the Bags page.",
+                          getValue=function() return db.profile.bagOfflineBankType or "all" end,
+                          setValue=function(v)
+                              db.profile.bagOfflineBankType = v
+                              Offline.SyncButton()
+                              EllesmereUI:RefreshPage()
+                          end },
+                        { type="toggle", text="Show Empty Slots",
+                          tooltip="Show empty slots in their saved positions in OneBag and MultiBag.",
+                          disabled=function() return not Offline.Enabled() or (db.profile.bagOfflineBankType or "all") == "all" end,
+                          getValue=function() return db.profile.bagOfflineBankShowEmpty == true end,
+                          setValue=function(v)
+                              db.profile.bagOfflineBankShowEmpty = v
+                              Offline.SyncButton()
+                          end }
+                    ); y = y - h
+                end
+
                 _, h = W:Spacer(parent, y, 20); y = y - h
                 return math.abs(y)
                 end) -- end pcall
@@ -293,7 +319,10 @@ initFrame:SetScript("OnEvent", function(self)
                       disabled=function() return not Offline.Available() end,
                       disabledTooltip="Requires the Syndicator addon.",
                       getValue=function() return Offline.Enabled() end,
-                      setValue=function(v) Offline.Set("bagOfflineBank", v) end },
+                      setValue=function(v)
+                          if v and not db.profile.bagOfflineBankType then db.profile.bagOfflineBankType = "multibag" end
+                          Offline.Set("bagOfflineBank", v)
+                      end },
                     EllesmereUI.BlankRowCfg()
                 ); y = y - h
             end

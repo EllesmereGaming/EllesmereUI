@@ -71,6 +71,27 @@ local badgeStyle, badgeSize
 local compactOn = false
 local BuildExpansionBuckets = ns.BuildExpansionBuckets
 local BuildSlotBuckets = ns.BuildSlotBuckets
+-- Collect a physical bag section in container/slot order for live and saved views.
+local function BagSectionSlots(items, empties, bag, includeBag)
+    local slots = {}
+    local function append(source)
+        for _, item in ipairs(source) do
+            if (bag == nil or item.bag == bag) and (not includeBag or includeBag(item.bag)) then
+                slots[#slots + 1] = item
+            end
+        end
+    end
+    append(items)
+    local used = #slots
+    append(empties)
+    table.sort(slots, function(a, b)
+        if a.bag ~= b.bag then return a.bag < b.bag end
+        return a.slot < b.slot
+    end)
+    return slots, used
+end
+ns.BagSectionSlots = BagSectionSlots
+
 -- Section label for a bag ID (MultiBag grid and list)
 function ns.BagDisplayName(bag)
     if bag == 0 then return EllesmereUI.L("Backpack") end
@@ -259,11 +280,34 @@ end
 -------------------------------------------------------------------------------
 --  RenderButton
 -------------------------------------------------------------------------------
+local function PlaceGridSlot(frame, col, row, x, y)
+    local pitch = SLOT_SIZE + SPACING
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", x + col * pitch, y - row * pitch)
+end
+ns.PlaceGridSlot = PlaceGridSlot
+
+local function RenderBagSection(parent, header, label, slots, columns, x, y, paint)
+    local pitch = SLOT_SIZE + SPACING
+    if header then
+        header:ClearAllPoints()
+        header:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+        header:SetWidth(columns * pitch)
+        header._label:SetText(label)
+        header:Show()
+        y = y - 22
+    end
+    for i, item in ipairs(slots) do
+        paint(item, (i - 1) % columns, math.floor((i - 1) / columns), x, y)
+    end
+    return y - math.ceil(#slots / columns) * pitch - 6
+end
+ns.RenderBagSection = RenderBagSection
+
 -- reagentSection: the button sits in a Reagent Bag section (no Reagent Bag Icon there)
 local function RenderButton(btn, data, _, col, row, startX, currentY, _, interactiveEmpties, reagentSection)
     local parent = btn:GetParent()
-    parent:ClearAllPoints()
-    parent:SetPoint("TOPLEFT", startX + (col * (SLOT_SIZE + SPACING)), currentY - (row * (SLOT_SIZE + SPACING)))
+    PlaceGridSlot(parent, col, row, startX, currentY)
     parent:Show()
     btn:Show()
 
@@ -282,11 +326,7 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
     if btn.IconOverlay2 then btn.IconOverlay2:SetAlpha(0); btn.IconOverlay2:Hide() end
 
     -- Empty slot background (created once, reused)
-    if not btn._emptyBg then
-        btn._emptyBg = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
-        btn._emptyBg:SetAllPoints()
-        ns.SetSlotBackgroundTexture(btn._emptyBg, true)
-    end
+    ns.GetBagSlotBackground(btn)
 
     if not data.info then
         btn:SetItemButtonTexture(nil)
@@ -1140,46 +1180,29 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
         -- One section header + item grid for a slot list, advancing the shared
         -- curY/slotIdx/headerIdx upvalues (used by OneBag's "Main Bags" and MultiBag's per-bag sections).
+        local function PaintBagSlot(data, col, row, x, y)
+            slotIdx = slotIdx + 1
+            local btn = GetOrCreateSlot(slotIdx)
+            if btn then
+                btn:GetParent():SetParent(child)
+                RenderButton(btn, data, slotIdx, col, row, x, y, columns, true)
+            end
+        end
         local function RenderBagGrid(label, slotList)
             if #slotList == 0 then return end
             if compactOn then ns.CompactBagsSlots(label, slotList); return end
             headerIdx = headerIdx + 1
             local hdr = GetOrCreateCatHeader(headerIdx)
             hdr:SetParent(child)
-            hdr:ClearAllPoints()
-            hdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-            hdr:SetWidth(columns * (SLOT_SIZE + SPACING))
-            hdr._label:SetText(label)
-            hdr:Show()
-            curY = curY - 22
-            for i, data in ipairs(slotList) do
-                slotIdx = slotIdx + 1
-                local btn = GetOrCreateSlot(slotIdx)
-                if btn then  -- nil during combat (avoids minting tainted secure buttons)
-                    btn:GetParent():SetParent(child)
-                    local col = (i - 1) % columns
-                    local row = math.floor((i - 1) / columns)
-                    RenderButton(btn, data, slotIdx, col, row, startX, curY, columns, true)
-                end
-            end
-            local rows = math.ceil(#slotList / columns)
-            curY = curY - (rows * (SLOT_SIZE + SPACING)) - 6
+            curY = RenderBagSection(child, hdr, label, slotList, columns, startX, curY, PaintBagSlot)
         end
 
         -- One bag's items + empties as a section titled with the bag's name, in
         -- slot order (MultiBag's bags, OneBag's special bags).
         local BagDisplayName = ns.BagDisplayName
         local function RenderOneBag(bag)
-            local bagList = {}
-            local bagFilled = 0
-            for _, d in ipairs(tempItems) do
-                if d.bag == bag then bagList[#bagList + 1] = d; bagFilled = bagFilled + 1 end
-            end
-            for _, d in ipairs(emptySlots) do
-                if d.bag == bag then bagList[#bagList + 1] = d end
-            end
+            local bagList, bagFilled = BagSectionSlots(tempItems, emptySlots, bag)
             if #bagList > 0 then
-                table.sort(bagList, function(a, b) return a.slot < b.slot end)
                 RenderBagGrid(BagDisplayName(bag) .. " (" .. bagFilled .. " / " .. #bagList .. ")", bagList)
             end
         end
@@ -1188,17 +1211,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             -- OneBag: Main Bags (0-4) merged, in bag:slot order; a WoW Forever
             -- special bag (ns.SpecialBags) gets its own section after it.
             local special = ns.SpecialBags()
-            local mainSlots = {}
-            local mainFilled = 0
-            for _, d in ipairs(tempItems) do
-                if d.bag ~= 5 and not (special and special[d.bag]) then mainSlots[#mainSlots + 1] = d; mainFilled = mainFilled + 1 end
-            end
-            for _, d in ipairs(emptySlots) do
-                if d.bag ~= 5 and not (special and special[d.bag]) then mainSlots[#mainSlots + 1] = d end
-            end
-            table.sort(mainSlots, function(a, b)
-                if a.bag ~= b.bag then return a.bag < b.bag end
-                return a.slot < b.slot
+            local mainSlots, mainFilled = BagSectionSlots(tempItems, emptySlots, nil, function(bag)
+                return bag ~= 5 and not (special and special[bag])
             end)
             RenderBagGrid(EllesmereUI.Lf("Main Bags (%d / %d)", mainFilled, #mainSlots), mainSlots)
             if special then
@@ -1212,18 +1226,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         end
 
         -- Reagent Bag (5): items + empties from bag 5
-        local reagentSlotList = {}
-        for _, d in ipairs(tempItems) do
-            if d.bag == 5 then reagentSlotList[#reagentSlotList + 1] = d end
-        end
-        for _, d in ipairs(emptySlots) do
-            if d.bag == 5 then reagentSlotList[#reagentSlotList + 1] = d end
-        end
-        table.sort(reagentSlotList, function(a, b) return a.slot < b.slot end)
-
+        local reagentSlotList, reagFilled = BagSectionSlots(tempItems, emptySlots, 5)
         if #reagentSlotList > 0 then
-            local reagFilled = 0
-            for _, d in ipairs(reagentSlotList) do if d.info then reagFilled = reagFilled + 1 end end
             local reagLabel = EllesmereUI.Lf("Reagent Bag (%d / %d)", reagFilled, #reagentSlotList)
             if compactOn then
                 ns.CompactBagsSlots(reagLabel, reagentSlotList)

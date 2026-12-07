@@ -283,6 +283,15 @@ end
 
 -- Tint over an empty slot's backdrop. Keep painted regions weakly so a
 -- color change can retint them without a relayout.
+function ns.GetBagSlotBackground(btn)
+    if not btn._emptyBg then
+        btn._emptyBg = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
+        btn._emptyBg:SetAllPoints()
+        ns.SetSlotBackgroundTexture(btn._emptyBg, true)
+    end
+    return btn._emptyBg
+end
+
 local slotBgs = setmetatable({}, { __mode = "k" })
 function ns.PaintSlotBackground(tex, alpha)
     tex._slotBgAlpha = alpha
