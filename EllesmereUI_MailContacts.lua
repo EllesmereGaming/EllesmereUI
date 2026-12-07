@@ -56,6 +56,25 @@ function MC.Hidden()
     return h
 end
 
+-- Whether the player ignores this character in the recipient lists.
+function MC.IsHidden(guid)
+    local c = guid and (EUI.Chars() or {})[guid]
+    return type(c) == "table" and c.mailAltHidden == true
+end
+
+-- Ignores a character (on = true) or shows it again. Returns whether there
+-- was one.
+function MC.SetHidden(guid, on)
+    local c = guid and (EUI.Chars() or {})[guid]
+    if type(c) ~= "table" then return false end
+    if on then
+        c.mailAltHidden = true
+    else
+        EUI.ForgetCharField(guid, "mailAltHidden")
+    end
+    return true
+end
+
 -- A deleted or moved character (the game never tells): left out of every
 -- recipient list until it next logs in. Returns whether there was one.
 function MC.RemoveChar(guid)
