@@ -71,6 +71,27 @@ local badgeStyle, badgeSize
 local compactOn = false
 local BuildExpansionBuckets = ns.BuildExpansionBuckets
 local BuildSlotBuckets = ns.BuildSlotBuckets
+-- Collect a physical bag section in container/slot order for live and saved views.
+local function BagSectionSlots(items, empties, bag, includeBag)
+    local slots = {}
+    local function append(source)
+        for _, item in ipairs(source) do
+            if (bag == nil or item.bag == bag) and (not includeBag or includeBag(item.bag)) then
+                slots[#slots + 1] = item
+            end
+        end
+    end
+    append(items)
+    local used = #slots
+    append(empties)
+    table.sort(slots, function(a, b)
+        if a.bag ~= b.bag then return a.bag < b.bag end
+        return a.slot < b.slot
+    end)
+    return slots, used
+end
+ns.BagSectionSlots = BagSectionSlots
+
 -- Section label for a bag ID (MultiBag grid and list)
 function ns.BagDisplayName(bag)
     if bag == 0 then return EllesmereUI.L("Backpack") end
@@ -1166,16 +1187,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         -- slot order (MultiBag's bags, OneBag's special bags).
         local BagDisplayName = ns.BagDisplayName
         local function RenderOneBag(bag)
-            local bagList = {}
-            local bagFilled = 0
-            for _, d in ipairs(tempItems) do
-                if d.bag == bag then bagList[#bagList + 1] = d; bagFilled = bagFilled + 1 end
-            end
-            for _, d in ipairs(emptySlots) do
-                if d.bag == bag then bagList[#bagList + 1] = d end
-            end
+            local bagList, bagFilled = BagSectionSlots(tempItems, emptySlots, bag)
             if #bagList > 0 then
-                table.sort(bagList, function(a, b) return a.slot < b.slot end)
                 RenderBagGrid(BagDisplayName(bag) .. " (" .. bagFilled .. " / " .. #bagList .. ")", bagList)
             end
         end
@@ -1184,17 +1197,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             -- OneBag: Main Bags (0-4) merged, in bag:slot order; a WoW Forever
             -- special bag (ns.SpecialBags) gets its own section after it.
             local special = ns.SpecialBags()
-            local mainSlots = {}
-            local mainFilled = 0
-            for _, d in ipairs(tempItems) do
-                if d.bag ~= 5 and not (special and special[d.bag]) then mainSlots[#mainSlots + 1] = d; mainFilled = mainFilled + 1 end
-            end
-            for _, d in ipairs(emptySlots) do
-                if d.bag ~= 5 and not (special and special[d.bag]) then mainSlots[#mainSlots + 1] = d end
-            end
-            table.sort(mainSlots, function(a, b)
-                if a.bag ~= b.bag then return a.bag < b.bag end
-                return a.slot < b.slot
+            local mainSlots, mainFilled = BagSectionSlots(tempItems, emptySlots, nil, function(bag)
+                return bag ~= 5 and not (special and special[bag])
             end)
             RenderBagGrid(EllesmereUI.Lf("Main Bags (%d / %d)", mainFilled, #mainSlots), mainSlots)
             if special then
@@ -1208,18 +1212,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         end
 
         -- Reagent Bag (5): items + empties from bag 5
-        local reagentSlotList = {}
-        for _, d in ipairs(tempItems) do
-            if d.bag == 5 then reagentSlotList[#reagentSlotList + 1] = d end
-        end
-        for _, d in ipairs(emptySlots) do
-            if d.bag == 5 then reagentSlotList[#reagentSlotList + 1] = d end
-        end
-        table.sort(reagentSlotList, function(a, b) return a.slot < b.slot end)
-
+        local reagentSlotList, reagFilled = BagSectionSlots(tempItems, emptySlots, 5)
         if #reagentSlotList > 0 then
-            local reagFilled = 0
-            for _, d in ipairs(reagentSlotList) do if d.info then reagFilled = reagFilled + 1 end end
             local reagLabel = EllesmereUI.Lf("Reagent Bag (%d / %d)", reagFilled, #reagentSlotList)
             if compactOn then
                 ns.CompactBagsSlots(reagLabel, reagentSlotList)

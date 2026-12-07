@@ -592,7 +592,7 @@ local function Classified(list, bags, src, owner)
                 local _, _, _, _, instIcon, classID = GetItemInfoInstant(id or str)
                 items[#items + 1] = {
                     str = str, id = id, name = name, lower = name:lower(), q = q or 1,
-                    container = pos, slot = slot, icon = icon or instIcon, cat = idx, reagent = reagentShortcut,
+                    bag = pos, slot = slot, icon = icon or instIcon, cat = idx, reagent = reagentShortcut,
                     n = (t.counts and t.counts[slot]) or 1,
                     gear = classID == ITEM_CLASS_WEAPON or classID == ITEM_CLASS_ARMOR,
                 }
@@ -676,29 +676,25 @@ local function Group(items, categoryIndex)
 end
 
 local function BankSlotGroups(list, items, layout, showEmpty)
-    local byContainer, groups = {}, {}
-    for _, it in ipairs(items) do
-        local slots = byContainer[it.container] or {}
-        slots[tonumber(it.slot)] = it
-        byContainer[it.container] = slots
-    end
-    for index, tab in ipairs(list) do
-        if type(tab) == "table" then
-            local slots = byContainer[index] or _emptyP
-            local group = layout == "onebag" and groups[1]
-            for slot = 1, tab.size or 0 do
-                local item = slots[slot]
-                if item or showEmpty then
-                    if not group then
-                        group = { items = {}, used = 0 }
-                        if layout == "multibag" then
-                            group.name = tab.name and tab.name ~= "" and tab.name or EllesmereUI.Lf("Tab %1$d", index)
-                        end
-                        groups[#groups + 1] = group
-                    end
-                    group.items[#group.items + 1] = item or false
-                    if item then group.used = group.used + 1 end
+    local groups, empties = {}, {}
+    if showEmpty then
+        for bag, tab in ipairs(list) do
+            if tab then
+                for slot = 1, tab.size do
+                    if not tab.items[slot] then empties[#empties + 1] = { bag = bag, slot = slot } end
                 end
+            end
+        end
+    end
+    if layout == "onebag" then
+        return { { items = ns.BagSectionSlots(items, empties) } }
+    end
+    for bag, tab in ipairs(list) do
+        if tab then
+            local slots, used = ns.BagSectionSlots(items, empties, bag)
+            if #slots > 0 then
+                local name = tab.name and tab.name ~= "" and tab.name or EllesmereUI.Lf("Tab %1$d", bag)
+                groups[#groups + 1] = { items = slots, used = used, name = name }
             end
         end
     end
@@ -706,7 +702,7 @@ local function BankSlotGroups(list, items, layout, showEmpty)
 end
 
 local function PaintSlot(b, it)
-    if not it then
+    if not it.str then
         b.str = nil
         b:EnableMouse(false)
         local bg = ns.GetBagSlotBackground(b)
