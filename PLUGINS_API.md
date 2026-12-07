@@ -92,7 +92,7 @@ every other module that can't be overridden.
 
 ## Reference
 
-`EllesmereUI.PLUGIN_API_VERSION` is `8`. The API only ever grows; existing
+`EllesmereUI.PLUGIN_API_VERSION` is `9`. The API only ever grows; existing
 functions and fields will not change. Version 2 added
 `EllesmereUI.GetCDMIconsForSpell`, version 3 `EllesmereUI.RequestCDMRepopulate`,
 version 4 `EllesmereUI.GetCDMRepopulateStatus`, version 5
@@ -103,7 +103,10 @@ version 6 `EllesmereUI.RegisterMerchantItemCallback` and
 [optional mover fields](#optional-mover-fields),
 [`EllesmereUI.NotifyElementResized`](#ellesmereuinotifyelementresizedkey), the
 [Unlock Mode and panel callbacks](#unlock-mode-and-panel-callbacks) and the
-[font helpers](#fonts).
+[font helpers](#fonts), version 9 the [row types](#wdualrow-row-types) of
+`W:DualRow` (`reorderCheck` among them), more [font helpers](#fonts),
+[client flags](#client-flags), [UI helpers](#ui-helpers) and
+[data helpers](#data-helpers).
 
 ### `EllesmereUI.RegisterPlugin(id, spec)` -> `boolean`
 
@@ -530,6 +533,108 @@ To match EUI's text:
 Leave `addonKey` out for the global setting. EUI's own modules pass their
 font key (`"unitFrames"`, ...) for their per-module override.
 
+To set a font string in that font (version 9):
+
+- `EllesmereUI.ApplyModuleFont(fs, fontPath, size [, addonKey [, flags]])`:
+  `fontPath` and `flags` default to the font and outline above (pass `nil`
+  for `fontPath`); a `""` outline gets EUI's drop shadow.
+- `EllesmereUI.ApplyModuleFontFamily(fs, fontPath, size [, addonKey [, flags]])`:
+  the same as a font family, for text that can show other players' writing
+  (names, chat, mail), so Cyrillic and CJK draw in their own glyphs. Once a
+  font string has a family, don't call `ApplyModuleFont` on it.
+- `EllesmereUI.GetFontFamily(fontPath, size, flags, shadow)` -> font object or
+  `nil`: the family itself, for an edit box (`SetFontObject`). `nil` when the
+  client can't make one: set the font the plain way then.
+
+### Client flags
+
+- `EllesmereUI.IS_FOREVER`: `true` on WoW Forever, `false` on retail.
+- `EllesmereUI.ForeverLookMajority()` -> `boolean`: on WoW Forever, `true`
+  while most of EUI's styled surfaces use the WoW Forever look, for a window of
+  your own that should match them. Always `false` on retail.
+- `EUI_CLIENT_BLOCKED` (a global): set on a client EUI refuses to run on (older
+  than 12.1). EUI does nothing there. Start each of your Lua files with
+  `if EUI_CLIENT_BLOCKED then return end`, as EUI's own files do.
+
+### UI helpers
+
+For frames of your own that should look like EUI's. They exist once EUI has
+loaded, except `RegisterEscapeClose`, which is defined at `PLAYER_LOGIN`.
+
+**Pixel-perfect placement.** `EllesmereUI.PP` for frames in the game UI,
+`EllesmereUI.PanelPP` for frames inside the options panel (it follows the
+panel's scale):
+
+- `PP.Size(frame, w, h)`, `PP.Point(region, point, ...)` (as `SetPoint`),
+  `PP.Scale(x)`: sizes and offsets snapped to whole physical pixels.
+- `PP.CreateBorder(frame, r, g, b, a [, size [, drawLayer [, subLevel]]])`,
+  `PP.SetBorderColor(frame, r, g, b, a)`, `PP.SetBorderSize(frame, size)`: a
+  1-pixel (or `size`) border that stays crisp at any UI scale.
+
+**Colors.**
+
+- `EllesmereUI.GetAccentColor()` -> `r, g, b`: the player's accent color.
+- `EllesmereUI.RegAccent({ type = "callback", fn = function(r, g, b) end })`:
+  `fn` runs whenever the accent changes. `{ type = "solid", obj = texture, a = alpha }`
+  and `{ type = "vertex", obj = texture }` recolor a texture for you.
+  Registering the same `fn` or `obj` again replaces the entry.
+- `EllesmereUI.CB_BOX_R`, `CB_BOX_G`, `CB_BOX_B`, `CB_BRD_A`, `CB_ACT_BRD_A`:
+  the options checkboxes' box color and border alpha (resting and checked).
+- `EllesmereUI.Gradient.Solid(tex, dir, sr, sg, sb, sa, er, eg, eb, ea)`:
+  with `dir` (`"HORIZONTAL"` or `"VERTICAL"`), a gradient from the start color
+  to the end color on a texture; with `dir` `nil`, the start color flat (leave
+  the end color out).
+
+**Buttons.** `EllesmereUI.MakeStyledButton(button, text, fontSize, colours, onClick [, square])`
+-> `bg, border, label` styles a `Button` of yours as EUI's buttons, with
+their hover. `EllesmereUI.WB_COLOURS` is EUI's own `colours` table; a table of
+your own has the same 24 numbers: fill, border and text color, each resting
+then hovered, as `r, g, b, a`.
+
+**Tooltips.** `EllesmereUI.ShowWidgetTooltip(anchor, text [, opts])` shows
+EUI's plain-text tooltip by `anchor`; `opts` may hold `color = { r, g, b }`,
+`width` and `footer` (a dimmer line under the text). `EllesmereUI.HideWidgetTooltip()`
+hides it.
+
+**Context menus.** `EllesmereUI.ShowContextMenu(anchor, items [, opts])` opens
+EUI's menu at the cursor; a second call from the same `anchor` while it is open
+closes it. Each item is `{ text = "...", onClick = fn, isDisabled = fn }`, or
+`"---"` for a separator; an item may also have `tooltip`, `checked` (keeps the
+menu open; `onClick` returns the new state), `children` (a submenu) and
+`icon`. `opts.below = true` hangs it under `anchor` instead of the cursor.
+`EllesmereUI.CloseContextMenu()` closes it. The menu closes when combat
+starts.
+
+**Confirm popups.** `EllesmereUI:ShowConfirmPopup(opts)` -> `handle`. `opts`:
+`title`, `message`, `confirmText`, `cancelText`, `onConfirm(checked)`,
+`onCancel`, and optionally `onDismiss` (Escape or a click outside; defaults to
+`onCancel`), `checkbox` (a checkbox label; its state goes to `onConfirm`),
+`hideCancel`, `modal` (no Escape or click-outside) and `typeToConfirm` (a word
+the player types before confirming). `EllesmereUI:CloseConfirmPopup(handle)`
+closes it if it still shows your request, without calling anything.
+
+**Escape.** `EllesmereUI.RegisterEscapeClose(frame [, opts])`: Escape (and a
+controller's Back) hides `frame` while it shows, newest window first. Use it
+for your windows rather than `UISpecialFrames`. `opts.onEscape(frame)` runs
+instead of the hide.
+
+**Friends art.** `EllesmereUI.FriendsKit.StatusOrbArt(tex)` paints the status
+orb of EUI's friend tiles on `tex`; tint it yourself.
+
+### Data helpers
+
+- `EllesmereUI.IsSecret(v)` -> `boolean`: `v` is a secret value (12.x). Don't
+  compare, index or do arithmetic on one.
+- `EllesmereUI.PlainString(v)` -> `string` or `nil`: `v` when it is a
+  readable, non-empty string.
+- `EllesmereUI.WithSurname(name, surname [, ignorePreference])`: on WoW Forever
+  "First Last", as Blizzard shows names; pass `UnitName(unit)`'s two returns.
+  Retail gives `name` back.
+- `EllesmereUI.CharGUID()`: this character's GUID, or `nil` while it can't be
+  read.
+- `EllesmereUI.ClassTokenFromLocalized(name)`: the class token (`"MAGE"`) for
+  a localized class name, or `nil`.
+
 ## Building pages
 
 `buildPage` runs when the user first opens a page, after the EUI options addon
@@ -538,6 +643,62 @@ use) is always available there. Widgets such as `W:SectionHeader` and
 `W:Toggle` take the parent and the current y offset and return the created
 frame plus its height; subtract the height from your running offset as in the
 quick-start example.
+
+### `W:DualRow` row types
+
+`W:DualRow(parent, yOffset, left, right)` -> `row, height` puts two settings
+side by side, as EUI's own pages do. `left` and `right` each describe one
+half. Fill halves left to right; never pass `nil` for `right`: use
+`EllesmereUI.BlankRowCfg()` (a new blank half each call). Only the last row
+of a section may have a blank half.
+
+Every half has `type` and `text` (its label), and may have `tooltip`,
+`disabled` (a function: `true` greys the half out and blocks it) and
+`disabledTooltip` (why, shown on hover while disabled). The types:
+
+| `type` | Fields |
+|---|---|
+| `"label"` | Just the label. |
+| `"toggle"` | `getValue()`, `setValue(on)` |
+| `"slider"` | `min`, `max`, `step`, `getValue()`, `setValue(v)` |
+| `"dropdown"` | `values` (`{ [key] = label }`), `order` (a list of keys), `getValue()`, `setValue(key)`, optional `dropdownWidth` |
+| `"colorpicker"` | `getValue()` -> `r, g, b[, a]`, `setValue(r, g, b, a)`, `hasAlpha` |
+| `"multiSwatch"` | `swatches`: a list of `{ tooltip, getValue, setValue, hasAlpha }`, shown left to right. A swatch with `gradientPicker` edits a gradient (below). |
+| `"input"` | `getValue()` -> text, `setValue(text)` (on Enter or focus loss), optional `inputWidth` |
+| `"labeledButton"` | `buttonText`, `onClick`, optional `width`: a button on the right of the label |
+| `"button"` | `onClick`, optional `width`: a button filling the half, `text` on it |
+| `"reorderCheck"` | `items`, `getValue(key)`, `setValue(key, on)`, and for dragging `setOrder(keys)` (below) |
+
+Every setter is recorded for EUI's Undo on its own. When a setter changes what
+other rows show, call `EllesmereUI:RefreshPage()`.
+
+**`reorderCheck`** is a checkbox dropdown whose rows can be dragged into
+order, like the Minimap page's button list. `items` is a list (or a function
+returning one) of `{ key, label }`; `fixed = true` keeps an item checkbox-only,
+under the others. `setValue(key, on)` runs on each click, `setOrder(keys)` on
+each drop with the movable keys in their new order, and `openOrder()` may give
+the order to show when the menu opens. `hint` is a line above the rows
+(`"Drag to Reorder"`), `grip = true` draws a drag handle on each row, and
+`dropdownWidth` defaults to 210. Each click is an undo step for its key; with
+`undoDeep = function() return yourSettingsTable end` (and `undoAfter`, called
+after an undo) each click and drop is one step over every key of that table it
+changed.
+
+**Frame strata dropdowns:** `values = EllesmereUI.FRAME_STRATA_LABELS` with
+`order = EllesmereUI.FRAME_STRATA_ORDER_BASE` (Background to Dialog) or
+`FRAME_STRATA_ORDER_FULL` (up to Tooltip).
+
+**Gradients:** a `multiSwatch` swatch with `gradientPicker` shows and edits a
+gradient. Its own `getValue` / `setValue` are the end color.
+`EllesmereUI.GradientPickerKeys(getTable, onKey, dirKey, apply [, extra])`
+builds the `gradientPicker` for a gradient kept as `t[onKey]` (on or off) and
+`t[dirKey]` (`"HORIZONTAL"` / `"VERTICAL"`) in the table `getTable()` returns,
+calling `apply()` after each write. Put the picker's other fields in `extra`:
+`start()` -> `r, g, b, a` (the start color as drawn), `setStart(r, g, b, a)`,
+`startHasAlpha`, and `snapshot`, a function returning
+`EllesmereUI.KeySnapshot(t, apply, key, ...)`: that puts the keys back as they
+were when the picker opened, for its Cancel. Every field is listed at the top
+of `EllesmereUIOptions/EllesmereUI_Widgets_Gradient.lua`.
 
 ## Search
 
