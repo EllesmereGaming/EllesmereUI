@@ -1181,6 +1181,9 @@ ExitDefaultView = function(restore)
     if not _defaultView then return end
     SetDefaultView(false)
     HarvestDefaults()
+    -- Conditional-only settings are canonical in this view: bank their edits as
+    -- shared defaults before the overlay below writes the recorded values back.
+    Cond.Harvest(EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil, true)
     if restore ~= false then
         local touched = CondOverlay(WriteSpecValues(_activeSpec or CurrentSpecID()))
         if touched then RunRefreshers(touched) end
