@@ -34,7 +34,7 @@ I.cursorAnchorSetters[#I.cursorAnchorSetters + 1] = function(v) cursorAnchor = v
 -------------------------------------------------------------------------------
 --  Last-Used Item Tracking (per-character)
 -------------------------------------------------------------------------------
-local TrackItemUse, IsTrackedUseItem
+local TrackItemUse
 do
     local flaskSet, foodSet, weSet = {}, {}, {}
     for _, f in ipairs(FLASK_ITEMS) do
@@ -48,9 +48,6 @@ do
         if flaskSet[itemID] then db.profile.lastUsedFlask = itemID
         elseif foodSet[itemID] then db.profile.lastUsedFood = itemID
         elseif weSet[itemID] then db.profile.lastUsedWeaponEnchant = itemID end
-    end
-    IsTrackedUseItem = function(itemID)
-        return flaskSet[itemID] or foodSet[itemID] or weSet[itemID] or false
     end
 end
 
@@ -366,6 +363,5 @@ _B.frame:SetScript("OnEvent", function(_, e, id)
 end)
 
 I.BeaconInit, I.BeaconRefresh, I.TrackItemUse = BeaconInit, BeaconRefresh, TrackItemUse
-I.IsTrackedUseItem = IsTrackedUseItem
 I.BeaconCombatEdge = BeaconCombatEdge
 I.broken = false

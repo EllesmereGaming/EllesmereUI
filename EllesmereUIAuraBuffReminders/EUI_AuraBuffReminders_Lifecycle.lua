@@ -24,7 +24,6 @@ local _ownOnRaidIDs, _preCombatOwnOnRaidCache = I._ownOnRaidIDs, I._preCombatOwn
 local _unitInRange, GetWeaponCategory = I._unitInRange, I.GetWeaponCategory
 local SnapshotOwnOnRaidBuffs = I.SnapshotOwnOnRaidBuffs
 local SnapshotPlayerAuras, _bagCounts, AURAS = I.SnapshotPlayerAuras, I._bagCounts, I.AURAS
-local CachedGetItemUses, IsTrackedUseItem = I.CachedGetItemUses, I.IsTrackedUseItem
 local FLASK_ITEMS, FOOD_ITEMS = I.FLASK_ITEMS, I.FOOD_ITEMS
 local InvalidateItemCountCache, PALADIN_RITES = I.InvalidateItemCountCache, I.PALADIN_RITES
 local RAID_BUFFS, RebuildBagCounts = I.RAID_BUFFS, I.RebuildBagCounts
@@ -831,17 +830,9 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
     RequestRefresh()
 end)
 
--- Item use tracking: on BAG_UPDATE_DELAYED, rebuilds _bagCounts once and diffs it against the previous snapshot, plus
--- the charges of tracked items, so a used charge counts as a use even when the item stays.
+-- Item use tracking: _bagCounts (built by RebuildBagCounts, shared with the consumable item-count cache) is the
+-- single source of truth for bag contents. On BAG_UPDATE_DELAYED, rebuilds ONCE and diffs against the previous snapshot to detect dropped (used) items -- no second bag walk.
 local _prevBagCounts = {}
-local _prevUses = {}
-
-local function SnapshotUses()
-    wipe(_prevUses)
-    for itemID in pairs(_bagCounts) do
-        if IsTrackedUseItem(itemID) then _prevUses[itemID] = CachedGetItemUses(itemID) end
-    end
-end
 
 local function DetectUsedItem()
     if not db then return end
@@ -849,13 +840,10 @@ local function DetectUsedItem()
     for itemID, oldCount in pairs(_prevBagCounts) do
         if (_bagCounts[itemID] or 0) < oldCount then
             TrackItemUse(itemID)
-        elseif _prevUses[itemID] and CachedGetItemUses(itemID) < _prevUses[itemID] then
-            TrackItemUse(itemID)
         end
     end
     wipe(_prevBagCounts)
     for k, v in pairs(_bagCounts) do _prevBagCounts[k] = v end
-    SnapshotUses()
 end
 
 -- Item-use history serves the retail consumable pickers.
@@ -869,7 +857,6 @@ if not EABR.FOREVER then
                 RebuildBagCounts()
                 wipe(_prevBagCounts)
                 for k, v in pairs(_bagCounts) do _prevBagCounts[k] = v end
-                SnapshotUses()
             end)
         elseif ev == "BAG_UPDATE_DELAYED" then
             DetectUsedItem()

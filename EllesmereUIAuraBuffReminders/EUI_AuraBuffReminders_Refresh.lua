@@ -1868,7 +1868,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
                     e.spellID = nil
                     e.tooltipItem = id
                     e.texture = C_Item.GetItemIconByID(id) or e.texture
-                    e.bagCount = CachedGetItemUses(id)
+                    e.bagCount = foods[id]
                 end
             end
             missing[#missing+1] = e

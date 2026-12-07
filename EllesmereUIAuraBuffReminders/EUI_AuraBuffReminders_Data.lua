@@ -605,7 +605,7 @@ end
 
 -------------------------------------------------------------------------------
 --  Item count snapshot: GetItemCount is a per-item bag scan (~135-item consumable resolve was ~7ms cold).
---  Walks bags 0-5 ONCE into {itemID->count} (rebuilt only on bag change; Forever profession bags in the reagent slot hold oils) so CachedGetItemCount is a hash lookup; DetectUsedItem shares it. Charges come from GetItemCount per shown or tracked item, cached until the next bag change.
+--  Walks bags 0-5 ONCE into {itemID->count} (rebuilt only on bag change; Forever profession bags in the reagent slot hold oils) so CachedGetItemCount is a hash lookup; DetectUsedItem shares it. Charges come from GetItemCount per shown item, cached until the next bag change.
 -------------------------------------------------------------------------------
 local _bagCounts = {}
 local _bagUses = {}
