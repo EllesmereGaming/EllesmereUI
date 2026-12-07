@@ -483,6 +483,9 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
         if btn.icon and data.info and data.info.itemID then
             if BagsItemUnusable(data.bag, data.slot, data.itemLink, data.info.itemID) then
                 btn.icon:SetVertexColor(1, 0.1, 0.1)
+            elseif EUI.IsItemKnown and EUI.IsItemKnown(data.info.itemID, data.itemLink) then
+                local kc = EUI.KNOWN_ITEM_COLOR
+                btn.icon:SetVertexColor(kc.r, kc.g, kc.b)
             else
                 btn.icon:SetVertexColor(1, 1, 1)
             end

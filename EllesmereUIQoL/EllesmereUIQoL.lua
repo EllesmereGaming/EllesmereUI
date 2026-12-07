@@ -114,6 +114,8 @@ qolFrame:SetScript("OnEvent", function(self)
     if EllesmereUI._applyUpgradeTooltips then EllesmereUI._applyUpgradeTooltips() end
     -- Dialog Keys (EllesmereUIQoL_DialogKeys.lua): nothing is built while off.
     if EllesmereUIDB.dialogKeys and EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+    -- Tint Known Items (EllesmereUIQoL_KnownItems.lua): nothing is built while off.
+    if EllesmereUIDB.tintKnownItems and EllesmereUI._applyTintKnownItems then EllesmereUI._applyTintKnownItems() end
 
     ---------------------------------------------------------------------------
     -- Bonus roll confirmation. Addon-owned overlays intercept Roll/Pass clicks;

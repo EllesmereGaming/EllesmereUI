@@ -2910,9 +2910,17 @@ function EUI_Bank:RefreshBank()
                 else btn.IconOverlay:SetAlpha(0) end
             end
             if btn.icon and info and info.itemID then
+                local link = itemLink or info.hyperlink
                 local unusable = EUI._BagsItemUnusable
-                    and EUI._BagsItemUnusable(bagID, slot, info.hyperlink, info.itemID)
-                btn.icon:SetVertexColor(1, unusable and 0.1 or 1, unusable and 0.1 or 1)
+                    and EUI._BagsItemUnusable(bagID, slot, link, info.itemID)
+                if unusable then
+                    btn.icon:SetVertexColor(1, 0.1, 0.1)
+                elseif EUI.IsItemKnown and EUI.IsItemKnown(info.itemID, link) then
+                    local kc = EUI.KNOWN_ITEM_COLOR
+                    btn.icon:SetVertexColor(kc.r, kc.g, kc.b)
+                else
+                    btn.icon:SetVertexColor(1, 1, 1)
+                end
             end
             if btn.IconOverlay2 then
                 if btn.IconOverlay2:IsShown() then
