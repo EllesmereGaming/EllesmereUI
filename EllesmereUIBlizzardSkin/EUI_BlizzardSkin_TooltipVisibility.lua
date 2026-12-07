@@ -501,32 +501,22 @@ do
     end)
 end
 
--------------------------------------------------------------------------------
---  Configurable world-tooltip disappearance. Blizzard's world-cursor tooltip
---  uses FadeOut when its target leaves; other tooltip owners that explicitly
---  call Hide retain their existing behavior.
--------------------------------------------------------------------------------
 do
     local hooksInstalled = false
     local hideGeneration = 0
-    local fadeGeneration
     local hideTimer
     local hidePending = false
-    local fadeGroup
-    local fadeAlpha
-    local fadeNeedsStop = false
 
     local function Enabled()
         return EllesmereUIDB
             and EllesmereUIDB.customTooltips ~= false
-            and (EllesmereUIDB.tooltipHideDelayEnabled == true
-                or EllesmereUIDB.tooltipFadeEnabled == true)
+            and EllesmereUIDB.tooltipHideDelayEnabled == true
     end
 
-    local function Seconds(key, fallback, maximum)
-        local value = EllesmereUIDB and EllesmereUIDB[key]
-        if type(value) ~= "number" or value ~= value then return fallback end
-        return math.max(0, math.min(maximum, math.floor(value * 10 + 0.5) / 10))
+    local function HideDelay()
+        local value = EllesmereUIDB and EllesmereUIDB.tooltipHideDelay
+        if type(value) ~= "number" or value ~= value then return 1 end
+        return math.max(0, math.min(5, math.floor(value * 10 + 0.5) / 10))
     end
 
     local function TooltipUsable(tooltip)
@@ -537,27 +527,18 @@ do
     end
 
     local function ResetPending()
-        if not hidePending and not fadeNeedsStop then return end
+        if not hidePending then return end
         hideGeneration = hideGeneration + 1
         if hideTimer then
             hideTimer:Cancel()
             hideTimer = nil
         end
         hidePending = false
-        if fadeNeedsStop then
-            fadeGroup:Stop()
-            fadeNeedsStop = false
-        end
-        if not TooltipUsable(GameTooltip) then return end
-        if GameTooltip:IsShown() then
-            GameTooltip:SetAlpha(1)
-        end
     end
 
     local function FinishHide(generation)
         if generation ~= hideGeneration or not hidePending then return end
         hideTimer = nil
-        -- The tooltip's owner/layout may have become restricted since leave.
         if not TooltipUsable(GameTooltip) then
             hidePending = false
             pcall(GameTooltip.Hide, GameTooltip)
@@ -578,34 +559,7 @@ do
             return
         end
 
-        local duration = (EllesmereUIDB.tooltipFadeEnabled == true)
-            and Seconds("tooltipFadeDuration", 0.3, 2) or 0
-        if duration <= 0 then
-            GameTooltip:Hide()
-            return
-        end
-
-        if not fadeGroup then
-            fadeGroup = GameTooltip:CreateAnimationGroup()
-            fadeAlpha = fadeGroup:CreateAnimation("Alpha")
-            fadeAlpha:SetFromAlpha(1)
-            fadeAlpha:SetToAlpha(0)
-            fadeGroup:SetScript("OnFinished", function()
-                if fadeGeneration ~= hideGeneration or not hidePending then return end
-                hidePending = false
-                fadeNeedsStop = false
-                if not TooltipUsable(GameTooltip) then
-                    pcall(GameTooltip.Hide, GameTooltip)
-                    return
-                end
-                if GameTooltip:IsShown() then GameTooltip:Hide() end
-            end)
-        end
-        fadeGeneration = generation
-        fadeAlpha:SetDuration(duration)
-        GameTooltip:SetAlpha(1)
-        fadeNeedsStop = true
-        fadeGroup:Play()
+        GameTooltip:Hide()
     end
 
     local function EnsureHooks()
@@ -630,11 +584,9 @@ do
         ResetPending()
         local ok = pcall(tooltip.Show, tooltip)
         if not ok then return false end
-        tooltip:SetAlpha(1)
         hidePending = true
         local generation = hideGeneration
-        local delay = EllesmereUIDB.tooltipHideDelayEnabled == true
-            and Seconds("tooltipHideDelay", 1, 10) or 0
+        local delay = HideDelay()
         if delay <= 0 then
             FinishHide(generation)
         else
@@ -645,15 +597,15 @@ do
         return true
     end
 
-    EllesmereUI._applyTooltipDisappearance = function()
+    EllesmereUI._applyTooltipHideDelay = function()
         if Enabled() then
-            EllesmereUI._handleTooltipFadeOut = HandleFadeOut
+            EllesmereUI._handleTooltipHideDelay = HandleFadeOut
             EnsureHooks()
             if EllesmereUI._ensureTooltipFadeHook then
                 EllesmereUI._ensureTooltipFadeHook()
             end
         else
-            EllesmereUI._handleTooltipFadeOut = nil
+            EllesmereUI._handleTooltipHideDelay = nil
             if hidePending then
                 ResetPending()
                 if TooltipUsable(GameTooltip) and GameTooltip:IsShown() then
@@ -663,9 +615,7 @@ do
         end
     end
 
-    -- Saved settings are available when this file loads; install hooks only
-    -- for users who have opted in.
-    EllesmereUI._applyTooltipDisappearance()
+    EllesmereUI._applyTooltipHideDelay()
 end
 
 -------------------------------------------------------------------------------

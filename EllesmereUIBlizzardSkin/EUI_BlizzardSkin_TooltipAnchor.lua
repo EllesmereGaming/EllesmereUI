@@ -75,7 +75,7 @@ local function EnsureTooltipFadeHook()
     tooltipFadeHooked = true
     hooksecurefunc(GameTooltip, "FadeOut", function(self)
         if self ~= GameTooltip then return end
-        if EllesmereUI._handleTooltipFadeOut and EllesmereUI._handleTooltipFadeOut(self) then return end
+        if EllesmereUI._handleTooltipHideDelay and EllesmereUI._handleTooltipHideDelay(self) then return end
         if EllesmereUIDB and EllesmereUIDB.tooltipAnchorCursor and EllesmereUIDB.customTooltips ~= false then
             self:Hide()
         end
@@ -179,8 +179,8 @@ do
             if cursorFrame then cursorFrame:Hide() end
         end)
         hooksecurefunc("GameTooltip_SetDefaultAnchor", ApplyCursorAnchor)
-        -- World-cursor tooltips use FadeOut on mouse-off. Anchor mode collapses
-        -- that fade unless the configurable disappearance handler takes it over.
+        -- World-unit tooltips fade out (~1-2s) on mouse-off instead of hiding instantly like
+        -- unitframe/item/buff/CDM tips; while riding the cursor that lingering fade trails the pointer, so collapse it to an instant hide -- only while the cursor anchor is on.
         EnsureTooltipFadeHook()
     end
 
