@@ -828,7 +828,7 @@ Paint = function(v, force)
     local items, used, total = Collect(list, v.mode == "bags", query, filter, reagent, src, OfflineOwner(v))
     local y, shown, nh = -6, 0, 0
     if list then
-        local layout = v == bagsView and v.mode == "bank" and (BP().bagOfflineBankType or "multibag")
+        local layout = v == bagsView and v.mode == "bank" and BP().bagOfflineBankType
         local groups
         if layout == "multibag" or layout == "onebag" then
             groups = BankSlotGroups(list, items, layout, BP().bagOfflineBankShowEmpty and query == "")

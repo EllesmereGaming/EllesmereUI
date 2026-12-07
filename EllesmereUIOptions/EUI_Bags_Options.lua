@@ -231,7 +231,7 @@ initFrame:SetScript("OnEvent", function(self)
                           order = { "all", "onebag", "multibag" },
                           disabled=function() return not Offline.Enabled() end,
                           disabledTooltip="Enable Syndicator Compatibility on the Bags page.",
-                          getValue=function() return (db.profile.bagOfflineBankType or "multibag") end,
+                          getValue=function() return db.profile.bagOfflineBankType or "all" end,
                           setValue=function(v)
                               db.profile.bagOfflineBankType = v
                               Offline.SyncButton()
@@ -239,7 +239,7 @@ initFrame:SetScript("OnEvent", function(self)
                           end },
                         { type="toggle", text="Show Empty Slots",
                           tooltip="Show empty slots in their saved positions in OneBag and MultiBag.",
-                          disabled=function() return not Offline.Enabled() or (db.profile.bagOfflineBankType or "multibag") == "all" end,
+                          disabled=function() return not Offline.Enabled() or (db.profile.bagOfflineBankType or "all") == "all" end,
                           getValue=function() return db.profile.bagOfflineBankShowEmpty == true end,
                           setValue=function(v)
                               db.profile.bagOfflineBankShowEmpty = v
@@ -319,7 +319,10 @@ initFrame:SetScript("OnEvent", function(self)
                       disabled=function() return not Offline.Available() end,
                       disabledTooltip="Requires the Syndicator addon.",
                       getValue=function() return Offline.Enabled() end,
-                      setValue=function(v) Offline.Set("bagOfflineBank", v) end },
+                      setValue=function(v)
+                          if v and not db.profile.bagOfflineBankType then db.profile.bagOfflineBankType = "multibag" end
+                          Offline.Set("bagOfflineBank", v)
+                      end },
                     EllesmereUI.BlankRowCfg()
                 ); y = y - h
             end
