@@ -605,9 +605,10 @@ end
 
 -------------------------------------------------------------------------------
 --  Item count snapshot: GetItemCount is a per-item bag scan (~135-item consumable resolve was ~7ms cold).
---  Walks bags 0-5 ONCE into {itemID->count} (rebuilt only on bag change; Forever profession bags in the reagent slot hold oils) so CachedGetItemCount is a hash lookup; DetectUsedItem shares it -- one bag walk per change, not two.
+--  Walks bags 0-5 ONCE into {itemID->count} (rebuilt only on bag change; Forever profession bags in the reagent slot hold oils) so CachedGetItemCount is a hash lookup; DetectUsedItem shares it. Charges come from GetItemCount per shown item, cached until the next bag change.
 -------------------------------------------------------------------------------
 local _bagCounts = {}
+local _bagUses = {}
 local _itemCountDirty = true
 
 -- Resolved consumable cache: WHICH item to show per bag/equip-derived category, rebuilt only when bags/weapon/
@@ -631,6 +632,7 @@ end
 
 local function RebuildBagCounts()
     wipe(_bagCounts)
+    wipe(_bagUses)
     _itemCountDirty = false
     for bag = 0, Enum.BagIndex.ReagentBag do
         local numSlots = C_Container and C_Container.GetContainerNumSlots(bag) or 0
@@ -646,6 +648,19 @@ end
 local function CachedGetItemCount(itemID)
     if _itemCountDirty then RebuildBagCounts() end
     return _bagCounts[itemID] or 0
+end
+
+-- The icon's number: remaining charges summed over every copy, or the stack count for items without charges.
+local function CachedGetItemUses(itemID)
+    local count = CachedGetItemCount(itemID)
+    if count == 0 then return 0 end
+    local uses = _bagUses[itemID]
+    if not uses then
+        uses = C_Item.GetItemCount(itemID, false, true) or count
+        if uses < count then uses = count end
+        _bagUses[itemID] = uses
+    end
+    return uses
 end
 
 -------------------------------------------------------------------------------
@@ -863,6 +878,7 @@ end
 
 I._bagCounts, I._IMBUE_EXCLUDE_SPELLS, I.AURAS = _bagCounts, _IMBUE_EXCLUDE_SPELLS, AURAS
 I.CachedGetItemCount, I.DTB_SPELL_ID = CachedGetItemCount, DTB_SPELL_ID
+I.CachedGetItemUses = CachedGetItemUses
 I.FLASK_ITEMS, I.FOOD_ITEMS, I.INKY_BLACK_ITEM = FLASK_ITEMS, FOOD_ITEMS, INKY_BLACK_ITEM
 I.InvalidateItemCountCache, I.PALADIN_RITES = InvalidateItemCountCache, PALADIN_RITES
 I.PARTNERED_TRINKET, I.PET_CLASSES = PARTNERED_TRINKET, PET_CLASSES
