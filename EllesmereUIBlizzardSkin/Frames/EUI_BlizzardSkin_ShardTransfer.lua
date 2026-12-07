@@ -64,7 +64,8 @@ end
 -- Blizzard's flair burst carries its own alpha animation, which wins over an
 -- alpha write: its texture is cleared instead (as on the Friend Notifications toast).
 local function ClearGlow(f)
-    local glow = f.glow
+    -- Its parent key is glow; WoW Forever names it <toast>GlowFrame.
+    local glow = f.glow or _G[(f:GetName() or "") .. "GlowFrame"]
     if not glow then return end
     if glow.SetAtlas then glow:SetAtlas("") end
     if glow.SetTexture then glow:SetTexture("") end
@@ -78,7 +79,43 @@ local function SkinToast(f)
     WSkin.Shell("shardtransfer", f, { noTopBar = true })
     ClearGlow(f)
     -- The house font only: the color is Blizzard's, set once in its XML.
-    if f.Text then WSkin.Font(f.Text) end
+    if f.Text then
+        WSkin.Font(f.Text)
+        GetFD(f).font = f.Text:GetFont()
+    end
+end
+
+-- True when Blizzard has put its look back on the toast: a backdrop piece
+-- visible again, or the text off our font.
+local function ToastRepainted(f)
+    local edge = f.TopEdge or f.Center
+    if edge and edge:GetAlpha() > 0 then return true end
+    local font = GetFD(f).font
+    return f.Text and font and f.Text:GetFont() ~= font or false
+end
+
+local function ButtonRepainted(b)
+    local nt = b.GetNormalTexture and b:GetNormalTexture()
+    return nt and nt:GetAlpha() > 0 or false
+end
+
+-- Blizzard redraws the toast's look while it stays up (its countdown is
+-- updated in place, with no new show), which undoes the skin. A frame of
+-- ours parented to it, so it ticks only while the toast is visible, checks a
+-- few times a second and runs the skin again once the look is back.
+local WATCH_EVERY = 0.25
+local function Watch(target, repainted, skin)
+    local d = GetFD(target)
+    if d.watch then return end
+    local w = CreateFrame("Frame", nil, target)
+    d.watch = w
+    local elapsed = 0
+    w:SetScript("OnUpdate", function(_, dt)
+        elapsed = elapsed + dt
+        if elapsed < WATCH_EVERY then return end
+        elapsed = 0
+        if repainted(target) then skin() end
+    end)
 end
 
 local function SkinButton(b)
@@ -106,14 +143,18 @@ end
 WSkin.RegisterWindow({
     key = "shardtransfer",
     apply = function()
-        -- Blizzard repaints nothing on these between toasts; one debounced
-        -- pass per show keeps a later template change covered.
+        -- One debounced pass per show, and the watch for Blizzard's
+        -- redraws while it is up (Watch).
         WhenExists(TOAST, function(f)
-            WSkin.HookShow(f, WSkin.Debounce(function() SkinToast(f) end))
+            local skin = WSkin.Debounce(function() SkinToast(f) end)
+            WSkin.HookShow(f, skin)
+            Watch(f, ToastRepainted, skin)
             SkinToast(f)
         end)
         WhenExists(BUTTON, function(b)
-            WSkin.HookShow(b, WSkin.Debounce(function() SkinButton(b) end))
+            local skin = WSkin.Debounce(function() SkinButton(b) end)
+            WSkin.HookShow(b, skin)
+            Watch(b, ButtonRepainted, skin)
             SkinButton(b)
         end)
     end,
