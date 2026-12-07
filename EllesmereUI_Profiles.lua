@@ -2666,6 +2666,7 @@ local FULL_EXPORT_EXCLUDED = {
     mailAltFriends        = true, -- Mail card Alt List: friends' characters seen
     kickMarkers           = true, -- Kick Tracker: the group's announced markers of one instance
     loadoutManager        = true, -- Loadout Manager's General settings (its loadouts are in the character roster, never exported)
+    talentBuilds          = true, -- Talent Builds: those loadouts name builds by ID, so another account's would stand in; Export Build shares one
     dataBarsGold          = true, -- legacy gold keys: on disk until Bags or
     characterGold         = true, -- DataBars loads and absorbs them
     warbandGold           = true,
@@ -5857,15 +5858,18 @@ function EllesmereUI:ShowImportPopup(onImport, title, subtitle, opts)
     local dimmer, editBox
     if kept then
         dimmer, editBox = kept.dimmer, kept.editBox
+        kept.onImport = onImport -- a kept popup answers its latest caller
         editBox:SetText("")
     else
+        local entry = { onImport = onImport }
         dimmer, editBox = BuildStringPopup(
             title or "Import Profile",
             subtitle or "Paste an EllesmereUI profile string below",
             false,
-            function(str) if onImport then onImport(str) end end,
+            function(str) if entry.onImport then entry.onImport(str) end end,
             opts.confirmLabel or "Import", opts.rawPaste)
-        if key then keptImportPopups[key] = { dimmer = dimmer, editBox = editBox } end
+        entry.dimmer, entry.editBox = dimmer, editBox
+        if key then keptImportPopups[key] = entry end
     end
 
     dimmer:Show()
