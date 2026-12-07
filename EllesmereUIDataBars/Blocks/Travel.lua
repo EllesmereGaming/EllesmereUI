@@ -126,6 +126,15 @@ local function TravelIsFavoriteHearthstone(id)
     return C_ToyBox.GetIsFavorite(id) == true
 end
 
+local function TravelHasFavoriteHearthstone()
+    for _, id in ipairs(HEARTHSTONE_IDS) do
+        if TravelIsUsable(id) and TravelIsFavoriteHearthstone(id) then
+            return true
+        end
+    end
+    return false
+end
+
 -- Options-side exports.
 ns.TravelHearthstoneIDs = HEARTHSTONE_IDS
 ns.TravelIsUsable = TravelIsUsable
@@ -133,6 +142,7 @@ ns.TravelExtraIDs = TRAVEL_EXTRAS
 ns.TravelExtraUsable = function(id) return TravelExtraKind(id) ~= nil end
 ns.TravelEntryName = TravelEntryName
 ns.TravelIsFavoriteHearthstone = TravelIsFavoriteHearthstone
+ns.TravelHasFavoriteHearthstone = TravelHasFavoriteHearthstone
 
 -- Returns remaining, known. In restricted combat cooldown numbers are SECRET: comparing
 -- or dead-reckoning them throws (type() still says "number"), so those report 0, false and

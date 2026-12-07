@@ -3260,6 +3260,9 @@ initFrame:SetScript("OnEvent", function(self)
                     MkToggle("Uppercase Text", "useUppercase"),
                 }
             elseif b.type == "travel" then
+                local function HasFavHearths()
+                    return ns.TravelHasFavoriteHearthstone and ns.TravelHasFavoriteHearthstone() or false
+                end
                 local function ChoiceOf(btn) return ns.TravelClickChoice(s, btn) end
                 -- Houses arrive asynchronously: the page refresh lists them (the refill below).
                 ns.TravelRequestHouseList(function()
@@ -3363,9 +3366,24 @@ initFrame:SetScript("OnEvent", function(self)
                     type = "toggle",
                     text = "Favorite Hearthstones Only",
                     tooltip = "Only include Hearthstones marked as favorites in your Toy Box.",
-                    getValue = function() return s.favoriteHearthsOnly == true end,
+                    disabled = function()
+                        local hasFav = HasFavHearths()
+                        if not hasFav and s.favoriteHearthsOnly == true then
+                            s.favoriteHearthsOnly = false
+                            Apply()
+                        end
+                        return not hasFav
+                    end,
+                    disabledTooltip = "Favorite at least one Hearthstone toy in your Toy Box.",
+                    getValue = function()
+                        return HasFavHearths() and s.favoriteHearthsOnly == true
+                    end,
                     setValue = function(v)
-                        if v then s.favoriteHearthsOnly = true else s.favoriteHearthsOnly = false end
+                        if v and HasFavHearths() then
+                            s.favoriteHearthsOnly = true
+                        else
+                            s.favoriteHearthsOnly = false
+                        end
                         Apply()
                         if travelClickDD then
                             for btn = 1, 3 do
@@ -3374,7 +3392,7 @@ initFrame:SetScript("OnEvent", function(self)
                                 if dd and dd._invalidateMenu then dd._invalidateMenu() end
                             end
                         end
-                    end
+                    end,
                 }
                 -- A house list that arrived after the build: refill the three menus in place.
                 if not EllesmereUI._prebuilding then
@@ -3389,6 +3407,32 @@ initFrame:SetScript("OnEvent", function(self)
                             local dd = clickDD[btn]
                             if dd and dd._invalidateMenu then dd._invalidateMenu() end
                         end
+                    end)
+                end
+                if not EllesmereUI._prebuilding then
+                    local favListener = CreateFrame("Frame", nil, parent)
+                    local gen = Pool.Gen(favListener)
+                    favListener:RegisterEvent("TOYS_UPDATED")
+                    favListener:SetScript("OnEvent", function(self)
+                        if Pool.Gen(self) ~= gen or Pool.IsIdle(self) then
+                            self:UnregisterEvent("TOYS_UPDATED")
+                            self:SetScript("OnEvent", nil)
+                            return
+                        end
+                        if not parent:IsShown() then return end
+                        local hasFav = HasFavHearths()
+                        if not hasFav and s.favoriteHearthsOnly == true then
+                            s.favoriteHearthsOnly = false
+                            Apply()
+                        end
+                        if travelClickDD then
+                            for btn = 1, 3 do
+                                BuildClickValues(btn, clickVals[btn], clickOrd[btn])
+                                local dd = travelClickDD[btn]
+                                if dd and dd._invalidateMenu then dd._invalidateMenu() end
+                            end
+                        end
+                        EllesmereUI:RefreshPage()
                     end)
                 end
             elseif b.type == "micromenu" then
