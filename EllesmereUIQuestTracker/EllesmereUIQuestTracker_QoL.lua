@@ -70,6 +70,52 @@ local function ShiftAllows(prefix)
     return true
 end
 
+-- Available item turn-ins have no completion flag: learned per session from the progress page.
+local turnIns, blockedAt = {}, {}
+
+local function HeldTotal(items)
+    local total = 0
+    for itemID in pairs(items) do total = total + (C_Item.GetItemCount(itemID) or 0) end
+    return total
+end
+
+local function HoldsAll(items)
+    for itemID, count in pairs(items) do
+        if (C_Item.GetItemCount(itemID) or 0) < count then return false end
+    end
+    return true
+end
+
+local function LearnTurnIn()
+    local questID = GetQuestID()
+    if not questID or questID == 0 or C_QuestLog.GetLogIndexForQuestID(questID) then return end
+    if (GetQuestMoneyToGet() or 0) > 0 then return end
+    if GetNumQuestCurrencies and GetNumQuestCurrencies() > 0 then return end
+    local items = {}
+    for i = 1, GetNumQuestItems() do
+        local link = GetQuestItemLink("required", i)
+        local itemID = link and tonumber(link:match("item:(%d+)"))
+        local _, _, count = GetQuestItemInfo("required", i)
+        if not itemID or not count then return end
+        items[itemID] = (items[itemID] or 0) + count
+    end
+    if not next(items) then return end
+    turnIns[questID] = items
+    -- Bags look ready but the game says no: skip it until the held items change.
+    if not IsQuestCompletable() and HoldsAll(items) then
+        blockedAt[questID] = HeldTotal(items)
+    else
+        blockedAt[questID] = nil
+    end
+end
+
+local function CanTurnIn(questID)
+    if Cfg("autoTurnInPickItems") ~= true then return false end
+    local items = questID and turnIns[questID]
+    if not items or not HoldsAll(items) then return false end
+    return blockedAt[questID] ~= HeldTotal(items)
+end
+
 local function InstallAutoQuests()
     local autoFrame = CreateFrame("Frame")
     local autoPreventNPCGUID = nil
@@ -93,13 +139,20 @@ local function InstallAutoQuests()
                             end
                         end
                     end
+                    for _, quest in ipairs(C_GossipInfo.GetAvailableQuests() or {}) do
+                        if CanTurnIn(quest.questID) then
+                            C_GossipInfo.SelectAvailableQuest(quest.questID)
+                            return
+                        end
+                    end
                 end
                 if Cfg("autoAccept") and C_GossipInfo.GetAvailableQuests then
                     if not ShiftAllows("autoAccept") then return end
                     local available = C_GossipInfo.GetAvailableQuests()
                     if available then
                         for i = #available, 1, -1 do
-                            if IsIgnoredQuest(available[i].questID, available[i].isTrivial) then
+                            if IsIgnoredQuest(available[i].questID, available[i].isTrivial)
+                                or turnIns[available[i].questID] then
                                 table.remove(available, i)
                             end
                         end
@@ -138,12 +191,19 @@ local function InstallAutoQuests()
                         return
                     end
                 end
+                for i = 1, GetNumAvailableQuests() do
+                    local questID = select(5, GetAvailableQuestInfo(i))
+                    if CanTurnIn(questID) then
+                        SelectAvailableQuest(i)
+                        return
+                    end
+                end
             end
             if Cfg("autoAccept") and ShiftAllows("autoAccept") then
                 local first, count = nil, 0
                 for i = 1, GetNumAvailableQuests() do
                     local isTrivial, _, _, _, questID = GetAvailableQuestInfo(i)
-                    if not IsIgnoredQuest(questID, isTrivial) then
+                    if not IsIgnoredQuest(questID, isTrivial) and not (questID and turnIns[questID]) then
                         count = count + 1
                         first = first or i
                     end
@@ -183,6 +243,7 @@ local function InstallAutoQuests()
             -- A turn-in that asks for items shows this page (Continue) before
             -- the reward page. One that costs gold stays with the player, as
             -- Blizzard asks before taking it.
+            LearnTurnIn()
             if not Cfg("autoTurnIn") then return end
             if not ShiftAllows("autoTurnIn") then return end
             if IsQuestCompletable() and (GetQuestMoneyToGet() or 0) == 0 then

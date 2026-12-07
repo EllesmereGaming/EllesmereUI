@@ -1153,6 +1153,9 @@ initFrame:SetScript("OnEvent", function(self)
                           Set("autoTurnInShiftSkip", v)
                           if v then Set("autoTurnInShiftEnable", false) end
                       end },
+                    { type="toggle", label="Pick Item Turn-Ins",
+                      get=function() return Cfg("autoTurnInPickItems") == true end,
+                      set=function(v) Set("autoTurnInPickItems", v) end },
                 },
             })
             y = y - h
