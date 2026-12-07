@@ -1213,6 +1213,23 @@ local function SetClassIconTex(icon, style, classFile)
     end
 end
 
+-- A Class Icon Theme's art for `classFile` on `tex`, shown; `tex` hidden (and
+-- false returned) for a class the theme has no art for. `style`: a key of
+-- Kit.ICON_STYLE_ORDER; nil or an unknown one is "modern".
+function EllesmereUI.SetClassIcon(tex, classFile, style)
+    if not (style and Kit.ICON_STYLE_VALUES[style]) then style = "modern" end
+    local coords
+    if style == "blizzard" then
+        coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classFile]
+    else
+        coords = CLASS_SPRITE_COORDS[classFile]
+    end
+    if not coords then tex:Hide() return false end
+    SetClassIconTex(tex, style, classFile)
+    tex:Show()
+    return true
+end
+
 local function UpdateClassIcon(card, d, accountInfo)
     local p = Settings()
     if not (p and p.showClassIcons ~= false) then d.classIcon:Hide(); return end
