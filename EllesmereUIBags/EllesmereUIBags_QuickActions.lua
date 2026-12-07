@@ -70,7 +70,7 @@ local function ItemTooltipHas(bag, slot, link, text)
 end
 
 -- The spell the player can cast on this bag item, or nil. Equipment set gear
--- is never offered to Disenchant.
+-- and Protected Items are never offered to Disenchant.
 local function SpellFor(bag, slot, info)
     local itemID = info.itemID
     if EUI.IS_FOREVER and SCROLLS[itemID] then
@@ -81,6 +81,7 @@ local function SpellFor(bag, slot, info)
         local q = info.quality or 0
         if q >= 2 and q <= 4 and not (classID == IC_ARMOR and subID == ARMOR_COSMETIC)
             and Known(DISENCHANT)
+            and not ns.IsItemProtected(itemID)
             and not C_Container.GetContainerItemEquipmentSetInfo(bag, slot)
             and not ItemTooltipHas(bag, slot, info.hyperlink, ITEM_DISENCHANT_NOT_DISENCHANTABLE) then
             return DISENCHANT

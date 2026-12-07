@@ -1219,6 +1219,11 @@ qolFrame:SetScript("OnEvent", function(self)
             if bags and bags.SellJunk and cats and cats:IsJunkMarkerEnabled() then
                 return bags:SellJunk(merchantOpen)
             end
+            -- Bags' Protected Items: Blizzard's sweep would sell a protected
+            -- grey, so Bags sells the other greys one by one.
+            if bags and bags:HasProtectedJunk() then
+                return bags:SellJunk(merchantOpen, true)
+            end
             if not (C_MerchantFrame and C_MerchantFrame.SellAllJunkItems) then return end
             StopJunkSweep()
             passes, lastCount, stalls, warned = 0, math.huge, 0, false

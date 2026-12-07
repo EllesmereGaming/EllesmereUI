@@ -55,6 +55,7 @@ local BAGS_DEFAULTS = {
         bagShowBagsIcon       = true,
         bagShowJunkIcon       = true,    -- the Junk Marker: header coin, Junk category, Sell Junk at merchants
         bagShowQuickIcon      = false,   -- Quick Actions: dim all but items a spell works on; click or Alt-click casts it
+        bagShowProtectIcon    = false,   -- WoW Forever only: Protected Items, the whole feature; click (in its mode) or Ctrl-right-click protects an item
         bagShowSortIcon       = true,
         bagShowKeyringIcon    = true,    -- WoW Forever only: opens the keyring above the icon
         bagSortToBottom       = false,

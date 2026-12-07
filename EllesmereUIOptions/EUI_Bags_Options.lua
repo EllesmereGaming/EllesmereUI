@@ -1236,6 +1236,8 @@ initFrame:SetScript("OnEvent", function(self)
                         { key = "bagShowSortIcon", label = "Sort" },
                     }
                     if EllesmereUI.IS_FOREVER then
+                        -- Protected Items: WoW Forever only (EllesmereUIBags_Protect.lua)
+                        table.insert(TOP_BAR_ICONS, 3, { key = "bagShowProtectIcon", label = "Protect" })
                         TOP_BAR_ICONS[#TOP_BAR_ICONS + 1] = { key = "bagShowKeyringIcon", label = "Keyring" }
                     end
                     local iconsDD, iconsDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
@@ -1245,10 +1247,11 @@ initFrame:SetScript("OnEvent", function(self)
                             db.profile[key] = v and true or false
                             local bags = _G.EUI_Bags
                             if bags and bags.SyncHeaderIcons then
-                                if key == "bagShowJunkIcon" then
+                                if key == "bagShowJunkIcon" or key == "bagShowProtectIcon" then
                                     -- The Junk category exists only while the Junk Marker is
-                                    -- on: rebuild the categories and re-resolve the selected
-                                    -- view by stable key
+                                    -- on, and a protected grey leaves it only while Protected
+                                    -- Items is on: rebuild the categories and re-resolve the
+                                    -- selected view by stable key
                                     bags.InvalidateSetCategories()
                                     bags:SyncHeaderIcons()
                                     bags:RefreshInventory()
