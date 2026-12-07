@@ -57,7 +57,7 @@ ns.OnSlotMetrics(function(m)
     for _, v in ipairs(views) do
         for _, f in ipairs(v.heads) do
             f.line:ClearAllPoints()
-            f.line:SetPoint("LEFT", f.label, "RIGHT", 6, 0)
+            f.line:SetPoint("LEFT", f._label, "RIGHT", 6, 0)
             f.line:SetPoint("RIGHT", -SPACING, 0)
         end
     end
@@ -449,16 +449,16 @@ local function Head(v, i)
     if f then return f end
     f = CreateFrame("Frame", nil, v.child)
     f:SetHeight(20)
-    f.label = f:CreateFontString(nil, "OVERLAY")
-    f.label:SetPoint("LEFT")
-    f.label:SetTextColor(0.7, 0.7, 0.7)
+    f._label = f:CreateFontString(nil, "OVERLAY")
+    f._label:SetPoint("LEFT")
+    f._label:SetTextColor(0.7, 0.7, 0.7)
     local px = EUI.PP.mult
     f.line = f:CreateTexture(nil, "ARTWORK")
     f.line:SetHeight(px)
-    f.line:SetPoint("LEFT", f.label, "RIGHT", 6, 0)
+    f.line:SetPoint("LEFT", f._label, "RIGHT", 6, 0)
     f.line:SetPoint("RIGHT", -SPACING, 0)
     f.line:SetColorTexture(0.7, 0.7, 0.7, 0.2)
-    if ns.BagsForever() then ns.SetForeverBagSectionColors(f.label, f.line) end
+    if ns.BagsForever() then ns.SetForeverBagSectionColors(f._label, f.line) end
     v.heads[i] = f
     return f
 end
@@ -817,7 +817,6 @@ Paint = function(v, force)
 
     local width = v.panel:GetWidth()
     local cols = math.max(math.floor((width - PAD * 2 - 10) / (SLOT_SIZE + SPACING)), 1)
-    local gridW = cols * (SLOT_SIZE + SPACING)
     v.child:SetWidth(math.max(width, 1))
     local titleSize = BP().bagCatTitleSize or 11
 
@@ -838,27 +837,21 @@ Paint = function(v, force)
             end
             groups = { { items = all } }
         end
+        local function PaintSavedSlot(item, col, row, x, top)
+            shown = shown + 1
+            local button = Slot(v, shown)
+            ns.PlaceGridSlot(button, col, row, x, top)
+            PaintSlot(button, item)
+        end
         for _, g in ipairs(groups) do
+            local header, label
             if g.name then
                 nh = nh + 1
-                local h = Head(v, nh)
-                SetFont(h.label, titleSize)
-                h:ClearAllPoints()
-                h:SetPoint("TOPLEFT", PAD + 5, y)
-                h:SetWidth(gridW)
-                h.label:SetText(g.name .. " (" .. (g.used or #g.items) .. ")")
-                h:Show()
-                y = y - 22
+                header = Head(v, nh)
+                SetFont(header._label, titleSize)
+                label = g.name .. " (" .. (g.used or #g.items) .. ")"
             end
-            for i, it in ipairs(g.items) do
-                shown = shown + 1
-                local b = Slot(v, shown)
-                b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", PAD + 5 + ((i - 1) % cols) * (SLOT_SIZE + SPACING),
-                    y - math.floor((i - 1) / cols) * (SLOT_SIZE + SPACING))
-                PaintSlot(b, it)
-            end
-            y = y - math.ceil(#g.items / cols) * (SLOT_SIZE + SPACING) - 6
+            y = ns.RenderBagSection(v.child, header, label, g.items, cols, PAD + 5, y, PaintSavedSlot)
         end
     end
     for i = shown + 1, #v.slots do v.slots[i]:Hide() end
