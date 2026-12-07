@@ -334,6 +334,19 @@ function ns.UnmaskItemButton(btn)
     DropMask(btn:GetPushedTexture(), m)
 end
 
+-- Item-level labels on live and saved bank slots follow the Bags color settings.
+function ns.BankItemLevelColor(link, quality)
+    local p = BP()
+    local color = p.itemlevelUseCustomColor and p.itemlevelCustomColor
+    if not color and link and EUI.GetUpgradeTrack then
+        local rank, trackColor = EUI.GetUpgradeTrack(link)
+        color = rank and rank ~= "" and trackColor or EUI.GetCraftedTrackColor(link)
+    end
+    if color then return color.r, color.g, color.b end
+    local r, g, b = C_Item.GetItemQualityColor(quality)
+    return r, g, b
+end
+
 -- An item's icon on a slot. WoW Forever's SetItemButtonTexture resets the
 -- icon's crop on every call (retail's keeps it), so the zoom goes back on.
 function ns.SetSlotIcon(btn, texture)

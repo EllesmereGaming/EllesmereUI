@@ -2968,24 +2968,7 @@ function EUI_Bank:RefreshBank()
             if btn.ItemLevelText then
                 if showIlvl then
                     btn.ItemLevelText:SetText(giIlvl or "")
-                    local r, g, b
-                    if GetUpgradeTrack then
-                        local rankText, trackColor = GetUpgradeTrack(itemLink)
-                        if BP().itemlevelUseCustomColor and BP().itemlevelCustomColor then
-                            r, g, b = BP().itemlevelCustomColor.r, BP().itemlevelCustomColor.g, BP().itemlevelCustomColor.b
-                        elseif rankText and rankText ~= "" and trackColor then
-                            r, g, b = trackColor.r, trackColor.g, trackColor.b
-                        else
-                            local craftedColor = EUI.GetCraftedTrackColor(itemLink)
-                            if craftedColor then
-                                r, g, b = craftedColor.r, craftedColor.g, craftedColor.b
-                            end
-                        end
-                    end
-                    if not r then
-                        r, g, b = GetItemQualityColor(quality)
-                    end
-                    btn.ItemLevelText:SetTextColor(r, g, b, 1)
+                    btn.ItemLevelText:SetTextColor(ns.BankItemLevelColor(itemLink, quality))
                 else
                     btn.ItemLevelText:SetText("")
                 end

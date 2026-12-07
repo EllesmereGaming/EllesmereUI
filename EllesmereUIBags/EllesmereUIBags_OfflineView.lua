@@ -686,21 +686,8 @@ local function PaintSlot(b, it)
     local lvl = it.gear and BP().showItemlevelInBags ~= false and C_Item.GetDetailedItemLevelInfo(it.str)
     if lvl and lvl > 1 then
         b.Level:SetText(lvl)
-        local p = BP()
-        local color = p.itemlevelUseCustomColor and p.itemlevelCustomColor
-        if not color and EUI.GetUpgradeTrack then
-            local _, link = GetItemInfo(it.str)
-            if link then
-                local rank, trackColor = EUI.GetUpgradeTrack(link)
-                color = rank and rank ~= "" and trackColor or EUI.GetCraftedTrackColor(link)
-            end
-        end
-        if color then
-            b.Level:SetTextColor(color.r, color.g, color.b, 1)
-        else
-            local r, g, blue = C_Item.GetItemQualityColor(it.q)
-            b.Level:SetTextColor(r, g, blue, 1)
-        end
+        local _, link = GetItemInfo(it.str)
+        b.Level:SetTextColor(ns.BankItemLevelColor(link, it.q))
     else
         b.Level:SetText("")
     end
