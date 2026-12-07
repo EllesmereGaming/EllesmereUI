@@ -3286,6 +3286,7 @@ initFrame:SetScript("OnEvent", function(self)
                         end
                     end
                     local curPlaced = type(cur) ~= "number"
+                    local favOnly = s.favoriteHearthsOnly == true
                     local groups = {
                         { key = "---travel", ids = ns.TravelExtraIDs, usable = ns.TravelExtraUsable },
                         { key = "---hearth", ids = ns.TravelHearthstoneIDs, usable = ns.TravelIsUsable },
@@ -3295,7 +3296,13 @@ initFrame:SetScript("OnEvent", function(self)
                         if g.ids and g.usable then
                             for _, id in ipairs(g.ids) do
                                 if id == cur then curInGroup = true end
-                                if g.usable(id) and id ~= cur then list[#list + 1] = id end
+                                local allowed = g.usable(id) and id ~= cur
+                                if allowed and g.key == "---hearth" and favOnly then
+                                    if not (ns.TravelIsFavoriteHearthstone and ns.TravelIsFavoriteHearthstone(id)) then
+                                        allowed = false
+                                    end
+                                end
+                                if allowed then list[#list + 1] = id end
                             end
                         end
                         -- Keep the current pick listed even if it went unowned,
@@ -3352,6 +3359,23 @@ initFrame:SetScript("OnEvent", function(self)
                 if travelIconCfg then typeRows[#typeRows + 1] = travelIconCfg end
                 typeRows[#typeRows + 1] = MkToggle("Show Other Characters", "altHearths",
                     "Other characters appear after logging in once with this on.")
+                typeRows[#typeRows + 1] = {
+                    type = "toggle",
+                    text = "Favorite Hearthstones Only",
+                    tooltip = "Only include Hearthstones marked as favorites in your Toy Box.",
+                    getValue = function() return s.favoriteHearthsOnly == true end,
+                    setValue = function(v)
+                        if v then s.favoriteHearthsOnly = true else s.favoriteHearthsOnly = false end
+                        Apply()
+                        if travelClickDD then
+                            for btn = 1, 3 do
+                                BuildClickValues(btn, clickVals[btn], clickOrd[btn])
+                                local dd = travelClickDD[btn]
+                                if dd and dd._invalidateMenu then dd._invalidateMenu() end
+                            end
+                        end
+                    end
+                }
                 -- A house list that arrived after the build: refill the three menus in place.
                 if not EllesmereUI._prebuilding then
                     travelClickDD = {}

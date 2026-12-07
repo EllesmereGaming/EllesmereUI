@@ -39,7 +39,7 @@ local ParkSecureFrame      = K.ParkSecureFrame
 -- Static hearthstone pool (all expansions) shared by every instance.
 local HEARTHSTONE_IDS = {
     -- Midnight
-    263933, 265100, 263489, 264367,
+    263933, 265100, 263489, 264367, 281615,
     -- The War Within
     257736, 246565, 245970, 228940, 212337, 209035, 208704, 210455,
     -- Dragonflight
@@ -121,12 +121,18 @@ local function TravelEntryName(id)
     return nil
 end
 
+local function TravelIsFavoriteHearthstone(id)
+    if not (C_ToyBox and C_ToyBox.GetIsFavorite) then return false end
+    return C_ToyBox.GetIsFavorite(id) == true
+end
+
 -- Options-side exports.
 ns.TravelHearthstoneIDs = HEARTHSTONE_IDS
 ns.TravelIsUsable = TravelIsUsable
 ns.TravelExtraIDs = TRAVEL_EXTRAS
 ns.TravelExtraUsable = function(id) return TravelExtraKind(id) ~= nil end
 ns.TravelEntryName = TravelEntryName
+ns.TravelIsFavoriteHearthstone = TravelIsFavoriteHearthstone
 
 -- Returns remaining, known. In restricted combat cooldown numbers are SECRET: comparing
 -- or dead-reckoning them throws (type() still says "number"), so those report 0, false and
@@ -287,12 +293,22 @@ end
 
 local _hearthList = {}
 local _hearthListCount = 0
-local function TravelGetAvailableHearthstones()
+local function TravelGetAvailableHearthstones(favOnly)
     _hearthListCount = 0
     for _, id in ipairs(HEARTHSTONE_IDS) do
         if TravelIsUsable(id) then
-            _hearthListCount = _hearthListCount + 1
-            _hearthList[_hearthListCount] = id
+            if not favOnly or TravelIsFavoriteHearthstone(id) then
+                _hearthListCount = _hearthListCount + 1
+                _hearthList[_hearthListCount] = id
+            end
+        end
+    end
+    if _hearthListCount == 0 and favOnly then
+        for _, id in ipairs(HEARTHSTONE_IDS) do
+            if TravelIsUsable(id) then
+                _hearthListCount = _hearthListCount + 1
+                _hearthList[_hearthListCount] = id
+            end
         end
     end
     for i = _hearthListCount + 1, #_hearthList do _hearthList[i] = nil end
@@ -308,8 +324,8 @@ local function TravelBuildMacro(id)
     return "/use item:" .. id
 end
 
-local function TravelPickHearthstone(randomize)
-    local list = TravelGetAvailableHearthstones()
+local function TravelPickHearthstone(randomize, favOnly)
+    local list = TravelGetAvailableHearthstones(favOnly)
     if #list == 0 then return nil end
     if randomize then return list[mrandom(#list)] end
     for _, id in ipairs(list) do if id == 6948 then return id end end
@@ -334,15 +350,15 @@ end
 ns.TravelClickChoice = TravelClickChoice
 
 -- Id a choice fires now: nil for "none"; an entry the player lacks falls back to the hearthstone.
-local function TravelResolveChoice(choice)
+local function TravelResolveChoice(choice, favOnly)
     if choice == "none" then return nil end
-    if choice == "random" then return TravelPickHearthstone(true) end
+    if choice == "random" then return TravelPickHearthstone(true, favOnly) end
     if TRAVEL_EXTRA_SET[choice] then
         if TravelExtraKind(choice) then return choice end
     elseif type(choice) == "number" and TravelIsUsable(choice) then
         return choice
     end
-    return TravelPickHearthstone(false)
+    return TravelPickHearthstone(false, favOnly)
 end
 
 -- Negative-result cache: with NO usable hearthstone the 1s cooling probe would re-scan all
@@ -671,12 +687,13 @@ ns.BlockFactories.travel = function(blockCfg, slot, content, barCtx)
         local hsLabel = L["HEARTHSTONE"] .. " (" .. (GetBindLocation() or "?") .. ")"
         local hsMacro
         if ready then
-            local choice = TravelClickChoice(D(), 1)
+            local dtTip = D()
+            local choice = TravelClickChoice(dtTip, 1)
             local hsId
             if type(choice) == "number" and not TRAVEL_EXTRA_SET[choice] and TravelIsUsable(choice) then
                 hsId = choice
             else
-                hsId = TravelPickHearthstone(choice == "random")
+                hsId = TravelPickHearthstone(choice == "random", dtTip.favoriteHearthsOnly == true)
             end
             if hsId then hsMacro = TravelBuildMacro(hsId) end
         end
@@ -891,7 +908,7 @@ ns.BlockFactories.travel = function(blockCfg, slot, content, barCtx)
                     hearthButton:SetAttribute("*macrotext" .. btn, "")
                 else
                     hearthButton:SetAttribute("*type" .. btn, "macro")
-                    local id = TravelResolveChoice(choice)
+                    local id = TravelResolveChoice(choice, dt.favoriteHearthsOnly == true)
                     hearthButton:SetAttribute("*macrotext" .. btn, id and TravelBuildMacro(id) or "")
                 end
             end
