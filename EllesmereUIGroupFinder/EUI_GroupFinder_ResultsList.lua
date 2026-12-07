@@ -536,6 +536,31 @@ local LINE_OF = {
 }
 
 -- parent: the settings preview's, else the list's (only the list's go in rows)
+-- a row's tooltip, built from an empty one
+local function RowTip(row)
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT", 25, 0)
+    LFGListUtil_SetSearchEntryTooltip(GameTooltip, row.resultID)
+    GameTooltip:Show()
+end
+
+-- shift / ctrl / alt while a row's tooltip shows: other addons add to it again
+-- on the press, so the next frame redraws it from scratch (only while hovered)
+local modWatch, modRow
+local function Redraw()
+    local row = modRow
+    if row and row.resultID and row:IsVisible() and GameTooltip:IsOwned(row) then RowTip(row) end
+end
+local function WatchModifiers(row)
+    modRow = row
+    if not modWatch then
+        if not row then return end
+        modWatch = CreateFrame("Frame")
+        modWatch:SetScript("OnEvent", function() C_Timer.After(0, Redraw) end)
+    end
+    if row then modWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
+    else modWatch:UnregisterEvent("MODIFIER_STATE_CHANGED") end
+end
+
 local function MakeRow(i, parent)
     local r = CreateFrame("Button", nil, parent or body)
     r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -761,11 +786,13 @@ local function MakeRow(i, parent)
             return
         end
         if not self.resultID then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT", 25, 0)
-        LFGListUtil_SetSearchEntryTooltip(GameTooltip, self.resultID)
-        GameTooltip:Show()
+        RowTip(self)
+        WatchModifiers(self)
     end)
-    r:SetScript("OnLeave", GameTooltip_Hide)
+    r:SetScript("OnLeave", function()
+        WatchModifiers(nil)
+        GameTooltip_Hide()
+    end)
     if i then rows[i] = r end
     return r
 end
