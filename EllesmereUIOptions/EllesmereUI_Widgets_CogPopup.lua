@@ -1270,7 +1270,12 @@ local function BuildCogPopup(opts)
                     itemSig = nil
                     local keys = {}
                     for _, rf in ipairs(rowFrames) do keys[#keys + 1] = rf._key end
-                    if row.set then row.set(keys) end
+                    if row.set then
+                        local u = row.undoDeep and EllesmereUI._UndoBegin
+                            and EllesmereUI._UndoBegin(pf, nil, row.undoAfter, "diff", nil, nil, row.undoDeep)
+                        row.set(keys)
+                        if u then EllesmereUI._UndoEnd(u) end
+                    end
                 end
 
                 -- Runs on the pressed row only, from mouse down to mouse up.

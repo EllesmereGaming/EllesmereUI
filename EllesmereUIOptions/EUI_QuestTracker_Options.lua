@@ -603,14 +603,14 @@ initFrame:SetScript("OnEvent", function(self)
                         { type = "reorder", label = "Section Order",
                           hint = "Drag to Reorder Sections",
                           maxVisible = 11,
+                          undoDeep = true,
+                          undoAfter = AfterOrderUndo,
                           items = function()
                               return EQT.GetModuleOrderItems and EQT.GetModuleOrderItems() or {}
                           end,
                           set = function(keys)
-                              EllesmereUI._UndoDo(orderRgn, "Section Order", false, true, AfterOrderUndo, function()
-                                  Set("moduleOrder", keys)
-                                  if EQT.ApplyModuleOrder then EQT.ApplyModuleOrder() end
-                              end)
+                              Set("moduleOrder", keys)
+                              if EQT.ApplyModuleOrder then EQT.ApplyModuleOrder() end
                           end },
                         { type = "button", label = "Reset to Default",
                           action = function()
