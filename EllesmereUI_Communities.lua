@@ -103,7 +103,8 @@ function C.List()
         if clubId and clubType ~= GUILD_TYPE then
             out[#out + 1] = {
                 clubId = clubId,
-                name = PlainString(info.shortName) or PlainString(info.name) or "?",
+                -- the full name ("Stare przymierze"), not the short tag ("Przym")
+                name = PlainString(info.name) or PlainString(info.shortName) or "?",
                 isBNet = clubType == BNET_TYPE,
             }
         end
