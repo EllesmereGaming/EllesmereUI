@@ -869,9 +869,6 @@ ev:SetScript("OnEvent", function(self, event, arg1)
         self:UnregisterEvent("PLAYER_LOGIN")
         blizzLook = WSkin.GetStyle("mail") == "off"
         myGuid = EllesmereUI.CharGUID()
-        -- Logging in brings a removed character back.
-        local mine = EllesmereUI.CharEntry()
-        if mine then mine.mailAltRemoved = nil end
         if Enabled() then Install() end
     elseif event ~= "ADDON_LOADED" then
         OnContacts(event, arg1)

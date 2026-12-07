@@ -66,6 +66,16 @@ function MC.RemoveChar(guid)
     return true
 end
 
+-- Logging in brings a removed character back, for every module that lists
+-- recipients (the Alt List and plugins alike).
+local loginFrame = CreateFrame("Frame")
+loginFrame:RegisterEvent("PLAYER_LOGIN")
+loginFrame:SetScript("OnEvent", function(self)
+    self:UnregisterEvent("PLAYER_LOGIN")
+    local mine = EUI.CharEntry()
+    if mine then mine.mailAltRemoved = nil end
+end)
+
 -- "Level 80 Mage, Horde": a character's hover line, in Blizzard's own strings.
 function MC.Describe(e)
     local class = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[e.class]) or e.class or ""
