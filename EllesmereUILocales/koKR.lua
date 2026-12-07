@@ -13178,3 +13178,61 @@ L["Only use Hearthstone toys marked as Favorite in your Toy Box when available."
 -- 포에버 퀘스트 오브젝트 반짝임 (EUI_ForeverEssentials_General_Options.lua)
 L["Quest Item Sparkles"] = "퀘스트 아이템 반짝임"
 L["Makes lootable quest objects sparkle, like in retail."] = "리테일처럼 획득 가능한 퀘스트 오브젝트가 반짝이도록 표시합니다."
+
+-- ============================================================================
+-- 2026-12-07 신규 옵션 (가방 오프라인 은행 배치 / 보호 아이템 / 퀘스트 / ABR 포에버)
+-- ============================================================================
+-- 가방 오프라인 은행 배치 (EUI_Bags_Options.lua)
+L["OFFLINE BANK"] = "오프라인 은행"
+L["Default Selected Bank"] = "기본 선택 은행"
+L["Enable Syndicator Compatibility on the Bags page."] = "가방 페이지에서 'Syndicator 호환'을 켜세요."
+L["Show Empty Slots"] = "빈 슬롯 표시"
+L["Show empty slots in their saved positions in OneBag and MultiBag."] = "통합 가방과 가방 별로 보기에서 빈 슬롯을 저장된 위치에 표시합니다."
+
+-- 포에버 가방 보호 아이템 (EllesmereUIBags_Protect.lua, EUI_Bags_Options.lua)
+L["Protect"] = "보호"
+L["Protected Items"] = "보호 아이템"
+L["Stop Protecting"] = "보호 해제"
+L["Leave Protected Items."] = "보호 아이템 모드 나가기."
+L["Protected: never sold or destroyed"] = "보호됨: 판매 및 파괴 불가"
+L["Protects items from being sold, destroyed, traded or mailed by mistake: click items while this mode is on, or Ctrl-right-click them."] = "아이템을 실수로 판매, 파괴, 거래 또는 우편 발송하지 않도록 보호합니다. 이 모드가 켜진 상태에서 아이템을 클릭하거나 Ctrl+우클릭하세요."
+L["Click: protect it."] = "클릭: 보호 설정."
+L["Click: stop protecting it."] = "클릭: 보호 해제."
+L["Ctrl-right-click: protect it."] = "Ctrl+우클릭: 보호 설정."
+L["Ctrl-right-click: stop protecting it."] = "Ctrl+우클릭: 보호 해제."
+L["Stop protecting %s? It can be sold or destroyed again."] = "%s의 보호를 해제할까요? 다시 판매하거나 파괴할 수 있게 됩니다."
+L["%1$s also sells your protected items: %2$s. Cancel to keep them."] = "%1$s 기능에 보호 중인 아이템(%2$s)도 포함되어 있습니다. 보관하려면 취소하세요."
+L["%s is protected: it is not destroyed."] = "%s은(는) 보호 중인 아이템이라 파괴되지 않았습니다."
+L["%s is protected: it is not disenchanted."] = "%s은(는) 보호 중인 아이템이라 마력 추출되지 않았습니다."
+L["%s is protected: it is not mailed."] = "%s은(는) 보호 중인 아이템이라 우편으로 발송되지 않았습니다."
+L["%s is protected: it is not scrapped."] = "%s은(는) 보호 중인 아이템이라 분해되지 않았습니다."
+L["%s is protected: it is not sold."] = "%s은(는) 보호 중인 아이템이라 판매되지 않았습니다."
+L["%s is protected: it is not traded."] = "%s은(는) 보호 중인 아이템이라 거래되지 않았습니다."
+
+-- 퀘스트 추적기 아이템 반납 자동 선택 (EUI_QuestTracker_Options.lua)
+L["Pick Item Turn-Ins"] = "아이템 반납 퀘스트 자동 선택"
+
+-- 오라/강화 효과 알림: 포에버 치명타 비약, 사용자 지정 소모품, 항목별 표시 조건 (EUI_AuraBuffReminders_Options.lua)
+L["Elixir of the Owl"] = "올빼미의 비약"
+L["Elixir of Sages"] = "현자의 비약"
+L["Elixir of the Whale"] = "고래의 비약"
+L["Elixir of the Grizzly"] = "회색곰의 비약"
+L["Elixir of the Mongoose"] = "살쾡이의 비약"
+L["Mutually exclusive +2% Critical Strike elixirs; any one satisfies this reminder."] = "중복 적용되지 않는 치명타 및 극대화 +2% 비약입니다. 이 중 하나만 적용되어 있어도 알림이 충족됩니다."
+L["Add Custom Consumable"] = "사용자 지정 소모품 추가"
+L["Press Enter to add an Item ID or item link. Unknown IDs are ignored."] = "Enter 키를 눌러 아이템 ID 또는 아이템 링크를 추가하세요. 알 수 없는 ID는 무시됩니다."
+L["Reminds you when this consumable's buff is missing, for the ticked classes."] = "체크한 직업에서 이 소모품의 강화 효과가 없을 때 알립니다."
+L["Buff Spell ID"] = "강화 효과 주문 ID"
+L["Optional aura spell ID to track. Leave blank to auto-detect from the item."] = "추적할 오라 주문 ID(선택 사항)입니다. 비워 두면 아이템에서 자동으로 감지합니다."
+L["Show When None in Bags"] = "가방에 없을 때도 표시"
+L["Show a desaturated 0-count reminder even when you have none in your bags."] = "가방에 해당 아이템이 없어도 회색 처리된 0개 알림을 표시합니다."
+L["0 = only when the buff is missing."] = "0 = 강화 효과가 없을 때만 표시합니다."
+L["Hide Well Fed when you carry no usable food."] = "사용할 수 있는 음식이 없을 때 포만감 알림을 숨깁니다."
+L["Show this reminder while solo."] = "솔로 플레이 중에 이 알림을 표시합니다."
+L["Show this reminder while in a party."] = "파티 중에 이 알림을 표시합니다."
+L["Show this reminder while in a raid."] = "공격대 중에 이 알림을 표시합니다."
+L["Further restrict this reminder by instance type. Section Where to Show still applies."] = "인스턴스 던전 유형별로 이 알림을 추가로 제한합니다. 섹션의 '표시 장소' 설정도 함께 적용됩니다."
+L["Section Default"] = "섹션 기본값"
+L["Inside Instance"] = "인스턴스 던전 내부"
+L["Dungeons Only"] = "던전만"
+L["Raids Only"] = "공격대만"
