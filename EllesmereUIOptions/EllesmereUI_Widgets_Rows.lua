@@ -357,6 +357,7 @@ end
 -- Dropdown:    { type="dropdown", text, values, getValue, setValue, order }
 -- Toggle:      { type="toggle", text, getValue, setValue }
 -- ColorPicker: { type="colorpicker", text, getValue, setValue, hasAlpha }
+-- ReorderCheck: { type="reorderCheck", text, items, getValue(key), setValue(key, on), setOrder, openOrder, hint, grip }
 function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
     local ROW_H = 50
     local SIDE_PAD = 20  -- padding inside each half
@@ -396,6 +397,9 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
         if cfg.noCapture then
             region._captureCfg = nil
             region._noCapture = true
+        elseif t == "reorderCheck" then
+            -- getValue/setValue take an item key: not one setting, so nothing to capture
+            region._captureCfg = nil
         elseif cfg.getValue and cfg.setValue then
             region._captureCfg = cfg
         elseif t == "multiSwatch" and cfg.swatches then
@@ -586,6 +590,29 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                 end)
                 ApplyDisabledState()
             end
+
+        elseif t == "reorderCheck" then
+            -- A checkbox dropdown whose rows drag to reorder (BuildReorderCBDropdown),
+            -- as the cog popup's 'reordercheck' row. Each click is an undo step of
+            -- its key unless cfg.undo / cfg.undoDeep say otherwise.
+            local items = type(cfg.items) == "function" and cfg.items() or cfg.items or {}
+            local undo = cfg.undo
+            if undo == nil and not cfg.undoDeep then undo = true end
+            local ddBtn, ddRefresh = EllesmereUI.BuildReorderCBDropdown(region, cfg.dropdownWidth or 210,
+                frame:GetFrameLevel() + 2, items, cfg.getValue, cfg.setValue, {
+                    setOrder = cfg.setOrder, openOrder = cfg.openOrder, onClose = cfg.onClose,
+                    hint = cfg.hint, hint2 = cfg.hint2, grip = cfg.grip, canReorder = cfg.canReorder,
+                    summaryLabel = cfg.summaryLabel,
+                    head = cfg.head, onHead = cfg.onHead,
+                    tail = cfg.tail, onTail = cfg.onTail, tailSelected = cfg.tailSelected,
+                    undo = undo, undoDeep = cfg.undoDeep, undoAfter = cfg.undoAfter,
+                })
+            PP.Point(ddBtn, "RIGHT", region, "RIGHT", -SIDE_PAD, 0)
+            controlFrame = ddBtn
+            controlAnchor = ddBtn
+            AddControlDisabledTooltip(ddBtn, cfg)
+            RegisterWidgetRefresh(function() ddRefresh(); ApplyDisabledState() end)
+            ApplyDisabledState()
 
         elseif t == "toggle" then
             local toggle, _, tgSnap = BuildToggleControl(region, frame:GetFrameLevel() + 2, cfg.getValue, cfg.setValue)
