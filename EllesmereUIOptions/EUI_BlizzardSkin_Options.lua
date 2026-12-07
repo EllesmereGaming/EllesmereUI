@@ -3673,6 +3673,16 @@ initFrame:SetScript("OnEvent", function(self)
             end,
         },
         {
+            key   = "flightmap",
+            title = "Flight Map",
+            desc  = "The flight master's map: its frame, title and close button. The map and its flight paths stay untouched.",
+            reloadMsg = "Changing the Flight Map reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
+            setEnabled = function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.reskinFlightMap = v
+            end,
+        },
+        {
             key   = "quest",
             title = "Quest",
             desc  = "The NPC quest window: quest detail, progress, and reward panels plus the multi-quest greeting list.",
@@ -5687,6 +5697,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinShardTransfer = nil
                 EllesmereUIDB.reskinGossip = nil
                 EllesmereUIDB.reskinItemText = nil
+                EllesmereUIDB.reskinFlightMap = nil
                 EllesmereUIDB.reskinQuest = nil
                 EllesmereUIDB.gossipQuestTextScale = nil
                 EllesmereUIDB.questBlizzardStyling = nil
