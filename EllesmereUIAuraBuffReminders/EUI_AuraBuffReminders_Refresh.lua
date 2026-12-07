@@ -35,6 +35,7 @@ local InkyMapWatch = I.InkyMapWatch
 local HideAllIcons, LayoutIcons, ShowIcon = I.HideAllIcons, I.LayoutIcons, I.ShowIcon
 local SetCachedOutline, CursorAttachActive = I.SetCachedOutline, I.CursorAttachActive
 local CachedGetItemCount, GetWeaponCategory = I.CachedGetItemCount, I.GetWeaponCategory
+local CachedGetItemUses = I.CachedGetItemUses
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
@@ -1028,7 +1029,7 @@ local function FvWeaponEntry(missing, hand, label, dismissKey, buff, spellID, it
         local shown = itemID or buff.items[#buff.items]
         e.texture = C_Item.GetItemIconByID(shown) or 134400
         e.tooltipItem = shown
-        e.bagCount = itemID and CachedGetItemCount(itemID) or 0
+        e.bagCount = itemID and CachedGetItemUses(itemID) or 0
         e.desaturated = not itemID
         if itemID then
             local macro = hand.macros[itemID]
@@ -1867,7 +1868,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
                     e.spellID = nil
                     e.tooltipItem = id
                     e.texture = C_Item.GetItemIconByID(id) or e.texture
-                    e.bagCount = foods[id]
+                    e.bagCount = CachedGetItemUses(id)
                 end
             end
             missing[#missing+1] = e
