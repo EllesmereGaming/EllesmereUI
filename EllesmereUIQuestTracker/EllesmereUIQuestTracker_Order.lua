@@ -47,18 +47,49 @@ local function IsWidgetModule(module)
     return module == _G.ScenarioObjectiveTracker or module == _G.UIWidgetObjectiveTracker
 end
 
+local function IsModuleVisible(module)
+    if module.IsShown and not module:IsShown() then return false end
+    if module.GetContentsHeight and module:GetContentsHeight() == 0 then return false end
+    return true
+end
+
+-- Pick a non-widget module for SetModuleContainer so Blizzard re-sorts and
+-- marks ObjectiveTrackerFrame dirty. Prefer a hidden/empty module so
+-- ObjectiveTrackerModuleMixin:SetContainer()'s immediate SetPoint("TOPLEFT")
+-- does not visually snap a visible section (and everything anchored below it)
+-- upward for 1 frame before DirtiableMixin runs ObjectiveTrackerFrame:Update().
 local function PickTriggerModule(ordered)
-    local fallback
+    local lastVisible
     for i = 1, #ordered do
         local m = ordered[i]
-        if m == _G.QuestObjectiveTracker or m == _G.ProfessionsRecipeTracker then
-            return m
-        end
-        if not fallback and not IsWidgetModule(m) then
-            fallback = m
+        if not IsWidgetModule(m) then
+            if not IsModuleVisible(m) then
+                return m, false
+            end
+            lastVisible = m
         end
     end
-    return fallback
+    return lastVisible, true
+end
+
+local function SnapshotPoints(frame)
+    if not (frame.GetNumPoints and frame.GetPoint) then return nil end
+    local n = frame:GetNumPoints()
+    if not n or n == 0 then return nil end
+    local pts = {}
+    for i = 1, n do
+        pts[i] = { frame:GetPoint(i) }
+    end
+    return pts
+end
+
+local function RestorePoints(frame, pts)
+    if not (pts and frame.ClearAllPoints and frame.SetPoint) then return end
+    frame:ClearAllPoints()
+    for i = 1, #pts do
+        local p = pts[i]
+        frame:SetPoint(p[1], p[2], p[3], p[4], p[5])
+    end
 end
 
 local initHooked = false
@@ -176,9 +207,11 @@ function EQT.ApplyModuleOrder()
     end
 
     mgr:AssignModulesOrder(ordered)
-    local trigger = PickTriggerModule(ordered)
+    local trigger, triggerVisible = PickTriggerModule(ordered)
     if trigger and mgr.SetModuleContainer then
+        local savedPts = triggerVisible and SnapshotPoints(trigger) or nil
         mgr:SetModuleContainer(trigger, otf)
+        if savedPts then RestorePoints(trigger, savedPts) end
     elseif otf.MarkDirty then
         otf:MarkDirty()
     end
