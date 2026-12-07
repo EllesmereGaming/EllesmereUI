@@ -794,7 +794,14 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
     -- Solo/Party/Raid visibility conditions re-evaluate here.
     if e == "GROUP_ROSTER_UPDATE" then
         if EABR.FOREVER then
-            if EABR._fvCustomRosterEv then RequestRefresh() end
+            -- The Solo / Party / Raid conditions read only the group's kind.
+            if EABR._fvCustomRosterEv then
+                local kind = EABR.FvGroupKind()
+                if kind ~= EABR._fvRosterKind then
+                    EABR._fvRosterKind = kind
+                    RequestRefresh()
+                end
+            end
             return
         end
         EABR.ReevaluateOwnOtherAuraTracking()
@@ -1085,13 +1092,22 @@ if EABR.FOREVER then
         SyncArrivalWatch()
     end
 
+    -- 0 solo, 1 party, 2 raid: all the Solo / Party / Raid conditions read.
+    function EABR.FvGroupKind()
+        return IsInRaid() and 2 or IsInGroup() and 1 or 0
+    end
+
+    -- GROUP_ROSTER_UPDATE only while a reminder filters on Solo / Party / Raid;
+    -- the kind is noted at the register, by the pass that just read it.
     function EABR.FvSyncCustomRosterEvent(want)
         want = want == true
         if want == (EABR._fvCustomRosterEv or false) then return end
         EABR._fvCustomRosterEv = want
         if want then
+            EABR._fvRosterKind = EABR.FvGroupKind()
             mainFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
         else
+            EABR._fvRosterKind = nil
             mainFrame:UnregisterEvent("GROUP_ROSTER_UPDATE")
         end
     end

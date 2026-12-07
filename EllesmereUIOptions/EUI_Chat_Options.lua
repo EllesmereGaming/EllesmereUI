@@ -874,7 +874,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- shared with the minimap Friends Online tooltip). Only while the icon is
         -- on: the Sidebar Icons dropdown rebuilds the page when it turns on or off.
         local COMM = EllesmereUI.Communities
-        if COMM and COMM.Available() and Cfg("showCommunities") == true then
+        if COMM.Available() and Cfg("showCommunities") == true then
             local commRow
             commRow, h = W:DualRow(parent, y,
                 { type="dropdown", text="Shown Communities",
@@ -883,17 +883,7 @@ initFrame:SetScript("OnEvent", function(self)
                   getValue=function() return "__placeholder" end, setValue=function() end },
                 EllesmereUI.BlankRowCfg()
             );  y = y - h
-            if not EllesmereUI._prebuilding then
-                local rgn = commRow._leftRegion
-                if rgn._control then rgn._control:Hide() end
-                local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 210, rgn:GetFrameLevel() + 2,
-                    COMM.PickerItems, COMM.IsShown, COMM.SetShown, nil, 10, #COMM.List() > 12, nil, nil,
-                    { undo = true, countLabel = true })
-                EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
-                rgn._control = dd
-                rgn._lastInline = nil
-                EllesmereUI.RegisterWidgetRefresh(refresh)
-            end
+            if not EllesmereUI._prebuilding then COMM.BuildPicker(commRow._leftRegion) end
         end
 
         -- Row 3: Sidebar Icon Size (+ cog: Icon Spacing) | Free Move Icons

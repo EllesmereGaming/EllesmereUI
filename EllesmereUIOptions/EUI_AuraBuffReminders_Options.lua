@@ -1021,6 +1021,12 @@ initFrame:SetScript("OnEvent", function(self)
     ---------------------------------------------------------------------------
     -- Adds the spell ID typed into an Add ... Spell input to list: digits only,
     -- a spell the client knows, no duplicates.
+    -- After an Add ... input grew a tracked list: refresh the reminders, and
+    -- rebuild the page once the edit box has finished its commit.
+    local function TrackedListAdded()
+        RefreshAll()
+        C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
+    end
     local function AddSpellIDToList(list, text)
         local spellID = tonumber((text or ""):match("^%s*(%d+)%s*$"))
         if not (spellID and C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(spellID)) then return end
@@ -1028,9 +1034,7 @@ initFrame:SetScript("OnEvent", function(self)
             if existingSpellID == spellID then return end
         end
         list[#list + 1] = spellID
-        RefreshAll()
-        -- Rebuilds the page once the edit box has finished its commit.
-        C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
+        TrackedListAdded()
     end
 
     -- Names a new spell group (group nil) or renames group.
@@ -1154,27 +1158,22 @@ initFrame:SetScript("OnEvent", function(self)
         EllesmereUI.RegisterWidgetRefresh(refresh)
         return dd, refresh
     end
+    -- A reminder's own conditions: Solo / Party / Raid in one checkbox dropdown
+    -- (an unticked kind is stored as false, a ticked one leaves no key), then
+    -- the Instance pick.
     local function CustomConditionCogRows(rows, getCond, setField)
-        rows[#rows + 1] = { type="toggle", label="Solo",
-            tooltip="Show this reminder while solo.",
-            get=function() local c = getCond(); return not (c and c.solo == false) end,
-            set=function(v)
-                if v then setField("solo", nil) else setField("solo", false) end
-            end }
-        rows[#rows + 1] = { type="toggle", label="Party",
-            tooltip="Show this reminder while in a party.",
-            get=function() local c = getCond(); return not (c and c.party == false) end,
-            set=function(v)
-                if v then setField("party", nil) else setField("party", false) end
-            end }
-        rows[#rows + 1] = { type="toggle", label="Raid",
-            tooltip="Show this reminder while in a raid.",
-            get=function() local c = getCond(); return not (c and c.raid == false) end,
-            set=function(v)
-                if v then setField("raid", nil) else setField("raid", false) end
+        rows[#rows + 1] = { type="reordercheck", label="Show When", ddWidth=160, undo=true,
+            items={
+                { key="solo",  label="Solo",  fixed=true },
+                { key="party", label="Party", fixed=true },
+                { key="raid",  label="Raid",  fixed=true },
+            },
+            get=function(key) local c = getCond(); return not (c and c[key] == false) end,
+            set=function(key, v)
+                if v then setField(key, nil) else setField(key, false) end
             end }
         rows[#rows + 1] = { type="dropdown", label="Instance", ddWidth=160,
-            tooltip="Further restrict this reminder by instance type. Section Where to Show still applies.",
+            tooltip="Applies on top of the section's Where to Show.",
             values={ default="Section Default", instance="Inside Instance", dungeon="Dungeons Only", raid="Raids Only" },
             order={ "default", "instance", "dungeon", "raid" },
             get=function() local c = getCond(); return c and c.instance or "default" end,
@@ -1212,7 +1211,7 @@ initFrame:SetScript("OnEvent", function(self)
               get=function() local f = FDB(); return f and f[prefix .. "ShowUpgrades"] == true end,
               set=function(v) local f = FDB(); if f then f[prefix .. "ShowUpgrades"] = v == true; RefreshAll() end end },
             { type="toggle", label="Show When None in Bags",
-              tooltip="Show a desaturated 0-count reminder even when you have none in your bags.",
+              tooltip="Shows a grey reminder with a 0 count when you have none.",
               get=function() local f = FDB(); return f and f[prefix .. "ShowWithoutItem"] == true end,
               set=function(v) local f = FDB(); if f then f[prefix .. "ShowWithoutItem"] = v == true; RefreshAll() end end },
             { type="dropdown", label="Rank to Use", ddWidth=200,
@@ -1264,7 +1263,7 @@ initFrame:SetScript("OnEvent", function(self)
                   tooltip = EllesmereUI.L("Elixir of the Owl") .. "\n" .. EllesmereUI.L("Elixir of Sages") .. "\n"
                       .. EllesmereUI.L("Elixir of the Whale") .. "\n" .. EllesmereUI.L("Elixir of the Grizzly") .. "\n"
                       .. EllesmereUI.L("Elixir of the Mongoose") .. "\n\n"
-                      .. EllesmereUI.L("Mutually exclusive +2% Critical Strike elixirs; any one satisfies this reminder.") },
+                      .. EllesmereUI.L("These do not stack: any one counts.") },
                 { key = "shadowPower", label = EllesmereUI.L("Shadow Power"), tooltip = EllesmereUI.L("Elixir of Shadow Power") },
                 { key = "firePower", label = EllesmereUI.L("Fire Power"), tooltip = EllesmereUI.L("Elixir of Fire Power") },
                 { key = "frostPower", label = EllesmereUI.L("Frost Power"), tooltip = EllesmereUI.L("Elixir of Frost Power") },
@@ -1341,16 +1340,74 @@ initFrame:SetScript("OnEvent", function(self)
         local raw = text or ""
         local idStr = raw:match("^%s*(%d+)%s*$") or raw:match("|Hitem:(%d+)")
         local itemID = tonumber(idStr)
-        if not (itemID and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(itemID)) then return end
+        if not (itemID and C_Item.GetItemInfoInstant(itemID)) then return end
         for _, entry in ipairs(list) do
             if type(entry) == "table" and entry.itemID == itemID then return end
         end
         list[#list + 1] = { itemID = itemID }
-        if C_Item.IsItemDataCachedByID and C_Item.RequestLoadItemDataByID and not C_Item.IsItemDataCachedByID(itemID) then
-            C_Item.RequestLoadItemDataByID(itemID)
+        if not C_Item.IsItemDataCachedByID(itemID) then C_Item.RequestLoadItemDataByID(itemID) end
+        TrackedListAdded()
+    end
+
+    -- A tracked entry's slot (a custom spell or a custom consumable): its icon
+    -- before the label, and a class dropdown (Remove at the top) on the right.
+    -- classKey: the Forever store's map of unticked classes per entry key.
+    local function DressTrackedSlot(rgn, key, texture, classKey, onRemove)
+        local PPx = EllesmereUI.PanelPP
+        local lbl = rgn._label
+        if lbl then
+            local ico = rgn:CreateTexture(nil, "ARTWORK")
+            ico:SetSize(22, 22)
+            ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            ico:SetTexture(texture)
+            PPx.Point(ico, "LEFT", rgn, "LEFT", 20, 0)
+            lbl:ClearAllPoints()
+            PPx.Point(lbl, "LEFT", ico, "RIGHT", 8, 0)
         end
-        RefreshAll()
-        C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
+        local items = { { key = "_remove", label = "Remove", isTopAction = true, undo = true,
+            onClick = function() onRemove(key) end } }
+        local classes = EllesmereUI.ForeverClasses()
+        for i = 1, #classes do
+            local token = classes[i]
+            local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
+            local name = EllesmereUI.ForeverClassName(token)
+            items[#items + 1] = { key = token, label = c and c.colorStr and ("|c" .. c.colorStr .. name .. "|r") or name }
+        end
+        local dd, ddRefresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 170, rgn:GetFrameLevel() + 2, items,
+            function(token)
+                local fo = FDB()
+                local map = fo and fo[classKey]
+                local off = map and map[key]
+                return not (off and off[token] == false)
+            end,
+            function(token, v)
+                local fo = FDB(); if not fo then return end
+                local map = fo[classKey]
+                if not map then map = {}; fo[classKey] = map end
+                local off = map[key]
+                if v then
+                    if off then
+                        off[token] = nil
+                        if not next(off) then map[key] = nil end
+                    end
+                else
+                    if not off then off = {}; map[key] = off end
+                    off[token] = false
+                end
+                RefreshAll()
+            end, nil, nil, nil, nil, nil,
+            -- Remove takes the entry out of the list: a step over the whole
+            -- Forever store, like a class click.
+            { undoDeep = function() return FDB() end, undoAfter = function() RefreshAll() end })
+        PPx.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
+        if lbl then
+            PPx.Point(lbl, "RIGHT", dd, "LEFT", -38, 0)
+            lbl:SetJustifyH("LEFT")
+            lbl:SetWordWrap(false)
+        end
+        rgn._control = dd
+        rgn._lastInline = nil
+        EllesmereUI.RegisterWidgetRefresh(ddRefresh)
     end
 
     local function BuildForeverCustomRows(parent, y, lead)
@@ -1361,7 +1418,6 @@ initFrame:SetScript("OnEvent", function(self)
             onClick=function() PromptSpellGroupName() end }
         local n = 2 + (ids and #ids or 0)
         local W = EllesmereUI.Widgets
-        local PPx = EllesmereUI.PanelPP
         local function Slot(id)
             return { type="label",
                 text=_G._EABR_SpellName(id, tostring(id)) .. " " .. EllesmereUI.COLOR_CODES.DIM .. id .. "|r",
@@ -1390,59 +1446,7 @@ initFrame:SetScript("OnEvent", function(self)
         local function DressSlot(rgn, id)
             if not id then return end
             if not EllesmereUI._prebuilding then
-                local lbl = rgn._label
-                if lbl then
-                    local ico = rgn:CreateTexture(nil, "ARTWORK")
-                    ico:SetSize(22, 22)
-                    ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-                    ico:SetTexture(Tex(id))
-                    PPx.Point(ico, "LEFT", rgn, "LEFT", 20, 0)
-                    lbl:ClearAllPoints()
-                    PPx.Point(lbl, "LEFT", ico, "RIGHT", 8, 0)
-                end
-                local items = { { key = "_remove", label = "Remove", isTopAction = true, undo = true,
-                    onClick = function() Remove(id) end } }
-                local classes = EllesmereUI.ForeverClasses()
-                for i = 1, #classes do
-                    local token = classes[i]
-                    local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
-                    local name = EllesmereUI.ForeverClassName(token)
-                    items[#items + 1] = { key = token, label = c and c.colorStr and ("|c" .. c.colorStr .. name .. "|r") or name }
-                end
-                local dd, ddRefresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 170, rgn:GetFrameLevel() + 2, items,
-                    function(token)
-                        local fo = FDB()
-                        local off = fo and fo.customClasses and fo.customClasses[id]
-                        return not (off and off[token] == false)
-                    end,
-                    function(token, v)
-                        local fo = FDB(); if not fo then return end
-                        local cc = fo.customClasses
-                        if not cc then cc = {}; fo.customClasses = cc end
-                        local off = cc[id]
-                        if v then
-                            if off then
-                                off[token] = nil
-                                if not next(off) then cc[id] = nil end
-                            end
-                        else
-                            if not off then off = {}; cc[id] = off end
-                            off[token] = false
-                        end
-                        RefreshAll()
-                    end, nil, nil, nil, nil, nil,
-                    -- Remove takes the spell out of the list: a step over the
-                    -- whole Forever store, like a class click.
-                    { undoDeep = function() return FDB() end, undoAfter = function() RefreshAll() end })
-                PPx.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
-                if lbl then
-                    PPx.Point(lbl, "RIGHT", dd, "LEFT", -38, 0)
-                    lbl:SetJustifyH("LEFT")
-                    lbl:SetWordWrap(false)
-                end
-                rgn._control = dd
-                rgn._lastInline = nil
-                EllesmereUI.RegisterWidgetRefresh(ddRefresh)
+                DressTrackedSlot(rgn, id, Tex(id), "customClasses", Remove)
             end
             local condRows = {}
             CustomConditionCogRows(condRows,
@@ -1483,12 +1487,14 @@ initFrame:SetScript("OnEvent", function(self)
         return y
     end
 
-    local function BuildForeverCustomConsumableRows(parent, y)
+    -- first / dressFirst: the slot that opens the rows (the Elixirs row), so
+    -- Add Custom Consumable fills its right half.
+    local function BuildForeverCustomConsumableRows(parent, y, first, dressFirst)
         local f = FDB()
         local entries = f and f.customConsumables
         local lead = { type="input", text="Add Custom Consumable", inputStyle="popup",
             placeholder="Item ID", inputWidth=110,
-            tooltip="Press Enter to add an Item ID or item link. Unknown IDs are ignored.",
+            tooltip="Type an item ID or paste an item link, then press Enter.",
             getValue=function() return "" end,
             setValue=function(text)
                 local fo = FDB()
@@ -1496,9 +1502,8 @@ initFrame:SetScript("OnEvent", function(self)
                 fo.customConsumables = fo.customConsumables or {}
                 AddCustomConsumableToList(fo.customConsumables, text)
             end }
-        local n = 1 + (entries and #entries or 0)
+        local n = 2 + (entries and #entries or 0)
         local W = EllesmereUI.Widgets
-        local PPx = EllesmereUI.PanelPP
         local function FindEntry(itemID)
             local fo = FDB()
             local list = fo and fo.customConsumables
@@ -1508,22 +1513,19 @@ initFrame:SetScript("OnEvent", function(self)
                 if e and e.itemID == itemID then return e end
             end
         end
+        local function SlotText(id, name)
+            return (name or EllesmereUI.L("Item")) .. " " .. EllesmereUI.COLOR_CODES.DIM .. id .. "|r"
+        end
         local function Slot(entry)
             local id = entry and entry.itemID
             if not id then return EllesmereUI.BlankRowCfg() end
-            local name = C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(id)
-            if not name and not EllesmereUI._prebuilding
-                and C_Item and C_Item.IsItemDataCachedByID and C_Item.RequestLoadItemDataByID
-                and not C_Item.IsItemDataCachedByID(id) then
-                C_Item.RequestLoadItemDataByID(id)
-            end
-            return { type="label",
-                text=(name or "Item") .. " " .. EllesmereUI.COLOR_CODES.DIM .. id .. "|r",
+            return { type="label", text=SlotText(id, C_Item.GetItemInfo(id)),
                 tooltip="Reminds you when this consumable's buff is missing, for the ticked classes." }
         end
         local function SlotAt(k)
-            if k == 1 then return lead end
-            local entry = entries and entries[k - 1]
+            if k == 1 then return first end
+            if k == 2 then return lead end
+            local entry = entries and entries[k - 2]
             return entry and Slot(entry) or EllesmereUI.BlankRowCfg()
         end
         local function Remove(itemID)
@@ -1541,61 +1543,22 @@ initFrame:SetScript("OnEvent", function(self)
             local itemID = entry and entry.itemID
             if not itemID then return end
             if not EllesmereUI._prebuilding then
+                DressTrackedSlot(rgn, itemID, C_Item.GetItemIconByID(itemID) or 134400,
+                    "customConsumableClasses", Remove)
+                -- Not cached at build: name the slot once the item loads, unless
+                -- the label shows something else by then (a later page build).
                 local lbl = rgn._label
-                if lbl then
-                    local ico = rgn:CreateTexture(nil, "ARTWORK")
-                    ico:SetSize(22, 22)
-                    ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-                    ico:SetTexture((C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID)) or 134400)
-                    PPx.Point(ico, "LEFT", rgn, "LEFT", 20, 0)
-                    lbl:ClearAllPoints()
-                    PPx.Point(lbl, "LEFT", ico, "RIGHT", 8, 0)
+                if lbl and not C_Item.GetItemInfo(itemID) then
+                    local placeholder = SlotText(itemID)
+                    Item:CreateFromItemID(itemID):ContinueOnItemLoad(function()
+                        local name = C_Item.GetItemInfo(itemID)
+                        if name and lbl:GetText() == placeholder then lbl:SetText(SlotText(itemID, name)) end
+                    end)
                 end
-                local items = { { key = "_remove", label = "Remove", isTopAction = true, undo = true,
-                    onClick = function() Remove(itemID) end } }
-                local classes = EllesmereUI.ForeverClasses()
-                for i = 1, #classes do
-                    local token = classes[i]
-                    local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
-                    local name = EllesmereUI.ForeverClassName(token)
-                    items[#items + 1] = { key = token, label = c and c.colorStr and ("|c" .. c.colorStr .. name .. "|r") or name }
-                end
-                local dd, ddRefresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 170, rgn:GetFrameLevel() + 2, items,
-                    function(token)
-                        local fo = FDB()
-                        local off = fo and fo.customConsumableClasses and fo.customConsumableClasses[itemID]
-                        return not (off and off[token] == false)
-                    end,
-                    function(token, v)
-                        local fo = FDB(); if not fo then return end
-                        local cc = fo.customConsumableClasses
-                        if not cc then cc = {}; fo.customConsumableClasses = cc end
-                        local off = cc[itemID]
-                        if v then
-                            if off then
-                                off[token] = nil
-                                if not next(off) then cc[itemID] = nil end
-                            end
-                        else
-                            if not off then off = {}; cc[itemID] = off end
-                            off[token] = false
-                        end
-                        RefreshAll()
-                    end, nil, nil, nil, nil, nil,
-                    { undoDeep = function() return FDB() end, undoAfter = function() RefreshAll() end })
-                PPx.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
-                if lbl then
-                    PPx.Point(lbl, "RIGHT", dd, "LEFT", -38, 0)
-                    lbl:SetJustifyH("LEFT")
-                    lbl:SetWordWrap(false)
-                end
-                rgn._control = dd
-                rgn._lastInline = nil
-                EllesmereUI.RegisterWidgetRefresh(ddRefresh)
             end
             local rows = {
                 { type="input", label="Buff Spell ID", inputWidth=84,
-                  tooltip="Optional aura spell ID to track. Leave blank to auto-detect from the item.",
+                  tooltip="Blank uses the item's own buff.",
                   get=function()
                       local e = FindEntry(itemID)
                       return e and e.buffSpellID and tostring(e.buffSpellID) or ""
@@ -1609,21 +1572,21 @@ initFrame:SetScript("OnEvent", function(self)
                           return
                       end
                       local sid = tonumber(trimmed:match("^(%d+)$"))
-                      if sid and C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(sid) then
+                      if sid and C_Spell.GetSpellInfo(sid) then
                           e.buffSpellID = sid
                           RefreshAll()
                       end
                   end },
                 { type="toggle", label="Show When None in Bags",
-                  tooltip="Show a desaturated 0-count reminder even when you have none in your bags.",
+                  tooltip="Shows a grey reminder with a 0 count when you have none.",
                   get=function() local e = FindEntry(itemID); return e and e.showWithoutItem == true end,
                   set=function(v)
                       local e = FindEntry(itemID); if not e then return end
                       e.showWithoutItem = v and true or nil
                       RefreshAll()
                   end },
-                { type="slider", label="Show Below (Minutes)", min=0, max=30, step=1,
-                  tooltip="0 = only when the buff is missing.",
+                { type="slider", label="Show Below (Minutes)", min=0, max=10, step=1,
+                  tooltip="0 = only once it has expired.",
                   get=function() local e = FindEntry(itemID); return e and e.showBelow or 0 end,
                   set=function(v)
                       local e = FindEntry(itemID); if not e then return end
@@ -1639,16 +1602,17 @@ initFrame:SetScript("OnEvent", function(self)
                     RefreshAll()
                 end)
             EllesmereUI.BuildInlineCog(rgn, {
-                title = (C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(itemID)) or tostring(itemID),
+                title = C_Item.GetItemInfo(itemID) or tostring(itemID),
                 minWidth = 310,
                 rows = rows,
             })
         end
         for k = 1, n, 2 do
             local row, h = W:DualRow(parent, y, SlotAt(k), SlotAt(k + 1))
+            if k == 1 then dressFirst(row._leftRegion) end
             if entries then
-                DressSlot(row._leftRegion, entries[k - 1])
-                DressSlot(row._rightRegion, entries[k])
+                DressSlot(row._leftRegion, entries[k - 2])
+                DressSlot(row._rightRegion, entries[k - 1])
             end
             y = y - h
         end
@@ -1871,6 +1835,7 @@ initFrame:SetScript("OnEvent", function(self)
                       setValue=function(v)
                           local f = FDB(); if not f then return end; f.pickerEnabled = v
                           RefreshAll()
+                          EllesmereUI:RefreshPage()
                       end }
                 end
                 if not BeaconRowShown(parent) then return EllesmereUI.BlankRowCfg() end
@@ -1893,7 +1858,7 @@ initFrame:SetScript("OnEvent", function(self)
                 disabledTooltip = "Action Picker",
                 rows = {
                     { type="toggle", label="Show Spell Ranks",
-                      tooltip="Shows spell ranks and lets you scroll to pick a rank. Turning this off uses the highest known rank.",
+                      tooltip="Scroll over a spell to pick its rank. Off casts the highest rank you know.",
                       get=function() local f = FDB(); return not f or f.pickerSpellRanks ~= false end,
                       set=function(v) local f = FDB(); if f then f.pickerSpellRanks = v; RefreshAll() end end },
                 },
@@ -2730,11 +2695,8 @@ initFrame:SetScript("OnEvent", function(self)
             end
 
             local elixirs = ElixirsSlot()
-            local elixirsRow
-            elixirsRow, h = W:DualRow(parent, y, elixirs, EllesmereUI.BlankRowCfg())
-            DressElixirsSlot(elixirsRow._leftRegion, class, elixirs)
-            y = y - h
-            y = BuildForeverCustomConsumableRows(parent, y)
+            y = BuildForeverCustomConsumableRows(parent, y, elixirs,
+                function(rgn) DressElixirsSlot(rgn, class, elixirs) end)
 
             -- No preview header here, so no click-to-scroll mappings to wire.
             return math.abs(y)

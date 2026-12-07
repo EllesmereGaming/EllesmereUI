@@ -4348,6 +4348,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 function(k, v)
                     local s = ns.GetTBBSmoothSettings and ns.GetTBBSmoothSettings()
                     if s then s[k] = v and true or false end
+                    -- A game-drawn twin eases as it was registered: its buffs
+                    -- smoothing is part of its signature, so it is built again.
+                    if k == "buffs" and ns.TBBDecimals_Sync then ns.TBBDecimals_Sync(true) end
                 end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD

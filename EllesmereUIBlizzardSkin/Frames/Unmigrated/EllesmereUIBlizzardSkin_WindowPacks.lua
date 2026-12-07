@@ -6824,6 +6824,34 @@ end
 -- plate+hover, white text). Blizzard's +/- stays (small square texture, told
 -- apart from wide band art by width). Pooled rows, so everything re-asserts per pass.
 -------------------------------------------------------------------------------
+--  Which look the map's quest log takes (owner 2026-12-04). The WoW Forever
+--  look below (the quest tracker's rows, zone headers and top row; the details
+--  in the quest window's look) runs only on WoW Forever, with the EUI Quest
+--  Tracker the tracker in use and Blizzard Quest Log Styling
+--  (mapQuestLogBlizzardStyling, off unless true) off. Otherwise the pre-10.0
+--  look, which retail keeps. Read at the first need and kept for the session
+--  (the two looks hook different things, and the tracker in use is latched
+--  until a reload as well), so a change reloads.
+-------------------------------------------------------------------------------
+local MapQuestLogModern
+do
+    local latched
+    MapQuestLogModern = function()
+        if latched == nil then
+            local on = EllesmereUI.IS_FOREVER == true
+                and not (EllesmereUIDB ~= nil and EllesmereUIDB.mapQuestLogBlizzardStyling == true)
+            if on then
+                local qt = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIQuestTracker
+                on = qt ~= nil and type(qt.UseCustomTracker) == "function" and qt.UseCustomTracker() == true
+            end
+            latched = on
+        end
+        return latched
+    end
+end
+-- (end of the quest log look switch)
+
+-------------------------------------------------------------------------------
 --  WoW Forever: the quest log in the quest tracker's look (owner 2026-11-30:
 --  "for the quest log parent page ... replace the header/quest title/
 --  description's text/fonts and blizzard icons to match our quest tracker
@@ -6839,8 +6867,8 @@ end
 --  Widget calls on frames that are not protected, after each
 --  QuestLogQuests_Update and after each hover (HookScript: Blizzard's own runs
 --  first); no key written on Blizzard's tables. Colors, font and card come from
---  the Quest Tracker module; while it is off, the face is the house font and
---  Blizzard's colors and tooltip stay.
+--  the Quest Tracker module, and the look runs only while its EUI tracker is
+--  the one in use (MapQuestLogModern, above).
 -------------------------------------------------------------------------------
 local function LogEQT()
     local qt = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIQuestTracker
@@ -7117,9 +7145,10 @@ local function SkinQuestHeader(btn, kind)
     end
     local hl = btn.GetHighlightTexture and btn:GetHighlightTexture()
     if hl and hl ~= d.hover then hl:SetAlpha(0) end
-    -- WoW Forever: a zone header in the quest tracker's look (its zone color,
-    -- face and -/+ sign); elsewhere, and for the campaign headers, white.
-    local zone = EllesmereUI.IS_FOREVER and kind == "header"
+    -- The WoW Forever look (MapQuestLogModern): a zone header in the quest
+    -- tracker's look (its zone color, face and -/+ sign); otherwise, and for
+    -- the campaign headers, white.
+    local zone = kind == "header" and MapQuestLogModern()
     local function ReWhite()
         local bt2 = btn.ButtonText
             or (btn.GetName and btn:GetName() and _G[btn:GetName() .. "ButtonText"])
@@ -7389,7 +7418,7 @@ local function Skin_WorldMap()
             end
             if qs.SearchBox then WSkin.EditBox(qs.SearchBox) end
             if qs.ScrollBar then WSkin.ScrollBar(qs.ScrollBar) end
-            if EllesmereUI.IS_FOREVER then SkinQuestLogTop(qs, f) end
+            if MapQuestLogModern() then SkinQuestLogTop(qs, f) end
             -- Collapsible section headers: pooled, re-skinned on every quest
             -- log update. Retail's campaign headers (the big campaign card and
             -- its minimal form) keep Blizzard's own art: only the regular
@@ -7434,8 +7463,8 @@ local function Skin_WorldMap()
                         end
                     end)
                 end
-                -- WoW Forever: the quest rows in the quest tracker's look.
-                if EllesmereUI.IS_FOREVER then StyleQuestLogRows() end
+                -- The WoW Forever look: the quest rows in the quest tracker's look.
+                if MapQuestLogModern() then StyleQuestLogRows() end
             end
             SkinQuestHeaders()
             if type(_G.QuestLogQuests_Update) == "function"
@@ -7469,14 +7498,14 @@ local function Skin_WorldMap()
             if rfc and rfc.RewardsFrame then
                 WSkin.FadeRegions(rfc.RewardsFrame)
                 WSkin.Register(rfc.RewardsFrame, true)
-                -- WoW Forever: no backdrop of ours, the rewards following the
-                -- text, each on its own card (ns.SkinMapQuestDetails; owner
-                -- 2026-11-30: "background isn't supposed to be there", and the
-                -- new map look on WoW Forever only). Retail: a solid #050505
-                -- base + the guild sidebar card texture over it, full size,
-                -- under protected keys so a Restrip never fades them.
+                -- The WoW Forever look (MapQuestLogModern): no backdrop of
+                -- ours, the rewards following the text, each on its own card
+                -- (ns.SkinMapQuestDetails; owner 2026-11-30: "background isn't
+                -- supposed to be there"). The pre-10.0 look (retail too): a
+                -- solid #050505 base + the guild sidebar card texture over it,
+                -- full size, under protected keys so a Restrip never fades them.
                 local rd = GetFFD(rfc)
-                if not EllesmereUI.IS_FOREVER and not rd.bg then
+                if not MapQuestLogModern() and not rd.bg then
                     local base = rfc:CreateTexture(nil, "BACKGROUND", nil, -7)
                     base:SetColorTexture(0.0196, 0.0196, 0.0196, 1)   -- #050505 @ 100%
                     base:SetAllPoints(rfc)
@@ -7489,13 +7518,13 @@ local function Skin_WorldMap()
                     rd.fill = card
                 end
             end
-            if EllesmereUI.IS_FOREVER then
+            if MapQuestLogModern() then
                 -- The quest details (texts and rewards) in the quest window's
                 -- look: ns.SkinMapQuestDetails, beside the quest pack, whose
                 -- restore of the shared QuestInfo texts it shares.
                 if ns.SkinMapQuestDetails then ns.SkinMapQuestDetails(det) end
             else
-                -- Retail: quest detail text: section headers (title /
+                -- The pre-10.0 look (retail too): section headers (title /
                 -- description / objectives / rewards) = quest yellow; body text
                 -- + pooled objective lines = white. Re-applied per map quest display.
                 local function StyleQuestText()
@@ -12262,11 +12291,18 @@ local function LayoutQuestInfo(child, width)
         objective:ClearAllPoints()
         objective:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 10, -QUEST_GAP - QUEST_OBJECTIVE_PAD)
         -- Keep the native chain below the padded objective flush with the content.
+        -- Shifted once per Blizzard anchor (questShiftX, the x written here): a
+        -- layout run again over its own anchors (the quest window's next-frame
+        -- check in SkinEUIQuest) leaves them where they are.
         for _, follower in ipairs({ QuestInfoSpecialObjectivesFrame, QuestInfoGroupSize, rewards, QuestInfoSpacerFrame }) do
             if CanSkinQuestFrame(follower) and follower:GetParent() == child and follower:IsShown() then
                 local point, relative, relativePoint, x, y = follower:GetPoint()
                 if relative == objective then
-                    follower:SetPoint(point, relative, relativePoint, x - 10, y - QUEST_OBJECTIVE_PAD)
+                    local fd = GetFFD(follower)
+                    if x ~= fd.questShiftX then
+                        fd.questShiftX = x - 10
+                        follower:SetPoint(point, relative, relativePoint, x - 10, y - QUEST_OBJECTIVE_PAD)
+                    end
                 end
             end
         end
@@ -12377,6 +12413,8 @@ local function SkinEUIQuest(frame)
     if CanSkinQuestFrame(QuestFrameAcceptButton) then
         QuestFrameAcceptButton:HookScript("OnEnable", OutlineRevealedDescription)
     end
+    -- The next-frame check below (set once Refresh is defined).
+    local questHeal
     local function Reset(reparented)
         local d = GetFFD(rewards)
         HideQuestRewardCards(rewards)
@@ -12386,6 +12424,7 @@ local function SkinEUIQuest(frame)
         -- The map's quest details may hold the shared texts now (the map open
         -- beside this window): they keep the map's look.
         if not mapQuestChildren[QuestInfoTitleHeader:GetParent()] then RestoreQuestRegions(reparented) end
+        if questHeal and frame:IsShown() then questHeal:Show() end
     end
     local function ResetOnHide() Reset(false) end
     QuestFrameDetailPanel:HookScript("OnHide", ResetOnHide)
@@ -12430,6 +12469,34 @@ local function SkinEUIQuest(frame)
             LayoutQuestInfo(child, full)
         end
     end
+    -- A panel showing the texts again after a reset with no display of its
+    -- own that reached the hook below is laid out again one frame later
+    -- (player reports, WoW Forever, quests from objects on the ground, about
+    -- one window in 20: our spots with Blizzard's fonts, colors and reward
+    -- tiles). Asked for by every reset while the window shows and by its
+    -- QUEST_DETAIL / QUEST_COMPLETE (the OnEvent hook below); a hidden frame
+    -- otherwise, whose one-shot OnUpdate hides it first.
+    -- Styled: the title still remembered (a restore forgets it) and on
+    -- LayoutQuestInfo's spot (x 0; Blizzard's display puts it at 10).
+    local function QuestInfoStyled(child)
+        if not questRegionRestores[QuestInfoTitleHeader] then return false end
+        local _, relative, _, x = QuestInfoTitleHeader:GetPoint()
+        return relative == child and x == 0
+    end
+    questHeal = CreateFrame("Frame")
+    questHeal:Hide()
+    questHeal:SetScript("OnUpdate", function(self)
+        self:Hide()
+        if not QuestSkinEnabled() or not frame:IsVisible() then return end
+        local child = QuestInfoTitleHeader:GetParent()
+        if child == QuestDetailScrollChildFrame and QuestFrameDetailPanel:IsVisible() then
+            if QuestInfoStyled(child) then return end
+            Refresh(child)
+            if QuestFrameAcceptButton:IsEnabled() then OutlineRevealedDescription() end
+        elseif child == QuestRewardScrollChildFrame and QuestFrameRewardPanel:IsVisible() then
+            if not QuestInfoStyled(child) then Refresh(child) end
+        end
+    end)
     -- The map's quest details are the map look's (ns.SkinMapQuestDetails);
     -- any other window gets Blizzard's texts back.
     hooksecurefunc("QuestInfo_Display", function(_, child)
@@ -12462,6 +12529,10 @@ local function SkinEUIQuest(frame)
     end)
     frame:HookScript("OnEvent", function(_, event)
         -- The event first: the quest window also hears every QUEST_LOG_UPDATE.
+        if event == "QUEST_DETAIL" or event == "QUEST_COMPLETE" then
+            if QuestSkinEnabled() then questHeal:Show() end
+            return
+        end
         if event ~= "QUEST_ITEM_UPDATE" and event ~= "LEARNED_SPELL_IN_SKILL_LINE" then return end
         if not QuestSkinEnabled() or not frame:IsShown() or not CanSkinQuestFrame(frame) then return end
         local child = rewards:GetParent()
@@ -13089,10 +13160,10 @@ local function FlowMapRewards(det)
     HoldMapRewards(det)
 end
 
--- From the World Map pack, once its details pane is skinned; WoW Forever only
--- (owner 2026-11-30: "all of this new restyling for the map&quest log frame
--- should only be done on forever, NOT retail"; retail keeps the pack's older
--- color pass).
+-- From the World Map pack, once its details pane is skinned, while the WoW
+-- Forever look runs (MapQuestLogModern; owner 2026-11-30: "all of this new
+-- restyling for the map&quest log frame should only be done on forever, NOT
+-- retail"; otherwise the pack's older color pass).
 function ns.SkinMapQuestDetails(det)
     if not EllesmereUI.IS_FOREVER then return end
     local contents = det.ScrollFrame and det.ScrollFrame.Contents
@@ -13131,9 +13202,10 @@ end
 --  Game Menu (GameMenuFrame): the pause menu, the Pause Menu card (owner
 --  2026-11-30; EllesmereUI.GameMenuWindowStyle, read once here at login).
 --  Under Blizz Default it stays Blizzard's. The window shell and window
---  buttons, their labels in the house font (owner pick). The EllesmereUI and
---  Unlock Mode buttons are the parent's (EllesmereUI.lua, in its frame data),
---  which lays them out, labels them and sets their font.
+--  buttons, their labels in the house font (owner pick). The EllesmereUI,
+--  Unlock Mode and Reload UI buttons are the parent's (EllesmereUI.lua, in its
+--  frame data), which lays them out, labels them and sets their font; the
+--  Reload UI button is built later, styled through EllesmereUI._StyleGameMenuButton.
 -------------------------------------------------------------------------------
 do
 -- The window button look drawn 2 in from each edge, as the menu's buttons

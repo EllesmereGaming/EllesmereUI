@@ -75,14 +75,27 @@ local function TabKind(v)
     return kind or "bank", tonumber(i), one
 end
 
--- a character's roster key: the guid an entry from an older build (keyed by
--- "Name-Realm") carries, once the roster has it; else the key itself
+-- whose per-character item filings a Syndicator key ("Name-Realm") reads: nil
+-- for this character; an alt's roster GUID, from the one roster entry of that
+-- name and realm (retail: name + realmKey; WoW Forever keeps the ruleset and
+-- the full name there, so the name alone, or its first word); none or more
+-- than one: the key itself, which no GUID-keyed entry matches (shared filings
+-- only, never another character's)
 local function RosterKey(key)
-    local c = Offline.Char(key)
-    local guid = c and c.guid
-    local chars = guid and EUI.Chars()
-    if chars and type(chars[guid]) == "table" then return guid end
-    return key
+    if not key or key == Offline.CurrentKey() then return nil end
+    local name, realm = key:match("^([^-]+)%-(.+)$")
+    local chars = name and EUI.Chars()
+    if not chars then return key end
+    local forever, found = EUI.IS_FOREVER == true, nil
+    for guid, e in pairs(chars) do
+        if type(e) == "table" and type(e.name) == "string"
+           and (e.name == name or (forever and e.name:match("^(%S+)") == name))
+           and (forever or e.realmKey == realm) then
+            if found then return key end
+            found = guid
+        end
+    end
+    return found or key
 end
 
 -- whose item assignments sort a view: the shown character's; the warband
@@ -675,6 +688,16 @@ local function Group(items, categoryIndex)
     return groups
 end
 
+-- The offline bank's view in the bags window ("all" | "onebag" | "multibag"):
+-- the one picked on the Bank page, else the view the bags open on (their
+-- Default Selected Bag), read live so it follows that setting.
+local function BankLayout()
+    local v = BP().bagOfflineBankType
+    if v == "all" or v == "onebag" or v == "multibag" then return v end
+    return EUI._GetBagDefaultType and EUI._GetBagDefaultType() or "all"
+end
+Offline.BankLayout = BankLayout
+
 local function BankSlotGroups(list, items, layout, showEmpty)
     local groups, empties = {}, {}
     if showEmpty then
@@ -694,7 +717,7 @@ local function BankSlotGroups(list, items, layout, showEmpty)
             local slots, used = ns.BagSectionSlots(items, empties, bag)
             if #slots > 0 then
                 local name = tab.name and tab.name ~= "" and tab.name or EllesmereUI.Lf("Tab %1$d", bag)
-                groups[#groups + 1] = { items = slots, used = used, name = name }
+                groups[#groups + 1] = { items = slots, used = used, size = tab.size, name = name }
             end
         end
     end
@@ -711,7 +734,8 @@ local function PaintSlot(b, it)
         b.icon:SetTexture(nil)
         b.Count:Hide()
         b.Level:Hide()
-        ns.SetInsetBorderColor(b, 0, 0, 0, 0)
+        -- the live MultiBag's empty slot look
+        ns.SetInsetBorderColor(b, 0.15, 0.15, 0.15, 0.5)
         b:Show()
         return
     end
@@ -730,7 +754,7 @@ local function PaintSlot(b, it)
     if lvl and lvl > 1 then
         b.Level:SetText(lvl)
         local _, link = GetItemInfo(it.str)
-        b.Level:SetTextColor(ns.BankItemLevelColor(link, it.q))
+        b.Level:SetTextColor(ns.ItemLevelColor(link, it.q))
     else
         b.Level:SetText("")
     end
@@ -786,7 +810,7 @@ local function Signature(v, list, src, query)
         tostring(color.r), tostring(color.g), tostring(color.b),
         tostring(p.showItemlevelInBags), tostring(p.bagQualityBorder), tostring(p.bagCatTitleSize),
         tostring(p.bankSidebarCollapsed), tostring(p.bankHideTabsInSidebar), tostring(p.bankCategorySidebar),
-        tostring(p.bagOfflineBankShowEmpty), tostring(p.bagOfflineBankType),
+        tostring(p.bagOfflineBankShowEmpty), BankLayout(),
         tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b)
 end
 
@@ -825,7 +849,7 @@ Paint = function(v, force)
     local items, used, total = Collect(list, v.mode == "bags", query, filter, reagent, src, OfflineOwner(v))
     local y, shown, nh = -6, 0, 0
     if list then
-        local layout = v == bagsView and v.mode == "bank" and BP().bagOfflineBankType
+        local layout = v == bagsView and v.mode == "bank" and BankLayout()
         local groups
         if layout == "multibag" or layout == "onebag" then
             groups = BankSlotGroups(list, items, layout, BP().bagOfflineBankShowEmpty and query == "")
@@ -851,7 +875,8 @@ Paint = function(v, force)
                 nh = nh + 1
                 header = Head(v, nh)
                 SetFont(header._label, titleSize)
-                label = g.name .. " (" .. (g.used or #g.items) .. ")"
+                -- a container's section counts as the live MultiBag's: (used / size)
+                label = g.name .. " (" .. (g.used or #g.items) .. (g.size and (" / " .. g.size) or "") .. ")"
             end
             y = ns.RenderBagSection(v.child, header, label, g.items, cols, PAD + 5, y, PaintSavedSlot)
         end

@@ -30,7 +30,8 @@ local function Apply()
     local cur = C_CVar.GetCVar(CVAR)
     if on then
         if db.lootSparklesWas == nil then db.lootSparklesWas = cur or false end
-        if cur ~= "1" then EllesmereUI.HoldCVar(CVAR, "1", OWNER) end
+        -- a client without the CVar: nothing to write
+        if cur and cur ~= "1" then EllesmereUI.HoldCVar(CVAR, "1", OWNER) end
         ev:RegisterEvent("CVAR_UPDATE")
     else
         ev:UnregisterEvent("CVAR_UPDATE")
@@ -46,6 +47,11 @@ end
 
 ev:SetScript("OnEvent", function(_, _, name)
     if type(name) == "string" and WATCHED[name:lower()] then Apply() end
+end)
+
+-- Uninstall EUI: the recorder puts the CVar back; the kept value goes too.
+EllesmereUI.OnUninstall(function()
+    if EllesmereUIDB then EllesmereUIDB.lootSparklesWas = nil end
 end)
 
 EllesmereUI._LootSparkles = {

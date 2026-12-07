@@ -366,7 +366,7 @@ end
 --- Completion for the tag being typed: text up to cursor (in bytes, as
 --- EditBox:GetCursorPosition counts) ending in "[" plus an unclosed partial
 --- tag. Returns nil, or (items, from, to): items { text = "hp:abr]", label (modifiers colored),
---- desc, detail = sample } in schema order, and the text[from..to] range an
+--- desc, detail = the preview sample, TextTags.Sample } in schema order, and the text[from..to] range an
 --- item replaces (a "]" right after the caret included). A bare tag name lists
 --- its variants, a partial name one entry per matching tag. An item with longer
 --- variants inserts without "]" (its variants are listed next), unless it is
@@ -426,7 +426,7 @@ function TextTags.Complete(cat, text, cursor)
             end
         end
         local label = sgsub(key, "^(%w+)(:.+)$", "%1" .. MOD .. "%2|r")
-        items[#items + 1] = { text = open and key or (key .. "]"), label = label, desc = descs[key], detail = defs[key].sample }
+        items[#items + 1] = { text = open and key or (key .. "]"), label = label, desc = descs[key], detail = TextTags.Sample(defs[key]) }
     end
     for i = 1, #cat.tags do
         local t = cat.tags[i]

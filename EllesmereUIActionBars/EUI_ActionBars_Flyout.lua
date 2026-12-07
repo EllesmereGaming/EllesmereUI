@@ -239,6 +239,9 @@ local function OnBlizzardFlyoutShow(flyout)
         if flyout.Background.Start then flyout.Background.Start:SetAlpha(0) end
         if flyout.Background.HorizontalMiddle then flyout.Background.HorizontalMiddle:SetAlpha(0) end
         if flyout.Background.VerticalMiddle then flyout.Background.VerticalMiddle:SetAlpha(0) end
+        -- 12.2 CHANGE [flyout Background.BorderArt]: 12.2 draws the background as one
+        -- frame texture instead of the pieces above.
+        if EllesmereUI.IS_122 == true and flyout.Background.BorderArt then flyout.Background.BorderArt:SetAlpha(0) end
     end
 
     -- Skin each visible button. Classic WoW UI: the vanilla ring at the

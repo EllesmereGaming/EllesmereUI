@@ -285,7 +285,7 @@ parts[#parts + 1] = {
 -- id, label, the frame data field, the row label, a text (drawn extent).
 local IND = {
     { "rf.marker", "Marker", "raidMarker", "Marker Position" },
-    { "rf.ready", "Ready Check / Summon / Rez", "readyCheck", "Ready Check / Summon / Rez" },
+    { "rf.ready", "Status Icon", "readyCheck", "Status Icon" },
     { "rf.status", "Status Text", "statusText", "Status Text", true },
     { "rf.leader", "Leader Icon", "leaderIcon", "Leader Icon" },
     { "rf.combat", "Combat Icon", "combatIcon", "Combat Icon" },

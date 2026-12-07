@@ -221,7 +221,12 @@ function ns.SaveCachedBarSizes()
         if icons then
             local vis = 0
             for _, icon in ipairs(icons) do
-                if icon:IsShown() then vis = vis + 1 end
+                -- 12.2 ACCESS [CooldownViewer items]: an item refusing our calls
+                -- (a /reload in restricted content) counts as shown: the bar
+                -- lists the items it placed.
+                if (EllesmereUI.IS_122 == true and ns.CdmSkip(icon)) or icon:IsShown() then
+                    vis = vis + 1
+                end
             end
             if vis > 0 then counts[key] = vis end
         end

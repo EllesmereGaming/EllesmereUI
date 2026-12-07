@@ -972,7 +972,22 @@ initFrame:SetScript("OnEvent", function(self)
         if EllesmereUI.IS_FOREVER then
             _, h = W:DualRow(parent, y, middleClickCfg, { type="label", text="" })
         else
-            _, h = W:DualRow(parent, y, portalsScaleCfg, middleClickCfg)
+            local portalsRow
+            portalsRow, h = W:DualRow(parent, y, portalsScaleCfg, middleClickCfg)
+            -- Inline cog on M+ Portals Scale: Prioritize Favorite Hearthstones, the parent's account-wide
+            -- switch (EllesmereUI.FavoriteHearthPool): every random hearthstone follows it, not this flyout alone.
+            EllesmereUI.BuildInlineCog(portalsRow._leftRegion, {
+                title = "M+ Portals",
+                rows = {
+                    { type = "toggle", label = "Prioritize Favorite Hearthstones",
+                      tooltip = "Random hearthstone picks use your Toy Box favorites.",
+                      get = function() return EllesmereUIDB and EllesmereUIDB.prioritizeFavoriteHearthstones or false end,
+                      set = function(v)
+                          if not EllesmereUIDB then return end
+                          EllesmereUIDB.prioritizeFavoriteHearthstones = v or nil
+                      end },
+                },
+            })
         end
         y = y - h
 
@@ -1011,7 +1026,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Show Communities | Shown Communities (opt-in; the community list is
         -- account-wide and shared with the chat Communities button)
         local COMM = EllesmereUI.Communities
-        if COMM and COMM.Available() then
+        if COMM.Available() then
             local function CommOff()
                 local m = MinimapDB(); return not (m and m.friendsCommunities)
             end
@@ -1031,15 +1046,7 @@ initFrame:SetScript("OnEvent", function(self)
                   getValue=function() return "__placeholder" end, setValue=function() end }
             );  y = y - h
             if not EllesmereUI._prebuilding then
-                local rgn = commRow._rightRegion
-                if rgn._control then rgn._control:Hide() end
-                local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 210, rgn:GetFrameLevel() + 2,
-                    COMM.PickerItems, COMM.IsShown, COMM.SetShown, nil, 10, #COMM.List() > 12, nil, nil,
-                    { undo = true, disabled = CommOff, disabledTooltip = "Show Communities", countLabel = true })
-                EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
-                rgn._control = dd
-                rgn._lastInline = nil
-                EllesmereUI.RegisterWidgetRefresh(refresh)
+                COMM.BuildPicker(commRow._rightRegion, { disabled = CommOff, disabledTooltip = "Show Communities" })
             end
         end
 
@@ -1167,20 +1174,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI.RegisterWidgetRefresh(UpdateResetVis)
             end
         end
-
-        -- Prioritize Favorite Hearthstones | (empty)
-        _, h = W:DualRow(parent, y,
-            { type="toggle", text="Prioritize Favorite Hearthstones",
-              tooltip="Only use Hearthstone toys marked as Favorite in your Toy Box when available.",
-              getValue=function() local m = MinimapDB(); return m and m.prioritizeFavoriteHearthstones or false end,
-              setValue=function(v)
-                local m = MinimapDB(); if not m then return end
-                m.prioritizeFavoriteHearthstones = v and true or false
-                if EllesmereUI.RefreshHearthButtons then EllesmereUI.RefreshHearthButtons() end
-                RefreshMinimap()
-              end },
-            { type="label", text="" }
-        );  y = y - h
 
         y = y - 10
 

@@ -11,6 +11,9 @@ local CategoryManager = {}
 -- Profile access helper (DB created in EUI_Bags_Options.lua, loaded first per TOC)
 local EUI = EllesmereUI
 local ns = select(2, ...)
+-- Nothing is protected until EllesmereUIBags_Protect.lua (later in the TOC)
+-- puts its own in place.
+ns.IsItemProtected = ns.IsItemProtected or function() return false end
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local _emptyP = {}
 local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
@@ -639,6 +642,8 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
     -- Checked before type matching so users can override auto-classification.
     if itemID then
         local assignedKey = self:GetAssignment(itemID, owner)
+        -- A protected item is never sold: its Junk mark files it as if unmarked.
+        if assignedKey == self.JUNK_KEY and ns.IsItemProtected(itemID) then assignedKey = nil end
         if assignedKey then
             for i, cat in ipairs(cats) do
                 if cat._defaultName == assignedKey then return i end

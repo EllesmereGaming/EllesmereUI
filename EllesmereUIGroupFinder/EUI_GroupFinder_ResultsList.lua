@@ -535,7 +535,6 @@ local LINE_OF = {
     [STATUS.invitedeclined] = LINE_DECLINED, [STATUS.failed] = LINE_DECLINED,
 }
 
--- parent: the settings preview's, else the list's (only the list's go in rows)
 -- a row's tooltip, built from an empty one
 local function RowTip(row)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT", 25, 0)
@@ -544,9 +543,11 @@ local function RowTip(row)
 end
 
 -- shift / ctrl / alt while a row's tooltip shows: other addons add to it again
--- on the press, so the next frame redraws it from scratch (only while hovered)
-local modWatch, modRow
+-- on the press, so the next frame redraws it from scratch (only while hovered;
+-- presses and releases in one frame make one redraw)
+local modWatch, modRow, modPending
 local function Redraw()
+    modPending = nil
     local row = modRow
     if row and row.resultID and row:IsVisible() and GameTooltip:IsOwned(row) then RowTip(row) end
 end
@@ -555,12 +556,17 @@ local function WatchModifiers(row)
     if not modWatch then
         if not row then return end
         modWatch = CreateFrame("Frame")
-        modWatch:SetScript("OnEvent", function() C_Timer.After(0, Redraw) end)
+        modWatch:SetScript("OnEvent", function()
+            if modPending then return end
+            modPending = true
+            C_Timer.After(0, Redraw)
+        end)
     end
     if row then modWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
     else modWatch:UnregisterEvent("MODIFIER_STATE_CHANGED") end
 end
 
+-- parent: the settings preview's, else the list's (only the list's go in rows)
 local function MakeRow(i, parent)
     local r = CreateFrame("Button", nil, parent or body)
     r:RegisterForClicks("LeftButtonUp", "RightButtonUp")

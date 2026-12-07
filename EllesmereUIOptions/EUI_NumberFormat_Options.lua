@@ -96,7 +96,8 @@ local function AllStandard()
 end
 
 -- Only a change made on this section flashes the preview values it changed
--- (not a type pick, a cache restore, a profile switch or an undo).
+-- (not a type pick, a cache restore or a profile switch). An undo replays the
+-- row's setter, so it flashes too.
 local flashArmed = false
 
 -- True when the shown type's override note differs from what the live build
@@ -263,7 +264,7 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
 
     parent._showRowDivider = true
 
-    -- Two parts (owner 2026-12-03): abbreviated texts (text modes, :abr tags)
+    -- Two parts: abbreviated texts (text modes, :abr tags)
     -- follow the per-type Precision; the full-number custom text tags follow
     -- Thousands Separators. Each header says which texts it reaches.
     local hdr
@@ -317,7 +318,7 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
         PP.Point(seg, "TOP", block, "TOP", 0, -12)
 
         -- The four values, then after a divider the [tag:abr] column; the row
-        -- is centred with the column. No :abr tag reads the Damage Meter type,
+        -- is centered with the column. No :abr tag reads the Damage Meter type,
         -- so there the column hides and the four stay where they are.
         local accent = EllesmereUI.ELLESMERE_GREEN
         local top = -(12 + PICK_H + 18)

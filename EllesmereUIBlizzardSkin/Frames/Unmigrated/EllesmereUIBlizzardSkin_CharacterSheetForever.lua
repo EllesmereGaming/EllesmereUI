@@ -668,21 +668,18 @@ local function StackWeaponText(d, anchor)
         -- three lines do not fit, so under the middle slot the stats and the
         -- dps share one row, centred as a pair, and the enchant goes above.
         -- The item level heads the row.
-        local top = -MID_GAP
         local row, gaps = rowLines, rowGaps
         wipe(row); wipe(gaps)
         if d.hasIlvl then row[#row + 1] = ilvl end
         if d.hasStats then row[#row + 1] = stats; gaps[#row] = ILVL_GAP end
         if d.hasDps then row[#row + 1] = dps; gaps[#row] = 6 end
         if #row > 0 then
-            local w, rh = 0, 0
+            local w = 0
             for i = 1, #row do
                 w = w + row[i]:GetStringWidth() + (i > 1 and gaps[i] or 0)
-                rh = math.max(rh, row[i]:GetStringHeight())
             end
-            row[1]:SetPoint("TOPLEFT", anchor, "BOTTOM", -w / 2, top)
+            row[1]:SetPoint("TOPLEFT", anchor, "BOTTOM", -w / 2, -MID_GAP)
             for i = 2, #row do row[i]:SetPoint("LEFT", row[i - 1], "RIGHT", gaps[i], 0) end
-            top = top - rh - 1
         end
         ench:SetPoint("BOTTOM", anchor, "TOP", 0, MID_GAP)
         ench:SetJustifyH("CENTER")
@@ -1718,9 +1715,14 @@ local function BuildModeTabSkin(frame, WSkin, inspect)
     end, host
 end
 
+-- Use Side Tabs: a saved pick wins; never picked, the Gamepad interface
+-- style takes the side tabs (its controller bar covers the bottom ones;
+-- owner 2026-12-05).
 function ns.ForeverSideTabsEnabled()
     local db = EllesmereUIDB
-    return db ~= nil and db.charSheetForeverTabs == true
+    local v = db and db.charSheetForeverTabs
+    if v ~= nil then return v == true end
+    return EllesmereUI.PadGamepadUI() == true
 end
 
 -- The sheets built this session (the character and inspect windows), by
@@ -1787,7 +1789,7 @@ local function BuildBottomModeTabs(frame, WSkin, inspect)
             if tab:IsForbidden() or tab:IsProtected() then return end
             if tab:IsShown() then
                 local size = labelSizes[i]
-                -- Fresh each pass: a CJK face can measure short at skin time.
+                -- Fresh and unbounded each pass: a skin-time measure can be short, and a clipped label reads its clip.
                 size.text = size.label:GetUnboundedStringWidth()
                 count = count + 1
                 textWidth = textWidth + size.text
@@ -2186,7 +2188,7 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, tabSize, levelSize
         for _, entry in ipairs(tabs) do
             if entry.tab:IsShown() then
                 if entry.tab:IsProtected() then return end
-                -- Fresh each pass: a CJK face can measure short at skin time.
+                -- Fresh and unbounded each pass: a skin-time measure can be short, and a clipped label reads its clip.
                 entry.width = math.max(1, entry.label:GetUnboundedStringWidth())
                 entry.underline:SetWidth(entry.width)
                 total = total + entry.width

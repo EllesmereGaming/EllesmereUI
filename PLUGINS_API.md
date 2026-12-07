@@ -103,10 +103,11 @@ version 6 `EllesmereUI.RegisterMerchantItemCallback` and
 [optional mover fields](#optional-mover-fields),
 [`EllesmereUI.NotifyElementResized`](#ellesmereuinotifyelementresizedkey), the
 [Unlock Mode and panel callbacks](#unlock-mode-and-panel-callbacks) and the
-[font helpers](#fonts), version 9 the [row types](#wdualrow-row-types) of
-`W:DualRow` (`reorderCheck` among them), more [font helpers](#fonts),
-[client flags](#client-flags), [UI helpers](#ui-helpers) and
-[data helpers](#data-helpers).
+[font helpers](#fonts), version 9
+[`EllesmereUI.MailContacts`](#ellesmereuimailcontacts), the
+[row types](#wdualrow-row-types) of `W:DualRow` (`reorderCheck` among them),
+more [font helpers](#fonts), [client flags](#client-flags),
+[UI helpers](#ui-helpers) and [data helpers](#data-helpers).
 
 ### `EllesmereUI.RegisterPlugin(id, spec)` -> `boolean`
 
@@ -418,6 +419,106 @@ f:SetScript("OnEvent", function()
 end)
 ```
 
+### `EllesmereUI.MailContacts`
+
+For addons that list mail recipients. It is EUI's own list of who the player
+can mail, the one the Blizzard Skins+ Alt List beside Send Mail shows: the
+player's other characters, guild members and Battle.net friends' characters,
+with the address each takes and how far mail reaches it. It is a table of
+functions that the parent addon defines on retail and WoW Forever, whatever
+modules are on. Nothing runs, registers or is saved until you call one. It is
+`nil` before version 9, so test for it. Below, `MC` is
+`EllesmereUI.MailContacts`.
+
+Every function takes and returns plain entries:
+
+| Field | Meaning |
+|---|---|
+| `name` | The name to show: your character's name (the full name, "Name Surname", on WoW Forever), a guild member's as the guild roster shows it, a friend's character name. |
+| `target` | Guild members and friends: the mail address. Your characters have none (`Reach` gives theirs). |
+| `realmKey` | Your characters: their realm as mail addresses it (their ruleset on WoW Forever). |
+| `class` | Class file token, such as `"MAGE"`. |
+| `level` | Level, or `nil` while unknown. |
+| `faction` | `"Alliance"` or `"Horde"` (your characters and friends). |
+| `seen` | A `time()` value: last played (your characters), now or the last time online (guild), last seen online (friends). |
+| `far`, `rules` | Friends: `far` is `true` for a character in another region, `rules` the ruleset its realm name ends in (WoW Forever). |
+
+Your characters' entries are EUI's character records and friends' entries its
+saved store: read them, and change them only through `RemoveChar` and
+`ForgetFriend`, which the Alt List shares with you.
+
+Your characters:
+
+- `MC.Roster()` -> `{ [guid] = entry }`: every character EUI has recorded
+  (each one logged in with EUI loaded), the current one included, minus those
+  removed. A new table each call.
+- `MC.Hidden()` -> `{ [guid] = true }` or `nil`: the characters the player
+  hid from the Alt List.
+- `MC.RemoveChar(guid)` -> `boolean`: leaves a deleted or moved character
+  (the game never tells) out of every list, the Alt List's too, until it next
+  logs in.
+
+Guild members and friends:
+
+- `MC.GatherGuild(into, pool, me, now)`: every guild member but the GUID `me`
+  into `into`, keyed by mail address. `pool` is an array of entry tables you
+  keep and pass on every call: they are reused, so an entry changes on the
+  next call. `now` is `time()`. Call `C_GuildInfo.GuildRoster()` first and
+  gather again on `GUILD_ROSTER_UPDATE`.
+- `MC.GatherFriends(into, now)`: saves the Battle.net friends' characters
+  online in this game now, then puts every saved one into `into`, keyed by
+  mail address. One unseen for `MC.FRIEND_KEEP` seconds (90 days) is
+  forgotten. Gather again on `BN_FRIEND_INFO_CHANGED`.
+- `MC.RememberFriend(accountInfo, now)`: saves one friend's character from a
+  `C_BattleNet.GetFriendAccountInfo` result, while it is online in this game.
+- `MC.ForgetFriend(address)` -> `boolean`: forgets a friend's character until
+  it is seen online again.
+- `MC.FriendStore()` -> the saved friends' characters by mail address, or
+  `nil` before saved variables load.
+- `MC.Locked()` -> `true` during chat messaging lockdown (a Mythic+ run, a
+  raid encounter). The guild roster and friends are not read then: no guild
+  members, and the saved friends stay listed.
+
+Reach and order:
+
+- `MC.ReachContext()` -> `ctx`: what `Reach` compares with (this character's
+  realm, its connected realms, faction and ruleset). Read it once per list.
+- `MC.Reach(entry, ctx)` -> `target, foreign, limited`:
+  - `target`: the address for the To: box. For your characters, the name, or
+    "Name-Realm" for another realm; on WoW Forever the full name.
+  - `foreign`: `true` for your character on another realm (another ruleset
+    on WoW Forever).
+  - `limited`: `false` when any mail reaches it. `true` when only part does
+    (retail: your character on a realm that is not connected, which takes
+    Warbound items only) or none does (WoW Forever: the other faction).
+    On WoW Forever also `"region"` or `"ruleset"`: a friend mail cannot
+    reach. On retail guild members and friends always read `false`.
+- `MC.Sorter(kind [, map])` -> a `table.sort` comparator. `kind`: `"recent"`
+  (by `seen`, newest first), `"level"` (highest first) or `"name"`; ties go
+  by name, then realm. With `map`, sort a list of keys into it (the GUIDs
+  of `Roster()`, the addresses of a gather).
+- `MC.Describe(entry)` -> `"Level 80 Mage, Horde"`, in Blizzard's own
+  strings, for a tooltip line.
+- `MC.OwnRealmKey()`, `MC.ConnectedRealms()` (`{ [realmKey] = true }`) and
+  `MC.OwnRules()` (WoW Forever) are what `ReachContext` reads.
+
+```lua
+local MC = EllesmereUI and EllesmereUI.MailContacts
+if MC then
+    local roster, me = MC.Roster(), UnitGUID("player")
+    local ctx, guids = MC.ReachContext(), {}
+    for guid in pairs(roster) do
+        if guid ~= me then guids[#guids + 1] = guid end
+    end
+    table.sort(guids, MC.Sorter("recent", roster))
+    for _, guid in ipairs(guids) do
+        local e = roster[guid]
+        local target, foreign, limited = MC.Reach(e, ctx)
+        MyAddon:AddRecipient(target, MC.Describe(e), limited)
+    end
+end
+```
+
 ### Unlock Mode movers: `elementOptions`
 
 A frame of yours gets a mover in EUI's Unlock Mode when you build an element
@@ -491,8 +592,9 @@ Call it after your element's size changes outside Unlock Mode (a setting in
 your own options, a rebuild), so elements width- or height-matched to it, or
 anchored to it, follow. It does nothing while Unlock Mode is open, and EUI
 ignores calls made while it is applying a match itself, so calling it from a
-rebuild that `setWidth` triggered is safe. Calls are throttled per key; the
-last size of a burst is always applied.
+rebuild that `setWidth` triggered is safe. Calls are throttled per key: one
+that lands inside the throttle window runs again when the window closes, so
+the size a burst of calls ends at is applied.
 
 ### Unlock Mode and panel callbacks
 
@@ -553,7 +655,8 @@ To set a font string in that font (version 9):
   while most of EUI's styled surfaces use the WoW Forever look, for a window of
   your own that should match them. Always `false` on retail.
 - `EUI_CLIENT_BLOCKED` (a global): set on a client EUI refuses to run on (older
-  than 12.1). EUI does nothing there. Start each of your Lua files with
+  than 12.1), and when a partial update leaves EUI's files out of step with
+  each other. EUI stops loading then. Start each of your Lua files with
   `if EUI_CLIENT_BLOCKED then return end`, as EUI's own files do.
 
 ### UI helpers
@@ -569,7 +672,9 @@ panel's scale):
   `PP.Scale(x)`: sizes and offsets snapped to whole physical pixels.
 - `PP.CreateBorder(frame, r, g, b, a [, size [, drawLayer [, subLevel]]])`,
   `PP.SetBorderColor(frame, r, g, b, a)`, `PP.SetBorderSize(frame, size)`: a
-  1-pixel (or `size`) border that stays crisp at any UI scale.
+  1-pixel (or `size`) border that stays crisp at any UI scale. Call
+  `CreateBorder` once per frame: each call makes a new border that stays for
+  the session. Change it later with the two setters.
 
 **Colors.**
 

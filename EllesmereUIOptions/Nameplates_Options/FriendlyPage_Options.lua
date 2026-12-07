@@ -170,10 +170,13 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
             db.friendlyNameOnly = nameOnly
             if was == "blizzard" then
                 db.showFriendlyPlayers = true
-                -- Back from Blizzard Default: re-assert every friendly-player CVar that SetupAuraCVars sets on load (it skips these under Blizzard Default) -- runtime is the only restore path short of /reload.
+                -- Back from Blizzard Default: re-assert the friendly-player CVars SetupAuraCVars sets on load (it skips these under Blizzard Default) -- runtime is the only restore path short of /reload.
                 -- One of only two places EUI is allowed to force friendly plates visible; also clears any follower-dungeon capture.
                 if ns.ForceFriendlyPlayerCVarsOn then ns.ForceFriendlyPlayerCVarsOn() end
-                pcall(EllesmereUI.SetCVar, "UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
+                -- As on load: Blizzard's world-name checkbox only while names are not force-shown (else it stays the user's).
+                if not GetCVarBool("nameplateForceShowUnitName") then
+                    pcall(EllesmereUI.SetCVar, "UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
+                end
                 pcall(EllesmereUI.SetCVar, "nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
                 pcall(EllesmereUI.SetCVar, "ShowClassColorInFriendlyNameplate", (db.classColorFriendly ~= false) and 1 or 0, "EllesmereUINameplates")
             else

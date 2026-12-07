@@ -71,8 +71,24 @@ local function PickerEnabled()
     return fo ~= nil and fo.pickerEnabled == true
 end
 
+-- Show Spell Ranks (the Action Picker cog; on unless false): off, the badges,
+-- the rank wheel and rank pins rest, and a click casts the highest known rank.
 function EABR.PickerRanksEnabled()
-    return db.profile.forever.pickerSpellRanks ~= false
+    local fo = db.profile.forever
+    return not fo or fo.pickerSpellRanks ~= false
+end
+
+-- Spell ID -> its shared family in EllesmereUI.FOREVER_BUFF_FAMILIES, built once.
+local function FvFamilyOf()
+    local familyOf = EABR._fvFamilyOf
+    if not familyOf then
+        familyOf = {}
+        for _, shared in pairs(EllesmereUI.FOREVER_BUFF_FAMILIES) do
+            for _, sid in ipairs(shared.ids) do familyOf[sid] = shared end
+        end
+        EABR._fvFamilyOf = familyOf
+    end
+    return familyOf
 end
 
 function EABR.ForeverFamily(id)
@@ -101,14 +117,7 @@ function EABR.BuildForeverFamilies()
     local custom = fo and fo.customIDs
     local groups = fo and fo.customGroups
     if not ((custom and custom[1]) or (groups and groups[1])) then return end
-    local familyOf = EABR._fvFamilyOf
-    if not familyOf then
-        familyOf = {}
-        for _, shared in pairs(EllesmereUI.FOREVER_BUFF_FAMILIES) do
-            for _, sid in ipairs(shared.ids) do familyOf[sid] = shared end
-        end
-        EABR._fvFamilyOf = familyOf
-    end
+    local familyOf = FvFamilyOf()
     -- name -> the families its spellbook entries join
     local byName = {}
     local function buildFamilyFor(spellID)
@@ -581,7 +590,7 @@ do
     -- Both grant Well Fed (the drink one: smoothies).
     local NUTRITIOUS_FOOD, NUTRITIOUS_DRINK = 1248377, 1249919
     local watch, watching, foods, pending, invalidated
-    local isFood = {}  -- [itemID] = whether its use spell is the food family's, kept once its data has loaded
+    local isFood = {}  -- [itemID] = whether its use spell is the food or drink family's, kept once its data has loaded
     local spare        -- the table of a bag scan that found nothing new
 
     function EABR.IsForeverFoodCurrent(snapshot)
@@ -1353,6 +1362,18 @@ local statReminderGroups = {
     },
 }
 local statConsumableMacros
+
+-- A consumable reminder's click, `/use [@player,nocombat] item:<id>`, made once
+-- per item: a targeted scroll lands on the player, never a friendly target.
+local function ConsumableMacro(itemID)
+    if not statConsumableMacros then statConsumableMacros = {} end
+    local macro = statConsumableMacros[itemID]
+    if not macro then
+        macro = "/use [@player,nocombat] item:" .. itemID
+        statConsumableMacros[itemID] = macro
+    end
+    return macro
+end
 local statConsumableBuffClasses = { ai = "MAGE", fort = "PRIEST", spirit = "PRIEST" }
 local campStatAuraID, campStatExpiration, campIntellectAmount, campFirstAidKit
 
@@ -1501,8 +1522,10 @@ local function HasBlockingRegenAura(stat, restricted)
     return false
 end
 
+-- Returns the item, whether one is above the player's level, and whether an
+-- owned one's data is still loading (ITEM_DATA_LOAD_RESULT refreshes then).
 local function PickStatConsumable(stat, activeBonus, level, choices, low, wickedAllowed)
-    local watchLevel = false
+    local watchLevel, loading = false, false
     local firstID
     local first, last, step = 1, #stat.items, 1
     if low then first, last, step = last, first, -1 end
@@ -1521,10 +1544,12 @@ local function PickStatConsumable(stat, activeBonus, level, choices, low, wicked
                 else
                     watchLevel = true
                 end
+            else
+                loading = true
             end
         end
     end
-    return firstID, watchLevel
+    return firstID, watchLevel, loading
 end
 
 local function AddStatConsumableEntry(missing, group, stat, itemID, expiration, choices, separate, automaticItemID, outOfStock)
@@ -1534,14 +1559,8 @@ local function AddStatConsumableEntry(missing, group, stat, itemID, expiration, 
         e.bagCount = 0
         e.desaturated = true
     else
-        if not statConsumableMacros then statConsumableMacros = {} end
-        local macro = statConsumableMacros[itemID]
-        if not macro then
-            macro = "/use [@player,nocombat] item:" .. itemID
-            statConsumableMacros[itemID] = macro
-        end
         e.mode = "macro"
-        e.macro = macro
+        e.macro = ConsumableMacro(itemID)
         e.cooldownItemID = itemID
         e.foreverStatItems = choices
         e.foreverStatGroup = choices and group or nil
@@ -1555,6 +1574,22 @@ local function AddStatConsumableEntry(missing, group, stat, itemID, expiration, 
     e.dismissKey = separate and stat.dismissKey or group.dismissKey
     if expiration then e.expireAt, e.expireTotal = expiration, expiration - GetTime() end
     missing[#missing + 1] = e
+end
+
+-- An item the player also added as a custom consumable (ticked for this
+-- class) shows as that reminder alone, under its own conditions: the stat
+-- groups leave it out.
+local function IsCustomConsumable(fo, itemID, cls)
+    local list = fo.customConsumables
+    if not (list and list[1]) then return false end
+    for i = 1, #list do
+        local entry = list[i]
+        if entry and entry.itemID == itemID then
+            local off = fo.customConsumableClasses and fo.customConsumableClasses[itemID]
+            return not (off and off[cls] == false)
+        end
+    end
+    return false
 end
 
 local function StatGroupHasTicked(group, fo, cls)
@@ -1654,20 +1689,24 @@ local function AddStatReminderGroup(missing, group, fo, playerClass, level, pick
                 choices = stat.choices
                 wipe(choices)
             end
-            local itemID, blockedByLevel
+            local itemID, blockedByLevel, loading
+            -- Blocked: an owned item is above the level or still loading, so
+            -- Show When None in Bags shows no empty icon for it.
             local statBlocked, healthBlocked = false, false
             local expiration = stat.expiration
             local pinned = separate and familyPicks and familyPicks[stat.dismissKey] or preferred
             if bonus then
-                itemID, blockedByLevel = PickStatConsumable(stat, bonus, level, choices, low, group.wickedAllowed)
+                itemID, blockedByLevel, loading = PickStatConsumable(stat, bonus, level, choices, low, group.wickedAllowed)
                 if blockedByLevel then watchLevel = true; statBlocked = true end
+                if loading then statBlocked = true end
             end
             local pinnedScroll = pinned and choices[pinned]
             -- Prefer a scroll automatically. A pinned elixir uses its own aura timer.
             if canUseHealth and (choices or not itemID) then
                 local healthID
-                healthID, blockedByLevel = PickStatConsumable(stat.health, healthBonus, level, choices, low)
+                healthID, blockedByLevel, loading = PickStatConsumable(stat.health, healthBonus, level, choices, low)
                 if blockedByLevel then watchLevel = true; healthBlocked = true end
+                if loading then healthBlocked = true end
                 if not itemID then
                     itemID, expiration = healthID, healthExpiration
                 elseif pinned and choices[pinned] and not pinnedScroll then
@@ -1676,6 +1715,8 @@ local function AddStatReminderGroup(missing, group, fo, playerClass, level, pick
             end
             local automatic = itemID
             if pinned and choices[pinned] then itemID = pinned end
+            local covered = itemID and IsCustomConsumable(fo, itemID, playerClass)
+            if covered then itemID = nil end
             if itemID then
                 if separate then
                     AddStatConsumableEntry(missing, group, stat, itemID, expiration, choices, true, automatic)
@@ -1690,7 +1731,7 @@ local function AddStatReminderGroup(missing, group, fo, playerClass, level, pick
                         preferred = nil
                     end
                 end
-            elseif showWithoutItem then
+            elseif showWithoutItem and not covered then
                 local missingID, missingExp
                 if bonus and (bonus == 0 or expiration) and not statBlocked then
                     missingID = low and stat.items[#stat.items][1] or stat.items[1][1]
@@ -1699,7 +1740,7 @@ local function AddStatReminderGroup(missing, group, fo, playerClass, level, pick
                     missingID = low and stat.health.items[#stat.health.items][1] or stat.health.items[1][1]
                     missingExp = healthExpiration
                 end
-                if missingID then
+                if missingID and not IsCustomConsumable(fo, missingID, playerClass) then
                     if separate then
                         AddStatConsumableEntry(missing, group, stat, missingID, missingExp, nil, true, nil, true)
                     elseif not fallbackID then
@@ -1723,7 +1764,9 @@ local function CollectForeverCustomConsumables(missing, fo, inInstance, auraLock
     local itemKeys = EABR._foreverItemKeys
     if not itemKeys then itemKeys = {}; EABR._foreverItemKeys = itemKeys end
     local classOff = fo.customConsumableClasses
-    local familyOf = EABR._fvFamilyOf
+    -- Per item: its use spell and name, read once its data is cached (static).
+    local itemMemo = EABR._fvCustomItemMemo
+    if not itemMemo then itemMemo = {}; EABR._fvCustomItemMemo = itemMemo end
     local now = GetTime()
     for i = 1, #customCons do
         local entry = customCons[i]
@@ -1735,24 +1778,23 @@ local function CollectForeverCustomConsumables(missing, fo, inInstance, auraLock
             if not _dismissedUntilLoad[dk] then
                 local count = CachedGetItemCount(itemID) or 0
                 if count > 0 or entry.showWithoutItem == true then
-                    local cached = C_Item.IsItemDataCachedByID(itemID)
-                    local spellName, itemSpellID
-                    if cached then
+                    local spellName, itemSpellID, itemName
+                    local memo = itemMemo[itemID]
+                    if memo then
+                        spellName, itemSpellID, itemName = memo.spellName, memo.spellID, memo.name
+                    elseif C_Item.IsItemDataCachedByID(itemID) then
                         spellName, itemSpellID = C_Item.GetItemSpell(itemID)
+                        itemName = C_Item.GetItemInfo(itemID)
+                        -- Kept only once whole: a use spell still loading reads nil.
+                        if itemSpellID and spellName and itemName then
+                            itemMemo[itemID] = { spellName = spellName, spellID = itemSpellID, name = itemName }
+                        end
                     else
                         EABR.FvRequestCustomItemData(itemID)
                     end
                     local buffSpellID = entry.buffSpellID or itemSpellID
-                    local itemName = cached and C_Item.GetItemInfo(itemID)
                     if buffSpellID then
-                        if not familyOf and EllesmereUI.FOREVER_BUFF_FAMILIES then
-                            familyOf = {}
-                            for _, shared in pairs(EllesmereUI.FOREVER_BUFF_FAMILIES) do
-                                for _, sid in ipairs(shared.ids) do familyOf[sid] = shared end
-                            end
-                            EABR._fvFamilyOf = familyOf
-                        end
-                        local shared = familyOf and familyOf[buffSpellID]
+                        local shared = FvFamilyOf()[buffSpellID]
                         local fam
                         if shared then
                             fam = shared.ids
@@ -1784,15 +1826,10 @@ local function CollectForeverCustomConsumables(missing, fo, inInstance, auraLock
                                 e.dismissKey = dk
                                 e.tooltipItem = itemID
                                 if count > 0 then
-                                    if not statConsumableMacros then statConsumableMacros = {} end
-                                    local macro = statConsumableMacros[itemID]
-                                    if not macro then
-                                        macro = "/use [@player,nocombat] item:" .. itemID
-                                        statConsumableMacros[itemID] = macro
-                                    end
                                     e.mode = "macro"
-                                    e.macro = macro
-                                    e.bagCount = count
+                                    e.macro = ConsumableMacro(itemID)
+                                    e.cooldownItemID = itemID
+                                    e.bagCount = CachedGetItemUses(itemID)
                                 else
                                     e.mode = "texture"
                                     e.bagCount = 0
@@ -1834,7 +1871,8 @@ end
 -- or uses the item; presence goes through PlayerHasAuraByID. Hunter target
 -- tracking is a visual-only combat reminder; every other reminder here is
 -- out of combat. Camp Benefits, the Sleeping Bag, Well Fed, the mage armors,
--- the class buffs and the trackers nothing in PvP either. The one-slot id
+-- the class buffs, the trackers and the custom consumables nothing in PvP
+-- either. The one-slot id
 -- table, the cached families, the kept minimap answer and the dismiss-key memo
 -- keep the pass allocation-free; the weapon pass reads the game's enchant
 -- lists, a table per weapon. Two sections, each gated by its own Where to
@@ -1897,7 +1935,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
         end
     end
     local customCons = fo and fo.customConsumables
-    if itemShows and customCons and customCons[1] then
+    if itemShows and not inPvP and customCons and customCons[1] then
         local cOff = fo.customConsumableClasses
         for i = 1, #customCons do
             local entry = customCons[i]
@@ -2106,7 +2144,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
         if coveredIDs then EABR.CollectClassBuffs(missing, fo, auraLock, ids, GetPlayerClass()) end
     end
     EABR.CollectForeverWeapons(missing, fo, GetPlayerClass(), wantImbue, wantTemp)
-    if itemShows then
+    if itemShows and open then
         CollectForeverCustomConsumables(missing, fo, inInstance, auraLock, cls, ids)
     end
     if not selfShows then return end

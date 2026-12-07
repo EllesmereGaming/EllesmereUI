@@ -442,10 +442,8 @@ end
 -- redraws it (EllesmereUI_RoundedCorners.lua): after each overlay SetTexture the pair waits
 -- unmasked until its art is in. Nothing when the image did not change.
 function ns.NP_OverlayArtChanged(fillT, bgT)
-    local changed = EllesmereUI.RoundedArtChanged
-    if not changed then return end
-    changed(fillT)
-    changed(bgT)
+    EllesmereUI.RoundedArtChanged(fillT)
+    EllesmereUI.RoundedArtChanged(bgT)
 end
 
 -- Alpha for the empty (background) portion of an overlay. The "Full alpha on empty part of

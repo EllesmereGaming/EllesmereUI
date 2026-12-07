@@ -90,7 +90,7 @@ local function LearnTurnIn()
     local questID = GetQuestID()
     if not questID or questID == 0 or C_QuestLog.GetLogIndexForQuestID(questID) then return end
     if (GetQuestMoneyToGet() or 0) > 0 then return end
-    if GetNumQuestCurrencies and GetNumQuestCurrencies() > 0 then return end
+    if GetNumQuestCurrencies() > 0 then return end
     local items = {}
     for i = 1, GetNumQuestItems() do
         local link = GetQuestItemLink("required", i)

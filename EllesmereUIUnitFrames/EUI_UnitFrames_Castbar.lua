@@ -13,6 +13,10 @@ local _, ns = ...
 local POOL = EllesmereUI._Pool
 
 local issecretvalue = issecretvalue
+-- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: the kick marker
+-- takes its values from EllesmereUI.KickMarkerValues. The sites in
+-- UpdateUnitFrameKickTick and RefreshUnitFrameKickTick are tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 local PP = EllesmereUI.PP
 
 local I = ns._internals
@@ -975,12 +979,27 @@ local function UpdateUnitFrameKickTick(castbar)
         -- Transient zero-width during resize: skip, do not hide.
         return
     end
-    castbar.kickPositioner:SetSize(barW, barH)
-    castbar.kickPositioner:SetMinMaxValues(0, totalDur)
-    castbar.kickMarker:SetMinMaxValues(0, totalDur)
-    castbar.kickMarker:SetSize(barW, barH)
-    castbar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
-    castbar.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once tagged, drop this branch.
+    if IS_122 then
+        local total, elapsed, remain = EllesmereUI.KickMarkerValues(castDuration, interruptCD, GetActiveKickSpell())
+        if not total then
+            HideUnitFrameKickTick(castbar)
+            return
+        end
+        castbar.kickPositioner:SetSize(barW, barH)
+        castbar.kickPositioner:SetMinMaxValues(0, total)
+        castbar.kickMarker:SetMinMaxValues(0, total)
+        castbar.kickMarker:SetSize(barW, barH)
+        castbar.kickPositioner:SetValue(elapsed)
+        castbar.kickMarker:SetValue(remain)
+    else
+        castbar.kickPositioner:SetSize(barW, barH)
+        castbar.kickPositioner:SetMinMaxValues(0, totalDur)
+        castbar.kickMarker:SetMinMaxValues(0, totalDur)
+        castbar.kickMarker:SetSize(barW, barH)
+        castbar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+        castbar.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+    end
     castbar.kickTick:SetColorTexture(1, 1, 1, 1)
     -- Time runs right to left for a draining channel; Reverse Fill mirrors the
     -- bar, so there a cast runs right to left and a channel left to right.
@@ -1108,8 +1127,19 @@ local function RefreshUnitFrameKickTick(castbar)
         -- Transient read miss (see above): skip, do not hide.
         return
     end
-    castbar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
-    castbar.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once tagged, drop this branch.
+    if IS_122 then
+        local total, elapsed, remain = EllesmereUI.KickMarkerValues(castDuration, interruptCD, GetActiveKickSpell())
+        if not total then
+            HideUnitFrameKickTick(castbar)
+            return
+        end
+        castbar.kickPositioner:SetValue(elapsed)
+        castbar.kickMarker:SetValue(remain)
+    else
+        castbar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+        castbar.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+    end
     if interruptCD.IsZero and C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean then
         local interruptible = C_CurveUtil.EvaluateColorValueFromBoolean(castbar._kickProtected, 0, 1)
         local alpha = C_CurveUtil.EvaluateColorValueFromBoolean(interruptCD:IsZero(), 0, interruptible)

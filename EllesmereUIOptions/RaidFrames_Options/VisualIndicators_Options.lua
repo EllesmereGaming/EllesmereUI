@@ -557,7 +557,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
     end
     if lessCommonOpen then
 
-    -- The three indicators share a single texture, so one position + size control set drives all of them.
+    -- The status icons share a single texture, so one position + size control set drives all of them.
     local readyCheckPositionValues = {
         topleft     = "Top Left",
         top         = "Top",
@@ -573,7 +573,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
     local rcRow
     rcRow, h = W:DualRow(parent, y,
         ns.RF_PartyKitGate({ type="dropdown", text="Status Icon", values=readyCheckPositionValues, order=readyCheckPositionOrder,
-          tooltip="Controls where status icons are displayed. Use the individual settings to choose which icons are shown: Ready Check, Summon, Resurrection, Other Phase, or Other Party.",
+          tooltip="Where the ready check, summon, resurrection, other phase and other party icons show. The cog picks which ones show.",
           getValue=function() return SVal("readyCheckPosition", "center") end,
           setValue=function(v) SSet("readyCheckPosition", v) end }),
         { type="slider", text="Icon Size", min=8, max=40, step=1,
@@ -593,10 +593,10 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 { type="toggle", label="Show Incoming Resurrection",
                   get=function() return SVal("showIncomingRez", true) end,
                   set=function(v) SSet("showIncomingRez", v) end },
-                { type="toggle", label="Show \"in other phase\"",
+                { type="toggle", label="Show In Other Phase",
                   get=function() return SVal("showInOtherPhase", false) end,
                   set=function(v) SSet("showInOtherPhase", v) end },
-                { type="toggle", label="Show \"in other party\"",
+                { type="toggle", label="Show In Other Party",
                   get=function() return SVal("showInOtherParty", false) end,
                   set=function(v) SSet("showInOtherParty", v) end },
                 { type="slider", label="Offset X", min=-50, max=50, step=1,
@@ -625,7 +625,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
     local stRow
     stRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Status Text", values=statusTextPositionValues, order=statusTextPositionOrder,
-          tooltip="Controls whether status text is displayed and where. When enabled, Dead and Offline statuses are shown. AFK status can also be shown or hidden, but only when status text is enabled.",
+          tooltip="Where the Dead, Offline and AFK text shows; None hides it. Show AFK is in the cog.",
           getValue=function() return SVal("statusTextPosition", "center") end,
           setValue=function(v) SSet("statusTextPosition", v) end },
         { type="slider", text="Text Size", min=6, max=30, step=1,

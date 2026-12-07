@@ -16,6 +16,60 @@ EllesmereUI.Lite = EUILite
 -- that vanilla lacks gates on this, never on WOW_PROJECT_ID (the gate reads
 -- the toc number, the one signal every Forever build reports the same way).
 EllesmereUI.IS_FOREVER = (EUI_CLIENT_FOREVER == true)
+-- The 12.2 PTR (toc 120200 and up). Every change made for 12.2 gates on
+-- `EllesmereUI.IS_122 == true`, so live 12.1 and WoW Forever run exactly the
+-- code they ran before. At 12.2's live launch the flag and its gates go.
+-- Every gate carries one of three tags naming what it waits on (grep the tag;
+-- the index is .tools/patch-audit/122/FINDINGS.md, "12.2 guard index"):
+--   -- 12.2 UNTAGGED [value]: a stopgap while that value is an untagged secret.
+--      When a PTR build tags it Quantity, drop the 12.2 branch (live path stays).
+--   -- 12.2 ACCESS [object]: that Blizzard object refuses our calls while its
+--      data is secret. Keep while the restriction stands.
+--   -- 12.2 CHANGE [what]: a real 12.2 change; at launch the 12.2 side stays.
+do
+    local toc = select(4, GetBuildInfo())
+    EllesmereUI.IS_122 = type(toc) == "number" and toc >= 120200 and not EllesmereUI.IS_FOREVER
+end
+-- 12.2 ACCESS [CooldownViewer items, ActionButtonSpellAlertTemplate]:
+-- true while our code may call obj's methods. 12.2 puts access
+-- restrictions on the Cooldown Manager's items and the spell alerts on action
+-- buttons: they refuse every call from addon code while the cooldowns or auras
+-- they show are secret. Defined and called only behind the IS_122 gate, so no
+-- stale-parent guard lists it (an older parent has no IS_122 either).
+if EllesmereUI.IS_122 == true then
+    function EllesmereUI.CanAccessObject(obj)
+        local ok = obj:CanBeAccessedInContext()
+        if issecretvalue(ok) then return false end
+        return ok == true
+    end
+
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once both
+    -- are tagged, drop these two helpers and their callers' 12.2 branches.
+    -- A kick marker's values (the cast's total and elapsed time, the
+    -- interrupt's remaining cooldown) as a bar takes them, or nil when the tick
+    -- must hide. A bar takes a secret only when it is a tagged quantity (unit
+    -- health and power), and cast and cooldown times are not: a secret remaining
+    -- time reads 0 while the interrupt is ready (its plain cooldown flags), and
+    -- the tick hides while it cools down or while the cast's times are secret.
+    -- Read by the Unit Frames, Nameplates and Mythic+ Tools cast bars, each
+    -- behind the same gate.
+    function EllesmereUI.KickRemaining(interruptCD, kickSpellID)
+        local remain = interruptCD:GetRemainingDuration()
+        if not issecretvalue(remain) then return remain end
+        local ci = C_Spell.GetSpellCooldown(kickSpellID)
+        if ci and ci.isActive and not ci.isOnGCD then return nil end
+        return 0
+    end
+
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times] (see above)
+    function EllesmereUI.KickMarkerValues(castDuration, interruptCD, kickSpellID)
+        local total, elapsed = castDuration:GetTotalDuration(), castDuration:GetElapsedDuration()
+        if issecretvalue(total) or issecretvalue(elapsed) then return nil end
+        local remain = EllesmereUI.KickRemaining(interruptCD, kickSpellID)
+        if remain == nil then return nil end
+        return total, elapsed, remain
+    end
+end
 -- Global cooldown reference spell: Forever reports nothing on 61304 and uses
 -- Classic's 29515.
 EllesmereUI.GCD_SPELL = EllesmereUI.IS_FOREVER and 29515 or 61304

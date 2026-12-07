@@ -22,6 +22,11 @@ local SHAPE_BTN_EXPAND, ShouldQuickKeybindSurfaceBar = I.SHAPE_BTN_EXPAND, I.Sho
 local barBaseSize, barFrames = I.barBaseSize, I.barFrames
 local LayoutPagingFrame, SetupPagingFrame = I.LayoutPagingFrame, I.SetupPagingFrame
 local WireSecurePagingButton = I.WireSecurePagingButton
+-- 12.2 ACCESS [ActionButtonSpellAlertTemplate]: Blizzard's proc alert
+-- (btn.SpellActivationAlert) refuses every call of ours while auras are secret;
+-- the layout's two sites below (tagged the same) leave it alone then.
+local IS_122 = EllesmereUI.IS_122 == true
+local CanAccessObject = EllesmereUI.CanAccessObject
 -- Written in EUI_ActionBars_Paging.lua;
 -- SetPagingFrame hands the value to this copy.
 local _pagingFrame
@@ -514,7 +519,9 @@ local function LayoutBar(key)
 
             -- Stock styles: counter-scale SpellActivationAlert so the native
             -- proc glow renders at screen size despite the button's SetScale.
-            if abStyle ~= "eui" and btn.SpellActivationAlert then
+            -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
+            if abStyle ~= "eui" and btn.SpellActivationAlert
+               and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
                 local base = barBaseSize[key]
                 local nativeW = base and base.w or 45
                 local sc = thisBtnW / nativeW
@@ -552,7 +559,9 @@ local function LayoutBar(key)
 
             -- Pin SpellActivationAlert to button bounds for custom proc glows;
             -- with custom glows off or a stock style on, leave it untouched.
-            if btn.SpellActivationAlert and EAB.db.profile.procGlowEnabled and abStyle == "eui" then
+            -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
+            if btn.SpellActivationAlert and EAB.db.profile.procGlowEnabled and abStyle == "eui"
+               and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
                 btn.SpellActivationAlert:SetAllPoints(btn)
                 btn.SpellActivationAlert:SetScale(1)
             end

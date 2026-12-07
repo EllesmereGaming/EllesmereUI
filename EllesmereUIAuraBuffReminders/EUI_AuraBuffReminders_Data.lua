@@ -606,6 +606,8 @@ end
 -------------------------------------------------------------------------------
 --  Item count snapshot: GetItemCount is a per-item bag scan (~135-item consumable resolve was ~7ms cold).
 --  Walks bags 0-5 ONCE into {itemID->count} (rebuilt only on bag change; Forever profession bags in the reagent slot hold oils) so CachedGetItemCount is a hash lookup; DetectUsedItem shares it. Charges come from GetItemCount per shown item, cached until the next bag change.
+--  Fresh only while a bag listener invalidates it: retail's mainFrame always; WoW Forever's only while EABR.FvSyncBagEvent listens
+--  (a reminder that reads it there turns that listener on, or keeps its own count: Well Fed reads its food scan).
 -------------------------------------------------------------------------------
 local _bagCounts = {}
 local _bagUses = {}

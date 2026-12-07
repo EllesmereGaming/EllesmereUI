@@ -64,7 +64,7 @@ local CARDS = {
       names = { "ProfessionsFrame" } },
     { key = "worldmap", title = "Map & Quest Log",
       desc = "The world map window chrome and the quest log side panel.",
-      names = { "WorldMapFrame" } },
+      search = EUI.IS_FOREVER and { "Blizzard Quest Log Styling" } or nil, names = { "WorldMapFrame" } },
     { key = "guild", title = "Guild & Communities",
       desc = "The Guild & Communities window: roster, chat, and the community list.",
       names = { "CommunitiesFrame" } },

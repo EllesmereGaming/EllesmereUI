@@ -17,9 +17,10 @@ local Skin_Taxi = WSkin.WindowCallback(KEY, function()
     local d = GetFD(f)
     if d.done then return end
     d.done = true
-    local map = f.InsetBg
+    -- The map: InsetBg on WoW Forever, MapTexture on retail (GamepadBaseDialogTemplate).
+    local map = f.InsetBg or f.MapTexture
     WSkin.Shell(KEY, f)
-    -- The map is InsetBg, faded with the frame art: restore it, keep it out of restrips.
+    -- Faded with the frame art: restore it, keep it out of restrips.
     if map then
         map:SetAlpha(1)
         WSkin.Register(f, { [map] = true })
@@ -37,7 +38,9 @@ local Skin_Taxi = WSkin.WindowCallback(KEY, function()
             close:SetPoint("CENTER", fd.topBar, "RIGHT", -16, 0)
         end
     end
-    if f.TitleText then WSkin.Font(f.TitleText); WSkin.White(f.TitleText) end
+    -- The title: TitleText on WoW Forever, NineSlice.Text on retail.
+    local title = f.TitleText or (f.NineSlice and f.NineSlice.Text)
+    if title then WSkin.Font(title); WSkin.White(title) end
 end)
 
 -- Dressed like the World Map: border frame faded, house close button and title.

@@ -774,6 +774,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
         { type = "label", text = "Threshold & Hash Lines" }
     );  y = y - h
     ns.ERB_AddCustomFormatAccessor(powerTextSizeRow._leftRegion, "Power Text", cfg, RefreshPower)
+    -- Power Text inline cog: font, percent sign, anchor, x/y offsets
     do
         local rgn = powerTextSizeRow._leftRegion
         local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()

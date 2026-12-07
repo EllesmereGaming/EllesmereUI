@@ -12,6 +12,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --   Enum.PlayerSwingType.MainHand | OffHand | Ranged
 -- This file mirrors Blizzard's semantics (which rows exist, when a row restarts,
 -- how out-of-range reads) on EUI's own frames; it never touches Blizzard's.
+-- One exception Blizzard's timer lacks: a Hunter's Main Hand swing restarts the
+-- Ranged row (ResetRanged), as the game restarts Auto Shot on a melee hit.
 --
 -- One frame, up to three ROWS (Main Hand / Off Hand / Ranged) stacked top to
 -- bottom. A row exists while UnitAttackSpeed reports a speed for its slot
@@ -139,8 +141,11 @@ shell:Hide()
 -- on, from the edges), seeded (both read since the highlight came on), active
 -- (the state painted), aimClass (this class's AIM_CLASS),
 -- moveEvents / moving (the movement edges registered / the player moving),
--- ruled (the form or talents ruled the timer out at the last apply, RuledOut).
--- Per row, _rtt (the latency read for its swing) and, on a guide row, _aimAt
+-- ruled (the form or talents ruled the timer out at the last apply, RuledOut),
+-- rSpeed (the last plain ranged speed: Ranged swing durations and plain reads,
+-- read by ResetRanged while the speed read is secret).
+-- Per row, _rtt (the latency read for its swing), _reset (a Ranged row a melee
+-- swing restarted, until its next start or idle) and, on a guide row, _aimAt
 -- (its Stop by point), _aiming and _aimFrom (an aim phase running, and from
 -- when).
 local S = { rows = {}, byType = {}, shown = 0, live = 0, rangeOn = {}, queueSpells = {}, queued = false,
@@ -786,7 +791,10 @@ function SyncTimeText(row, cfg)
         phase = "swing"
         if cfg.moveCue and GuideRow(row, cfg) then
             local now = GetTime()
-            if row._end and row._end - now <= (row._rtt or 0) + END_SLACK then
+            if row._reset and not S.repeatOn then
+                -- A melee reset's reload with Auto Shot off: no shot to cue.
+                phase = "blank"
+            elseif row._end and row._end - now <= (row._rtt or 0) + END_SLACK then
                 phase = "go"
             elseif row._aiming or not (row._aimAt and row._start) or now >= row._aimAt - END_SLACK then
                 phase = "still"
@@ -833,6 +841,8 @@ function SyncTimeText(row, cfg)
         row._time:SetText(EllesmereUI.L("Still"))
     elseif phase == "go" then
         row._time:SetText(EllesmereUI.L("Go"))
+    elseif phase == "blank" then
+        row._time:SetText("")
     end
 end
 
@@ -1467,8 +1477,15 @@ local function ResetRanged(cfg)
     if not (row and row:IsShown()) then return end
     -- Speeds are secret in combat: fall back to the last plain one
     -- (an Auto Shot's own duration or an out-of-combat read).
+    -- A plain read with no speed is no ranged weapon: nothing to restart.
     local _, _, speed = UnitAttackSpeed("player")
-    if Plain(speed) and type(speed) == "number" and speed > 0 then S.rSpeed = speed else speed = S.rSpeed end
+    if not Plain(speed) then
+        speed = S.rSpeed
+    elseif type(speed) == "number" and speed > 0 then
+        S.rSpeed = speed
+    else
+        return
+    end
     if not speed then return end
     row._due = nil
     StartRow(row, speed, cfg)
@@ -1517,6 +1534,8 @@ shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
                 row._due = shot
             end
         end
+        -- A melee reset's Text Cue follows the shot: blank while Auto Shot is off.
+        if row and row._reset and row._live then SyncTimeText(row, cfg) end
         SyncWaiting(cfg)
         PaintActive(cfg)
     elseif event == "PLAYER_STARTED_MOVING" then

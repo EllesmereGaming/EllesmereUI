@@ -9,9 +9,13 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- the fill's leading edge, filling back over it, in a holder that clips to
 -- the bar (secret-safe: max mana and the cost only reach SetMinMaxValues and
 -- SetValue, never a compare or arithmetic). It is laid out on each cast
--- start from the bar's live texture, orientation and reverse fill, so
--- texture swaps, fill direction and shape masks need no hooks. The cast is
--- matched by castGUID: its own end event clears it; any other end event
+-- start, and on a power-type change mid-cast (UNIT_DISPLAYPOWER: a form drop
+-- brings mana back), from the bar's live texture, orientation and reverse
+-- fill, so texture swaps, fill direction and shape masks need no hooks. The
+-- cast is matched by castGUID (a START with none, as casting from a form
+-- sends, takes the running cast's ID from UnitCastingInfo; events first heard
+-- mid-cast adopt the running cast the same way): its own end event clears it;
+-- any other end event
 -- (SUCCEEDED included: an instant or a failed press during it) clears it only
 -- once UnitCastingInfo reports no cast running, the rule of Blizzard's own
 -- player frame. A cast whose end event never arrives stays drawn until the
@@ -201,8 +205,12 @@ local function OnEvent(_, event, _, guid, spellID)
     end
     if event == "UNIT_SPELLCAST_START" then
         -- Casting from a form fires a second START with no castGUID: take the
-        -- running cast's ID so its own end event still clears it.
-        if guid == nil then guid = select(7, UnitCastingInfo("player")) end
+        -- running cast's ID so its own end event still clears it. A START
+        -- that names no running cast leaves the stored one as it is.
+        if type(guid) == "nil" then
+            guid = select(7, UnitCastingInfo("player"))
+            if type(guid) == "nil" then return end
+        end
         castGUID, castSpell, costRead = guid, spellID, false
         castSeq = castSeq + 1
         for _, h in pairs(hosts) do
@@ -211,7 +219,7 @@ local function OnEvent(_, event, _, guid, spellID)
         return
     end
     local cur = castGUID
-    if cur == nil then return end
+    if type(cur) == "nil" then return end
     -- The stored cast's own end clears it. Another cast's end event (an instant
     -- or a failed press during it) keeps the segment while a cast is still
     -- running; a secret GUID is never compared and takes the same test.
@@ -234,6 +242,13 @@ local function Listen()
     listening = on
     if on then
         for i = 1, #EVENTS do ev:RegisterUnitEvent(EVENTS[i], "player") end
+        -- Heard from mid-cast on (a host that attaches when a form drop
+        -- brings mana back): the cast already running is the one drawn.
+        local _, _, _, _, _, _, id, _, sid = UnitCastingInfo("player")
+        if type(id) ~= "nil" then
+            castGUID, castSpell, costRead = id, sid, false
+            castSeq = castSeq + 1
+        end
     else
         ev:UnregisterAllEvents()
         castGUID, castSpell, castCost = nil, nil, nil

@@ -236,7 +236,8 @@ local function BuildFrame()
         if M then M.Arrive(EllesmereUI._panelBody, "window") end
         -- Panel borders are resnapped by the tab-switch ResnapBordersUnder (active page only, ~2ms);
         -- a global ResnapAllBorders here costs ~74ms and is unnecessary, since non-panel borders have their own scale and resnap triggers.
-        for _, fn in ipairs(_onShowCallbacks) do fn() end
+        -- Each callback guarded: one that raises (another addon's) is reported and the rest still run.
+        for _, fn in ipairs(_onShowCallbacks) do xpcall(fn, EUI_NS.ReportError) end
         -- Controller cursor: every open is one the player asked for (slash, button,
         -- binding, pause menu), so bring the gamepad pointer up.
         if EllesmereUI.PadNative() then EllesmereUI.RaiseGamePadCursor() end
@@ -253,7 +254,7 @@ local function BuildFrame()
         -- Close the sidebar sync popup so it never lingers after the window is dismissed.
         EllesmereUI.CloseSyncPopup()
         if _onHideCallbacks then
-            for _, fn in ipairs(_onHideCallbacks) do fn() end
+            for _, fn in ipairs(_onHideCallbacks) do xpcall(fn, EUI_NS.ReportError) end
         end
         -- Built pages stay cached for the session: frames can never be freed, so
         -- dropping them on close would only turn every revisit into a rebuild.
