@@ -1744,22 +1744,20 @@ local function CollectForeverCustomConsumables(missing, fo, inInstance, auraLock
                     local buffSpellID = entry.buffSpellID or itemSpellID
                     local itemName = cached and C_Item.GetItemInfo(itemID)
                     if buffSpellID then
-                        local fam = EABR.ForeverFamily(buffSpellID)
-                        if not fam then
-                            if not familyOf and EllesmereUI.FOREVER_BUFF_FAMILIES then
-                                familyOf = {}
-                                for _, shared in pairs(EllesmereUI.FOREVER_BUFF_FAMILIES) do
-                                    for _, sid in ipairs(shared.ids) do familyOf[sid] = shared end
-                                end
-                                EABR._fvFamilyOf = familyOf
+                        if not familyOf and EllesmereUI.FOREVER_BUFF_FAMILIES then
+                            familyOf = {}
+                            for _, shared in pairs(EllesmereUI.FOREVER_BUFF_FAMILIES) do
+                                for _, sid in ipairs(shared.ids) do familyOf[sid] = shared end
                             end
-                            local shared = familyOf and familyOf[buffSpellID]
-                            if shared then
-                                fam = shared.ids
-                            else
-                                ids[1] = buffSpellID
-                                fam = ids
-                            end
+                            EABR._fvFamilyOf = familyOf
+                        end
+                        local shared = familyOf and familyOf[buffSpellID]
+                        local fam
+                        if shared then
+                            fam = shared.ids
+                        else
+                            ids[1] = buffSpellID
+                            fam = ids
                         end
                         local hasAura = PlayerHasAuraByID(fam)
                         local readable = not (auraLock and not EABR.FvRanksReadable(fam))
@@ -1785,8 +1783,14 @@ local function CollectForeverCustomConsumables(missing, fo, inInstance, auraLock
                                 e.dismissKey = dk
                                 e.tooltipItem = itemID
                                 if count > 0 then
-                                    e.mode = "item"
-                                    e.itemID = itemID
+                                    if not statConsumableMacros then statConsumableMacros = {} end
+                                    local macro = statConsumableMacros[itemID]
+                                    if not macro then
+                                        macro = "/use [@player,nocombat] item:" .. itemID
+                                        statConsumableMacros[itemID] = macro
+                                    end
+                                    e.mode = "macro"
+                                    e.macro = macro
                                     e.bagCount = count
                                 else
                                     e.mode = "texture"

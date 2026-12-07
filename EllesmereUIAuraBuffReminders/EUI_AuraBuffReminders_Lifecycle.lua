@@ -790,11 +790,16 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
     end
 
     -- Roster changes do not touch player buffs/consumables; only the receiver
-    -- view (class presence) and the own-cast group checks re-evaluate here.
+    -- view (class presence), the own-cast group checks, and Forever's custom
+    -- Solo/Party/Raid visibility conditions re-evaluate here.
     if e == "GROUP_ROSTER_UPDATE" then
+        if EABR.FOREVER then
+            if EABR._fvCustomRosterEv then RequestRefresh() end
+            return
+        end
         EABR.ReevaluateOwnOtherAuraTracking()
         local rbSW = db and db.profile.raidBuffs and db.profile.raidBuffs.showWhen
-        if EABR._rosterRefresh or EABR._fvCustomRosterEv or (rbSW and rbSW.iAmMissing == true) then RequestRefresh() end
+        if EABR._rosterRefresh or (rbSW and rbSW.iAmMissing == true) then RequestRefresh() end
         return
     end
 
@@ -1081,7 +1086,14 @@ if EABR.FOREVER then
     end
 
     function EABR.FvSyncCustomRosterEvent(want)
-        EABR._fvCustomRosterEv = want and true or false
+        want = want == true
+        if want == (EABR._fvCustomRosterEv or false) then return end
+        EABR._fvCustomRosterEv = want
+        if want then
+            mainFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
+        else
+            mainFrame:UnregisterEvent("GROUP_ROSTER_UPDATE")
+        end
     end
 
     function EABR.FvRequestCustomItemData(itemID)
