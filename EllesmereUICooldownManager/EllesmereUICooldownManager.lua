@@ -69,11 +69,17 @@ if EllesmereUI.IS_122 == true then
         return false
     end
 
+    -- Combat end wakes the lift through the module's combat queue; a wake
+    -- after the debt is paid does nothing.
+    local function WakeLift()
+        if owed then lift:Show() end
+    end
+
     function ns.CdmLockOwe()
         if owed then return end
         owed = true
         lift:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
-        lift:RegisterEvent("PLAYER_REGEN_ENABLED")
+        ns.CombatQueue.Defer("CDMItemLift", WakeLift)
     end
 
     -- 12.2 ACCESS [CooldownViewer items]: true (and a refresh owed) when obj
@@ -100,23 +106,26 @@ if EllesmereUI.IS_122 == true then
         for i = 1, #fns do fns[i]() end
     end)
 
-    lift:SetScript("OnEvent", function(self, event, _, state)
+    lift:SetScript("OnEvent", function(self, _, _, state)
         -- A restriction about to start still lets us in for this dispatch only.
-        if event == "ADDON_RESTRICTION_STATE_CHANGED"
-           and state == Enum.AddOnRestrictionState.Activating then
-            return
-        end
+        if state == Enum.AddOnRestrictionState.Activating then return end
         self:Show()
     end)
     -- 12.2 ACCESS [CooldownViewer items]: the lift (the block's top note).
     lift:SetScript("OnUpdate", function(self)
         self:Hide()
-        if not owed or ns.CdmItemsLocked() then return end
+        if not owed then return end
+        if ns.CdmItemsLocked() then
+            -- Still refused: wait for the next restriction change or combat end.
+            ns.CombatQueue.Defer("CDMItemLift", WakeLift)
+            return
+        end
         owed = false
         self:UnregisterAllEvents()
         if ns.cdmBarFrames then
             for _, f in pairs(ns.cdmBarFrames) do f._prevIconRefs = nil end
         end
+        -- 12.2 ACCESS [CooldownViewer items]: what the other files replay at the lift.
         local fns = ns.CdmOnLift
         for i = 1, #fns do fns[i]() end
         ns._acGen = (ns._acGen or 0) + 1
