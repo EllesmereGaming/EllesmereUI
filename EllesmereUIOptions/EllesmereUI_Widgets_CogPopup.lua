@@ -1265,7 +1265,9 @@ local function BuildCogPopup(opts)
                 insLine:SetColorTexture(EG2.r, EG2.g, EG2.b, 0.9)
                 insLine:Hide()
 
+                local itemSig
                 local function PersistOrder()
+                    itemSig = nil
                     local keys = {}
                     for _, rf in ipairs(rowFrames) do keys[#keys + 1] = rf._key end
                     if row.set then row.set(keys) end
@@ -1385,7 +1387,6 @@ local function BuildCogPopup(opts)
                 -- row.items() is read again on every open: a cached popup must
                 -- not keep a list that changed since (the stats shown right
                 -- now, a tracked spell list). An unchanged list keeps its rows.
-                local itemSig
                 local function Populate()
                     local items = (row.items and row.items()) or {}
                     local sig = ""
@@ -1453,7 +1454,7 @@ local function BuildCogPopup(opts)
                     if initDis then reorderDis:Show() else reorderDis:Hide() end
                 end
 
-                rowWidgets[#rowWidgets + 1] = { type = 'reorder', btn = ddBtn, menu = menu, disOverlay = reorderDis, disCheck = row.disabled }
+                rowWidgets[#rowWidgets + 1] = { type = 'reorder', btn = ddBtn, menu = menu, disOverlay = reorderDis, disCheck = row.disabled, refresh = Populate }
                 curY = curY - DROPDOWN_ROW_H
             end
         end
@@ -1619,6 +1620,7 @@ local function BuildCogPopup(opts)
                             rw.disOverlay:Hide()
                         end
                     end
+                    if rw.refresh then rw.refresh() end
                 elseif rw.type == 'reordercheck' then
                     if rw.disOverlay then
                         local dis = rw.disCheck

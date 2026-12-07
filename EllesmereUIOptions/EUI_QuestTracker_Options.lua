@@ -569,15 +569,58 @@ initFrame:SetScript("OnEvent", function(self)
                           if EQT.ApplyMasterHeaderVisibility then EQT.ApplyMasterHeaderVisibility() end
                           if EQT.QueueResize then EQT.QueueResize() end
                       end }
+                local orderCfg = { type="toggle", text="Custom Section Order",
+                      tooltip = "Reorder Blizzard's objective tracker sections. Sections higher in the list also get priority when tracker height is limited.",
+                      getValue=function() return Cfg("customModuleOrder") == true end,
+                      setValue=function(v)
+                          Set("customModuleOrder", v)
+                          if EQT.ApplyModuleOrder then EQT.ApplyModuleOrder() end
+                          EllesmereUI:RefreshPage()
+                      end }
+                local orderRgn
                 if STOCK then
                     _, h = W:DualRow(parent, y, iconsCfg, masterCfg); y = y - h
+                    local r
+                    r, h = W:DualRow(parent, y, orderCfg, BLANK()); y = y - h
+                    orderRgn = r._leftRegion
                 else
                     local r
                     r, h = W:DualRow(parent, y, bgCfg, iconsCfg)
                     BackgroundInline(r, r._leftRegion)
                     y = y - h
-                    _, h = W:DualRow(parent, y, masterCfg, BLANK()); y = y - h
+                    r, h = W:DualRow(parent, y, masterCfg, orderCfg); y = y - h
+                    orderRgn = r._rightRegion
                 end
+                local function AfterOrderUndo()
+                    if EQT.ApplyModuleOrder then EQT.ApplyModuleOrder() end
+                    EllesmereUI:RefreshPage()
+                end
+                EllesmereUI.BuildInlineCog(orderRgn, {
+                    title = "Section Order",
+                    disabled = function() return not Cfg("customModuleOrder") end,
+                    disabledTooltip = "Custom Section Order",
+                    rows = {
+                        { type = "reorder", label = "Section Order",
+                          hint = "Drag to Reorder Sections",
+                          maxVisible = 11,
+                          items = function()
+                              return EQT.GetModuleOrderItems and EQT.GetModuleOrderItems() or {}
+                          end,
+                          set = function(keys)
+                              EllesmereUI._UndoDo(orderRgn, "Section Order", false, true, AfterOrderUndo, function()
+                                  Set("moduleOrder", keys)
+                                  if EQT.ApplyModuleOrder then EQT.ApplyModuleOrder() end
+                              end)
+                          end },
+                        { type = "button", label = "Reset to Default",
+                          action = function()
+                              EllesmereUI._UndoDo(orderRgn, "Reset Section Order", false, true, AfterOrderUndo, function()
+                                  Set("moduleOrder", nil)
+                                  if EQT.ApplyModuleOrder then EQT.ApplyModuleOrder() end
+                              end)
+                          end },
+                    },
+                })
             end
 
             y = y - 10

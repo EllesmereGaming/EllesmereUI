@@ -49,6 +49,10 @@ local QT_DEFAULTS = {
             -- instead of our custom classified icons. Off = our icons. Reload-gated.
             showQuestIcons       = false,
 
+            -- Custom Blizzard ObjectiveTracker section order (opt-in, off by default)
+            customModuleOrder    = false,
+            moduleOrder          = nil,
+
             -- Font sizes (single source of truth used by skin code)
             titleFontSize        = 12,
             objectiveFontSize    = 10,
@@ -338,8 +342,9 @@ local function TryInit()
     if ns.UseCustomTracker() then
         EQT.InitCustom()
     else
-        if EQT.InitSkin       then EQT.InitSkin()       end
-        if EQT.InitVisibility then EQT.InitVisibility() end
+        if EQT.InitSkin        then EQT.InitSkin()        end
+        if EQT.InitVisibility  then EQT.InitVisibility()  end
+        if EQT.InitModuleOrder then EQT.InitModuleOrder() end
     end
     if EQT.InitQoL        then EQT.InitQoL()        end
     -- The custom tracker has its own mover; this one drives Blizzard's frame.
@@ -368,6 +373,7 @@ _G._EQT_RefreshAll = function()
     if EQT.ApplyMasterHeaderVisibility then EQT.ApplyMasterHeaderVisibility() end
     if EQT.ApplyBackground then EQT.ApplyBackground() end
     if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
+    if EQT.ApplyModuleOrder then EQT.ApplyModuleOrder() end
     if EQT.SyncPosition then EQT.SyncPosition() end
     -- The hotkey is a per-profile setting backed by an override binding, so a
     -- profile or spec swap has to re-point it. Without this the outgoing
