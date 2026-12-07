@@ -686,12 +686,12 @@ local function PaintSlot(b, it)
     local lvl = it.gear and BP().showItemlevelInBags ~= false and C_Item.GetDetailedItemLevelInfo(it.str)
     if lvl and lvl > 1 then
         b.Level:SetText(lvl)
-        b.Level:SetTextColor(1, 1, 1)
+        local _, link = GetItemInfo(it.str)
+        b.Level:SetTextColor(ns.BankItemLevelColor(link, it.q))
     else
         b.Level:SetText("")
     end
     b._r, b._g, b._b = ns.QualityBorderColor(it.q)
-    if not b._fvSlotBorder and it.q <= 1 and BP().bagQualityBorder ~= false then b._r, b._g, b._b = 0.25, 0.25, 0.25 end
     ns.SetInsetBorderColor(b, b._r, b._g, b._b, 1)
     b:Show()
 end
@@ -735,10 +735,12 @@ local function Signature(v, list, src, query)
     local sel, group = ns.GetSelection()
     local r, g, b = EUI.GetAccentColor()
     local dis = DisabledKey()
+    local color = p.itemlevelUseCustomColor and p.itemlevelCustomColor or _emptyP
     return strjoin("|", tostring(v.mode), tostring(list), list and list[1] and tostring(list[1]) or "",
         Offline.ListRev(src), query, v.viewTab, tostring(sel),
         tostring(group), math.floor(v.panel:GetWidth() + 0.5), SLOT_SIZE, SPACING, catGen, GetFont(),
         tostring(p.bagItemIconZoom), tostring(p.bagCountFontSize), tostring(p.itemlevelFontSize),
+        tostring(color.r), tostring(color.g), tostring(color.b),
         tostring(p.showItemlevelInBags), tostring(p.bagQualityBorder), tostring(p.bagCatTitleSize),
         tostring(p.bankSidebarCollapsed), tostring(p.bankHideTabsInSidebar), tostring(p.bankCategorySidebar),
         tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b)
