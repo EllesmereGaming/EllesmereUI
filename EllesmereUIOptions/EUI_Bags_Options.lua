@@ -222,6 +222,32 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                 end
 
+                local Offline = BagsNS and BagsNS.Offline
+                if Offline then
+                    _, h = W:SectionHeader(parent, "OFFLINE BANK", y); y = y - h
+                    _, h = W:DualRow(parent, y,
+                        { type="dropdown", text="Default Selected Bank",
+                          values = { all="All Items", onebag="OneBag", multibag="MultiBag" },
+                          order = { "all", "onebag", "multibag" },
+                          disabled=function() return not Offline.Enabled() end,
+                          disabledTooltip="Enable Syndicator Compatibility on the Bags page.",
+                          getValue=function() return (db.profile.bagOfflineBankType or "multibag") end,
+                          setValue=function(v)
+                              db.profile.bagOfflineBankType = v
+                              Offline.SyncButton()
+                              EllesmereUI:RefreshPage()
+                          end },
+                        { type="toggle", text="Show Empty Slots",
+                          tooltip="Show empty slots in their saved positions in OneBag and MultiBag.",
+                          disabled=function() return not Offline.Enabled() or (db.profile.bagOfflineBankType or "multibag") == "all" end,
+                          getValue=function() return db.profile.bagOfflineBankShowEmpty == true end,
+                          setValue=function(v)
+                              db.profile.bagOfflineBankShowEmpty = v
+                              Offline.SyncButton()
+                          end }
+                    ); y = y - h
+                end
+
                 _, h = W:Spacer(parent, y, 20); y = y - h
                 return math.abs(y)
                 end) -- end pcall

@@ -411,7 +411,7 @@ local function SlotOnEnter(self)
     GameTooltip:Show()
 end
 local function SlotOnLeave(self)
-    ns.SetInsetBorderColor(self, self._r, self._g, self._b, 1)
+    if self.str then ns.SetInsetBorderColor(self, self._r, self._g, self._b, 1) end
     GameTooltip:Hide()
 end
 local function SlotOnClick(self)
@@ -592,7 +592,7 @@ local function Classified(list, bags, src, owner)
                 local _, _, _, _, instIcon, classID = GetItemInfoInstant(id or str)
                 items[#items + 1] = {
                     str = str, id = id, name = name, lower = name:lower(), q = q or 1,
-                    icon = icon or instIcon, cat = idx, reagent = reagentShortcut,
+                    container = pos, slot = slot, icon = icon or instIcon, cat = idx, reagent = reagentShortcut,
                     n = (t.counts and t.counts[slot]) or 1,
                     gear = classID == ITEM_CLASS_WEAPON or classID == ITEM_CLASS_ARMOR,
                 }
@@ -675,8 +675,55 @@ local function Group(items, categoryIndex)
     return groups
 end
 
+local function BankSlotGroups(list, items, layout, showEmpty)
+    local byContainer, groups = {}, {}
+    for _, it in ipairs(items) do
+        local slots = byContainer[it.container] or {}
+        slots[tonumber(it.slot)] = it
+        byContainer[it.container] = slots
+    end
+    for index, tab in ipairs(list) do
+        if type(tab) == "table" then
+            local slots = byContainer[index] or _emptyP
+            local group = layout == "onebag" and groups[1]
+            for slot = 1, tab.size or 0 do
+                local item = slots[slot]
+                if item or showEmpty then
+                    if not group then
+                        group = { items = {}, used = 0 }
+                        if layout == "multibag" then
+                            group.name = tab.name and tab.name ~= "" and tab.name or EllesmereUI.Lf("Tab %1$d", index)
+                        end
+                        groups[#groups + 1] = group
+                    end
+                    group.items[#group.items + 1] = item or false
+                    if item then group.used = group.used + 1 end
+                end
+            end
+        end
+    end
+    return groups
+end
+
 local function PaintSlot(b, it)
+    if not it then
+        b.str = nil
+        b:EnableMouse(false)
+        local bg = ns.GetBagSlotBackground(b)
+        bg:Show()
+        ns.PaintSlotBackground(bg, 0.6)
+        b.icon:SetTexture(nil)
+        b.Count:Hide()
+        b.Level:Hide()
+        ns.SetInsetBorderColor(b, 0, 0, 0, 0)
+        b:Show()
+        return
+    end
     local z = BP().bagItemIconZoom or 0.08
+    if b._emptyBg then b._emptyBg:Hide() end
+    b:EnableMouse(true)
+    b.Count:Show()
+    b.Level:Show()
     b.str = it.str
     b.icon:SetTexture(it.icon or 134400)
     b.icon:SetTexCoord(z, 1 - z, z, 1 - z)
@@ -741,6 +788,7 @@ local function Signature(v, list, src, query)
         tostring(p.bagItemIconZoom), tostring(p.bagCountFontSize), tostring(p.itemlevelFontSize),
         tostring(p.showItemlevelInBags), tostring(p.bagQualityBorder), tostring(p.bagCatTitleSize),
         tostring(p.bankSidebarCollapsed), tostring(p.bankHideTabsInSidebar), tostring(p.bankCategorySidebar),
+        tostring(p.bagOfflineBankShowEmpty), tostring(p.bagOfflineBankType),
         tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b)
 end
 
@@ -780,9 +828,14 @@ Paint = function(v, force)
     local items, used, total = Collect(list, v.mode == "bags", query, filter, reagent, src, OfflineOwner(v))
     local y, shown, nh = -6, 0, 0
     if list then
-        local groups = Group(items, reagent)
-        -- onebank / onewarbank: everything in one block, no headers
-        if v.mode == "bank" and select(3, TabKind(v)) then
+        local layout = v == bagsView and v.mode == "bank" and (BP().bagOfflineBankType or "multibag")
+        local groups
+        if layout == "multibag" or layout == "onebag" then
+            groups = BankSlotGroups(list, items, layout, BP().bagOfflineBankShowEmpty and query == "")
+        else
+            groups = Group(items, reagent)
+        end
+        if v == bankView and v.mode == "bank" and select(3, TabKind(v)) then
             local all = {}
             for _, g in ipairs(groups) do
                 for _, it in ipairs(g.items) do all[#all + 1] = it end
@@ -797,7 +850,7 @@ Paint = function(v, force)
                 h:ClearAllPoints()
                 h:SetPoint("TOPLEFT", PAD + 5, y)
                 h:SetWidth(gridW)
-                h.label:SetText(g.name .. " (" .. #g.items .. ")")
+                h.label:SetText(g.name .. " (" .. (g.used or #g.items) .. ")")
                 h:Show()
                 y = y - 22
             end

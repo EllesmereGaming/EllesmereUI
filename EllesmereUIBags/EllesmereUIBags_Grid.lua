@@ -282,11 +282,7 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
     if btn.IconOverlay2 then btn.IconOverlay2:SetAlpha(0); btn.IconOverlay2:Hide() end
 
     -- Empty slot background (created once, reused)
-    if not btn._emptyBg then
-        btn._emptyBg = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
-        btn._emptyBg:SetAllPoints()
-        ns.SetSlotBackgroundTexture(btn._emptyBg, true)
-    end
+    ns.GetBagSlotBackground(btn)
 
     if not data.info then
         btn:SetItemButtonTexture(nil)
