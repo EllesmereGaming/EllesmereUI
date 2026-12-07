@@ -110,6 +110,7 @@ local function LearnTurnIn()
 end
 
 local function CanTurnIn(questID)
+    if Cfg("autoTurnInPickItems") ~= true then return false end
     local items = questID and turnIns[questID]
     if not items or not HoldsAll(items) then return false end
     return blockedAt[questID] ~= HeldTotal(items)
