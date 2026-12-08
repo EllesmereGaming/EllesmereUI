@@ -557,6 +557,9 @@ local function RegisterUnlockElements()
     if ns.ST_MakeUnlockElement then
         elements[#elements + 1] = ns.ST_MakeUnlockElement(MK, Rebuild)
     end
+    if ns.ST_MakeRangeUnlockElement then
+        elements[#elements + 1] = ns.ST_MakeRangeUnlockElement(MK, function() return ERB.db.profile.swingTimer end)
+    end
     -- Mirror Timers: one mover for their stack.
     if ns.MT_MakeUnlockElements then
         for _, el in ipairs(ns.MT_MakeUnlockElements(MK) or {}) do

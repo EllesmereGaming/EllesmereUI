@@ -454,6 +454,8 @@ local DEFAULTS = {
             combineHands  = false,  -- off hand as a spark on the Main Hand bar instead of its own row
             textSize      = 11,
             rangeCheck    = true,   -- dim rows whose target is out of auto-attack range
+            rangeWidth = 110, rangeHeight = 25,
+            rangeX = 1, rangeY = -24.5,
             outOfRangeAlpha = 0.4,
             -- Attack State: "off" | "queued" (melee rows take the queued attack's color + name)
             -- | "full" (also On while the attack is on, Waiting while it is on with nothing swinging)

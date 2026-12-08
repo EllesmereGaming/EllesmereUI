@@ -13,6 +13,7 @@ local CreateFrame = EllesmereUI._Pool.CreateFrame
 
 -- The Talent Conditions picker's texts, in the swing timer's words (made on
 -- the first open).
+local selectedBand = "MELEE"
 local swingTalentTexts
 local function SwingTalentTexts()
     if not swingTalentTexts then
@@ -763,6 +764,87 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
             },
         })
     end
+
+    local rangeHeader
+    rangeHeader, h = W:SectionHeader(parent, "TARGET RANGE BAND", y); y = y - h
+    EllesmereUI.BuildSectionUnlockJump(rangeHeader, { key = "ERB_RangeBand" })
+    local function RangeOption(kind, text, key, fallback)
+        return { type = kind, text = text,
+            getValue = function()
+                local cfg = StCfg()
+                if cfg and cfg[key] ~= nil then return cfg[key] end
+                return fallback
+            end,
+            setValue = function(v)
+                local cfg = StCfg()
+                if cfg then cfg[key] = v; RefreshST() end
+            end }
+    end
+    local function RangeSlider(text, key, value, min, max, step)
+        local opt = RangeOption("slider", text, key, value)
+        opt.min, opt.max, opt.step = min, max, step or 1
+        return opt
+    end
+    local function RangeRow(left, right)
+        local row, height = W:DualRow(parent, y, left, right)
+        y = y - height
+        return row
+    end
+    local texture = RangeOption("dropdown", "Indicator Texture", "indicatorTexture", "inherit")
+    texture.values, texture.order = { inherit = "Use Swing Timer Texture" }, { "inherit" }
+    for k, v in pairs(texValues) do texture.values[k] = v end
+    for _, k in ipairs(texOrder) do table.insert(texture.order, k) end
+    texture.setValue = function(v)
+        local cfg = StCfg()
+        if cfg then
+            cfg.indicatorTexture = v ~= "inherit" and v or nil
+            RefreshST()
+        end
+    end
+    local enable = RangeOption("toggle", "Show Target Range Band", "showRangeBands", false)
+    enable.tooltip = "Shows the indicator while Swing Timer and Range Check are enabled."
+    RangeRow(enable, texture)
+    local size = RangeSlider("Indicator Text Size", "indicatorTextSize", 11, 6, 48)
+    size.getValue = function()
+        local cfg = StCfg()
+        return cfg and (cfg.indicatorTextSize or cfg.textSize) or 11
+    end
+    RangeRow(size, RangeSlider("Indicator Opacity", "indicatorOpacity", 100, 0, 100))
+
+    local function RangeSwatch(label, get, set)
+        return { type = "multiSwatch", text = label, swatches = {
+            { tooltip = label, hasAlpha = true, getValue = get, setValue = set },
+        } }
+    end
+    local picker = { type = "dropdown", text = "Range to Edit", values = ns.ST_RangeLabels,
+        order = { "MELEE", "DEAD", "Y10", "Y15", "Y20", "Y25", "Y30", "Y35", "MAX", "SNIPER", "OOR" },
+        getValue = function() return selectedBand end,
+        setValue = function(v) selectedBand = v; EllesmereUI:RefreshPage() end }
+    RangeRow(picker, RangeSwatch("Range Color", function()
+        local cfg = StCfg()
+        local c = cfg and cfg.indicatorColors and cfg.indicatorColors[selectedBand]
+        if c then return unpack(c) end
+        if cfg then return ns.ST_RangeBaseColor(cfg) end
+        return 1, 1, 1, 1
+    end, function(...)
+        local cfg = StCfg()
+        if cfg then
+            cfg.indicatorColors = cfg.indicatorColors or {}
+            cfg.indicatorColors[selectedBand] = { ... }
+            RefreshST()
+        end
+    end))
+    RangeRow(RangeSwatch("Text Color", function()
+        local cfg = StCfg()
+        if cfg and cfg.indicatorTextColor then return unpack(cfg.indicatorTextColor) end
+        return 1, 1, 1, 1
+    end, function(...)
+        local cfg = StCfg()
+        if cfg then cfg.indicatorTextColor = { ... }; RefreshST() end
+    end), EllesmereUI.BlankRowCfg())
+    RangeRow(RangeSlider("Width", "rangeWidth", 110, 30, 800), RangeSlider("Height", "rangeHeight", 25, 8, 100))
+    RangeRow(RangeSlider("X Offset", "rangeX", 1, -1600, 1600, 0.5),
+        RangeSlider("Y Offset", "rangeY", -24.5, -1000, 1000, 0.5))
 
     return math.abs(y)
 end

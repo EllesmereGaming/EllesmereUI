@@ -365,8 +365,8 @@ end
 --  Rows
 -------------------------------------------------------------------------------
 
-local function BuildRow(def)
-    local row = CreateFrame("Frame", nil, shell)
+local function BuildRow(def, parent)
+    local row = CreateFrame("Frame", nil, parent or shell)
     row._def = def
 
     local bg = row:CreateTexture(nil, "BACKGROUND")
@@ -388,20 +388,6 @@ local function BuildRow(def)
     bar:SetMinMaxValues(0, 1)
     bar:SetValue(0)
     row._bar = bar
-    -- One duration object per row, re-set per swing and handed to the bar
-    -- timer (the QoL timer's shape); never read back in Lua.
-    row._durObj = C_DurationUtil.CreateDuration()
-
-    -- Spark (same texture/approach as the cast and GCD bars)
-    local sparkFrame = CreateFrame("Frame", nil, clip)
-    sparkFrame:SetAllPoints(bar)
-    sparkFrame:SetFrameLevel(bar:GetFrameLevel() + 2)
-    local spark = sparkFrame:CreateTexture(nil, "OVERLAY", nil, 1)
-    spark:SetTexture(ns.SPARK_TEX)
-    spark:SetBlendMode("ADD")
-    row._spark = spark
-    row._sparkFrame = sparkFrame
-
     -- Text above the fill; the tag on the left, the countdown on the right.
     local textFrame = CreateFrame("Frame", nil, row)
     textFrame:SetAllPoints(row)
@@ -416,6 +402,25 @@ local function BuildRow(def)
     tag:SetWordWrap(false)
     tag:SetText(def.tag)
     row._tag = tag
+    if parent then
+        row:SetAllPoints(parent)
+        return row
+    end
+
+    -- One duration object per row, re-set per swing and handed to the bar
+    -- timer (the QoL timer's shape); never read back in Lua.
+    row._durObj = C_DurationUtil.CreateDuration()
+
+    -- Spark (same texture/approach as the cast and GCD bars)
+    local sparkFrame = CreateFrame("Frame", nil, clip)
+    sparkFrame:SetAllPoints(bar)
+    sparkFrame:SetFrameLevel(bar:GetFrameLevel() + 2)
+    local spark = sparkFrame:CreateTexture(nil, "OVERLAY", nil, 1)
+    spark:SetTexture(ns.SPARK_TEX)
+    spark:SetBlendMode("ADD")
+    row._spark = spark
+    row._sparkFrame = sparkFrame
+
     local time = textFrame:CreateFontString(nil, "OVERLAY")
     ns.SetRBFont(time, ns.GetRBFont(), 11)
     time:SetPoint("RIGHT", row, "RIGHT", -4, 0)
@@ -1250,6 +1255,52 @@ local function ApplyRowLabel(row, cfg)
     if show then row._tag:Show() else row._tag:Hide() end
 end
 
+local function StyleSwingDetails(row, cfg, h)
+    local clip, bar = row._clip, row._bar
+    -- Leading-edge spark: anchored to the fill texture's moving edge so it
+    -- tracks the fill (the GCD bar's horizontal case). On a combined off-hand
+    -- row it is the whole display. An overhang reaches past the bar's top and
+    -- bottom: the spark leaves the bar's clip (and the rounded body) for a clip
+    -- of its own, built on first use, that still cuts it at the bar's ends.
+    local spark, sparkFrame = row._spark, row._sparkFrame
+    local over = cfg.sparkOverhang or 0
+    if over > 0 then
+        local sc = row._sparkClip
+        if not sc then
+            sc = CreateFrame("Frame", nil, row)
+            sc:SetClipsChildren(true)
+            row._sparkClip = sc
+        end
+        sc:ClearAllPoints()
+        sc:SetPoint("TOPLEFT", clip, "TOPLEFT", 0, over)
+        sc:SetPoint("BOTTOMRIGHT", clip, "BOTTOMRIGHT", 0, -over)
+        sc:SetFrameLevel(bar:GetFrameLevel() + 1)
+        sparkFrame:SetParent(sc)
+    else
+        sparkFrame:SetParent(clip)
+    end
+    sparkFrame:SetFrameLevel(bar:GetFrameLevel() + 2)
+    spark:ClearAllPoints()
+    spark:SetSize(cfg.sparkWidth or 8, h + 2 * over)
+    spark:SetPoint("CENTER", bar:GetStatusBarTexture(), "RIGHT", 0, 0)
+    spark:SetVertexColor(SparkColor(cfg, row._def, row._merged))
+    UpdateSpark(row, cfg)
+
+    local size = cfg.textSize or 11
+    ns.SetRBFont(row._time, ns.GetRBFont(), size)
+    -- Label on the left, time on the right, each with its own offsets.
+    row._tag:ClearAllPoints()
+    row._tag:SetPoint("LEFT", row, "LEFT", 4 + (cfg.labelX or 0), cfg.labelY or 0)
+    row._time:ClearAllPoints()
+    row._time:SetPoint("RIGHT", row, "RIGHT", -4 + (cfg.timeX or 0), cfg.timeY or 0)
+    ApplyRowTag(row, cfg)
+    -- A combined off-hand row shows no text; the Main Hand row keeps its own.
+    local merged = row._merged
+    ApplyRowLabel(row, cfg)
+    if cfg.showTime ~= false and not merged then row._time:Show() else row._time:Hide() end
+    ApplyRangeLook(row, cfg)
+end
+
 local function ApplyRowLook(row, cfg, w, h)
     row._restyle = nil
     local PP = EllesmereUI.PP
@@ -1298,54 +1349,13 @@ local function ApplyRowLook(row, cfg, w, h)
     else
         EllesmereUI.Gradient.Solid(row._bg, nil, bR, bG, bB, bA)
     end
-    StyleZones(row, cfg, texPath)
+    if row._time then StyleZones(row, cfg, texPath) end
     if stock then StockChrome(row, cfg, w, h) end
 
     ApplyRowFill(row, cfg)
 
-    -- Leading-edge spark: anchored to the fill texture's moving edge so it
-    -- tracks the fill (the GCD bar's horizontal case). On a combined off-hand
-    -- row it is the whole display. An overhang reaches past the bar's top and
-    -- bottom: the spark leaves the bar's clip (and the rounded body) for a clip
-    -- of its own, built on first use, that still cuts it at the bar's ends.
-    local spark, sparkFrame = row._spark, row._sparkFrame
-    local over = cfg.sparkOverhang or 0
-    if over > 0 then
-        local sc = row._sparkClip
-        if not sc then
-            sc = CreateFrame("Frame", nil, row)
-            sc:SetClipsChildren(true)
-            row._sparkClip = sc
-        end
-        sc:ClearAllPoints()
-        sc:SetPoint("TOPLEFT", clip, "TOPLEFT", 0, over)
-        sc:SetPoint("BOTTOMRIGHT", clip, "BOTTOMRIGHT", 0, -over)
-        sc:SetFrameLevel(bar:GetFrameLevel() + 1)
-        sparkFrame:SetParent(sc)
-    else
-        sparkFrame:SetParent(clip)
-    end
-    sparkFrame:SetFrameLevel(bar:GetFrameLevel() + 2)
-    spark:ClearAllPoints()
-    spark:SetSize(cfg.sparkWidth or 8, h + 2 * over)
-    spark:SetPoint("CENTER", bar:GetStatusBarTexture(), "RIGHT", 0, 0)
-    spark:SetVertexColor(SparkColor(cfg, row._def, row._merged))
-    UpdateSpark(row, cfg)
-
-    local size = cfg.textSize or 11
-    ns.SetRBFont(row._tag, ns.GetRBFont(), size)
-    ns.SetRBFont(row._time, ns.GetRBFont(), size)
-    -- Label on the left, time on the right, each with its own offsets.
-    row._tag:ClearAllPoints()
-    row._tag:SetPoint("LEFT", row, "LEFT", 4 + (cfg.labelX or 0), cfg.labelY or 0)
-    row._time:ClearAllPoints()
-    row._time:SetPoint("RIGHT", row, "RIGHT", -4 + (cfg.timeX or 0), cfg.timeY or 0)
-    ApplyRowTag(row, cfg)
-    -- A combined off-hand row shows no text; the Main Hand row keeps its own.
-    local merged = row._merged
-    ApplyRowLabel(row, cfg)
-    if cfg.showTime ~= false and not merged then row._time:Show() else row._time:Hide() end
-    ApplyRangeLook(row, cfg)
+    ns.SetRBFont(row._tag, ns.GetRBFont(), cfg.textSize or 11)
+    if row._time then StyleSwingDetails(row, cfg, h) end
     -- Rounded corners (EllesmereUI_RoundedCorners.lua; nothing at radius 0).
     -- A combined off-hand row is only a spark over the Main Hand row: no fill.
     -- The stock frames are square.
@@ -1353,7 +1363,7 @@ local function ApplyRowLook(row, cfg, w, h)
     if radius > 0 then
         EllesmereUI.RoundCorners(row, radius, {
             roots = { clip }, textures = { row._bg },
-            border = not merged and bdr or nil, clip = clip,
+            border = not row._merged and bdr or nil, clip = clip,
             style = cfg.borderTexture or "solid", corners = cfg.cornerMask,
         })
     else
@@ -1373,6 +1383,39 @@ local function RestyleMarked(cfg)
         local row = S.rows[i]
         if row._restyle then ApplyRowLook(row, cfg, w, h) end
     end
+end
+
+-- Use the ranged row's normal renderer for the standalone range readout.
+function ns.ST_CreateRangeRow(parent)
+    return BuildRow(ROWS[3], parent)
+end
+
+function ns.ST_RangeBaseColor(cfg)
+    return RowColor(cfg, ROWS[3])
+end
+
+function ns.ST_UpdateRangeColor(row, cfg, band)
+    local c = cfg.indicatorColors and cfg.indicatorColors[band]
+    if c then
+        ns.ApplyBarFlat(row._bar:GetStatusBarTexture(), unpack(c))
+    else
+        ApplyRowFill(row, cfg)
+    end
+end
+
+function ns.ST_StyleRangeRow(row, cfg, w, h)
+    local look = setmetatable({
+        texture = cfg.indicatorTexture,
+        textSize = cfg.indicatorTextSize,
+    }, { __index = cfg })
+    ApplyRowLook(row, look, w, h)
+    row:SetAlpha((cfg.indicatorOpacity or 100) / 100)
+    local color = cfg.indicatorTextColor
+    if color then row._tag:SetTextColor(unpack(color)) else row._tag:SetTextColor(1, 1, 1, 1) end
+    row._bar:SetValue(1)
+    row._tag:ClearAllPoints()
+    row._tag:SetPoint("CENTER")
+    row._tag:Show()
 end
 
 -- Show/hide rows to the weapon slots, then re-stack. Also the range-check
@@ -1719,6 +1762,7 @@ end
 -- finds the timer off and does nothing); the frame stays shown at alpha 0
 -- so anchored neighbours keep a valid rect (SetElementVisibility rule).
 local function Teardown()
+    ns.ST_ShowRangeBands(false)
     if not S.built then return end
     UnregisterEvents()
     S.seeded = nil  -- the edges stop here: re-read on the next enable
@@ -1736,6 +1780,7 @@ end
 -- A running timer's events and attack state: the full apply and a resume
 -- after a park both start here.
 local function Arm(cfg)
+    ns.ST_ShowRangeBands(cfg.rangeCheck ~= false and cfg.showRangeBands, cfg)
     RegisterEvents()
     ApplyQueueEvents(cfg)
     ApplyActiveEvents(cfg)
