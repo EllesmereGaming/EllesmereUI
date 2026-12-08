@@ -676,6 +676,56 @@ end
 --  Tooltips (ours: never the game tooltip)
 -------------------------------------------------------------------------------
 local tipBuf = {}
+local MAX_OTHER_ACCOUNTS = 4
+
+-- The friend's other online game accounts, as Blizzard's tooltip lists them
+-- under "Also playing"; the focused one is already at the top.
+local function OtherGameAccounts(index, n)
+    local total = index and C_BattleNet.GetFriendNumGameAccounts(index) or 0
+    if total < 2 then return n end
+    local shown, extra = 0, 0
+    for i = 1, total do
+        local gi = C_BattleNet.GetFriendGameAccountInfo(index, i)
+        local cp = gi and gi.clientProgram
+        if gi and gi.isOnline and not gi.hasFocus and cp ~= BNET_CLIENT_APP and cp ~= BNET_CLIENT_CLNT then
+            if shown >= MAX_OTHER_ACCOUNTS then
+                extra = extra + 1
+            else
+                if shown == 0 then
+                    n = n + 1
+                    tipBuf[n] = " "
+                    n = n + 1
+                    tipBuf[n] = FRIENDS_LIST_PLAYING or "Also playing"
+                end
+                shown = shown + 1
+                local line, sub
+                if cp == BNET_CLIENT_WOW and gi.wowProjectID == WOW_PROJECT_ID and gi.characterName
+                    and FRIENDS_TOOLTIP_WOW_TOON_TEMPLATE then
+                    line = FRIENDS_TOOLTIP_WOW_TOON_TEMPLATE:format(gi.characterName,
+                        gi.characterLevel or 0, gi.raceName or UNKNOWN, gi.className or UNKNOWN)
+                    sub = gi.areaName
+                else
+                    line = gi.characterName
+                    sub = gi.richPresence
+                end
+                if line and line ~= "" then
+                    n = n + 1
+                    tipBuf[n] = EllesmereUI.COLOR_CODES.WHITE .. line .. "|r"
+                end
+                if sub and sub ~= "" then
+                    n = n + 1
+                    tipBuf[n] = sub
+                end
+            end
+        end
+    end
+    if extra > 0 and FRIENDS_TOOLTIP_TOO_MANY_CHARACTERS then
+        n = n + 1
+        tipBuf[n] = FRIENDS_TOOLTIP_TOO_MANY_CHARACTERS:format(extra)
+    end
+    return n
+end
+
 local function FriendTooltip(rec)
     local info = rec.info
     local gi = info.gameAccountInfo
@@ -704,6 +754,7 @@ local function FriendTooltip(rec)
             n = n + 1
             tipBuf[n] = gi.richPresence
         end
+        n = OtherGameAccounts(rec.index, n)
     elseif U and U.GetLastOnlineText then
         n = n + 1
         tipBuf[n] = U.GetLastOnlineText(info)
