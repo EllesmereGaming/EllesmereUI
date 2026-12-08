@@ -66,6 +66,20 @@ local function HasLiveIcon(slot)
     return slot.kind == "macro" or slot.kind == "dynamicrez"
 end
 
+-- The cell's swipe; also re-read by AdvanceLiveIcons, where a macro's branch
+-- (and so its spell) moves with the modifiers.
+local function SetCellCooldown(w, slot)
+    local durObj, start, duration, enable = SlotCooldown(slot)
+    if durObj then
+        -- clearIfZero defaults true, so an idle spell clears itself.
+        w.cd:SetCooldownFromDurationObject(durObj)
+    elseif start then
+        CooldownFrame_Set(w.cd, start, duration, enable)
+    else
+        w.cd:Clear()
+    end
+end
+
 local function PaintCell(w, slot, placeholder, showLabels, showCooldowns, wantLabel,
                          iconSize, showUsability)
     w.isPlaceholder = placeholder
@@ -104,15 +118,7 @@ local function PaintCell(w, slot, placeholder, showLabels, showCooldowns, wantLa
     -- A palette has no cooldown of its own, and borrowing its first entry's
     -- would be a lie the moment the user pointed at any of the others.
     if showCooldowns and slot and slot.kind ~= "palette" then
-        local durObj, start, duration, enable = SlotCooldown(slot)
-        if durObj then
-            -- clearIfZero defaults true, so an idle spell clears itself.
-            w.cd:SetCooldownFromDurationObject(durObj)
-        elseif start then
-            CooldownFrame_Set(w.cd, start, duration, enable)
-        else
-            w.cd:Clear()
-        end
+        SetCellCooldown(w, slot)
         -- About a third of the icon, so a long timer stays inside the border
         -- instead of running under it.
         local cdText = w.cdText
@@ -296,6 +302,8 @@ function PaletteView:Layout(paletteIndex)
     local showLabels = false
     local showCooldowns = opts.showCooldowns
     if showCooldowns == nil then showCooldowns = p.showCooldowns end
+    -- Read by AdvanceLiveIcons; the swipe's own IsShown drops on a clear.
+    self._showCooldowns = showCooldowns
     -- ~= false, not == true: on by default, so a profile that has never seen
     -- the key gets the tint.
     local showUsability = opts.showUsability
@@ -683,6 +691,7 @@ function PaletteView:AdvanceLiveIcons()
             local icon = SlotDisplay(slot)
             ns.SetIconTexture(w.icon, icon)
             ApplyIconCrop(w.icon, icon)
+            if self._showCooldowns then SetCellCooldown(w, slot) end
             if self._tipMode and index == self.selection then self:ShowSlotTooltip(index) end
         end
     end
