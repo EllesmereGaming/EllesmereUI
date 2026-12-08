@@ -330,6 +330,7 @@ end
 
 local function paintAuctionBox(box)
     if not (enabled and box and box.ForEachFrame) then return end
+    if box.HasView and not box:HasView() then return end
     box:ForEachFrame(paintAuctionRow)
 end
 
