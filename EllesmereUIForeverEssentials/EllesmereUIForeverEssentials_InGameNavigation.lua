@@ -188,7 +188,7 @@ local function Refresh()
     -- yards past that distance (coming back in, it says so again).
     if arrivedAt then
         local d = C_Navigation.GetDistance()
-        if d and not IsSecret(d) and d > arrivedAt + ARRIVE_MARGIN then arrivedAt = nil end
+        if not IsSecret(d) and d and d > arrivedAt + ARRIVE_MARGIN then arrivedAt = nil end
     end
     -- Only in the state Forever reports, where the game shows no marker.
     local show = not arrivedAt and C_Navigation.HasValidScreenPosition()
@@ -348,7 +348,7 @@ eventFrame:SetScript("OnEvent", function(_, event, region)
             UpdateTarget()
         elseif event == "NAVIGATION_DESTINATION_REACHED" then
             local d = C_Navigation.GetDistance()
-            if d and not IsSecret(d) then arrivedAt = d end
+            if not IsSecret(d) and d then arrivedAt = d end
         end
         Refresh()
     elseif event == "SUPER_TRACKING_CHANGED" then

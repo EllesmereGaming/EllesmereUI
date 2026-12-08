@@ -5,8 +5,9 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  Fishing helpers, each its own setting (all off by default):
 --  Fishing Key      one key casts; it first equips a pole when none is in
 --                   hand and applies a lure (cog). With Reel In (cog), once
---                   soft interact targets the bobber the key reels in. Secret
---                   targets use Interact while the line is out instead.
+--                   soft interact targets the bobber the key reels in; where
+--                   the target's identity is secret, any soft target does.
+--                   The Bobber Indicator (cog) shows whether it reels.
 --  Double-Click     a pole in hand: a quick second right-click on the world
 --                   casts (its own Apply Lure in its cog).
 --  Fishing Sounds   sound and effects on and up, music and ambience down,
@@ -414,7 +415,8 @@ ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
             lineOut = true
             StartSession()
             UpdateReel(UnitGUID("softinteract"))
-            UpdateIndicator()
+            -- A reel just bound has painted it already.
+            if not reeling then UpdateIndicator() end
         end
     elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
         lineOut = false

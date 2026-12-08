@@ -300,6 +300,7 @@ do
     -- External weak-keyed set: NEVER write custom keys onto Blizzard's secure widget
     -- tables (taints them -> "secret value" errors).
     local _pixelSnapDisabled = setmetatable({}, { __mode = "k" })
+    local IS_122 = EllesmereUI.IS_122 == true
 
     function PP.DisablePixelSnap(obj)
         if not obj then return end
@@ -307,6 +308,10 @@ do
         if issecrettable and issecrettable(obj) then return end
         if _pixelSnapDisabled[obj] then return end
         if obj.IsForbidden and obj:IsForbidden() then return end
+        -- 12.2 ACCESS [CooldownViewer items]: an object that refuses our calls right now (the Cooldown
+        -- Manager's item icons while cooldowns are secret) is skipped and not
+        -- cached, so its first image set after the restriction lifts unsnaps it.
+        if IS_122 and not EllesmereUI.CanAccessObject(obj) then return end
 
         -- Textures and FontStrings expose SetSnapToPixelGrid directly
         local target = obj

@@ -700,7 +700,10 @@ qolFrame:SetScript("OnEvent", function(self)
                         if _openableCache[info.itemID] == nil then
                             IsOpenableByID(info.itemID, bag, slot)
                         end
-                        if _openableCache[info.itemID] and not _failedItems[info.itemID] then
+                        -- An excluded warbound container stays off the list, so one kept in the
+                        -- bags starts no cycle on every bag update (step() still re-checks).
+                        if _openableCache[info.itemID] and not _failedItems[info.itemID]
+                            and not IsWarboundExcluded(bag, slot) then
                             toOpen[#toOpen + 1] = { bag = bag, slot = slot }
                         end
                     end
@@ -1221,7 +1224,7 @@ qolFrame:SetScript("OnEvent", function(self)
             end
             -- Bags' Protected Items: Blizzard's sweep would sell a protected
             -- grey, so Bags sells the other greys one by one.
-            if bags and bags:HasProtectedJunk() then
+            if bags and bags.HasProtectedJunk and bags:HasProtectedJunk() then
                 return bags:SellJunk(merchantOpen, true)
             end
             if not (C_MerchantFrame and C_MerchantFrame.SellAllJunkItems) then return end
@@ -2163,25 +2166,41 @@ end)
 -------------------------------------------------------------------------------
 --  Guild Chat Privacy
 --  Streamer feature: overlay on CommunitiesFrame guild chat, click to reveal.
+--  While covered the chat text itself is hidden (the message frame's own
+--  alpha at 0) and the cover hangs from the chat panel, so a window fade
+--  (Relaxed Animations) never shows the chat through the half-faded cover.
 -------------------------------------------------------------------------------
 do
     local overlay
+    local hiddenMF, hiddenAlpha
+    local function Reveal()
+        if overlay then overlay:Hide() end
+        if hiddenMF then
+            hiddenMF:SetAlpha(hiddenAlpha)
+            hiddenMF, hiddenAlpha = nil, nil
+        end
+    end
+
     local function ShowOverlay()
         if not overlay then return end
         if not (EllesmereUIDB and EllesmereUIDB.guildChatPrivacy) then return end
         local cf = CommunitiesFrame
         if not cf or not cf.Chat or not cf.Chat.MessageFrame then return end
         local mf = cf.Chat.MessageFrame
-        overlay:SetParent(mf)
+        overlay:SetParent(cf.Chat)
         overlay:SetAllPoints(mf)
         overlay:SetFrameLevel(mf:GetFrameLevel() + 20)
         overlay:Show()
+        if hiddenMF ~= mf then
+            hiddenMF, hiddenAlpha = mf, mf:GetAlpha()
+            mf:SetAlpha(0)
+        end
     end
 
     local function ApplyGuildChatPrivacy()
         local enabled = EllesmereUIDB and EllesmereUIDB.guildChatPrivacy
         if not enabled then
-            if overlay then overlay:Hide() end
+            Reveal()
             return
         end
 
@@ -2196,9 +2215,7 @@ do
             txt:SetPoint("CENTER")
             txt:SetText("Click to Show")
             txt:SetTextColor(0.7, 0.7, 0.7, 1)
-            overlay:SetScript("OnClick", function(self)
-                self:Hide()
-            end)
+            overlay:SetScript("OnClick", Reveal)
         end
 
         if CommunitiesFrame then

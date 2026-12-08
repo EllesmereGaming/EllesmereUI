@@ -12,6 +12,10 @@ if not I or I.broken then return end
 I.broken = true
 
 local type = type
+-- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: a bar takes a secret only when it
+-- is a tagged quantity: a power count is, the Vengeance soul fragment cast count
+-- is not. The one site below is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 local PP = EllesmereUI.PP
 local UnitHealthMax = UnitHealthMax
 local C_UnitAuras = C_UnitAuras
@@ -693,7 +697,13 @@ local function UpdateClassPowerOnPlate(plate)
                 sb:ClearAllPoints()
                 sb:SetAllPoints(pip)
                 sb:SetMinMaxValues(i - 1, i)
-                sb:SetValue(cur)
+                -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: soul fragment pips
+                -- stay empty. Once tagged, drop this branch.
+                if IS_122 and classPowerType == "SOUL_FRAGMENTS_VENGEANCE" then
+                    sb:SetValue(i - 1)
+                else
+                    sb:SetValue(cur)
+                end
                 sb:SetStatusBarColor(cpColor[1], cpColor[2], cpColor[3], 1)
                 sb:Show()
                 pip:SetTexture(ns.CP_SHAPE.WHITE)

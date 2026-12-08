@@ -14,6 +14,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Lua branch on a secret value.
 --------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
+-- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: the kick marker
+-- takes its values from EllesmereUI.KickMarkerValues / KickRemaining. The sites
+-- in UpdateKickTick and RefreshKickTick are tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 
 local db  -- Lite DB handle, handed over by ns.TFB_OnEnable
 
@@ -427,6 +431,15 @@ local function UpdateKickTick(bar, kickProtected, isChannel, isEmpowered)
     local interruptCD = C_Spell.GetSpellCooldownDuration(GetActiveKickSpell())
     if not interruptCD then HideKickTick(bar) return end
 
+    local kElapsed, kRemain
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once tagged,
+    -- drop this block and the IS_122 branch below.
+    if IS_122 then
+        local total
+        total, kElapsed, kRemain = EllesmereUI.KickMarkerValues(castDuration, interruptCD, GetActiveKickSpell())
+        if not total then HideKickTick(bar) return end
+        totalDur = total
+    end
     local h = bar.frame:GetHeight()
     local barW = bar.sb:GetWidth()
     bar.kickPositioner:SetSize(barW, h)
@@ -434,8 +447,14 @@ local function UpdateKickTick(bar, kickProtected, isChannel, isEmpowered)
     bar.kickMarker:SetMinMaxValues(0, totalDur)
     bar.kickMarker:SetSize(barW, h)
     -- PAIRED snapshot: elapsed + kick CD remaining sampled at one instant.
-    bar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
-    bar.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]
+    if IS_122 then
+        bar.kickPositioner:SetValue(kElapsed)
+        bar.kickMarker:SetValue(kRemain)
+    else
+        bar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+        bar.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+    end
     local kc = tf.kickTickColor or { r = 1, g = 1, b = 1 }
     bar.kickTick:SetColorTexture(kc.r, kc.g, kc.b, 1)
 
@@ -544,8 +563,16 @@ local function RefreshKickTick(bar)
         castDuration = UnitCastingDuration(bar.unit)
     end
     if not castDuration then return end
-    bar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
-    bar.kickMarker:SetValue(icd:GetRemainingDuration())
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once tagged, drop this branch.
+    if IS_122 then
+        local total, elapsed, remain = EllesmereUI.KickMarkerValues(castDuration, icd, GetActiveKickSpell())
+        if not total then HideKickTick(bar) return end
+        bar.kickPositioner:SetValue(elapsed)
+        bar.kickMarker:SetValue(remain)
+    else
+        bar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+        bar.kickMarker:SetValue(icd:GetRemainingDuration())
+    end
 end
 
 --------------------------------------------------------------------------------

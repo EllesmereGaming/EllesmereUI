@@ -641,10 +641,24 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI:RefreshPage()
               end },
             -- Auto is Blizzard's own setting (Advanced Options), so the game decides
-            -- what a new instance is; Ask is EllesmereUI's popup.
+            -- what a new instance is; Ask is EllesmereUI's popup. Auto and Ask explain
+            -- themselves while hovered in the menu.
             { type="dropdown", text="Reset on New Instance",
-              tooltip="Auto: the game resets all damage meter data when you enter a new instance. Ask: a popup offers the reset when you enter an instance. Reloads and corpse runs never reset.",
-              values = { off = "Off", auto = "Auto", ask = "Ask" },
+              tooltip="Clears the damage meters when you enter a new instance.",
+              values = { off = "Off", auto = "Auto", ask = "Ask",
+                  _menuOpts = {
+                      onItemHover = function(key, item)
+                          if not item then return end
+                          if key == "auto" then
+                              EllesmereUI.ShowWidgetTooltip(item, "Blizzard's own Auto Reset Damage Meter option.")
+                          elseif key == "ask" then
+                              EllesmereUI.ShowWidgetTooltip(item, "A popup offers the reset. Reloads and corpse runs never ask.")
+                          end
+                      end,
+                      onItemLeave = function(key)
+                          if key == "auto" or key == "ask" then EllesmereUI.HideWidgetTooltip() end
+                      end,
+                  } },
               order  = { "off", "auto", "ask" },
               getValue = function()
                   if GetCVarBool("damageMeterResetOnNewInstance") then return "auto" end
@@ -653,6 +667,7 @@ initFrame:SetScript("OnEvent", function(self)
               setValue = function(v)
                   if InCombatLockdown() then return end
                   EllesmereUI.SetCVar("damageMeterResetOnNewInstance", v == "auto" and "1" or "0", "EllesmereUIDamageMeters")
+                  if v == "ask" and not Cfg("resetAskOnInstance") then ns.DMAskResetForget() end
                   Set("resetAskOnInstance", v == "ask")
               end })
         y = y - h

@@ -2141,29 +2141,34 @@ local function SkinFriendsFrame()
 
             GetFFD(frame).statusOrb = orbBtn
 
-            local bcBtn = CreateFrame("Button", nil, frame)
-            bcBtn:SetSize(20, 20)
-            bcBtn:SetFrameLevel(orbBtn:GetFrameLevel())
-            bcBtn:SetPoint("RIGHT", orbBtn, "LEFT", -2, 0)
-            local bcIcon = bcBtn:CreateTexture(nil, "ARTWORK")
-            bcIcon:SetAllPoints()
-            bcIcon:SetAtlas("voicechat-icon-textchat-silenced")
-            bcIcon:SetDesaturated(true)
-            bcIcon:SetVertexColor(1, 1, 1)
-            bcBtn:SetAlpha(0.6)
-            bcBtn:SetScript("OnEnter", function(self)
-                EllesmereUI.ShowWidgetTooltip(self, "Set Status Message")
-            end)
-            bcBtn:SetScript("OnLeave", function()
-                EllesmereUI.HideWidgetTooltip()
-            end)
-            bcBtn:SetScript("OnClick", function()
-                if InCombatLockdown() then return end
-                local bf = FriendsFrameBattlenetFrame and FriendsFrameBattlenetFrame.BroadcastFrame
-                if not bf then return end
-                if bf:IsShown() then bf:Hide() else bf:Show() end
-            end)
-            GetFFD(frame).broadcastBtn = bcBtn
+            -- 12.2 CHANGE [Battle.net broadcasts removed]:
+            -- Status message button. 12.2 removed Battle.net broadcasts (and the
+            -- Battlenet frame's BroadcastFrame), so it is not built there.
+            if EllesmereUI.IS_122 ~= true then
+                local bcBtn = CreateFrame("Button", nil, frame)
+                bcBtn:SetSize(20, 20)
+                bcBtn:SetFrameLevel(orbBtn:GetFrameLevel())
+                bcBtn:SetPoint("RIGHT", orbBtn, "LEFT", -2, 0)
+                local bcIcon = bcBtn:CreateTexture(nil, "ARTWORK")
+                bcIcon:SetAllPoints()
+                bcIcon:SetAtlas("voicechat-icon-textchat-silenced")
+                bcIcon:SetDesaturated(true)
+                bcIcon:SetVertexColor(1, 1, 1)
+                bcBtn:SetAlpha(0.6)
+                bcBtn:SetScript("OnEnter", function(self)
+                    EllesmereUI.ShowWidgetTooltip(self, "Set Status Message")
+                end)
+                bcBtn:SetScript("OnLeave", function()
+                    EllesmereUI.HideWidgetTooltip()
+                end)
+                bcBtn:SetScript("OnClick", function()
+                    if InCombatLockdown() then return end
+                    local bf = FriendsFrameBattlenetFrame and FriendsFrameBattlenetFrame.BroadcastFrame
+                    if not bf then return end
+                    if bf:IsShown() then bf:Hide() else bf:Show() end
+                end)
+                GetFFD(frame).broadcastBtn = bcBtn
+            end
         end
 
         if customSubTabs[1] then

@@ -51,8 +51,9 @@ local RANGE_ITEMS = {
     { range = 80, id  = 35278 },                     -- Reinforced Net
 }
 
--- WoW Forever lacks every post-vanilla item: the client re-requests their
--- data from the server on each range query, so keep only the ones it has.
+-- WoW Forever lacks the later expansions' items, and asks the server for
+-- their data again on every range query, so it keeps only the items it has
+-- (a new vanilla item in RANGE_ITEMS goes into FOREVER_ITEMS too).
 if EllesmereUI.IS_FOREVER == true then
     local FOREVER_ITEMS = {
         [8149] = true, [17626] = true, [10699] = true, [10645] = true,

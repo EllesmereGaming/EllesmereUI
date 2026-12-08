@@ -2060,6 +2060,22 @@ initFrame:SetScript("OnEvent", function(self)
                 and C_SpellBook.IsSpellKnownOrInSpellBook(spellID)) or false
     end
 
+    -- The spell presets' one walk: each known spell of the list as an entry,
+    -- in list order, up to MAX_SLOTS (dropped counts the rest).
+    local function KnownSpellSlots(list)
+        local out, dropped = {}, 0
+        for _, spellID in ipairs(list or {}) do
+            if KnowsSpell(spellID) then
+                if #out < MAX_SLOTS then
+                    out[#out + 1] = { kind = "spell", id = spellID }
+                else
+                    dropped = dropped + 1
+                end
+            end
+        end
+        return out, dropped
+    end
+
     local function TargetMarkerSlots()
         local out = {}
         for i = 1, 8 do out[#out + 1] = { kind = "raidtarget", id = i } end
@@ -2120,7 +2136,7 @@ initFrame:SetScript("OnEvent", function(self)
         54452,  64488,  93672,  142542, 162973, 163045, 165669, 165670,
         165802, 166746, 166747, 168907, 172179, 180290, 182773, 183716,
         184353, 188952, 190196, 190237, 193588, 200630, 206195, 208704,
-        209035, 212337, 228940,
+        209035, 212337, 228940, 281615,
     }
     -- A builder returns what it found and, second, how many it had to leave
     -- out. A preset that quietly stopped at the cap was the "it also seems to
@@ -2180,18 +2196,7 @@ initFrame:SetScript("OnEvent", function(self)
         },
     }
     local function TeleportSlots()
-        local out, dropped = {}, 0
-        local list = TELEPORT_SPELLS[select(2, UnitClass("player"))]
-        for _, spellID in ipairs(list or {}) do
-            if KnowsSpell(spellID) then
-                if #out < MAX_SLOTS then
-                    out[#out + 1] = { kind = "spell", id = spellID }
-                else
-                    dropped = dropped + 1
-                end
-            end
-        end
-        return out, dropped
+        return KnownSpellSlots(TELEPORT_SPELLS[select(2, UnitClass("player"))])
     end
 
     -- The same bag walk ItemEntries does, narrowed to drinkable consumables.
@@ -2234,16 +2239,7 @@ initFrame:SetScript("OnEvent", function(self)
         114282,  -- Treant Form
     }
     local function FormSlots()
-        local out, dropped = {}, 0
-        for _, spellID in ipairs(FORM_SPELLS) do
-            if KnowsSpell(spellID) then
-                if #out < MAX_SLOTS then
-                    out[#out + 1] = { kind = "spell", id = spellID }
-                else
-                    dropped = dropped + 1
-                end
-            end
-        end
+        local out, dropped = KnownSpellSlots(FORM_SPELLS)
         -- Getting OUT is the half of shapeshifting no form spell covers, and
         -- there is no spell for it at all -- /cancelform is the whole of it.
         -- Only offered once a form has been found, so the preset stays hidden
@@ -2265,17 +2261,7 @@ initFrame:SetScript("OnEvent", function(self)
         PALADIN = { 465, 32223, 183435, 317920 },  -- Devotion, Crusader, Retribution, Concentration
     }
     local function StanceSlots()
-        local out, dropped = {}, 0
-        for _, spellID in ipairs(STANCE_SPELLS[select(2, UnitClass("player"))] or {}) do
-            if KnowsSpell(spellID) then
-                if #out < MAX_SLOTS then
-                    out[#out + 1] = { kind = "spell", id = spellID }
-                else
-                    dropped = dropped + 1
-                end
-            end
-        end
-        return out, dropped
+        return KnownSpellSlots(STANCE_SPELLS[select(2, UnitClass("player"))])
     end
 
     -- Warlock demons and hunter pet slots; Infernal and Doomguard are cooldowns, not pets.
@@ -2290,17 +2276,7 @@ initFrame:SetScript("OnEvent", function(self)
         883, 83242, 83243, 83244, 83245,  -- Call Pet 1-5
     }
     local function PetSlots()
-        local out, dropped = {}, 0
-        for _, spellID in ipairs(PET_SPELLS) do
-            if KnowsSpell(spellID) then
-                if #out < MAX_SLOTS then
-                    out[#out + 1] = { kind = "spell", id = spellID }
-                else
-                    dropped = dropped + 1
-                end
-            end
-        end
-        return out, dropped
+        return KnownSpellSlots(PET_SPELLS)
     end
 
     -- By position rather than by identity. A preset is the palette a player
@@ -3505,11 +3481,8 @@ initFrame:SetScript("OnEvent", function(self)
             Fill()
             dd._invalidateMenu()
         end)
-        dd:HookScript("OnEnter", function(s)
-            local tip = EllesmereUI.L("Fires when you release the keybind without pointing at another action.")
-            EllesmereUI.ShowWidgetTooltip(s, tip)
-        end)
-        dd:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+        -- The shared dropdown tooltip (hidden while the list is open).
+        dd._ttText = "Fires when you release the keybind without pointing at another action."
 
         local label = EllesmereUI.MakeFont(rowFrame, 14, nil, 1, 1, 1)
         label:SetText(EllesmereUI.L("Default Action"))
@@ -4049,8 +4022,17 @@ initFrame:SetScript("OnEvent", function(self)
             { type="dropdown", text="Action Info",
               disabled=Disabled, disabledTooltip="the module",
               values=infoValues, order=infoOrder,
-              getValue=function() return ACfg("actionInfo") or "NONE" end,
-              setValue=function(v) ASet("actionInfo", v); Refresh() end })
+              -- A view over two keys (the module's DB_DEFAULTS note): both
+              -- written on every pick, so a menu never holds the two on.
+              getValue=function()
+                  if ACfg("actionTooltip") == true then return "TOOLTIP" end
+                  return ACfg("showActionText") == true and "TEXT" or "NONE"
+              end,
+              setValue=function(v)
+                  ASet("showActionText", v == "TEXT")
+                  ASet("actionTooltip", v == "TOOLTIP")
+                  Refresh()
+              end })
         do
             local rgn = row._leftRegion
             -- A label half has no control: an empty anchor 12 px in from the

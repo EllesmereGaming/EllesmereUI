@@ -13,6 +13,10 @@ if not I or I.broken then return end
 I.broken = true
 
 local GetTime = GetTime
+-- 12.2 UNTAGGED [SpellChargeInfo.currentCharges]: a bar takes a secret only when
+-- it is a tagged quantity (unit health and power), and a spell's charge count is
+-- not. The one site below (_updateTBBChargeHashFill) is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 
 local _classB, _classG, _classR, FormatTime = I._classB, I._classG, I._classR, I.FormatTime
 local _tbbWake, AnchorTBBSpark = I._tbbWake, I.AnchorTBBSpark
@@ -181,6 +185,10 @@ local function _updateTBBChargeHashFill(bar, cfg, maxCharges, currentCharges,
     end
     local secretCount = issecretvalue and issecretvalue(currentCharges)
     if not secretCount and type(currentCharges) ~= "number" then return false end
+    -- 12.2 UNTAGGED [SpellChargeInfo.currentCharges]: a secret count is
+    -- unreadable to the count bar too: the plain recharge fill, as for any
+    -- unreadable count. Once tagged, drop this line.
+    if IS_122 and secretCount then return false end
     if not durObj and not (_tbbCleanNum(remaining) and _tbbCleanNum(duration)
        and duration > 0) then
         return false

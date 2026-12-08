@@ -279,25 +279,28 @@ end
 -- between the push and the open (a pet swap mid-fight, say) -- usability is
 -- allowed to go stale until the next push rather than ever disagreeing with
 -- what a cell index fires. Every input that can change an answer lands here
--- through that same wipe: SPELLS_CHANGED and UPDATE_MACROS request a push,
--- every slot edit, the toggle itself and an Assign to Spec pick request one
--- through Refresh, a spec change that moves which palettes load requests one
--- through SpecSync, class and spec-list are fixed for the session, and a
--- profile switch hands out different palette tables (weak keys let the old
--- ones go).
+-- through that same wipe: SPELLS_CHANGED, UPDATE_MACROS and the player's
+-- UNIT_PET (the pet's book, for a pet macro) request a push, every slot
+-- edit, the toggle itself and an Assign to Spec pick request one through
+-- Refresh, a spec change that moves which palettes load requests one through
+-- SpecSync, class and spec-list are fixed for the session, and a profile
+-- switch hands out different palette tables (weak keys let the old ones go).
+-- Not covered until the next push: a macro line naming an item the client
+-- has not cached yet, and a mount learned since (MacroUsableHere reads both).
 local usableMemo = setmetatable({}, { __mode = "k" })
 
--- Scoped so SlotUsable costs no main-chunk local: this chunk sits at Lua's 200-local cap.
+-- Scoped so SlotUsable and the two parent helpers cost no main-chunk local:
+-- this chunk sits at Lua's 200-local cap.
 do
 local SpellKnownHere, MacroUsableHere = EllesmereUI.SpellKnownHere, EllesmereUI.MacroUsableHere
 
 -- Can this character do anything with the slot? Only the kinds that resolve
 -- against one character's own kit are tested -- another class's
 -- specialization, a profession position this character does not reach, a
--- spell no book here holds, a macro this character lacks or whose spells it knows none of, a
--- resurrection this class has none of. Everything else (items, toys,
--- mounts, pets, markers, nested menus) is account-wide or self-resolving
--- and stays.
+-- spell no book here holds, a macro this character lacks or whose spells it
+-- knows none of, a resurrection this class has none of. Everything else
+-- (items, toys, mounts, pets, markers, nested menus) is account-wide or
+-- self-resolving and stays.
 local function SlotUsable(slot)
     local k = slot and slot.kind
     if k == "spec" or k == "dynamicspec" then
@@ -646,22 +649,10 @@ end
 -- rather than a path, so the two cannot be compared without this.
 local QUESTION_MARK_ID = GetFileIDFromPath and GetFileIDFromPath(QUESTION_MARK)
 
--- The icon for what a macro would fire RIGHT NOW, or nil to fall back to the
--- icon the macro was saved with.
---
--- A macro's conditionals are evaluated when it runs, so a [mod] macro fires a
--- different spell depending on what is held at the release -- and the palette
--- has to draw the branch it is going to take, or it shows one picture and casts
--- the other. GetMacroSpell and GetMacroItem answer the current branch.
---
--- ONLY for a macro sitting on the dynamic "?" icon, which is what the caller's
--- question-mark test is for. A macro the player gave a real icon keeps it, the
--- way Blizzard's own action buttons keep it: that icon is a choice, and
--- resolving over the top of it would take the choice away. It also makes this
--- safe whichever of the two things GetMacroInfo does -- return the saved icon,
--- or resolve the dynamic one itself -- because in the resolving case a "?" macro
--- never reaches here with a question mark to begin with.
---
+-- A macro action's index: by macro NAME resolved to an index, which is the
+-- pairing the rest of the suite settled on (EllesmereUICooldownManager.lua:
+-- 6986-6992): the id a macro action carries is not reliably a macro index, and
+-- GetMacroSpell / GetMacroItem want the index.
 function ns.MacroIndex(nameOrIndex)
     if not nameOrIndex then return nil end
     local index = nameOrIndex
@@ -676,9 +667,22 @@ function ns.MountSpellID(slot)
     return (select(2, C_MountJournal.GetMountInfoByID(slot.id)))
 end
 
--- By macro NAME resolved to an index, which is the pairing the rest of the suite
--- settled on (EllesmereUICooldownManager.lua:6986-6992): the id a macro action
--- carries is not reliably a macro index, and these two want the index.
+-- The icon for what a macro would fire RIGHT NOW, or nil to fall back to the
+-- icon the macro was saved with.
+--
+-- A macro's conditionals are evaluated when it runs, so a [mod] macro fires a
+-- different spell depending on what is held at the release -- and the palette
+-- has to draw the branch it is going to take, or it shows one picture and casts
+-- the other. GetMacroSpell and GetMacroItem answer the current branch.
+--
+-- ONLY for a macro sitting on the dynamic "?" icon, which is what the caller's
+-- question-mark test is for. A macro the player gave a real icon keeps it, the
+-- way Blizzard's own action buttons keep it: that icon is a choice, and
+-- resolving over the top of it would take the choice away. It also makes this
+-- safe whichever of the two things GetMacroInfo does -- return the saved icon,
+-- or resolve the dynamic one itself -- because in the resolving case a "?" macro
+-- never reaches here with a question mark to begin with. The index comes from
+-- ns.MacroIndex above.
 local function MacroIcon(nameOrIndex)
     local index = ns.MacroIndex(nameOrIndex)
     if not index then return nil end

@@ -22,6 +22,10 @@ local ForceCooldownPaint, barButtons = ns.ForceCooldownPaint, ns.barButtons
 local I = ns._internals
 local BAR_CONFIG, BINDING_MAP, BUTTON_EVENT_LISTS = I.BAR_CONFIG, I.BINDING_MAP, I.BUTTON_EVENT_LISTS
 local ReRegisterButtonEvents, barFrames = I.ReRegisterButtonEvents, I.barFrames
+-- 12.2 UNTAGGED [DurationObject:EvaluateRemainingDuration(curve)]: SetDesaturation
+-- takes a secret only when it is a tagged quantity (unit health and power), and
+-- a duration's curve evaluation is not. The one site below is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 
 -- Melee and auto-repeat state from their own events (the dispatcher's attack
 -- branch; reset to nil at each loading screen). Once one has fired it decides,
@@ -934,7 +938,16 @@ do
                     end
                 end
                 -- val may be SECRET: never compare it; SetDesaturation accepts secret numbers.
-                icon:SetDesaturation(val or 0)
+                -- 12.2 UNTAGGED [DurationObject:EvaluateRemainingDuration(curve)]:
+                -- once tagged, drop this branch (the else is the live path).
+                if IS_122 and issecretvalue(val) then
+                    -- 12.2: not a secret curve result. It was evaluated on a
+                    -- cooldown with no charge banked, so the plain GCD flag
+                    -- decides: grey unless only the GCD runs.
+                    icon:SetDesaturation(cdInfo.isOnGCD and 0 or 1)
+                else
+                    icon:SetDesaturation(val or 0)
+                end
             end
             if alphaOn then
                 local alphaSet = false

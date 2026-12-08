@@ -671,15 +671,7 @@ Changed = function()
 end
 
 local function SetShown(guid, on)
-    if on then
-        EllesmereUI.ForgetCharField(guid, "mailAltHidden")
-    else
-        local c = EllesmereUI.Chars()
-        c = c and c[guid]
-        if type(c) ~= "table" then return end
-        c.mailAltHidden = true
-    end
-    dirty = true
+    if MC.SetHidden(guid, not on) then dirty = true end
 end
 
 MENU = {
@@ -848,9 +840,7 @@ function ns.MailAlts.Entries()
 end
 
 function ns.MailAlts.IsShown(guid)
-    local chars = EllesmereUI.Chars()
-    local c = chars and chars[guid]
-    return not (type(c) == "table" and c.mailAltHidden)
+    return not MC.IsHidden(guid)
 end
 
 function ns.MailAlts.SetShown(guid, on)
@@ -869,9 +859,6 @@ ev:SetScript("OnEvent", function(self, event, arg1)
         self:UnregisterEvent("PLAYER_LOGIN")
         blizzLook = WSkin.GetStyle("mail") == "off"
         myGuid = EllesmereUI.CharGUID()
-        -- Logging in brings a removed character back.
-        local mine = EllesmereUI.CharEntry()
-        if mine then mine.mailAltRemoved = nil end
         if Enabled() then Install() end
     elseif event ~= "ADDON_LOADED" then
         OnContacts(event, arg1)

@@ -72,22 +72,24 @@ local compactOn = false
 local BuildExpansionBuckets = ns.BuildExpansionBuckets
 local BuildSlotBuckets = ns.BuildSlotBuckets
 -- Collect a physical bag section in container/slot order for live and saved views.
-local function BagSectionSlots(items, empties, bag, includeBag)
-    local slots = {}
-    local function append(source)
-        for _, item in ipairs(source) do
-            if (bag == nil or item.bag == bag) and (not includeBag or includeBag(item.bag)) then
-                slots[#slots + 1] = item
-            end
+-- The sort and the filter pass are file-level, so a call builds only its list.
+local function BySlot(a, b)
+    if a.bag ~= b.bag then return a.bag < b.bag end
+    return a.slot < b.slot
+end
+local function AppendSection(slots, source, bag, includeBag)
+    for _, item in ipairs(source) do
+        if (bag == nil or item.bag == bag) and (not includeBag or includeBag(item.bag)) then
+            slots[#slots + 1] = item
         end
     end
-    append(items)
+end
+local function BagSectionSlots(items, empties, bag, includeBag)
+    local slots = {}
+    AppendSection(slots, items, bag, includeBag)
     local used = #slots
-    append(empties)
-    table.sort(slots, function(a, b)
-        if a.bag ~= b.bag then return a.bag < b.bag end
-        return a.slot < b.slot
-    end)
+    AppendSection(slots, empties, bag, includeBag)
+    table.sort(slots, BySlot)
     return slots, used
 end
 ns.BagSectionSlots = BagSectionSlots
@@ -1183,7 +1185,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         local function PaintBagSlot(data, col, row, x, y)
             slotIdx = slotIdx + 1
             local btn = GetOrCreateSlot(slotIdx)
-            if btn then
+            if btn then  -- nil during combat (avoids minting tainted secure buttons)
                 btn:GetParent():SetParent(child)
                 RenderButton(btn, data, slotIdx, col, row, x, y, columns, true)
             end

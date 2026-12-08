@@ -32,21 +32,21 @@ local BlockColorOf     = K.BlockColorOf
 local IconColorOf      = K.IconColorOf
 
 -------------------------------------------------------------------------------
---  GOLD (engine-level session ledger + cross-character store)
+--  GOLD (engine-level session ledger + every character's gold from the shared gold ledger)
 -------------------------------------------------------------------------------
 -- One PLAYER_MONEY ledger shared by every gold instance; instances render from it and ctrl-right-click resets the shared session.
 local goldLedger = { profit = 0, spent = 0, lastMoney = nil, tokenPrice = nil }
 local goldInstances = {}
 local goldEventFrame
 
--- Account-level store shared with Bags: EllesmereUI.GetGoldLedger() (EllesmereUI_GoldLedger.lua).
+-- The gold reads shared with Bags: EllesmereUI.GetGoldLedger() (EllesmereUI_GoldLedger.lua).
 local GL = EllesmereUI.GetGoldLedger()
 
 -- The tooltip roster: `keys` holds store keys sorted richest first. Past
 -- `maxRows` rows the rest are left out unless `all` is set (Shift held); the
--- live character (`selfKey`) always shows. The shown rows go under the realm
--- each character was recorded on (its ruleset on WoW Forever), realms A-Z and
--- richest first within one, as the Time Played block lists them.
+-- live character (`selfKey`) always shows. The shown rows go under each
+-- character's realm as Syndicator gives it, realms A-Z and richest first
+-- within one, as the Time Played block lists them.
 -- Returns realms, byRealm (realm -> keys) and how many rows were left out.
 local function GoldRosterByRealm(store, keys, all, selfKey, maxRows)
     local byRealm, realms = {}, {}
@@ -346,7 +346,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
         local ci = D().coinIcons == true
         -- Show Tooltip Data checklist: each section defaults ON.
         local showSession = D().tipSession ~= false
-        -- Account gold tracking (Bags options) only covers the character roster and warbank; the session record needs no ledger writes.
+        -- Account gold tracking (on only with Syndicator) gates the character roster and warbank; the session record needs neither.
         local tracking    = GL.IsTracking()
         local showChars   = D().tipCharacters ~= false and tracking
         local showToken   = D().tipToken ~= false
@@ -367,7 +367,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
                 ns.Tip_AddDouble(label, ns.FormatMoney(abs(net), true, sm, ci), 0.6, 0.6, 0.6, nr, ngr, 0.3)
             end
         end
-        -- unlisted: stored characters the roster leaves out (the hint offers them all)
+        -- unlisted: characters the roster leaves out (the hint offers them all)
         local charCount, unlisted = 0, 0
         if showChars then
             local store = GL.Chars()
@@ -381,7 +381,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
             local noFloor = all or EllesmereUI.IS_FOREVER
             local total, charList = 0, {}
             for key, cdata in pairs(store) do
-                -- The ledger only ever stores usable numbers (secrets are refused on write).
+                -- GL.Chars() lists usable numbers only (a secret or non-number balance is left out).
                 local cm = cdata and cdata.money
                 if cm then
                     if noFloor or cm > minCopper or key == selfKey then
@@ -400,8 +400,8 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
             if charCount > 0 then
                 -- Cap roster rows so many alts cannot push the total and hint rows off
                 -- screen. Sorted richest first, so the cap keeps the highest balances; the
-                -- live character always shows; the total still sums EVERY stored character.
-                -- Each realm (ruleset on WoW Forever) heads its own characters.
+                -- live character always shows; the total still sums EVERY listed character.
+                -- Each realm heads its own characters.
                 local realms, byRealm, hiddenRows = GoldRosterByRealm(store, charList, all, selfKey, 10)
                 realmCount = #realms
                 for _, realm in ipairs(realms) do

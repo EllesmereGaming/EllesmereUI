@@ -22,6 +22,15 @@ local CLASS_COLORS, EBON_MIGHT_DURATION = I.CLASS_COLORS, I.EBON_MIGHT_DURATION
 local EBON_MIGHT_SPELL_ID, ERB, FRENZIED_REGEN = I.EBON_MIGHT_SPELL_ID, I.ERB, I.FRENZIED_REGEN
 local GetIcicleCount, GetPrimaryPowerType = I.GetIcicleCount, I.GetPrimaryPowerType
 local FIRE_BLAST_SPELL_ID = I.FIRE_BLAST_SPELL_ID
+-- 12.2 UNTAGGED [SpellChargeInfo.currentCharges, C_Spell.GetSpellCastCount] and
+-- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]: a bar takes a secret
+-- only when it is a tagged quantity (unit health and power): a spell's charge
+-- count and cast count are not, nor the Ignore Pain count read off Blizzard's
+-- buff viewer, whose items refuse our calls while auras are secret. Sites, each
+-- tagged the same: the Ignore Pain capture (IPShown122, EnsureViewer, Active,
+-- UpdateText, the IGNOREPAIN_BAR fill), the FIRE_BLAST count and the Vengeance
+-- pip feed in UpdateSecondaryResource.
+local IS_122 = EllesmereUI.IS_122 == true
 local GetSpecialization, GUARDIAN_OF_ELUNE, IP = I.GetSpecialization, I.GUARDIAN_OF_ELUNE, I.IP
 local IRONFUR_GOE_BONUS, IRONFUR_GOE_WINDOW = I.IRONFUR_GOE_BONUS, I.IRONFUR_GOE_WINDOW
 local IRONFUR_SPELL, IronfurBaseDuration = I.IRONFUR_SPELL, I.IronfurBaseDuration
@@ -1277,8 +1286,29 @@ end
 -- frame -- otherwise text stays blank until the orphan happens to be reused. Driven
 -- from MotionTick, not from UpdateText: the fill gate below reads the capture too,
 -- so it has to stay current with the count text switched off.
+-- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]: the viewer's items
+-- refuse every call of ours while auras are secret. The capture then counts as
+-- shown while the cast-driven window runs. Its four callers below are tagged
+-- the same; if the restriction lifts, drop this and their IS_122 halves.
+local IPShown122
+if IS_122 then
+    IPShown122 = function()
+        local fs = IP.viewerFS
+        if not fs then return false end
+        if EllesmereUI.CanAccessObject(fs) then return fs:IsVisible() end
+        return IP.hashEndTime > GetTime()
+    end
+end
+
 IP.EnsureViewer = function()
-    local staleFS = IP.viewerFS and not IP.viewerFS:IsVisible()
+    local staleFS
+    -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
+    if IS_122 then
+        -- An unreadable capture is kept, never rescanned.
+        staleFS = IP.viewerFS and EllesmereUI.CanAccessObject(IP.viewerFS) and not IP.viewerFS:IsVisible()
+    else
+        staleFS = IP.viewerFS and not IP.viewerFS:IsVisible()
+    end
     if (not IP.viewerFrame or staleFS) and GetTime() >= IP.nextScan then
         IP.nextScan = GetTime() + 2
         IP.ScanViewer(staleFS)
@@ -1290,7 +1320,10 @@ end
 -- missed -- but it only exists while the user tracks IP in the CDM, so the
 -- cast-driven window backs it up.
 IP.Active = function()
-    if IP.viewerFS and IP.viewerFS:IsVisible() then return true end
+    -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
+    if IS_122 then
+        if IPShown122() then return true end
+    elseif IP.viewerFS and IP.viewerFS:IsVisible() then return true end
     return IP.hashEndTime > GetTime()
 end
 
@@ -1313,7 +1346,8 @@ IP.UpdateText = function()
     -- numbers natively -- exactly what Blizzard's own icon does with this value --
     -- so pass it UNTOUCHED: no clamp, no change-detection, no tostring.
     if issecretvalue and issecretvalue(IP.value) then
-        if IP.viewerFS and IP.viewerFS:IsVisible() then
+        -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
+        if (IS_122 and IPShown122()) or (not IS_122 and IP.viewerFS and IP.viewerFS:IsVisible()) then
             secondaryFrame._countText:SetText(IP.value)
             IP.lastTextStacks = nil  -- secrets cannot be change-detected
         elseif IP.lastTextStacks ~= 0 then
@@ -1323,7 +1357,8 @@ IP.UpdateText = function()
         return
     end
     local stacks = 0
-    if IP.value and IP.viewerFS and IP.viewerFS:IsVisible() then
+    -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
+    if IP.value and ((IS_122 and IPShown122()) or (not IS_122 and IP.viewerFS and IP.viewerFS:IsVisible())) then
         stacks = IP.value
         if stacks > 100 then stacks = 100 end
         if stacks < 0 then stacks = 0 end
@@ -1887,7 +1922,11 @@ local function UpdateSecondaryResource()
                 else
                     maxC = maxC * IP.CAP
                 end
-                if IP.value and IP.viewerFS and IP.viewerFS:IsVisible() then
+                -- 12.2 UNTAGGED [AuraData.applications] + ACCESS [CooldownViewer
+                -- Buff Icon / Buff Bar items]: a secret count reaches no bar, so
+                -- the tagged absorb total below fills it instead.
+                if IP.value and ((IS_122 and not issecretvalue(IP.value) and IPShown122())
+                   or (not IS_122 and IP.viewerFS and IP.viewerFS:IsVisible())) then
                     -- Kept for the value-mode threshold rescale below.
                     IP.stackAxis = maxC
                     cur, maxC = IP.value, 100
@@ -2216,6 +2255,19 @@ local function UpdateSecondaryResource()
             local info = C_Spell.GetSpellCharges(FIRE_BLAST_SPELL_ID)
             if info then cur = info.currentCharges end
             isSecret = issecretvalue(cur)
+            -- 12.2 UNTAGGED [SpellChargeInfo.currentCharges]: once tagged, drop this branch.
+            if IS_122 and isSecret then
+                -- 12.2: the count from the plain flags: full while no recharge
+                -- runs, none while the spell itself is on cooldown past the GCD,
+                -- else at least one (exact at two charges).
+                if not info.isActive then
+                    cur = info.maxCharges
+                else
+                    local cd = C_Spell.GetSpellCooldown(FIRE_BLAST_SPELL_ID)
+                    cur = (cd and cd.isActive and not cd.isOnGCD) and 0 or 1
+                end
+                isSecret = false
+            end
         end
         -- For pips using class/resource color, prefer the per-spec resource color.
         -- skip only when the buff colors the fill
@@ -2266,6 +2318,11 @@ local function UpdateSecondaryResource()
             -- accepts the secret number natively -- a value inside [i-1, i] fills
             -- proportionally, giving a binary active/inactive look for integer
             -- counts. Threshold coloring adds a second overlay per pip.
+            -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: the overlays take a power
+            -- count (tagged) but not the soul fragment cast count: its pips stay
+            -- empty and the text carries it. Once tagged, drop the IS_122 line.
+            local feed = cur
+            if IS_122 and powerType == "SOUL_FRAGMENTS_VENGEANCE" then feed = 0 end
             local _useThresh = _tsEntry and _tsThreshCount and _tsThreshCount > 0
             -- Multi-band: precompute each band's start count. A band overlay fills
             -- pip i when cur >= max(i, start_k); higher bands sit on higher frame
@@ -2312,7 +2369,7 @@ local function UpdateSecondaryResource()
                         if pip._blizzMask then ns.ERB_MaskPip(pip, pip._blizzMask) end
                     end
                     pip._secretBar:SetMinMaxValues(i - 1, i)
-                    pip._secretBar:SetValue(cur)
+                    pip._secretBar:SetValue(feed)
                     ns.ERB_PaintPipBar(pip._secretBar, pR, pG, pB, pA, _pgSbDir, _pgER, _pgEG, _pgEB)
                     pip._secretBar:Show()
 
@@ -2340,7 +2397,7 @@ local function UpdateSecondaryResource()
                             end
                             local lo = (i > _bandStarts[k]) and i or _bandStarts[k]
                             bb:SetMinMaxValues(lo - 1, lo)
-                            bb:SetValue(cur)
+                            bb:SetValue(feed)
                             local band = _tsBands[k]
                             bb:SetStatusBarColor(band.r or 1, band.g or 1, band.b or 1, a)
                             bb:Show()
@@ -2363,7 +2420,7 @@ local function UpdateSecondaryResource()
                             pip._bandResetBar:SetFrameLevel(pip:GetFrameLevel() + #_tsBands + 1)
                             local _rlo = (i > (_topTo + 1)) and i or (_topTo + 1)
                             pip._bandResetBar:SetMinMaxValues(_rlo - 1, _rlo)
-                            pip._bandResetBar:SetValue(cur)
+                            pip._bandResetBar:SetValue(feed)
                             ns.ERB_PaintPipBar(pip._bandResetBar, pR, pG, pB, pA, _pgSbDir, _pgER, _pgEG, _pgEB)
                             pip._bandResetBar:Show()
                         elseif pip._bandResetBar then
@@ -2398,7 +2455,7 @@ local function UpdateSecondaryResource()
                             -- active AND the threshold has been reached.
                             local tlo = (i > _tsThreshCount) and i or _tsThreshCount
                             pip._secretThreshBar:SetMinMaxValues(tlo - 1, tlo)
-                            pip._secretThreshBar:SetValue(cur)
+                            pip._secretThreshBar:SetValue(feed)
                             pip._secretThreshBar:SetStatusBarColor(_tsR or 1, _tsG or 0.2, _tsB or 0.2, a)
                             pip._secretThreshBar:Show()
                         elseif pip._secretThreshBar then

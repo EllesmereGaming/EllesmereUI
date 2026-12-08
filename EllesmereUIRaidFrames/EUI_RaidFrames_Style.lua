@@ -932,50 +932,53 @@ local function StyleButton(button)
     AnchorReadyCheck()
     d.AnchorReadyCheck = AnchorReadyCheck
 
+    -- The In Other Phase / In Other Party reason tooltip: the icon takes mouse scripts only
+    -- while either option is on, passing motion and clicks through to the unit button. The
+    -- mouse calls are refused in combat, so the change is checked first (nothing runs
+    -- while the state already matches), and one wanted in combat waits for combat end
+    -- (PLAYER_REGEN_ENABLED in EUI_RaidFrames_Events.lua walks the buttons). The handlers
+    -- are built once, on the first enable.
+    local rcEnter, rcLeave
     local function ToggleReadyCheckMouseHandlers()
         local s = LiveS()
-
+        local enable = (s.showInOtherPhase or s.showInOtherParty) and true or false
+        if (readyCheck.mouseHandlersEnabled == true) == enable then return end
         if InCombatLockdown() then
             ns._rcMouseHandlersDirtyInCombat = true
             return
         end
-
-        ns._rcMouseHandlersDirtyInCombat = nil
-
-        local enable = s.showInOtherPhase or s.showInOtherParty
-
-        if readyCheck.mouseHandlersEnabled then
-            if not enable then
-                readyCheck:SetPropagateMouseMotion(false)
-                readyCheck:SetPropagateMouseClicks(false)
-                readyCheck:SetScript("OnEnter", nil)
-                readyCheck:SetScript("OnLeave", nil)
-                readyCheck:EnableMouse(false)
-                readyCheck.mouseHandlersEnabled = false
-            end
-
+        if not enable then
+            readyCheck:SetPropagateMouseMotion(false)
+            readyCheck:SetPropagateMouseClicks(false)
+            readyCheck:SetScript("OnEnter", nil)
+            readyCheck:SetScript("OnLeave", nil)
+            readyCheck:EnableMouse(false)
+            readyCheck.mouseHandlersEnabled = false
             return
         end
-
-        if enable then
-            readyCheck.mouseHandlersEnabled = true
-            readyCheck:SetScript("OnEnter", function(self)
+        if not rcEnter then
+            rcEnter = function(self)
                 if ns.RaidFrameTooltipAllowed(button) and self.tooltip then
                     local tooltip = GetAppropriateTooltip()
                     tooltip:SetOwner(self, "ANCHOR_RIGHT")
                     tooltip:SetText(self.tooltip, nil, nil, nil, nil, true)
                     tooltip:Show()
                 end
-            end)
-            readyCheck:SetScript("OnLeave", function(self)
+            end
+            rcLeave = function(self)
                 if ns.RaidFrameTooltipAllowed(button) and self.tooltip then
                     GetAppropriateTooltip():Hide()
                     if button:IsMouseOver() then ShowUnitTooltip(button) end
                 end
-            end)
-            readyCheck:SetPropagateMouseMotion(true)
-            readyCheck:SetPropagateMouseClicks(true)
+            end
         end
+        readyCheck.mouseHandlersEnabled = true
+        readyCheck:SetScript("OnEnter", rcEnter)
+        readyCheck:SetScript("OnLeave", rcLeave)
+        -- Motion back on explicitly: the off branch's EnableMouse(false) outlives the scripts.
+        readyCheck:EnableMouseMotion(true)
+        readyCheck:SetPropagateMouseMotion(true)
+        readyCheck:SetPropagateMouseClicks(true)
     end
     ToggleReadyCheckMouseHandlers()
     d.ToggleReadyCheckMouseHandlers = ToggleReadyCheckMouseHandlers

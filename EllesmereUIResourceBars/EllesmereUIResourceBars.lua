@@ -45,7 +45,7 @@ local GetShapeshiftFormID = GetShapeshiftFormID
 --  Constants
 -------------------------------------------------------------------------------
 local function GetRBFont(key)
-    if key and key ~= "__global" and EllesmereUI.ResolveFontName then
+    if key and key ~= "__global" then
         local path = EllesmereUI.ResolveFontName(key)
         if path then return path end
     end

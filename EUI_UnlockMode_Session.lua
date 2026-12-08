@@ -2522,7 +2522,7 @@ function ns.OpenUnlockMode()
                             -- Mover exists but bar frame was not ready on
                             -- first Sync -- re-sync now that it may be available
                             local re = registeredElements[rk]
-                            if not (re and re.isHidden and re.isHidden()) then
+                            if not (re and re.isHidden and re.isHidden(rk)) then
                                 local rm = movers[rk]
                                 rm:Sync()
                                 if rm:IsShown() then

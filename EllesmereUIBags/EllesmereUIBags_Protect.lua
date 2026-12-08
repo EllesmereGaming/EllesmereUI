@@ -1,14 +1,15 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EllesmereUIBags_Protect.lua
---  Protected Items (WoW Forever only): an item you protect is never sold or
+--  Protected Items (both clients): an item you protect is never sold or
 --  destroyed. Auto Sell Junk and Sell Junk leave it, WoW Forever's Junk Items window never lists
 --  it (through EUI_Bags.IsItemProtected); while a merchant, the Auction House, the
---  Scrapper, a trade or the mail's Send tab is open, or Disenchant awaits its
---  target, a click on it in the bags does nothing; deleting it is called off
---  (DELETE_ITEM_CONFIRM: the cursor is cleared, and Blizzard's dialog hides
---  itself once the cursor is empty; the gamepad UI is not covered) and Quick
---  Actions never offers to disenchant it. The game's own Sell All Junk button
+--  Scrapper, the Item Interaction window (the Catalyst), a trade or the mail's
+--  Send tab is open, or Disenchant awaits its target, a click on it in the bags
+--  does nothing; deleting it is called off (DELETE_ITEM_CONFIRM: the cursor is
+--  cleared, and Blizzard's dialog hides itself once the cursor is empty; under
+--  the gamepad UI the dialog stays up and may delete by the item's GUID, so the
+--  chat line says to choose No) and Quick Actions never offers to disenchant it. The game's own Sell All Junk button
 --  (MerchantFrame) sells every grey on the server and cannot be changed
 --  without taint: when its confirmation opens, the protected greys it would
 --  sell are named in the chat (EventRegistry, while something is protected).
@@ -37,11 +38,23 @@ local FIRST_BAG, LAST_BAG = Enum.BagIndex.Backpack, Enum.BagIndex.ReagentBag  --
 local POOR = Enum.ItemQuality.Poor
 local DISENCHANT = 13262
 -- The lock: WoW Forever's own locked bank slot padlock (atlas
--- bankslot-icon-lock-c60, Forever client build 1.60.1.71309). MARK is the
--- part of the art an item shows: the padlock, widened to the 15:17 of the
--- item's quarter so it is not stretched.
-local LOCK_ATLAS, LOCK_W, LOCK_H, TIP = "bankslot-icon-lock-c60", 15, 15, ":16:16"
+-- bankslot-icon-lock-c60, Forever client build 1.60.1.71309) where the client
+-- has it, else the quest-sharing padlock both clients' action buttons use.
+-- MARK is the part of the Forever art an item shows: the padlock, widened to
+-- the 15:17 of the item's quarter so it is not stretched. Resolved once.
+local LOCK_W, LOCK_H, TIP = 15, 15, ":16:16"
 local MARK_L, MARK_R, MARK_T, MARK_B = 0.123, 0.877, 0.056, 0.907
+local lockAtlas, lockCrop
+local function Lock()
+    if not lockAtlas then
+        if C_Texture.GetAtlasInfo("bankslot-icon-lock-c60") then
+            lockAtlas, lockCrop = "bankslot-icon-lock-c60", true
+        else
+            lockAtlas, lockCrop = "QuestSharing-Padlock", false
+        end
+    end
+    return lockAtlas, lockCrop
+end
 
 local enabled     -- the Protect Icon is on (true or nil)
 local active      -- the mode is on (true or nil)
@@ -57,9 +70,8 @@ local marks  = setmetatable({}, { __mode = "k" })  -- slot button -> lock textur
 local hooked = setmetatable({}, { __mode = "k" })
 local SetActive, StopHover, Place, SyncPainter  -- defined below
 
--- The whole feature is on. WoW Forever only: on Retail nothing is ever
--- protected, built or listened to.
-local function On() return EUI.IS_FOREVER == true and BP().bagShowProtectIcon == true end
+-- The whole feature is on (the Protect entry of Top Bar Icons).
+local function On() return BP().bagShowProtectIcon == true end
 
 -- The list, while the feature is on.
 local function List()
@@ -85,6 +97,8 @@ local function Threat()
         return "sold"
     end
     if Shown(ScrappingMachineFrame) then return "scrapped" end
+    -- Retail: a right-click puts the item into the Catalyst's slot.
+    if Shown(ItemInteractionFrame) then return "converted" end
     if Shown(TradeFrame) then return "traded" end
     if Shown(SendMailFrame) then return "mailed" end
     if SpellIsTargeting() and C_Spell.IsCurrentSpell(DISENCHANT) then
@@ -96,15 +110,22 @@ local function Say(msg)
     EllesmereUI.Print(EllesmereUI.COLOR_CODES.BRAND .. "EllesmereUI:|r " .. msg)
 end
 
+-- A slot's quality: the container's, else the item's own (nil while neither
+-- has loaded).
+local function Quality(info)
+    local q = info.quality
+    if q == nil then q = C_Item.GetItemQualityByID(info.itemID) end
+    return q
+end
+
 -- The protected greys in the bags, one link per item.
 local function ProtectedJunk()
     local links, seen = {}, {}
-    if not List() then return links end
     for bag = FIRST_BAG, LAST_BAG do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local id = info and info.itemID
-            if id and info.quality == POOR and not seen[id] and ns.IsItemProtected(id) then
+            if id and not seen[id] and ns.IsItemProtected(id) and Quality(info) == POOR then
                 seen[id] = true
                 links[#links + 1] = info.hyperlink
             end
@@ -114,13 +135,26 @@ local function ProtectedJunk()
 end
 
 -- For Auto Sell Junk (EllesmereUIQoL): Blizzard's sweep sells every grey, a
--- protected one too, so it asks first.
+-- protected one too, so it asks first. A protected item whose quality has not
+-- loaded counts too: the sweep would sell it if it is grey.
 function EUI_Bags:HasProtectedJunk()
-    return #ProtectedJunk() > 0
+    if not List() then return false end
+    for bag = FIRST_BAG, LAST_BAG do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            local id = info and info.itemID
+            if id and ns.IsItemProtected(id) then
+                local q = Quality(info)
+                if q == nil or q == POOR then return true end
+            end
+        end
+    end
+    return false
 end
 
 -- The game's Sell All Junk button: its confirmation is open.
 local function OnSellAllJunkClicked()
+    if not List() then return end
     local links = ProtectedJunk()
     if #links == 0 then return end
     Say(EllesmereUI.Lf("%1$s also sells your protected items: %2$s. Cancel to keep them.",
@@ -165,7 +199,7 @@ local function OnItemTooltip(tooltip, data)
     local id = data.id
     if not id or EUI.IsSecret(id) or not ns.IsItemProtected(id) then return end
     local r, g, b = EUI.GetAccentColor()
-    tooltip:AddLine("|A:" .. LOCK_ATLAS .. TIP .. "|a " .. EllesmereUI.L("Protected: never sold or destroyed"), r, g, b)
+    tooltip:AddLine("|A:" .. (Lock()) .. TIP .. "|a " .. EllesmereUI.L("Protected: never sold or destroyed"), r, g, b)
 end
 
 -------------------------------------------------------------------------------
@@ -217,7 +251,9 @@ local function CatcherOnClick(self, button)
     local id, prot = info.itemID, ns.IsItemProtected(info.itemID)
     local ctrl = not active and enabled and IsControlKeyDown()
     if ctrl and button ~= "RightButton" then
-        HandleModifiedItemClick(info.hyperlink)  -- Ctrl-click's own action (the Dressing Room)
+        -- Ctrl-click's own action (the Dressing Room)
+        local s = slots[self.owner]
+        HandleModifiedItemClick(info.hyperlink, s and ItemLocation:CreateFromBagAndSlot(s.bag, s.slot))
     elseif active then
         SetProtected(id, not prot)
     elseif ctrl then
@@ -232,6 +268,8 @@ local function CatcherOnClick(self, button)
             Say(EllesmereUI.Lf("%s is protected: it is not disenchanted.", link))
         elseif threat == "scrapped" then
             Say(EllesmereUI.Lf("%s is protected: it is not scrapped.", link))
+        elseif threat == "converted" then
+            Say(EllesmereUI.Lf("%s is protected: it is not converted.", link))
         elseif threat == "traded" then
             Say(EllesmereUI.Lf("%s is protected: it is not traded.", link))
         elseif threat == "mailed" then
@@ -350,6 +388,12 @@ local function OnDeleteConfirm()
     if cursorType ~= "item" or not ns.IsItemProtected(id) then return end
     -- Blizzard's dialog hides itself on its next update once the cursor is empty.
     ClearCursor()
+    if InputUtil.IsGamepadUIEnabled() then
+        -- The gamepad UI keeps the dialog up, and its Yes may delete by the
+        -- item's GUID whatever the cursor holds: only its No keeps the item.
+        Say(EllesmereUI.Lf("%1$s is protected: choose %2$s to keep it.", link, NO))
+        return
+    end
     Say(EllesmereUI.Lf("%s is protected: it is not destroyed.", link))
 end
 
@@ -398,10 +442,13 @@ local function Paint(btn, data)
         if not m then
             local host = btn._textOverlay
             m = host:CreateTexture(nil, "OVERLAY", nil, 7)
-            m:SetAtlas(LOCK_ATLAS)
-            local l, t, _, _, _, _, r, b = m:GetTexCoord()
-            m:SetTexCoord(l + (r - l) * MARK_L, l + (r - l) * MARK_R,
-                t + (b - t) * MARK_T, t + (b - t) * MARK_B)
+            local atlas, crop = Lock()
+            m:SetAtlas(atlas)
+            if crop then
+                local l, t, _, _, _, _, r, b = m:GetTexCoord()
+                m:SetTexCoord(l + (r - l) * MARK_L, l + (r - l) * MARK_R,
+                    t + (b - t) * MARK_T, t + (b - t) * MARK_B)
+            end
             -- The item's bottom-left quarter, so it shrinks with a List row's icon.
             m:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", 1, 1)
             m:SetPoint("TOPRIGHT", host, "CENTER", -2, 0)
@@ -464,6 +511,8 @@ function SetActive(on)
     on = on and true or false
     if on == (active or false) or (on and InCombatLockdown()) then return end
     active = on or nil
+    -- One mode at a time: Quick Actions' catcher would cover the same slots.
+    if on and ns.QuickActionsModeOff then ns.QuickActionsModeOff() end
     HideCatcher()
     SyncEvents()
     SyncIconLook()
@@ -487,7 +536,7 @@ local function BuildIcon()
     mask:SetAllPoints(disc)
     disc:AddMaskTexture(mask)
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetAtlas(LOCK_ATLAS)
+    b.icon:SetAtlas((Lock()))
     b.icon:SetSize(LOCK_W, LOCK_H)
     b.icon:SetPoint("CENTER", -1, 1)
     local rim = b:CreateTexture(nil, "OVERLAY")
@@ -518,6 +567,9 @@ local function BuildIcon()
     b:SetScript("OnDoubleClick", function() end)
     EUI_Bags._protectBtn = b
 end
+
+-- Ends the mode (Quick Actions turning its own on).
+function ns.ProtectModeOff() SetActive(false) end
 
 -- Called by EUI_Bags:SyncHeaderIcons: places the icon left of prev while the
 -- Protect Icon is on, and returns it then.

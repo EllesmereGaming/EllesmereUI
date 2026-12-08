@@ -14,6 +14,10 @@ I.broken = true
 
 local pcall = pcall
 local max = math.max
+-- 12.2 UNTAGGED [AuraData.applications]: a bar takes a secret only when it is a
+-- tagged quantity (unit health and power), and an aura's stack count is not.
+-- The one site below (FeedTBBThresholdOverlay) is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 
 local _classB, _classG, _classR, SetFont = I._classB, I._classG, I._classR, I.SetFont
 local SetTBBTextColor, TBB_TEXTURES = I.SetTBBTextColor, I.TBB_TEXTURES
@@ -262,6 +266,11 @@ local function FeedTBBThresholdOverlay(bar)
     local pool = bar._threshOverlays
     if not pool then return end
     local v = bar._stackCount or 0
+    -- A stack twin draws the colors (EllesmereUICdmTbbDecimals.lua): ours stay closed.
+    if bar._tbbStackTwin then v = 0 end
+    -- 12.2 UNTAGGED [AuraData.applications]: a secret count cannot go to the
+    -- overlays: closed, as an unreadable one. Once tagged, drop this line.
+    if IS_122 and issecretvalue(v) then v = 0 end
     for i = 1, #pool do
         local overlay = pool[i]
         if overlay and overlay:IsShown() then overlay:SetValue(v) end

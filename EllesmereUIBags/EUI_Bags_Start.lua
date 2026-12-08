@@ -430,11 +430,21 @@ local function StartAddon()
         EUI.PanelPP.CreateBorder(EUI_BagsReagent, 0.1, 0.1, 0.1, 1, 1, "OVERLAY", 7)
     end
 
+    -- The detached window shows only the reagent bag (bag 5): it repaints for a
+    -- change there, once a frame. A sort or a loot burst fires BAG_UPDATE for
+    -- every bag it touches, an answer at a time. (The bags' own debounced
+    -- refresh repaints it too, lock changes included.)
+    local reagentQueued = false
+    local function ReagentRepaint()
+        reagentQueued = false
+        if (BP().detachReagentBag or false) and EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
+    end
     EUI_BagsReagent:RegisterEvent("BAG_UPDATE")
-    EUI_BagsReagent:SetScript("OnEvent", function(self, event)
-        if event == "BAG_UPDATE" then
-            local detach = BP().detachReagentBag or false
-            if detach and EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
+    EUI_BagsReagent:SetScript("OnEvent", function(self, event, bag)
+        if event == "BAG_UPDATE" and bag == 5 and not reagentQueued
+           and (BP().detachReagentBag or false) and EUI_BagsReagent:IsVisible() then
+            reagentQueued = true
+            C_Timer.After(0, ReagentRepaint)
         end
     end)
     EllesmereUI.RegisterEscapeClose(EUI_BagsReagent, { arrive = true, closeAtOnce = true })
@@ -1236,7 +1246,34 @@ local function StartAddon()
     local _detectQueued = false
     local function _DetectFlush() _detectQueued = false; DetectNewItems() end
 
-    EUI_Bags:SetScript("OnEvent", function(self, event, interactionType)
+    -- A Blizzard bag sort (MultiBag's Sort) only moves items, never changes
+    -- what is carried, and its moves fire bag updates over a second or two:
+    -- while one runs (on, until the sort's own end turns it off; sorts can
+    -- overlap) those updates run no new-item pass, and one pass runs at its
+    -- end. An item picked up meanwhile is found by that pass, and the bags
+    -- repaint when it lists one.
+    local detectHolds, detectSkipped = 0, false
+    local function HeldDetectFlush()
+        local seq = EUI_Bags._recentSeq
+        _DetectFlush()
+        if EUI_Bags._recentSeq ~= seq and EUI_Bags:IsVisible() then ScheduleRefresh() end
+    end
+    function EUI_Bags.HoldNewItemPass(on)
+        if on then detectHolds = detectHolds + 1; return end
+        if detectHolds == 0 then return end
+        detectHolds = detectHolds - 1
+        if detectHolds == 0 and detectSkipped then
+            detectSkipped = false
+            if not _detectQueued then
+                _detectQueued = true
+                C_Timer.After(0, HeldDetectFlush)
+            end
+        end
+    end
+
+    -- A BAG_UPDATE of a bank container / of the player's bags since the last BAG_UPDATE_DELAYED
+    local bankInBatch, bagsInBatch = false, false
+    EUI_Bags:SetScript("OnEvent", function(self, event, interactionType, lockSlot)
         if event == "PLAYER_REGEN_ENABLED" then
             -- Combat ended: build any slot the combat guard refused (a /reload in combat, a bag
             -- that grew while locked), shown or not, so the next fight opens a full grid; then
@@ -1320,15 +1357,37 @@ local function StartAddon()
             if EUI_Bags:IsVisible() then ScheduleRefresh() end
             return
         end
+        -- A bank container (bag 6 and up on both clients) is nothing the bags
+        -- show, count or tally for new items: its updates and item locks (a bank
+        -- sort fires them by the dozen) pass the bags by, and so does the end of
+        -- a batch that changed no bag of the player's.
+        local bankOnlyBatch
+        if event == "BAG_UPDATE" then
+            if type(interactionType) == "number" and interactionType > 5 then
+                bankInBatch = true
+                return
+            end
+            bagsInBatch = true
+        elseif event == "BAG_UPDATE_DELAYED" then
+            bankOnlyBatch = bankInBatch and not bagsInBatch
+            bankInBatch, bagsInBatch = false, false
+        elseif event == "ITEM_LOCK_CHANGED" then
+            if type(interactionType) == "number" and interactionType > 5 and lockSlot ~= nil then return end
+        end
         if event == "BAG_UPDATE" and EUI_Bags.refreshEnabled ~= false and not _detectQueued then
-            _detectQueued = true
-            C_Timer.After(0, _DetectFlush)
+            if detectHolds > 0 then
+                detectSkipped = true
+            else
+                _detectQueued = true
+                C_Timer.After(0, _DetectFlush)
+            end
         end
         if not EUI_Bags:IsVisible() then return end
         if event == "BAG_UPDATE" or event == "BAG_UPDATE_DELAYED" then
             if event == "BAG_UPDATE_DELAYED" then
                 -- Equipped bag icons settle with the batch (bag equip / unequip)
                 if EUI_BagsWindow:IsVisible() then EUI_BagsWindow:RefreshBags() end
+                if bankOnlyBatch then return end
                 -- A refresh the batch's own BAG_UPDATE armed already lands after
                 -- it; re-arming would mark every single change as a burst.
                 if refreshPending then return end

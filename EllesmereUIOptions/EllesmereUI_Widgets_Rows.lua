@@ -595,11 +595,12 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
             -- A checkbox dropdown whose rows drag to reorder (BuildReorderCBDropdown),
             -- as the cog popup's 'reordercheck' row. Each click is an undo step of
             -- its key unless cfg.undo / cfg.undoDeep say otherwise.
-            local items = type(cfg.items) == "function" and cfg.items() or cfg.items or {}
+            local items = cfg.items
+            if type(items) == "function" then items = items() end
             local undo = cfg.undo
             if undo == nil and not cfg.undoDeep then undo = true end
             local ddBtn, ddRefresh = EllesmereUI.BuildReorderCBDropdown(region, cfg.dropdownWidth or 210,
-                frame:GetFrameLevel() + 2, items, cfg.getValue, cfg.setValue, {
+                frame:GetFrameLevel() + 2, items or {}, cfg.getValue, cfg.setValue, {
                     setOrder = cfg.setOrder, openOrder = cfg.openOrder, onClose = cfg.onClose,
                     hint = cfg.hint, hint2 = cfg.hint2, grip = cfg.grip, canReorder = cfg.canReorder,
                     summaryLabel = cfg.summaryLabel,
@@ -608,6 +609,11 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                     undo = undo, undoDeep = cfg.undoDeep, undoAfter = cfg.undoAfter,
                 })
             PP.Point(ddBtn, "RIGHT", region, "RIGHT", -SIDE_PAD, 0)
+            -- The row's tooltip on the button too, as the dropdown type's (ShowDropdownTip reads it).
+            if cfg.tooltip then
+                ddBtn._ttText = cfg.tooltip
+                ddBtn._ttOpts = cfg.tooltipOpts
+            end
             controlFrame = ddBtn
             controlAnchor = ddBtn
             AddControlDisabledTooltip(ddBtn, cfg)

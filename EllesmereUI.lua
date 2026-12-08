@@ -2655,7 +2655,7 @@ do
         265100, -- Corewarden's Hearthstone
         142298, -- Astonishingly Scarlet Slippers
         264367, -- Mushroom
-        281615 -- Shadeweaver's Hearthstone
+        281615, -- Shadeweaver's Hearthstone
     }
     local SHAMAN_ASTRAL_RECALL = 556
     local DALARAN_HS = 253629
@@ -2709,14 +2709,41 @@ do
     end
     EllesmereUI.CanUseHearthToy = CanUseHearthToy
 
+    -- Prioritize Favorite Hearthstones (EllesmereUIDB.prioritizeFavoriteHearthstones, account-wide, off):
+    -- every random hearthstone pick (both portal flyouts, Quickdraw's Random Hearthstone, the Data Bars
+    -- Travel block) draws only from the Toy Box favorites among its candidates while one of them is a
+    -- favorite. Returns the list to draw from: `out` refilled with the favorites, or `list` itself (off, or
+    -- no favorite among them). `out` is the caller's own reused table; a non-toy (item 6948) never counts.
+    local function FavoriteHearthPool(list, out)
+        local db = EllesmereUIDB
+        if not (db and db.prioritizeFavoriteHearthstones) then return list end
+        local isFav = C_ToyBox and C_ToyBox.GetIsFavorite
+        if not (isFav and PlayerHasToy) then return list end
+        local n = 0
+        for i = 1, #list do
+            local id = list[i]
+            if PlayerHasToy(id) then
+                local fav = isFav(id)
+                if not issecretvalue(fav) and fav then
+                    n = n + 1
+                    out[n] = id
+                end
+            end
+        end
+        for i = #out, n + 1, -1 do out[i] = nil end
+        if n > 0 then return out end
+        return list
+    end
+    EllesmereUI.FavoriteHearthPool = FavoriteHearthPool
+
     -- Resolve slot 1: For Shamans with Astral Recall known:
     --   In M+/raid combat -> always Astral Recall (no CD checks, no secret values)
     --   If any candidate toy is on CD -> Astral Recall (shorter CD)
     --   Otherwise -> random candidate toy (variety)
     -- For non-Shamans: random candidate toy HS, fallback to item 6948
-    -- Candidates are favorite owned toys when Prioritize Favorite Hearthstones is enabled
-    -- (and at least one favorite toy is owned & usable), otherwise all owned usable toys.
+    -- Candidates: the owned, usable toys, narrowed to the favorites by FavoriteHearthPool.
     -- noAstralRecall: resolve as a non-Shaman (Quickdraw's Random Hearthstone).
+    local favPool = {}
     function EllesmereUI.ResolveHearthSlot(noAstralRecall)
         local _, cls = UnitClass("player")
         local isShaman = not noAstralRecall
@@ -2727,23 +2754,16 @@ do
             return "spell", SHAMAN_ASTRAL_RECALL, info and info.iconID or 136010
         end
 
-        local preferFav = _G._EMM_DB and _G._EMM_DB.profile and _G._EMM_DB.profile.minimap
-            and _G._EMM_DB.profile.minimap.prioritizeFavoriteHearthstones
-        local isFavFn = C_ToyBox and C_ToyBox.GetIsFavorite
-
         -- Collect owned hearthstone toys (6948 is always in bags, not a toy)
-        local owned, favOwned = {}, {}
+        local owned = {}
         for _, id in ipairs(HEARTH_TOYS) do
             local hasToy = PlayerHasToy and PlayerHasToy(id)
             if hasToy and CanUseHearthToy(id) then
                 owned[#owned + 1] = id
-                if preferFav and isFavFn and isFavFn(id) then
-                    favOwned[#favOwned + 1] = id
-                end
             end
         end
 
-        local pool = (#favOwned > 0) and favOwned or owned
+        local pool = FavoriteHearthPool(owned, favPool)
 
         if isShaman and #pool > 0 then
             local anyOnCD = false
@@ -3598,7 +3618,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "10.0.7"
+EllesmereUI.VERSION = "10.0.9"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end
@@ -3672,6 +3692,27 @@ end
 -- bottom of this block only runs it automatically if the first-install popup has already been shown in a prior session.
 EllesmereUI._RunConflictCheck = function()
     if _G._EUI_ConflictCheckRan then return end
+    -- 12.2 ACCESS [CooldownViewer items]: with 12.2 UNTAGGED [C_DamageMeter amounts], what this one-time
+    -- warning names. On the 12.2 PTR it comes first in this chain (after the intro popups, before any
+    -- conflict), once per account, while the Cooldown Manager or Damage Meters is loaded; its Okay
+    -- saves the flag and runs the check again. Delete the block once both modules work on 12.2.
+    if EllesmereUI.IS_122 == true and not (EllesmereUIDB and EllesmereUIDB.ptr122WarningShown)
+       and C_AddOns and (C_AddOns.IsAddOnLoaded("EllesmereUICooldownManager")
+       or C_AddOns.IsAddOnLoaded("EllesmereUIDamageMeters")) then
+        EllesmereUI:ShowConfirmPopup({
+            title       = "PTR Warning",
+            message     = "EllesmereUI is still being updated for the 12.2 PTR. The errors have been fixed, but a lot of the Cooldown Manager's functionality is still broken, along with some other things such as the Damage Meters bar fills.\n\nI suggest disabling the Cooldown Manager and Damage Meters on the PTR until they are fixed.",
+            confirmText = "Okay",
+            hideCancel  = true,
+            modal       = true,
+            onConfirm   = function()
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.ptr122WarningShown = true
+                EllesmereUI._RunConflictCheck()
+            end,
+        })
+        return
+    end
     _G._EUI_ConflictCheckRan = true
     do
         local IsLoaded = C_AddOns and C_AddOns.IsAddOnLoaded
@@ -4706,10 +4747,11 @@ initFrame:SetScript("OnEvent", function(self, event)
             -- read the same on Blizzard's menu and on the skinned one.
             local EG = EllesmereUI.ELLESMERE_GREEN or { r = .27, g = .86, b = .49 }
             local brandHex = EllesmereUI.HexColor(EG.r, EG.g, EG.b)
+            local WHITE = EllesmereUI.COLOR_CODES.WHITE
 
             if showEUI then
                 btn:Show()
-                btn:SetText(brandHex .. "Ellesmere|r|cffffffffUI|r")
+                btn:SetText(brandHex .. "Ellesmere|r" .. WHITE .. "UI|r")
                 if _reskinMenu then
                     local fs = btn:GetFontString()
                     if fs then fs:SetFont(euiFont, btnFontSize, "") end
@@ -4721,7 +4763,7 @@ initFrame:SetScript("OnEvent", function(self, event)
             end
             if showUnlock then
                 unlockBtn:Show()
-                unlockBtn:SetText(brandHex .. "EUI|r |cffffffff" .. EllesmereUI.L("Unlock Mode") .. "|r")
+                unlockBtn:SetText(brandHex .. "EUI|r " .. WHITE .. EllesmereUI.L("Unlock Mode") .. "|r")
                 if _reskinMenu then
                     local fs2 = unlockBtn:GetFontString()
                     if fs2 then fs2:SetFont(euiFont, btnFontSize, "") end
@@ -4734,7 +4776,7 @@ initFrame:SetScript("OnEvent", function(self, event)
             if showReload then
                 local rlBtn = GetReloadBtn()
                 rlBtn:Show()
-                rlBtn:SetText(brandHex .. "EUI|r |cffffffff" .. EllesmereUI.L("Reload UI") .. "|r")
+                rlBtn:SetText(brandHex .. "EUI|r " .. WHITE .. EllesmereUI.L("Reload UI") .. "|r")
                 if _reskinMenu then
                     local fs3 = rlBtn:GetFontString()
                     if fs3 then fs3:SetFont(euiFont, btnFontSize, "") end

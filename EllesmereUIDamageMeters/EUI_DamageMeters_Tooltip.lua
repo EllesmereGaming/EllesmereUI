@@ -252,7 +252,10 @@ local function PaintAttackerRow(b, p, maxAmt, texPath, texKey, numFmt)
         b.fill:ClearAllPoints(); b.fill:SetAllPoints(b.row)
         b._lastHasIcon = false
     end
-    ApplyBarTexture(b.fill, texPath, texKey); b.fill:SetMinMaxValues(0, maxAmt); b.fill:SetValue(p.total)
+    ApplyBarTexture(b.fill, texPath, texKey)
+    -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop the IS_122 branch.
+    if EUI.IS_122 == true and (issecretvalue(maxAmt) or issecretvalue(p.total)) then ns.DMSecretFill(b.fill)
+    else b.fill:SetMinMaxValues(0, maxAmt); b.fill:SetValue(p.total) end
     local cc = p.class and RAID_CLASS_COLORS[p.class] and EUI.GetClassColor(p.class)
     if cc then b.fill:SetStatusBarColor(cc.r, cc.g, cc.b)
     else b.fill:SetStatusBarColor(0x33/255, 0x33/255, 0x33/255) end
@@ -414,6 +417,11 @@ end
 -- otherwise: the panels, or the combat note when no listed mob is in the
 -- fight.
 local function GatedEnemyPreview(bar, curSession, curSessionID, ApplyTTHeader, ttStride, ttSp)
+    -- 12.2 UNTAGGED [C_DamageMeter sourceCreatureID]: once a tagged (or plain)
+    -- value, drop this line. The gate bars take the row's secret creature ID, and a bar takes a
+    -- secret only when it is a tagged quantity: no panel can be chosen, so the
+    -- row waits for combat to end, as it does outside this season's dungeons.
+    if EUI.IS_122 == true and issecretvalue(bar._src.sourceCreatureID) then return false end
     local mobs = SeasonMobsHere()
     if not mobs then return false end
     EnsureGateHost()
@@ -575,6 +583,9 @@ local function PopulatePreview(bar, curSession, curSessionID, curDMType)
                 end
                 ApplyBarTexture(b.fill, texPath, texKey)
                 if hpPct then b.fill:SetMinMaxValues(0, 1); b.fill:SetValue(hpPct)
+                -- 12.2 UNTAGGED [C_DeathRecap health]: a secret recap HP is no
+                -- tagged quantity: an empty fill. Once tagged, drop this branch.
+                elseif EUI.IS_122 == true then b.fill:SetMinMaxValues(0, 1); b.fill:SetValue(0)
                 else b.fill:SetMinMaxValues(0, maxHPSecret or maxHP); b.fill:SetValue(curHP) end
                 local evType = ev.event or ""
                 if IsSecret(evType) then evType = "" end
@@ -736,7 +747,10 @@ local function PopulatePreview(bar, curSession, curSessionID, curDMType)
                     b.fill:SetAllPoints(b.row)
                 end
             end
-            ApplyBarTexture(b.fill, texPath, texKey); b.fill:SetMinMaxValues(0, maxAmt); b.fill:SetValue(entry.amount)
+            ApplyBarTexture(b.fill, texPath, texKey)
+            -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop the IS_122 branch.
+            if EUI.IS_122 == true and (issecretvalue(maxAmt) or issecretvalue(entry.amount)) then ns.DMSecretFill(b.fill)
+            else b.fill:SetMinMaxValues(0, maxAmt); b.fill:SetValue(entry.amount) end
             b.fill:SetStatusBarColor(0x33/255, 0x33/255, 0x33/255)
             local spellName
             if spell.spellID then
@@ -800,7 +814,10 @@ local function PopulatePreview(bar, curSession, curSessionID, curDMType)
                     tb.row:ClearAllPoints()
                     tb.row:SetPoint("TOPLEFT", _ttFrame, "TOPLEFT", 0, tStartY - ((ti-1) * ttStride))
                     tb.row:SetPoint("TOPRIGHT", _ttFrame, "TOPRIGHT", 0, tStartY - ((ti-1) * ttStride))
-                    ApplyBarTexture(tb.fill, texPath, texKey); tb.fill:SetMinMaxValues(0, tMaxAmt); tb.fill:SetValue(t.total)
+                    ApplyBarTexture(tb.fill, texPath, texKey)
+                    -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop the IS_122 branch.
+                    if EUI.IS_122 == true and (issecretvalue(tMaxAmt) or issecretvalue(t.total)) then ns.DMSecretFill(tb.fill)
+                    else tb.fill:SetMinMaxValues(0, tMaxAmt); tb.fill:SetValue(t.total) end
                     tb.fill:SetStatusBarColor(0xDD/255, 0x31/255, 0x31/255)
                     tb.label:SetTextColor(1, 1, 1); tb.amount:SetTextColor(1, 1, 1)
                     tb.label:SetText(t.name)

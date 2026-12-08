@@ -242,7 +242,9 @@ end
 -- family. Like the reagent bag they get their own category and sections and
 -- stay out of Main Bags, the header count, OneBag's sort, Auto Split and drop
 -- placement. nil on retail or with none equipped; the next call reuses the
--- set, so read it right away. A bag in the fifth slot (bag 5) is not in the
+-- set, so read it right away. Each bag's value is its bag family (a number:
+-- every reader but the sort's special bag routing tests it for truth only).
+-- A bag in the fifth slot (bag 5) is not in the
 -- set: it keeps the reagent bag's section, sort and split paths, and the
 -- header count leaves out only a quiver, ammo pouch or soul bag there
 -- (families 1, 2, 4; EUI_Bags:RefreshInventory).
@@ -254,15 +256,16 @@ do
         local any = false
         for bag = 1, 4 do
             local _, family = C_Container.GetContainerNumFreeSlots(bag)
-            if family and family ~= 0 then special[bag] = true; any = true end
+            if family and family ~= 0 then special[bag] = family; any = true end
         end
         return any and special or nil
     end
 
     -- WoW Forever: the bag family of the fifth slot's bag, the one read the
-    -- header count and OneBag's reagent routing share; each applies its own
-    -- rule (the count keeps families 1, 2, 4 out, the routing skips any
-    -- non-zero family). nil on retail.
+    -- header count and OneBag's sort share; each applies its own rule (the
+    -- count keeps families 1, 2, 4 out; the reagent routing skips any
+    -- non-zero family, which the special bag routing fills instead). nil on
+    -- retail.
     function ns.FifthSlotFamily()
         if not EllesmereUI.IS_FOREVER then return nil end
         local _, family = C_Container.GetContainerNumFreeSlots(5)

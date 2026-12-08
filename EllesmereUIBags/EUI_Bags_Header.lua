@@ -15,7 +15,7 @@ local EUI = EllesmereUI
 
 local BP, GetFont, SetBagFont, HEADER_H = I.BP, I.GetFont, I.SetBagFont, I.HEADER_H
 local PreCacheSortFields, SaveCategoryOrder = I.PreCacheSortFields, I.SaveCategoryOrder
-local VisualSortCompare = I.VisualSortCompare
+local VisualSortCompare, GetItemMergeKey = I.VisualSortCompare, I.GetItemMergeKey
 
 -- Shared state: one copy per file. A write goes through the Set<Name>
 -- function of ns._bagsInternals, which hands the value to every copy.
@@ -261,6 +261,25 @@ local function CreateHeader()
         local tookOver = false
 
         local FinishSort  -- the run's end, below
+        -- Slots this run has moved an item from or onto (bag * 1000 + slot): a
+        -- lock on one of them is a move of the run still in flight, any other
+        -- lock is not the run's (a trade, a mail attachment).
+        local touched = {}
+        -- Slots whose item a bag refused this run (a retail profession bag takes
+        -- only its trade's items): the item keeps its slot from then on and is
+        -- not offered again (each refused place is an error message).
+        local refusedAt = {}
+        -- Max stack size per itemID, read once per run; uncached item data
+        -- reads nil and is asked again.
+        local maxStackByID = {}
+        local function MaxStackOf(id)
+            local maxStack = maxStackByID[id]
+            if not maxStack then
+                maxStack = select(8, C_Item.GetItemInfo(id))
+                if maxStack then maxStackByID[id] = maxStack end
+            end
+            return maxStack
+        end
         -- The run's waiting callbacks check their frame's token: cleared, they
         -- drop out. Either frame is made on first use.
         local function StopWaiting(f)
@@ -332,17 +351,39 @@ local function CreateHeader()
             end)
         end
 
+        -- A sort pass that found only moves waiting on this run's own locked
+        -- items (their answers came later than the settle): calls go() once
+        -- none of those slots (slots: bag, slot pairs) is locked any more. No
+        -- event at all: the backstop.
+        local function WaitUnlocked(f, token, slots, go)
+            local settle = {}
+            f._settle = settle
+            f:RegisterEvent("ITEM_LOCK_CHANGED")
+            f:RegisterEvent("BAG_UPDATE_DELAYED")
+            ArmBackstop(f, token)
+            f:SetScript("OnEvent", function()
+                if f._runToken ~= token or f._settle ~= settle then return end
+                for i = 1, #slots, 2 do
+                    local info = C_Container.GetContainerItemInfo(slots[i], slots[i + 1])
+                    if info and info.isLocked then return end
+                end
+                f._settle = nil
+                f._wait = nil
+                f:UnregisterAllEvents()
+                go()
+            end)
+        end
+
         -----------------------------------------------------------------------
         --  Phase 1: consolidate partial stacks (smallest onto largest of the same itemID; the engine performs the combine).
         -----------------------------------------------------------------------
         local function ConsolidateStacks(onDone)
-            -- Max stack size is a static per-itemID fact, but it was re-read
-            -- through GetItemInfo for every occupied slot on every pass (up to
-            -- 30 passes over six bags). Memo it for the run instead; the
-            -- ItemLocation + DoesItemExist guard it used to sit behind is
-            -- redundant, GetContainerItemInfo just returned the item.
-            local maxStackByID = {}
             local function ByCount(a, b) return a.count < b.count end
+            -- Pairs already sent, by their two slots and counts: one item ID in
+            -- two links that do not stack only trades places, and the same pair
+            -- comes back with the same counts (a merge always changes them), so
+            -- it is not sent again and the merge passes end.
+            local sentPairs = {}
             local function DoOnePass()
                 if InCombatLockdown() then return false end  -- combat started: stop moving items
                 local stacks = {}  -- itemID -> { {bag,slot,count}, ... }
@@ -354,14 +395,9 @@ local function CreateHeader()
                     for slot = 1, numSlots do
                         local info = C_Container.GetContainerItemInfo(bag, slot)
                         if info and info.itemID and info.stackCount then
-                            local maxStack = maxStackByID[info.itemID]
-                            if not maxStack then
-                                maxStack = select(8, C_Item.GetItemInfo(info.itemID))
-                                -- Uncached item data: don't memo the fallback,
-                                -- a later pass can still resolve it.
-                                if maxStack then maxStackByID[info.itemID] = maxStack
-                                else maxStack = 1 end
-                            end
+                            -- Uncached item data counts as one per stack for now:
+                            -- a later pass can still resolve it.
+                            local maxStack = MaxStackOf(info.itemID) or 1
                             if maxStack > 1 and info.stackCount < maxStack then
                                 local key = info.itemID
                                 if special and special[bag] then key = bag .. ":" .. key end
@@ -387,12 +423,20 @@ local function CreateHeader()
                         local lo, hi = 1, n
                         while lo < hi do
                             local source, target = partials[lo], partials[hi]
+                            -- the two slots and the two counts, each pair low first
+                            -- (a swap trades the counts between the slots)
+                            local ks, kt = source.bag * 1000 + source.slot, target.bag * 1000 + target.slot
+                            local pairKey = math.min(ks, kt) .. ":" .. math.max(ks, kt) .. ":"
+                                .. source.count .. ":" .. target.count  -- ByCount: source.count <= target.count
                             local srcLoc = ItemLocation:CreateFromBagAndSlot(source.bag, source.slot)
                             local dstLoc = ItemLocation:CreateFromBagAndSlot(target.bag, target.slot)
-                            if not C_Item.IsLocked(srcLoc) and not C_Item.IsLocked(dstLoc) then
+                            if not sentPairs[pairKey] and not C_Item.IsLocked(srcLoc) and not C_Item.IsLocked(dstLoc) then
+                                sentPairs[pairKey] = true
                                 C_Container.PickupContainerItem(source.bag, source.slot)
                                 C_Container.PickupContainerItem(target.bag, target.slot)
                                 ClearCursor()
+                                touched[source.bag * 1000 + source.slot] = true
+                                touched[target.bag * 1000 + target.slot] = true
                                 merged = true
                             end
                             lo = lo + 1
@@ -427,38 +471,199 @@ local function CreateHeader()
         -----------------------------------------------------------------------
         --  Phase 2: Sort
         -----------------------------------------------------------------------
+        -- Two ranges, each sorted to its own order and never trading items:
+        -- bags 0-4 as one list (a WoW Forever special bag adds no slots: the
+        -- passes leave it alone, RouteSpecial fills and packs it before them),
+        -- and the reagent bag alone.
+        -- The order: the run's categories in section order, then the visual
+        -- sort, packed at the top (Sort to Bottom: at the bottom).
+        --
+        -- A moved item stays locked until the server answers, so a second move
+        -- from or onto its slot in the same pass fails: a pass sends only moves
+        -- whose slots no other move of it touches. The moves a range needs form
+        -- cycles (each item goes where another one leaves), and a cycle of any
+        -- length is two rounds of disjoint swaps (two reflections). So a range
+        -- is sorted in two passes and the third finds nothing left; both ranges
+        -- move in the same passes. (A walk that moved each item to its slot in
+        -- turn sent moves from slots locked earlier in the same pass: a shift
+        -- of the bags' contents by a new item went one slot per pass and ran
+        -- out of passes with gaps left.)
+        --
+        -- Items that only their bag and slot tell apart (stacks of one item, the
+        -- same gear twice) are one bucket, and any of them fits any of the
+        -- bucket's slots: they never trade places with each other (two stacks
+        -- of one item would merge), and a sorted range stays where it is.
+        local MAX_SORT_PASSES = 15
+        -- Per slot of a pass, both ranges in one list: bag, slot, the bucket it
+        -- holds and the one it wants (an empty slot is bucket -1 in bags 0-4,
+        -- -2 in the reagent bag), locked, itemID, merge key (the link less its
+        -- crafter: GetItemMergeKey).
+        local pBag, pSlot, pCur, pTgt, pLock, pID, pLink = {}, {}, {}, {}, {}, {}, {}
+        -- The pass's swaps (slot pairs, flat), and the moves made of them
+        local swaps, moveFrom, moveTo = {}, {}, {}
+        -- Locked slots of the run's own moves that a pass waited on (bag, slot pairs)
+        local blocked = {}
+        -- Planning scratch, linked lists in arrays (no table per bucket)
+        local waitHead, waitNext, waiting = {}, {}, {}
+        local outHead, outNext = {}, {}
+        local nodeStack, edgeStack, onPath = {}, {}, {}
+        local pair2 = {}
+        local oursBlocked = false
+        -- Per slot of a pass: bag * 1000 + slot
+        local pKey = {}
+        -- Slots a move of the run left holding what they do not want (an item
+        -- part-way through a reflection, or a gap): while one still does, the
+        -- bags are half-way, a shuffle not to be drawn.
+        local strayAt = {}
 
-        -- Scan, compute sorted order and execute all moves in one pass; re-scans every call so retries work from fresh state.
-        -- beforeMoves: called once the pass knows it has moves to send, before they go out.
-        local function ComputeAndExecute(bagMin, bagMax, beforeMoves)
-            if InCombatLockdown() then return false end  -- combat started: stop moving items
-            bagMin = bagMin or 0
-            bagMax = bagMax or 4
-            local total = 0
-            local sBag, sSlot, sKey, sID = {}, {}, {}, {}
+        local function SortCmp(a, b)
+            if a._sectionOrder ~= b._sectionOrder then return a._sectionOrder < b._sectionOrder end
+            return VisualSortCompare(a, b)
+        end
 
-            local items = {}
-            -- A WoW Forever special bag adds no slots: its items stay put and
-            -- nothing is moved into it.
-            local special = ns.SpecialBags()
-            for bag = bagMin, bagMax do
-                local numSlots = (special and special[bag]) and 0 or C_Container.GetContainerNumSlots(bag)
-                for slot = 1, numSlots do
-                    total = total + 1
-                    sBag[total] = bag
-                    sSlot[total] = slot
-                    local info = C_Container.GetContainerItemInfo(bag, slot)
-                    if info then
-                        local link = C_Container.GetContainerItemLink(bag, slot)
-                        local key = link .. "\0" .. (info.stackCount or 0)
-                        sKey[total] = key
-                        sID[total] = info.itemID
-                        items[#items + 1] = {
-                            pos = total, bag = bag, slot = slot,
-                            info = info, itemLink = link, key = key,
-                        }
+        -- The first reflection of the cycle list[i0..i1] (each slot holds the
+        -- bucket the slot before it wants): c_k = list[i1 - k] sends its item
+        -- to c_(k+1), so swapping c_k with c_(1-k) now leaves every item one
+        -- swap (c_j with c_(2-j), found by the next pass) from its slot. A
+        -- two-slot cycle is done in this one swap. A cycle with a locked slot
+        -- waits whole, for the run's own lock (noted in blocked).
+        local function AddCycle(list, i0, i1)
+            for i = i0, i1 do
+                local p = list[i]
+                if pLock[p] then
+                    if touched[pBag[p] * 1000 + pSlot[p]] then
+                        oursBlocked = true
+                        blocked[#blocked + 1] = pBag[p]
+                        blocked[#blocked + 1] = pSlot[p]
+                    end
+                    return
+                end
+            end
+            local L = i1 - i0 + 1
+            for k = 0, L - 1 do
+                local m = (1 - k) % L
+                if k < m then
+                    swaps[#swaps + 1] = list[i1 - k]
+                    swaps[#swaps + 1] = list[i1 - m]
+                end
+            end
+        end
+
+        -- The swaps of slots lo..hi: two-slot cycles first (a slot holding x and
+        -- wanting y meets one holding y and wanting x), then the rest, read as
+        -- an edge per slot from the bucket it holds to the one it wants, split
+        -- into cycles that pass each bucket once (no two slots of a cycle hold
+        -- one bucket). Every bucket is held by as many slots as want it, so the
+        -- walk only ends where it began.
+        local function PlanRange(lo, hi)
+            wipe(waitHead)
+            wipe(waiting)
+            wipe(outHead)
+            for p = lo, hi do
+                local x, y = pCur[p], pTgt[p]
+                if x ~= y then
+                    local rk = (y + 8) * 65536 + (x + 8)
+                    local q = waitHead[rk]
+                    if q then
+                        waitHead[rk] = waitNext[q]
+                        waiting[q] = nil
+                        pair2[1], pair2[2] = q, p
+                        AddCycle(pair2, 1, 2)
+                    else
+                        local k = (x + 8) * 65536 + (y + 8)
+                        waitNext[p] = waitHead[k]
+                        waitHead[k] = p
+                        waiting[p] = true
                     end
                 end
+            end
+            for p = lo, hi do
+                if waiting[p] then
+                    local x = pCur[p]
+                    outNext[p] = outHead[x]
+                    outHead[x] = p
+                end
+            end
+            for p0 = lo, hi do
+                if waiting[p0] then
+                    local node = pCur[p0]
+                    local ns, es = 1, 0
+                    nodeStack[1] = node
+                    onPath[node] = 1
+                    while true do
+                        local e = outHead[node]
+                        if not e then break end
+                        outHead[node] = outNext[e]
+                        waiting[e] = nil
+                        es = es + 1
+                        edgeStack[es] = e
+                        local v = pTgt[e]
+                        local j = onPath[v]
+                        if j then
+                            AddCycle(edgeStack, j, es)
+                            for i = j + 1, ns do onPath[nodeStack[i]] = nil end
+                            ns, es = j, j - 1
+                        else
+                            ns = ns + 1
+                            nodeStack[ns] = v
+                            onPath[v] = ns
+                        end
+                        node = v
+                    end
+                    for i = 1, ns do onPath[nodeStack[i]] = nil end
+                end
+            end
+        end
+
+        -- One pass over both ranges. beforeMoves: called once the pass knows it
+        -- has moves to send, before they go out. Returns "moved" when it sent
+        -- moves, "blocked" when all it found waits on the run's own locked moves
+        -- (their slots in blocked), else false: sorted, or only moves that
+        -- cannot be made are left.
+        local function SortPass(beforeMoves)
+            if InCombatLockdown() then return false end  -- combat started: stop moving items
+            local special = ns.SpecialBags()
+            local items, rangeItems = {}, { {}, {} }
+            local lo, hi = {}, {}
+            local n = 0
+            for r = 1, 2 do
+                lo[r] = n + 1
+                local bagMin = r == 1 and 0 or 5
+                for bag = bagMin, r == 1 and 4 or 5 do
+                    local numSlots = (special and special[bag]) and 0 or C_Container.GetContainerNumSlots(bag)
+                    for slot = 1, numSlots do
+                        local info = C_Container.GetContainerItemInfo(bag, slot)
+                        local key = bag * 1000 + slot
+                        -- An item locked for another reason (a trade, a mail
+                        -- attachment), or one a bag refused, keeps its slot: the
+                        -- range sorts around it.
+                        if not (info and ((info.isLocked and not touched[key]) or refusedAt[key])) then
+                            n = n + 1
+                            pBag[n], pSlot[n], pKey[n] = bag, slot, key
+                            pTgt[n] = -r
+                            if info then
+                                local link = C_Container.GetContainerItemLink(bag, slot)
+                                pLock[n] = info.isLocked or false
+                                pID[n], pLink[n] = info.itemID, GetItemMergeKey(link)
+                                local d = {
+                                    pos = n, bag = bag, slot = slot, info = info,
+                                    itemLink = link,
+                                    -- what an item with no link sorts by
+                                    _sortName = "", _sortQuality = 0, _sortIlvl = 0,
+                                    _sortType = "", _sortTrackRank = 0, _sortGear = false,
+                                }
+                                items[#items + 1] = d
+                                local ri = rangeItems[r]
+                                ri[#ri + 1] = d
+                            else
+                                pLock[n] = false
+                                pID[n], pLink[n] = nil, nil
+                                pCur[n] = -r
+                            end
+                        end
+                    end
+                end
+                hi[r] = n
             end
 
             if #items == 0 then return false end
@@ -487,58 +692,78 @@ local function CreateHeader()
             PreCacheSortFields(items)
             for _, d in ipairs(items) do
                 d._sectionOrder = sectionOrder[d.categoryIndex] or 9999
-            end
-            table.sort(items, function(a, b)
-                if a._sectionOrder ~= b._sectionOrder then return a._sectionOrder < b._sectionOrder end
-                return VisualSortCompare(a, b)
-            end)
-
-            -- Compute moves via selection sort on pre-computed data (zero API calls)
-            local atPos = {}
-            local whereIs = {}
-            for idx, d in ipairs(items) do
-                atPos[d.pos] = idx
-                whereIs[idx] = d.pos
+                -- The visual sort's last word is the bag and slot: left to the
+                -- buckets here (the pass keeps each item's slot in pos).
+                d.bag, d.slot = 0, 0
             end
 
-            -- Sorted item i targets slot i; Sort to Bottom offsets so the block lands in the LAST
-            -- #items slots (free slots float up either way). The walk must move toward the free slots
-            -- (forward for top, backward for bottom), or a displaced item lands in an already-visited slot -- costing a retry per move, risking the 15-retry cap.
-            local offset, first, last, step = 0, 1, #items, 1
-            if BP().bagSortToBottom then
-                offset = total - #items
-                first, last, step = #items, 1, -1
-            end
-
-            local moves = {}
-            for i = first, last, step do
-                local t = i + offset
-                local s = whereIs[i]
-                if s ~= t then
-                    local displaced = atPos[t]
-                    if displaced and sID[s] and sID[t] and sID[s] == sID[t] then
-                        -- Same itemID: skip to avoid merge, retry will resolve
-                    else
-                        moves[#moves + 1] = { sBag[s], sSlot[s], sBag[t], sSlot[t] }
-                        whereIs[i] = t
-                        if displaced then whereIs[displaced] = s end
-                        atPos[t] = i
-                        atPos[s] = displaced
-                        sID[s], sID[t] = sID[t], sID[s]
-                        sKey[s], sKey[t] = sKey[t], sKey[s]
+            wipe(swaps)
+            wipe(blocked)
+            oursBlocked = false
+            local bottom = BP().bagSortToBottom
+            local bucket = 0
+            for r = 1, 2 do
+                local ri = rangeItems[r]
+                local m = #ri
+                if m > 0 then
+                    table.sort(ri, SortCmp)
+                    local first = lo[r] - 1 + (bottom and (hi[r] - lo[r] + 1 - m) or 0)
+                    for k = 1, m do
+                        local d = ri[k]
+                        if k == 1 or SortCmp(ri[k - 1], d) then bucket = bucket + 1 end
+                        pCur[d.pos] = bucket
+                        pTgt[first + k] = bucket
                     end
+                    PlanRange(lo[r], hi[r])
                 end
             end
 
-            if #moves == 0 then return false end
-            if beforeMoves then beforeMoves() end
-            for _, m in ipairs(moves) do
-                C_Container.PickupContainerItem(m[1], m[2])
-                C_Container.PickupContainerItem(m[3], m[4])
-                ClearCursor()
+            -- Never a stack onto another stack of the same item (they would
+            -- merge: one merge key, an item that stacks or may); items whose
+            -- links differ past the crafter do not stack and trade places. The
+            -- slot that holds an item is picked up first.
+            local nm = 0
+            for i = 1, #swaps, 2 do
+                local p, q = swaps[i], swaps[i + 1]
+                if not pID[p] then p, q = q, p end
+                local id = pID[p]
+                if id and not (pID[q] == id and pLink[q] == pLink[p] and MaxStackOf(id) ~= 1) then
+                    nm = nm + 1
+                    moveFrom[nm], moveTo[nm] = p, q
+                end
             end
-
-            return true
+            local result = oursBlocked and "blocked" or false
+            if nm == 0 then return result end
+            if beforeMoves then
+                -- A stray slot that now holds what it wants is settled; one that
+                -- does not keeps the bags half-way, and nothing is drawn.
+                local halfway = false
+                for p = 1, n do
+                    local k = pKey[p]
+                    if strayAt[k] then
+                        if pCur[p] ~= pTgt[p] then halfway = true else strayAt[k] = nil end
+                    end
+                end
+                if not halfway then beforeMoves() end
+            end
+            for i = 1, nm do
+                local p, q = moveFrom[i], moveTo[i]
+                C_Container.PickupContainerItem(pBag[p], pSlot[p])
+                C_Container.PickupContainerItem(pBag[q], pSlot[q])
+                if CursorHasItem() then
+                    -- Still held: the bag refused it. Put back; no answer comes.
+                    ClearCursor()
+                    refusedAt[pKey[p]] = true
+                else
+                    touched[pKey[p]] = true
+                    touched[pKey[q]] = true
+                    -- each slot now holds the other's bucket
+                    strayAt[pKey[q]] = pCur[p] ~= pTgt[q] or nil
+                    strayAt[pKey[p]] = pCur[q] ~= pTgt[p] or nil
+                    result = "moved"
+                end
+            end
+            return result
         end
 
         -- combat: ended at the combat edge, so the bags refresh at once, still
@@ -585,33 +810,49 @@ local function CreateHeader()
             C_Timer.After(SORT_TAIL_CAP, End)
         end
 
-        local function RunRetryLoop(bagMin, bagMax, onDone)
-            local moved = ComputeAndExecute(bagMin, bagMax)
-            if not moved then onDone(); return end
-
-            local retryCount = 0
-            if not retryFrame then retryFrame = CreateFrame("Frame") end
+        local function RunSortPasses(onDone)
+            local passes = 0
             local runToken = {}
-            retryFrame._runToken = runToken
-            -- Once per round that has moves to send, before they go out: draw
-            -- the moves made so far. refreshEnabled stays false (no event
-            -- repaint, no new-item detection). An error in it is reported and
-            -- the round goes on: the run must reach its end, where the bags
-            -- unfreeze and the sound effects come back.
+            -- Past the two passes that sort the bags, a pass with moves to send
+            -- first draws the moves made so far, so a long run never looks
+            -- frozen; never while a slot is half-way through a reflection (a
+            -- shuffle, SortPass's strayAt), only the bags as they were with
+            -- items placed. refreshEnabled stays false (no event repaint, no
+            -- new-item detection). An error in it is reported and the pass goes
+            -- on: the run must reach its end, where the bags unfreeze and the
+            -- sound effects come back.
             local function DrawRound()
                 securecallfunction(EUI_Bags.RefreshInventory, EUI_Bags)
             end
-            local function NextRound()
-                retryCount = retryCount + 1
-                local moved = ComputeAndExecute(bagMin, bagMax, DrawRound)
-                if moved and retryCount < 15 then
-                    WaitSettled(retryFrame, runToken, bagMin, bagMax, NextRound)
+            local function NextPass()
+                passes = passes + 1
+                local res = passes <= MAX_SORT_PASSES and SortPass(passes > 2 and DrawRound or nil)
+                if res then
+                    if not retryFrame then retryFrame = CreateFrame("Frame") end
+                    retryFrame._runToken = runToken
+                    if res == "moved" then
+                        WaitSettled(retryFrame, runToken, 0, 5, NextPass)
+                    else
+                        WaitUnlocked(retryFrame, runToken, blocked, NextPass)
+                    end
                 else
-                    retryFrame:SetScript("OnEvent", nil)
+                    if retryFrame then retryFrame:SetScript("OnEvent", nil) end
                     onDone()
                 end
             end
-            WaitSettled(retryFrame, runToken, bagMin, bagMax, NextRound)
+            NextPass()
+        end
+
+        -- WoW Forever: the fifth slot's bag family, read once for the run (nil on
+        -- retail; ns.FifthSlotFamily is its one reader).
+        local fifthFamily = ns.FifthSlotFamily()
+        -- catView: the run comes from All Items or a category view, whose routing
+        -- leaves an item the player assigned to a category where it is (owner
+        -- 2026-12-05); OneBag moves it as before. The category manager, whose
+        -- GetAssignment answers this character's filings (Keep Gear per
+        -- Character included), or nil.
+        local function Assigned(catView)
+            return catView and EUI_CategoryManager or nil
         end
 
         -- Moves crafting reagents from the main bags into the reagent bag's
@@ -619,7 +860,8 @@ local function CreateHeader()
         -- refused: itemIDs the reagent bag turned away this run, skipped from then on.
         -- reagent: itemID -> isCraftingReagent, read once per run (uncached data reads
         -- nil and is asked again on the next pass).
-        local function RouteReagentsOnce(refused, reagent)
+        -- assigned: Assigned(catView); an item it names stays put.
+        local function RouteReagentsOnce(refused, reagent, assigned)
             if InCombatLockdown() then return false end
             local free = {}
             for slot = 1, C_Container.GetContainerNumSlots(5) do
@@ -635,7 +877,7 @@ local function CreateHeader()
                         local info = C_Container.GetContainerItemInfo(bag, slot)
                         local id = info and info.itemID
                         local isReagent
-                        if id and not info.isLocked and not refused[id] then
+                        if id and not info.isLocked and not refused[id] and not (assigned and assigned:GetAssignment(id)) then
                             isReagent = reagent[id]
                             if isReagent == nil then
                                 -- Uncached item data reads nil: the item stays put this pass.
@@ -651,6 +893,8 @@ local function CreateHeader()
                                 ClearCursor()
                                 refused[info.itemID] = true
                             else
+                                touched[bag * 1000 + slot] = true
+                                touched[5000 + free[nextFree]] = true
                                 nextFree = nextFree + 1
                                 moved = true
                             end
@@ -661,14 +905,14 @@ local function CreateHeader()
             return moved
         end
 
-        local function RouteReagents(onDone)
+        local function RouteReagents(onDone, catView)
             -- WoW Forever: the fifth slot also takes profession bags, which
             -- report a family and refuse most reagents, so such a bag is
             -- skipped; a reagent bag reports none.
-            local family = ns.FifthSlotFamily()
-            local refused, reagent = {}, {}
+            local family = fifthFamily
+            local refused, reagent, assigned = {}, {}, Assigned(catView)
             if C_Container.GetContainerNumSlots(5) == 0 or (family and family ~= 0)
-               or not RouteReagentsOnce(refused, reagent) then
+               or not RouteReagentsOnce(refused, reagent, assigned) then
                 onDone()
                 return
             end
@@ -678,7 +922,7 @@ local function CreateHeader()
             routeFrame._runToken = runToken
             local function NextPass()
                 passes = passes + 1
-                if passes <= 3 and RouteReagentsOnce(refused, reagent) then
+                if passes <= 3 and RouteReagentsOnce(refused, reagent, assigned) then
                     WaitSettled(routeFrame, runToken, 0, 5, NextPass)
                 else
                     routeFrame:SetScript("OnEvent", nil)
@@ -689,20 +933,39 @@ local function CreateHeader()
         end
 
         -- WoW Forever: fills special bags (and a fifth-slot bag with a family) with
-        -- items of their family from bags 0-4, as Blizzard's sort does.
-        local function RouteSpecialOnce(special, refused, family)
+        -- items of their family from bags 0-4, as Blizzard's sort does; a bag
+        -- nothing went into is packed (to the back under Sort to Bottom). Each
+        -- bag's family is ns.SpecialBags()'s value, the fifth's fifthFamily.
+        -- packFifth: a OneBag run sorts bag 5 afterwards, so it is not packed then.
+        -- inbound: target key -> source key of this routing's moves. A pass can
+        -- start before the last one's answers are in (WaitSettled's timer), and
+        -- an empty slot a move is still filling must count as taken: the sort
+        -- passes never tidy a special bag, so a second item sent there would
+        -- leave a gap.
+        local function RouteSpecialOnce(special, refused, family, assigned, packFifth, inbound)
             if InCombatLockdown() then return false end
+            -- An empty slot is still being filled while its move's source is locked.
+            local function Taken(key)
+                local src = inbound[key]
+                if not src then return false end
+                local info = C_Container.GetContainerItemInfo(math.floor(src / 1000), src % 1000)
+                if info and info.isLocked then return true end
+                inbound[key] = nil
+                return false
+            end
             local targets = {}
             for b in pairs(special) do targets[#targets + 1] = b end
-            local fifth = ns.FifthSlotFamily()
-            if fifth and fifth ~= 0 then targets[#targets + 1] = 5 end
+            if fifthFamily and fifthFamily ~= 0 then targets[#targets + 1] = 5 end
             table.sort(targets)
             local moved = false
+            local toBottom = BP().bagSortToBottom and true or false
             for _, tb in ipairs(targets) do
-                local _, bagFamily = C_Container.GetContainerNumFreeSlots(tb)
+                local bagFamily = tb == 5 and fifthFamily or special[tb]
                 local free = {}
                 for slot = 1, C_Container.GetContainerNumSlots(tb) do
-                    if not C_Container.GetContainerItemInfo(tb, slot) then free[#free + 1] = slot end
+                    if not C_Container.GetContainerItemInfo(tb, slot) and not Taken(tb * 1000 + slot) then
+                        free[#free + 1] = slot
+                    end
                 end
                 local nextFree = 1
                 for bag = 0, 4 do
@@ -711,7 +974,7 @@ local function CreateHeader()
                             if nextFree > #free then break end
                             local info = C_Container.GetContainerItemInfo(bag, slot)
                             local id = info and info.itemID
-                            if id and not info.isLocked and not refused[id] then
+                            if id and not info.isLocked and not refused[id] and not (assigned and assigned:GetAssignment(id)) then
                                 local f = family[id]
                                 if f == nil then
                                     -- A bag (quivers and ammo pouches too) reports the family it holds: never moved in.
@@ -728,6 +991,9 @@ local function CreateHeader()
                                         ClearCursor()
                                         refused[id] = true
                                     else
+                                        touched[bag * 1000 + slot] = true
+                                        touched[tb * 1000 + free[nextFree]] = true
+                                        inbound[tb * 1000 + free[nextFree]] = bag * 1000 + slot
                                         nextFree = nextFree + 1
                                         moved = true
                                     end
@@ -736,34 +1002,45 @@ local function CreateHeader()
                         end
                     end
                 end
-                -- Once nothing is filled in, pack the bag's items to the front: no gaps left.
-                if nextFree == 1 then
-                    local lo, hi = 1, C_Container.GetContainerNumSlots(tb)
+                -- Once nothing is filled in, pack the bag's items: no gaps left. e walks
+                -- the empties from the packed end, f the items from the other end.
+                if nextFree == 1 and (tb ~= 5 or packFifth) then
+                    local n = C_Container.GetContainerNumSlots(tb)
+                    local step = toBottom and -1 or 1
+                    local e, f = toBottom and n or 1, toBottom and 1 or n
                     while true do
-                        while lo < hi and C_Container.GetContainerItemInfo(tb, lo) do lo = lo + 1 end
-                        local info = C_Container.GetContainerItemInfo(tb, hi)
-                        while lo < hi and (not info or info.isLocked) do
-                            hi = hi - 1
-                            info = C_Container.GetContainerItemInfo(tb, hi)
+                        while (f - e) * step > 0
+                              and (C_Container.GetContainerItemInfo(tb, e) or Taken(tb * 1000 + e)) do
+                            e = e + step
                         end
-                        if lo >= hi then break end
-                        C_Container.PickupContainerItem(tb, hi)
-                        C_Container.PickupContainerItem(tb, lo)
+                        local info = C_Container.GetContainerItemInfo(tb, f)
+                        while (f - e) * step > 0 and (not info or info.isLocked) do
+                            f = f - step
+                            info = C_Container.GetContainerItemInfo(tb, f)
+                        end
+                        if (f - e) * step <= 0 then break end
+                        C_Container.PickupContainerItem(tb, f)
+                        C_Container.PickupContainerItem(tb, e)
                         if CursorHasItem() then ClearCursor(); break end
+                        touched[tb * 1000 + f] = true
+                        touched[tb * 1000 + e] = true
+                        inbound[tb * 1000 + e] = tb * 1000 + f
                         moved = true
-                        lo, hi = lo + 1, hi - 1
+                        e, f = e + step, f - step
                     end
                 end
             end
             return moved
         end
 
-        local function RouteSpecial(onDone)
+        local function RouteSpecial(onDone, catView)
             local special = ns.SpecialBags() or {}
-            local fifth = ns.FifthSlotFamily()
-            local refused, family = {}, {}
+            local fifth = fifthFamily
+            local refused, family, assigned, inbound = {}, {}, Assigned(catView), {}
+            -- A category view's run sorts no bag afterwards: bag 5 is packed then.
+            local packFifth = catView and true or false
             if (not next(special) and not (fifth and fifth ~= 0))
-               or not RouteSpecialOnce(special, refused, family) then
+               or not RouteSpecialOnce(special, refused, family, assigned, packFifth, inbound) then
                 onDone()
                 return
             end
@@ -774,7 +1051,7 @@ local function CreateHeader()
             local function NextPass()
                 passes = passes + 1
                 local sp = ns.SpecialBags() or {}
-                if passes <= 3 and RouteSpecialOnce(sp, refused, family) then
+                if passes <= 3 and RouteSpecialOnce(sp, refused, family, assigned, packFifth, inbound) then
                     WaitSettled(routeFrame, runToken, 0, 5, NextPass)
                 else
                     routeFrame:SetScript("OnEvent", nil)
@@ -785,15 +1062,7 @@ local function CreateHeader()
         end
 
         local function RunSort()
-            RouteSpecial(function() RouteReagents(function()
-                RunRetryLoop(0, 4, function()
-                    if C_Container.GetContainerNumSlots(5) > 0 then
-                        RunRetryLoop(5, 5, FinishSort)
-                    else
-                        FinishSort()
-                    end
-                end)
-            end) end)
+            RouteSpecial(function() RouteReagents(function() RunSortPasses(FinishSort) end) end)
         end
 
         -- Registered after the mute (CVAR_UPDATE is synchronous: the mute's own
@@ -816,10 +1085,11 @@ local function CreateHeader()
         end)
         sortCombatStop:RegisterEvent("PLAYER_REGEN_DISABLED")
         sortCombatStop:RegisterEvent("CVAR_UPDATE")
-        -- mergeOnly: special and reagent bags still fill; the display sort saves its
-        -- order and FinishSort refreshes the bags.
+        -- mergeOnly: special and reagent bags still fill (an item assigned to a
+        -- category stays put); the display sort saves its order and FinishSort
+        -- refreshes the bags.
         ConsolidateStacks(mergeOnly and function()
-            RouteSpecial(function() RouteReagents(function() DoVisualSort(true); FinishSort() end) end)
+            RouteSpecial(function() RouteReagents(function() DoVisualSort(true); FinishSort() end, true) end, true)
         end or RunSort)
     end
 
@@ -891,10 +1161,16 @@ local function CreateHeader()
     -- MultiBag sort defers to Blizzard's native sort (insecure-callable, no taint; BAG_UPDATE
     -- storm drives our refresh). Sort to Bottom rides their fill direction (right-to-left = start
     -- at backpack = our top), floating free slots to our top. Real Blizzard CVar (also drives their Clean Up); set only while the option is on, re-asserted each sort.
-    -- Hold on: a held window repaints without gaps; each click's timer ends its sort (clicks overlap)
+    -- Hold on: a held window repaints without gaps; each click's timer ends its sort (clicks overlap).
+    -- The sort's moves skip the new-item pass until its end (EUI_Bags.HoldNewItemPass).
     local function BlizzSortDone()
         UnlockSort()
         ns.Hold.EndSort("bags")
+        EUI_Bags.HoldNewItemPass(false)
+    end
+    local function BlizzSortDoneUnheld()
+        UnlockSort()
+        EUI_Bags.HoldNewItemPass(false)
     end
     local function DoBlizzardSort()
         if InCombatLockdown() then return end
@@ -906,7 +1182,9 @@ local function CreateHeader()
             C_Container.SetSortBagsRightToLeft(false)
         end
         C_Container.SortBags()
-        C_Timer.After(3, hold and BlizzSortDone or UnlockSort)
+        -- after the call (its bag updates come later): one that errors leaves no hold behind
+        EUI_Bags.HoldNewItemPass(true)
+        C_Timer.After(3, hold and BlizzSortDone or BlizzSortDoneUnheld)
     end
 
     sort:SetScript("OnClick", function()

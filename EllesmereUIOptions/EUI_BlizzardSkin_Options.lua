@@ -3043,6 +3043,35 @@ initFrame:SetScript("OnEvent", function(self)
             end }
     end
 
+    -- Map & Quest Log card (WoW Forever): Blizzard Quest Log Styling
+    -- (mapQuestLogBlizzardStyling, off unless true; owner 2026-12-04: the quest
+    -- log's look from before 10.0, as the Quest card's Blizzard Quest Styling).
+    -- The map pack reads it once per session (MapQuestLogModern), so a change
+    -- reloads. Greyed while the EUI Quest Tracker is not the one in use: the
+    -- quest log takes the pre-10.0 look then anyway.
+    local function BuildMapQuestLogContent(parent, y)
+        local W = EllesmereUI.Widgets
+        local function CardOff() return EllesmereUI.GetBlizzWindowStyle("worldmap") == "off" end
+        local function TrackerOff()
+            local qt = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIQuestTracker
+            return not (qt and type(qt.UseCustomTracker) == "function" and qt.UseCustomTracker() == true)
+        end
+        local _, h = W:DualRow(parent, y,
+            { type="toggle", text="Blizzard Quest Log Styling",
+              tooltip="Uses the quest log's look from before 10.0.",
+              undoReload=true,
+              disabled=function() return CardOff() or TrackerOff() end,
+              disabledTooltip=function() return CardOff() and "Map & Quest Log" or "Enable EUI Quest Tracker" end,
+              getValue=function() return EllesmereUIDB and EllesmereUIDB.mapQuestLogBlizzardStyling == true end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  if v then EllesmereUIDB.mapQuestLogBlizzardStyling = true else EllesmereUIDB.mapQuestLogBlizzardStyling = nil end
+                  WSReloadPopup("Changing Blizzard Quest Log Styling requires a UI reload.")
+              end },
+            EllesmereUI.BlankRowCfg())
+        return y - h
+    end
+
     ---------------------------------------------------------------------------
     --  Mail card, ALT LIST section: the Alt List beside Send Mail
     --  (EllesmereUIBlizzardSkin_MailAlts.lua, ns.MailAlts), whatever the card's
@@ -3341,6 +3370,8 @@ initFrame:SetScript("OnEvent", function(self)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.reskinWorldMap = v
             end,
+            buildContent = EllesmereUI.IS_FOREVER and BuildMapQuestLogContent or nil,
+            searchText = EllesmereUI.IS_FOREVER and { "Blizzard Quest Log Styling" } or nil,
         },
         {
             key   = "guild",
@@ -5701,6 +5732,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinQuest = nil
                 EllesmereUIDB.gossipQuestTextScale = nil
                 EllesmereUIDB.questBlizzardStyling = nil
+                EllesmereUIDB.mapQuestLogBlizzardStyling = nil
                 EllesmereUIDB.reskinInspectRecipe = nil
                 EllesmereUIDB.reskinDelves = nil
                 EllesmereUIDB.reskinSocialUI = nil

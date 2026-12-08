@@ -469,9 +469,6 @@ end
 -- Class icon sprite system
 local CLASS_ICON_SPRITE_BASE = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\\"
 local CLASS_ICON_SPRITE_TEX = {}
-for _, style in ipairs({"modern", "dark", "light", "clean", "pixelsComic"}) do
-    CLASS_ICON_SPRITE_TEX[style] = CLASS_ICON_SPRITE_BASE .. style .. ".tga"
-end
 local CLASS_SPRITE_COORDS = EllesmereUI.CLASS_ICON_SPRITE_COORDS
 
 local ICON_STYLE_VALUES = {
@@ -491,6 +488,13 @@ local ICON_STYLE_ORDER = {
     "none", "spec", "---", "blizzard", "modern", "pixel", "pixelsComic", "glyph",
     "arcade", "legend", "midnight", "runic",
 }
+-- One sheet path per theme in the list, built once: none, spec, the divider
+-- and blizzard draw without one.
+for _, style in ipairs(ICON_STYLE_ORDER) do
+    if ICON_STYLE_VALUES[style] and style ~= "none" and style ~= "spec" and style ~= "blizzard" then
+        CLASS_ICON_SPRITE_TEX[style] = CLASS_ICON_SPRITE_BASE .. style .. ".tga"
+    end
+end
 _G._EDM_IconStyleValues = ICON_STYLE_VALUES
 _G._EDM_IconStyleOrder  = ICON_STYLE_ORDER
 

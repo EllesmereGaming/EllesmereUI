@@ -20,21 +20,17 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local C = {}
 EllesmereUI.Communities = C
 
-local function Plain(v)
-    if issecretvalue and issecretvalue(v) then return nil end
-    return v
-end
+local IsSecret, PlainString = EllesmereUI.IsSecret, EllesmereUI.PlainString
 
-local function PlainString(v)
-    v = Plain(v)
-    if type(v) ~= "string" or v == "" then return nil end
+local function Plain(v)
+    if IsSecret(v) then return nil end
     return v
 end
 
 -- A table that can be indexed: not secret, and not one the client keeps from
 -- insecure code.
 local function Readable(t)
-    if issecretvalue and issecretvalue(t) then return false end
+    if IsSecret(t) then return false end
     return type(t) == "table" and (not canaccesstable or canaccesstable(t))
 end
 
@@ -79,7 +75,7 @@ end
 local _listeners = {}
 function C.OnChanged(fn) _listeners[#_listeners + 1] = fn end
 local function FireChanged()
-    for i = 1, #_listeners do pcall(_listeners[i]) end
+    for i = 1, #_listeners do xpcall(_listeners[i], geterrorhandler()) end
 end
 
 function C.SetShown(clubId, shown)
@@ -103,7 +99,7 @@ function C.List()
         if clubId and clubType ~= GUILD_TYPE then
             out[#out + 1] = {
                 clubId = clubId,
-                -- the full name ("Stare przymierze"), not the short tag ("Przym")
+                -- the full name, not the short tag (only when the name is empty)
                 name = PlainString(info.name) or PlainString(info.shortName) or "?",
                 isBNet = clubType == BNET_TYPE,
             }
@@ -237,20 +233,42 @@ function C.CountOnline()
     return n
 end
 
--- Refused in combat and in chat lockdown: opened from our code in lockdown,
--- the Communities window's OnShow hands secret club data to
--- C_Club.SetAvatarTexture under our taint.
-function C.ToggleFrame()
+-- A click of ours that opens a club window (Communities, Guild) is refused in
+-- combat and in chat lockdown, with the game's own error line: opened from our
+-- code in lockdown, the window's OnShow hands secret club data to
+-- C_Club.SetAvatarTexture under our taint. True when refused.
+function C.OpenRefused()
     if InCombatLockdown() then
         if UIErrorsFrame then UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1.0, 0.3, 0.3, 1.0) end
-        return
+        return true
     end
     if C.Locked() then
         if UIErrorsFrame and ERR_CLIENT_LOCKED_OUT then
             UIErrorsFrame:AddMessage(ERR_CLIENT_LOCKED_OUT, 1.0, 0.3, 0.3, 1.0)
         end
-        return
+        return true
     end
+    return false
+end
+
+-- The Shown Communities picker (the Chat and Minimap settings pages): puts a
+-- checkbox dropdown of the player's communities in place of a row half's
+-- placeholder control. Called by options pages only (the widget builders load
+-- with them); opts.disabled / opts.disabledTooltip pass through.
+function C.BuildPicker(rgn, opts)
+    if rgn._control then rgn._control:Hide() end
+    local o = { undo = true, countLabel = true }
+    if opts then o.disabled, o.disabledTooltip = opts.disabled, opts.disabledTooltip end
+    local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 210, rgn:GetFrameLevel() + 2,
+        C.PickerItems, C.IsShown, C.SetShown, nil, 10, #C.List() > 12, nil, nil, o)
+    EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
+    rgn._control = dd
+    rgn._lastInline = nil
+    EllesmereUI.RegisterWidgetRefresh(refresh)
+end
+
+function C.ToggleFrame()
+    if C.OpenRefused() then return end
     if ToggleCommunitiesFrame then
         ToggleCommunitiesFrame()
     elseif ToggleGuildFrame then

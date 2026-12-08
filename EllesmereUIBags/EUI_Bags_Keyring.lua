@@ -48,9 +48,7 @@ local function GetOrCreateSlot(idx)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     btn:RegisterForDrag("LeftButton")
     ns.SkinItemButton(btn, { anchorIcon = true, cooldownFont = true })
-    btn._emptyBg = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
-    btn._emptyBg:SetAllPoints()
-    ns.SetSlotBackgroundTexture(btn._emptyBg, true)
+    ns.GetBagSlotBackground(btn)
     slots[idx] = btn
     return btn
 end

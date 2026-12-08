@@ -2296,7 +2296,7 @@ do
         "reskinMerchant", "reskinAuctionHouse", "reskinMacros",
         "reskinSettings", "reskinAddonList", "reskinCraftOrders",
         "reskinTrainer", "reskinStable", "reskinKeyring", "reskinShardTransfer", "reskinGossip", "reskinQuest", "reskinInspectRecipe",
-        "gossipQuestTextScale", "questBlizzardStyling",
+        "gossipQuestTextScale", "questBlizzardStyling", "mapQuestLogBlizzardStyling",
         "reskinDelves", "reskinSocialUI",
         "reskinQueueStatus", "reskinDelvePicker", "reskinPlayerChoice",
         "reskinTrade", "reskinFlagCarriers", "reskinItemText", "reskinFlightMap",
@@ -2664,6 +2664,7 @@ local FULL_EXPORT_EXCLUDED = {
     goldLedger            = true, -- warband gold and the tracking switch
     groupFinderApps       = true, -- Group Finder application counts (account, session)
     mailAltFriends        = true, -- Mail card Alt List: friends' characters seen
+    communityHidden       = true, -- Friends Online tooltip: communities unticked, by this account's club ids
     kickMarkers           = true, -- Kick Tracker: the group's announced markers of one instance
     loadoutManager        = true, -- Loadout Manager's General settings (its loadouts are in the character roster, never exported)
     dataBarsGold          = true, -- legacy gold keys: on disk until Bags or

@@ -108,8 +108,9 @@ local KINDS = {
     { set = { ["forever:elixirs"] = true, ["forever:spellPower"] = true, ["forever:manaRegen"] = true,
               ["forever:healthRegen"] = true, ["forever:healingDone"] = true, ["forever:attackPower"] = true,
               ["forever:shadowPower"] = true, ["forever:firePower"] = true, ["forever:frostPower"] = true,
-              ["forever:naturePower"] = true, ["forever:holyPower"] = true },
+              ["forever:naturePower"] = true, ["forever:holyPower"] = true, ["forever:criticalStrike"] = true },
       label = "Elixirs", nav = Nav("CONSUMABLES", "Elixirs") },
+    { prefix = "forever:item:", label = "Custom Consumables", nav = Nav("CONSUMABLES", "Add Custom Consumable") },
     { set = { ["forever:weapon_mh_temp"] = true, ["forever:weapon_oh_temp"] = true },
       label = "Weapon Stones and Oils", nav = Nav("CONSUMABLES", "Weapon Stones and Oils") },
     { set = { ["forever:weapon_mh_imbue"] = true, ["forever:weapon_oh_imbue"] = true },
@@ -125,11 +126,14 @@ local KINDS = {
     { key = "forever:gather", label = "Gathering Tracking", nav = Nav("SELF BUFFS", "Gathering Tracking") },
     -- Its row is named by the game: the section.
     { key = "forever:treasure", label = "Find Treasure", nav = Nav("SELF BUFFS") },
+    -- Custom spells: "forever:<spell ID>".
+    { pattern = "^forever:%d+$", label = "Custom Spells", nav = Nav("SELF BUFFS", "Add Custom Spell") },
 }
 
 local function Matches(kind, dk)
     if kind.key then return dk == kind.key end
     if kind.set then return kind.set[dk] == true end
+    if kind.pattern then return dk:match(kind.pattern) ~= nil end
     local p = kind.prefix
     return dk:sub(1, #p) == p
 end

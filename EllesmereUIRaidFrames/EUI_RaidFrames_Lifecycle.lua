@@ -476,14 +476,10 @@ function ERF:OnEnable()
     end
     ns._RFSyncCustomRegistration()
 
-    -- UNIT_FLAGS is opt-in: only registered while the combat icon is enabled.
-    if ns.UpdateCombatEventRegistration then ns.UpdateCombatEventRegistration() end
-
-    -- UNIT_DISTANCE_CHECK_UPDATE is opt-in: only registered while the "in other phase" icon is enabled
-    if ns.UpdateDistanceEventRegistration then ns.UpdateDistanceEventRegistration() end
-
-    -- UNIT_OTHER_PARTY_CHANGED is opt-in: only registered while the "in other party" icon is enabled
-    if ns.UpdateOtherPartyEventRegistration then ns.UpdateOtherPartyEventRegistration() end
+    -- UNIT_FLAGS, UNIT_DISTANCE_CHECK_UPDATE and UNIT_OTHER_PARTY_CHANGED are opt-in: only
+    -- registered while the combat icon / In Other Phase / In Other Party is enabled.
+    ns.UpdateCombatEventRegistration()
+    ns.UpdatePhasePartyEventRegistration()
 
     -- Dynamically register/unregister UNIT_POWER_UPDATE per unit based on
     -- role and power display settings. Called after roster changes and

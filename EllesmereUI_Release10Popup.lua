@@ -34,7 +34,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  existing or upgrade user. A nil DB, or a DB with no prior addon data, is a
 --  fresh install: we stamp it at login so it never fires later either.
 --
---  Shown on both clients: both systems are on WoW Forever too.
+--  Shown on both clients: both systems are on WoW Forever too. Never on the
+--  12.2 PTR, where the one-time PTR warning is the login popup.
 --
 --  Fires once, at PLAYER_LOGIN. Guarded by EllesmereUIDB.release10IntroShown.
 --  Only the newest announcement stays live (EllesmereUI_KickTrackerPopup.lua
@@ -804,6 +805,10 @@ EllesmereUI.ShowRelease10IntroPopup = ShowRelease10Popup
 local _decision
 
 local function ComputeDecision()
+    -- 12.2 ACCESS [CooldownViewer items]: on the 12.2 PTR the one-time PTR warning (the head of
+    -- EllesmereUI._RunConflictCheck) is the login popup instead: this announcement never shows
+    -- there and nothing is stamped, so the conflict check is not held. Delete with that warning.
+    if EllesmereUI.IS_122 == true then return "ptr" end
     -- A session the first-install picker owns is a fresh install whatever the
     -- profile store holds (the picker's loader runs first and seeds data).
     if EllesmereUI._firstInstallPending then return "new" end

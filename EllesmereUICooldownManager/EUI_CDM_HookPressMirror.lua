@@ -334,9 +334,20 @@ do
     --  Press / hold / release. Release is driven by polling IsKeyDown on the
     --  button's binding keys, floored by MIN_VISIBLE and capped by MAX_HOLD.
     ---------------------------------------------------------------------------
+    -- 12.2 ACCESS [CooldownViewer items]: a press overlay hangs on its item and
+    -- refuses our calls with it while cooldowns are secret (ns.CdmSkip). No icon
+    -- that refuses takes a press; every held press goes as a restriction
+    -- activates (ns.CdmOnLockStart), and an overlay whose hide was refused
+    -- anyway is kept here and hidden at the lift (ns.CdmOnLift). nil off 12.2.
+    local _pendHide = EllesmereUI.IS_122 == true and setmetatable({}, { __mode = "k" }) or nil
+    local function HideOverlay(ov)
+        if _pendHide and ns.CdmSkip(ov) then _pendHide[ov] = true; return end
+        ov:Hide()
+    end
+
     local function ReleaseEntry(btn, entry)
         local ovs = entry.overlays
-        for i = 1, #ovs do ovs[i]:Hide() end
+        for i = 1, #ovs do HideOverlay(ovs[i]) end
         _held[btn] = nil
         _heldN = _heldN - 1
         if _heldN <= 0 then _heldN = 0; _poll:Hide() end
@@ -456,7 +467,8 @@ do
                 if bd and bd.pressMirror and not ns.IsBarBuffFamily(bd) then
                     for i = 1, #list do
                         local icon = list[i]
-                        if icon and icon:IsShown() then
+                        -- 12.2 ACCESS [CooldownViewer items]: see _pendHide.
+                        if icon and (not _pendHide or not ns.CdmSkip(icon)) and icon:IsShown() then
                             local isid = IconSpellID(icon)
                             if isid and IconMatches(pressedSet, isid) then
                                 local ov = ShowPush(icon)
@@ -488,10 +500,25 @@ do
     function ns.ClearCdmPressPush()
         for _, entry in pairs(_held) do
             local ovs = entry.overlays
-            for i = 1, #ovs do ovs[i]:Hide() end
+            for i = 1, #ovs do HideOverlay(ovs[i]) end
         end
         wipe(_held); _heldN = 0; _poll:Hide()
         RefreshCdmPressMirrorFlag()
+    end
+
+    -- 12.2 ACCESS [CooldownViewer items]: see _pendHide.
+    if _pendHide then
+        ns.CdmOnLockStart[#ns.CdmOnLockStart + 1] = function()
+            for btn, entry in pairs(_held) do ReleaseEntry(btn, entry) end
+        end
+        ns.CdmOnLift[#ns.CdmOnLift + 1] = function()
+            for ov in pairs(_pendHide) do
+                if not ns.CdmSkip(ov) then
+                    _pendHide[ov] = nil
+                    ov:Hide()
+                end
+            end
+        end
     end
 
     -- Click-routed keybinds (Bars 9/10, empower spells, custom paging) go

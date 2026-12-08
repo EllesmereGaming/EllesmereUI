@@ -35,6 +35,106 @@ end
 -- chunk, so drained work bills CooldownManager. Keys are per purpose.
 ns.CombatQueue = EllesmereUI.NewCombatQueue(ns.TakeShell())
 
+-- 12.2 ACCESS [CooldownViewer items]: 12.2's Cooldown Manager items refuse
+-- every call from addon code while the data they show is secret (Essential /
+-- Utility: cooldowns; Buff Icon / Buff Bar: auras), their Cooldown, texts and
+-- the frames we hang on them included. Every hook on an item and every pass
+-- over items asks ns.CdmSkip(item) before its first call on it and leaves a
+-- refusing item as Blizzard draws it. A skip owes one refresh, paid a frame
+-- after the restriction lifts (or combat ends) once no viewer's items refuse:
+-- every bar restyles and lays out again and the buff ticker runs. Defined only
+-- on 12.2; every caller sits behind the IS_122 gate.
+if EllesmereUI.IS_122 == true then
+    local CanAccessObject = EllesmereUI.CanAccessObject
+    local VIEWERS = { "EssentialCooldownViewer", "UtilityCooldownViewer",
+        "BuffIconCooldownViewer", "BuffBarCooldownViewer" }
+    -- Main chunk: the frame bills CooldownManager.
+    local lift = CreateFrame("Frame")
+    lift:Hide()
+    local owed = false
+
+    -- 12.2 ACCESS [CooldownViewer items]: true while any viewer's items refuse
+    -- (the items of one viewer share one state).
+    function ns.CdmItemsLocked()
+        for i = 1, #VIEWERS do
+            local v = _G[VIEWERS[i]]
+            local pool = v and v.itemFramePool
+            if pool then
+                for item in pool:EnumerateActive() do
+                    if not CanAccessObject(item) then return true end
+                    break
+                end
+            end
+        end
+        return false
+    end
+
+    -- Combat end wakes the lift through the module's combat queue; a wake
+    -- after the debt is paid does nothing.
+    local function WakeLift()
+        if owed then lift:Show() end
+    end
+
+    function ns.CdmLockOwe()
+        if owed then return end
+        owed = true
+        lift:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+        ns.CombatQueue.Defer("CDMItemLift", WakeLift)
+    end
+
+    -- 12.2 ACCESS [CooldownViewer items]: true (and a refresh owed) when obj
+    -- refuses our calls.
+    function ns.CdmSkip(obj)
+        if CanAccessObject(obj) then return false end
+        ns.CdmLockOwe()
+        return true
+    end
+
+    -- 12.2 ACCESS [CooldownViewer items]: what the other files drew on the items
+    -- and could not take down while they
+    -- refused: ns.CdmOnLift runs at the lift (replays what was asked for
+    -- meanwhile), ns.CdmOnLockStart as a restriction activates, when our calls
+    -- still reach the items for that one dispatch (takes down what would sit
+    -- stale through it). Each file appends its function at load.
+    ns.CdmOnLift, ns.CdmOnLockStart = {}, {}
+    local start = CreateFrame("Frame")
+    start:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+    -- 12.2 ACCESS [CooldownViewer items]: the lock start (the note above).
+    start:SetScript("OnEvent", function(_, _, _, state)
+        if state ~= Enum.AddOnRestrictionState.Activating then return end
+        local fns = ns.CdmOnLockStart
+        for i = 1, #fns do fns[i]() end
+    end)
+
+    lift:SetScript("OnEvent", function(self, _, _, state)
+        -- A restriction about to start still lets us in for this dispatch only.
+        if state == Enum.AddOnRestrictionState.Activating then return end
+        self:Show()
+    end)
+    -- 12.2 ACCESS [CooldownViewer items]: the lift (the block's top note).
+    lift:SetScript("OnUpdate", function(self)
+        self:Hide()
+        if not owed then return end
+        if ns.CdmItemsLocked() then
+            -- Still refused: wait for the next restriction change or combat end.
+            ns.CombatQueue.Defer("CDMItemLift", WakeLift)
+            return
+        end
+        owed = false
+        self:UnregisterAllEvents()
+        if ns.cdmBarFrames then
+            for _, f in pairs(ns.cdmBarFrames) do f._prevIconRefs = nil end
+        end
+        -- 12.2 ACCESS [CooldownViewer items]: what the other files replay at the lift.
+        local fns = ns.CdmOnLift
+        for i = 1, #fns do fns[i]() end
+        ns._acGen = (ns._acGen or 0) + 1
+        ns._btDirty = true
+        if ns.ArmBuffTicker then ns.ArmBuffTicker() end
+        if ns.QueueReanchor then ns.QueueReanchor() end
+    end)
+end
+
 -- Per-addon border texture defaults (same as Action Bars -- same size system)
 EllesmereUI.RegisterBorderDefaults("cdm", EllesmereUI.BORDER_DEFAULTS_BUTTONS)
 
@@ -602,6 +702,8 @@ if EllesmereUI.IS_FOREVER then
         name         = "Healing Potion",
         icon         = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(13446)) or 134834,
         itemID       = 13446,
+        -- The lower ranks: the keybind of a rank on an action bar and its press flash.
+        altItemIDs   = { 3928, 1710, 929, 858, 118 },
         displayOrder = { 13446, 3928, 1710, 929, 858, 118 },
     }
 
@@ -610,6 +712,7 @@ if EllesmereUI.IS_FOREVER then
         name         = "Mana Potion",
         icon         = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(13444)) or 134856,
         itemID       = 13444,
+        altItemIDs   = { 13443, 6149, 3827, 3385, 2455 },
         displayOrder = { 13444, 13443, 6149, 3827, 3385, 2455 },
     }
 end

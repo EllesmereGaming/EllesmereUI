@@ -56,6 +56,25 @@ function MC.Hidden()
     return h
 end
 
+-- Whether the player ignores this character in the recipient lists.
+function MC.IsHidden(guid)
+    local c = guid and (EUI.Chars() or {})[guid]
+    return type(c) == "table" and c.mailAltHidden == true
+end
+
+-- Ignores a character (on = true) or shows it again. Returns whether there
+-- was one.
+function MC.SetHidden(guid, on)
+    local c = guid and (EUI.Chars() or {})[guid]
+    if type(c) ~= "table" then return false end
+    if on then
+        c.mailAltHidden = true
+    else
+        EUI.ForgetCharField(guid, "mailAltHidden")
+    end
+    return true
+end
+
 -- A deleted or moved character (the game never tells): left out of every
 -- recipient list until it next logs in. Returns whether there was one.
 function MC.RemoveChar(guid)
@@ -65,6 +84,16 @@ function MC.RemoveChar(guid)
     c.mailAltHidden = nil
     return true
 end
+
+-- Logging in brings a removed character back, for every module that lists
+-- recipients (the Alt List and plugins alike).
+local loginFrame = CreateFrame("Frame")
+loginFrame:RegisterEvent("PLAYER_LOGIN")
+loginFrame:SetScript("OnEvent", function(self)
+    self:UnregisterEvent("PLAYER_LOGIN")
+    local mine = EUI.CharEntry()
+    if mine then mine.mailAltRemoved = nil end
+end)
 
 -- "Level 80 Mage, Horde": a character's hover line, in Blizzard's own strings.
 function MC.Describe(e)

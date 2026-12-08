@@ -1469,6 +1469,18 @@ do
     end
 end
 
+-- Health Bar Overlay portraits (Unit Frames, Raid & Party Frames): the Fill Opacity fA
+-- split between the veil drawn over the 3D model and the fill under it, so the two
+-- together give exactly fA at any Overlay Opacity: veil v = (1 - overlay) * fA, fill f
+-- with v + f * (1 - v) = fA. Returns the veil's alpha and the fill region's alpha
+-- (divided by fA when baked: the fill's color already carries fA).
+function EllesmereUI.PortraitVeilSplit(fA, overlay, baked)
+    local v = (1 - overlay) * fA
+    local f = (v < 1) and (1 - (1 - fA) / (1 - v)) or 1
+    if baked then f = (fA > 0) and f / fA or 0 end
+    return v, f
+end
+
 -------------------------------------------------------------------------------
 --  Full Craft Time (player cast bars). A repeat craft queues the rest of the
 --  batch behind the current cast. SetCraftBatch fills f._craftExtra (seconds

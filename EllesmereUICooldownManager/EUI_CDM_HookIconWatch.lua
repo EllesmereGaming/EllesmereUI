@@ -19,6 +19,11 @@ local GetTime = GetTime
 local _isDruid, GetViewerFrame, hookFrameData = I._isDruid, I.GetViewerFrame, I.hookFrameData
 local IsCDMSettingsOpen, ResolveFrameSpellID = I.IsCDMSettingsOpen, I.ResolveFrameSpellID
 local ResolveSpellSettings, CdmChargeInfoFor = I.ResolveSpellSettings, I.CdmChargeInfoFor
+-- 12.2 ACCESS [CooldownViewer items]: every watcher and hook below that writes
+-- to a Blizzard item, its Cooldown, its charge text or its icon texture leaves
+-- an item that refuses our calls as Blizzard draws it (ns.CdmSkip, which owes
+-- the lift's refresh). The watch sets keep the item for after the lift.
+local IS_122 = EllesmereUI.IS_122 == true
 
 -------------------------------------------------------------------------------
 --  Audio Effect on CD Ready -- per-spell (CD/utility bars only)
@@ -383,6 +388,8 @@ ns._chargeCdTextWatch = ns._chargeCdTextWatch or setmetatable({}, { __mode = "k"
 -- current charge state. Self-unwatches when the setting is off or the frame lost
 -- its spell, so the set drains itself (mirrors EvalMaxStacksFrame).
 local function EvalChargeCdTextFrame(frame, fd)
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fcw = _ecmeFC[frame]
     local sidw = fcw and fcw.spellID
     local bkw = fcw and fcw.barKey
@@ -499,6 +506,8 @@ local function ReagentCountHidden(sid, bd)
 end
 
 local function EvalZeroChargeTextFrame(frame, fd)
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fs = frame.ChargeCount and frame.ChargeCount.Current
     local fcz = _ecmeFC[frame]
     local sidz = fcz and fcz.spellID
@@ -560,6 +569,8 @@ end
 
 function ns.WatchZeroChargeTextIfEnabled(frame)
     if not frame then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fd = hookFrameData[frame]
     if not fd then return end
     local fcz = _ecmeFC[frame]
@@ -641,6 +652,8 @@ do
     local wrote = setmetatable({}, { __mode = "k" })
 
     local function WriteChargeCount(frame)
+        -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+        if IS_122 and ns.CdmSkip(frame) then return end
         local cc = frame.ChargeCount
         local fs = cc and cc.Current
         if not fs then return end
@@ -726,108 +739,6 @@ end
 -- Hidden Until Castable: missing power counts as unusable too.
 function ns.CdmSpellNotCastable(liveSid)
     return ns.CdmSpellNotUsable(liveSid, true)
-end
-
--- Show Before Ready (per-spell cdShowEarly seconds, the Hidden (On CD) modes):
--- the icon comes back that many seconds before its cooldown ends, with no glow
--- and no power test until it is ready. The remaining time comes from the
--- cooldown read while it is readable, and that end is kept for when it turns
--- secret partway (cast before the pull); a cooldown first seen secret counts the
--- spell's static base cooldown from when the icon first saw it start.
--- One timer per cooldown re-runs the deferred evaluator (fd._cdStatePending)
--- as the window opens: no polling. True inside the window.
-
--- The seconds the frame's spell runs Show Before Ready with now (its effect a
--- Hidden (On CD) mode other than the form one), else nil.
-local function CdmShowEarlyOf(frame, fc)
-    local sid, bk = fc and fc.spellID, fc and fc.barKey
-    if not sid or not bk then return nil end
-    local ss = ResolveSpellSettings(frame, sid, ns.GetBarSpellData(bk))
-    local m = ns.CD_STATE_HIDE[ns.CdStateOf(ss, frame) or ""]
-    local e = m and m.base == "hiddenOnCD" and not m.form and tonumber(ss.cdShowEarly)
-    return (e and e > 0) and e or nil
-end
-
--- The timer callback, made once per frame: a re-arm only creates the timer. It
--- acts only while the frame still shows the spell the timer was armed for
--- (fd._cdEarlySid) and that spell still runs Show Before Ready, with the
--- evaluator armed for plain Hidden (On CD); otherwise it resets.
-local function CdmShowEarlyFire(frame, fd)
-    local fire = fd._cdEarlyFire
-    if fire then return fire end
-    fire = function()
-        fd._cdEarlyTimer = nil
-        local fc = _ecmeFC[frame]
-        local sid = fc and fc.spellID
-        local live = sid
-        if sid and C_SpellBook and C_SpellBook.FindSpellOverrideByID then
-            live = C_SpellBook.FindSpellOverrideByID(sid) or sid
-        end
-        local early = live and live == fd._cdEarlySid and CdmShowEarlyOf(frame, fc)
-        local pending = fd._cdStatePending
-        if early and pending and pending.cse == "hiddenOnCD" and not pending.form
-           and not pending.stanceOnly then
-            -- The seconds as set now (turned on, or changed, since the arm).
-            pending.early = early
-            pending:Show()
-        else
-            ns.CdmShowEarlyReset(fd)
-        end
-    end
-    fd._cdEarlyFire = fire
-    return fire
-end
-
-function ns.CdmShowEarlyWindow(frame, fd, liveSid, info, early)
-    if not fd then return false end
-    -- A reused frame (spec or talent swap) drops the last spell's timer and start.
-    if fd._cdEarlySid ~= liveSid then
-        ns.CdmShowEarlyReset(fd)
-        fd._cdEarlySid = liveSid
-    end
-    local now = GetTime()
-    local s, d = info and info.startTime, info and info.duration
-    local remain
-    if type(s) == "number" and type(d) == "number"
-       and not (issecretvalue and (issecretvalue(s) or issecretvalue(d))) and d > 0 then
-        fd._cdEarlyEnd = s + d
-        remain = s + d - now
-    elseif fd._cdEarlyEnd and fd._cdEarlyEnd > now then
-        -- Read before it turned secret: that end still holds.
-        remain = fd._cdEarlyEnd - now
-    else
-        fd._cdEarlyEnd = nil
-        local ms = GetSpellBaseCooldown and GetSpellBaseCooldown(liveSid)
-        if type(ms) ~= "number" or (issecretvalue and issecretvalue(ms)) or ms <= 0 then
-            return false
-        end
-        fd._cdEarlyStart = fd._cdEarlyStart or now
-        remain = ms / 1000 - (now - fd._cdEarlyStart)
-    end
-    if remain <= early then return true end
-    if fd._cdStatePending then
-        local at = now + remain - early
-        -- Repaints while on cooldown keep the armed timer unless the end moved.
-        if not (fd._cdEarlyTimer and math.abs((fd._cdEarlyAt or 0) - at) < 0.1) then
-            if fd._cdEarlyTimer then fd._cdEarlyTimer:Cancel() end
-            fd._cdEarlyAt = at
-            fd._cdEarlyTimer = C_Timer.NewTimer(remain - early + 0.05, CdmShowEarlyFire(frame, fd))
-        end
-    end
-    return false
-end
-
--- Off cooldown or the setting gone: drop the timer, the counted start and the
--- kept end.
-function ns.CdmShowEarlyReset(fd)
-    if not fd then return end
-    fd._cdEarlyStart = nil
-    fd._cdEarlyEnd = nil
-    fd._cdEarlySid = nil
-    if fd._cdEarlyTimer then
-        fd._cdEarlyTimer:Cancel()
-        fd._cdEarlyTimer = nil
-    end
 end
 
 -- Hidden Outside Form/Stance: the spell's form requirement line, which Blizzard
@@ -1294,7 +1205,7 @@ end
 -- evaluation (charge spells report isActive with charges left, GCD tail races).
 -- The OnUpdate script is installed ONCE per frame object: the hook fires per
 -- repaint, so per-arm work stays plain field writes, never closure creation.
-local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent, usable, form, stance, stanceOnly, power, early)
+local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent, usable, form, stance, stanceOnly, power)
     local pending = fd._cdStatePending
     if not pending then
         pending = CreateFrame("Frame")
@@ -1302,6 +1213,8 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
         fd._cdStatePending = pending
         pending:SetScript("OnUpdate", function(self)
             self:Hide()
+            -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+            if IS_122 and ns.CdmSkip(frame) then return end
             local fc3 = _ecmeFC[frame]
             local sid3 = fc3 and fc3.spellID
             local bk3 = fc3 and fc3.barKey
@@ -1331,21 +1244,6 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
             -- whatever its cooldown, so that read is skipped.
             if self.form then
                 onCD = ns.CdmSpellOutsideForm(liveSid)
-            elseif self.early and self.cse == "hiddenOnCD" then
-                -- Show Before Ready: the cooldown first, then usability with
-                -- the power test dropped inside the window.
-                local info = C_Spell.GetSpellCooldown(liveSid)
-                local inWindow = false
-                if ns.CdmOnRealCD(frame, info) then
-                    inWindow = ns.CdmShowEarlyWindow(frame, fd, liveSid, info, self.early)
-                    onCD = not inWindow
-                else
-                    ns.CdmShowEarlyReset(fd)
-                    onCD = false
-                end
-                if not onCD and self.usable then
-                    onCD = ns.CdmSpellNotUsable(liveSid, self.power and not inWindow)
-                end
             elseif self.usable and ns.CdmSpellNotUsable(liveSid, self.power) then
                 onCD = true
             else
@@ -1393,11 +1291,6 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
     pending.hideUntilSpent = hideUntilSpent
     pending.usable = usable
     pending.power = power
-    pending.early = (cse == "hiddenOnCD" and early and early > 0 and not form and not stanceOnly)
-        and early or nil
-    if not pending.early and (fd._cdEarlyTimer or fd._cdEarlyStart or fd._cdEarlyEnd) then
-        ns.CdmShowEarlyReset(fd)
-    end
     pending.form = form
     pending.stance = stance
     pending.stanceOnly = stanceOnly
@@ -1646,11 +1539,9 @@ do
                             base, only = cse, false
                         end
                         ArmCdStateEval(frame, fd, base, shift, (ss and ss.cdStateLowerAlpha) or 0.5,
-                            ss and ss.chargeHideUntilSpent, us, fo, stance, only, m and m.power,
-                            ss and tonumber(ss.cdShowEarly))
+                            ss and ss.chargeHideUntilSpent, us, fo, stance, only, m and m.power)
                     else
-                        ArmCdStateEval(frame, fd, m.base, m.shift, nil, nil, m.usable, m.form, nil, nil, m.power,
-                            ss and tonumber(ss.cdShowEarly))
+                        ArmCdStateEval(frame, fd, m.base, m.shift, nil, nil, m.usable, m.form, nil, nil, m.power)
                     end
                 end
             else
@@ -1744,6 +1635,8 @@ local function TryHookSwiftmend(frame, fd)
     hooksecurefunc(iconWidget, "SetVertexColor", function()
         if smGuard then return end
         if not SwiftmendEnabled() then return end
+        -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+        if IS_122 and ns.CdmSkip(frame) then return end
         smGuard = true
         iconWidget:SetVertexColor(1, 1, 1)
         smGuard = false
@@ -1795,6 +1688,8 @@ end
 
 local function ApplyResourceTint(frame, fd, fromBlizzard)
     if not ns._cdmAnyNoResourceTint then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local tex = fd and fd.tex
     if not tex or fd._isBuffViewerFrame then return end
@@ -1859,6 +1754,8 @@ ns.CdmApplyResourceTint = ApplyResourceTint
 -------------------------------------------------------------------------------
 local function ApplyCustomIcon(frame, fd)
     if not ns._cdmAnyCustomIcon then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local tex = fd and fd.tex
     if not tex then return end
@@ -1919,6 +1816,8 @@ ns.ApplyCustomIcon = ApplyCustomIcon
 -------------------------------------------------------------------------------
 local function ApplyOnlyNumbers(frame, fd, barData)
     if not barData then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local osn = barData.onlyShowNumbers
     if osn or barData.chargesOnly then

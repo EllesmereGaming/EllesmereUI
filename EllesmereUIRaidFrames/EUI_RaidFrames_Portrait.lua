@@ -663,15 +663,10 @@ function ns.RF_SetHealthFillAlpha(health, a, baked)
         return
     end
     -- Veil and fill split the Fill Opacity so bar areas outside the face
-    -- keep exactly it at any Overlay Opacity.
-    local v = (1 - (bd._overlayOp or 0.25)) * a
-    local f = (v < 1) and (1 - (1 - a) / (1 - v)) or 1
+    -- keep exactly it at any Overlay Opacity (Unit Frames' split).
+    local v, f = EllesmereUI.PortraitVeilSplit(a, bd._overlayOp or 0.25, baked)
     bd._veil:SetAlpha(v)
-    if baked then
-        fill:SetAlpha(a > 0 and f / a or 0)
-    else
-        fill:SetAlpha(f)
-    end
+    fill:SetAlpha(f)
 end
 
 -- Leaving the split (overlay off, dead / offline, Inverted Fill): the fill
