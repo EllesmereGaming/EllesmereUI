@@ -19,8 +19,11 @@ EllesmereUIQuestTracker_QoL.lua
 EllesmereUIQuestTracker_Position.lua
 EllesmereUIQuestTracker_Forever.lua
 EllesmereUIQuestTracker_Custom.lua
+EllesmereUIQuestTracker_Kept.lua
+EllesmereUIQuestTracker_Sections.lua
 EllesmereUIQuestTracker_QuestAudio.lua
 EllesmereUIQuestTracker_Details.lua
 EllesmereUIQuestTracker_QuestLinks.lua
+EllesmereUIQuestTracker_Probe.lua
 
 # Options

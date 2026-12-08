@@ -2,12 +2,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 -- EUI_QuestTracker_Options.lua
 --
--- Options for the quest tracker. Retail has one page, Quest Tracker, for
--- Blizzard's tracker. WoW Forever has two: EUI Quest Tracker (the custom
--- tracker, EllesmereUIQuestTracker_Custom.lua) and Blizzard Quest Tracker
--- (the same page as retail's, relabelled there through tabLabels). A row
--- that affects one tracker only is on that tracker's page alone; a row both
--- trackers read shows on both pages over the same key, so the two always
+-- Options for the quest tracker, two pages on both clients: EUI Quest Tracker
+-- (our own tracker, EllesmereUIQuestTracker_Custom.lua) and Quest Tracker for
+-- Blizzard's tracker (labelled Blizzard Quest Tracker through tabLabels). A
+-- row that affects one tracker only is on that tracker's page alone; a row
+-- both trackers read shows on both pages over the same key, so the two always
 -- agree.
 -------------------------------------------------------------------------------
 local ns = EllesmereUI._ModuleNS["EllesmereUIQuestTracker"]  -- module namespace (published by the module at its load)
@@ -112,15 +111,18 @@ initFrame:SetScript("OnEvent", function(self)
 
         if EllesmereUI.ClearContentHeader then EllesmereUI:ClearContentHeader() end
         parent._showRowDivider = true
-        -- WoW Forever: our own tracker frame is the one in use (latched until reload).
+        -- Our own tracker frame is the one in use (latched until reload).
         local CUSTOM = ns.UseCustomTracker()
         local FOREVER = EllesmereUI.IS_FOREVER
-        -- The EUI Quest Tracker page (WoW Forever); any other build of this
-        -- function is Blizzard's tracker's page.
-        local EUI_TAB = FOREVER and pageName == PAGE_EUI
+        -- The EUI Quest Tracker page; any other build of this function is
+        -- Blizzard's tracker's page.
+        local EUI_TAB = (FOREVER == true or ns.TRACKER_DEV == true) and pageName == PAGE_EUI   -- RETAIL TRACKER GATE
         -- The EUI tracker's own rows grey out while it is not the one in use.
         local function Off() return not CUSTOM end
         local OFF_TIP = "Enable EUI Quest Tracker"
+        -- Rows both trackers read on WoW Forever and only ours reads on retail
+        -- (progress colors, the tracking tools): greyed there with the rest.
+        local EUI_ONLY = (not FOREVER) and Off or nil
 
         -- Drag instructions (centered, above settings), Blizzard's page only: the
         -- EUI tracker always stays on screen (owner 2026-11-29). Wrapped in a
@@ -630,16 +632,20 @@ initFrame:SetScript("OnEvent", function(self)
                   getValue=function() return Cfg("objectiveFontSize") or 10 end,
                   setValue=function(v) Set("objectiveFontSize", v); RefreshAll() end }
 
-            if FOREVER then
+            -- WoW Forever's two pages and the EUI tracker's page on retail;
+            -- Blizzard's tracker's page on retail keeps the plain rows below
+            -- (the skin leaves Blizzard's tracker's title colors alone there).
+            if FOREVER or EUI_TAB then
                 -- Title Difficulty Colors | Title Text Size. The toggle is the
                 -- game's own showQuestDifficultyColor option (EQT.TitleDifficultyOn),
                 -- which Blizzard's tracker and quest log follow and the custom
                 -- tracker reads; its inline swatch, the Title Color, greys out
-                -- while it is on. Retail has no quest title difficulty colors.
+                -- while it is on.
                 local r
                 r, h = W:DualRow(parent, y,
                     { type="toggle", text="Title Difficulty Colors",
                       tooltip="This is the game's own option, so the quest log follows it.",
+                      disabled=EUI_ONLY, disabledTooltip=OFF_TIP,
                       getValue=function() return EQT.TitleDifficultyOn() end,
                       setValue=function(v)
                           EllesmereUI.SetCVar("showQuestDifficultyColor", v and "1" or "0", "EllesmereUIQuestTracker")
@@ -663,6 +669,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- kept), so no saved setting changes.
                 r, h = W:DualRow(parent, y,
                     { type="toggle", text="Color Objectives by Progress",
+                      disabled=EUI_ONLY, disabledTooltip=OFF_TIP,
                       getValue=function() return Cfg("objProgressColor") or false end,
                       setValue=function(v) Set("objProgressColor", v); RefreshAll(); EllesmereUI:RefreshPage() end },
                     objSizeCfg)
@@ -677,6 +684,7 @@ initFrame:SetScript("OnEvent", function(self)
                         set=function(cr, cg, cb) Set(kr, cr); Set(kg, cg); Set(kb, cb); RefreshAll() end }
                 end
                 EllesmereUI.BuildInlineCog(r._leftRegion, {
+                    disabled = EUI_ONLY, disabledTooltip = OFF_TIP,
                     title = "Objective Colors",
                     rows = {
                         Stop("Start Color", "Start"),
@@ -913,8 +921,9 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         -----------------------------------------------------------------------
-        -- TRACKING (WoW Forever only): sorting, filters, zone auto-track, the
-        -- progress announcements and sounds. Blizzard's page: sorting and
+        -- TRACKING (the EUI page on both clients, Blizzard's page on WoW
+        -- Forever): sorting, filters, zone auto-track, the progress
+        -- announcements and sounds. Blizzard's page: sorting and
         -- filters edit the watch list (filtered quests are untracked and come
         -- back once they pass again) and wait behind the Experimental Quest
         -- Tools switch, which warns before it turns on. The EUI page: the
@@ -979,6 +988,7 @@ initFrame:SetScript("OnEvent", function(self)
                   setValue=function(v) Set("autoTrackZone", v); ApplyWatches() end }
             local function SortCog(rgn)
                 EllesmereUI.BuildInlineCog(rgn, {
+                    disabled = EUI_ONLY, disabledTooltip = OFF_TIP,
                     title = "Sort Settings",
                     rows = {
                         { type="dropdown", label="Completed Quests",
@@ -1006,8 +1016,10 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI.BuildInlineCog(rgn, {
                     -- Open while the header button shows too: it turns Filter Quests
                     -- off, and its own row is in here.
-                    disabled = function() return not Cfg("filterEnabled") and not Cfg("filterHeaderToggle") end,
-                    disabledTooltip = "Filter Quests",
+                    disabled = function()
+                        return (EUI_ONLY and Off()) or (not Cfg("filterEnabled") and not Cfg("filterHeaderToggle"))
+                    end,
+                    disabledTooltip = function() return (EUI_ONLY and Off()) and OFF_TIP or "Filter Quests" end,
                     title = "Filter Settings",
                     rows = {
                         FilterRow("filterZone", "Current Zone Only"),
@@ -1020,6 +1032,11 @@ initFrame:SetScript("OnEvent", function(self)
             end
 
             if EUI_TAB then
+                if EUI_ONLY then
+                    for _, cfg in ipairs({ sortCfg, filterCfg, autoCfg, announceCfg, objSoundCfg, questSoundCfg }) do
+                        cfg.disabled, cfg.disabledTooltip = EUI_ONLY, OFF_TIP
+                    end
+                end
                 -- Sort Quests (+ completed placement cog) | Filter Quests (+ filters cog)
                 row, h = W:DualRow(parent, y, sortCfg, filterCfg)
                 SortCog(row._leftRegion)
@@ -1229,18 +1246,21 @@ initFrame:SetScript("OnEvent", function(self)
 
     _G._EBS_BuildQuestTrackerPage = BuildPage
 
-    local FOREVER = EllesmereUI.IS_FOREVER
+    -- RETAIL TRACKER GATE: the EUI tracker's page where that tracker exists
+    -- (WoW Forever; retail behind the dev switch). Elsewhere the one page,
+    -- for Blizzard's tracker.
+    local OWN = EllesmereUI.IS_FOREVER == true or ns.TRACKER_DEV == true
     EllesmereUI:RegisterModule("EllesmereUIQuestTracker", {
         title       = "Quest Tracker",
         description = "Blizzard tracker skin, visibility rules, auto-accept/turn-in, quest-item hotkey.",
-        -- WoW Forever: the EUI tracker's page first, then Blizzard's (the
-        -- retail page's identity, relabelled).
-        pages       = FOREVER and { PAGE_EUI, PAGE_BLIZZ } or { PAGE_BLIZZ },
-        tabLabels   = FOREVER and { [PAGE_BLIZZ] = "Blizzard Quest Tracker" } or nil,
+        -- The EUI tracker's page first, then Blizzard's (the one-page
+        -- layout's identity, relabelled).
+        pages       = OWN and { PAGE_EUI, PAGE_BLIZZ } or { PAGE_BLIZZ },
+        tabLabels   = OWN and { [PAGE_BLIZZ] = "Blizzard Quest Tracker" } or nil,
         -- A Spec or Conditional Override entry saved under the old one-page
         -- layout's CUSTOM TRACKER section is listed, and opened by Go to
         -- Setting, on the EUI page that holds its row (EUI_NS.EntryPage).
-        movedSections = FOREVER and { [PAGE_BLIZZ] = { ["CUSTOM TRACKER"] = PAGE_EUI } } or nil,
+        movedSections = OWN and { [PAGE_BLIZZ] = { ["CUSTOM TRACKER"] = PAGE_EUI } } or nil,
         buildPage   = function(pageName, p, yOffset) return BuildPage(pageName, p, yOffset) end,
         onReset = function()
             local d = _G._EQT_DB

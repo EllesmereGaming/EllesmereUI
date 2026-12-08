@@ -1853,7 +1853,8 @@ local STYLE_FLAGS = {
       forever = "useForeverStyle", foreverActive = "MinimapForever", extra = "MinimapFvBorderChanged" },
     { folder = "EllesmereUIDamageMeters",    key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "dm",      active = "DMStyle",
       forever = "useForeverStyle", foreverActive = "DMForever", extra = "DMFvBorderChanged" },
-    { folder = "EllesmereUIQuestTracker",    key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "questTracker", active = "QT_Style" },
+    { folder = "EllesmereUIQuestTracker",    key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "questTracker", active = "QT_Style",
+      extra = "QT_CustomChanged" },
     { folder = "EllesmereUIFriends",         key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "friends", active = "FR_Style" },
     { folder = "EllesmereUIChat",            key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "chat",    active = "ChatStyle",
       forever = "useForeverStyle", foreverActive = "ChatForeverFlag", extra = "ChatFvBorderChanged" },
@@ -2719,6 +2720,8 @@ local FULL_EXPORT_EXCLUDED = {
     lootSparklesWas       = true, -- the game's loot sparkle CVar before Quest Item Sparkles' hold
     -- Opened inline cogs: their notification dots stay for the importer
     cogSeen               = true,
+    -- The Quest Tracker's dev switch (/eqt dev) is this account's alone
+    questTrackerDev       = true,
     -- Appearance opened once: the sidebar's NEW badge stays for the importer
     appearanceNewSeen     = true,
     -- Where the player dragged Click to Edit Anything's banner (this screen's)

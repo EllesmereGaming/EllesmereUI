@@ -338,9 +338,14 @@ local function StartAddon()
     -- category views, so an item carried in from the bank or mail gets a
     -- "Place in Bags" footer button. The cursor watch is registered only
     -- while the bags are open with a controller in use.
+    -- The footer slot count sits right of the button, so the footer lays out
+    -- again only when the button comes or goes (the watch fires on every
+    -- cursor and lock change).
     local function PadPlaceSync()
-        EUI_Bags._padPlaceBtn:SetShown(CursorItemIsExternal())
-        if BP().bagSlotCountInFooter == true then I.SyncBagFrameToFooter() end
+        local b = EUI_Bags._padPlaceBtn
+        local was = b:IsShown()
+        b:SetShown(CursorItemIsExternal())
+        if b:IsShown() ~= was and BP().bagSlotCountInFooter == true then SyncBagFrameToFooter() end
     end
     local function PadPlaceButton()
         local footer = EUI_Bags.Footer
@@ -382,8 +387,10 @@ local function StartAddon()
             PadPlaceSync()
         elseif watch then
             watch:UnregisterAllEvents()
-            EUI_Bags._padPlaceBtn:Hide()
-            if BP().bagSlotCountInFooter == true then I.SyncBagFrameToFooter() end
+            local b = EUI_Bags._padPlaceBtn
+            local was = b:IsShown()
+            b:Hide()
+            if was and BP().bagSlotCountInFooter == true then SyncBagFrameToFooter() end
         end
     end
 

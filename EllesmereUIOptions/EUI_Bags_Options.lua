@@ -1238,9 +1238,7 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="label", text="Top Bar Icons",
                   tooltip="The Junk Icon is the Junk Marker." },
                 { type="toggle", text="Gold Tracking and History",
-                  tooltip="Shows the gold of all your characters on hover, from Syndicator.",
-                  disabled=function() return not EllesmereUI.GetGoldLedger().Available() end,
-                  disabledTooltip="Requires the Syndicator addon.",
+                  tooltip="Shows gold from all your characters on hover.",
                   getValue=function() return EllesmereUI.GetGoldLedger().IsTracking() end,
                   setValue=function(v)
                       EllesmereUI.GetGoldLedger().SetTracking(v)
@@ -1534,7 +1532,8 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- Slot Count Format | Separate Reagent Slots (WoW Forever: Separate
             -- 5th Bag Slot Counter)
-            _, h = W:DualRow(parent, y,
+            local countRow
+            countRow, h = W:DualRow(parent, y,
                 { type="dropdown", text="Slot Count Format",
                   values={ used_total="Used / Total", free_total="Free / Total", free="Free" },
                   order={ "used_total", "free_total", "free" },
@@ -1559,17 +1558,20 @@ initFrame:SetScript("OnEvent", function(self)
                       if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                   end }
             ); y = y - h
-
-            _, h = W:DualRow(parent, y,
-                { type="toggle", text="Slot Count in Footer",
-                  tooltip="Moves the slot count to the bottom-left of the gold bar, including separate reagent or fifth bag counts.",
-                  getValue=function() return db.profile.bagSlotCountInFooter == true end,
-                  setValue=function(v)
-                      db.profile.bagSlotCountInFooter = v
-                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                  end },
-                EllesmereUI.BlankRowCfg()
-            ); y = y - h
+            -- Inline cog on Slot Count Format: the count in the footer instead
+            -- of the header
+            EllesmereUI.BuildInlineCog(countRow._leftRegion, {
+                title = "Slot Count Options",
+                rows = {
+                    { type="toggle", label="Show in Footer",
+                      tooltip="Moves the slot count to the bottom-left of the gold bar, including separate reagent or fifth bag counts.",
+                      get=function() return db.profile.bagSlotCountInFooter == true end,
+                      set=function(v)
+                          db.profile.bagSlotCountInFooter = v and true or false
+                          if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                      end },
+                },
+            })
 
             _, h = W:Spacer(parent, y, 20); y = y - h
             return math.abs(y)
@@ -1599,7 +1601,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.bagJunkPrev = nil
                 EllesmereUIDB.bagCategoriesPerCharacter = nil
                 EllesmereUI.ClearCharField("bagItemAssign")
-                -- Legacy gold stores (the gold ledger also drops them once).
+                -- Legacy gold stores: they stay on disk until a gold module loads and absorbs them.
                 EllesmereUIDB.characterGold = nil
                 EllesmereUIDB.dataBarsGold = nil
                 EllesmereUIDB.warbandGold = nil

@@ -14537,9 +14537,9 @@ local function Skin_Macros()
     if _G.MacroCancelButton then scPair[_G.MacroCancelButton] = true end
     ShiftOnce(_G.MacroSaveButton, 0, 1, scPair)
     ShiftOnce(_G.MacroCancelButton, 0, 5, scPair)
-    -- Stock New overlaps Exit by 3px (hidden by stock art): open a 6px gap.
+    -- Stock New overlaps Exit by 3 units (hidden by stock art): open a 6-unit gap, once.
     local newB, exitB = _G.MacroNewButton, _G.MacroExitButton
-    if newB and exitB then
+    if newB and exitB and not GetFFD(newB).nudged then
         local nr, xl = newB:GetRight(), exitB:GetLeft()
         if nr and xl and nr > xl - 6 then ShiftOnce(newB, (xl - 6) - nr, 0) end
     end

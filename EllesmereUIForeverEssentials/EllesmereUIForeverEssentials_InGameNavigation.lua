@@ -119,10 +119,9 @@ end
 -- standing still, or while the game keeps the speed secret). Rewritten only
 -- when one of them changes: the time counts down in seconds up to 89, in
 -- whole minutes above (SecondsToTime with one unit turns to minutes at 90 s).
-local function UpdateTexts()
-    -- The game can have a frame but no distance (a battleground, a target on
-    -- another map): nothing to write until it has one.
-    local dist = C_Navigation.GetDistance()
+local function UpdateTexts(dist)
+    -- dist: Refresh's one read. A secret distance writes nothing (the last
+    -- line stays); with none the marker is hidden before this.
     if dist == nil or IsSecret(dist) then return end
     local yards = math.floor(dist + 0.5)
     local eta
@@ -189,7 +188,8 @@ local function Refresh()
     -- yards past that distance (coming back in, it says so again).
     if arrivedAt and not IsSecret(d) and d and d > arrivedAt + ARRIVE_MARGIN then arrivedAt = nil end
     -- Only in the state Forever reports, where the game shows no marker. No
-    -- distance (another instance or map): the game's frame sits nowhere real.
+    -- distance (the game withholds your position here, as in an instance or a
+    -- battleground): its frame shows nothing real.
     local show = not arrivedAt and d ~= nil and C_Navigation.HasValidScreenPosition()
         and C_Navigation.GetTargetState() == NS.Invalid
     local edge, nx, ny, scale
@@ -232,7 +232,7 @@ local function Refresh()
             PlaceAtEdge(nx * s - cx, ny * s - cy)
         end
     else
-        UpdateTexts()
+        UpdateTexts(d)
     end
 end
 

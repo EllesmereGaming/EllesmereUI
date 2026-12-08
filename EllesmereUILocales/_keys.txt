@@ -658,6 +658,7 @@ Ctrl + Click to reset the session
 Ctrl + Left Click again to delete
 Ctrl + Left Click: delete
 Ctrl + Left-Click Drag for a temporary move that resets when the panel closes.
+Ctrl + Right-Click: Reset all data
 Ctrl+C copies the link to the interactive feature spotlight
 Ctrl+C to copy, Escape to close
 Ctrl-right-click: protect it.
@@ -1696,7 +1697,6 @@ Reputation
 Request text must include %1$s
 Require Augment Rune
 Require Vantus Rune
-Requires the Syndicator addon.
 Reset
 Reset %1$s
 Reset %1$s to its default position and zoom and reload your UI?

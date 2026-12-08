@@ -1036,6 +1036,11 @@ end
 -- children (avoids the invisible-click-catcher pattern).
 local function TrackerShouldBeHidden()
     if not (db and db.profile and db.profile.enabled) then return false end
+    -- The Quest Tracker's own tracker keeps Blizzard's muted by alpha and
+    -- must never see it hidden (it clicks Blizzard's blocks); it hides its
+    -- own list in a key through the suppression below.
+    local qt = EllesmereUI._ModuleNS.EllesmereUIQuestTracker
+    if qt and type(qt.UseCustomTracker) == "function" and qt.UseCustomTracker() == true then return false end
     -- Hide during active challenge AND after it completes but before the
     -- player has left the dungeon instance. Blizzard's end-of-run fanfare
     -- flips IsChallengeModeActive() back to false while the user is still

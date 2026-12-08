@@ -1010,8 +1010,8 @@ end
 
 -------------------------------------------------------------------------------
 --  Windows: Quest Tracker (its background; the border is opt-in: Border Size
---  0 draws none, and the border controls skip it while it is off). The WoW
---  Forever EUI tracker always draws its own look (no style gate then).
+--  0 draws none, and the border controls skip it while it is off). The EUI
+--  tracker always draws its own look (no style gate then).
 -------------------------------------------------------------------------------
 do
     local QT = "EllesmereUIQuestTracker"
@@ -1024,7 +1024,7 @@ do
         tab = "windows", id = "questtracker", order = 50, folder = QT,
         label = EllesmereUI.L("Quest Tracker"),
         open = function()
-            return QT, (EllesmereUI.IS_FOREVER and Custom_()) and "EUI Quest Tracker" or "Quest Tracker", "DISPLAY"
+            return QT, Custom_() and "EUI Quest Tracker" or "Quest Tracker", "DISPLAY"
         end,
         available = function() return Look() ~= nil and DB() ~= nil end,
         profile = Profile,

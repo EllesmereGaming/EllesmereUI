@@ -92,6 +92,12 @@ local function UpdateBagMoneyDisplay(event)
     end
 end
 
+local function ResetAllGoldData()
+    GoldLedger.Reset()
+    GoldLedger.RecordCharacter()
+    GoldLedger.RecordWarband()
+end
+
 -- Ledger callback: repaint the money readouts after every recorded change.
 local function OnGoldChanged(event)
     UpdateBagMoneyDisplay(event)
@@ -137,6 +143,12 @@ local function GetGoldTooltip()
     title:SetText(EllesmereUI.L("Gold Summary"))
     f._title = title
 
+    local hint = f:CreateFontString(nil, "OVERLAY")
+    hint:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
+    hint:SetTextColor(1, 0.4, 0.4, 1)
+    hint:SetText(EllesmereUI.L("Ctrl + Right-Click: Reset all data"))
+    f._hint = hint
+
     _goldTT = f
     return f
 end
@@ -147,6 +159,7 @@ local function EnsureGoldRows(count, cols)
     local fontFlags = (EllesmereUI.GetFontOutlineFlag("bags")) or ""
     local tt = GetGoldTooltip()
     tt._title:SetFont(fontPath, 11, fontFlags)
+    tt._hint:SetFont(fontPath, 10, fontFlags)
     for i = 1, count do
         local row = _goldTTRows[i]
         if not row then
@@ -277,7 +290,12 @@ local function ShowGoldTooltip(anchor)
         end
     end
 
-    local totalH = titleTop + (rowCount - 1) * GOLD_ROW_H + 4 + GOLD_ROW_H + GOLD_PAD
+    local lastRowY = titleTop + (rowCount - 1) * GOLD_ROW_H + 4 + GOLD_ROW_H + 6
+    tt._hint:ClearAllPoints()
+    tt._hint:SetPoint("TOPLEFT", tt, "TOPLEFT", GOLD_PAD, -lastRowY)
+    local hintW = (tt._hint:GetStringWidth() or 0) + GOLD_PAD * 2
+    if hintW > totalW then totalW = hintW end
+    local totalH = lastRowY + (tt._hint:GetStringHeight() or 10) + GOLD_PAD
 
     tt:SetSize(totalW, totalH)
     -- The game tooltip's Font Size Scale, as the whole summary's scale.
@@ -360,6 +378,12 @@ local function CreateFooter()
 
     moneyHitbox:SetScript("OnEnter", function(self) ShowGoldTooltip(self) end)
     moneyHitbox:SetScript("OnLeave", function() HideGoldTooltip() end)
+    moneyHitbox:SetScript("OnMouseDown", function(self, button)
+        if not GoldLedger.IsTracking() then return end
+        if button == "RightButton" and IsControlKeyDown() then
+            ResetAllGoldData(); HideGoldTooltip(); return
+        end
+    end)
 
     -- Top-edge separator (1px physical pixel)
     local PP = EUI and EUI.PP

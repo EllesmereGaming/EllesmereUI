@@ -92,7 +92,7 @@ every other module that can't be overridden.
 
 ## Reference
 
-`EllesmereUI.PLUGIN_API_VERSION` is `9`. The API only ever grows; existing
+`EllesmereUI.PLUGIN_API_VERSION` is `10`. The API only ever grows; existing
 functions and fields will not change. Version 2 added
 `EllesmereUI.GetCDMIconsForSpell`, version 3 `EllesmereUI.RequestCDMRepopulate`,
 version 4 `EllesmereUI.GetCDMRepopulateStatus`, version 5
@@ -107,7 +107,9 @@ version 6 `EllesmereUI.RegisterMerchantItemCallback` and
 [`EllesmereUI.MailContacts`](#ellesmereuimailcontacts), the
 [row types](#wdualrow-row-types) of `W:DualRow` (`reorderCheck` among them),
 more [font helpers](#fonts), [client flags](#client-flags),
-[UI helpers](#ui-helpers) and [data helpers](#data-helpers).
+[UI helpers](#ui-helpers) and [data helpers](#data-helpers), version 10
+`MC.IsHidden` and `MC.SetHidden` of
+[`EllesmereUI.MailContacts`](#ellesmereuimailcontacts).
 
 ### `EllesmereUI.RegisterPlugin(id, spec)` -> `boolean`
 
@@ -290,7 +292,8 @@ end
 WoW Forever only. Adds your own icons or buttons to the quest rows of EUI's
 Custom Quest Tracker, the way addons decorate Blizzard's tracker. The custom
 tracker draws its own rows, so hooks on Blizzard's tracker never reach it;
-register here as well.
+register here as well. Only quest rows take a hook: the tracker's other rows
+(a recipe) do not.
 
 - `id`: your addon's folder name. One registration per id.
 - `fn(slot, questID, title)`: runs for every quest title row each time the
@@ -426,8 +429,9 @@ can mail, the one the Blizzard Skins+ Alt List beside Send Mail shows: the
 player's other characters, guild members and Battle.net friends' characters,
 with the address each takes and how far mail reaches it. It is a table of
 functions that the parent addon defines on retail and WoW Forever, whatever
-modules are on. Nothing runs, registers or is saved until you call one. It is
-`nil` before version 9, so test for it. Below, `MC` is
+modules are on. At login it brings the character logged into back if it was
+removed (`RemoveChar`); nothing else runs, registers or is saved until you
+call one. It is `nil` before version 9, so test for it. Below, `MC` is
 `EllesmereUI.MailContacts`.
 
 Every function takes and returns plain entries:
@@ -444,8 +448,9 @@ Every function takes and returns plain entries:
 | `far`, `rules` | Friends: `far` is `true` for a character in another region, `rules` the ruleset its realm name ends in (WoW Forever). |
 
 Your characters' entries are EUI's character records and friends' entries its
-saved store: read them, and change them only through `RemoveChar` and
-`ForgetFriend`, which the Alt List shares with you.
+saved store: read them, and change them only through `RemoveChar`,
+`SetHidden` and `ForgetFriend`, which the Alt List shares with you. An open
+Alt List shows your change the next time Send Mail shows.
 
 Your characters:
 
@@ -453,7 +458,14 @@ Your characters:
   (each one logged in with EUI loaded), the current one included, minus those
   removed. A new table each call.
 - `MC.Hidden()` -> `{ [guid] = true }` or `nil`: the characters the player
-  hid from the Alt List.
+  ignores: the Alt List's Ignore This Character and Shown Characters, or
+  `SetHidden`.
+- `MC.IsHidden(guid)` -> `boolean`: whether the player ignores this
+  character (version 10).
+- `MC.SetHidden(guid, on)` -> `boolean`: ignores the character (`on` true) or
+  shows it again; `false` when EUI has no record of that GUID. The Alt List
+  shares the mark, and the Blizzard Skins+ module reset clears every one
+  (version 10).
 - `MC.RemoveChar(guid)` -> `boolean`: leaves a deleted or moved character
   (the game never tells) out of every list, the Alt List's too, until it next
   logs in.

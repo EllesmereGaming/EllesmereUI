@@ -826,7 +826,7 @@ do
     -- to create/configure in or out of combat.
     local clickPool = {}
     local activeClicks = 0
-    -- Row the last Tip_AddClickable call added: 0 when
+    -- Row the last Tip_AddClickable/Tip_AddClickableColumns call added: 0 when
     -- that add was dropped or any other row was added since. The only row
     -- Tip_SetRowWheel may attach to.
     local clickRow = 0
@@ -1214,8 +1214,18 @@ do
         end
     end
 
-    -- Give the row the immediately preceding Tip_AddClickable call added a
-    -- mouse wheel handler, onWheel(delta).
+    -- Tip_AddColumns + Tip_AddClickable: sub-column alignment AND a click
+    -- overlay -- combinable since the overlay only covers the row's rect and
+    -- never cares how the row was laid out.
+    function ns.Tip_AddClickableColumns(left, tokens, onClick, lr, lg, lb)
+        if ns.Tip_AddColumns(left, tokens, lr, lg, lb) and onClick then
+            data[dataCount].onClick = onClick
+            clickRow = dataCount
+        end
+    end
+
+    -- Give the row the immediately preceding Tip_AddClickable (or
+    -- Tip_AddClickableColumns) call added a mouse wheel handler, onWheel(delta).
     -- When that add was dropped (secret text) nothing is attached, never a
     -- neighbouring row. Same unprotected-only contract as the onClick.
     function ns.Tip_SetRowWheel(onWheel)

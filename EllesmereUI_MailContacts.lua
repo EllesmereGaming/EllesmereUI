@@ -13,8 +13,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --      90 days after it was last seen (RememberFriend, GatherFriends);
 --    - how far mail reaches one of them, and the address it takes (Reach);
 --    - the list orders a player can pick: Last Played, Level, Name (Sorter).
---  At load this file only defines functions: nothing runs, registers or
---  builds until a module calls it.
+--  At load this file defines functions and one PLAYER_LOGIN frame (the login
+--  restore below); nothing else runs, registers or builds until a module
+--  calls it.
 --
 --  Reach: any mail reaches this realm or a connected one, either faction;
 --  Warbound items reach every character on the account. On WoW Forever (no
@@ -28,6 +29,11 @@ local MC = {}
 EUI.MailContacts = MC
 
 MC.FRIEND_KEEP = 90 * 86400  -- a friend's character unseen this long is forgotten
+
+-- Bumped by every write to the marks below (ignore, remove, forget, the login
+-- restore): a module that lists recipients repaints when it moved.
+MC._marks = 0
+local function MarksChanged() MC._marks = MC._marks + 1 end
 
 -------------------------------------------------------------------------------
 --  The player's own characters
@@ -72,6 +78,7 @@ function MC.SetHidden(guid, on)
     else
         EUI.ForgetCharField(guid, "mailAltHidden")
     end
+    MarksChanged()
     return true
 end
 
@@ -82,6 +89,7 @@ function MC.RemoveChar(guid)
     if type(c) ~= "table" then return false end
     c.mailAltRemoved = true
     c.mailAltHidden = nil
+    MarksChanged()
     return true
 end
 
@@ -92,7 +100,10 @@ loginFrame:RegisterEvent("PLAYER_LOGIN")
 loginFrame:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_LOGIN")
     local mine = EUI.CharEntry()
-    if mine then mine.mailAltRemoved = nil end
+    if mine and mine.mailAltRemoved then
+        mine.mailAltRemoved = nil
+        MarksChanged()
+    end
 end)
 
 -- "Level 80 Mage, Horde": a character's hover line, in Blizzard's own strings.
@@ -267,6 +278,7 @@ function MC.ForgetFriend(key)
     local store = MC.FriendStore()
     if not (store and key and store[key]) then return false end
     store[key] = nil
+    MarksChanged()
     return true
 end
 

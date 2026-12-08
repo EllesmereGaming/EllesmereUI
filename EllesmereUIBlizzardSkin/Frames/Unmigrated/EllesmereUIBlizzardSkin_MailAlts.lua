@@ -114,6 +114,7 @@ local mailable = 0                -- characters this page could mail before the 
 local menuGuid                    -- the row the right-click menu was opened on
 local myGuid                      -- this character, read at login (never in its own list)
 local paintedGen, paintedFaction  -- the class color palette and faction the list was painted with
+local paintedMarks                -- MailContacts' marks counter at the paint (a plugin's ignore or remove)
 local MENU, IGNORED_MENU, Changed, BuildTabs
 local showIgnored = false         -- the cog menu's Show Ignored Characters: they are listed too (this session)
 local ignoredShown = {}           -- player GUIDs of the ignored characters in the shown list
@@ -552,6 +553,7 @@ end
 Paint = function()
     dirty = false
     paintedGen = EUI._dmGen
+    paintedMarks = MC._marks
     Collect()
     local ctx = MC.ReachContext()
     local n = #shown
@@ -645,15 +647,16 @@ Place = function()
 end
 
 -- Shown before the paint: a font string measures its height only while visible.
--- Repainted when the list changed, a class color was edited since (the color
--- palette's generation) or this character has picked its faction since.
+-- Repainted when the list changed, a mark changed in MailContacts (a plugin's
+-- ignore or remove), a class color was edited since (the color palette's
+-- generation) or this character has picked its faction since.
 local function ShowPanel()
     if not panel then Build() end
     panel:Show()
     -- Guild members and friends come and go: their tabs repaint on every show.
     local tab = Tab()
     if tab == "guild" and IsInGuild() then C_GuildInfo.GuildRoster() end
-    if dirty or tab ~= "alts" or paintedGen ~= EUI._dmGen or paintedFaction ~= PlainString((UnitFactionGroup("player"))) then
+    if dirty or tab ~= "alts" or paintedMarks ~= MC._marks or paintedGen ~= EUI._dmGen or paintedFaction ~= PlainString((UnitFactionGroup("player"))) then
         Paint()
     end
     Place()
