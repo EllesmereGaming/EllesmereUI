@@ -20,6 +20,7 @@ local BAGS_DEFAULTS = {
         bagCatTitleSize       = 11,
         bagCountFontSize      = 11,
         bagSlotCountFormat    = "used_total",
+        bagSlotCountInFooter  = false,
         bagSeparateReagentSlots = false,
         bagSeparateFifthSlot  = false,
         itemlevelFontSize     = 12,
