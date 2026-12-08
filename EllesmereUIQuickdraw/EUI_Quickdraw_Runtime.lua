@@ -168,6 +168,10 @@ local function OnPreClick(self, button, down)
         -- Ahead of the open, which paints the pick, and of the snippet, which
         -- fires it.
         RerollHearth(self)
+        -- Before the open, which places a cursor-mode menu at the cursor, and
+        -- before the snippet, which measures from it: mouselook pins the
+        -- cursor, and nothing could be steered to. See ns.PauseMouselook.
+        ns.PauseMouselook()
         ns.Open(self._palette)
         return
     end
