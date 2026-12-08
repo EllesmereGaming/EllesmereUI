@@ -302,6 +302,26 @@ local function PositionBagMoney(inset)
     end
 end
 
+function EUI_Bags:SetItemCount(text)
+    local header, footer = self.Header, self.Footer
+    if BP().bagSlotCountInFooter == true then
+        if not footer.itemCount then
+            local count = footer:CreateFontString(nil, "OVERLAY")
+            SetBagFont(count, 11)
+            count:SetTextColor(header.itemCount:GetTextColor())
+            count:SetJustifyH("LEFT")
+            count:SetWordWrap(true)
+            footer.itemCount = count
+        end
+        footer.itemCount:SetText(text)
+        footer.itemCount:Show()
+        header.itemCount:SetText("")
+    else
+        if footer.itemCount then footer.itemCount:Hide() end
+        header.itemCount:SetText(text)
+    end
+end
+
 local function CreateFooter()
     if EUI_Bags.Footer then return end
     local footer = CreateFrame("Frame", nil, EUI_Bags)
@@ -456,6 +476,22 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     footerWidth = footerWidth or footer:GetWidth() or EUI_Bags:GetWidth() or 0
     if footerWidth <= 0 then footerWidth = EUI_Bags:GetWidth() or 400 end
     local availableWidth = math.max(40, footerWidth - leftOffset - rightMargin)
+    local count = footer.itemCount
+    local countHeight, currencyOffset = 0, 0
+    if count and count:IsShown() then
+        local countX = leftOffset
+        local place = EUI_Bags._padPlaceBtn
+        if place and place:IsShown() then countX = math.max(countX, place:GetWidth() + 16) end
+        count:SetWidth(math.max(1, footerWidth - countX - rightMargin))
+        count:ClearAllPoints()
+        if coinBox then
+            count:SetPoint("BOTTOMLEFT", coinBox, "LEFT", countX, -rowHeight / 2)
+        else
+            count:SetPoint("BOTTOMLEFT", footer, "BOTTOMLEFT", countX, bottomPad)
+        end
+        countHeight = math.max(rowHeight, count:GetStringHeight())
+        currencyOffset = countHeight + rowGap
+    end
     local currentRow = 0
     local currentX = leftOffset
     local currencyLayout = {}
@@ -487,16 +523,18 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     end
 
     local numRows = math.max(1, currentRow + 1)
+    if countHeight > 0 and #currencyLayout == 0 then numRows = 0 end
     local footerHeight = math.max(
         FOOTER_H,
         bottomPad + topPad + numRows * rowHeight + math.max(0, numRows - 1) * rowGap
+            + countHeight + (countHeight > 0 and numRows > 0 and rowGap or 0)
     )
 
     for _, layout in ipairs(currencyLayout) do
         local display = pool.displays[layout.idx]
         display:ClearAllPoints()
         local rowFromBottom = numRows - 1 - layout.row
-        local yPos = rowFromBottom * (rowHeight + rowGap)
+        local yPos = rowFromBottom * (rowHeight + rowGap) + currencyOffset
         if coinBox then
             display:SetPoint("LEFT", coinBox, "LEFT", layout.x, yPos)
         else

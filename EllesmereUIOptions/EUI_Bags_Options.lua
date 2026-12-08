@@ -1560,6 +1560,17 @@ initFrame:SetScript("OnEvent", function(self)
                   end }
             ); y = y - h
 
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Slot Count in Footer",
+                  tooltip="Moves the slot count to the bottom-left of the gold bar, including separate reagent or fifth bag counts.",
+                  getValue=function() return db.profile.bagSlotCountInFooter == true end,
+                  setValue=function(v)
+                      db.profile.bagSlotCountInFooter = v
+                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                  end },
+                EllesmereUI.BlankRowCfg()
+            ); y = y - h
+
             _, h = W:Spacer(parent, y, 20); y = y - h
             return math.abs(y)
             end) -- end pcall

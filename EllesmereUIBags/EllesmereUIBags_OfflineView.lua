@@ -819,7 +819,12 @@ local function PaintCount(v)
     local count = v.count and v.count()
     if count and v.countText then
         v.painting = true
-        count:SetText(v.countText)
+        if v == bagsView then
+            EUI_Bags:SetItemCount(v.countText)
+            if BP().bagSlotCountInFooter == true then I.SyncBagFrameToFooter() end
+        else
+            count:SetText(v.countText)
+        end
         v.painting = false
     end
 end
