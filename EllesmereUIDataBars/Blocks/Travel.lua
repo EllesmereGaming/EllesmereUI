@@ -39,7 +39,7 @@ local ParkSecureFrame      = K.ParkSecureFrame
 -- Static hearthstone pool (all expansions) shared by every instance.
 local HEARTHSTONE_IDS = {
     -- Midnight
-    263933, 265100, 263489, 264367,
+    263933, 265100, 263489, 264367, 281615,
     -- The War Within
     257736, 246565, 245970, 228940, 212337, 209035, 208704, 210455,
     -- Dragonflight
@@ -308,10 +308,15 @@ local function TravelBuildMacro(id)
     return "/use item:" .. id
 end
 
+-- A random pick draws from the Toy Box favorites first (Prioritize Favorite Hearthstones, the parent's).
+local _favHearthList = {}
 local function TravelPickHearthstone(randomize)
     local list = TravelGetAvailableHearthstones()
     if #list == 0 then return nil end
-    if randomize then return list[mrandom(#list)] end
+    if randomize then
+        local pool = EllesmereUI.FavoriteHearthPool(list, _favHearthList)
+        return pool[mrandom(#pool)]
+    end
     for _, id in ipairs(list) do if id == 6948 then return id end end
     return list[1]
 end
@@ -668,7 +673,7 @@ ns.BlockFactories.travel = function(blockCfg, slot, content, barCtx)
         -- Click-to-use when ready (shared overlay), always a hearthstone: the left click's when
         -- it is one. White while ready, M+ "On Cooldown" gray otherwise; plain label so state and
         -- hover color the whole line; the plain-state row is pad-marked to match the clickable row.
-        local hsLabel = L["HEARTHSTONE"] .. " (" .. (GetBindLocation() or "?") .. ")"
+        local hsLabel = EllesmereUI.L(L["HEARTHSTONE"]) .. " (" .. (GetBindLocation() or "?") .. ")"
         local hsMacro
         if ready then
             local choice = TravelClickChoice(D(), 1)

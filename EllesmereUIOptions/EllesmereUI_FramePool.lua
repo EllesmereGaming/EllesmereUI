@@ -44,6 +44,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --      (the code that dresses obj sets them on its first dress only: dev mode
 --      warns when a later dress sets or hooks one again, which would drop or
 --      stack the hooks those slots keep)
+--    Pool.ScriptsKept(obj, slot) -> true when ExemptScripts keeps slot through
+--      resets (hooks made on it outlive the dress that made them)
 --
 --  The reset (Reset* below) starts from the engine's own SetToDefaults, the
 --  documented reset Blizzard's pools use, then puts back what that call keeps
@@ -187,6 +189,11 @@ local INERT_ACCENT = { type = "inert" }
 
 -- The mouse buttons a frame may pass through (SetPassThroughButtons).
 local PASS_BUTTONS = { "LeftButton", "RightButton", "MiddleButton", "Button4", "Button5" }
+
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+-- Appended as the options addon loads: while the feature is on it is called at once.
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
 
 local devOn = false
 local function RefreshDev()
@@ -358,7 +365,7 @@ end
 
 -- A region as the engine made it on a probe object: its draw layer, anchors
 -- (relative to the object), shown state and look (a texture's blend mode; a
--- font string's font, colours and justification).
+-- font string's font, colors and justification).
 local function CaptureRegion(reg, p)
     local c = { points = {} }
     c.layer, c.sub = reg:GetDrawLayer()
@@ -1257,6 +1264,9 @@ local function ResetFrame(obj, rec, parent, pass, hidden)
         local G = EllesmereUI.Glows
         if G and G.StopAllGlows then pcall(G.StopAllGlows, obj) end
     end
+    -- Relaxed Animations: a fade the engine plays on this frame (a page, a list)
+    -- ends now, at the frame's own alpha, before the reset.
+    if M then M.Settle(obj) end
     -- visible descendants get OnHide with their old scripts, as when a page was dropped
     if obj:IsShown() then
         if not replayArmed and obj:IsVisible() then ArmReplay() end
@@ -1418,6 +1428,11 @@ end
 
 local function ResetRegion(obj, rec, host, layer, sub)
     local m = getmetatable(obj).__index
+    -- Relaxed Animations: a tween or pop the engine runs on this region (a fold
+    -- link arrow's turn, a checkbox fill's pop) ends now, on its end value,
+    -- before the reset. Only a region the engine names as busy: a page build
+    -- resets thousands of regions.
+    if M and M.Busy(obj) then M.Settle(obj) end
     if obj:IsShown() then obj:Hide() end
     ResetScripts(obj, rec, m, nil)
     ForgetRegistries(obj, false)
@@ -1834,6 +1849,11 @@ function Pool.ExemptScripts(obj, ...)
         ex[slot] = true
         if rec.scripts then rec.scripts[slot] = nil end
     end
+end
+
+function Pool.ScriptsKept(obj, slot)
+    local rec = obj and REC[obj]
+    return (rec and rec.exempt and rec.exempt[slot]) and true or false
 end
 
 -- Dev mode: pooled objects anywhere under a host (its pools, and the pools of

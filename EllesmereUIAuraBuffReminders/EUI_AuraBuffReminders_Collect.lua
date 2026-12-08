@@ -30,6 +30,7 @@ local PlayerHasSelfCastAuraByID = I.PlayerHasSelfCastAuraByID
 local PlayerOwnBuffOnAnyGroupMember = I.PlayerOwnBuffOnAnyGroupMember
 local _IMBUE_EXCLUDE_SPELLS, AURAS = I._IMBUE_EXCLUDE_SPELLS, I.AURAS
 local CachedGetItemCount, DTB_SPELL_ID = I.CachedGetItemCount, I.DTB_SPELL_ID
+local CachedGetItemUses = I.CachedGetItemUses
 local INKY_BLACK_ITEM, PALADIN_RITES = I.INKY_BLACK_ITEM, I.PALADIN_RITES
 local PARTNERED_TRINKET, PlayerHasBuffByName = I.PARTNERED_TRINKET, I.PlayerHasBuffByName
 local PlayerHasFlaskBuff = I.PlayerHasFlaskBuff
@@ -171,6 +172,11 @@ local function ShowIcon(iconIdx, m)
     btn._dismissKey = m.dismissKey or nil
     btn._petCycleTotal = m.petCycleTotal or nil
     btn._foreverFood = m.foreverFood
+    btn._foreverStatItems = m.foreverStatItems
+    btn._foreverStatAutomaticItem = m.foreverStatAutomaticItem
+    btn._foreverStatFamily = m.foreverStatFamily
+    btn._foreverStatGroup = m.foreverStatGroup
+    btn._cooldownItemID = m.cooldownItemID
     btn._foreverGroup = m.foreverGroup
     btn._requestKey = m.requestKey or nil
     btn._requestName = m.requestName or nil
@@ -182,7 +188,8 @@ local function ShowIcon(iconIdx, m)
     -- same as the attribute writes below, so this only ever runs OOC.
     local receiver = EABR.IsReceiverRaidBuff(m) and not m.requestKey
     if not InCombat() then
-        local pass = (receiver and 1 or 0) + ((m.petCycleTotal or btn._foreverGroup or btn._foreverFood) and 0 or 2)
+        local picker = m.foreverGroup or m.foreverFood or m.foreverStatItems
+        local pass = (receiver and 1 or 0) + ((m.petCycleTotal or picker) and 0 or 2)
         if btn._passButtons ~= pass then
             btn._passButtons = pass
             if pass == 3 then
@@ -198,6 +205,9 @@ local function ShowIcon(iconIdx, m)
     end
     EABR.SetIconHighlight(btn, not receiver)
     ApplySetup(btn, m)
+    if btn._cooldownItemID or btn._itemCooldown then
+        EABR.UpdateIconItemCooldown(btn, btn._cooldownItemID)
+    end
     local p = db.profile.display
     local baseScale = p.scale or 1.0
     local sz = floor(ICON_SIZE * baseScale + 0.5)
@@ -497,7 +507,7 @@ function EABR.EmitWeaponEnchantReminders(missing, co)
             e.label = ShortLabel(EllesmereUI.L(slot == 16 and "Main Hand" or "Off Hand"))
             e.tooltipItem = bestItemID
             e.qualityAtlas = EABR.GetItemQualityAtlas(bestItemID)
-            e.bagCount = CachedGetItemCount(bestItemID)
+            e.bagCount = CachedGetItemUses(bestItemID)
             e.desaturated = not r.hasBags
             e.cat = "consumable"
             e.dismissKey = "consumable:weapon_enchant_" .. slot
@@ -718,7 +728,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
                     e.mode = "item"; e.itemID = runeItem
                     e.texture = C_Item.GetItemIconByID(runeItem); e.label = EllesmereUI.L(ShortLabel("Augment Rune"))
                     e.qualityAtlas = EABR.GetItemQualityAtlas(runeItem)
-                    e.bagCount = CachedGetItemCount(runeItem)
+                    e.bagCount = CachedGetItemUses(runeItem)
                     e.desaturated = not rr.hasBags
                     e.cat = "consumable"
                     e.dismissKey = "consumable:rune"
@@ -753,7 +763,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
                     e.texture = C_Item.GetItemIconByID(flaskItemID) or 134830
                     e.label = EllesmereUI.L("Flask")
                     e.qualityAtlas = EABR.GetItemQualityAtlas(flaskItemID)
-                    e.bagCount = CachedGetItemCount(flaskItemID)
+                    e.bagCount = CachedGetItemUses(flaskItemID)
                     e.desaturated = not rf.hasBags
                     e.cat = "consumable"
                     e.dismissKey = "consumable:flask"
@@ -771,7 +781,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
                     e.texture = C_Item.GetItemIconByID(foodItemID) or 134062
                     e.label = EllesmereUI.L("Food")
                     e.qualityAtlas = EABR.GetItemQualityAtlas(foodItemID)
-                    e.bagCount = CachedGetItemCount(foodItemID)
+                    e.bagCount = CachedGetItemUses(foodItemID)
                     e.desaturated = not EABR._resolved.food.hasBags
                     e.substitute = EABR._resolved.food.isSubstitute
                     e.cat = "consumable"
@@ -809,7 +819,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
                         e.texture = C_Item.GetItemIconByID(INKY_BLACK_ITEM)
                         e.label = EllesmereUI.L(ShortLabel("Inky Black Potion"))
                         e.qualityAtlas = EABR.GetItemQualityAtlas(INKY_BLACK_ITEM)
-                        e.bagCount = CachedGetItemCount(INKY_BLACK_ITEM)
+                        e.bagCount = CachedGetItemUses(INKY_BLACK_ITEM)
                         e.cat = "consumable"
                         e.dismissKey = "consumable:inky_black"
                         missing[#missing+1] = e

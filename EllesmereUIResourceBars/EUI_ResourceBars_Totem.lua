@@ -64,6 +64,10 @@ end
 -- Cached layout state to avoid redundant work on every Update hook
 local _totemLayoutCache = {}
 local _totemActiveSet = {}  -- reusable set for O(1) cleanup lookups
+-- Blizzard button -> its Corner Radius state (EllesmereUI.RoundAuraCorners'
+-- table): kept here, never on Blizzard's pooled button. Made the first time a
+-- button rounds.
+local _totemRound = setmetatable({}, { __mode = "k" })
 
 -- The icon cooldown's native countdown number is a C-rendered, secret-safe
 -- FontString. We restyle that FontString (font/size/color) but never read its
@@ -155,7 +159,7 @@ local function LayoutTotemBar()
     local timerSize = tb.timerSize or 11
     local scaledTimerSize = math.max(6, math.floor(timerSize / iconScale + 0.5))
     local fontPath = GetRBFont()
-    local outlineMode = EllesmereUI.GetFontOutlineFlag("resourceBars")
+    local outlineMode = ns.TotemTimerOutline(tb.timerOutline)
 
     wipe(_totemActiveSet)
     for i, btn in ipairs(buttons) do
@@ -206,7 +210,9 @@ local function LayoutTotemBar()
             if btn.Icon.TextureMask then
                 pcall(cd.RemoveMaskTexture, cd, btn.Icon.TextureMask)
             end
-            if cd.SetSwipeTexture then pcall(cd.SetSwipeTexture, cd, "") end
+            -- A rounded button keeps the rounded swipe its Corner Radius set (below).
+            local rd = _totemRound[btn]
+            if not (rd and rd.auraRound and rd.auraRound.on) and cd.SetSwipeTexture then pcall(cd.SetSwipeTexture, cd, "") end
             if cd.SetUseCircularEdge then pcall(cd.SetUseCircularEdge, cd, false) end
             -- Resetting the swipe texture above drops whatever darkness the old
             -- circular swipe had, so pin it explicitly for a defined, consistent
@@ -232,7 +238,7 @@ local function LayoutTotemBar()
             if tb.showTimer then
                 local cdText = GetCooldownNumberFS(cd)
                 if cdText then
-                    cdText:SetFont(fontPath, scaledTimerSize, outlineMode)
+                    EllesmereUI.ApplyModuleFont(cdText, fontPath, scaledTimerSize, "resourceBars", outlineMode)
                     cdText:SetTextColor(1, 1, 1, 1)
                 end
             end
@@ -256,6 +262,26 @@ local function LayoutTotemBar()
             texKey, tb.borderTextureOffset, tb.borderTextureOffsetY,
             tb.borderTextureShiftX, tb.borderTextureShiftY, "resourcebars", bs,
             nil, EllesmereUI.BorderPx(tb.borderSizePx, bs, texKey))
+
+        -- Corner Radius (cornerRadius, unset = square): on the styles bars
+        -- round, with a border drawn, the icon, its swipe and the border round
+        -- inside our overlay (EllesmereUI.RoundAuraCorners, the mask hosted on
+        -- the overlay). The state is ours (_totemRound); RestoreTotemButtons
+        -- takes every piece back off. The radius is in the bar's units, the
+        -- button runs at iconScale.
+        local radius = tb.cornerRadius or 0
+        if radius > 0 and not (bs > 0 and EllesmereUI.RoundedStyleOK(texKey)) then radius = 0 end
+        local rd = _totemRound[btn]
+        if radius > 0 and not rd then
+            rd = {}
+            _totemRound[btn] = rd
+        end
+        local icon = btn.Icon
+        if rd and icon and icon.Texture and (radius > 0 or (rd.auraRound and rd.auraRound.on)) then
+            local bw, bh = btn:GetSize()
+            EllesmereUI.RoundAuraCorners(overlay, rd, icon.Texture, icon.Cooldown, overlay,
+                radius / iconScale, bw, bh, texKey)
+        end
     end
 
     -- Hide overlays for buttons no longer active (O(n) via set lookup)
@@ -283,6 +309,21 @@ EllesmereUI.LayoutTotemBar = LayoutTotemBar
 local function RestoreTotemButtons()
     local circle = C_Texture.GetAtlasInfo("CircleMask")
     for btn, overlay in pairs(_totemBorderOverlays) do
+        -- Corner Radius first (our mask off the icon, the ring, the rounded
+        -- swipe), then the cooldown back on the icon frame as the template
+        -- anchors it; the swipe art follows below.
+        local rd = _totemRound[btn]
+        if rd then
+            local ic = btn.Icon
+            if rd.auraRound and rd.auraRound.on then
+                EllesmereUI.RoundAuraCorners(overlay, rd, ic and ic.Texture, ic and ic.Cooldown, overlay, 0)
+            end
+            local cd = ic and ic.Cooldown
+            if cd then
+                cd:ClearAllPoints()
+                cd:SetAllPoints(ic)
+            end
+        end
         overlay:Hide()
         if btn.Border then btn.Border:Show() end
         local icon = btn.Icon
@@ -310,7 +351,7 @@ local function RestoreTotemButtons()
                 end
             end
         end
-        -- The "Xs" text: its font's own colour (Blizzard tints it with SetVertexColor).
+        -- The "Xs" text: its font's own color (Blizzard tints it with SetVertexColor).
         local dur = btn.Duration
         local fo = dur and dur:GetFontObject()
         if fo then dur:SetTextColor(fo:GetTextColor()) end

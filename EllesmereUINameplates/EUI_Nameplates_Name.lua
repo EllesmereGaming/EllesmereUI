@@ -41,6 +41,9 @@ local classPowerType
 I.classPowerTypeSetters[#I.classPowerTypeSetters + 1] = function(v) classPowerType = v end
 local p
 I.profileSetters[#I.profileSetters + 1] = function(v) p = v end
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
 
 function NameplateFrame:UpdateName()
     local unit = self.unit
@@ -69,7 +72,7 @@ function NameplateFrame:UpdateName()
     end
     -- Standalone level renders on its own FontString and can share the plate with a
     -- name-family slot. Refreshed here (plate acquire/unit swap) so pooled reuse never stales.
-    -- Plain text: its colour is the slot's Text Coloring mode (font string colour).
+    -- Plain text: its color is the slot's Text Coloring mode (font string color).
     if self.levelText and self.levelText:IsShown() then
         self.levelText:SetText(ns.GetUnitLevelText(unit))
     end
@@ -78,14 +81,14 @@ function NameplateFrame:UpdateName()
     -- WoW Forever: the level in the box right of the bar.
     if self._fvLevelBox then ns.NP_UpdateForeverLevel(self) end
     -- The slotted name-family variant decides what renders: name or a level+name
-    -- combo (in the slot's materialized part colours). A nil slot keeps the plain-name
+    -- combo (in the slot's materialized part colors). A nil slot keeps the plain-name
     -- write (RefreshNamePosition hides it).
     local slot = ns.FindNameSlot()
     local el = slot and GetTextSlot(slot) or "enemyName"
     local name = EllesmereUI.WithSurname(UnitName(unit))
     if type(name) == "string" then
         name = ns.NP_FormatName(name, slot, unit)  -- the slot's Name Format
-        ns.SetNameElementText(self.name, el, name, unit, slot)
+        ns.SetNameElementText(self.name, el, name, unit, slot, el == "nameLevel" and self._nameCapW or nil)
         -- Debuff coloring's Color Name copies follow the text (RefreshNamePosition
         -- passes it on too).
         if p and p.nameRaidMarkerEnabled == true then
@@ -96,6 +99,15 @@ function NameplateFrame:UpdateName()
     end
     -- Custom texts: name, level and target follow the unit.
     self:PaintCustomTexts()
+end
+-- Name | Level: the text again for a new name box (UpdateNameWidth), with its name cut
+-- to fit; the debuff color copy follows it.
+function NameplateFrame:WriteNameLevelText(slot)
+    local unit = self.unit
+    local name = EllesmereUI.WithSurname(UnitName(unit))
+    if type(name) ~= "string" then return end
+    ns.SetNameElementText(self.name, "nameLevel", ns.NP_FormatName(name, slot, unit), unit, slot, self._nameCapW)
+    if ns.DebuffColors_NameChanged then ns.DebuffColors_NameChanged(self) end
 end
 -- Places an icon of a Core Positions slot (the raid marker, the Elite/Rare and Quest
 -- indicators, the Quest Objective Text, the faction badge; sz: its height) by the slot's
@@ -274,15 +286,43 @@ local function QuestTextTypeIconHide(self)
         f._qtTypeIconOn = nil
     end
 end
+-- The objective type icon's art per Icon Style: texture and per-side crop. A missing entry
+-- is the quest atlas.
+local QT_TYPE_ART = {
+    blizzard = {
+        monster = { "Interface\\Icons\\INV_Sword_04", 0 },
+        item    = { "Interface\\Icons\\INV_Misc_Bag_08", 0 },
+    },
+    eui = {
+        monster = { "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-skull.png", 0.125 },
+        item    = { "Interface\\AddOns\\EllesmereUI\\media\\micromenu\\menu-bags.png", 0 },
+        generic = { "Interface\\AddOns\\EllesmereUI\\media\\micromenu\\menu-quests.png", 0 },
+    },
+}
+function ns.NP_QuestTypeIconArt(tex, art, style)
+    local a = (QT_TYPE_ART[style] or QT_TYPE_ART.blizzard)[art]
+    if a then
+        local c = a[2]
+        tex:SetTexture(a[1])
+        tex:SetTexCoord(c, 1 - c, c, 1 - c)
+    else
+        -- SetAtlas keeps an earlier SetTexCoord (the skull's crop) unless told to reset it.
+        tex:SetTexCoord(0, 1, 0, 1)
+        tex:SetAtlas("Crosshair_Quest_64", false, nil, true)
+    end
+end
 -- The objective type icon beside the count: its size follows the text size and Icon Scale, 2 px
--- right of the count. Returns the element's width and height, the count's x offset from the
--- frame's centre, the icon's left edge from the centre and the icon's size. The options
--- preview lays its sample out with the same function.
-function ns.NP_QuestTypeIconLayout(counterW, counterH, fontSize, scale)
+-- right of the count (left of it when left is true). Returns the element's width and height, the
+-- count's x offset from the frame's centre, the icon's left edge from the centre and the icon's
+-- size. The options preview lays its sample out with the same function.
+function ns.NP_QuestTypeIconLayout(counterW, counterH, fontSize, scale, left)
     local iconSize = math.max(8, math.floor(fontSize * 0.8 * scale / 100 + 0.5))
     local gap = 2
-    return counterW + gap + iconSize, math.max(counterH, iconSize),
-        -((iconSize + gap) / 2), (counterW + gap - iconSize) / 2, iconSize
+    local w, h = counterW + gap + iconSize, math.max(counterH, iconSize)
+    if left then
+        return w, h, (iconSize + gap) / 2, -w / 2, iconSize
+    end
+    return w, h, -((iconSize + gap) / 2), (counterW + gap - iconSize) / 2, iconSize
 end
 -- Hides the frame; the name width, the target arrows and the slot's other elements follow.
 local function QuestTextHide(self, chainedBy)
@@ -359,27 +399,24 @@ function NameplateFrame:UpdateQuestText(chainedBy)
             local objectiveType = ns.GetQuestObjectiveType(unit)
             local art = objectiveType == "monster" and "monster"
                 or (objectiveType == "item" and "item" or "generic")
-            if f._qtTypeIconArt ~= art then
-                if art == "monster" then
-                    typeIcon:SetTexture("Interface\\Icons\\INV_Sword_04")
-                elseif art == "item" then
-                    typeIcon:SetTexture("Interface\\Icons\\INV_Misc_Bag_08")
-                else
-                    typeIcon:SetAtlas("Crosshair_Quest_64")
-                end
-                f._qtTypeIconArt = art
+            local style = p.questObjectiveTypeIconStyle or "blizzard"
+            if f._qtTypeIconArt ~= art or f._qtTypeIconStyle ~= style then
+                ns.NP_QuestTypeIconArt(typeIcon, art, style)
+                f._qtTypeIconArt, f._qtTypeIconStyle = art, style
             end
+            local left = p.questObjectiveTypeIconSide == "left"
             local fullW, fullH, textX, iconX, iconSize = ns.NP_QuestTypeIconLayout(f._qtW, f._qtH, size,
-                p.questObjectiveTypeIconScale or 100)
-            -- Laid out again only when the count's width or the icon's size moved.
-            if not f._qtTypeIconOn or f._qtTypeIconCounterW ~= f._qtW or f._qtTypeIconW ~= iconSize then
+                p.questObjectiveTypeIconScale or 100, left)
+            -- Laid out again only when the count's width, the icon's size or its side moved.
+            if not f._qtTypeIconOn or f._qtTypeIconCounterW ~= f._qtW or f._qtTypeIconW ~= iconSize
+                or f._qtTypeIconLeft ~= left then
                 fs:ClearAllPoints()
                 fs:SetPoint("CENTER", f, "CENTER", textX, 0)
                 typeIcon:ClearAllPoints()
                 typeIcon:SetSize(iconSize, iconSize)
                 typeIcon:SetPoint("LEFT", f, "CENTER", iconX, 0)
                 f._qtTypeIconOn = true
-                f._qtTypeIconCounterW, f._qtTypeIconW = f._qtW, iconSize
+                f._qtTypeIconCounterW, f._qtTypeIconW, f._qtTypeIconLeft = f._qtW, iconSize, left
             end
             typeIcon:Show()
             w, h = fullW, fullH
@@ -563,10 +600,12 @@ function NameplateFrame:UpdateNameWidth()
     local nameSlot = ns.FindNameSlot()
     local nameMarkerReserve = self._nameRaidMarkerShown == true
         and (((p and p.nameRaidMarkerSize) or defaults.nameRaidMarkerSize or 14) + 3) or 0
+    local cap   -- the name's box (nil: auto-sized)
     if nameSlot == "textSlotTop" then
         -- Above the bar: reserve a fixed slot for the inline raid marker.
         local nameW = TopNameWidth(self, barW) - nameMarkerReserve
-        PP.Width(self.name, math.max(nameW * pct / 100, 20))
+        cap = math.max(nameW * pct / 100, 20)
+        PP.Width(self.name, cap)
     elseif nameSlot == "textSlotBottomLeft" or nameSlot == "textSlotBottomRight"
         or nameSlot == "textSlotTopLeft" or nameSlot == "textSlotTopRight" then
         -- On a corner of the bar the name never truncates: no width box (auto-sized).
@@ -586,10 +625,19 @@ function NameplateFrame:UpdateNameWidth()
             end
         end
         local nameW = barW - usedWidth - nameMarkerReserve
-        PP.Width(self.name, math.max(nameW * pct / 100, 20))
+        cap = math.max(nameW * pct / 100, 20)
+        PP.Width(self.name, cap)
     else
         -- Name not in any slot, use minimal width
         PP.Width(self.name, math.max(barW * pct / 100, 20))
+    end
+    -- Name | Level cuts its name to fit the box (ns.NP_FitNameBeforeLevel): a new box
+    -- writes that text again.
+    if cap ~= self._nameCapW then
+        self._nameCapW = cap
+        if nameSlot and self.unit and GetTextSlot(nameSlot) == "nameLevel" then
+            self:WriteNameLevelText(nameSlot)
+        end
     end
     if self._cuTopName then
         local fs = self.customTop
@@ -785,7 +833,14 @@ function NameplateFrame:ApplyTarget()
             local ga = ns.GetTargetGlowAlpha()
             for _, t in ipairs(self.glowTextures) do t:SetVertexColor(gc.r, gc.g, gc.b, ga) end
         end
-        self.glow:Show()
+        -- Relaxed Animations: on a target gain the glow fades in from hidden; a glow
+        -- the hover effect already shows only takes the target color.
+        if M and flip and not self.glow:IsShown() then
+            self.glow:Show()
+            M.Arrive(self.glow, "element")
+        else
+            self.glow:Show()
+        end
     elseif self.glow then
         self.glow:Hide()
     end
@@ -809,7 +864,12 @@ function NameplateFrame:ApplyTarget()
     if isTarget and ns.GetTargetGlowBorderColor() then
         if PP then
             local bc = ns.GetTargetBorderColor()
-            if ns.IsCustomBorderEnabled() then
+            -- The effect's Gradient (one field read while it is off); where it cannot
+            -- draw, the flat color below.
+            if p and p.targetBorderGradientEnabled
+                and ns.NP_PaintFxBorderGradient(self, bc, ns.GetTargetBorderGradient()) then
+                -- (drawn by the border engine)
+            elseif ns.IsCustomBorderEnabled() then
                 -- Custom border replaces the simple one; recolor with the target color,
                 -- lazy-creating it if this plate is targeted before its first ApplyBorder ran.
                 if not self._customBorder then ns.ApplyCustomBorderStyle(self) end
@@ -827,9 +887,9 @@ function NameplateFrame:ApplyTarget()
     else
         self:ApplyBorderColor()
     end
-    -- If this plate is wrapping its border around the cast bar, the colour just set landed on
+    -- If this plate is wrapping its border around the cast bar, the color just set landed on
     -- the HIDDEN health border: re-sync the visible unified border. One field read unless live.
-    -- (Custom wrap: re-syncs the lower piece and seam to the size and colour just set.)
+    -- (Custom wrap: re-syncs the lower piece and seam to the size and color just set.)
     if self._wrapActive or self._cbWrapActive then self:UpdateBorderWrap() end
     -- Blizzard Style: stock selection ring / deselected overlay. The classic
     -- plate marks its target through the EUI effects above alone.
@@ -902,7 +962,7 @@ function ns.ApplyHoverExtras(plate)
     if not plate or not plate.unit or not plate.health then return end
     local isTarget = plate._isTarget
     local any = false
-    local wrapSync = false  -- one cast bar wrap re-sync at the end, after size and colour
+    local wrapSync = false  -- one cast bar wrap re-sync at the end, after size and color
     -- EUI Glow (shared self.glow visual).
     if ns.GetHoverGlowEllesmereUI() and not (isTarget and ns.GetTargetGlowEllesmereUI()) then
         EnsureGlow(plate)
@@ -923,9 +983,9 @@ function ns.ApplyHoverExtras(plate)
             elseif PP and IsBorderEnabled() then
                 PP.SetBorderSize(plate.health, hbsz)
             end
-            -- The resize drew the base colour (custom rebuild) or the last clean one
+            -- The resize drew the base color (custom rebuild) or the last clean one
             -- (re-snap) over a Threat Colors tint: put it back unless a hover or target
-            -- border colour paints this border instead.
+            -- border color paints this border instead.
             if plate._threatBdOn and not ns.GetHoverGlowBorderColor()
                 and not (isTarget and ns.GetTargetGlowBorderColor()) then
                 plate:ApplyBorderColor()
@@ -941,7 +1001,12 @@ function ns.ApplyHoverExtras(plate)
     if ns.GetHoverGlowBorderColor() and not (isTarget and ns.GetTargetGlowBorderColor()) then
         if PP then
             local bc = ns.GetHoverBorderColor()
-            if ns.IsCustomBorderEnabled() then
+            -- The effect's Gradient, on enemy plates (the enemy mixin's ApplyTarget;
+            -- friendly plates keep the flat color): one field read while it is off.
+            if p and p.hoverBorderGradientEnabled and plate.ApplyTarget == NameplateFrame.ApplyTarget
+                and ns.NP_PaintFxBorderGradient(plate, bc, ns.GetHoverBorderGradient()) then
+                -- (drawn by the border engine)
+            elseif ns.IsCustomBorderEnabled() then
                 if not plate._customBorder then ns.ApplyCustomBorderStyle(plate) end
                 if plate._customBorder and EllesmereUI.SetBorderStyleColor then
                     EllesmereUI.SetBorderStyleColor(plate._customBorder, bc.r, bc.g, bc.b, 1)
@@ -951,8 +1016,8 @@ function ns.ApplyHoverExtras(plate)
             end
             plate._hbThreatTint = nil
             any = true
-            -- A friendly plate's ApplyTarget has no border colour of its own to fall back
-            -- on: this flag tells it to repaint the base colour on the way out.
+            -- A friendly plate's ApplyTarget has no border color of its own to fall back
+            -- on: this flag tells it to repaint the base color on the way out.
             plate._fxBorderTinted = true
         end
         if plate._wrapActive or plate._cbWrapActive then wrapSync = true end

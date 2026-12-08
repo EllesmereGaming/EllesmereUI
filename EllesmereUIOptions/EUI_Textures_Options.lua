@@ -2,8 +2,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Textures_Options.lua
 --
---  Global Settings > Textures: the centralized textures page, built on the
---  same card layout as the Fonts page. Every control is a WRITE-THROUGH
+--  The module texture cards, built on the same card layout as the Fonts page:
+--  the Appearance Bars tab shows the bar texture cards and the Windows tab
+--  the Chat and Minimap cards (each inside its Per module line), through
+--  _EUI_BuildTextureCards with a filter. Old links to the Global Settings
+--  Textures page land on Bars (EllesmereUI._ResolveMovedPage; a Chat or
+--  Minimap card's section on Windows). Every control is a WRITE-THROUGH
 --  MIRROR of a module's own texture row: same DB key, same stored value
 --  format, same apply path (including setter side-writes like absorb opacity
 --  re-seeds). Selection-bound families (per tracked bar, per data bar,
@@ -22,8 +26,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  own memoized triple, registered once per session.
 -------------------------------------------------------------------------------
 
-local PAGE_TEXTURES = "Textures"
-local GLOBAL_KEY = "_EUIGlobal"
+local APPEARANCE_KEY = EllesmereUI.APPEARANCE_KEY
+-- The Appearance tabs that hold texture cards.
+local CARD_PAGES = { Bars = true, Windows = true }
 
 -- Options page pool (EllesmereUI_FramePool.lua): frames made here on a pool
 -- host are reset and dressed again by the next build instead of made anew;
@@ -73,6 +78,11 @@ local function CopyBarDD(names, order, lookup, dropSep, bgFn)
     }
     return values, ord
 end
+
+-- The same two for the Appearance Bar Texture control (EUI_Appearance_Looks.lua,
+-- which loads after this file in the options TOC and in a standalone's core files).
+EllesmereUI._OwnBarCatalogue = OwnBarCatalogue
+EllesmereUI._CopyBarDD = CopyBarDD
 
 -- Append the SharedMedia tail of a module's registered order onto hand-built
 -- style lists (the absorb-style pattern shared by UF, RF and NP).
@@ -401,7 +411,6 @@ local function TileUnitFrames(parent, y, W, tile)
     table.insert(cbtOrder, 1, "inherit")
     table.insert(cbtOrder, 2, "blizzard")
     local castTexCfg = { type = "dropdown", text = "Cast Bar Texture", values = cbtValues, order = cbtOrder,
-        tooltip = "Texture for every unit frame cast bar. Inherit follows each unit's bar texture.",
         getValue = function()
             local p = db()
             return (p and p.castBarTexture) or "inherit"
@@ -686,7 +695,6 @@ local function TileChat(parent, y, W, tile)
     local tabValues, tabOrder = CopyBarDD(ns.chatBgTextureNames, ns.chatBgTextureOrder, ns.chatBgTextures, true)
     local _, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Background Texture", values = btValues, order = btOrder,
-          tooltip = "Texture drawn over the chat background color.",
           getValue = function()
               local p = db()
               return (p and p.bgTexture) or "none"
@@ -697,7 +705,6 @@ local function TileChat(parent, y, W, tile)
               if ECHAT and ECHAT.ApplyBackground then ECHAT.ApplyBackground() end
           end },
         { type = "dropdown", text = "Tab Texture", values = tabValues, order = tabOrder,
-          tooltip = "Texture drawn over the tab background colors.",
           getValue = function()
               local p = db()
               return (p and p.tabBackgroundTexture) or "none"
@@ -722,7 +729,6 @@ local function TileQoL(parent, y, W, tile)
         EllesmereUI.AppendSharedMediaTextures(mt.names, mt.order, nil, mt.lookup)
         local values, order = CopyBarDD(mt.names, mt.order, mt.lookup, false)
         maCfg = { type = "dropdown", text = "Movement Alert Bar Texture", values = values, order = order,
-            tooltip = "Used by the movement alert's Bar display mode.",
             getValue = function()
                 local d = _G._EUI_MovementAlert_DB and _G._EUI_MovementAlert_DB()
                 local ma = d and d.profile and d.profile.movementAlert
@@ -959,12 +965,13 @@ local TILE_BUILDERS = {
     EllesmereUIDataBars        = { TileDataBars,        "Per-bar background textures" },
 }
 
-local function BuildTileList()
+-- filter (optional): a set of module folders, the cards to list.
+local function BuildTileList(filter)
     local tiles = {}
     local roster = EllesmereUI.ADDON_ROSTER or {}
     for _, entry in ipairs(roster) do
         local def = not entry.comingSoon and TILE_BUILDERS[entry.folder]
-        if def then
+        if def and (not filter or filter[entry.folder]) then
             tiles[#tiles + 1] = {
                 key = entry.folder, folder = entry.folder, display = entry.display,
                 desc = def[2], buildContent = def[1],
@@ -1008,8 +1015,27 @@ local function BuildTexCard(parent, y, W, tile)
 end
 
 -------------------------------------------------------------------------------
---  Deep-link pre-hook: expand every card before a jump into the Textures page
+--  Deep-link pre-hook: before a jump into a tab that holds the cards (an old
+--  Global Settings Textures pair resolves to it first), expand the card the
+--  section names, or every card on that tab for a row inside one; a section
+--  outside the cards (the look rows, FILL) expands none
 -------------------------------------------------------------------------------
+-- The card whose header is the section (its search section: the module name
+-- and the card's description), else nil.
+local function CardOfSection(name)
+    if type(name) ~= "string" then return nil end
+    for _, tile in ipairs(BuildTileList()) do
+        local desc = tile.desc or ""
+        if name == tile.display .. " " .. desc
+           or name == EllesmereUI.L(tile.display) .. " " .. EllesmereUI.L(desc) then return tile.key end
+    end
+    return nil
+end
+-- The tab a card sits on: the moved-page table splits the old page by card.
+local function CardPage(tile)
+    local _, p = EllesmereUI._ResolveMovedPage(EllesmereUI.GLOBAL_KEY, "Textures", tile.display)
+    return p
+end
 do
     local origNav = EllesmereUI.NavigateToElementSettings
     function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
@@ -1017,10 +1043,15 @@ do
         if InCombatLockdown() then
             return origNav(self, moduleName, pageName, sectionName, preSelectFn, highlightText)
         end
-        if moduleName == GLOBAL_KEY and pageName == PAGE_TEXTURES and (sectionName or highlightText) then
+        local m, p = EllesmereUI._ResolveMovedPage(moduleName, pageName, sectionName)
+        local Looks = EllesmereUI._Looks
+        local tab = Looks and Looks.PAGE_TAB[p]
+        if m == APPEARANCE_KEY and CARD_PAGES[p] and (sectionName or highlightText)
+           and not (tab and Looks.IsTopSection(tab, sectionName)) then
             local changed = false
+            local one = CardOfSection(sectionName)
             for _, tile in ipairs(BuildTileList()) do
-                if not _txExpanded[tile.key] then
+                if (one and tile.key == one or not one and CardPage(tile) == p) and not _txExpanded[tile.key] then
                     _txExpanded[tile.key] = true
                     changed = true
                 end
@@ -1034,16 +1065,34 @@ do
 end
 
 -------------------------------------------------------------------------------
---  Page builder (dispatched from the Global Settings module registration)
+--  Builders: the cards alone (the Appearance Bars and Windows tabs, inside
+--  their Per module line), and the whole page
 -------------------------------------------------------------------------------
 
-function _G._EUI_BuildTexturesPage(pageName, parent, yOffset)
+-- filter (optional): a set of module folders, the cards to build. Returns
+-- the new y.
+function _G._EUI_BuildTextureCards(parent, y, filter)
+    local W = EllesmereUI.Widgets
+    for _, tile in ipairs(BuildTileList(filter)) do
+        y = BuildTexCard(parent, y, W, tile)
+    end
+    return y
+end
+
+-- The whole page: its note, MODULE TEXTURES and the cards. filter
+-- (optional): a set of module folders; given, only those cards are built,
+-- with no note or section title above them.
+function _G._EUI_BuildTexturesPage(pageName, parent, yOffset, filter)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local y = yOffset
     local _, h
 
     parent._showRowDivider = true
+
+    if filter then
+        return math.abs(_G._EUI_BuildTextureCards(parent, y, filter))
+    end
 
     -- Orientation note above the section title: everything on this page is a
     -- write-through mirror, not a separate setting. Sized host + single

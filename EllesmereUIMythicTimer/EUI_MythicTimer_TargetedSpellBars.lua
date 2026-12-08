@@ -55,6 +55,7 @@ local RAID_MARKER_TEXCOORDS = {
 --------------------------------------------------------------------------------
 local container            -- anchor frame the unlock mover drags; built lazily
 local bars = {}             -- frame pool (holder frames, reused forever)
+ns.TSB_Bars = bars  -- read only by Click to Edit Anything (each bar an element)
 local shown = {}            -- active entries in display order
 local unitEntry = {}        -- unit token -> entry while its bar is shown
 local plateUnits = {}       -- unit token -> true while its nameplate exists
@@ -106,10 +107,16 @@ local function ApplyContainerPosition()
     end
 end
 
+-- The container's size: one bar's Width and Height (240 x 20 unset). The one
+-- reading of it: the container's build, the settings refresh, the mover.
+local function ContainerSize(cfg)
+    return (cfg and cfg.width) or 240, (cfg and cfg.height) or 20
+end
+
 local function EnsureContainer()
     if container then return container end
     container = CreateFrame("Frame", nil, UIParent)
-    container:SetSize(240, 20)
+    container:SetSize(ContainerSize(Cfg()))
     ApplyContainerPosition()
     return container
 end
@@ -133,6 +140,9 @@ local function BuildBar(parent)
     holder.icon = holder.iconFrame:CreateTexture(nil, "ARTWORK")
     holder.icon:SetAllPoints(holder.iconFrame)
     holder.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- Game icon art at the bar's left end: a rounded bar gives it one-corner
+    -- caps, never its sliced mask, which blanks such art.
+    EllesmereUI.RoundedIcon(holder.icon, 5)
 
     -- Icon/bar seam divider (opt-in). Rides its own frame above holder.sb:
     -- a texture on holder itself would draw under the StatusBar child.
@@ -226,6 +236,32 @@ local function AnchorName(holder, cfg, markerShown, hasTarget)
     holder.name:SetWidth(nameWidth)
 end
 
+-- Rounded corners on a bar (EllesmereUI_RoundedCorners.lua; Corner Radius,
+-- cornerRadius, unset = square): its background, icon, fill, wash, raid
+-- marker and icon divider, inside the holder's Solid border. The important
+-- cast glow stays outside the mask. Run by the style pass; nothing until a
+-- radius is set.
+local CORNER_TEX = {}
+local CORNER_OPTS = { roots = {}, textures = CORNER_TEX, style = "solid" }
+local function RoundBar(holder, cfg, h)
+    local radius = cfg.cornerRadius or 0
+    local cap = math.floor((h - 1) / 2)
+    if radius > cap then radius = cap end
+    if radius > 0 then
+        CORNER_TEX[1], CORNER_TEX[2], CORNER_TEX[3] = holder.bg, holder.icon, holder.sb:GetStatusBarTexture()
+        CORNER_TEX[4], CORNER_TEX[5], CORNER_TEX[6] = holder.overlay, holder.marker, holder.iconDivider
+        -- The border is the holder's own PP edge (hidden at Border Size 0).
+        CORNER_OPTS.border = holder
+        EllesmereUI.RoundCorners(holder, radius, CORNER_OPTS)
+        CORNER_OPTS.border = nil
+        for i = 1, 6 do CORNER_TEX[i] = nil end
+        holder._tsbRound = true
+    elseif holder._tsbRound then
+        holder._tsbRound = nil
+        EllesmereUI.RoundCorners(holder, 0)
+    end
+end
+
 --------------------------------------------------------------------------------
 --  Style pass: sizes, texture, colors, fonts, text layout. Runs on enable and
 --  on any settings change (options call ns.TSB_Refresh), and once per bar the
@@ -236,9 +272,15 @@ local function StyleBar(holder, cfg)
     local h = cfg.height or 20
     holder:SetSize(w, h)
 
-    local bg = cfg.bgColor
-    if bg then holder.bg:SetColorTexture(bg.r, bg.g, bg.b, bg.a or 0.45)
-    else holder.bg:SetColorTexture(0, 0, 0, 0.45) end
+    -- The background, flat or with its Gradient (bgGradientEnabled / Dir /
+    -- Color, off by default): from the background color to the gradient's
+    -- color, each at its own opacity (the end's defaults to the background's).
+    local bg, gc = cfg.bgColor, cfg.bgGradientColor
+    local br, bgr, bb, ba = 0, 0, 0, 0.45
+    if bg then br, bgr, bb, ba = bg.r, bg.g, bg.b, bg.a or 0.45 end
+    EllesmereUI.Gradient.Solid(holder.bg,
+        cfg.bgGradientEnabled and (cfg.bgGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL") or nil,
+        br, bgr, bb, ba, gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, gc and gc.a or ba)
 
     local showIcon = cfg.showIcon ~= false
     -- Hidden icon stays on the left so the bar keeps its full-width anchors.
@@ -319,6 +361,8 @@ local function StyleBar(holder, cfg)
     else
         holder.iconDivider:Hide()
     end
+
+    RoundBar(holder, cfg, h)
 
     SetFSFont(holder.name, cfg.nameSize or 10)
     SetFSFont(holder.target, cfg.targetSize or 10)
@@ -629,8 +673,11 @@ end
 local function ArmTimerTicker()
     local cfg = Cfg()
     -- O1: don't arm the ticker at all unless something needs its 10Hz tick --
-    -- the timer text, or one of the polling features.
-    local needed = cfg and (cfg.showTimer ~= false or cfg.oorEnabled or (GetActiveKickSpell and GetActiveKickSpell()))
+    -- the timer text, or one of the polling features -- and never while Cast
+    -- Bars is off (the settings refresh ends here: with it off, nothing may be
+    -- built, the container included).
+    local needed = cfg and cfg.enabled == true
+        and (cfg.showTimer ~= false or cfg.oorEnabled or (GetActiveKickSpell and GetActiveKickSpell()))
     if not needed then return end
     if not timerTicker and EllesmereUI.Tick and EllesmereUI.Tick.NewAnimTicker then
         timerTicker = EllesmereUI.Tick.NewAnimTicker(EnsureContainer(), TimerBody, 0.1)
@@ -1217,7 +1264,7 @@ function ns.TSB_Refresh()
     SyncMarkerEvent(cfg)
     styleGen = styleGen + 1 -- O3: invalidate every bar's cached style stamp
     if container then
-        container:SetSize(cfg.width or 240, cfg.height or 20)
+        container:SetSize(ContainerSize(cfg))
         ApplyContainerPosition()
     end
     if previewOn then
@@ -1278,8 +1325,7 @@ local function RegisterUnlock()
                 return EnsureContainer()
             end,
             getSize = function()
-                local cfg = Cfg()
-                return (cfg and cfg.width) or 240, (cfg and cfg.height) or 20
+                return ContainerSize(Cfg())
             end,
             setWidth = function(_, w)
                 local cfg = Cfg()

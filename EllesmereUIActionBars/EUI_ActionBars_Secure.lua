@@ -476,6 +476,34 @@ local function OnMixinStopFlash(btn)
     ns.AB_SyncAttackState(btn, btn:GetAttribute("action"), true)
 end
 
+-- 12.2 CHANGE [ActionButton broadcasters' shownFrames]:
+-- the broadcasters send the cooldown, loss-of-control and icon events
+-- only to the buttons they list as shown (shownFrames), and the template's
+-- OnShow adds every button to both lists. Our button comes straight back out,
+-- for the reason it leaves the frames list at creation (GetOrCreateButton):
+-- a dispatch would run the mixin's cooldown path on it under our taint.
+-- Installed only on 12.2 (GetOrCreateButton).
+local function DropFromShownLists(btn)
+    local bc = ActionBarButtonEventsFrame
+    local list = bc and bc.shownFrames
+    if list and list[btn] then list[btn] = nil end
+    bc = ActionBarActionEventsFrame
+    list = bc and bc.shownFrames
+    if list and list[btn] then list[btn] = nil end
+end
+
+-- 12.2 ACCESS [ActionButtonSpellAlertTemplate]:
+-- Blizzard's proc alert on our button refuses our calls while auras are
+-- secret, so an alert the mixin's Update requested then was never hidden again:
+-- nothing of ours can hide it, and the proc-end event that clears the request
+-- reaches no button of ours (the broadcasters are quiet). Our own proc glow
+-- (EUI_ActionBars_Glows.lua) covers every action this request covers, spells
+-- and macros, and we keep Blizzard's alert hidden on our buttons on live too,
+-- so on 12.2 the request stays off. Installed only on 12.2 (GetOrCreateButton).
+local function NoSpellAlertRequest(btn)
+    btn.spellAlertRequested = false
+end
+
 -- Get or create an action button for a slot. Action bars (1-8) always create
 -- our own buttons, eliminating the taint surface: Blizzard's protected
 -- buttons are never reused, so cross-addon taint can't propagate to
@@ -512,6 +540,13 @@ local function GetOrCreateButton(slot, parent, info, index, skipProtected)
             -- atlases on every call, causing mass GPU redraws across 96
             -- buttons. We handle art ourselves (MakeButtonSquare/ApplyPushedTextures).
             btn.UpdateButtonArt = function() end
+            -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]: no Blizzard proc
+            -- alert on our buttons (NoSpellAlertRequest).
+            -- Set before the action attribute, whose change runs Update.
+            if EllesmereUI.IS_122 == true then
+                btn.UpdateSpellAlert = NoSpellAlertRequest
+                btn.RequestSpellAlert = NoSpellAlertRequest
+            end
         end
         -- Template OnLoad self-registers ACTIONBAR_SLOT_CHANGED and
         -- ACTIONBAR_UPDATE_COOLDOWN; the central dispatcher owns both (see
@@ -551,6 +586,14 @@ local function GetOrCreateButton(slot, parent, info, index, skipProtected)
                     if f == btn then fr[k] = nil end
                 end
             end
+        end
+        -- 12.2 CHANGE [ActionButton broadcasters' shownFrames]: the shown lists,
+        -- on every show (see DropFromShownLists). Guarded
+        -- because bar rebuilds reuse these frames and HookScript stacks.
+        if EllesmereUI.IS_122 == true and not EFD(btn).shownListHooked then
+            EFD(btn).shownListHooked = true
+            btn:HookScript("OnShow", DropFromShownLists)
+            DropFromShownLists(btn)
         end
         -- Desaturate-on-CD / on-CD alpha: re-evaluate the icon the moment the main
         -- cooldown display completes, since writes are static between events (a charge

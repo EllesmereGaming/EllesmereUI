@@ -213,7 +213,7 @@ local function XPPreviewPaint(noRetry)
 end
 
 -- Repaints a shown preview and fits the header to it. valueOnly: only the
--- fill changed (a colour), so the layout and texts are left as they are.
+-- fill changed (a color), so the layout and texts are left as they are.
 -- force: the header height is written even when unchanged (a restored
 -- header comes back at its cached height). noRetry: the queued measurement.
 XPPreviewRepaint = function(valueOnly, force, noRetry)
@@ -322,7 +322,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     styleValues._menuOpts = {
         onItemHover = function(key, item)
             if key == "default" and item then
-                EllesmereUI.ShowWidgetTooltip(item, "Blizz Default also switches the reputation bars to Blizzard's.")
+                EllesmereUI.ShowWidgetTooltip(item, "Also switches the reputation bars to Blizzard's.")
             end
         end,
         onItemLeave = function(key)
@@ -332,14 +332,27 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     -- XP Bar Style | Visibility (its cog: Click Through); a Never flip
     -- rebuilds the page.
     local visOpts = K.VisOpts(XP, "Visibility", _blizzDis, BLIZZ_DIS_TIP, true)
+    local visRow
+    -- Undo/redo wrote xpArt and the Blizzard switch back: apply both live (the
+    -- setters skip a switch whose stored flag already matches).
+    local function AfterStyleUndo()
+        local reload = ns.SetUseBlizzardDataBars(EAB.db.profile.useBlizzardDataBars and true or false)
+        reload = EllesmereUI._SetXPBarStyle(EllesmereUI._GetXPBarStyle()) or reload
+        K.AfterSwitch(reload)
+    end
     visOpts.leftCfg = { type="dropdown", text="XP Bar Style", values=styleValues, order=styleOrder,
           -- A frame art this client lacks shows as the EllesmereUI bar it draws.
           getValue=function()
               local v = EllesmereUI._GetXPBarStyle()
               return styleValues[v] and v or "eui"
           end,
-          setValue=function(v) K.AfterSwitch(EllesmereUI._SetXPBarStyle(v)) end }
-    local visRow
+          -- Writes xpArt and maybe the Blizzard switch: one diff step over the
+          -- profile, with the reload prompt inside it.
+          setValue=function(v)
+              local u = visRow and EllesmereUI._UndoDoBegin(visRow._leftRegion, nil, nil, true, AfterStyleUndo)
+              K.AfterSwitch(EllesmereUI._SetXPBarStyle(v))
+              if u then EllesmereUI._UndoEnd(u) end
+          end }
     visRow, h = EllesmereUI.BuildVisibilityRow(W, parent, y, visOpts);  y = y - h
     if chrome then
         local rgn = visRow._rightRegion
@@ -354,7 +367,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
 
     y = K.SizeRow(y, XP)
 
-    -- Show Dividers (its 5% and 10% colours inline; its settings row below
+    -- Show Dividers (its 5% and 10% colors inline; its settings row below
     -- exists only while it is on) | Orientation (its cog: Vertical Text).
     local divRowTop
     divRowTop, h = W:DualRow(parent, y,
@@ -398,7 +411,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   S().tick10Color = { r = r, g = g, b = b, a = a or 0.9 }
                   ns.ApplyDataBarLayout(XP)
               end },
-        }, { size = 20,
+        }, {
             disabled = function() return _blizzDis() or not S().showDividers end,
             disabledTooltip = function()
                 if _blizzDis() then return BLIZZ_DIS_TIP end
@@ -409,7 +422,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
 
     -- 5% Line Style (its cog: Show Ticks Over Fill Bar, the inverse of the
     -- saved smartTicks, which hides the marks the fill has passed) | Divider
-    -- Text (its cog: the text's colour, size and offsets), while Show
+    -- Text (its cog: the text's color, size and offsets), while Show
     -- Dividers is on.
     if S().showDividers then
         local divRow
@@ -512,7 +525,6 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     -- item unchecked by the time the list closes). A value saved before the
     -- items existed shows as its items here (the bar draws it as it was) and
     -- is rewritten only when edited. Structure changes rebuild the page.
-    local SLOT_TIP = "What this text shows."
     local MOVE_TIP = "Choose this text's slot position."
     local TEXTS_PER_POS = 3
     local POSITIONS = {
@@ -569,10 +581,13 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     end
     -- Moves a text to the first free place at another position: its value and
     -- Show Rested, with its size and offsets unless either end is the bar text.
-    local function MoveSlot(stem, i, toStem)
+    -- One undo step on frame's row (it rewrites two slots); it takes over the
+    -- menu pick's own step.
+    local function MoveSlot(stem, i, toStem, frame)
         if toStem == stem then return end
         local j = FreeIndex(toStem)
         if not j then return end
+        local u = EllesmereUI._UndoDoBegin(frame, nil, nil, true, Rebuild)
         local s, from, to = S(), SlotKey(stem, i), SlotKey(toStem, j)
         local v = SlotRaw(stem, i)
         -- The bar text shows a value it does not know as Default: so it moves.
@@ -589,13 +604,16 @@ local function BuildXPBarPage(pageName, parent, yOffset)
             s[to .. "YOffset"] = carry and oy or nil
         end
         Rebuild()
+        if u then EllesmereUI._UndoEnd(u) end
     end
     -- Add Text Slot: a fresh text at the first free place of the position the
     -- player picked from the button's list, showing Current % with Show
     -- Rested on. The rebuild is immediate, so the new row reports the write.
-    local function AddAt(stem)
+    -- One undo step on frame (the button), taking over the pick's step.
+    local function AddAt(stem, frame)
         local idx = FreeIndex(stem)
         if not idx then return end
+        local u = EllesmereUI._UndoDoBegin(frame, nil, nil, true, Rebuild)
         local s, key = S(), SlotKey(stem, idx)
         if not IsBarText(stem, idx) then ClearSlot(stem, idx) end
         s[key] = "pct"
@@ -603,6 +621,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         addedKey = key
         Rebuild()
         addedKey = nil
+        if u then EllesmereUI._UndoEnd(u) end
     end
     -- Room for another text: any free place, or on a vertical bar the bar
     -- text's own place (the only text a vertical bar draws).
@@ -755,7 +774,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         local cbDD, cbRefresh = EllesmereUI.BuildReorderCBDropdown(rgn, ddW, rgn:GetFrameLevel() + 2, rows,
             Checked,
             function(k, v, order) WriteChecked(order, k, v) end,
-            {
+            { undoDeep = true, undoAfter = function() Rebuild() end,
                 hint = "Drag to Reorder",
                 head = { { key = "none", label = "Remove" } },
                 onHead = function()
@@ -806,9 +825,6 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         rgn._control = cbDD
         rgn._lastInline = nil
         EllesmereUI.RegisterWidgetRefresh(cbRefresh)
-        -- What the text shows, on the list while it is closed (the name above
-        -- it is the position button, with its own tooltip).
-        cbDD._ttText = SLOT_TIP
         -- The list has no disabled state of its own: grey it and block clicks;
         -- the row's disabled overlay explains the lock.
         local function SyncLock()
@@ -882,7 +898,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         btn:SetPoint("TOPLEFT", label, "TOPLEFT", -4, 5)
         btn:SetPoint("BOTTOMRIGHT", arrow, "BOTTOMRIGHT", 2, -2)
         local menu
-        -- The name takes the chevron's colour while lit (its own white back).
+        -- The name takes the chevron's color while lit (its own white back).
         local function Lit(on)
             if on then
                 local r, g, b = ChevronHoverColor()
@@ -918,7 +934,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
             local refresh
             menu, _, refresh = EllesmereUI.BuildDropdownMenu(btn, 170, POS_ORDER, POS_VALUES,
                 function() return e.pos.stem end,
-                function(v) MoveSlot(e.pos.stem, e.i, v) end,
+                function(v) MoveSlot(e.pos.stem, e.i, v, rgn) end,
                 proxyLbl, "regular",
                 function(v)
                     if v == e.pos.stem then return nil end
@@ -964,7 +980,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
             local refresh
             menu, _, refresh = EllesmereUI.BuildDropdownMenu(btn, ADD_W, POS_ORDER, POS_VALUES,
                 function() return nil end,
-                function(v) AddAt(v) end,
+                function(v) AddAt(v, btn) end,
                 proxyLbl, "regular",
                 function(v)
                     if Vertical() then
@@ -1042,7 +1058,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     _, h = W:SectionHeader(parent, "DISPLAY", y);  y = y - h
 
     -- Text Size (the bar text's, and every other text's until its own is
-    -- set) | Text Background (its colour and opacity inline): a box behind
+    -- set) | Text Background (its color and opacity inline): a box behind
     -- every text shown.
     local textBgRow
     textBgRow, h = W:DualRow(parent, y, K.TextSizeCfg(XP),
@@ -1066,7 +1082,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   S().textBgColor = { r = r, g = g, b = b, a = a or 0.9 }
                   ns.ApplyDataBarLayout(XP)
               end },
-        }, { size = 20,
+        }, {
             disabled = function() return _blizzDis() or not S().showTextBg end,
             disabledTooltip = function()
                 if _blizzDis() then return BLIZZ_DIS_TIP end
@@ -1079,9 +1095,9 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     -- shows as Solid 1px until the first edit turns the border on.
     y = K.BorderRows(y, XP, true)
 
-    -- Fill Style: Custom Color (the fill colour swatches inline: Custom,
+    -- Fill Style: Custom Color (the fill color swatches inline: Custom,
     -- Accent, Reactive), Horizontal / Vertical Gradient (s.fillGradient; its
-    -- Gradient Start and End colours inline, s.fillGradStart / fillGradEnd,
+    -- Gradient Start and End colors inline, s.fillGradStart / fillGradEnd,
     -- defaults in ns.XPBarGradient) or a profession skill-bar animation (its
     -- cog inline: Animate on XP Gain, on by default -- nil plays, false stops
     -- it -- and Loop Animation, off by default, one turning the other off;
@@ -1143,19 +1159,12 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         local rgn = fillRow._leftRegion
         if Custom() then
             EllesmereUI.BuildInlineSwatches(rgn, K.ColorSwatches(XP),
-                { size = 20, disabled = _blizzDis, disabledTooltip = BLIZZ_DIS_TIP, rawTooltip = true })
+                { disabled = _blizzDis, disabledTooltip = BLIZZ_DIS_TIP, rawTooltip = true })
         elseif FillKind() == "gradient" then
+            -- One gradient swatch: its picker sets both colors and the direction
+            -- (the dropdown's Horizontal / Vertical; Fill Style turns it off).
             EllesmereUI.BuildInlineSwatches(rgn, {
-                { tooltip = "Gradient Start Color", hasAlpha = true,
-                  getValue = function()
-                      local _, r, g, b, a = ns.XPBarGradient(S())
-                      return r, g, b, a
-                  end,
-                  setValue = function(r, g, b, a)
-                      S().fillGradStart = { r = r, g = g, b = b, a = a or 1 }
-                      ns.ApplyDataBarLayout(XP)
-                  end },
-                { tooltip = "Gradient End Color", hasAlpha = true,
+                { tooltip = "Gradient", hasAlpha = true,
                   getValue = function()
                       local _, _, _, _, _, r, g, b, a = ns.XPBarGradient(S())
                       return r, g, b, a
@@ -1163,8 +1172,30 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   setValue = function(r, g, b, a)
                       S().fillGradEnd = { r = r, g = g, b = b, a = a or 1 }
                       ns.ApplyDataBarLayout(XP)
-                  end },
-            }, { size = 20, disabled = _blizzDis, disabledTooltip = BLIZZ_DIS_TIP, rawTooltip = true })
+                  end,
+                  gradientPicker = {
+                      noOff = true, startHasAlpha = true, captureStart = true,
+                      enabled = function() return true end,
+                      setEnabled = function() end,
+                      dir = function() return S().fillGradient or "HORIZONTAL" end,
+                      setDir = function(v)
+                          S().fillGradient = v
+                          ns.ApplyDataBarLayout(XP)
+                      end,
+                      start = function()
+                          local _, r, g, b, a = ns.XPBarGradient(S())
+                          return r, g, b, a
+                      end,
+                      setStart = function(r, g, b, a)
+                          S().fillGradStart = { r = r, g = g, b = b, a = a or 1 }
+                          ns.ApplyDataBarLayout(XP)
+                      end,
+                      snapshot = function()
+                          return EllesmereUI.KeySnapshot(S(), function() ns.ApplyDataBarLayout(XP) end,
+                              "fillGradient", "fillGradStart", "fillGradEnd")
+                      end,
+                  } },
+            }, { disabled = _blizzDis, disabledTooltip = BLIZZ_DIS_TIP, rawTooltip = true })
         else
             EllesmereUI.BuildInlineCog(rgn, {
                 title = "Fill Animation",
@@ -1173,7 +1204,6 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                 disabled = _blizzDis, disabledTooltip = BLIZZ_DIS_TIP, rawTooltip = true,
                 rows = {
                     { type="toggle", label="Animate on XP Gain",
-                      tooltip="Plays the animation once each time you gain XP.",
                       get=function() return S().fvFillSmart ~= false and not S().fvFillAnim end,
                       set=function(on)
                           if on then
@@ -1184,7 +1214,6 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                           ns.ApplyDataBarLayout(XP)
                       end },
                     { type="toggle", label="Loop Animation",
-                      tooltip="Plays the animation continuously.",
                       get=function() return S().fvFillAnim == true end,
                       set=function(on)
                           if on then
@@ -1195,7 +1224,6 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                           ns.ApplyDataBarLayout(XP)
                       end },
                     { type="toggle", label="Stretch to Bar",
-                      tooltip="Stretches the animation across the whole bar.",
                       get=function() return S().fvFillStretch end,
                       set=function(on) S().fvFillStretch = on or nil; ns.ApplyDataBarLayout(XP) end },
                 },
@@ -1204,7 +1232,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     end
 
     -- Background: its opacity (the slider, "Background Opacity" on hover) and
-    -- its colour inline, locked at 0%; both fall back to the style's own
+    -- its color inline, locked at 0%; both fall back to the style's own
     -- background until set, ns.XPBarBackground) | Bar Texture.
     local bgRow
     bgRow, h = W:DualRow(parent, y,
@@ -1219,12 +1247,49 @@ local function BuildXPBarPage(pageName, parent, yOffset)
               local _, _, _, was = ns.XPBarBackground(S())
               S().barBgOpacity = v
               ns.ApplyDataBarLayout(XP)
-              -- The colour swatch locks at 0%: refresh only on that edge.
+              -- The color swatch locks at 0%: refresh only on that edge.
               if (was <= 0) ~= (v <= 0) then EllesmereUI:RefreshPage() end
           end },
         K.TexCfg(XP));  y = y - h
-    if chrome then
+    K.RadiusCog(bgRow._rightRegion, XP)
+    -- The background's Gradient (the parent's gradient swatch) leads the
+    -- list: from the Background Color (its Start) to its own color, at the
+    -- Background opacity (barBgGradientEnabled / barBgGradientDir /
+    -- barBgGradientColor). The search finds it, so the list is built outside
+    -- the chrome guard (the builder returns in the prebuild by itself).
+    do
+        local function BgOff()
+            if _blizzDis() then return true end
+            local _, _, _, op = ns.XPBarBackground(S())
+            return op <= 0
+        end
+        local function Relayout() ns.ApplyDataBarLayout(XP) end
         EllesmereUI.BuildInlineSwatches(bgRow._leftRegion, {
+            { tooltip = "Gradient", hasAlpha = false,
+              disabled = BgOff,
+              getValue = function()
+                  local c = S().barBgGradientColor
+                  if c then return c.r or 0.20, c.g or 0.20, c.b or 0.80, 1 end
+                  return 0.20, 0.20, 0.80, 1
+              end,
+              setValue = function(r, g, b)
+                  S().barBgGradientColor = { r = r, g = g, b = b }
+                  Relayout()
+              end,
+              gradientPicker = EllesmereUI.GradientPickerKeys(S, "barBgGradientEnabled", "barBgGradientDir", Relayout, {
+                  start = function()
+                      local r, g, b = ns.XPBarBackground(S())
+                      return r, g, b, 1
+                  end,
+                  setStart = function(r, g, b)
+                      S().barBgColor = { r = r, g = g, b = b }
+                      Relayout()
+                  end,
+                  snapshot = function()
+                      return EllesmereUI.KeySnapshot(S(), Relayout, "barBgGradientEnabled", "barBgGradientDir",
+                          "barBgGradientColor", "barBgColor")
+                  end,
+              }) },
             { tooltip = "Background Color",
               getValue = function()
                   local r, g, b = ns.XPBarBackground(S())
@@ -1234,12 +1299,8 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   S().barBgColor = { r = r, g = g, b = b }
                   ns.ApplyDataBarLayout(XP)
               end },
-        }, { size = 20,
-            disabled = function()
-                if _blizzDis() then return true end
-                local _, _, _, op = ns.XPBarBackground(S())
-                return op <= 0
-            end,
+        }, {
+            disabled = BgOff,
             disabledTooltip = function()
                 if _blizzDis() then return BLIZZ_DIS_TIP end
                 return "This option requires Background above 0%"
@@ -1247,12 +1308,11 @@ local function BuildXPBarPage(pageName, parent, yOffset)
             rawTooltip = _blizzDis })
     end
 
-    -- Quest XP Overlay: the completed / incomplete colours as inline swatches
+    -- Quest XP Overlay: the completed / incomplete colors as inline swatches
     -- (green / gold at 60% until set, ns.XPQuestColor), the filters in its cog.
     local questRow
     questRow, h = W:DualRow(parent, y,
         { type="toggle", text="Quest XP Overlay",
-          tooltip="Shows the XP from quests in your quest log ahead of the fill.",
           disabled=_blizzDis, disabledTooltip=BLIZZ_DIS_TIP, rawTooltip=true,
           getValue=function() return S().questOverlay end,
           setValue=function(v)
@@ -1275,7 +1335,6 @@ local function BuildXPBarPage(pageName, parent, yOffset)
             rawTooltip = _blizzDis,
             rows = {
                 { type="toggle", label="Completed Quests Only",
-                  tooltip="Only counts quests that are ready to turn in.",
                   get=function() return S().questOverlayCompleted end,
                   set=function(v)
                       S().questOverlayCompleted = v or nil
@@ -1283,7 +1342,6 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                       EllesmereUI:RefreshPage()
                   end },
                 { type="toggle", label="Current Zone Only",
-                  tooltip="Only counts quests in your current zone.",
                   get=function() return S().questOverlayZone end,
                   set=function(v)
                       S().questOverlayZone = v or nil
@@ -1314,7 +1372,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   S().questOverlayColor = { r = r, g = g, b = b, a = a or 0.6 }
                   ns.ApplyDataBarLayout(XP)
               end },
-        }, { size = 20, disabled = overlayOff,
+        }, { disabled = overlayOff,
             disabledTooltip = function()
                 if _blizzDis() then return BLIZZ_DIS_TIP end
                 return "Quest XP Overlay"

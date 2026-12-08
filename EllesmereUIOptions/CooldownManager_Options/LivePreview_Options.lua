@@ -1665,8 +1665,7 @@ local function BuildCDMLivePreview(parent, yOff)
                    and not (racialsUn and racialsUn[id])
                    and not (cdursUn and cdursUn[id])
                    and not (sdursUn and sdursUn[id])
-                   and not (groupsUn and groupsUn[id])
-                   and not (ns.CDM_AuraIconKeeps and ns.CDM_AuraIconKeeps(id)) then
+                   and not (groupsUn and groupsUn[id]) then
                     if not (IsPlayerSpell(id)
                         or IsPlayerSpell(NormalizeToBase(id))
                         or IsPlayerSpell(ResolveToLive(id))) then
@@ -1708,8 +1707,7 @@ local function BuildCDMLivePreview(parent, yOff)
                    and not (racialsFv and racialsFv[id])
                    and not (cdursFv and cdursFv[id])
                    and not (sdursFv and sdursFv[id])
-                   and not (groupsFv and groupsFv[id])
-                   and not (ns.CDM_AuraIconKeeps and ns.CDM_AuraIconKeeps(id)) then
+                   and not (groupsFv and groupsFv[id]) then
                     local base, live = NormalizeToBase(id), ResolveToLive(id)
                     if not (known(id) or known(base) or known(live)) then
                         if listedFv == nil then listedFv = ns.CDMForeverListedSet() or false end
@@ -2020,6 +2018,11 @@ local function BuildCDMLivePreview(parent, yOff)
             if slot._bg.SetSnapToPixelGrid then slot._bg:SetSnapToPixelGrid(false); slot._bg:SetTexelSnappingBias(0) end
 
             ns.ApplyShapeToCDMIcon(slot, shape, bd)
+            local rounded = ns._ecmeFC[slot].auraRound
+            if rounded then
+                if slot._hostBrd then EllesmereUI.RoundAuraOverlay(slot._hostBrd:GetParent(), rounded) end
+                if slot._hlBrd then EllesmereUI.RoundAuraOverlay(slot._hlBrd:GetParent(), rounded) end
+            end
             -- Blizzard Style: no EUI border or background; the live art pass
             -- adds the viewer's rounded mask and ring to the slot exactly as
             -- it does to a bar's own icons. The preview's overlays (text,
@@ -2092,15 +2095,9 @@ local function BuildCDMLivePreview(parent, yOff)
                     local sid = slot._previewSpellID
                     local chargeInfo = sid and C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(sid)
                     local maxC = chargeInfo and chargeInfo.maxCharges
-                    -- A custom CD/utility spell EUI draws itself has no Blizzard charge
-                    -- frame: the live icon shows a count only with its Show Charges
-                    -- opt-in, so match it. A Blizzard-tracked one draws Blizzard's frame.
-                    local sdSc = sid and not isBuffBar and not isCustomBuffBar and ns.GetBarSpellData(bd.key)
+                    -- A custom CD/utility spell shows its charges as a tracked one
+                    -- does (EUI_CDM_HookPresetCooldowns.lua, ns.PaintCustomSpellCount).
                     local showC = bd.showCharges ~= false
-                    if sdSc and sdSc.customSpellIDs and sdSc.customSpellIDs[sid]
-                       and not ns.IsCDMTrackedCooldown(sid) then
-                        showC = (sdSc.customSpellForceCount and sdSc.customSpellForceCount[sid]) or false
-                    end
                     if showC and maxC and maxC > 1 then
                         slot._stackText:SetText(tostring(maxC))
                         slot._stackText:Show()
@@ -2194,7 +2191,13 @@ local function BuildCDMLivePreview(parent, yOff)
             pvBarBg:ClearAllPoints()
             pvBarBg:SetPoint("TOPLEFT", pf._gridOrigin, "TOPLEFT", startX, startY)
             pvBarBg:SetPoint("BOTTOMRIGHT", pf._gridOrigin, "TOPLEFT", startX + spellW, startY - spellH)
-            pvBarBg:SetColorTexture(bd.barBgR or 0, bd.barBgG or 0, bd.barBgB or 0, bd.barBgA or 0.5)
+            -- The background Gradient as the bar draws it (EUI_CDM_Bars.lua).
+            local bgA = bd.barBgA or 0.5
+            local gc = bd.barBgGradientEnabled and bd.barBgGradientColor
+            EllesmereUI.Gradient.Solid(pvBarBg,
+                bd.barBgGradientEnabled and (bd.barBgGradientDir or "HORIZONTAL") or nil,
+                bd.barBgR or 0, bd.barBgG or 0, bd.barBgB or 0, bgA,
+                gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, gc and gc.a or bgA)
             if pvBarBg.SetSnapToPixelGrid then pvBarBg:SetSnapToPixelGrid(false); pvBarBg:SetTexelSnappingBias(0) end
             pvBarBg:Show()
         else

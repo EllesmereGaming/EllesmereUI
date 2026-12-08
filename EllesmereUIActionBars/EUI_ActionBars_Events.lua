@@ -22,6 +22,10 @@ local ForceCooldownPaint, barButtons = ns.ForceCooldownPaint, ns.barButtons
 local I = ns._internals
 local BAR_CONFIG, BINDING_MAP, BUTTON_EVENT_LISTS = I.BAR_CONFIG, I.BINDING_MAP, I.BUTTON_EVENT_LISTS
 local ReRegisterButtonEvents, barFrames = I.ReRegisterButtonEvents, I.barFrames
+-- 12.2 UNTAGGED [DurationObject:EvaluateRemainingDuration(curve)]: SetDesaturation
+-- takes a secret only when it is a tagged quantity (unit health and power), and
+-- a duration's curve evaluation is not. The one site below is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 
 -- Melee and auto-repeat state from their own events (the dispatcher's attack
 -- branch; reset to nil at each loading screen). Once one has fired it decides,
@@ -335,6 +339,10 @@ function ns.EnsureChargeCooldown(btn)
     chargeCd:SetFrameLevel((btn.cooldown and btn.cooldown:GetFrameLevel())
         or (btn:GetFrameLevel() + 1))
     btn.chargeCooldown = chargeCd
+    -- A rounded button (Corner Radius): its edge stays inside the round.
+    local fd = ns._eabFD[btn]
+    local round = fd and fd.auraRound
+    if round and round.on then EllesmereUI.MaskRoundedIconLayer(round, chargeCd) end
     return chargeCd
 end
 
@@ -930,7 +938,16 @@ do
                     end
                 end
                 -- val may be SECRET: never compare it; SetDesaturation accepts secret numbers.
-                icon:SetDesaturation(val or 0)
+                -- 12.2 UNTAGGED [DurationObject:EvaluateRemainingDuration(curve)]:
+                -- once tagged, drop this branch (the else is the live path).
+                if IS_122 and issecretvalue(val) then
+                    -- 12.2: not a secret curve result. It was evaluated on a
+                    -- cooldown with no charge banked, so the plain GCD flag
+                    -- decides: grey unless only the GCD runs.
+                    icon:SetDesaturation(cdInfo.isOnGCD and 0 or 1)
+                else
+                    icon:SetDesaturation(val or 0)
+                end
             end
             if alphaOn then
                 local alphaSet = false
@@ -1805,6 +1822,7 @@ do
             -- only shows during a CC), so a shape change in the options follows at
             -- the next overlay. No edge line: a square edge would sweep across a
             -- round icon, and the dark swipe is the cue.
+            local LOC_UV0, LOC_UV1 = { x = 0, y = 0 }, { x = 1, y = 1 }
             local function StyleLoC(btn, loc, fd)
                 if not fd.locStyled then
                     fd.locStyled = true
@@ -1819,8 +1837,29 @@ do
                     if mask then pcall(loc.AddMaskTexture, loc, mask) end
                     fd.locMask = mask
                 end
+                -- A rounded button (Corner Radius): the overlay takes the rounded
+                -- swipe over the round's rect, keyed on its swipe cell so a refit
+                -- carries over; leaving it puts back the cooldown's rect and the
+                -- swipe the shape branch below last wrote.
+                local round = fd.auraRound
+                local rk = round and round.on and round.swipeStart or false
+                if fd.locRound ~= rk then
+                    if rk then
+                        EllesmereUI.ApplyRoundedIconSwipe(loc, round)
+                    elseif fd.locRound then
+                        loc:ClearAllPoints()
+                        loc:SetAllPoints(btn.cooldown or btn)
+                        loc:SetTexCoordRange(LOC_UV0, LOC_UV1)
+                        pcall(loc.SetSwipeTexture, loc, fd.locTex or "")
+                    end
+                    -- Every swipe texture swap takes the overlay's tint again,
+                    -- as the shape branch below does (the white rounded swipe
+                    -- would draw untinted).
+                    if rk or fd.locRound then pcall(loc.SetSwipeColor, loc, 0.17, 0, 0, 0.64) end
+                    fd.locRound = rk
+                end
                 local tex = mask and fd.shapeMaskPath or nil
-                if fd.locTex ~= tex then
+                if not rk and fd.locTex ~= tex then
                     fd.locTex = tex
                     pcall(loc.SetSwipeTexture, loc, tex or "")
                     pcall(loc.SetSwipeColor, loc, 0.17, 0, 0, 0.64)

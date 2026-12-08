@@ -7,7 +7,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 local PoolKeep, PoolGen = EllesmereUI._Pool.Keep, EllesmereUI._Pool.Gen
 
--- An accent-coloured piece repaints itself (paint(r, g, b)) when the accent
+-- An accent-colored piece repaints itself (paint(r, g, b)) when the accent
 -- changes. Keyed by the piece: the page pool forgets the entry when it resets
 -- it, and the kept Legends page registers each piece once.
 local function OnAccent(obj, paint)
@@ -27,8 +27,8 @@ end
 -------------------------------------------------------------------------------
 local whatsNewOpen = {}
 local NOTES_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\sidebar\\notes-off.png"
--- The EUI Legends sidebar module (LEGENDS_KEY in EUI__General_Options.lua).
-local LEGENDS_KEY = "_EUILegends"
+-- The EUI Legends tab of Global Settings (PAGE_LEGENDS in EUI__General_Options.lua).
+local LEGENDS_PAGE = "EUI Legends"
 function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
     local PP  = EllesmereUI.PanelPP
     local EG  = EllesmereUI.ELLESMERE_GREEN
@@ -98,11 +98,14 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
     end
 
     -- Tier 1: clickable hero card -- dark fill, faint border, green top accent, title + wrapping description, hover lift.
-    local function MakeHeroCard(x, cy, w, hgt, entry)
-        local card = CreateFrame("Button", nil, parent)
+    -- host: the frame it sits on (default the page; a milestone banner passes itself). Returns the card and the
+    -- height its title and description need.
+    local function MakeHeroCard(x, cy, w, hgt, entry, host)
+        host = host or parent
+        local card = CreateFrame("Button", nil, host)
         PP.Size(card, w, hgt)
-        PP.Point(card, "TOPLEFT", parent, "TOPLEFT", x, cy)
-        card:SetFrameLevel(parent:GetFrameLevel() + 2)
+        PP.Point(card, "TOPLEFT", host, "TOPLEFT", x, cy)
+        card:SetFrameLevel(host:GetFrameLevel() + 2)
 
         local brd = EllesmereUI.MakeRoundedCard(card, 0.12, 0.50, 2)
         local bg, accent = brd.bg, brd.accent
@@ -139,6 +142,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         else
             card:EnableMouse(false)
         end
+        return card, 14 + math.ceil(titleFs:GetStringHeight() or 14) + 7 + math.ceil(descFs:GetStringHeight() or 14) + 14
     end
 
     -- Tier 1b: full-width banner hero (entry.banner = true), styled after our
@@ -322,7 +326,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         descFs:SetText(EllesmereUI.L(entry.desc) or "")
 
         local url = entry.url or EllesmereUI.MIDNIGHT_VIDEO_URL or ""
-        local FONT = EllesmereUI._font or ("Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf")
+        local FONT = EllesmereUI._font or ("Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf")
 
         local urlWell = CreateFrame("Frame", nil, card)
         urlWell:SetFrameLevel(card:GetFrameLevel() + 2)
@@ -398,6 +402,93 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         return bh
     end
 
+    -- Tier 1c: a milestone release's banner (patch.milestone = { eyebrow,
+    -- title, titleAccent, desc }), the biggest card the page draws, in the
+    -- announcement popups' own look (BuildPopupShell and the 10.0 popup's
+    -- header): their solid fill and faint 1px outline with no accent bar, the
+    -- small accent eyebrow, a headline whose last word is in the accent, the
+    -- dim intro line, and the patch's hero entries under it as the usual hero
+    -- cards, two per row in authored order (owner 2026-12-01: "the hero cards
+    -- to look the same as they always do but within the graphic"). The site
+    -- never reads `milestone` and lists those heroes as usual.
+    local function MakeMilestoneCard(x, cy, w, ms, heroes)
+        local card = CreateFrame("Frame", nil, parent)
+        -- Width FIRST (height provisional): the intro and the cards' text wrap to it.
+        PP.Size(card, w, 300)
+        PP.Point(card, "TOPLEFT", parent, "TOPLEFT", x, cy)
+        card:SetFrameLevel(parent:GetFrameLevel() + 2)
+
+        EllesmereUI.MakeRoundedCard(card, 0.15, 1)
+
+        local TOP, EYEBROW, HEAD, BOTTOM = 32, 13, 30, 28
+        local eyebrow = MakeFont(card, EYEBROW, nil, EG.r, EG.g, EG.b, 0.9)
+        OnAccent(eyebrow, function(r, g, b) eyebrow:SetTextColor(r, g, b, 0.9) end)
+        PP.Point(eyebrow, "TOP", card, "TOP", 0, -TOP)
+        eyebrow:SetJustifyH("CENTER"); eyebrow:SetWordWrap(false)
+        eyebrow:SetText(EllesmereUI.L(ms.eyebrow or "A MILESTONE UPDATE"))
+
+        local headline = MakeFont(card, HEAD, nil, 1, 1, 1, 1)
+        PP.Point(headline, "TOP", eyebrow, "BOTTOM", 0, -6)
+        headline:SetJustifyH("CENTER"); headline:SetWordWrap(false)
+        local function PaintHeadline(r, g, b)
+            local text = EllesmereUI.L(ms.title) or ""
+            if ms.titleAccent then
+                text = text .. " " .. EllesmereUI.HexColor(r, g, b) .. ms.titleAccent .. "|r"
+            end
+            headline:SetText(text)
+        end
+        PaintHeadline(EG.r, EG.g, EG.b)
+        OnAccent(headline, PaintHeadline)
+
+        local descFs = MakeFont(card, 14, nil, 1, 1, 1, 0.5)
+        PP.Point(descFs, "TOP", headline, "BOTTOM", 0, -10)
+        PP.Point(descFs, "LEFT", card, "LEFT", 140, 0)
+        PP.Point(descFs, "RIGHT", card, "RIGHT", -140, 0)
+        descFs:SetJustifyH("CENTER"); descFs:SetJustifyV("TOP"); descFs:SetWordWrap(true)
+        descFs:SetText(EllesmereUI.L(ms.desc) or "")
+        local dh = math.ceil(descFs:GetStringHeight() or 14)
+        local heroesTop = TOP + EYEBROW + 6 + HEAD + 10 + dh + 30
+
+        -- The hero cards: the hero tier's own cards (MakeHeroCard, 96 tall,
+        -- CARD_GAP apart), two per row; a row grows only when a card's text
+        -- needs more room than the usual height.
+        local n = #heroes
+        local SIDE, HERO_H = 24, 96
+        local cardW = math.floor((w - SIDE * 2 - CARD_GAP) / 2)
+        local rowY = heroesTop
+        for i = 1, n, 2 do
+            local a, needA = MakeHeroCard(SIDE, -rowY, cardW, HERO_H, heroes[i], card)
+            local rowH = math.max(HERO_H, needA)
+            local b, needB
+            if heroes[i + 1] then
+                b, needB = MakeHeroCard(SIDE + cardW + CARD_GAP, -rowY, cardW, HERO_H, heroes[i + 1], card)
+                rowH = math.max(rowH, needB)
+            end
+            if rowH > HERO_H then
+                PP.Size(a, cardW, rowH)
+                if b then PP.Size(b, cardW, rowH) end
+            end
+            rowY = rowY + rowH + CARD_GAP
+        end
+
+        local bh = n > 0 and (rowY - CARD_GAP + BOTTOM) or (heroesTop - 30 + BOTTOM)
+        -- The release video's link to copy (ms.url names the constant's value;
+        -- left out while it is empty), under the hero cards.
+        local url = ms.url and EllesmereUI[ms.url]
+        if type(url) == "string" and url ~= "" and EllesmereUI.BuildCopyLink then
+            local cap = MakeFont(card, 13, nil, 1, 1, 1, 0.7)
+            PP.Point(cap, "TOP", card, "TOP", 0, -(bh - 2))
+            cap:SetJustifyH("CENTER")
+            cap:SetText(EllesmereUI.L(ms.urlCaption or "Watch everything new in 10.0"))
+            local link = EllesmereUI.BuildCopyLink(card, { width = 400, badge = true, create = CreateFrame, gen = PoolGen })
+            PP.Point(link.well, "TOP", cap, "BOTTOM", 0, -12)
+            link.SetURL(url)
+            bh = bh - 2 + 14 + 12 + link.height + 26
+        end
+        PP.Size(card, w, bh)
+        return bh
+    end
+
     -- Tier 2: clickable small listing -- title + subtitle, no card chrome, faint row highlight on hover.
     local function MakeListing(x, cy, w, entry)
         local ROW_H = 48
@@ -456,7 +547,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
     end
 
     -- A patch's closing thank-you (patch.thanks): its "contributors" word is a
-    -- link in the accent colour that opens the EUI Legends page with the team
+    -- link in the accent color that opens the EUI Legends tab with the team
     -- wall scrolled to the contributor groups and outlined.
     local function MakeThanksLine(host, x, cy)
         local tmpl = EllesmereUI.L("Thank you to all of our %s!") or ""
@@ -485,7 +576,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         end)
         link:SetScript("OnClick", function()
             EllesmereUI.HideWidgetTooltip()
-            EllesmereUI:SelectModule(LEGENDS_KEY)
+            EllesmereUI:_SelectModulePage(EllesmereUI.GLOBAL_KEY, LEGENDS_PAGE)
             -- After the page is shown, as the deep links do (NavigateToElementSettings).
             C_Timer.After(0.05, function()
                 if EllesmereUI._LegendsFocusContributors then EllesmereUI._LegendsFocusContributors() end
@@ -495,7 +586,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
     end
 
     -- A tier's title (already localized) inside a patch card: the section label
-    -- colour and a faint rule under it, inset with the card's content.
+    -- color and a faint rule under it, inset with the card's content.
     local function TierHeader(host, x, cy, w, text)
         local ts = EllesmereUI.TEXT_SECTION
         local label = MakeFont(host, 12, nil, ts.r, ts.g, ts.b, ts.a)
@@ -565,7 +656,6 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
         end)
         row:SetScript("OnEnter", function(self)
             lbl:SetAlpha(0.85)
-            EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Show a pulsing dot on the Patch Notes button whenever EllesmereUI updates to a new version."))
         end)
         row:SetScript("OnLeave", function()
             lbl:SetAlpha(0.5)
@@ -591,6 +681,22 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
 
         -- Tier 1: hero cards, two per row, AUTHORED order (not module-sorted like features/fixes) -- reorder entries in _WHATSNEW_PATCHES to reorder cards.
         local heroes = patch.heroes or {}
+        -- A milestone release: its banner holds the first four plain heroes as
+        -- hero cards; any other hero follows as usual.
+        local ms = patch.milestone
+        if ms then
+            local inBanner, rest = {}, {}
+            for _, hero in ipairs(heroes) do
+                if #inBanner < 4 and not hero.banner and not hero.videoBanner then
+                    inBanner[#inBanner + 1] = hero
+                else
+                    rest[#rest + 1] = hero
+                end
+            end
+            cy = cy - MakeMilestoneCard(innerX, cy, innerW, ms, inBanner) - CARD_GAP
+            heroes = rest
+            if #heroes == 0 then cy = cy + CARD_GAP - 4 end
+        end
         if #heroes > 0 then
             local cardW = math.floor((innerW - CARD_GAP) / 2)
             local CARD_H = 96
@@ -651,6 +757,12 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
     local shown = math.min(#patches, MAX_PATCHES)
     local newestKey = patches[1].version or 1
     if whatsNewOpen[newestKey] == nil then whatsNewOpen[newestKey] = true end
+    -- A newest patch released right after the one before it can open that one too
+    -- (`openNext` on the newest block); it has no effect once a newer patch ships.
+    if patches[1].openNext and patches[2] then
+        local nextKey = patches[2].version or 2
+        if whatsNewOpen[nextKey] == nil then whatsNewOpen[nextKey] = true end
+    end
     for pi = 1, shown do
         local patch = patches[pi]
         -- Header counts: hero cards (a launch-video banner is no feature), listings, fix lines.
@@ -759,7 +871,7 @@ function EllesmereUI._BuildLegendsPage(pageName, parent, yOffset)
 
     -- A band brightest along its centre line and fading out toward both
     -- ends: two halves, each a horizontal gradient over a white base (the
-    -- gradient's vertex colours multiply it). The caller anchors the halves.
+    -- gradient's vertex colors multiply it). The caller anchors the halves.
     local function CenterBand(host, layer, w, h, c, a)
         local edge, mid = CreateColor(c.r, c.g, c.b, 0), CreateColor(c.r, c.g, c.b, a)
         local left = host:CreateTexture(nil, layer)
@@ -905,7 +1017,7 @@ function EllesmereUI._BuildLegendsPage(pageName, parent, yOffset)
     ---------------------------------------------------------------------------
     --  Spotlights: the Seasonal Legend (left) and the All-Time Legend (right),
     --  open on the page over the walls' two columns. Each stacks the Legends
-    --  crest in a breathing aura of its colour, the eyebrow between short
+    --  crest in a breathing aura of its color, the eyebrow between short
     --  rules, the name large on a fading underline, and the #2 and #3.
     --  Particles drift through each column's outer thirds. A rank nobody holds
     --  yet shows a dim placeholder.
@@ -936,7 +1048,7 @@ function EllesmereUI._BuildLegendsPage(pageName, parent, yOffset)
         Particles(motion, colW, BAND_H, fx, perSide)
 
         -- The crest at its own size: the glow art tinted in the column's
-        -- colour on a frame that breathes, the white crest on a frame above.
+        -- color on a frame that breathes, the white crest on a frame above.
         local aura = CreateFrame("Frame", nil, band)
         aura:SetFrameLevel(band:GetFrameLevel() + 1)
         PP.Size(aura, 52, 37)

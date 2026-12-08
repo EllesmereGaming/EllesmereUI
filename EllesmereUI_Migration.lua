@@ -148,6 +148,21 @@ function EllesmereUI.RunRegisteredMigrations()
     end
 end
 
+-- A spec's Cooldown Manager data made this session is born in the current
+-- format: it carries every specProfile migration's flag from the start.
+-- Without them the next load would run each conversion of older data on what
+-- the player put in it since (custom buffs on the default Buffs bar, items and
+-- claim markers on buff bars, a Bloodlust preset or Tracking Bar are data
+-- those conversions take out). Returns prof.
+function EllesmereUI.StampSpecProfile(prof)
+    if type(prof) ~= "table" then return prof end
+    local flags = GetFlagTable(prof)
+    for _, spec in ipairs(_migrations) do
+        if spec.scope == "specProfile" then flags[spec.id] = true end
+    end
+    return prof
+end
+
 --------------------------------------------------------------------------------
 --  Registered migrations
 --------------------------------------------------------------------------------
@@ -2411,11 +2426,15 @@ EllesmereUI.RegisterMigration({
         local db = ctx.db
         if db.mailCloseBags == false and db.profiles then
             for _, profData in pairs(db.profiles) do
-                if not profData.addons then profData.addons = {} end
-                local bags = profData.addons.EllesmereUIBags
-                if not bags then bags = {}; profData.addons.EllesmereUIBags = bags end
-                if not bags.bagAutoCloseWindows then bags.bagAutoCloseWindows = {} end
-                bags.bagAutoCloseWindows.mail = false
+                -- Skip empty/stub profiles: bags_hide_pinned_existing_off_v1 reads
+                -- any addons entry as an existing user's profile.
+                if type(profData) == "table" and type(profData.addons) == "table"
+                   and next(profData.addons) then
+                    local bags = profData.addons.EllesmereUIBags
+                    if not bags then bags = {}; profData.addons.EllesmereUIBags = bags end
+                    if not bags.bagAutoCloseWindows then bags.bagAutoCloseWindows = {} end
+                    bags.bagAutoCloseWindows.mail = false
+                end
             end
         end
         db.mailCloseBags = nil
@@ -2473,6 +2492,63 @@ EllesmereUI.RegisterMigration({
                 end
                 if bags.bagShowRecentItems == nil then bags.bagShowRecentItems = true end
                 if bags.bagDefaultBagType == nil then bags.bagDefaultBagType = "all" end
+            end
+        end
+    end,
+})
+end
+
+-- Chat's sidebar icons: fresh installs and future profiles start with Friends,
+-- Copy Chat, M+ Portals (retail) or Durability (WoW Forever) and Chat Menu;
+-- every already-existing profile keeps Settings on and Chat Menu off, and on
+-- WoW Forever Durability off, unless its user had changed them.
+EllesmereUI.RegisterMigration({
+    id          = "chat_sidebar_icon_defaults_existing_v1",
+    scope       = "global",
+    description = "Pin Chat's Settings icon ON and Chat Menu icon OFF (and on WoW Forever the Durability icon OFF) for existing profiles; fresh installs and future profiles inherit the new sidebar icon defaults.",
+    body = function(ctx)
+        local db = ctx.db
+        if not db or not db.profiles then return end
+        local forever = EllesmereUI.IS_FOREVER == true
+        for _, profData in pairs(db.profiles) do
+            if type(profData) == "table" and type(profData.addons) == "table"
+               and next(profData.addons) then
+                local mod = profData.addons.EllesmereUIChat
+                if type(mod) ~= "table" then
+                    mod = {}
+                    profData.addons.EllesmereUIChat = mod
+                end
+                if type(mod.chat) ~= "table" then mod.chat = {} end
+                local chat = mod.chat
+                if chat.showSettings == nil then chat.showSettings = true end
+                if chat.showChatMenu == nil then chat.showChatMenu = false end
+                if forever and chat.showDurability == nil then chat.showDurability = false end
+            end
+        end
+    end,
+})
+
+-- WoW Forever: Raid & Party Frames' Heal Prediction is on for fresh installs and
+-- future profiles; every already-existing profile keeps it off unless its user
+-- had turned it on. Registered on the Forever client only, the one whose
+-- default changed.
+if EllesmereUI.IS_FOREVER == true then
+EllesmereUI.RegisterMigration({
+    id          = "rf_heal_prediction_forever_existing_v1",
+    scope       = "global",
+    description = "Pin Raid & Party Frames' Heal Prediction OFF for existing WoW Forever profiles; fresh installs and future profiles inherit the new ON default.",
+    body = function(ctx)
+        local db = ctx.db
+        if not db or not db.profiles then return end
+        for _, profData in pairs(db.profiles) do
+            if type(profData) == "table" and type(profData.addons) == "table"
+               and next(profData.addons) then
+                local rf = profData.addons.EllesmereUIRaidFrames
+                if type(rf) ~= "table" then
+                    rf = {}
+                    profData.addons.EllesmereUIRaidFrames = rf
+                end
+                if rf.healPrediction == nil then rf.healPrediction = false end
             end
         end
     end,
@@ -2723,7 +2799,7 @@ EllesmereUI.RegisterMigration({
 EllesmereUI.RegisterMigration({
     id          = "global_colors_per_profile_seed_v1",
     scope       = "global",
-    description = "Seed every profile's customColors from the global table for the opt-in per-profile colours mode.",
+    description = "Seed every profile's customColors from the global table for the opt-in per-profile colors mode.",
     body        = function(ctx)
         local db = ctx.db
         if not db or type(db.customColors) ~= "table" or type(db.profiles) ~= "table" then return end
@@ -3490,6 +3566,43 @@ EllesmereUI.RegisterMigration({
     end,
 })
 
+-- Loot Roll Frame: a rolled row used to stay for its result only while Show
+-- Winner or Show Roll List was on. Hide Row decides that now, and stays
+-- until the roll ends by default. A profile with both results off keeps its
+-- rows hiding as soon as you pick. GLOBAL with per-profile stamps: the
+-- default After the Roll Ends is stripped at logout, so a profile run later
+-- (a fresh install's first one) would read a deliberate choice as unset. A
+-- fresh install stamps and never runs it. Nor does a profile imported
+-- later: an older string with both results off gets After the Roll Ends.
+EllesmereUI.RegisterMigration({
+    id          = "qol_loot_rolls_hide_row_v1",
+    scope       = "global",
+    description = "Set the Loot Roll Frame's Hide Row to On Any Pick where Show Winner and Show Roll List are both off, so rolled rows still hide at once.",
+    body        = function(ctx)
+        local ID = "qol_loot_rolls_hide_row_v1"
+        local db = ctx.db
+        if not (db and type(db.profiles) == "table" and next(db.profiles)) then return end
+        for _, profData in pairs(db.profiles) do
+            if type(profData) == "table" then
+                local stamps = profData._migrations
+                if type(stamps) ~= "table" then
+                    stamps = {}
+                    profData._migrations = stamps
+                end
+                if not stamps[ID] then
+                    local qol = type(profData.addons) == "table" and profData.addons.EllesmereUIQoL
+                    local lr = type(qol) == "table" and qol.lootRolls
+                    if type(lr) == "table" and lr.hideRow == nil
+                       and lr.showWinner == false and lr.showRollList == false then
+                        lr.hideRow = "pick"
+                    end
+                    stamps[ID] = true
+                end
+            end
+        end
+    end,
+})
+
 --------------------------------------------------------------------------------
 --  AuraBuff Reminders: Talent Reminders are kept per spec (owner 2026-11-17).
 --  A reminder that names its class but no spec (a class-tree talent, or one
@@ -3607,6 +3720,27 @@ EllesmereUI.RegisterMigration({
         EllesmereUI.SplitTalentReminders(abr.talentReminders)
     end,
 })
+
+-- WoW Forever Self Buffs got their own Where to Show, sound and imbue toggle, seeded from the shared ones.
+-- Once only: data that already has selfWhereToShow was split, by this or by the page (its Where to Show
+-- dropdown writes it on build), so a re-run (an imported string without ABR data replaces the stamps) or a
+-- first-session edit is never overwritten.
+if EllesmereUI.IS_FOREVER == true then
+EllesmereUI.RegisterMigration({
+    id          = "abr_forever_self_buffs_split_v1",
+    scope       = "profile",
+    description = "AuraBuff Reminders (WoW Forever): Self Buffs start with the Where to Show and sound the Forever section had, and Weapon Imbues with its weapon toggle.",
+    body = function(ctx)
+        local abr = ctx.profile.addons and ctx.profile.addons.EllesmereUIAuraBuffReminders
+        local fo = type(abr) == "table" and abr.forever
+        if type(fo) ~= "table" then return end
+        if fo.selfWhereToShow ~= nil then return end
+        fo.selfWhereToShow = type(fo.whereToShow) == "table" and CopyTable(fo.whereToShow) or {}
+        if fo.selfSound == nil then fo.selfSound = fo.sectionSound end
+        if fo.weaponImbue == nil then fo.weaponImbue = fo.weapon == true end
+    end,
+})
+end
 
 local migrationFrame = CreateFrame("Frame")
 migrationFrame:RegisterEvent("ADDON_LOADED")
@@ -4703,8 +4837,8 @@ EllesmereUI.RegisterMigration({
 -- Queued Only / Full) replaces Highlight Queued Attacks, Highlight Active Attack
 -- and Show Shot Pending; Movement Guide (Off / Segments / Wind-Up Bar) replaces
 -- Latency Overlay and Smooth Swing Timing. Only explicit values
--- move (defaults are stripped at logout); the colour keys keep their names, and
--- the latency zone keeps its old red where no colour was stored (GO's default
+-- move (defaults are stripped at logout); the color keys keep their names, and
+-- the latency zone keeps its old red where no color was stored (GO's default
 -- is white). Per profile: no current setting writes the old keys, so a profile
 -- imported later from an older string migrates on its next load.
 EllesmereUI.RegisterMigration({
@@ -4815,6 +4949,24 @@ EllesmereUI.RegisterMigration({
         if c.includeWhite and c.maxQuality == nil then c.maxQuality = COMMON end
         if c.skipWhiteConfirm and c.oneClickQuality == nil then c.oneClickQuality = COMMON end
         c.includeWhite, c.skipWhiteConfirm = nil, nil
+    end,
+})
+end
+
+-- WoW Forever EUI Quest Tracker: Quest Click Behavior became Open Quest Log by
+-- default (owner 2026-12-01, "create a one time migration to force everyone to
+-- that setting once"), so every profile's saved pick is cleared once and reads
+-- the new default; a pick made afterwards stays. Registered on the Forever
+-- client only, where the EUI Quest Tracker exists.
+if EllesmereUI.IS_FOREVER == true then
+EllesmereUI.RegisterMigration({
+    id          = "qt_quest_click_open_log_v1",
+    scope       = "profile",
+    description = "Put the EUI Quest Tracker's Quest Click Behavior on Open Quest Log once.",
+    body = function(ctx)
+        local mod = ctx.profile.addons and ctx.profile.addons.EllesmereUIQuestTracker
+        local qt = type(mod) == "table" and mod.questTracker
+        if type(qt) == "table" then qt.customQuestClick = nil end
     end,
 })
 end

@@ -428,6 +428,24 @@ local function ApplyOverlayGeometry(fillT, bgT, health, isStripe)
     bgT:SetTexCoord(0, u, 0, 1)
 end
 
+-- The clip frames alone let an overlay bleed 1px past the bar's bottom edge at some plate
+-- positions (the clip rect rounds outward). The bar-sized mask the absorbs and cast tints
+-- use holds the pattern to the bar. Once per texture, at creation.
+local function MaskOverlayToBar(plate, fillT, bgT)
+    local mask = plate._absorbMask
+    if not mask then return end
+    fillT:AddMaskTexture(mask)
+    bgT:AddMaskTexture(mask)
+end
+
+-- A masked texture given art that is still loading can draw blank until something else
+-- redraws it (EllesmereUI_RoundedCorners.lua): after each overlay SetTexture the pair waits
+-- unmasked until its art is in. Nothing when the image did not change.
+function ns.NP_OverlayArtChanged(fillT, bgT)
+    EllesmereUI.RoundedArtChanged(fillT)
+    EllesmereUI.RoundedArtChanged(bgT)
+end
+
 -- Alpha for the empty (background) portion of an overlay. The "Full alpha on empty part of
 -- bar" toggle matches the filled portion's opacity; else dimmed to 30% so fill reads as "more filled".
 local function OverlayBgAlpha(fullFlag, fillAlpha)
@@ -472,6 +490,7 @@ local function EnsureFocusOverlay(plate)
     plate.focusOverlayBg:SetVertexColor(overlayColor.r, overlayColor.g, overlayColor.b)
     -- Creation-time texcoord for the STRIPE_TEX default; the state-gated apply re-runs it with the actual texture kind.
     ApplyOverlayGeometry(plate.focusOverlayFill, plate.focusOverlayBg, plate.health, true)
+    MaskOverlayToBar(plate, plate.focusOverlayFill, plate.focusOverlayBg)
     plate.focusClipBg:Hide()
     -- Rounded corners: the new overlay joins the rounded body
     if plate._npRounded then ns.NP_ApplyRounding(plate, "health") end
@@ -623,7 +642,7 @@ end
 --  the next name on the table (group members and pets; your whole threat when
 --  you are alone on it). Not holding it: against the holder, read directly when
 --  they are in your group (the last holder's token is tried first, so a steady
---  fight costs one query), else from your percent of their threat. The colour
+--  fight costs one query), else from your percent of their threat. The color
 --  says who leads in raw threat. Returns false when a value reads secret, so
 --  the caller paints the percent instead. The scan covers the group's own
 --  tokens only, and the target plate's repaints run once per frame.
@@ -760,6 +779,7 @@ ns.EnsureHoverOverlay = function(plate)
     plate.hoverOverlayBg:SetVertexColor(overlayColor.r, overlayColor.g, overlayColor.b)
     -- Creation-time texcoord for the STRIPE_TEX default; the state-gated apply re-runs it with the actual texture kind.
     ApplyOverlayGeometry(plate.hoverOverlayFill, plate.hoverOverlayBg, plate.health, true)
+    MaskOverlayToBar(plate, plate.hoverOverlayFill, plate.hoverOverlayBg)
     plate.hoverClipBg:Hide()
     -- Rounded corners: the new overlay joins the rounded body
     if plate._npRounded then ns.NP_ApplyRounding(plate, "health") end
@@ -802,6 +822,7 @@ ns.EnsureTargetOverlay = function(plate)
     plate.targetOverlayBg:SetVertexColor(overlayColor.r, overlayColor.g, overlayColor.b)
     -- Creation-time texcoord for the STRIPE_TEX default; the state-gated apply re-runs it with the actual texture kind.
     ApplyOverlayGeometry(plate.targetOverlayFill, plate.targetOverlayBg, plate.health, true)
+    MaskOverlayToBar(plate, plate.targetOverlayFill, plate.targetOverlayBg)
     plate.targetClipBg:Hide()
     -- Rounded corners: the new overlay joins the rounded body
     if plate._npRounded then ns.NP_ApplyRounding(plate, "health") end

@@ -28,6 +28,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
     hdr, h = W:SectionHeader(parent, "HEALTH BAR", y);  y = y - h
     -- Move in Unlock Mode on the title; handed back so the page's preview eye sits after it.
     local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_Health", disabled = healthOff, disabledTooltip = "Health Bar" })
+    local _hdrBotY = y  -- the header's bottom; the style note can sit between it and the content
     y = EllesmereUI.BlizzStyle.Note(parent, y, "resourcebars")
 
     local _advTop = y  -- content top; also used by the Simple override overlay
@@ -95,7 +96,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
         if k and k ~= "---" and k ~= "none" then return ns.HealthIndicatorTex(k) end
     end }
 
-    -- Max health reduction overlay, off by default: its texture and colour are listed while it is on.
+    -- Max health reduction overlay, off by default: its texture and color are listed while it is on.
     do
         local k = ns.HEALTH_INDICATORS[3]
         local function lossOff() local c = cfg(); return not (c and c[k.show] == true) end
@@ -136,7 +137,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
     -- Everything below Row 1 is hidden entirely while the bar is off.
     if not healthOff() then
     -- Absorb Style | Absorb Opacity, then Heal Absorb Style | Heal Absorb Opacity: None turns
-    -- the overlay off, the inline swatch sets its colour and the slider its opacity.
+    -- the overlay off, the inline swatch sets its color and the slider its opacity.
     for _, def in ipairs({
         { k = ns.HEALTH_INDICATORS[1], styleText = "Absorb Style", opacityText = "Absorb Opacity", order = hiOrder },
         { k = ns.HEALTH_INDICATORS[2], styleText = "Heal Absorb Style", opacityText = "Heal Absorb Opacity", order = hiHealOrder },
@@ -215,7 +216,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                     set = function(v) set("healAbsorbBgOpacity", v) end }
             else
                 rows[2] = { type = "dropdown", label = "Show Overshield",
-                      tooltip = "Overshield is the part of an absorb exceeding your empty health. Always backfills it over current health from the shield's edge; From Left grows it from the opposite end of the bar; Never hides it.",
+                      tooltip = "Overshield is the part of an absorb beyond your missing health.",
                       values = { never = "Never", always = "Always", fromleft = "From Left" },
                       order = { "never", "always", "fromleft" },
                       itemDisabled = function(v)
@@ -224,7 +225,6 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                       get = function() return get("overshieldMode", "always") end,
                       set = function(v) set("overshieldMode", v) end }
                 rows[3] = { type = "toggle", label = "Blizzard Glow Line",
-                      tooltip = "Adds the Blizzard shield glow line where the shield meets current health.",
                       disabled = glowUnavailable,
                       disabledTooltip = function()
                           if styleOff() then return "The glow line is not shown with Absorb Style None" end
@@ -234,7 +234,6 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                       get = function() return get("absorbGlowLine", false) == true end,
                       set = function(v) set("absorbGlowLine", v) end }
                 rows[4] = { type = "dropdown", label = "Glow Line Texture",
-                      tooltip = "Art used for the glow line and the overshield edge.",
                       values = { blizzard = "Blizzard", pixelsGlow = "Pixels Glow Line", pixelsOvershield = "Pixels Overshield Line" },
                       order = { "blizzard", "pixelsGlow", "pixelsOvershield" },
                       disabled = function() return glowUnavailable() or get("absorbGlowLine", false) ~= true end,
@@ -269,11 +268,11 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                 function(r, g, b)
                     local c = cfg(); if not c then return end
                     c[k.color] = { r = r, g = g, b = b }; RefreshHealth()
-                end, false, 20)
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             EllesmereUI.RegisterWidgetRefresh(function() updateSwatch() end)
-            -- Blocked while the style is None, and for the outlined stripes, which carry their own colours.
+            -- Blocked while the style is None, and for the outlined stripes, which carry their own colors.
             local swBlock = CreateFrame("Frame", nil, swatch)
             swBlock:SetAllPoints()
             swBlock:SetFrameLevel(swatch:GetFrameLevel() + 10)
@@ -373,7 +372,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
         end
     end
 
-    -- Health Border Style dropdown + inline offset cog. Style/size/colour/cog operate on cfg(); the cross-bar "apply to all" sync icons (+ _syncRows registration) are Simple-only.
+    -- Health Border Style dropdown + inline offset cog. Style/size/color/cog operate on cfg(); the cross-bar "apply to all" sync icons (+ _syncRows registration) are Simple-only.
     do
         local texValues, texOrder = EllesmereUI.GetBorderTextureDropdown()
         local hpBsRow
@@ -385,26 +384,16 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
               getValue=function() local c = cfg(); return c and c.borderTexture or "solid" end,
               setValue=function(v)
                   local c = cfg(); if not c then return end
-                  c.borderTexture = v; c.borderTextureOffset = nil; c.borderTextureOffsetY = nil; c.borderTextureShiftX = nil; c.borderTextureShiftY = nil
-                  local _bcol, _bbehind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                  c.borderR = _bcol.r; c.borderG = _bcol.g; c.borderB = _bcol.b; c.borderA = 1
-                  c.borderBehind = _bbehind
-                  local defSz = EllesmereUI.GetBorderDefaultSize("resourcebars", v)
-                  if defSz then c.borderSize = defSz end
-                  if c.borderSizePx then c.borderSizePx = false end
+                  ns.ERB_PickBorderStyle(c, v)
                   RebuildHealth(); EllesmereUI:RefreshPage(true)
               end }),
             ns.ERB_ClassicBorderRow() and ns.ERB_ClassicBorderSizeCfg(cfg, healthOff, "Health Bar", RebuildHealth, "ERB_Health") or
-            EllesmereUI.BlizzStyle.Gate("resourcebars", EllesmereUI.BorderPxSliderCfg({ text = "Border Size",
+            EllesmereUI.BlizzStyle.Gate("resourcebars", EllesmereUI.BorderPxSliderCfg(ns.ERB_BorderSizeSpec(cfg, 1, {
+              text = "Border Size", trackWidth = 120,
               disabled = healthOff,
               disabledTooltip = "Health Bar",
-              getStep = function() local c = cfg(); return c and c.borderSize or 1 end,
-              setStep = function(v) local c = cfg(); if c then c.borderSize = v end end,
-              getTex = function() local c = cfg(); return c and c.borderTexture or "solid" end,
-              getPx = function() local c = cfg(); return c and c.borderSizePx end,
-              setPx = function(v) local c = cfg(); if c then c.borderSizePx = v end end,
               apply = function() RebuildHealth(); EllesmereUI:RefreshPage() end,
-            })));  y = y - h
+            }))));  y = y - h
         -- Width Offset | Height Offset: the textured border's outward offsets get their own row while a
         -- textured style is selected (the stock styles gate it away exactly like the row above).
         do
@@ -432,7 +421,6 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
         end
         if not ns.ERB_ClassicBorderRow() then
             local rgn = hpBsRow._rightRegion
-            local ctrl = rgn._control
             -- Corner Radius (EllesmereUI_RoundedCorners.lua): an inline cog on the
             -- border size control. The stock styles keep the bars square.
             do
@@ -451,41 +439,20 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                     rows = EllesmereUI.RoundedCornerRows({
                         { type = "slider", label = "Corner Radius", min = 0, max = EllesmereUI.ROUNDED_MAX_RADIUS, step = 1,
                           get = function() local c = cfg(); return c and c.cornerRadius or 0 end,
-                          set = function(v) local c = cfg(); if not c then return end; c.cornerRadius = v; RebuildHealth() end },
+                          set = function(v) local c = cfg(); if not c then return end; ns.ERB_PickCornerRadius(c, v); RebuildHealth() end },
                     }, function() local c = cfg(); return c and c.cornerMask end,
                        function(v) local c = cfg(); if not c then return end; c.cornerMask = v; RebuildHealth() end),
                 })
             end
-            if not EllesmereUI._prebuilding then
-                local borderSwatch, updateBorderSwatch = EllesmereUI.BuildColorSwatch(
-                    rgn, hpBsRow:GetFrameLevel() + 3,
-                    function()
-                        local c = cfg()
-                        return (c and c.borderR or 0), (c and c.borderG or 0),
-                               (c and c.borderB or 0), (c and c.borderA or 1)
-                    end,
-                    function(r, g, b, a)
-                        local c = cfg(); if not c then return end
-                        c.borderR, c.borderG, c.borderB, c.borderA = r, g, b, a
-                        SmoothRefresh(); EllesmereUI:RefreshPage()
-                    end,
-                    true, 20)
-                PP.Point(borderSwatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
-                rgn._lastInline = borderSwatch  -- left of the Corner Radius cog
-                EllesmereUI.RegisterWidgetRefresh(function() updateBorderSwatch() end)
-                local swBlock = CreateFrame("Frame", nil, borderSwatch)
-                swBlock:SetAllPoints()
-                swBlock:SetFrameLevel(borderSwatch:GetFrameLevel() + 10)
-                swBlock:EnableMouse(true)
-                swBlock:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(borderSwatch, EllesmereUI.DisabledTooltip("Health Bar")) end)
-                swBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local function UpdateBorderSwDis()
-                    if healthOff() then borderSwatch:SetAlpha(0.3); swBlock:Show()
-                    else borderSwatch:SetAlpha(1); swBlock:Hide() end
-                end
-                EllesmereUI.RegisterWidgetRefresh(UpdateBorderSwDis)
-                UpdateBorderSwDis()
-            end
+            -- Border color, left of the cog: Gradient | Custom Color | Class Colored |
+            -- Accent Colored (ns.ERB_BorderSwatches). Outside the prebuild guard: the
+            -- search finds the Gradient (the builder returns there by itself).
+            -- Locked with the bar, under Blizzard Style (no border of ours there)
+            -- and at Border Size 0.
+            local swOff, swTip = ns.ERB_BorderSwatchLock(cfg, healthOff, "Health Bar", "resourcebars")
+            EllesmereUI.BuildInlineSwatches(rgn, ns.ERB_BorderSwatches(cfg,
+                function() SmoothRefresh(); EllesmereUI:RefreshPage() end, rgn, swOff, swTip),
+                { disabled = swOff, disabledTooltip = swTip })
         end
         do
             local rgn = hpBsRow._leftRegion
@@ -553,6 +520,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                         t.borderTextureOffset = s.borderTextureOffset; t.borderTextureOffsetY = s.borderTextureOffsetY
                         t.borderTextureShiftX = s.borderTextureShiftX; t.borderTextureShiftY = s.borderTextureShiftY
                         t.borderR = s.borderR; t.borderG = s.borderG; t.borderB = s.borderB; t.borderA = s.borderA
+                        ns.ERB_CopyBorderColor(t, s)
                         t.borderSize = s.borderSize
                         ns.ERB_CopyBorderPx(t, s)
                         t.borderBehind = s.borderBehind
@@ -582,16 +550,18 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                     p.secondary.borderR, p.secondary.borderG, p.secondary.borderB, p.secondary.borderA = r, g, b, a
                     p.secondary.borderSize = sz; p.secondary.borderTexture = bt; p.secondary.cornerRadius = cr; p.secondary.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.secondary, p.health)
+                    ns.ERB_CopyBorderColor(p.secondary, p.health)
                     p.primary.borderR, p.primary.borderG, p.primary.borderB, p.primary.borderA = r, g, b, a
                     p.primary.borderSize = sz; p.primary.borderTexture = bt; p.primary.cornerRadius = cr; p.primary.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.primary, p.health)
+                    ns.ERB_CopyBorderColor(p.primary, p.health)
                     SmoothRefresh(); EllesmereUI:RefreshPage(ns.ERB_TexturedBars(p) ~= was)
                 end,
                 isSynced = function()
                     local p = DB(); if not p then return false end
                     local sr, sg, sb, sa, ssz = p.health.borderR, p.health.borderG, p.health.borderB, p.health.borderA, p.health.borderSize or 1
                     local sbt, scr, scm = p.health.borderTexture or "solid", p.health.cornerRadius or 0, p.health.cornerMask or 15
-                    local function eq(t) return t.borderR == sr and t.borderG == sg and t.borderB == sb and t.borderA == sa and (t.borderSize or 1) == ssz and (t.borderTexture or "solid") == sbt and (t.cornerRadius or 0) == scr and (t.cornerMask or 15) == scm and ns.ERB_SameBorderPx(t, p.health) end
+                    local function eq(t) return t.borderR == sr and t.borderG == sg and t.borderB == sb and t.borderA == sa and (t.borderSize or 1) == ssz and (t.borderTexture or "solid") == sbt and (t.cornerRadius or 0) == scr and (t.cornerMask or 15) == scm and ns.ERB_SameBorderPx(t, p.health) and ns.ERB_SameBorderColor(t, p.health) end
                     return eq(p.secondary) and eq(p.primary)
                 end,
                 flashTargets = function() return { ctx.syncRows.healthBorder, ctx.syncRows.classBorder, ctx.syncRows.powerBorder } end,
@@ -599,7 +569,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
         end
     end
 
-    -- Row 4: Opacity | Fill Color (gradient/custom/class). The Opacity "apply to all" sync icon is Simple-only; the gradient swatch disables while threshold coloring is on.
+    -- Row 4: Opacity | Fill Color (gradient/custom/class). The Opacity "apply to all" sync icon is Simple-only; the gradient swatch (start and end color, direction and off in its picker) disables while threshold coloring is on.
     local healthBorderRow
     healthBorderRow, h = W:DualRow(parent, y,
         { type = "slider", text = "Opacity",
@@ -613,7 +583,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
               EllesmereUI:RefreshPage()
           end },
         { type = "slider", text = "Fill Color", min = 0, max = 100, step = 1, trackWidth = 120,
-          tooltip = "Opacity of the bar fill; below 100 the world shows through the fill instead of the background.",
+          tooltip = "Fill opacity. Below 100 the world shows through.",
           disabled = healthOff,
           disabledTooltip = "Health Bar",
           getValue = function() local c = cfg(); return (c and c.fillOpacity) or 100 end,
@@ -622,49 +592,33 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
               c.fillOpacity = v; RebuildHealth()
           end }
     );  y = y - h
-    -- Fill Color inline cog: gradient settings
-    do
-        local rgn = healthBorderRow._rightRegion
-        EllesmereUI.BuildInlineCog(rgn, {
-            disabled = function() local c = cfg(); return c and not c.enabled end,
-            disabledTooltip = "Health Bar",
-            title = "Fill Settings",
-            rows = {
-                { type = "toggle", label = "Enable Gradient",
-                  get = function() local c = cfg(); return c and c.gradientEnabled end,
-                  set = function(v)
-                      local c = cfg(); if not c then return end
-                      c.gradientEnabled = v; RebuildHealth()
-                      EllesmereUI:RefreshPage()
-                  end },
-                { type = "dropdown", label = "Gradient Direction",
-                  values = { HORIZONTAL = "Horizontal", VERTICAL = "Vertical" },
-                  order = { "HORIZONTAL", "VERTICAL" },
-                  get = function() local c = cfg(); return c and c.gradientDir or "HORIZONTAL" end,
-                  set = function(v)
-                      local c = cfg(); if not c then return end
-                      c.gradientDir = v; RebuildHealth()
-                  end },
-            },
-        })
+    -- Fill Color inline swatches: gradient / custom / class. The call sits outside
+    -- the search pre-build guard: the gradient swatch is indexed there.
+    local function ClassRGB()
+        local _, classFile = UnitClass("player")
+        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+        if cc then return cc.r, cc.g, cc.b, 1 end
+        return 37/255, 193/255, 29/255, 1
     end
-    -- Fill Color inline swatches: gradient end / custom / class
-    if not EllesmereUI._prebuilding then
+    -- The class color the bar draws (the suite's class colors, Class Color Darken
+    -- included), for the Gradient's Start and its Class chip.
+    local function DrawnClassRGB()
+        local _, classFile = UnitClass("player")
+        local cc = EllesmereUI.GetClassColor(classFile)
+        return cc.r, cc.g, cc.b, 1
+    end
     EllesmereUI.BuildInlineSwatches(healthBorderRow._rightRegion, {
-            { tooltip = "Gradient End Color", hasAlpha = true,
+            { tooltip = "Gradient", hasAlpha = true,
               disabled = function()
                   local c = cfg(); if not c then return true end
                   if not c.enabled then return true end
                   local tse = _G._ERB_ResolveThresholdSpecEntry and _G._ERB_ResolveThresholdSpecEntry(c)
-                  if tse and (tse.thresholdEnabled ~= false) then return true end
-                  return not c.gradientEnabled
+                  return (tse and (tse.thresholdEnabled ~= false)) and true or false
               end,
               disabledTooltip = function()
                   local c = cfg()
                   if not c or not c.enabled then return "Health Bar" end
-                  local tse = _G._ERB_ResolveThresholdSpecEntry and _G._ERB_ResolveThresholdSpecEntry(c)
-                  if tse and (tse.thresholdEnabled ~= false) then return "This option requires the threshold to be off in Threshold & Hash Lines" end
-                  return "Gradient"
+                  return "This option requires the threshold to be off in Threshold & Hash Lines"
               end,
               getValue = function()
                   local c = cfg()
@@ -675,7 +629,51 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                   local c = cfg(); if not c then return end
                   c.gradientR, c.gradientG, c.gradientB, c.gradientA = r, g, b, a
                   SmoothRefresh()
-              end },
+              end,
+              -- The gradient runs from the fill color: the custom color, or the class color.
+              gradientPicker = EllesmereUI.GradientPickerKeys(cfg, "gradientEnabled", "gradientDir", RebuildHealth, {
+                  start = function()
+                      local c = cfg()
+                      if c and c.customColored then return c.fillR, c.fillG, c.fillB, 1 end
+                      return DrawnClassRGB()
+                  end,
+                  -- Start's chip: Class Colored, selected as its swatch does (the
+                  -- picker reports the write and refreshes the page).
+                  startModes = {
+                      { id = "class", label = "Class", follows = "Follows your class color", color = DrawnClassRGB,
+                        on = function() local c = cfg(); return c ~= nil and not c.customColored end,
+                        set = function()
+                            local c = cfg(); if not c then return end
+                            c.customColored = false
+                            RebuildHealth()
+                        end },
+                  },
+                  startCustom = function()
+                      local c = cfg()
+                      if not c then return 37/255, 193/255, 29/255, 1 end
+                      return c.fillR, c.fillG, c.fillB, 1
+                  end,
+                  -- End's chip: the class color (gradientEndMode; unset = the picked end color).
+                  endModes = (EllesmereUI.GradientEndModes(cfg, "gradientEndMode", RebuildHealth, { "class" }, nil,
+                      { class = "Follows your class color" })),
+                  setStart = function(r, g, b)
+                      local c = cfg(); if not c then return end
+                      c.fillR, c.fillG, c.fillB = r, g, b
+                      if c.customColored then SmoothRefresh(); return end
+                      c.customColored = true
+                      RebuildHealth(); EllesmereUI:RefreshPage()
+                  end,
+                  startNote = function()
+                      local c = cfg()
+                      if c and not c.customColored then return "Class Colored. Picking a color switches the fill to Custom Colored." end
+                  end,
+                  snapshot = function()
+                      local c = cfg()
+                      return c and EllesmereUI.KeySnapshot(c, RebuildHealth, "gradientEnabled", "gradientDir",
+                          "gradientR", "gradientG", "gradientB", "gradientA", "fillR", "fillG", "fillB", "customColored",
+                          "gradientEndMode")
+                  end,
+              }) },
             { tooltip = "Custom Colored",
               hasAlpha = false,
               getValue = function()
@@ -704,12 +702,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                   return isClassColored and 0.3 or 1
               end },
             { tooltip = "Class Colored",
-              getValue = function()
-                  local _, classFile = UnitClass("player")
-                  local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-                  if cc then return cc.r, cc.g, cc.b, 1 end
-                  return 37/255, 193/255, 29/255, 1
-              end,
+              getValue = ClassRGB,
               setValue = function() end,
               onClick = function()
                   local c = cfg(); if not c then return end
@@ -721,8 +714,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                   local isClassColored = not c or not c.customColored
                   return isClassColored and 1 or 0.3
               end },
-    }, { size = 20, disabled = healthOff, disabledTooltip = "Health Bar" })
-    end
+    }, { disabled = healthOff, disabledTooltip = "Health Bar" })
     if not ctx.advanced and ctx.syncRows and not EllesmereUI._prebuilding then
         ctx.syncRows.healthOpacity = healthBorderRow._leftRegion
         local rgn = healthBorderRow._leftRegion
@@ -767,7 +759,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                       c.oocAlpha = v / 100; RefreshHealth()
                   end },
                 { type = "toggle", label = "Show When Health Missing",
-                  tooltip = "Shows the Health bar while your health is below full, even when its Visibility setting hides it.",
+                  tooltip = "Shows the bar while health is below full, even if Visibility hides it.",
                   get = function() local c = cfg(); return c and c.showWhenMissing == true end,
                   set = function(v)
                       local c = cfg(); if not c then return end
@@ -791,17 +783,28 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
     end
 
     local healthTextSizeRow
+    local function SetHealthText(v)
+        local c = cfg(); if not c then return end
+        c.textFormat = v; RefreshHealth(); EllesmereUI:RefreshPage()
+        ns.ERB_RefreshTextMenu(healthTextSizeRow and healthTextSizeRow._leftRegion)
+    end
     healthTextSizeRow, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Health Text",
           disabled = healthOff,
           disabledTooltip = "Health Bar",
-          values = { none = "None", perhp = "Health %", perhpnosign = "Health % (No Sign)", curhpshort = "Health #", curmaxhp = "Health # / Max #", perhpnum = "Health % | #", both = "Health # | %" },
-          order = { "none", "---", "perhp", "perhpnosign", "curhpshort", "curmaxhp", "perhpnum", "both" },
+          values = ns.ERB_CustomTextValues(
+              { none = "None", perhp = "Health %", perhpnosign = "Health % (No Sign)", curhpshort = "Health #", curmaxhp = "Health # / Max #", perhpnum = "Health % | #", both = "Health # | %" },
+              ns.ERB_HealthTags, cfg,
+              function(c)
+                  local _, cls = UnitClass("player")
+                  if c.textCustomColored == false and cls then return EllesmereUI.GetClassColor(cls) end
+                  return { r = c.textFillR or 1, g = c.textFillG or 1, b = c.textFillB or 1 }
+              end,
+              SetHealthText, { examples = ns.ERB_HealthTagExamples, label = "Health Text", apply = RefreshHealth,
+                  region = function() return healthTextSizeRow and healthTextSizeRow._leftRegion end }),
+          order = { "none", "---", "custom", "---", "perhp", "perhpnosign", "curhpshort", "curmaxhp", "perhpnum", "both" },
           getValue = function() local c = cfg(); return c and c.textFormat or "none" end,
-          setValue = function(v)
-              local c = cfg(); if not c then return end
-              c.textFormat = v; RefreshHealth(); EllesmereUI:RefreshPage()
-          end },
+          setValue = SetHealthText },
         { type = "multiSwatch", text = "Text Color",
           disabled = healthTextDis,
           disabledTooltip = healthTextDisTip,
@@ -852,6 +855,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
               end },
           } }
     );  y = y - h
+    ns.ERB_AddCustomFormatAccessor(healthTextSizeRow._leftRegion, "Health Text", cfg, RefreshHealth)
     -- Health Text inline cog: anchor + x/y offsets
     do
         local rgn = healthTextSizeRow._leftRegion
@@ -863,7 +867,6 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                 { type = "dropdown", label = "Anchor",
                   values = { LEFT = "Left", CENTER = "Center", RIGHT = "Right" },
                   order = { "LEFT", "CENTER", "RIGHT" },
-                  tooltip = "Anchor the text inside the bar. The X/Y offsets move it from there.",
                   get = function() local c = cfg(); return c and c.textAnchor or "CENTER" end,
                   set = function(v)
                       local c = cfg(); if not c then return end
@@ -906,7 +909,8 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
     healthSettingsBtn = BuildThresholdSettingsButton({
         parentRgn = healthColorRow._rightRegion,
         getBarData = function() return cfg() end,
-        pageParent = parent, pageTopY = _advTop, pageBotY = function() return y end,
+        pageParent = parent, pageHdr = hdr, pageHdrGap = _hdrBotY - _advTop,
+        pageTopY = _advTop, pageBotY = function() return y end, pageBotExtra = 50,
         refreshFn = function() RefreshHealth(); SmoothRefresh() end,
         rebuildFn = function() RebuildHealth() end,
         disabledFn = healthOff,

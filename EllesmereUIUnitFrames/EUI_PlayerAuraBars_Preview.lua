@@ -90,12 +90,41 @@ end
 -- priority (own-class-first is explicitly not wanted). 134 is far larger than any
 -- configured grid (maxTotal defaults to 32), so the pool-exhausted fallback
 -- effectively never triggers.
-local function BuildBuffPreviewPool()
-    local combined = {}
-    for _, spells in pairs(CLASS_PREVIEW_BUFFS) do
-        for i = 1, #spells do combined[#combined + 1] = spells[i] end
+--
+-- WoW Forever: most of those retail ids do not exist there and draw as question
+-- marks, so the pool is the running client's buff preset catalogue instead
+-- (EllesmereUI.BUFF_PRESETS, the vanilla one on that client): every curated
+-- primary id, each once. Built on the first box and kept.
+local foreverBuffPool
+local function ForeverBuffPreviewIDs()
+    if foreverBuffPool then return foreverBuffPool end
+    local out, seen = {}, {}
+    local BP = EllesmereUI.BUFF_PRESETS
+    if BP and BP.spells then
+        for _, list in pairs(BP.spells) do
+            for id in pairs(list) do
+                if not seen[id] then
+                    seen[id] = true
+                    out[#out + 1] = id
+                end
+            end
+        end
     end
-    for i = 1, #EXTRA_WORLD_PREVIEW_BUFFS do combined[#combined + 1] = EXTRA_WORLD_PREVIEW_BUFFS[i] end
+    foreverBuffPool = out
+    return out
+end
+
+local function BuildBuffPreviewPool()
+    local combined
+    if EllesmereUI.IS_FOREVER then
+        combined = ForeverBuffPreviewIDs() -- ShuffleCopy never changes its source
+    else
+        combined = {}
+        for _, spells in pairs(CLASS_PREVIEW_BUFFS) do
+            for i = 1, #spells do combined[#combined + 1] = spells[i] end
+        end
+        for i = 1, #EXTRA_WORLD_PREVIEW_BUFFS do combined[#combined + 1] = EXTRA_WORLD_PREVIEW_BUFFS[i] end
+    end
     if #combined == 0 then combined = PREVIEW_BUFF_SPELLS end
     return ShuffleCopy(combined)
 end
@@ -200,9 +229,7 @@ end
 -- (the engine flows its item-enchantment group ahead of the aura groups).
 -- Main hand + off hand only: those are the two slots reachable in current
 -- retail content, even though the engine declares a third (ranged), as
--- Blizzard's own UpdateTemporaryEnchantmentBuffs does -- so a bar sized for
--- three enchants shows one placeholder cell of genuine spare capacity here,
--- which is what the live bar would do too.
+-- Blizzard's own UpdateTemporaryEnchantmentBuffs does.
 --
 -- Paints the player's OWN equipped weapon icons rather than an invented sample:
 -- that is literally what the live buttons draw (PaintContent ->
@@ -361,14 +388,6 @@ local function CreatePreviewIcon(box)
     local btn = CreateFrame("Frame", nil, box)
     btn.icon = btn:CreateTexture(nil, "ARTWORK")
     btn.icon:SetAllPoints()
-    -- "Nothing configured" placeholder: a red X over the icon's flat grey fill,
-    -- shown instead of a fake spell icon when the bar's real config would show zero
-    -- buffs (Show All Buffs off, no Filters/Extra Spells resolved) -- see
-    -- RenderPreviewIcons' noneConfigured check. Reuses the existing close/X media icon.
-    btn.placeholder = btn:CreateTexture(nil, "OVERLAY")
-    btn.placeholder:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
-    btn.placeholder:SetVertexColor(1, 0.2, 0.2, 1)
-    btn.placeholder:Hide()
     -- Duration-swipe preview: same CooldownFrameTemplate child the live bar's
     -- buttons carry. Created hidden; armed per refresh from the bar's Show Duration
     -- Swipe setting. Created BEFORE the border/text hosts so it renders above the
@@ -453,6 +472,7 @@ local function ApplyPreviewScale(cfg, comp)
     -- key and scale the resolved edge/offset geometry separately; Solid continues
     -- to use the compensated borderSize above.
     out.borderTextureSizeOverride = cfg.borderSize or 1
+    if cfg.borderCornerRadius then out.borderCornerRadius = cfg.borderCornerRadius * comp end
     out.borderTextureScaleOverride = comp
     -- PabShapeBorderSize is keyed by the raw 0-4 level, so it must run BEFORE scaling
     -- (unlike out.borderSize above) -- resolve the level, then scale the result,
@@ -529,7 +549,8 @@ local function HasAnyTrue(map)
 end
 
 -- True when the FILLER portion (whatever is left after real resolved spells, see
--- BuildPreviewSlots) should show fake example icons rather than empty placeholders.
+-- BuildPreviewSlots) should show fake example icons; without it those cells are
+-- not drawn.
 -- Buffs: ONLY All Buffs justifies fake filler, since it has no finite spell list --
 -- Filters/Extra Spells resolve to a concrete finite set (ns.PAB_ResolveSpells, drawn
 -- as real icons), so anything beyond that count is genuinely empty capacity, not
@@ -546,15 +567,14 @@ local function HasFillerSource(isBuff, cfg)
     return cfg.showAllDebuffs ~= false or cfg.hasDuration == true or HasAnyTrue(cfg.classFilters)
 end
 
--- BuildPreviewSlots (below) builds one descriptor per icon slot (length `count`).
+-- BuildPreviewSlots (below) builds one descriptor per drawn icon (at most `count`).
 -- Buffs: the bar's REAL resolved spells (ns.PAB_ResolveSpells -- Filters' enabled
 -- spells + Extra Spells, deliberately NOT All Buffs, which has no finite list) take
 -- the LEADING slots as {kind="extra", spellID=} with their own real icons; a Filter
 -- selection and an Extra Spell are equally "real content" to the preview. Whatever is
--- left is {kind="fake", entry=} when HasFillerSource is true, else
--- {kind="placeholder"} -- e.g. 4 resolved spells in room for 8 with All Buffs off
--- renders 4 real + 4 placeholders, never 4 fake. Debuffs have no per-spell
--- resolution, so every slot there is fake-or-placeholder.
+-- left is {kind="fake", entry=} when HasFillerSource is true, else not drawn --
+-- e.g. 4 resolved spells in room for 8 with All Buffs off renders 4 icons. Debuffs
+-- have no per-spell resolution, so every slot there is fake or not drawn.
 --
 -- DedupeByIcon: ns.PAB_ResolveSpells dedupes by SPELL ID, but a filter's `alts`
 -- (rank/alternate ids for the same visual buff) are DIFFERENT ids sharing the SAME
@@ -663,10 +683,8 @@ local function BuildPreviewSlots(isBuff, cfg, list, listLen, count)
         enchSlots = PreviewEnchantSlots()
         numEnch = #enchSlots
     end
-    -- Both modes render exactly `count` cells, which is what Max Icons promises:
-    -- the enchant cells lead, the aura slots take the rest. The enchants-only
-    -- bar keeps its leftovers as placeholders on purpose -- they are what
-    -- explains where the bar's width comes from.
+    -- At most `count` cells, which is what Max Icons promises: the enchant
+    -- cells lead, the aura slots take the rest.
     --
     -- The live bar counts the enchants ACTUALLY up (BuffAuraMax); the preview
     -- counts the weapon slots that could carry one, so an unenchanted character
@@ -719,13 +737,20 @@ local function BuildPreviewSlots(isBuff, cfg, list, listLen, count)
             -- already showing instead of pulling different ones from the pool.
             local fillerSelected = {}
             if subSet then
-                local n = 0
+                -- The hide lane can leave fewer samples than the bar has cells:
+                -- the kept ones repeat, so a broad mode still previews a full bar.
+                local kept, nk = {}, 0
                 for scan = 1, listLen do
-                    if n >= numFiller then break end
                     local e = list[scan]
                     if not subSet[e] then
-                        n = n + 1
-                        fillerSelected[n] = e
+                        nk = nk + 1
+                        kept[nk] = e
+                        if nk >= numFiller then break end
+                    end
+                end
+                if nk > 0 then
+                    for i = 1, numFiller do
+                        fillerSelected[i] = kept[((i - 1) % nk) + 1]
                     end
                 end
             else
@@ -735,16 +760,13 @@ local function BuildPreviewSlots(isBuff, cfg, list, listLen, count)
             end
             local fillerSrc
             fillerSelected, fillerSrc = SortPreviewList(fillerSelected, isBuff, cfg)
-            for i = 1, numFiller do
-                local e = fillerSelected[i]
-                slots[numEnch + numExtra + i] = e and { kind = "fake", entry = e, pv = fillerSrc[i] }
-                    or { kind = "placeholder" }
-            end
-        else
-            for i = 1, numFiller do
-                slots[numEnch + numExtra + i] = { kind = "placeholder" }
+            for i = 1, #fillerSelected do
+                slots[numEnch + numExtra + i] = { kind = "fake", entry = fillerSelected[i], pv = fillerSrc[i] }
             end
         end
+        -- Without a filler source (no broad mode, no debuff category) the cells
+        -- the bar's spells cannot fill are not drawn: the preview shows only
+        -- what the bar can show.
     end
     return slots, numEnch
 end
@@ -753,7 +775,7 @@ end
 -- fake preview icon. Plain addon-owned frames (CreatePreviewIcon), so hosts are
 -- created lazily; the glow renders on the engine path anyway so the preview shows
 -- exactly what the live aura buttons can. `e` is nil when no active fx block
--- matches this icon's category (or for buff/placeholder slots), clearing any fx
+-- matches this icon's category (or for buff slots), clearing any fx
 -- left over from a previous render of this reused frame.
 ns.PAB_PREVIEW_GLOW_SPEC = {}
 local function ApplyPreviewFx(btn, e)
@@ -791,6 +813,7 @@ local function ApplyPreviewFx(btn, e)
         end
         local bc = e.borderColor or { r = 0, g = 0, b = 0 }
         PP.UpdateBorder(host, bSize, bc.r or 0, bc.g or 0, bc.b or 0, 1)
+        EllesmereUI.RoundAuraOverlay(host, btn.auraRound)
         host:Show()
     elseif btn.fxBorder then
         btn.fxBorder:Hide()
@@ -837,8 +860,7 @@ local function RenderPreviewIcons(box, icons, isBuff, cfg, fontPath, pool)
     -- Enchant cells are the leading `slots` entries and carry their own kind,
     -- so the packing below needs no separate count of them.
     local slots = BuildPreviewSlots(isBuff, cfg, list, listLen, count)
-    -- Enchants are additive leading cells, so the rendered total exceeds the
-    -- bar's aura capacity by however many are showing.
+    -- The cells drawn: at most `count`, fewer when the bar's spells cannot fill it.
     local total = #slots
 
     -- Icon Effects Per-Filter preview (debuffs only): deliberately NOT tied to the
@@ -963,46 +985,32 @@ local function RenderPreviewIcons(box, icons, isBuff, cfg, fontPath, pool)
             local slot = slots[i]
             local dispel
 
-            if slot.kind == "placeholder" then
-                -- Flat grey box + centered red X (see CreatePreviewIcon) instead of a
-                -- fake spell icon -- nothing would actually render on the real bar
-                -- here. Border still draws -- only icon texture and duration/stack
-                -- text are placeholder-specific.
-                btn.icon:SetTexture(nil)
-                btn.icon:SetColorTexture(0.16, 0.16, 0.16, 1)
-                btn.placeholder:ClearAllPoints()
-                local inset = iconSize * 0.2
-                btn.placeholder:SetPoint("TOPLEFT", btn.icon, "TOPLEFT", inset, -inset)
-                btn.placeholder:SetPoint("BOTTOMRIGHT", btn.icon, "BOTTOMRIGHT", -inset, inset)
-                btn.placeholder:Show()
-                btn.textHost:Hide()
+            btn.textHost:Show()
+            if slot.kind == "enchant" then
+                -- Weapon enchant: an ITEM texture, not a spell icon -- the
+                -- live buttons paint the equipped weapon the same way.
+                btn.icon:SetTexture(PreviewEnchantIcon(slot.slot))
             else
-                btn.placeholder:Hide()
-                btn.textHost:Show()
-
-                if slot.kind == "enchant" then
-                    -- Weapon enchant: an ITEM texture, not a spell icon -- the
-                    -- live buttons paint the equipped weapon the same way.
-                    btn.icon:SetTexture(PreviewEnchantIcon(slot.slot))
-                else
-                    local spellID
-                    if slot.kind == "extra" then
-                        -- Real Extra Spell: always its own actual icon, never folded into
-                        -- the fake cycling pool.
-                        spellID = slot.spellID
-                    else -- "fake"
-                        local entry = slot.entry
-                        spellID = isBuff and entry or entry.id
-                        dispel = (not isBuff) and entry.dispel or nil
-                    end
-                    btn.icon:SetTexture(PreviewSpellIcon(spellID))
+                local spellID
+                if slot.kind == "extra" then
+                    -- Real Extra Spell: always its own actual icon, never folded into
+                    -- the fake cycling pool.
+                    spellID = slot.spellID
+                else -- "fake"
+                    local entry = slot.entry
+                    spellID = isBuff and entry or entry.id
+                    dispel = (not isBuff) and entry.dispel or nil
                 end
-                -- The live icons' texcoords, the shaped fill included (AuraKit).
-                btn.icon:SetTexCoord(EllesmereUI.AuraKit.IconTexCoord(style))
+                btn.icon:SetTexture(PreviewSpellIcon(spellID))
             end
+            -- The live icons' texcoords, the shaped fill included (AuraKit).
+            btn.icon:SetTexCoord(EllesmereUI.AuraKit.IconTexCoord(style))
 
             -- Mirrors EllesmereUI_AuraKit.lua's ApplyStyleToRegions, unguarded (plain regions).
             local shapeActive = style.iconShape and style.iconShape ~= "none" and style.shapeMaskPath
+            if shapeActive and btn.auraRound and btn.auraRound.on then
+                EllesmereUI.RoundAuraCorners(btn, btn, btn.icon, btn.cooldown, btn.border, 0)
+            end
             if shapeActive then
                 btn.shapeMask:SetTexture(style.shapeMaskPath, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
                 btn.shapeMask:SetAllPoints(btn)
@@ -1039,6 +1047,8 @@ local function RenderPreviewIcons(box, icons, isBuff, cfg, fontPath, pool)
                     EllesmereUI.HideBorderStyle(btn.border)
                     if btn.borderState and btn.borderState._secretBorderEdges then
                         for _, tex in pairs(btn.borderState._secretBorderEdges) do tex:Hide() end
+                        -- The set is off: its drawn geometry goes with it.
+                        btn.borderState._sbEdge = nil
                     end
                     PP:ApplyMaskedShapeBorder(btn.border, btn.shapeMask, style.shapeBorderPath, style.shapeBorderSize or size, br, bg, bb, ba)
                     btn.border:Show()
@@ -1052,6 +1062,13 @@ local function RenderPreviewIcons(box, icons, isBuff, cfg, fontPath, pool)
                         appliedSize, br, bg, bb, ba, b.texture or "solid",
                         b.offsetX, b.offsetY, b.shiftX, b.shiftY,
                         b.addonKey or "unitframes", b.sizeKey or size, b.edgeScale, b.edgePx)
+                    -- The border Gradient as the live icons draw it (PAB_ApplyExtraText),
+                    -- over the flat border just drawn; a dispel-colored sample keeps
+                    -- the flat dispel color.
+                    local grad = style.pabBorderGradient
+                    if grad and not (dispel and dcMap and dcMap[dispel]) then
+                        grad.paint(btn.border, br, bg, bb, grad.r, grad.g, grad.b, ba, grad.dir)
+                    end
                     btn.borderMade = true
                 end
             else
@@ -1098,8 +1115,11 @@ local function RenderPreviewIcons(box, icons, isBuff, cfg, fontPath, pool)
                 end
                 btn._cdShapeApplied = cdMaskKey
             end
+            local b = style.border
+            EllesmereUI.PreviewAuraCorners(btn, btn.icon, btn.cooldown, btn.border,
+                not shapeActive and b and b.cornerRadius, b and b.texture, b and b.size)
 
-            if slot.kind ~= "placeholder" then
+            do
                 btn.textHost:SetAllPoints(btn)
                 btn.textHost:SetFrameLevel(btn:GetFrameLevel() + 2)
 
@@ -1107,11 +1127,20 @@ local function RenderPreviewIcons(box, icons, isBuff, cfg, fontPath, pool)
                 btn.duration:SetFont(fontPath, style.durationFontSize or 11, "OUTLINE")
                 btn.duration:SetPoint(style.durationPoint or "CENTER", btn, style.durationRelPoint or "CENTER",
                     style.durationX or 0, style.durationY or 0)
+                local pv = slot.pv or i
+                local pvDur = PREVIEW_DURATIONS[((pv - 1) % #PREVIEW_DURATIONS) + 1]
                 local dc = style.durationColor
+                if style.durationColorBelowThreshold and pvDur < style.durationColorBelowThreshold then
+                    dc = style.durationColorBelow
+                end
                 btn.duration:SetTextColor(dc and dc.r or 1, dc and dc.g or 1, dc and dc.b or 1)
                 btn.duration:SetShown(not style.hideDurationText)
-                local pv = slot.pv or i
-                btn.duration:SetText(PREVIEW_DURATIONS[((pv - 1) % #PREVIEW_DURATIONS) + 1])
+                local decAt = style.durationDecimalThreshold
+                if decAt and pvDur < decAt then
+                    btn.duration:SetText(string.format("%.1f", pvDur))
+                else
+                    btn.duration:SetText(pvDur)
+                end
 
                 btn.stack:ClearAllPoints()
                 btn.stack:SetFont(fontPath, style.stackFontSize or 11, "OUTLINE")
@@ -1127,10 +1156,10 @@ local function RenderPreviewIcons(box, icons, isBuff, cfg, fontPath, pool)
             -- Duration-swipe preview: randomized FROZEN sweep -- a stable per-slot
             -- fraction on an hour-long cooldown, so each icon shows a varied
             -- mid-flight state without visibly animating. Reverse per the bar's
-            -- Reverse Swipe cog; placeholder slots carry no swipe.
+            -- Reverse Swipe cog.
             local cd = btn.cooldown
             if cd then
-                if slot.kind ~= "placeholder" and style.hideSwipe ~= true then
+                if style.hideSwipe ~= true then
                     local dur = 3600
                     cd:SetReverse(style.cooldownReverse ~= false)
                     cd:SetCooldown(GetTime() - dur * (1 - GetPvCDSeed(i)), dur)

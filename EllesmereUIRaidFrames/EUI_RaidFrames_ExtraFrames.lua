@@ -27,9 +27,13 @@ local allButtons, ApplyFont, GetFFD = I.allButtons, I.ApplyFont, I.GetFFD
 local IsPowerBarEnabled, PixelSnap = I.IsPowerBarEnabled, I.PixelSnap
 local unitToButton, StyleButton, UpdateButton = I.unitToButton, I.StyleButton, I.UpdateButton
 local UpdateReadyCheck, LayoutTopNameBar = I.UpdateReadyCheck, I.LayoutTopNameBar
+local UpdateDistance = I.UpdateDistance
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
 
 -------------------------------------------------------------------------------
 --  Extra Frames (raid only): 1:1 duplicates of chosen raid members (Show
@@ -86,7 +90,7 @@ XF.GrowInfo = function(set, s)
         -- the same way). Read raw it would miss every branch below: the left
         -- flip falls through to DOWN and the perpendicular check picks the
         -- RIGHT default by luck.
-        if wrap == "DOWNRIGHT" then wrap = "RIGHT" end
+        if ns._RFIsGridFlow(wrap) then wrap = "RIGHT" end
         if set and set.position == "left" then
             wrap = (wrap == "RIGHT" and "LEFT") or (wrap == "LEFT" and "RIGHT")
                 or (wrap == "DOWN" and "UP") or "DOWN"
@@ -311,6 +315,7 @@ XF.Layout = function()
             local rcSz = PixelSnap(xs.readyCheckSize or 20)
             d.readyCheck:SetSize(rcSz, rcSz)
             if d.AnchorReadyCheck then d.AnchorReadyCheck() end
+            if d.ToggleReadyCheckMouseHandlers then d.ToggleReadyCheckMouseHandlers() end
         end
         if d.combatIcon then
             local cciSz = PixelSnap(xs.combatIndicatorSize or 16)
@@ -439,9 +444,15 @@ XF.EnsureBuilt = function(count)
                 end -- prediction view-gate else
             elseif event == "UNIT_THREAT_LIST_UPDATE" or event == "UNIT_THREAT_SITUATION_UPDATE" then
                 local d = GetFFD(b)
-                ns.RF_PaintThreat(d, d._isExtra and ns._scaledExtraProxy or ns._scaledProfile, unit)
+                ns.RF_PaintThreat(d, d._isExtra and ns._scaledExtraProxy or ns._scaledProfile, unit, M)
             elseif event == "UNIT_IN_RANGE_UPDATE" then
                 ns._UpdateButtonRange(unit, b)
+            elseif event == "UNIT_DISTANCE_CHECK_UPDATE" then
+                if UpdateDistance(b, unit) then
+                    UpdateReadyCheck(b, unit)
+                end
+            elseif event == "UNIT_OTHER_PARTY_CHANGED" then
+                UpdateReadyCheck(b, unit)
             elseif event == "UNIT_FLAGS" then
                 ns._UpdateCombatIconFor(unit, b)
             elseif event == "READY_CHECK_CONFIRM" then
@@ -537,6 +548,12 @@ function ns.XF_Apply()
             -- UNIT_FLAGS is opt-in: extra frames mirror the raid combat-icon toggle.
             if db.profile.showCombatIndicator then
                 t:RegisterUnitEvent("UNIT_FLAGS", unit)
+            end
+            if db.profile.showInOtherPhase then
+                t:RegisterUnitEvent("UNIT_DISTANCE_CHECK_UPDATE", unit)
+            end
+            if db.profile.showInOtherParty then
+                t:RegisterUnitEvent("UNIT_OTHER_PARTY_CHANGED", unit)
             end
             -- UNIT_LEVEL is opt-in too: only while a view shows the level.
             if ns.RF_TextWanted("level") then

@@ -4,7 +4,7 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  EllesmereUIDamageMeters_ForeverThreat.lua  (WoW Forever only)
 --  The "Threat" meter type: Forever Essentials' threat list in a Damage Meters
 --  window, painted by the window like any other type and in its style (the
---  rows carry their own value text, rank and highlight colours). Offered only
+--  rows carry their own value text, rank and highlight colors). Offered only
 --  while Forever Essentials is loaded, which hands the list over as
 --  EllesmereUI._ThreatFeed; a window saved on the type reads as Damage Done
 --  wherever it is not offered. The other Damage Meters files reach this file
@@ -23,15 +23,15 @@ do
     ns.DM_HDR_ART.classic.types[THREAT] = { file = "Interface\\Icons\\Spell_Nature_Reincarnation", crop = 0.08, scale = 0.85 }
 end
 
--- Repaints every shown Threat window after the list rebuilt (a hidden one
--- repaints on its show).
+-- Empty visibility needs list updates even while the window is hidden.
 function ns.DMThreatNotify()
     for _, w in ipairs(ns._windows) do
-        if w.curDMType == THREAT and w.frame and w.frame:IsVisible() then w.Refresh() end
+        if w.curDMType == THREAT and w.frame and not w._parked
+            and (w.frame:IsVisible() or w._watchEmpty) then w.Refresh() end
     end
 end
 
--- The session a visible Threat window paints. The first one starts the feed.
+-- The first Threat window that needs a session starts the feed.
 function ns.DMThreatSession()
     local feed = EllesmereUI._ThreatFeed
     if not feed then return nil end
@@ -41,13 +41,13 @@ function ns.DMThreatSession()
     return feed.Session(db and db.forceEnglishUnits == true)
 end
 
--- Stops the feed once no Threat window is on screen; `except` is a window in
--- the middle of hiding.
+-- `except` is a window in the middle of hiding. It may still watch for rows.
 function ns.DMThreatSync(except)
     local feed = EllesmereUI._ThreatFeed
     if not (feed and feed.IsActive()) then return end
     for _, w in ipairs(ns._windows) do
-        if w ~= except and w.curDMType == THREAT and w.frame and w.frame:IsVisible() then return end
+        if w.curDMType == THREAT and w.frame and not w._parked
+            and (w._watchEmpty or (w ~= except and w.frame:IsVisible())) then return end
     end
     feed.Stop()
 end

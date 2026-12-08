@@ -44,6 +44,121 @@ local GOLD = { r = 1, g = 0.82, b = 0.30 }
 -- (EllesmereUIOptions/EUI__General_Options.lua, MakeVideoBannerCard) both read this.
 EllesmereUI.MIDNIGHT_VIDEO_URL = "https://youtu.be/JadIGEr4Ixc"
 
+-- The 10.0 release video. ONE paste point: the 10.0 login announcement
+-- (EllesmereUI_Release10Popup.lua) and the 10.0 patch notes banner
+-- (EllesmereUIOptions/EUI_WhatsNew_Options.lua, MakeMilestoneCard) both read
+-- it, and each leaves its link out while it is empty.
+EllesmereUI.RELEASE10_VIDEO_URL = "https://youtu.be/RLZhGV07UMY"
+
+-------------------------------------------------------------------------------
+--  EllesmereUI.BuildCopyLink(parent, opts): a link to copy, the way the 12.1
+--  launch video showed one. A dark well holds a read-only box with the URL in
+--  link blue: a click selects all of it, and typing, pasting or cutting puts
+--  it back. A hint under the well turns into a copied note in the accent on
+--  Ctrl+C. opts.badge adds a play badge left of the well. opts: width (the
+--  well's, 400), font, create (the CreateFrame to use: an options page passes
+--  its pool's), gen (a pooled box's generation reader, so a select deferred a
+--  frame skips a box dressed again since), onEscape (Escape in the box; else
+--  it only lets go of the keyboard). Returns { well, hint, badge, SetURL(url),
+--  height } (height: the well, the gap and the hint). Built once per caller
+--  build; SetURL fills it and resets the hint.
+-------------------------------------------------------------------------------
+function EllesmereUI.BuildCopyLink(parent, opts)
+    opts = opts or {}
+    local Make = opts.create or CreateFrame
+    local FONT = opts.font or EllesmereUI._font or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
+    local EG = EllesmereUI.ELLESMERE_GREEN
+    local link = { height = 34 + 8 + 12 }
+
+    local well = Make("Frame", nil, parent)
+    well:SetFrameLevel(parent:GetFrameLevel() + 2)
+    PP.Size(well, opts.width or 400, 34)
+    local wbg = well:CreateTexture(nil, "BACKGROUND")
+    wbg:SetAllPoints()
+    wbg:SetColorTexture(0.045, 0.035, 0.027, 1)
+    -- Neutral border: the link-blue text carries the "this is the link" read.
+    EllesmereUI.MakeRoundedBorder(well, 1, 1, 1, 0.22, wbg)
+    link.well = well
+
+    local hint = parent:CreateFontString(nil, "OVERLAY")
+    hint:SetFont(FONT, 11, "")
+    hint:SetJustifyH("CENTER")
+    PP.Point(hint, "TOP", well, "BOTTOM", 0, -8)
+    link.hint = hint
+    local function Hint()
+        hint:SetText(EllesmereUI.L("Click the link, then Ctrl+C to copy it"))
+        hint:SetTextColor(1, 1, 1, 0.45)
+    end
+
+    if opts.badge then
+        local badge = Make("Frame", nil, parent)
+        badge:SetFrameLevel(parent:GetFrameLevel() + 3)
+        PP.Size(badge, 44, 44)
+        PP.Point(badge, "RIGHT", well, "LEFT", -16, 0)
+        local chip = badge:CreateTexture(nil, "BACKGROUND")
+        chip:SetAllPoints()
+        chip:SetColorTexture(0.062, 0.050, 0.039, 0.95)
+        local badgeBrd = MakeBorder(badge, EG.r, EG.g, EG.b, 0.85, PP)
+        EllesmereUI.RegAccent({ type = "callback", obj = badge,
+            fn = function(r, g, b) badgeBrd:SetColor(r, g, b, 0.85) end })
+        -- A right-pointing play triangle: the right edge of a color texture
+        -- pulled to its vertical middle.
+        local tri = badge:CreateTexture(nil, "ARTWORK")
+        tri:SetColorTexture(1, 1, 1, 0.95)
+        PP.Size(tri, 16, 18)
+        tri:SetVertexOffset(3, 0, -9)
+        tri:SetVertexOffset(4, 0, 9)
+        PP.Point(tri, "CENTER", badge, "CENTER", 2, 0)
+        link.badge = badge
+    end
+
+    local eb = Make("EditBox", nil, well)
+    eb:SetAllPoints(well)
+    eb:SetMultiLine(false)
+    eb:SetAutoFocus(false)
+    eb:SetFont(FONT, 13, "")
+    eb:SetJustifyH("CENTER")
+    eb:SetTextInsets(12, 12, 0, 0)
+    eb:SetTextColor(0.55, 0.75, 1.0, 1)   -- link blue
+    local gen = opts.gen
+    eb:SetScript("OnMouseUp", function(self)
+        -- Next frame, unless the box was dressed again or put away by then: a
+        -- hidden box must not take the keyboard.
+        local g = gen and gen(self)
+        C_Timer.After(0, function()
+            if (gen and gen(self) ~= g) or not self:IsVisible() then return end
+            self:SetFocus(); self:HighlightText()
+        end)
+    end)
+    eb:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    eb:SetScript("OnChar", function(self)
+        self:SetText(self._readOnly or ""); self:HighlightText()
+    end)
+    eb:SetScript("OnTextChanged", function(self, userInput)
+        if userInput then self:SetText(self._readOnly or ""); self:HighlightText() end
+    end)
+    eb:SetScript("OnEscapePressed", function(self)
+        self:ClearFocus()
+        if opts.onEscape then opts.onEscape() end
+    end)
+    eb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    eb:SetScript("OnKeyDown", function(self, key)
+        if key == "C" and IsControlKeyDown() then
+            hint:SetText(EllesmereUI.L("Link copied - paste it into your browser"))
+            hint:SetTextColor(EG.r, EG.g, EG.b, 0.9)
+        end
+    end)
+
+    function link.SetURL(url)
+        eb._readOnly = url or ""
+        eb:SetText(eb._readOnly)
+        eb:SetCursorPosition(0)
+        Hint()
+    end
+    link.SetURL("")
+    return link
+end
+
 local POPUP_W, POPUP_H = 470, 368
 local ART_H = 88
 
@@ -129,7 +244,7 @@ end
 
 local function BuildShell()
     if ui then return end
-    FONT = EllesmereUI._font or ("Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf")
+    FONT = EllesmereUI._font or ("Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf")
     ui = {}
 
     -- Dimmer: eats stray clicks/wheel; clicking anywhere outside the panel
@@ -647,7 +762,7 @@ do
 
     local function ComputeDecision()
         -- RETIRED 2026-09-19: superseded by a newer login announcement (now
-        -- EllesmereUI_KickTrackerPopup.lua) -- only the newest
+        -- EllesmereUI_Release10Popup.lua) -- only the newest
         -- login announcement fires, so users upgrading across versions never
         -- see two intro popups back to back. The guide itself stays reachable
         -- from the Patch Notes video banner and /euivideos. Delete the next

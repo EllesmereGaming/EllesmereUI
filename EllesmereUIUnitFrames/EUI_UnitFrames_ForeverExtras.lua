@@ -40,7 +40,8 @@ function ns.UF_RefreshPetHappiness(h)
 end
 
 -- Faded out with its frame (the pet mirrors the player frame's alpha and
--- mouseover mode rests at 0): an unseen icon takes no hover or click. An alpha
+-- mouseover mode rests at 0 until a hover on the pet, or on the icon, reveals
+-- it): an unseen icon takes no hover or click. An alpha
 -- the client withholds (secret, or no value at all when it refuses alpha
 -- access) counts as visible.
 local function PetHappyUnseen(self)
@@ -257,8 +258,11 @@ function ns.UF_PetHappinessOnMouseUp(self, button)
 end
 
 -- Hover text, read fresh: state, damage share, loyalty level and trend, diet,
--- and the click hint.
+-- and the click hint. The icon sits outside the pet frame, so its hover stands
+-- in for the pet's: the pet's hover reveal runs first (a Mouseover Player frame
+-- lifts the pet, and the icon with it), then the icon reads whether it is seen.
 function ns.UF_PetHappinessOnEnter(self)
+    ns.UF_HoverReveal(frames.pet)
     if PetHappyUnseen(self) then return end
     local happiness, dmg, loyalty = C_PetInfo.GetPetHappiness()
     local text = (happiness == 1 and PET_HAPPINESS1) or (happiness == 2 and PET_HAPPINESS2)
@@ -282,6 +286,7 @@ end
 
 function ns.UF_PetHappinessOnLeave()
     EllesmereUI.HideWidgetTooltip()
+    ns.UF_HoverRestore(frames.pet)
 end
 
 -- Settings apply: builds the icon on first use, re-seats size, side and
@@ -469,7 +474,7 @@ function ns.UF_ComboRingShift(G)
 end
 -- Which slots the arc uses (from the point cap, as the stock frame lays it
 -- out) and which empty pips show with the arc; re-run only on a cap or
--- colourblind change. A secret cap keeps the last layout.
+-- colorblind change. A secret cap keeps the last layout.
 function ns.UF_ComboArcLayout(arc)
     local mx = UnitPowerMax("player", Enum.PowerType.ComboPoints)
     if issecretvalue(mx) then
@@ -491,7 +496,7 @@ function ns.UF_ComboArcLayout(arc)
         if i >= 1 and i <= mx then
             gates[k]:SetMinMaxValues(i - 1, i)
             -- The empty pip shows with the arc, or only while filled (the
-            -- extra points; every point in colourblind mode).
+            -- extra points; every point in colorblind mode).
             local want = (cb or i >= extra) and pip._mask or arc._mask
             if pip._baseMask ~= want then
                 if pip._baseMask then pip._base:RemoveMaskTexture(pip._baseMask) end
@@ -623,7 +628,7 @@ function ns.UF_ApplyForeverComboArc()
     ev:RegisterEvent("PLAYER_ENTERING_WORLD")
     ev:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
     ev:RegisterUnitEvent("UNIT_MAXPOWER", "player")
-    -- Re-lays only on a cap or colourblind change (a colourblind change has
+    -- Re-lays only on a cap or colorblind change (a colorblind change has
     -- no event of its own, so every apply asks).
     ns.UF_ComboArcLayout(arc)
     arc:Show()

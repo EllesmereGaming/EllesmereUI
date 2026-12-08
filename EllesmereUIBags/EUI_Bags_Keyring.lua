@@ -1,7 +1,7 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EUI_Bags_Keyring.lua
---  WoW Forever's Keyring Icon (Bag Top Bar Icons, off by default): a popup in
+--  WoW Forever's Keyring Icon (Top Bar Icons, on by default): a popup in
 --  the Show Bags window's style, hanging from the icon, with the keyring's
 --  slots (bag -1, which has no place in the bag window). Built on its first
 --  open; its events are registered only while it shows.
@@ -48,9 +48,7 @@ local function GetOrCreateSlot(idx)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     btn:RegisterForDrag("LeftButton")
     ns.SkinItemButton(btn, { anchorIcon = true, cooldownFont = true })
-    btn._emptyBg = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
-    btn._emptyBg:SetAllPoints()
-    ns.SetSlotBackgroundTexture(btn._emptyBg, true)
+    ns.GetBagSlotBackground(btn)
     slots[idx] = btn
     return btn
 end

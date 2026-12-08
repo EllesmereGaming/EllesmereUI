@@ -192,7 +192,7 @@ function CogDot.Fit(L, k)
     ring:SetPoint("CENTER", note, "CENTER")
 end
 
--- The pulse: a ring of the dot's colour grows from it and fades, three times.
+-- The pulse: a ring of the dot's color grows from it and fades, three times.
 function CogDot.PulseLoop(ag)
     local n = (ag._euiLoops or 0) + 1
     ag._euiLoops = n
@@ -261,6 +261,61 @@ local function CogHidden(self)
     end
 end
 
+-- The search dot (owner 2026-11-30): while a search highlight shows on the
+-- setting a search-marked cog sits on (its half, or the row holding it), the
+-- cog's notification dot shows and pulses as an edit's does (State reads
+-- _euiSearchLit). It goes with the highlight or with the mark. The panel's
+-- highlight frames carry _euiSearchHL and report each play and hide
+-- (EllesmereUI._SearchHighlightOn / _SearchHighlightOff, EllesmereUI_Panel.lua).
+local function HighlightShown(f)
+    if not f then return false end
+    for _, c in ipairs({ f:GetChildren() }) do
+        if rawget(c, "_euiSearchHL") and c:IsVisible() then return true end
+    end
+    return false
+end
+
+-- A cog's host is its half (a highlight there, or on the half's row) or a row.
+local function HostHighlighted(btn)
+    local p = btn:GetParent()
+    if HighlightShown(p) then return true end
+    return p ~= nil and rawget(p, "_slotLabel") ~= nil and HighlightShown(p:GetParent())
+end
+
+local function LightCog(btn, on)
+    if (btn._euiSearchLit or nil) == (on or nil) then return end
+    btn._euiSearchLit = on or nil
+    if not btn._euiCogState then return end
+    btn._euiCogState()
+    if on and btn._euiCogNote:IsShown() and btn:IsVisible() then CogDot.Pulse(btn) end
+end
+
+local function LightIfHighlighted(btn)
+    if HostHighlighted(btn) then LightCog(btn, true) end
+end
+
+-- Each cog on a highlight's target: the target itself, or a row's halves.
+local function ForCogsOn(target, fn)
+    if type(target) ~= "table" or not target.GetChildren then return end
+    local function Scan(f)
+        if not f then return end
+        for _, c in ipairs({ f:GetChildren() }) do
+            if rawget(c, "_euiSearchRows") then fn(c) end
+        end
+    end
+    Scan(target)
+    Scan(rawget(target, "_leftRegion"))
+    Scan(rawget(target, "_midRegion"))
+    Scan(rawget(target, "_rightRegion"))
+end
+
+local function LightIfHit(c) if c._euiSearchHit then LightCog(c, true) end end
+-- Another highlight may still show on the host: asked again, never assumed off.
+local function Relight(c) LightCog(c, (c._euiSearchHit and HostHighlighted(c)) or false) end
+
+function EllesmereUI._SearchHighlightOn(target) ForCogsOn(target, LightIfHit) end
+function EllesmereUI._SearchHighlightOff(target) ForCogsOn(target, Relight) end
+
 -- After a search jump to a row inside a cog's popup: that cog, shown on the
 -- page, wears the accent until it is opened or hidden. Returns whether one was found.
 function EllesmereUI.MarkSearchCog(key)
@@ -270,10 +325,175 @@ function EllesmereUI.MarkSearchCog(key)
         if (b._euiSearchHit or nil) ~= (hit or nil) then
             b._euiSearchHit = hit or nil
             if b._euiCogState then b._euiCogState() end
+            -- The jump's highlight plays before the mark: the dot comes up here.
+            if hit then LightIfHighlighted(b) end
         end
         found = found or hit
     end
     return found
+end
+
+-- The page's own search (ApplyInlineSearch in EllesmereUI_Panel.lua) also finds
+-- a setting inside an inline cog's popup. Each cog keeps its popup's rows, at
+-- its build, as { text, hidden, secHidden }: text = the row's label (English
+-- and, on a translated client, the translation) with its section's title and
+-- the popup title, lowercased; hidden / secHidden = the row's and its section's
+-- hidden functions, asked at search time (a row only some states show).
+local function CogSearchText(label, ...)
+    local parts = {}
+    local function Add(s)
+        if type(s) ~= "string" or s == "" then return end
+        parts[#parts + 1] = s
+        local loc = EllesmereUI.L(s)
+        if type(loc) == "string" and loc ~= s then parts[#parts + 1] = loc end
+    end
+    Add(label)
+    for i = 1, select("#", ...) do Add((select(i, ...))) end
+    return table.concat(parts, " "):lower()
+end
+
+local function CogSearchRows(opts)
+    local out = {}
+    local function AddRows(rows, secTitle, secHidden)
+        if type(rows) ~= "table" then return end
+        for _, r in ipairs(rows) do
+            local label = type(r) == "table" and r.label
+            if type(label) == "string" and label ~= "" then
+                out[#out + 1] = {
+                    text = CogSearchText(label, secTitle, opts.title),
+                    hidden = type(r.hidden) == "function" and r.hidden or nil,
+                    secHidden = secHidden,
+                }
+            end
+        end
+    end
+    if type(opts.sections) == "table" then
+        for _, sec in ipairs(opts.sections) do
+            if type(sec) == "table" then
+                AddRows(sec.rows, type(sec.title) == "string" and sec.title or nil,
+                    type(sec.hidden) == "function" and sec.hidden or nil)
+            end
+        end
+    else
+        AddRows(opts.rows, nil, nil)
+    end
+    return out[1] and out or nil
+end
+
+-- A hidden function answers true only with a plain true (through pcall: one
+-- kept from an earlier build may raise or answer with a stand-in).
+local function RowHidden(fn)
+    if not fn then return false end
+    local ok, v = pcall(fn)
+    return ok and v == true
+end
+
+-- The query's words, split once per query (the page search asks every cog).
+local qWordsOf, qWords = nil, {}
+local function QueryWords(q)
+    if q ~= qWordsOf then
+        qWordsOf = q
+        wipe(qWords)
+        for w in q:gmatch("%S+") do qWords[#qWords + 1] = w end
+    end
+    return qWords
+end
+
+-- The label of the setting a cog sits on (a DualRow half's slot label, or a
+-- row's own label), as CogSearchText words it; nil when it has none.
+local function CogHostText(f)
+    local s = rawget(f, "_slotLabel")
+    if type(s) ~= "string" or s == "" then s = rawget(f, "_labelText") end
+    if type(s) ~= "string" or s == "" then
+        local cfg = rawget(f, "_cfg")
+        s = type(cfg) == "table" and cfg.text or nil
+    end
+    if type(s) ~= "string" or s == "" then return nil end
+    return CogSearchText(s)
+end
+
+-- A cog row matches a query of several words when every word is in the row's
+-- text or its host setting's label, and at least one is in the row's text
+-- ("icon zoom" finds the Zoom row of the cog on Icon Style). One word: as before.
+local function RowMatches(text, q, words, host)
+    if #words < 2 then return text:find(q, 1, true) ~= nil end
+    local own = false
+    for k = 1, #words do
+        local w = words[k]
+        if text:find(w, 1, true) then
+            own = true
+        elseif not (host and host:find(w, 1, true)) then
+            return false
+        end
+    end
+    return own
+end
+
+local function CogHolds(btn, q, host)
+    local rows = btn._euiSearchRows
+    if not rows then return false end
+    local words = QueryWords(q)
+    for i = 1, #rows do
+        local r = rows[i]
+        if RowMatches(r.text, q, words, host) and not RowHidden(r.secHidden) and not RowHidden(r.hidden) then
+            return true
+        end
+    end
+    return false
+end
+
+-- The cogs the page search marked (accent dots), cleared by its next run.
+local inlineHits = {}
+
+local function MarkInlineHit(btn)
+    if btn._euiSearchHit then return end
+    btn._euiSearchHit = true
+    inlineHits[#inlineHits + 1] = btn
+    if btn._euiCogState then btn._euiCogState() end
+    -- No search dot yet: the run recycles its highlights before it marks and
+    -- plays them after (_SearchHighlightOn lights the dot then).
+end
+
+-- True when a shown cog on host (a DualRow half, a row, or a row's halves)
+-- holds a shown row that matches q (lowercased; RowMatches, with the label of
+-- the setting the cog sits on); every such cog wears the accent until the
+-- next search run, its opening or its hide (CogHidden).
+-- Objects the page pool parked keep their last dress's fields: never counted.
+function EllesmereUI._InlineCogMatch(host, q)
+    if type(host) ~= "table" or not host.GetChildren or type(q) ~= "string" or q == "" then return false end
+    local isIdle = EllesmereUI._Pool and EllesmereUI._Pool.IsIdle
+    local multi = #QueryWords(q) > 1
+    local found = false
+    local function Scan(f)
+        if not f then return end
+        local hostText, hostRead = nil, not multi
+        for _, c in ipairs({ f:GetChildren() }) do
+            if rawget(c, "_euiSearchRows") and c:IsShown() and not (isIdle and isIdle(c)) then
+                if not hostRead then hostText, hostRead = CogHostText(f), true end
+                if CogHolds(c, q, hostText) then
+                    MarkInlineHit(c)
+                    found = true
+                end
+            end
+        end
+    end
+    Scan(host)
+    Scan(rawget(host, "_leftRegion"))
+    Scan(rawget(host, "_midRegion"))
+    Scan(rawget(host, "_rightRegion"))
+    return found
+end
+
+function EllesmereUI._ClearInlineCogHits()
+    for i = #inlineHits, 1, -1 do
+        local btn = inlineHits[i]
+        inlineHits[i] = nil
+        -- A cog the pool reset since has no state (and no hit) of its own.
+        if rawget(btn, "_euiSearchHit") then
+            btn._euiSearchHit = nil
+            if btn._euiCogState then btn._euiCogState() end
+        end
+    end
 end
 
 local function InScrollArea(f)
@@ -418,8 +638,10 @@ local function BuildInlineCog(rgn, opts)
         id = CogDot.Id(CogDot.Key(rgn, opts))
         hostCfg = rgn._cfg
         btn._euiCogId, btn._euiCogNote, btn._euiCogPulse = id, note, pulse
-        -- The options search marks it (MarkSearchCog) after jumping to one of its rows.
+        -- The options search marks it (MarkSearchCog) after jumping to one of its rows,
+        -- and the page's own search finds its rows (EllesmereUI._InlineCogMatch).
         btn._euiSearchKey = searchKey
+        btn._euiSearchRows = CogSearchRows(opts)
         CogDot.live[btn] = true
         -- The cog notice: the region's writes light this cog, unless it is a quiet one.
         btn._euiCogOff = opts.disabled
@@ -469,6 +691,10 @@ local function BuildInlineCog(rgn, opts)
             end
             local dot = CogDot.edited[id] == true and not (off or CogDot.Seen()[id]
                 or (hostCfg and hostCfg.disabled and hostCfg.disabled()))
+            -- The search dot: only with the mark and while a search highlight
+            -- shows on its setting (LightCog), opened before or not.
+            if not hit then btn._euiSearchLit = nil end
+            if hit and btn._euiSearchLit and not off then dot = true end
             note:SetShown(dot)
             if not dot then btn._euiCogPulse:Stop() end
         end
@@ -511,7 +737,7 @@ end
 -- opts: width (110), height (24), gap (8), chain (default true: becomes
 -- region._lastInline), tip (a string, or a function returning one: the hover
 -- tooltip while enabled), disabled + disabledTooltip/rawTooltip/requireState
--- (as ResolveDisabledTip): greyed, click-blocked, without hover colours and
+-- (as ResolveDisabledTip): greyed, click-blocked, without hover colors and
 -- explaining itself on hover while disabled, re-checked with the page's
 -- widgets. Returns the button; nil during the search prebuild.
 function EllesmereUI.BuildInlineButton(rgn, text, onClick, opts)
@@ -530,8 +756,8 @@ function EllesmereUI.BuildInlineButton(rgn, text, onClick, opts)
     MakeStyledButton(btn, text, 11, WB_COLOURS, onClick)
     local tip, disabled = opts.tip, opts.disabled
     if not (tip or disabled) then return btn end
-    -- The styled button's hover scripts paint its hover colours; these wrap
-    -- them so a disabled button keeps its resting colours.
+    -- The styled button's hover scripts paint its hover colors; these wrap
+    -- them so a disabled button keeps its resting colors.
     local hoverOn, hoverOff = btn:GetScript("OnEnter"), btn:GetScript("OnLeave")
     -- A state with no text hides the other state's tooltip (a flip replays this).
     local function OnEnter(self)
@@ -813,10 +1039,54 @@ end
 --          "rfIndicators", "Show Less Common Indicator Options")
 --  Sections start collapsed; expansion is session-only per sectionKey (never saved). Clicking the link forces
 --  RefreshPage(true) to re-run the page builder -- the no-arg fast path only re-reads values and would never
---  reveal the collapsed rows.
+--  reveal the collapsed rows. With Relaxed Animations on, the change plays as a fold of the page (FoldClick
+--  below, EllesmereUI._PageFold in EllesmereUI_Panel.lua); the rebuilt page is still the final state.
 -------------------------------------------------------------------------------
 local LESS_COMMON_ARROW_DOWN = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-down3.png"
 local LESS_COMMON_ARROW_UP   = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-up3.png"
+
+-- Relaxed Animations (the page fold, EllesmereUI._PageFold in EllesmereUI_Panel.lua):
+-- while the feature is on (EllesmereUI._widgetInternals._motion), each section's
+-- band as its page's last build placed it: the page, where its rows start (y0)
+-- and, expanded, where its link ends them (y1) and the link's two arrows. Built
+-- at the first build while the feature is on; nil until then.
+local LCBand
+
+local function NoteBand(parent, sectionKey, y)
+    LCBand = LCBand or {}
+    local b = LCBand[sectionKey]
+    if not b then
+        b = {}
+        LCBand[sectionKey] = b
+    end
+    b.parent, b.y0, b.y1, b.la, b.ra, b.link = parent, y, nil, nil, nil, nil
+end
+
+-- The link's click while the feature is on: true when the page was rebuilt
+-- here. A fold still gliding lands at once and the click rebuilds as it always
+-- has. Closing, the band rolls up over this page and its end runs the rebuild;
+-- opening, the rebuild runs first and the band unrolls over what it placed.
+-- A fold that cannot play leaves the instant rebuild. link: the clicked
+-- button; an expanded link reads its band (where its rows start and end, its
+-- arrows) from LCBand, noted by its own build, so its click holds nothing more.
+local function FoldClick(link, sectionKey, expanded)
+    local was, rebuilt = EllesmereUI._PageFoldLand()
+    if was then
+        if not rebuilt then EllesmereUI:RefreshPage(true) end
+        return true
+    end
+    if expanded then
+        local b = LCBand and LCBand[sectionKey]
+        return b ~= nil and b.link == link and b.y0 ~= nil
+            and EllesmereUI._PageFold(b.parent, b.y0, b.y1, false, b.la, b.ra)
+    end
+    local b = LCBand and LCBand[sectionKey]
+    if b then b.y1 = nil end
+    EllesmereUI:RefreshPage(true)
+    b = LCBand and LCBand[sectionKey]
+    if b and b.y1 then EllesmereUI._PageFold(b.parent, b.y0, b.y1, true, b.la, b.ra) end
+    return true
+end
 
 -- Shared link renderer for both expander states. The link always sits at the BOTTOM of its section: collapsed it
 -- renders where the hidden rows would start (via BuildLessCommonExpander), expanded it renders below the
@@ -851,6 +1121,14 @@ local function BuildLessCommonLink(parent, y, sectionKey, label, expanded)
 
     btn:SetWidth(math.max((fs:GetStringWidth() or 0) + 2 * (ARROW_SZ + ARROW_GAP) + 8, 120))
 
+    -- Relaxed Animations: built while the feature is on, an expanded link notes
+    -- where its rows end, its arrows and itself on the band BuildLessCommonExpander
+    -- noted in the same build (LCBand), which its click reads.
+    local band = expanded and EllesmereUI._widgetInternals._motion and LCBand and LCBand[sectionKey]
+    if band and band.parent == parent then
+        band.y1, band.la, band.ra, band.link = y, leftArrow, rightArrow, btn
+    end
+
     local EG = EllesmereUI.ELLESMERE_GREEN or { r = 0.05, g = 0.82, b = 0.62 }
     btn:SetScript("OnEnter", function()
         fs:SetTextColor(EG.r, EG.g, EG.b); fs:SetAlpha(1)
@@ -862,10 +1140,12 @@ local function BuildLessCommonLink(parent, y, sectionKey, label, expanded)
         leftArrow:SetVertexColor(1, 1, 1); leftArrow:SetAlpha(0.7)
         rightArrow:SetVertexColor(1, 1, 1); rightArrow:SetAlpha(0.7)
     end)
-    btn:SetScript("OnClick", function()
+    btn:SetScript("OnClick", function(self)
         local sess = EllesmereUI._lessCommonExpanded
         if not sess then sess = {}; EllesmereUI._lessCommonExpanded = sess end
         sess[sectionKey] = (not expanded) and true or nil
+        -- Relaxed Animations: the change plays as a fold of the page.
+        if EllesmereUI._widgetInternals._motion and FoldClick(self, sectionKey, expanded) then return end
         EllesmereUI:RefreshPage(true)
     end)
 
@@ -881,6 +1161,8 @@ local function BuildLessCommonExpander(parent, y, sectionKey, label)
     if EllesmereUI._lessCommonSearchActive then return true, y end
     local sess = EllesmereUI._lessCommonExpanded
     if not sess then sess = {}; EllesmereUI._lessCommonExpanded = sess end
+    -- Relaxed Animations: where this section's rows start, for the fold (LCBand).
+    if EllesmereUI._widgetInternals._motion then NoteBand(parent, sectionKey, y) end
     -- Expanded: render nothing here -- the caller builds the rows, then FinishLessCommonExpander places the "Hide ..." link below them.
     if sess[sectionKey] then return true, y end
     return false, BuildLessCommonLink(parent, y, sectionKey, label, false)
@@ -906,7 +1188,7 @@ local function SetLessCommonSearchActive(active)
     end
 end
 
--- A colour scale across a swatch: stops = { { r, g, b }, ... }, drawn left to
+-- A color scale across a swatch: stops = { { r, g, b }, ... }, drawn left to
 -- right in equal steps over its fill (for a swatch that picks a scale, such as
 -- the meters' value gradient).
 local function PaintSwatchGradient(swatch, stops)
@@ -929,18 +1211,35 @@ end
 --  control, so a slider (or any control half) can host its color swatches on the same row. Chains from
 --  region._lastInline: a slot's cog is built first and the swatches land left of it. opts.disabled/opts.disabledTooltip
 --  mirror the row-level disabled state of the multiSwatch form.
---  opts.size: the swatch size (nil = 20, the inline swatch size; BuildColorSwatch's own 24 is a swatch half's).
---  sc.gradient: colour stops shown across the swatch in place of its colour (PaintSwatchGradient).
+--  opts.size: the swatch size (nil = EllesmereUI.INLINE_SWATCH_SIZE; BuildColorSwatch's own 24 is a swatch half's).
+--  sc.gradient: color stops shown across the swatch in place of its color (PaintSwatchGradient).
+--  sc.bindPicker: binds one picker session's writes and Cancel (BuildColorSwatch's bindPicker).
+--  sc.gradientPicker: the entry is a gradient swatch (EllesmereUI_Widgets_Gradient.lua): it shows
+--      the gradient and opens the gradient picker; while it is on the list's other swatches dim and
+--      a click on one turns it off. The settings search finds it as "Gradient" under the row, so a
+--      call with one sits outside every _prebuilding guard, as a cog's does.
 -------------------------------------------------------------------------------
+-- The one inline swatch size (owner 2026-11-27: 21 px, was 20). A swatch placed
+-- by hand beside a control passes it to BuildColorSwatch; a BuildInlineSwatches
+-- call leaves opts.size unset.
+EllesmereUI.INLINE_SWATCH_SIZE = 21
 local function BuildInlineSwatches(region, swatches, opts)
-    -- Hidden search pre-build: swatches index nothing and the pre-built page is never shown, so none are built (its regions are stand-ins with no frame to build on).
+    EllesmereUI._RegisterGradientSearch(region, swatches)
+    -- Hidden search pre-build: swatches index nothing more and the pre-built page is never shown, so none are built (its regions are stand-ins with no frame to build on).
     if EllesmereUI._prebuilding then return end
     opts = opts or {}
     local level = region:GetFrameLevel() + 3
     local anchorTo = region._lastInline or region._control
+    local gsc = EllesmereUI.GradientOf(swatches)
     for i = #swatches, 1, -1 do
         local sc = swatches[i]
-        local swatch, updateSwatch = BuildColorSwatch(region, level, sc.getValue, sc.setValue, sc.hasAlpha, opts.size or 20)
+        local swatch, updateSwatch
+        local size = opts.size or EllesmereUI.INLINE_SWATCH_SIZE
+        if sc.gradientPicker then
+            swatch, updateSwatch = EllesmereUI.BuildGradientSwatch(region, level, sc, size)
+        else
+            swatch, updateSwatch = BuildColorSwatch(region, level, sc.getValue, sc.setValue, sc.hasAlpha, size, sc.bindPicker)
+        end
         PP.Point(swatch, "RIGHT", anchorTo, "LEFT", -8, 0)
         anchorTo = swatch
         region._lastInline = swatch
@@ -948,6 +1247,14 @@ local function BuildInlineSwatches(region, swatches, opts)
         if sc.onClick then
             swatch._eabOrigClick = swatch:GetScript("OnClick")
             swatch:SetScript("OnClick", sc.onClick)
+        end
+        -- The list's gradient is on: this swatch dims and a click turns it off.
+        local refreshAlpha = sc.refreshAlpha
+        local sibling = gsc and sc ~= gsc
+        if sibling then refreshAlpha = EllesmereUI.GradientSibling(region, swatch, sc, gsc) end
+        -- One undo step over the whole click, the gradient it turns off included.
+        if sc.onClick or sibling then
+            swatch:SetScript("OnClick", EllesmereUI._UndoSwatchClick(region, swatches, i, swatch:GetScript("OnClick")))
         end
         local function SwatchEffectiveDisabled()
             if opts.disabled and opts.disabled() then return true end
@@ -984,8 +1291,8 @@ local function BuildInlineSwatches(region, swatches, opts)
             swatch:HookScript("OnEnter", function() ShowWidgetTooltip(swatch, sc.tooltip) end)
             swatch:HookScript("OnLeave", function() HideWidgetTooltip() end)
         end
-        if sc.refreshAlpha then
-            local _sw, _ra = swatch, sc.refreshAlpha
+        if refreshAlpha then
+            local _sw, _ra = swatch, refreshAlpha
             local function UpdateAlpha()
                 if SwatchEffectiveDisabled() then return end
                 _sw:SetAlpha(_ra())
@@ -1005,7 +1312,7 @@ EllesmereUI.BuildInlineSwatches = BuildInlineSwatches
 --  other flat modes) and the three gradient-stop swatches (100% | 50% | 0%, left to right), which
 --  take its place in "customDynamic". Chains from region._lastInline like the other inline items.
 --  opts.mode() -> the dropdown's value; opts.getCustom() -> r, g, b; opts.setCustom(r, g, b);
---  opts.keys = { key100, key50, key0 }; opts.getStop(key) -> the saved colour table or nil (a
+--  opts.keys = { key100, key50, key0 }; opts.getStop(key) -> the saved color table or nil (a
 --  missing stop shows its default); opts.setStop(key, r, g, b). Nothing in the search pre-build.
 -------------------------------------------------------------------------------
 local FILL_STOPS = {
@@ -1020,7 +1327,7 @@ local function BuildFillColorSwatches(region, opts)
     local custom, updateCustom = BuildColorSwatch(region, level, function()
         local r, g, b = opts.getCustom()
         return r, g, b, 1
-    end, opts.setCustom, false, 20)
+    end, opts.setCustom, false, EllesmereUI.INLINE_SWATCH_SIZE)
     PP.Point(custom, "RIGHT", anchor, "LEFT", -8, 0)
     region._lastInline = custom
     local block = CreateFrame("Frame", nil, custom)
@@ -1136,7 +1443,7 @@ local function BuildCursorAnchorRow(opts)
     local onApply    = opts.onApply
 
     local row, h = W:DualRow(parent, opts.y,
-        { type = "toggle", text = "Anchor to Cursor",
+        { type = "toggle", text = "Anchor to Cursor", undoReload = true,
           disabled = opts.disabledFn,
           disabledTooltip = opts.disabledTip,
           getValue = function() return getData().anchorTo == "mouse" end,

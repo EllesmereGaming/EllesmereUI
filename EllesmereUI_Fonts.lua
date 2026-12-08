@@ -14,11 +14,11 @@ local MEDIA_PATH = EllesmereUI.MEDIA_PATH
 -------------------------------------------------------------------------------
 -- Canonical font name -> filename mapping (shared across all addons)
 EllesmereUI.FONT_FILES = {
-    ["Expressway"]          = "Expressway.TTF",
-    ["Expressway Bold"]     = "Expressway Bold.ttf",
-    ["Expressway CAPS"]     = "Expressway CAPS.ttf",
-    ["Avant Garde"]         = "Avant Garde Naowh.ttf",
-    ["Arial Bold"]          = "Arial Bold.TTF",
+    ["Expressway"]          = "EUI Highway.ttf",
+    ["Expressway Bold"]     = "EUI Highway Black.ttf",
+    ["Expressway CAPS"]     = "EUI Highway Caps.ttf",
+    ["Avant Garde"]         = "EUI Geometric.ttf",
+    ["Arial Bold"]          = "EUI Grotesk Bold.ttf",
     ["Poppins"]             = "Poppins.ttf",
     ["Fira Sans Medium"]    = "FiraSans Medium.ttf",
     ["Arial Narrow"]        = "Arial Narrow.ttf",
@@ -27,27 +27,54 @@ EllesmereUI.FONT_FILES = {
     ["Exo"]                 = "Exo.otf",
     ["Fira Sans Bold"]      = "FiraSans Bold.ttf",
     ["Fira Sans Light"]     = "FiraSans Light.ttf",
-    ["Future X Black"]      = "Future X Black.otf",
-    ["Gotham Narrow Ultra"] = "Gotham Narrow Ultra.otf",
-    ["Gotham Narrow"]       = "Gotham Narrow.otf",
+    ["Future X Black"]      = "EUI Geometric Black.ttf",
+    ["Gotham Narrow Ultra"] = "EUI Narrow Heavy.ttf",
+    ["Gotham Narrow"]       = "EUI Narrow Sans.ttf",
     ["Russo One"]           = "Russo One.ttf",
     ["Ubuntu"]              = "Ubuntu.ttf",
     ["Homespun"]            = "Homespun.ttf",
-    ["HWT Artz"]            = "HWT Artz.ttf",
-    ["KMT Kimberley"]       = "KMT Kimberley.otf",
+    ["HWT Artz"]            = "EUI Poster Caps.ttf",
+    ["KMT Kimberley"]       = "EUI Rounded Block.ttf",
     ["KMT Ninja Naruto"]    = "KMT Ninja Naruto.ttf",
     ["Friz Quadrata"]       = nil,  -- Blizzard font
     ["Arial"]               = nil,  -- Blizzard font
     ["Morpheus"]            = nil,  -- Blizzard font
     ["Skurri"]              = nil,  -- Blizzard font
 }
+-- A setting that saves a file path (Combat Text Font, the name font's path cache) may name
+-- a bundled file by an earlier name; this reads such a path as the file's current one.
+-- Nothing saved is rewritten: the setting keeps its value until the player picks again.
+do
+    local EARLIER_FILES = {
+        ["expressway.ttf"]          = "EUI Highway.ttf",
+        ["expressway bold.ttf"]     = "EUI Highway Black.ttf",
+        ["expressway caps.ttf"]     = "EUI Highway Caps.ttf",
+        ["gotham narrow.otf"]       = "EUI Narrow Sans.ttf",
+        ["gotham narrow ultra.otf"] = "EUI Narrow Heavy.ttf",
+        ["future x black.otf"]      = "EUI Geometric Black.ttf",
+        ["hwt artz.ttf"]            = "EUI Poster Caps.ttf",
+        ["kmt kimberley.otf"]       = "EUI Rounded Block.ttf",
+        ["arial bold.ttf"]          = "EUI Grotesk Bold.ttf",
+        ["avant garde naowh.ttf"]   = "EUI Geometric.ttf",
+    }
+    local FONT_DIR = (MEDIA_PATH .. "fonts\\"):lower()
+    function EllesmereUI.CurrentFontPath(path)
+        if type(path) ~= "string" then return path end
+        local lower = path:lower()
+        if lower:sub(1, #FONT_DIR) ~= FONT_DIR then return path end
+        local file = EARLIER_FILES[lower:sub(#FONT_DIR + 1)]
+        return file and (MEDIA_PATH .. "fonts\\" .. file) or path
+    end
+end
 -- Bundled faces whose cmap covers the FULL Russian alphabet (U+0410-U+044F plus U+0401
 -- and U+0451, i.e. the Yo pair): these stay
 -- usable in ruRU instead of being swapped for the system glyph font. Verified per file
--- against its cmap table -- everything omitted here (Poppins, Exo, Gotham, Changa, Cinzel,
--- Future X Black, Homespun, HWT Artz, KMT Ninja Naruto, Barlow Condensed) has ZERO Cyrillic
--- and would render boxes. Re-check coverage before adding a face; a wrong entry ships
--- unreadable text. Expressway CAPS: cmap checked, 66/66 Russian letters (Yo pair included).
+-- against its cmap table -- every other face (Poppins, Exo, Gotham Narrow Ultra, Changa,
+-- Cinzel, Future X Black, Homespun, HWT Artz, KMT Ninja Naruto, Barlow Condensed) has ZERO
+-- Cyrillic and would render boxes. Re-check coverage before adding a face; a wrong entry
+-- ships unreadable text. Expressway CAPS: cmap checked, 66/66 Russian letters (Yo pair
+-- included), its Russian lowercase drawn as lowercase. Avant Garde: 66/66, its Cyrillic
+-- letters drawn in another open face's design; every face that was on this list keeps it.
 -- Deliberately NOT extended to FONT_BLIZZARD: the Cyrillic-capable Blizzard face is
 -- FRIZQT___CYR (already the fallback), and the plain ones vary by installed client locale.
 EllesmereUI.FONT_CYRILLIC = {
@@ -60,6 +87,7 @@ EllesmereUI.FONT_CYRILLIC = {
     ["Fira Sans Medium"] = true,
     ["Fira Sans Bold"]   = true,
     ["Fira Sans Light"]  = true,
+    ["Gotham Narrow"]    = true,
     ["KMT Kimberley"]    = true,
     ["Russo One"]        = true,
     ["Ubuntu"]           = true,
@@ -82,8 +110,42 @@ EllesmereUI.FONT_ORDER = {
     "KMT Kimberley", "KMT Ninja Naruto",
     "Friz Quadrata", "Arial", "Morpheus", "Skurri",
 }
--- Display name overrides for the font dropdown (key = FONT_ORDER name)
-EllesmereUI.FONT_DISPLAY_NAMES = {
+-- Display name overrides for the font dropdown (key = FONT_ORDER name). The key is what
+-- settings save and what LSM lists, and FONT_FILES keeps each file name (some settings save
+-- the path). Every list shows the saved name, the bundled fonts' replacements included (owner
+-- 2026-11-24: keep the names in game too); media/fonts/licenses/README.txt names the font
+-- each file holds. A label that differs from its key goes here.
+EllesmereUI.FONT_DISPLAY_NAMES = {}
+-- The label a font list shows for a FONT_ORDER name.
+function EllesmereUI.FontDisplayName(name)
+    return EllesmereUI.FONT_DISPLAY_NAMES[name] or name
+end
+-- The forced Latin face's label in glyph-restricted pickers: the translated
+-- "... (Latin only)" text with the face's own name in it.
+function EllesmereUI.LatinOnlyFontLabel()
+    local key = "Expressway (Latin only)"
+    local face = (EllesmereUI.FONT_DISPLAY_NAMES["Expressway"] or "Expressway"):match("^(.-) %(") or "Expressway"
+    return (EllesmereUI.L(key):gsub("Expressway", face, 1))
+end
+-- Menu options of a font list (values._menuOpts): a label too long for its row ends in
+-- "..." and shows in full while the row is hovered, as the closed dropdown does for its value.
+EllesmereUI.FONT_MENU_OPTS = {
+    maxTextWidthPct = 0.86,
+    onItemHover = function(_, item)
+        local lbl = item and item._label
+        if not lbl then return end
+        local cut = lbl:IsTruncated()
+        if not issecretvalue(cut) and cut then
+            item._fontNameTip = true
+            EllesmereUI.ShowWidgetTooltip(item, lbl:GetText())
+        end
+    end,
+    onItemLeave = function(_, item)
+        if item and item._fontNameTip then
+            item._fontNameTip = nil
+            EllesmereUI.HideWidgetTooltip()
+        end
+    end,
 }
 
 -- Sentinel key = "use the locale system font", offered in the picker for glyph-restricted
@@ -179,18 +241,24 @@ function EllesmereUI._FontCacheReady()
 end
 
 -- Get the fonts DB table (lazy-init)
+-- A new fonts table as a fresh install starts with (a new table per call):
+-- the fonts DB's first seed, and a fresh profile's (EllesmereUI.SaveFreshProfile).
+function EllesmereUI.DefaultFontsDB()
+    return {
+        -- Cyrillic locales seed the system glyph font, not Expressway: the FONT_CYRILLIC
+        -- faces do render ruRU correctly, but they stay an explicit opt-in so a fresh
+        -- install looks exactly like every prior version. Existing installs are pinned
+        -- by the ru_cyrillic_font_optin_v1 migration.
+        global      = (EllesmereUI.LOCALE_SCRIPT == "cyrillic")
+                      and EllesmereUI.SYSTEM_FONT_KEY or "Expressway",
+        outlineMode = "shadow",
+    }
+end
+
 function EllesmereUI.GetFontsDB()
     if not EllesmereUIDB then EllesmereUIDB = {} end
     if not EllesmereUIDB.fonts then
-        EllesmereUIDB.fonts = {
-            -- Cyrillic locales seed the system glyph font, not Expressway: the FONT_CYRILLIC
-            -- faces do render ruRU correctly, but they stay an explicit opt-in so a fresh
-            -- install looks exactly like every prior version. Existing installs are pinned
-            -- by the ru_cyrillic_font_optin_v1 migration.
-            global      = (EllesmereUI.LOCALE_SCRIPT == "cyrillic")
-                          and EllesmereUI.SYSTEM_FONT_KEY or "Expressway",
-            outlineMode = "shadow",
-        }
+        EllesmereUIDB.fonts = EllesmereUI.DefaultFontsDB()
     end
     local f = EllesmereUIDB.fonts
     return f
@@ -209,7 +277,7 @@ local function ResolveFontName(fontName)
     end
     -- Explicit Expressway override: bypasses the glyph-restriction mapping below.
     if fontName == EllesmereUI.EXPRESSWAY_FORCED_KEY then
-        return MEDIA_PATH .. "fonts\\Expressway.TTF"
+        return MEDIA_PATH .. "fonts\\EUI Highway.ttf"
     end
     -- Glyph-restricted locales (CJK, Cyrillic): bundled fonts without coverage for the
     -- script, and the System Default sentinel, map to the system glyph font. Only an
@@ -263,7 +331,7 @@ local function ResolveFontName(fontName)
             end
         end
     end
-    return MEDIA_PATH .. "fonts\\Expressway.TTF"
+    return MEDIA_PATH .. "fonts\\EUI Highway.ttf"
 end
 EllesmereUI.ResolveFontName = ResolveFontName
 
@@ -492,7 +560,7 @@ end
 --  Cyrillic, Korean and Chinese faces draw the scripts it lacks. Every member has
 --  the same size and flags, so Latin text draws exactly as with a plain SetFont.
 --  A family carries face, size, flags and its shadow (a drop shadow renders only
---  from a font object), never a text colour or justification: SetFontObject
+--  from a font object), never a text color or justification: SetFontObject
 --  pushes only what the object defines, so a string keeps its own.
 --  A plain fs:SetFont pins that string's face for good (a later SetFontObject no
 --  longer changes it), so a string takes its family from its FIRST font write
@@ -565,9 +633,9 @@ function EllesmereUI._FontMemberTakesPath(alphabet, path)
 end
 
 -- Whether the client loads the font file at `path`: a hidden scratch string's
--- SetFont returns false for a file it cannot load. Tested once per path, except
--- that failures are retested until the loading screen after the first one ends
--- (see below).
+-- SetFont returns false for a file it cannot load. A success is kept; a failure
+-- never is, since a fresh game start can fail a file the client has not read yet:
+-- the path is retested (see below) and each new key tests it again.
 function EllesmereUI._FontPathLoads(path)
     local c = EllesmereUI._fontPathOK
     local hit = c[path]
@@ -581,44 +649,78 @@ function EllesmereUI._FontPathLoads(path)
     end
     local ok, loaded = pcall(probe.SetFont, probe, path, 12, "")
     hit = ok and loaded ~= false
-    -- On a fresh game start a file can fail before it is read: retested at login (see below).
-    if hit or EllesmereUI._fontRetryDone then c[path] = hit else EllesmereUI._FontRetryArm(path) end
+    if hit then c[path] = true else EllesmereUI._FontRetryArm(path) end
     return hit
 end
 
--- Paths that failed before login finished, and the families built without them.
+-- Paths that failed, and the families built without them. A pending path is
+-- retested at PLAYER_LOGIN and PLAYER_ENTERING_WORLD until the first loading
+-- screen ends, at every loading screen's end, and, from the first loading screen
+-- that ends with one still pending, once a second for _FONT_RETRY_WINDOW seconds
+-- (owner 2026-11-30: a partner's SharedMedia font, read by the client only after
+-- the first loading screen ended, kept every Unit Frames text on the standard font
+-- until a reload, when the retry stopped there for good). A path that loads goes
+-- into the families that fell back, member by member, so their texts update in
+-- place. Nothing exists until a path fails; the timed retests run on a hidden
+-- frame shown only for that window; a path that never loads (a missing file)
+-- costs one test per loading screen.
 EllesmereUI._fontPathPending = {}
 EllesmereUI._fontFamPending = {}
--- Retests each pending path at the login stages; a path that loads goes into the
--- families that fell back, member by member, so their texts update in place.
+EllesmereUI._FONT_RETRY_WINDOW = 30
+
+-- One retest of every pending path; true while one is still pending.
+function EllesmereUI._FontRetryPass()
+    local pending, c, probe = EllesmereUI._fontPathPending, EllesmereUI._fontPathOK, EllesmereUI._fontProbe
+    for p in pairs(pending) do
+        local ok, loaded = pcall(probe.SetFont, probe, p, 12, "")
+        if ok and loaded ~= false then
+            c[p], pending[p] = true, nil
+            EllesmereUI._FontFamiliesTakePath(p)
+        end
+    end
+    return next(pending) ~= nil
+end
+
+function EllesmereUI._FontRetryStop(f)
+    f:UnregisterAllEvents()
+    f:Hide()
+end
+
 function EllesmereUI._FontRetryArm(path)
     EllesmereUI._fontPathPending[path] = true
     local f = EllesmereUI._fontRetryFrame
-    if f then return end
+    if f then
+        f:RegisterEvent("LOADING_SCREEN_DISABLED")
+        return
+    end
     f = CreateFrame("Frame")
+    f:Hide()
     EllesmereUI._fontRetryFrame = f
-    f:RegisterEvent("PLAYER_LOGIN")
-    f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    if not EllesmereUI._fontRetryWindowUsed then
+        f:RegisterEvent("PLAYER_LOGIN")
+        f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    end
     f:RegisterEvent("LOADING_SCREEN_DISABLED")
     f:SetScript("OnEvent", function(self, event)
-        local pending, c = EllesmereUI._fontPathPending, EllesmereUI._fontPathOK
-        local final = event == "LOADING_SCREEN_DISABLED"
-        for p in pairs(pending) do
-            local ok, loaded = pcall(EllesmereUI._fontProbe.SetFont, EllesmereUI._fontProbe, p, 12, "")
-            if ok and loaded ~= false then
-                c[p], pending[p] = true, nil
-                EllesmereUI._FontFamiliesTakePath(p)
-            elseif final then
-                c[p], pending[p] = false, nil
+        local left = EllesmereUI._FontRetryPass()
+        if not left then return EllesmereUI._FontRetryStop(self) end
+        if event == "LOADING_SCREEN_DISABLED" then
+            self:UnregisterEvent("PLAYER_LOGIN")
+            self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+            if not EllesmereUI._fontRetryWindowUsed then
+                EllesmereUI._fontRetryWindowUsed = true
+                self._retryUntil = GetTime() + EllesmereUI._FONT_RETRY_WINDOW
+                self._retryNext = 0
+                self:Show()
             end
         end
-        if final or not next(pending) then
-            EllesmereUI._fontRetryDone = final or nil
-            if final then
-                self:UnregisterAllEvents()
-                wipe(EllesmereUI._fontFamPending)
-            end
-        end
+    end)
+    f:SetScript("OnUpdate", function(self)
+        local now = GetTime()
+        if now < self._retryNext then return end
+        self._retryNext = now + 1
+        if not EllesmereUI._FontRetryPass() then return EllesmereUI._FontRetryStop(self) end
+        if now >= self._retryUntil then self:Hide() end
     end)
 end
 
@@ -729,7 +831,7 @@ end
 
 -- Sets a font string's font as a family (see the block above). A string already on
 -- that family is not touched. Its first switch from a font object that is not one
--- of ours keeps the string's justification and text colour, which a template object
+-- of ours keeps the string's justification and text color, which a template object
 -- may have given it. With no family: PrimeFontShadow, then a plain SetFont.
 function EllesmereUI.SetFontFamily(fs, path, size, flags, shadow)
     if not (fs and fs.SetFontObject) then return end
@@ -745,7 +847,7 @@ function EllesmereUI.SetFontFamily(fs, path, size, flags, shadow)
         fs:SetFontObject(fam)
         return
     end
-    -- The getters may hand back secret values (a text colour set from secret
+    -- The getters may hand back secret values (a text color set from secret
     -- data), so they are tested with type() only and passed straight back.
     local justifyH, justifyV = fs:GetJustifyH(), fs:GetJustifyV()
     local r, g, b, a = fs:GetTextColor()
@@ -888,7 +990,7 @@ EllesmereUI._GAME_TEXT_KEEP_FACE = { "NumberFontNormalSmallGray" }
 -- family it inherits and shares them with that family and with every other object on it
 -- (the hotkey font with the count texts'), so its faces cannot be kept on those members.
 -- It is pointed at a family of our own, made from the members' own faces at their sizes
--- times `scale`, and keeps its colour and shadow; the shared members then take the pass
+-- times `scale`, and keeps its color and shadow; the shared members then take the pass
 -- like any other. Our family, its members and the object go into `done`. An object the
 -- family cannot be made for is left to the pass; a plain one owns its face and is scaled
 -- where it is.
@@ -1128,8 +1230,9 @@ function EllesmereUI.BuildFontDropdownData()
     if EllesmereUI.LOCALE_FONT_FALLBACK then
         local values = { ["__global"] = { text = "EUI Global Font" },
                          [EllesmereUI.SYSTEM_FONT_KEY] = { text = "System Default", font = EllesmereUI.LOCALE_FONT_FALLBACK },
-                         [EllesmereUI.EXPRESSWAY_FORCED_KEY] = { text = "Expressway (Latin only)",
-                             font = EllesmereUI.MEDIA_PATH .. "fonts\\Expressway.TTF" } }
+                         [EllesmereUI.EXPRESSWAY_FORCED_KEY] = { text = EllesmereUI.LatinOnlyFontLabel(),
+                             font = EllesmereUI.MEDIA_PATH .. "fonts\\EUI Highway.ttf" },
+                         _menuOpts = EllesmereUI.FONT_MENU_OPTS }
         local order  = { "__global", EllesmereUI.SYSTEM_FONT_KEY, EllesmereUI.EXPRESSWAY_FORCED_KEY }
         if EllesmereUI.AppendExternalSharedMediaFonts then
             EllesmereUI.AppendExternalSharedMediaFonts(values, order)
@@ -1143,7 +1246,8 @@ function EllesmereUI.BuildFontDropdownData()
                      [EllesmereUI.BLIZZARD_FONT_KEY] = { text = "Blizzard Default",
                          font = EllesmereUI.GetBlizzardFontPath() },
                      [EllesmereUI.BLIZZARD_CHAT_FONT_KEY] = { text = "Blizzard Chat",
-                         font = EllesmereUI.GetBlizzardChatFontPath() } }
+                         font = EllesmereUI.GetBlizzardChatFontPath() },
+                     _menuOpts = EllesmereUI.FONT_MENU_OPTS }
     local order  = { "__global", EllesmereUI.BLIZZARD_FONT_KEY, EllesmereUI.BLIZZARD_CHAT_FONT_KEY, "---" }
     local FONT_DIR = EllesmereUI.MEDIA_PATH .. "fonts\\"
     for _, name in ipairs(EllesmereUI.FONT_ORDER) do
@@ -1151,7 +1255,7 @@ function EllesmereUI.BuildFontDropdownData()
             order[#order + 1] = "---"
         else
             local path = EllesmereUI.FONT_BLIZZARD[name]
-                or (FONT_DIR .. (EllesmereUI.FONT_FILES[name] or "Expressway.TTF"))
+                or (FONT_DIR .. (EllesmereUI.FONT_FILES[name] or "EUI Highway.ttf"))
             local displayName = (EllesmereUI.FONT_DISPLAY_NAMES and EllesmereUI.FONT_DISPLAY_NAMES[name]) or name
             values[name] = { text = displayName, font = path }
             order[#order + 1] = name
@@ -1161,4 +1265,164 @@ function EllesmereUI.BuildFontDropdownData()
         EllesmereUI.AppendSharedMediaFonts(values, order, { keyByName = true })
     end
     return values, order
+end
+
+-------------------------------------------------------------------------------
+--  Counting numbers that hold still (owner 2026-11-29: the Mythic+ timer's
+--  width pin, for every text Relaxed Animations counts). A proportional font
+--  draws "1" narrower than "8", so a number written again every frame
+--  shifts its own digits and whatever sits around it.
+-------------------------------------------------------------------------------
+local DIGITS = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" }
+
+-- The widest single digit in fs's current font, as a one-character string.
+-- Clears fs's width so the measurements are unbounded, and leaves fs's text
+-- changed: the caller writes its own text after.
+function EllesmereUI.WidestDigit(fs)
+    fs:SetWidth(0)
+    local widest, widestW = "9", 0
+    for i = 1, 10 do
+        local ch = DIGITS[i]
+        fs:SetText(ch)
+        local w = fs:GetStringWidth() or 0
+        if w > widestW then widestW, widest = w, ch end
+    end
+    return widest
+end
+
+-- text with every digit drawn as d: color codes dropped (they draw nothing),
+-- an inline texture or atlas (|T...|t, |A...|a) kept whole.
+local function DigitTemplate(text, d)
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    local out, i, n = "", 1, #text
+    while i <= n do
+        local s, e = text:find("|[TA].-|[ta]", i)
+        out = out .. (text:sub(i, (s or n + 1) - 1):gsub("%d", d))
+        if not s then break end
+        out = out .. text:sub(s, e)
+        i = e + 1
+    end
+    return out
+end
+
+-- How much of their start two texts of one length share, up to the first
+-- escape sequence: a count between two numbers of one length never changes
+-- the digits in front of the first one they differ in, so those keep their
+-- own widths. Texts of two lengths share nothing.
+local function SharedStart(a, b)
+    if #a ~= #b then return 0 end
+    local n, k = #a, 0
+    while k < n and a:byte(k + 1) == b:byte(k + 1) do k = k + 1 end
+    local bar = a:find("|", 1, true)
+    if bar and bar <= k then k = bar - 1 end
+    return k
+end
+
+-- What part of a box's growth its anchor point moves its left edge by.
+local LEFT_SHIFT = { CENTER = 0.5, TOP = 0.5, BOTTOM = 0.5, RIGHT = 1, TOPRIGHT = 1, BOTTOMRIGHT = 1 }
+
+local countHolds   -- fs -> { its own anchor and justify, the box: w, fx, hx }; made at the first hold
+
+local function RestoreHold(fs, h)
+    if not h.on then return end
+    h.on = false
+    fs:SetWidth(0)
+    -- The justification and the anchor go back only while they are still the
+    -- ones the hold wrote (a layout pass may have set them again since). The
+    -- anchor is compared with what the game handed back for the hold's own
+    -- write (h.gx, h.gy), never with the number written: the game keeps an
+    -- offset at its own precision, so the two differ (then the release left
+    -- the text on the moved anchor and the next hold moved it again: a
+    -- centred XP text crept right with every gain, tester report 2026-11-30).
+    if fs:GetJustifyH() == "LEFT" then fs:SetJustifyH(h.justify) end
+    if h.hx ~= h.x and fs:GetNumPoints() == 1 then
+        local p, r, rp, x, y = fs:GetPoint(1)
+        if p == h.point and r == h.rel and rp == h.relPoint and x == h.gx and y == h.gy then
+            fs:ClearAllPoints()
+            fs:SetPoint(h.point, h.rel, h.relPoint, h.x, h.y)
+        end
+    end
+end
+
+-- Moves held fs's anchor to h.hx and keeps what the game reads back for it.
+local function PlaceHold(fs, h)
+    fs:ClearAllPoints()
+    fs:SetPoint(h.point, h.rel, h.relPoint, h.hx, h.y)
+    local _, _, _, gx, gy = fs:GetPoint(1)
+    h.gx, h.gy = gx, gy
+end
+
+-- Holds fs while a number in it counts from the text `from` to the text
+-- `final` (one line, fs hanging from ONE anchor point, its width its
+-- text's): fs becomes a box as wide as the widest text the count shows (the
+-- start both share kept, every other digit drawn as the font's widest, plus
+-- 2 px for subpixel rounding), left-justified and placed so the final text
+-- starts where it starts unheld. The leading digits never move, nothing hung
+-- from the box moves during the count, and the count ends on the final text
+-- exactly where it stands unheld. Writes `final` on fs. Returns true when
+-- held; false (several lines, no single anchor point, or a text that is not
+-- a plain string) leaves fs as it was, `final` written. Each write of the
+-- count goes through WriteCountText; ReleaseCountText ends the hold.
+function EllesmereUI.HoldCountText(fs, final, from)
+    local h = countHolds and countHolds[fs]
+    if h then RestoreHold(fs, h) end
+    if type(final) ~= "string" or type(from) ~= "string"
+        or (issecretvalue and (issecretvalue(final) or issecretvalue(from)))
+        or final:find("\n", 1, true) or from:find("\n", 1, true) or fs:GetNumPoints() ~= 1 then
+        fs:SetText(final)
+        return false
+    end
+    local point, rel, relPoint, x, y = fs:GetPoint(1)
+    local justify = fs:GetJustifyH()
+    local d = EllesmereUI.WidestDigit(fs)
+    local k = SharedStart(final, from)
+    local head = final:sub(1, k)
+    fs:SetText(head .. DigitTemplate(final:sub(k + 1), d))
+    local w = fs:GetStringWidth() or 0
+    fs:SetText(head .. DigitTemplate(from:sub(k + 1), d))
+    local w2 = fs:GetStringWidth() or 0
+    fs:SetText(final)
+    local f = fs:GetStringWidth() or 0
+    if w2 > w then w = w2 end
+    if f > w then w = f end
+    w = w + 2
+    if not countHolds then countHolds = setmetatable({}, { __mode = "k" }) end
+    if not h then
+        h = {}
+        countHolds[fs] = h
+    end
+    -- Where the final text's left edge is unheld: the anchor's own edge, half
+    -- the text left of a centre point, the whole text left of a right one.
+    local fx = LEFT_SHIFT[point] or 0
+    h.point, h.rel, h.relPoint, h.x, h.y, h.justify = point, rel, relPoint, x, y, justify
+    h.on, h.w, h.fx, h.hx = true, w, fx, x + (w - f) * fx
+    fs:SetWidth(w)
+    fs:SetJustifyH("LEFT")
+    if h.hx ~= x then PlaceHold(fs, h) end
+    return true
+end
+
+-- A count's write on fs. While fs is held, a text wider than the box (a
+-- count that passes a longer text than both its ends, "5c" to "50c") grows
+-- the box where it starts, never cut short with "...".
+function EllesmereUI.WriteCountText(fs, text)
+    fs:SetText(text)
+    local h = countHolds and countHolds[fs]
+    if not (h and h.on) then return end
+    local tw = (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth() or 0) + 2
+    if tw <= h.w then return end
+    local grow = tw - h.w
+    h.w = tw
+    fs:SetWidth(tw)
+    if h.fx ~= 0 then
+        h.hx = h.hx + grow * h.fx
+        PlaceHold(fs, h)
+    end
+end
+
+-- fs back to its own width, justification and anchor; nothing for a fs that
+-- is not held (one table read).
+function EllesmereUI.ReleaseCountText(fs)
+    local h = countHolds and countHolds[fs]
+    if h and h.on then RestoreHold(fs, h) end
 end

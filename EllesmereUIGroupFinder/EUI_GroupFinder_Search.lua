@@ -5,6 +5,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
 if EllesmereUI.HELD_BACK_ADDONS[ADDON_NAME] then return end -- held back (EllesmereUIGroupFinder.lua)
+if EllesmereUI.IS_FOREVER then return end -- retail premade groups only, forever has its own file
 local FOLDER = ADDON_NAME
 local CM = EllesmereUI
 
@@ -1572,7 +1573,7 @@ local function DecorateEntry(entry)
     local act = type(acts) == "table" and not IsSecret(acts) and acts[1]
     local ai = act and not IsSecret(act) and XF.ActInfo(act)
 
-    -- name colour (blizzard already reds declined ones).
+    -- name color (blizzard already reds declined ones).
     local delisted, censored = info.isDelisted, info.censored
     if IsSecret(delisted) or IsSecret(censored) then XF.ClearIcons(entry) return end
     if Cfg().nameColors == true and entry.Name and not delisted and not censored then
@@ -1626,7 +1627,7 @@ end
 ns.GFRatingColor = RatingColor
 ns.GFOpt = Opt
 ns.GFSpecIcon = SpecIcon
--- the name colour a row gets (nil = blizzard's own): red when declined or
+-- the name color a row gets (nil = blizzard's own): red when declined or
 -- locked out, green when new since the last search
 function ns.GFNameColor(resultID, info, ai)
     if Cfg().nameColors ~= true then return nil end
@@ -2460,7 +2461,7 @@ local function SkinnedButton(parent, w, h, keepKeys, decorate)
         b.stockArt = {}
         local hl = b:GetHighlightTexture()
         for _, r in ipairs({ b:GetRegions() }) do
-            if r ~= hl and r:IsObjectType("Texture") then b.stockArt[#b.stockArt + 1] = r end
+            if r ~= hl and r:GetObjectType() == "Texture" then b.stockArt[#b.stockArt + 1] = r end
         end
     end
     b:SetSize(w, h)
@@ -2471,7 +2472,7 @@ local function SkinnedButton(parent, w, h, keepKeys, decorate)
     if decorate then decorate(b) end
     local S = Skin()
     if stock then
-        -- no edge of ours: a picked square is tinted (XF.PickBorder), and a border colour write on
+        -- no edge of ours: a picked square is tinted (XF.PickBorder), and a border color write on
         -- a frame with no border does nothing
         return b
     elseif S and S.Button then
@@ -3074,7 +3075,7 @@ Paint = function()
         if HideWorldBosses() then hidden = true end
         if hidden then raidBtn.Glyph:SetVertexColor(Accent()) else raidBtn.Glyph:SetVertexColor(1, 1, 1) end
     end
-    -- bosses: all coloured until one's picked, then the rest grey out.
+    -- bosses: all colored until one's picked, then the rest grey out.
     local chosenBosses = ChosenBosses()
     for _, sq in ipairs(bossSquares) do
         if sq:IsShown() and sq.boss then
@@ -3799,6 +3800,8 @@ local function LayoutEntryFields()
     StyleEntryDropdown(group)
     StyleEntryDropdown(act)
     StyleEntryDropdown(style)
+    -- voice chat's mode dropdown, where the row has one in place of a box
+    StyleEntryDropdown(EC.VoiceChat and EC.VoiceChat.Dropdown)
     -- option rows line up a frame later, once the layout settles
     if not XF.alignQueued then
         XF.alignQueued = true

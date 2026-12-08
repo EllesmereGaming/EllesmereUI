@@ -104,7 +104,7 @@ local function BuildLivePreview(parent, yOff)
     -- numButtonsShowable --------------------------------------------------
     local buttons = {}
     local DEFAULT_FONT = (EllesmereUI.GetFontPath("actionBars"))
-        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf"
+        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
 
     for i = 1, maxBtns do
         local bf = CreateFrame("Frame", nil, pf)
@@ -173,6 +173,11 @@ local function BuildLivePreview(parent, yOff)
         local bT, bB, bL, bR = entry.borders[1], entry.borders[2], entry.borders[3], entry.borders[4]
         bT:Hide(); bB:Hide(); bL:Hide(); bR:Hide()
         if entry._bdPreview then entry._bdPreview:Hide() end
+        -- The stock looks never round (a rounded EUI preview comes off).
+        if entry.roundBorder then
+            EllesmereUI.PreviewAuraCorners(bf, icon, nil, entry.roundBorder, 0)
+            entry.roundBorder:Hide()
+        end
         if entry.shapeBorderTex then entry.shapeBorderTex:Hide() end
         if entry.shapeMask and entry._prevMasked then
             pcall(icon.RemoveMaskTexture, icon, entry.shapeMask)
@@ -295,6 +300,19 @@ local function BuildLivePreview(parent, yOff)
         local brdPx     = resolvedBrdPx   -- the exact size the live buttons resolve (nil = legacy)
         local brdColor  = settings.borderColor or { r = 0, g = 0, b = 0, a = 1 }
         local brdClassColor = settings.borderClassColor
+        -- The Border Gradient as the live buttons paint it (ns.AB_PaintBorderGradient):
+        -- its direction and end color while it is on and the Border Style has a painter.
+        local brdGradDir, brdGradR, brdGradG, brdGradB
+        if settings.borderGradientEnabled and EllesmereUI.GetBorderGradientPainter(settings.borderTexture or "solid") then
+            local gc = settings.borderGradientColor
+            brdGradDir = settings.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"
+            brdGradR, brdGradG, brdGradB = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+            -- Its End mode (borderGradientEndMode), resolved as the live buttons do.
+            local em = settings.borderGradientEndMode
+            if em then
+                brdGradR, brdGradG, brdGradB = EllesmereUI.GradientEndColor(em, nil, nil, brdGradR, brdGradG, brdGradB)
+            end
+        end
         local zoom = ((settings.iconZoom or EAB.db.profile.iconZoom or 5.5)) / 100
         local square    = EAB.db.profile.squareIcons
         -- Stock styles: stock button art (see ApplyBlizzPreviewButton);
@@ -338,9 +356,10 @@ local function BuildLivePreview(parent, yOff)
             scaledBtnW = scaledBtnW + shapeExp
             scaledBtnH = scaledBtnH + shapeExp
         end
-        -- Shrink button height for "cropped" mode (10% top + 10% bottom)
+        -- Shrink button height for "cropped" mode (the bar's Adjust Crop at
+        -- top and bottom, 10% each unset)
         if not blizzAB and btnShape == "cropped" then
-            scaledBtnH = SnapS(scaledBtnH * 0.80)
+            scaledBtnH = SnapS(scaledBtnH * ns.AB_CropFactor(settings))
         end
 
         local scaledPad  = SnapS(spacing * (self._blizzEditScale or 1))
@@ -529,8 +548,8 @@ local function BuildLivePreview(parent, yOff)
                     if not blizzAB and (square or zoom > 0 or btnShape == "cropped") then
                         local z = zoom
                         if btnShape == "cropped" then
-                            -- Preserve aspect ratio: trim top/bottom by 10%
-                            icon:SetTexCoord(z, 1 - z, z + 0.10, 1 - z - 0.10)
+                            -- The bar's Adjust Crop: the top and bottom are cut, the art keeps its proportions
+                            icon:SetTexCoord(ns.AB_CropTexCoords(z, settings))
                         else
                             icon:SetTexCoord(z, 1 - z, z, 1 - z)
                         end
@@ -563,7 +582,29 @@ local function BuildLivePreview(parent, yOff)
                     local onePx = EllesmereUI.PP.perfect / bf:GetEffectiveScale()
                     local sz = math.max(onePx, math.floor((brdPx or brdSize) + 0.5) * onePx)
 
-                    bT:SetColorTexture(cr, cg, cb, ca)
+                    -- The four strips' colors through EllesmereUI.Gradient.Solid. With
+                    -- the Border Gradient, as the live strips take it: the two strips
+                    -- along its direction ramp, the start edge (left / bottom) takes
+                    -- the border color and the end edge (right / top) the end color.
+                    do
+                        local GS, ga = EllesmereUI.Gradient.Solid, ca or 1
+                        if brdGradDir == "HORIZONTAL" then
+                            GS(bT, "HORIZONTAL", cr, cg, cb, ga, brdGradR, brdGradG, brdGradB, ga)
+                            GS(bB, "HORIZONTAL", cr, cg, cb, ga, brdGradR, brdGradG, brdGradB, ga)
+                            GS(bL, nil, cr, cg, cb, ga)
+                            GS(bR, nil, brdGradR, brdGradG, brdGradB, ga)
+                        elseif brdGradDir then
+                            GS(bL, "VERTICAL", cr, cg, cb, ga, brdGradR, brdGradG, brdGradB, ga)
+                            GS(bR, "VERTICAL", cr, cg, cb, ga, brdGradR, brdGradG, brdGradB, ga)
+                            GS(bB, nil, cr, cg, cb, ga)
+                            GS(bT, nil, brdGradR, brdGradG, brdGradB, ga)
+                        else
+                            GS(bT, nil, cr, cg, cb, ga)
+                            GS(bB, nil, cr, cg, cb, ga)
+                            GS(bL, nil, cr, cg, cb, ga)
+                            GS(bR, nil, cr, cg, cb, ga)
+                        end
+                    end
                     UnsnapTex(bT)
                     bT:SetHeight(sz)
                     bT:ClearAllPoints()
@@ -571,7 +612,6 @@ local function BuildLivePreview(parent, yOff)
                     PP.Point(bT, "TOPRIGHT", bf, "TOPRIGHT", 0, 0)
                     bT:Show()
 
-                    bB:SetColorTexture(cr, cg, cb, ca)
                     UnsnapTex(bB)
                     bB:SetHeight(sz)
                     bB:ClearAllPoints()
@@ -579,7 +619,6 @@ local function BuildLivePreview(parent, yOff)
                     PP.Point(bB, "BOTTOMRIGHT", bf, "BOTTOMRIGHT", 0, 0)
                     bB:Show()
 
-                    bL:SetColorTexture(cr, cg, cb, ca)
                     UnsnapTex(bL)
                     bL:SetWidth(sz)
                     bL:ClearAllPoints()
@@ -587,7 +626,6 @@ local function BuildLivePreview(parent, yOff)
                     PP.Point(bL, "BOTTOMLEFT", bB, "TOPLEFT", 0, 0)
                     bL:Show()
 
-                    bR:SetColorTexture(cr, cg, cb, ca)
                     UnsnapTex(bR)
                     bR:SetWidth(sz)
                     bR:ClearAllPoints()
@@ -665,12 +703,64 @@ local function BuildLivePreview(parent, yOff)
                         end
                         bdPv:SetBackdropBorderColor(cr, cg, cb, ca)
                         bdPv:Show()
+                        -- The Border Gradient over that flat color: one ramp across the
+                        -- eight pieces, sampled by the parent's border engine from their
+                        -- rects as on the live backdrop (while the preview is visible;
+                        -- every Update paints it again).
+                        if brdGradDir then
+                            local gcol = entry._bdGrad
+                            if not gcol then gcol = {}; entry._bdGrad = gcol end
+                            gcol.r, gcol.g, gcol.b, gcol.a = cr, cg, cb, ca
+                            gcol.endR, gcol.endG, gcol.endB = brdGradR, brdGradG, brdGradB
+                            gcol.direction = brdGradDir
+                            bdPv._euiBackdropGradient = gcol
+                            EllesmereUI.PaintBackdropBorderGradient(bdPv)
+                        else
+                            bdPv._euiBackdropGradient = nil
+                        end
                     end
                 else
                     bT:Hide(); bB:Hide(); bL:Hide(); bR:Hide()
                     if entry._bdPreview then entry._bdPreview:Hide() end
                 end
 
+                -- Corner Radius (ns.AB_RoundRadius): as on the live buttons, the
+                -- border is drawn by the border engine, on a frame of ours built
+                -- the first time a radius shows (entry.roundBorder), and rounded
+                -- with the icon (EllesmereUI.PreviewAuraCorners); the strips and
+                -- the textured copy above step aside. Unset: one table read.
+                local pvRadius = ns.AB_RoundRadius(settings)
+                if pvRadius then
+                    bT:Hide(); bB:Hide(); bL:Hide(); bR:Hide()
+                    if entry._bdPreview then entry._bdPreview:Hide() end
+                    local rb = entry.roundBorder
+                    if not rb then
+                        rb = CreateFrame("Frame", nil, bf)
+                        rb:SetAllPoints(bf)
+                        rb:EnableMouse(false)
+                        entry.roundBorder = rb
+                    end
+                    rb:SetFrameLevel(settings.borderBehind and math.max(0, bf:GetFrameLevel() - 1) or (bf:GetFrameLevel() + 2))
+                    rb:Show()
+                    local rr, rg, rbl, ra = brdColor.r, brdColor.g, brdColor.b, brdColor.a or 1
+                    if useClassColor then
+                        local _, ct2 = UnitClass("player")
+                        local cc2 = ct2 and RAID_CLASS_COLORS[ct2]
+                        if cc2 then rr, rg, rbl = cc2.r, cc2.g, cc2.b end
+                    end
+                    EllesmereUI.ApplyBorderStyle(rb, brdSize, rr, rg, rbl, ra, brdTexKey,
+                        settings.borderTextureOffset, settings.borderTextureOffsetY,
+                        settings.borderTextureShiftX, settings.borderTextureShiftY,
+                        "actionbars", settings.borderThickness or "thin", nil, brdPx)
+                    EllesmereUI.PreviewAuraCorners(bf, icon, nil, rb, pvRadius, brdTexKey, brdSize)
+                    -- The Border Gradient after the round, which its paint reaches.
+                    local pst = bf.auraRound
+                    if pst and pst.on then EllesmereUI.TrackRoundedBorderColor(pst, rb) end
+                    ns.AB_PaintBorderGradient(rb, settings)
+                elseif entry.roundBorder then
+                    EllesmereUI.PreviewAuraCorners(bf, icon, nil, entry.roundBorder, 0)
+                    entry.roundBorder:Hide()
+                end
 
                 -- Button Shape mask + border
                 local SHAPE_MASKS = ns.SHAPE_MASKS
@@ -738,7 +828,7 @@ local function BuildLivePreview(parent, yOff)
                     if icon.SetTexCoord then
                         local z = zoom
                         if btnShape == "cropped" then
-                            icon:SetTexCoord(z, 1 - z, z + 0.10, 1 - z - 0.10)
+                            icon:SetTexCoord(ns.AB_CropTexCoords(z, settings))
                         else
                             if z > 0 or square then
                                 icon:SetTexCoord(z, 1 - z, z, 1 - z)
@@ -894,7 +984,13 @@ local function BuildLivePreview(parent, yOff)
         if settings.bgEnabled then
             local bgC = settings.bgColor or { r = 0, g = 0, b = 0, a = 0.5 }
             local bgAlpha = settings.bgOpacity ~= nil and settings.bgOpacity / 100 or bgC.a
-            previewBG:SetColorTexture(bgC.r, bgC.g, bgC.b, bgAlpha)
+            -- The background Gradient, as the live fill paints it.
+            local bgDir, bgGC = nil, nil
+            if settings.bgGradientEnabled then
+                bgDir, bgGC = (settings.bgGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"), settings.bgGradientColor
+            end
+            EllesmereUI.Gradient.Solid(previewBG, bgDir, bgC.r, bgC.g, bgC.b, bgAlpha,
+                bgGC and bgGC.r or 0.20, bgGC and bgGC.g or 0.20, bgGC and bgGC.b or 0.80, bgAlpha)
             local rawPadding = settings.bgPadding
             local extraX = Snap((rawPadding ~= nil and rawPadding or (settings.bgPadX or 0)) * totalScale)
             local extraY = Snap((rawPadding ~= nil and rawPadding or (settings.bgPadY or 0)) * totalScale)

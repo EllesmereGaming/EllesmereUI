@@ -85,7 +85,7 @@ local function SecondsRoundDown()
     return secondsDown
 end
 
-local function BuildRuleDurationFormatter(withSecondsUnit, preciseThreshold)
+local function BuildRuleDurationFormatter(withSecondsUnit, preciseThreshold, decimalThreshold)
     if not (C_StringUtil and C_StringUtil.CreateNumericRuleFormatter
         and Enum.NumericRuleFormatRounding) then
         return nil
@@ -136,6 +136,12 @@ local function BuildRuleDurationFormatter(withSecondsUnit, preciseThreshold)
             days,
         }
     end
+    -- Decimals Below: tenths under the threshold, whole seconds from it up.
+    if decimalThreshold then
+        seconds.threshold = decimalThreshold
+        table.insert(points, 1, { threshold = 0, format = withSecondsUnit and "%.1fs" or "%.1f",
+            rounding = Enum.NumericRuleFormatRounding.Nearest })
+    end
     local ok = pcall(formatter.SetBreakpoints, formatter, points)
     if not ok then return nil end
     return formatter
@@ -165,7 +171,10 @@ end
 -- (every pre-existing caller) returns the bare-seconds formatter. The
 -- SecondsFormatter fallback shows the unit in both variants (it cannot drop
 -- it) -- the accepted degraded look either way.
-function AK.GetDurationFormatter(showSecondsUnit, preciseThreshold)
+-- decimalThreshold (seconds, optional): tenths below it. Pair it with
+-- AK.DECIMAL_UPDATE_INTERVAL as the binding's update interval, so the tenths
+-- redraw often enough to read.
+function AK.GetDurationFormatter(showSecondsUnit, preciseThreshold, decimalThreshold)
     preciseThreshold = tonumber(preciseThreshold)
     if preciseThreshold and preciseThreshold > 0 then
         -- The UI tops out at 90 minutes, where the hours begin. Clamp saved and
@@ -173,9 +182,21 @@ function AK.GetDurationFormatter(showSecondsUnit, preciseThreshold)
         -- of order.
         preciseThreshold = math.max(60, math.floor(preciseThreshold + 0.5))
         if preciseThreshold > 5400 then preciseThreshold = 5400 end
-        local key = (showSecondsUnit and "s" or "b") .. preciseThreshold
+    else
+        preciseThreshold = nil
+    end
+    decimalThreshold = tonumber(decimalThreshold)
+    if decimalThreshold and decimalThreshold > 0 then
+        -- Stay under the next band's 60.
+        decimalThreshold = math.min(59, math.max(1, math.floor(decimalThreshold + 0.5)))
+    else
+        decimalThreshold = nil
+    end
+    if preciseThreshold or decimalThreshold then
+        local key = (showSecondsUnit and "s" or "b") .. (preciseThreshold or 0) .. "d" .. (decimalThreshold or 0)
         if preciseDurationFormatters[key] == nil then
-            preciseDurationFormatters[key] = BuildRuleDurationFormatter(showSecondsUnit, preciseThreshold) or false
+            preciseDurationFormatters[key] = BuildRuleDurationFormatter(showSecondsUnit,
+                preciseThreshold, decimalThreshold) or false
         end
         return preciseDurationFormatters[key] or AK.GetDurationFormatter(showSecondsUnit)
     end
@@ -189,6 +210,21 @@ function AK.GetDurationFormatter(showSecondsUnit, preciseThreshold)
         durationFormatter = BuildRuleDurationFormatter() or BuildSecondsDurationFormatter()
     end
     return durationFormatter
+end
+
+AK.DECIMAL_UPDATE_INTERVAL = 0.1
+
+-- Stamp for live duration rebinds (d.durationFmtS). Suffixes only when set,
+-- keeping the "b<threshold>" shape the Unit Frame rebind compares against.
+function AK.DurationFmtStamp(style)
+    local stamp = (style.durationShowSeconds and "s" or "b") .. tostring(style.durationPrecisionThreshold or 0)
+    if style.durationDecimalThreshold then
+        stamp = stamp .. "d" .. tostring(style.durationDecimalThreshold)
+    end
+    if style.durationColorKey then
+        stamp = stamp .. "c" .. style.durationColorKey
+    end
+    return stamp
 end
 
 ------------------------------------------------------------------------------
@@ -248,6 +284,20 @@ local function RestylePxRings()
     for key in pairs(pxRingStyles) do AK.RestyleSoon(key) end
 end
 
+local function TrackPxRing(d, active)
+    local key = d.styleKey
+    if not key or d.akRingPx == active then return end
+    d.akRingPx = active
+    if active then
+        if not next(pxRingStyles) then EllesmereUI.RegisterPxReapply(AK, RestylePxRings) end
+        pxRingStyles[key] = (pxRingStyles[key] or 0) + 1
+    else
+        local count = pxRingStyles[key] - 1
+        pxRingStyles[key] = count > 0 and count or nil
+        if not next(pxRingStyles) then EllesmereUI.RegisterPxReapply(AK, nil) end
+    end
+end
+
 -- Dispel-type ICON channel (style.dispelTypeIcon): ONE texture per button
 -- registered with the engine's NATIVE Icon style
 -- (Enum.CustomAuraButtonDispelTypeTextureStyle.Icon). Per aura, the engine
@@ -305,6 +355,21 @@ local function ApplyStyleToRegions(button, style)
     -- is an engine-wrapped call, so restyles skip it when unchanged.
     local w = style.width or 32
     local h = style.height or style.width or 32
+    local b = style.border
+    local radius = b and b.cornerRadius
+    -- Icons round on the styles bars round on (Solid, Glow, Shadow).
+    if radius and (radius <= 0 or (b.size or 1) <= 0 or (b.edgePx or 1) <= 0
+        or (b.texture and b.texture ~= "" and not EllesmereUI.RoundedStyleOK(b.texture))
+        or style.shapeMaskPath or style.blizzRoundArt or style.blizzBorder) then radius = nil end
+    local wasRounded = d.auraRound and d.auraRound.on
+    if (radius or wasRounded) and not d.plainCell and not AK.CanTouchButton(button) then
+        AK.DeferRestyle(d.styleKey)
+        return
+    end
+    if wasRounded and not radius then
+        EllesmereUI.RoundAuraCorners(button, d, d.icon, d.cooldown, d.borderHost, 0)
+    end
+    if radius and d.akBlizzRoundMasked then AK.ApplyBlizzRoundArt(button, d, style, true) end
     if d.appliedW ~= w or d.appliedH ~= h then
         -- Stamp AFTER the call: SetSize on the button is denied while auras
         -- are secret, and a pre-stamped failure would make the
@@ -432,7 +497,6 @@ local function ApplyStyleToRegions(button, style)
 
     if d.borderHost then
         local PP = EllesmereUI.PP
-        local b = style.border
         if PP and b then
             if shapeActive and style.shapeBorderPath then
                 -- A previous non-shaped style may have left either PP strips or
@@ -493,6 +557,9 @@ local function ApplyStyleToRegions(button, style)
                     else
                         local edges = d._secretBorderEdges
                         if edges then for _, tex in pairs(edges) do tex:Hide() end end
+                        -- The set is off: its drawn geometry goes with it
+                        -- (EllesmereUI.ApplySecretSafeBorderStyle's rule).
+                        d._sbEdge = nil
                     end
                     local solidPx = b.edgePx or b.size or 1
                     if PP.GetBorders(d.borderHost) then
@@ -513,6 +580,12 @@ local function ApplyStyleToRegions(button, style)
             d.borderHost:Hide()
             if PP then PP:HideMaskedShapeBorder(d.borderHost) end
         end
+    end
+
+    local rounded
+    if radius and not d.akIconShapeKey then
+        rounded = EllesmereUI.RoundAuraCorners(button, d, d.icon, d.cooldown, d.borderHost, radius, w, h, b.texture)
+        if not rounded and not d.plainCell and AK.AurasRestricted() then AK.DeferRestyle(d.styleKey) end
     end
 
     -- Engine dispel-type border (style.dispelBorder): textures the engine shows only on
@@ -563,7 +636,7 @@ local function ApplyStyleToRegions(button, style)
     -- Blizzard Style (style.blizzBorder): ONE texture registered with the
     -- engine's built-in Border style -- the engine stamps Blizzard's own
     -- per-dispel-type debuff border atlas on it (red for untyped debuffs via
-    -- showWithoutDispelType), so this IS the stock aura border, art and colour
+    -- showWithoutDispelType), so this IS the stock aura border, art and color
     -- both engine-owned. No static border, no palette, no strips.
     local blizzBorderStyle = style.blizzBorder and button.AddDispelTypeTexture
         and Enum and Enum.CustomAuraButtonDispelTypeTextureStyle
@@ -573,9 +646,11 @@ local function ApplyStyleToRegions(button, style)
     -- ring and the strips. Eight slices cut from the edge art, laid on the aura
     -- border's own geometry (SecretBorderGeometry, the numbers its textured border is
     -- drawn with) and tinted per dispel type by the engine through PreserveAsset like
-    -- the strips, so white art takes the dispel colour. Only beside a textured aura
+    -- the strips, so white art takes the dispel color. Only beside a textured aura
     -- border of positive size (a size-0 border keeps the strips), never with the
-    -- Blizzard border or a shaped icon. Every other style pays this one nil test.
+    -- Blizzard border or a shaped icon. A rounded icon (a Corner Radius on Solid,
+    -- Glow or Shadow) draws the rounded ring instead (RoundAuraDispel, the branch
+    -- before this one). Every other style pays this one nil test.
     local ringPath
     if style.dispelBorderTexture and style.dispelBorder and not blizzBorderStyle and not shapeActive then
         local rb = style.border
@@ -584,22 +659,11 @@ local function ApplyStyleToRegions(button, style)
             ringPath = EllesmereUI.ResolveBorderTexture(style.dispelBorderTexture)
         end
     end
-    -- An exact-size ring rides the UI-scale re-apply (see pxRingStyles); d.akRingPx
-    -- marks the buttons that joined it, so every other button pays two nil tests.
-    if ringPath and style.border.edgePx then
-        if not d.akRingPx then
-            d.akRingPx = true
-            if d.styleKey and not pxRingStyles[d.styleKey] then
-                pxRingStyles[d.styleKey] = true
-                EllesmereUI.RegisterPxReapply(AK, RestylePxRings)
-            end
-        end
+    -- Both ring widths follow the physical pixel grid.
+    if rounded or (ringPath and style.border.edgePx) then
+        TrackPxRing(d, true)
     elseif d.akRingPx then
-        d.akRingPx = nil
-        if d.styleKey and pxRingStyles[d.styleKey] then
-            pxRingStyles[d.styleKey] = nil
-            if not next(pxRingStyles) then EllesmereUI.RegisterPxReapply(AK, nil) end
-        end
+        TrackPxRing(d, nil)
     end
     if style.dispelBorder and d.dispelHolder
         and (button.AddDispelTypeTexture or button.SetAuraBorder) and dispelTint ~= nil then
@@ -615,6 +679,8 @@ local function ApplyStyleToRegions(button, style)
                 tex:Hide()
                 d.blizzBorderTex = tex
             end
+        elseif rounded and (style.dispelBorderPx or 2) > 0 then
+            EllesmereUI.RoundAuraDispel(rounded, d.dispelHolder, style.dispelBorderPx or 2)
         elseif shapeActive and style.shapeBorderPath then
             if not d.dispelShapeTex then
                 -- Neutral white tint base, written ONCE here (same rule as the strips
@@ -747,6 +813,19 @@ local function ApplyStyleToRegions(button, style)
         if d.blizzBorderTex then d.blizzBorderTex:Hide() end
     end
 
+    local roundSet = d.auraRound and d.auraRound.dispel
+    if roundSet then
+        if rounded and style.dispelBorder and (style.dispelBorderPx or 2) > 0 then
+            if dispelTexSet then
+                for i = 1, #dispelTexSet do dispelTexSet[i]:Hide() end
+            end
+            dispelTexSet = roundSet
+        else
+            roundSet[1]:Hide()
+            if not dispelTexSet then dispelTexSet = roundSet end
+        end
+    end
+
     if dispelTexSet or d.dispelIconTex then
         -- Level re-assert (change-guarded): a style can move the border host's level;
         -- the ring stays FOUR levels above it (PP strip container at +1, DM fx
@@ -760,8 +839,8 @@ local function ApplyStyleToRegions(button, style)
             d.akDispelLvl = bl
         end
 
-        if not dispelTexSet then
-            -- Icons-only style: no ring set was ever created, skip ring geometry.
+        if not dispelTexSet or dispelTexSet == roundSet then
+            -- Icons only, or rounded geometry already laid out above.
         elseif blizzBorderStyle and d.blizzBorderTex then
             -- The stock buff frame draws its 40px border round a 30px icon: a
             -- sixth of the icon on each side. Anchored to the holder (button
@@ -807,7 +886,7 @@ local function ApplyStyleToRegions(button, style)
         elseif dispelTexSet == d.dispelRing then
             -- The aura border's own geometry: the same arguments its textured lane
             -- passes ApplySecretSafeBorderStyle above, as numbers only. That call is
-            -- not used for the ring: it rewrites colour and Show on every pass and
+            -- not used for the ring: it rewrites color and Show on every pass and
             -- registers exact sizes for the UI-scale re-apply, all engine-owned here.
             -- Change-guarded on the numbers (no per-pass string); the key built on a
             -- change is the setKey, because the engine snapshots geometry at
@@ -909,7 +988,9 @@ local function ApplyStyleToRegions(button, style)
         -- Blizzard border folds in its own geometry key the same way.
         local setKey = "noborder"
         if borderWant then
-            if blizzBorderStyle and d.blizzBorderTex then
+            if rounded and dispelTexSet == roundSet then
+                setKey = rounded.dispelKey
+            elseif blizzBorderStyle and d.blizzBorderTex then
                 setKey = "blizz:" .. (d.akBlizzGeom or "")
             elseif shapeActive and d.dispelShapeTex then
                 setKey = "shape:" .. style.iconShape .. "|" .. (style.shapeBorderSize or style.dispelBorderPx or 2)
@@ -1330,12 +1411,13 @@ function AK.MakeInitializer(styleKey, extra, rec)
         -- neighboring non-AuraKit display supplies its own rule formatter.
         -- Omitted (every pre-existing style) keeps the shared one.
         local durationOpts = AK.BuildDurationTextOpts(
-            style.durationFormatter or AK.GetDurationFormatter(style.durationShowSeconds, style.durationPrecisionThreshold),
+            style.durationFormatter or AK.GetDurationFormatter(style.durationShowSeconds,
+                style.durationPrecisionThreshold, style.durationDecimalThreshold),
             style.durationColorCurve, style.durationUpdateInterval)
         AK.SetDurationTextSafe(button, d.duration, durationOpts)
         -- Formatter-choice stamp for live rebinds (style.applyExtra reruns on
         -- restyles; duration opts otherwise land only here at creation).
-        d.durationFmtS = (style.durationShowSeconds and "s" or "b") .. tostring(style.durationPrecisionThreshold or 0)
+        d.durationFmtS = AK.DurationFmtStamp(style)
 
         -- Creation-time guarantee, stamp-guarded: ApplyStyleToRegions above already
         -- wires the click token on this pass, so this only fires if that call was
@@ -1368,7 +1450,7 @@ end
 function AK.CreateStyledCell(parent, styleKey, extra)
     local style = AK.styles[styleKey] or {}
     local button = CreateFrame("Frame", nil, parent)
-    local d = {}
+    local d = { plainCell = true }
     bd[button] = d
     d.styleKey = styleKey
     d.icon = button:CreateTexture(nil, "ARTWORK")
@@ -2069,6 +2151,144 @@ function AK.AddItemEnchantmentsToContainer(container, e)
     AK.SetContainerItemEnchantmentSort(container, e.sortMethod, e.sortDirection)
 end
 
+-- WoW Forever: an aura replaced by a new copy (range swap, another caster's
+-- rank) can skip its removal and leave a stale cell; re-parse only then
+-- (PR #3710). One player UNIT_AURA watch while a container is bound to the
+-- player: a name -> instance IDs map, and an added aura's older copies under
+-- its name probed; one the game no longer returns is the stale cell.
+local FvWatchPlayer
+do
+    local containers, watch, listening, stale
+    local byName, nameOf -- set by Seed: name -> { [instanceID] = true }, instanceID -> name
+    local FILTERS = { "HELPFUL", "HARMFUL" }
+
+    local function Reparse()
+        for c in pairs(containers) do c:UpdateAllAuras() end
+    end
+
+    local function Remember(iid, name)
+        nameOf[iid] = name
+        local set = byName[name]
+        if not set then set = {}; byName[name] = set end
+        set[iid] = true
+    end
+
+    local function Forget(iid)
+        local name = nameOf[iid]
+        if name == nil then return end
+        nameOf[iid] = nil
+        local set = byName[name]
+        if set then
+            set[iid] = nil
+            if next(set) == nil then byName[name] = nil end
+        end
+    end
+
+    -- One scan of the player's auras; false while auras are restricted. An aura
+    -- (or its ID or name) that reads secret outside a restriction is left out:
+    -- the docs allow spells that are always secret, and one must neither raise
+    -- here nor stop the watch.
+    local function Seed()
+        if byName then wipe(byName); wipe(nameOf) else byName, nameOf = {}, {} end
+        if AK.AurasRestricted() then return false end
+        for f = 1, #FILTERS do
+            for i = 1, 255 do
+                local a = C_UnitAuras.GetAuraDataByIndex("player", i, FILTERS[f])
+                if not a then break end
+                if not issecretvalue(a) then
+                    local iid, name = a.auraInstanceID, a.name
+                    if not (issecretvalue(iid) or issecretvalue(name)) then Remember(iid, name) end
+                end
+            end
+        end
+        return true
+    end
+
+    -- A payload read while auras are restricted (or secret whole) marks the map
+    -- stale; the first event that reads again, or the aura kit's lift, reseeds
+    -- and re-parses once (a restriction can outlast the lift's edges). A single
+    -- entry that reads secret is skipped.
+    local function OnAura(info)
+        if stale then
+            if AK.AurasRestricted() or not Seed() then return end
+            stale = nil
+            Reparse()
+            return
+        end
+        if not info or issecretvalue(info) or AK.AurasRestricted() then stale = true return end
+        local full = info.isFullUpdate
+        if issecretvalue(full) then stale = true return end
+        if full then
+            if not Seed() then stale = true end
+            return
+        end
+        local removed = info.removedAuraInstanceIDs
+        if removed then
+            if issecretvalue(removed) then stale = true return end
+            for i = 1, #removed do
+                local iid = removed[i]
+                if not issecretvalue(iid) then Forget(iid) end
+            end
+        end
+        local added = info.addedAuras
+        if not added then return end
+        if issecretvalue(added) then stale = true return end
+        local ghost = false
+        for i = 1, #added do
+            local a = added[i]
+            if not issecretvalue(a) then
+                local iid, name = a.auraInstanceID, a.name
+                if not (issecretvalue(iid) or issecretvalue(name)) then
+                    local set = byName[name]
+                    if set then
+                        for old in pairs(set) do
+                            if old ~= iid and not C_UnitAuras.GetAuraDataByAuraInstanceID("player", old) then
+                                ghost = true
+                                Forget(old)
+                            end
+                        end
+                    end
+                    Remember(iid, name)
+                end
+            end
+        end
+        if ghost then Reparse() end
+    end
+
+    -- A container bound to the player joins the set; one bound elsewhere or
+    -- released (AK.ReleaseContainer: no unit) leaves it, and the last one to
+    -- leave takes the watch off the event (the next one seeds it again).
+    FvWatchPlayer = function(container, unitToken)
+        if EllesmereUI.IS_FOREVER ~= true then return end
+        if unitToken ~= "player" then
+            if listening and containers[container] then
+                containers[container] = nil
+                if not next(containers) then
+                    watch:UnregisterEvent("UNIT_AURA")
+                    listening, stale = false, nil
+                end
+            end
+            return
+        end
+        if not watch then
+            containers = setmetatable({}, { __mode = "k" })
+            watch = CreateFrame("Frame")
+            watch:SetScript("OnEvent", function(_, _, _, info) OnAura(info) end)
+            AK.OnRestrictionLift(function()
+                if not stale or not Seed() then return end
+                stale = nil
+                Reparse()
+            end)
+        end
+        if not listening then
+            watch:RegisterUnitEvent("UNIT_AURA", "player")
+            listening = true
+            stale = not Seed() or nil
+        end
+        containers[container] = true
+    end
+end
+
 -- Binds the unit, then requests a full refresh. Builders call it once their
 -- content is declared, but the order is free: every group or slot
 -- declaration, every unit change and the container's own show re-run the
@@ -2078,6 +2298,7 @@ end
 function AK.FinishContainer(container, unitToken)
     container:SetUnit(unitToken)
     container:UpdateAllAuras()
+    FvWatchPlayer(container, unitToken)
 end
 
 function AK.CreateContainer(parent, unitToken, spec)
@@ -2292,10 +2513,12 @@ end
 -- (filter-class changes), so their zombies are accepted for now.
 function AK.ReleaseContainer(container)
     if not container then return end
+    FvWatchPlayer(container)
     local data = containerData[container]
     local function Untrack(button)
         local d = type(button) == "table" and bd[button]
         if d then
+            if d.akRingPx then TrackPxRing(d, nil) end
             if d.styleKey and styleButtons[d.styleKey] then
                 styleButtons[d.styleKey][button] = nil
             end

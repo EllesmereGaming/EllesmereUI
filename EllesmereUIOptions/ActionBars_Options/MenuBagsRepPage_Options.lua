@@ -4,7 +4,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Action Bars options: the Menu, Bags & Rep Bars page (BuildMenuBagsRepPage)
 --  and the data bar kit it shares with the XP Bar page (ns.ABO_DataBarKit):
 --  the data bar rows and controls (Visibility, Orientation and its Vertical
---  Text cog, Width | Height, the border rows, the fill colour swatches, Bar
+--  Text cog, Width | Height, the border rows, the fill color swatches, Bar
 --  Texture, Text Size and its cog, Click Through) and the per-bar section the
 --  reputation and House Favor bars use; the XP Bar page lays the same pieces
 --  out its own way. Definitions only; the shared helpers come from
@@ -35,6 +35,103 @@ local REACTIVE_PREVIEW = {
     RepBar   = { 0.30, 0.70, 0.25 },
     FavorBar = { 0.85, 0.64, 0.22 },
 }
+
+-------------------------------------------------------------------------------
+--  The data bar look picks: one function per data bar setting, called by the
+--  kit's rows below and by the Appearance look controls
+--  (EUI_Appearance_Adapters_ActionCDM.lua). Each writes a bar's settings
+--  table s as a pick on the row does (the row hands its write table, which
+--  turns the XP bar's Custom Border on first); the caller lays the bar out.
+--  ns.ABO_DATA_BAR_PICK_KEYS names every key each pick can write.
+-------------------------------------------------------------------------------
+ns.ABO_DATA_BAR_KEYS, ns.ABO_DATA_BAR_LABELS = DATA_BAR_KEYS, DATA_BAR_LABELS
+ns.ABO_DATA_BAR_PICK_KEYS = {
+    radius = { "borderCornerRadius" },
+    borderStyle = { "borderTexture", "borderTextureOffset", "borderTextureOffsetY", "borderTextureShiftX",
+        "borderTextureShiftY", "borderThicknessPx", "borderColor", "borderBehind", "borderThickness" },
+    borderSize = { "borderThickness", "borderThicknessPx" },
+    borderColor = { "borderColor", "borderGradientEnabled", "borderGradientDir", "borderGradientColor" },
+    texture = { "barTexture" },
+}
+
+-- Corner Radius (borderCornerRadius, 0 to 16; ns.ApplyDataBarRound).
+function ns.ABO_PickDataBarRadius(s, v)
+    s.borderCornerRadius = v
+end
+
+-- Bar Texture (barTexture).
+function ns.ABO_PickDataBarTexture(s, v)
+    s.barTexture = v
+end
+
+-- Border Style of the Custom Border: the style's offsets cleared, a set exact
+-- size reset with false (false travels, nil would not), its default color,
+-- Show Behind and default size (as a label).
+function ns.ABO_PickDataBarBorderStyle(s, v)
+    local defTh = EllesmereUI.GetBorderDefaultSize("actionbars", v)
+    -- An unregistered SharedMedia border answers the NUMBER 1; this key stores labels.
+    if type(defTh) == "number" then defTh = EllesmereUI.BORDER_LABEL_OF_STEP[defTh] or "thin" end
+    local col, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
+    s.borderTexture = v
+    s.borderTextureOffset, s.borderTextureOffsetY = nil, nil
+    s.borderTextureShiftX, s.borderTextureShiftY = nil, nil
+    if s.borderThicknessPx then s.borderThicknessPx = false end
+    s.borderColor = { r = col.r, g = col.g, b = col.b, a = 1 }
+    s.borderBehind = behind
+    if defTh then s.borderThickness = defTh end
+end
+
+-- Border Size of the Custom Border (EllesmereUI.BorderPxSliderCfg's spec):
+-- reads go through getRead() (the XP bar shows its plain line until its
+-- border is on), writes through getWrite(). extra: the slider's other fields.
+function ns.ABO_DataBarBorderSizeSpec(getRead, getWrite, extra)
+    local spec = extra or {}
+    -- The step the bar renders with (ResolveBorderThickness): an unknown thickness is thin.
+    spec.getStep = function()
+        local entry = ns.BORDER_THICKNESS[getRead().borderThickness or "thin"] or ns.BORDER_THICKNESS.thin
+        return entry.regular
+    end
+    spec.setStep = function(step) getWrite().borderThickness = EllesmereUI.BORDER_LABEL_OF_STEP[step] end
+    spec.getTex = function() return getRead().borderTexture or "solid" end
+    spec.getPx = function() return getRead().borderThicknessPx end
+    spec.setPx = function(v) getWrite().borderThicknessPx = v end
+    return spec
+end
+-- The pixels a bar's Custom Border shows, and a pick of px pixels.
+function ns.ABO_DataBarBorderSizePx(s)
+    local get = function() return s end
+    return EllesmereUI.BorderPxSliderCfg(ns.ABO_DataBarBorderSizeSpec(get, get)).getValue()
+end
+function ns.ABO_PickDataBarBorderSize(s, px)
+    local get = function() return s end
+    EllesmereUI.BorderPxSliderCfg(ns.ABO_DataBarBorderSizeSpec(get, get)).setValue(px)
+end
+
+-- The Custom Border's Gradient draws (its swatch is not greyed): our data
+-- bars, the Custom Border on, a border above 0 and a style the border
+-- gradient engine paints.
+function ns.ABO_DataBarGradientDrawn(s)
+    if ns.EAB.db.profile.useBlizzardDataBars or s.customBorder ~= true then return false end
+    if ns.ResolveBorderThickness(s) <= 0 then return false end
+    return EllesmereUI.GetBorderGradientPainter(s.borderTexture or "solid") ~= nil
+end
+
+-- Border Color of the Custom Border. v: { mode = "custom", r, g, b, a } or
+-- { mode = "gradient", r, g, b, a (the start, written as the Border Color),
+-- dir, er, eg, eb (the end) }. A Border Color pick turns a Gradient that
+-- draws off, as a click on its swatch does while it shows (a greyed one
+-- stays on).
+function ns.ABO_PickDataBarBorderColor(s, v)
+    if v.mode == "gradient" then
+        s.borderColor = { r = v.r, g = v.g, b = v.b, a = v.a or 1 }
+        s.borderGradientEnabled = true
+        s.borderGradientDir = v.dir or "HORIZONTAL"
+        s.borderGradientColor = { r = v.er or 0.20, g = v.eg or 0.20, b = v.eb or 0.80 }
+        return
+    end
+    if s.borderGradientEnabled and ns.ABO_DataBarGradientDrawn(s) then s.borderGradientEnabled = false end
+    if v.r ~= nil then s.borderColor = { r = v.r, g = v.g, b = v.b, a = v.a or 1 } end
+end
 
 -- After a change to Use Blizzard's Rep Bars or the XP Bar Style: the page
 -- re-reads its values, and a change that leaves our bars wanted but never
@@ -217,18 +314,15 @@ local function DataBarKit(parent)
         end
         local rows = {
             { type="toggle", label="Rotate Bar Text",
-              tooltip="Runs the bar text along the bar.",
               get=function() return Flag("rotateText") end,
               set=function(v) SetFlag("rotateText", v) end },
         }
         if dividers then
             rows[#rows + 1] = { type="toggle", label="Rotate Divider Labels",
-              tooltip="Runs the divider percentages along the bar.",
               get=function() return Flag("rotateDividerText") end,
               set=function(v) SetFlag("rotateDividerText", v) end }
         end
         rows[#rows + 1] = { type="toggle", label="Read Downward",
-              tooltip="Rotated text reads from top to bottom.",
               disabled=function()
                   return not (Flag("rotateText") or (dividers and Flag("rotateDividerText")))
               end,
@@ -291,17 +385,19 @@ local function DataBarKit(parent)
 
     -- Custom Border (each data-bar section's opt-in). Its two sync links copy
     -- between the built rep bars (BORDER_SYNC_KEYS) only. The style link
-    -- carries the style, its offsets, shifts and Show Behind plus the colour
-    -- a style pick seeds; the size link carries the size and the colour. Both
+    -- carries the style, its offsets, shifts and Show Behind plus the color
+    -- a style pick seeds; the size link carries the size and the color. Both
     -- turn the target's Custom Border on, so a target never holds values it
     -- does not draw.
     local function DataBarTextured(s)
         local t = s.borderTexture or "solid"
         return t ~= "" and t ~= "solid"
     end
+    -- The color and the Border Gradient that starts from it travel together.
     local function CopyDataBarColor(dst, src)
         local c = src.borderColor
         if c then dst.borderColor = { r = c.r, g = c.g, b = c.b, a = c.a } end
+        ns.ABO_CopyGradientKeys(src, dst, "border")
     end
     local function CopyDataBarStyle(dst, src)
         dst.customBorder = true
@@ -332,6 +428,7 @@ local function DataBarKit(parent)
         if t.customBorder ~= true then return false end
         if (t.borderThickness or "thin") ~= (s.borderThickness or "thin") then return false end
         if (t.borderThicknessPx or false) ~= (s.borderThicknessPx or false) then return false end   -- nil and false render alike
+        if not ns.ABO_SameGradientKeys(t, s, "border") then return false end
         local a, b = t.borderColor, s.borderColor
         return (a and a.r or 0) == (b and b.r or 0) and (a and a.g or 0) == (b and b.g or 0)
             and (a and a.b or 0) == (b and b.b or 0) and (a and a.a or 1) == (b and b.a or 1)
@@ -378,7 +475,7 @@ local function DataBarKit(parent)
         })
     end
 
-    -- One bar's border rows: Border Style | Border Size (with the colour, the
+    -- One bar's border rows: Border Style | Border Size (with the color, the
     -- Border Options cog and, on a rep bar, the two sync links), then Width
     -- Offset | Height Offset for a textured style. implicit (the XP Bar page,
     -- which has no Custom Border toggle): until the bar's Custom Border is on,
@@ -430,34 +527,14 @@ local function DataBarKit(parent)
               -- The offset row exists only for a textured style, so only a
               -- Solid <-> textured flip rebuilds the page.
               setValue=EllesmereUI.DependentSetValue(Textured, function(v)
-                  local s = Wr()
-                  local defTh = EllesmereUI.GetBorderDefaultSize("actionbars", v)
-                  -- An unregistered SharedMedia border answers the NUMBER 1; this key stores labels.
-                  if type(defTh) == "number" then defTh = EllesmereUI.BORDER_LABEL_OF_STEP[defTh] or "thin" end
-                  local col, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                  s.borderTexture = v
-                  s.borderTextureOffset, s.borderTextureOffsetY = nil, nil
-                  s.borderTextureShiftX, s.borderTextureShiftY = nil, nil
-                  -- A style pick resets the size: a set exact size goes with it (false travels, nil would not).
-                  if s.borderThicknessPx then s.borderThicknessPx = false end
-                  s.borderColor = { r = col.r, g = col.g, b = col.b, a = 1 }
-                  s.borderBehind = behind
-                  if defTh then s.borderThickness = defTh end
+                  -- The style and its side writes: ns.ABO_PickDataBarBorderStyle.
+                  ns.ABO_PickDataBarBorderStyle(Wr(), v)
                   Done()
               end) },
-            EllesmereUI.BorderPxSliderCfg{ text="Border Size",
+            -- The step, label and exact size: ns.ABO_DataBarBorderSizeSpec.
+            EllesmereUI.BorderPxSliderCfg(ns.ABO_DataBarBorderSizeSpec(V, Wr, { text="Border Size", trackWidth=120,
               disabled=_blizzDis, disabledTooltip=BLIZZ_DIS_TIP, rawTooltip=true,
-              -- The step the bar renders with (ResolveBorderThickness): an
-              -- unknown thickness is thin.
-              getStep=function()
-                  local entry = ns.BORDER_THICKNESS[V().borderThickness or "thin"] or ns.BORDER_THICKNESS.thin
-                  return entry.regular
-              end,
-              setStep=function(step) Wr().borderThickness = EllesmereUI.BORDER_LABEL_OF_STEP[step] end,
-              getTex=function() return V().borderTexture or "solid" end,
-              getPx=function() return V().borderThicknessPx end,
-              setPx=function(v) Wr().borderThicknessPx = v end,
-              apply=Done });  y = y - h
+              apply=Done })));  y = y - h
 
         -- Width Offset | Height Offset: the textured border's outward offsets
         -- (Solid has none). Shown = the override, else the "actionbars"
@@ -466,7 +543,6 @@ local function DataBarKit(parent)
         if Textured() then
             local ocfgL, ocfgR = EllesmereUI.BorderOffsetRowCfgs{
                 addonKey="actionbars",
-                tooltip="How far the border reaches past the bar.",
                 disabled=_blizzDis, disabledTooltip=BLIZZ_DIS_TIP, rawTooltip=true,
                 getTex=function() return V().borderTexture or "solid" end,
                 getStep=function() return (ns.ResolveBorderThickness(V())) end,
@@ -501,7 +577,7 @@ local function DataBarKit(parent)
             local cogBtn = EllesmereUI.BuildInlineCog(lRgn, {
                 anchorTo = lRgn._control,
                 title = "Border Options",
-                tip = "Fine-tunes the textured border's position and draws it under the bar fill when Show Behind is on.",
+                tip = "Fine-tunes the border and draws it under the fill with Show Behind.",
                 captureRegion = lRgn,
                 rows = {
                     { type="slider", label="Shift X", min=-10, max=10, step=1,
@@ -542,29 +618,72 @@ local function DataBarKit(parent)
                     EllesmereUI.RegisterWidgetRefresh(UpdateCogVis)
                     UpdateCogVis()
                 end
+            end
 
-                -- Border color with alpha, left of the Border Size slider.
-                EllesmereUI.BuildInlineSwatches(brdRow._rightRegion, {
-                    { tooltip = "Border Color", hasAlpha = true,
-                      getValue = function()
-                          local c = V().borderColor
-                          if c then return c.r or 0, c.g or 0, c.b or 0, c.a or 1 end
-                          return 0, 0, 0, 1
-                      end,
-                      setValue = function(r, g, b, a)
+            -- Border Gradient | Border Color, left of the Border Size slider. The
+            -- Gradient (the parent's gradient swatch; borderGradientEnabled /
+            -- borderGradientDir / borderGradientColor, ns.ApplyDataBarBorder) runs
+            -- from the Border Color to its own; while it is on the Border Color
+            -- dims and a click on it turns the gradient off. Greyed where the
+            -- border engine cannot paint it. Reads go through V() and writes
+            -- through Wr(), so on the XP Bar page a first write turns the border
+            -- on as every other row does. The search finds it, so the list is
+            -- built outside the prebuild guard (the builder returns there itself).
+            local function GradientBlocked()
+                if _blizzDis() then return BLIZZ_DIS_TIP end
+                if BorderOff() then return "This option requires a Border Size above 0." end
+                if not EllesmereUI.GetBorderGradientPainter(V().borderTexture or "solid") then
+                    return EllesmereUI.BORDER_GRADIENT_STYLES_TIP
+                end
+            end
+            local function BorderRGB()
+                local c = V().borderColor
+                if c then return c.r or 0, c.g or 0, c.b or 0, c.a or 1 end
+                return 0, 0, 0, 1
+            end
+            EllesmereUI.BuildInlineSwatches(brdRow._rightRegion, {
+                { tooltip = "Gradient", hasAlpha = false,
+                  disabled = function() return GradientBlocked() ~= nil end,
+                  disabledTooltip = GradientBlocked, rawTooltip = true,
+                  getValue = function()
+                      local c = V().borderGradientColor
+                      if c then return c.r or 0.20, c.g or 0.20, c.b or 0.80, 1 end
+                      return 0.20, 0.20, 0.80, 1
+                  end,
+                  setValue = function(r, g, b)
+                      Wr().borderGradientColor = { r = r, g = g, b = b }
+                      Done()
+                  end,
+                  gradientPicker = EllesmereUI.GradientPickerKeys(V, "borderGradientEnabled", "borderGradientDir", Done, {
+                      start = BorderRGB,
+                      startHasAlpha = true,
+                      setStart = function(r, g, b, a)
                           Wr().borderColor = { r = r, g = g, b = b, a = a or 1 }
                           Done()
-                      end },
-                }, {
-                    size = 20,
-                    disabled = function() return _blizzDis() or BorderOff() end,
-                    disabledTooltip = function()
-                        if _blizzDis() then return BLIZZ_DIS_TIP end
-                        return "This option requires a Border Size above 0."
-                    end,
-                    rawTooltip = true,
-                })
+                      end,
+                      snapshot = function()
+                          return EllesmereUI.KeySnapshot(S(), Done, "borderGradientEnabled", "borderGradientDir",
+                              "borderGradientColor", "borderColor", "customBorder", "borderTexture",
+                              "borderThickness", "borderThicknessPx", "borderBehind", "borderTextureOffset",
+                              "borderTextureOffsetY", "borderTextureShiftX", "borderTextureShiftY")
+                      end,
+                  }, Wr) },
+                { tooltip = "Border Color", hasAlpha = true,
+                  getValue = BorderRGB,
+                  setValue = function(r, g, b, a)
+                      ns.ABO_PickDataBarBorderColor(Wr(), { mode = "custom", r = r, g = g, b = b, a = a })
+                      Done()
+                  end },
+            }, {
+                disabled = function() return _blizzDis() or BorderOff() end,
+                disabledTooltip = function()
+                    if _blizzDis() then return BLIZZ_DIS_TIP end
+                    return "This option requires a Border Size above 0."
+                end,
+                rawTooltip = true,
+            })
 
+            if not EllesmereUI._prebuilding then
                 if S().customBorder == true and BORDER_SYNCS[barKey] then
                     DataBarSyncIcon(lRgn, barKey, "Apply Border Style to all Rep Bars",
                         CopyDataBarStyle, SameDataBarStyle)
@@ -608,12 +727,85 @@ local function DataBarKit(parent)
         return y
     end
 
-    -- The fill colour swatches of a bar's Color control: Custom, Accent and
-    -- Reactive (Default), the active one bright (multiSwatch or inline).
+    -- The fill color swatches of a bar's Color control: Custom, Accent and
+    -- Reactive (Default), the active one bright (multiSwatch or inline). The
+    -- Reputation and House Favor bars lead with their Gradient (the parent's
+    -- gradient swatch; the XP bar has the Fill Style gradient of its own):
+    -- from the bar's color to the Gradient color, Start a pick of Custom Color.
     function K.ColorSwatches(barKey)
         local function S() return EAB.db.profile.bars[barKey] end
         local rp = REACTIVE_PREVIEW[barKey] or { 1, 1, 1 }
-        return {
+        local function Repaint() RefreshDataBar(barKey) end
+        local gradient = barKey ~= "XPBar" and {
+            tooltip = "Gradient", hasAlpha = false,
+            getValue = function()
+                local c = S().gradientColor
+                if c then return c.r or 0.20, c.g or 0.20, c.b or 0.80, 1 end
+                return 0.20, 0.20, 0.80, 1
+            end,
+            setValue = function(r, g, b)
+                S().gradientColor = { r = r, g = g, b = b }
+                Repaint()
+            end,
+            gradientPicker = EllesmereUI.GradientPickerKeys(S, "gradientEnabled", "gradientDir", Repaint, {
+                start = function()
+                    local m = S().colorMode
+                    if m == "custom" then
+                        local c = S().customColor
+                        if c then return c.r or 1, c.g or 1, c.b or 1, 1 end
+                        return 1, 1, 1, 1
+                    elseif m == "accent" then
+                        local EG = EllesmereUI.ELLESMERE_GREEN
+                        return EG.r, EG.g, EG.b, 1
+                    end
+                    return rp[1], rp[2], rp[3], 1
+                end,
+                setStart = function(r, g, b)
+                    S().customColor = { r = r, g = g, b = b }
+                    S().colorMode = "custom"
+                    Repaint()
+                end,
+                startNote = function()
+                    if S().colorMode ~= "custom" then
+                        return "The bar's color. Picking a color switches it to Custom Color."
+                    end
+                end,
+                -- Start's chips: the row's Accent and Reactive (Default) modes, as
+                -- their swatches select them; Custom writes the stored color back.
+                startModes = {
+                    { id = "accent", label = "Accent",
+                      on = function() return S().colorMode == "accent" end,
+                      set = function() S().colorMode = "accent"; Repaint() end,
+                      color = function()
+                          local EG = EllesmereUI.ELLESMERE_GREEN
+                          return EG.r, EG.g, EG.b
+                      end,
+                      follows = "Follows the accent color" },
+                    { id = "reactive", label = "Reactive",
+                      on = function()
+                          local m = S().colorMode
+                          return m ~= "custom" and m ~= "accent"
+                      end,
+                      set = function() S().colorMode = nil; Repaint() end,
+                      color = function() return rp[1], rp[2], rp[3] end,
+                      follows = "Follows the bar's reactive color" },
+                },
+                startCustom = function()
+                    local c = S().customColor
+                    if c then return c.r or 1, c.g or 1, c.b or 1, 1 end
+                    return 1, 1, 1, 1
+                end,
+                -- End's chips: the End mode (gradientEndMode, unset = the picked
+                -- color; ns.PaintDataBarFill resolves it, the accent callback
+                -- repaints it).
+                endModes = EllesmereUI.GradientEndModes(S, "gradientEndMode", Repaint, { "accent" }),
+                snapshot = function()
+                    return EllesmereUI.KeySnapshot(S(), Repaint, "gradientEnabled", "gradientDir", "gradientColor",
+                        "gradientEndMode", "customColor", "colorMode")
+                end,
+            }),
+        }
+        local list = {
                   { tooltip = "Custom Color",
                     getValue = function()
                         local c = S().customColor
@@ -665,6 +857,40 @@ local function DataBarKit(parent)
                         return (m ~= "custom" and m ~= "accent") and 1 or 0.3
                     end },
         }
+        if gradient then table.insert(list, 1, gradient) end
+        return list
+    end
+
+    -- Corner Radius cog on a bar's Bar Texture slot (borderCornerRadius, 0 to
+    -- 16, unset = square; ns.ApplyDataBarRound): the bar rounds inside its
+    -- plain line or its Custom Border. Greyed under Blizzard's bars, the XP
+    -- bar's frame art styles and a Custom Border style the rounding does not
+    -- draw. Every bar has the slot, Custom Border on or off. Built outside
+    -- every prebuild guard (the search reads it).
+    function K.RadiusCog(region, barKey)
+        local function S() return EAB.db.profile.bars[barKey] end
+        local function Blocked()
+            if _blizzDis() then return BLIZZ_DIS_TIP end
+            local s = S()
+            if s.customBorder and not EllesmereUI.RoundedStyleOK(s.borderTexture or "solid") then
+                return "This option requires the Solid, Glow or Shadow border style."
+            end
+            if barKey == "XPBar" and ns.XPArtFit(s) then
+                return "This option requires the EllesmereUI XP Bar Style."
+            end
+        end
+        EllesmereUI.BuildInlineCog(region, {
+            title = "Corner Radius", tip = "Corner Radius",
+            captureRegion = region,
+            disabled = function() return Blocked() ~= nil end,
+            disabledTooltip = Blocked, rawTooltip = true,
+            rows = { EllesmereUI.AuraRadiusRow(
+                function() return S().borderCornerRadius or 0 end,
+                function(v)
+                    ns.ABO_PickDataBarRadius(S(), v)
+                    ns.ApplyDataBarLayout(barKey)
+                end) },
+        })
     end
 
     function K.TexCfg(barKey)
@@ -673,7 +899,7 @@ local function DataBarKit(parent)
               disabled=_blizzDis, disabledTooltip=BLIZZ_DIS_TIP, rawTooltip=true,
               getValue=function() return S().barTexture or "none" end,
               setValue=function(v)
-                  S().barTexture = v
+                  ns.ABO_PickDataBarTexture(S(), v)
                   ns.ApplyDataBarLayout(barKey)
               end }
     end
@@ -710,7 +936,6 @@ local function DataBarKit(parent)
         local function S() return EAB.db.profile.bars[barKey] end
         local textRows = {
                 { type="dropdown", label="Anchor",
-                  tooltip="Where the bar text sits inside the bar; the offsets nudge it from there.",
                   values = { center="Center", top="Top", bottom="Bottom", left="Left", right="Right" },
                   order = { "center", "top", "bottom", "left", "right" },
                   get=function() return S().textAnchor or "center" end,
@@ -759,7 +984,7 @@ local function DataBarKit(parent)
         local customCfg
         if not BarIsNever(barKey) then
             customCfg = { type="toggle", text="Custom Border",
-              tooltip="Draws this bar's border in your own border style, size and color instead of the thin black line.",
+              tooltip="Uses your own border style instead of the thin black line.",
               disabled=_blizzDis, disabledTooltip=BLIZZ_DIS_TIP, rawTooltip=true,
               getValue=function() return S().customBorder or false end,
               setValue=EllesmereUI.SectionToggleSetValue(function(v)
@@ -773,9 +998,11 @@ local function DataBarKit(parent)
 
         if S().customBorder then y = K.BorderRows(y, barKey) end
         y = K.SizeRow(y, barKey)
-        _, h = W:DualRow(parent, y,
+        local texRow
+        texRow, h = W:DualRow(parent, y,
             { type="multiSwatch", text="Color", swatches = K.ColorSwatches(barKey) },
             K.TexCfg(barKey));  y = y - h
+        K.RadiusCog(texRow._rightRegion, barKey)
         local textRow
         textRow, h = W:DualRow(parent, y, K.ClickThroughCfg(barKey), K.TextSizeCfg(barKey));  y = y - h
         K.TextCog(textRow._rightRegion, barKey)
@@ -827,6 +1054,23 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
             "Same setting as the Micro Menu card on Blizzard Skins+ > Window Skins.")
         local bagSkin = SkinCfg and SkinCfg("bagbar", "Bag Bar Skin",
             "Same setting as the Bag Bar card on Blizzard Skins+ > Window Skins.")
+        -- Retail Bag Skin (WoW Forever only) dresses the bag bar itself, so
+        -- the Bag Bar Skin greys while it is on.
+        if bagSkin and EllesmereUI.IS_FOREVER then
+            local killed = bagSkin.disabled
+            bagSkin.disabled = function()
+                if EAB.db.profile.retailBagSkin == true then return true end
+                return killed ~= nil and killed() and true or false
+            end
+            local winTip = bagSkin.disabledTooltip
+            bagSkin.disabledTooltip = function()
+                if EAB.db.profile.retailBagSkin == true then return "Retail Bag Skin" end
+                return winTip
+            end
+            bagSkin.requireState = function()
+                return (EAB.db.profile.retailBagSkin == true) and "disabled" or "enabled"
+            end
+        end
         local function Ctl(key, label)
             return EndCapsCtl({
                 key = function() return key end,
@@ -855,6 +1099,25 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
             mc.Build(row._leftRegion)
             bc.Build(row._rightRegion)
         end
+        -- Retail Bag Skin (WoW Forever only, EUI_ActionBars_RetailBags.lua):
+        -- read at login, so a change asks for a reload.
+        if EllesmereUI.IS_FOREVER then
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Retail Bag Skin", undoReload=true,
+                  tooltip="Shows the bag bar the way retail does: a round backpack, smaller round bag slots and the arrow that collapses them.",
+                  getValue=function() return EAB.db.profile.retailBagSkin == true end,
+                  setValue=function(v)
+                      EAB.db.profile.retailBagSkin = v and true or false
+                      EllesmereUI:RefreshPage()
+                      EllesmereUI:ShowConfirmPopup({
+                          title = "Reload Required",
+                          message = "Retail Bag Skin changes after a UI reload.",
+                          confirmText = "Reload Now", cancelText = "Later",
+                          reload = true,
+                      })
+                  end },
+                EllesmereUI.BlankRowCfg());  y = y - h
+        end
     end
 
     _, h = W:Spacer(parent, y, 12);  y = y - h
@@ -868,8 +1131,8 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
     -- flips the reputation and House Favor bars together.
     y = K.Section(y, "RepBar", "REPUTATION BAR", "Rep Bar Visibility", function(ry)
         return K.StyleRow(ry,
-            { type="toggle", text="Use Blizzard's Rep Bars",
-              tooltip="Tied to the XP bar: Blizzard's XP and reputation bars switch together, so this also sets the XP Bar style to Blizz Default.",
+            { type="toggle", text="Use Blizzard's Rep Bars", undoReload=true,
+              tooltip="Also sets the XP Bar style to Blizz Default.",
               getValue=function() return EAB.db.profile.useBlizzardDataBars end,
               setValue=function(v) K.AfterSwitch(ns.SetUseBlizzardDataBars(v)) end },
             { "RepBar", "FavorBar" })
@@ -894,7 +1157,7 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
               if EAB.UpdateVehicleBarWatch then EAB:UpdateVehicleBarWatch() end
               EllesmereUI:RefreshPage()
           end,
-          tooltip="Hide Blizzard's stock vehicle and override bar." },
+        },
         { type="label", text="" });  y = y - h
 
     return math.abs(y)

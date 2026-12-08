@@ -390,10 +390,11 @@ end
 -- we write party_ values onto db.profile, call the closures, then restore.
 ns.ReloadPartyFrames = function(skipButtons)
     if not ns._partyHeader then return end
-    -- Re-evaluate UNIT_FLAGS registration before the temp-swap below (which
-    -- overwrites db.profile), so a section sync/unsync that flips the party's
-    -- effective combat-icon state turns the party trackers on/off in step.
-    if ns.UpdateCombatEventRegistration then ns.UpdateCombatEventRegistration() end
+    -- Re-evaluate the opt-in unit events (UNIT_FLAGS, In Other Phase / Party) before the
+    -- temp-swap below (which overwrites db.profile), so a section sync/unsync that flips
+    -- the party's effective state turns the party trackers on/off in step.
+    ns.UpdateCombatEventRegistration()
+    ns.UpdatePhasePartyEventRegistration()
     local p = ns._partyProxy  -- reads party_ keys with fallthrough
     local raw = db.profile
     -- Scaled reads for everything in INDICATOR_SCALE_KEYS (role/leader/marker
@@ -492,6 +493,8 @@ ns.ReloadPartyFrames = function(skipButtons)
             if d.power then
                 d.power:SetStatusBarTexture(texPath)
                 d.power:GetStatusBarTexture():SetHorizTile(false)
+                -- The next power paint paints its Gradient in full (ns.RF_PaintPowerFill).
+                d._pwGrad = nil
             end
             local u = btn:GetAttribute("unit")
             ns.RF_ApplyPartyKit(btn, d, pp, u and UnitExists(u) and u or nil)
@@ -503,6 +506,7 @@ ns.ReloadPartyFrames = function(skipButtons)
                     d.power:SetHeight(powerH)
                     d.power:SetStatusBarTexture(texPath)
                     d.power:GetStatusBarTexture():SetHorizTile(false)
+                    d._pwGrad = nil
                 end
             end
         end
@@ -564,6 +568,7 @@ ns.ReloadPartyFrames = function(skipButtons)
             local rcSz = PixelSnap(pp.readyCheckSize or 20)
             d.readyCheck:SetSize(rcSz, rcSz)
             if d.AnchorReadyCheck then d.AnchorReadyCheck() end
+            if d.ToggleReadyCheckMouseHandlers then d.ToggleReadyCheckMouseHandlers() end
         end
 
         -- Combat icon

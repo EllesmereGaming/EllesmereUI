@@ -44,7 +44,7 @@ local function GetAccentRGB()
            EUI.DEFAULT_ACCENT_G or 210/255,
            EUI.DEFAULT_ACCENT_B or 157/255
 end
--- A header title's "Use Accent" colour: WoW Forever's gold under the variant
+-- A header title's "Use Accent" color: WoW Forever's gold under the variant
 -- (its kit carries no EllesmereUI accent), the accent otherwise.
 function ns.DMTitleRGB()
     if ns.DMForever() then local c = ns.DM_FV.gold; return c.r, c.g, c.b end
@@ -98,6 +98,8 @@ local function SetupThinLine(fill, edge)
         local tl = CreateFrame("StatusBar", nil, fill)
         tl:SetStatusBarTexture(BAR_TEX)
         fill._thinLine = tl
+        -- A rounded window masks the new line at its next refresh (ns.DMRoundSettle).
+        ns._dmRoundStale = true
         -- Hook SetStatusBarColor to forward to overlay
         local origSSBC = fill.SetStatusBarColor
         fill.SetStatusBarColor = function(self, r, g, b, a)
@@ -108,19 +110,21 @@ local function SetupThinLine(fill, edge)
                 origSSBC(self, r, g, b, a)
             end
         end
-        -- Hook SetMinMaxValues + SetValue to sync overlay
+        -- Hook SetMinMaxValues + SetValue to sync overlay. An interpolation
+        -- (a row fill easing under Relaxed Animations) goes to both bars; a
+        -- call without one stays the two-value call it always was.
         local origSMMV = fill.SetMinMaxValues
-        fill.SetMinMaxValues = function(self, lo, hi)
-            origSMMV(self, lo, hi)
+        fill.SetMinMaxValues = function(self, lo, hi, interp)
+            if interp then origSMMV(self, lo, hi, interp) else origSMMV(self, lo, hi) end
             if self._thinLine and self._thinLineActive then
-                self._thinLine:SetMinMaxValues(lo, hi)
+                if interp then self._thinLine:SetMinMaxValues(lo, hi, interp) else self._thinLine:SetMinMaxValues(lo, hi) end
             end
         end
         local origSV = fill.SetValue
-        fill.SetValue = function(self, v)
-            origSV(self, v)
+        fill.SetValue = function(self, v, interp)
+            if interp then origSV(self, v, interp) else origSV(self, v) end
             if self._thinLine and self._thinLineActive then
-                self._thinLine:SetValue(v)
+                if interp then self._thinLine:SetValue(v, interp) else self._thinLine:SetValue(v) end
             end
         end
     end
@@ -154,6 +158,13 @@ local function ApplyBarTexture(fill, texPath, texKey)
     -- UI bars are plain rectangles: no strips.
     if ns.DMStyle() == "blizzard" then ns.DMApplyBlizzFill(fill) end
     local edge = THIN_LINE_KEYS[texKey]
+    -- A new path can mint a new fill texture: a rounded window masks it at its
+    -- next refresh (ns.DMRoundSettle). Flagged only when the path moved.
+    local path = edge and BAR_TEX or texPath
+    if fill._dmTexPath ~= path then
+        fill._dmTexPath = path
+        ns._dmRoundStale = true
+    end
     if edge then
         fill:SetStatusBarTexture(BAR_TEX)
         SetupThinLine(fill, edge)
@@ -400,16 +411,18 @@ end
 -- sight and the feign cache only drops a GUID it sees at 0 HP: a hidden Deaths window
 -- keeps both moving without a paint, so it reads right the moment it shows. On ns:
 -- CreateDMWindow sits at the 60-upvalue cap.
-function ns._DMHiddenDeathsPass(w)
+function ns._DMHiddenDeathsPass(w, session, feignCacheCleaned)
     if not _inCombat or w.curDMType ~= Enum.DamageMeterType.Deaths then return end
-    CleanupFeignCache()
+    if not feignCacheCleaned then CleanupFeignCache() end
     -- Only the live Current view stamps (see ns._DeathTimeText)
     if w.curSessionID or w.curSession ~= Enum.DamageMeterSessionType.Current then return end
     -- A window switched onto this view while the ticks were off (combat-start auto-Current)
     if not _sharedTicker then StartSharedTicker() end
-    local s = C_DamageMeter and C_DamageMeter.GetCombatSessionFromType
-        and C_DamageMeter.GetCombatSessionFromType(Enum.DamageMeterSessionType.Current, Enum.DamageMeterType.Deaths)
-    local srcs = s and s.combatSources
+    if session == nil then
+        session = C_DamageMeter and C_DamageMeter.GetCombatSessionFromType
+            and C_DamageMeter.GetCombatSessionFromType(Enum.DamageMeterSessionType.Current, Enum.DamageMeterType.Deaths)
+    end
+    local srcs = session and session.combatSources
     if not srcs then return end
     for i = 1, #srcs do
         local src = srcs[i]
@@ -456,9 +469,6 @@ end
 -- Class icon sprite system
 local CLASS_ICON_SPRITE_BASE = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\\"
 local CLASS_ICON_SPRITE_TEX = {}
-for _, style in ipairs({"modern", "dark", "light", "clean", "pixelsComic"}) do
-    CLASS_ICON_SPRITE_TEX[style] = CLASS_ICON_SPRITE_BASE .. style .. ".tga"
-end
 local CLASS_SPRITE_COORDS = EllesmereUI.CLASS_ICON_SPRITE_COORDS
 
 local ICON_STYLE_VALUES = {
@@ -478,6 +488,13 @@ local ICON_STYLE_ORDER = {
     "none", "spec", "---", "blizzard", "modern", "pixel", "pixelsComic", "glyph",
     "arcade", "legend", "midnight", "runic",
 }
+-- One sheet path per theme in the list, built once: none, spec, the divider
+-- and blizzard draw without one.
+for _, style in ipairs(ICON_STYLE_ORDER) do
+    if ICON_STYLE_VALUES[style] and style ~= "none" and style ~= "spec" and style ~= "blizzard" then
+        CLASS_ICON_SPRITE_TEX[style] = CLASS_ICON_SPRITE_BASE .. style .. ".tga"
+    end
+end
 _G._EDM_IconStyleValues = ICON_STYLE_VALUES
 _G._EDM_IconStyleOrder  = ICON_STYLE_ORDER
 
@@ -490,7 +507,7 @@ end
 local function ResolveIcon(src, iconTex, barH)
     local cfg = DB()
     local style = cfg.iconStyle or "spec"
-    local zoom = cfg.classIconZoom or 0.06
+    local zoom = cfg.classIconZoom or 0.07
     if style == "none" then iconTex:Hide(); return 0 end
 
     local classFile = src.classFilename
@@ -501,9 +518,13 @@ local function ResolveIcon(src, iconTex, barH)
         iconTex:SetTexture(src.specIconID)
         iconTex:SetTexCoord(zoom, 1 - zoom, zoom, 1 - zoom)
     elseif style == "spec" then
-        -- WoW Forever hides specIconID (always secret since 1.60.1): the class icon below stands in.
+        -- Retail (12.1.7) keeps specIconID secret in combat: as Blizzard's own meter does, the
+        -- secret goes straight to SetTexture (allowed tainted). WoW Forever hides it for good
+        -- (always secret since 1.60.1): the class icon below stands in there.
         local specIcon = src.specIconID
-        if specIcon and not IsSecret(specIcon) and type(specIcon) == "number" and specIcon ~= 0 then
+        local secret = specIcon ~= nil and IsSecret(specIcon)
+        if (secret and not EllesmereUI.IS_FOREVER)
+            or (specIcon and not secret and type(specIcon) == "number" and specIcon ~= 0) then
             iconTex:SetTexture(specIcon)
             iconTex:SetTexCoord(zoom, 1 - zoom, zoom, 1 - zoom)
             iconTex:SetSize(barH, barH)
@@ -553,7 +574,7 @@ end
 -- and sorted again. Mid-combat the names and amounts are secret, so Lua can
 -- neither key a table by them nor add them up: the entries pass through in the
 -- engine's order and reach the screen only through the text and bar setters.
--- The class and spec icon never read secret, which keeps the icon and colour.
+-- The class and spec icon never read secret, which keeps the icon and color.
 local _enemyByName = {}
 local function AggregateEnemyPlayers(srcData, duration, rows)
     local spells = srcData and srcData.combatSpells
@@ -709,6 +730,21 @@ local function BuildPlayerTargets(playerName, session, sessionID, maxTargets)
 
     return list
 end
+
+-- Pet spells read "Spell (Pet)" as in Blizzard's meter. A secret pet name
+-- (combat) can't be told from the empty one, so it keeps the plain spell name;
+-- the format is handed plain strings only (the spell name tested too).
+local function SpellEntryLabel(spellName, creatureName)
+    if not spellName then return creatureName end
+    local pet = EUI.PlainString(creatureName)
+    if pet and not IsSecret(spellName) and DAMAGE_METER_SPELL_ENTRY_CREATURE then
+        return DAMAGE_METER_SPELL_ENTRY_CREATURE:format(spellName, pet)
+    end
+    return spellName
+end
+I.SpellEntryLabel = SpellEntryLabel
+-- On ns as well: CreateDMWindow sits at the 60-upvalue cap and already holds ns.
+ns._SpellEntryLabel = SpellEntryLabel
 
 I._srcKeyGuid, I.AbbrevNumber = _srcKeyGuid, AbbrevNumber
 I.AggregateEnemyPlayers, I.AppendDMSharedMedia = AggregateEnemyPlayers, AppendDMSharedMedia

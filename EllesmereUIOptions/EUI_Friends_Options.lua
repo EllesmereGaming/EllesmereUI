@@ -112,7 +112,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Stock styles (Blizzard Style / Classic WoW UI) keep Blizzard's own
         -- window and rows on either friends window (12.1 Social UI or the
-        -- legacy one) and add the class icon, class-coloured name and region
+        -- legacy one) and add the class icon, class-colored name and region
         -- mark to them, so those rows and auto-accept stay. The border and
         -- accent rows drive only the EllesmereUI skin of the legacy window,
         -- faction banners also the 12.1 tiles; all three hide under stock.
@@ -240,7 +240,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Show Region Icons | Auto-Accept Friend Invites
         row, h = W:DualRow(parent, y,
             { type="toggle", text="Show Region Icons",
-              tooltip="Shows a map icon of the friend's region if they are not playing within your region",
+              tooltip="Only shown for friends outside your region.",
               getValue=function() local f = FriendsDB(); return f and (f.showRegionIcons ~= false) end,
               setValue=function(v)
                 local f = FriendsDB(); if not f then return end
@@ -248,7 +248,7 @@ initFrame:SetScript("OnEvent", function(self)
                 RepaintFriendRows()
               end },
             { type="toggle", text="Auto-Accept Friend Invites",
-              tooltip="Auto-accepts all group invites from people on your friends list",
+              tooltip="Accepts group invites from friends.",
               getValue=function() local f = FriendsDB(); return f and f.autoAcceptFriendInvites end,
               setValue=function(v)
                 local f = FriendsDB(); if not f then return end

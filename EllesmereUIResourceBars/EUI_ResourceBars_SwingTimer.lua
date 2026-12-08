@@ -12,6 +12,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --   Enum.PlayerSwingType.MainHand | OffHand | Ranged
 -- This file mirrors Blizzard's semantics (which rows exist, when a row restarts,
 -- how out-of-range reads) on EUI's own frames; it never touches Blizzard's.
+-- One exception Blizzard's timer lacks: a Hunter's Main Hand swing restarts the
+-- Ranged row (ResetRanged), as the game restarts Auto Shot on a melee hit.
 --
 -- One frame, up to three ROWS (Main Hand / Off Hand / Ranged) stacked top to
 -- bottom. A row exists while UnitAttackSpeed reports a speed for its slot
@@ -63,7 +65,7 @@ local IMMEDIATE = Enum.StatusBarInterpolation.Immediate
 local UNLOCK_KEY = "ERB_SwingTimer"
 local MO_KEY     = "swing"   -- ERB._moEligible slot for the shared mouseover poll
 
--- Display order, top to bottom. `key` is the colour-key prefix in the store
+-- Display order, top to bottom. `key` is the color-key prefix in the store
 -- (mhR/mhG/... ohR/... rR/..., and mhSparkR/... for the spark), `show` the
 -- per-row toggle key, `melee` the rows the Auto Attack state colors, `queue` the
 -- row a queued attack always lands on (Main Hand).
@@ -75,8 +77,8 @@ local ROWS = {
 
 -- On-next-swing attacks: EllesmereUI.FOREVER_NEXT_SWING (Warrior Heroic Strike
 -- / Cleave, Druid Maul, Hunter Raptor Strike). While one is queued the melee
--- rows take that attack's colour and carry its name, so the swing that will
--- consume it is visible. Colours: `key` is the colour-key prefix in the store
+-- rows take that attack's color and carry its name, so the swing that will
+-- consume it is visible. Colors: `key` is the color-key prefix in the store
 -- (queueR/G/B/A, queueCleaveR/...), r/g/b its fallback; Cleave has its own,
 -- every other attack shares "queue". Names resolve once per session and only
 -- for a class that has one: ACTIONBAR_UPDATE_STATE storms in combat and is
@@ -93,7 +95,7 @@ local QUEUE_COLORS = {
 }
 
 -- Attack State Full, On: while a row's auto attack is on, its fill takes the On
--- colour (melee rows: Auto Attack; Ranged: the auto-repeat shot, Shoot or
+-- color (melee rows: Auto Attack; Ranged: the auto-repeat shot, Shoot or
 -- Auto Shot). The on/off edges are events; START_AUTOREPEAT_SPELL fires on the
 -- press, so a shot queued behind a cast already reads as on. AUTO_ATTACK and
 -- the action slot scan seed the state the edges missed (enable, /reload
@@ -102,7 +104,7 @@ local ACTIVE_COLOR    = { r = 0.047, g = 0.824, b = 0.616 }
 local AUTO_ATTACK     = 6603
 local MAX_ACTION_SLOT = 180
 
--- Attack State Full, Waiting: the colour of a waiting row (attack on, no swing
+-- Attack State Full, Waiting: the color of a waiting row (attack on, no swing
 -- running: its timer ran out, the attack started out of range or behind a
 -- cast, or moving holds the shot).
 local PENDING_COLOR = { r = 0.659, g = 0.502, b = 0.949 }
@@ -134,13 +136,16 @@ shell:Hide()
 -- stacked on screen; a combined off hand takes no slot), live (rows mid-swing),
 -- rangeOn[swingType] = bool, sample (unlock mode preview on), moHooked,
 -- unlockHooked, lastH (frame height last laid out), queueSpells (this class's
--- on-next-swing attacks: id, colour key + fallback, resolved name), queued (the
+-- on-next-swing attacks: id, color key + fallback, resolved name), queued (the
 -- entry painted, false = none), meleeOn / repeatOn (auto attack / auto-repeat
 -- on, from the edges), seeded (both read since the highlight came on), active
 -- (the state painted), aimClass (this class's AIM_CLASS),
 -- moveEvents / moving (the movement edges registered / the player moving),
--- ruled (the form or talents ruled the timer out at the last apply, RuledOut).
--- Per row, _rtt (the latency read for its swing) and, on a guide row, _aimAt
+-- ruled (the form or talents ruled the timer out at the last apply, RuledOut),
+-- rSpeed (the last plain ranged speed: Ranged swing durations and plain reads,
+-- read by ResetRanged while the speed read is secret).
+-- Per row, _rtt (the latency read for its swing), _reset (a Ranged row a melee
+-- swing restarted, until its next start or idle) and, on a guide row, _aimAt
 -- (its Stop by point), _aiming and _aimFrom (an aim phase running, and from
 -- when).
 local S = { rows = {}, byType = {}, shown = 0, live = 0, rangeOn = {}, queueSpells = {}, queued = false,
@@ -224,6 +229,7 @@ local function CanSwing(swingType)
     elseif swingType == SWING.Ranged then speed = ranged
     else return false end
     if not Plain(speed) then return nil end
+    if swingType == SWING.Ranged and type(speed) == "number" and speed > 0 then S.rSpeed = speed end
     return type(speed) == "number" and speed > 0
 end
 
@@ -299,9 +305,9 @@ local function RowColor(cfg, def)
     return cfg[k .. "R"] or 1, cfg[k .. "G"] or 1, cfg[k .. "B"] or 1, cfg[k .. "A"] or 1
 end
 
--- Spark tint: the row's own spark colour once set, else white. A combined off
--- hand's spark is its whole display: unset, it takes the row's fill colour.
--- unset: the tint it has without a colour of its own.
+-- Spark tint: the row's own spark color once set, else white. A combined off
+-- hand's spark is its whole display: unset, it takes the row's fill color.
+-- unset: the tint it has without a color of its own.
 local function SparkColor(cfg, def, merged, unset)
     local k = def.key .. "Spark"
     local r = not unset and cfg[k .. "R"]
@@ -600,7 +606,7 @@ local function NetLatency()
     return ms and ms / 1000
 end
 
--- Attack State: Queued Only (the default) colours a queued on-next-swing
+-- Attack State: Queued Only (the default) colors a queued on-next-swing
 -- attack; Full adds On and Waiting. Movement Guide (Segments or Wind-Up Bar):
 -- GO on every row, smoothed swing timing, and on a guide row (the Ranged row of
 -- a wand or Auto Shot class) STILL as a segment or as its own phase.
@@ -694,7 +700,7 @@ local function ShouldWait(row, cfg)
         and (StateFull(cfg) or GuideRow(row, cfg)) and true or false
 end
 
--- Idle render: empty (background) by default, full of the fill colour with
+-- Idle render: empty (background) by default, full of the fill color with
 -- idleShowFill. The time text is blank (no "0.0"). This is also the disarm:
 -- the bar timer is re-armed on a finished duration, whose terminal state is
 -- static (RemainingTime paints empty, ElapsedTime full: the GCD bar's idle
@@ -705,7 +711,7 @@ local function IdleRow(row, cfg)
         row._waiting, row._aiming = nil, nil
         if cfg then ApplyRowFill(row, cfg) end
     end
-    row._aimAt = nil
+    row._aimAt, row._reset = nil, nil
     if row._live then
         row._live = nil
         S.live = S.live - 1
@@ -785,7 +791,10 @@ function SyncTimeText(row, cfg)
         phase = "swing"
         if cfg.moveCue and GuideRow(row, cfg) then
             local now = GetTime()
-            if row._end and row._end - now <= (row._rtt or 0) + END_SLACK then
+            if row._reset and not S.repeatOn then
+                -- A melee reset's reload with Auto Shot off: no shot to cue.
+                phase = "blank"
+            elseif row._end and row._end - now <= (row._rtt or 0) + END_SLACK then
                 phase = "go"
             elseif row._aiming or not (row._aimAt and row._start) or now >= row._aimAt - END_SLACK then
                 phase = "still"
@@ -832,6 +841,8 @@ function SyncTimeText(row, cfg)
         row._time:SetText(EllesmereUI.L("Still"))
     elseif phase == "go" then
         row._time:SetText(EllesmereUI.L("Go"))
+    elseif phase == "blank" then
+        row._time:SetText("")
     end
 end
 
@@ -856,6 +867,7 @@ local function StartRow(row, dur, cfg)
     end
     row._end = start + dur
     row._due = row._end
+    row._reset = nil
     row._dur = dur
     row._start = start
     row._rtt = NetLatency() or 0
@@ -881,7 +893,7 @@ local function StartRow(row, dur, cfg)
     if cfg.hideWhenIdle and S.live == 1 and ns.ST_UpdateVisibility then ns.ST_UpdateVisibility() end
 end
 
--- Waiting (attack on, no swing running): parked full, in the Waiting colour
+-- Waiting (attack on, no swing running): parked full, in the Waiting color
 -- under Attack State Full, else the row's own. Entered from a finished swing or
 -- from idle (a guide row also from a shot held by moving); the row counts as
 -- live (Hide When Idle keeps it) but has no deadline. The next swing
@@ -910,7 +922,7 @@ end
 
 -- Aim phase: the half second a wand or Auto Shot needs the player still, plus
 -- one latency, as its own fill from `from` to the predicted shot `to`, in the
--- Still colour: a Wind-Up row's every swing from Stop by, and any guide row's
+-- Still color: a Wind-Up row's every swing from Stop by, and any guide row's
 -- restart after a held shot. It runs opposite to the swing so the two join
 -- (Deplete Fill: the reload drains, the aim fills), with GO at its end.
 local function EnterAim(row, cfg, from, to)
@@ -951,7 +963,8 @@ function EndEdge()
         if row._live and not row._waiting and row._aimAt and not row._aiming and now >= row._aimAt - END_SLACK
             and WindRow(row, cfg) then
             if not AttackOn(row._def) then
-                IdleRow(row, cfg)
+                -- A melee reset keeps its reload running, the shot may come back on.
+                if not row._reset then IdleRow(row, cfg) end
             elseif S.moving then
                 EnterWaiting(row, cfg)
             else
@@ -975,10 +988,10 @@ end
 --  Layout + look
 -------------------------------------------------------------------------------
 
--- Fill colour: the row's own (or class) colour; the On colour while its auto
--- attack is on (Attack State Full); the queued attack's own colour on a melee
+-- Fill color: the row's own (or class) color; the On color while its auto
+-- attack is on (Attack State Full); the queued attack's own color on a melee
 -- row while an on-next-swing attack is queued (not with Attack State Off); the
--- Still colour (opaque) in an aim phase; the Waiting colour while the row waits
+-- Still color (opaque) in an aim phase; the Waiting color while the row waits
 -- under Attack State Full (each wins over the ones before). A combined
 -- off-hand row paints no fill: its bar keeps running under its spark, unseen.
 function ApplyRowFill(row, cfg)
@@ -1001,7 +1014,7 @@ function ApplyRowFill(row, cfg)
         fR, fG, fB, fA = cfg.aimR or c.r, cfg.aimG or c.g, cfg.aimB or c.b, 1
     elseif q then
         local k = q.key
-        -- Unset per-ability colour: the shared Queued colour (older profiles).
+        -- Unset per-ability color: the shared Queued color (older profiles).
         if q.shared and cfg[k .. "R"] == nil then k = q.shared end
         fR, fG, fB, fA = cfg[k .. "R"] or q.r, cfg[k .. "G"] or q.g, cfg[k .. "B"] or q.b, cfg[k .. "A"] or 1
     elseif act then
@@ -1011,8 +1024,11 @@ function ApplyRowFill(row, cfg)
         fR, fG, fB, fA = RowColor(cfg, def)
     end
     if cfg.gradientEnabled and not (pend or aim or q or act) then
+        -- The end: as picked, or the color its End mode follows (gradientEndMode).
+        local eR, eG, eB, eA = cfg.gradientR, cfg.gradientG, cfg.gradientB, cfg.gradientA
+        if cfg.gradientEndMode then eR, eG, eB, eA = EllesmereUI.GradientEndColor(cfg.gradientEndMode, nil, false, eR, eG, eB, eA) end
         ns.ApplyBarGradient(fillTex, cfg.gradientDir or "HORIZONTAL", fR, fG, fB, fA,
-            cfg.gradientR, cfg.gradientG, cfg.gradientB, cfg.gradientA)
+            eR, eG, eB, eA)
     else
         ns.ApplyBarFlat(fillTex, fR, fG, fB, fA)
     end
@@ -1272,7 +1288,16 @@ local function ApplyRowLook(row, cfg, w, h)
     bar:SetRotatesTexture(false)
     bar:SetReverseFill(false)
     row._bg:SetTexture(nil)
-    row._bg:SetColorTexture(cfg.bgR or 0, cfg.bgG or 0, cfg.bgB or 0, cfg.bgA or 0.7)
+    -- The background Gradient (bgGradientEnabled / Dir / Color, off by default)
+    -- from the Background Color, at the Background opacity, else flat.
+    local bR, bG, bB, bA = cfg.bgR or 0, cfg.bgG or 0, cfg.bgB or 0, cfg.bgA or 0.7
+    if cfg.bgGradientEnabled then
+        local gc = cfg.bgGradientColor
+        EllesmereUI.Gradient.Solid(row._bg, cfg.bgGradientDir or "HORIZONTAL", bR, bG, bB, bA,
+            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, bA)
+    else
+        EllesmereUI.Gradient.Solid(row._bg, nil, bR, bG, bB, bA)
+    end
     StyleZones(row, cfg, texPath)
     if stock then StockChrome(row, cfg, w, h) end
 
@@ -1445,6 +1470,28 @@ local function ApplyMoveEvents(cfg)
     end
 end
 
+-- Hunter: a melee swing resets Auto Shot, but no Ranged swing comes with it.
+-- Restart the Ranged row from the melee hit with the full ranged speed.
+local function ResetRanged(cfg)
+    local row = S.byType[SWING.Ranged]
+    if not (row and row:IsShown()) then return end
+    -- Speeds are secret in combat: fall back to the last plain one
+    -- (an Auto Shot's own duration or an out-of-combat read).
+    -- A plain read with no speed is no ranged weapon: nothing to restart.
+    local _, _, speed = UnitAttackSpeed("player")
+    if not Plain(speed) then
+        speed = S.rSpeed
+    elseif type(speed) == "number" and speed > 0 then
+        S.rSpeed = speed
+    else
+        return
+    end
+    if not speed then return end
+    row._due = nil
+    StartRow(row, speed, cfg)
+    if row._live then row._reset = true end
+end
+
 shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
     local cfg = P()
     if not (cfg and cfg.enabled and S.built) then return end
@@ -1452,6 +1499,7 @@ shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
         -- a1 = swingDuration, a2 = swingType
         if not (Plain(a1) and Plain(a2)) then return end
         local row = S.byType[a2]
+        if a2 == SWING.Ranged and type(a1) == "number" and a1 > 0 then S.rSpeed = a1 end
         if row then
             -- A swing proves its slot can swing: a row hidden only because its
             -- speed read was restricted comes back with it.
@@ -1461,6 +1509,7 @@ shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
             end
             if row:IsShown() then StartRow(row, a1, cfg) end
         end
+        if a2 == SWING.MainHand and playerClass == "HUNTER" then ResetRanged(cfg) end
         PaintQueue(cfg)
     elseif event == "ACTIONBAR_UPDATE_STATE" then
         PaintQueue(cfg)
@@ -1472,6 +1521,21 @@ shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
             if row and row._aiming then IdleRow(row, cfg) end
         end
         ApplyMoveEvents(cfg)
+        -- Shot back on past a melee reset's Stop by: aim from now, to its end at the earliest.
+        local row = S.byType[SWING.Ranged]
+        if S.repeatOn and row and row._reset and row._live and not row._waiting and not row._aiming
+            and WindRow(row, cfg) and row._aimAt and GetTime() >= row._aimAt - END_SLACK then
+            if S.moving then
+                EnterWaiting(row, cfg)
+            else
+                local now = GetTime()
+                local shot = math.max(row._end, now + AIM_TIME + (NetLatency() or 0))
+                EnterAim(row, cfg, now, shot)
+                row._due = shot
+            end
+        end
+        -- A melee reset's Text Cue follows the shot: blank while Auto Shot is off.
+        if row and row._reset and row._live then SyncTimeText(row, cfg) end
         SyncWaiting(cfg)
         PaintActive(cfg)
     elseif event == "PLAYER_STARTED_MOVING" then
@@ -1788,8 +1852,8 @@ function ns.ST_UpdateVisibility()
     EllesmereUI.SetElementVisibility(shell, vis == true)
 end
 
--- The colour a row's spark paints (by colour key), for the options swatch;
--- unset = true gives the tint it has without a colour of its own.
+-- The color a row's spark paints (by color key), for the options swatch;
+-- unset = true gives the tint it has without a color of its own.
 function ns.ST_SparkColor(key, unset)
     local cfg = P()
     if not cfg then return 1, 1, 1, 1 end

@@ -61,7 +61,9 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
             EllesmereUI.WB_COLOURS, function()
                 local frame = _G["EUIUpgCalcFrame"]
                 if frame then
-                    if frame:IsShown() then frame:Hide() else frame:Show() end
+                    -- The calculator's own toggle (its close fades it under Relaxed Animations).
+                    local toggle = _G._EUI_ToggleUpgradeCalc
+                    if toggle then toggle() elseif frame:IsShown() then frame:Hide() else frame:Show() end
                 end
             end)
 
@@ -103,7 +105,6 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
     -- Row 1: Open with Character Sheet | Window Scale
     _, h = W:DualRow(parent, y,
         { type = "toggle", text = "Open with Character Sheet",
-          tooltip = "Automatically opens and closes the Upgrade Calculator when the Character Sheet is opened or closed.",
           getValue = function() return GetAddonDB().openWithCharSheet or false end,
           setValue = function(v) GetAddonDB().openWithCharSheet = v end },
         { type = "slider", text = "Window Scale", min = 50, max = 150, step = 5,
@@ -119,11 +120,10 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
     -- Row 2: Show Fully-Upgraded Items | Hide Crafted Items
     _, h = W:DualRow(parent, y,
         { type = "toggle", text = "Show Fully-Upgraded Items",
-          tooltip = "Show gear tiles for items already at their maximum item level.",
           getValue = function() return GetAddonDB().showMaxed or false end,
           setValue = function(v) GetAddonDB().showMaxed = v; LiveRefresh() end },
         { type = "toggle", text = "Hide Crafted Items",
-          tooltip = "Hide crafted items from the gear tile list.\nCrafted items cannot be upgraded at the Upgrade NPC.",
+          tooltip = "Crafted items can't be upgraded at the Upgrade NPC.",
           getValue = function() return GetAddonDB().hideCrafted or false end,
           setValue = function(v) GetAddonDB().hideCrafted = v; LiveRefresh() end }
     ); y = y - h
@@ -170,7 +170,7 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
                 db.slotFilter[k] = v
                 LiveRefresh()
             end
-        )
+        , nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
         leftRgn._control = cbDD
         leftRgn._lastInline = nil
@@ -192,7 +192,7 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
                 db.crestFilter[k] = v
                 LiveRefresh()
             end
-        )
+        , nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
         rightRgn._control = cbDD
         rightRgn._lastInline = nil
@@ -203,11 +203,10 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
     -- Row 4: Show Earned/Cap Column | Show Still Available Column
     _, h = W:DualRow(parent, y,
         { type = "toggle", text = "Show Earned / Cap Column",
-          tooltip = "Show the seasonal Earned / Cap column in the crest table.",
           getValue = function() return GetAddonDB().showEarnedCap or false end,
           setValue = function(v) GetAddonDB().showEarnedCap = v; LiveRefresh() end },
         { type = "toggle", text = "Show Still Available Column",
-          tooltip = "Show how many crests you can still earn before hitting the season cap (cap minus earned so far).",
+          tooltip = "Crests you can still earn before the season cap.",
           getValue = function() return GetAddonDB().showWeeklyRemaining or false end,
           setValue = function(v) GetAddonDB().showWeeklyRemaining = v; LiveRefresh() end }
     ); y = y - h
@@ -216,7 +215,6 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
     -- The button is a tab on the EllesmereUI character sheet: gated while the
     -- sheet's Blizz Default (Window Skins card) keeps Blizzard's tab row.
     local calcBtnCfg = { type = "toggle", text = "Show Calc Button on Character Sheet",
-          tooltip = "Adds a Calc toggle button to the character sheet that opens and closes the Upgrade Calculator.",
           getValue = function() return GetAddonDB().showCalcButton or false end,
           setValue = function(v)
               GetAddonDB().showCalcButton = v
@@ -233,7 +231,6 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
     _, h = W:DualRow(parent, y,
         calcBtnCfg,
         { type = "toggle", text = "Open with Crest Upgrader",
-          tooltip = "Automatically opens the Upgrade Calculator when the Crest Upgrade NPC window is opened.",
           getValue = function() return GetAddonDB().openWithUpgrader or false end,
           setValue = function(v) GetAddonDB().openWithUpgrader = v end }
     ); y = y - h
@@ -241,7 +238,7 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
     _, h = W:SectionHeader(parent, "TOOLTIPS", y); y = y - h
     _, h = W:DualRow(parent, y,
         { type = "toggle", text = "Enhanced Upgrade Tooltips",
-          tooltip = "Replaces the Upgrade Level line with a colored rank, track and potential item-level range, including Ascension for eligible weapons, trinkets and necklaces. Shows the upgrade currency beside it while upgrades remain. Unmatched tracks keep Blizzard's text.",
+          tooltip = "Shows rank, track and item-level range on the Upgrade Level line.",
           getValue = function() return EllesmereUI.QoLExtrasGet("upgradeTooltips") == true end,
           setValue = function(v)
               EllesmereUI.QoLExtrasSet("upgradeTooltips", v)

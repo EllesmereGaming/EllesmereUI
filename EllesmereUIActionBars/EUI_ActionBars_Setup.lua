@@ -308,12 +308,16 @@ function EAB:FinishSetup()
             end
         end
 
+        -- A reload in combat (website bug #586): the pass runs too as the
+        -- loading screen drops, in ApplyAll's combat mode (button art, borders,
+        -- icon crop, fonts and textures; each other step skips itself in
+        -- combat), so the bars never show Blizzard's own button frames for the
+        -- rest of the fight; the full pass follows when combat ends.
+        C_Timer_After(0.1, DoVisuals)
         if InCombatLockdown() then
             ns.CombatQueue.Defer("FinishSetupVisuals", function()
                 C_Timer_After(0.1, DoVisuals)
             end)
-        else
-            C_Timer_After(0.1, DoVisuals)
         end
     end
 
@@ -555,11 +559,8 @@ function EAB:FinishSetup()
     -- Seed before the first drag: PLAYER_ENTERING_WORLD may already be past.
     ns.EABSyncBarsLocked()
 
-    -- Reset showgrid state at login (covers waiting for the game to apply
-    -- the always-show-buttons state to the main bar).
-    if ActionButton1 then
-        ActionButton1:SetAttribute("showgrid", 0)
-    end
+    -- ActionButton1's showgrid is reset at login, and kept free of Edit
+    -- Mode's Always Show Buttons bit, by InitShowGridMonitor above.
 
     -- Suppress action bar tooltips per-bar when the setting is enabled.
     -- Hooks GameTooltip:SetAction/SetPetAction which Blizzard action
@@ -760,6 +761,9 @@ function EAB:FinishSetup()
     end
 
     self:RegisterEvent("CURSOR_CHANGED", function()
+        -- Populate's own scripted pickups (EUI_ActionBars_Populate.lua) are no
+        -- drag: they would raise and restore every bar's strata per slot.
+        if ns._eabScriptedPickup then return end
         local cursorType = GetCursorInfo()
         if cursorType then
             if DRAG_TYPES[cursorType] then
@@ -893,13 +897,17 @@ function EAB:FinishSetup()
 
     local function QueueAlwaysShowButtonsRefresh()
         -- During drag, skip. OnGridChange already shows everything, and
-        -- HIDEGRID / CURSOR_CHANGED will restore afterwards.
-        if _gridState.shown then return end
+        -- HIDEGRID / CURSOR_CHANGED will restore afterwards. A pickup not yet
+        -- settled (_gridState.want, set at the event; shown follows 50 ms
+        -- later) counts: picking an action up off a bar empties its slot, and
+        -- this pass then re-parked every empty slot the drag had just shown
+        -- (in combat, where nothing re-shows them, for the whole drag).
+        if _gridState.shown or _gridState.want then return end
         if _gridState.visPending then return end
         _gridState.visPending = true
         C_Timer_After(0, function()
             _gridState.visPending = false
-            if _gridState.shown then return end
+            if _gridState.shown or _gridState.want then return end
             for _, info in ipairs(BAR_CONFIG) do
                 self:ApplyAlwaysShowButtons(info.key)
             end
@@ -1123,8 +1131,11 @@ function EAB:FinishSetup()
         -- processes first. Without this, a spell dropped onto a previously
         -- empty slot is not yet registered when ApplyAlwaysShowButtons runs,
         -- causing the button to be hidden as empty.
+        -- In combat too, through the pass's combat mode (alpha only): the
+        -- drag's own slot changes were held back while the grid showed, so
+        -- this is what hides a slot a combat drag emptied or brought back
+        -- (website bug #586).
         C_Timer.After(0, function()
-            if InCombatLockdown() then return end
             -- The grid show force-showed buttons, so the stamps no longer
             -- reflect button state and every bar must re-assert.
             if ns._asbStamp then wipe(ns._asbStamp) end
@@ -1315,6 +1326,60 @@ function EAB:FinishSetup()
     -- that stops with no stop event (sent back with Follow) is read from
     -- GetPetActionInfo, as Blizzard's bar reads it.
     local petAttackStopped = false
+    -- Paints one pet button from GetPetActionInfo: icon, usable shade, autocast,
+    -- the active state and the cooldown. Visual only, so combat-safe. Used in
+    -- combat and, out of combat, whenever Blizzard's bar update does not run
+    -- (no pet bar). A pet out with no pet bar still has working actions (an
+    -- engineering mind control: PetHasActionBar false, Blizzard shows no bar,
+    -- Attack / Follow / Stay act), so the icons follow the slot's texture alone.
+    local function PaintPetSlot(btn, i, ctA)
+        local _, texture, isToken, isActive, autoCastAllowed, autoCastEnabled = GetPetActionInfo(i)
+        if texture then
+            if isToken then btn.icon:SetTexture(_G[texture])
+            else btn.icon:SetTexture(texture) end
+            -- Dim icon when the ability is not currently usable.
+            local usable = GetPetActionSlotUsable(i)
+            local shade = usable and 1 or 0.4
+            btn.icon:SetVertexColor(shade, shade, shade)
+            btn.icon:Show()
+            -- AutoCastOverlay (AutoCastOverlayMixin) replaced the old
+            -- AutoCastShine API in modern WoW. SetShown controls the
+            -- corner-ring frame; ShowAutoCastEnabled starts/stops the
+            -- rotating shine animation.
+            if btn.AutoCastOverlay then
+                btn.AutoCastOverlay:SetShown(autoCastAllowed)
+                btn.AutoCastOverlay:ShowAutoCastEnabled(autoCastEnabled)
+            end
+        else
+            btn.icon:Hide()
+            if btn.AutoCastOverlay then btn.AutoCastOverlay:Hide() end
+        end
+        -- Reflect the active state so pet mode buttons (Passive /
+        -- Assist / Defend) highlight the currently selected mode.
+        -- Attack actions flash instead of showing the full highlight.
+        -- SetChecked / StartFlash / StopFlash are visual-only and safe
+        -- to call during combat lockdown.
+        local ct = btn:GetCheckedTexture()
+        if isActive and petAttackStopped and IsPetAttackAction(i) then isActive = false end
+        if isActive then
+            if IsPetAttackAction(i) then
+                btn:StartFlash()
+                if ct then ct:SetAlpha(0.5 * ctA) end
+            else
+                btn:StopFlash()
+                if ct then ct:SetAlpha(1.0 * ctA) end
+            end
+            btn:SetChecked(true)
+        else
+            btn:StopFlash()
+            btn:SetChecked(false)
+        end
+        if btn.cooldown then
+            local start, duration, enable = GetPetActionCooldown(i)
+            CooldownFrame_Set(btn.cooldown, start, duration, enable)
+        end
+        return texture
+    end
     local PetBarDeferred
     PetBarDeferred = function()
         local kind = _petPendingKind
@@ -1350,10 +1415,11 @@ function EAB:FinishSetup()
                     parkCut = petS.overrideNumIcons or petS.numIcons or petInfo.count
                     if parkCut < 1 or parkCut > petInfo.count then parkCut = petInfo.count end
                 end
+                local ctA = EAB:GetCheckedAlpha("PetBar")
                 for i = 1, NUM_PET_ACTION_SLOTS do
                     local btn = _G["PetActionButton" .. i]
                     if btn then
-                        local name, texture, isToken, isActive, autoCastAllowed, autoCastEnabled = GetPetActionInfo(i)
+                        local texture = PaintPetSlot(btn, i, ctA)
                         -- Any change here drops the pet layout memo and asks
                         -- the regen pass for the Hide / mouse work combat
                         -- withholds; so does a filled slot whose button was
@@ -1375,52 +1441,6 @@ function EAB:FinishSetup()
                                 pfd.parkA0 = nil
                                 ns._eabPetLayoutSig, ns._eabPetRegenHeal = nil, true
                             end
-                        end
-                        if hasPetBar and texture then
-                            if isToken then btn.icon:SetTexture(_G[texture])
-                            else btn.icon:SetTexture(texture) end
-                            -- Dim icon when the ability is not currently usable.
-                            local usable = GetPetActionSlotUsable(i)
-                            local shade = usable and 1 or 0.4
-                            btn.icon:SetVertexColor(shade, shade, shade)
-                            btn.icon:Show()
-                            -- AutoCastOverlay (AutoCastOverlayMixin) replaced the old
-                            -- AutoCastShine API in modern WoW. SetShown controls the
-                            -- corner-ring frame; ShowAutoCastEnabled starts/stops the
-                            -- rotating shine animation.
-                            if btn.AutoCastOverlay then
-                                btn.AutoCastOverlay:SetShown(autoCastAllowed)
-                                btn.AutoCastOverlay:ShowAutoCastEnabled(autoCastEnabled)
-                            end
-                        else
-                            btn.icon:Hide()
-                            if btn.AutoCastOverlay then btn.AutoCastOverlay:Hide() end
-                        end
-                        -- Reflect the active state so pet mode buttons (Passive /
-                        -- Assist / Defend) highlight the currently selected mode.
-                        -- Attack actions flash instead of showing the full highlight.
-                        -- SetChecked / StartFlash / StopFlash are visual-only and safe
-                        -- to call during combat lockdown.
-                        local ct = btn:GetCheckedTexture()
-                        local ctA = EAB:GetCheckedAlpha("PetBar")
-                        if isActive and petAttackStopped and IsPetAttackAction(i) then isActive = false end
-                        if isActive then
-                            if IsPetAttackAction(i) then
-                                btn:StartFlash()
-                                if ct then ct:SetAlpha(0.5 * ctA) end
-                            else
-                                btn:StopFlash()
-                                if ct then ct:SetAlpha(1.0 * ctA) end
-                            end
-                            btn:SetChecked(true)
-                        else
-                            btn:StopFlash()
-                            btn:SetChecked(false)
-                        end
-                        -- Update cooldown
-                        if btn.cooldown then
-                            local start, duration, enable = GetPetActionCooldown(i)
-                            CooldownFrame_Set(btn.cooldown, start, duration, enable)
                         end
                     end
                 end
@@ -1453,24 +1473,17 @@ function EAB:FinishSetup()
             -- taint: Blizzard's next stack pass reads them and is blocked in
             -- combat, and every pass after it writes them tainted again. So it
             -- runs only while a pet bar is out; with none the buttons are
-            -- emptied here, as its update would leave them.
+            -- painted here (a pet with no pet bar keeps its actions: see
+            -- PaintPetSlot).
             if PetHasActionBar() then
                 if PetActionBar and PetActionBar.Update then
                     PetActionBar:Update()
                 end
             else
+                local ctA = EAB:GetCheckedAlpha("PetBar")
                 for i = 1, NUM_PET_ACTION_SLOTS do
                     local btn = _G["PetActionButton" .. i]
-                    if btn then
-                        btn.icon:Hide()
-                        if btn.AutoCastOverlay then btn.AutoCastOverlay:Hide() end
-                        btn:StopFlash()
-                        btn:SetChecked(false)
-                        if btn.cooldown then
-                            local start, duration, enable = GetPetActionCooldown(i)
-                            CooldownFrame_Set(btn.cooldown, start, duration, enable)
-                        end
-                    end
+                    if btn then PaintPetSlot(btn, i, ctA) end
                 end
             end
             -- Blizzard's update reads GetPetActionInfo too: the stop wins.

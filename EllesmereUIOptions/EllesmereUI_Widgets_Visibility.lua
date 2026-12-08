@@ -34,6 +34,8 @@ local CreateFrame = EllesmereUI._Pool.CreateFrame
 --      applyScalarFn       = optional fn(store, mode) for scalar side effects
 --      getOption/setOption = optional fn(key)/fn(key, value) when option booleans live
 --                            outside getStore() (Resource Bars writes three stores)
+--      undoRoot            = optional fn() -> the table holding every store a click
+--                            writes (with setOption): the click's undo step covers it
 --      trueDefaultOpts     = optional set { [visOptKey] = true, ... } for opt-axis keys whose
 --                            shipped DEFAULTS value is true; unchecking such a key persists an
 --                            explicit false instead of nil, so DeepMergeDefaults on next login
@@ -55,16 +57,15 @@ EllesmereUI.VIS_ROW_ITEMS = {
     { key = "never",     label = "Never" },
     { key = "always",    label = "Always" },
     { key = "mouseover", label = "Mouseover",
-      tooltip = "Reveal on hover only. Combines with the conditions below: hover-reveals while they all pass, stays hidden while any fails.",
-      tooltipAny = "Combines with the conditions below: shows outright once at least one passes, otherwise still reveals on hover. A checked Hide state still hides it, hover included." },
+      tooltip = "Reveals on hover while the conditions below pass.",
+      tooltipAny = "Reveals on hover unless a condition already shows it. Hide still wins." },
     -- Modifiers, not conditions: they decide how the rows below combine, so they stay
     -- out of the summary and the Show/Hide lane pairs. Radio pair (matchValue) over one
     -- scalar: picking one unpicks the other, there is no "neither" state.
     { isHeader = true, label = "Match Mode" },
-    { key = "matchAll", label = "Match All Conditions", modifier = true, matchValue = "all",
-      tooltip = "Every condition you set has to match. The default." },
+    { key = "matchAll", label = "Match All Conditions", modifier = true, matchValue = "all" },
     { key = "matchAny", label = "Match Any Condition", modifier = true, matchValue = "any",
-      tooltip = "This element shows as soon as ONE Show condition matches. Hide keeps its meaning in both match modes: a checked Hide always hides, on every row." },
+      tooltip = "Shows when any one Show condition matches. A checked Hide always hides." },
     { isHeader = true, label = "Show", rightLabel = "Hide" },
     -- Every condition gets its own row, the inverse ones included, because a Hide lane is
     -- a veto rather than "show while this is false": without an "Out of Combat" row there
@@ -82,40 +83,39 @@ EllesmereUI.VIS_ROW_ITEMS = {
     -- (see ForeverRowHidden).
     { key = "skyAirborne", label = "Skyriding (Airborne)", axis = "mode", forever = "never",
       show = "show_dragonriding", hide = "hide_dragonriding",
-      tooltip = "Only while AIRBORNE on a glide-capable mount or flight form. For the mount itself, ground included, use Skyriding Mount." },
+      tooltip = "Only while flying. Use Skyriding Mount to include the ground." },
     { key = "notSkyAirborne", label = "Not Skyriding (Airborne)", axis = "mode", forever = "always",
-      show = "show_not_dragonriding", hide = "hide_not_dragonriding",
-      tooltip = "The exact inverse of Skyriding (Airborne): anything that is not airborne on a glide-capable mount or flight form, standing on the ground included." },
+      show = "show_not_dragonriding", hide = "hide_not_dragonriding" },
     { key = "skyMount", label = "Skyriding Mount", axis = "opt", forever = "never",
       show = "visOnlySkyriding", hide = "visHideDragonriding",
-      tooltip = "While on a glide-capable mount, ground included, where Blizzard shows its vigor HUD. Skyriding (Airborne) additionally requires you to be flying." },
+      tooltip = "On a glide-capable mount, flying or not." },
     { key = "instances", label = "Instances", axis = "opt",
       show = "visOnlyInstances", hide = "visHideInstances",
-      tooltip = "Dungeons, raids, scenarios, arenas and battlegrounds. Garrisons do not count." },
+      tooltip = "Dungeons, raids, scenarios, arenas and battlegrounds." },
     { key = "dungeons", label = "Dungeons", axis = "opt",
       show = "visOnlyDungeons", hide = "visHideDungeons",
-      tooltip = "Five-player dungeons, Mythic+ included. Delves, raids and scenarios do not count." },
+      tooltip = "Five-player dungeons only, Mythic+ included." },
     { key = "housing", label = "Housing", axis = "opt", forever = "never",
-      show = "visOnlyHousing", hide = "visHideHousing",
-      tooltip = "While you are inside a house or plot." },
+      show = "visOnlyHousing", hide = "visHideHousing" },
     { key = "mounted", label = "Mounted", axis = "opt",
       show = "visOnlyMounted", hide = "visHideMounted",
-      tooltip = "Druid travel, aquatic and flight forms count as mounted." },
+      tooltip = "Includes druid travel, aquatic and flight forms." },
     { key = "target", label = "Target", axis = "opt",
       show = "visHideNoTarget", hide = "visHideWithTarget",
-      tooltip = "*Blizzard's auto targeting (soft target) setting can cause brief flickering when your actual target dies but a soft-target is still active." },
+      tooltip = "Blizzard's soft targeting can briefly flicker this when your target dies." },
     { key = "enemyTarget", label = "Enemy Target", axis = "opt",
-      show = "visHideNoEnemy", hide = "visHideWithEnemy",
-      tooltip = "A target you can attack." },
+      show = "visHideNoEnemy", hide = "visHideWithEnemy" },
     { key = "resting", label = "Resting", axis = "opt",
       show = "visOnlyResting", hide = "visHideResting",
-      tooltip = "While resting, in a city or at an inn." },
+      tooltip = "Includes cities and inns." },
     { key = "vehicle", label = "In Vehicle", axis = "opt",
-      show = "visOnlyVehicle", hide = "visHideVehicle",
-      tooltip = "While seated in a vehicle." },
+      show = "visOnlyVehicle", hide = "visHideVehicle" },
     { key = "partyMode", label = "Party Mode", axis = "opt",
       show = "visOnlyPartyMode", hide = "visHidePartyMode",
-      tooltip = "While Party Mode is active. Party Mode can start in combat (Bloodlust); secure elements such as action bars then keep their current visibility until combat ends." },
+      tooltip = "Action bars update after combat if Party Mode starts in combat." },
+    { key = "meterHasData", label = "Has Data", axis = "opt", requires = "meterData",
+      show = "visOnlyHasData", hide = "visHideHasData",
+      tooltip = "While the window has rows to display." },
 }
 
 -------------------------------------------------------------------------------
@@ -201,6 +201,7 @@ function EllesmereUI.AttachVisibilityChecklist(region, opts)
         if def.isHeader then
             items[#items + 1] = def
         elseif not (def.key == "mouseover" and caps.noMouseover)
+            and (not def.requires or caps[def.requires])
             and not (def.forever and EllesmereUI.IS_FOREVER and ForeverRowHidden(def)) then
             local item = { key = def.key, label = def.label, tooltip = def.tooltip,
                            dual = def.axis and true or nil,
@@ -489,6 +490,7 @@ function EllesmereUI.AttachVisibilityChecklist(region, opts)
         -- A caller that supplies only onChanged still gets that chain for option writes.
         if not optionFn and not modeFn and opts.onChanged then opts.onChanged() end
         pendingRefresh = true
+        EllesmereUI._UndoBarrier(region)
         if closeMenu and cbDD and cbDD._ddMenu then cbDD._ddMenu:Hide() end
     end
 
@@ -671,6 +673,14 @@ function EllesmereUI.AttachVisibilityChecklist(region, opts)
           -- Override sessions have to see each click as it happens: parts of this
           -- control are excluded from them and the session says so per write.
           notifyWrites = true,
+          -- One click can write the mode, the selection and option lanes: the
+          -- undo step covers every key of the store (opts.setOption writes
+          -- elsewhere: a step only over opts.undoRoot, else a barrier).
+          undoDeep = opts.undoRoot or ((not opts.setOption) and opts.getStore) or nil,
+          undoAfter = function()
+              if opts.onOptionChanged then opts.onOptionChanged() end
+              if opts.onChanged then opts.onChanged() end
+          end,
           -- Seals the excluded rows off as one block while a session is live, announced
           -- once instead of by every row.
           ovLockedFn = OvSessionActive,

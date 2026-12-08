@@ -45,7 +45,7 @@ end
 -------------------------------------------------------------------------------
 local CustomText = {}
 do
-    -- The text's colour mode as the preview shows it, for the player's class and power.
+    -- The text's color mode as the preview shows it, for the player's class and power.
     function CustomText.Color(t)
         local SVal = ns._RFO_OptEnv.SVal
         local _, cls = UnitClass("player")
@@ -55,11 +55,11 @@ do
     end
 
     -- key: the format key (party-aware through the page's SVal/SWrite); onSave
-    -- runs after the format is stored.
-    function CustomText.Edit(key, color, onSave)
+    -- runs after the format is stored. undo: as TextTags.EditPopup's.
+    function CustomText.Edit(key, color, onSave, undo)
         local env = ns._RFO_OptEnv
         EllesmereUI.TextTags.EditPopup({
-            cat = ns.RF_TextTags, color = color, onSave = onSave,
+            cat = ns.RF_TextTags, color = color, onSave = onSave, undo = undo,
             tagNotes = { hp = EllesmereUI.L("shows DEAD or OFFLINE") },
             get = function() return env.SVal(key) end,
             set = function(txt) env.SWrite(key, txt) end,
@@ -160,16 +160,19 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         Apply()
     end
     -- "+ Add Text": a hidden text comes back with its own stored settings; a
-    -- Custom text asks for its template first.
-    local function Show(t)
+    -- Custom text asks for its template first. btn: the add button (the undo
+    -- step's row).
+    local function Show(t, btn)
         if t.kind == "custom" then
             CustomText.Edit(t.fmt, CustomText.Color(t), function()
                 SWrite(t.pos, FreePos("center"))
                 Notify(t)
                 Apply()
-            end)
+            end, { frame = btn, deep = true, after = ReloadAndUpdate })
             return
         end
+        -- One undo step (the menu pick itself records none).
+        local u = EllesmereUI._UndoDoBegin(btn, nil, nil, true, ReloadAndUpdate)
         if t.kind == "name" then
             SWrite(t.pos, FreePos("topleft"))
         elseif t.kind == "level" then
@@ -182,11 +185,12 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         end
         Notify(t)
         Apply()
+        if u then EllesmereUI._UndoEnd(u) end
     end
 
     -- The cog (nearest the dropdown), the swatches left of it (Custom first,
-    -- then Class, Accent, Power) and the colour mode accessor of one shown
-    -- text. The level is drawn in the name's colour: no swatches of its own.
+    -- then Class, Accent, Power) and the color mode accessor of one shown
+    -- text. The level is drawn in the name's color: no swatches of its own.
     local function Decorate(rgn, cell)
         local t = cell.text
         local rows = {
@@ -215,12 +219,12 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         -- Show Above Icons: the name's own key; every other text follows it until set here.
         if t.kind == "name" then
             rows[#rows + 1] = { type = "toggle", label = "Show Above Icons",
-                tooltip = "Render the name above buff and debuff icons. Texts without a setting of their own follow it.",
+                tooltip = "Other texts follow this until set on their own.",
                 get = function() return SVal(t.above, false) and true or false end,
                 set = function(v) env.SSet(t.above, v) end }
         else
             rows[#rows + 1] = { type = "toggle", label = "Show Above Icons",
-                tooltip = "Render this text above buff and debuff icons. Follows the name's setting until changed here.",
+                tooltip = "Follows the name's setting until changed here.",
                 get = function()
                     local v = SVal(t.above)
                     if v == nil then v = SVal("nameTextAboveIcons", false) end
@@ -236,27 +240,25 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         if EllesmereUI._prebuilding then return end
         if t.kind ~= "level" then
             local modeKey = t.cm
+            -- Added from the control outward: the builder takes them left to right.
+            local specs = {}
             local function AddSwatch(getColor, setColor, mode, opensPicker, tooltip)
-                local sw = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, getColor, setColor, false, 20)
-                env.PP.Point(sw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-                rgn._lastInline = sw
-                sw._eabOrigClick = sw:GetScript("OnClick")
-                sw:SetScript("OnClick", function(self)
-                    if SVal(modeKey, "custom") ~= mode then
-                        -- Attribution read before the write: the rebuild dresses the swatch again.
-                        local snap = EllesmereUI._SOAttribution(self)
-                        env.SSet(modeKey, mode)
-                        EllesmereUI._NotifySettingWrite(self, snap)
-                        EllesmereUI:RefreshPage()
-                        return
-                    end
-                    if opensPicker and self._eabOrigClick then self._eabOrigClick(self) end
-                end)
-                sw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, tooltip) end)
-                sw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                local function vis() sw:SetAlpha(SVal(modeKey, "custom") == mode and 1 or 0.3) end
-                EllesmereUI.RegisterWidgetRefresh(vis)
-                vis()
+                table.insert(specs, 1, { tooltip = tooltip, hasAlpha = false,
+                    getValue = getColor, setValue = setColor,
+                    onClick = function(self)
+                        if SVal(modeKey, "custom") ~= mode then
+                            -- Only a real click notifies: an undo replay passes no frame.
+                            -- Attribution read before the write: the rebuild dresses the swatch again.
+                            local real = self.GetParent
+                            local snap = real and EllesmereUI._SOAttribution(self)
+                            env.SSet(modeKey, mode)
+                            if real then EllesmereUI._NotifySettingWrite(self, snap) end
+                            EllesmereUI:RefreshPage()
+                            return
+                        end
+                        if opensPicker and self._eabOrigClick then self._eabOrigClick(self) end
+                    end,
+                    refreshAlpha = function() return SVal(modeKey, "custom") == mode and 1 or 0.3 end })
             end
             AddSwatch(function()
                     local c = SVal(t.col)
@@ -283,6 +285,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
                         return 0, 0.5, 1, 1
                     end, function() end, "power", false, "Power Colored Text")
             end
+            EllesmereUI.BuildInlineSwatches(rgn, specs)
             -- The mode is written only by the swatch clicks above.
             local modeValues = { custom = "Custom Color", class = "Class Color", accent = "Accent Color" }
             local modeOrder = { "custom", "class", "accent" }
@@ -316,28 +319,31 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
     for j = 1, #shown do
         local cell = shown[j]
         local t = cell.text
+        -- undoDeep: Remove of a Name, Level or Custom text writes only its
+        -- position, which the shown value (ModeOf) does not read.
         local cfg = { type = "dropdown", text = POS[cell.pos] or cell.pos, order = MODE_ORDER[t.kind],
+            undoDeep = true, undoCogShallow = true, undoColorShallow = true,
             getValue = function() return ModeOf(t) end,
             setValue = function(v) SetMode(t, v) end }
         if t.kind == "pp" then
             cfg.tooltip = "Shows only on frames whose power bar shows."
         elseif t.kind == "name" and kit then
-            cfg.tooltip = "On Party Frames style the name keeps the frame's own spot; its offsets still apply."
+            cfg.tooltip = "Party Frames style keeps the name's spot; offsets still apply."
         elseif t.kind == "level" then
-            cfg.tooltip = "Drawn in the name's colour."
+            cfg.tooltip = "Drawn in the name's color."
         end
-        cfg.values = CustomText.Values(MODE_VALUES[t.kind], t.kind == "custom" and function()
+        cfg.values = CustomText.Values(MODE_VALUES[t.kind], t.kind == "custom" and function(btn)
             CustomText.Edit(t.fmt, CustomText.Color(t), function()
                 Notify(t)
                 Apply()
-            end)
+            end, { frame = btn, deep = true, after = ReloadAndUpdate })
         end or nil)
         cell.cfg = cfg
         cells[#cells + 1] = cell
     end
 
     -- "+ Add Text": every hidden text; the Custom texts as one entry (the next free
-    -- one) on top, an action in the accent colour with the edit pencil, as in the
+    -- one) on top, an action in the accent color with the edit pencil, as in the
     -- tile dropdowns.
     local addOrder, addValues, addText = {}, {}, {}
     local customId
@@ -351,7 +357,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         if hidden and t.kind == "custom" then
             if not customId then
                 customId = t.id
-                addValues[t.id] = { text = "Custom Text", action = function() Show(t) end }
+                addValues[t.id] = { text = "Custom Text", action = function(btn) Show(t, btn) end }
             end
         elseif hidden then
             addOrder[#addOrder + 1] = t.id
@@ -393,7 +399,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
             if not EllesmereUI._prebuilding then
                 addOpen = EllesmereUI.AttachButtonMenu(rgn._control, { width = 220,
                     order = addOrder, values = addValues,
-                    setValue = function(id) if addText[id] then Show(addText[id]) end end })
+                    setValue = function(id) if addText[id] then Show(addText[id], rgn._control) end end })
             end
             return
         end
@@ -410,8 +416,9 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
         end
         EllesmereUI.BuildRowLabelMenu(rgn, { order = POSITIONS, values = POS,
             getValue = function() return PosOf(t) end,
-            setValue = function(v) Move(t, v) end,
-            tooltip = "Choose this text's position." })
+            setValue = function(v)
+                EllesmereUI._UndoDo(rgn, nil, nil, true, ReloadAndUpdate, function() Move(t, v) end)
+            end })
         Decorate(rgn, cell)
         if t.kind == "custom" then CustomText.AddAccessor(rgn, t.label, t.fmt) end
         local pending = ns._rfTextNotify

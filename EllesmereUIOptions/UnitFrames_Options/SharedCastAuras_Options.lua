@@ -206,7 +206,6 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         local rgn = sharedCastRow1._leftRegion
         local cogRows = {
             { type = "toggle", label = "Hide When Idle",
-              tooltip = "Only show the cast bar while a cast is in progress; hide it the rest of the time.",
               get = function()
                   local v = UNIT_DB_MAP[optState.selectedUnit]().castbarHideWhenInactive
                   if v == nil then return true end
@@ -217,7 +216,6 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                   ReloadAndUpdate(); UpdatePreview()
               end },
             { type = "slider", label = "Fill Opacity", min = 0, max = 100, step = 1,
-              tooltip = "Opacity of the cast bar fill; below 100 the world shows through the fill instead of the background.",
               get = function() return UNIT_DB_MAP[optState.selectedUnit]().castFillOpacity or 100 end,
               set = function(v)
                   UNIT_DB_MAP[optState.selectedUnit]().castFillOpacity = v
@@ -227,7 +225,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             -- unit's cast bar to HIGH strata; off leaves them at the frame's
             -- strata. Default on.
             { type = "toggle", label = "Raise Cast Bar Strata (All)",
-              tooltip = "Lifts player, target, focus, and boss cast bars above other frames so they are never hidden behind them.",
+              tooltip = "Raises all cast bars above other frames.",
               get = function() return db.profile.raiseCastbarStrata ~= false end,
               set = function(v)
                   db.profile.raiseCastbarStrata = v
@@ -236,7 +234,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         }
         if optState.selectedUnit == "target" or optState.selectedUnit == "focus" then
             cogRows[#cogRows + 1] = { type = "toggle", label = "Show Kick Ready Mid-Cast Tick",
-                tooltip = "Shows a small white tick mark on the cast bar at the point where the cast will be when your interrupt comes off cooldown.",
+                tooltip = "Marks where the cast will be when your interrupt is ready.",
                 get = function()
                     local v = SGetSupported("castbarKickTickEnabled")
                     if v == nil then return true end
@@ -247,7 +245,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                     ReloadAndUpdate(); UpdatePreview()
                 end }
             cogRows[#cogRows + 1] = { type = "toggle", label = "Show Kick Ready Mid-Cast Bar",
-                tooltip = "When your interrupt is on cooldown now but will be ready before the enemy cast finishes, color the part of the cast bar during which your interrupt will be available. The color clears the instant your interrupt comes off cooldown.",
+                tooltip = "Colors the part of the cast your interrupt is ready for.",
                 get = function()
                     local v = SGetSupported("castbarInterruptMidCastEnabled")
                     if v == nil then return false end
@@ -264,7 +262,6 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         -- Opt-in for the Border Style | Border Size rows (built below only
         -- while on; the rebuild shows or drops them).
         cogRows[#cogRows + 1] = { type = "toggle", label = "Custom Border Style",
-            tooltip = "Show the border style and size controls for the cast bar.",
             disabled = function() return EllesmereUI.BlizzStyle.Get("unitframes") end,
             disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("unitframes") end,
             requireState = "disabled",
@@ -280,6 +277,58 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             rows = cogRows,
         })
     end
+    -- Player frame: the fill's Gradient (the parent's gradient swatch) sits left
+    -- of Fill Color: from the fill color (its Start) to its own color, painted on
+    -- the cast tint layer across the whole bar. Other units' cast colors fold in
+    -- the interruptible flag, which the game keeps secret: no gradient there.
+    local castGradient
+    if optState.selectedUnit == "player" then
+        local function CDB() return UNIT_DB_MAP.player() end
+        local function CastRepaint() ReloadAndUpdate(); UpdatePreview() end
+        castGradient = {
+            tooltip = "Gradient", hasAlpha = false,
+            -- Blizzard Style (and its WoW Forever variant) draws its own cast
+            -- fill art; the Classic WoW UI keeps the tint layer.
+            disabled = function() return EllesmereUI.BlizzStyle.Active("unitframes") == "blizzard" end,
+            disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("unitframes") end,
+            requireState = "disabled",
+            getValue = function()
+                local c = SGetSupported("castbarGradientColor")
+                if c then return c.r, c.g, c.b, 1 end
+                return 0.20, 0.20, 0.80, 1
+            end,
+            setValue = function(r, g, b)
+                CDB().castbarGradientColor = { r = r, g = g, b = b }
+                CastRepaint()
+            end,
+            gradientPicker = EllesmereUI.GradientPickerKeys(CDB, "castbarGradientEnabled", "castbarGradientDir", CastRepaint, {
+                start = function()
+                    if SGetSupported("castbarClassColored") then
+                        local _, ct = UnitClass("player")
+                        local cc = ct and EllesmereUI.GetClassColor(ct)
+                        if cc then return cc.r, cc.g, cc.b, 1 end
+                    end
+                    local c = SGetSupported("castbarFillColor") or { r = 1, g = 0.7, b = 0 }
+                    return c.r, c.g, c.b, 1
+                end,
+                setStart = function(r, g, b)
+                    local t = CDB()
+                    t.castbarFillColor = { r = r, g = g, b = b }
+                    if t.castbarClassColored then t.castbarClassColored = false end
+                    CastRepaint()
+                end,
+                startNote = function()
+                    if SGetSupported("castbarClassColored") then
+                        return "Class Colored. Picking a color switches the fill to the picked color."
+                    end
+                end,
+                snapshot = function()
+                    return EllesmereUI.KeySnapshot(CDB(), CastRepaint, "castbarGradientEnabled", "castbarGradientDir",
+                        "castbarGradientColor", "castbarFillColor", "castbarClassColored")
+                end,
+            }),
+        }
+    end
     -- Inline cast color swatch(es) on Show Cast Bar
     if not EllesmereUI._prebuilding then
         local leftRgn = sharedCastRow1._leftRegion
@@ -293,7 +342,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                 function(r, g, b)
                     SSetSupported(colorKey, { r = r, g = g, b = b })
                     ReloadAndUpdate(); UpdatePreview()
-                end, false, 20)
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(sw, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             sw:SetScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, tooltip) end)
             sw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
@@ -311,6 +360,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                 applySwState()
                 EllesmereUI.RegisterWidgetRefresh(applySwState)
             end
+            return sw, updateSw
         end
         if optState.selectedUnit == "target" or optState.selectedUnit == "focus" then
             -- Inline swatches anchor right-to-left: Mid-Cast added first (rightmost),
@@ -322,9 +372,27 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             AddCastColorSwatch("Uninterruptible Cast", "castbarUninterruptibleColor", { r = 0.5, g = 0.5, b = 0.5 })
             AddCastColorSwatch("Interruptible Cast", "castbarFillColor", { r = 0.863, g = 0.820, b = 0.639 })
         else
-            AddCastColorSwatch("Fill Color", "castbarFillColor", { r = 1, g = 0.7, b = 0 })
+            local fillSw, fillUpdate = AddCastColorSwatch("Fill Color", "castbarFillColor", { r = 1, g = 0.7, b = 0 })
+            -- The player's Gradient is on: the fill color dims, and a click on it turns it off.
+            if castGradient then
+                local fillAlpha = EllesmereUI.GradientSibling(leftRgn, fillSw, {}, castGradient, true)
+                local function applyFillAlpha()
+                    if fillUpdate then fillUpdate() end
+                    fillSw:SetAlpha(fillAlpha())
+                end
+                applyFillAlpha()
+                EllesmereUI.RegisterWidgetRefresh(applyFillAlpha)
+            end
         end
     end
+    -- The search finds it as "Gradient" under the row, so it is built outside the prebuild guard.
+    if castGradient then
+        EllesmereUI.BuildInlineSwatches(sharedCastRow1._leftRegion, { castGradient })
+    end
+    -- Corner Radius cog on Height: the bar and its icon (ns.UF_RoundCastBar).
+    ns.UF_CastRadiusCog(sharedCastRow1._rightRegion, function() return UNIT_DB_MAP[optState.selectedUnit]() end,
+        function() ReloadAndUpdate(); UpdatePreview() end,
+        function() return not GetCastbarEnabled(optState.selectedUnit) end)
     -- Sync icon: Cast Bar Height (right region)
     if not EllesmereUI._prebuilding then
         local rgn = sharedCastRow1._rightRegion
@@ -455,7 +523,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             title = "Cast Icon",
             rows = {
                 { type = "toggle", label = "Icon Border",
-                  tooltip = "Use the cast bar's border style, size and color around the icon.",
+                  tooltip = "Uses the cast bar's border style, size and color.",
                   disabled = function() return EllesmereUI.BlizzStyle.Get("unitframes") or not GetShowIcon() or IconOnPortrait() end,
                   disabledTooltip = "This option requires Show Icon beside the cast bar and the EllesmereUI style.",
                   get = function() return UNIT_DB_MAP[optState.selectedUnit]().castIconBorder == true end,
@@ -464,7 +532,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                       ReloadAndUpdate(); UpdatePreview()
                   end },
                 { type = "toggle", label = "Make Icon Part of the Bar",
-                  tooltip = "This makes it so the width of the cast bar includes the icon, rather than placing it to the left of the cast bars width.",
+                  tooltip = "The cast bar width includes the icon.",
                   -- The stock styles count a shown icon as part of the bar
                   -- (their frame art wraps both), so the toggle reads on and locks.
                   disabled = function() return EllesmereUI.BlizzStyle.Get("unitframes") or IconOnPortrait() end,
@@ -491,7 +559,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                 -- Off: the custom border wraps the bar alone. The wrap
                 -- also drops while the icon has an offset.
                 { type = "toggle", label = "Border Wraps Icon",
-                  tooltip = "Draw the custom cast bar border around the icon and the bar together. An icon with an offset keeps its own border.",
+                  tooltip = "Wraps the icon and bar in one border. An offset icon keeps its own.",
                   disabled = function()
                       local s = UNIT_DB_MAP[optState.selectedUnit]()
                       return EllesmereUI.BlizzStyle.Get("unitframes") or s.castBorderCustom ~= true
@@ -507,7 +575,6 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                 -- Solid draws a flat line; a textured style needs its own
                 -- divider art (ns.UF_CastIconSeamOK, the runtime's gate).
                 { type = "toggle", label = "Vertical Separator",
-                  tooltip = "Draw a divider between the integrated icon and the bar, using the cast bar's border appearance.",
                   disabled = function()
                       local s = UNIT_DB_MAP[optState.selectedUnit]()
                       return EllesmereUI.BlizzStyle.Get("unitframes")
@@ -527,7 +594,6 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                       ReloadAndUpdate(); UpdatePreview()
                   end },
                 { type = "toggle", label = "Show Icon on Right",
-                  tooltip = "Place the cast icon on the right side of the bar instead of the left.",
                   disabled = IconOnPortrait,
                   disabledTooltip = "Show Icon on Portrait",
                   requireState = "disabled",
@@ -548,16 +614,21 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                 -- Needs a visible portrait and the icon shown; the stock
                 -- styles own the icon.
                 { type = "toggle", label = "Show Icon on Portrait",
-                  tooltip = "Shows the spell icon over the portrait while casting and lets the bar use the full width.",
+                  tooltip = "Shows the icon over the portrait; the bar gets the full width.",
                   disabled = function()
                       if EllesmereUI.BlizzStyle.Get("unitframes") or not GetShowIcon() then return true end
                       local s = UNIT_DB_MAP[optState.selectedUnit]()
                       return (s.portraitStyle or db.profile.portraitStyle or "attached") == "none"
+                          or ns.UF_IsPortraitBarOverlay(s, optState.selectedUnit)
                           or s.showPortrait == false
                           or (s.portraitMode or db.profile.portraitMode or "2d") == "none"
                   end,
                   disabledTooltip = function()
                       if EllesmereUI.BlizzStyle.Get("unitframes") then return EllesmereUI.BlizzStyle.Label("unitframes") end
+                      local s = UNIT_DB_MAP[optState.selectedUnit]()
+                      if ns.UF_IsPortraitBarOverlay(s, optState.selectedUnit) then
+                          return "This option requires a Portrait Mode other than Health Bar Overlay."
+                      end
                       return "This option requires a visible Portrait and Show Icon."
                   end,
                   rawTooltip = function() return not EllesmereUI.BlizzStyle.Get("unitframes") end,
@@ -627,7 +698,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             UNIT_DB_MAP[optState.selectedUnit]().castBgColor = { r=r, g=g, b=b }
             ReloadAndUpdate(); UpdatePreview()
         end
-        local bgSw, bgSwUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgSwGet, bgSwSet, false, 20)
+        local bgSw, bgSwUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgSwGet, bgSwSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(bgSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = bgSw
         RegisterWidgetRefresh(function() bgSwUpdate() end)
@@ -688,7 +759,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
     local castTextPosValues = { none = "None", left = "Left", right = "Right", center = "Center" }
     local castTextPosOrder = { "none", "left", "right", "center" }
     castTextRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Spell Name", values=castTextPosValues, order=castTextPosOrder,
+        { type="dropdown", text="Spell Name", undoDeep=true, undoCogShallow=true, undoColorShallow=true, values=castTextPosValues, order=castTextPosOrder,
           getValue=function() return SValSupported("castSpellNameSide", "left") end,
           setValue=function(v)
             local s = UNIT_DB_MAP[optState.selectedUnit]()
@@ -729,13 +800,13 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                   get=function() return SValSupported("castSpellNameY", 0) end,
                   set=function(v) SSetSupported("castSpellNameY", v); ReloadAndUpdate(); UpdatePreview() end },
                 { type="toggle", label="Show Full Spell Name",
-                  tooltip="Long spell names shrink to fit beside the duration instead of being cut off.",
+                  tooltip="Shrinks long names to fit instead of cutting them off.",
                   get=function() return SValSupported("castFitSpellName", false) end,
                   set=function(v) SSetSupported("castFitSpellName", v); ReloadAndUpdate() end },
         }
         if optState.selectedUnit == "target" or optState.selectedUnit == "focus" then
             snCogRows[#snCogRows + 1] = { type="toggle", label="Combine Spell Name and Target",
-                tooltip="Appends the cast target to the spell name (Spell Name - Target), class colored, and disables the separate Spell Target display.",
+                tooltip="Shows Spell Name - Target and disables Spell Target.",
                 get=function() return SValSupported("castCombineNameTarget", false) end,
                 set=function(v)
                     SSetSupported("castCombineNameTarget", v)
@@ -761,7 +832,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             function(r, g, b)
                 UNIT_DB_MAP[optState.selectedUnit]().castSpellNameColor = { r=r, g=g, b=b }
                 ReloadAndUpdate(); UpdatePreview()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         snSw:SetPoint("RIGHT", snRgn._lastInline or snRgn._control, "LEFT", -8, 0)
         snRgn._lastInline = snSw
     end
@@ -781,7 +852,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         }
         if optState.selectedUnit == "player" then
             dtCogRows[#dtCogRows + 1] = { type="toggle", label="Full Craft Time",
-                tooltip="While crafting several items at once, the duration shows the time left for the whole batch and the spell name shows the craft count.",
+                tooltip="Shows time for the whole batch and the craft count.",
                 get=function() return SValSupported("castFullCraftTime", false) end,
                 set=function(v) SSetSupported("castFullCraftTime", v); ReloadAndUpdate() end }
         end
@@ -802,7 +873,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             function(r, g, b)
                 UNIT_DB_MAP[optState.selectedUnit]().castDurationColor = { r=r, g=g, b=b }
                 ReloadAndUpdate(); UpdatePreview()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         dtSw:SetPoint("RIGHT", dtRgn._lastInline or dtRgn._control, "LEFT", -8, 0)
         dtRgn._lastInline = dtSw
     end
@@ -903,7 +974,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
 
     -- Row 4: Spell Target (position dropdown + cog + swatch) | Reverse Fill
     castTargetRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Spell Target", values=castTextPosValues, order=castTextPosOrder,
+        { type="dropdown", text="Spell Target", undoDeep=true, undoCogShallow=true, undoColorShallow=true, values=castTextPosValues, order=castTextPosOrder,
           -- Combine Spell Name and Target appends the target to the spell
           -- name string; the separate target display greys out and no-ops
           -- while it is on.
@@ -961,7 +1032,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             function(r, g, b)
                 UNIT_DB_MAP[optState.selectedUnit]().castSpellTargetColor = { r=r, g=g, b=b }
                 ReloadAndUpdate(); UpdatePreview()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         trgSw:SetPoint("RIGHT", trgRgn._lastInline or trgRgn._control, "LEFT", -8, 0)
         trgRgn._lastInline = trgSw
     end
@@ -1114,7 +1185,8 @@ end
 -- own value (default while unset), set(key, v) writes it and applies.
 -- Settings (the Location cog): Growth Direction, Max Count, afterMax (an
 -- optional row placed right after Max Count), Max Per Row (unset follows Max
--- Count) and Cropped Icons.
+-- Count), Cropped Icons and its Adjust Crop (<kind>CropPercent, unset = 10;
+-- the shared crop row, greyed while Cropped Icons is off).
 -- Max Count caps each aura group on its own (the engine has no shared cap),
 -- so several filters, or one drawn as two groups (Important), can show more.
 -- maxTip = this tooltip wherever that can happen: not the player's buffs
@@ -1124,6 +1196,7 @@ ns.UFO_MAX_COUNT_TOOLTIP = "More than this can show with some filters."
 function ns.UFO_AuraSettingsRows(kind, get, set, maxMax, maxDefault, afterMax, maxTip)
     local env = ns._UFO_OptEnv
     local growthKey, perRowKey, cropKey = kind .. "Growth", kind .. "MaxPerRow", kind .. "CropIcons"
+    local cropPctKey = kind .. "CropPercent"
     local maxKey = (kind == "buff") and "maxBuffs" or "maxDebuffs"
     local rows = {
         { type="dropdown", label="Growth Direction", values=env.buffGrowthValues, order=env.buffGrowthOrder,
@@ -1141,6 +1214,9 @@ function ns.UFO_AuraSettingsRows(kind, get, set, maxMax, maxDefault, afterMax, m
     rows[#rows + 1] = { type="toggle", label="Cropped Icons",
         get=function() return get(cropKey, false) end,
         set=function(v) set(cropKey, v) end }
+    rows[#rows + 1] = EllesmereUI.CropRow(function() return get(cropPctKey, nil) end,
+        function(v) set(cropPctKey, v) end,
+        function() return not get(cropKey, false) end, "Cropped Icons")
     return rows
 end
 
@@ -1483,7 +1559,6 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         -- swatches) tints the player's dispel type borders.
         if optState.selectedUnit == "player" then
             debuffCogRows[#debuffCogRows + 1] = { type="toggle", label="Use Dispel Colors",
-                tooltip="Colors the dispel type borders with your Dispel Colors instead of Blizzard's.",
                 disabled=function()
                     return EllesmereUI.BlizzStyle.Get("unitframes")
                         or SValSupported("debuffDispelBorder", false) ~= true
@@ -1588,19 +1663,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
             EllesmereUI.BlizzStyle.Gate("unitframes", { type="dropdown", text="Border Style", values=texValues, order=texOrder,
               getValue=function() return SVal("auraBorderTexture", "solid") end,
               setValue=function(v)
-                  local color, behind, behindUnitFrame = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                  local s = SDB()
-                  s.auraBorderTexture = v
-                  s.auraBorderTextureOffset = nil; s.auraBorderTextureOffsetY = nil
-                  s.auraBorderTextureShiftX = nil; s.auraBorderTextureShiftY = nil
-                  s.auraBorderBehind = behind
-                  s.auraBorderBehindUnitFrame = behindUnitFrame
-                  s.auraBorderR = color.r; s.auraBorderG = color.g; s.auraBorderB = color.b; s.auraBorderA = 1
-                  local defSz = EllesmereUI.GetBorderDefaultSize("unitframes", v)
-                  if defSz then s.auraBorderSize = defSz end
-                  -- A style pick returns the icons to their legacy step; clear a
-                  -- set exact size (false travels through mirror sync, nil would not).
-                  if s.auraBorderSizePx then s.auraBorderSizePx = false end
+                  ns.UF_PickAuraBorderStyle(SDB(), v)
                   ReloadAndUpdate(); UpdatePreview()
                   -- The Width / Height Offset row exists only under a textured style.
                   EllesmereUI:RefreshPage(true)
@@ -1636,10 +1699,16 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
             end
         end
 
-        do
-            local rgn = auraBorderRow._leftRegion
-            local cogBtn = EllesmereUI.BuildInlineCog(rgn, {
+        local auraBorderTex = SVal("auraBorderTexture", "solid")
+        EllesmereUI.BuildInlineCog(auraBorderRow._rightRegion, EllesmereUI.AuraRadiusCogCfg(auraBorderTex,
+            function() return SVal("auraBorderCornerRadius", 0) end,
+            function(v) SSetSupported("auraBorderCornerRadius", v) end,
+            function() return EllesmereUI.BlizzStyle.Get("unitframes") end,
+            function() return EllesmereUI.BlizzStyle.Label("unitframes") end))
+        if EllesmereUI._prebuilding or (auraBorderTex ~= "solid" and auraBorderTex ~= "") then
+            EllesmereUI.BuildInlineCog(auraBorderRow._leftRegion, {
                 title="Border Options",
+                disabled=function() return EllesmereUI.BlizzStyle.Get("unitframes") end,
                 rows={
                     { type="slider", label="Shift X", min=-10, max=10, step=1,
                       get=function()
@@ -1660,22 +1729,28 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                       get=function() return SVal("auraBorderBehindUnitFrame", false) end,
                       set=function(v) SSetSupported("auraBorderBehindUnitFrame", v) end },
                     { type="toggle", label="Textured Dispel Ring",
-                      tooltip="Draws the dispel-colored ring in this border style's shape instead of flat lines.",
+                      tooltip="Follows the border style's shape instead of flat lines.",
                       -- Needs a dispel ring to draw: the debuff Dispel Type Borders,
-                      -- or on Target/Focus the Buff Settings cog's own.
+                      -- or on Target/Focus the Buff Settings cog's own. Rounded
+                      -- icons (a Corner Radius on a style that rounds) draw the
+                      -- rounded ring instead, so it greys there.
                       disabled=function()
+                          if (tonumber(SVal("auraBorderCornerRadius", 0)) or 0) > 0
+                              and EllesmereUI.RoundedStyleOK(SVal("auraBorderTexture", "solid")) then return true end
                           return SVal("debuffDispelBorder", false) ~= true
                               and not (optState.selectedUnit ~= "player" and SVal("buffDispelBorder", false) == true)
                       end,
-                      disabledTooltip="Dispel Type Borders",
+                      disabledTooltip=function()
+                          if (tonumber(SVal("auraBorderCornerRadius", 0)) or 0) > 0
+                              and EllesmereUI.RoundedStyleOK(SVal("auraBorderTexture", "solid")) then
+                              return "This option requires a Corner Radius of 0. Rounded icons draw a rounded dispel ring."
+                          end
+                          return "Dispel Type Borders"
+                      end,
                       get=function() return SVal("auraBorderDispelTextured", false) == true end,
                       set=function(v) SSetSupported("auraBorderDispelTextured", v) end },
                 },
             })
-            local function UpdateCogVis()
-                if SVal("auraBorderTexture", "solid") == "solid" then cogBtn:Hide() else cogBtn:Show() end
-            end
-            if not EllesmereUI._prebuilding then EllesmereUI.RegisterWidgetRefresh(UpdateCogVis); UpdateCogVis() end
         end
 
         if not EllesmereUI._prebuilding then
@@ -1686,8 +1761,9 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                 function(r, g, b, a)
                     local s = SDB(); s.auraBorderR = r; s.auraBorderG = g; s.auraBorderB = b; s.auraBorderA = a
                     ReloadAndUpdate(); UpdatePreview()
-                end, true, 20)
-            PP.Point(swatch, "RIGHT", rgn._control, "LEFT", -8, 0)
+                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+            PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
+            rgn._lastInline = swatch
             EllesmereUI.RegisterWidgetRefresh(refreshSwatch)
         end
     end
@@ -1723,15 +1799,15 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
             end
             -- AND-modifier (engine: ChainFor), not a class: never locks a lane.
             buffFilterItems[#buffFilterItems + 1] = { key = "__hasDuration", label = "Has Duration",
-                  tooltip = "Only show buffs that have a duration, excluding permanent ones. Combines with the filters below." }
+                  tooltip = "Hides permanent buffs. Combines with the filters below." }
             if buffTrackUnit then
                 buffFilterItems[#buffFilterItems + 1] = { key = "__trackedOnly", label = "Only Tracked Auras",
-                    tooltip = "On a friendly unit, show only the buffs in Edit Tracked Auras. Enemy buffs cannot be filtered by spell, so on an enemy the filters below apply instead." }
+                    tooltip = "Friendly units only. On enemies the filters below apply instead." }
             end
             buffFilterItems[#buffFilterItems + 1] = { isHeader = true, label = "Show", rightLabel = "Hide" }
-            buffFilterItems[#buffFilterItems + 1] = { key = "stealable",         label = "Stealable",          dual = true, tooltip = "Buffs you can spellsteal or purge" }
+            buffFilterItems[#buffFilterItems + 1] = { key = "stealable",         label = "Stealable",          dual = true }
             buffFilterItems[#buffFilterItems + 1] = { key = "bigDefensive",      label = "Big Defensive",      dual = true, tooltip = "Major defensive cooldowns" }
-            buffFilterItems[#buffFilterItems + 1] = { key = "dispellable",       label = "Dispellable",        dual = true, tooltip = "Auras with a dispel type you can dispel" }
+            buffFilterItems[#buffFilterItems + 1] = { key = "dispellable",       label = "Dispellable",        dual = true }
             BUFF_FILTER_KEYS   = { ownOnly = "onlyPlayerBuffs",   raidFrames = "buffRaid",   raidInCombat = "buffRaidInCombat",   dispellable = "buffDispellable",   crowdControl = "buffCrowdControl",   bigDefensive = "buffBigDefensive",   externalDefensive = "buffExternalDefensive",   cancelable = "buffCancelable", stealable = "buffStealable" }
             -- Hide-lane storage skeys (per-class entries in s.buffNegClasses);
             -- only dual rows appear here.
@@ -1800,11 +1876,32 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                         if ps.buffSpells and #ps.buffSpells > 0 then return true end
                         return false
                     end
+                    -- The editor closed (Player Aura Bars parity). Filters added
+                    -- in it go into the Show lane and a broad mode (All Buffs /
+                    -- Has Duration) goes off so they show: one undo step. Adds,
+                    -- deletes and renames change the list, so it is read again.
+                    local function FiltersEditorClosed(ids)
+                        if #ids > 0 then
+                            EllesmereUI._UndoDo(rgn, nil, nil, true, function() ReloadAndUpdate() end, function()
+                                ps.buffFilters = ps.buffFilters or {}
+                                for i = 1, #ids do
+                                    ps.buffFilters[ids[i]] = true
+                                    if ps.buffNegFilters then ps.buffNegFilters[ids[i]] = nil end
+                                end
+                                if ps.buffNegFilters and not next(ps.buffNegFilters) then ps.buffNegFilters = nil end
+                                ps.buffShowAll = false
+                                ps.buffHasDuration = nil
+                            end)
+                            ReloadAndUpdate()
+                        end
+                        if cbRefresh then cbRefresh(true) end
+                        EllesmereUI:RefreshPage()
+                    end
                     local function FilterItems()
                         local items = {
                             { isTopAction = true, label = "Edit Filters", onClick = function()
                                 if ns.PABMP_ShowFilterEditor then
-                                    ns.PABMP_ShowFilterEditor()
+                                    ns.PABMP_ShowFilterEditor(FiltersEditorClosed)
                                     -- Filter edits change the resolved spell
                                     -- sets; refresh the frame when the modal
                                     -- closes (the editor is our own frame).
@@ -1840,9 +1937,9 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                                   })
                               end },
                             { key = ALL_KEY, label = "All Buffs",
-                              tooltip = "Show every buff. Use the Hide lane below to remove specific filters." },
+                              tooltip = "Remove filters with the Hide lane below." },
                             { key = DUR_KEY, label = "Has Duration",
-                              tooltip = "Show every buff that has a duration (hides permanent buffs). Use the Hide lane below to remove specific filters." },
+                              tooltip = "Hides permanent buffs. Remove filters with the Hide lane below." },
                             { isHeader = true, label = "Show", rightLabel = "Hide" },
                         }
                         local BroadOn = function()
@@ -1933,7 +2030,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                             -- without closing this open dropdown.
                             EllesmereUI:RefreshPage()
                         end,
-                        nil, 12, nil, nil, function() if warnClosed then warnClosed() end end)
+                        nil, 12, nil, nil, function() if warnClosed then warnClosed() end end, { undoDeep = true, undoAfter = function() ReloadAndUpdate() end })
                     -- Empty-selection warning (Player Aura Bars parity): replaces the
                     -- old silent block. A Buff Display of None already dims the whole
                     -- control, so it is not warned about a second time.
@@ -1988,7 +2085,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                             end
                             SSetSupported(BUFF_FILTER_KEYS[k], v)
                         end,
-                        nil, nil, nil, nil, function() if warnClosed then warnClosed() end end)
+                        nil, nil, nil, nil, function() if warnClosed then warnClosed() end end, { undoDeep = true, undoAfter = function() ReloadAndUpdate() UpdatePreview() end })
                     if buffTrackUnit then
                         warnClosed = EllesmereUI.AttachEmptyFilterWarn(rgn, cbDD,
                             EllesmereUI.L("Only Tracked Auras has no buffs: none show on a friendly unit."),
@@ -2021,7 +2118,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                 local GO = EllesmereUI.GlowOptions
                 local pgDesc = UF_PurgeGlowDesc(SDB)
                 local pgRows = GO.PopupRows(pgDesc, "Glow Style")
-                pgRows[1].tooltip = "Glows the buffs you can purge or spellsteal. Glowing buffs lead the row and have their own Max Buffs count."
+                pgRows[1].tooltip = "Glowing buffs lead the row and have their own Max Buffs count."
                 EllesmereUI.BuildInlineCog(rgn, {
                     title = "Purgeable Buffs",
                     tip = "Glow the buffs you can purge or spellsteal",
@@ -2073,22 +2170,22 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                     local matchLockTip = EllesmereUI.L("Uncheck All Debuffs to choose how the Show filters combine.")
                     local items = {
                         { key = ALL_KEY, label = "All Debuffs",
-                          tooltip = "Show every debuff. Use the Hide lane below to remove specific filters." },
+                          tooltip = "Remove filters with the Hide lane below." },
                         { key = DUR_KEY, label = "Has Duration",
-                          tooltip = "Only show debuffs that have a duration, excluding permanent ones. Combines with the filters below; checked alone it shows every timed debuff." },
+                          tooltip = "Hides permanent debuffs. Combines with the filters below." },
                         -- Hide Exhaustion (ps.debuffHideExhaustion, nil = on), as in
                         -- the Player Aura Bars and Raid Frames Filters; kept out of
                         -- the summary.
                         { key = HIDE_EXH_KEY, label = "Hide Exhaustion",
-                          tooltip = "Hides Sated, Exhaustion, Temporal Displacement and the other Bloodlust lockout debuffs.",
+                          tooltip = "Hides Bloodlust lockouts such as Sated.",
                           excludeFromSummaryFn = function() return true end },
                         { isHeader = true, label = "Match Mode" },
                         { key = "__matchAny", label = EllesmereUI.L("Match Any Filter"), isModifier = true,
                           lockedFn = AllOn, lockedTooltip = matchLockTip,
-                          tooltip = EllesmereUI.L("Shows debuffs that match any checked Show filter (the default).") },
+                          tooltip = EllesmereUI.L("Matches any checked Show filter.") },
                         { key = "__matchAll", label = EllesmereUI.L("Match All Filters"), isModifier = true,
                           lockedFn = AllOn, lockedTooltip = matchLockTip,
-                          tooltip = EllesmereUI.L("Shows only debuffs that match every checked Show filter (dispel types count as one); opposites like Non-Player Auras with Cast By You show nothing.") },
+                          tooltip = EllesmereUI.L("Matches every checked Show filter; opposite filters show nothing.") },
                         { isHeader = true, label = "Show", rightLabel = "Hide" },
                     }
                     local classItems = ns.PAB_ClassItems and ns.PAB_ClassItems(false) or {}
@@ -2195,7 +2292,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                     end,
                     nil, 12, nil, nil, function() if warnClosed then warnClosed() end end,
                     -- Summary joins picks with " & " while Match All combines them.
-                    { separatorFn = function()
+                    { undoDeep = true, undoAfter = function() ReloadAndUpdate() end, separatorFn = function()
                         if ps.debuffFilterMatch == "all" and not AllOn() then return " & " end
                         return ", "
                     end })
@@ -2233,7 +2330,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                 requireState = "displayed",
                 rows = {
                     { type = "toggle", label = "Has Duration",
-                      tooltip = "Only show debuffs that have a duration, excluding permanent ones. Tracked Auras always show.",
+                      tooltip = "Hides permanent debuffs. Tracked Auras always show.",
                       get = function() return SDB().debuffHasDuration == true end,
                       set = function(v)
                           SDB().debuffHasDuration = v or nil
@@ -2299,7 +2396,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
               -- state tracks the overlay selection live.
               setValue=function(v) db.profile.dispelOverlay = v; DispelRefresh(); EllesmereUI:RefreshPage() end },
             { type="multiSwatch", text="Dispel Colors",
-              -- The palette also colours the Color Custom Borders copies and,
+              -- The palette also colors the Color Custom Borders copies and,
               -- with Use Dispel Colors, the player debuff rings.
               disabled=function()
                   local p = db.profile
@@ -2367,7 +2464,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                       get=function() return db.profile.dispelOverlayOpacity or 100 end,
                       set=function(v) db.profile.dispelOverlayOpacity = v; DispelRefresh() end },
                     { type="toggle", label="Color Custom Borders",
-                      tooltip="Recolors the frame border, portrait outer ring and enabled power and portrait separators in the dispel type color while a debuff of that type is shown.",
+                      tooltip="Also recolors the frame border, portrait ring and separators.",
                       -- Copies the frame's own border: only over a custom border (CustomBorderOff).
                       disabled=CustomBorderOff,
                       disabledTooltip=CustomBorderOffTip,
@@ -2409,7 +2506,6 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                   DispelRefresh(); EllesmereUI:RefreshPage()
               end },
             { type="toggle", text="Only Dispellable by You",
-              tooltip="Shows the overlay, type icon and border colors only for debuffs you can currently dispel.",
               getValue=function() return db.profile.dispelOverlayByMe == true end,
               setValue=function(v) db.profile.dispelOverlayByMe = v and true or false; DispelRefresh() end });  y = y - h
         do

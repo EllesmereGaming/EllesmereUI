@@ -65,13 +65,19 @@ function EAB:ApplyBordersForBar(barKey)
     local thicknessKey = s.borderThickness or "thin"
     local behind = s.borderBehind
     local above = s.borderAboveEffects
+    -- Border Gradient: painted over the flat color (ns.AB_PaintBorderGradient).
+    local gs = s.borderGradientEnabled and s or nil
     local buttons = barButtons[barKey]
     if not buttons then return end
     for i = 1, #buttons do
         local btn = buttons[i]
         if btn then
             EFD(btn).barKey = barKey
-            ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey, texOffset, texOffsetY, texShiftX, texShiftY, "actionbars", thicknessKey, behind, px, above)
+            ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey, texOffset, texOffsetY, texShiftX, texShiftY, "actionbars", thicknessKey, behind, px, above, gs)
+            -- Corner Radius: a border pass the solid memo skipped still takes a
+            -- new radius, and no border takes it off (a value-memoized no-op
+            -- after the border's own fit; one field read while unset).
+            ns.AB_RoundButton(btn, s)
         end
     end
     -- Match Bar Border copies follow the bar border (one boolean read while off).
@@ -86,8 +92,12 @@ function EAB:ApplyBorders()
 end
 
 
-function EAB:ApplyShapesForBar(barKey)
-    if InCombatLockdown() then ns._eabApplyDeferred = true return end
+-- artOnly (ApplyAll in combat, a reload in combat included): the shape art
+-- (icon crop, masks, borders: regions and frames of ours) is drawn now and the
+-- protected layout waits for the regen ApplyAll. Every other caller in combat
+-- defers the whole pass.
+function EAB:ApplyShapesForBar(barKey, artOnly)
+    if InCombatLockdown() and not artOnly then ns._eabApplyDeferred = true return end
     if not self.db then return end
     if ns.AB_Style() ~= "eui" then return end
     local s = self.db.profile.bars[barKey]
@@ -107,10 +117,14 @@ function EAB:ApplyShapesForBar(barKey)
     for i = 1, #buttons do
         local btn = buttons[i]
         if btn then
-            ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brdSz, zoom)
+            ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brdSz, zoom, s)
         end
     end
-    LayoutBar(barKey)
+    if InCombatLockdown() then
+        ns._eabApplyDeferred = true
+    else
+        LayoutBar(barKey)
+    end
     -- A shape change moves the bar in or out of Match Bar Border eligibility;
     -- the copies' style inputs all go through ApplyBordersForBar's own sync.
     ns._ixBarSync(barKey, true)
@@ -750,7 +764,16 @@ function EAB:ApplyBackgroundForBar(barKey)
 
     local c = s.bgColor or { r=0, g=0, b=0, a=0.5 }
     local alpha = s.bgOpacity ~= nil and s.bgOpacity / 100 or c.a
-    background.fill:SetColorTexture(c.r, c.g, c.b, alpha)
+    -- Background Gradient (s.bgGradientEnabled / bgGradientDir /
+    -- bgGradientColor, off by default): from the background color to the
+    -- Gradient color at the background's opacity; flat otherwise. The fill's
+    -- only writer (the options preview paints its own copy the same way).
+    local gdir, gc = nil, nil
+    if s.bgGradientEnabled then
+        gdir, gc = (s.bgGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL"), s.bgGradientColor
+    end
+    EllesmereUI.Gradient.Solid(background.fill, gdir, c.r, c.g, c.b, alpha,
+        gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, alpha)
     -- bgPadX/bgPadY remain as fallbacks for profiles predating bgPadding.
     local padding = s.bgPadding
     local padX = padding ~= nil and padding or (s.bgPadX or 0)
@@ -869,6 +892,10 @@ function EAB:ApplyIconBackgroundForBar(barKey)
             if bfd.shapeMask and bfd.shapeApplied then
                 pcall(bfd.iconBg.AddMaskTexture, bfd.iconBg, bfd.shapeMask)
             end
+            -- A rounded button (Corner Radius): the background takes the
+            -- icon's rounded mask, also when it is built after the round pass.
+            local rst = bfd.auraRound
+            if rst and rst.on then EllesmereUI.MaskRoundedIconLayer(rst, bfd.iconBg) end
             bfd.iconBgClip:SetShown(not hasAction)
         end
     end
@@ -936,6 +963,9 @@ function EAB:ApplyAlwaysShowButtons(barKey)
                 end
             end
         end
+        -- The controller's own drag bits, left set by a combat drag whose end
+        -- never reached the monitor (one attribute read when clean).
+        if not _gridState.shown then ns._eabHealControllerGrid() end
     end
 
     -- During a spell drag, we leave the controller's secure visibility path

@@ -162,6 +162,7 @@ function ns.ShowHoverEffect(plate)
             plate.hoverOverlayFill:SetAlpha(ha)
             plate.hoverOverlayFill:SetVertexColor(hc.r, hc.g, hc.b)
             plate.hoverOverlayBg:SetTexture(texPath)
+            ns.NP_OverlayArtChanged(plate.hoverOverlayFill, plate.hoverOverlayBg)
             plate.hoverOverlayBg:SetAlpha(bgAlpha)
             plate.hoverOverlayBg:SetVertexColor(hc.r, hc.g, hc.b)
         end
@@ -292,7 +293,7 @@ end
 ns._cachedTargetPlate = nil
 ns._cachedFocusPlate  = nil
 
--- Name Color: whether friendly players' names take the class colour in a style
+-- Name Color: whether friendly players' names take the class color in a style
 -- (nameOnly: Name Only, else the health bar plates). friendlyNameColorMode is
 -- "class" or "custom"; while it is unset each style reads a key of its own, Name
 -- Only the Class Colored Health Bar key (classColorFriendly) and the health bar
@@ -320,7 +321,7 @@ function ns.FriendlyNameOnlyNow(db)
     return db.friendlyNameOnlyInInstances == true and ns.InFriendlyInstance()
 end
 
--- Value (1/0) of the class-colour CVar for the friendly player names Blizzard draws
+-- Value (1/0) of the class-color CVar for the friendly player names Blizzard draws
 -- (Name Only's names, and the protected instance plates of the health bar style):
 -- the Name Color pick. While that is unset: on with Class Colored Health Bar, and in
 -- the health bar style with Class Colored Names as well, so those names match ours.
@@ -331,12 +332,26 @@ function ns.FriendlyNameClassCVar(db)
         on = mode == "class"
     else
         -- The saved style, not ns.FriendlyNameOnlyNow: under Name Only in
-        -- Instances the Nameplate style's names keep their own colour rule.
+        -- Instances the Nameplate style's names keep their own color rule.
         on = db.classColorFriendly ~= false
             or (db.friendlyNameOnly == false and db.friendlyNameClassColor == true)
     end
     return on and 1 or 0
 end
+
+-- Value (1/0) of nameplateShowFriendlyRealmName for the friendly player names
+-- Blizzard draws: Show Realm Names (off). Retail only (nil on WoW Forever, whose
+-- names carry no realm): off reads "Name (*)" there, and the names our code
+-- writes carry the bare form outside instances.
+function ns.FriendlyRealmCVar(db)
+    if EllesmereUI.IS_FOREVER then return nil end
+    return db.friendlyShowRealmName == true and 1 or 0
+end
+
+-- Show Enemy Pet Nameplates as last written to nameplateShowEnemyPets (nil until
+-- the login pass): ns.NP_SyncEnemyPets compares a profile or override flip
+-- against it.
+local appliedEnemyPets
 
 local function SetupAuraCVars()
     if NamePlateConstants and Enum then
@@ -363,7 +378,13 @@ local function SetupAuraCVars()
         -- Blizzard's own settings. Friendly NPC and enemy pet CVars are always managed.
         if showPlayers then
             EllesmereUI.SetCVar("nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
-            EllesmereUI.SetCVar("UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
+            -- Blizzard-drawn friendly names (Name Only, and the Nameplate style's
+            -- plates inside instances) need this only while names are not
+            -- force-shown; otherwise it is Blizzard's world-name checkbox and
+            -- stays the user's.
+            if not GetCVarBool("nameplateForceShowUnitName") then
+                EllesmereUI.SetCVar("UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
+            end
             -- Visibility is NOT re-asserted: nameplateShowFriends/nameplateShowFriendlyPlayers
             -- persist across sessions, so forcing them each login would re-show plates the user
             -- deliberately hid. The one-time seed below covers a first install only.
@@ -378,7 +399,8 @@ local function SetupAuraCVars()
         end
         EllesmereUI.SetCVar("nameplateShowFriendlyNPCs", showNPCs and 1 or 0, "EllesmereUINameplates")
         EllesmereUI.SetCVar("nameplateShowFriendlyNpcs", showNPCs and 1 or 0, "EllesmereUINameplates")
-        EllesmereUI.SetCVar("nameplateShowEnemyPets", (db.showEnemyPets == true) and 1 or 0, "EllesmereUINameplates")
+        appliedEnemyPets = (db.showEnemyPets == true)
+        EllesmereUI.SetCVar("nameplateShowEnemyPets", appliedEnemyPets and 1 or 0, "EllesmereUINameplates")
         if showPlayers then
             EllesmereUI.SetCVar("ShowClassColorInFriendlyNameplate", (db.classColorFriendly ~= false) and 1 or 0, "EllesmereUINameplates")
         end
@@ -408,14 +430,8 @@ local function SetupAuraCVars()
         EllesmereUI.SetCVar("clampTargetNameplateToScreen", 1, "EllesmereUINameplates")
         if showPlayers then
             EllesmereUI.SetCVar("nameplateUseClassColorForFriendlyPlayerUnitNames", ns.FriendlyNameClassCVar(db), "EllesmereUINameplates")
-        end
-    end
-    -- Hide realm names on friendly nameplates inside instances
-    if NamePlateFriendlyFrameOptions and TextureLoadingGroupMixin then
-        if NamePlateFriendlyFrameOptions.updateNameUsesGetUnitName then
-            local wrapper = { textures = NamePlateFriendlyFrameOptions }
-            NamePlateFriendlyFrameOptions.updateNameUsesGetUnitName = 0
-            TextureLoadingGroupMixin.RemoveTexture(wrapper, "updateNameUsesGetUnitName")
+            local realm = ns.FriendlyRealmCVar(db)
+            if realm then EllesmereUI.SetCVar("nameplateShowFriendlyRealmName", realm, "EllesmereUINameplates") end
         end
     end
     -- Apply stacking state via the Midnight bitfield CVar.
@@ -455,11 +471,14 @@ local function SetupAuraCVars()
             local np = C_NamePlate.GetNamePlateForUnit(addedUnit)
             if not np then return end
             ns.NP_HideBehindCameraIcon(np.UnitFrame)
-            if UnitCanAttack("player", addedUnit) then
+            local enemy = UnitCanAttack("player", addedUnit)
+            if enemy then
                 ns.HideBlizzardFrame(np, addedUnit)
             else
                 ns.NP_ReclaimBlizzardFrame(np.UnitFrame)
             end
+            -- After Blizzard's own hit-test points, on the tick the unit is assigned.
+            ns.NP_ApplyHitBounds(np, enemy)
         end)
     end
     ns.ApplyNamePlateClickArea = ApplyNamePlateClickArea
@@ -491,8 +510,25 @@ function ns.ApplyPetCVars(kind)
     -- Enemy pets only: the enemy minion plates and their name CVar are the
     -- client's own, as they were before this option existed.
     if kind ~= "friendly" and db.showEnemyPets ~= nil then
-        EllesmereUI.SetCVar("nameplateShowEnemyPets", db.showEnemyPets == true and 1 or 0, "EllesmereUINameplates")
+        appliedEnemyPets = db.showEnemyPets == true
+        EllesmereUI.SetCVar("nameplateShowEnemyPets", appliedEnemyPets and 1 or 0, "EllesmereUINameplates")
     end
+end
+
+-- A profile, import or Spec / Conditional Override flip of Show Enemy Pet
+-- Nameplates reaches its CVar (owner pick 2026-11-30, beside PR #3733's two
+-- syncs at the end of ns.RefreshAllSettings; nil reads as off, as at login).
+-- One compare while unchanged; waits for the login pass, and in combat for
+-- combat to end. The minion CVars stay the client's.
+function ns.NP_SyncEnemyPets()
+    if appliedEnemyPets == nil then return end
+    if ((p or defaults).showEnemyPets == true) == appliedEnemyPets then return end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("NPEnemyPetsSync", ns.NP_SyncEnemyPets)
+        return
+    end
+    appliedEnemyPets = (p or defaults).showEnemyPets == true
+    EllesmereUI.SetCVar("nameplateShowEnemyPets", appliedEnemyPets and 1 or 0, "EllesmereUINameplates")
 end
 
 I.NotifyCastEnded, I.NotifyCastStarted = NotifyCastEnded, NotifyCastStarted

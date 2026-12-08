@@ -26,6 +26,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local ns = select(2, ...)
 
 local IsSecret = EllesmereUI.IsSecret
+-- 12.2 UNTAGGED [spell cooldown DurationObject times]: the bar mode's one site
+-- in ShowMovementSlot is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 
 local inCombat = false
 local playerClassToken = select(2, UnitClass("player")) -- class never changes: resolved once
@@ -417,6 +420,7 @@ local movementCdFont = CreateFont("EUI_MovementAlertCdFont")
 movementCdFont:SetFont(FALLBACK_FONT, 24, "OUTLINE")
 
 local displayPool = {}
+ns.MA_Slots = displayPool -- read only: Click to Edit Anything's slot elements
 local activeSlotCount = 0
 -- Tracks which tracked (non-buffActive) spellIDs were on cooldown as of the
 -- last poll, so the "ready" TTS callout fires exactly once per cooldown
@@ -559,7 +563,7 @@ local function StyleSlot(slot)
         or "Interface\\Buttons\\WHITE8x8"
     local iconSz = math.max(16, math.min(128, ma.iconSize or 40))
 
-    -- Pin the engine's countdown FontString to the same font object and colour
+    -- Pin the engine's countdown FontString to the same font object and color
     -- every pass: left alone it sizes itself against its host frame rather than
     -- the user's Text Size.
     if slot.cdNumText then
@@ -600,8 +604,8 @@ local function StyleSlot(slot)
         movementCdFont:SetFont(fontPath, fontSize, outline)
     end
     -- The engine draws its countdown numbers straight from this font object,
-    -- so the colour has to live here too or the prototype's number ignores the
-    -- user's Text Colour.
+    -- so the color has to live here too or the prototype's number ignores the
+    -- user's Text Color.
     movementCdFont:SetTextColor(tR, tG, tB)
 
     if slot.bar._lastTexPath ~= texPath then
@@ -1419,6 +1423,23 @@ local function ShowMovementSlot(index, cdInfo, spellEntry, duration)
             -- empty one, which would look like a cooldown that just finished.
             slot.bar:SetMinMaxValues(0, 1)
             slot.bar:SetValue(1)
+        -- 12.2 UNTAGGED [spell cooldown DurationObject times]: once tagged,
+        -- drop this branch (the else below is the live path).
+        elseif IS_122 and (IsSecret(cdDuration) or IsSecret(cdRemaining)) then
+            -- 12.2: a status bar takes a secret only when it is tagged, and a
+            -- spell cooldown's times are not. A readable remaining drains the
+            -- bar over what is left; a secret one keeps it full, the number
+            -- drawn by the engine below.
+            if showRemaining then
+                slot.bar:SetMinMaxValues(0, cdRemaining)
+                slot.bar:SetValue(cdRemaining)
+                slot._maKind, slot._maEnd, slot._maFloor = "num", GetTime() + cdRemaining, 0
+                slot._maOut, slot._maFmt, slot._maBarText = "bar", PREC_FMT[precision], ma.barShowDuration ~= false
+            else
+                slot.bar:SetMinMaxValues(0, 1)
+                slot.bar:SetValue(1)
+                if fromDuration then slot._maKind = "engine" end
+            end
         else
             -- A SECRET remaining still animates: SimpleStatusBar's SetValue and
             -- SetMinMaxValues are both AllowedWhenTainted, so the engine scales

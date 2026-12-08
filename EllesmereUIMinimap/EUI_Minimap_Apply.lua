@@ -58,6 +58,61 @@ function EBS._MapMiddleClick()
     if mp and mp.openMicroMenuOnMiddleClick == false then return end
     EBS._ToggleMicroMenu()
 end
+
+-- The border's Gradient (borderGradientEnabled / borderGradientDir /
+-- borderGradientColor, off by default): from the border color to the
+-- Gradient color. Square and Rectangular paint it through the border engine's
+-- painter for the style (none for a style without one); the Circle disc is a
+-- texture of ours and takes EllesmereUI.Gradient. The Textured Circle ring and
+-- the clock and zone edge boxes keep the flat border color. Fields, not
+-- locals: ApplyMinimap is near the upvalue cap.
+-- The engine painter while the Gradient applies to the square border, else nil.
+function EBS._BorderGradientPainter(p)
+    if not p.borderGradientEnabled then return nil end
+    local style = p.borderTexture
+    -- Unset or empty draws Solid (ApplyBorderStyle).
+    return EllesmereUI.GetBorderGradientPainter((style ~= nil and style ~= "") and style or "solid")
+end
+-- The direction and the end color: the picked one, or with an End mode
+-- (borderGradientEndMode: "class" / "accent", unset = the picked color) the
+-- player's class or accent color, resolved at each paint (an apply, or the
+-- accent callback below).
+function EBS._BorderGradientEnd(p)
+    local c = p.borderGradientColor
+    local er, eg, eb = c and c.r or 0.20, c and c.g or 0.20, c and c.b or 0.80
+    local endMode = p.borderGradientEndMode
+    if endMode then er, eg, eb = EllesmereUI.GradientEndColor(endMode, nil, nil, er, eg, eb) end
+    return p.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL", er, eg, eb
+end
+-- The border's color or its Gradient's end follows the accent (the accent
+-- callback repaints it on an accent change).
+function EBS._BorderFollowsAccent(p)
+    if p.useClassColor and not p.borderUseClassColor then return true end
+    return (p.borderGradientEnabled and p.borderGradientEndMode == "accent") and true or false
+end
+-- The square border host's color after ApplyBorderStyle drew it (flat = nil)
+-- or on an accent change (flat = true: the flat color is written here when
+-- no Gradient applies).
+function EBS._PaintSquareBorder(host, p, r, g, b, a, flat)
+    local paint = EBS._BorderGradientPainter(p)
+    if paint then
+        local dir, er, eg, eb = EBS._BorderGradientEnd(p)
+        if paint(host, r, g, b, er, eg, eb, a, dir) then return end
+    end
+    if flat then EllesmereUI.SetBorderStyleColor(host, r, g, b, a) end
+end
+-- The Circle disc's tint: its Gradient (memoized: an unchanged apply writes
+-- nothing), or the flat color. The disc's only color writers are here.
+function EBS._PaintCircleBorder(tex, p, r, g, b)
+    local G = EllesmereUI.Gradient
+    if p.borderGradientEnabled then
+        local dir, er, eg, eb = EBS._BorderGradientEnd(p)
+        G.Paint(tex, dir, r, g, b, 1, er, eg, eb, 1)
+        return
+    end
+    tex:SetVertexColor(r, g, b, 1)
+    G.Forget(tex)
+end
 local clockFrame
 I.clockFrameSetters[#I.clockFrameSetters + 1] = function(v) clockFrame = v end
 local clockBg
@@ -342,11 +397,13 @@ local function ApplyMinimap()
         host:SetAlpha(1)
         -- Exact size beside the legacy step (nil = the legacy path unchanged).
         local px = EllesmereUI.BorderPx(p.borderSizePx, bs, p.borderTexture or "solid")
+        -- The Gradient, when on, stays through the restyle and is painted over it.
         EllesmereUI.ApplyBorderStyle(host, bs, r, g, b, borderA,
             p.borderTexture or "solid",
             p.borderTextureOffset, p.borderTextureOffsetY,
             p.borderTextureShiftX, p.borderTextureShiftY,
-            "minimap", bs, nil, px)
+            "minimap", bs, nil, px, EBS._BorderGradientPainter(p) and true or nil)
+        EBS._PaintSquareBorder(host, p, r, g, b, borderA)
         if GetFFD(minimap).circBorder then GetFFD(minimap).circBorder:Hide() end
         if GetFFD(minimap).texCircBorder then GetFFD(minimap).texCircBorder:Hide() end
     elseif p.shape == "circle" then
@@ -366,7 +423,7 @@ local function ApplyMinimap()
         circBorder:ClearAllPoints()
         circBorder:SetPoint("TOPLEFT", minimap, "TOPLEFT", -bs, bs)
         circBorder:SetPoint("BOTTOMRIGHT", minimap, "BOTTOMRIGHT", bs, -bs)
-        circBorder._tex:SetVertexColor(r, g, b, 1)
+        EBS._PaintCircleBorder(circBorder._tex, p, r, g, b)
         circBorder:Show()
         if GetFFD(minimap).texCircBorder then GetFFD(minimap).texCircBorder:Hide() end
     elseif p.shape == "textured_circle" then
@@ -387,24 +444,29 @@ local function ApplyMinimap()
         texCircBorder:Show()
     end
 
-    -- Live-update border on accent change, only while the border actually resolves to the accent (accent swatch active, no class colour override).
-    -- Neither square frame on the Forever client draws an EUI border to recolour.
-    if p.useClassColor and not p.borderUseClassColor and not EBS._fvSquare then
+    -- Live-update border on accent change, only while the border actually resolves to the accent (accent swatch active, no class color override)
+    -- or its Gradient's End mode is the accent. Neither square frame on the Forever client draws an EUI border to recolor.
+    if EBS._BorderFollowsAccent(p) and not EBS._fvSquare then
         if not GetFFD(minimap).accentBorderCB then
             GetFFD(minimap).accentBorderCB = function(ar, ag, ab)
                 -- Registration outlives mode switches: re-check before recoloring.
                 local mp = EBS.db and EBS.db.profile.minimap
-                if not mp or not mp.useClassColor or mp.borderUseClassColor then return end
+                if not mp or not EBS._BorderFollowsAccent(mp) then return end
+                -- Only the Gradient's end follows the accent: the start keeps the border's
+                -- own color (the painters resolve the new end).
+                local accentStart = mp.useClassColor and not mp.borderUseClassColor
+                local sr, sg, sb, sa = ar, ag, ab, mp.borderA or 1
+                if not accentStart then sr, sg, sb, sa = GetBorderStyleColor(mp) end
                 local host = GetFFD(minimap).borderHost
                 if host and host:IsShown() then
-                    EllesmereUI.SetBorderStyleColor(host, ar, ag, ab, 1)
+                    EBS._PaintSquareBorder(host, mp, sr, sg, sb, sa, true)
                 end
                 local cb = GetFFD(minimap).circBorder
                 if cb and cb:IsShown() then
-                    cb._tex:SetVertexColor(ar, ag, ab, 1)
+                    EBS._PaintCircleBorder(cb._tex, mp, sr, sg, sb)
                 end
                 local tcb = GetFFD(minimap).texCircBorder
-                if tcb and tcb:IsShown() then
+                if accentStart and tcb and tcb:IsShown() then
                     tcb:SetVertexColor(ar, ag, ab, 1)
                 end
             end
@@ -674,6 +736,10 @@ local function ApplyMinimap()
     if zoneBtn then zoneBtn:Hide() end
     if MinimapCluster and MinimapCluster.ZoneTextButton then
         MinimapCluster.ZoneTextButton:Hide()
+        -- Blizzard shows it again on every loading screen; in the hidden cluster
+        -- it would be an invisible click target (it opens the world map). This
+        -- one button only, never its children.
+        MinimapCluster.ZoneTextButton:EnableMouse(false)
     end
     if MinimapZoneText then MinimapZoneText:Hide() end
 
@@ -960,7 +1026,7 @@ local function ApplyMinimap()
             end
             -- One FontString per SEGMENT ("58 FPS"): number+suffix rasterize in a single
             -- pass, so spacing can never wobble sub-pixel like two separately snapped
-            -- strings. Suffix colour rides an inline escape (Accented Text); SetFormattedText keeps formatting C-side with no template rebuilds.
+            -- strings. Suffix color rides an inline escape (Accented Text); SetFormattedText keeps formatting C-side with no template rebuilds.
             local fsFps, fsWorld, fsLocal = MakeFS(12), MakeFS(12), MakeFS(12)
             fpsBg._fsAll = { fsFps, fsWorld, fsLocal }
             local divWorld = MakeDivider()
@@ -969,7 +1035,7 @@ local function ApplyMinimap()
             local floor = math.floor
             local function UpdateFPS(self)
                 local mp = EBS.db and EBS.db.profile.minimap
-                -- Numbers render white; the "FPS"/"MS" suffixes take the description colour while FPS/MS is checked in Accented Text (default on).
+                -- Numbers render white; the "FPS"/"MS" suffixes take the description color while FPS/MS is checked in Accented Text (default on).
                 local hex = "ffffff"
                 if (mp and mp.fpsColorSuffix) ~= false then
                     local _, _, _, h = GetDescColor(mp)
@@ -1082,13 +1148,14 @@ local function ApplyMinimap()
     end
 
     -- Instance Difficulty as Text: compact "20M" readout replacing the Blizzard flag
-    -- (suppressed above while enabled); event-driven, zero cost while disabled. Count renders white, letter follows the description colour (as FPS/MS suffixes).
+    -- (suppressed above while enabled); event-driven, zero cost while disabled. Count renders white, letter follows the description color (as FPS/MS suffixes).
     if p.diffTextEnabled then
         if not diffTextFrame then
             diffTextFrame = CreateFrame("Frame", nil, minimap)
             local fs = minimap:CreateFontString(nil, "OVERLAY")
             fs:SetTextColor(1, 1, 1, 1)
             diffTextFrame._text = fs
+            EBS._diffTextFS = fs
             -- Difficulty ID -> suffix letter; count prefix rules alongside.
             local SUFFIX = {
                 [1] = "N", [2] = "H", [23] = "M",                         -- dungeons
@@ -1107,7 +1174,7 @@ local function ApplyMinimap()
                 [1152] = true, [1153] = true, [1154] = true, [1158] = true,
                 [1159] = true, [1160] = true, [1330] = true, [1331] = true,
             }
-            -- Difficulty (Reactive): letter colours by tier (normal/scenarios bronze like delves, heroic blue, mythic purple, keystones legendary orange).
+            -- Difficulty (Reactive): letter colors by tier (normal/scenarios bronze like delves, heroic blue, mythic purple, keystones legendary orange).
             local REACTIVE_HEX = {
                 N = "c69b6d", H = "0070dd", M = "a335ee",
                 S = "c69b6d", HS = "0070dd", MS = "a335ee",
@@ -1123,7 +1190,7 @@ local function ApplyMinimap()
                     out:SetText("")
                     return
                 end
-                -- Letter colour follows Accented Text: Reactive = tier colour, plain Difficulty = flat accent/custom, neither = white; Reactive wins.
+                -- Letter color follows Accented Text: Reactive = tier color, plain Difficulty = flat accent/custom, neither = white; Reactive wins.
                 local reactive = mp2.diffTextReactive
                 local hex = "ffffff"
                 if not reactive and mp2.diffTextAccent then

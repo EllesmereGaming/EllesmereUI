@@ -6,16 +6,18 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 
 local ADDON_NAME = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI._Pool and EllesmereUI.RAID_PREP_IDS and EllesmereUI.CharData and EllesmereUI.CharEntry and EllesmereUI.ForeverFamilyAura and EllesmereUI.IsInDungeon and EllesmereUI.SplitTalentReminders and EllesmereUI.NewCombatQueue and EllesmereUI.ForeverSpecGroupTalents and EllesmereUI.ForgetCharField and EllesmereUI.CharGUID) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (its per-character data is in the parent's roster: CharData, CharEntry; the WoW Forever Raid Buffs read a member's buffs through its ForeverFamilyAura; the Arcane Censer reminder shows only where IsInDungeon says; the Loadout Manager queues swaps through NewCombatQueue, names WoW Forever's spec groups through ForeverSpecGroupTalents and keeps its loadouts in the roster: ForgetCharField, CharGUID)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI._Pool and EllesmereUI.RAID_PREP_IDS and EllesmereUI.CharData and EllesmereUI.CharEntry and EllesmereUI.ForeverFamilyAura and EllesmereUI.IsInDungeon and EllesmereUI.SplitTalentReminders and EllesmereUI.NewCombatQueue and EllesmereUI.ForeverSpecGroupTalents and EllesmereUI.ForgetCharField and EllesmereUI.CharGUID and EllesmereUI.GetBorderGradientPainter and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.CropPercent and EllesmereUI.CropHeight) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (its per-character data is in the parent's roster: CharData, CharEntry; the WoW Forever Raid Buffs read a member's buffs through its ForeverFamilyAura; the Arcane Censer reminder shows only where IsInDungeon says; the Loadout Manager queues swaps through NewCombatQueue, names WoW Forever's spec groups through ForeverSpecGroupTalents and keeps its loadouts in the roster: ForgetCharField, CharGUID; the icon border Gradient paints through its border gradient painter, GetBorderGradientPainter; the icons' Corner Radius rounds through its RoundAuraCorners and TrackRoundedBorderColor)
 EllesmereUI._ModuleNS[ADDON_NAME] = select(2, ...)  -- LOD options files read this module ns via the registry
 
 local EABR = EllesmereUI.Lite.NewAddon("EllesmereUIAuraBuffReminders")
 
 -- WoW Forever runs a reduced module: the Raid Buffs section over that client's
--- own buffs (EABR.CollectForeverRaidBuffs) and one Forever-only section (the
--- Camp Benefits campfire buff, the Sleeping Bag's Well-Rested buff, the Arcane
--- Censer's Magical Awareness, gathering tracking, Find Treasure and custom
--- spell IDs) collected by
+-- own buffs (EABR.CollectForeverRaidBuffs) and two Forever-only sections, Self
+-- Buffs (Mage Armors, class buffs, weapon imbues, gathering tracking, Find
+-- Treasure, hunter Target Tracking, custom spell IDs and spell groups) and
+-- Consumables (the Camp Benefits campfire buff,
+-- the Sleeping Bag's Well-Rested buff, the Arcane Censer's Magical Awareness,
+-- Well Fed, scrolls and elixirs, weapon stones and oils), both collected by
 -- EABR.CollectForever, with every other retail collector, its events and its
 -- options sections off. Both values live on EABR, where every split file reads
 -- them; retail reads FOREVER as false at each gate and nothing else changes
@@ -52,6 +54,20 @@ EABR.MAGE_ARMORS = {
     { 6117, 22782, 22783 },         -- Mage Armor 1-3
 }
 if EABR.FOREVER then
+    -- Forever pairs each sacrificed demon with a different buff than vanilla did.
+    EABR.DEMONIC_SACRIFICE = 18788
+    EABR.SACRIFICE_DEMONS = {
+        { key = "imp",        summon = 688, buff = 18789, family = 23 },
+        { key = "voidwalker", summon = 697, buff = 18792, family = 16 },
+        { key = "succubus",   summon = 712, buff = 18791, family = 17 },
+        { key = "felhunter",  summon = 691, buff = 18790, family = 15 },
+    }
+    -- Aura lists for PlayerHasAuraByID: every sacrifice buff, and each demon's own.
+    EABR.SACRIFICE_BUFFS = { all = {} }
+    for _, d in ipairs(EABR.SACRIFICE_DEMONS) do
+        EABR.SACRIFICE_BUFFS.all[#EABR.SACRIFICE_BUFFS.all + 1] = d.buff
+        EABR.SACRIFICE_BUFFS[d.key] = { d.buff }
+    end
     EABR.FV_WEAPON_BUFFS = {
         { key = "instant", name = "Instant Poison", imbue = true, class = "ROGUE", items = { 6947, 6949, 6950, 8926, 8927, 8928 } },
         { key = "deadly", name = "Deadly Poison", imbue = true, class = "ROGUE", items = { 2892, 2893, 8984, 8985, 20844 } },
@@ -62,8 +78,8 @@ if EABR.FOREVER then
         { key = "flametongue", imbue = true, class = "SHAMAN", spells = { 8024, 8027, 8030, 16339, 16341, 16342 } },
         { key = "frostbrand", imbue = true, class = "SHAMAN", spells = { 8033, 8038, 10456, 16355, 16356 } },
         { key = "rockbiter", imbue = true, class = "SHAMAN", spells = { 8017, 8018, 8019, 10399, 16314, 16315, 16316 } },
-        { key = "firestone", name = "Firestone", imbue = true, class = "WARLOCK", items = { 1254, 13699, 13700, 13701 } },
-        { key = "spellstone", name = "Spellstone", imbue = true, class = "WARLOCK", items = { 5522, 13602, 13603 } },
+        { key = "firestone", name = "Firestone", imbue = true, class = "WARLOCK", items = { 1254, 13699, 13700, 13701 }, create = { 6366, 17951, 17952, 17953 } },
+        { key = "spellstone", name = "Spellstone", imbue = true, class = "WARLOCK", items = { 5522, 13602, 13603 }, create = { 2362, 17727, 17728 } },
         { key = "sharpening", name = "Sharpening Stone", weapon = "BLADED", items = { 2862, 287978, 2863, 2871, 7964, 12404 } },
         { key = "weightstone", name = "Weightstone", weapon = "BLUNT", items = { 3239, 3240, 3241, 7965, 12643 } },
         { key = "elemental", name = "Elemental Sharpening Stone", items = { 18262, 287980 } },
@@ -243,7 +259,7 @@ local function ResolveFontPath(fontName)
     if EllesmereUI and EllesmereUI.GetFontPath then
         return EllesmereUI.GetFontPath("auraBuff")
     end
-    return "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.TTF"
+    return "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
 end
 local _cachedOutline
 local function SetABRFont(fs, font, size)
@@ -428,13 +444,41 @@ function EABR.CurrentWhereBucket(inInstance)
 end
 
 -- Per-section gate. "In Combat" is an orthogonal state gate layered on top of
--- the location buckets.
-function EABR.SectionShows(whereToShow, inInstance)
-    if whereToShow and whereToShow.in_combat == false and InCombat() then return false end
+-- the location buckets; ignoreCombat skips it for sections that do not offer it.
+function EABR.SectionShows(whereToShow, inInstance, ignoreCombat)
+    if not ignoreCombat and whereToShow and whereToShow.in_combat == false and InCombat() then return false end
     local bucket = EABR.CurrentWhereBucket(inInstance)
     if not bucket then return true end
     if not whereToShow then return true end
     return whereToShow[bucket] ~= false
+end
+
+-- True when a custom entry filters on solo / party / raid and needs
+-- GROUP_ROSTER_UPDATE refreshes.
+function EABR.FvCustomConditionNeedsRoster(cond)
+    return cond ~= nil and (cond.solo == false or cond.party == false or cond.raid == false)
+end
+
+-- Per-item gate layered on top of a Forever section's "Where to Show".
+-- Absent fields remain enabled so existing entries keep identical behavior.
+function EABR.FvCustomConditionMet(cond, inInstance)
+    if not cond then return true end
+    local inst = cond.instance
+    if inst then
+        if not inInstance then return false end
+        if inst == "dungeon" and _cachedIType ~= "party" then return false end
+        if inst == "raid" and _cachedIType ~= "raid" then return false end
+    end
+    if cond.solo == false or cond.party == false or cond.raid == false then
+        if IsInRaid() then
+            if cond.raid == false then return false end
+        elseif IsInGroup() then
+            if cond.party == false then return false end
+        else
+            if cond.solo == false then return false end
+        end
+    end
+    return true
 end
 
 -- Rogue, Paladin, Shaman and Pets each keep their own "Where to Show" (and,

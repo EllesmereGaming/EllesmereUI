@@ -41,7 +41,11 @@ EllesmereUI.RegisterNumberFormatCallback(function()
         end
     end
 end)
-function NameplateFrame:UpdateHealthValues()
+-- ease: the bar's interpolation for this paint. Only the health flush passes
+-- one (EUI_Nameplates_Cast.lua: a value change of the unit the plate shows,
+-- while Smooth Health Bars or Relaxed Animations is on); every other paint (a
+-- new unit, the first paint, a settings pass) passes none and lands at once.
+function NameplateFrame:UpdateHealthValues(ease)
     local unit = self.unit
     if not unit then return end
     if self.nameplate then
@@ -126,9 +130,12 @@ function NameplateFrame:UpdateHealthValues()
         else
             maxHealth = self._maxHP
         end
-        self.health:SetValue(curHealth)
+        self.health:SetValue(curHealth, ease)
     else
     self._absorbEdge = nil
+    -- A new occupant's first paint lands at once: ClearUnit and both token swaps
+    -- (here and in UpdateName) clear this flag, which only a full pass sets.
+    if ease and self._absorbHidden == nil then ease = nil end
 
     if self.hpCalculator and self.hpCalculator.GetMaximumHealth and UnitGetDetailedHealPrediction then
         UnitGetDetailedHealPrediction(unit, nil, self.hpCalculator)
@@ -144,7 +151,7 @@ function NameplateFrame:UpdateHealthValues()
     -- The health bar keeps plain max health whatever the shield: the shield
     -- draws over it rather than squeezing it.
     self.health:SetMinMaxValues(0, maxHealth)
-    self.health:SetValue(curHealth)
+    self.health:SetValue(curHealth, ease)
 
     -- A secret absorb can't be tested for zero, so it always draws (a zero
     -- value renders nothing).
@@ -374,7 +381,7 @@ function NameplateFrame:UpdateHealthColor()
     -- compare against the last applied values and skip the setter. Cache nil'd in ClearUnit.
     local hr, hg, hb = GetReactionColor(unit, self._castSeen)
     -- Enemy player whose class token was redacted (instanced PvP): the token still keys
-    -- C_ClassColor, Blizzard's palette as step 6 paints a readable token. The colour may be
+    -- C_ClassColor, Blizzard's palette as step 6 paints a readable token. The color may be
     -- secret, so it skips the skip-if-unchanged compare, goes straight to the setter and is
     -- re-applied every pass. hr/hg/hb stay the plain fallback for the tints below.
     local mirrored, mr, mg, mb = false
@@ -392,7 +399,7 @@ function NameplateFrame:UpdateHealthColor()
         folded, fr, fg, fb, fa = ns.ComputeOffTankFold(unit, hr, hg, hb, otc.r, otc.g, otc.b)
     end
     if mirrored then
-        -- Cache invalidated, never written with a secret: the next plain colour must reapply.
+        -- Cache invalidated, never written with a secret: the next plain color must reapply.
         self._lastHCr, self._lastHCg, self._lastHCb = nil, nil, nil
         self.health:SetStatusBarColor(mr, mg, mb)
     elseif folded then
@@ -452,7 +459,7 @@ function NameplateFrame:UpdateHealthColor()
     -- name's memo, so it repaints the moment threat hands the name back). Each lane keeps
     -- its own skip-if-unchanged cache, and handing the name from one to another clears the
     -- previous owner's cache so the new owner always repaints once. A custom-mode name
-    -- threat hands back takes its static slot colour here; changing a slot's mode runs
+    -- threat hands back takes its static slot color here; changing a slot's mode runs
     -- ApplyAppearance, whose static write and cache resets hand the name back to the lanes.
     local nameThreat = tcName and tcOn
     local wasNameThreat = self._threatNameOn
@@ -533,7 +540,7 @@ function NameplateFrame:UpdateHealthColor()
         local texPath = ns._focusOverlayTexPath
         local overlayAlpha = db2.focusOverlayAlpha or defaults.focusOverlayAlpha
         local ocr, ocg, ocb
-        -- No Tint means "wear the bar's colour", so on a mirrored plate it has to take the
+        -- No Tint means "wear the bar's color", so on a mirrored plate it has to take the
         -- mirrored values, not the plain fallback -- tinting from hr/hg/hb there would show
         -- the exact mismatch No Tint exists to avoid. Secrets cannot be value-keyed, so
         -- forced re-applies every pass and the cache is left unset (the `or` below
@@ -570,6 +577,7 @@ function NameplateFrame:UpdateHealthColor()
             self.focusOverlayFill:SetVertexColor(ocr, ocg, ocb)
             self.focusClipFill:Show()
             self.focusOverlayBg:SetTexture(texPath)
+            ns.NP_OverlayArtChanged(self.focusOverlayFill, self.focusOverlayBg)
             self.focusOverlayBg:SetAlpha(bgAlpha)
             self.focusOverlayBg:SetVertexColor(ocr, ocg, ocb)
             self.focusClipBg:Show()
@@ -628,6 +636,7 @@ function NameplateFrame:UpdateHealthColor()
             self.targetOverlayFill:SetVertexColor(ocr, ocg, ocb)
             self.targetClipFill:Show()
             self.targetOverlayBg:SetTexture(texPath)
+            ns.NP_OverlayArtChanged(self.targetOverlayFill, self.targetOverlayBg)
             self.targetOverlayBg:SetAlpha(bgAlpha)
             self.targetOverlayBg:SetVertexColor(ocr, ocg, ocb)
             self.targetClipBg:Show()

@@ -15,11 +15,14 @@ local BAGS_DEFAULTS = {
         bagSlotSpacing        = 4,       -- gap between slots
         bagColumns            = 12,
         bagAutoSize           = false,
+        bagHoldLayout         = false,
         bagAnchorCorner       = true,    -- Anchor to Nearest Corner (the Window Scale cog), bags and bank
         bagCatTitleSize       = 11,
         bagCountFontSize      = 11,
         bagSlotCountFormat    = "used_total",
+        bagSlotCountInFooter  = false,
         bagSeparateReagentSlots = false,
+        bagSeparateFifthSlot  = false,
         itemlevelFontSize     = 12,
         showItemlevelInBags   = true,
         showUpgradeIndicator  = true,
@@ -28,6 +31,8 @@ local BAGS_DEFAULTS = {
         bagHideEmptyCategories = true,
         bagCategorizeReagents = false,
         bagSplitSetGearBySet  = false,
+        bagSetSectionsSeparate = false,  -- bags: each set its own section
+        bankSetSectionsSeparate = true,  -- bank: each set its own section (false = under Item Set Gear)
         bagShowSetGearName    = false,
         bagSetNameFontSize    = 9,
         bagMergeDuplicates    = true,    -- every display
@@ -47,12 +52,13 @@ local BAGS_DEFAULTS = {
         bagShowRecentClear    = false,
         bagRecentNewOnly      = false,   -- Recent Items: only items not carried before (gear, mail, trade always)
         bagRecentShowGained   = false,   -- Recent Items: one entry per stackable with the amount picked up
-        -- Bag Top Bar Icons: the header's Show Bags, Junk Marker, Quick Actions, Sort and Keyring icons
+        -- Top Bar Icons: the header's Show Bags, Junk Marker, Quick Actions, Sort and Keyring icons
         bagShowBagsIcon       = true,
         bagShowJunkIcon       = true,    -- the Junk Marker: header coin, Junk category, Sell Junk at merchants
         bagShowQuickIcon      = false,   -- Quick Actions: dim all but items a spell works on; click or Alt-click casts it
+        bagShowProtectIcon    = false,   -- Protected Items, the whole feature; click (in its mode) or Ctrl-right-click protects an item
         bagShowSortIcon       = true,
-        bagShowKeyringIcon    = false,   -- WoW Forever only: opens the keyring above the icon
+        bagShowKeyringIcon    = true,    -- WoW Forever only: opens the keyring above the icon
         bagSortToBottom       = false,
         -- Show Coins: the coins the gold summary shows, "gold" | "silver" (gold and silver) |
         -- "copper" (all three); Gold and Silver on WoW Forever
@@ -66,6 +72,7 @@ local BAGS_DEFAULTS = {
         bankCategorySidebar   = false,
         bankHideTabsInSidebar = false,
         bankHideEmptyWhenNested = false,
+        bankHoldLayout        = false,
         bankListView          = false,  -- reload to apply
         bankCompactView       = false,  -- reload to apply; bankListView wins when both are set
         bagArmoryGroupBySlot  = false,

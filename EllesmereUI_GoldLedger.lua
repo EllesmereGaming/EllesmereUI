@@ -11,10 +11,18 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --      tracking = false,                 -- only present when switched off
 --  }
 --  Each character's balance is in the roster (EllesmereUI.Chars):
---  chars[guid].gold = { money, updated }; the name, realm and class are the
---  entry's own. GL.Chars() lists them by roster key; GL.MoneyOf(key) reads one.
+--  chars[guid].gold = { money, updated, alias }; the name, realm and class are
+--  the entry's own. GL.Chars() lists them by roster key.
 --  money is copper. A character's entry is only ever written by that character
 --  while it is online, so an offline entry is its balance at logout.
+--
+--  A second source fills the gaps: while the alt-inventory addon that the Bags
+--  offline views read is loaded, a character this record holds no balance for
+--  is listed with that addon's balance, under that addon's own key. Nothing of
+--  it is copied: a character's own balance is recorded when it next logs in,
+--  with `alias` (the key that addon lists it under) so its copy there is never
+--  listed beside it. goldLedger.dropped holds the keys of that addon the player
+--  removed from the list.
 --
 --  The ledger owns money tracking for every module: one tracking switch
 --  (IsTracking / SetTracking, account-wide) and one set of money events,
@@ -46,6 +54,52 @@ local function Build()
     local function SplitKey(key)
         local name, realm = key:match("^([^%-]+)%-(.+)$")
         return name or key, realm
+    end
+
+    --------------------------------------------------------------------------------
+    --  The second source, through its public api. Read only while it is loaded
+    --  and ready; every call into it that takes data is guarded.
+    --------------------------------------------------------------------------------
+    local function Other()
+        local s = _G.Syndicator
+        local api = type(s) == "table" and type(s.API) == "table" and s.API or nil
+        if api and api.IsReady and api.IsReady() then return api end
+    end
+
+    -- The key it lists the current character under.
+    local function OtherKey(api)
+        local key = api.GetCurrentCharacter and api.GetCurrentCharacter()
+        return type(key) == "string" and key or nil
+    end
+
+    -- One of its characters: the balance and the details table. nil when it has
+    -- no usable balance, or keeps the character out of its own gold list.
+    local function OtherChar(api, key)
+        if not api.GetByCharacterFullName then return nil end
+        local ok, src = pcall(api.GetByCharacterFullName, key)
+        local d = ok and type(src) == "table" and src.details
+        if type(d) ~= "table" or not IsUsable(src.money) then return nil end
+        if type(d.show) == "table" and d.show.gold == false then return nil end
+        return src.money, d
+    end
+
+    -- Two spellings of one realm differ by spaces and hyphens only
+    -- ("Azjol-Nerub", "AzjolNerub").
+    local function Fold(realm)
+        return type(realm) == "string" and realm:gsub("[%s%-]", "") or ""
+    end
+
+    -- The realm one of its characters is listed under, and that realm folded.
+    -- `spelled` maps a folded realm to this record's spelling of it. WoW Forever
+    -- lists by ruleset: a realm of this character's ruleset takes its name.
+    local function OtherRealm(d, spelled)
+        local realm = d.realm or d.realmNormalized
+        if EUI.IS_FOREVER then
+            local suffix = EUI.RealmRulesetSuffix(realm)
+            if suffix and suffix == EUI.RealmRulesetSuffix(GetRealmName()) then realm = EUI.RealmGroupName() end
+        end
+        local fold = Fold(realm)
+        return spelled[fold] or (type(realm) == "string" and realm) or nil, fold
     end
 
     --------------------------------------------------------------------------------
@@ -137,30 +191,55 @@ local function Build()
         return ledger
     end
 
-    --- The current character's GUID, or nil while it cannot be read.
+    --- The current character's roster key (its GUID), or nil while it cannot be read.
     GL.CharKey = EUI.CharGUID
 
     --- Every recorded balance: { [roster key] = { money, updated, name, realm, class } },
-    --- copies with the roster entry's name, realm and class (read only).
+    --- copies with the roster entry's name, realm and class (read only). After
+    --- them, under the second source's keys and marked `other`, its characters
+    --- that have no balance here: one is the same character as a recorded one
+    --- when its key is that entry's alias, when it is the current character, or
+    --- when name and realm match (an entry recorded before it had an alias; the
+    --- name is compared whole and by its first word, since WoW Forever's full
+    --- name carries a surname).
     function GL.Chars()
-        GL.Data()
+        local ledger = GL.Data()
         local out = {}
+        local seen, mine, spelled = {}, {}, {}
         for key, c in pairs(EUI.Chars() or {}) do
             local g = type(c) == "table" and c.gold
-            if type(g) == "table" then
+            if type(g) == "table" and IsUsable(g.money) then
                 out[key] = { money = g.money, updated = g.updated, name = c.name, realm = c.realm, class = c.class }
+                if g.alias then seen[g.alias] = true end
+                local fold = Fold(c.realmKey or c.realm)
+                if spelled[fold] == nil then spelled[fold] = c.realm end
+                if type(c.name) == "string" then
+                    mine[c.name .. "\n" .. fold] = true
+                    mine[(c.name:match("^%S+") or c.name) .. "\n" .. fold] = true
+                end
+            end
+        end
+
+        local api = Other()
+        if not (api and api.GetAllCharacters) then return out end
+        local ok, list = pcall(api.GetAllCharacters)
+        if not ok or type(list) ~= "table" then return out end
+        local selfKey, me = EUI.CharGUID(), OtherKey(api)
+        if me and selfKey and out[selfKey] then seen[me] = true end
+        local dropped = ledger.dropped
+        for _, key in ipairs(list) do
+            if type(key) == "string" and out[key] == nil and not seen[key] and not (dropped and dropped[key]) then
+                local money, d = OtherChar(api, key)
+                if money then
+                    local name = type(d.character) == "string" and d.character or key
+                    local realm, fold = OtherRealm(d, spelled)
+                    if not mine[name .. "\n" .. fold] then
+                        out[key] = { money = money, name = name, realm = realm, class = d.className, other = true }
+                    end
+                end
             end
         end
         return out
-    end
-
-    --- One character's recorded balance, by its roster key; nil when it has none.
-    function GL.MoneyOf(key)
-        GL.Data()
-        local chars = EUI.Chars()
-        local c = chars and chars[key]
-        local g = type(c) == "table" and c.gold
-        if type(g) == "table" then return g.money end
     end
 
     -- The only places the modules touch the money APIs. A secret or non-number
@@ -179,8 +258,8 @@ local function Build()
     end
 
     --- The current character's balance, for display. Does not write the ledger
-    --- (writing is the caller's call; Bags can turn tracking off). When the live
-    --- read is unusable, falls back to the last stored balance; nil if neither.
+    --- (writing is the caller's call; the switch can turn tracking off). When the
+    --- live read is unusable, falls back to the last stored balance; nil if neither.
     function GL.Money()
         local money = LiveMoney()
         if money then return money end
@@ -189,12 +268,18 @@ local function Build()
     end
 
     --- The warband bank balance, for display. Live when the read is usable,
-    --- otherwise the last stored balance; nil if never seen. Does not write.
+    --- otherwise the last stored balance, otherwise the second source's; nil if
+    --- never seen. Does not write.
     function GL.WarbandMoney()
         local money = LiveWarband()
         if money then return money end
         local w = GL.Data().warband
-        return w and w.money
+        if w then return w.money end
+        local api = Other()
+        if api and api.GetWarband then
+            local ok, bank = pcall(api.GetWarband, 1)
+            if ok and type(bank) == "table" and IsUsable(bank.money) then return bank.money end
+        end
     end
 
     --- Store the current character's balance. `money` defaults to a live read.
@@ -209,6 +294,9 @@ local function Build()
         local e = EUI.CharData("gold", true)
         if not e then return money end
         e.money, e.updated = money, time()
+        local api = Other()
+        local alias = api and OtherKey(api)
+        if alias then e.alias = alias end
         return money
     end
 
@@ -291,7 +379,7 @@ local function Build()
             flushQueued = true
             C_Timer.After(WRITE_DELAY, FlushWrites)
         end
-        for owner, fn in pairs(consumers) do
+        for _, fn in pairs(consumers) do
             if fn ~= true then
                 local ok, err = pcall(fn, event, money)
                 if not ok then geterrorhandler()(err) end
@@ -322,15 +410,40 @@ local function Build()
         GL.SyncEvents()
     end
 
-    --- Drop a character the player no longer has (renamed, deleted, transferred).
-    function GL.Forget(key)
-        EUI.ForgetCharField(key, "gold")
+    -- The second source's keys in `list` join the removed ones (all of them, or
+    -- only those `before` does not hold).
+    local function DropOthers(ledger, list, before)
+        for key, e in pairs(list) do
+            if e.other and not (before and before[key]) then
+                local dropped = ledger.dropped
+                if not dropped then dropped = {}; ledger.dropped = dropped end
+                dropped[key] = true
+            end
+        end
     end
 
-    --- Wipe every character and the warband figure.
+    --- Drop a character the player no longer has (renamed, deleted, transferred),
+    --- by its key in GL.Chars(): its balance here, and the second source's
+    --- listing of it (the row itself, or the copy the balance here stood for).
+    function GL.Forget(key)
+        local ledger = GL.Data()
+        local before = GL.Chars()
+        local row = before[key]
+        if row and row.other then
+            DropOthers(ledger, { [key] = row })
+        else
+            EUI.ForgetCharField(key, "gold")
+            DropOthers(ledger, GL.Chars(), before)
+        end
+    end
+
+    --- Wipe every character and the warband figure; the second source's
+    --- characters leave the list too, until each next logs in.
     function GL.Reset()
-        GL.Data().warband = nil
+        local ledger = GL.Data()
+        ledger.warband = nil
         EUI.ClearCharField("gold")
+        DropOthers(ledger, GL.Chars())
     end
 
     return GL

@@ -149,7 +149,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         local mbRow
         mbRow, h = W:DualRow(parent, y,
             { type="dropdown", text="Missing Buffs", values=mbPositionValues, order=mbPositionOrder,
-              tooltip="Shows Fortitude, Mark of the Wild, Spirit or Thorns on a member who is missing it, for the buffs you can cast yourself (choose which in the cog).",
+              tooltip="Marks members missing a buff you can cast. Choose which in the cog.",
               getValue=function()
                   if not SVal("showMissingBuffs", true) then return "none" end
                   return SVal("missingBuffsPosition", "top")
@@ -217,6 +217,8 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                     write(list)
                 end
                 return { type="reordercheck", label=label, ddWidth=170, grip=true,
+                  -- A click or drop saves the whole list: one step.
+                  undoDeep=true, undoAfter=function() ReloadAndUpdate() end,
                   hint="Drag to set priority", items=blessItems,
                   get=function(key)
                       for _, k in ipairs(picked()) do
@@ -304,7 +306,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 -- paladin blessings follow the role rows below instead;
                 -- Salvation, which stacks with them, is a switch here and
                 -- never shows on a tank.
-                { type="reordercheck", label="Buffs", ddWidth=170,  -- the Glow dropdown's width
+                { type="reordercheck", label="Buffs", ddWidth=170, undo=true,  -- the Glow dropdown's width
                   hint="Only buffs you can cast show",
                   items={
                       { key="missingBuffsFort",      label="Fortitude",        fixed=true },
@@ -319,14 +321,14 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 -- Stored false, not nil, so a party tab with its own settings
                 -- can turn it off over a raid value that is on.
                 { type="toggle", label="Thorns Only on Tank",
-                  tooltip="Thorns shows on tanks only while the group has one, and on you while solo or without a tank.",
+                  tooltip="Shows on tanks while the group has one, otherwise on you.",
                   disabled=function() return not SVal("missingBuffsThorns", true) end,
                   disabledTooltip="Thorns",
                   get=function() return SVal("missingBuffsThornsTank", false) end,
                   set=function(v) SSet("missingBuffsThornsTank", v and true or false) end },
-                BlessRow("Tank Blessing", "Reminds you of the first checked blessing a tank lacks, top to bottom.", "TANK"),
-                BlessRow("Healer Blessing", "Reminds you of the first checked blessing a healer lacks, top to bottom.", "HEALER"),
-                BlessRow("DPS Blessing", "Reminds you of the first checked blessing a damage dealer lacks, top to bottom. Members with no assigned role use this list too.", "DAMAGER"),
+                BlessRow("Tank Blessing", "Reminds you of the first checked blessing a tank lacks.", "TANK"),
+                BlessRow("Healer Blessing", "Reminds you of the first checked blessing a healer lacks.", "HEALER"),
+                BlessRow("DPS Blessing", "Reminds you of the first checked blessing a damage dealer lacks. Also used for members with no role.", "DAMAGER"),
                 { type="slider", label="Offset X", min=-50, max=50, step=1,
                   get=function() return SVal("missingBuffsOffsetX", 0) end,
                   set=function(v) SSet("missingBuffsOffsetX", v) end },
@@ -425,7 +427,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             function(k) return SVal(roleKeyMap[k], true) end,
             function(k, v)
                 SSet(roleKeyMap[k], v)
-            end)
+            end, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
         rightRgn._control = cbDD
         rightRgn._lastInline = nil
@@ -436,15 +438,13 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             title = "Role Icons",
             rows = {
                 { type="toggle", label="Role Text",
-                  tooltip="Show Healer, Tank, or DPS text instead of the role icon, using the same size, position, and Show Role settings.",
+                  tooltip="Shows Healer, Tank or DPS text instead of the role icon.",
                   get=function() return SVal("roleText", false) end,
                   set=function(v) SSet("roleText", v); if ns._UpdateRoleIcons then ns._UpdateRoleIcons() end; EllesmereUI:RefreshPage() end },
                 { type="toggle", label="Hide In Combat",
-                  tooltip="Hide role icons while you are in combat.",
                   get=function() return SVal("roleIconHideInCombat", false) end,
                   set=function(v) SSet("roleIconHideInCombat", v); if ns._UpdateRoleIcons then ns._UpdateRoleIcons() end end },
                 { type="toggle", label="Show Behind Border",
-                  tooltip="Draw role icons behind the frame border, including the hover and target highlight.",
                   get=function() return SVal("roleIconBehindBorder", false) end,
                   set=function(v) SSet("roleIconBehindBorder", v) end },
             },
@@ -557,7 +557,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
     end
     if lessCommonOpen then
 
-    -- The three indicators share a single texture, so one position + size control set drives all of them.
+    -- The status icons share a single texture, so one position + size control set drives all of them.
     local readyCheckPositionValues = {
         topleft     = "Top Left",
         top         = "Top",
@@ -572,7 +572,8 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
     local readyCheckPositionOrder = EllesmereUI.POSITION_GRID_ORDER
     local rcRow
     rcRow, h = W:DualRow(parent, y,
-        ns.RF_PartyKitGate({ type="dropdown", text="Ready Check / Summon / Rez", values=readyCheckPositionValues, order=readyCheckPositionOrder,
+        ns.RF_PartyKitGate({ type="dropdown", text="Status Icon", values=readyCheckPositionValues, order=readyCheckPositionOrder,
+          tooltip="Where the ready check, summon, resurrection, other phase and other party icons show. The cog picks which ones show.",
           getValue=function() return SVal("readyCheckPosition", "center") end,
           setValue=function(v) SSet("readyCheckPosition", v) end }),
         { type="slider", text="Icon Size", min=8, max=40, step=1,
@@ -581,7 +582,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
     do
         local rgn = rcRow._leftRegion
         EllesmereUI.BuildInlineCog(rgn, {
-            title = "Ready Check / Summon / Rez",
+            title = "Status Icon",
             rows = {
                 { type="toggle", label="Show Ready Check",
                   get=function() return SVal("showReadyCheck", true) end,
@@ -592,6 +593,12 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 { type="toggle", label="Show Incoming Resurrection",
                   get=function() return SVal("showIncomingRez", true) end,
                   set=function(v) SSet("showIncomingRez", v) end },
+                { type="toggle", label="Show In Other Phase",
+                  get=function() return SVal("showInOtherPhase", false) end,
+                  set=function(v) SSet("showInOtherPhase", v) end },
+                { type="toggle", label="Show In Other Party",
+                  get=function() return SVal("showInOtherParty", false) end,
+                  set=function(v) SSet("showInOtherParty", v) end },
                 { type="slider", label="Offset X", min=-50, max=50, step=1,
                   get=function() return SVal("readyCheckOffsetX", 0) end,
                   set=function(v) SSet("readyCheckOffsetX", v) end },
@@ -618,6 +625,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
     local stRow
     stRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Status Text", values=statusTextPositionValues, order=statusTextPositionOrder,
+          tooltip="Where the Dead, Offline and AFK text shows; None hides it. Show AFK is in the cog.",
           getValue=function() return SVal("statusTextPosition", "center") end,
           setValue=function(v) SSet("statusTextPosition", v) end },
         { type="slider", text="Text Size", min=6, max=30, step=1,
@@ -652,7 +660,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             function(r, g, b)
                 SWrite("statusTextColor", { r=r, g=g, b=b })
                 ReloadAndUpdate()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
     end
@@ -705,7 +713,6 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             title = "Leader Icon",
             rows = {
                 { type="toggle", label="Show In Combat",
-                  tooltip="Show the leader/assistant icon while you are in combat. Disable to hide it during combat.",
                   get=function() return SVal("showLeaderIconInCombat", true) end,
                   set=function(v) SSet("showLeaderIconInCombat", v); if ns._UpdateLeaderIcons then ns._UpdateLeaderIcons() end end },
                 { type="slider", label="Offset X", min=-50, max=50, step=1,
@@ -774,7 +781,6 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                   get=function() return SVal("combatIndicatorStyle", "standard") end,
                   set=function(v) SSet("combatIndicatorStyle", v); if ns._UpdateCombatIcons then ns._UpdateCombatIcons() end end },
                 { type="toggle", label="Class Colored",
-                  tooltip="Tint the combat icon by the member's class color. Not available for the Arcade/Dungeoneer/Classic/Cross/Circle/Square styles.",
                   disabled=function()
                       local st = SVal("combatIndicatorStyle", "standard")
                       return st:find("^combat%d") and true or false
@@ -803,7 +809,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             function(r, g, b)
                 SWrite("combatIndicatorCustomColor", { r=r, g=g, b=b })
                 if ns._UpdateCombatIcons then ns._UpdateCombatIcons() end
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
     end
@@ -830,7 +836,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 function(r, g, b, a)
                     SWrite("groupNumberColor", { r=r, g=g, b=b, a=a })
                     ReloadAndUpdate()
-                end, true, 20)
+                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
         end
@@ -869,7 +875,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
     local pingRow
     pingRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Ping Marker", values=pingPositionValues, order=pingPositionOrder,
-          tooltip="Shows the ping mark on a member's frame when someone pings them (needs Blizzard's Show Pings on Raid Frames setting on).",
+          tooltip="Needs Blizzard's Show Pings on Raid Frames setting on.",
           getValue=function()
               if not SVal("showPingMarker", true) then return "none" end
               return SVal("pingMarkerPosition", "center")
@@ -1059,11 +1065,11 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             title = "Dispel Border",
             rows = {
                 { type="slider", label="Debuff Icon Border", min=-1, max=4, step=1,
-                  tooltip="Thickness in physical pixels. -1 follows the Debuff Manager's Border setting, 0 hides the dispel color border.",
+                  tooltip="-1 follows the Debuff Manager's Border setting.",
                   get=function() return SVal("dispelIconBorderSize", 2) end,
                   set=function(v) SSet("dispelIconBorderSize", v) end },
                 { type="toggle", label="Color Custom Borders",
-                  tooltip="Recolors the frame border in the dispel type color while a debuff of that type is shown.",
+                  tooltip="Recolors the frame border in the dispel type color.",
                   -- Copies the frame's own border: only over a custom border (CustomBorderOff).
                   disabled=CustomBorderOff,
                   disabledTooltip=CustomBorderOffTip,
@@ -1141,7 +1147,6 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             title="Top Name Bar Options",
             rows={
                 { type="toggle", label="Divider",
-                  tooltip="Separates the name bar from the health bar.",
                   get=function() return SVal("topNameBarDivider", false) end,
                   set=function(v) SSet("topNameBarDivider", v) end },
                 { type="toggle", label="Match Highlight Colors",
@@ -1176,7 +1181,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             function(r, g, b)
                 SWrite("topNameBarBgColor", { r=r, g=g, b=b })
                 ReloadAndUpdate()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         bgSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = bgSwatch
     end
@@ -1204,63 +1209,59 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
           getValue=function() return SVal("topNameBarTextAlign", "center") end,
           setValue=function(v) SSet("topNameBarTextAlign", v) end },
         { type="toggle", text="Show on Bottom",
-          tooltip="Places the bar at the bottom of the frame instead of the top.",
           getValue=function() return SVal("topNameBarBottom", false) end,
           setValue=function(v) SSet("topNameBarBottom", v) end });  y = y - h
-    -- Custom rightmost (opens picker), class leftmost. Clicking switches topNameBarTextColorMode; the inactive one dims. Custom is added FIRST so it sits next to the dropdown.
-    if not EllesmereUI._prebuilding then
-        local rgn = tnbRow3._leftRegion
-        local function AddTNBSwatch(getColor, setColor, mode, opensPicker, tooltip)
-            local sw = EllesmereUI.BuildColorSwatch(
-                rgn, tnbRow3:GetFrameLevel() + 3, getColor, setColor, false, 20)
-            sw:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-            rgn._lastInline = sw
-            sw._eabOrigClick = sw:GetScript("OnClick")
-            sw:SetScript("OnClick", function(self)
-                if SVal("topNameBarTextColorMode", "class") ~= mode then
-                    SSet("topNameBarTextColorMode", mode)
-                    EllesmereUI:RefreshPage()
-                    return
-                end
-                if opensPicker and self._eabOrigClick then self._eabOrigClick(self) end
-            end)
-            if tooltip then
-                sw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, tooltip) end)
-                sw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            end
-            local function vis()
-                sw:SetAlpha(SVal("topNameBarTextColorMode", "class") == mode and 1 or 0.3)
-            end
-            EllesmereUI.RegisterWidgetRefresh(vis); vis()
+    -- Custom rightmost (opens picker), class leftmost. Clicking switches topNameBarTextColorMode; the inactive one dims. Custom is listed last so it sits next to the dropdown.
+    do
+        local function ModeAlpha(mode)
+            return function() return SVal("topNameBarTextColorMode", "class") == mode and 1 or 0.3 end
         end
-        -- Custom (rightmost): editable, opens the picker when active.
-        AddTNBSwatch(
-            function()
-                local c = SGet("topNameBarTextColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 1, 1, 1, 1
-            end,
-            function(r, g, b)
-                SWrite("topNameBarTextColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
-            end, "custom", true, "Custom Color")
-        AddTNBSwatch(
-            function()
-                local _, ct = UnitClass("player")
-                if ct and RAID_CLASS_COLORS[ct] then
-                    local cc = RAID_CLASS_COLORS[ct]
-                    return cc.r, cc.g, cc.b, 1
-                end
-                return 1, 1, 1, 1
-            end,
-            function() end, "class", false, "Class Color")
+        EllesmereUI.BuildInlineSwatches(tnbRow3._leftRegion, {
+            { tooltip = "Class Color", hasAlpha = false,
+              getValue = function()
+                  local _, ct = UnitClass("player")
+                  if ct and RAID_CLASS_COLORS[ct] then
+                      local cc = RAID_CLASS_COLORS[ct]
+                      return cc.r, cc.g, cc.b, 1
+                  end
+                  return 1, 1, 1, 1
+              end,
+              setValue = function() end,
+              onClick = function()
+                  if SVal("topNameBarTextColorMode", "class") ~= "class" then
+                      SSet("topNameBarTextColorMode", "class")
+                      EllesmereUI:RefreshPage()
+                  end
+              end,
+              refreshAlpha = ModeAlpha("class") },
+            -- Custom (rightmost): editable, opens the picker when active.
+            { tooltip = "Custom Color", hasAlpha = false,
+              getValue = function()
+                  local c = SGet("topNameBarTextColor")
+                  if c then return c.r, c.g, c.b, 1 end
+                  return 1, 1, 1, 1
+              end,
+              setValue = function(r, g, b)
+                  SWrite("topNameBarTextColor", { r=r, g=g, b=b })
+                  ReloadAndUpdate()
+              end,
+              onClick = function(self)
+                  if SVal("topNameBarTextColorMode", "class") ~= "custom" then
+                      SSet("topNameBarTextColorMode", "custom")
+                      EllesmereUI:RefreshPage()
+                      return
+                  end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = ModeAlpha("custom") },
+        })
     end
 
     -- Attach Role Icons: the role icon sits on this bar, placed by the arrow cog
     local tnbRow4
     tnbRow4, h = W:DualRow(parent, y,
         { type="toggle", text="Attach Role Icons",
-          tooltip="Places role icons on the Top Name Bar, in the same spot on every frame whether or not it shows a power bar.",
+          tooltip="Moves role icons onto the Top Name Bar.",
           getValue=function() return SVal("roleIconOnNameBar", false) end,
           setValue=function(v) SSet("roleIconOnNameBar", v); EllesmereUI:RefreshPage() end },
         EllesmereUI.BlankRowCfg());  y = y - h
@@ -1309,7 +1310,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         local FB_DISABLED_TIP = "This option requires Add Friendly Boss Group to be set to Healers or Always."
         -- Boss Health Color does nothing while the group draws in Dark Mode: Follow Dark Mode on
         -- under the raid frames' Dark Mode Fill Color (the boss frames follow the raid settings).
-        local FB_DARK_TIP = "Not available in Dark Mode. Dark Mode colors can be adjusted in Global Settings -> Colors."
+        local FB_DARK_TIP = "Not available in Dark Mode. Dark Mode colors can be adjusted in Appearance -> Bars."
         local function FBDark()
             return FBSet().followDarkMode == true and db.profile.healthColorMode == "dark"
         end
@@ -1354,7 +1355,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                           ns.FB_Apply()
                       end },
                     { type="toggle", label="Follow Dark Mode",
-                      tooltip="Darkens the boss frames while the raid Fill Color is Dark Mode. Off keeps Boss Health Color.",
+                      tooltip="Darkens boss frames when the raid Fill Color is Dark Mode.",
                       get=function() return FBSet().followDarkMode == true end,
                       set=function(v)
                           -- Absent = off (additive key): the group keeps Boss Health Color.
@@ -1407,7 +1408,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 function(r, g, b)
                     FBSet().healthColor = { r=r, g=g, b=b }
                     ns.FB_Apply()
-                end, false, 20)
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn, "RIGHT", -20, 0)
             rgn._lastInline = swatch
             -- Dimming alone leaves the swatch clickable; this blocks it.
@@ -1432,7 +1433,6 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         -- Row 3: size offset on top of the shared raid frame size
         row, h = W:DualRow(parent, y,
             { type="slider", text="Extra Width", min=-50, max=100, step=1,
-              tooltip="Widens or narrows the boss frames relative to the raid frame size.",
               getValue = function() return FBSet().extraWidth or 0 end,
               setValue = function(v)
                   FBSet().extraWidth = v
@@ -1440,7 +1440,6 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                   if ns.FB_IsMoverShown() then ns.FB_SetMoverShown(true) end
               end },
             { type="slider", text="Extra Height", min=-200, max=100, step=1,
-              tooltip="Makes the boss frames taller or shorter relative to the raid frame size.",
               getValue = function() return FBSet().extraHeight or 0 end,
               setValue = function(v)
                   FBSet().extraHeight = v
@@ -1472,7 +1471,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         row, h = W:DualRow(parent, y,
             { type="label", text="Add to Extra Group Hotkey" },
             { type="toggle", text="Show Tanks in Extra Group",
-              tooltip="Automatically duplicates the raid's tanks into the Extra Frames group. Shares the frame cap with hotkey picks.",
+              tooltip="Adds the raid's tanks to the Extra Frames group. Shares its frame cap.",
               getValue = function() return XFSet().showTanks == true end,
               -- Rows below are HIDDEN while unconfigured (no tanks toggle AND no hotkey); only a configured-state flip forces the rebuild.
               setValue = EllesmereUI.DependentSetValue(XFConfigured, function(v)
@@ -1489,7 +1488,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 title = "Show Tanks Options",
                 rows = {
                     { type="toggle", label="Exclude Myself",
-                      tooltip="Skips your own frame when Show Tanks duplicates the raid's tanks. Hotkey picks can still add you.",
+                      tooltip="Skips your own frame. Hotkey picks can still add you.",
                       get=function() return XFSet().excludeSelfTank == true end,
                       set=function(v)
                           XFSet().excludeSelfTank = v or nil
@@ -1502,7 +1501,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             local rgn = row._leftRegion
             local kbBtn, refresh = EllesmereUI.BuildKeybindButton(row, {
                 w = 140, h = 26, font = 13, level = 5,
-                tooltip = "Left-click to set a keybind. Right-click to unbind.\nPress the key while hovering a raid frame to add or remove that player from the Extra Frames group.",
+                tooltip = "Left-click to set a key, right-click to unbind. Press it over a frame to add or remove that player.",
                 get = function() return EllesmereUIDB and EllesmereUIDB.extraFramesKey end,
                 set = function(key)
                     if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -1569,7 +1568,6 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         local xfHoriz = (XFGrowDir() == "RIGHT" or XFGrowDir() == "LEFT")
         row, h = W:DualRow(parent, y,
             { type="dropdown", text="Grow Direction",
-              tooltip="Direction the frames are laid out.",
               values = { DOWN="Down", UP="Up", RIGHT="Right", LEFT="Left" },
               order  = { "DOWN", "UP", "RIGHT", "LEFT" },
               getValue = XFGrowDir,
@@ -1582,7 +1580,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                   EllesmereUI:RefreshPage(true)
               end },
             { type="dropdown", text="Wrap Direction",
-              tooltip="Direction each new row or column stacks. Set Wrap After in the cog to enable wrapping.",
+              tooltip="Set Wrap After in the cog to enable wrapping.",
               values = xfHoriz and { DOWN="Down", UP="Up" } or { RIGHT="Right", LEFT="Left" },
               order  = xfHoriz and { "DOWN", "UP" } or { "RIGHT", "LEFT" },
               getValue = function()
@@ -1615,7 +1613,6 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         -- Row 4: size offset on top of the shared raid frame size
         row, h = W:DualRow(parent, y,
             { type="slider", text="Extra Width", min=-50, max=100, step=1,
-              tooltip="Widens or narrows the extra frames relative to the raid frame size.",
               getValue = function() return XFSet().extraWidth or 0 end,
               setValue = function(v)
                   XFSet().extraWidth = v
@@ -1623,7 +1620,6 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                   if ns.XF_IsMoverShown() then ns.XF_SetMoverShown(true) end
               end },
             { type="slider", text="Extra Height", min=-200, max=100, step=1,
-              tooltip="Makes the extra frames taller or shorter relative to the raid frame size.",
               getValue = function() return XFSet().extraHeight or 0 end,
               setValue = function(v)
                   XFSet().extraHeight = v
@@ -1694,7 +1690,6 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
 
         row, h = W:DualRow(parent, y,
             { type="toggle", text="Show Pets",
-              tooltip="Adds your group's pets beside these frames, with their health, name, range and click-casting.",
               getValue = function() return PFEnabled() end,
               -- Rows below are HIDDEN while off; only the on/off flip forces the rebuild.
               setValue = EllesmereUI.DependentSetValue(PFEnabled, function(v)
@@ -1724,7 +1719,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
               end }); y = y - h
 
         if PFEnabled() then
-        -- The pets' colours are one set for both tabs. A colour edit repaints the pets on screen;
+        -- The pets' colors are one set for both tabs. A color edit repaints the pets on screen;
         -- a Fill Color pick can also change whether they draw dark, a style input (the
         -- background), so it runs the pets' restyle checks first.
         local function PetColors(restyle)
@@ -1736,7 +1731,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             PFRefreshPreview()
         end
         -- Nothing picked: the pets follow the Dark Mode of this tab's frames, and are otherwise
-        -- their own colour.
+        -- their own color.
         local function PetMode()
             return PFSet().healthColorMode or ns.PF_FollowMode(tabKey)
         end
@@ -1744,7 +1739,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             { type="dropdown", text="Fill Color",
               values={ class = "Class Color", dark = "Dark Mode", classic = "Classic", custom = "Custom Color", customDynamic = "Custom Dynamic Colors" },
               order={ "class", "dark", "classic", "custom", "customDynamic" },
-              tooltip="Custom Dynamic Colors: the health bar smoothly blends between three colors you pick -- one for full health (100%), one for half (50%), and one for empty (0%) -- shifting through them as the unit takes damage or is healed.",
+              tooltip="Custom Dynamic Colors blends between three colors by health.",
               getValue=PetMode,
               setValue=function(v)
                   -- Saved only where it differs from what following the frames gives, so the
@@ -2061,17 +2056,26 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                   values={ DOWN="Down", UP="Up" }, order={ "DOWN", "UP" },
                   get=function() return HMS().growth == "UP" and "UP" or "DOWN" end,
                   set=function(k) HMS().growth = k; HMRefresh() end },
-                { type="toggle", label="Show Names in Raid",
-                  tooltip="Shows each healer's name before the number while in a raid. In a party the display always shows numbers only.",
-                  get=function() return HMS().showNames ~= false end,
-                  -- if/else, NOT `v and nil or false`: that expression is
-                  -- ALWAYS false (the nil arm falls through the or).
-                  set=function(v)
-                      if v then HMS().showNames = nil
-                      else HMS().showNames = false end
+                { type="dropdown", label="Show Names",
+                  tooltip="When each healer's name is shown before the number.",
+                  values={ never="Never", raid="In Raid", always="In Party & Raid" },
+                  order={ "never", "raid", "always" },
+                  get=function()
+                      local v = HMS().showNames
+                      if v == false then return "never" end
+                      if v == "always" then return "always" end
+                      return "raid"
+                  end,
+                  set=function(k)
+                      local hm = HMS()
+                      if k == "never" then hm.showNames = false
+                      elseif k == "always" then hm.showNames = "always"
+                      else hm.showNames = nil end
                       HMRefresh()
                   end },
                 { type="toggle", label="Class Colored Names",
+                  disabled=function() return HMS().showNames == false end,
+                  disabledTooltip="Show Names",
                   get=function() return HMS().classNames ~= false end,
                   set=function(v)
                       if v then HMS().classNames = nil
@@ -2189,6 +2193,73 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
               disabled=PGOff, disabledTooltip="Player Group Label",
               swatches=PGModeSwatches("textColorMode", "textColor") }
         );  y = y - h
+        -- The border Gradient (the parent's gradient swatch, first in the list): from
+        -- the border color (its Start: the Custom, Class or Accent color the mode
+        -- picks; a pick there is the custom color) to its own end color, through the
+        -- border style's gradient painter (greyed for a style without one).
+        local pgBorderSwatches = PGModeSwatches("borderColorMode", "borderColor")
+        -- Its stops' chips: Start's Class and Accent are the row's own modes (their
+        -- swatches' clicks and colors), End's the new borderGradientEndMode (unset =
+        -- the picked color; the label is yours, so your class color).
+        local pgCustom, pgClass, pgAccent = pgBorderSwatches[1], pgBorderSwatches[2], pgBorderSwatches[3]
+        local function PGBorderMode() return PGS().borderColorMode or "accent" end
+        local pgStartModes = {
+            { id = "class", label = "Class",
+              on = function() return PGBorderMode() == "class" end,
+              set = pgClass.onClick, color = pgClass.getValue, follows = "Follows your class color" },
+            { id = "accent", label = "Accent",
+              on = function() return PGBorderMode() == "accent" end,
+              set = pgAccent.onClick, color = pgAccent.getValue, follows = "Follows the accent color" },
+        }
+        local pgEndModes = EllesmereUI.GradientEndModes(PGS, "borderGradientEndMode", PGRefresh,
+            { "class", "accent" }, nil, { class = "Follows your class color" })
+        table.insert(pgBorderSwatches, 1, {
+            tooltip = "Gradient", hasAlpha = false,
+            disabled = function()
+                return not EllesmereUI.GetBorderGradientPainter(db.profile.borderTexture or "solid")
+            end,
+            disabledTooltip = EllesmereUI.BORDER_GRADIENT_STYLES_TIP,
+            rawTooltip = true,
+            getValue = function()
+                local c = PGS().borderGradientColor
+                if c then return c.r, c.g, c.b, 1 end
+                return 0.20, 0.20, 0.80, 1
+            end,
+            setValue = function(r, g, b)
+                PGS().borderGradientColor = { r = r, g = g, b = b }
+                PGRefresh()
+            end,
+            gradientPicker = EllesmereUI.GradientPickerKeys(PGS, "borderGradientEnabled", "borderGradientDir", PGRefresh, {
+                start = function()
+                    local c = select(5, ns._PGStyle())
+                    return c.r, c.g, c.b, c.a or 1
+                end,
+                startHasAlpha = true,
+                setStart = function(r, g, b, a)
+                    local pg = PGS()
+                    pg.borderColor = { r = r, g = g, b = b, a = a }
+                    if (pg.borderColorMode or "accent") ~= "custom" then
+                        pg.borderColorMode = "custom"
+                        PGRefresh()
+                        EllesmereUI:RefreshPage()
+                    else
+                        PGRefresh()
+                    end
+                end,
+                startNote = function()
+                    local m = PGS().borderColorMode or "accent"
+                    if m == "class" then return "Class Colored. Picking a color switches the border to Custom Color." end
+                    if m == "accent" then return "Accent Colored. Picking a color switches the border to Custom Color." end
+                end,
+                startModes = pgStartModes,
+                startCustom = pgCustom.getValue,
+                endModes = pgEndModes,
+                snapshot = function()
+                    return EllesmereUI.KeySnapshot(PGS(), PGRefresh, "borderGradientEnabled", "borderGradientDir",
+                        "borderGradientColor", "borderGradientEndMode", "borderColor", "borderColorMode")
+                end,
+            }),
+        })
         _, h = W:DualRow(parent, y,
             { type="multiSwatch", text="Group Label Background",
               disabled=PGOff, disabledTooltip="Player Group Label",
@@ -2205,7 +2276,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
               } },
             { type="multiSwatch", text="Group Label Border Color",
               disabled=PGOff, disabledTooltip="Player Group Label",
-              swatches=PGModeSwatches("borderColorMode", "borderColor") }
+              swatches=pgBorderSwatches }
         );  y = y - h
         do
             local rgn = pgRow._leftRegion
@@ -2280,8 +2351,56 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         end
     end
 
+    -- Status Colors: a dead or offline member's whole bar. Each color has its own
+    -- Gradient (the parent's gradient swatch, left of its color): from the status
+    -- color (its Start) to its own end color, not under Textured Background, whose
+    -- health layer takes the color as a tint. While one is on its color dims and a
+    -- click there turns it off. Shared by the raid and party frames, as the colors are.
+    local function StatusColorEntry(colorKey, tip, defR, defG, defB)
+        local function Get()
+            local c = SGet(colorKey)
+            if c then return c.r, c.g, c.b, 1 end
+            return defR, defG, defB, 1
+        end
+        local function Set(r, g, b)
+            SWrite(colorKey, { r=r, g=g, b=b })
+            ReloadAndUpdate()
+        end
+        local prefix = (colorKey == "statusColorDead") and "statusDead" or "statusOffline"
+        local onKey, dirKey, colKey = prefix .. "GradientEnabled", prefix .. "GradientDir", prefix .. "GradientColor"
+        local gradient = { tooltip = "Gradient", hasAlpha = false,
+            disabled = function() return SVal("textureBg", false) and true or false end,
+            disabledTooltip = "Not available with Textured Background.", rawTooltip = true,
+            getValue = function()
+                local c = SGet(colKey)
+                if c then return c.r, c.g, c.b, 1 end
+                return 0.20, 0.20, 0.80, 1
+            end,
+            setValue = function(r, g, b)
+                SWrite(colKey, { r = r, g = g, b = b })
+                ReloadAndUpdate()
+            end,
+            gradientPicker = {
+                enabled = function() return SVal(onKey, false) == true end,
+                setEnabled = function(v) SSet(onKey, v and true or false) end,
+                dir = function() return SVal(dirKey, "HORIZONTAL") == "VERTICAL" and "VERTICAL" or "HORIZONTAL" end,
+                setDir = function(v) SSet(dirKey, v) end,
+                start = Get,
+                setStart = Set,
+                snapshot = function()
+                    local SKey = env.SKey
+                    return EllesmereUI.KeySnapshot(db.profile, ReloadAndUpdate, SKey(onKey), SKey(dirKey),
+                        SKey(colKey), SKey(colorKey))
+                end,
+            } }
+        return gradient, { tooltip = tip, hasAlpha = false, getValue = Get, setValue = Set }
+    end
+    local offlineGradient, offlineColor = StatusColorEntry("statusColorOffline", "Offline", 0x66/255, 0x66/255, 0x66/255)
+    local deadGradient, deadColor = StatusColorEntry("statusColorDead", "Dead", 0x24/255, 0x17/255, 0x17/255)
+
     -- Hide Blizzard Party Panel shares the exact global setting and apply function as Quality of Life's Hide Blizzard Elements > Party Panel (EllesmereUIDB.hideBlizzardPartyFrame -> EllesmereUI._applyHideBlizzardPartyFrame): one setting, changeable on either page. Off when unset.
-    _, h = W:DualRow(parent, y,
+    local statusRow
+    statusRow, h = W:DualRow(parent, y,
         { type="toggle", text="Hide Blizzard Party Panel",
           tooltip="Hides the collapsed Blizzard party/raid sidebar panel on the side of the screen.",
           getValue=function() return EllesmereUIDB and EllesmereUIDB.hideBlizzardPartyFrame or false end,
@@ -2290,15 +2409,12 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
               EllesmereUIDB.hideBlizzardPartyFrame = v
               EllesmereUI._applyHideBlizzardPartyFrame()
           end },
+        -- Dead and its Gradient here; Offline and its Gradient inline to their left
+        -- (one gradient per swatch list), so the row reads Offline then Dead.
         { type="multiSwatch", text="Status Colors",
-          swatches = {
-            { tooltip = "Offline", hasAlpha = false,
-              getValue = function() local c = SGet("statusColorOffline"); if c then return c.r, c.g, c.b end return 0x66/255, 0x66/255, 0x66/255 end,
-              setValue = function(r, g, b) SWrite("statusColorOffline", { r=r, g=g, b=b }); ReloadAndUpdate() end },
-            { tooltip = "Dead", hasAlpha = false,
-              getValue = function() local c = SGet("statusColorDead"); if c then return c.r, c.g, c.b end return 0x24/255, 0x17/255, 0x17/255 end,
-              setValue = function(r, g, b) SWrite("statusColorDead", { r=r, g=g, b=b }); ReloadAndUpdate() end },
-          } });  y = y - h
+          swatches = { deadGradient, deadColor } });  y = y - h
+    -- The search finds both as "Gradient" under the row, so this sits outside the prebuild guard.
+    EllesmereUI.BuildInlineSwatches(statusRow._rightRegion, { offlineGradient, offlineColor }, { size = 24 })
 
     -- Right-click + drag over a raid/party frame turns the camera (mouselook).
     _, h = W:DualRow(parent, y,

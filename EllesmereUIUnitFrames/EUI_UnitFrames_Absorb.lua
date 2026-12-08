@@ -71,7 +71,7 @@ local function ApplyAbsorbStyle(absorbBar, style, settings)
     local tiled = ns.ABSORB_TILED_STYLES[style] == true
     local mask = absorbBar._absorbMask
     absorbBar:SetStatusBarTexture(tex)
-    -- Per-component default: a partial colour table would throw here.
+    -- Per-component default: a partial color table would throw here.
     absorbBar:SetStatusBarColor(ac.r or 1, ac.g or 1, ac.b or 1, alpha)
     local fill = absorbBar:GetStatusBarTexture()
     if fill then
@@ -115,19 +115,51 @@ local IS_BOSS_UNIT = setmetatable({}, { __index = function(t, unit)
     return isBoss
 end })
 
+-- A status bar of ours in one color (r, g, b, a), or while on a Gradient from
+-- it to gc ({ r, g, b[, a] }; unset = the default blue; its alpha, else a) in
+-- dir, painted on the fill texture (the squeezed look) through
+-- EllesmereUI.Gradient. force: the caller wrote the bar's color itself since
+-- (Repaint); otherwise the memoized Paint, so a call on every absorb paint
+-- writes nothing while nothing changed. Off: the plain SetStatusBarColor, and
+-- a gradient left on the fill is forgotten first. Also the options preview's.
+local function StatusBarSetVC(tex, r, g, b, a) tex:GetParent():SetStatusBarColor(r, g, b, a) end
+function ns.UF_StatusBarGradient(bar, on, dir, r, g, b, a, gc, force)
+    if on then
+        local fill = bar:GetStatusBarTexture()
+        if fill then
+            local G = EllesmereUI.Gradient
+            local paint = force and G.Repaint or G.Paint
+            paint(fill, dir, r, g, b, a, (gc and gc.r) or 0.20, (gc and gc.g) or 0.20, (gc and gc.b) or 0.80,
+                (gc and gc.a) or a, StatusBarSetVC)
+            bar._euiGradFill = fill
+            return
+        end
+    end
+    local gf = bar._euiGradFill
+    if gf then
+        bar._euiGradFill = nil
+        EllesmereUI.Gradient.Forget(gf)
+    end
+    bar:SetStatusBarColor(r, g, b, a)
+end
+
 -- Heal absorb styling (mirrors the raid frames Absorbs section). Defaults are
--- clean white8x8, red, 0.65 alpha.
+-- clean white8x8, red, 0.65 alpha. Heal Absorb Gradient (healAbsorbGradient*;
+-- unset = off) runs from the color to its own; never on the pre-colored styles.
 local function ApplyHealAbsorbStyle(haBar, style, settings)
     if not haBar then return end
     local tex = ns.ResolveAbsorbStyleTex(style, "Interface\\Buttons\\WHITE8X8")
     local alpha = ((settings and settings.healAbsorbOpacity) or 65) / 100
     local hc = (settings and settings.healAbsorbColor) or { r = 0.8, g = 0.15, b = 0.15 }
     -- The "Large Outlined Stripes" styles are pre-colored; render them untinted.
-    if style == "largeOutlinedStripes" or style == "largeOutlinedStripesR" then hc = { r = 1, g = 1, b = 1 } end
+    local preColored = style == "largeOutlinedStripes" or style == "largeOutlinedStripesR"
+    if preColored then hc = { r = 1, g = 1, b = 1 } end
     local tiled = ns.ABSORB_TILED_STYLES[style] == true
     local mask = haBar._absorbMask
     haBar:SetStatusBarTexture(tex)
-    haBar:SetStatusBarColor(hc.r or 0.8, hc.g or 0.15, hc.b or 0.15, alpha)
+    ns.UF_StatusBarGradient(haBar, settings and settings.healAbsorbGradientEnabled and not preColored,
+        settings and settings.healAbsorbGradientDir,
+        hc.r or 0.8, hc.g or 0.15, hc.b or 0.15, alpha, settings and settings.healAbsorbGradientColor, true)
     local fill = haBar:GetStatusBarTexture()
     if fill then
         fill:SetDrawLayer("ARTWORK", 2)
@@ -1385,7 +1417,9 @@ local function CreateAbsorbBar(frame, unit, settings)
                         topBar._lpPos = barPos; topBar._lpH = bh
                         ns.UF_ApplyStripBarLayout(topBar, hp, barPos, bh, ab:GetFrameLevel())
                     end
-                    topBar:SetStatusBarColor(bc.r, bc.g, bc.b, bc.a or 1)
+                    -- Absorb Bar Gradient (absorbBarGradient*; unset = off).
+                    ns.UF_StatusBarGradient(topBar, s and s.absorbBarGradientEnabled, s and s.absorbBarGradientDir,
+                        bc.r, bc.g, bc.b, bc.a or 1, s and s.absorbBarGradientColor)
                     topBar:SetMinMaxValues(0, maxHealth)
                     topBar:SetValue(absorbAmt)
                     topBar:Show()
@@ -1405,7 +1439,10 @@ local function CreateAbsorbBar(frame, unit, settings)
                         healTopBar._lpAP = barPos; healTopBar._lpAH = abh
                         ns.UF_ApplyStripBarLayout(healTopBar, hp, healBarPos, hbh, ab:GetFrameLevel(), barPos, abh)
                     end
-                    healTopBar:SetStatusBarColor(hbc.r, hbc.g, hbc.b, hbc.a or 1)
+                    -- Heal Absorb Bar Gradient (healAbsorbBarGradient*; unset = off).
+                    ns.UF_StatusBarGradient(healTopBar, s and s.healAbsorbBarGradientEnabled,
+                        s and s.healAbsorbBarGradientDir, hbc.r, hbc.g, hbc.b, hbc.a or 1,
+                        s and s.healAbsorbBarGradientColor)
                     healTopBar:SetMinMaxValues(0, maxHealth)
                     healTopBar:SetValue(haAmtD)
                     healTopBar:Show()
@@ -1495,10 +1532,19 @@ local function CreateAbsorbBar(frame, unit, settings)
                     local hcR, hcG, hcB = hc.r or 0.8, hc.g or 0.15, hc.b or 0.15
                     local haOp = (s and s.healAbsorbOpacity) or 65
                     local hbg = ha._bg
+                    -- The Gradient's inputs join the style's (its end color by
+                    -- component: a restored color is the same table).
+                    local hgOn = (s and s.healAbsorbGradientEnabled) and true or false
+                    local hgc = hgOn and s.healAbsorbGradientColor or nil
                     if ha._hsStyle ~= haStyle or ha._hsOp ~= haOp
-                       or ha._hsR ~= hcR or ha._hsG ~= hcG or ha._hsB ~= hcB then
+                       or ha._hsR ~= hcR or ha._hsG ~= hcG or ha._hsB ~= hcB
+                       or ha._hgOn ~= hgOn
+                       or (hgOn and (ha._hgDir ~= s.healAbsorbGradientDir or ha._hgR ~= (hgc and hgc.r)
+                           or ha._hgG ~= (hgc and hgc.g) or ha._hgB ~= (hgc and hgc.b))) then
                         ha._hsStyle, ha._hsOp = haStyle, haOp
                         ha._hsR, ha._hsG, ha._hsB = hcR, hcG, hcB
+                        ha._hgOn, ha._hgDir = hgOn, hgOn and s.healAbsorbGradientDir or nil
+                        ha._hgR, ha._hgG, ha._hgB = hgc and hgc.r, hgc and hgc.g, hgc and hgc.b
                         ApplyHealAbsorbStyle(ha, haStyle, s)
                         -- After the retexture, re-seat the backing's fill anchor.
                         if hbg then hbg._fillAnchored = nil end
@@ -1541,6 +1587,60 @@ local function CreateAbsorbBar(frame, unit, settings)
     UpdateAbsorbBarReverseFill(frame, isReversed, settings)
 
     return backfillBar
+end
+
+function ns.UF_SetAbsorbBarLevels(frame, barOverlay)
+    local hpe = frame and frame.HealthPrediction
+    local ab = hpe and hpe.damageAbsorb
+    local hp = ab and ab._hpBar
+    if not hp then return end
+    -- In Health Bar Overlay mode, the 3D portrait and veil/cover sit directly on
+    -- `frame` outside `_barClip` (up to frame + 6). Reparent the absorb clip
+    -- frames onto `frame` at frame + 7..9 (below unifiedBorder at frame + 10)
+    -- so shields over missing health render above the cover. Off puts back the
+    -- levels CreateAbsorbBar gives (the clips are the health bar's children,
+    -- created at its level + 1).
+    local parent = barOverlay and frame or hp
+    local base = barOverlay and (frame:GetFrameLevel() + 7) or (hp:GetFrameLevel() + 1)
+    local clipLvl = base
+    if ab._curClip then
+        if ab._curClip:GetParent() ~= parent then ab._curClip:SetParent(parent) end
+        ab._curClip:SetFrameLevel(clipLvl)
+    end
+    if ab._missClip then
+        if ab._missClip:GetParent() ~= parent then ab._missClip:SetParent(parent) end
+        ab._missClip:SetFrameLevel(clipLvl)
+    end
+    if ab._healClip then
+        if ab._healClip:GetParent() ~= parent then ab._healClip:SetParent(parent) end
+        ab._healClip:SetFrameLevel(clipLvl)
+    end
+    ab:SetFrameLevel(base)
+    if ab._forward then ab._forward:SetFrameLevel(base) end
+    if ab._healAbsorb then ab._healAbsorb:SetFrameLevel(base) end
+    if ab._predHolder then ab._predHolder:SetFrameLevel(base) end
+    if ab._predOther then ab._predOther:SetFrameLevel(base) end
+    if ab._predMy then ab._predMy:SetFrameLevel(base + 1) end
+    if ab._maxHp then
+        if ab._maxHp:GetParent() ~= parent then ab._maxHp:SetParent(parent) end
+        ab._maxHp:SetFrameLevel(base + 1)
+    end
+    if ab._glow and ab._glow.host then
+        local gh = ab._glow.host
+        if gh:GetParent() ~= parent then gh:SetParent(parent) end
+        gh:SetFrameLevel(barOverlay and (base + 2) or (hp:GetFrameLevel() + 4))
+    end
+    -- The strips take their level from the strip layout against the absorb's
+    -- new level (inside = absorb + 1, above = health + 3), as the Override lays
+    -- them out; it re-runs only on a position or height change, so lay out the
+    -- ones already placed here, or they keep this mode's level after it ends.
+    local top, heal = ab._topBar, ab._healTopBar
+    if top and top._lpPos then
+        ns.UF_ApplyStripBarLayout(top, hp, top._lpPos, top._lpH, base)
+    end
+    if heal and heal._lpPos then
+        ns.UF_ApplyStripBarLayout(heal, hp, heal._lpPos, heal._lpH, base, heal._lpAP, heal._lpAH)
+    end
 end
 
 I.ApplyAbsorbStyle, I.UpdateAbsorbBarReverseFill = ApplyAbsorbStyle, UpdateAbsorbBarReverseFill

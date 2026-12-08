@@ -76,7 +76,7 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- Inline text input helper (no W:InputBox exists)
     local FONT_PATH = (EllesmereUI.GetFontPath("cdm"))
-        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.TTF"
+        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
 
     local GetCDMOptOutline = EllesmereUI.GetFontOutlineFlag
 
@@ -230,7 +230,7 @@ initFrame:SetScript("OnEvent", function(self)
         local labels, order = GetGlowStyleValues()
         return { type = "dropdown", text = "Default Glow Type",
                  values = labels, order = order,
-                 tooltip = "The glow type a new Bar Glow starts with. Glows you already made keep their own.",
+                 tooltip = "Applies to new Bar Glows only.",
                  getValue = DefaultBarGlowStyle,
                  setValue = function(v)
                      local p = DB()
@@ -432,7 +432,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI:InvalidateModulePageCache("EllesmereUICooldownManager")
                 local m = EllesmereUI:GetActiveModule()
                 if m == "EllesmereUICooldownManager"
-                    or (m == EllesmereUI.GLOBAL_KEY and EllesmereUI:GetActivePage() == "Glows") then
+                    or (m == EllesmereUI.APPEARANCE_KEY and EllesmereUI:GetActivePage() == "Glows") then
                     EllesmereUI:RefreshPage(true)
                 end
             end, "ECME_Options_AssistedHighlight")
@@ -558,14 +558,14 @@ initFrame:SetScript("OnEvent", function(self)
                 module = "EllesmereUICooldownManager", page = PAGE_CDM_BARS,
                 info = {
                     glyph = "icon",
-                    tooltip = "Proc Glow, Active State Glow, Max Charges Glow, Buff Glow, CD Ready Glow and Glow Effect Color can be set per icon: right-click an icon in the CDM Bars preview. Counted for the current specialization; the template never changes them.",
+                    tooltip = "Set per icon: right-click an icon in the CDM Bars preview. The template never changes them.",
                     text = function() return EllesmereUI.Lf("%d icon(s) with their own glow settings", CountPerIconGlows()) end,
                 } })
             GO.RegisterSite({ id = "cdm_bar_glows", label = "Bar Glows",
                 module = "EllesmereUICooldownManager", page = PAGE_BAR_GLOWS,
                 info = {
                     glyph = "bar",
-                    tooltip = "Glows on action bar and CDM buttons while a tracked buff is active (or missing), set per entry on the Bar Glows page. Counted for the current specialization; the template never changes them.",
+                    tooltip = "Set per entry on the Bar Glows page. The template never changes them.",
                     text = function()
                         -- Read-only: ns.GetBarGlows would create the spec's table.
                         local specKey = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
@@ -654,6 +654,21 @@ initFrame:SetScript("OnEvent", function(self)
         if _bgSpellPickerMenu then _bgSpellPickerMenu:Hide() end
     end)
 
+    -- Undo: a glow added, removed or copied is one step over the spec's glow
+    -- assignments (undo puts back the very entries); the button picker closes
+    -- and the glows re-light. GlowTag: the step's element, the glow's spell.
+    local _glowPageRoot  -- the built Bar Glows page (the steps' frame)
+    local GlowStep = EllesmereUI._UndoAction(function() return _glowPageRoot end,
+        function() return ns.GetBarGlows().assignments end,
+        function()
+            if _bgSpellPickerMenu then _bgSpellPickerMenu:Hide() end
+            Refresh()
+        end)
+    local function GlowTag(sid)
+        sid = tonumber(sid)
+        return sid and sid > 0 and C_Spell.GetSpellName(sid) or nil
+    end
+
     local function ShowBarGlowSpellPicker(anchorFrame, barIdx, btnIdx, onChanged, overrideAssignKey)
         local bg = ns.GetBarGlows()
         local assignKey = overrideAssignKey or (barIdx .. "_" .. btnIdx)
@@ -708,28 +723,30 @@ initFrame:SetScript("OnEvent", function(self)
             usableItem = { icon = usableIcon },
             isChecked = function(sid) return assignedSet[sid] end,
             onClick = function(sp, refreshChecks)
-                if assignedSet[sp.spellID] then
-                    assignedSet[sp.spellID] = nil
-                    for idx = #buffList, 1, -1 do
-                        if buffList[idx].spellID == sp.spellID then
-                            table.remove(buffList, idx)
-                            break
+                GlowStep(assignedSet[sp.spellID] and "Remove Glow" or "Add Glow", GlowTag(sp.spellID), function()
+                    if assignedSet[sp.spellID] then
+                        assignedSet[sp.spellID] = nil
+                        for idx = #buffList, 1, -1 do
+                            if buffList[idx].spellID == sp.spellID then
+                                table.remove(buffList, idx)
+                                break
+                            end
                         end
+                    else
+                        -- Add with defaults
+                        assignedSet[sp.spellID] = true
+                        local newEntry = {
+                            spellID = sp.spellID,
+                            glowStyle = DefaultBarGlowStyle(),
+                            mode = sp.usable and "USABLE" or "ACTIVE",
+                            onlyInCombat = false,
+                        }
+                        newEntry.actionSpellID = buttonSid
+                        buffList[#buffList + 1] = newEntry
                     end
-                else
-                    -- Add with defaults
-                    assignedSet[sp.spellID] = true
-                    local newEntry = {
-                        spellID = sp.spellID,
-                        glowStyle = DefaultBarGlowStyle(),
-                        mode = sp.usable and "USABLE" or "ACTIVE",
-                        onlyInCombat = false,
-                    }
-                    newEntry.actionSpellID = buttonSid
-                    buffList[#buffList + 1] = newEntry
-                end
+                    bg.assignments[assignKey] = buffList
+                end)()
                 refreshChecks()
-                bg.assignments[assignKey] = buffList
                 Refresh()
                 ImmediateUpdate()
             end,
@@ -786,6 +803,16 @@ initFrame:SetScript("OnEvent", function(self)
         local bg = ns.GetBarGlows()
         local curBar = NormalizeSelectedBar(bg.selectedBar or "cooldowns")
         local curBtn = _glowSelectedButton  -- nil = no selection
+        if not EllesmereUI._prebuilding then _glowPageRoot = parent end
+        -- Undo: a step keeps this target and button and undo selects them
+        -- again (the rows write the assignment they were built for).
+        do
+            local bar, btn = bg.selectedBar, _glowSelectedButton
+            EllesmereUI._UndoView("glow:" .. tostring(bar) .. "|" .. tostring(btn), function()
+                ns.GetBarGlows().selectedBar = bar
+                _glowSelectedButton = btn
+            end, GetBGTargetLabel(bar or "cooldowns"))
+        end
 
         local ACCENT = EllesmereUI.ELLESMERE_GREEN or { r = 0.05, g = 0.82, b = 0.62 }
 
@@ -1093,8 +1120,10 @@ initFrame:SetScript("OnEvent", function(self)
                     if nonGlowable then iconTex:SetDesaturated(true) end
                     local z = zoom
                     if btnShape == "cropped" then
-                        local t = isCDMBar and ns.CdmCropTrim(cdmBd) or 0.10
-                        iconTex:SetTexCoord(z, 1 - z, z + t, 1 - z - t)
+                        -- The icon's height factor; the top and bottom are cut, the art keeps its proportions.
+                        local f = isCDMBar and ns.CdmCropFactor(cdmBd) or 0.80
+                        local half = (1 - 2 * z) * f / 2
+                        iconTex:SetTexCoord(z, 1 - z, 0.5 - half, 0.5 + half)
                     elseif z > 0 or square then
                         iconTex:SetTexCoord(z, 1 - z, z, 1 - z)
                     else
@@ -1430,7 +1459,7 @@ initFrame:SetScript("OnEvent", function(self)
                         if ns.BarGlowSwingPass then
                             _, h = W:DualRow(parent, y,
                                 { type = "toggle", text = "Glow Late in Swing",
-                                  tooltip = "Only glow during the last seconds of your main hand swing, and not while this attack is already queued for it.",
+                                  tooltip = "Glows only in the last seconds of your main hand swing.",
                                   getValue = function() return tonumber(entry.swingWindow) ~= nil end,
                                   setValue = function(v)
                                       entry.swingWindow = v and 0.5 or nil
@@ -1478,17 +1507,18 @@ initFrame:SetScript("OnEvent", function(self)
                         end
 
                         -- At Stacks (toggle) + gear (Comparison / Stack Count), paired with
-                        -- Glow Type so every row stays filled. Same operator set and same
-                        -- fail-open bias as the per-icon Glow at Stacks feature (Stack Text
-                        -- and Glows cog): an unknown/secret application count never blocks
-                        -- the glow. A Glow When Usable glow has no stacks: that half
+                        -- Glow Type so every row stays filled. Same operator set as the per-icon
+                        -- Glow at Stacks feature (Stack Text and Glows cog), and the same
+                        -- fail-open bias where the game hides the count (a secret count goes to
+                        -- the native gates); with no aura data at all the Bar Glow stays off.
+                        -- A Glow When Usable glow has no stacks: that half
                         -- holds Require Resource (EUI_CooldownManager_BarGlowConditions.lua).
                         local usable = entry.mode == "USABLE"
                         local stackRow
                         stackRow, h = W:DualRow(parent, y,
                             usable and ns.BarGlowResourceCfg(entry) or
                             { type = "toggle", text = "At Stacks",
-                              tooltip = "Only glow once the buff's stack count matches the comparison set via the gear.",
+                              tooltip = "Glows only when stacks match the comparison set via the gear.",
                               disabled = function() return entry.mode == "MISSING" end,
                               disabledTooltip = "Only available for a buff in Active mode",
                               getValue = function() return entry.stackEnabled == true end,
@@ -1637,10 +1667,12 @@ initFrame:SetScript("OnEvent", function(self)
                         local glowColorCfg = { type = "label", text = "Glow Color" }
                         local removeCfg = { type = "labeledButton", text = "", buttonText = "Remove", width = 150,
                             onClick = function()
-                                table.remove(buffList, removeAIdx)
-                                if #buffList == 0 then
-                                    bg.assignments[assignKey] = nil
-                                end
+                                GlowStep("Remove Glow", GlowTag(entry.spellID), function()
+                                    table.remove(buffList, removeAIdx)
+                                    if #buffList == 0 then
+                                        bg.assignments[assignKey] = nil
+                                    end
+                                end)()
                                 Refresh()
                                 EllesmereUI:RefreshPage(true)
                             end,
@@ -1692,7 +1724,7 @@ initFrame:SetScript("OnEvent", function(self)
                                 local dupBtn = ns.BarGlowDuplicateButton(rightRgn, btn, buffList, aIdx, function()
                                     Refresh()
                                     EllesmereUI:RefreshPage(true)
-                                end)
+                                end, function(fn) return GlowStep("Duplicate", GlowTag(entry.spellID), fn) end)
                                 local ico = ns.BarGlowSpellIcon(rightRgn, btn:GetHeight(),
                                     entry.mode == "USABLE" and (entry.actionSpellID or cdmSid) or entry.spellID)
                                 PP.Point(ico, "RIGHT", dupBtn or btn, "LEFT", -8, 0)
@@ -2010,7 +2042,6 @@ initFrame:SetScript("OnEvent", function(self)
                       get = function() return BD().keybindOffsetY or -2 end,
                       set = function(v) BD().keybindOffsetY = v; RefreshKeybindStyle() end },
                     { type = "colorpicker", label = "Background Color", hasAlpha = true,
-                      tooltip = "Set opacity to 0% for text without a background.",
                       get = function() return BD().keybindBackgroundR or 0, BD().keybindBackgroundG or 0,
                           BD().keybindBackgroundB or 0, BD().keybindBackgroundA or 0 end,
                       set = function(r, g, b, a)
@@ -2018,7 +2049,6 @@ initFrame:SetScript("OnEvent", function(self)
                           d.keybindBackgroundB = b; d.keybindBackgroundA = a; RefreshKeybindStyle()
                       end },
                     { type = "colorpicker", label = "Border Color", hasAlpha = true,
-                      tooltip = "Set opacity to 0% to hide the keybind badge border.",
                       get = function() return BD().keybindBorderR or 1, BD().keybindBorderG or 1,
                           BD().keybindBorderB or 1, BD().keybindBorderA or 0 end,
                       set = function(r, g, b, a)
@@ -2034,7 +2064,7 @@ initFrame:SetScript("OnEvent", function(self)
                     -- Global, not per-bar: there is one shared keybind cache
                     -- for every CDM bar, so this toggle is labelled as such.
                     { type = "toggle", label = "Keep Keys on Bar Swap (global)",
-                      tooltip = "Keep keybind text identical when your action bar swaps -- rogue stealth, druid forms, skyriding. Also covers conditional macros like \"/cast [bonusbar:1] Backstab; Shadow Dance\", where the key would otherwise jump to whichever branch is live.\n\nThe key then only changes when you actually move the ability or rebind it.\n\nOn by default. Applies to every CDM bar at once.",
+                      tooltip = "Keeps keybind text the same when your bar swaps, such as stealth or forms.",
                       get = function()
                           local p = DB()
                           return (p and p.cdmBars and p.cdmBars.stableKeybinds) == true
@@ -2059,7 +2089,7 @@ initFrame:SetScript("OnEvent", function(self)
                         BD().keybindR = r; BD().keybindG = g; BD().keybindB = b; BD().keybindA = a
                         RefreshKeybindStyle()
                     end,
-                    true, 20)
+                    true, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(kbSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = kbSwatch
 
@@ -2137,7 +2167,7 @@ initFrame:SetScript("OnEvent", function(self)
         EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ECME_RotationAssistIcon", disabled = IconOff, disabledTooltip = IconLockTip })
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Show Rotation Assist Icon",
-              tooltip="Show Blizzard's current recommendation in a separate icon. Requires Assisted Highlight to be enabled in Blizzard's options. Press the spell's normal keybind; this display never casts spells. Blizzard supplies one recommendation, not a queue of future casts.",
+              tooltip="Shows Blizzard's recommended next ability. It never casts for you.",
               -- Locked only while off: an icon left on after the highlight was
               -- switched off can always be turned off here.
               disabled=function() return not ns.RotationAssistAvailable() and Settings().enabled ~= true end,
@@ -2156,12 +2186,10 @@ initFrame:SetScript("OnEvent", function(self)
         local kbRow
         kbRow, h = W:DualRow(parent, y,
             { type="toggle", text="Only in Combat",
-              tooltip="Hide outside combat. Unlock Mode shows a placeholder when no recommendation is available.",
               disabled=IconOff, disabledTooltip=IconLockTip,
               getValue=function() return Settings().onlyInCombat == true end,
               setValue=function(v) Settings().onlyInCombat = v; Apply() end },
             { type="toggle", text="Show Keybind",
-              tooltip="Use the CDM keybind mapping. Configure the font, outline, position, background and border with the cog.",
               disabled=IconOff, disabledTooltip=IconLockTip,
               getValue=function() return Settings().showKeybind == true end,
               setValue=function(v) Settings().showKeybind = v; Apply() end }
@@ -2169,19 +2197,16 @@ initFrame:SetScript("OnEvent", function(self)
         BuildKeybindStyleControls(kbRow, Settings, Apply, IconLockTip)
         _, h = W:DualRow(parent, y,
             { type="slider", text="X Offset", min=-2000, max=2000, step=1,
-              tooltip="Horizontal screen offset. You can also drag the Rotation Assist Icon in Unlock Mode.",
               disabled=IconOff, disabledTooltip=IconLockTip,
               getValue=function() return EllesmereUI.PP.ToPixels(Position().x or 0) end,
               setValue=function(v) SetOffset("x", v) end },
             { type="slider", text="Y Offset", min=-1200, max=1200, step=1,
-              tooltip="Vertical screen offset. You can also drag the Rotation Assist Icon in Unlock Mode.",
               disabled=IconOff, disabledTooltip=IconLockTip,
               getValue=function() return EllesmereUI.PP.ToPixels(Position().y or 0) end,
               setValue=function(v) SetOffset("y", v) end }
         );  y = y - h
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Show GCD",
-              tooltip="Show the global cooldown as a swipe over the recommended ability. The swipe shows when the GCD ends; casting, channeling and ability requirements can still delay your next action.",
               disabled=IconOff, disabledTooltip=IconLockTip,
               getValue=function() return Settings().showGCD == true end,
               setValue=function(v) Settings().showGCD = v; Apply() end },
@@ -2216,7 +2241,7 @@ initFrame:SetScript("OnEvent", function(self)
             _cdmButtonTip = EllesmereUI.BuildTipCallout(EllesmereUI._panelBody, {
                 width = 360, height = 105,
                 text = EllesmereUI.L("CDM buttons can have their glow and active states\nset per icon or synced to the bar. Click a button\nto show its settings."),
-                font = (EllesmereUI.GetFontPath("cdm")) or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.TTF",
+                font = (EllesmereUI.GetFontPath("cdm")) or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf",
                 textTop = 15, spacing = 4, btnBottom = 11,
                 onOkay = function()
                     if EllesmereUIDB then EllesmereUIDB.cdmButtonTipSeen = true end
@@ -2447,7 +2472,7 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                 end
             end
-            -- No reload here: Reset EUI Module Settings reloads after this returns.
+            -- No reload here: the Reset Settings tab reloads after this returns.
         end,
     })
 

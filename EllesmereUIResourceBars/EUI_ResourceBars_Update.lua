@@ -21,6 +21,16 @@ local UnitPowerMax, UnitClass = UnitPowerMax, UnitClass
 local CLASS_COLORS, EBON_MIGHT_DURATION = I.CLASS_COLORS, I.EBON_MIGHT_DURATION
 local EBON_MIGHT_SPELL_ID, ERB, FRENZIED_REGEN = I.EBON_MIGHT_SPELL_ID, I.ERB, I.FRENZIED_REGEN
 local GetIcicleCount, GetPrimaryPowerType = I.GetIcicleCount, I.GetPrimaryPowerType
+local FIRE_BLAST_SPELL_ID = I.FIRE_BLAST_SPELL_ID
+-- 12.2 UNTAGGED [SpellChargeInfo.currentCharges, C_Spell.GetSpellCastCount] and
+-- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]: a bar takes a secret
+-- only when it is a tagged quantity (unit health and power): a spell's charge
+-- count and cast count are not, nor the Ignore Pain count read off Blizzard's
+-- buff viewer, whose items refuse our calls while auras are secret. Sites, each
+-- tagged the same: the Ignore Pain capture (IPShown122, EnsureViewer, Active,
+-- UpdateText, the IGNOREPAIN_BAR fill), the FIRE_BLAST count and the Vengeance
+-- pip feed in UpdateSecondaryResource.
+local IS_122 = EllesmereUI.IS_122 == true
 local GetSpecialization, GUARDIAN_OF_ELUNE, IP = I.GetSpecialization, I.GUARDIAN_OF_ELUNE, I.IP
 local IRONFUR_GOE_BONUS, IRONFUR_GOE_WINDOW = I.IRONFUR_GOE_BONUS, I.IRONFUR_GOE_WINDOW
 local IRONFUR_SPELL, IronfurBaseDuration = I.IRONFUR_SPELL, I.IronfurBaseDuration
@@ -73,6 +83,41 @@ I.UpdateGCDBarSetters[#I.UpdateGCDBarSetters + 1] = function(v) UpdateGCDBar = v
 -- Health and power text: the global Number Format for valueType (power follows
 -- only the Unit Style). On ns for the options preview and the druid mana bar.
 ns.AbbreviateValue = EllesmereUI.AbbreviateValue
+
+-- Custom text: a catalog per bar whose pieces read the update's (cur, max, percent),
+-- secret or not. On ns for the options popup and preview.
+do
+    local TT, unpack = EllesmereUI.TextTags, unpack
+    local function Num(v) return format("%d", v) end
+    -- Full-number tags: Thousands Separators applies (not to [hp:pct]).
+    local function Full(v) return EllesmereUI.FormatFullValue(v) end
+    local function FullMax(_, mx) return EllesmereUI.FormatFullValue(mx) end
+    local function Abr(kind, max)
+        if max then return function(_, mx) return ns.AbbreviateValue(mx, kind) end end
+        return function(cur) return ns.AbbreviateValue(cur, kind) end
+    end
+    local function Pct(_, _, pct) return Num(pct) end
+    -- The bars' own help examples for the popup (the unit schema's name tags the bars do not bind).
+    ns.ERB_HealthTagExamples = { "[hp:pct]%", "[hp:abr] / [hp:max:abr]", "[hp:abr] | [hp:pct]%" }
+    ns.ERB_PowerTagExamples = { "[pp:pct]%", "[pp:abr] / [pp:max:abr]", "[pp:abr] | [pp:pct]%" }
+    ns.ERB_HealthTags = TT.Bind(TT.UNIT, {
+        ["hp"] = Full, ["hp:abr"] = Abr("health"), ["hp:max"] = FullMax,
+        ["hp:max:abr"] = Abr("maxHealth", true), ["hp:pct"] = Pct,
+    })
+    ns.ERB_PowerTags = TT.Bind(TT.UNIT, {
+        ["pp"] = Full, ["pp:abr"] = Abr("power"), ["pp:max"] = FullMax,
+        ["pp:max:abr"] = Abr("power", true), ["pp:pct"] = Pct,
+    })
+    local args = {}
+    -- The template filled in, "" while it is empty.
+    function ns.ERB_CustomText(cat, template, cur, mx, pct)
+        local parsed = TT.Parse(cat, template)
+        if not parsed then return "" end
+        local keys, map = parsed.keys, cat.map
+        for i = 1, #keys do args[i] = map[keys[i]](cur, mx, pct) end
+        return format(parsed.fmt, unpack(args, 1, #keys))
+    end
+end
 -- The power text memo names no Number Format input, so a format change drops it.
 EllesmereUI.RegisterNumberFormatCallback(function()
     I.UpdateHealthBar()
@@ -103,8 +148,8 @@ local function UpdateHealthBar()
         pctRaw = 0
     end
 
-    -- Color: threshold via ColorCurve (same as the power bar), from the
-    -- per-spec threshold entry.
+    -- Color: threshold ColorCurve from the per-spec entry, read from predicted
+    -- health like the fill and text (unpredicted lags with no event after).
     local _hpTsEntry = ResolveThresholdSpecEntry(hp)
     local _hpTsEnabled = _hpTsEntry and (_hpTsEntry.thresholdEnabled ~= false) or false
     local _hpBandOn, _hpBands, _hpBandMode, _hpBandRev = ResolveBandConfig(hp, _hpTsEntry)
@@ -139,16 +184,19 @@ local function UpdateHealthBar()
                 curve = GetBarThresholdCurve(tbR, tbG, tbB, tR, tG, tB, _hpTsEntry.thresholdPct or hp.thresholdPct or 30)
             end
             if curve and healthBar._text then
-                local ok, colorResult = pcall(UnitHealthPercent, "player", false, curve)
+                local ok, colorResult = pcall(UnitHealthPercent, "player", true, curve)
                 if ok and colorResult and colorResult.GetRGBA then
                     healthBar._text:SetTextColor(colorResult:GetRGBA())
                 end
             end
             -- Fill stays at base color.
             if hp.gradientEnabled then
+                -- The end: as picked, or the color its End mode follows (gradientEndMode).
+                local eR, eG, eB, eA = hp.gradientR, hp.gradientG, hp.gradientB, hp.gradientA
+                if hp.gradientEndMode then eR, eG, eB, eA = EllesmereUI.GradientEndColor(hp.gradientEndMode, nil, false, eR, eG, eB, eA) end
                 ApplyBarGradient(ft, hp.gradientDir or "HORIZONTAL",
                     baseR, baseG, baseB, 1,
-                    hp.gradientR, hp.gradientG, hp.gradientB, hp.gradientA)
+                    eR, eG, eB, eA)
             else
                 ApplyBarFlat(ft, baseR, baseG, baseB, 1)
             end
@@ -162,7 +210,7 @@ local function UpdateHealthBar()
                 curve = GetBarThresholdCurve(baseR, baseG, baseB, tR, tG, tB, _hpTsEntry.thresholdPct or hp.thresholdPct or 30)
             end
             if curve then
-                local ok, colorResult = pcall(UnitHealthPercent, "player", false, curve)
+                local ok, colorResult = pcall(UnitHealthPercent, "player", true, curve)
                 if ok and colorResult and colorResult.GetRGBA then
                     ft:SetVertexColor(colorResult:GetRGBA())
                 end
@@ -173,9 +221,11 @@ local function UpdateHealthBar()
         local cc = CLASS_COLORS[cachedClass]
         if cc then r, g, b = cc[1], cc[2], cc[3] else r, g, b = 0.15, 0.75, 0.30 end
         if hp.gradientEnabled then
+            local eR, eG, eB, eA = hp.gradientR, hp.gradientG, hp.gradientB, hp.gradientA
+            if hp.gradientEndMode then eR, eG, eB, eA = EllesmereUI.GradientEndColor(hp.gradientEndMode, nil, false, eR, eG, eB, eA) end
             ApplyBarGradient(ft, hp.gradientDir or "HORIZONTAL",
                 r, g, b, 1,
-                hp.gradientR, hp.gradientG, hp.gradientB, hp.gradientA)
+                eR, eG, eB, eA)
         else
             ApplyBarFlat(ft, r, g, b, 1)
         end
@@ -187,8 +237,12 @@ local function UpdateHealthBar()
 
     if hp.textFormat ~= "none" and not _G._ERB_TextHiddenByForm(hp) then
         local fmt = hp.textFormat
-        local pctStr = format("%d", pctRaw)
-        local curStr = ns.AbbreviateValue(cur, "health")
+        -- Custom builds its own text: the presets' strings are made for them only.
+        local pctStr, curStr
+        if fmt ~= "custom" then
+            pctStr = format("%d", pctRaw)
+            curStr = ns.AbbreviateValue(cur, "health")
+        end
         local txt
         if fmt == "both" then
             txt = curStr .. " | " .. pctStr .. "%"
@@ -202,6 +256,8 @@ local function UpdateHealthBar()
             txt = pctStr
         elseif fmt == "perhpnum" then
             txt = pctStr .. "% | " .. curStr
+        elseif fmt == "custom" then
+            txt = ns.ERB_CustomText(ns.ERB_HealthTags, hp.textCustomFormat, cur, mx, pctRaw)
         else
             txt = pctStr .. "%"
         end
@@ -217,7 +273,7 @@ local function UpdatePrimaryBar()
     -- Config resolution cache: ResolvePowerCfg/ResolveThresholdSpecEntry/
     -- ResolveBandConfig walk profile tables and only change on a profile edit,
     -- spec swap or form change, but power events fire a dozen times/sec while
-    -- casting -- and this pair sat above the "is threshold colouring even on"
+    -- casting -- and this pair sat above the "is threshold coloring even on"
     -- branch, so it ran in full for users with the feature off. Resolve once per
     -- config generation (bumped by ApplyAll).
     local pc = ns.PPC
@@ -285,8 +341,10 @@ local function UpdatePrimaryBar()
                 local r, g, b = 1, 1, 1
                 if pc then r, g, b = pc[1], pc[2], pc[3] end
                 if pp.gradientEnabled then
+                    local eR, eG, eB, eA = pp.gradientR, pp.gradientG, pp.gradientB, pp.gradientA
+                    if pp.gradientEndMode then eR, eG, eB, eA = EllesmereUI.GradientEndColor(pp.gradientEndMode, nil, "EBON_MIGHT", eR, eG, eB, eA) end
                     ApplyBarGradient(ft, pp.gradientDir or "HORIZONTAL", r, g, b, 1,
-                        pp.gradientR, pp.gradientG, pp.gradientB, pp.gradientA)
+                        eR, eG, eB, eA)
                 else
                     ApplyBarFlat(ft, r, g, b, 1)
                 end
@@ -378,7 +436,7 @@ local function UpdatePrimaryBar()
                 primaryBar._text:SetTextColor(spR, spG, spB, spA or 1)
             elseif ft then
                 -- The curve paints raw, so the flat memo may be stale.
-                ft._lfOn = nil
+                EllesmereUI.Gradient.Forget(ft)
                 ApplyBarFlat(ft, spR, spG, spB, spA or 1)
             end
         end
@@ -439,9 +497,14 @@ local function UpdatePrimaryBar()
             if primaryBar._colGen ~= ns.CfgGen or primaryBar._colPow ~= cachedPrimary then
                 primaryBar._colGen, primaryBar._colPow = ns.CfgGen, cachedPrimary
                 if pp.gradientEnabled then
+                    local eR, eG, eB, eA = pp.gradientR, pp.gradientG, pp.gradientB, pp.gradientA
+                    if pp.gradientEndMode then
+                        eR, eG, eB, eA = EllesmereUI.GradientEndColor(pp.gradientEndMode, nil,
+                            ns.ERB_PowerToken(cachedPrimary), eR, eG, eB, eA)
+                    end
                     ApplyBarGradient(ft, pp.gradientDir or "HORIZONTAL",
                         baseR, baseG, baseB, 1,
-                        pp.gradientR, pp.gradientG, pp.gradientB, pp.gradientA)
+                        eR, eG, eB, eA)
                 else
                     ApplyBarFlat(ft, baseR, baseG, baseB, 1)
                 end
@@ -468,9 +531,14 @@ local function UpdatePrimaryBar()
             local pc = POWER_COLORS[cachedPrimary]
             if pc then r, g, b = pc[1], pc[2], pc[3] else r, g, b = 1, 1, 1 end
             if pp.gradientEnabled then
+                local eR, eG, eB, eA = pp.gradientR, pp.gradientG, pp.gradientB, pp.gradientA
+                if pp.gradientEndMode then
+                    eR, eG, eB, eA = EllesmereUI.GradientEndColor(pp.gradientEndMode, nil,
+                        ns.ERB_PowerToken(cachedPrimary), eR, eG, eB, eA)
+                end
                 ApplyBarGradient(ft, pp.gradientDir or "HORIZONTAL",
                     r, g, b, 1,
-                    pp.gradientR, pp.gradientG, pp.gradientB, pp.gradientA)
+                    eR, eG, eB, eA)
             else
                 ApplyBarFlat(ft, r, g, b, 1)
             end
@@ -491,8 +559,11 @@ local function UpdatePrimaryBar()
                 primaryBar._txtGen, primaryBar._txtPow = ns.CfgGen, cachedPrimary
             end
             local fmt = pp.textFormat
-            local percentSuffix = (pp.showPercent == false) and "" or "%"
-            local percentText = format("%d", pctRaw) .. percentSuffix
+            -- Custom builds its own text: the presets' percent string is made for them only.
+            local percentText
+            if fmt ~= "custom" then
+                percentText = format("%d", pctRaw) .. ((pp.showPercent == false) and "" or "%")
+            end
             local txt
             if fmt == "smart" then
                 local isPercent = EllesmereUI.IsSmartPowerPercent and EllesmereUI.IsSmartPowerPercent(cachedPrimary)
@@ -505,6 +576,8 @@ local function UpdatePrimaryBar()
                 txt = ns.AbbreviateValue(cur, "power") .. " / " .. ns.AbbreviateValue(mx, "power")
             elseif fmt == "perpp" then
                 txt = percentText
+            elseif fmt == "custom" then
+                txt = ns.ERB_CustomText(ns.ERB_PowerTags, pp.textCustomFormat, cur, mx, pctRaw)
             else
                 txt = ns.AbbreviateValue(cur, "power")
             end
@@ -1033,8 +1106,21 @@ local function UpdateIronfurBar()
     local _spTextInstead = _tiWanted
     local ft = secondaryBar:GetStatusBarTexture()
     if ft then
-        if _spTextInstead then ft:SetVertexColor(r, g, b, a)
-        else ft:SetVertexColor(arR, arG, arB, arA) end
+        -- The base fill takes the fill Gradient (gradientEnabled / gradientColor);
+        -- a buff, spender, threshold or band color and Dark Mode stay flat. This
+        -- runs every frame: the painter writes only on a change, and a flat write
+        -- drops its memo only while the Gradient is on.
+        if sp.gradientEnabled and not sp.darkTheme and not secondaryBar._atlasFill
+            and (_spTextInstead or (not triggered and not _buffActive)) then
+            -- The end: as picked, or the color its End mode follows.
+            local gc = sp.gradientEndMode and ns.ERB_FillGradEnd(sp) or sp.gradientColor
+            ApplyBarGradient(ft, sp.gradientDir or "HORIZONTAL", r, g, b, a,
+                gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, a)
+        else
+            if sp.gradientEnabled then EllesmereUI.Gradient.Forget(ft) end
+            if _spTextInstead then ft:SetVertexColor(r, g, b, a)
+            else ft:SetVertexColor(arR, arG, arB, arA) end
+        end
     end
 
     -- Fill = longest remaining fraction (min/max is 0..1 here), so the bar depletes
@@ -1200,8 +1286,29 @@ end
 -- frame -- otherwise text stays blank until the orphan happens to be reused. Driven
 -- from MotionTick, not from UpdateText: the fill gate below reads the capture too,
 -- so it has to stay current with the count text switched off.
+-- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]: the viewer's items
+-- refuse every call of ours while auras are secret. The capture then counts as
+-- shown while the cast-driven window runs. Its four callers below are tagged
+-- the same; if the restriction lifts, drop this and their IS_122 halves.
+local IPShown122
+if IS_122 then
+    IPShown122 = function()
+        local fs = IP.viewerFS
+        if not fs then return false end
+        if EllesmereUI.CanAccessObject(fs) then return fs:IsVisible() end
+        return IP.hashEndTime > GetTime()
+    end
+end
+
 IP.EnsureViewer = function()
-    local staleFS = IP.viewerFS and not IP.viewerFS:IsVisible()
+    local staleFS
+    -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
+    if IS_122 then
+        -- An unreadable capture is kept, never rescanned.
+        staleFS = IP.viewerFS and EllesmereUI.CanAccessObject(IP.viewerFS) and not IP.viewerFS:IsVisible()
+    else
+        staleFS = IP.viewerFS and not IP.viewerFS:IsVisible()
+    end
     if (not IP.viewerFrame or staleFS) and GetTime() >= IP.nextScan then
         IP.nextScan = GetTime() + 2
         IP.ScanViewer(staleFS)
@@ -1213,7 +1320,10 @@ end
 -- missed -- but it only exists while the user tracks IP in the CDM, so the
 -- cast-driven window backs it up.
 IP.Active = function()
-    if IP.viewerFS and IP.viewerFS:IsVisible() then return true end
+    -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
+    if IS_122 then
+        if IPShown122() then return true end
+    elseif IP.viewerFS and IP.viewerFS:IsVisible() then return true end
     return IP.hashEndTime > GetTime()
 end
 
@@ -1236,7 +1346,8 @@ IP.UpdateText = function()
     -- numbers natively -- exactly what Blizzard's own icon does with this value --
     -- so pass it UNTOUCHED: no clamp, no change-detection, no tostring.
     if issecretvalue and issecretvalue(IP.value) then
-        if IP.viewerFS and IP.viewerFS:IsVisible() then
+        -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
+        if (IS_122 and IPShown122()) or (not IS_122 and IP.viewerFS and IP.viewerFS:IsVisible()) then
             secondaryFrame._countText:SetText(IP.value)
             IP.lastTextStacks = nil  -- secrets cannot be change-detected
         elseif IP.lastTextStacks ~= 0 then
@@ -1246,7 +1357,8 @@ IP.UpdateText = function()
         return
     end
     local stacks = 0
-    if IP.value and IP.viewerFS and IP.viewerFS:IsVisible() then
+    -- 12.2 ACCESS [CooldownViewer Buff Icon / Buff Bar items]
+    if IP.value and ((IS_122 and IPShown122()) or (not IS_122 and IP.viewerFS and IP.viewerFS:IsVisible())) then
         stacks = IP.value
         if stacks > 100 then stacks = 100 end
         if stacks < 0 then stacks = 0 end
@@ -1430,6 +1542,21 @@ local function UpdateSecondaryResource()
         _tsEntry = nil
         _tsBandOn = false
     end
+    -- The fill Gradient (gradientEnabled / gradientColor, off by default): across
+    -- the row for pips and runes (ns.ERB_PipRamp, each pip flat), along the fill
+    -- for a bar-type. Only the base color takes it: a tracked buff or spender
+    -- color, Dark Mode, threshold and band colors, charged and overflow pips and
+    -- recharging runes keep their own. The color table, true for the default end.
+    local _pg = sp.gradientEnabled and not sp.darkTheme and not (_buffActive and not _spTextInstead)
+        and (sp.gradientColor or true) or nil
+    -- An End mode (gradientEndMode): the color it follows, one reused table.
+    if _pg and sp.gradientEndMode then _pg = ns.ERB_FillGradEnd(sp) end
+    -- Pips and runes: along the row a ramp; across it (_pgEach) the whole Gradient
+    -- on each pip. A continuous texture copies an overlay's color onto the pip's
+    -- texture, so its overlays keep the start color.
+    local _pgEach, _pgER, _pgEG, _pgEB
+    if _pg then _pgEach, _pgER, _pgEG, _pgEB = ns.ERB_PipGradEach(sp) end
+    local _pgSbDir = (not sp.useContinuousTexture) and _pgEach or nil
 
     -- Points: read once. A secret can't survive the comparison-based points
     -- path, so it routes to the secret overlay renderer (custom branch).
@@ -1510,14 +1637,17 @@ local function UpdateSecondaryResource()
                     if sp.useContinuousTexture then
                         PipTextureHelpers.SetRange(rf, x0, slot.x1, slots[numPips].x1, pipOri)
                     end
+                    -- The base color at this slot (the fill Gradient, if on).
+                    local pR, pG, pB, pA = r, g, b, a
+                    if _pg and not _pgEach then pR, pG, pB, pA = ns.ERB_PipRamp(_pg, i, numPips, r, g, b, a) end
                     if active and runeUseThresh then
                         if not _tsBandOn and _tsPartialOnly and i < _tsThreshCount then
-                            rf:SetActive(true, r, g, b, a)
+                            rf:SetActive(true, pR, pG, pB, pA, _pgEach, _pgER, _pgEG, _pgEB)
                         else
                             rf:SetActive(true, tr, tg, tb)
                         end
                     else
-                        rf:SetActive(active, r, g, b, a)
+                        rf:SetActive(active, pR, pG, pB, pA, _pgEach, _pgER, _pgEG, _pgEB)
                     end
                     if rf._rechargeBar then rf._rechargeBar:Hide() end
                     if rf._cdText then rf._cdText:SetText("") end
@@ -1561,6 +1691,12 @@ local function UpdateSecondaryResource()
             local totalW = sp.pipWidth or 214
             local pipSp = sp.pipSpacing or 1
             local slots = CalcPipGeometry(totalW, numPips, pipSp, secondaryFrame)
+            -- The background Gradient while each rune carries its own backdrop
+            -- (Background on individual pips, Fill Opacity below 100): a rune that
+            -- moved to another slot takes that slot's color (_bgSlot, set by BuildBars).
+            local rbgOn = sp.barBgGradientEnabled and not sp.darkTheme
+            local rbgPip = rbgOn and ns.ERB_PipBgOn(sp, false)
+            if rbgOn and not rbgPip and (sp.fillOpacity or 100) >= 100 then rbgOn = false end
 
             for pos = 1, totalRunes do
                 local runeIdx = _runeOrder[pos]
@@ -1585,17 +1721,24 @@ local function UpdateSecondaryResource()
                     if sp.useContinuousTexture then
                         PipTextureHelpers.SetRange(rf, x0, slot.x1, slots[numPips].x1, pipOri)
                     end
+                    if rbgOn and rf._bgSlot ~= pos then
+                        rf._bgSlot = pos
+                        rf._bg:SetColorTexture(ERB.PipBgColor(sp, rbgPip, (pos - 1) / 5))
+                    end
                     if _runeReady[runeIdx] then
                         -- Ready rune: full brightness + restore background, hide recharge overlay
                         rf._bg:SetAlpha(1)
+                        -- The base color at this slot (the fill Gradient, if on).
+                        local pR, pG, pB, pA = r, g, b, a
+                        if _pg and not _pgEach then pR, pG, pB, pA = ns.ERB_PipRamp(_pg, pos, numPips, r, g, b, a) end
                         if runeUseThresh then
                             if not _tsBandOn and _tsPartialOnly and pos < _tsThreshCount then
-                                rf:SetActive(true, r, g, b, a)
+                                rf:SetActive(true, pR, pG, pB, pA, _pgEach, _pgER, _pgEG, _pgEB)
                             else
                                 rf:SetActive(true, tr, tg, tb)
                             end
                         else
-                            rf:SetActive(true, r, g, b, a)
+                            rf:SetActive(true, pR, pG, pB, pA, _pgEach, _pgER, _pgEG, _pgEB)
                         end
                         if rf._rechargeBar then rf._rechargeBar:Hide() end
                         if rf._cdText then rf._cdText:SetText("") end
@@ -1779,7 +1922,11 @@ local function UpdateSecondaryResource()
                 else
                     maxC = maxC * IP.CAP
                 end
-                if IP.value and IP.viewerFS and IP.viewerFS:IsVisible() then
+                -- 12.2 UNTAGGED [AuraData.applications] + ACCESS [CooldownViewer
+                -- Buff Icon / Buff Bar items]: a secret count reaches no bar, so
+                -- the tagged absorb total below fills it instead.
+                if IP.value and ((IS_122 and not issecretvalue(IP.value) and IPShown122())
+                   or (not IS_122 and IP.viewerFS and IP.viewerFS:IsVisible())) then
                     -- Kept for the value-mode threshold rescale below.
                     IP.stackAxis = maxC
                     cur, maxC = IP.value, 100
@@ -1989,9 +2136,18 @@ local function UpdateSecondaryResource()
                                 ob:Show()
                             end
                         end
+                    elseif _pg and not secondaryBar._atlasFill then
+                        -- The base fill and its Gradient (squeezed: on the fill texture).
+                        local gc = _pg ~= true and _pg or nil
+                        ApplyBarGradient(ft, sp.gradientDir or "HORIZONTAL", r, g, b, a,
+                            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, a)
+                        ft = nil
                     else
                         ft:SetVertexColor(r, g, b, a)
                     end
+                    -- Any other paint above wrote the fill directly: the painter's memo
+                    -- must not skip the Gradient's next paint.
+                    if ft and sp.gradientEnabled then EllesmereUI.Gradient.Forget(ft) end
                 end
             end
             -- Fill: eased only while the bar's Smooth Bars item is on (see the
@@ -2094,6 +2250,24 @@ local function UpdateSecondaryResource()
         elseif powerType == "ICICLES" then
             cur = GetIcicleCount()
             maxC = 5
+        elseif powerType == "FIRE_BLAST" then
+            -- Secret under cooldown restrictions: the secret path fills the pips C-side.
+            local info = C_Spell.GetSpellCharges(FIRE_BLAST_SPELL_ID)
+            if info then cur = info.currentCharges end
+            isSecret = issecretvalue(cur)
+            -- 12.2 UNTAGGED [SpellChargeInfo.currentCharges]: once tagged, drop this branch.
+            if IS_122 and isSecret then
+                -- 12.2: the count from the plain flags: full while no recharge
+                -- runs, none while the spell itself is on cooldown past the GCD,
+                -- else at least one (exact at two charges).
+                if not info.isActive then
+                    cur = info.maxCharges
+                else
+                    local cd = C_Spell.GetSpellCooldown(FIRE_BLAST_SPELL_ID)
+                    cur = (cd and cd.isActive and not cd.isOnGCD) and 0 or 1
+                end
+                isSecret = false
+            end
         end
         -- For pips using class/resource color, prefer the per-spec resource color.
         -- skip only when the buff colors the fill
@@ -2144,6 +2318,11 @@ local function UpdateSecondaryResource()
             -- accepts the secret number natively -- a value inside [i-1, i] fills
             -- proportionally, giving a binary active/inactive look for integer
             -- counts. Threshold coloring adds a second overlay per pip.
+            -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: the overlays take a power
+            -- count (tagged) but not the soul fragment cast count: its pips stay
+            -- empty and the text carries it. Once tagged, drop the IS_122 line.
+            local feed = cur
+            if IS_122 and powerType == "SOUL_FRAGMENTS_VENGEANCE" then feed = 0 end
             local _useThresh = _tsEntry and _tsThreshCount and _tsThreshCount > 0
             -- Multi-band: precompute each band's start count. A band overlay fills
             -- pip i when cur >= max(i, start_k); higher bands sit on higher frame
@@ -2166,6 +2345,10 @@ local function UpdateSecondaryResource()
             for i = 1, maxC do
                 local pip = pips[i]
                 if pip and pip:IsShown() then
+                    -- The base color at this pip (the fill Gradient, if on): a plain
+                    -- setting even while the count is secret.
+                    local pR, pG, pB, pA = r, g, b, a
+                    if _pg and not _pgEach then pR, pG, pB, pA = ns.ERB_PipRamp(_pg, i, maxC, r, g, b, a) end
                     -- Lazily create a StatusBar overlay inside the pip
                     local texKey = ERB.db and ERB.db.profile and ERB.db.profile.general and ERB.db.profile.general.barTexture or "none"
                     local texPath = EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, texKey, "Interface\\Buttons\\WHITE8x8")
@@ -2174,7 +2357,7 @@ local function UpdateSecondaryResource()
                         sb:SetAllPoints(pip._fill)
                         sb:SetStatusBarTexture(texPath)
                         sb._texPath = texPath
-                        sb:SetStatusBarColor(r, g, b, a)
+                        ns.ERB_PaintPipBar(sb, pR, pG, pB, pA, _pgSbDir, _pgER, _pgEG, _pgEB)
                         sb:SetFrameLevel(pip:GetFrameLevel())
                         pip._secretBar = sb
                         if pip._blizzMask then ns.ERB_MaskPip(pip, pip._blizzMask) end
@@ -2186,8 +2369,8 @@ local function UpdateSecondaryResource()
                         if pip._blizzMask then ns.ERB_MaskPip(pip, pip._blizzMask) end
                     end
                     pip._secretBar:SetMinMaxValues(i - 1, i)
-                    pip._secretBar:SetValue(cur)
-                    pip._secretBar:SetStatusBarColor(r, g, b, a)
+                    pip._secretBar:SetValue(feed)
+                    ns.ERB_PaintPipBar(pip._secretBar, pR, pG, pB, pA, _pgSbDir, _pgER, _pgEG, _pgEB)
                     pip._secretBar:Show()
 
                     if _tsBandOn and _bandStarts then
@@ -2214,7 +2397,7 @@ local function UpdateSecondaryResource()
                             end
                             local lo = (i > _bandStarts[k]) and i or _bandStarts[k]
                             bb:SetMinMaxValues(lo - 1, lo)
-                            bb:SetValue(cur)
+                            bb:SetValue(feed)
                             local band = _tsBands[k]
                             bb:SetStatusBarColor(band.r or 1, band.g or 1, band.b or 1, a)
                             bb:Show()
@@ -2237,8 +2420,8 @@ local function UpdateSecondaryResource()
                             pip._bandResetBar:SetFrameLevel(pip:GetFrameLevel() + #_tsBands + 1)
                             local _rlo = (i > (_topTo + 1)) and i or (_topTo + 1)
                             pip._bandResetBar:SetMinMaxValues(_rlo - 1, _rlo)
-                            pip._bandResetBar:SetValue(cur)
-                            pip._bandResetBar:SetStatusBarColor(r, g, b, a)
+                            pip._bandResetBar:SetValue(feed)
+                            ns.ERB_PaintPipBar(pip._bandResetBar, pR, pG, pB, pA, _pgSbDir, _pgER, _pgEG, _pgEB)
                             pip._bandResetBar:Show()
                         elseif pip._bandResetBar then
                             -- "From" semantics: base fill below the first boundary is
@@ -2272,7 +2455,7 @@ local function UpdateSecondaryResource()
                             -- active AND the threshold has been reached.
                             local tlo = (i > _tsThreshCount) and i or _tsThreshCount
                             pip._secretThreshBar:SetMinMaxValues(tlo - 1, tlo)
-                            pip._secretThreshBar:SetValue(cur)
+                            pip._secretThreshBar:SetValue(feed)
                             pip._secretThreshBar:SetStatusBarColor(_tsR or 1, _tsG or 0.2, _tsB or 0.2, a)
                             pip._secretThreshBar:Show()
                         elseif pip._secretThreshBar then
@@ -2288,7 +2471,7 @@ local function UpdateSecondaryResource()
                     -- fill's moving edge so it covers only the empty remainder,
                     -- never reading the secret value. _fillOp is nil at 100.
                     -- Factor 1 (Background on individual pips) keeps the
-                    -- colour alpha each SetStatusBarColor above wrote.
+                    -- color alpha each SetStatusBarColor above wrote.
                     if pip._fillOp then
                         local _fo = pip._fillOp < 1 and pip._fillOp
                         local _sft = pip._secretBar:GetStatusBarTexture()
@@ -2394,6 +2577,9 @@ local function UpdateSecondaryResource()
             for i = 1, maxC do
                 if pips[i] and pips[i]:IsShown() then
                     local active = i <= cur
+                    -- The base color at this pip (the fill Gradient, if on).
+                    local pR, pG, pB, pA = r, g, b, a
+                    if _pg and not _pgEach then pR, pG, pB, pA = ns.ERB_PipRamp(_pg, i, maxC, r, g, b, a) end
 					-- if no threshold just use enhfive color
                     if active and _enhOverflow and i <= _enhOverCount and not useThresh then
                         pips[i]:SetActive(true, _enhOR, _enhOG, _enhOB)
@@ -2406,12 +2592,12 @@ local function UpdateSecondaryResource()
                         end
                     elseif active and useThresh then
                         if not _tsBandOn and _tsPartialOnly and i < _tsThreshCount then
-                            pips[i]:SetActive(true, r, g, b, a)
+                            pips[i]:SetActive(true, pR, pG, pB, pA, _pgEach, _pgER, _pgEG, _pgEB)
                         else
                             pips[i]:SetActive(true, tr, tg, tb)
                         end
                     else
-                        pips[i]:SetActive(active, r, g, b, a)
+                        pips[i]:SetActive(active, pR, pG, pB, pA, _pgEach, _pgER, _pgEG, _pgEB)
                     end
                 end
             end
@@ -2421,6 +2607,9 @@ local function UpdateSecondaryResource()
                 colorText(_spTextInstead, _tiTrig, tr, tg, tb, _spTextBaseR, _spTextBaseG, _spTextBaseB)
             end
         end
+        if powerType == "FIRE_BLAST" and ns.ERB_FireBlastPaint then
+            ns.ERB_FireBlastPaint(cur, r, g, b, a)
+        end
     else
         local cur = _ptsCur or UnitPower("player", powerType)
         -- Hide any secret StatusBar overlays left from a combat update that
@@ -2428,6 +2617,8 @@ local function UpdateSecondaryResource()
         for i = 1, maxPts do
             local p = pips[i]
             if p then
+                -- Relaxed Animations: the first plain pass after secret ones flashes no pip.
+                if ns._motion and p._secretBar and p._secretBar:IsShown() then ns._motion.Quiet() end
                 if p._secretBar then p._secretBar:Hide() end
                 if p._secretThreshBar then p._secretThreshBar:Hide() end
                 if p._bandResetBar then p._bandResetBar:Hide() end
@@ -2525,6 +2716,9 @@ local function UpdateSecondaryResource()
         for i = 1, maxPts do
             if pips[i] and pips[i]:IsShown() then
                 local active = i <= cur
+                -- The base color at this pip (the fill Gradient, if on).
+                local pR, pG, pB, pA = r, g, b, a
+                if _pg and not _pgEach then pR, pG, pB, pA = ns.ERB_PipRamp(_pg, i, maxPts, r, g, b, a) end
                 if chargedSet and chargedSet[i] then
                     if active then
                         pips[i]:SetActive(true, cr, cg, cb, ca)
@@ -2533,12 +2727,12 @@ local function UpdateSecondaryResource()
                     end
                 elseif active and useThresh then
                     if not _tsBandOn and _tsPartialOnly and i < _tsThreshCount then
-                        pips[i]:SetActive(true, r, g, b, a)
+                        pips[i]:SetActive(true, pR, pG, pB, pA, _pgEach, _pgER, _pgEG, _pgEB)
                     else
                         pips[i]:SetActive(true, tr, tg, tb)
                     end
                 else
-                    pips[i]:SetActive(active, r, g, b, a)
+                    pips[i]:SetActive(active, pR, pG, pB, pA, _pgEach, _pgER, _pgEG, _pgEB)
                 end
                 -- Hide any leftover partial-fill overlay on non-fractional pips
                 if pips[i]._rechargeBar then pips[i]._rechargeBar:Hide() end
@@ -2577,6 +2771,11 @@ local function UpdateSecondaryResource()
             local fi = cur + 1
             if useThresh and not (not _tsBandOn and _tsPartialOnly and fi < _tsThreshCount) then
                 fr, fg, fb = tr, tg, tb
+            elseif _pg and not _pgEach then
+                -- The base color at its slot (the fill Gradient along the row; across
+                -- it, the filling pip keeps the start color: a continuous texture
+                -- copies this bar's color).
+                fr, fg, fb = ns.ERB_PipRamp(_pg, fi, maxPts, r, g, b, a)
             end
             local shade = sp.darkenPartialPips == false and 1 or 0.75
             nextPip._rechargeBar:SetStatusBarColor(fr * shade, fg * shade, fb * shade, a)
@@ -2841,6 +3040,13 @@ if EllesmereUI.SpellCostPrediction then
     }
 end
 
+-- A frame turned protected (something secure anchored to it) cannot Show in
+-- combat; BuildBars shows these frames and nothing hides them (the visibility
+-- pass hides by alpha), so the skipped Show changes nothing.
+local function ShowFrame(f)
+    if not (InCombatLockdown() and f:IsProtected()) then f:Show() end
+end
+
 local function UpdateVisibility()
     -- Swing timer (Forever only) rides every visibility edge this module sees;
     -- a no-op until the feature is on.
@@ -2848,7 +3054,7 @@ local function UpdateVisibility()
     if not mainFrame then return end
 
     -- Main frame always shown
-    mainFrame:Show()
+    ShowFrame(mainFrame)
     mainFrame:SetAlpha(1)
 
     local inVehicle = ERB._inVehicle
@@ -2883,7 +3089,7 @@ local function UpdateVisibility()
         end
         if missing then vis = true end
         if vis == true then
-            healthBar:Show()
+            ShowFrame(healthBar)
             EllesmereUI.SetElementVisibility(healthBar, true)
             healthBar:SetAlpha(ns.ERB_MissingBarAlpha(healthBar, hp))
         else
@@ -2933,7 +3139,7 @@ local function UpdateVisibility()
         end
         if hostMode or primaryBar._missHost then ns.ERB_MissingHost(primaryBar, pp, hostMode, hostLift) end
         if vis == true then
-            primaryBar:Show()
+            ShowFrame(primaryBar)
             EllesmereUI.SetElementVisibility(primaryBar, true)
             primaryBar:SetAlpha(ns.ERB_MissingBarAlpha(primaryBar, pp))
         else
@@ -2989,7 +3195,7 @@ local function UpdateVisibility()
             end
         end
         if vis == true and not artOn then
-            secondaryFrame:Show()
+            ShowFrame(secondaryFrame)
             EllesmereUI.SetElementVisibility(secondaryFrame, true)
             secondaryFrame:SetAlpha(ns.ResolveBarAlpha(sp))
         else

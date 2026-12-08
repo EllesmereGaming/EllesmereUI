@@ -332,19 +332,30 @@ end
 -- Reached only on a real off -> on edge: ns.EABQueueGrid settles the event
 -- storm a bag sort produces (its old 0.1s throttle here could not, because
 -- every HIDEGRID in the storm reset _gridState.shown and re-armed it).
+-- In combat only the slot art and alpha run (website bug #586): the secure
+-- reveal (the controller's SetShowGrid) shows the parked buttons there, but a
+-- parked empty slot's background and border were hidden with it
+-- (ApplyAlwaysShowButtons), so the revealed drop targets drew nothing. Both are
+-- a texture and frames of ours, shown here in combat too, and a shown button
+-- we faded to 0 (the secure reveal restores alpha only on a hidden -> shown
+-- edge) goes back to 1; its show, mouse and statehidden stay the secure path's.
+-- _gridState.shown is set in combat too, so no hide-empty pass re-parks the
+-- slots mid-drag; OnGridHide clears it and re-parks in either state.
 local function OnGridChange()
-    if InCombatLockdown() then return end
+    local combat = InCombatLockdown()
     _gridState.shown = true
+    if not combat then
 
-    -- Propagate showgrid to the controller so the secure environment
-    -- knows buttons should be visible (handles combat transitions).
-    for _, info in ipairs(BAR_CONFIG) do
-        if not info.isStance and not info.isPetBar then
-            local buttons = barButtons[info.key]
-            if buttons then
-                for _, btn in ipairs(buttons) do
-                    if btn then
-                        SetShowGridInsecure(btn, true, SHOWGRID.GAME_EVENT)
+        -- Propagate showgrid to the controller so the secure environment
+        -- knows buttons should be visible (handles combat transitions).
+        for _, info in ipairs(BAR_CONFIG) do
+            if not info.isStance and not info.isPetBar then
+                local buttons = barButtons[info.key]
+                if buttons then
+                    for _, btn in ipairs(buttons) do
+                        if btn then
+                            SetShowGridInsecure(btn, true, SHOWGRID.GAME_EVENT)
+                        end
                     end
                 end
             end
@@ -368,7 +379,7 @@ local function OnGridChange()
                 if btn then
                     -- Clear statehidden so the secure UpdateShown snippet
                     -- allows the button to stay visible during drag.
-                    if btn:GetAttribute("statehidden") then
+                    if not combat and btn:GetAttribute("statehidden") then
                         btn:SetAttributeNoHandler("statehidden", nil)
                     end
                     local gfd = EFD(btn)
@@ -380,17 +391,24 @@ local function OnGridChange()
                     if gfd.shapeBorder and EFD(gfd.shapeBorder).wantsShow then
                         gfd.shapeBorder:Show()
                     end
-                    -- Make hidden empty buttons visible during drag. The park
-                    -- verdict is taken before the Show: our own Show keeps
-                    -- alpha, so it must not read as a secure reveal.
-                    local parked = ns._eabParked(btn)
-                    btn:Show()
-                    if parked then
-                        btn:SetAlpha(1)
+                    if combat then
+                        if btn:IsShown() and ns._eabParked(btn) then
+                            btn:SetAlpha(1)
+                            gfd.parkA0 = nil
+                        end
+                    else
+                        -- Make hidden empty buttons visible during drag. The park
+                        -- verdict is taken before the Show: our own Show keeps
+                        -- alpha, so it must not read as a secure reveal.
+                        local parked = ns._eabParked(btn)
+                        btn:Show()
+                        if parked then
+                            btn:SetAlpha(1)
+                        end
+                        gfd.parkA0 = nil
+                        -- Re-enable mouse so empty slots accept drops
+                        SafeEnableMouse(btn, true)
                     end
-                    gfd.parkA0 = nil
-                    -- Re-enable mouse so empty slots accept drops
-                    SafeEnableMouse(btn, true)
                 end
             end
         end

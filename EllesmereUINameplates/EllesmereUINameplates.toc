@@ -1,10 +1,10 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r Nameplates
 ## Category: |cff0cd29fEllesmere|rUI
 ## Group: EllesmereUI
 ## Notes: Clean, lightweight nameplates with endless customization.
 ## Author: Ellesmere
-## Version: 9.9.1
+## Version: 10.0.9
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUINameplatesDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -30,5 +30,6 @@ EUI_Nameplates_AlliedColors.lua
 EllesmereUINameplatesFriendly.lua
 EllesmereUINameplates_Faction.lua
 EllesmereUINameplates_CastOverlay.lua
+EllesmereUINameplates_MarkerOverlay.lua
 
 # Options

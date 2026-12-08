@@ -111,7 +111,8 @@ do
         local alignC   = hm.align == "CENTER"
         local growUp   = hm.growth == "UP"
         local inRaid   = IsInRaid()
-        local showNames = (hm.showNames ~= false) and (inRaid or preview)
+        local showNames = hm.showNames == "always"
+            or ((hm.showNames ~= false) and (inRaid or preview))
         local classNames = hm.classNames ~= false
         local powerMode  = hm.colorMode == "power"
         local cc = hm.color
@@ -165,10 +166,12 @@ do
                     nameFS:SetText(fakeName)
                 else
                     -- Display sink: a secret name renders raw, never inspected.
-                    -- The raid frames' Name Format (live names show only in a
-                    -- raid).
+                    -- The Name Format of the frames in use: the raid's in a
+                    -- raid, the party's (ns._partyProxy) in a party.
                     local hmName = unit and EllesmereUI.WithSurname(UnitName(unit))
-                    if hmName then hmName = ns.RF_FormatName(hmName, db.profile) end
+                    if hmName then
+                        hmName = ns.RF_FormatName(hmName, inRaid and db.profile or ns._partyProxy)
+                    end
                     nameFS:SetFormattedText("%s", hmName or "")
                 end
                 nameFS:Show()
@@ -433,6 +436,23 @@ do
         EllesmereUI.ApplyBorderStyle(frame.borderFrame, bs, bc.r, bc.g, bc.b, bc.a or 1, tex,
             s.borderTextureOffset, s.borderTextureOffsetY,
             s.borderTextureShiftX, s.borderTextureShiftY, "unitframes", bs, nil, px)
+        -- The border Gradient (borderGradientEnabled / Dir / Color, off by default):
+        -- from the border color (custom, the player's class or the accent: all plain)
+        -- to the Gradient color, through the style's painter over the flat color the
+        -- restyle above wrote; a style without a painter keeps that flat color.
+        -- Its End mode (borderGradientEndMode, unset = the picked end color): your
+        -- class color or the accent, repainted on the same calls as the Start's modes.
+        if pg.borderGradientEnabled then
+            local paint = EllesmereUI.GetBorderGradientPainter(tex)
+            if paint then
+                local gc = pg.borderGradientColor
+                local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+                local em = pg.borderGradientEndMode
+                if em then er, eg, eb = EllesmereUI.GradientEndColor(em, nil, false, er, eg, eb) end
+                paint(frame.borderFrame, bc.r, bc.g, bc.b, er, eg, eb, bc.a or 1,
+                    pg.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
+            end
+        end
         UpdateGroup()
     end
 

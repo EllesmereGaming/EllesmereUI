@@ -92,33 +92,37 @@ local function ApplyPreviewData(f, index, roles, classTokens)
         f._classToken = classToken
 
         local mode = s.healthColorMode or "class"
-        local fillTex = f._health:GetStatusBarTexture()
+        local fa = (s.healthBarOpacity or 100) / 100
         if mode == "dark" then
             local dfr, dfg, dfb, dfa = EllesmereUI.GetDarkModeFill()
             f._health:SetStatusBarColor(dfr, dfg, dfb, 1)
-            if fillTex then fillTex:SetAlpha(dfa) end
+            ns.RF_SetHealthFillAlpha(f._health, dfa, false)
         elseif mode == "classic" then
-            if fillTex then fillTex:SetAlpha(1) end
+            ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local pct = healthPct / 100
             local r = pct < 0.5 and 1 or (1 - (pct - 0.5) * 2)
             local g = pct > 0.5 and 1 or (pct * 2)
-            f._health:SetStatusBarColor(r, g, 0, (s.healthBarOpacity or 100) / 100)
+            f._health:SetStatusBarColor(r, g, 0, fa)
         elseif mode == "customDynamic" then
-            if fillTex then fillTex:SetAlpha(1) end
+            ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local r, g, b = ns.ResolveDynamicColor(s, healthPct / 100)
-            f._health:SetStatusBarColor(r, g, b, (s.healthBarOpacity or 100) / 100)
+            f._health:SetStatusBarColor(r, g, b, fa)
         elseif mode == "classReactive" then
-            if fillTex then fillTex:SetAlpha(1) end
+            ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local r, g, b = ns.ResolveClassReactiveColor(s, classToken, healthPct / 100)
-            f._health:SetStatusBarColor(r, g, b, (s.healthBarOpacity or 100) / 100)
+            f._health:SetStatusBarColor(r, g, b, fa)
         elseif mode == "custom" then
-            if fillTex then fillTex:SetAlpha(1) end
+            ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local c = s.customFillColor
-            f._health:SetStatusBarColor(c.r, c.g, c.b, (s.healthBarOpacity or 100) / 100)
+            ns.RF_PaintHealthFill(f._health, s, mode, c.r, c.g, c.b, fa,
+                nil, nil, classToken or false)
         else
-            if fillTex then fillTex:SetAlpha(1) end
+            ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local cc = EllesmereUI.GetClassColor(classToken)
-            if cc then f._health:SetStatusBarColor(cc.r, cc.g, cc.b, (s.healthBarOpacity or 100) / 100) end
+            if cc then
+                ns.RF_PaintHealthFill(f._health, s, mode, cc.r, cc.g, cc.b, fa,
+                    nil, nil, classToken or false)
+            end
         end
     end
 
@@ -171,7 +175,7 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             and ns.RF_TexBgOpaque(s, s.healthColorMode == "dark") and ns.RF_TexBgPath(s) or nil)
         if s.healthColorMode == "dark" then
             AnchorPreviewBg()
-            f._bg:SetColorTexture(EllesmereUI.GetDarkModeBg())
+            EllesmereUI.Gradient.Solid(f._bg, nil, EllesmereUI.GetDarkModeBg())
         else
             -- Matches the real-frame themed branch + Dark mode. Keeps the preview
             -- a 1:1 replica for reduced-fill-opacity setups.
@@ -179,10 +183,10 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             local bgA = (s.bgDarkness or 50) / 100
             local cc = s.bgClassColored and classToken and EllesmereUI.GetClassColor(classToken)
             if cc then
-                f._bg:SetColorTexture(cc.r, cc.g, cc.b, bgA)
+                ns.RF_PaintPreviewBg(f._bg, s, cc.r, cc.g, cc.b, bgA, classToken or false)
             else
                 local bgc = s.customBgColor or defaults.customBgColor
-                f._bg:SetColorTexture(bgc.r, bgc.g, bgc.b, bgA)
+                ns.RF_PaintPreviewBg(f._bg, s, bgc.r, bgc.g, bgc.b, bgA, classToken or false)
             end
         end
     end
@@ -736,9 +740,9 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             local pwToken = EllesmereUI.CLASS_POWER_MAP[classToken] or "MANA"
             local pc = EllesmereUI.GetPowerColor(pwToken)
             if pc then
-                f._power:SetStatusBarColor(pc.r, pc.g, pc.b, 1)
+                ns.RF_PaintPowerFill(f._power, s, pc.r, pc.g, pc.b)
             else
-                f._power:SetStatusBarColor(0, 0.5, 1, 1)
+                ns.RF_PaintPowerFill(f._power, s, 0, 0.5, 1)
             end
             f._power:Show()
         else
@@ -842,7 +846,8 @@ local function ApplyPreviewData(f, index, roles, classTokens)
         EllesmereUI.ApplyBorderStyle(f._border, bs, bc.r, bc.g, bc.b, s.borderAlpha or 1,
             s.borderTexture or "solid", s.borderTextureOffset, s.borderTextureOffsetY,
             s.borderTextureShiftX, s.borderTextureShiftY, "unitframes", bs, nil,
-            EllesmereUI.BorderPx(s.borderSizePx, bs, s.borderTexture or "solid"))
+            EllesmereUI.BorderPx(s.borderSizePx, bs, s.borderTexture or "solid"),
+            s.borderGradientEnabled and ns.RF_BorderGradientPainter(s))
         if f._ApplyBorderColor then f._ApplyBorderColor() end
     end
     -- Rounded corners, as on the live cells (stock styles stay square).
@@ -858,6 +863,10 @@ local function ApplyPreviewData(f, index, roles, classTokens)
         else
             EllesmereUI.RoundCorners(f, 0)
         end
+        -- The aggro sample's corners follow, at the width it draws (below).
+        local tbs = s.threatBorderSize or 0
+        ns.RF_RoundThreat(f._threatFrame, f, s, radius > 0 and EllesmereUI.RoundedStyleOK(s.borderTexture or "solid"),
+            tbs > 0 and tbs or 1)
     end
 
     -- Indicators visibility (eyeball toggle)
@@ -877,7 +886,9 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             f._threatFrame:Hide()
             ns.RF_StockAggro(f, showThreat and 3 or nil)
         elseif showThreat and not rc then
-            PP.UpdateBorder(f._threatFrame, bs > 0 and bs or 1, 1, 0, 0, 1)
+            local tw = bs > 0 and bs or 1
+            PP.UpdateBorder(f._threatFrame, tw, 1, 0, 0, 1)
+            if f._thrRing and f._thrRing ~= tw then ns.RF_RoundThreat(f._threatFrame, f, s, true, tw) end
             f._threatFrame:Show()
         else
             f._threatFrame:Hide()
@@ -997,10 +1008,11 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             local dispSplit = (s.dispellableDebuffLocation or "same") ~= "same"
             local dbSz
             if dispSplit then dbSz = ns.RFC_SnapSize(ns.DispellableDebuffSize(s)) else dbSz = ns.RFC_DebuffSize(s) end
-            ddi:SetSize(dbSz, dbSz)
+            -- Cropped Icons: shorter than wide, as the live debuff icons.
+            ddi:SetSize(dbSz, ns.RFC_IconH(s, dbSz))
             ddi._tex:SetTexture(ns._PV_DISPEL_DB_ICONS[dispelType])
             local _z = s.debuffIconZoom or 0.08
-            ddi._tex:SetTexCoord(_z, 1 - _z, _z, 1 - _z)
+            ns.RFC_PreviewIconCoords(ddi._tex, s, _z)
 
             -- Position using debuff settings
             ddi:ClearAllPoints()
@@ -1041,6 +1053,8 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             if border and dc then border[1], border[2], border[3] = dc.r, dc.g, dc.b end
             ns.RFC_ApplyAuraBorder(ddi._borderFrame, ddi._borderFrame, border,
                 (ddi._cooldown or ddi):GetFrameLevel())
+            EllesmereUI.PreviewAuraCorners(ddi, ddi._tex, ddi._cooldown, ddi._borderFrame,
+                border and border.cornerRadius, border and border.texture, border and border.size)
 
             if ddi._cooldown then ddi._cooldown:Hide() end
             if ddi._count then ddi._count:SetText("") end
@@ -1050,6 +1064,8 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             f._pvDispelDebuff:Hide()
         end
     end
+    
+    local indicator = previewRoles._indicators[index];
 
     -- Hover/target are recolored onto the single border (f._ApplyBorderColor),
     -- applied above with the border style; no separate hover/target frames.
@@ -1057,12 +1073,12 @@ local function ApplyPreviewData(f, index, roles, classTokens)
     -- Raid marker (1 random in group 1, 1 random in group 4)
     if f._raidMarker then
         local isMarked = indVis and s.showRaidMarker and
-            (index == previewRoles._markerSlot1 or index == previewRoles._markerSlot2)
+            (indicator == "marker1" or indicator == "marker2")
         if isMarked then
             local rmSz = PixelSnap(s.raidMarkerSize or 16)
             f._raidMarker:SetSize(rmSz, rmSz)
             -- Use custom marker PNGs
-            if index == previewRoles._markerSlot1 then
+            if indicator == "marker1" then
                 f._raidMarker:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\marker.png")
                 f._raidMarker:SetTexCoord(0, 1, 0, 1)
             else
@@ -1105,14 +1121,12 @@ local function ApplyPreviewData(f, index, roles, classTokens)
 
     -- Ready check icon
     if f._readyCheck then
-        local rcStatuses = previewRoles._readyCheck
-        local rcStatus = rcStatuses and rcStatuses[index]
-        local isSummon = rcStatus and rcStatus:sub(1, 6) == "summon"
-        local isRez    = rcStatus == "rez"
-        local showRC = indVis and rcStatus and (
-            (isRez and s.showIncomingRez) or
-            (isSummon and s.showSummonPending) or
-            (not isSummon and not isRez and s.showReadyCheck)
+        local showRC = indVis and indicator and (
+            (indicator and indicator:sub(1, 6) == "summon" and s.showSummonPending) or
+            (indicator and indicator:sub(1, 2) == "rc" and s.showReadyCheck) or
+            (indicator == "rez" and s.showIncomingRez) or
+            (indicator == "other_phase" and s.showInOtherPhase) or
+            (indicator == "other_party" and s.showInOtherParty)
         )
         if showRC then
             local rcSz = PixelSnap(s.readyCheckSize or 20)
@@ -1142,20 +1156,24 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             else -- center
                 f._readyCheck:SetPoint("CENTER", rcHost, "CENTER", ox, oy)
             end
-            if rcStatus == "ready" then
+            if indicator == "rc_ready" then
                 f._readyCheck:SetAtlas("UI-LFG-ReadyMark-Raid")
-            elseif rcStatus == "notready" then
+            elseif indicator == "rc_notready" then
                 f._readyCheck:SetAtlas("UI-LFG-DeclineMark-Raid")
-            elseif rcStatus == "pending" then
+            elseif indicator == "rc_pending" then
                 f._readyCheck:SetAtlas("UI-LFG-PendingMark-Raid")
-            elseif rcStatus == "summon_pending" then
+            elseif indicator == "summon_pending" then
                 f._readyCheck:SetAtlas("RaidFrame-Icon-SummonPending")
-            elseif rcStatus == "summon_accepted" then
+            elseif indicator == "summon_accepted" then
                 f._readyCheck:SetAtlas("RaidFrame-Icon-SummonAccepted")
-            elseif rcStatus == "summon_declined" then
+            elseif indicator == "summon_declined" then
                 f._readyCheck:SetAtlas("RaidFrame-Icon-SummonDeclined")
-            elseif rcStatus == "rez" then
+            elseif indicator == "rez" then
                 f._readyCheck:SetAtlas("RaidFrame-Icon-Rez")
+            elseif indicator == "other_phase" then
+                f._readyCheck:SetAtlas("RaidFrame-Icon-Phasing")
+            elseif indicator == "other_party" then
+                f._readyCheck:SetAtlas("RaidFrame-Icon-LFR")
             end
             f._readyCheck:Show()
         else
@@ -1173,13 +1191,13 @@ local function ApplyPreviewData(f, index, roles, classTokens)
     -- Dead/offline/AFK states (only when indicators eyeball is on). The rez slot is
     -- a second corpse (dimmed, no "DEAD" text) that shows an incoming-rez icon in
     -- place of the status text -- mirrors the live "hide DEAD while rezzing" behavior.
-    local isRezCorpse = indVis and index == previewRoles._rezSlot
-    local isDead      = indVis and (index == previewRoles._deadSlot or isRezCorpse)
-    local isOffline   = indVis and index == previewRoles._offlineSlot
+    local isRezCorpse = indVis and indicator == "rez"
+    local isDead      = indVis and (indicator == "dead" or isRezCorpse)
+    local isOffline   = indVis and indicator == "offline"
     -- Mark dead/offline preview frames so the animated-preview ticker skips them
     -- (their health bar is emptied and health text hidden -- never animated).
     f._pvHideHealthText = (isDead or isOffline) or nil
-    local isAfk     = indVis and index == previewRoles._afkSlot
+    local isAfk     = indVis and indicator == "afk" and s.statusShowAFK
 
     -- The texts from this member's made-up values, kept on the frame (f._pv) for the
     -- animated previews: health and power as its bars show them, a heal absorb of 3000 per
@@ -1261,7 +1279,7 @@ local function ApplyPreviewData(f, index, roles, classTokens)
         if f._bg then
             local c = s.statusColorDead or { r = 0x24/255, g = 0x17/255, b = 0x17/255 }
             f._bg:ClearAllPoints(); f._bg:SetAllPoints(f._health)
-            f._bg:SetColorTexture(c.r, c.g, c.b, 1)
+            ns.RF_PaintStatusBg(f._bg, c, ns.RF_StatusGradient(s, false))
         end
         -- Hide shield on dead players
         if f._absorbBar then
@@ -1278,7 +1296,7 @@ local function ApplyPreviewData(f, index, roles, classTokens)
         if f._bg then
             local c = s.statusColorOffline or { r = 0x66/255, g = 0x66/255, b = 0x66/255 }
             f._bg:ClearAllPoints(); f._bg:SetAllPoints(f._health)
-            f._bg:SetColorTexture(c.r, c.g, c.b, 1)
+            ns.RF_PaintStatusBg(f._bg, c, ns.RF_StatusGradient(s, true))
         end
     end
 

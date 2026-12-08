@@ -24,6 +24,7 @@ local CreateCustomClassPower, DestroyCustomClassPower, IsKickCastbarUnit =
 local StyleFullFrame, StyleFocusFrame, StyleSimpleFrame, StyleBossFrame =
     I.StyleFullFrame, I.StyleFocusFrame, I.StyleSimpleFrame, I.StyleBossFrame
 local UnitFrame_OnEnter, UnitFrame_OnLeave = I.UnitFrame_OnEnter, I.UnitFrame_OnLeave
+local DruidNeedsCatForm = I.DruidNeedsCatForm
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
 
@@ -258,9 +259,17 @@ local function InitializeFrames()
                     if holder:GetParent() ~= parent then holder:SetParent(parent) end
                     holder:ClearAllPoints()
                     holder:SetAllPoints(host)
-                    -- +11: above the frame border at its usual level (frame + 10; an
-                    -- Inside 3D portrait lifts the border to + 20, over the indicator).
-                    holder:SetFrameLevel(bd and (bd:GetFrameLevel() + 10) or (pf:GetFrameLevel() + 11))
+                    -- Above the frame border: the pixel border draws its lines on a
+                    -- container one level over the border frame (frame + 10, or + 20
+                    -- over an Inside 3D portrait), so the indicator sits at least two
+                    -- over the border's own level; at one over it tied with the lines
+                    -- and drew under them (owner report 2026-11-30, the animated icon).
+                    -- The level read is kept for _restFollowPortrait.
+                    local brd = pf.unifiedBorder
+                    local brdLevel = brd and brd:GetFrameLevel() or false
+                    pf._restBorderLevel = brdLevel
+                    local over = brdLevel and (brdLevel + 2) or 0
+                    holder:SetFrameLevel(math.max(bd and (bd:GetFrameLevel() + 10) or (pf:GetFrameLevel() + 11), over))
                     PlaceRest(pf._restText, host)
                     local a = pf._restAnim
                     if a then
@@ -283,7 +292,7 @@ local function InitializeFrames()
                             tex:SetPoint("CENTER", a, "CENTER")
                             tex:SetSize(30 * k, 30 * k)
                         else
-                            a:SetFrameLevel(bd and (bd:GetFrameLevel() + 10) or (clipLevel + 11))
+                            a:SetFrameLevel(math.max(bd and (bd:GetFrameLevel() + 10) or (clipLevel + 11), over))
                             a:SetSize(size, size)
                             PlaceRest(a, host)
                             tex:ClearAllPoints()
@@ -291,10 +300,14 @@ local function InitializeFrames()
                         end
                     end
                 end
-                -- For the passes that show, hide or re-level the portrait: only an
-                -- indicator anchored to the portrait has anything to follow.
+                -- For the passes that show, hide or re-level the portrait: an indicator
+                -- anchored to the portrait follows it, and any indicator follows the
+                -- frame border's level, which the same pass sets (an Inside 3D portrait
+                -- lifts it to + 20).
                 pf._restFollowPortrait = function()
-                    if RestedGet("restedIndicatorAnchor") == "portrait" then
+                    local brd = pf.unifiedBorder
+                    if RestedGet("restedIndicatorAnchor") == "portrait"
+                       or (brd and brd:GetFrameLevel() or false) ~= pf._restBorderLevel then
                         pf._restPlace()
                     end
                 end
@@ -512,9 +525,85 @@ local function InitializeFrames()
     -- UIParent-parented bars).
     local _cpExpectedParent = nil
 
+    -- WoW Forever druid, row above the health bar: while the row hides out of Cat Form,
+    -- a second health bar fills its band (the health bar never moves). Not under
+    -- Vertical Fill: a band over a bottom-up fill cannot read as one bar.
+    local hpStrip, SetHealthStrip
+    -- Forwarded only while the strip is on (health._euiStrip); values may be secret.
+    local function StripValue(self, ...) local m = self._euiStrip; if m then m:SetValue(...) end end
+    local function StripBounds(self, ...) local m = self._euiStrip; if m then m:SetMinMaxValues(...) end end
+    local function StripColor(self, ...) local m = self._euiStrip; if m then m:SetStatusBarColor(...) end end
+    local function StripReverse(self, ...) local m = self._euiStrip; if m then m:SetReverseFill(...) end end
+    -- Vertical Fill turned on or off while the strip is wanted (health._euiStripBar,
+    -- the row): it stands down or comes back. While it is on, the fill is horizontal.
+    local function StripOrient(self, o)
+        local bar = self._euiStripBar
+        if not bar then return end
+        if o == "VERTICAL" then
+            if self._euiStrip then
+                self._euiStrip = nil
+                hpStrip:Hide()
+            end
+        elseif not self._euiStrip then
+            SetHealthStrip(bar, true)
+        end
+    end
+
+    -- Places the strip over the row's band (on) or stands it down (off).
+    SetHealthStrip = function(bar, on)
+        local health = frames.player and frames.player.Health
+        if not on then
+            if health then health._euiStrip, health._euiStripBar = nil, nil end
+            if hpStrip then hpStrip:Hide() end
+            return
+        end
+        health._euiStripBar = bar
+        if not hpStrip then
+            -- As CreateHealthBar builds the health bar.
+            hpStrip = CreateFrame("StatusBar", nil, health)
+            hpStrip:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+            hpStrip:GetStatusBarTexture():SetHorizTile(false)
+            local bg = hpStrip:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints(hpStrip)
+            hpStrip.bg = bg
+            hooksecurefunc(health, "SetValue", StripValue)
+            hooksecurefunc(health, "SetMinMaxValues", StripBounds)
+            hooksecurefunc(health, "SetStatusBarColor", StripColor)
+            hooksecurefunc(health, "SetReverseFill", StripReverse)
+            hooksecurefunc(health, "SetOrientation", StripOrient)
+        end
+        if not bar._euiStripHooked then
+            bar._euiStripHooked = true
+            local function Follow()
+                if health._euiStrip then hpStrip:SetShown(not bar:IsShown()) end
+            end
+            bar:HookScript("OnShow", Follow)
+            bar:HookScript("OnHide", Follow)
+        end
+        if health:GetOrientation() == "VERTICAL" then
+            health._euiStrip = nil
+            hpStrip:Hide()
+            return
+        end
+        hpStrip:ClearAllPoints()
+        PP.Point(hpStrip, "BOTTOMLEFT", health, "TOPLEFT", 0, 0)
+        PP.Point(hpStrip, "BOTTOMRIGHT", health, "TOPRIGHT", 0, 0)
+        PP.Height(hpStrip, bar._pipH or 3)
+        hpStrip:SetFrameLevel(health:GetFrameLevel())
+        -- The bar's current state, then its paint.
+        hpStrip:SetOrientation(health:GetOrientation())
+        hpStrip:SetMinMaxValues(health:GetMinMaxValues())
+        hpStrip:SetValue(health:GetValue())
+        health._euiStrip = hpStrip
+        ns.UF_PaintHealthMirror(health, frames.player._euiUnit or "player", "_euiStrip", "_euiStripChain")
+        hpStrip:SetShown(not bar:IsShown())
+    end
+
     local function PositionClassPowerBar(bar)
         if not bar or not frames.player then return end
         bar:ClearAllPoints()
+        -- Only the "above" branch below keeps the health strip.
+        SetHealthStrip(nil, false)
         -- Stock styles: the health bar keeps the kit's spot (the stock pass
         -- places it, and skips in combat), so only the pips move here.
         local stock = ns.UF_Blizz()
@@ -551,6 +640,9 @@ local function InitializeFrames()
             end
             PP.Point(bar, "BOTTOMLEFT", anchorFrame, "TOPLEFT", 0, 0)
             PP.Point(bar, "BOTTOMRIGHT", anchorFrame, "TOPRIGHT", 0, 0)
+            local _, cls = UnitClass("player")
+            SetHealthStrip(bar, EllesmereUI.IS_FOREVER == true and not stock
+                and DruidNeedsCatForm(cls, bar._powerType))
             local fw = db.profile.player.frameWidth or 181
             if bar._repositionForWidth then
                 bar._repositionForWidth(fw)
@@ -798,6 +890,7 @@ local function InitializeFrames()
         ns.UF_ApplyForeverComboArc()
 
         -- Clean up existing
+        SetHealthStrip(nil, false)
         _blizzCPActive = false
         ns._ufBlizzCPHeld = false
         if frames._customClassPower then
@@ -1132,7 +1225,7 @@ local function InitializeFrames()
             if issecretvalue(classToken) then classToken = nil end
             -- All custom combat icons (Arcade/Dungeoneer/Classic/Cross/Circle/Square =
             -- combat0..5) are shown exactly as authored: no class theming, no tint, no
-            -- desaturation. Standard/Class Theme below are tinted by the colour mode.
+            -- desaturation. Standard/Class Theme below are tinted by the color mode.
             if style:find("^combat%d") then
                 combat:SetTexture(COMBAT_MEDIA .. style .. ".tga")
                 combat:SetTexCoord(0, 1, 0, 1)
@@ -1882,6 +1975,9 @@ local function InitializeFrames()
             if bd and frame._eliteDragonHolder and frame._eliteDragonOn then
                 ns.UF_LiftDragonHolder(frame._eliteDragonHolder, bd)
             end
+            if us and ns.UF_IsPortraitBarOverlay(us, unitKey) then
+                ns.UF_ApplyPortraitBarOverlay(frame, unitKey, us)
+            end
         end
     end
 
@@ -2001,10 +2097,9 @@ local function InitializeFrames()
     ---------------------------------------------------------------------------
     --  Group visibility: show/hide player/target/focus based on group state
     ---------------------------------------------------------------------------
-    -- Companion mini frame for each main frame: the mini inherits its parent's FULL
-    -- effective visibility (modes, multi-selections, hide options, fade, mouseover
-    -- reveals, Never/disabled).
-    ns.UF_MINI_OF = { player = "pet", target = "targettarget", focus = "focustarget" }
+    -- Companion mini frame for each main frame (ns.UF_MINI_OF, EUI_UnitFrames_Visibility.lua):
+    -- the mini inherits its parent's FULL effective visibility (modes, multi-selections,
+    -- hide options, fade, mouseover reveals, Never/disabled).
 
     local _ufInCombat = InCombatLockdown()
     local function UpdateFrameVisibility()
@@ -2227,8 +2322,7 @@ local function InitializeFrames()
                 -- Always Show Pet Frame: the pet opts out of every parent
                 -- visibility inheritance in this pass -- its own unit watch
                 -- alone owns Show/Hide (visible whenever a pet exists).
-                local miniAlways = (unitKey == "player") and db.profile.pet
-                    and db.profile.pet.alwaysShow
+                local miniAlways = (unitKey == "player") and ns.UF_PetAlwaysShown()
 
                 -- The companion mini frame gets its own condition driver
                 -- (parent conditions + its own unit existence), so a
@@ -2283,8 +2377,7 @@ local function InitializeFrames()
                 end
                 local mini = frames[ns.UF_MINI_OF[unitKey]]
                 if mini then
-                    local miniAlways = (unitKey == "player") and db.profile.pet
-                        and db.profile.pet.alwaysShow
+                    local miniAlways = (unitKey == "player") and ns.UF_PetAlwaysShown()
                     if miniAlways then
                         -- Always Show Pet Frame survives a disabled player
                         -- frame: unpin any driver so the pet's own unit
@@ -2375,8 +2468,10 @@ local function InitializeFrames()
         local backdrop = frame.Portrait.backdrop
         if not backdrop then return end
         local uSettings = db.profile[unitKey]
-        -- Refresh detached portrait border class color
-        if uSettings and uSettings.detachedPortraitClassColor then
+        -- Refresh detached portrait border class color (and a Gradient end
+        -- that follows the unit's class)
+        if uSettings and (uSettings.detachedPortraitClassColor
+            or (uSettings.detachedPortraitBorderGradientEnabled and uSettings.detachedPortraitBorderGradientEndMode)) then
             ApplyDetachedPortraitShape(backdrop, uSettings, unitKey)
         end
     end)

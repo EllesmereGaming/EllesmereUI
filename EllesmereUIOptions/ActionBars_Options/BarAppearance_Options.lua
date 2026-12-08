@@ -15,6 +15,182 @@ if not ns then return end  -- module disabled: no options page
 -- parent this is CreateFrame.
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
+-- The Gradient an Apply-to-all link carries with the color it copies, and its
+-- synced test (EllesmereUI_Widgets_Gradient.lua). Read at the call: that file
+-- defines them in its deferred init, after this file has loaded.
+local function CopyGradientKeys(src, dst, prefix) return EllesmereUI.CopyGradientKeys(src, dst, prefix) end
+local function SameGradientKeys(a, b, prefix) return EllesmereUI.SameGradientKeys(a, b, prefix) end
+-- The data bar pages' sync links read the same two (at click time).
+ns.ABO_CopyGradientKeys, ns.ABO_SameGradientKeys = CopyGradientKeys, SameGradientKeys
+
+-------------------------------------------------------------------------------
+--  The button look picks: one function per Bar Display setting, called by
+--  that setting's row below and by the Appearance look controls
+--  (EUI_Appearance_Adapters_ActionCDM.lua). Each writes a bar's settings
+--  table s exactly as a pick on the row does, side writes included; the
+--  caller applies and refreshes. ns.ABO_PICK_KEYS names every key each pick
+--  can write (the look controls' Undo records them).
+-------------------------------------------------------------------------------
+ns.ABO_PICK_KEYS = {
+    radius = { "borderCornerRadius" },
+    crop = { "iconCropPercent" },
+    shape = { "iconZoom", "buttonShape", "borderThickness", "shapeBorderSize", "shapeBorderEnabled",
+        "borderSize", "borderEnabled", "keybindFontSize", "countFontSize",
+        "keybindOffsetX", "keybindOffsetY", "countOffsetX", "countOffsetY" },
+    borderStyle = { "borderTexture", "borderTextureOffset", "borderTextureOffsetY", "borderTextureShiftX",
+        "borderTextureShiftY", "borderThicknessPx", "borderColor", "borderClassColor", "borderBehind",
+        "borderThickness", "shapeBorderSize", "shapeBorderEnabled", "borderSize", "borderEnabled" },
+    borderSize = { "borderThickness", "borderSize", "borderEnabled", "borderThicknessPx" },
+    borderColor = { "borderColor", "shapeBorderColor", "borderClassColor", "borderGradientEnabled",
+        "borderGradientDir", "borderGradientColor", "borderGradientEndMode" },
+}
+
+-- Corner Radius (borderCornerRadius, 0 to 16; ns.AB_RoundRadius).
+function ns.ABO_PickCornerRadius(s, v)
+    s.borderCornerRadius = v
+end
+
+-- Adjust Crop (iconCropPercent, per side; the shape stays as it is).
+function ns.ABO_PickCropPercent(s, v)
+    s.iconCropPercent = v
+end
+
+-- Custom Button Shape: the shape's own icon zoom first (the shape pass reads
+-- it), the border thickness default for the new shape mode, and the keybind /
+-- count text sizes and offsets of a cropped or a full button (offsets keep a
+-- positioned text's corner spacing).
+function ns.ABO_PickButtonShape(s, v)
+    local EAB = ns.EAB
+    s.iconZoom = ns.SHAPE_ZOOM_DEFAULTS[v] or 5.5
+    s.buttonShape = v
+    if v ~= "none" and v ~= "cropped" then
+        s.borderThickness = ns.BORDER_THICKNESS_DEFAULT_SHAPE
+        local entry = ns.BORDER_THICKNESS[ns.BORDER_THICKNESS_DEFAULT_SHAPE]
+        s.shapeBorderSize = entry.shape
+        s.shapeBorderEnabled = true
+    else
+        s.borderThickness = ns.BORDER_THICKNESS_DEFAULT_REGULAR
+        local entry = ns.BORDER_THICKNESS[ns.BORDER_THICKNESS_DEFAULT_REGULAR]
+        s.borderSize = entry.regular
+        s.borderEnabled = true
+    end
+    if v == "cropped" then
+        s.keybindFontSize = 11
+        s.countFontSize = 11
+        EAB.ApplyShapeTextOffsets(s, 0, 1, 0, -1)
+    else
+        s.keybindFontSize = 12
+        s.countFontSize = 12
+        EAB.ApplyShapeTextOffsets(s, 0, 0, 0, 0)
+    end
+end
+
+-- Border Style: the style's offsets cleared, its default color (Class Colored
+-- off), Show Behind and default size (a set exact size goes with it: false
+-- travels, nil would not), as the size key's label and its mirrors.
+function ns.ABO_PickBorderStyle(s, v)
+    local defTh = EllesmereUI.GetBorderDefaultSize("actionbars", v)
+    -- An unregistered SharedMedia border answers the NUMBER 1; this key stores labels.
+    if type(defTh) == "number" then defTh = EllesmereUI.BORDER_LABEL_OF_STEP[defTh] or "thin" end
+    s.borderTexture = v
+    s.borderTextureOffset = nil
+    s.borderTextureOffsetY = nil
+    s.borderTextureShiftX = nil
+    s.borderTextureShiftY = nil
+    if s.borderThicknessPx then s.borderThicknessPx = false end
+    local col, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
+    s.borderColor = { r = col.r, g = col.g, b = col.b, a = 1 }
+    s.borderClassColor = false
+    s.borderBehind = behind
+    if defTh then
+        s.borderThickness = defTh
+        local entry = ns.BORDER_THICKNESS[defTh]
+        if entry then
+            local shape = s.buttonShape or "none"
+            if shape ~= "none" and shape ~= "cropped" then
+                s.shapeBorderSize = entry.shape
+                s.shapeBorderEnabled = entry.shape > 0
+            else
+                s.borderSize = entry.regular
+                s.borderEnabled = entry.regular > 0
+            end
+        end
+    end
+end
+
+-- Border Size of a None or Cropped button (EllesmereUI.BorderPxSliderCfg's
+-- spec over getS()): the step the buttons render with (an unknown thickness
+-- is thin), written as the label and its mirrors, with the exact size beside
+-- it. extra: the slider's other fields (nil = none).
+function ns.ABO_BorderSizeSpec(getS, extra)
+    local spec = extra or {}
+    spec.getStep = function()
+        local entry = ns.BORDER_THICKNESS[getS().borderThickness or "thin"] or ns.BORDER_THICKNESS.thin
+        return entry.regular
+    end
+    spec.setStep = function(step)
+        local s = getS()
+        local label = EllesmereUI.BORDER_LABEL_OF_STEP[step]
+        s.borderThickness = label
+        local entry = ns.BORDER_THICKNESS[label]
+        if entry then
+            s.borderSize = entry.regular
+            s.borderEnabled = entry.regular > 0
+        end
+    end
+    spec.getTex = function() return getS().borderTexture or "solid" end
+    spec.getPx = function() return getS().borderThicknessPx end
+    spec.setPx = function(v) getS().borderThicknessPx = v end
+    return spec
+end
+-- The pixels a bar's border shows, and a pick of px pixels (the slider's own write).
+function ns.ABO_BorderSizePx(s)
+    return EllesmereUI.BorderPxSliderCfg(ns.ABO_BorderSizeSpec(function() return s end)).getValue()
+end
+function ns.ABO_PickBorderSize(s, px)
+    EllesmereUI.BorderPxSliderCfg(ns.ABO_BorderSizeSpec(function() return s end)).setValue(px)
+end
+
+-- The Border Gradient draws (its swatch is not greyed): the EllesmereUI
+-- look, a None or Cropped shape, a border above 0 and a style the border
+-- gradient engine paints.
+function ns.ABO_BorderGradientDrawn(s)
+    if EllesmereUI.BlizzStyle.Get("actionbars") then return false end
+    local shape = s.buttonShape or "none"
+    if shape ~= "none" and shape ~= "cropped" then return false end
+    if ns.ResolveBorderThickness(s) <= 0 then return false end
+    return EllesmereUI.GetBorderGradientPainter(s.borderTexture or "solid") ~= nil
+end
+
+-- Border Color. v: { mode = "custom", r, g, b } (no r: the mode alone, the
+-- stored color kept), { mode = "class" }, or { mode = "gradient", r, g, b
+-- (the start, written as the Custom Color), dir, er, eg, eb (the end),
+-- endMode }. A Custom or Class Colored pick turns a Gradient that draws off,
+-- as a click on either swatch does while it shows (a greyed one stays on).
+function ns.ABO_PickBorderColor(s, v)
+    local m = v.mode
+    if m == "gradient" then
+        s.borderColor = { r = v.r, g = v.g, b = v.b }
+        s.shapeBorderColor = { r = v.r, g = v.g, b = v.b }
+        s.borderClassColor = false
+        s.borderGradientEnabled = true
+        s.borderGradientDir = v.dir or "HORIZONTAL"
+        s.borderGradientColor = { r = v.er or 0.20, g = v.eg or 0.20, b = v.eb or 0.80 }
+        s.borderGradientEndMode = v.endMode
+        return
+    end
+    if s.borderGradientEnabled and ns.ABO_BorderGradientDrawn(s) then s.borderGradientEnabled = false end
+    if m == "class" then
+        s.borderClassColor = true
+        return
+    end
+    if s.borderClassColor then s.borderClassColor = false end
+    if v.r ~= nil then
+        s.borderColor = { r = v.r, g = v.g, b = v.b }
+        s.shapeBorderColor = { r = v.r, g = v.g, b = v.b }
+    end
+end
+
 local function BuildBarAppearance(parent, y, ctx)
     local env = ns._ABO_OptEnv
     local EAB, EndCapsCtl, GROUP_BAR_ORDER, InCombatLockdown, PP = env.EAB, env.EndCapsCtl, env.GROUP_BAR_ORDER, env.InCombatLockdown, env.PP
@@ -45,8 +221,7 @@ local function BuildBarAppearance(parent, y, ctx)
             if loc ~= s then text[#text + 1] = loc end
         end
         local labelLoc = EllesmereUI.L(label)
-        local section = parent._currentSection and parent._currentSection._sectionName
-        if type(section) ~= "string" then section = nil end
+        local section = EllesmereUI._SearchSection(parent)
         local sel = EllesmereUI._buildingSelector
         local setter, selKey = sel and sel.setter, sel and sel.key
         if barKey then setter, selKey = EllesmereUI._setActionBarKey, barKey end
@@ -70,12 +245,15 @@ local function BuildBarAppearance(parent, y, ctx)
     -- The checklist in `rgn` (a half built from ChecklistCfg). Spec Overrides
     -- see each click as it happens (the slot's capture); onMenuClosed runs
     -- each time its open menu hides. The search prebuild builds none.
-    local function BuildChecklist(rgn, items, get, set, onMenuClosed)
+    -- undoDeep/undoAfter: the click's undo over that root (a setter that
+    -- writes more than its key); without, each click is a step of its key.
+    local function BuildChecklist(rgn, items, get, set, onMenuClosed, undoDeep, undoAfter)
         if EllesmereUI._prebuilding then return end
         if rgn._control then rgn._control:Hide() end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2, items, get, set,
-            nil, nil, nil, nil, onMenuClosed, { notifyWrites = true, dimLocked = true })
+            nil, nil, nil, nil, onMenuClosed, { notifyWrites = true, dimLocked = true,
+                undo = not undoDeep or nil, undoDeep = undoDeep, undoAfter = undoAfter })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -159,35 +337,16 @@ local function BuildBarAppearance(parent, y, ctx)
                   SUpdatePreview()
               end }
         else
-            sizeCfg = EllesmereUI.BorderPxSliderCfg{ text="Border Size",
+            -- The step, label, mirrors and exact size: ns.ABO_BorderSizeSpec.
+            sizeCfg = EllesmereUI.BorderPxSliderCfg(ns.ABO_BorderSizeSpec(SB, { text="Border Size", trackWidth=120,
               disabled=BlizzStyleOn, disabledTooltip=EllesmereUI.BlizzStyle.Label("actionbars"), requireState="disabled",
-              -- The step the buttons render with (ResolveBorderThickness's regular
-              -- column): an unknown or numeric thickness is thin.
-              getStep=function()
-                  local entry = ns.BORDER_THICKNESS[SGet("borderThickness") or "thin"] or ns.BORDER_THICKNESS.thin
-                  return entry.regular
-              end,
-              -- Exactly what the dropdown wrote for a non-custom shape: the label and its mirrors.
-              setStep=function(step)
-                  local s = SB()
-                  local label = EllesmereUI.BORDER_LABEL_OF_STEP[step]
-                  s.borderThickness = label
-                  local entry = ns.BORDER_THICKNESS[label]
-                  if entry then
-                      s.borderSize = entry.regular
-                      s.borderEnabled = entry.regular > 0
-                  end
-              end,
-              getTex=function() return SGet("borderTexture") or "solid" end,
-              getPx=function() return SGet("borderThicknessPx") end,
-              setPx=function(v) SB().borderThicknessPx = v end,
               apply=function()
                   local k = SelectedKey()
                   EAB:ApplyBordersForBar(k)
                   EAB:ApplyShapesForBar(k)
                   EllesmereUI:RefreshPage()
                   SUpdatePreview()
-              end }
+              end }))
         end
         abBsRow, h = W:DualRow(parent, y,
             EllesmereUI.BlizzStyle.Gate("actionbars", { type="dropdown", text="Border Style",
@@ -197,37 +356,12 @@ local function BuildBarAppearance(parent, y, ctx)
               values=texValues, order=texOrder,
               getValue=function() return SGet("borderTexture") or "solid" end,
               setValue=function(v)
-                  local defTh = EllesmereUI.GetBorderDefaultSize("actionbars", v)
-                  -- An unregistered SharedMedia border answers the NUMBER 1; this key stores labels.
-                  if type(defTh) == "number" then defTh = EllesmereUI.BORDER_LABEL_OF_STEP[defTh] or "thin" end
-                  SSet("borderTexture", v, function(k)
-                      EAB.db.profile.bars[k].borderTextureOffset = nil
-                      EAB.db.profile.bars[k].borderTextureOffsetY = nil
-                      EAB.db.profile.bars[k].borderTextureShiftX = nil
-                      EAB.db.profile.bars[k].borderTextureShiftY = nil
-                      -- A style pick resets the size to the style's default: a set exact size goes with it (false travels, nil would not).
-                      if EAB.db.profile.bars[k].borderThicknessPx then EAB.db.profile.bars[k].borderThicknessPx = false end
-                      local _bcol, _bbehind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                      EAB.db.profile.bars[k].borderColor = { r = _bcol.r, g = _bcol.g, b = _bcol.b, a = 1 }
-                      EAB.db.profile.bars[k].borderClassColor = false
-                      EAB.db.profile.bars[k].borderBehind = _bbehind
-                      if defTh then
-                          EAB.db.profile.bars[k].borderThickness = defTh
-                          local entry = ns.BORDER_THICKNESS[defTh]
-                          if entry then
-                              local shape = EAB.db.profile.bars[k].buttonShape or "none"
-                              if shape ~= "none" and shape ~= "cropped" then
-                                  EAB.db.profile.bars[k].shapeBorderSize = entry.shape
-                                  EAB.db.profile.bars[k].shapeBorderEnabled = entry.shape > 0
-                              else
-                                  EAB.db.profile.bars[k].borderSize = entry.regular
-                                  EAB.db.profile.bars[k].borderEnabled = entry.regular > 0
-                              end
-                          end
-                      end
-                      EAB:ApplyBordersForBar(k)
-                      EAB:ApplyShapesForBar(k)
-                  end)
+                  -- The style and its side writes: ns.ABO_PickBorderStyle.
+                  ns.ABO_PickBorderStyle(SB(), v)
+                  local k = SelectedKey()
+                  EAB:ApplyBordersForBar(k)
+                  EAB:ApplyShapesForBar(k)
+                  EllesmereUI:RefreshPage()
                   SUpdatePreview()
                   -- Full rebuild: the Width/Height Offset row exists only for a textured style.
                   EllesmereUI:RefreshPage(true)
@@ -320,7 +454,7 @@ local function BuildBarAppearance(parent, y, ctx)
                     -- The inverse of Show Behind, which wins: the runtime
                     -- ignores this flag while Show Behind is on.
                     { type = "toggle", label = "Border Above Effects",
-                      tooltip = "Draws this bar's button borders over proc glows, the assisted highlight and the cooldown swipe.",
+                      tooltip = "Draws borders over proc glows and the cooldown swipe.",
                       disabled = function()
                           return BlizzStyleOn() or ShapeIsCustom() or (SGet("borderBehind") and true or false)
                       end,
@@ -429,81 +563,187 @@ local function BuildBarAppearance(parent, y, ctx)
 
     do
         local rightRgn = abBsRow._rightRegion
-        local ctrl = rightRgn._control
 
-        local classBorderSwatch, updateClassBorderSwatch = EllesmereUI.BuildColorSwatch(
-            rightRgn, abBsRow:GetFrameLevel() + 3,
-            function()
-                local _, ct = UnitClass("player")
-                local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
-                if cc then return cc.r, cc.g, cc.b end
-                return 1, 1, 1
-            end,
-            function() end,
-            false, 20)
-        PP.Point(classBorderSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-        classBorderSwatch:SetScript("OnClick", function()
-            SSet("borderClassColor", true, function(k)
-                EAB:ApplyBordersForBar(k)
-                EAB:ApplyShapesForBar(k)
-            end)
-            SUpdatePreview()
-            EllesmereUI:RefreshPage()
-        end)
-        classBorderSwatch:SetScript("OnEnter", function()
-            EllesmereUI.ShowWidgetTooltip(classBorderSwatch, "Class Colored")
-        end)
-        classBorderSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-        local customSwatch, updateCustomSwatch = EllesmereUI.BuildColorSwatch(
-            rightRgn, abBsRow:GetFrameLevel() + 3,
-            function()
-                local c = SGet("borderColor")
-                if not c then return 0, 0, 0 end
-                return c.r, c.g, c.b
-            end,
-            function(r, g, b)
-                SSetColor("borderColor", r, g, b, nil, function(k)
-                    EAB:ApplyBordersForBar(k)
-                    EAB:ApplyShapesForBar(k)
-                end)
-                SSetColor("shapeBorderColor", r, g, b, nil, function(k)
-                    EAB:ApplyShapesForBar(k)
-                end)
-                SUpdatePreview()
-            end,
-            false, 20)
-        PP.Point(customSwatch, "RIGHT", classBorderSwatch, "LEFT", -8, 0)
-        customSwatch:SetScript("OnEnter", function()
-            EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-        end)
-        customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-        -- Click the dimmed custom swatch to switch back from class color (no block overlay)
-        local origClick = customSwatch:GetScript("OnClick")
-        customSwatch:SetScript("OnClick", function(self, ...)
-            if SGet("borderClassColor") then
-                SSet("borderClassColor", false, function(k)
-                    EAB:ApplyBordersForBar(k)
-                    EAB:ApplyShapesForBar(k)
-                end)
-                SUpdatePreview()
-                EllesmereUI:RefreshPage()
-                return
+        -- Corner Radius cog (borderCornerRadius, 0 to 16, unset = square;
+        -- ns.AB_RoundRadius), nearest the control with the color swatches left
+        -- of it. Built outside every prebuild guard (the search reads it). The
+        -- Border Style setter rebuilds the page, so the style it gates on is
+        -- read at build.
+        local function RadiusBlocked()
+            if BlizzStyleOn() then
+                return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("actionbars"), "disabled")
             end
-            -- No border selected: allow swapping boxes but do not open the color picker
-            if (SGet("borderThickness") or "thin") == "none" then return end
-            if origClick then origClick(self, ...) end
-        end)
-
-        local function UpdateBorderSwatchState()
-            local isClassColored = SGet("borderClassColor")
-            local isNone = (SGet("borderThickness") or "thin") == "none"
-            customSwatch:SetAlpha((isClassColored or isNone) and 0.3 or 1)
-            classBorderSwatch:SetAlpha((isClassColored and not isNone) and 1 or 0.3)
+            if ShapeIsCustom() then return "This option requires a non-custom button shape" end
+            if ns.ResolveBorderThickness(SB()) <= 0 then return "This option requires a Border Size above 0." end
         end
-        EllesmereUI.RegisterWidgetRefresh(function() updateCustomSwatch(); updateClassBorderSwatch(); UpdateBorderSwatchState() end)
-        UpdateBorderSwatchState()
+        local radiusCog = EllesmereUI.AuraRadiusCogCfg(SGet("borderTexture") or "solid",
+            function() return SGet("borderCornerRadius") or 0 end,
+            function(v)
+                ns.ABO_PickCornerRadius(SB(), v)
+                EAB:ApplyBordersForBar(SelectedKey())
+                EllesmereUI:RefreshPage()
+                SUpdatePreview()
+            end,
+            function() return RadiusBlocked() ~= nil end,
+            RadiusBlocked)
+        if radiusCog.disabledTooltip == RadiusBlocked then radiusCog.rawTooltip = true end
+        -- Its key joins the slot's Spec and Conditional Override capture.
+        radiusCog.captureRegion = rightRgn
+        EllesmereUI.BuildInlineCog(rightRgn, radiusCog)
+
+        -- Every write of the border color: ns.ABO_PickBorderColor.
+        local function PickColor(v)
+            ns.ABO_PickBorderColor(SB(), v)
+            local k = SelectedKey()
+            EAB:ApplyBordersForBar(k)
+            EAB:ApplyShapesForBar(k)
+            EllesmereUI:RefreshPage()
+        end
+        -- The Border Gradient (the parent's gradient swatch), left of the two
+        -- color swatches it starts from: the button border runs from its color
+        -- (Custom or Class Colored) to the Gradient color (borderGradientEnabled /
+        -- borderGradientDir / borderGradientColor; ns.AB_PaintBorderGradient).
+        -- While it is on the two dim and a click on either turns it off. Greyed
+        -- under the stock looks, a custom shape (its ring stays flat), no border
+        -- and a Border Style the border gradient engine cannot paint. The search
+        -- finds it, so the list is built outside every prebuild guard.
+        local function BorderNone() return (SGet("borderThickness") or "thin") == "none" end
+        local function BorderRestyle()
+            local k = SelectedKey()
+            EAB:ApplyBordersForBar(k)
+            EAB:ApplyShapesForBar(k)
+            SUpdatePreview()
+        end
+        local function BorderGradientBlocked()
+            if BlizzStyleOn() then
+                return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("actionbars"), "disabled")
+            end
+            if ShapeIsCustom() then return "This option requires a non-custom button shape" end
+            if ns.ResolveBorderThickness(SB()) <= 0 then return "This option requires a Border Size above 0." end
+            if not EllesmereUI.GetBorderGradientPainter(SGet("borderTexture") or "solid") then
+                return EllesmereUI.BORDER_GRADIENT_STYLES_TIP
+            end
+        end
+        local borderGradient = {
+            tooltip = "Gradient", hasAlpha = false, rawTooltip = true,
+            disabled = function() return BorderGradientBlocked() ~= nil end,
+            disabledTooltip = BorderGradientBlocked,
+            getValue = function()
+                local c = SGet("borderGradientColor")
+                if c then return c.r or 0.20, c.g or 0.20, c.b or 0.80, 1 end
+                return 0.20, 0.20, 0.80, 1
+            end,
+            setValue = function(r, g, b)
+                SB().borderGradientColor = { r = r, g = g, b = b }
+                EAB:ApplyBordersForBar(SelectedKey())
+                SUpdatePreview()
+            end,
+            gradientPicker = EllesmereUI.GradientPickerKeys(SB, "borderGradientEnabled", "borderGradientDir",
+                function()
+                    EAB:ApplyBordersForBar(SelectedKey())
+                    SUpdatePreview()
+                end, {
+                start = function()
+                    if SGet("borderClassColor") then
+                        local _, ct = UnitClass("player")
+                        local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
+                        if cc then return cc.r, cc.g, cc.b, 1 end
+                    end
+                    local c = SGet("borderColor")
+                    if c then return c.r or 0, c.g or 0, c.b or 0, 1 end
+                    return 0, 0, 0, 1
+                end,
+                -- As the Custom Color swatch writes it: the square and the shape
+                -- border colors, Class Colored off.
+                setStart = function(r, g, b)
+                    local s = SB()
+                    s.borderColor = { r = r, g = g, b = b }
+                    s.shapeBorderColor = { r = r, g = g, b = b }
+                    s.borderClassColor = false
+                    BorderRestyle()
+                end,
+                startNote = function()
+                    if SGet("borderClassColor") then
+                        return "Your class color. Picking a color switches the border to its Custom Color."
+                    end
+                end,
+                -- Start's chips: Class Colored, as the row's Class Colored swatch
+                -- selects it; Custom writes the stored border color back.
+                startModes = {
+                    { id = "class", label = "Class",
+                      on = function() return SGet("borderClassColor") and true or false end,
+                      set = function()
+                          SB().borderClassColor = true
+                          BorderRestyle()
+                      end,
+                      color = function()
+                          local _, ct = UnitClass("player")
+                          local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
+                          if cc then return cc.r, cc.g, cc.b end
+                          return 1, 1, 1
+                      end,
+                      follows = "Follows your class color" },
+                },
+                startCustom = function()
+                    local c = SGet("borderColor")
+                    if c then return c.r or 0, c.g or 0, c.b or 0, 1 end
+                    return 0, 0, 0, 1
+                end,
+                -- End's chips: the End mode (borderGradientEndMode, unset = the
+                -- picked color; ns.AB_PaintBorderGradient resolves it).
+                endModes = EllesmereUI.GradientEndModes(SB, "borderGradientEndMode", function()
+                    EAB:ApplyBordersForBar(SelectedKey())
+                    SUpdatePreview()
+                end, { "class" }, nil, { class = "Follows your class color" }),
+                snapshot = function()
+                    return EllesmereUI.KeySnapshot(SB(), BorderRestyle, "borderGradientEnabled", "borderGradientDir",
+                        "borderGradientColor", "borderGradientEndMode", "borderColor", "shapeBorderColor",
+                        "borderClassColor")
+                end,
+            }),
+        }
+        EllesmereUI.BuildInlineSwatches(rightRgn, {
+            borderGradient,
+            { tooltip = "Custom Color", hasAlpha = false,
+              getValue = function()
+                  local c = SGet("borderColor")
+                  if not c then return 0, 0, 0 end
+                  return c.r, c.g, c.b
+              end,
+              setValue = function(r, g, b)
+                  -- The square and the shape border colors.
+                  PickColor({ mode = "custom", r = r, g = g, b = b })
+                  SUpdatePreview()
+              end,
+              -- Click the dimmed custom swatch to switch back from class color (no block overlay)
+              onClick = function(self)
+                  if SGet("borderClassColor") then
+                      -- Custom Color with the stored color: Class Colored off.
+                      PickColor({ mode = "custom" })
+                      SUpdatePreview()
+                      EllesmereUI:RefreshPage()
+                      return
+                  end
+                  -- No border selected: allow swapping boxes but do not open the color picker
+                  if (SGet("borderThickness") or "thin") == "none" then return end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function() return (SGet("borderClassColor") or BorderNone()) and 0.3 or 1 end },
+            { tooltip = "Class Colored", hasAlpha = false,
+              getValue = function()
+                  local _, ct = UnitClass("player")
+                  local cc = ct and RAID_CLASS_COLORS and RAID_CLASS_COLORS[ct]
+                  if cc then return cc.r, cc.g, cc.b end
+                  return 1, 1, 1
+              end,
+              setValue = function() end,
+              onClick = function()
+                  PickColor({ mode = "class" })
+                  SUpdatePreview()
+                  EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function() return (SGet("borderClassColor") and not BorderNone()) and 1 or 0.3 end },
+        })
     end
 
     do
@@ -540,6 +780,8 @@ local function BuildBarAppearance(parent, y, ctx)
                         EAB.db.profile.bars[key].shapeBorderColor = { r=c.r, g=c.g, b=c.b, a=c.a }
                     end
                     EAB.db.profile.bars[key].borderClassColor = cc
+                    CopyGradientKeys(SB(), EAB.db.profile.bars[key], "border")
+                    EAB.db.profile.bars[key].borderCornerRadius = SB().borderCornerRadius
                     EAB:ApplyBordersForBar(key)
                     EAB:ApplyShapesForBar(key)
                 end
@@ -555,6 +797,8 @@ local function BuildBarAppearance(parent, y, ctx)
                     if (EAB.db.profile.bars[key].borderThickness or "thin") ~= th then return false end
                     if (EAB.db.profile.bars[key].borderThicknessPx or false) ~= thPx then return false end
                     if (EAB.db.profile.bars[key].borderClassColor or false) ~= cc then return false end
+                    if not SameGradientKeys(SB(), EAB.db.profile.bars[key], "border") then return false end
+                    if (EAB.db.profile.bars[key].borderCornerRadius or 0) ~= (SB().borderCornerRadius or 0) then return false end
                     local bc = EAB.db.profile.bars[key].borderColor
                     if (bc and bc.r or 0) ~= cr or (bc and bc.g or 0) ~= cg or (bc and bc.b or 0) ~= cb or (bc and bc.a or 1) ~= ca then return false end
                 end
@@ -594,6 +838,8 @@ local function BuildBarAppearance(parent, y, ctx)
                             EAB.db.profile.bars[key].shapeBorderColor = { r=c.r, g=c.g, b=c.b, a=c.a }
                         end
                         EAB.db.profile.bars[key].borderClassColor = cc
+                        CopyGradientKeys(SB(), EAB.db.profile.bars[key], "border")
+                        EAB.db.profile.bars[key].borderCornerRadius = SB().borderCornerRadius
                         EAB:ApplyBordersForBar(key)
                         EAB:ApplyShapesForBar(key)
                     end
@@ -622,38 +868,16 @@ local function BuildBarAppearance(parent, y, ctx)
               return v or "none"
           end,
           setValue=function(v)
-              -- Set icon zoom BEFORE shapes: ApplyShapesForBar -> ApplyShapeToButton reads the new value.
-              SSet("iconZoom", ns.SHAPE_ZOOM_DEFAULTS[v] or 5.5)
-              SSet("buttonShape", v, function(k)
-                  -- Reset border thickness to the default for the new shape mode
-                  if v ~= "none" and v ~= "cropped" then
-                      EAB.db.profile.bars[k].borderThickness = ns.BORDER_THICKNESS_DEFAULT_SHAPE
-                      local entry = ns.BORDER_THICKNESS[ns.BORDER_THICKNESS_DEFAULT_SHAPE]
-                      EAB.db.profile.bars[k].shapeBorderSize = entry.shape
-                      EAB.db.profile.bars[k].shapeBorderEnabled = true
-                  else
-                      EAB.db.profile.bars[k].borderThickness = ns.BORDER_THICKNESS_DEFAULT_REGULAR
-                      local entry = ns.BORDER_THICKNESS[ns.BORDER_THICKNESS_DEFAULT_REGULAR]
-                      EAB.db.profile.bars[k].borderSize = entry.regular
-                      EAB.db.profile.bars[k].borderEnabled = true
-                  end
-                  -- Default keybind/count text for cropped vs normal (offsets keep a
-                  -- positioned text's corner spacing)
-                  if v == "cropped" then
-                      EAB.db.profile.bars[k].keybindFontSize = 11
-                      EAB.db.profile.bars[k].countFontSize = 11
-                      EAB.ApplyShapeTextOffsets(EAB.db.profile.bars[k], 0, 1, 0, -1)
-                  else
-                      EAB.db.profile.bars[k].keybindFontSize = 12
-                      EAB.db.profile.bars[k].countFontSize = 12
-                      EAB.ApplyShapeTextOffsets(EAB.db.profile.bars[k], 0, 0, 0, 0)
-                  end
-                  EAB:ApplyShapesForBar(k)
-                  EAB:ApplyPaddingForBar(k)
-                  EAB:ApplyBordersForBar(k)
-                  EAB:ApplyFontsForBar(k)
-                  EAB:ApplyIconBackgroundForBar(k)
-              end)
+              -- The shape, its icon zoom, border thickness and text sizes and
+              -- offsets: ns.ABO_PickButtonShape.
+              ns.ABO_PickButtonShape(SB(), v)
+              local k = SelectedKey()
+              EAB:ApplyShapesForBar(k)
+              EAB:ApplyPaddingForBar(k)
+              EAB:ApplyBordersForBar(k)
+              EAB:ApplyFontsForBar(k)
+              EAB:ApplyIconBackgroundForBar(k)
+              EllesmereUI:RefreshPage()
               EAB:RefreshProcGlows()
               SUpdatePreview()
               -- Full rebuild: the Border Size slot is a dropdown for a custom shape
@@ -670,6 +894,36 @@ local function BuildBarAppearance(parent, y, ctx)
               end)
               SUpdatePreview()
           end }));  y = y - h
+    -- Adjust Crop cog on Custom Button Shape (iconCropPercent, per side, unset
+    -- = 10: the classic 80% tall button; ns.AB_CropFactor): the Cropped
+    -- buttons' height and art follow it, and so do the glows sized from them.
+    -- Built outside every prebuild guard (the search reads it).
+    do
+        local rgn = classColorBorderRow._leftRegion
+        local function CropBlocked()
+            if BlizzStyleOn() then
+                return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("actionbars"), "disabled")
+            end
+            if (SGet("buttonShape") or "none") ~= "cropped" then
+                return "This option requires Custom Button Shape to be set to Cropped"
+            end
+        end
+        EllesmereUI.BuildInlineCog(rgn, {
+            title = "Custom Button Shape",
+            captureRegion = rgn,
+            disabled = function() return CropBlocked() ~= nil end,
+            disabledTooltip = CropBlocked, rawTooltip = true,
+            rows = {
+                EllesmereUI.CropRow(function() return SGet("iconCropPercent") end, function(v)
+                    ns.ABO_PickCropPercent(SB(), v)
+                    EAB:ApplyShapesForBar(SelectedKey())
+                    EllesmereUI:RefreshPage()
+                    EAB:RefreshProcGlows()
+                    SUpdatePreviewAndResize()
+                end),
+            },
+        })
+    end
     do
         local rgn = classColorBorderRow._leftRegion
         EllesmereUI.BuildSyncIcon({
@@ -677,28 +931,11 @@ local function BuildBarAppearance(parent, y, ctx)
             tooltip = "Apply Custom Button Shape to all Bars",
             onClick = function()
                 local v = SGet("buttonShape") or "none"
+                local crop = SGet("iconCropPercent")
                 for _, key in ipairs(GROUP_BAR_ORDER) do
                     local bs = EAB.db.profile.bars[key]
-                    bs.iconZoom = ns.SHAPE_ZOOM_DEFAULTS[v] or 5.5
-                    bs.buttonShape = v
-                    if v ~= "none" and v ~= "cropped" then
-                        bs.borderThickness = ns.BORDER_THICKNESS_DEFAULT_SHAPE
-                        local entry = ns.BORDER_THICKNESS[ns.BORDER_THICKNESS_DEFAULT_SHAPE]
-                        bs.shapeBorderSize = entry.shape
-                        bs.shapeBorderEnabled = true
-                    else
-                        bs.borderThickness = ns.BORDER_THICKNESS_DEFAULT_REGULAR
-                        local entry = ns.BORDER_THICKNESS[ns.BORDER_THICKNESS_DEFAULT_REGULAR]
-                        bs.borderSize = entry.regular
-                        bs.borderEnabled = true
-                    end
-                    if v == "cropped" then
-                        bs.keybindFontSize = 11; bs.countFontSize = 11
-                        EAB.ApplyShapeTextOffsets(bs, 0, 1, 0, -1)
-                    else
-                        bs.keybindFontSize = 12; bs.countFontSize = 12
-                        EAB.ApplyShapeTextOffsets(bs, 0, 0, 0, 0)
-                    end
+                    ns.ABO_PickButtonShape(bs, v)
+                    bs.iconCropPercent = crop
                     EAB:ApplyShapesForBar(key)
                     EAB:ApplyPaddingForBar(key)
                     EAB:ApplyBordersForBar(key)
@@ -710,8 +947,10 @@ local function BuildBarAppearance(parent, y, ctx)
             end,
             isSynced = function()
                 local v = SGet("buttonShape") or "none"
+                local crop = EllesmereUI.CropPercent(SGet("iconCropPercent"))
                 for _, key in ipairs(GROUP_BAR_ORDER) do
                     if (EAB.db.profile.bars[key].buttonShape or "none") ~= v then return false end
+                    if EllesmereUI.CropPercent(EAB.db.profile.bars[key].iconCropPercent) ~= crop then return false end
                 end
                 return true
             end,
@@ -722,28 +961,11 @@ local function BuildBarAppearance(parent, y, ctx)
                 getCurrentKey = function() return SelectedKey() end,
                 onApply       = function(checkedKeys)
                     local v = SGet("buttonShape") or "none"
+                    local crop = SGet("iconCropPercent")
                     for _, key in ipairs(checkedKeys) do
                         local bs = EAB.db.profile.bars[key]
-                        bs.iconZoom = ns.SHAPE_ZOOM_DEFAULTS[v] or 5.5
-                        bs.buttonShape = v
-                        if v ~= "none" and v ~= "cropped" then
-                            bs.borderThickness = ns.BORDER_THICKNESS_DEFAULT_SHAPE
-                            local entry = ns.BORDER_THICKNESS[ns.BORDER_THICKNESS_DEFAULT_SHAPE]
-                            bs.shapeBorderSize = entry.shape
-                            bs.shapeBorderEnabled = true
-                        else
-                            bs.borderThickness = ns.BORDER_THICKNESS_DEFAULT_REGULAR
-                            local entry = ns.BORDER_THICKNESS[ns.BORDER_THICKNESS_DEFAULT_REGULAR]
-                            bs.borderSize = entry.regular
-                            bs.borderEnabled = true
-                        end
-                        if v == "cropped" then
-                            bs.keybindFontSize = 11; bs.countFontSize = 11
-                            EAB.ApplyShapeTextOffsets(bs, 0, 1, 0, -1)
-                        else
-                            bs.keybindFontSize = 12; bs.countFontSize = 12
-                            EAB.ApplyShapeTextOffsets(bs, 0, 0, 0, 0)
-                        end
+                        ns.ABO_PickButtonShape(bs, v)
+                        bs.iconCropPercent = crop
                         EAB:ApplyShapesForBar(key)
                         EAB:ApplyPaddingForBar(key)
                         EAB:ApplyBordersForBar(key)
@@ -811,7 +1033,6 @@ local function BuildBarAppearance(parent, y, ctx)
               EAB:ApplySlotBackgroundColor()
           end }),
         { type="toggle", text="Blizzard Icon Background",
-          tooltip="Shows Blizzard's slot art on empty slots.",
           getValue=function() return EAB.db.profile.showBlizzIconBg or false end,
           setValue=function(v)
               EAB.db.profile.showBlizzIconBg = v
@@ -829,7 +1050,6 @@ local function BuildBarAppearance(parent, y, ctx)
             disabledTooltip = "Blizzard Icon Background",
             rows = {
                 { type="slider", label="Opacity", min=0, max=100, step=1,
-                  tooltip="Controls the opacity of the Blizzard icon slot background texture.",
                   get=function() return math.floor((EAB.db.profile.blizzIconBgAlpha or 1) * 100 + 0.5) end,
                   set=function(v)
                       EAB.db.profile.blizzIconBgAlpha = v / 100
@@ -859,7 +1079,7 @@ local function BuildBarAppearance(parent, y, ctx)
                 EAB.db.profile.slotBgColor = { r = r, g = g, b = b }
                 EAB:ApplySlotBackgroundColor()
             end,
-            false, 20)
+            false, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(sbgSwatch, "RIGHT", rgn._control, "LEFT", -8, 0)
         rgn._lastInline = sbgSwatch
         sbgSwatch:SetAlpha(SbgOff() and 0.15 or 1)
@@ -982,6 +1202,59 @@ local function BuildBarAppearance(parent, y, ctx)
               SUpdatePreview()
           end });  y = y - h
 
+    -- The background's Gradient (the parent's gradient swatch), left of the
+    -- Background Color swatch it starts from: to its own color, at the
+    -- background's opacity (bgGradientEnabled / bgGradientDir /
+    -- bgGradientColor). While it is on the color swatch dims and a click on
+    -- it turns the gradient off. The search finds it, so the list is built
+    -- outside the prebuild guard.
+    do
+        local region = bgColorRow._leftRegion
+        local function BgRepaint()
+            EAB:ApplyBackgroundForBar(SelectedKey())
+            SUpdatePreview()
+        end
+        local bgGradient = {
+            tooltip = "Gradient", hasAlpha = false,
+            disabled = BgDisabled,
+            getValue = function()
+                local c = SGet("bgGradientColor")
+                if c then return c.r or 0.20, c.g or 0.20, c.b or 0.80, 1 end
+                return 0.20, 0.20, 0.80, 1
+            end,
+            setValue = function(r, g, b)
+                SB().bgGradientColor = { r = r, g = g, b = b }
+                BgRepaint()
+            end,
+            gradientPicker = EllesmereUI.GradientPickerKeys(SB, "bgGradientEnabled", "bgGradientDir", BgRepaint, {
+                start = function()
+                    local c = SGet("bgColor") or { r=0, g=0, b=0 }
+                    return c.r, c.g, c.b, 1
+                end,
+                setStart = function(r, g, b)
+                    local old = SGet("bgColor") or { a=0.5 }
+                    SB().bgColor = { r=r, g=g, b=b, a=old.a or 0.5 }
+                    BgRepaint()
+                end,
+                snapshot = function()
+                    return EllesmereUI.KeySnapshot(SB(), BgRepaint, "bgGradientEnabled", "bgGradientDir",
+                        "bgGradientColor", "bgColor")
+                end,
+            }),
+        }
+        EllesmereUI.BuildInlineSwatches(region, { bgGradient },
+            { disabled = BgDisabled, disabledTooltip = "Bar Background" })
+        if not EllesmereUI._prebuilding then
+            local ctrl = region._control
+            local ctrlAlpha = EllesmereUI.GradientSibling(region, ctrl, {}, bgGradient, true)
+            local function CtrlAlpha()
+                if not BgDisabled() then ctrl:SetAlpha(ctrlAlpha()) end
+            end
+            EllesmereUI.RegisterWidgetRefresh(CtrlAlpha)
+            CtrlAlpha()
+        end
+    end
+
     do
         local region = bgColorRow._leftRegion
         local function ApplyColorTo(key)
@@ -990,6 +1263,7 @@ local function BuildBarAppearance(parent, y, ctx)
             local old = target.bgColor
             target.bgColor = { r=source.r, g=source.g, b=source.b,
                 a=(old and old.a) or source.a or 0.5 }
+            CopyGradientKeys(SB(), target, "bg")
             EAB:ApplyBackgroundForBar(key)
         end
         EllesmereUI.BuildSyncIcon({
@@ -1006,6 +1280,7 @@ local function BuildBarAppearance(parent, y, ctx)
                     if target.r ~= color.r or target.g ~= color.g or target.b ~= color.b then
                         return false
                     end
+                    if not SameGradientKeys(SB(), EAB.db.profile.bars[key], "bg") then return false end
                 end
                 return true
             end,
@@ -1146,7 +1421,7 @@ local function BuildBarAppearance(parent, y, ctx)
                 function(r, g, b, a)
                     SSetColor("bgBorderColor", r, g, b, a, function(k) EAB:ApplyBackgroundForBar(k) end)
                     SUpdatePreview()
-            end, true, 20)
+            end, true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(borderSwatch, "RIGHT", region._control, "LEFT", -12, 0)
             region._lastInline = borderSwatch
             EllesmereUI.RegisterWidgetRefresh(function()
@@ -1407,12 +1682,10 @@ local function BuildBarAppearance(parent, y, ctx)
         local capsRow, bgRgn
         RowSearch("Bar Background", { "Enable Bar Background" })
         if CAPS.forever then
-            RowSearch("Bar Frame", { "Show the frame and dividers behind the bar's buttons.",
-                "Show Bar Background" })
+            RowSearch("Bar Frame", { "Show Bar Background" })
             capsRow, h = W:DualRow(parent, y,
                 CAPS.Cfg(),
                 { type="toggle", text="Bar Frame",
-                  tooltip="Show the frame and dividers behind the bar's buttons.",
                   getValue=function() return ns.AB_ForeverBg(SelectedKey()) end,
                   setValue=function(v)
                       SSet("foreverBarBg", v and true or false, function(k) EAB:ApplyPaddingForBar(k) end)
@@ -1512,12 +1785,11 @@ local function BuildBarAppearance(parent, y, ctx)
     _, h = W:SectionHeader(parent, "EFFECTS", y);  y = y - h
 
     -- Desaturate on Cooldown | Alpha on Cooldown
-    RowSearch("Alpha on Cooldown", { "Dims action button icons to this opacity while on cooldown (100 = off), using the same detection as Desaturate on Cooldown.",
-        "Alpha when on CD" })
+    RowSearch("Alpha on Cooldown", { "Alpha when on CD" })
     _, h = W:DualRow(parent, y,
         { type="toggle", text="Desaturate on Cooldown",
           -- setValue runs a one-shot catch-up sweep: cooldown repaints happen on edges only, so an icon grey at uncheck time would stay grey.
-          tooltip="Desaturates (grays out) action button icons while the ability is on cooldown. GCD-only cooldowns are excluded.",
+          tooltip="Grays out icons on cooldown, except the global cooldown.",
           getValue=function() return EAB.db.profile.desaturateOnCooldown or false end,
           setValue=function(v)
               local p = EAB.db.profile
@@ -1528,7 +1800,6 @@ local function BuildBarAppearance(parent, y, ctx)
               end
           end },
         { type="slider", text="Alpha on Cooldown", min=0, max=100, step=5,
-          tooltip="Dims action button icons to this opacity while on cooldown (100 = off), using the same detection as Desaturate on Cooldown.",
           getValue=function() return EAB.db.profile.alphaWhenOnCD or 100 end,
           setValue=function(v)
               EAB.db.profile.alphaWhenOnCD = v
@@ -1536,8 +1807,7 @@ local function BuildBarAppearance(parent, y, ctx)
           end });  y = y - h
 
     -- Out of Range Coloring | Cooldown Swipe Opacity
-    RowSearch("Cooldown Swipe Opacity", { "Opacity of the cooldown swipe (the dark radial sweep); use the swatch to set its colour.",
-        "CD Swipe Opacity" })
+    RowSearch("Cooldown Swipe Opacity", { "CD Swipe Opacity" })
     local rangeSwipeRow
     rangeSwipeRow, h = W:DualRow(parent, y,
         { type="toggle", text="Out of Range Coloring",
@@ -1549,7 +1819,6 @@ local function BuildBarAppearance(parent, y, ctx)
               EllesmereUI:RefreshPage()
           end },
         { type="slider", text="Cooldown Swipe Opacity", min=0, max=100, step=5, trackWidth=120,
-          tooltip="Opacity of the cooldown swipe (the dark radial sweep); use the swatch to set its colour.",
           getValue=function() return EAB.db.profile.cdSwipeAlpha or 80 end,
           setValue=function(v)
               EAB.db.profile.cdSwipeAlpha = v
@@ -1603,7 +1872,7 @@ local function BuildBarAppearance(parent, y, ctx)
         local rangeColorSet = function(r, g, b)
             SSetColor("outOfRangeColor", r, g, b, nil, function() EAB:ApplyRangeColoring() end)
         end
-        local rangeSwatch, rangeUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, rangeColorGet, rangeColorSet, false, 20)
+        local rangeSwatch, rangeUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, rangeColorGet, rangeColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(rangeSwatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
         leftRgn._lastInline = rangeSwatch
 
@@ -1631,7 +1900,7 @@ local function BuildBarAppearance(parent, y, ctx)
         end)
         rangeBlock:SetShown(RangeDisabled())
     end
-    -- Inline swatch for Cooldown Swipe Opacity (right): colour-only (hasAlpha=false), since alpha lives on the slider.
+    -- Inline swatch for Cooldown Swipe Opacity (right): color-only (hasAlpha=false), since alpha lives on the slider.
     do
         local rgn = rangeSwipeRow._rightRegion
         local ctrl = rgn._control
@@ -1645,10 +1914,10 @@ local function BuildBarAppearance(parent, y, ctx)
                 EAB.db.profile.cdSwipeColor = { r = r, g = g, b = b }
                 if EAB.ApplyCooldownSwipeColor then EAB:ApplyCooldownSwipeColor() end
             end,
-            false, 20)
+            false, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
         rgn._lastInline = swatch
-        -- Canonical inline-swatch pattern: auto-disable at 0 opacity (invisible swipe has no visible colour).
+        -- Canonical inline-swatch pattern: auto-disable at 0 opacity (invisible swipe has no visible color).
         local function SwipeDisabled()
             return (EAB.db.profile.cdSwipeAlpha or 80) == 0
         end
@@ -1675,27 +1944,24 @@ local function BuildBarAppearance(parent, y, ctx)
     -- saved false, not nil, as WoW Forever defaults it on; the Blizzard and
     -- Classic styles draw their own, so it locks under them).
     do
-        RowSearch("Item Information", { "Item details shown on action buttons.",
-            "Item Rank", "Equipped Item Color",
+        RowSearch("Item Information", { "Item Rank", "Equipped Item Color",
             "Show Item Rank", "Show Equipped Item Color" })
         local itemRow
         itemRow, h = W:DualRow(parent, y,
             { type="toggle", text="Hide Charge Count at 0",
-              tooltip="Hide the charge number on action buttons when it reaches 0, instead of showing a 0. The number returns as soon as a charge or item comes back.",
               getValue=function() return EAB.db.profile.hideZeroCount or false end,
               setValue=function(v)
                   EAB.db.profile.hideZeroCount = v or nil
                   if EAB.RefreshAllCounts then EAB:RefreshAllCounts() end
               end },
-            ChecklistCfg("Item Information", "Item details shown on action buttons.", function()
+            ChecklistCfg("Item Information", nil, function()
                 local _ = SB().showRankIcon
                 _ = EAB.db.profile.showEquippedBorder
             end));  y = y - h
         BuildChecklist(itemRow._rightRegion, {
             { key = "rank", label = "Item Rank",
-              tooltip = "Shows the consumable rank (quality) diamond icon on action buttons." },
+              tooltip = "Shows the quality diamond on consumables." },
             { key = "equipped", label = "Equipped Item Color",
-              tooltip = "Equipped items get a rarity color border.",
               lockedFn = BlizzStyleOn,
               lockedTooltip = function()
                   return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("actionbars"), "disabled")
@@ -1986,17 +2252,15 @@ local function BuildBarAppearance(parent, y, ctx)
             -- skyriding on WoW Forever.
             local pagingItems = {}
             if isMain then
-                pagingItems[#pagingItems + 1] = { key = "form", label = "Form Paging",
-                    tooltip = "While unchecked, this bar keeps its page in any form." }
+                pagingItems[#pagingItems + 1] = { key = "form", label = "Form Paging" }
                 if not EllesmereUI.IS_FOREVER then
-                    pagingItems[#pagingItems + 1] = { key = "skyriding", label = "Skyriding Paging",
-                        tooltip = "While unchecked, this bar keeps its page while skyriding." }
+                    pagingItems[#pagingItems + 1] = { key = "skyriding", label = "Skyriding Paging" }
                 end
             end
             pagingItems[#pagingItems + 1] = { key = "modifier", label = "Modifier Paging",
-                tooltip = "Pages this bar while Shift, Ctrl or Alt is held." }
+                tooltip = "Pages the bar while Shift, Ctrl or Alt is held." }
             pagingItems[#pagingItems + 1] = { key = "target", label = "Target Paging",
-                tooltip = "Pages this bar while you have a friendly or hostile target." }
+                tooltip = "Pages the bar while you have a target." }
             local function PagingGet(k)
                 if k == "form" then return not SGet("disableFormPaging") end
                 if k == "skyriding" then return not SGet("disableSkyridingPaging") end
@@ -2050,7 +2314,7 @@ local function BuildBarAppearance(parent, y, ctx)
 
             -- The section's paging slots in order, paired into rows.
             local slots = {}
-            slots[#slots + 1] = ChecklistCfg("Paging Options", "What switches this bar to another page.", function()
+            slots[#slots + 1] = ChecklistCfg("Paging Options", nil, function()
                 local s = SB()
                 local _ = s.disableFormPaging
                 _ = s.disableSkyridingPaging
@@ -2060,7 +2324,6 @@ local function BuildBarAppearance(parent, y, ctx)
             end)
             if isMain then
                 slots[#slots + 1] = { type="dropdown", text="Paging Arrows",
-                  tooltip="When Action Bar 1's paging arrows show.",
                   values={ never="Never", always="Always", paged="While Paged" },
                   order={ "never", "always", "paged" },
                   getValue=ArrowsMode,
@@ -2097,8 +2360,7 @@ local function BuildBarAppearance(parent, y, ctx)
             -- only its Paging Options lists Form and Skyriding Paging, and
             -- only it has Paging Arrows.
             do
-                local words = { "What switches this bar to another page.",
-                    "Form Paging", "Disable Form Paging" }
+                local words = { "Form Paging", "Disable Form Paging" }
                 if not EllesmereUI.IS_FOREVER then
                     words[#words + 1] = "Skyriding Paging"
                     words[#words + 1] = "Disable Skyriding Paging"
@@ -2107,8 +2369,7 @@ local function BuildBarAppearance(parent, y, ctx)
                 words[#words + 1] = "Target Paging"
                 words[#words + 1] = "Modifier/Target Paging"
                 RowSearch("Paging Options", words, "MainBar")
-                RowSearch("Paging Arrows", { "When Action Bar 1's paging arrows show.",
-                    "Never", "Always", "While Paged", "Show Arrows on Right",
+                RowSearch("Paging Arrows", { "Never", "Always", "While Paged", "Show Arrows on Right",
                     "Skip Visible Bars When Paging", "Show While Paged" }, "MainBar")
             end
             local pagingRow
@@ -2117,7 +2378,10 @@ local function BuildBarAppearance(parent, y, ctx)
                 r, h = W:DualRow(parent, y, slots[i], slots[i + 1] or EllesmereUI.BlankRowCfg());  y = y - h
                 pagingRow = pagingRow or r
             end
-            BuildChecklist(pagingRow._leftRegion, pagingItems, PagingGet, PagingSet, PagingMenuClosed)
+            -- A paging click settles the other group's keys too: one step
+            -- over the profile.
+            BuildChecklist(pagingRow._leftRegion, pagingItems, PagingGet, PagingSet, PagingMenuClosed,
+                true, function() if _G._EAB_Apply then _G._EAB_Apply() end end)
 
             if isMain then
                 local rRgn = pagingRow._rightRegion
@@ -2142,7 +2406,7 @@ local function BuildBarAppearance(parent, y, ctx)
                         -- Never greyed: it also steers the next and previous
                         -- page keybinds.
                         { type="toggle", label="Skip Visible Bars When Paging",
-                          tooltip="Next and previous page, from the keybinds or the paging arrows, skip the pages your other enabled bars use.",
+                          tooltip="Next and previous page skip pages your other bars use.",
                           get=function() return SGet("skipVisiblePagingBars") or false end,
                           set=function(v)
                               SSet("skipVisiblePagingBars", v, function() ns.RefreshPagingCycleMacros() end)
@@ -2161,7 +2425,7 @@ local function BuildBarAppearance(parent, y, ctx)
     textSectionHeader, h = W:SectionHeader(parent, SECTION_TEXT, y);  y = y - h
 
     -- Each row's left control turns its text on or off. While it is off, the
-    -- right half greys out: the size slider, its offsets cog and its colour.
+    -- right half greys out: the size slider, its offsets cog and its color.
     local TextOff = {
         cooldown = function() return not GetCVarBool("countdownForCooldowns") end,
         -- Charge Numbers with nothing ticked.
@@ -2179,7 +2443,6 @@ local function BuildBarAppearance(parent, y, ctx)
     local cdTextRow
     cdTextRow, h = W:DualRow(parent, y,
         { type="toggle", text="Cooldown Numbers",
-          tooltip="Toggles Blizzard's cooldown numbers setting.",
           getValue=function() return GetCVarBool("countdownForCooldowns") end,
           setValue=function(v)
               if InCombatLockdown() then return end
@@ -2205,7 +2468,7 @@ local function BuildBarAppearance(parent, y, ctx)
             disabledTooltip = "Cooldown Numbers",
             rows = {
                 { type="toggle", label="Charge Recharge Numbers",
-                  tooltip="Show the recharge countdown on charge spells while a charge is still banked. When off, the recharge timer only appears at 0 charges (Blizzard default).",
+                  tooltip="Also shows the recharge timer while a charge is banked.",
                   get=function() return EAB.db.profile.showChargeRechargeNumbers ~= false end,
                   set=function(v)
                       EAB.db.profile.showChargeRechargeNumbers = v
@@ -2303,7 +2566,7 @@ local function BuildBarAppearance(parent, y, ctx)
                       SUpdatePreview()
                   end },
                 { type="toggle", label="Fit Size to Button",
-                  tooltip="Caps the countdown size so it cannot spill outside small buttons.",
+                  tooltip="Caps the countdown size to fit small buttons.",
                   get=function() return SVal("cooldownFontFit", false) end,
                   set=function(v)
                       SSet("cooldownFontFit", v and true or false, function(k) EAB:ApplyCooldownFontsForBar(k) end)
@@ -2327,11 +2590,10 @@ local function BuildBarAppearance(parent, y, ctx)
     -- Charge Numbers | Charge Text Size. Charge Numbers: which counts this
     -- bar's buttons show, each its own key (true hides that count; unset,
     -- the default, shows it).
-    RowSearch("Charge Numbers", { "Which counts show on this bar's buttons.",
-        "Charges", "Stacks", "Item Count" })
+    RowSearch("Charge Numbers", { "Charges", "Stacks", "Item Count" })
     RowSearch("Charge Text Size", { "Charges Text Size" })
     chargesRow, h = W:DualRow(parent, y,
-        ChecklistCfg("Charge Numbers", "Which counts show on this bar's buttons.", function()
+        ChecklistCfg("Charge Numbers", nil, function()
             local s = SB()
             local _ = s.hideChargeCount
             _ = s.hideStackCount
@@ -2345,12 +2607,10 @@ local function BuildBarAppearance(parent, y, ctx)
               SUpdatePreview()
           end });  y = y - h
     BuildChecklist(chargesRow._leftRegion, {
-        { key = "hideChargeCount", label = "Charges",
-          tooltip = "The charges a spell has left." },
+        { key = "hideChargeCount", label = "Charges" },
         { key = "hideStackCount", label = "Stacks",
-          tooltip = "The count some spells show, such as stacks of a buff they spend." },
-        { key = "hideItemCount", label = "Item Count",
-          tooltip = "How many of an item you carry, such as potions or a spell's reagent." },
+          tooltip = "Counts some spells show, like buff stacks." },
+        { key = "hideItemCount", label = "Item Count" },
     }, function(k) return not SGet(k) end, function(k, v)
         SSet(k, (not v) and true or nil, function(bk) EAB:RefreshCountVisibility(bk) end)
         SUpdatePreview()

@@ -6,9 +6,94 @@ if not I or I.broken then return end
 I.broken = true
 
 local EUI, PP = EllesmereUI, EllesmereUI.PP
+local GetAccentRGB = I.GetAccentRGB
 local cached, generation = nil, 0
+local EMPTY = {}
+
+-- The window border's color by its mode (windowBorderColorMode: unset = the
+-- Custom Color, "class" = the player's class color, "accent" = the accent);
+-- the alpha is always the Custom Color's.
+function ns.DMWindowBorderRGB(c)
+    local color = c.windowBorderColor or EMPTY
+    local a = color.a or 1
+    local mode = c.windowBorderColorMode
+    if mode == "class" then
+        local _, classFile = UnitClass("player")
+        local cc = classFile and EUI.GetClassColor(classFile)
+        if cc then return cc.r, cc.g, cc.b, a end
+    elseif mode == "accent" then
+        local r, g, b = GetAccentRGB()
+        return r, g, b, a
+    end
+    return color.r or 0, color.g or 0, color.b or 0, a
+end
+
+-- Rounded corners on a meter row (EllesmereUI_RoundedCorners.lua; Corner
+-- Radius, barCornerRadius, unset = square): the row's track, fill, icon, icon
+-- border and highlight, inside its border. Called by the row's border pass
+-- and its layout pass (a settings change, or a row shown again), never per
+-- value. The stock looks keep square rows, and so does a drawn border that
+-- follows the fill (its strips ride secret geometry). barH: the row's height
+-- when the caller has it. Nothing until a radius is set.
+local ROW_OPTS = {}
+function ns.DMRowCorners(bar, c, barH)
+    local radius = tonumber(c.barCornerRadius) or 0
+    if radius <= 0 and not bar._dmRound then return end
+    -- Bar Separators standing in for the border keep the rows square (owner
+    -- pick 2026-11-27: as with that style and the separators off).
+    local separators = c.barSeparators and ns.DMUseBarSeparators(c)
+    local drawn = (c.borderSize or 0) > 0 and not separators
+    local style = drawn and (c.borderTexture or "solid") or "solid"
+    if radius > 0 and (ns.DMBlizz() or separators or (drawn and (c.borderFollowFill or not EUI.RoundedStyleOK(style)))) then
+        radius = 0
+    end
+    if radius > 0 then
+        -- A radius-r mask needs a row at least 2r + 1 tall.
+        local cap = math.floor(((barH or bar.row:GetHeight()) - 1) / 2)
+        if radius > cap then radius = cap end
+    end
+    if radius <= 0 then
+        if bar._dmRound then
+            bar._dmRound = nil
+            EUI.RoundCorners(bar.row, 0)
+        end
+        return
+    end
+    ROW_OPTS.border = drawn and bar._borderFrame or nil
+    ROW_OPTS.style = style
+    -- A textured icon border (Glow, Shadow, ...) draws past the icon: it stays
+    -- outside the body mask, which would cut it at the row's rect. A Solid one
+    -- sits inside the icon and rounds with the row.
+    local itex = c.customIconBorder and (c.iconBorderTexture or "solid") or "solid"
+    ROW_OPTS.keep = itex ~= "solid" and bar._iconBorderFrame or nil
+    EUI.RoundCorners(bar.row, radius, ROW_OPTS)
+    ROW_OPTS.border, ROW_OPTS.keep = nil, nil
+    bar._dmRound = true
+end
+
+-- The breakdown window's rows (W.spellPool) lay out again on every meter
+-- refresh while it is open; their rounding (a full RoundCorners pass: fit and
+-- walk) runs again only when an input moved: a settings pass (roundGen, bumped
+-- by ns.DMInvalidateAppearance and ns.DMRowCornersRedo), the row's height, or
+-- the fill's texture path (a new path can make a new fill texture). The stamps
+-- live on the bar, a frame of ours (the 10.0 audit, owner 2026-12-01).
+local roundGen = 0
+function ns.DMRowCornersIfMoved(bar, c, barH)
+    if not (c.barCornerRadius or bar._dmRound) then return end
+    local path = bar.fill and bar.fill._dmTexPath
+    if bar._rcGen == roundGen and bar._rcH == barH and bar._rcPath == path then return end
+    bar._rcGen, bar._rcH, bar._rcPath = roundGen, barH, path
+    ns.DMRowCorners(bar, c, barH)
+end
+
+-- A pass that changes what a row's rounding reads without a settings
+-- invalidation (the icon border pass builds or drops a row's icon border).
+function ns.DMRowCornersRedo()
+    roundGen = roundGen + 1
+end
 
 function ns.DMInvalidateAppearance()
+    roundGen = roundGen + 1
     if cached then cached, generation = nil, generation + 1 end
 end
 
@@ -82,7 +167,7 @@ function ns.DMPaintValueGradient(bar, window, src, index)
         end
     end
     t = math.max(0, math.min(1, t)) * 2
-    -- Painted only when the colour moves; the row's other colour passes clear
+    -- Painted only when the color moves; the row's other color passes clear
     -- the memo (a full rebuild, the pinned row's hand-back).
     if bar._gradT == t then return end
     bar._gradT = t
@@ -102,6 +187,8 @@ end
 local function NewTexture(host, sub, art)
     local tex = (art or host.art):CreateTexture(nil, "OVERLAY", nil, sub or 0)
     PP.DisablePixelSnap(tex)
+    -- A rounded window masks the new texture at its next refresh (ns.DMRoundSettle).
+    ns._dmRoundStale = true
     return tex
 end
 
@@ -352,10 +439,10 @@ local function PlaceHeader(host)
     local px = EUI.BorderPx(c.windowBorderSizePx, step, key)
     local thick = EUI.BorderCompanionThickness(key, step, px, es)
     local lead = PP.SnapForES(thick * 2 / EUI.GetBorderCompanion(key, "sepSize"), es)
-    local tex, color = host.line, c.windowBorderColor or {}
+    local tex = host.line
     tex:SetTexture(EUI.GetBorderCompanion(key, "sepH"))
     tex:SetTexCoord(0, 1, 1, 0)
-    tex:SetVertexColor(color.r or 0, color.g or 0, color.b or 0, color.a or 1)
+    tex:SetVertexColor(ns.DMWindowBorderRGB(c))
     tex:ClearAllPoints()
     tex:SetPoint("BOTTOMLEFT", w.header, "BOTTOMLEFT", 0, -lead)
     tex:SetPoint("BOTTOMRIGHT", w.header, "BOTTOMRIGHT", 0, -lead)

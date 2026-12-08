@@ -1350,7 +1350,7 @@ local PICKER_H   = 22
 local CLOSE_W    = 14
 local HEADER_GAP = 10
 local CLOSE_ICON    = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
-local FONT_FALLBACK = "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.TTF"
+local FONT_FALLBACK = "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
 local CLASS_ICON_TEX = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
 
 -- `sub` marks a column that carries a second, separately styled font string.
@@ -1602,7 +1602,8 @@ local function BuildWindow()
     win:Hide()
     -- Escape closes it like every other EUI window (the shared proxy, never
     -- a direct UISpecialFrames insert).
-    if EUI.RegisterEscapeClose then EUI.RegisterEscapeClose(win) end
+    -- arrive: Relaxed Animations fades it in as it opens (no code writes its alpha).
+    if EUI.RegisterEscapeClose then EUI.RegisterEscapeClose(win, { arrive = true }) end
 
     -- House window chrome (the /keys popup, Bags, the skinned Blizzard
     -- windows): the modern_blizz cover art under a black wash, a darker strip
@@ -1658,7 +1659,8 @@ local function BuildWindow()
     close.icon:SetAlpha(0.7)
     close:SetScript("OnEnter", function() close.icon:SetAlpha(0.9) end)
     close:SetScript("OnLeave", function() close.icon:SetAlpha(0.7) end)
-    close:SetScript("OnClick", function() win:Hide() end)
+    -- Fades out with Relaxed Animations on, else hides now
+    close:SetScript("OnClick", function() EUI.CloseWindow(win) end)
 
     -- Run picker: the window-skin dropdown look every skinned Blizzard
     -- window's dropdowns carry (flat block, 1px grey border, hover wash, the
@@ -1925,7 +1927,7 @@ local function RenderHeader(record)
     local kcol = C_ChallengeMode and C_ChallengeMode.GetKeystoneLevelRarityColor
         and C_ChallengeMode.GetKeystoneLevelRarityColor(record.level or 0)
     if type(kcol) == "table" and kcol.r then lvlHex = Hex(kcol.r, kcol.g, kcol.b) end
-    -- One string, keystone-rarity colour on the level only: "+12 Voidscar Arena".
+    -- One string, keystone-rarity color on the level only: "+12 Voidscar Arena".
     titleFS:SetText(format("|cff%s+%d|r %s", lvlHex, record.level or 0, record.mapName or "?"))
 
     local timeHex = record.onTime and "40ff40" or "ff6060"

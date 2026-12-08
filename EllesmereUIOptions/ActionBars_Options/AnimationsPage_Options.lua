@@ -309,7 +309,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
             local cr, cg, cb = ns._AssistCustomGlowColor()
             f:SetAlpha(1)
             -- Every widget refresh lands here: the engine glow restarts only
-            -- when the style or colour moved, or after a hide stopped it.
+            -- when the style or color moved, or after a hide stopped it.
             if f:IsVisible() and not (f._assistPvType == customType and f._assistPvR == cr
                 and f._assistPvG == cg and f._assistPvB == cb) then
                 G.StopAllGlows(glowHost)
@@ -361,7 +361,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         -------------------------------------------------------------------
         _, h = W:SectionHeader(parent, SECTION_BAR_INTERACTIONS, y);  y = y - h
 
-        local INTERACTIONS_TIP = "Bar Interactions are the light effects that happen when you hover/press a spell, your cooldown swipe line, aura active border glow, etc"
+        local INTERACTIONS_TIP = "The hover, press, swipe line and active border effects."
 
         -- Helper: apply unified color to ALL interaction systems
         local function ApplyAllInteractionColors()
@@ -427,7 +427,6 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
 
         row, h = W:DualRow(parent, y,
             { type="dropdown", text="Pushed Type",
-              tooltip="The overlay that appears on the icon when you press and hold a spell button",
               disabled=function() return EllesmereUI.BlizzStyle.Get("actionbars") end,
               disabledTooltip=EllesmereUI.BlizzStyle.Label("actionbars"), requireState="disabled",
               values=pushedTypeValues, order=pushedTypeOrder,
@@ -439,7 +438,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
                   EllesmereUI:RefreshPage()
               end },
             { type="dropdown", text="Highlight Type",
-              tooltip="The overlay that appears on the icon when you hover your mouse over a spell button",
+              tooltip="Overlay shown while you hover a button.",
               disabled=function() return EllesmereUI.BlizzStyle.Get("actionbars") end,
               disabledTooltip=EllesmereUI.BlizzStyle.Label("actionbars"), requireState="disabled",
               values=highlightTypeValues, order=highlightTypeOrder,
@@ -478,7 +477,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
                           UpdatePushedPreview(_pushedPreview)
                       end },
                     { type="toggle", label="Match Bar Border",
-                      tooltip="On bars with a textured border style, a press lights up the button's own border instead of drawing lines.",
+                      tooltip="Lights the button's own border on textured border styles.",
                       get=function() return p.pushedBorderMatchBar or false end,
                       set=function(v)
                           p.pushedBorderMatchBar = v
@@ -513,7 +512,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
                           UpdateHighlightPreview(_highlightPreview)
                       end },
                     { type="toggle", label="Match Bar Border",
-                      tooltip="On bars with a textured border style, hovering lights up the button's own border instead of drawing lines.",
+                      tooltip="Lights the button's own border on textured border styles.",
                       get=function() return p.highlightBorderMatchBar or false end,
                       set=function(v)
                           p.highlightBorderMatchBar = v
@@ -535,7 +534,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         local castRow
         castRow, h = W:DualRow(parent, y,
             { type="toggle", text="Hide Casting Animations",
-              tooltip="This is the full overlay that swipes from right to left on the icon during its cast duration",
+              tooltip="Hides the swipe that plays over the icon while casting.",
               disabled=castAnimForced,
               disabledTooltip="This option requires a non-custom shaped action bar",
               rawTooltip=true,
@@ -545,7 +544,6 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
                   -- ActionBarActionEventsFrame dies at file-load; ApplySettings owns casting animation visibility.
               end },
             { type="toggle", text="Show Highlight on Spell Cast",
-              tooltip="The highlight overlay that appears on a spell button while it is the active/current action. Disable to hide it.",
               rawTooltip=true,
               getValue=function() return p.showCastHighlight ~= false end,
               setValue=function(v)
@@ -570,7 +568,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
             rawTooltip = true,
             rows = {
                 { type="toggle", label="Show as Border",
-                  tooltip="On bars with a textured border style, the active spell shows a colored border instead of the highlight fill.",
+                  tooltip="Uses the button's own border on textured border styles.",
                   get=function() return p.castHighlightBorder or false end,
                   set=function(v)
                       p.castHighlightBorder = v
@@ -585,7 +583,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         if ns.AB_SwingSweepApply then
             _, h = W:DualRow(parent, y,
                 { type="toggle", text="Show Swing Timer on Attacks",
-                  tooltip="Shows your weapon swing as a cooldown swipe on your on-next-swing attack buttons, starting again on every swing.",
+                  tooltip="Swipes on-next-swing attack buttons with each weapon swing.",
                   getValue=function() return p.swingTimerSwipe or false end,
                   setValue=function(v)
                       p.swingTimerSwipe = v
@@ -661,7 +659,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         assistRow, h = W:DualRow(parent, y,
             { type="dropdown", text="Assisted Highlight",
               values=assistValues, order=assistOrder,
-              tooltip="How Blizzard's next-spell suggestion is drawn on the button. Button Overlay replaces the blue ring with a flat tint, leaving the button edge free for the proc glow; a glow style runs that glow in combat and shows the ring outside it.",
+              tooltip="Blizzard's next-spell suggestion on the button.",
               disabled=AssistOff,
               disabledTooltip="This option requires Blizzard's Assisted Highlight to be enabled",
               rawTooltip=true,
@@ -683,7 +681,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
                   EllesmereUI:RefreshPage()
               end },
             { type="slider", text="Assisted Highlight Outset", min=-10, max=30, step=1,
-              tooltip="Moves the blue Assisted Highlight ring outward (or inward at negative values) so it no longer overlaps the proc glow on the same button. With Ring + Overlay the tint resizes along with it, so the two stay flush.",
+              tooltip="Moves the ring out so it clears the proc glow.",
               disabled=RingOff,
               disabledTooltip="This option requires Glow Ring or Ring + Overlay",
               rawTooltip=true,
@@ -703,8 +701,8 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
                 _assistGlowPreview._icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
             end
 
-            -- The custom glow's colour, chained left of the preview icon; the
-            -- class colour owns it while Use Class Color is on.
+            -- The custom glow's color, chained left of the preview icon; the
+            -- class color owns it while Use Class Color is on.
             leftRgn._lastInline = _assistGlowPreview
             EllesmereUI.BuildInlineSwatches(leftRgn, {
                 { tooltip = "Assisted Highlight Glow Color", hasAlpha = false,
@@ -743,7 +741,6 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         local overlayRow
         overlayRow, h = W:DualRow(parent, y,
             { type="slider", text="Overlay Opacity", min=0, max=100, step=1,
-              tooltip="Opacity of the Button Overlay tint.",
               disabled=OverlayOff,
               disabledTooltip="This option requires the Button Overlay or Ring + Overlay style",
               rawTooltip=true,
@@ -754,7 +751,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
                   UpdateAssistGlowPreview(_assistGlowPreview)
               end },
             { type="toggle", text="Fit Ring to Cropped Buttons",
-              tooltip="On Cropped bars, shapes the Assisted Highlight ring to the button instead of a square.",
+              tooltip="On Cropped bars, the ring follows the button's shape.",
               disabled=RingOff,
               disabledTooltip="This option requires Glow Ring or Ring + Overlay",
               rawTooltip=true,
@@ -782,7 +779,7 @@ local function InitAnimationsPage(PP, EAB, PAGE_ANIMATIONS)
         end
         y = y - h
 
-        -- Row 4: the custom glow's colour source (its swatch sits beside the
+        -- Row 4: the custom glow's color source (its swatch sits beside the
         -- preview icon above).
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Use Class Color",

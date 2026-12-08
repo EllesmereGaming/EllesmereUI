@@ -54,12 +54,21 @@ will make changes to it myself.
    architecture of reskinning Blizzards chat and the dangerous taint risks
    involved in that.
 
-5. **Midnight only.** EllesmereUI targets WoW Midnight 12.1+ exclusively.
-   There is one codebase and one client, so do not add version gates or
-   compatibility branches for older builds, and do not reference APIs or
-   CVars that Midnight replaced. Aura displays go through
-   `EllesmereUI.AuraKit` and the container system rather than the pre-12.1
-   aura APIs.
+5. **Midnight and WoW Forever.** EllesmereUI runs on two clients from one
+   codebase: retail Midnight 12.1+ and WoW Forever, which runs the same 12.1
+   engine with vanilla content. Do not add version gates or compatibility
+   branches for older builds, and do not reference APIs or CVars that
+   Midnight replaced. Aura displays go through `EllesmereUI.AuraKit` and the
+   container system rather than the pre-12.1 aura APIs.
+   - A change for one client must not affect the other: WoW Forever work
+     changes nothing on retail, and retail work must not break WoW Forever.
+     Most changes apply to both, so say in the PR which clients you tested.
+   - Gate content that vanilla lacks with `EllesmereUI.IS_FOREVER`, and keep
+     such gates rare.
+   - WoW Forever lacks the legacy global spec and item functions
+     (`GetSpecialization`, `GetItemInfo` and the rest): use the `C_` forms
+     (`C_SpecializationInfo.*`, `C_Item.*`). CI's guardrails check flags
+     them.
 
 ## Code style
 
@@ -69,6 +78,16 @@ will make changes to it myself.
 - **Match the surrounding code.** Before building any options widget (row,
   slider, swatch, cog popup), find the nearest existing example in the same
   file and copy its shape. The codebase is consistent on purpose.
+- **Every options write is undoable.** Factory rows record their changes
+  on their own. A control you build by hand (a swatch, a cog row, a popup,
+  a module action, a confirm prompt whose Enable writes) goes through the
+  undo helpers listed at the top of `EllesmereUIOptions/EUI_Options_Undo.lua`.
+  A hand-built write that cannot be undone still calls
+  `EllesmereUI._NotifySettingWrite` after it, so Undo says "The last change
+  can't be undone." instead of silently skipping it; `noUndo` marks it as
+  deliberate. While dev mode is on (`/euidev`), the chat names writes that
+  notify without an undo step, and clicks that change saved settings
+  without reaching undo at all (silent writes).
 - **House UI systems, not Blizzard defaults:** plain-text tooltips use
   `EllesmereUI.ShowWidgetTooltip` / `HideWidgetTooltip` (item/spell tooltips
   via `GameTooltip:SetHyperlink` and friends are fine); confirmations use

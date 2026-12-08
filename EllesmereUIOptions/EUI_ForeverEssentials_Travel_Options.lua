@@ -80,7 +80,6 @@ _G._EUI_BuildFlightTimerPage = function(pageName, parent, yOffset)
 
     _, h = W:DualRow(parent, y,
         { type = "toggle", text = "Enable Flight Timer",
-          tooltip = "Shows a bar with the time left while you ride a flight path.",
           getValue = function() return not off() end,
           setValue = function(v)
               FT.Cfg().enabled = v
@@ -88,7 +87,6 @@ _G._EUI_BuildFlightTimerPage = function(pageName, parent, yOffset)
               EllesmereUI:RefreshPage()
           end },
         { type = "toggle", text = "Fade In/Out",
-          tooltip = "Fades the timer in at takeoff and out on landing.",
           disabled = off, disabledTooltip = "Flight Timer",
           getValue = function() return FT.Get("fade") end,
           setValue = function(v) FT.Cfg().fade = v end }
@@ -208,7 +206,7 @@ _G._EUI_BuildFlightTimerPage = function(pageName, parent, yOffset)
     local colorRow
     colorRow, h = W:DualRow(parent, y,
         { type = "slider", text = "Fill Color", min = 0, max = 100, step = 1, trackWidth = 120,
-          tooltip = "Opacity of the bar fill.",
+          tooltip = "Sets the fill's opacity.",
           disabled = off, disabledTooltip = "Flight Timer",
           getValue = function() return FT.Get("fillOpacity") end,
           setValue = function(v) Set("fillOpacity", v) end },
@@ -271,7 +269,6 @@ _G._EUI_BuildFlightTimerPage = function(pageName, parent, yOffset)
           getValue = function() return FT.Get("timeText") ~= "none" end,
           setValue = function(v) Set("timeText", not v and "none" or nil); EllesmereUI:RefreshPage() end },
         { type = "toggle", text = "Show Total Time",
-          tooltip = "Shows the full flight time next to the time left, for example 1:23 / 4:19.",
           disabled = function() return off() or FT.Get("timeText") == "none" end,
           disabledTooltip = "Show Time",
           getValue = function() return FT.Get("showTotal") end,
@@ -288,7 +285,7 @@ _G._EUI_BuildFlightTimerPage = function(pageName, parent, yOffset)
           getValue = function() return FT.Get("destText") ~= "none" end,
           setValue = function(v) Set("destText", not v and "none" or nil); EllesmereUI:RefreshPage() end },
         { type = "toggle", text = "Early Exit Button",
-          tooltip = "Shows a button next to the bar that lands you at the next flight point.",
+          tooltip = "Adds a button that lands you at the next flight point.",
           disabled = off, disabledTooltip = "Flight Timer",
           getValue = function() return FT.Get("earlyExit") end,
           setValue = function(v) Set("earlyExit", v); EllesmereUI:RefreshPage() end }
@@ -307,7 +304,7 @@ _G._EUI_BuildFlightTimerPage = function(pageName, parent, yOffset)
               get = function() return FT.Get("exitBorder") end,
               set = function(v) Set("exitBorder", v) end },
             { type = "toggle", label = "Use Bar Border",
-              tooltip = "Inherits the travel bar's border style, size and color instead of the plain button border.",
+              tooltip = "Matches the bar's border instead of the plain one.",
               disabled = function() return not FT.Get("exitBorder") end,
               disabledTooltip = "Enable Border",
               get = function() return FT.Get("exitBorderCustom") end,
@@ -318,12 +315,12 @@ _G._EUI_BuildFlightTimerPage = function(pageName, parent, yOffset)
     local separatorRow
     separatorRow, h = W:DualRow(parent, y,
         { type = "toggle", text = "Show End Caps",
-          tooltip = "The dots at the two ends of the track.",
+          tooltip = "Dots at both ends of the track.",
           disabled = off, disabledTooltip = "Flight Timer",
           getValue = function() return FT.Get("showEndCaps") end,
           setValue = function(v) Set("showEndCaps", v) end },
         { type = "toggle", text = "Show Separator",
-          tooltip = "The white line at the middle of the track on flights with multiple stops.",
+          tooltip = "A line mid-track on multi-stop flights.",
           disabled = off, disabledTooltip = "Flight Timer",
           getValue = function() return FT.Get("showSeparator") end,
           setValue = function(v) Set("showSeparator", v); EllesmereUI:RefreshPage() end }
@@ -336,7 +333,7 @@ _G._EUI_BuildFlightTimerPage = function(pageName, parent, yOffset)
               get = function() return FT.Get("separatorHeight") end,
               set = function(v) Set("separatorHeight", v) end },
             { type = "toggle", label = "Custom Separator",
-              tooltip = "Uses the separator artwork from the Pixels or Pixels Textured border.",
+              tooltip = "Uses the Pixels border's separator art.",
               disabled = function()
                   return FT.Get("borderSize") == 0 or not EllesmereUI.GetBorderCompanion(FT.Get("borderTexture"), "sepV")
               end,
@@ -348,7 +345,7 @@ _G._EUI_BuildFlightTimerPage = function(pageName, parent, yOffset)
     local sparkRow
     sparkRow, h = W:DualRow(parent, y,
         { type = "toggle", text = "Show Spark",
-          tooltip = "Shows a Pixels glow line at the moving end of the bar fill.",
+          tooltip = "A glow line at the moving end of the fill.",
           disabled = off, disabledTooltip = "Flight Timer",
           getValue = function() return FT.Get("showSpark") end,
           setValue = function(v) Set("showSpark", v); EllesmereUI:RefreshPage() end },

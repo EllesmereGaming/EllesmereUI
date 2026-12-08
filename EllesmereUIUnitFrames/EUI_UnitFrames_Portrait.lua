@@ -271,11 +271,25 @@ end
 -- UIParent fade (EllesmereUI.UIScaledAlpha) can scale it again on change.
 do
     local mirrored = setmetatable({}, { __mode = "k" })
+    -- A model's secret mirror: its 3-slot table is kept for the session
+    -- (secretSlots) and only switched on and off (secretOn), so a boss range
+    -- tick flipping between the plain and the secret path allocates nothing.
+    local secretSlots = setmetatable({}, { __mode = "k" })
+    local secretOn = setmetatable({}, { __mode = "k" })
     local listening = false
+    local function ApplySecret(m, s)
+        if m.SetAlphaFromBoolean then
+            m:SetAlphaFromBoolean(s[1], EllesmereUI.UIScaledAlpha(s[2]), EllesmereUI.UIScaledAlpha(s[3]))
+        else
+            m:SetAlpha(EllesmereUI.UIScaledAlpha(s[2]))
+        end
+    end
     local function Reapply()
         for m, a in pairs(mirrored) do m:SetAlpha(EllesmereUI.UIScaledAlpha(a)) end
+        for m in pairs(secretOn) do ApplySecret(m, secretSlots[m]) end
     end
     function ns.UF_SetModelAlpha(model, a)
+        secretOn[model] = nil
         mirrored[model] = a
         if not listening then
             listening = true
@@ -283,6 +297,53 @@ do
         end
         model:SetAlpha(EllesmereUI.UIScaledAlpha(a))
     end
+    function ns.UF_SetModelAlphaSecret(model, inRange, a1, a2)
+        mirrored[model] = nil
+        local s = secretSlots[model]
+        if not s then
+            s = {}
+            secretSlots[model] = s
+        end
+        s[1], s[2], s[3] = inRange, a1, a2
+        secretOn[model] = true
+        if not listening then
+            listening = true
+            EllesmereUI.OnUIAlphaChanged(Reapply)
+        end
+        ApplySecret(model, s)
+    end
+end
+
+-- Effective portrait style for a unit: simple mini frames (pet/ToT/FoT) stay
+-- attached; boss frames support attached, none, and barOverlay (not detached);
+-- Blizzard Style always stays attached. barOverlay requires 3D Art Style.
+-- ownLook: the style the unit's own settings give under the EllesmereUI look,
+-- whatever style renders (GetFrameDimensions' settingsOnly size, which Spec
+-- Overrides harvests for a stock-style frame).
+function ns.UF_EffectivePortraitStyle(s, unit, ownLook)
+    local style = (s and s.portraitStyle) or (db and db.profile and db.profile.portraitStyle) or "attached"
+    if not ownLook and ns.UF_Blizz() then
+        if style == "detached" or style == "none" or style == "barOverlay" then return "attached" end
+        return style
+    end
+    local isSimpleMini = unit and (unit == "pet" or unit == "targettarget" or unit == "focustarget")
+    if isSimpleMini and (style == "detached" or style == "barOverlay") then
+        return "attached"
+    end
+    if unit and unit:match("^boss") and style == "detached" then
+        return "attached"
+    end
+    if style == "barOverlay" then
+        local mode = (s and s.portraitMode) or (db and db.profile and db.profile.portraitMode) or "2d"
+        if mode ~= "3d" then return "attached" end
+    end
+    return style
+end
+
+function ns.UF_IsPortraitBarOverlay(s, unit)
+    if not s or ns.UF_Blizz() then return false end
+    if s.showPortrait == false then return false end
+    return ns.UF_EffectivePortraitStyle(s, unit) == "barOverlay"
 end
 
 local PortraitOverride  -- forward declaration; painter registrations below the definition
@@ -358,8 +419,18 @@ function PortraitOverride(self, event, evtUnit, fallback)
             -- enemy inside an instance), and the refused call leaves nothing
             -- to draw: that unit's 2D portrait stands in on the backdrop's 2D
             -- texture, and the model comes back with the next unit it can show.
+            -- In Health Bar Overlay mode, unavailable or identity-hidden units
+            -- hide the overlay cleanly instead of stretching a fallback icon
+            -- across the health bar.
+            local uKey3d = UnitToSettingsKey(self._euiBaseUnit or u)
+            local uS3d = uKey3d and db.profile[uKey3d]
+            local isBarOverlay = ns.UF_IsPortraitBarOverlay(uS3d, self._euiBaseUnit or u)
             local stand = element.backdrop and element.backdrop._2d
-            if stand and isAvailable and IdentityHidden(u) then
+            if isBarOverlay and (not isAvailable or IdentityHidden(u)) then
+                if stand then stand:Hide() end
+                element:ClearModel()
+                element:Hide()
+            elseif stand and isAvailable and IdentityHidden(u) then
                 element:ClearModel()
                 element:Hide()
                 SetPortraitTexture(stand, u, stand._blizzNoMask)
@@ -375,13 +446,12 @@ function PortraitOverride(self, event, evtUnit, fallback)
                     element:ClearModel()
                     element:SetModel([[Interface\Buttons\TalkToMeQuestionMark.m2]])
                 else
-                    local uKey3d = UnitToSettingsKey(self._euiBaseUnit or u)
-                    local uS3d = uKey3d and db.profile[uKey3d]
                     local camScale = ((uS3d and uS3d.portrait3dZoom) or 100) / 100
+                    local zOff = isBarOverlay and (((uS3d and uS3d.portraitOverlayOffsetZ) or 0) / 100) or 0
                     element:ClearModel()
                     element:SetUnit(u)
                     element:SetPortraitZoom(1)
-                    element:SetPosition(0, 0, 0)
+                    element:SetPosition(0, 0, zOff)
                     element:SetCamDistanceScale(camScale)
                 end
             end
@@ -493,7 +563,9 @@ function ns.UF_RefreshPortraitMirror(unitKey)
             and ns.Engine.ElementOn(frame, "Portrait") then
             local p = frame.Portrait
             if p:IsObjectType("PlayerModel") then
-                ns.UF_ApplyPortraitRotation(p, p.state and db.profile[unitKey].portraitMirror and not ns.UF_Blizz())
+                local us = db.profile[unitKey]
+                local isOv = ns.UF_IsPortraitBarOverlay(us, frame._euiBaseUnit or frame._euiUnit)
+                ns.UF_ApplyPortraitRotation(p, p.state and not isOv and us and us.portraitMirror and not ns.UF_Blizz())
             elseif p.ForceUpdate then
                 p:ForceUpdate()
             end
@@ -559,6 +631,10 @@ function ns.UF_AttachEngineFrame(frame, unit, polled)
         ns.Engine.AttachPolled(frame, unit, channels)
     else
         ns.Engine.Attach(frame, unit, channels)
+    end
+    ns.UF_SyncBorderColor(frame, unit)
+    if frame._euiTextClassification then
+        ns.Engine.SetChannelOn(frame, "textclassification", true)
     end
     -- Opt-in heal prediction joins its channel here when the unit has it on.
     if frame.HealthPrediction and ns.UF_HEAL_PRED_UNITS[unit] then
@@ -813,7 +889,7 @@ function ns.UF_ApplyPortraitDragon(uf, unitKey)
     if not bd then return end
     local e = ns.UF_DragonSettings(unitKey, db.profile[unitKey])
     local mirrored = (unitKey == "player") ~= e.flip
-    local tex = e.on and bd:IsShown() and not ns.UF_Blizz()
+    local tex = e.on and bd:IsShown() and not bd._isBarOverlay and not ns.UF_Blizz()
         and ns.UF_PortraitDragon(bd, e, mirrored)
     local holder = bd._winglessHolder
     if not tex then
@@ -915,10 +991,10 @@ end
 -- unit's settings, shape = its resolved shape; s == nil hides both. Nothing
 -- exists until a first non-default value. The ring is laid out from the host
 -- size (Outer Ring Size percent, minus a 4px inset, edges snapped by PP.Point)
--- and tinted with the frame border colour, which the hover path recolours in
+-- and tinted with the frame border color, which the hover path recolors in
 -- place. The ring's geometry is memoized on the texture (ring key, frame
 -- Border Style, ring size, host width and height, pixel grid) and its tint on
--- the colour (border r, g, b, alpha), so the per-target class-colour re-run
+-- the color (border r, g, b, alpha), so the per-target class-color re-run
 -- only compares. The Portrait Dragon is its own pass (ns.UF_PortraitDragon).
 function ns.UF_PortraitExtras(host, s, shape)
     local round = s and ns.UF_ROUND_SHAPES[shape]
@@ -1283,7 +1359,7 @@ local function ApplyDetachedPortraitShape(backdrop, uSettings, unitToken)
     -- === TGA BORDER OVERLAY ===
     -- Geometry (anchors, mask attach, art) re-applies only when one of its
     -- inputs changes -- shape, border size step, pixel grid, mask object -- so
-    -- the per-target class-colour re-run only recolours. A shape listed in
+    -- the per-target class-color re-run only recolors. A shape listed in
     -- ns.UF_UNMASKED_RING (Pixels Circle) keeps its ring art outside the mask,
     -- inset from the backdrop by that many px at Size 7; each step below 7
     -- moves it 1px outward, as the size step expands every other shape's art.
@@ -1309,7 +1385,30 @@ local function ApplyDetachedPortraitShape(backdrop, uSettings, unitToken)
         if borderPath then sbt:SetTexture(borderPath) end
     end
     if showBorder and PORTRAIT_BORDERS[shape] then
-        sbt:SetVertexColor(bR, bG, bB, borderOpacity)
+        -- Shape Border Gradient (detachedPortraitBorderGradientEnabled; unset =
+        -- off): from the border color to its own across the ring art, memoized
+        -- (the per-target class-color re-run writes nothing while it holds).
+        if uSettings and uSettings.detachedPortraitBorderGradientEnabled then
+            local gc = uSettings.detachedPortraitBorderGradientColor
+            local er, eg, eb = (gc and gc.r) or 0.20, (gc and gc.g) or 0.20, (gc and gc.b) or 0.80
+            -- End mode (detachedPortraitBorderGradientEndMode; unset = the picked
+            -- end color): the unit's class, repainted by the same per-target re-run.
+            local endMode = uSettings.detachedPortraitBorderGradientEndMode
+            if endMode then
+                local endUnit = unitToken
+                if endUnit and not UnitExists(endUnit) then endUnit = nil end
+                er, eg, eb = ns.UF_GradientEndRGB(endMode, endUnit, endUnit, er, eg, eb)
+            end
+            EllesmereUI.Gradient.Paint(sbt, uSettings.detachedPortraitBorderGradientDir, bR, bG, bB, borderOpacity,
+                er, eg, eb, borderOpacity)
+            sbt._euiGrad = true
+        else
+            if sbt._euiGrad then
+                sbt._euiGrad = nil
+                EllesmereUI.Gradient.Forget(sbt)
+            end
+            sbt:SetVertexColor(bR, bG, bB, borderOpacity)
+        end
         sbt:Show()
     else
         sbt:Hide()
@@ -1367,27 +1466,22 @@ local function CreatePortrait(frame, side, frameHeight, unit)
     local portraitHeight = frameHeight or 46
     local uKey = UnitToSettingsKey(unit)
     local uSettings = uKey and db.profile[uKey]
-    local portraitStyle = (uSettings and uSettings.portraitStyle) or db.profile.portraitStyle or "attached"
-    -- Mini frames never use detached portraits.
-    local isMiniP = unit and (unit == "pet" or unit == "targettarget" or unit == "focustarget" or unit:match("^boss%d$"))
-    if isMiniP and portraitStyle == "detached" then portraitStyle = "attached" end
-    -- Blizzard Style: the portrait sits in the stock art's ring, never detached
-    -- and never off (the stock frames always carry one).
-    if (portraitStyle == "detached" or portraitStyle == "none") and ns.UF_Blizz() then portraitStyle = "attached" end
+    local portraitStyle = ns.UF_EffectivePortraitStyle(uSettings, unit)
     local isAttached = (portraitStyle == "attached")
+    local isBarOverlay = (portraitStyle == "barOverlay")
 
     -- Per-unit size/offset adjustments.
     local pSizeAdj = (uSettings and uSettings.portraitSize) or 0
     local pXOff = (uSettings and uSettings.portraitX) or 0
     local pYOff = (uSettings and uSettings.portraitY) or 0
     local baseHeight = portraitHeight
-    if not isAttached and not isInside and portraitStyle ~= "none" then pSizeAdj = pSizeAdj + 10; pYOff = pYOff + 5 end
+    if not isAttached and not isInside and not isBarOverlay and portraitStyle ~= "none" then pSizeAdj = pSizeAdj + 10; pYOff = pYOff + 5 end
     local adjustedHeight = baseHeight + pSizeAdj
     if adjustedHeight < 8 then adjustedHeight = 8 end
 
-    -- Attached: "top" and "inside*" fall back to the default side.
+    -- Attached / BarOverlay: "top" and "inside*" fall back to the default side.
     local effectiveSide = side
-    local isInside = (side == "insideleft" or side == "insideright" or side == "insidecenter")
+    local isInside = (not isBarOverlay) and (side == "insideleft" or side == "insideright" or side == "insidecenter")
     if isAttached and (side == "top" or isInside) then
         effectiveSide = (unit == "player") and "left" or "right"
         isInside = false
@@ -1408,13 +1502,16 @@ local function CreatePortrait(frame, side, frameHeight, unit)
     PP.Point(bgTex, "TOPLEFT", backdrop, "TOPLEFT", 0, 0)
     PP.Point(bgTex, "BOTTOMRIGHT", backdrop, "BOTTOMRIGHT", 0, 0)
     bgTex:SetColorTexture(0.1, 0.1, 0.1, 1)
-    if isInside then bgTex:Hide() end
+    if isInside or isBarOverlay then bgTex:Hide() end
     backdrop._bg = bgTex
 
     if portraitStyle == "none" then
         -- Disabled: anchor the (hidden) backdrop to the frame corner, avoiding any
         -- dependency on frame.Health which may not exist yet.
         PP.Point(backdrop, "TOPLEFT", frame, "TOPLEFT", 0, 0)
+    elseif isBarOverlay then
+        -- Anchored and leveled in UF_ApplyPortraitBarOverlay after clip setup.
+        backdrop._isBarOverlay = true
     elseif isInside then
         -- Inside: overlays the health bar. Anchored to the frame initially;
         -- ReloadFrames re-anchors to frame.Health once layout resolves.
@@ -1452,7 +1549,7 @@ local function CreatePortrait(frame, side, frameHeight, unit)
         model3D:SetCamera(0)
         local camScale = ((uSettings and uSettings.portrait3dZoom) or 100) / 100
         model3D:SetCamDistanceScale(camScale)
-        -- Re-apply zoom and orientation after SetUnit resets the camera.
+        -- Re-apply zoom, vertical offset and orientation after SetUnit resets the camera.
         model3D.PostUpdate = function(self)
             -- The frame engine does not assign an __owner to portraits.
             local u = frame._euiBaseUnit or frame._euiUnit
@@ -1460,9 +1557,20 @@ local function CreatePortrait(frame, side, frameHeight, unit)
             local uk = UnitToSettingsKey(u)
             local us = uk and db.profile[uk]
             local cs = ((us and us.portrait3dZoom) or 100) / 100
-            self:SetCamDistanceScale(cs)
-            ns.UF_ApplyPortraitRotation(self, self.state and us and us.portraitMirror and not ns.UF_Blizz())
+            local isOv = ns.UF_IsPortraitBarOverlay(us, u)
+            if self.state then
+                local zOff = isOv and (((us and us.portraitOverlayOffsetZ) or 0) / 100) or 0
+                self:SetPortraitZoom(1)
+                self:SetPosition(0, 0, zOff)
+                self:SetCamDistanceScale(cs)
+            end
+            ns.UF_ApplyPortraitRotation(self, self.state and not isOv and us and us.portraitMirror and not ns.UF_Blizz())
         end
+        model3D:HookScript("OnModelLoaded", function(self)
+            if self:IsShown() and self.PostUpdate then
+                self:PostUpdate()
+            end
+        end)
         model3D:Hide()
         backdrop._3d = model3D
         return model3D
@@ -1708,6 +1816,54 @@ local PORTRAIT_CLICK = {
 -- True while the frame wants its click overlay (EllesmereUI.SyncPortraitClick).
 function ns.UF_SyncPortraitClick(frame)
     if frame and frame.Portrait then return EllesmereUI.SyncPortraitClick(frame, PORTRAIT_CLICK) end
+end
+
+-- Finalize Health Bar Overlay placement, Z-order, veil/cover and absorb levels.
+-- Runs after ReparentBarsToClip so frame.Health has its final parent and level.
+function ns.UF_ApplyPortraitBarOverlay(frame, unit, settings)
+    if not frame or not frame.Health then return end
+    local bd = frame.Portrait and frame.Portrait.backdrop
+    local active = settings and ns.UF_IsPortraitBarOverlay(settings, unit) or false
+    if bd then bd._isBarOverlay = active end
+    if not active then
+        if not frame._barOverlayOn then return end
+        frame._barOverlayOn = nil
+        if frame.Health._portraitCover then
+            ns.UF_SetHealthPortraitCover(frame.Health, false)
+        end
+        ns.UF_SetAbsorbBarLevels(frame, false)
+        return
+    end
+    frame._barOverlayOn = true
+    local hp = frame.Health
+    local baseLevel = frame:GetFrameLevel()
+    local op = (settings.portraitOverlayOpacity or 25) / 100
+    if bd then
+        if bd._bg then bd._bg:Hide() end
+        bd:SetClipsChildren(false)
+        bd:SetFrameStrata(frame:GetFrameStrata())
+        bd:SetFrameLevel(baseLevel + 3)
+        bd:ClearAllPoints()
+        bd:SetPoint("TOPLEFT", hp, "TOPLEFT", 0, 0)
+        bd:SetPoint("BOTTOMRIGHT", hp, "BOTTOMRIGHT", 0, 0)
+        if bd._3d then
+            bd._3d:SetFrameLevel(baseLevel + 4)
+            bd._3d:ClearAllPoints()
+            bd._3d:SetPoint("TOPLEFT", bd, "TOPLEFT", 0, 0)
+            bd._3d:SetPoint("BOTTOMRIGHT", bd, "BOTTOMRIGHT", 0, 0)
+            ns.UF_ApplyPortraitRotation(bd._3d, false)
+        end
+    end
+    -- Veil (baseLevel + 5) and cover (baseLevel + 6) sit on `frame` outside
+    -- _barClip so they draw above bd._3d (baseLevel + 4) and below borders/text.
+    ns.UF_SetHealthPortraitCover(hp, true, baseLevel + 6, frame, op)
+    ns.UF_SetAbsorbBarLevels(frame, true)
+    if frame.Power then
+        local ppPos = ns.UF_PowerPos(settings)
+        if ppPos ~= "detached_top" and ppPos ~= "detached_bottom" then
+            frame.Power:SetFrameLevel(math_max(frame.Power:GetFrameLevel(), hp:GetFrameLevel() + 5))
+        end
+    end
 end
 
 I.ApplyClassIconTexture, I.ApplyDetachedPortraitShape = ApplyClassIconTexture, ApplyDetachedPortraitShape

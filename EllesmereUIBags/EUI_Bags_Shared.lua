@@ -244,14 +244,22 @@ function ns.WindowCornerChanged()
 end
 
 -- background color/opacity for bags and bank: the texture fades with the
--- opacity, the tint on top takes the color
+-- opacity, the tint on top takes the color, or its Gradient (bagBgGradientEnabled
+-- / Dir / Color, off by default) from that color to the Gradient color
 function ns.ApplyWindowBackground(bg, overlay)
     if not (bg and overlay) then return end
     local p = BP()
     local o = (p.bagBgOpacity or 100) / 100
     local c = p.bagBgColor
     bg:SetAlpha(o)
-    overlay:SetColorTexture(c and c.r or 0, c and c.g or 0, c and c.b or 0, c and c.a or 0.25)
+    local r, g, b, a = c and c.r or 0, c and c.g or 0, c and c.b or 0, c and c.a or 0.25
+    if p.bagBgGradientEnabled then
+        local gc = p.bagBgGradientColor
+        EUI.Gradient.Solid(overlay, p.bagBgGradientDir or "HORIZONTAL", r, g, b, a,
+            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, gc and gc.a or a)
+    else
+        EUI.Gradient.Solid(overlay, nil, r, g, b, a)
+    end
     overlay:SetAlpha(o)
 end
 
@@ -271,6 +279,17 @@ function ns.SetSlotBackgroundTexture(tex, interactive)
         end
     end
     tex:SetTexture("Interface\\AddOns\\EllesmereUIBags\\Media\\icon-bg.png")
+end
+
+-- A slot button's empty-slot backdrop, built once on its first call (every
+-- slot kind: bags grid, bank, keyring, the offline views).
+function ns.GetBagSlotBackground(btn)
+    if not btn._emptyBg then
+        btn._emptyBg = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
+        btn._emptyBg:SetAllPoints()
+        ns.SetSlotBackgroundTexture(btn._emptyBg, true)
+    end
+    return btn._emptyBg
 end
 
 -- Tint over an empty slot's backdrop. Keep painted regions weakly so a
@@ -324,6 +343,21 @@ function ns.UnmaskItemButton(btn)
     if not m then return end
     DropMask(btn.icon, m)
     DropMask(btn:GetPushedTexture(), m)
+end
+
+-- An item-level label's color by the Bags settings: the custom color, else the
+-- upgrade track's, else the crafted track's, else the quality's. The bank's
+-- slots and the offline bags and banks paint through it.
+function ns.ItemLevelColor(link, quality)
+    local p = BP()
+    local color = p.itemlevelUseCustomColor and p.itemlevelCustomColor
+    if not color and link and EUI.GetUpgradeTrack then
+        local rank, trackColor = EUI.GetUpgradeTrack(link)
+        color = rank and rank ~= "" and trackColor or EUI.GetCraftedTrackColor(link)
+    end
+    if color then return color.r, color.g, color.b end
+    local r, g, b = C_Item.GetItemQualityColor(quality)
+    return r, g, b
 end
 
 -- An item's icon on a slot. WoW Forever's SetItemButtonTexture resets the
@@ -767,6 +801,9 @@ do
 
     function ns.PadStyleChanged()
         if styleAsked then return end
+        -- No prompt while the first-run setup wizard is due or showing: it
+        -- ends in a reload, which matches the bags to the style.
+        if EllesmereUI._setupWizardDue then return end
         styleAsked = true
         -- The Gamepad style's D-pad cannot reach the popup, so chat says it too.
         -- A confirm, not RequestReload: this can run outside a click, which

@@ -1,10 +1,10 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r Quality of Life
 ## Category: |cff0cd29fEllesmere|rUI
 ## Group: EllesmereUI
 ## Notes: Lightweight quality of life tools and enhancements.
 ## Author: Ellesmere
-## Version: 9.9.1
+## Version: 10.0.9
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIQoLDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -14,12 +14,14 @@ EllesmereUIQoL_ForeverStats.lua
 EllesmereUIQoL.lua
 EllesmereUIQoL_Cursor.lua
 EllesmereUIQoL_BattleRes.lua
+EllesmereUIQoL_LootRolls.lua
 EllesmereUIQoL_Bloodlust.lua
 EllesmereUIQoL_AutoLogging.lua
 EllesmereUIQoL_Keys.lua
 EllesmereUIQoL_TeleportPrompt.lua
 EllesmereUIQoL_Waypoint.lua
 EllesmereUIQoL_PasteCommands.lua
+EllesmereUIQoL_WaypointArrow.lua
 EllesmereUIQoL_Shifter.lua
 EllesmereUIQoL_MovementAlert.lua
 EllesmereUIQoL_RaidTools.lua
@@ -28,6 +30,8 @@ EllesmereUIQoL_SelfCombatText.lua
 EllesmereUIQoL_Alerts.lua
 EllesmereUIQoL_UpgradeTooltip.lua
 EllesmereUIQoL_DialogKeys.lua
+# Level Up Toast paused (owner 2026-12-01, coming back later): uncomment the next line, the options row in EUI_QoL_Options.lua and its 10.0 What's New card
+# EllesmereUIQoL_LevelUp.lua
 EUI_UpgradeCalc.lua
 
 # Options

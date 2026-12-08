@@ -84,8 +84,7 @@ local function SlotMiddleClick(self, button)
     local info = C_Container.GetContainerItemInfo(bagID, slotID)
     if not info or not info.itemID then return end
     -- If this item has a custom category assignment, middle-click unassigns it
-    local assignments = EllesmereUIDB and EllesmereUIDB.bagItemAssignments
-    if assignments and assignments[info.itemID] then
+    if EUI_CategoryManager:GetAssignment(info.itemID) then
         EUI_CategoryManager:UnassignItem(info.itemID)
         if EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
         return
@@ -620,13 +619,21 @@ do
     -- search is clear again or no window shows (the next open reads the
     -- settled result).
     local searchWatch
+    -- The search the layout hold last saw: a new one releases both windows
+    local holdSearch = ""
     local function OnSearchUpdate(self)
         local bank = _G.EUI_BankFrame
         if EUI_Bags._appliedSearch == "" or not (EUI_Bags:IsVisible() or (bank and bank:IsVisible())) then
             self:UnregisterEvent("INVENTORY_SEARCH_UPDATE")
         end
-        if EUI_Bags:IsVisible() then EUI_Bags:RefreshInventory() end
+        if EUI_Bags._appliedSearch ~= holdSearch then
+            holdSearch = EUI_Bags._appliedSearch
+            ns.Hold.Release("bags")
+            ns.Hold.Release("bank")
+        end
+        if EUI_Bags:IsVisible() then ns.Hold.events.bags = true; EUI_Bags:RefreshInventory() end
         if BP().detachReagentBag and EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
+        if bank and bank:IsVisible() then ns.Hold.events.bank = true end
         ns.RefreshOpenBank()
     end
 

@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Nameplates_Init.lua
 --
---  Spec preset login, OnInitialize, OnEnable, the range features and hiding
+--  The spec change handler, OnInitialize, OnEnable, the range features and hiding
 --  enemy plates out of combat.
 --  Reads the earlier nameplate files through ns and ns._npInternals.
 -------------------------------------------------------------------------------
@@ -12,7 +12,7 @@ local I = ns._npInternals
 if not I or I.broken then return end
 I.broken = true
 
-local pairs, ipairs, type = pairs, ipairs, type
+local pairs, type = pairs, type
 local PP = EllesmereUI.PP
 local UnitCanAttack = UnitCanAttack
 
@@ -26,157 +26,22 @@ local p
 I.profileSetters[#I.profileSetters + 1] = function(v) p = v end
 
 -------------------------------------------------------------------------------
---  SPEC PRESET LOGIN HANDLER
---  Applies the spec-assigned preset on login and spec change, even before the
---  options UI is ever opened. Once the UI opens and RegisterSpecAutoSwitch runs,
---  the framework handler takes over PLAYER_SPECIALIZATION_CHANGED.
+--  SPEC CHANGE HANDLER
+--  A spec change can repoint the active profile: re-read it, then refresh
+--  every plate from it.
 -------------------------------------------------------------------------------
 do
-    -- True when any preset's assigned spec list holds spec id (the store
-    -- test for the WoW Forever spec pick below).
-    ns.NP_PresetHoldsSpec = function(id, specMap)
-        if not specMap then return false end
-        for _, specList in pairs(specMap) do
-            if specList[id] then return true end
-        end
-        return false
-    end
-
-    local function ApplySpecPresetFromDB()
-        if not p then return end
-
-        local specIndex = GetSpecialization and GetSpecialization() or 0
-        local specID = specIndex and specIndex > 0
-                       and GetSpecializationInfo(specIndex) or nil
-        -- WoW Forever: the class counts as each of its retail specs; the first
-        -- one in class order that a preset is assigned to picks the preset.
-        if EllesmereUI.IS_FOREVER then
-            specID = EllesmereUI.ForeverClassSpec(nil, ns.NP_PresetHoldsSpec, p._specAssignments)
-        end
-        if not specID then return end
-
-        local K_ASSIGN  = "_specAssignments"
-        local K_ACTIVE  = "_activePreset"
-        local K_DEFAULT = "_specDefaultPreset"
-        local K_PRESETS = "_presets"
-        local K_SNAP    = "_builtinSnapshot"
-        local K_CUSTOM  = "_customPreset"
-
-        local specMap = p[K_ASSIGN]
-        if not specMap then return end
-
-        -- Check if any spec assignment exists at all
-        local hasAny = false
-        for _, specList in pairs(specMap) do
-            if next(specList) then hasAny = true; break end
-        end
-        if not hasAny then return end
-
-        -- Find which preset owns this specID
-        local targetKey
-        for presetKey, specList in pairs(specMap) do
-            if specList[specID] then targetKey = presetKey; break end
-        end
-        -- Fall back to default preset if no direct match
-        if not targetKey and p[K_DEFAULT] then
-            targetKey = p[K_DEFAULT]
-        end
-        if not targetKey then return end
-
-        local currentActive = p[K_ACTIVE] or "ellesmereui"
-        if currentActive == targetKey then return end  -- already correct
-
-        -- Apply the snapshot for targetKey
-        local presetKeys = ns._displayPresetKeys  -- set below
-        if not presetKeys then return end
-
-        if targetKey == "ellesmereui" then
-            for _, key in ipairs(presetKeys) do
-                local def = ns.defaults[key]
-                if type(def) == "table" and def.r then
-                    p[key] = { r = def.r, g = def.g, b = def.b }
-                else
-                    p[key] = def
-                end
-            end
-            p[K_SNAP] = nil
-        elseif targetKey == "custom" then
-            if p[K_CUSTOM] then
-                for _, key in ipairs(presetKeys) do
-                    local v = p[K_CUSTOM][key]
-                    if v ~= nil then
-                        if type(v) == "table" and v.r then
-                            p[key] = { r = v.r, g = v.g, b = v.b }
-                        else
-                            p[key] = v
-                        end
-                    end
-                end
-            end
-        elseif targetKey:sub(1, 5) == "user:" then
-            local name = targetKey:sub(6)
-            local snap = p[K_PRESETS] and p[K_PRESETS][name]
-            if snap then
-                for _, key in ipairs(presetKeys) do
-                    local v = snap[key]
-                    if v ~= nil then
-                        if type(v) == "table" and v.r then
-                            p[key] = { r = v.r, g = v.g, b = v.b }
-                        else
-                            p[key] = v
-                        end
-                    end
-                end
-            end
-        end
-
-        p[K_ACTIVE] = targetKey
-        p[K_SNAP] = nil
-    end
-
-    -- Preset keys for the login handler (set once, never changes). Split into two
-    -- tables and concatenated to stay under Lua 5.1's per-function constant limit.
-    ns._displayPresetKeys = {
-        "showBorder", "borderSize", "borderColor", "castBorderSize", "castBorderColor", "targetGlowStyle", "showTargetArrows",
-        "showClassPower", "classPowerPos", "classPowerYOffset", "classPowerXOffset", "classPowerScale",
-        "classPowerClassColors", "classPowerCustomColor", "classPowerGap",
-        "classPowerShape", "classPowerBorder", "classPowerBorderColor", "classPowerBorderSize",
-        "textSlotTop", "textSlotRight", "textSlotLeft", "textSlotCenter",
-        "textSlotBottomLeft", "textSlotBottomRight", "textSlotTopLeft", "textSlotTopRight",
-        "nameYOffset",
-        "healthBarHeight", "healthBarWidth", "castBarHeight",
-    }
-    -- The energy bar beside the combo pips exists on WoW Forever alone.
-    if EllesmereUI.IS_FOREVER == true then
-        local keys = ns._displayPresetKeys
-        for _, k in ipairs({ "classPowerEnergyBar", "classPowerEnergyHeight", "classPowerEnergyWidth",
-            "classPowerEnergyAnchor", "classPowerEnergyXOffset", "classPowerEnergyYOffset",
-            "classPowerEnergyHideFull" }) do
-            keys[#keys + 1] = k
-        end
-    end
-    ns._appendDisplayPresetKeys(ns._displayPresetKeys)
-
-    -- Also handle spec changes that happen before the UI is ever opened
-    local specLoginFrame = CreateFrame("Frame")
-    specLoginFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
-    specLoginFrame:SetScript("OnEvent", function(_, event, unit)
+    local specFrame = CreateFrame("Frame")
+    specFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+    specFrame:SetScript("OnEvent", function(_, event, unit)
         if unit ~= "player" then return end
         -- Re-read the profile reference: a spec swap may have changed the active
         -- profile, and _C() color lookups would read the old spec's stale data.
         SetProfile(ENP.db.profile)
         RefreshThreatCache()
-        -- If the framework handler is registered, let it handle this
-        if EllesmereUI and EllesmereUI._specSwitchRegistry
-           and #EllesmereUI._specSwitchRegistry > 0 then
-            return
-        end
-        ApplySpecPresetFromDB()
         if ns.RefreshAllSettings then ns.RefreshAllSettings() end
     end)
 
-    -- Expose for calling from OnEnable (login time)
-    ns._ApplySpecPresetFromDB = ApplySpecPresetFromDB
     _G._ENP_RefreshAllSettings = function() if ns.RefreshAllSettings then ns.RefreshAllSettings() end end
 end
 
@@ -211,7 +76,7 @@ function npAddon:OnEnable()
         end
         ns.NP_SeedStock(p)
     end
-    -- The same for the Classic cast colours. An EllesmereUI slot banked before
+    -- The same for the Classic cast colors. An EllesmereUI slot banked before
     -- they rode the slots gains their current values first, so a switch back
     -- still restores the user's own.
     if ns.NP_Classic() and not p.classicCastSeeded then
@@ -248,15 +113,13 @@ function npAddon:OnEnable()
     SetupAuraCVars()
     ns.ApplyKeptNameplateCVars()
     ApplyClassPowerSetting()
-    -- Apply spec-assigned preset on login (before UI is opened)
-    if ns._ApplySpecPresetFromDB then ns._ApplySpecPresetFromDB() end
     -- Text Coloring slot (with Target of Target and the bottom slots), Threat %
-    -- and Show Threat Colors flags for the first plates, after the seeds and the
-    -- spec preset above rewrote the slots (RefreshAllSettings keeps them after).
+    -- and Show Threat Colors flags for the first plates, after the seeds above
+    -- rewrote the slots (RefreshAllSettings keeps them after).
     ns.NP_RefreshSlotClassFlags()
     ns.NP_RefreshThreatPctFlag()
     ns.NP_RefreshThreatColorFlag()
-    -- PreSeedSpecProfile / the spec preset above may have changed the type scales.
+    -- PreSeedSpecProfile may have changed the type scales.
     if ns.NP_RefreshTypeScaleSetting then ns.NP_RefreshTypeScaleSetting() end
     if ns.RangeText_Apply then ns.RangeText_Apply() end
     -- Debuff coloring last: it reads the final profile, and Color Border reads

@@ -7,6 +7,7 @@ if EUI_CLIENT_BLOCKED then return end if ... == "SimpleLootCouncil" and SimpleLo
 SimpleLootCouncil = SimpleLootCouncil or {}
 local addon = SimpleLootCouncil
 local T = addon.Locale.Text
+local Ambiguate = addon.Ambiguate
 
 local UI = addon.UI or {}
 addon.UI = UI
@@ -849,6 +850,9 @@ local function Build()
 
     local footer = S.FooterBar(frame)
     summaryText = footer:AddText(S.fontSmall)
+    local export = S.Button(footer, T["Export CSV"], { labelPad = S.size.BTN_PAD_FOOTER })
+    footer:Add(export, true)
+    export:SetScript("OnClick", function() addon.ShowAttendanceCSV() end)
     local clear = S.Button(footer, T["Clear attendance"], { labelPad = S.size.BTN_PAD_FOOTER })
     footer:Add(clear, true)
     clear:SetScript("OnClick", function() AttendanceFrame:ToggleClear() end)

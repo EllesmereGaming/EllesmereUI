@@ -5,6 +5,7 @@ if EUI_CLIENT_BLOCKED then return end if ... == "SimpleLootCouncil" and SimpleLo
 SimpleLootCouncil = SimpleLootCouncil or {}
 local addon = SimpleLootCouncil
 local T = addon.Locale.Text
+local Ambiguate = addon.Ambiguate
 
 local UI = addon.UI or {}
 addon.UI = UI
@@ -37,7 +38,7 @@ end
 
 local function SendReason(audience)
     if not addon.ConfigShare:MaySend() then
-        return S.RequiresSentence(T["Requires you to be the group leader or the Loot Master."])
+        return S.RequiresSentence(T["Requires you to be the Loot Master, group leader, a raid assistant or on the loot council."])
     end
     if not councilBox:GetChecked() and not responsesBox:GetChecked() then
         return S.RequiresSentence(T["Requires loot council or response buttons to be ticked."])
@@ -377,8 +378,20 @@ function Panel:RefreshOffer()
 
     local blocked = addon.ConfigShare:AcceptBlocker(offer)
     offerAccept:SetEnabled(blocked == nil)
-    offerAccept:SetDisabledReason(blocked
-        and S.RequiresSentence(T["Requires no loot run in progress."]) or nil)
+    local reason
+    if blocked == "settled" then
+
+        local removed = false
+        for _, item in ipairs(addon.Session:GetItems()) do
+            if addon.Session:IsRemoved(item) then removed = true break end
+        end
+        reason = removed
+            and T["Requires the loot session to be ended. Every item in it is awarded or removed, so the Loot Master can end it."]
+            or T["Requires the loot session to be ended. Every item in it is awarded, so the Loot Master can end it."]
+    elseif blocked then
+        reason = T["Requires no loot session in progress."]
+    end
+    offerAccept:SetDisabledReason(reason and S.RequiresSentence(reason) or nil)
 
     local fresh = shownOffer ~= offer
     shownOffer = offer

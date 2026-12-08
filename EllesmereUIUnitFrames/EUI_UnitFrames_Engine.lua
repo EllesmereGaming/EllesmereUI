@@ -111,12 +111,16 @@ local CHANNEL_EVENTS = {
 -- power change (UNIT_POWER_UPDATE is throttled), and moves only the bar value
 -- and the power text through the value flush below; the power channel keeps
 -- the full paint on its own events.
+local BORDER_COLOR_EVENTS = { "UNIT_FACTION", "UNIT_FLAGS", "UNIT_NAME_UPDATE", "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED" }
 local OPTIN_EVENTS = {
     healpred = { "UNIT_HEAL_PREDICTION", "UNIT_MAXHEALTH",
                  "UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "UNIT_MAX_HEALTH_MODIFIERS_CHANGED" },
     absglow  = { "UNIT_HEALTH" },
     maxhp    = { "UNIT_MAX_HEALTH_MODIFIERS_CHANGED", "UNIT_MAXHEALTH" },
     powerval = { "UNIT_POWER_FREQUENT" },
+    bordercolor = BORDER_COLOR_EVENTS,
+    borderclassification = { "UNIT_CLASSIFICATION_CHANGED", unpack(BORDER_COLOR_EVENTS) },
+    textclassification = { "UNIT_CLASSIFICATION_CHANGED" },
 }
 
 -- Events consumed by the castbar channel; routed raw (event identity matters
@@ -274,7 +278,9 @@ do
 
         element:SetTimerDuration(duration, element.smoothing, direction)
 
-        if element.Icon then element.Icon:SetTexture(texture or FALLBACK_ICON) end
+        if element.Icon then
+            element.Icon:SetTexture(texture or FALLBACK_ICON)
+        end
         if element.Spark then element.Spark:Show() end
         -- Full Craft Time (player only): batch countdown and " (n/N)" count.
         if unit == "player" and (element._fullCraft or element._craftExtra) then
@@ -476,6 +482,7 @@ end
 -- for the same reason).
 local IDENTITY_EVENTS = {
     UNIT_NAME_UPDATE = true, UNIT_LEVEL = true, UNIT_CONNECTION = true, UNIT_FACTION = true,
+    UNIT_CLASSIFICATION_CHANGED = true,
 }
 
 -- Heal prediction's trailing flush: a same-frame repeat can carry state the
@@ -931,20 +938,28 @@ local function Frame_DisableElement(self, elementName)
 end
 
 -- Player frame pings match Blizzard's PlayerFrame: off the portrait they
--- call out the player's health instead of just the name.
+-- call out the player's health instead of just the name. A Health Bar Overlay
+-- portrait lies over the health bar itself (bd._isBarOverlay): no portrait spot.
 local function Player_OverPortrait(self)
     local pt = self.Portrait and self.Portrait.backdrop
-    return pt and pt:IsVisible() and pt:IsMouseOver()
+    return pt and not pt._isBarOverlay and pt:IsVisible() and pt:IsMouseOver()
+end
+
+-- Self Ping Only (player.pingSelfOnly) pings the whole frame like the portrait.
+local function Player_HealthPing(self)
+    if self._euiUnit ~= "player" or Player_OverPortrait(self) then return false end
+    local s = ns.db and ns.db.profile.player
+    return not (s and s.pingSelfOnly)
 end
 
 local function Player_GetAllowRadialWheel(self)
-    return self._euiUnit ~= "player" or Player_OverPortrait(self)
+    return not Player_HealthPing(self)
 end
 
 local function Player_GetTargetInfo(self)
     return {
         guid = UnitGUID("player"),
-        isPlayerResource = self._euiUnit == "player" and not Player_OverPortrait(self),
+        isPlayerResource = Player_HealthPing(self),
     }
 end
 
@@ -1082,7 +1097,7 @@ globalFrame:SetScript("OnEvent", function(self, event, unit)
             -- The whole occupant changed, so the repaint is an identity one
             -- (the text painter paints only its target zones for the event
             -- name itself, which would leave the old name under the new
-            -- colour). The poll's GUID memo takes the new occupant, so its
+            -- color). The poll's GUID memo takes the new occupant, so its
             -- next tick does not repeat this paint.
             f._euiLastGuid = UnitGUID(f._euiUnit)
             Engine.RepaintAll(f, "UnitChanged")

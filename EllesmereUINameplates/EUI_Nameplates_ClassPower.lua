@@ -12,6 +12,10 @@ if not I or I.broken then return end
 I.broken = true
 
 local type = type
+-- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: a bar takes a secret only when it
+-- is a tagged quantity: a power count is, the Vengeance soul fragment cast count
+-- is not. The one site below is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 local PP = EllesmereUI.PP
 local UnitHealthMax = UnitHealthMax
 local C_UnitAuras = C_UnitAuras
@@ -340,7 +344,9 @@ local function UpdateClassPowerOnPlate(plate)
         anchorFrame = plate.health
         yDir = 1
     else
-        if plate.isCasting and plate.cast:IsShown() then
+        -- Dodge the cast bar only when it hangs below the health bar (a raised
+        -- cast bar would otherwise drag the pips up for every cast).
+        if plate.isCasting and plate.cast:IsShown() and (plate._castDrop or -1) < 0 then
             anchorPoint = "TOP"
             anchorRelPoint = "BOTTOM"
             anchorFrame = plate.cast
@@ -691,7 +697,13 @@ local function UpdateClassPowerOnPlate(plate)
                 sb:ClearAllPoints()
                 sb:SetAllPoints(pip)
                 sb:SetMinMaxValues(i - 1, i)
-                sb:SetValue(cur)
+                -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: soul fragment pips
+                -- stay empty. Once tagged, drop this branch.
+                if IS_122 and classPowerType == "SOUL_FRAGMENTS_VENGEANCE" then
+                    sb:SetValue(i - 1)
+                else
+                    sb:SetValue(cur)
+                end
                 sb:SetStatusBarColor(cpColor[1], cpColor[2], cpColor[3], 1)
                 sb:Show()
                 pip:SetTexture(ns.CP_SHAPE.WHITE)
@@ -1127,7 +1139,7 @@ local function DarkenColor(r, g, b, factor)
     return r * factor, g * factor, b * factor
 end
 -- Out-of-combat darkening, gated by "Modify Out of Combat". On (default): enemies
--- confirmed in combat (clean boolean) keep full colour, out-of-combat/secret states darken --
+-- confirmed in combat (clean boolean) keep full color, out-of-combat/secret states darken --
 -- or, with "Change Color", take the flat Out of Combat Color rather than dimming.
 local function MaybeDarken(r, g, b, inCombat)
     local on = (p and p.darkenEnemiesOOC)

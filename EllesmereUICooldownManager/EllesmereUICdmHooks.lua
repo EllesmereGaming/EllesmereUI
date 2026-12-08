@@ -24,6 +24,12 @@ local MAIN_BAR_KEYS       = ns.MAIN_BAR_KEYS
 
 local floor   = math.floor
 local GetTime = GetTime
+-- 12.2 UNTAGGED [AuraData.applications]: a bar takes a secret only when it is a
+-- tagged quantity (unit health and power), and an aura's applications are not.
+-- Its site (StackGlow_Feed) is tagged the same.
+-- 12.2 ACCESS [CooldownViewer items]: the item OnHide hooks and the Show When
+-- Missing deadline leave an item that refuses our calls alone (ns.CdmSkip).
+local IS_122 = EllesmereUI.IS_122 == true
 local _, _playerClass = UnitClass("player")
 local _isDruid = (_playerClass == "DRUID")
 
@@ -92,12 +98,17 @@ do
     -- so the cached -- possibly secret -- applications value stays the
     -- gate's source there. Secret probes come FIRST everywhere: even a
     -- boolean or `~= nil` test on a secret is a hard error.
-    -- Returns a plain number, a SECRET number, or nil (unknown).
+    -- Returns a plain number, a SECRET number, or nil (unknown). With nil, the
+    -- second return says why: true while the game hides the aura's data (a
+    -- secret instance id, unit or cached table), false when there is none.
     local function ReadBuffApplications(frame)
         local iid = frame.auraInstanceID
-        if not (issecretvalue and issecretvalue(iid)) and iid then
+        local hidden = (issecretvalue and issecretvalue(iid)) and true or false
+        if not hidden and iid then
             local unit = frame.auraDataUnit
-            if not (issecretvalue and issecretvalue(unit)) and unit then
+            if issecretvalue and issecretvalue(unit) then
+                hidden = true
+            elseif unit then
                 local ok, data = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, iid)
                 if ok and data then
                     local a = data.applications
@@ -110,12 +121,12 @@ do
         local ad = frame.auraDataCached
         -- The whole cached aura can be a secret table (restricted unit
         -- auras): indexing it is a hard error, so it reads as unknown.
-        if issecretvalue and issecretvalue(ad) then return nil end
+        if issecretvalue and issecretvalue(ad) then return nil, true end
         local apps = ad and ad.applications
         if (issecretvalue and issecretvalue(apps)) or apps ~= nil then
             return apps
         end
-        return nil
+        return nil, hidden
     end
     -- Exported for the aura active-cache below (Bar Glows stack threshold):
     -- same secret-safe applications read, off whatever pool frame is active.
@@ -149,9 +160,24 @@ do
     end
 
     local function StackGlowOnHide(icon)
+        -- 12.2 ACCESS [CooldownViewer items]: the glow and gates hang on the item
+        -- and refuse with it; the lift's refresh restyles them (ns.CdmSkip).
+        if IS_122 and ns.CdmSkip(icon) then return end
         local fd = hookFrameData[icon]
         local st = fd and fd.stackGlow
         if st then StopStackGlow(st) end
+    end
+
+    -- Icons whose Glow at Stacks watches a target aura: stack changes there
+    -- fire no player UNIT_AURA, so the buff ticker adds the target unit
+    -- while any exist.
+    local targetStackIcons = {}
+    local function SetTargetStackIcon(icon, want)
+        want = want or nil
+        if targetStackIcons[icon] == want then return end
+        targetStackIcons[icon] = want
+        ns._sgWantTargetAuras = next(targetStackIcons) ~= nil
+        if ns.SetBarGlowTargetAuras then ns.SetBarGlowTargetAuras(ns._bgWantTargetAuras) end
     end
 
     -- (Re)configure or retire an icon's threshold controller. Called from
@@ -167,9 +193,11 @@ do
             operator = "gte"
         end
         if not (threshold and threshold >= 1 and style and style >= 1) then
+            if ns.StackGlowTwin_Configure then ns.StackGlowTwin_Configure(icon, nil) end
             if st and st.threshold then
                 st.threshold = nil
                 StopStackGlow(st)
+                SetTargetStackIcon(icon, false)
                 ns._btDirty = true
                 if ns.ArmBuffTicker then ns.ArmBuffTicker() end
             end
@@ -247,6 +275,9 @@ do
             end
             StopStackGlow(st)
         end
+        -- Where a count can hide, a twin the game draws may take the glow over
+        -- (EUI_CDM_StackGlowTwin.lua); it reads the settings from st.
+        if ns.StackGlowTwin_Configure then ns.StackGlowTwin_Configure(icon, st, changed) end
         ns._btDirty = true
         if ns.ArmBuffTicker then ns.ArmBuffTicker() end
     end
@@ -258,13 +289,27 @@ do
         local fd = icon and hookFrameData[icon]
         local st = fd and fd.stackGlow
         if not (st and st.threshold) then return end
+        -- A twin the game draws has the glow (EUI_CDM_StackGlowTwin.lua).
+        if fd.sgTwin then
+            if st.started then StopStackGlow(st) end
+            return
+        end
         if not active then
             StopStackGlow(st)
             return
         end
+        local unit = icon.auraDataUnit
+        if not (issecretvalue and issecretvalue(unit)) and unit then
+            SetTargetStackIcon(icon, unit == "target")
+        end
         local applications = ReadBuffApplications(icon)
         local secret = issecretvalue and issecretvalue(applications)
-        if not secret then
+        -- 12.2 UNTAGGED [AuraData.applications]: once tagged, drop this branch.
+        if IS_122 and secret then
+            -- 12.2: the gate cannot take it; a hidden count fails open, as an
+            -- unknown one does below.
+            applications = st.openValue
+        elseif not secret then
             -- Unknown count on an active buff fails OPEN; known counts use the
             -- selected comparison without touching the secret-value path.
             if applications == nil then
@@ -349,6 +394,9 @@ end
 -- leaves it set -- so a visibility toggle mid-pandemic keeps its glow. The bias is
 -- deliberate: a suppressed glow costs a tick, a wrong one is what was reported.
 function ns._PandemicIconHide(self)
+    -- 12.2 ACCESS [CooldownViewer items]: the overlay hangs on the item and
+    -- refuses with it; the lift's refresh runs the buff ticker (ns.CdmSkip).
+    if IS_122 and ns.CdmSkip(self) then return end
     local fd = hookFrameData[self]
     if fd then
         if fd.pandemicGlowActive then
@@ -383,21 +431,67 @@ ns.FD = FD
 --  active buff, armed from the reanchor pass: at its deadline it re-checks only
 --  that icon and flips it in place (ns.MissingFlip, EUI_CDM_HookReanchor.lua);
 --  anything else that changed goes back to the full reanchor. Nothing runs in
---  between. An aura whose times read secret stays hidden.
+--  between. An aura whose times read secret stays hidden; in combat the bars
+--  re-check once it ends.
 -------------------------------------------------------------------------------
 do
+    -- A fresh read for an aura cached in combat (its times stay secret until
+    -- Blizzard re-caches it), out of combat and only while auras are not
+    -- restricted (a retail key keeps them restricted between pulls, where no
+    -- read can answer). The exact instance while its id and unit read plain;
+    -- else the spell's aura, only one the player or their pet cast (the
+    -- viewer caches the player's own auras, and a by-spell read can answer
+    -- with another caster's copy).
+    local function FreshAura(frame)
+        if InCombatLockdown() then return nil end
+        local restricted = C_Secrets.ShouldAurasBeSecret()
+        if issecretvalue(restricted) or restricted ~= false then return nil end
+        local iid, unit = frame.auraInstanceID, frame.auraDataUnit
+        if not issecretvalue(iid) and not issecretvalue(unit) and iid and unit then
+            local ok, a = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, unit, iid)
+            if ok and a and not issecretvalue(a) then return a end
+        end
+        local id = frame.auraSpellID
+        if issecretvalue(id) or not id then
+            local ci = frame.cooldownInfo
+            if issecretvalue(ci) then return nil end
+            id = ci and ci.spellID
+            if issecretvalue(id) or not id then return nil end
+        end
+        local a = C_UnitAuras.GetPlayerAuraBySpellID(id)
+        if issecretvalue(a) or not a then return nil end
+        local mine = a.isFromPlayerOrPlayerPet
+        if issecretvalue(mine) or not mine then return nil end
+        return a
+    end
+
     -- The buff's expiration time and time rate, read the way Blizzard's
-    -- GetCooldownValues reads them (a totem item's data first); nil when
-    -- unknown or secret. The cached aura can itself be a SECRET TABLE:
-    -- Blizzard fills it from aura queries that hide the whole aura while the
-    -- unit's auras are restricted, and indexing one is a hard error.
+    -- GetCooldownValues reads them (a totem item's data first). nil when
+    -- unknown, with a second return: true while a later fresh read can still
+    -- answer (the times read secret, or no aura is cached), false for an aura
+    -- with no end (a form, a stance: it never shows below N seconds). The
+    -- cached aura can itself be a SECRET TABLE: Blizzard fills it from aura
+    -- queries that hide the whole aura while the unit's auras are restricted,
+    -- and indexing one is a hard error. Secret probes come first: any other
+    -- test on a secret is a hard error.
     local function ReadExpiration(frame)
         local td = frame.totemData
         local src = td or frame.auraDataCached
-        if issecretvalue(src) or not src then return nil end
+        local fresh = false
+        if issecretvalue(src) or not src then
+            if td then return nil, true end
+            src, fresh = FreshAura(frame), true
+            if not src then return nil, true end
+        end
         local exp = src.expirationTime
-        -- Secret probe first: any other test on a secret is a hard error.
-        if issecretvalue(exp) or type(exp) ~= "number" or exp <= 0 then return nil end
+        if issecretvalue(exp) then
+            -- One fresh read per call: a fresh aura that still reads secret is the answer.
+            if td or fresh then return nil, true end
+            src = FreshAura(frame)
+            exp = src and src.expirationTime
+            if not src or issecretvalue(exp) then return nil, true end
+        end
+        if type(exp) ~= "number" or exp <= 0 then return nil, false end
         local rate
         if td then rate = src.modRate else rate = src.timeMod end
         if issecretvalue(rate) or type(rate) ~= "number" or rate <= 0 then rate = 1 end
@@ -410,6 +504,8 @@ do
     end
 
     local Deadline
+
+    local function AfterCombat() ns.QueueReanchor() end
 
     -- One timer per icon, memoized on the aura's expiration (a new N disarms
     -- first, in ns.MissingShowBelow).
@@ -441,6 +537,9 @@ do
         local exp, rate = ReadExpiration(frame)
         if not exp then
             Disarm(fc); fc._missingLow = nil
+            -- Times unreadable in combat (rate is then the retry answer): re-check
+            -- the bars once it ends. An aura with no end has nothing to wait for.
+            if rate and InCombatLockdown() then ns.CombatQueue.Defer("CDMMissingBelow", AfterCombat) end
             return false
         end
         local left = (exp - GetTime()) / rate
@@ -468,7 +567,10 @@ do
     -- A deadline: the same aura on a shown, routed frame flips in place; any
     -- other change goes back to the full reanchor pass.
     Deadline = function(frame, fc, exp)
-        if fc._missingN and fc.barKey and frame:IsShown() and ReadExpiration(frame) == exp then
+        -- 12.2 ACCESS [CooldownViewer items]: a refusing item takes the reanchor
+        -- path, which waits for the lift (ns.CdmSkip).
+        if fc._missingN and fc.barKey and (not IS_122 or not ns.CdmSkip(frame))
+           and frame:IsShown() and ReadExpiration(frame) == exp then
             Recheck(frame, fc)
         else
             fc._missingExp = nil

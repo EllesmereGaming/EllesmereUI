@@ -254,7 +254,7 @@ local function RegisterWithUnlockMode()
                 if shape ~= "none" and shape ~= "cropped" then
                     rawPhysBtn = rawPhysBtn - math.floor((SHAPE_BTN_EXPAND or 10) / onePx + 0.5)
                 elseif shape == "cropped" then
-                    rawPhysBtn = rawPhysBtn / 0.80
+                    rawPhysBtn = rawPhysBtn / ns.AB_CropFactor(s)
                 end
                 if rawPhysBtn < 8 then rawPhysBtn = 8 end
                 local basePhysBtn = math.floor(rawPhysBtn)
@@ -267,7 +267,7 @@ local function RegisterWithUnlockMode()
                 end
                 local croppedH = basePhysBtn + shapePhys
                 if shape == "cropped" then
-                    croppedH = math.floor(basePhysBtn * 0.80)
+                    croppedH = math.floor(basePhysBtn * ns.AB_CropFactor(s))
                 end
                 local idealPhys = rows * croppedH + (rows - 1) * physPad
                 local extra = physTarget - idealPhys

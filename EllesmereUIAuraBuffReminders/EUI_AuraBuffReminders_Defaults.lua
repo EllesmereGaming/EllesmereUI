@@ -119,6 +119,7 @@ local defaults = {
                 motw=true, bshout=true, fort=true, ai=true, bronze=true, sky=true, hmark=true,
                 -- WoW Forever's Divine Spirit (no key on retail).
                 spirit = EABR.FOREVER or nil,
+                -- Forever's Shadow Protection (shadowprot) is opt-in: absent = off.
             },
             -- Per-section "Where to Show". Stores only unchecked buckets
             -- (value false); an absent bucket = shown. Open world defaults
@@ -199,13 +200,43 @@ if EABR.FOREVER then
         sleepingBagShowBelow = 0, -- minutes before Well-Rested runs out at which it also shows; 0 = off
         sleepingBagShowProgress = true, -- Show Sleep Timer: the countdown to three stacks while asleep in the bag; read ~= false
         arcaneCenser = false, -- Arcane Censer reminder; opt-in, in dungeons while a censer is in the bags
+        intellectConsumableByClass = {},
+        strengthConsumableByClass = {},
+        agilityConsumableByClass = {},
+        staminaConsumableByClass = {},
+        spiritConsumableByClass = {},
+        protectionConsumableByClass = {},
+        spellPowerConsumableByClass = {},
+        manaRegenConsumableByClass = {},
+        healthRegenConsumableByClass = {},
+        healingDoneConsumableByClass = {},
+        attackPowerConsumableByClass = {},
+        criticalStrikeConsumableByClass = {},
+        shadowPowerConsumableByClass = {},
+        firePowerConsumableByClass = {},
+        frostPowerConsumableByClass = {},
+        naturePowerConsumableByClass = {},
+        holyPowerConsumableByClass = {},
+        statConsumableLowRank = false,
+        statConsumableShowBelow = 0,
+        statConsumableSeparateReminders = false,
+        statConsumableShowUpgrades = false,
+        statConsumableShowWithoutItem = false,
+        elixirConsumableLowRank = false,
+        elixirConsumableShowBelow = 0,
+        elixirConsumableSeparateReminders = false,
+        elixirConsumableShowUpgrades = false,
+        elixirConsumableShowWithoutItem = false,
         gather = false,     -- gathering tracking reminder; opt-in, it shows while no tracker is up
         gatherClassTrack = true,  -- an active class tracking also hides it
         hunterTracking = false, -- Hunter: match creature tracking to the current hostile target in combat
+        huntersMark = false, -- Hunter: mark the current hostile target before combat
         treasure = false,   -- Find Treasure reminder (Dwarf); opt-in, it shows while it is off
         wellFed = false,    -- Well Fed reminder; opt-in, matched by aura name (every food has its own spell ID)
         wellFedShowBelow = 0, -- minutes before the food buff runs out at which it also shows; 0 = off
+        wellFedHideNoItem = false, -- Hide Well Fed when you carry no usable food
         mageArmor = false,  -- Mage armor reminder (Mage); opt-in, it shows while no Frost/Ice/Mage Armor rank is up
+        demonicSacrifice = false,  -- Demonic Sacrifice reminder (Warlock talent); opt-in, demon in sacrificeDemon (nil = Auto)
         weapon = false,
         weaponLowRank = false,
         weaponHideNoItem = true,
@@ -215,12 +246,21 @@ if EABR.FOREVER then
         -- with more than one spell picks the spell its click casts, and the
         -- wheel over a spell picks its rank; opt-in.
         pickerEnabled = false,
+        pickerSpellRanks = true,
         classBuffActions = {},  -- class buff key -> { castSpellID, castRanks = { spell ID -> pinned rank } }
         classBuffPicks = {},  -- class buff key -> ticked (unset: the buff's own default)
-        whereToShow = {},   -- section "Where to Show" (an absent bucket = shown)
+        whereToShow = {},   -- Consumables' "Where to Show" (an absent bucket = shown)
+        -- Self Buffs keep selfWhereToShow, selfSound and weaponImbue unset here (everywhere / no sound /
+        -- off); abr_forever_self_buffs_split_v1 seeded them once from the shared values.
         customIDs = {},     -- spell IDs the user tracks, in the order added
         customClasses = {}, -- spell ID -> { CLASS = false }: the classes a custom ID does not remind (unset: every class)
         customGroups = {},  -- { name = string, ids = { spell IDs } }: one reminder while none of ids is active
+        customConditions = {}, -- spell ID -> { solo/party/raid = false?, instance = "instance"|"dungeon"|"raid"? }
+        -- wellFedCondition, statConsumableCondition, elixirConsumableCondition and
+        -- weaponCondition stay unset (nil) until configured, sharing the same
+        -- { solo/party/raid = false?, instance = ... } shape.
+        customConsumables = {}, -- array of { itemID, buffSpellID?, showWithoutItem?, showBelow?, solo/party/raid?, instance? }
+        customConsumableClasses = {}, -- item ID -> { CLASS = false }: the classes a custom consumable does not remind (unset: every class)
     }
 end
 
@@ -257,7 +297,7 @@ function EABR.SpecialSoundField(key)
 end
 
 -- Resolves the configured sound key for a reminder from its dismissKey.
-function EABR.ResolveReminderSound(dk)
+function EABR.ResolveReminderSound(dk, fvSelf)
     local prefix, key = dk:match("^(%a+):(.+)$")
     if not prefix then return nil end
     local p = db.profile
@@ -272,7 +312,9 @@ function EABR.ResolveReminderSound(dk)
         return co.sectionSound
     elseif prefix == "forever" then
         local fo = p.forever
-        return fo and fo.sectionSound
+        if not fo then return nil end
+        if fvSelf then return fo.selfSound end
+        return fo.sectionSound
     end
     return nil
 end
@@ -286,8 +328,9 @@ function EABR.HandleAppearSounds(missing)
         local dk = missing[i].dismissKey
         if dk and not missing[i].hunterTrackingStatus and not _dismissedUntilLoad[dk] then
             cur[dk] = true
-            if primed and not prev[dk] then
-                local skey = EABR.ResolveReminderSound(dk)
+            -- The Hunter's Mark reminder comes with every unmarked target: silent.
+            if primed and not prev[dk] and dk ~= "forever:huntersmark" then
+                local skey = EABR.ResolveReminderSound(dk, missing[i].fvSelf)
                 if skey and skey ~= "none" then
                     local paths = EllesmereUI._groupDeathSoundPaths
                     local path = paths and paths[skey]

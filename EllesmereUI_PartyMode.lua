@@ -471,6 +471,29 @@ function EllesmereUI_UpdatePartyModeLevelUpListener()
     end
 end
 
+-- Waypoint Arrival trigger: its events are registered only while it is enabled.
+-- Global so the options checkbox can toggle it live. One celebration per
+-- target: the game reports an arrival again each time you walk back in, so the
+-- next one waits for the target, the route to it or the map pin to change.
+local PM_WAYPOINT_REARM = { "SUPER_TRACKING_CHANGED", "SUPER_TRACKING_PATH_UPDATED", "USER_WAYPOINT_UPDATED" }
+local _pmWaypointDone = false
+function EllesmereUI_UpdatePartyModeWaypointListener()
+    local on = EllesmereUIDB and EllesmereUIDB.partyModeTriggerWaypoint
+    _pmWaypointDone = false
+    if on then
+        pmInit:RegisterEvent("NAVIGATION_DESTINATION_REACHED")
+    else
+        pmInit:UnregisterEvent("NAVIGATION_DESTINATION_REACHED")
+    end
+    for i = 1, #PM_WAYPOINT_REARM do
+        if on then
+            pmInit:RegisterEvent(PM_WAYPOINT_REARM[i])
+        else
+            pmInit:UnregisterEvent(PM_WAYPOINT_REARM[i])
+        end
+    end
+end
+
 pmInit:SetScript("OnEvent", function(self, event, ...)
     if event == "PLAYER_LOGIN" then
         self:UnregisterEvent("PLAYER_LOGIN")
@@ -497,6 +520,8 @@ pmInit:SetScript("OnEvent", function(self, event, ...)
         EllesmereUI_UpdatePartyModeLustListener()
         -- Start Level Up listener if enabled
         EllesmereUI_UpdatePartyModeLevelUpListener()
+        -- Start Waypoint Arrival listener if enabled
+        EllesmereUI_UpdatePartyModeWaypointListener()
 
     elseif event == "UNIT_AURA" then
         if not (EllesmereUIDB and EllesmereUIDB.partyModeTriggerBloodlust) then return end
@@ -560,6 +585,22 @@ pmInit:SetScript("OnEvent", function(self, event, ...)
         if not (EllesmereUIDB and EllesmereUIDB.partyModeTriggerLevelUp) then return end
         Celebrate(EllesmereUIDB.partyModeMPlusDuration or 30)
 
+    elseif event == "NAVIGATION_DESTINATION_REACHED" then
+        -- Fires on reaching whatever is tracked, your corpse included: a ghost
+        -- "arrives" the moment it lands at a battleground's graveyard. Only the
+        -- living celebrate, and never for the corpse; a skipped arrival uses
+        -- nothing up. The payload's isWaypoint is never a filter: the game
+        -- sets it on reaching the player's own map pin.
+        if _pmWaypointDone or not (EllesmereUIDB and EllesmereUIDB.partyModeTriggerWaypoint) then return end
+        if UnitIsDeadOrGhost("player")
+            or C_SuperTrack.GetHighestPrioritySuperTrackingType() == Enum.SuperTrackingType.Corpse then return end
+        _pmWaypointDone = true
+        Celebrate(EllesmereUIDB.partyModeMPlusDuration or 30)
+
+    elseif event == "SUPER_TRACKING_CHANGED" or event == "SUPER_TRACKING_PATH_UPDATED"
+        or event == "USER_WAYPOINT_UPDATED" then
+        _pmWaypointDone = false
+
     elseif event == "PLAYER_LOGOUT" then
         -- An automatic celebration only lives as long as its timer, so never save
         -- it as on: the next login would start Party Mode with nothing to stop it.
@@ -584,7 +625,7 @@ end)
 -------------------------------------------------------------------------------
 do
 local SPIN_TARGETS = { "actionBars", "dataBars", "unitFrames", "resource", "power",
-                       "partyFrames", "raidFrames" }
+                       "partyFrames", "raidFrames", "waypointArrow" }
 
 -- EllesmereUIDB.partyModeSpinBars: nil / false = nothing spins, true = Action
 -- Bars only, a table = one boolean per target. Every reader comes through
@@ -876,7 +917,7 @@ end
 
 -------------------------------------------------------------------------------
 --  AFK Screen: while the player is AFK, the EUI logo bounces around a dimmed
---  screen and changes colour on every wall hit. Each leg between walls is one
+--  screen and changes color on every wall hit. Each leg between walls is one
 --  Translation animation, so Lua only runs once per bounce. Click to dismiss.
 -------------------------------------------------------------------------------
 do

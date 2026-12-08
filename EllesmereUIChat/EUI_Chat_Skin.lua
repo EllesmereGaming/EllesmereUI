@@ -197,8 +197,9 @@ local function SkinChatFrame(cf)
         bgTex._euiOwned = true
         bgTex:SetAllPoints()
         -- Unpainted under the stock styles (Blizzard's own background shows;
-        -- WoW Forever fills its own framed boxes).
-        bgTex:SetColorTexture(BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
+        -- WoW Forever fills its own framed boxes). The panel's Gradient too
+        -- (ECHAT.PaintPanelFill), so a window opened later takes it.
+        ECHAT.PaintPanelFill(bgTex, "main", BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
 
         -- NO cf:HookScript("OnShow") to mirror visibility: FCF_OpenTemporary- Window
         -- shows the pooled frame partway through (via SetShown), so on any frame
@@ -232,7 +233,7 @@ local function SkinChatFrame(cf)
 
         local sbBg = sidebar:CreateTexture(nil, "BACKGROUND")
         sbBg:SetAllPoints()
-        sbBg:SetColorTexture(BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
+        ECHAT.PaintPanelFill(sbBg, "side", BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
         if ECHAT.SB_KIT and ECHAT.SB_KIT.backdrop then ECHAT.SB_BuildBackdrop(sidebar, CFD(cf)) end
 
         sidebar:EnableMouse(true)
@@ -315,6 +316,7 @@ local function SkinChatFrame(cf)
         local icfg = ECHAT.DB()
         local showFriends    = icfg.showFriends ~= false
         local showGuild      = icfg.showGuild ~= false
+        local showCommunities = icfg.showCommunities == true
         local showDurability = icfg.showDurability ~= false
 
         -- Extended background grows the sidebar upward by the tab-strip height,
@@ -327,6 +329,7 @@ local function SkinChatFrame(cf)
         local anchor = nil
         local friendsBtn, friendsCount, durabilityBtn, durabilityPct, copyBtn, portalBtn, voiceBtn, settingsBtn
         local guildBtn, guildCount, chatMenuBtn
+        local communitiesBtn, communitiesCount
 
         local function ChainAnchor(btn)
             btn:ClearAllPoints()
@@ -449,6 +452,109 @@ local function SkinChatFrame(cf)
             anchor = guildCount
         end
 
+        -- Communities (opt-in, off by default): how many people are online in
+        -- the communities picked in settings (EllesmereUI.Communities), and
+        -- the Communities window on click.
+        local function CreateCommunitiesIcon()
+            local COMM = EllesmereUI.Communities
+            communitiesBtn = MakeSidebarIcon(sidebar, MEDIA .. "chat_communities.png", nil, nil, nil, "communities")
+            communitiesBtn:SetSize(26, 26)
+            ChainAnchor(communitiesBtn)
+
+            if ECHAT.SB_KIT then
+                communitiesCount = ECHAT.SB_MakeCount(communitiesBtn, sidebar, "communities")
+            else
+            communitiesCount = sidebar:CreateFontString(nil, "OVERLAY")
+            communitiesCount:SetFont(GetFont(), 9, "")
+            communitiesCount:SetTextColor(1, 1, 1, 0.5)
+            communitiesCount:SetPoint("TOP", communitiesBtn, "BOTTOM", 0, 7)
+            end
+            communitiesCount:SetText("0")
+
+            communitiesBtn:HookScript("OnEnter", function(self)
+                if not ECHAT.SB_KIT then communitiesCount:SetTextColor(1, 1, 1, 0.9) end
+                if not self._freeMoveJustDragged then ShowSidebarIconTooltip(self, "Communities") end
+            end)
+            communitiesBtn:HookScript("OnLeave", function(self)
+                if not ECHAT.SB_KIT then communitiesCount:SetTextColor(1, 1, 1, 0.5) end
+                HideSidebarIconTooltip(self)
+            end)
+
+            -- Presence changes arrive one member at a time (a busy community
+            -- sends many): one recount a second after the first, and none in
+            -- combat (it defers itself to the combat queue). In chat lockdown
+            -- (a whole M+ run) C_Club is not read: the last count stays, a
+            -- flag notes the skipped count, and the shared restriction-lift
+            -- watcher counts once when lockdown is over.
+            local ccLast, ccPending, ccWaitLift
+            local function UpdateCommunitiesCount()
+                ccPending = false
+                -- Hidden meanwhile: OnShow counts again.
+                if not communitiesBtn:IsVisible() then return end
+                if InCombatLockdown() then
+                    ns.CombatQueue.Defer(UpdateCommunitiesCount, UpdateCommunitiesCount)
+                    return
+                end
+                local total = COMM.CountOnline()
+                if total == nil then
+                    ccWaitLift = true
+                elseif total ~= ccLast then
+                    ccLast = total
+                    communitiesCount:SetText(total)
+                end
+            end
+            local function QueueCommunitiesCount()
+                if ccPending then return end
+                ccPending = true
+                C_Timer.After(1, UpdateCommunitiesCount)
+            end
+
+            EllesmereUI.AuraKit.OnRestrictionLift(function()
+                if not ccWaitLift or COMM.Locked() then return end
+                ccWaitLift = nil
+                QueueCommunitiesCount()
+            end)
+
+            -- Club events only while the icon is shown: OnShow registers them
+            -- and counts once, OnHide (Sidebar Visibility Never, faded on
+            -- mouseover, icon unticked) drops them.
+            local CC_EVENTS = {
+                "PLAYER_ENTERING_WORLD", "INITIAL_CLUBS_LOADED", "CLUB_ADDED", "CLUB_REMOVED",
+                "CLUB_MEMBER_ADDED", "CLUB_MEMBER_REMOVED", "CLUB_MEMBER_PRESENCE_UPDATED",
+            }
+            -- Member events for a club the count does not include (the guild,
+            -- an unticked community) change nothing.
+            local CC_MEMBER_EVENT = {
+                CLUB_MEMBER_ADDED = true, CLUB_MEMBER_REMOVED = true, CLUB_MEMBER_PRESENCE_UPDATED = true,
+            }
+            local ccEvents = CreateFrame("Frame")
+            ccEvents:SetScript("OnEvent", function(_, event, clubId)
+                -- In lockdown the club id may be secret: note the change and
+                -- count when it lifts.
+                if COMM.Locked() then
+                    ccWaitLift = true
+                    return
+                end
+                if CC_MEMBER_EVENT[event] and not COMM.Counted(clubId) then return end
+                QueueCommunitiesCount()
+            end)
+            local function StartCommunitiesEvents()
+                for _, ev in ipairs(CC_EVENTS) do ccEvents:RegisterEvent(ev) end
+                QueueCommunitiesCount()
+            end
+            communitiesBtn:HookScript("OnShow", StartCommunitiesEvents)
+            communitiesBtn:HookScript("OnHide", function() ccEvents:UnregisterAllEvents() end)
+            if communitiesBtn:IsVisible() then StartCommunitiesEvents() end
+
+            -- The settings' community list changed: count again.
+            COMM.OnChanged(function()
+                if communitiesBtn:IsVisible() then QueueCommunitiesCount() end
+            end)
+
+            CFD(cf).communitiesCount = communitiesCount
+            anchor = communitiesCount
+        end
+
         local function CreateDurabilityIcon()
             durabilityBtn = MakeSidebarIcon(sidebar, MEDIA .. "chat_durability.png", nil, nil, nil, "durability")
             ChainAnchor(durabilityBtn)
@@ -521,6 +627,7 @@ local function SkinChatFrame(cf)
         local SPECIAL_CREATORS = {
             showFriends    = { show = showFriends,    create = CreateFriendsIcon },
             showGuild      = { show = showGuild,      create = CreateGuildIcon },
+            showCommunities = { show = showCommunities, create = CreateCommunitiesIcon },
             showDurability = { show = showDurability, create = CreateDurabilityIcon },
         }
         local MIDDLE_DEFS = {
@@ -612,11 +719,15 @@ local function SkinChatFrame(cf)
 
         if guildBtn then
         guildBtn:SetScript("OnClick", function()
-            if InCombatLockdown() then
-                UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1.0, 0.3, 0.3, 1.0)
-                return
-            end
+            -- Refused in combat and in chat lockdown (a club window).
+            if EllesmereUI.Communities.OpenRefused() then return end
             ToggleGuildFrame()
+        end)
+        end
+
+        if communitiesBtn then
+        communitiesBtn:SetScript("OnClick", function()
+            EllesmereUI.Communities.ToggleFrame()
         end)
         end
 
@@ -669,6 +780,7 @@ local function SkinChatFrame(cf)
         local sbd = CFD(cf)
         sbd.friendsBtn = friendsBtn
         sbd.guildBtn = guildBtn
+        sbd.communitiesBtn = communitiesBtn
         sbd.durabilityBtn = durabilityBtn
         sbd.copyBtn = copyBtn
         sbd.portalBtn = portalBtn
@@ -714,10 +826,8 @@ local function SkinChatFrame(cf)
     do
         -- Family over raw file (CJK members) -- same object the engine view
         -- uses, keeping both layouts congruent.
-        local fam = ECHAT.EngineFontFamily
-            and ECHAT.EngineFontFamily(cfId, GetFont(), GetFrameFontSize(cfId), GetOutlineFlag())
-        if fam then
-            cf:SetFontObject(fam)
+        if ECHAT.EngineSetFrameFont then
+            ECHAT.EngineSetFrameFont(cf, cfId, GetFont(), GetFrameFontSize(cfId), GetOutlineFlag())
         else
             cf:SetFont(GetFont(), GetFrameFontSize(cfId), GetOutlineFlag())
         end
@@ -780,7 +890,7 @@ local function SkinChatFrame(cf)
         local regions = { btnFrame:GetRegions() }
         for i = 1, #regions do
             local region = regions[i]
-            if region:IsObjectType("Texture") then region:SetTexture("") end
+            if region:GetObjectType() == "Texture" then region:SetTexture("") end
         end
     end
 
@@ -813,7 +923,7 @@ local function SkinChatFrame(cf)
                 local regions = { resizeBtn:GetRegions() }
                 for ri = 1, #regions do
                     local region = regions[ri]
-                    if region and region:IsObjectType("Texture") then
+                    if region and region:GetObjectType() == "Texture" then
                         region:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\resize_element.png")
                         region:SetDesaturated(true)
                         region:SetVertexColor(1, 1, 1)
@@ -871,7 +981,7 @@ local function SkinChatFrame(cf)
         local regions = { cf:GetRegions() }
         for i = 1, #regions do
             local region = regions[i]
-            if region and region:IsObjectType("Texture") and not region._euiOwned then
+            if region and region:GetObjectType() == "Texture" and not region._euiOwned then
                 region:SetTexture("")
                 region:SetAtlas("")
                 region:SetAlpha(0)
@@ -884,7 +994,7 @@ local function SkinChatFrame(cf)
             local regions = { cf.Background:GetRegions() }
             for i = 1, #regions do
                 local region = regions[i]
-                if region and region:IsObjectType("Texture") then
+                if region and region:GetObjectType() == "Texture" then
                     region:SetAlpha(0)
                 end
             end
@@ -907,7 +1017,7 @@ local function SkinChatFrame(cf)
                 local regions = { qbf:GetRegions() }
                 for i = 1, #regions do
                     local region = regions[i]
-                    if region and region:IsObjectType("Texture") then
+                    if region and region:GetObjectType() == "Texture" then
                         region:SetAlpha(0)
                     end
                 end
@@ -967,7 +1077,7 @@ local function SkinChatFrame(cf)
                             local regions = { btn:GetRegions() }
                             for j = 1, #regions do
                                 local rgn = regions[j]
-                                if rgn and rgn:IsObjectType("Texture") then
+                                if rgn and rgn:GetObjectType() == "Texture" then
                                     rgn:SetAlpha(0)
                                 end
                             end

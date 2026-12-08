@@ -42,6 +42,8 @@ local PRELOADED = {
     "TabardFrame",
     "GuildRegistrarFrame",
     "SettingsPanel",          -- the game options (Blizzard_Settings_Shared, loaded at startup)
+    "PVPMatchScoreboard",     -- the battleground scoreboard (Blizzard_PVPMatch, loaded at startup)
+    "PVPMatchResults",        -- the scoreboard's end-of-match window
 }
 
 local ADDON_FRAMES = {
@@ -174,12 +176,16 @@ local DOCKING_COMPANIONS = {
 -- an insecure SetMovable, SetClampedToScreen, StartMoving, SetPoint, SetScale,
 -- strata or Raise write of ours taints the window's tree, as it did PVEFrame's,
 -- and the Guild & Communities list hands secret club data to a call allowed
--- only untainted (C_Club.SetAvatarTexture, in Mythic+ and raids).
-local SECURE_PATH = { CommunitiesFrame = true }
+-- only untainted (C_Club.SetAvatarTexture, in Mythic+ and raids). The
+-- battleground scoreboard and its end-of-match window compare scores that are
+-- secret during a match, and retail's end-of-match window lays out a widget set.
+local SECURE_PATH = { CommunitiesFrame = true, PVPMatchScoreboard = true, PVPMatchResults = true }
 
 -- Windows whose strata is never changed when lifted over a moved CharacterFrame
--- (Raise only): a strata change leaves the Adventure Guide's boss loot list blank.
-local NO_STRATA_LIFT = { EncounterJournal = true }
+-- (Raise only): a strata change leaves the Adventure Guide's boss loot list blank,
+-- and WoW Forever's Legacy Challenges list as well (Blizzard gives that list its own
+-- strata, HIGH; reset to the window's it lands at frame level 4, under its page at 100).
+local NO_STRATA_LIFT = { EncounterJournal = true, LegacySystemFrame = true }
 
 -- Whether a hooked window takes the protected path: secure positioning and
 -- scaling, the cursor-delta drag, position-only docking, never moved in combat.
@@ -706,6 +712,24 @@ local function HookFrame(frame, name)
     -- Lifted over a moved CharacterFrame by strata and Raise, or by Raise alone (NO_STRATA_LIFT).
     local liftStrata = not NO_STRATA_LIFT[name]
 
+    -- A secured window shown, placed or scaled by Blizzard in combat keeps
+    -- Blizzard's spot and zoom (the restricted path is closed until combat
+    -- ends); once it ends, Resume gives it ours while it is still open and
+    -- Shifter still on (owner pick 2026-11-29: else a zoom or drag right after
+    -- combat measured from Blizzard's zoom and the saved spot drifted; the
+    -- battleground end-of-match window opens by itself, often mid-fight).
+    -- Built once per secured window (assigned below, once the dock is known);
+    -- Later queues it only for a window with a spot, a zoom or a dock of ours.
+    local resumeKey, Resume
+    local ShouldDock, DockToCharacterFrame
+    local function Later()
+        if not Resume then return end
+        if tempPos[frame] or GetSavedPos(name) or tempScale[frame] or GetSavedScale(name)
+            or ffd._shScaled or DockToCharacterFrame then
+            ns.CombatQueue.Defer(resumeKey, Resume)
+        end
+    end
+
     -- Wheel arming rides panel visibility (WheelArm.Note): registry frames
     -- are all top-level closable panels, so OnShow/OnHide track exactly the
     -- IsVisible state FindWheelTarget tests. A frame hooked while already
@@ -826,6 +850,7 @@ local function HookFrame(frame, name)
         -- A window parked or brought back by anything but a SetPoint (all
         -- points, a size, a new UI scale) reads right from here on.
         SyncParkState(frame)
+        if InCombatLockdown() and Secured(frame) then Later(); return end
         -- Scale first: stored position offsets are frame-local units, so the
         -- pin only lands right once the final scale is in effect.
         ApplyScale(frame, name)
@@ -851,7 +876,6 @@ local function HookFrame(frame, name)
     -- snaps it back onto CharacterFrame regardless of which side we pick. A companion
     -- with its own pin keeps it unless that spot would overlap the moved CharacterFrame
     -- (whichever window moved last); then it docks beside it instead.
-    local ShouldDock, DockToCharacterFrame
     if DOCKING_COMPANIONS[name] then
         local defaultStrata = frame:GetFrameStrata()
         ShouldDock = function()
@@ -974,6 +998,21 @@ local function HookFrame(frame, name)
         end)
     end
 
+    if Secured(frame) then
+        resumeKey = "ShifterResume" .. name
+        Resume = function()
+            if not (IsEnabled() and frame:IsShown()) or Off() then return end
+            if secureDrag.frame == frame then return end
+            if SyncParkState(frame) then return end
+            ApplyScale(frame, name)
+            if DockToCharacterFrame and ShouldDock() then
+                DockToCharacterFrame()
+            else
+                ApplyPosition(frame, name)
+            end
+        end
+    end
+
     hooksecurefunc(frame, "SetPoint", function()
         if not IsEnabled() then return end
         if ffd._shIgnoreSP then return end
@@ -982,7 +1021,7 @@ local function HookFrame(frame, name)
         local parked, returned = SyncParkState(frame)
         if parked then return end
         if secureDrag.frame == frame then return end  -- don't fight an active drag
-        if InCombatLockdown() and Secured(frame) then return end
+        if InCombatLockdown() and Secured(frame) then Later(); return end
         -- Back on screen: scale was left alone while parked, restore it first.
         if returned then ApplyScale(frame, name) end
         if DockToCharacterFrame and ShouldDock() then
@@ -1003,7 +1042,7 @@ local function HookFrame(frame, name)
         if not IsEnabled() then return end
         if ffd._shIgnoreSS then return end
         if Off() then return end
-        if InCombatLockdown() and Secured(frame) then return end
+        if InCombatLockdown() and Secured(frame) then Later(); return end
         if tempScale[frame] or GetSavedScale(name) then
             ApplyScale(frame, name)
         end
@@ -1083,7 +1122,14 @@ end
 -------------------------------------------------------------------------------
 local LOOT_WINDOWS = {
     { name = "BonusRollFrame",     key = "EUI_BonusRoll",   label = "Bonus Roll",   order = 640, defW = 330, defH = 120, defY = 240 },
-    { name = "GroupLootContainer", key = "EUI_GroupLoot",   label = "Group Loot",   order = 641, defW = 300, defH = 80,  defY = 340 },
+    -- The Loot Rolls list replaces Blizzard's roll popups, so its own mover
+    -- stands in for this one while it is in use (replaced). The saved spot stays
+    -- and is back in use once Loot Rolls is turned off.
+    { name = "GroupLootContainer", key = "EUI_GroupLoot",   label = "Group Loot",   order = 641, defW = 300, defH = 80,  defY = 340,
+      replaced = function()
+          local LR = EllesmereUI._LootRolls
+          return LR and LR.InUse() or false
+      end },
     { name = "AlertFrame",         key = "EUI_AlertToasts", label = "Alert Toasts", order = 642, defW = 300, defH = 100, defY = 160, fixedSize = true },
     { name = "UIWidgetBelowMinimapContainerFrame", key = "EUI_CaptureBars", label = "Capture Bars", order = 644,
       defW = 230, defH = 60, defPos = { "TOPRIGHT", "TOPRIGHT", -20, -260 }, fixedSize = true, anchor = "TOP",
@@ -1227,6 +1273,7 @@ local function RegisterLootUnlockElements()
             subtitle = info.subtitle or "Disable Loot unlock mode overlays in Shifter once done positioning",
             isHidden = function()
                 if not LootEnabled(info) or not _G[info.name] then return true end
+                if info.replaced and info.replaced() then return true end
                 -- "Hide Unlock Mode Overlays": the movers stay out of unlock
                 -- mode but saved positions keep applying (the placer claim
                 -- never depends on the movers existing).

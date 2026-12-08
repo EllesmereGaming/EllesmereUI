@@ -25,6 +25,10 @@ local _smHookedIcons, SwiftmendEnabled = I._smHookedIcons, I.SwiftmendEnabled
 local ProcessPresetCooldowns = I.ProcessPresetCooldowns
 local CollectAndReanchor, UpdateCustomBuffBars = I.CollectAndReanchor, I.UpdateCustomBuffBars
 local QueueViewerAnchor, RestoreViewerAnchors = I.QueueViewerAnchor, I.RestoreViewerAnchors
+-- 12.2 ACCESS [CooldownViewer items]: the acquire hook and the buff ticker leave
+-- an item that refuses our calls as Blizzard draws it (ns.CdmSkip, which owes
+-- the lift's refresh).
+local IS_122 = EllesmereUI.IS_122 == true
 
 local reanchorDirty = false
 local reanchorFrame = nil
@@ -191,6 +195,7 @@ function ns.SetupViewerHooks()
     -- Track which frames have been hooked (weak-keyed, no taint)
     local _activeStateHooked = setmetatable({}, { __mode = "k" })
     local _activeStateReanchorPending = false
+    local _inactiveReanchorFrame
 
     local function InstallBuffFrameHooks(viewer)
         if not viewer or not viewer.itemFramePool then return end
@@ -231,6 +236,19 @@ function ns.SetupViewerHooks()
                         -- return below, which any buff item's change holds for two frames.
                         if isBarViewer and ns.WakeTBBTickIfParked then ns.WakeTBBTickIfParked(itemFrame) end
                         ReapplyPositions()
+                        -- Blizzard already hid the expired icon: one reanchor this frame, after
+                        -- Blizzard's call returns, swaps in its placeholder before the draw.
+                        local fcAS = _ecmeFC[itemFrame]
+                        if fcAS and fcAS.barKey and not itemFrame:IsActive() then
+                            if not _inactiveReanchorFrame then
+                                _inactiveReanchorFrame = ns.TakeShell()
+                                _inactiveReanchorFrame:SetScript("OnUpdate", function(self)
+                                    self:Hide()
+                                    CollectAndReanchor()
+                                end)
+                            end
+                            _inactiveReanchorFrame:Show()
+                        end
                         if _activeStateReanchorPending then return end
                         _activeStateReanchorPending = true
                         _asDeferTicks = 0
@@ -291,7 +309,8 @@ function ns.SetupViewerHooks()
                     -- icons invisible with nothing to restore them. The SetPoint hook
                     -- already handles repositioning for these viewers.
                     if not isBuff then return end
-                    if itemFrame then
+                    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+                    if itemFrame and (not IS_122 or not ns.CdmSkip(itemFrame)) then
                         -- Only blank frames we haven't seen before. During
                         -- pool churn (e.g. Lightsmith Holy Armaments transform
                         -- every tick), Blizzard releases and re-acquires ALL
@@ -508,7 +527,8 @@ function ns.SetupViewerHooks()
                     if icons then
                         for fi = 1, #icons do
                             local frame = icons[fi]
-                            if frame and frame:IsShown() then
+                            -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+                            if frame and (not IS_122 or not ns.CdmSkip(frame)) and frame:IsShown() then
                                 local fc = _ecmeFC[frame]
                                 local sid = fc and fc.resolvedSid
                                 local fd = hookFrameData[frame]
@@ -755,7 +775,7 @@ function ns.SetupViewerHooks()
                                 -- the hook's idempotence check then believes the glow
                                 -- is still running and never restarts it, leaving the
                                 -- icon dark for the rest of the session. Re-assert from
-                                -- the same swipe colour the hook reads so both edges
+                                -- the same swipe color the hook reads so both edges
                                 -- self-heal within a tick.
                                 if fd and not fd._isBuffViewerFrame
                                    and (fd._activeGlowOn or ns._cdmAnyActiveGlow) then
@@ -787,7 +807,7 @@ function ns.SetupViewerHooks()
                                         -- Active, but no glow is actually running
                                         -- on the overlay. Drop any orphaned flag
                                         -- so ApplyActiveOverlays really restarts,
-                                        -- then let it re-resolve style + colour.
+                                        -- then let it re-resolve style + color.
                                         fd._activeGlowOn = false
                                         local ssA = ns._ResolveCdmSS(frame)
                                         if ssA and (tonumber(ssA.activeGlow) or 0) > 0 then
@@ -837,8 +857,10 @@ function ns.SetupViewerHooks()
             do
                 local ac = _activeCache
                 local asc = _activeStacksCache
+                local ash = ns._tickBlizzAuraStacksHidden
                 wipe(ac)
                 wipe(asc)
+                wipe(ash)
                 for vi = 1, 4 do
                     local vf = GetViewerFrame(vi)
                     -- BuffIcon (3) / BuffBar (4) viewers SHOW a frame only while its
@@ -852,7 +874,10 @@ function ns.SetupViewerHooks()
                     if vf and vf.itemFramePool and vf.itemFramePool.EnumerateActive then
                         for frame in vf.itemFramePool:EnumerateActive() do
                             local active = frame.wasSetFromAura == true or frame.auraInstanceID ~= nil
-                            if not active and isBuffViewer and frame:IsShown()
+                            -- 12.2 ACCESS [CooldownViewer items]: a refusing buff
+                            -- item counts by its aura fields alone (no IsShown read).
+                            if not active and isBuffViewer
+                               and (not IS_122 or not ns.CdmSkip(frame)) and frame:IsShown()
                                and not frame._isPlaceholderFrame then
                                 active = true
                             end
@@ -886,16 +911,24 @@ function ns.SetupViewerHooks()
                                             end
                                         end
                                         if want and ns._ReadBuffApplications then
-                                            local apps = ns._ReadBuffApplications(frame)
+                                            local apps, hidden = ns._ReadBuffApplications(frame)
                                             -- Secret probe FIRST: a nil test on a secret
-                                            -- value hard-errors.
+                                            -- value hard-errors. With no count, the game
+                                            -- hiding the aura is marked apart (Bar Glows
+                                            -- keep the gate open only then).
+                                            local into
                                             if (issecretvalue and issecretvalue(apps)) or apps ~= nil then
-                                                asc[sid] = apps
-                                                if hasBase then asc[baseSID] = apps end
+                                                into = asc
+                                            elseif hidden then
+                                                into, apps = ash, true
+                                            end
+                                            if into then
+                                                into[sid] = apps
+                                                if hasBase then into[baseSID] = apps end
                                                 if linked then
                                                     for li = 1, #linked do
                                                         local lsid = linked[li]
-                                                        if lsid and lsid > 0 then asc[lsid] = apps end
+                                                        if lsid and lsid > 0 then into[lsid] = apps end
                                                     end
                                                 end
                                             end
@@ -941,9 +974,10 @@ function ns.SetupViewerHooks()
         -- target unit is added only while a Bar Glow tracks a non-self aura (Bar
         -- Glows' SetupOverlays calls this with its want, remembered in
         -- ns._bgWantTargetAuras in case it runs before this block), so glows on
-        -- your own buffs never pay for target (raid boss) aura churn.
+        -- your own buffs never pay for target (raid boss) aura churn. A Glow at
+        -- Stacks icon on a target aura (ns._sgWantTargetAuras) wants it too.
         ns.SetBarGlowTargetAuras = function(want)
-            want = want and true or false
+            want = (want or ns._sgWantTargetAuras) and true or false
             if want == ns._bgTargetAuras then return end
             ns._bgTargetAuras = want
             if want then
@@ -973,31 +1007,28 @@ function ns.SetupViewerHooks()
             -- window. Only UNIT_AURA carries an updateInfo table in this slot --
             -- PLAYER_ENTERING_WORLD's second arg is the isReconnect BOOLEAN (true on
             -- /reload), so the payload must never be indexed for the other events.
-            if event ~= "UNIT_AURA" then
+            -- SECRET-SAFE: the payload TABLE and each of its fields can all arrive
+            -- secret in instanced content, and a secret can never be boolean-tested
+            -- in Lua (a hard error, not a falsy read). So: probe the table before
+            -- indexing it (a secret or missing payload is a full refresh), bind
+            -- fields to locals (reading a secret is always legal), then
+            -- issecretvalue-gate every test. When unreadable, assume churn -- one
+            -- extra pool rebuild costs far less than a cache still holding released
+            -- frames. Same guard shape as the lust listener in EUI_CDM_BuffBarPresets.lua.
+            if event ~= "UNIT_AURA" or issecretvalue(updateInfo) or updateInfo == nil then
                 ns._acGen = (ns._acGen or 0) + 1
-            elseif updateInfo then
-                -- SECRET-SAFE: the payload TABLE and each of its fields can all arrive
-                -- secret in instanced content, and a secret can never be boolean-tested
-                -- in Lua (a hard error, not a falsy read). So: guard the table before
-                -- indexing it, bind fields to locals (reading a secret is always
-                -- legal), then issecretvalue-gate every test. When unreadable, assume
-                -- churn -- one extra pool rebuild costs far less than a cache still
-                -- holding released frames. Same guard shape as the lust listener in EUI_CDM_BuffBarPresets.lua.
-                if issecretvalue(updateInfo) then
+            else
+                local full    = updateInfo.isFullUpdate
+                local removed = updateInfo.removedAuraInstanceIDs
+                local added   = updateInfo.addedAuras
+                -- A stack change arrives as an UPDATE (no add/remove), so a
+                -- stack-gated Bar Glow's count stayed stale until some other
+                -- edge. Read only while a stack-gated glow exists (nil otherwise).
+                local updated = ns._barGlowStackSids and updateInfo.updatedAuraInstanceIDs
+                if issecretvalue(full) or issecretvalue(removed)
+                   or issecretvalue(added) or issecretvalue(updated)
+                   or full or removed or added or updated then
                     ns._acGen = (ns._acGen or 0) + 1
-                else
-                    local full    = updateInfo.isFullUpdate
-                    local removed = updateInfo.removedAuraInstanceIDs
-                    local added   = updateInfo.addedAuras
-                    -- A stack change arrives as an UPDATE (no add/remove), so a
-                    -- stack-gated Bar Glow's count stayed stale until some other
-                    -- edge. Read only while a stack-gated glow exists (nil otherwise).
-                    local updated = ns._barGlowStackSids and updateInfo.updatedAuraInstanceIDs
-                    if issecretvalue(full) or issecretvalue(removed)
-                       or issecretvalue(added) or issecretvalue(updated)
-                       or full or removed or added or updated then
-                        ns._acGen = (ns._acGen or 0) + 1
-                    end
                 end
             end
             if not _btTicker then
@@ -1171,7 +1202,11 @@ end
 _G._ECDM_ScanSwiftmend = function()
     if not SwiftmendEnabled() then return end
     for i = 1, #_smHookedIcons do
-        _smHookedIcons[i]:SetVertexColor(1, 1, 1)
+        -- 12.2 ACCESS [CooldownViewer items]: a refusing icon texture waits for
+        -- its own hook's next pass (ns.CdmSkip).
+        if not IS_122 or not ns.CdmSkip(_smHookedIcons[i]) then
+            _smHookedIcons[i]:SetVertexColor(1, 1, 1)
+        end
     end
 end
 

@@ -154,9 +154,33 @@ local function _snapOff(v)
     return v
 end
 
+-- The border's Gradient (borderGradientEnabled / borderGradientDir /
+-- borderGradientColor, off by default): from the border color to the
+-- Gradient color, or to the player's class color while its End mode
+-- (borderGradientEndMode, unset or false = the picked color) is "class".
+-- Returns the direction and the end color while it is on, else nil. Shared
+-- with the Bloodlust tracker, which reads the same keys through its own proxy.
+local function _gradientEnd(on, dir, gc, endMode)
+    if not on then return nil end
+    local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+    if endMode then er, eg, eb = EllesmereUI.GradientEndColor(endMode, nil, nil, er, eg, eb) end
+    return dir == "VERTICAL" and "VERTICAL" or "HORIZONTAL", er, eg, eb
+end
+ns.QoL_GradientEnd = _gradientEnd
+
+-- A PP edge border's Gradient, over the flat color PP.UpdateBorder has just
+-- written (which also takes an earlier Gradient off). dir nil: none.
+local function _paintEdgeGradient(host, r, g, b, a, dir, er, eg, eb)
+    if not dir then return end
+    EllesmereUI.GetBorderGradientPainter("solid")(host, r, g, b, er, eg, eb, a, dir)
+end
+ns.QoL_PaintEdgeGradient = _paintEdgeGradient
+
 -- Custom-shape outline: the shape's mask grown by the border size and filled with
--- the border colour behind the masked icon, leaving a ring exactly that thick.
-local function _applyShapeOutline(host, shape, bs, r, g, b, a)
+-- the border color behind the masked icon, leaving a ring exactly that thick.
+-- dir, er, eg, eb: the border's Gradient (dir nil: the flat color). Every write
+-- of the outline's color goes through the painter's Solid.
+local function _applyShapeOutline(host, shape, bs, r, g, b, a, dir, er, eg, eb)
     local t = host._euiOutline
     local maskPath = shape and EllesmereUI.SHAPE_MASKS[shape]
     local PP = EllesmereUI and EllesmereUI.PP
@@ -181,11 +205,113 @@ local function _applyShapeOutline(host, shape, bs, r, g, b, a)
     m:SetTexture(maskPath, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     t:ClearAllPoints()
     t:SetAllPoints(m)
-    t:SetColorTexture(r, g, b, a)
+    EllesmereUI.Gradient.Solid(t, dir, r, g, b, a, er, eg, eb, a)
     t:Show()
 end
 -- Shared with the Bloodlust tracker (this file loads first).
 ns.QoL_ApplyShapeOutline = _applyShapeOutline
+
+-------------------------------------------------------------------------------
+--  The square icon's border (Icon Shape None or Cropped), shared with the
+--  Bloodlust tracker. Border Style (borderTexture, unset = Solid): Solid is
+--  the PP edge strips on the icon frame, exactly as before; any other style
+--  draws through EllesmereUI.ApplyBorderStyle on a child frame of the icon,
+--  made the first time such a style is picked ("battleres" registry, the
+--  action button tuning, sized by the same None..Strong word; borderBehind
+--  puts it under the icon). Corner Radius (borderCornerRadius, unset = square)
+--  rounds the icon, its swipe and the border through
+--  EllesmereUI.RoundAuraCorners on Solid, Glow and Shadow above size 0, with
+--  the pixel grid refit while it is on. Nothing is made while both are unset.
+-------------------------------------------------------------------------------
+local function _styleHost(host)
+    local t = host._euiStyleBorder
+    if not t then
+        t = CreateFrame("Frame", nil, host)
+        t:SetAllPoints(host)
+        t:EnableMouse(false)
+        host._euiStyleBorder = t
+    end
+    return t
+end
+
+-- The rounding pass from the arguments the last style pass kept on the host
+-- (also the pixel grid refit: the strips took new widths).
+local function _roundIcon(host)
+    local radius = host._qolRRadius or 0
+    local st = EllesmereUI.RoundAuraCorners(host, host, host._qolRIcon, host._qolRCd, host._qolRBorder,
+        radius, host._qolRW, host._qolRH, host._qolRTex)
+    local cd = host._qolRCd
+    if st then
+        EllesmereUI.TrackRoundedBorderColor(st, host._qolRBorder)
+        -- A style pass anchors the swipe to the icon again: back on the rounded cell.
+        if cd then EllesmereUI.ApplyRoundedIconSwipe(cd, st) end
+    end
+    local refit = st and _roundIcon or nil
+    if (refit and true or nil) ~= host._qolRRefit then
+        EllesmereUI.RegisterPxReapply(host, refit)
+        host._qolRRefit = refit and true or nil
+    end
+end
+
+-- A custom shape or the text display: the styled border hides and a rounded
+-- icon goes square (its swipe back on the icon, untextured).
+local function _squareBorderOff(host)
+    if host._euiStyleBorder then host._euiStyleBorder:Hide() end
+    local st = host.auraRound
+    if st and st.on then
+        host._qolRRadius = 0
+        _roundIcon(host)
+    end
+end
+ns.QoL_SquareBorderOff = _squareBorderOff
+
+-- host: the icon frame (its PP strips, the styled border's parent, the
+-- rounding's owner); icon / cd: its texture and cooldown; w, h: its size;
+-- level: the PP strips' pinned level (nil = left as made); word: the size
+-- (None..Strong); tex: the style; behind: under the icon; radius: Corner
+-- Radius; r, g, b, a: the border color; dir, er, eg, eb: its Gradient (dir
+-- nil: flat).
+local function _applySquareBorder(host, icon, cd, w, h, level, word, tex, behind, radius,
+    r, g, b, a, dir, er, eg, eb)
+    local PP = EllesmereUI.PP
+    local bs = BORDER_PX[word or "thin"] or 1
+    if not tex or tex == "" then tex = "solid" end
+    local styled = bs > 0 and tex ~= "solid"
+    if not PP.GetBorders(host) then PP.CreateBorder(host, 0, 0, 0, 1, 1, "OVERLAY", 2) end
+    if level then
+        local brd = PP.GetBorders(host)
+        if brd then brd:SetFrameLevel(level) end
+    end
+    if bs > 0 and not styled then
+        PP.UpdateBorder(host, bs, r, g, b, a)
+        PP.ShowBorder(host)
+        _paintEdgeGradient(host, r, g, b, a, dir, er, eg, eb)
+    else
+        PP.HideBorder(host)
+    end
+    local border = host
+    if styled then
+        local sh = _styleHost(host)
+        sh:SetFrameLevel(behind and math.max(0, host:GetFrameLevel() - 1) or level or (host:GetFrameLevel() + 1))
+        -- A set Gradient stays through the restyle while it is on; a style
+        -- without a painter keeps the flat color.
+        local paint = dir and EllesmereUI.GetBorderGradientPainter(tex) or nil
+        EllesmereUI.ApplyBorderStyle(sh, bs, r, g, b, a, tex, nil, nil, nil, nil,
+            "battleres", word or "thin", nil, nil, paint and true or nil)
+        if paint then paint(sh, r, g, b, er, eg, eb, a, dir) end
+        border = sh
+    elseif host._euiStyleBorder then
+        host._euiStyleBorder:Hide()
+    end
+    local round = radius and radius > 0 and bs > 0 and EllesmereUI.RoundedStyleOK(tex)
+    local st = host.auraRound
+    if round or (st and st.on) then
+        host._qolRIcon, host._qolRCd, host._qolRBorder = icon, cd, border
+        host._qolRRadius, host._qolRW, host._qolRH, host._qolRTex = round and radius or 0, w, h, tex
+        _roundIcon(host)
+    end
+end
+ns.QoL_ApplySquareBorder = _applySquareBorder
 
 local function ApplyShape()
     if not frame then return end
@@ -196,11 +322,11 @@ local function ApplyShape()
     local shape = p.shape or "none"
     local bs = BORDER_PX[p.borderSize or "thin"] or 1
 
-    -- Frame sizing: square by default; for "cropped" the height is 80% of width
-    -- (mirrors Action Bars line 2263: btnH = btnH * 0.80).
+    -- Frame sizing: square by default; "cropped" is (1 - 2 x Adjust Crop) as
+    -- tall as wide (iconCropPercent, unset = 10: 80%).
     local size = p.iconSize or 40
     local fw, fh = size, size
-    if shape == "cropped" then fh = math.floor(size * 0.80 + 0.5) end
+    if shape == "cropped" then fh = EllesmereUI.CropHeight(size, p.iconCropPercent) end
     if PP and PP.Snap then fw, fh = PP.Snap(fw), PP.Snap(fh) end
     frame:SetSize(fw, fh)
     iconTex:ClearAllPoints()
@@ -250,24 +376,21 @@ local function ApplyShape()
 
         local z = (p.iconZoom or 11) / 100
         if shape == "cropped" then
-            iconTex:SetTexCoord(z, 1 - z, z + 0.10, 1 - z - 0.10)
+            -- Only the top and bottom are cut, the art keeps its proportions.
+            iconTex:SetTexCoord(EllesmereUI.CropTexCoords(z, p.iconCropPercent))
         elseif z > 0 then
             iconTex:SetTexCoord(z, 1 - z, z, 1 - z)
         else
             iconTex:SetTexCoord(0, 1, 0, 1)
         end
 
-        -- Pixel-perfect border via PP.CreateBorder (canonical EUI pattern).
-        if PP then
-            if not PP.GetBorders(frame) then PP.CreateBorder(frame, 0, 0, 0, 1, 1, "OVERLAY", 2) end
-            if bs > 0 then
-                local r, g, b, a = _resolveBorderColor(p)
-                PP.UpdateBorder(frame, bs, r, g, b, a)
-                PP.ShowBorder(frame)
-            else
-                PP.HideBorder(frame)
-            end
-        end
+        -- The border (Border Style, Corner Radius): the PP strips for Solid.
+        -- Pinned above the swipe (cooldownFrame is frame + 1), as Bloodlust.
+        local r, g, b, a = _resolveBorderColor(p)
+        _applySquareBorder(frame, iconTex, cooldownFrame, fw, fh, frame:GetFrameLevel() + 2, p.borderSize, p.borderTexture,
+            p.borderBehind, p.borderCornerRadius, r, g, b, a,
+            _gradientEnd(p.borderGradientEnabled, p.borderGradientDir, p.borderGradientColor,
+                p.borderGradientEnabled and p.borderGradientEndMode))
         return
     end
 
@@ -275,6 +398,7 @@ local function ApplyShape()
     --  CUSTOM SHAPE: apply mask + shape-matching border overlay
     -----------------------------------------------------------------------
     if PP then PP.HideBorder(frame) end
+    _squareBorderOff(frame)
 
     local maskPath = SHAPE_MASKS[shape]
     if maskPath then
@@ -308,7 +432,9 @@ local function ApplyShape()
 
     borderTex:Hide()
     local r, g, b, a = _resolveBorderColor(p)
-    _applyShapeOutline(frame, shape, bs, r, g, b, a)
+    _applyShapeOutline(frame, shape, bs, r, g, b, a,
+        _gradientEnd(p.borderGradientEnabled, p.borderGradientDir, p.borderGradientColor,
+            p.borderGradientEnabled and p.borderGradientEndMode))
 
 end
 
@@ -486,6 +612,10 @@ ns.FormatTime = FormatTime
 -- nil-guards, and the options section and Fonts rows are not built there.
 if EllesmereUI.IS_FOREVER then return end
 
+-- The textured Border Styles of both icons (_applySquareBorder): the action
+-- button tuning, keyed by the None..Strong size word they store.
+EllesmereUI.RegisterBorderDefaults("battleres", EllesmereUI.BORDER_DEFAULTS_BUTTONS)
+
 local _lastCountText, _lastDurText, _lastCountColor
 local function _setCount(s, isZero)
     if s ~= _lastCountText then
@@ -640,11 +770,17 @@ local function CreateBrezFrame()
     cooldownFrame:SetHideCountdownNumbers(true)  -- we render our own duration text
     cooldownFrame:SetFrameLevel(frame:GetFrameLevel() + 1)
 
-    durationFS = cooldownFrame:CreateFontString(nil, "OVERLAY")
+    -- Texts on frame + 3, above the border (frame + 2); a child of the swipe so
+    -- they still hide with it.
+    local textOverlay = CreateFrame("Frame", nil, cooldownFrame)
+    textOverlay:SetAllPoints(frame)
+    textOverlay:SetFrameLevel(frame:GetFrameLevel() + 3)
+
+    durationFS = textOverlay:CreateFontString(nil, "OVERLAY")
     SetBrezIconFont(durationFS, 14)
     durationFS:SetText("")
 
-    countFS = cooldownFrame:CreateFontString(nil, "OVERLAY")
+    countFS = textOverlay:CreateFontString(nil, "OVERLAY")
     SetBrezIconFont(countFS, 12)
     countFS:SetText("")
 
@@ -676,6 +812,7 @@ local function Apply()
         if cooldownFrame then cooldownFrame:Clear(); cooldownFrame:Hide() end
         local PP = EllesmereUI and EllesmereUI.PP
         if PP and PP.GetBorders and PP.GetBorders(frame) then PP.HideBorder(frame) end
+        _squareBorderOff(frame)
         _applyShapeOutline(frame, nil, 0)
         textFS:Show()
         ApplyText()
@@ -789,7 +926,7 @@ local function RegisterUnlock()
                 local PPb = EllesmereUI and EllesmereUI.PP
                 p.iconSize = math.max(16, PPb and PPb.Snap(w) or math.floor(w + 0.5))
                 Apply()
-                if EllesmereUI._unlockActive and EllesmereUI.RepositionBarToMover then
+                if EllesmereUI._unlockActive then
                     EllesmereUI.RepositionBarToMover("EUI_BattleRes")
                 end
             end,
@@ -807,7 +944,7 @@ local function RegisterUnlock()
                     p.iconSize = math.max(16, PPb and PPb.Snap(h) or math.floor(h + 0.5))
                 end
                 Apply()
-                if EllesmereUI._unlockActive and EllesmereUI.RepositionBarToMover then
+                if EllesmereUI._unlockActive then
                     EllesmereUI.RepositionBarToMover("EUI_BattleRes")
                 end
             end,

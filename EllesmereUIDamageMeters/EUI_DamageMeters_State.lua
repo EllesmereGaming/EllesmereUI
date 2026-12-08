@@ -515,6 +515,58 @@ I.startSharedTickerSetters[#I.startSharedTickerSetters + 1] = function(v) StartS
 I.sharedTickerSetters[#I.sharedTickerSetters + 1] = function(v) _sharedTicker = v end
 local _targetsCache = {} -- Damage Done targets map (BuildAllPlayerTargets): { key = sessionKey, map = { [playerName] = sorted targets } }
 
+-- "Ask" reset (resetAskOnInstance): offers a reset on entering an instance from
+-- outside it. A reload and a corpse run (left as a ghost, back to the same
+-- instance) do not ask. The "Auto" mode is Blizzard's damageMeterResetOnNewInstance,
+-- which wins while both are on (the options row reads Auto then).
+local _prevInstanceID, _lastInstanceID, _corpseRun
+-- The one reset of every session: the header button, the Reset Data key and Ask.
+local function ResetAllData()
+    if not (C_DamageMeter and C_DamageMeter.ResetAllCombatSessions) then return end
+    C_DamageMeter.ResetAllCombatSessions()
+    SetCombatEndTime(0); SetCurViewFrozenDur(0)
+    for _, w in ipairs(_windows) do w.Refresh() end
+end
+ns.DMResetAllData = ResetAllData
+-- Instanced content, not a garrison and not a house or plot (those report as
+-- instances but are no run).
+local function InRunInstance()
+    if not EUI.IsInInstancedContent() then return false end
+    return not (C_Housing and C_Housing.IsInsideHouseOrPlot and C_Housing.IsInsideHouseOrPlot())
+end
+-- Ask turned on: forget the zones tracked before, so its first entry is judged fresh.
+function ns.DMAskResetForget()
+    _prevInstanceID, _lastInstanceID, _corpseRun = nil, nil, nil
+end
+local function CheckAskReset(isLogin, isReload)
+    local db = DB()
+    if not (db and db.resetAskOnInstance) then return end
+    local id = InRunInstance() and select(8, GetInstanceInfo()) or nil
+    local prevID, lastID, corpseRun = _prevInstanceID, _lastInstanceID, _corpseRun
+    _prevInstanceID = id
+    if id then
+        _lastInstanceID = id; _corpseRun = nil
+    else
+        -- A ghost outside is on a corpse run; alive outside, the next entry is new.
+        _corpseRun = UnitIsDeadOrGhost("player") or nil
+    end
+    if isLogin or isReload or not id or id == prevID then return end
+    if corpseRun and id == lastID then return end
+    if GetCVarBool("damageMeterResetOnNewInstance") then return end
+    if UnitAffectingCombat("player") then return end
+    -- One of our popups at this loading screen keeps it (a show would replace it).
+    if EUI.PopupShowing() then return end
+    local sess = C_DamageMeter and C_DamageMeter.GetAvailableCombatSessions and C_DamageMeter.GetAvailableCombatSessions()
+    if not sess or #sess == 0 then return end
+    EUI:ShowConfirmPopup({
+        title       = "Reset Damage Meters",
+        message     = "You entered an instance. Reset all damage meter data?",
+        confirmText = "Reset",
+        cancelText  = "Keep",
+        onConfirm   = ResetAllData,
+    })
+end
+
 -- Keystone start: wipe data so Overall = this dungeon run
 -- Keystone end: auto-swap windows from Current to Overall (if enabled)
 local instanceFrame = CreateFrame("Frame")
@@ -524,7 +576,7 @@ instanceFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 instanceFrame:RegisterEvent("DAMAGE_METER_RESET")
 instanceFrame:RegisterEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED")
 instanceFrame:RegisterEvent("DAMAGE_METER_CURRENT_SESSION_UPDATED")
-instanceFrame:SetScript("OnEvent", function(_, event)
+instanceFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "CHALLENGE_MODE_START" then
         if C_DamageMeter and C_DamageMeter.ResetAllCombatSessions then
             C_DamageMeter.ResetAllCombatSessions()
@@ -572,6 +624,8 @@ instanceFrame:SetScript("OnEvent", function(_, event)
                     -- Data-only: session updates change DATA never STYLE. _barCacheKey gates the
                     -- per-bar restyle; nilling it here made every death restyle all bars at ticker rate (the dominant profiled cost). Style invalidation belongs to the settings/palette appliers only.
                     w._cachedTargets = nil
+                    -- A window waiting on Has Data probes at the next tick (or the refresh below).
+                    if w._watchEmpty then w._visibilitySessionDirty = true end
                 end
                 if not _inCombat then
                     for _, w in ipairs(_windows) do w.Refresh() end
@@ -586,20 +640,23 @@ instanceFrame:SetScript("OnEvent", function(_, event)
         -- ticker-only model could miss between polls). Can fire continuously during combat, so a
         -- debounced repaint per burst (each paying a session-fetch C call, multiplied across windows) would dwarf the ticker's rate; in combat we only invalidate
         -- caches (ENCOUNTER_START/REGEN_DISABLED already force immediate repaints at segment
-        -- boundaries, ticker covers the rest). Out of combat, one debounced repaint keeps rolls prompt.
-            for _, w in ipairs(_windows) do
-                -- Data caches only -- style never changes on a session roll (see SESSION_UPDATED note above)
-                w._cachedTargets = nil
-            end
-            if _inCombat or _needsFinalRefresh then
-                if not _sharedTicker then StartSharedTicker() end
-            elseif not instanceFrame._curSessionPending then
-                instanceFrame._curSessionPending = true
-                C_Timer.After(0.1, function()
-                    instanceFrame._curSessionPending = nil
-                    for _, w in ipairs(_windows) do w.Refresh() end
-                end)
-            end
+        -- boundaries, ticker covers the rest; a window waiting on Has Data counts as a tick
+        -- viewer, so its probe also runs at the Refresh Rate). Out of combat, one debounced
+        -- repaint keeps rolls prompt.
+        for _, w in ipairs(_windows) do
+            -- Data caches only -- style never changes on a session roll (see SESSION_UPDATED note above)
+            w._cachedTargets = nil
+            if w._watchEmpty then w._visibilitySessionDirty = true end
+        end
+        if _inCombat or _needsFinalRefresh then
+            if not _sharedTicker then StartSharedTicker() end
+        elseif not instanceFrame._curSessionPending then
+            instanceFrame._curSessionPending = true
+            C_Timer.After(0.1, function()
+                instanceFrame._curSessionPending = nil
+                for _, w in ipairs(_windows) do w.Refresh() end
+            end)
+        end
     elseif event == "DAMAGE_METER_RESET" then
         -- Blizzard cleared all session data (auto-reset CVar, manual reset, etc.)
         SetCombatEndTime(0); SetCurViewFrozenDur(0)
@@ -637,6 +694,7 @@ instanceFrame:SetScript("OnEvent", function(_, event)
             -- Freeze (pin) the timer if combat was still live
             if wasLive and _combatEndTime == 0 then FreezeCombat() end
         end
+        CheckAskReset(arg1, arg2)
         -- Refresh after zone-in to pick up visibility/data changes (window 1's
         -- refresh also applies the standalone timer's visibility)
         for _, w in ipairs(_windows) do

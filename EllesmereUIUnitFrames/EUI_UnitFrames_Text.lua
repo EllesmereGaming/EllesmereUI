@@ -17,6 +17,9 @@ local frames, AbbreviateNumbers = I.frames, I.AbbreviateNumbers
 local UF_SecretSafeHealthColor = I.UF_SecretSafeHealthColor
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) M = v end
 
 -------------------------------------------------------------------------------
 --  Engine painters (oUF extraction). ns.Colors carries the exact color table
@@ -95,12 +98,18 @@ do
         -- leaves a sliver standing on a bar that gets no further ticks.
         -- UnitIsDead, not UnitIsDeadOrGhost: a ghost is at full health, and
         -- Blizzard's own bar reads it the same way (CompactUnitFrame_UpdateHealthColor).
+        -- Relaxed Animations: only a health tick of the unit the bar already
+        -- shows eases (UNIT_HEALTH, or the target-of-target poll's "Poll", which
+        -- runs only while the unit is the same); a unit change, a show and every
+        -- other paint land at once.
+        local interp = (M and M.ease and event ~= "UNIT_HEALTH" and event ~= "Poll"
+            and Enum.StatusBarInterpolation.Immediate) or element.smoothing
         if not UnitIsConnected(unit) then
-            element:SetValue(UnitHealthMax(unit), element.smoothing)
+            element:SetValue(UnitHealthMax(unit), interp)
         elseif UnitIsDead(unit) then
             element:SetValue(0)
         else
-            element:SetValue(UnitHealth(unit), element.smoothing)
+            element:SetValue(UnitHealth(unit), interp)
         end
         -- Color inputs (class/reaction/dark/disconnect/tap) change via their
         -- own events or identity repaints -- a pure health tick re-runs the
@@ -138,6 +147,7 @@ do
         -- The resolved type for the value pass below, and its token in the
         -- power events' payload form for the engine's event filter. A secret
         -- type stashes nothing (no filter; the value pass paints in full).
+        local prevP = M and M.ease and element._euiPNum
         if issecretvalue(pnum) then
             element._euiPNum, element._euiPTok = nil, nil
         else
@@ -150,13 +160,22 @@ do
         end
         local max = UnitPowerMax(unit, pnum)
         element:SetMinMaxValues(0, max)
+        -- Relaxed Animations eases a value tick of the power type the bar
+        -- already showed (never a boss slot, whose occupant can change with
+        -- no event); a show, a unit or type change and every other paint snap,
+        -- Smooth Power Bars included, as the health bar does.
+        local interp = element.smoothing
+        if M and M.ease then
+            interp = (prevP and event == "UNIT_POWER_UPDATE" and element._euiPNum == prevP
+                and not unit:find("^boss")) and M.ease or Enum.StatusBarInterpolation.Immediate
+        end
         local cur
         if UnitIsConnected(unit) then
             cur = UnitPower(unit, pnum)
-            element:SetValue(cur, element.smoothing)
+            element:SetValue(cur, interp)
         else
             cur = max
-            element:SetValue(max, element.smoothing)
+            element:SetValue(max, interp)
         end
         if element.colorPower then
             local color = ns.Colors.power[pnum] or (ptoken and ns.Colors.power[ptoken])
@@ -169,7 +188,7 @@ do
 
     -- Power value pass (the player's powerval channel, UNIT_POWER_FREQUENT):
     -- the bar value and the text zones that read power, nothing else. Bounds,
-    -- colours, the gray-out, the display-type override and the regen spark's
+    -- colors, the gray-out, the display-type override and the regen spark's
     -- mana flag follow the power type, the unit or the settings, never the
     -- value, and stay on the full pass (UNIT_POWER_UPDATE, UNIT_MAXPOWER,
     -- UNIT_DISPLAYPOWER and every identity repaint), which also refreshes the
@@ -184,7 +203,9 @@ do
         if pnum == nil then
             PaintPower(frame, unit, "UNIT_POWER_FREQUENT")
         elseif UnitIsConnected(unit) then
-            element:SetValue(UnitPower(unit, pnum), element.smoothing)
+            -- A value of the type the full paint stashed: eased while Relaxed
+            -- Animations is on.
+            element:SetValue(UnitPower(unit, pnum), M and M.ease or element.smoothing)
         end
         ns.UF_PaintPowerText(frame, unit)
     end)
@@ -397,8 +418,10 @@ do
   -- ("DEAD / 150 K"). shortHealth (healthshort): always one decimal with an
   -- uppercase K/M/B (ns.AbbreviateShortHealth), whatever the decimal options say.
   -- valueType: the Number Format type without a decimal config; boss frames
-  -- read "bossHealth" instead.
-  local function MakeAbbrevHP(getHP, status, shortHealth, valueType)
+  -- read "bossHealth" instead. blankAtZero: a value of zero reads as nothing
+  -- (IsZeroValue keeps the test secret-safe).
+  local IsZeroValue = EllesmereUI.IsZeroValue
+  local function MakeAbbrevHP(getHP, status, shortHealth, valueType, blankAtZero)
     return function(unit)
       if not unit or not UnitExists(unit) then return "" end
       if status then
@@ -406,6 +429,7 @@ do
         if UnitIsDeadOrGhost(unit) then return EllesmereUI.L("DEAD") end
       end
       local hp = getHP(unit) or 0
+      if blankAtZero and IsZeroValue(hp) then return "" end
       if shortHealth then return ns.AbbreviateShortHealth(hp) end
       local cfg = _G._EUI_AbbrevDecimalCfg
       local boss = IS_BOSS_UNIT[unit]
@@ -421,6 +445,10 @@ do
   TagFns.curhpshort = MakeAbbrevHP(UnitHealth, true, nil, "health")
   TagFns.healthshort = MakeAbbrevHP(UnitHealth, true, true)
   TagFns.maxhpshort = MakeAbbrevHP(UnitHealthMax, nil, nil, "maxHealth")
+
+  -- Health Missing #: abbreviated like curhpshort, empty at full health (the raid
+  -- frames' "missing" mode).
+  TagFns.missinghp = MakeAbbrevHP(UnitHealthMissing, true, nil, "health", true)
 end
 
 do
@@ -526,7 +554,7 @@ TagFns.level = function(u)
     if UnitIsWildBattlePet(u) or UnitIsBattlePetCompanion(u) then
         l = UnitBattlePetLevel(u)
     end
-    if l and issecretvalue and issecretvalue(l) then return l end
+    if issecretvalue(l) then return l end
     if not l or l <= 0 then return "??" end
     return l
 end
@@ -549,11 +577,12 @@ ns.ResolveUnitNameColor = function(unit)
         return nil
     end
     if UnitExists(unit) then
-        if UnitIsTapDenied and UnitIsTapDenied(unit) then
+        local tapped = UnitIsTapDenied and UnitIsTapDenied(unit)
+        if not issecretvalue(tapped) and tapped then
             return 0.6, 0.6, 0.6
         end
         local reaction = UnitReaction(unit, "player")
-        if reaction and not issecretvalue(reaction) then
+        if not issecretvalue(reaction) and reaction then
             local c = (ns.Colors and ns.Colors.reaction and ns.Colors.reaction[reaction])
                 or FACTION_BAR_COLORS[reaction]
             if c then return c.r, c.g, c.b end
@@ -825,9 +854,9 @@ end
 -- oUF tag); [eui-tgtsep] = indicator shown only when the unit has a target (per-slot
 -- separator/color ride in tag ARGS, see BuildTgtSepTag; no args = " > "); [eui-tgtcol] =
 -- target's class/reaction COLOR escape (no name involved); [eui-tgtname] = target's name,
--- returned RAW. The colour escape precedes the raw name and runs to end of string, so
--- the target name colours IDENTICALLY to the ToT frame name (both via
--- ns.ResolveUnitNameColor) -- works for a SECRET name only because colour and name are
+-- returned RAW. The color escape precedes the raw name and runs to end of string, so
+-- the target name colors IDENTICALLY to the ToT frame name (both via
+-- ns.ResolveUnitNameColor) -- works for a SECRET name only because color and name are
 -- SEPARATE tags joined by SetFormattedText, never touched together in Lua.
 --
 -- PLAYER_TARGET_CHANGED is unitless in oUF (refreshes every frame), covering the player
@@ -844,7 +873,7 @@ end
 -- ns.MakeTgtSepPiece in the formatter block below; it closes over the decoded
 -- separator and color mode from settings and recolors class-mode per call.)
 
--- The target's class/reaction colour escape (e.g. "|cffc41f3b"), or "". Uses
+-- The target's class/reaction color escape (e.g. "|cffc41f3b"), or "". Uses
 -- ns.ResolveUnitNameColor, the SAME resolver ApplyClassColor uses for the Target
 -- of Target name. No unit NAME is touched, so it is fully secret-safe.
 TagFns.tgtcol = function(unit)
@@ -867,7 +896,7 @@ TagFns.tgtcol = function(unit)
                 end
             end
         end
-        -- Still nothing usable: the plain reaction colour instead of "".
+        -- Still nothing usable: the plain reaction color instead of "".
         local reaction = UnitReaction(tunit, "player")
         if reaction and not issecretvalue(reaction) then
             local c = (ns.Colors and ns.Colors.reaction and ns.Colors.reaction[reaction])
@@ -882,7 +911,7 @@ end
 
 -- The unit's target NAME (nickname-aware via ResolveUnitNickname; otherwise the
 -- raw, possibly secret name -- display-safe via SetFormattedText, never
--- inspected). Colour comes from [eui-tgtcol] in front of it.
+-- inspected). Color comes from [eui-tgtcol] in front of it.
 TagFns.tgtname = function(unit)
     local tunit = unit and (unit .. "target")
     if not tunit or not UnitExists(tunit) then return "" end
@@ -907,6 +936,7 @@ do
     P.curhpshort  = TagFns.curhpshort
     P.healthshort = TagFns.healthshort
     P.maxhpshort  = TagFns.maxhpshort
+    P.missinghp   = TagFns.missinghp
     P.perhp       = TagFns.perhp
     P.perhpnosign = TagFns.perhpnosign
     P.level       = TagFns.level
@@ -944,26 +974,34 @@ do
         local pType = _G._EUI_ResolvedPowerType[u] or UnitPowerType(u)
         return ns.AbbreviateValue(UnitPowerMax(u, pType), "power")
     end
-    -- Full numbers for the custom text tags ([hp], [hp:max], [pp], [pp:max]).
-    -- %d formats a secret value like P.perpp does; [hp] names the status as
-    -- curhpshort does.
+    -- Full numbers for the custom text tags ([hp], [hp:max], [pp], [pp:max]):
+    -- FormatFullValue is %d, or BreakUpLargeNumbers with Thousands Separators
+    -- on; both take a secret value. [hp] names the status as curhpshort does.
     P.curhp = function(u)
         if not u or not UnitExists(u) then return "" end
         if not UnitIsConnected(u) then return EllesmereUI.L("OFFLINE") end
         if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
-        return sf("%d", UnitHealth(u) or 0)
+        return EllesmereUI.FormatFullValue(UnitHealth(u) or 0)
     end
     P.maxhp = function(u)
         if not u or not UnitExists(u) then return "" end
-        return sf("%d", UnitHealthMax(u) or 0)
+        return EllesmereUI.FormatFullValue(UnitHealthMax(u) or 0)
+    end
+    -- [hp:missing]: the full number, empty at full health as [hp:missing:abr]
+    -- (Health Missing #) is, the status named as [hp] does.
+    P.missinghpfull = function(u)
+        if not u or not UnitExists(u) then return "" end
+        if not UnitIsConnected(u) then return EllesmereUI.L("OFFLINE") end
+        if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
+        return sf("%s", EllesmereUI.FormatFullAmount(UnitHealthMissing(u) or 0))
     end
     P.curppfull = function(u)
         local pType = _G._EUI_ResolvedPowerType[u] or UnitPowerType(u)
-        return sf("%d", UnitPower(u, pType))
+        return EllesmereUI.FormatFullValue(UnitPower(u, pType))
     end
     P.maxppfull = function(u)
         local pType = _G._EUI_ResolvedPowerType[u] or UnitPowerType(u)
-        return sf("%d", UnitPowerMax(u, pType))
+        return EllesmereUI.FormatFullValue(UnitPowerMax(u, pType))
     end
     P.absorb = function(u)
         if not u or not UnitExists(u) then return "" end
@@ -1000,6 +1038,16 @@ do
     end
     P.absorbshorttag = AbsorbShortTag(UnitGetTotalAbsorbs)
     P.healabsorbshorttag = AbsorbShortTag(UnitGetTotalHealAbsorbs)
+    -- [absorb] / [healabsorb]: the full amount with Thousands Separators, kept
+    -- apart from the Absorb text modes (P.absorb, P.healabsorb).
+    P.absorbtag = function(u)
+        if not u or not UnitExists(u) then return "" end
+        return sf("%s", EllesmereUI.FormatFullAmount(UnitGetTotalAbsorbs(u) or 0))
+    end
+    P.healabsorbtag = function(u)
+        if not u or not UnitExists(u) then return "" end
+        return sf("%s", EllesmereUI.FormatFullAmount(UnitGetTotalHealAbsorbs(u) or 0))
+    end
     P.group = function(u)
         if not IsInRaid() then return "" end
         local idx = UnitInRaid(u)
@@ -1063,6 +1111,7 @@ do
         curhpshort   = { "%s", "curhpshort" },
         healthshort  = { "%s", "healthshort" },
         curmaxhp     = { "%s / %s", "curhpshort", "maxhpshort" },
+        missinghp    = { "%s", "missinghp" },
         perhp        = { "%s%%", "perhp" },
         perhpnosign  = { "%s", "perhpnosign" },
         perpp        = { "%s%%", "perpp" },
@@ -1103,13 +1152,59 @@ do
     local PIECE_READS = {
         [P.perhp] = "hp", [P.perhpnosign] = "hp", [P.curhpshort] = "hp",
         [P.healthshort] = "hp", [P.maxhpshort] = "hp", [P.curhp] = "hp", [P.maxhp] = "hp",
+        [P.missinghp] = "hp", [P.missinghpfull] = "hp",
         [P.perpp] = "pp", [P.curpp] = "pp", [P.maxpp] = "pp", [P.curppfull] = "pp", [P.maxppfull] = "pp",
         [P.absorb] = "abs", [P.absorbshort] = "abs",
         [P.healabsorb] = "habs", [P.healabsorbshort] = "habs",
         [P.absorbshorttag] = "abs", [P.healabsorbshorttag] = "habs",
+        [P.absorbtag] = "abs", [P.healabsorbtag] = "habs",
         [P.name] = "id", [P.level] = "id", [P.levelcol] = "id", [P.levelcolall] = "id",
         [P.group] = "roster",
     }
+    -- A world boss reads as an elite, as the Border Color overrides and the game's
+    -- own nameplate classification show it.
+    local CLASSIFICATION_SUFFIX = { elite = "+", worldboss = "+", rare = "R", rareelite = "R+" }
+    local CLASSIFICATION_LABEL = { elite = "Elite", worldboss = "Elite", rare = "Rare", rareelite = "Rare Elite" }
+    local function ReadClassification(unit)
+        local classification = UnitClassification(unit)
+        if issecretvalue(classification) then return "" end
+        return classification or ""
+    end
+    P.classification = function(unit, classification)
+        local label = CLASSIFICATION_LABEL[classification or ReadClassification(unit)]
+        return label and EllesmereUI.L(label) or ""
+    end
+    P.classificationabbr = function(unit, classification)
+        return CLASSIFICATION_SUFFIX[classification or ReadClassification(unit)] or ""
+    end
+    PIECE_READS[P.classification] = "classification"
+    PIECE_READS[P.classificationabbr] = "classification"
+
+    local classifiedLevelPieces = {}
+    local function LevelPiece(settings)
+        local colored = settings and settings.levelDifficultyColor
+        local friendly = colored and settings.levelDifficultyColorFriendly
+        local base = colored and (friendly and P.levelcolall or P.levelcol) or P.level
+        if not (settings and settings.levelClassification) then return base end
+
+        local piece = classifiedLevelPieces[base]
+        if not piece then
+            piece = function(unit, classification)
+                local level = P.level(unit)
+                if issecretvalue(level) or level == "" then return level end
+                local suffix = P.classificationabbr(unit, classification)
+                local levelText = suffix ~= "" and (level .. suffix) or level
+                if colored then
+                    local r, g, b = EllesmereUI.GetLevelColor(unit, level == "??" and -1 or level, friendly)
+                    return EllesmereUI.ColorText(levelText, r, g, b)
+                end
+                return levelText
+            end
+            classifiedLevelPieces[base] = piece
+            PIECE_READS[piece] = "classification"
+        end
+        return piece
+    end
     -- The tags' Name Format modifiers ([name:abbr]): they shape the plain name,
     -- whatever the slot's own Name Format says. [name:last] and [target:last]
     -- show nothing for your own unit while your name is your first name alone
@@ -1136,14 +1231,16 @@ do
     -- Options, preview and the width estimate read the same catalog.
     local TAG_CATALOG = EllesmereUI.TextTags.Bind(EllesmereUI.TextTags.UNIT, {
         ["hp"] = P.curhp, ["hp:abr"] = P.curhpshort, ["hp:max"] = P.maxhp,
-        ["hp:max:abr"] = P.maxhpshort, ["hp:pct"] = P.perhp,
+        ["hp:max:abr"] = P.maxhpshort, ["hp:missing"] = P.missinghpfull, ["hp:missing:abr"] = P.missinghp,
+        ["hp:pct"] = P.perhp,
         ["pp"] = P.curppfull, ["pp:abr"] = P.curpp, ["pp:max"] = P.maxppfull,
         ["pp:max:abr"] = P.maxpp, ["pp:pct"] = P.perpp,
-        ["absorb"] = P.absorb, ["absorb:abr"] = P.absorbshorttag,
-        ["healabsorb"] = P.healabsorb, ["healabsorb:abr"] = P.healabsorbshorttag,
+        ["absorb"] = P.absorbtag, ["absorb:abr"] = P.absorbshorttag,
+        ["healabsorb"] = P.healabsorbtag, ["healabsorb:abr"] = P.healabsorbshorttag,
         ["name"] = P.name, ["name:first"] = P.namefirst, ["name:last"] = P.namelast, ["name:abbr"] = P.nameabbr,
         ["target"] = P.tgtname, ["target:first"] = P.tgtfirst, ["target:last"] = P.tgtlast, ["target:abbr"] = P.tgtabbr,
         ["level"] = P.level, ["group"] = P.group,
+        ["classification"] = P.classification, ["classification:abbr"] = P.classificationabbr,
     })
     ns.UF_TextTags = TAG_CATALOG
 
@@ -1154,14 +1251,9 @@ do
             local parsed = EllesmereUI.TextTags.Parse(TAG_CATALOG, settings and settings[prefix .. "CustomFormat"])
             if not parsed then return nil end
             local keys, map, pieces = parsed.keys, TAG_CATALOG.map, {}
-            local lvlCol = settings.levelDifficultyColor
             for i = 1, #keys do
                 local key = keys[i]
-                if key == "level" and lvlCol then
-                    pieces[i] = settings.levelDifficultyColorFriendly and P.levelcolall or P.levelcol
-                else
-                    pieces[i] = map[key]
-                end
+                pieces[i] = key == "level" and LevelPiece(settings) or map[key]
             end
             -- Static (identity repaints only) unless a tag reads a value.
             local static = true
@@ -1174,9 +1266,9 @@ do
             return "%s%s%s%s", { P.name, ns.MakeTgtSepPiece(prefix, settings), P.tgtcol, P.tgtname }
         end
         -- Target: the unit's target name alone, after the slot's Prefix
-        -- (nil = "T:", "" = none) in the Indicator Color. The target's colour
+        -- (nil = "T:", "" = none) in the Indicator Color. The target's color
         -- escape rides only while the slot is Class Colored; otherwise the
-        -- name keeps the slot colour. Every piece is "" without a target.
+        -- name keeps the slot color. Every piece is "" without a target.
         if content == "targetname" then
             local pieces = {}
             local pre = settings[prefix .. "TargetPrefix"]
@@ -1189,20 +1281,16 @@ do
         local def = ZONE_STATIC[content]
         if not def then return nil end
         local pieces = { }
-        local lvlCol = settings and settings.levelDifficultyColor
         for i = 2, #def do
             local key = def[i]
-            if key == "level" and lvlCol then
-                key = settings.levelDifficultyColorFriendly and "levelcolall" or "levelcol"
-            end
-            pieces[#pieces + 1] = P[key]
+            pieces[#pieces + 1] = key == "level" and LevelPiece(settings) or P[key]
         end
         return def[1], pieces, ZONE_IDENTITY[content] or nil
     end
 
     -- Name Format: a slot set to one (<prefix>NameFormat) gets short-name twins
     -- of its name pieces when the zone is applied, so the painter and every
-    -- unset slot run as before. Level, separator and colour pieces stay; Name >
+    -- unset slot run as before. Level, separator and color pieces stay; Name >
     -- Target shortens both names. ShortName passes a secret name through whole
     -- and caches the short forms, so a zone repainted on every health tick
     -- builds no strings. A mode's twins are made the first time a slot uses it.
@@ -1241,6 +1329,21 @@ do
     -- a health paint must not swallow a power repaint landing in the same frame.
     local scratch = {}
     local GetTime = GetTime
+    local function PaintZone(frame, zone, unit)
+        local classification
+        if zone.classification then
+            if frame._euiClassificationUnit ~= unit then
+                frame._euiClassification = ReadClassification(unit)
+                frame._euiClassificationUnit = unit
+            end
+            classification = frame._euiClassification
+        end
+        local pieces = zone.pieces
+        local n = #pieces
+        for k = 1, n do scratch[k] = pieces[k](unit, classification) end
+        zone.fs:SetFormattedText(zone.fmt, unpack(scratch, 1, n))
+    end
+
     local function PaintText(frame, unit, event)
         local zones = frame._euiTextZones
         if not zones then return end
@@ -1248,27 +1351,35 @@ do
         -- gap: the unit watch is a 0.2s poll, so the frame is still shown while
         -- its slot sits between units. Same probe the health painter pays.
         if not (unit and UnitExists(unit)) then return end
-        -- Faction flip: slot colour is set by ApplyClassColor, never by the
-        -- pieces below, so recolour first (the health bar recolours on this
-        -- same event); the render then refreshes any target-colour piece.
+        -- Faction flip: slot color is set by ApplyClassColor, never by the
+        -- pieces below, so recolor first (the health bar recolors on this
+        -- same event); the render then refreshes any target-color piece.
         if event == "UNIT_FACTION" and ns.UF_RecolorTexts then
             ns.UF_RecolorTexts(frame, unit)
         end
         local cls = event ~= nil and VALUE_CLASS[event]
+        -- Identity refreshes invalidate classification. Value-only paints reuse it.
+        if not cls and frame._euiTextClassification then frame._euiClassificationUnit = nil end
         local now = GetTime()
         for i = 1, #zones do
             local z = zones[i]
             if not cls or (not z.static and (z.any or z[cls]) and z.at ~= now) then
                 z.at = now
-                local pieces = z.pieces
-                local n = #pieces
-                for k = 1, n do scratch[k] = pieces[k](unit) end
-                z.fs:SetFormattedText(z.fmt, unpack(scratch, 1, n))
+                PaintZone(frame, z, unit)
             end
         end
     end
     ns.UF_PaintText = PaintText
     ns.Engine.SetPainter("text", PaintText)
+    ns.Engine.SetPainter("textclassification", function(frame, unit, event)
+        if event ~= "UNIT_CLASSIFICATION_CHANGED" or not (unit and UnitExists(unit)) then return end
+        frame._euiClassificationUnit = nil
+        local zones = frame._euiTextZones
+        for i = 1, #zones do
+            local z = zones[i]
+            if z.classification then PaintZone(frame, z, unit) end
+        end
+    end)
 
     -- Power-only text repaint for the power value pass: renders just the
     -- zones whose pieces read the unit's power (flagged when the zone is set).
@@ -1277,12 +1388,7 @@ do
         if not zones then return end
         for i = 1, #zones do
             local z = zones[i]
-            if z.power then
-                local pieces = z.pieces
-                local n = #pieces
-                for k = 1, n do scratch[k] = pieces[k](unit) end
-                z.fs:SetFormattedText(z.fmt, unpack(scratch, 1, n))
-            end
+            if z.power then PaintZone(frame, z, unit) end
         end
     end
 
@@ -1310,42 +1416,49 @@ do
         return z
     end
 
-    --- Registers/updates one text zone on a frame: resolves the content key
-    --- and stores the def the text painter renders. nil/none content removes
-    --- the zone (the position code hides the fontstring separately, as
-    --- before). Zones are keyed by fontstring; re-apply replaces in place.
-    function ns.SetTextZone(frame, fs, content, prefix, settings)
+    local function ApplyTextZone(frame, fs, fmt, pieces, static)
         local zones = frame._euiTextZones
         if not zones then zones = {}; frame._euiTextZones = zones end
-        local fmt, pieces, static
-        if content then fmt, pieces, static = ns.ContentToZone(content, prefix, settings) end
+        local previous
         for i = #zones, 1, -1 do
-            if zones[i].fs == fs then table.remove(zones, i) end
+            if zones[i].fs == fs then previous = table.remove(zones, i) end
         end
+        local zone
         if fmt then
-            zones[#zones + 1] = MarkReads({ fs = fs, fmt = fmt, pieces = pieces, static = static })
+            zone = MarkReads({ fs = fs, fmt = fmt, pieces = pieces, static = static })
+            zones[#zones + 1] = zone
         else
             fs:SetText("")
+        end
+        if (previous and previous.classification) or (zone and zone.classification) then
+            local on = false
+            for i = 1, #zones do
+                if zones[i].classification then on = true; break end
+            end
+            if on ~= (frame._euiTextClassification == true) then
+                frame._euiTextClassification = on or nil
+                if not on then
+                    frame._euiClassification, frame._euiClassificationUnit = nil, nil
+                end
+                ns.Engine.SetChannelOn(frame, "textclassification", on)
+            end
         end
         -- A power text zone added or removed can switch the player's power
         -- value channel, and a hidden power bar's element (UF_PowerElementSync).
         ns.UF_PowerElementSync(frame)
     end
 
+    --- Resolves the content key and replaces the fontstring's text zone.
+    function ns.SetTextZone(frame, fs, content, prefix, settings)
+        local fmt, pieces, static
+        if content then fmt, pieces, static = ns.ContentToZone(content, prefix, settings) end
+        ApplyTextZone(frame, fs, fmt, pieces, static)
+    end
+
     --- Raw-zone variant for callers that assemble their own format (the power
     --- percent text's curpp/perpp/smart combinations). nil fmt removes.
     function ns.SetTextZoneRaw(frame, fs, fmt, pieces)
-        local zones = frame._euiTextZones
-        if not zones then zones = {}; frame._euiTextZones = zones end
-        for i = #zones, 1, -1 do
-            if zones[i].fs == fs then table.remove(zones, i) end
-        end
-        if fmt then
-            zones[#zones + 1] = MarkReads({ fs = fs, fmt = fmt, pieces = pieces })
-        else
-            fs:SetText("")
-        end
-        ns.UF_PowerElementSync(frame)
+        ApplyTextZone(frame, fs, fmt, pieces)
     end
 
     -- A raid subgroup move fires only GROUP_ROSTER_UPDATE: no unit event and
@@ -1366,12 +1479,7 @@ do
                     local z = zones[i]
                     if z.roster then
                         kept = true
-                        if live then
-                            local pieces = z.pieces
-                            local n = #pieces
-                            for k = 1, n do scratch[k] = pieces[k](unit) end
-                            z.fs:SetFormattedText(z.fmt, unpack(scratch, 1, n))
-                        end
+                        if live then PaintZone(f, z, unit) end
                     end
                 end
             end

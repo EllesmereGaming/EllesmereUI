@@ -83,7 +83,10 @@ local function _PandemicShow(self)
     if bk then
         local bd = ns.barDataByKey and ns.barDataByKey[bk]
         local style = bd and bd.pandemicGlow and bd.pandemicGlowStyle
-        if not style or style ~= -1 then
+        -- 12.2 ACCESS [CooldownViewer items]: the item and its PandemicIcon refuse
+        -- our calls while auras are secret (ns.CdmSkip): Blizzard's icon shows then.
+        if (not style or style ~= -1)
+           and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(self)) then
             if self.PandemicIcon then self.PandemicIcon:Hide() end
         end
     end
@@ -261,6 +264,7 @@ local TBB_DEFAULT_BAR = {
     nameTextR = 1, nameTextG = 1, nameTextB = 1, nameTextA = 0.9,
     showSpark = true,
     iconDisplay = "none",
+    showIconDivider = false,
     iconSize    = 24,
     iconX = 0, iconY = 0,
     iconBorderSize = 0,
@@ -297,7 +301,7 @@ function ns.GetTrackedBuffBars()
     if not specKey then return { selectedBar = 1, bars = {} } end
     local sp = ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
     if not sp then return { selectedBar = 1, bars = {} } end
-    if not sp[specKey] then sp[specKey] = { barSpells = {} } end
+    if not sp[specKey] then sp[specKey] = EllesmereUI.StampSpecProfile({ barSpells = {} }) end
     local prof = sp[specKey]
     if not prof.trackedBuffBars then
         prof.trackedBuffBars = { selectedBar = 1, bars = {} }

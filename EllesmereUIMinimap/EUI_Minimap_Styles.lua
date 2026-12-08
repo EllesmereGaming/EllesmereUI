@@ -226,12 +226,42 @@ do
         "MINIMAP_UPDATE_ZOOM",
     }
 
+    -- The game's own edge arrows (map and quest icons out of range) sit on a ring
+    -- about 0.885 x half the canvas from its centre, drawn past the parent frame
+    -- that clips the blips, so a crop leaves the top and bottom ones outside the
+    -- shown map. A minimap inset over the whole turn pulls that ring in to the
+    -- pins' inset line. Retail keys insets by id (Blizzard's own buttons hold
+    -- others; its id-based helper marks that form); WoW Forever has one unnamed
+    -- inset, set by nothing else of Blizzard's there, so it is cleared only after
+    -- a write of ours.
+    local ARROW_RING, INSET_ID, FULL_TURN = 0.885, "EllesmereUIMinimapCrop", 2 * math.pi - 0.0001
+    local insetScalar
+    local function SetArrowInset(scalar)
+        if scalar == insetScalar then return end
+        local CM = C_Minimap
+        if not (CM and CM.SetMinimapInsetInfo and CM.ClearMinimapInsetInfo) then return end
+        local keyed = MinimapUtil and MinimapUtil.UpdateInsetForFrame
+        insetScalar = scalar
+        if scalar then
+            if keyed then
+                CM.SetMinimapInsetInfo(INSET_ID, 0, FULL_TURN, scalar, true)
+            else
+                CM.SetMinimapInsetInfo(0, FULL_TURN, scalar)
+            end
+        elseif keyed then
+            CM.ClearMinimapInsetInfo(INSET_ID)
+        else
+            CM.ClearMinimapInsetInfo()
+        end
+    end
+
     -- Called every apply pass with the map size and its crop.
     EBS._ApplyPinCrop = function(mapSize, crop)
         if crop and crop > 0 then
             half = mapSize / 2
             -- Same inset from the shown edge as the pins keep from the sides.
             edgeY = mapSize * 0.45 - crop
+            SetArrowInset(math.min(1, edgeY / (half * ARROW_RING)))
             if not evFrame then
                 evFrame = CreateFrame("Frame")
                 evFrame:SetScript("OnEvent", Scan)
@@ -243,6 +273,7 @@ do
         elseif edgeY then
             edgeY = nil
             evFrame:UnregisterAllEvents()
+            SetArrowInset(nil)
         end
     end
 end
@@ -369,6 +400,10 @@ end
 EllesmereUI._ModuleNS[ADDON_NAME].MinimapFvSquare = EBS._MinimapFvSquare
 EllesmereUI._ModuleNS[ADDON_NAME].MinimapShape = function()
     return EBS._MapShape(EBS.db and EBS.db.profile and EBS.db.profile.minimap)
+end
+-- Click to Edit Anything: the Instance Difficulty text (nil until built).
+EllesmereUI._ModuleNS[ADDON_NAME].MinimapDiffText = function()
+    return EBS._diffTextFS
 end
 -- Profiles (ProfileChangesStyle's `extra`, handed the incoming minimap
 -- table): true when that profile would render another square (or none) than
@@ -507,6 +542,9 @@ EBS._ApplyBlizzMinimapChrome = function(minimap, mapSize)
     if not header then
         header = CreateFrame("Frame", nil, minimap)
         header:EnableMouse(false)
+        -- A map at the screen's top leaves the bar at the edge, as its buttons
+        -- stay, so the zone text never goes off screen.
+        header:SetClampedToScreen(true)
         local bar = fv and C_Texture.GetAtlasInfo(EBS.FV_HEADER_ATLAS)
         if bar then
             local tex = header:CreateTexture(nil, "BACKGROUND")

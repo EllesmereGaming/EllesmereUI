@@ -142,7 +142,7 @@ local function Accent()
     return 0.05, 0.82, 0.62
 end
 
--- Gradient end colours, refilled for each paint (SetGradient copies them).
+-- Gradient end colors, refilled for each paint (SetGradient copies them).
 local gradFrom, gradTo = CreateColor(0, 0, 0, 0), CreateColor(0, 0, 0, 0)
 
 local backgroundTextures
@@ -157,7 +157,7 @@ local function SetBackgroundTexture(tex)
     tex:SetVertexColor(1, 1, 1, 1)
 end
 
--- Solid, or a two-colour fade to transparent (BAR).
+-- Solid, or a two-color fade to transparent (BAR).
 local function PaintBackground(tex, fade)
     local r, g, b, a = Get("bgR"), Get("bgG"), Get("bgB"), Get("bgA")
     SetBackgroundTexture(tex)
@@ -166,8 +166,8 @@ local function PaintBackground(tex, fade)
     tex:SetGradient("HORIZONTAL", gradFrom, gradTo)
 end
 
--- Item rows take their quality colour when quality colouring is on;
--- everything else the accent (BAR, the Icon Tray name row) or the border colour.
+-- Item rows take their quality color when quality coloring is on;
+-- everything else the accent (BAR, the Icon Tray name row) or the border color.
 local function RowColor(d, accent)
     if d.border and Get("qualityBorder") then return d.border.r, d.border.g, d.border.b end
     if accent then return Accent() end
@@ -240,7 +240,7 @@ local function StyleBorder(r, style)
     local PP = EllesmereUI.PP
     local size, tex, host = Get("borderSize"), Get("borderTexture"), r.lootBorder
     local px = tex and EllesmereUI.BorderPx(Get("borderSizePx"), size, tex)
-    -- The white Pixels artwork takes the item's quality colour without a baked-in tint.
+    -- The white Pixels artwork takes the item's quality color without a baked-in tint.
     if tex == "pixels-textured" and r.data.border and Get("qualityBorder") then tex = "pixels" end
     if Get("separator") or r.separator then StyleSeparator(r, style, size, tex, px) end
     if size <= 0 or ((style == "BAR" or style == "CALLOUT") and not tex) then
@@ -293,7 +293,7 @@ local function StyleRow(r)
         r.icon:SetSize(h, h)
         r.icon:SetPoint("LEFT")
     end
-    -- Legacy BAR icon: 1 px black; TOAST: 2 px quality colour (set by Fill).
+    -- Legacy BAR icon: 1 px black; TOAST: 2 px quality color (set by Fill).
     local edge = toast and 2 or 1
     r.iconBg:ClearAllPoints()
     r.iconBg:SetPoint("TOPLEFT", r.icon, "TOPLEFT", -edge, edge)
@@ -541,7 +541,7 @@ end
 
 -- Fills a row from its data: icon, text (first line), sub (second line,
 -- optional), value (right side, optional), badge (Icon Tray tile text),
--- border (quality colour, optional). Box rows keep their one-line form
+-- border (quality color, optional). Box rows keep their one-line form
 -- (flat) and show no quest line.
 local function Fill(r)
     local d, style = r.data, RowStyle(r)
@@ -786,13 +786,15 @@ local function ShortMoney(copper)
 end
 
 -------------------------------------------------------------------------------
---  Gold per Hour Tracker: looted coin plus the value of looted items, since
---  the first loot of the session (a reload starts a new one). One pinned row
+--  Gold per Hour Tracker: coin looted or received (junkboxes and quest
+--  rewards print one "Received" line) plus the value of looted items, since
+--  the first gain of the session (a reload starts a new one). One pinned row
 --  shows the hourly rate, the total and the session's length; Ctrl + Click on
 --  its Reset Session button clears it.
 -------------------------------------------------------------------------------
 local session = { coin = 0, items = 0 } -- copper; start: GetTime() of the first loot
 local summary, clock
+module.LF_Parts = function() return feed, summary end -- read only: Click to Edit Anything's row elements
 
 -- 23m, 1h 5m: started minutes, so a session that has begun never reads 0m
 local function Duration(seconds)
@@ -857,17 +859,16 @@ local function ResetLeave(b)
     EllesmereUI.HideWidgetTooltip()
 end
 
--- The button takes the mouse only while Ctrl is held (and lights up), so the
--- row never blocks a click or a camera drag. Only a change of Ctrl (not Shift
--- or Alt) repaints it.
+-- Hover always shows the tooltip; clicks are taken only while Ctrl is held
+-- (and it lights up), so it never blocks a click or a camera drag. Only a
+-- change of Ctrl (not Shift or Alt) repaints it.
 local function ResetArm(b)
     local on = IsControlKeyDown()
     if on == b.armed then return end
     b.armed = on
     local c = on and 1 or RESET_DIM
-    b:EnableMouse(on)
+    b:SetMouseClickEnabled(on)
     b.text:SetTextColor(c, c, c)
-    if not on then ResetLeave(b) end
 end
 
 -- The button shows and hides with the row: Ctrl is watched, and the minute
@@ -908,6 +909,7 @@ local function NewSummary(parent)
     r:EnableMouse(false)
     reset:EnableMouse(false)
     if not parent then
+        reset:EnableMouseMotion(true)
         reset:SetScript("OnEnter", ResetEnter)
         reset:SetScript("OnLeave", ResetLeave)
         reset:SetScript("OnClick", ResetClick)
@@ -968,7 +970,7 @@ end
 local rollLinks, wins = {}, {}
 
 -- looted: a real loot line (not a preview sample). earned: one the tracker
--- counts (looted or won, not bought or a quest reward), even when item rows
+-- counts (looted or won, not bought or a quest reward item), even when item rows
 -- are off or the item is below Minimum Quality.
 local function ShowItem(link, count, retried, looted, earned)
     local name, _, quality, itemLevel, _, _, _, _, _, icon, sellPrice, classID, _, bindType = C_Item.GetItemInfo(link)
@@ -1024,14 +1026,14 @@ local function ShowMoney(copper)
 end
 
 -- A faction's or skill line's data by name. ids keeps the id a scan of the
--- (expanded) list found, so later lookups go straight to it.
+-- (expanded) list found, so later lookups go straight to it. accept: optional filter.
 local factionIDs, skillIDs = {}, {}
-local function Lookup(ids, name, byID, count, byIndex, idKey)
+local function Lookup(ids, name, byID, count, byIndex, idKey, accept)
     local id = ids[name]
     if id then return byID(id) end
     for i = 1, count() do
         local d = byIndex(i)
-        if d and d.name == name then
+        if d and d.name == name and (not accept or accept(d)) then
             ids[name] = d[idKey]
             return d
         end
@@ -1072,9 +1074,12 @@ local function ShowCurrency(id, change)
         amount = change })
 end
 
+-- Rank-capped at 1: a class line sharing the name (Feral Combat), never a skill-up.
+local function Levels(d) return d.maxRank > 1 end
+
 local function ShowSkill(skill, rank)
     local d = Lookup(skillIDs, skill, C_SkillInfo.GetSkillLineInfoByID, C_SkillInfo.GetNumSkillLines,
-        C_SkillInfo.GetSkillLineInfo, "skillID")
+        C_SkillInfo.GetSkillLineInfo, "skillID", Levels)
     local max = d and d.maxRank > 0 and (" / " .. d.maxRank) or ""
     Emit("skill:" .. skill, { icon = SKILL_ICON, text = skill, value = rank .. max, badge = rank,
         flat = skill .. " " .. EllesmereUI.COLOR_CODES.WHITE .. rank .. max .. "|r" })
@@ -1145,7 +1150,7 @@ local function ShowRoll(key, link, itemName, winner, class, roll, retried)
     local item = color.hex .. (name or itemName or "?") .. "|r"
     local text
     if winner then
-        -- The suite's class colour (custom class colours included); an unknown class stays uncoloured.
+        -- The suite's class color (custom class colors included); an unknown class stays uncolored.
         local cc = class and RAID_CLASS_COLORS[class] and EllesmereUI.GetClassColor(class)
         if cc then winner = EllesmereUI.HexColor(cc.r, cc.g, cc.b) .. winner .. "|r" end
         text = EllesmereUI.Lf("%s won %s", winner, item)
@@ -1191,6 +1196,13 @@ local function OnMoney(text)
     if Get("money") then ShowMoney(copper) end
 end
 
+-- Coin from opened containers and quest rewards arrives as one system line
+-- ("Received %s."), so both show as Money rows and both count as a gain.
+local function OnSystem(text)
+    local coins = Match("ERR_QUEST_REWARD_MONEY_S", text)
+    if coins then OnMoney(coins) end
+end
+
 local function OnFaction(text)
     local faction, amount = Match("FACTION_STANDING_INCREASED", text)
     if faction then return ShowReputation(faction, tonumber(amount)) end
@@ -1207,6 +1219,7 @@ end
 local CHAT_EVENTS = {
     CHAT_MSG_LOOT = { setting = "items", handler = OnLoot, tracked = true },
     CHAT_MSG_MONEY = { setting = "money", handler = OnMoney, tracked = true },
+    CHAT_MSG_SYSTEM = { setting = "money", handler = OnSystem, tracked = true },
     CHAT_MSG_COMBAT_FACTION_CHANGE = { setting = "reputation", handler = OnFaction },
     CHAT_MSG_SKILL = { setting = "skills", handler = OnSkill },
 }

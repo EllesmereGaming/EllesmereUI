@@ -63,9 +63,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  scrolling paints only the rows entering view.
 --
 --  Groups are account data in EllesmereUIDB.global (outside the profiles and
---  outside exports): the group list, order, colours and collapsed state, and
+--  outside exports): the group list, order, colors and collapsed state, and
 --  each friend's group by BattleTag. A "||EUI:Group||" tag an old Friends
---  build left in a friend note is read once and never written.
+--  build left in a friend note is never written; the notes are read until
+--  every friend was read and every tagged one keyed (friendGroupsTagMigrated:
+--  the keys done so far, then true). An empty group of the user's keeps its
+--  header while the list has friends; Favorites and Friends hide when empty.
 --
 --  Favorites is Battle.net's own favorite list shown as a section among the
 --  groups, and the friend menu offers it as one: a friend's custom group wins
@@ -250,12 +253,12 @@ end
 -------------------------------------------------------------------------------
 -- A friend's key in the group store: the BattleTag, or for a friend added by
 -- character (no BattleTag) the character Blizzard whispers. Kept per account
--- id until the friend list changes size.
+-- id once found, until the friend list changes size.
 local keyById, sortById = {}, {}
 local function FriendKey(info)
     local id = info.bnetAccountID
     local key = keyById[id]
-    if key ~= nil then return key or nil end
+    if key then return key end
     local tag = info.battleTag
     if type(tag) == "string" and not IsSecret(tag) and tag ~= "" then
         key = tag
@@ -265,10 +268,12 @@ local function FriendKey(info)
             key = "title:" .. target
         end
     end
-    keyById[id] = key or false
+    keyById[id] = key
     return key
 end
 
+-- Kept once read, as FriendKey: a BattleTag not readable yet sorts as "" and
+-- is asked again next time.
 local function SortName(info)
     local id = info.bnetAccountID
     local name = sortById[id]
@@ -277,11 +282,10 @@ local function SortName(info)
     if type(tag) == "string" and not IsSecret(tag) and tag ~= "" then
         name = tag:lower()
         name = name:match("^(.-)#") or name
-    else
-        name = ""
+        sortById[id] = name
+        return name
     end
-    sortById[id] = name
-    return name
+    return ""
 end
 
 -- 1 online in this game, 2 another WoW, 3 another game, 4 the app, 5 offline
@@ -321,29 +325,41 @@ local function BucketOf(g, info, key)
     return UNGROUPED
 end
 
--- The group an old Friends build wrote into a friend note, read once so those
--- groups come back. Nothing is written to the note.
+-- The group an old Friends build wrote into a friend note, read so those
+-- groups come back. Nothing is written to the note. A friend not readable
+-- yet is tried on a later rebuild; the flag holds the keys done until then,
+-- so a retry never undoes a move made since.
 local function MigrateNoteTags(g)
-    if g.friendGroupsTagMigrated then return end
+    local done = g.friendGroupsTagMigrated
+    if done == true then return end
     local total = BNGetNumFriends() or 0
     if total == 0 then return end
-    g.friendGroupsTagMigrated = true
+    if type(done) ~= "table" then done = {} end
+    local complete = true
     for i = 1, total do
         local info = C_BattleNet.GetFriendAccountInfo(i)
         local note = info and info.note
-        if type(note) == "string" and not IsSecret(note) then
+        if not info or IsSecret(note) then
+            complete = false
+        elseif type(note) == "string" then
             local s = note:find("||EUI:", 1, true)
             local e = s and note:find("||", s + 6, true)
             local name = e and CleanGroupName(note:sub(s + 6, e - 1))
             local key = name and FriendKey(info)
-            if key and not g.friendGroupsByTag[key] then
-                if not FindGroup(g, name) then
-                    g.friendGroups[#g.friendGroups + 1] = { name = name, collapsed = false }
+            if name and not key then
+                complete = false
+            elseif key and not done[key] then
+                done[key] = true
+                if not g.friendGroupsByTag[key] then
+                    if not FindGroup(g, name) then
+                        g.friendGroups[#g.friendGroups + 1] = { name = name, collapsed = false }
+                    end
+                    g.friendGroupsByTag[key] = name
                 end
-                g.friendGroupsByTag[key] = name
             end
         end
     end
+    g.friendGroupsTagMigrated = complete or done
 end
 
 -------------------------------------------------------------------------------
@@ -478,7 +494,11 @@ local function Rebuild()
     for i = 1, orderCount do
         local key = order[i]
         local list = buckets[key]
-        if list and #list > 0 then
+        -- A group of the user's shows even empty, so it can still be edited,
+        -- while the list has friends: an empty list (Battle.net down, not
+        -- loaded yet) stays blank, as Blizzard's own does
+        if (list and #list > 0) or (total > 0 and not searchActive and key ~= FAV and key ~= UNGROUPED) then
+            if not list then buckets[key] = {} end
             renderedCount = renderedCount + 1
             rendered[renderedCount] = key
         end
@@ -655,50 +675,109 @@ end
 -------------------------------------------------------------------------------
 --  Tooltips (ours: never the game tooltip)
 -------------------------------------------------------------------------------
-local tipBuf = {}
-local function FriendTooltip(rec)
-    local info = rec.info
-    local gi = info.gameAccountInfo
-    local U = FriendsListUtil
-    wipe(tipBuf)
-    local n = 1
-    tipBuf[1] = T.Name(info)
-    if rec.online and gi then
-        if rec.priority == 1 and gi.characterName then
-            local realm = T.Ruleset(info) or gi.realmDisplayName or gi.realmName
-            n = n + 1
-            tipBuf[n] = (realm and realm ~= "") and (gi.characterName .. "-" .. realm) or gi.characterName
-            if gi.characterLevel and gi.className and FRIENDS_LEVEL_TEMPLATE then
-                n = n + 1
-                tipBuf[n] = FRIENDS_LEVEL_TEMPLATE:format(gi.characterLevel, gi.className)
+-- The tooltip's buffer and helper live in this block: the file sits near
+-- Lua's 200 main-chunk locals.
+local FriendTooltip
+do
+    local tipBuf = {}
+
+    -- The friend's other online game accounts, as Blizzard's tooltips list
+    -- them under "Also playing" (four, then "and N more"), after the note and
+    -- broadcast; the focused one is already at the top. This game's characters
+    -- by the same test as the focused line (Priority 1).
+    local function OtherGameAccounts(index, n)
+        local total = index and C_BattleNet.GetFriendNumGameAccounts(index) or 0
+        if total < 2 then return n end
+        local shown, extra = 0, 0
+        for i = 1, total do
+            local gi = C_BattleNet.GetFriendGameAccountInfo(index, i)
+            local cp = gi and gi.clientProgram
+            if gi and gi.isOnline and not gi.hasFocus and cp ~= BNET_CLIENT_APP and cp ~= BNET_CLIENT_CLNT then
+                if shown >= 4 then
+                    extra = extra + 1
+                else
+                    if shown == 0 then
+                        n = n + 1
+                        tipBuf[n] = " "
+                        if FRIENDS_LIST_PLAYING then
+                            n = n + 1
+                            tipBuf[n] = FRIENDS_LIST_PLAYING
+                        end
+                    end
+                    shown = shown + 1
+                    local line, sub
+                    if Priority(gi) == 1 and gi.characterName and FRIENDS_TOOLTIP_WOW_TOON_TEMPLATE then
+                        line = FRIENDS_TOOLTIP_WOW_TOON_TEMPLATE:format(gi.characterName,
+                            gi.characterLevel or 0, gi.raceName or UNKNOWN, gi.className or UNKNOWN)
+                        sub = gi.areaName
+                    else
+                        line = gi.characterName
+                        sub = gi.richPresence
+                    end
+                    if line and line ~= "" then
+                        n = n + 1
+                        tipBuf[n] = EllesmereUI.COLOR_CODES.WHITE .. line .. "|r"
+                    end
+                    if sub and sub ~= "" then
+                        n = n + 1
+                        tipBuf[n] = sub
+                    end
+                end
             end
-            if gi.raceName and gi.raceName ~= "" then
-                n = n + 1
-                tipBuf[n] = gi.raceName
-            end
-            if gi.areaName and gi.areaName ~= "" then
-                n = n + 1
-                tipBuf[n] = gi.areaName
-            end
-        elseif gi.richPresence and gi.richPresence ~= "" then
-            n = n + 1
-            tipBuf[n] = gi.richPresence
         end
-    elseif U and U.GetLastOnlineText then
-        n = n + 1
-        tipBuf[n] = U.GetLastOnlineText(info)
+        if extra > 0 and FRIENDS_TOOLTIP_TOO_MANY_CHARACTERS then
+            n = n + 1
+            tipBuf[n] = FRIENDS_TOOLTIP_TOO_MANY_CHARACTERS:format(extra)
+        end
+        return n
     end
-    local note = EllesmereUI.StripFriendNoteTag(info.note)
-    if note then
-        n = n + 1
-        tipBuf[n] = EllesmereUI.COLOR_CODES.DIM .. note .. "|r"
+
+    FriendTooltip = function(rec)
+        local info = rec.info
+        local gi = info.gameAccountInfo
+        local U = FriendsListUtil
+        wipe(tipBuf)
+        local n = 1
+        tipBuf[1] = T.Name(info)
+        local online = rec.online and gi
+        if online then
+            if rec.priority == 1 and gi.characterName then
+                local realm = T.Ruleset(info) or gi.realmDisplayName or gi.realmName
+                n = n + 1
+                tipBuf[n] = (realm and realm ~= "") and (gi.characterName .. "-" .. realm) or gi.characterName
+                if gi.characterLevel and gi.className and FRIENDS_LEVEL_TEMPLATE then
+                    n = n + 1
+                    tipBuf[n] = FRIENDS_LEVEL_TEMPLATE:format(gi.characterLevel, gi.className)
+                end
+                if gi.raceName and gi.raceName ~= "" then
+                    n = n + 1
+                    tipBuf[n] = gi.raceName
+                end
+                if gi.areaName and gi.areaName ~= "" then
+                    n = n + 1
+                    tipBuf[n] = gi.areaName
+                end
+            elseif gi.richPresence and gi.richPresence ~= "" then
+                n = n + 1
+                tipBuf[n] = gi.richPresence
+            end
+        elseif U and U.GetLastOnlineText then
+            n = n + 1
+            tipBuf[n] = U.GetLastOnlineText(info)
+        end
+        local note = EllesmereUI.StripFriendNoteTag(info.note)
+        if note then
+            n = n + 1
+            tipBuf[n] = EllesmereUI.COLOR_CODES.DIM .. note .. "|r"
+        end
+        local broadcast = U and U.BuildTooltipBroadcastText and U.BuildTooltipBroadcastText(info)
+        if broadcast then
+            n = n + 1
+            tipBuf[n] = broadcast
+        end
+        if online then n = OtherGameAccounts(rec.index, n) end
+        return table.concat(tipBuf, "\n", 1, n)
     end
-    local broadcast = U and U.BuildTooltipBroadcastText and U.BuildTooltipBroadcastText(info)
-    if broadcast then
-        n = n + 1
-        tipBuf[n] = broadcast
-    end
-    return table.concat(tipBuf, "\n", 1, n)
 end
 
 local TIP_OPTS = { anchor = "right", justify = "LEFT" }
@@ -1139,7 +1218,7 @@ local function LayoutText(f, hasChar, stop, reserve)
     end
 end
 
--- The character line in brackets, the brackets in the colour of its level
+-- The character line in brackets, the brackets in the color of its level
 local bracketCache = setmetatable({}, { __mode = "k" })
 local function Bracketed(info, text)
     local color = T.LevelColor(info)
@@ -1218,7 +1297,7 @@ local function PaintRow(f, it)
 
     SetLink(f)
 
-    -- Every string arrives wrapped in Blizzard's colour codes
+    -- Every string arrives wrapped in Blizzard's color codes
     local charText = T.CharLine(info)
     local hasChar = charText ~= ""
     f.playing = hasChar
@@ -1366,7 +1445,7 @@ local function HeaderDelete(btn)
     PromptDeleteGroup(btn:GetParent().key)
 end
 
--- A section name's colour: the one picked for it, else the accent
+-- A section name's color: the one picked for it, else the accent
 local function SectionRGB(key)
     local color = Store().friendGroupColors[key]
     if color then return color.r, color.g, color.b end
@@ -1375,9 +1454,9 @@ end
 
 local RepaintHeaders   -- defined with the header painter below
 
--- The colour picker for a section's name (it lives in the options addon,
+-- The color picker for a section's name (it lives in the options addon,
 -- which the game will not load in combat). Each pick repaints the section
--- names in view, and a cancel puts the old colour back.
+-- names in view, and a cancel puts the old color back.
 local function PickSectionColor(key, anchor, onChange)
     if not key or InCombatLockdown() then return end
     EllesmereUI:EnsureLoaded()
@@ -1404,8 +1483,8 @@ local function PickSectionColor(key, anchor, onChange)
     }, anchor)
 end
 
--- A custom group's name and colour in one popup: the swatch beside the name
--- opens the colour picker, whose own OK and Cancel keep or drop the colour
+-- A custom group's name and color in one popup: the swatch beside the name
+-- opens the color picker, whose own OK and Cancel keep or drop the color
 -- (the popup's buttons are the name's alone).
 local function PromptEditGroup(name)
     EllesmereUI:ShowInputPopup({
@@ -1425,7 +1504,7 @@ local function PromptEditGroup(name)
     })
 end
 
--- The pencil: a custom group's popup, or the colour alone for a section that
+-- The pencil: a custom group's popup, or the color alone for a section that
 -- cannot be renamed
 local function HeaderEdit(btn)
     local h = btn:GetParent()
@@ -1677,8 +1756,10 @@ local function TryRowDelta(index)
     local info = C_BattleNet.GetFriendAccountInfo(index)
     if not info or info.bnetAccountID ~= rec.id then return false end
     local gi = info.gameAccountInfo
+    -- A key that became readable (its BattleTag) can place the friend in its
+    -- group: a full rebuild
     if (gi ~= nil and gi.isOnline == true) ~= rec.online or Priority(gi) ~= rec.priority
-        or BucketOf(Store(), info, rec.key) ~= rec.bucket then
+        or FriendKey(info) ~= rec.key or BucketOf(Store(), info, rec.key) ~= rec.bucket then
         return false
     end
     rec.info = info
@@ -1911,7 +1992,7 @@ local function Build()
         hooksecurefunc(view, "RefreshSearchResults", OnBlizzardSearch)
     end
 
-    -- A new accent colour repaints the section names that follow it
+    -- A new accent color repaints the section names that follow it
     EllesmereUI.RegAccent({
         type = "callback",
         fn = function()

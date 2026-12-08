@@ -221,7 +221,12 @@ function ns.SaveCachedBarSizes()
         if icons then
             local vis = 0
             for _, icon in ipairs(icons) do
-                if icon:IsShown() then vis = vis + 1 end
+                -- 12.2 ACCESS [CooldownViewer items]: an item refusing our calls
+                -- (a /reload in restricted content) counts as shown: the bar
+                -- lists the items it placed.
+                if (EllesmereUI.IS_122 == true and ns.CdmSkip(icon)) or icon:IsShown() then
+                    vis = vis + 1
+                end
             end
             if vis > 0 then counts[key] = vis end
         end
@@ -235,7 +240,7 @@ local function SaveCurrentSpecProfile()
     local specKey = ns.GetActiveSpecKey()
     if not specKey or specKey == "0" then return end
     local specProfiles = SpellStore.GetSpecProfiles()
-    if not specProfiles[specKey] then specProfiles[specKey] = { barSpells = {} } end
+    if not specProfiles[specKey] then specProfiles[specKey] = EllesmereUI.StampSpecProfile({ barSpells = {} }) end
     local prof = specProfiles[specKey]
 
     -- Bar Glows and Tracked Buff Bars live in specProfiles[specKey]; GetBarGlows()/GetTrackedBuffBars() read/write there directly, so nothing extra to copy here.

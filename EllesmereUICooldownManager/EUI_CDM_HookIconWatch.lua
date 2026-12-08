@@ -19,6 +19,11 @@ local GetTime = GetTime
 local _isDruid, GetViewerFrame, hookFrameData = I._isDruid, I.GetViewerFrame, I.hookFrameData
 local IsCDMSettingsOpen, ResolveFrameSpellID = I.IsCDMSettingsOpen, I.ResolveFrameSpellID
 local ResolveSpellSettings, CdmChargeInfoFor = I.ResolveSpellSettings, I.CdmChargeInfoFor
+-- 12.2 ACCESS [CooldownViewer items]: every watcher and hook below that writes
+-- to a Blizzard item, its Cooldown, its charge text or its icon texture leaves
+-- an item that refuses our calls as Blizzard draws it (ns.CdmSkip, which owes
+-- the lift's refresh). The watch sets keep the item for after the lift.
+local IS_122 = EllesmereUI.IS_122 == true
 
 -------------------------------------------------------------------------------
 --  Audio Effect on CD Ready -- per-spell (CD/utility bars only)
@@ -383,6 +388,8 @@ ns._chargeCdTextWatch = ns._chargeCdTextWatch or setmetatable({}, { __mode = "k"
 -- current charge state. Self-unwatches when the setting is off or the frame lost
 -- its spell, so the set drains itself (mirrors EvalMaxStacksFrame).
 local function EvalChargeCdTextFrame(frame, fd)
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fcw = _ecmeFC[frame]
     local sidw = fcw and fcw.spellID
     local bkw = fcw and fcw.barKey
@@ -476,7 +483,31 @@ local function ZctSetAlpha(fd, fs, a)
     end
 end
 
+-- Reagent spells (Vanish/Flash Powder): Blizzard puts the reagent count on this
+-- counter, so the bar's Show Item Count (Never / Out of Combat) hides it here.
+-- Only for a spell without charges: Blizzard shows a charge spell's charges on
+-- the counter instead, which stay (and the zero-charge watch, which handles only
+-- charge spells, never asks this). The cheap consumable test runs first.
+local _zctInCombat = false
+do
+    local CI = ns._internals
+    CI.inCombatSetters[#CI.inCombatSetters + 1] = function(v) _zctInCombat = v end
+end
+local function ReagentCountHidden(sid, bd)
+    if not bd or (bd.showItemCount ~= false and not (bd.itemCountOOC and _zctInCombat)) then
+        return false
+    end
+    if C_SpellBook and C_SpellBook.FindSpellOverrideByID then
+        sid = C_SpellBook.FindSpellOverrideByID(sid) or sid
+    end
+    if not (C_Spell.IsConsumableSpell and C_Spell.IsConsumableSpell(sid)) then return false end
+    local ci = C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(sid)
+    return not (ci and (ci.maxCharges or 0) > 1)
+end
+
 local function EvalZeroChargeTextFrame(frame, fd)
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fs = frame.ChargeCount and frame.ChargeCount.Current
     local fcz = _ecmeFC[frame]
     local sidz = fcz and fcz.spellID
@@ -538,6 +569,8 @@ end
 
 function ns.WatchZeroChargeTextIfEnabled(frame)
     if not frame then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fd = hookFrameData[frame]
     if not fd then return end
     local fcz = _ecmeFC[frame]
@@ -555,6 +588,11 @@ function ns.WatchZeroChargeTextIfEnabled(frame)
         end
     end
     local bd = bkz and barDataByKey and barDataByKey[bkz]
+    if sidz and ReagentCountHidden(sidz, bd) then
+        local fsh = frame.ChargeCount and frame.ChargeCount.Current
+        if fsh then ZctSetAlpha(fd, fsh, 0) end
+        return
+    end
     if bd and bd.hideZeroChargeText and sidz then
         -- Enroll CHARGE SPELLS ONLY: non-charge icons would be pure identity
         -- work per event. Talent swaps re-run this via the appearance pass; the
@@ -565,7 +603,13 @@ function ns.WatchZeroChargeTextIfEnabled(frame)
         end
         local ci = C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(liveSid)
         if not (ci and (ci.maxCharges or 0) > 1) then
-            if ns._zeroChargeTextWatch[frame] then EvalZeroChargeTextFrame(frame, fd) end
+            if ns._zeroChargeTextWatch[frame] then
+                EvalZeroChargeTextFrame(frame, fd)
+            else
+                -- Not watched: undo a reagent / Hide Charge Text zero (memoized).
+                local fsn = frame.ChargeCount and frame.ChargeCount.Current
+                if fsn then ZctSetAlpha(fd, fsn, 1) end
+            end
             return
         end
         if not ns._zeroChargeTextEventFrame then
@@ -608,6 +652,8 @@ do
     local wrote = setmetatable({}, { __mode = "k" })
 
     local function WriteChargeCount(frame)
+        -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+        if IS_122 and ns.CdmSkip(frame) then return end
         local cc = frame.ChargeCount
         local fs = cc and cc.Current
         if not fs then return end
@@ -688,6 +734,11 @@ function ns.CdmSpellNotUsable(liveSid, requirePower)
     local usable, noPower = C_Spell.IsSpellUsable(liveSid)
     if requirePower then return not usable end
     return not (usable or noPower)
+end
+
+-- Hidden Until Castable: missing power counts as unusable too.
+function ns.CdmSpellNotCastable(liveSid)
+    return ns.CdmSpellNotUsable(liveSid, true)
 end
 
 -- Hidden Outside Form/Stance: the spell's form requirement line, which Blizzard
@@ -1154,7 +1205,7 @@ end
 -- evaluation (charge spells report isActive with charges left, GCD tail races).
 -- The OnUpdate script is installed ONCE per frame object: the hook fires per
 -- repaint, so per-arm work stays plain field writes, never closure creation.
-local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent, usable, form, stance, stanceOnly)
+local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent, usable, form, stance, stanceOnly, power)
     local pending = fd._cdStatePending
     if not pending then
         pending = CreateFrame("Frame")
@@ -1162,6 +1213,8 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
         fd._cdStatePending = pending
         pending:SetScript("OnUpdate", function(self)
             self:Hide()
+            -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+            if IS_122 and ns.CdmSkip(frame) then return end
             local fc3 = _ecmeFC[frame]
             local sid3 = fc3 and fc3.spellID
             local bk3 = fc3 and fc3.barKey
@@ -1191,7 +1244,7 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
             -- whatever its cooldown, so that read is skipped.
             if self.form then
                 onCD = ns.CdmSpellOutsideForm(liveSid)
-            elseif self.usable and ns.CdmSpellNotUsable(liveSid) then
+            elseif self.usable and ns.CdmSpellNotUsable(liveSid, self.power) then
                 onCD = true
             else
                 onCD = ns.CdmOnRealCD(frame, C_Spell.GetSpellCooldown(liveSid))
@@ -1237,6 +1290,7 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
     pending.shift = cseShift
     pending.hideUntilSpent = hideUntilSpent
     pending.usable = usable
+    pending.power = power
     pending.form = form
     pending.stance = stance
     pending.stanceOnly = stanceOnly
@@ -1322,14 +1376,47 @@ end
 --  frame, which re-resolves each watched icon (an icon whose mode, spell or
 --  owner changed leaves the set) and re-arms the shared evaluator. The set
 --  drains itself, and an event unregisters once no icon needs it.
+--  Hidden Until Castable also hangs on the player's power, which moves on
+--  every frame while a resource regenerates or decays: its events only ask the
+--  castable icons, once a frame, and the pass re-arms the ones whose answer
+--  flipped.
 -------------------------------------------------------------------------------
 do
     local watch = setmetatable({}, { __mode = "k" })  -- icon frame -> the spell ID it was watched with
     local eventFrame, flushFrame
     local usableOn, formOn, auraOn, stanceOn, unitAuraOn = false, false, false, false, false
-    local flushedForm  -- the form ID the last pass evaluated
+    -- Hidden Until Castable: icon frame -> its last "cannot cast" answer, and
+    -- the icons whose answer flipped since the last pass.
+    local powerWatch = setmetatable({}, { __mode = "k" })
+    local powerDue = setmetatable({}, { __mode = "k" })
+    local powerOn = false
+    local flushedForm  -- the form ID the last full or aura pass evaluated
 
-    local function SyncEvents(usable, form, aura, stance)
+    -- Whether the icon's live spell cannot be cast now, power included (nil: no spell).
+    local function NotCastable(frame)
+        local fc = _ecmeFC[frame]
+        local sid = fc and fc.spellID
+        if not sid then return nil end
+        if C_SpellBook and C_SpellBook.FindSpellOverrideByID then
+            sid = C_SpellBook.FindSpellOverrideByID(sid) or sid
+        end
+        return ns.CdmSpellNotCastable(sid)
+    end
+
+    local function SyncEvents(usable, form, aura, stance, power)
+        power = power == true
+        if power ~= powerOn then
+            powerOn = power
+            -- Every power type (rage, energy, mana, runic power, combo points...);
+            -- a Death Knight's runes come back through RUNE_POWER_UPDATE.
+            if power then
+                eventFrame:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
+                eventFrame:RegisterEvent("RUNE_POWER_UPDATE")
+            else
+                eventFrame:UnregisterEvent("UNIT_POWER_FREQUENT")
+                eventFrame:UnregisterEvent("RUNE_POWER_UPDATE")
+            end
+        end
         stance = stance == true
         if stance ~= stanceOn then
             stanceOn = stance
@@ -1385,12 +1472,29 @@ do
         end
     end
 
+    -- What was queued decides who is re-armed: a form, usability or stance bar
+    -- edge (full) every icon, an exception aura edge (aura) the icons whose
+    -- rules hang on one, a power event (power) the icons whose answer flipped.
     local function Flush(self)
         self:Hide()
-        local auraOnly = self.auraOnly
-        self.auraOnly = nil
-        flushedForm = ns.CdmCurrentFormID()
-        local usable, form, aura, stanceAny = false, false, false, false
+        local full, auraQ, powerQ = self.full, self.aura, self.power
+        self.full, self.aura, self.power = nil, nil, nil
+        if not (full or auraQ or powerQ) then full = true end
+        if powerQ then
+            -- One probe a frame, however many power events came.
+            local flipped
+            for f, was in pairs(powerWatch) do
+                local now = NotCastable(f)
+                if now ~= nil and now ~= was then
+                    powerWatch[f] = now
+                    powerDue[f] = true
+                    flipped = true
+                end
+            end
+            if not (full or auraQ or flipped) then return end
+        end
+        if full or auraQ then flushedForm = ns.CdmCurrentFormID() end
+        local usable, form, aura, stanceAny, power = false, false, false, false, false
         for frame in pairs(watch) do
             local fd = hookFrameData[frame]
             local fc = _ecmeFC[frame]
@@ -1408,6 +1512,15 @@ do
             if (m and (m.usable or m.form)) or stance then
                 watch[frame] = sid
                 local needsAura
+                if m and m.power then
+                    power = true
+                    -- a power pass asked it above
+                    if not powerQ or powerWatch[frame] == nil then
+                        powerWatch[frame] = NotCastable(frame)
+                    end
+                else
+                    powerWatch[frame] = nil
+                end
                 if m then
                     usable = usable or m.usable == true
                     form = form or m.form == true
@@ -1415,7 +1528,7 @@ do
                     aura = aura or needsAura == true
                 end
                 stanceAny = stanceAny or stance ~= nil
-                if not auraOnly or needsAura then
+                if full or (auraQ and needsAura) or powerDue[frame] then
                     if stance then
                         -- The icon's whole hide: its own mode beside the stance bar
                         -- (Hidden (On CD) with the cooldown never read when alone).
@@ -1426,36 +1539,45 @@ do
                             base, only = cse, false
                         end
                         ArmCdStateEval(frame, fd, base, shift, (ss and ss.cdStateLowerAlpha) or 0.5,
-                            ss and ss.chargeHideUntilSpent, us, fo, stance, only)
+                            ss and ss.chargeHideUntilSpent, us, fo, stance, only, m and m.power)
                     else
-                        ArmCdStateEval(frame, fd, m.base, m.shift, nil, nil, m.usable, m.form)
+                        ArmCdStateEval(frame, fd, m.base, m.shift, nil, nil, m.usable, m.form, nil, nil, m.power)
                     end
                 end
             else
                 watch[frame] = nil
+                powerWatch[frame] = nil
             end
         end
-        SyncEvents(usable, form, aura, stanceAny)
+        if powerQ then wipe(powerDue) end
+        SyncEvents(usable, form, aura, stanceAny, power)
     end
 
     -- Called wherever the mode is resolved for an icon (SetDesaturated hook,
     -- RefreshCDMIconAppearance); form = the icon runs Hidden Outside
     -- Form/Stance. Table reads only, once the icon is watched with its spell.
-    function ns.WatchCdUsable(frame, form, stance, usable)
+    function ns.WatchCdUsable(frame, form, stance, usable, power)
         local fc = _ecmeFC[frame]
         local sid = fc and fc.spellID
         local was = watch[frame]
         -- usable: the icon also runs Hidden Until Usable (implied by a plain call)
         local needUsable = usable or (not form and not stance)
         if was ~= nil and was == sid and (not form or formOn) and (not stance or stanceOn)
-            and (not needUsable or usableOn) then return end
+            and (not needUsable or usableOn) and (not power or powerWatch[frame] ~= nil) then return end
         watch[frame] = sid or true
+        if power then powerWatch[frame] = NotCastable(frame) or false end
         if not eventFrame then
             flushFrame = ns.TakeShell()
             flushFrame:Hide()
             flushFrame:SetScript("OnUpdate", Flush)
             eventFrame = ns.TakeShell()
             eventFrame:SetScript("OnEvent", function(_, event, _, updateInfo)
+                if event == "UNIT_POWER_FREQUENT" or event == "RUNE_POWER_UPDATE" then
+                    -- Hidden Until Castable: its icons are asked on the next frame (Flush).
+                    flushFrame.power = true
+                    flushFrame:Show()
+                    return
+                end
                 local overlay = event == "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW"
                     or event == "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE"
                 local auraOnly = overlay or (event == "UNIT_AURA" and ns.CdmCurrentFormID() == flushedForm)
@@ -1469,14 +1591,13 @@ do
                     ns.CdmRetryUnreadForms()
                 end
                 -- A queued form/usability edge keeps its full pass.
-                if not flushFrame:IsShown() then flushFrame.auraOnly = auraOnly
-                elseif not auraOnly then flushFrame.auraOnly = false end
+                if auraOnly then flushFrame.aura = true else flushFrame.full = true end
                 flushFrame:Show()
             end)
         end
         local needsAura = form and ns.CdmFormNeedsAura(sid)
         SyncEvents(usableOn or needUsable == true, formOn or form == true, auraOn or needsAura == true,
-            stanceOn or stance == true)
+            stanceOn or stance == true, powerOn or power == true)
     end
 
     -- A talent change can teach or drop an exception: each watched icon
@@ -1514,6 +1635,8 @@ local function TryHookSwiftmend(frame, fd)
     hooksecurefunc(iconWidget, "SetVertexColor", function()
         if smGuard then return end
         if not SwiftmendEnabled() then return end
+        -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+        if IS_122 and ns.CdmSkip(frame) then return end
         smGuard = true
         iconWidget:SetVertexColor(1, 1, 1)
         smGuard = false
@@ -1565,6 +1688,8 @@ end
 
 local function ApplyResourceTint(frame, fd, fromBlizzard)
     if not ns._cdmAnyNoResourceTint then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local tex = fd and fd.tex
     if not tex or fd._isBuffViewerFrame then return end
@@ -1629,6 +1754,8 @@ ns.CdmApplyResourceTint = ApplyResourceTint
 -------------------------------------------------------------------------------
 local function ApplyCustomIcon(frame, fd)
     if not ns._cdmAnyCustomIcon then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local tex = fd and fd.tex
     if not tex then return end
@@ -1689,6 +1816,8 @@ ns.ApplyCustomIcon = ApplyCustomIcon
 -------------------------------------------------------------------------------
 local function ApplyOnlyNumbers(frame, fd, barData)
     if not barData then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local osn = barData.onlyShowNumbers
     if osn or barData.chargesOnly then
@@ -1709,7 +1838,7 @@ local function ApplyOnlyNumbers(frame, fd, barData)
             -- SetVertexColor share ONE alpha slot on this client, and the
             -- resource-dim pass writes a 3-arg SetVertexColor on injected
             -- custom-spell icons, resetting alpha to 1 and popping the art back.
-            -- Shown-state is an independent channel no colour writer can touch,
+            -- Shown-state is an independent channel no color writer can touch,
             -- and nothing in the addon Shows an icon texture.
             tex:Hide()
         end

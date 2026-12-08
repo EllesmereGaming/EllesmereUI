@@ -36,7 +36,7 @@ end
 
 
 local function EpochOf(entry)
-    local epoch = entry and entry.epoch
+    local epoch = type(entry) == "table" and entry.epoch
     return type(epoch) == "number" and epoch or 0
 end
 History.EpochOf = EpochOf
@@ -747,9 +747,10 @@ local function Index(entry)
 end
 
 
+
 local function EachLive(fn)
-    for _, entry in pairs(addon.db.history or {}) do fn(entry) end
-    for _, entry in pairs(addon.db.imported or {}) do fn(entry) end
+    for _, entry in pairs(addon.db.history or {}) do if type(entry) == "table" then fn(entry) end end
+    for _, entry in pairs(addon.db.imported or {}) do if type(entry) == "table" then fn(entry) end end
 end
 History.EachLive = EachLive
 
@@ -757,12 +758,12 @@ History.EachLive = EachLive
 
 local function EachEntry(fn, store)
     if store ~= "imported" then
-        for _, entry in pairs(addon.db.history or {}) do fn(entry) end
+        for _, entry in pairs(addon.db.history or {}) do if type(entry) == "table" then fn(entry) end end
     end
     if store ~= "history" then
-        for _, entry in pairs(addon.db.imported or {}) do fn(entry) end
+        for _, entry in pairs(addon.db.imported or {}) do if type(entry) == "table" then fn(entry) end end
     end
-    EachArchived(function(row) fn(row) end,
+    EachArchived(function(row) if type(row) == "table" then fn(row) end end,
         store == "history" and "h" or store == "imported" and "i" or nil)
 end
 History.EachEntry = EachEntry
@@ -1780,7 +1781,7 @@ function History:PruneOlderThan(days, login)
     local cutoff = GetServerTime() - (days * 24 * 60 * 60)
     local removed = PruneArchived(cutoff)
     for id, entry in pairs(addon.db.history or {}) do
-        if EpochOf(entry) < cutoff then
+        if type(entry) == "table" and EpochOf(entry) < cutoff then
             addon.db.history[id] = nil
             removed = removed + 1
         end

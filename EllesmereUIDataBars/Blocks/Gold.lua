@@ -129,6 +129,26 @@ local function UpdateGoldEvents()
     end
 end
 
+-- Relaxed Animations (K.CountPaint): the gold text for an amount of copper,
+-- exactly as Refresh writes it (side: the side bar's one coin per line; col:
+-- the coin-colored letters, off while hovered).
+local function GoldText(amount, side, col, sm, ci, ab, fe)
+    if side then return tconcat(ns.MoneyTokens(amount, sm, ci, col, ab, fe), "\n") end
+    return ns.FormatMoney(amount, col, sm, ci, ab, fe)
+end
+
+local function GoldCountText(r, vals)
+    return GoldText(floor(vals[1]), r.side, r.col, r.sm, r.ci, r.ab, r.fe)
+end
+
+-- A change of gold counts the text up or down. Only while the feature is on.
+local function GoldCount(inst, fs, money, side, col, sm, ci, ab, fe)
+    local r = K.CountRec(inst, fs)
+    r.side, r.col, r.sm, r.ci, r.ab, r.fe = side, col, sm, ci, ab, fe
+    r.v[1], r.n = money, 1
+    K.CountPaint(r, "gold", GoldText(money, side, col, sm, ci, ab, fe), GoldCountText)
+end
+
 -- General-purpose bags only (family 0), like the Bags block: a quiver, soul
 -- bag or profession bag cannot take ordinary loot.
 local function GetFreeBagSlots()
@@ -321,6 +341,8 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
             content:SetSize(textW, barH)
             goldButton:ClearAllPoints(); goldButton:SetPoint("CENTER", content, "CENTER", 0, 0)
         end
+        -- Relaxed Animations (ns._motion): a change counts the text to the one above.
+        if ns._motion then GoldCount(inst, goldText, money, isSide, blockCfg.useCoinColor == true and not mouseOver, dg.showSmall == true, ci, ab, fe) end
         MaybeRelayout(inst)
     end
 
@@ -341,7 +363,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
         local ci = D().coinIcons == true
         -- Show Tooltip Data checklist: each section defaults ON.
         local showSession = D().tipSession ~= false
-        -- Account gold tracking (Bags options) only covers the character roster and warbank; the session record needs no ledger writes.
+        -- Account gold tracking (the shared switch) only covers the character roster and warbank; the session record needs no ledger writes.
         local tracking    = GL.IsTracking()
         local showChars   = D().tipCharacters ~= false and tracking
         local showToken   = D().tipToken ~= false
@@ -429,9 +451,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
             -- Warbank rides the character list as its final row, no separator under a single realm:
             -- it reads as one more entry. Under several realms a blank line sets it apart, since it
             -- belongs to none of them. Live when readable, otherwise the ledger's last known balance.
-            GL.RecordWarband()
-            local wband = GL.Data().warband
-            local wbank = wband and wband.money
+            local wbank = GL.WarbandMoney()
             if wbank and wbank > 0 then
                 if realmCount > 1 then ns.Tip_AddLine(" ") end
                 ns.Tip_AddColumns(EllesmereUI.L("Warbank"), ns.MoneyTokens(wbank, sm, ci, true), 1, 0.82, 0)
@@ -523,7 +543,8 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
             local iconTerm = 0
             local dg = blockCfg.settings
             if not dg or dg.showIcons ~= false then iconTerm = fontSize + 2 end
-            local textH = goldText:GetStringHeight() or fontSize
+            -- A count measures the painted text (Relaxed Animations, K.CountPaint).
+            local textH = self._mH or goldText:GetStringHeight() or fontSize
             local bagH = 0
             if bagText:IsShown() then bagH = (bagText:GetStringHeight() or 0) + 2 end
             return max(8 + iconTerm + textH + bagH + 4, barH, 50)

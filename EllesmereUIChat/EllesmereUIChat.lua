@@ -15,7 +15,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    - Copy Chat button + session history (own message store)
 -------------------------------------------------------------------------------
 local addonName, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.PadGamepadUI) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.PadGamepadUI and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedRadiusCap and EllesmereUI.Communities) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the panel and tab backgrounds paint their gradients through Gradient, and the panel border its gradient through GetBorderGradientPainter; the panel border's and the selected tab's Gradient ends follow their End mode through GradientEndColor; the panel's Corner Radius rounds through RoundCorners, capped by RoundedRadiusCap; the Communities icon counts and opens through Communities)
 EllesmereUI._ModuleNS[addonName] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 local EUI = _G.EllesmereUI
@@ -79,6 +79,7 @@ local CHAT_DEFAULTS = {
             font = "__global",
             outlineMode = "__global",
             fontSize = 12,
+            lineSpacing = 0,  -- extra physical pixels between chat lines
             tabFont = "__global",
             tabFontSize = 11,
             tabFontColor = { r=1, g=1, b=1, a=0.65 },
@@ -114,14 +115,20 @@ local CHAT_DEFAULTS = {
             activeUnderline = true,
             activeUnderlineColorMode = "accent",
             activeUnderlineColor = { r=0.05, g=0.82, b=0.61, a=1 },
+            -- Sidebar icons: Friends, Copy Chat, M+ Portals (retail; Forever has
+            -- none) or Durability (WoW Forever: per-client default), Chat Menu.
+            -- Profiles made before keep Settings on and Chat Menu and Durability
+            -- off (chat_sidebar_icon_defaults_existing_v1, EllesmereUI_Migration.lua).
             showFriends = true,
             showGuild = false,
-            showDurability = false,
+            -- Opt-in: online members of the chosen communities (EllesmereUI.Communities).
+            showCommunities = false,
+            showDurability = (EllesmereUI.IS_FOREVER == true),
             showCopy = true,
             showPortals = true,
             showVoice = false,
-            showSettings = true,
-            showChatMenu = false,
+            showSettings = false,
+            showChatMenu = true,
             showScroll = true,
             hideTooltipOnHover = true,
             sidebarRight = false,
@@ -347,7 +354,7 @@ local function GetTabAreaHeight()
 end
 
 -- Set<Name> for the locals this file shares with the EUI_Chat_*.lua files
--- (the background colour here, the sidebar fade state further down). Every
+-- (the background color here, the sidebar fade state further down). Every
 -- file that reads one keeps a copy, so a write goes through these; they are
 -- assigned at the end of this file, next to ns._internals.
 local SetBgR, SetBgG, SetBgB, SetBgA
@@ -406,6 +413,104 @@ function ECHAT.RefreshBgTextureCatalogue()
         ns.chatBgTextureNames, ns.chatBgTextureOrder, nil, ns.chatBgTextures)
 end
 
+-- The panel background's Gradient (bgGradientEnabled / bgGradientDir /
+-- bgGradientColor, off by default): from the background color to the
+-- Gradient color, both at the Background Opacity. Never under the stock
+-- looks, whose panel is unpainted or WoW Forever's framed boxes. Returns
+-- dir, er, eg, eb, or nil while it is off.
+function ECHAT.BgGradient(cfg)
+    if not cfg.bgGradientEnabled or ns.ChatStock() then return nil end
+    local c = cfg.bgGradientColor
+    return cfg.bgGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL",
+        c and c.r or 0.20, c and c.g or 0.20, c and c.b or 0.80
+end
+
+-- The panel border's Gradient (panelBorderGradientEnabled / Dir / Color, off
+-- by default): the border engine's painter for the style and the end color,
+-- or nil while it is off or the style has no gradient. The separate
+-- sidebar's border takes the same. Its End mode (panelBorderGradientEndMode:
+-- "accent" / "class", unset = the picked color) paints the player's accent or
+-- class color instead, resolved here at apply time.
+function ECHAT.PanelBorderGradient(cfg, style)
+    if not cfg.panelBorderGradientEnabled then return nil end
+    -- An empty style draws Solid (ApplyBorderStyle).
+    local paint = EllesmereUI.GetBorderGradientPainter(style ~= "" and style or "solid")
+    if not paint then return nil end
+    local c = cfg.panelBorderGradientColor
+    local er, eg, eb = c and c.r or 0.20, c and c.g or 0.20, c and c.b or 0.80
+    local endMode = cfg.panelBorderGradientEndMode
+    if endMode then er, eg, eb = EllesmereUI.GradientEndColor(endMode, nil, nil, er, eg, eb) end
+    return paint, cfg.panelBorderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL", er, eg, eb
+end
+
+-- The panel border follows a live accent change while its color (Accent
+-- Color) or its Gradient's end follows the accent: the callback is registered
+-- the first time either is used and returns at once otherwise. Called by
+-- every border draw, which notes the accent it drew in (nil: none followed),
+-- so an accent push that changes nothing (a profile switch's RefreshAccent,
+-- the drag's same-value ticks) applies nothing.
+local panelAccentHooked
+local drawnAR, drawnAG, drawnAB
+local function PanelBorderFollowsAccent(cfg)
+    if (cfg.panelBorderColorMode or "custom") == "accent" then return true end
+    return (cfg.panelBorderGradientEnabled and cfg.panelBorderGradientEndMode == "accent") and true or false
+end
+function ECHAT.HookPanelBorderAccent(cfg)
+    if PanelBorderFollowsAccent(cfg) then
+        drawnAR, drawnAG, drawnAB = EllesmereUI.GetAccentColor()
+    else
+        drawnAR, drawnAG, drawnAB = nil, nil, nil
+    end
+    if panelAccentHooked or drawnAR == nil then return end
+    panelAccentHooked = true
+    EllesmereUI.RegAccent({ type = "callback", fn = function(r, g, b)
+        if drawnAR ~= nil and r == drawnAR and g == drawnAG and b == drawnAB then return end
+        if PanelBorderFollowsAccent(ECHAT.DB()) and not ns.ChatStock() then ECHAT.ApplyExtendedBackground() end
+    end })
+end
+
+-- One solid piece of the panel at the background color (r, g, b, a), every
+-- writer of these textures' color going through here (EllesmereUI.Gradient's
+-- Solid). Under the Gradient the pieces meet without a seam: the chat
+-- window's own background ("main") takes the whole Gradient; the band behind
+-- the tabs ("band", exactly as wide as the window) takes it too when
+-- Horizontal and its end color when Vertical (it sits above the window's top
+-- edge); the sidebar ("side", exactly as tall as the window) takes it when
+-- Vertical and the color of the edge it stands beside when Horizontal; the
+-- band above the sidebar ("sideBand") that edge's color when Horizontal and
+-- the end color when Vertical.
+function ECHAT.PaintPanelFill(tex, piece, r, g, b, a)
+    local cfg = ECHAT.DB()
+    local dir, er, eg, eb = ECHAT.BgGradient(cfg)
+    if dir and piece ~= "main" then
+        local horiz = dir == "HORIZONTAL"
+        if piece == "band" then
+            if not horiz then r, g, b, dir = er, eg, eb, nil end
+        elseif horiz then
+            if cfg.sidebarRight then r, g, b = er, eg, eb end
+            dir = nil
+        elseif piece == "sideBand" then
+            r, g, b, dir = er, eg, eb, nil
+        end
+    end
+    if dir then
+        EUI.Gradient.Solid(tex, dir, r, g, b, a, er, eg, eb, a)
+    else
+        EUI.Gradient.Solid(tex, nil, r, g, b, a)
+    end
+end
+
+-- The sidebar's background (ChatFrame1's sidebar): repainted where its color
+-- changes and, under a Horizontal Gradient, where it changes sides.
+function ECHAT.PaintSidebarFill()
+    local cf1 = _G.ChatFrame1
+    local sb = cf1 and CFD(cf1).sidebar
+    local sbBg = sb and sb:GetRegions()
+    if sbBg and sbBg.SetColorTexture then
+        ECHAT.PaintPanelFill(sbBg, "side", BG_R, BG_G, BG_B, ns.ChatStock() and 0 or BG_A)
+    end
+end
+
 -- Apply background settings from DB to all skinned chat frames
 function ECHAT.ApplyBackground()
     local p = ECHAT.DB()
@@ -413,6 +518,8 @@ function ECHAT.ApplyBackground()
     SetBgG(p.bgG or 0.045)
     SetBgB(p.bgB or 0.05)
     SetBgA(p.bgAlpha or 0.65)
+    local G = EUI.Gradient
+    local gDir, gR, gG, gB = ECHAT.BgGradient(p)
 
     -- "none" = solid color instead of a texture
     local texKey = p.bgTexture or "none"
@@ -437,27 +544,32 @@ function ECHAT.ApplyBackground()
                 if stock and bgTex.SetColorTexture then
                     if bgTex.SetVertexColor then bgTex:SetVertexColor(1, 1, 1, 1) end
                     bgTex:SetColorTexture(0, 0, 0, 0)
+                    G.Forget(bgTex)
                 elseif texPath and bgTex.SetTexture then
                     bgTex:SetTexture(texPath)
-                    bgTex:SetVertexColor(BG_R, BG_G, BG_B, BG_A)
+                    -- The texture tinted by the color, or by its Gradient.
+                    if gDir then
+                        G.Repaint(bgTex, gDir, BG_R, BG_G, BG_B, BG_A, gR, gG, gB, BG_A)
+                    else
+                        bgTex:SetVertexColor(BG_R, BG_G, BG_B, BG_A)
+                        G.Forget(bgTex)
+                    end
                 elseif bgTex.SetColorTexture then
                     -- Clear the texture-mode tint before returning to solid, or
                     -- the color double-tints through the vertex color.
                     if bgTex.SetVertexColor then bgTex:SetVertexColor(1, 1, 1, 1) end
-                    bgTex:SetColorTexture(BG_R, BG_G, BG_B, BG_A)
+                    G.Forget(bgTex)
+                    ECHAT.PaintPanelFill(bgTex, "main", BG_R, BG_G, BG_B, BG_A)
                 end
             end
         end
     end
-    -- WoW Forever: the colour and texture fill the kit's framed boxes instead.
+    -- WoW Forever: the color and texture fill the kit's framed boxes instead.
     if ns.ChatForever() then ECHAT.FV_PaintFills(texPath, BG_R, BG_G, BG_B, BG_A) end
     local cf1 = _G.ChatFrame1
     if cf1 and CFD(cf1).sidebar then
-        local sbBg = CFD(cf1).sidebar:GetRegions()
-        if sbBg and sbBg.SetColorTexture then
-            sbBg:SetColorTexture(BG_R, BG_G, BG_B, stock and 0 or BG_A)
-        end
-        -- Blizzard Style column backdrop: the window colour, re-read.
+        ECHAT.PaintSidebarFill()
+        -- Blizzard Style column backdrop: the window color, re-read.
         if ECHAT.SB_SyncBackdrop then ECHAT.SB_SyncBackdrop(true) end
     end
     -- Keep the behind-tabs extension in sync with the new color/opacity.
@@ -473,6 +585,133 @@ local function SidebarParticipatesInLayout(cfg)
     local mode = cfg.sidebarVisibility or "always"
     return mode == "always"
         or (mode == "mouseover" and _sidebarMouseoverLayoutVisible)
+end
+
+-------------------------------------------------------------------------------
+-- The panel's Corner Radius (panelCornerRadius, 0..16; unset = square). The
+-- window backgrounds, the band behind the tabs, the sidebar and its band, the
+-- panel border and the Separate Sidebar's border round as one outline: each
+-- piece (EllesmereUI.RoundCorners) rounds only the outline corners it holds,
+-- at one radius the shortest such piece allows. A docked window holds the
+-- main panel's corners and an undocked one all four; the Combat Log never
+-- rounds its top, where Blizzard's filter bar sits square. The first docked
+-- tab's ghost, which reaches the band's left edge, rounds with the band
+-- (EllesmereUIChat_Tabs.lua). Never under the stock looks (WoW Forever's
+-- included) and never under a border style that does not round
+-- (EllesmereUI.RoundedStyleOK), drawn or not. Only our own frames and
+-- textures take a mask. Unset, nothing is built: the settings pass returns at
+-- its first test and the placement pass reads one field.
+-- ECHAT._panelCornerR: the radius every piece rounds at now (nil or 0 =
+-- square), written by the settings pass alone; ECHAT._tabRoundBits: the
+-- band's left corner bit for the first ghost.
+-------------------------------------------------------------------------------
+local RC = {
+    main = 15,    -- the corners a docked window holds (1 TL, 2 TR, 4 BL, 8 BR)
+    opts = { roots = {}, textures = {} },
+}
+
+function ECHAT.PanelCornerRadius(cfg)
+    local r = tonumber(cfg.panelCornerRadius) or 0
+    if r < 1 or ns.ChatStock() then return 0 end
+    local style = cfg.panelBorderTexture
+    if style == nil or style == "" then style = "solid" end
+    if not EUI.RoundedStyleOK(style) then return 0 end
+    return min(floor(r), EUI.ROUNDED_MAX_RADIUS)
+end
+
+-- One piece of ours: owner (an ancestor of its textures), the corners it
+-- rounds (0 = none: an earlier rounding comes off) and its textures.
+local function RoundPanelPiece(owner, corners, t1, t2)
+    if not owner then return end
+    local o = RC.opts
+    local tx = o.textures
+    o.corners = corners
+    tx[1], tx[2] = t1, t2
+    EUI.RoundCorners(owner, corners > 0 and ECHAT._panelCornerR or 0, o)
+    tx[1], tx[2] = nil, nil
+end
+
+-- A border of ours: all four corners round while it is drawn.
+local function RoundPanelBorder(border, drawn, style)
+    if not border then return end
+    local o = RC.opts
+    o.corners, o.border, o.style = nil, border, style
+    EUI.RoundCorners(border, drawn and ECHAT._panelCornerR or 0, o)
+    o.border, o.style = nil, nil
+end
+
+-- One chat window's background and its input divider. force: the settings
+-- pass; otherwise (the placement pass, every frame while chat is handled)
+-- only a change of its corners or of the radius is applied.
+function ECHAT.RoundPanelWindow(cf, d, force)
+    local bg = d.bg
+    if not bg then return end
+    local r = ECHAT._panelCornerR or 0
+    local corners = 0
+    if r > 0 then
+        -- The Combat Log rounds like the others: Blizzard's filter bar over
+        -- its top stays square either way, and our background meets the
+        -- panel border's round ring.
+        corners = (cf == _G.ChatFrame1 or cf.isDocked) and RC.main or 15
+    end
+    local key = corners > 0 and (r * 16 + corners) or nil
+    if key == d._rcKey and not force then return end
+    d._rcKey = key
+    RoundPanelPiece(bg, corners, (bg:GetRegions()), d.inputDiv)
+end
+
+-- The settings pass, from ApplyExtendedBackground (every layout change runs
+-- it): the radius, the corners each piece holds, then every piece. island:
+-- the Separate Sidebar shows; drawn: the panel border shows; style: its key.
+local function ApplyPanelCorners(cfg, extend, d1, sb, includeSidebar, island, border, sbBorder, drawn, style)
+    local r = ECHAT.PanelCornerRadius(cfg)
+    -- Unset, and nothing rounded by an earlier pass: nothing to do.
+    if r == 0 and (ECHAT._panelCornerR or 0) == 0 then return end
+    if r > 0 then
+        -- The engine's own cap (RoundCorners) on every piece holding a
+        -- corner, so they all round alike.
+        local Cap = EUI.RoundedRadiusCap
+        if extend then
+            local th = GetTabAreaHeight()
+            r = Cap(r, th, th)
+        end
+        if sb and (includeSidebar or island) then
+            local w = sb:GetWidth()
+            if w and not EUI.IsSecret(w) and w > 0 then r = Cap(r, w, w) end
+        end
+        local w, h = d1.bg:GetSize()
+        if w and h and not (EUI.IsSecret(w) or EUI.IsSecret(h)) and w > 0 and h > 0 then
+            r = Cap(r, w, h)
+        end
+        if r < 1 then r = 0 end
+    end
+    ECHAT._panelCornerR = r
+    -- The main panel holds a side's corners unless the joined sidebar does.
+    local left = not (includeSidebar and not cfg.sidebarRight)
+    local right = not (includeSidebar and cfg.sidebarRight)
+    local top = (left and 1 or 0) + (right and 2 or 0)
+    local bottom = (left and 4 or 0) + (right and 8 or 0)
+    RC.main = bottom + (extend and 0 or top)
+    ECHAT._tabRoundBits = extend and bit.band(top, 1) or 0
+    local sbTop, sbBottom = 0, 0
+    if island then
+        sbTop, sbBottom = 3, 12
+    elseif includeSidebar then
+        if cfg.sidebarRight then sbTop, sbBottom = 2, 8 else sbTop, sbBottom = 1, 4 end
+    end
+    -- The sidebar's band holds its top corners while it shows.
+    local sext = d1.sidebarExt
+    local sextOn = sext and extend and not cfg.hideSidebarBg
+    RoundPanelPiece(ns._chatBgExt, extend and top or 0, ns._chatBgExtTex)
+    RoundPanelPiece(sext, sextOn and sbTop or 0, d1.sidebarExtTex, d1.sidebarExtDiv)
+    RoundPanelPiece(sb, sbBottom + (sextOn and 0 or sbTop), sb and (sb:GetRegions()))
+    RoundPanelBorder(border, drawn, style)
+    RoundPanelBorder(sbBorder, drawn and island, style)
+    for i = 1, 20 do
+        local cf = _G["ChatFrame" .. i]
+        local d = cf and _cfd[cf]
+        if d and d.bg then ECHAT.RoundPanelWindow(cf, d, true) end
+    end
 end
 
 -- Extend the chat background up behind the tab strip (and the sidebar by the same
@@ -506,7 +745,7 @@ function ECHAT.ApplyExtendedBackground()
     end
     if ext then
         ext:SetHeight(GetTabAreaHeight())
-        if ns._chatBgExtTex then ns._chatBgExtTex:SetColorTexture(BG_R, BG_G, BG_B, BG_A) end
+        if ns._chatBgExtTex then ECHAT.PaintPanelFill(ns._chatBgExtTex, "band", BG_R, BG_G, BG_B, BG_A) end
         -- BACKGROUND strata (still above the 3D world) puts tabs in front;
         -- the strip never overlaps chat text or the sidebar.
         ext:SetFrameStrata("BACKGROUND")
@@ -545,7 +784,7 @@ function ECHAT.ApplyExtendedBackground()
         end
         if sext then
             sext:SetHeight(GetTabAreaHeight())
-            if d1.sidebarExtTex then d1.sidebarExtTex:SetColorTexture(BG_R, BG_G, BG_B, BG_A) end
+            if d1.sidebarExtTex then ECHAT.PaintPanelFill(d1.sidebarExtTex, "sideBand", BG_R, BG_G, BG_B, BG_A) end
             local div = d1.sidebarExtDiv
             if div then
                 div:SetColorTexture(GetInnerBorderColor(cfg))
@@ -616,8 +855,10 @@ function ECHAT.ApplyExtendedBackground()
                 local r, g, b = EllesmereUI.GetAccentColor()
                 color = { r=r, g=g, b=b }
             elseif mode == "class" then
+                -- Custom class colors, without Dark Mode's Class Color Darken
+                -- (a border is an accent, not a bar fill).
                 local _, class = UnitClass("player")
-                color = class and RAID_CLASS_COLORS[class] or { r=1, g=1, b=1 }
+                color = EllesmereUI.GetRawClassColor(class) or { r=1, g=1, b=1 }
             else
                 color = cfg.panelBorderColor or { r=1, g=1, b=1 }
             end
@@ -627,10 +868,16 @@ function ECHAT.ApplyExtendedBackground()
             local bTex = cfg.panelBorderTexture or "solid"
             -- Exact pixel size beside the step (nil = the legacy step path).
             local bPx = EllesmereUI.BorderPx(cfg.panelBorderThicknessPx, bSize, bTex)
+            -- The border's Gradient, painted by the border engine over the flat
+            -- color (kept through the restyle while it stays on).
+            local gPaint, gDir, gR, gG, gB = ECHAT.PanelBorderGradient(cfg, bTex)
+            -- An accent color or Gradient end follows live accent changes.
+            ECHAT.HookPanelBorderAccent(cfg)
             EllesmereUI.ApplyBorderStyle(border, bSize,
                 color.r, color.g, color.b, alpha, bTex,
                 cfg.panelBorderOffsetX, cfg.panelBorderOffsetY,
-                cfg.panelBorderShiftX, cfg.panelBorderShiftY, "chat", thicknessKey, nil, bPx)
+                cfg.panelBorderShiftX, cfg.panelBorderShiftY, "chat", thicknessKey, nil, bPx, gPaint and true or nil)
+            if gPaint then gPaint(border, color.r, color.g, color.b, gR, gG, gB, alpha, gDir) end
             local solidBorder = PP and PP.GetBorders and PP.GetBorders(border)
             if solidBorder then solidBorder:SetFrameLevel(borderLevel + (showBehind and 0 or 1)) end
             border:Show()
@@ -658,7 +905,8 @@ function ECHAT.ApplyExtendedBackground()
                     EllesmereUI.ApplyBorderStyle(sbBorder, bSize,
                         color.r, color.g, color.b, alpha, bTex,
                         cfg.panelBorderOffsetX, cfg.panelBorderOffsetY,
-                        cfg.panelBorderShiftX, cfg.panelBorderShiftY, "chat", thicknessKey, nil, bPx)
+                        cfg.panelBorderShiftX, cfg.panelBorderShiftY, "chat", thicknessKey, nil, bPx, gPaint and true or nil)
+                    if gPaint then gPaint(sbBorder, color.r, color.g, color.b, gR, gG, gB, alpha, gDir) end
                     local sbSolid = PP and PP.GetBorders and PP.GetBorders(sbBorder)
                     if sbSolid then sbSolid:SetFrameLevel(borderLevel + (showBehind and 0 or 1)) end
                     sbBorder:Show()
@@ -666,6 +914,14 @@ function ECHAT.ApplyExtendedBackground()
                     sbBorder:Hide()
                 end
             end
+
+            -- The panel's Corner Radius on every piece (ApplyPanelCorners);
+            -- drawn as ApplyBorderStyle draws: Solid by its size, a texture
+            -- by its step.
+            local solid = bTex == "" or bTex == "solid"
+            ApplyPanelCorners(cfg, extend, d1, sb, includeSidebar, wantSbBorder and true or false,
+                border, sbBorder, (solid and (bPx or bSize) > 0) or (not solid and bSize > 0),
+                solid and "solid" or bTex)
         else
             EllesmereUI.ApplyBorderStyle(border, 0, 1, 1, 1, 0, cfg.panelBorderTexture or "solid")
             border:Hide()
@@ -692,9 +948,8 @@ function ECHAT.ApplyFonts()
             -- Same per-window font FAMILY as our display view (CJK members):
             -- the invisible Blizzard frame owns hyperlink hit-zones, so its
             -- glyph metrics must match ours on lines carrying CJK text.
-            local fam = ECHAT.EngineFontFamily and ECHAT.EngineFontFamily(i, font, size, outline)
-            if fam then
-                cf:SetFontObject(fam)
+            if ECHAT.EngineSetFrameFont then
+                ECHAT.EngineSetFrameFont(cf, i, font, size, outline)
             else
                 cf:SetFont(font, size, outline)
             end
@@ -926,12 +1181,16 @@ local function ShowSidebarIconTooltip(owner, label)
         and (not EllesmereUIDB or EllesmereUIDB.customTooltips ~= false)
         and GameTooltip
     owner._euiSidebarUsesGameTooltip = useGameTooltip and true or false
+    -- Optional grey second line, already translated (the Chat Menu icon's
+    -- "General tab" note).
+    local note = owner._euiSidebarTipNote
     if useGameTooltip then
         GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
         GameTooltip:SetText(EUI.L(label), 1, 1, 1)
+        if note then GameTooltip:AddLine(note, 0.6, 0.6, 0.6) end
         GameTooltip:Show()
     elseif EUI.ShowWidgetTooltip then
-        EUI.ShowWidgetTooltip(owner, label)
+        EUI.ShowWidgetTooltip(owner, note and (EUI.L(label) .. "\n" .. note) or label)
     end
 end
 
@@ -1065,6 +1324,9 @@ function ECHAT._PositionChatPanelNow(cf)
     -- can read it, so drag-start grab offsets come from here instead.
     d._cfL, d._cfT = l, t
     d._cfWasDocked = cf.isDocked and true or nil
+    -- The panel's Corner Radius follows a window that docked, undocked or
+    -- opened since the settings pass (unset: this one read).
+    if d._rcKey or (ECHAT._panelCornerR or 0) > 0 then ECHAT.RoundPanelWindow(cf, d) end
     -- Rects come back in each frame's own space; convert to UIParent's.
     local ui = UIParent:GetEffectiveScale()
     if not ui or ui == 0 then return end
@@ -1106,6 +1368,51 @@ function ECHAT.PositionChatPanelsNow()
         if cf and CFD(cf).bg then ECHAT._PositionChatPanelNow(cf) end
     end
     -- The owned tab strip is anchored to the panel and follows for free.
+end
+
+-- The main chat window's whole panel as drawn, in UIParent units ({ l, b,
+-- r, t }; nil while ChatFrame1 cannot be read): ChatFrame1, its background,
+-- the tab strip over it (ours, the band behind it, Blizzard's dock) and the
+-- sidebar beside it with its band. Unlock Mode's chat element is ChatFrame1
+-- alone, so the panel reaches past it: the setup wizard's layout sets place
+-- what stands above the chat from this (EllesmereUI_SetupWizard_Layout.lua).
+-- Read only; a rect that is secret or unreadable is left out.
+function ECHAT.PanelRect()
+    local ui = UIParent:GetEffectiveScale()
+    if not ui or ui <= 0 then return nil end
+    local issec = _G.issecretvalue
+    local out
+    local function Add(f, needShown)
+        if not (f and f.GetRect) then return end
+        if needShown and not f:IsShown() then return end
+        local ok, l, b, w, h = pcall(f.GetRect, f)
+        if not ok or not (l and b and w and h) then return end
+        if issec and (issec(l) or issec(b) or issec(w) or issec(h)) then return end
+        if w < 1 or h < 1 then return end
+        local k = f:GetEffectiveScale() / ui
+        l, b, w, h = l * k, b * k, w * k, h * k
+        if not out then
+            out = { l = l, b = b, r = l + w, t = b + h }
+            return
+        end
+        if l < out.l then out.l = l end
+        if b < out.b then out.b = b end
+        if l + w > out.r then out.r = l + w end
+        if b + h > out.t then out.t = b + h end
+    end
+    local cf1 = _G.ChatFrame1
+    Add(cf1)
+    if not out then return nil end
+    local d = CFD(cf1)
+    Add(d.bg)
+    -- A Mouseover sidebar counts while hidden: it shows on hover.
+    local mouseover = (ECHAT.DB().sidebarVisibility == "mouseover")
+    Add(d.sidebar, not mouseover)
+    Add(d.sidebarExt, not mouseover)
+    Add(ns._chatBgExt, true)
+    Add(ns._chatTabStrip, true)
+    Add(_G.GeneralDockManager, true)
+    return out
 end
 
 -- Panel hosting. Blizzard's house editor is a full-screen UI panel: it hides
@@ -1456,7 +1763,7 @@ do
                 if ECHAT.SB_FlashSync then ECHAT.SB_FlashSync() end
             end
             -- Blizzard Style sidebar backdrop: the selected window's stored
-            -- colour (tab-menu colour and opacity edits land while armed).
+            -- color (tab-menu color and opacity edits land while armed).
             if ECHAT.SB_SyncBackdrop then ECHAT.SB_SyncBackdrop() end
         end
         -- Blizzard's tab menu writes the frame font directly and does not emit
@@ -1475,6 +1782,12 @@ do
                         end
                     end
                     if lastFontSize[i] and ECHAT.EngineApplyFontTo then
+                        -- The tab menu raw-SetFonts Blizzard's frame, dropping
+                        -- the family and its line spacing: re-attach it so the
+                        -- hit-zones keep the spacing our view draws.
+                        if ECHAT.EngineSetFrameFont then
+                            ECHAT.EngineSetFrameFont(cf, i, GetFont(), size, GetOutlineFlag())
+                        end
                         ECHAT.EngineApplyFontTo(cf)
                     end
                     lastFontSize[i] = size

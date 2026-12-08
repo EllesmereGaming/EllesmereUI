@@ -17,6 +17,95 @@ if not ns then return end  -- module disabled: no options page
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 local PoolKept, PoolGen = EllesmereUI._Pool.Kept, EllesmereUI._Pool.Gen
 
+-------------------------------------------------------------------------------
+--  The Tracking Bar look picks: one function per Tracking Bars setting,
+--  called by that setting's row below and by the Appearance look controls
+--  (EUI_Appearance_Adapters_ActionCDM.lua). Each writes a bar's config bd
+--  exactly as a pick on the row does, side writes included; the caller
+--  rebuilds. ns.CDMO_TBB_PICK_KEYS names every key each pick can write.
+-------------------------------------------------------------------------------
+ns.CDMO_TBB_PICK_KEYS = {
+    radius = { "borderCornerRadius" },
+    texture = { "texture" },
+    borderStyle = { "borderTexture", "borderTextureOffset", "borderTextureOffsetY", "borderTextureShiftX",
+        "borderTextureShiftY", "borderR", "borderG", "borderB", "borderBehind", "borderSize", "borderSizePx" },
+    borderSize = { "borderSize", "borderSizePx" },
+    borderColor = { "borderColorMode", "borderR", "borderG", "borderB", "borderGradientEnabled",
+        "borderGradientDir", "borderGradientColor", "borderGradientEndMode" },
+}
+
+-- Corner Radius (borderCornerRadius, 0 to 16, unset = square).
+function ns.CDMO_PickTBBRadius(bd, v)
+    bd.borderCornerRadius = v
+end
+
+-- Bar Texture (texture).
+function ns.CDMO_PickTBBTexture(bd, v)
+    bd.texture = v
+end
+
+-- Border Texture: the style's offsets cleared, its default color, Show
+-- Behind and default size, and a set exact size reset with false (false
+-- travels, nil would not). The color mode stays.
+function ns.CDMO_PickTBBBorderStyle(bd, v)
+    bd.borderTexture = v; bd.borderTextureOffset = nil; bd.borderTextureOffsetY = nil; bd.borderTextureShiftX = nil; bd.borderTextureShiftY = nil
+    local col, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
+    bd.borderR = col.r; bd.borderG = col.g; bd.borderB = col.b
+    bd.borderBehind = behind
+    local defSz = EllesmereUI.GetBorderDefaultSize("resourcebars", v)
+    if defSz then bd.borderSize = defSz end
+    if bd.borderSizePx then bd.borderSizePx = false end
+end
+
+-- Border Size (EllesmereUI.BorderPxSliderCfg's spec over getBD(), which may
+-- answer nil: nothing read is a border of 0, nothing is written). extra: the
+-- slider's other fields (nil = none).
+function ns.CDMO_TBBBorderSizeSpec(getBD, extra)
+    local spec = extra or {}
+    spec.getStep = function() local bd = getBD(); return bd and bd.borderSize or 0 end
+    spec.setStep = function(step) local bd = getBD(); if bd then bd.borderSize = step end end
+    spec.getTex = function() local bd = getBD(); return bd and bd.borderTexture or "solid" end
+    spec.getPx = function() local bd = getBD(); return bd and bd.borderSizePx end
+    spec.setPx = function(v) local bd = getBD(); if bd then bd.borderSizePx = v end end
+    return spec
+end
+-- The pixels a bar's border shows, and a pick of px pixels.
+function ns.CDMO_TBBBorderSizePx(bd)
+    return EllesmereUI.BorderPxSliderCfg(ns.CDMO_TBBBorderSizeSpec(function() return bd end)).getValue()
+end
+function ns.CDMO_PickTBBBorderSize(bd, px)
+    EllesmereUI.BorderPxSliderCfg(ns.CDMO_TBBBorderSizeSpec(function() return bd end)).setValue(px)
+end
+
+-- The border's Gradient draws (its swatch is not greyed): a border above 0
+-- and a style the border gradient engine paints.
+function ns.CDMO_TBBBorderGradientDrawn(bd)
+    if (bd.borderSize or 0) <= 0 then return false end
+    return EllesmereUI.GetBorderGradientPainter(bd.borderTexture or "solid") ~= nil
+end
+
+-- Border Color. v: { mode = "custom", r, g, b } (no r: the mode alone, the
+-- stored color kept), { mode = "class" }, { mode = "accent" }, or { mode =
+-- "gradient", r, g, b (the start, written as the Custom Color), dir, er, eg,
+-- eb (the end), endMode }. borderColorMode stores nil for Custom. A
+-- Custom, Class or Accent pick turns a Gradient that draws off, as a click
+-- on its swatch does while it shows (a greyed one stays on).
+function ns.CDMO_PickTBBBorderColor(bd, v)
+    local m = v.mode
+    if m == "gradient" then
+        bd.borderColorMode = nil
+        bd.borderR, bd.borderG, bd.borderB = v.r, v.g, v.b
+        bd.borderGradientEnabled = true
+        bd.borderGradientDir = v.dir or "HORIZONTAL"
+        bd.borderGradientColor = { r = v.er or 0.20, g = v.eg or 0.20, b = v.eb or 0.80 }
+        bd.borderGradientEndMode = v.endMode
+        return
+    end
+    if bd.borderGradientEnabled and ns.CDMO_TBBBorderGradientDrawn(bd) then bd.borderGradientEnabled = false end
+    bd.borderColorMode = (m ~= "custom") and m or nil
+    if m == "custom" and v.r ~= nil then bd.borderR, bd.borderG, bd.borderB = v.r, v.g, v.b end
+end
+
 local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, GateBlizzardOnly, PAGE_BUFF_BARS)
     ---------------------------------------------------------------------------
     --  Buff Bars page: per-bar tracked buff bars with individual settings
@@ -29,6 +118,18 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         _tbbSelectedGroup = nil
     end
     local _tbbDDBtn              -- live management-dropdown button (picker anchor)
+
+    -- Undo: adding or deleting a bar and a buff pick are one step each over
+    -- the spec's tracking bar data and the Unlock Mode links a delete re-keys
+    -- by bar index; undo and redo rebuild the bars. TbbStep(label, tag, fn)
+    -- returns fn wrapped in that step (tag: as EllesmereUI._UndoDo's).
+    local TbbStep = EllesmereUI._UndoAction(function() return _tbbDDBtn end,
+        EllesmereUI._UndoUnlockRoot(function()
+            local key = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+            local sp = key and ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
+            return sp and sp[key]
+        end),
+        function() ns.BuildTrackedBuffBars() end)
     local _tbbNavigateFn         -- set per page build: click-to-scroll handler
 
     ---------------------------------------------------------------------------
@@ -199,7 +300,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 local spInfo = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(cfg.spellID)
                 iconID = spInfo and spInfo.iconID
             end
-            wrap._icon._tex:SetTexture(iconID or 134400)
+            ns.SetTBBIconTexture(wrap._icon, iconID or 134400)
         end
         -- Unassigned: dim ALL bar content (fill/texts/icon/border) under a black overlay
         -- frame with a centered hint, above the bar's own layers so it draws over the fill/gradient stack.
@@ -604,8 +705,11 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         if _tbbSpellPickerMenu then _tbbSpellPickerMenu:Hide() end
     end)
 
-    -- Show the "Custom Buff ID" popup with Spell ID + Duration fields
-    local function ShowCustomBuffIDPopup(anchorFrame, barCfg, onChanged)
+    -- Show the "Custom Buff ID" popup with Spell ID + Duration fields, or with
+    -- cooldown set the "Custom Cooldown ID" popup (Spell ID alone): a cooldown
+    -- tracking bar for any spell the character knows, which the cooldown bar
+    -- engine draws from the spell's own cooldown (EUI_CDM_BuffBarCooldown.lua).
+    local function ShowCustomBuffIDPopup(anchorFrame, barCfg, onChanged, cooldown)
         local popupName = "EUI_TBB_CustomBuffPopup"
         local popup = _G[popupName]
         if not popup then
@@ -633,6 +737,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             title:SetPoint("TOP", popup, "TOP", 0, -18)
             title:SetTextColor(1, 1, 1, 1)
             title:SetText(EllesmereUI.L("Custom Buff ID"))
+            popup._title = title
+            popup._fullH = POPUP_H
 
             local sidLbl = popup:CreateFontString(nil, "OVERLAY")
             sidLbl:SetFont(FONT_PATH, 11, GetCDMOptOutline())
@@ -667,6 +773,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             durLbl:SetPoint("TOPLEFT", sidBox, "BOTTOMLEFT", 0, -12)
             durLbl:SetTextColor(0.7, 0.7, 0.7, 1)
             durLbl:SetText(EllesmereUI.L("Duration (seconds)"))
+            popup._durLbl = durLbl
 
             local durBox = CreateFrame("EditBox", nil, popup)
             durBox:SetSize(180, 28)
@@ -735,8 +842,18 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             _G[popupName] = popup
         end
 
-        local curSID = (barCfg.spellID and barCfg.spellID > 0 and not barCfg.popularKey) and barCfg.spellID or nil
-        local curDur = barCfg.customDuration or nil
+        -- Dress the shared popup for its mode: the cooldown form has no duration.
+        popup._title:SetText(EllesmereUI.L(cooldown and "Custom Cooldown ID" or "Custom Buff ID"))
+        popup._durLbl:SetShown(not cooldown)
+        popup._durBox:SetShown(not cooldown)
+        popup._status:ClearAllPoints()
+        popup._status:SetPoint("TOP", cooldown and popup._sidBox or popup._durBox, "BOTTOM", 0, -6)
+        popup:SetHeight(cooldown and (popup._fullH - 50) or popup._fullH)
+
+        local isCd = barCfg.trackType == "cooldown"
+        local curSID = (barCfg.spellID and barCfg.spellID > 0 and not barCfg.popularKey
+            and (isCd == (cooldown and true or false))) and barCfg.spellID or nil
+        local curDur = (not cooldown) and barCfg.customDuration or nil
         popup._sidBox:SetText(curSID and tostring(curSID) or "")
         popup._durBox:SetText(curDur and tostring(curDur) or "")
         popup._status:SetText("")
@@ -758,6 +875,22 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             if not sid or sid <= 0 then SetStatus("Enter a valid spell ID"); return end
             sid = math.floor(sid)
             if not C_Spell.GetSpellName(sid) then SetStatus("Unknown spell ID"); return end
+            if cooldown then
+                popup._dimmer:Hide()
+                barCfg.spellID        = sid
+                barCfg.spellIDs       = nil
+                barCfg.popularKey     = nil
+                barCfg.glowBased      = nil
+                barCfg.customDuration = nil
+                barCfg.trackType      = "cooldown"
+                barCfg.baseSpellID    = nil
+                barCfg.name           = C_Spell.GetSpellName(sid)
+                barCfg.customName     = nil
+                Refresh()
+                ns.BuildTrackedBuffBars()
+                if onChanged then onChanged() end
+                return
+            end
             if not dur or dur <= 0 then SetStatus("Enter a duration in seconds"); return end
             dur = math.floor(dur)
             popup._dimmer:Hide()
@@ -849,6 +982,43 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         end)
         mH = mH + ITEM_H
 
+        -- "Custom Cooldown ID": a cooldown bar for any spell by its ID (the
+        -- Cooldowns list below offers only Blizzard's catalog). Selected while the
+        -- bar tracks a cooldown that list does not hold.
+        local cdSpells = ns.GetCDMSpellsForBar and ns.GetCDMSpellsForBar("cooldowns") or {}
+        local isCustomCdSelected = false
+        if barCfg.trackType == "cooldown" and not barCfg.popularKey and not barCfg.spellIDs
+           and barCfg.spellID and barCfg.spellID > 0 then
+            isCustomCdSelected = true
+            for _, sp in ipairs(cdSpells) do
+                if sp.spellID == barCfg.spellID then isCustomCdSelected = false; break end
+            end
+        end
+        local ccItem = CreateFrame("Button", nil, inner)
+        ccItem:SetHeight(ITEM_H)
+        ccItem:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH)
+        ccItem:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
+        ccItem:SetFrameLevel(menu:GetFrameLevel() + 2)
+        local ccHl = ccItem:CreateTexture(nil, "ARTWORK", nil, -1)
+        ccHl:SetAllPoints(); ccHl:SetColorTexture(1, 1, 1, 0)
+        local ccLbl = ccItem:CreateFontString(nil, "OVERLAY")
+        ccLbl:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+        ccLbl:SetPoint("LEFT", 10, 0)
+        ccLbl:SetJustifyH("LEFT")
+        ccLbl:SetText(EllesmereUI.L("Custom Cooldown ID"))
+        local function PaintCc()
+            local s = isCustomCdSelected
+            ccLbl:SetTextColor(s and 1 or tDimR, s and 1 or tDimG, s and 1 or tDimB, s and 1 or tDimA)
+        end
+        PaintCc()
+        ccItem:SetScript("OnEnter", function() ccLbl:SetTextColor(1,1,1,1); ccHl:SetColorTexture(1,1,1,hlA) end)
+        ccItem:SetScript("OnLeave", function() PaintCc(); ccHl:SetColorTexture(1,1,1,0) end)
+        ccItem:SetScript("OnClick", function()
+            menu:Hide()
+            ShowCustomBuffIDPopup(anchorFrame, barCfg, onChanged, true)
+        end)
+        mH = mH + ITEM_H
+
         local div1 = inner:CreateTexture(nil, "ARTWORK")
         div1:SetHeight(1); div1:SetColorTexture(1, 1, 1, 0.10)
         div1:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH - 4)
@@ -865,6 +1035,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             item:SetFrameLevel(menu:GetFrameLevel() + 2)
 
             local ico = item:CreateTexture(nil, "ARTWORK")
+            EllesmereUI.SkipListClip(ico)
             local icoSz = ITEM_H - 4
             ico:SetSize(icoSz, icoSz)
             ico:SetPoint("RIGHT", item, "RIGHT", -6, 0)
@@ -894,7 +1065,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 lbl:SetTextColor(baseR, baseG, baseB, baseA)
                 hl:SetColorTexture(1, 1, 1, isSelected and 0.12 or 0)
             end)
-            item:SetScript("OnClick", function()
+            item:SetScript("OnClick", TbbStep("Spell", nil, function()
                 menu:Hide()
                 barCfg.popularKey     = entry.key
                 barCfg.spellIDs       = entry.spellIDs
@@ -908,7 +1079,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 Refresh()
                 ns.BuildTrackedBuffBars()
                 if onChanged then onChanged() end
-            end)
+            end))
             mH = mH + ITEM_H
         end
 
@@ -964,6 +1135,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             item:SetFrameLevel(menu:GetFrameLevel() + 2)
 
             local ico = item:CreateTexture(nil, "ARTWORK")
+            EllesmereUI.SkipListClip(ico)
             local icoSz = ITEM_H - 4
             ico:SetSize(icoSz, icoSz)
             ico:SetPoint("RIGHT", item, "RIGHT", -6, 0)
@@ -1017,7 +1189,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 hl:SetColorTexture(1, 1, 1, isSelected and 0.12 or 0)
                 if notLearned then EllesmereUI.HideWidgetTooltip() end
             end)
-            item:SetScript("OnClick", function()
+            item:SetScript("OnClick", TbbStep("Spell", nil, function()
                 if notLearned then EllesmereUI.HideWidgetTooltip() end
                 menu:Hide()
                 barCfg.spellID        = sp.spellID
@@ -1066,7 +1238,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 Refresh()
                 ns.BuildTrackedBuffBars()
                 if onChanged then onChanged() end
-            end)
+            end))
             mH = mH + ITEM_H
         end
 
@@ -1104,8 +1276,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         end
 
         -- "Cooldowns" section: pick a spell COOLDOWN to track instead of a buff
-        -- (cfg.trackType="cooldown"), sourced from Essential+Utility pools + settings catalog; skipped when empty.
-        local cdSpells = ns.GetCDMSpellsForBar and ns.GetCDMSpellsForBar("cooldowns") or {}
+        -- (cfg.trackType="cooldown"), sourced from Essential+Utility pools + settings catalog
+        -- (cdSpells, read above for the Custom Cooldown ID entry); skipped when empty.
         if #cdSpells > 0 then
             local cdDiv = inner:CreateTexture(nil, "ARTWORK")
             cdDiv:SetHeight(1); cdDiv:SetColorTexture(1, 1, 1, 0.10)
@@ -1133,6 +1305,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 item:SetFrameLevel(menu:GetFrameLevel() + 2)
 
                 local ico = item:CreateTexture(nil, "ARTWORK")
+                EllesmereUI.SkipListClip(ico)
                 local icoSz = ITEM_H - 4
                 ico:SetSize(icoSz, icoSz)
                 ico:SetPoint("RIGHT", item, "RIGHT", -6, 0)
@@ -1185,7 +1358,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     hl:SetColorTexture(1, 1, 1, isSelected and 0.12 or 0)
                     if notLearned then EllesmereUI.HideWidgetTooltip() end
                 end)
-                item:SetScript("OnClick", function()
+                item:SetScript("OnClick", TbbStep("Spell", nil, function()
                     if notLearned then EllesmereUI.HideWidgetTooltip() end
                     menu:Hide()
                     barCfg.spellID        = sp.spellID
@@ -1207,7 +1380,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     Refresh()
                     ns.BuildTrackedBuffBars()
                     if onChanged then onChanged() end
-                end)
+                end))
                 mH = mH + ITEM_H
             end
 
@@ -1682,6 +1855,31 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             if not ok then _tbbSelectedGroup = nil end
         end
 
+        -- Undo: the rows edit the selected bar or group; a step keeps this
+        -- selection and undo selects it again (EllesmereUI._UndoView). A bar
+        -- is kept as its table, not its index (a drag moves it), and found
+        -- again by it (an undone delete puts the same table back).
+        do
+            local selBar, selGroup = _tbbSelectedBar, _tbbSelectedGroup
+            local bd = not selGroup and SelectedTBB() or nil
+            local name
+            if selGroup then
+                name = (ns.TBBGroupName and ns.TBBGroupName(selGroup))
+                    or (EllesmereUI.L("Group") .. " " .. selGroup)
+            else
+                name = bd and bd.name
+            end
+            EllesmereUI._UndoView(selGroup and ("g:" .. tostring(selGroup)) or ("b:" .. tostring(bd)),
+                function()
+                    _tbbSelectedBar, _tbbSelectedGroup = selBar, selGroup
+                    if bd then
+                        for j, c in ipairs(ns.GetTrackedBuffBars().bars or {}) do
+                            if c == bd then _tbbSelectedBar = j; break end
+                        end
+                    end
+                end, name)
+        end
+
         -- The preview mirrors whatever is being edited: the selected bar, or the selected
         -- group's style source (its anchor bar).
         local function PreviewCfg()
@@ -1744,7 +1942,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
         -- Drag-and-drop move: put a bar into another group (or make it independent).
         -- Joining a group adopts its current look, same as a freshly added bar; selects the moved bar.
-        local function MoveBarToGroup(idx, gid)
+        local MoveBarToGroup = TbbStep("Group", nil, function(idx, gid)
             local t = ns.GetTrackedBuffBars()
             local cfg = t.bars and t.bars[idx]
             if not cfg then return end
@@ -1758,12 +1956,12 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             _tbbSelectedGroup = nil
             ns.BuildTrackedBuffBars()
             EllesmereUI:RefreshPage(true)
-        end
+        end)
 
         -- Drag-and-drop reorder inside the bar's own group: no style copy, the
         -- editing context stays (a selected bar follows its config to its new
         -- index) and the menu opens again on the fresh button for the next move.
-        local function ReorderBarInGroup(idx, pos)
+        local ReorderBarInGroup = TbbStep("Group", nil, function(idx, pos)
             local t = ns.GetTrackedBuffBars()
             local sel = not _tbbSelectedGroup and t.bars[_tbbSelectedBar] or nil
             ns.MoveTrackedBuffBarInGroup(idx, pos)
@@ -1774,7 +1972,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             C_Timer.After(0, function()
                 if _tbbDDBtn and _tbbDDBtn:IsShown() then _tbbDDBtn:Click() end
             end)
-        end
+        end)
 
         -------------------------------------------------------------------
         --  MANAGEMENT DROPDOWN builder ("Currently Editing:"). Creates the bar/group
@@ -1953,7 +2151,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                                 ns.FOCUSKICK_SOUND_PATHS, names, ns.FOCUSKICK_SOUND_ORDER)
                             values._menuOpts.anchor = "RIGHT"
                             -- Match the CDM icon menu's flyouts: the CDM options font at 11 and
-                            -- the speaker atlas in its own colour.
+                            -- the speaker atlas in its own color.
                             values._menuOpts.labelFont = { FONT_PATH, 11, GetCDMOptOutline() }
                             values._menuOpts.iconNativeColor = true
                             local refresh
@@ -2218,6 +2416,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                                     if _tbbSelectedGroup == gid then _tbbSelectedGroup = nil end
                                     ns.BuildTrackedBuffBars()
                                     EllesmereUI:RefreshPage(true)
+                                    -- Writes every spec: undo stops here.
+                                    if _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
                                 end,
                             })
                         end)
@@ -2360,10 +2560,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             title = "Delete Bar",
                             message = EllesmereUI.Lf("Delete \"%1$s\"?", displayName),
                             confirmText = "Delete", cancelText = "Cancel",
-                            onConfirm = function()
+                            onConfirm = TbbStep("Delete Bar", displayName, function()
                                 ns.RemoveTrackedBuffBar(idx)
                                 EllesmereUI:RefreshPage(true)
-                            end,
+                            end),
                         })
                     end)
 
@@ -2466,9 +2666,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             zone.rows[#zone.rows + 1] = { frame = row, idx = idx }
                         end
                     end
-                    zone.tail = AddActionItem(EllesmereUI.L("+ Add Bar to Group"), 8, function()
+                    zone.tail = AddActionItem(EllesmereUI.L("+ Add Bar to Group"), 8, TbbStep("Add Buff Bar", false, function()
                         SelectNewBar(ns.AddTrackedBuffBar(gid))
-                    end)
+                    end))
                     zone.frames[#zone.frames + 1] = zone.tail
                 end
 
@@ -2487,9 +2687,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                                 }
                                 dropZones[#dropZones + 1] = zone
                                 zone.frames[#zone.frames + 1] = AddGroupHeaderRow(lgid, gkey)
-                                zone.frames[#zone.frames + 1] = AddActionItem(EllesmereUI.L("+ Add Bar to Group"), 8, function()
+                                zone.frames[#zone.frames + 1] = AddActionItem(EllesmereUI.L("+ Add Bar to Group"), 8, TbbStep("Add Buff Bar", false, function()
                                     SelectNewBar(ns.AddTrackedBuffBar(lgid))
-                                end)
+                                end))
                             end
                         end
                     end
@@ -2518,22 +2718,36 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 div:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH - 4)
                 mH = mH + 9
 
-                AddActionItem(EllesmereUI.L("+ Add New Group"), 0, function()
+                AddActionItem(EllesmereUI.L("+ Add New Group"), 0, TbbStep("Add Buff Bar", false, function()
                     local gid = ns.TBBNextGroupID()
                     if ns.TBBResetGroupSettings then ns.TBBResetGroupSettings(gid) end
                     SelectNewBar(ns.AddTrackedBuffBar(gid))
-                end)
-                indepZone.frames[#indepZone.frames + 1] = AddActionItem(EllesmereUI.L("+ Add Independent Bar"), 0, function()
+                end))
+                indepZone.frames[#indepZone.frames + 1] = AddActionItem(EllesmereUI.L("+ Add Independent Bar"), 0, TbbStep("Add Buff Bar", false, function()
                     SelectNewBar(ns.AddTrackedBuffBar(0))
-                end)
+                end))
 
-                if #t.bars > 1 then
-                    local dragHint = inner:CreateFontString(nil, "OVERLAY")
-                    dragHint:SetFont(FONT_PATH, 10, GetCDMOptOutline())
-                    dragHint:SetTextColor(1, 1, 1, 0.35)
-                    dragHint:SetPoint("TOP", inner, "TOP", 0, -mH - 4)
-                    dragHint:SetText(EllesmereUI.L("Drag a bar to reorder it or move it into another group"))
-                    mH = mH + 20
+                -- Grey hint lines span the menu width and wrap, so a long translation
+                -- grows the menu instead of overflowing it.
+                local function AddHintLine(text)
+                    local fs = inner:CreateFontString(nil, "OVERLAY")
+                    fs:SetFont(FONT_PATH, 10, GetCDMOptOutline())
+                    fs:SetTextColor(1, 1, 1, 0.35)
+                    -- Explicit width (inner has a set width): two-point anchors resolve
+                    -- only at layout, so GetStringHeight would still measure one line.
+                    fs:SetWidth(inner:GetWidth() - 16)
+                    fs:SetPoint("TOP", inner, "TOP", 0, -mH - 4)
+                    fs:SetJustifyH("CENTER")
+                    fs:SetWordWrap(true)
+                    fs:SetText(text)
+                    mH = mH + math.max(20, math.ceil(fs:GetStringHeight()) + 8)
+                end
+
+                -- Dragging only matters once a group exists (dropZones holds the
+                -- Independent zone plus one zone per group); a single bar can still
+                -- move between a group and Independent.
+                if #t.bars > 0 and #dropZones > 1 then
+                    AddHintLine(EllesmereUI.L("Drag a bar to reorder or move to another group"))
                 end
                 -- Discoverability for the row right-click (Audio on Buff Gain/Loss): shown
                 -- while any bar can take a sound.
@@ -2542,12 +2756,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     if BarTakesSound(b) then anySoundable = true; break end
                 end
                 if anySoundable then
-                    local soundHint = inner:CreateFontString(nil, "OVERLAY")
-                    soundHint:SetFont(FONT_PATH, 10, GetCDMOptOutline())
-                    soundHint:SetTextColor(1, 1, 1, 0.35)
-                    soundHint:SetPoint("TOP", inner, "TOP", 0, -mH - 4)
-                    soundHint:SetText(EllesmereUI.L("Right-click a bar to set its sounds"))
-                    mH = mH + 20
+                    AddHintLine(EllesmereUI.L("Right-click a bar to set its sounds"))
                 end
 
                 local totalH = mH + 4
@@ -2742,6 +2951,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             onConfirm = function()
                                 if ns.RemoveBarFromAllSpecs then ns.RemoveBarFromAllSpecs(_tbbSelectedBar) end
                                 EllesmereUI:RefreshPage(true)
+                                -- Writes other specs: undo stops here.
+                                if _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
                             end,
                         })
                     else
@@ -2753,6 +2964,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             onConfirm = function()
                                 if ns.AddBarToAllSpecs then ns.AddBarToAllSpecs(_tbbSelectedBar) end
                                 EllesmereUI:RefreshPage(true)
+                                -- Writes other specs: undo stops here.
+                                if _tbbDDBtn then EllesmereUI._UndoBarrier(_tbbDDBtn) end
                             end,
                         })
                     end
@@ -2823,7 +3036,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             prDDBg:SetAllPoints()
             prDDBg:SetColorTexture(EllesmereUI.DD_BG_R, EllesmereUI.DD_BG_G, EllesmereUI.DD_BG_B, EllesmereUI.DD_BG_A)
             local prDDBrd = EllesmereUI.MakeRoundedBorder(prDD, 1, 1, 1, EllesmereUI.DD_BRD_A, prDDBg)
-            -- Resting alpha on the text colour, the channel PrApplyNormal /
+            -- Resting alpha on the text color, the channel PrApplyNormal /
             -- PrApplyHover write, so a hover and leave land back on it.
             local prDDLbl = EllesmereUI.MakeFont(prDD, 13, nil, 1, 1, 1, EllesmereUI.DD_TXT_A)
             prDDLbl:SetJustifyH("LEFT")
@@ -3078,15 +3291,17 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 PP.Point(b, "TOPLEFT", lab, "BOTTOMLEFT", 0, -6)
                 b:SetFrameLevel(prRow:GetFrameLevel() + 2)
                 EllesmereUI.MakeStyledButton(b, btnText, 11, PROF_BTN_COLOURS, onClick)
-                b:HookScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(b, tooltip)
-                end)
-                b:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                if tooltip then
+                    b:HookScript("OnEnter", function()
+                        EllesmereUI.ShowWidgetTooltip(b, tooltip)
+                    end)
+                    b:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                end
                 return b
             end
             local bx = DD_W + GAP_DD
             PresetBtn("Apply to Bar", "Apply to Bar", bx,
-                "Apply the selected preset's style to this bar.", function()
+                nil, function()
                     local pr = SelectedPreset(); if not pr then return end
                     local sel = (not _tbbSelectedGroup) and SelectedTBB() or nil
                     if not sel then return end
@@ -3094,7 +3309,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     RefreshTBB(); EllesmereUI:RefreshPage()
                 end)
             PresetBtn("Apply to Group", "Apply to Group", bx + BTN_W + GAP_BTN,
-                "Apply the selected preset's style to every bar in this group.", function()
+                nil, function()
                     local pr = SelectedPreset(); if not pr then return end
                     local gid = _tbbSelectedGroup
                     if not gid then
@@ -3111,7 +3326,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     RefreshTBB(); EllesmereUI:RefreshPage()
                 end)
             PresetBtn("New Preset", "Save New Preset", bx + (BTN_W + GAP_BTN) * 2,
-                "Save this bar's current style as a new preset.", function()
+                nil, function()
                     local src = PreviewCfg()
                     if not src then return end
                     EllesmereUI:ShowInputPopup({
@@ -3192,7 +3407,6 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 { type = "input", text = "Group Name", inputWidth = 160,
                   inputStyle = "popup",
                   placeholder = EllesmereUI.L("Group") .. " " .. gid,
-                  tooltip = "Rename this group; leave blank for the default name.",
                   getValue = function()
                       return (ns.TBBGroupName and ns.TBBGroupName(gid)) or ""
                   end,
@@ -3203,7 +3417,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                       EllesmereUI:RefreshPage()
                   end },
                 { type = "toggle", text = "Auto-Add New to This Group",
-                  tooltip = "Automatically add a bar to this group for every spell in Blizzard's Tracked Bars section, now and whenever a new one appears.",
+                  tooltip = "Adds a bar for every spell in Blizzard's Tracked Bars, including new ones.",
                   getValue = function() return ns.TBBGroupAutoAdd and ns.TBBGroupAutoAdd(gid) or false end,
                   setValue = function(v)
                       if not ns.TBBSetGroupAutoAdd then return end
@@ -3224,7 +3438,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local shiftRow
             shiftRow, h = W:DualRow(parent, y,
                 { type = "toggle", text = "Global Group",
-                  tooltip = "Share this group's name, layout, and position across all specs.",
+                  tooltip = "Shares name, layout and position across all specs.",
                   getValue = function()
                       return (ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(gid) ~= nil) or false
                   end,
@@ -3235,7 +3449,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                       EllesmereUI:RefreshPage(true)
                   end },
                 { type = "dropdown", text = "Shift Elements If No Bars",
-                  tooltip = "When the current spec has no bars in this group, keeps elements anchored to the group in place and shifts them up or down by one bar height (tune with the cog's Extra Y Offset) to cover its empty slot.",
+                  tooltip = "Shifts elements anchored to this group by one bar height when it has no bars.",
                   disabled = function() return GlobalEntry() == nil end,
                   disabledTooltip = "Global Group",
                   values = { None = "None", Up = "Up", Down = "Down" },
@@ -3430,6 +3644,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local orientWord = selIsVert and "Vertical" or "Horizontal"
             EllesmereUI.BuildSyncIcon({
                 region = hwRow._leftRegion,
+                undoDeep = ns.GetTrackedBuffBars,   -- tracking bars live outside the profile
                 tooltip = "Apply Height to all " .. orientWord .. " Bars",
                 isSynced = function()
                     local bd = SelectedTBB(); if not bd then return false end
@@ -3452,6 +3667,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             })
             EllesmereUI.BuildSyncIcon({
                 region = hwRow._rightRegion,
+                undoDeep = ns.GetTrackedBuffBars,   -- tracking bars live outside the profile
                 tooltip = "Apply Width to all " .. orientWord .. " Bars",
                 isSynced = function()
                     local bd = SelectedTBB(); if not bd then return false end
@@ -3474,48 +3690,80 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             })
         end
 
-        -- Vertical Orientation | Bar Texture
-        _, h = W:DualRow(parent, y,
-            { type = "toggle", text = "Vertical Orientation",
-              tooltip = "Vertical bars fill upward; flipping a grouped bar flips its whole group.",
-              getValue = function() local bd = SelectedTBB(); return bd and bd.verticalOrientation end,
-              setValue = function(v)
-                  local bd = SelectedTBB(); if not bd then return end
-                  -- Swap width/height so visual dimensions stay correct
-                  local function flip(c)
-                      c.width, c.height = (c.height or 24), (c.width or 270)
-                      c.verticalOrientation = v
-                  end
-                  flip(bd)
-                  -- Groups stay orientation-uniform: shared width/height only makes sense
-                  -- when every member reads dimensions the same way, so the whole group flips together.
-                  local gid = ns.TBBBarGroupID(bd)
-                  if gid ~= 0 then
-                      local t = ns.GetTrackedBuffBars()
-                      for _, b in ipairs(t.bars or {}) do
-                          if b ~= bd and ns.TBBBarGroupID(b) == gid
-                             and (b.verticalOrientation and true or false) ~= (v and true or false) then
-                              flip(b)
-                          end
+        -- Vertical Orientation | Bar Texture, and on Bar Texture a Texture Settings
+        -- cog: Textured Background (greyed with the dropdown).
+        do
+            local tbbTexRow
+            tbbTexRow, h = W:DualRow(parent, y,
+                { type = "toggle", text = "Vertical Orientation",
+                  tooltip = "Flipping a grouped bar flips its whole group.",
+                  getValue = function() local bd = SelectedTBB(); return bd and bd.verticalOrientation end,
+                  setValue = function(v)
+                      local bd = SelectedTBB(); if not bd then return end
+                      -- Swap width/height so visual dimensions stay correct
+                      local function flip(c)
+                          c.width, c.height = (c.height or 24), (c.width or 270)
+                          c.verticalOrientation = v
                       end
-                      -- Rotate the grow direction so side-by-side stays side-by-side across the flip (DOWN<->RIGHT, UP<->LEFT).
-                      local rot = v and { DOWN = "RIGHT", UP = "LEFT" }
-                                    or { RIGHT = "DOWN", LEFT = "UP" }
-                      local grow = ns.TBBGroupGrow(gid)
-                      if rot[grow] then ns.TBBSetGroupGrow(gid, rot[grow]) end
-                  end
-                  RefreshTBB()
-                  -- Full rebuild: the Width slider's floor and sync tooltips are orientation-dependent.
-                  EllesmereUI:RefreshPage(true)
-              end },
-            GateBlizzardOnly("cdmbars", { type = "dropdown", text = "Bar Texture",
-              values = texValues, order = texOrder,
-              getValue = function() local bd = SelectedTBB(); return bd and bd.texture or "none" end,
-              setValue = function(v)
-                  local bd = SelectedTBB(); if not bd then return end
-                  bd.texture = v; RefreshTBB()
-              end })
-        );  y = y - h
+                      flip(bd)
+                      -- Groups stay orientation-uniform: shared width/height only makes sense
+                      -- when every member reads dimensions the same way, so the whole group flips together.
+                      local gid = ns.TBBBarGroupID(bd)
+                      if gid ~= 0 then
+                          local t = ns.GetTrackedBuffBars()
+                          for _, b in ipairs(t.bars or {}) do
+                              if b ~= bd and ns.TBBBarGroupID(b) == gid
+                                 and (b.verticalOrientation and true or false) ~= (v and true or false) then
+                                  flip(b)
+                              end
+                          end
+                          -- Rotate the grow direction so side-by-side stays side-by-side across the flip (DOWN<->RIGHT, UP<->LEFT).
+                          local rot = v and { DOWN = "RIGHT", UP = "LEFT" }
+                                        or { RIGHT = "DOWN", LEFT = "UP" }
+                          local grow = ns.TBBGroupGrow(gid)
+                          if rot[grow] then ns.TBBSetGroupGrow(gid, rot[grow]) end
+                      end
+                      RefreshTBB()
+                      -- Full rebuild: the Width slider's floor and sync tooltips are orientation-dependent.
+                      EllesmereUI:RefreshPage(true)
+                  end },
+                GateBlizzardOnly("cdmbars", { type = "dropdown", text = "Bar Texture",
+                  values = texValues, order = texOrder,
+                  getValue = function() local bd = SelectedTBB(); return bd and bd.texture or "none" end,
+                  setValue = function(v)
+                      local bd = SelectedTBB(); if not bd then return end
+                      ns.CDMO_PickTBBTexture(bd, v); RefreshTBB()
+                  end })
+            );  y = y - h
+            EllesmereUI.BuildInlineCog(tbbTexRow._rightRegion, {
+                -- Classic keeps the user's texture and background: only Blizzard Style blocks it.
+                disabled = function() return EllesmereUI.BlizzStyle.Active("cdmbars") == "blizzard" end,
+                disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("cdmbars") end,
+                requireState = "disabled",
+                title = "Texture Settings",
+                rows = {
+                    { type = "toggle", label = "Textured Background",
+                      disabled = function()
+                          local bd = SelectedTBB(); if not bd or (bd.texture or "none") == "none" then return true end
+                          -- The runtime's own rule: flat while the fill or its Gradient is see-through.
+                          return ns.TBBFillSeeThrough(bd, EllesmereUI.BlizzStyle.Get("cdmbars"))
+                      end,
+                      disabledTooltip = function()
+                          local bd = SelectedTBB()
+                          if not bd or (bd.texture or "none") == "none" then
+                              return "This option requires a Bar Texture other than None."
+                          end
+                          if (bd.fillA or 1) < 1 then return "This option requires a fully opaque Fill Color." end
+                          return "This option requires a fully opaque Fill Color Gradient."
+                      end,
+                      get = function() local bd = SelectedTBB(); return (bd and bd.textureBg) or false end,
+                      set = function(v)
+                          local bd = SelectedTBB(); if not bd then return end
+                          bd.textureBg = v and true or false; RefreshTBB()
+                      end },
+                },
+            })
+        end
 
         -- Name Text (dropdown + cog) | Duration Text (dropdown + cog)
         local TBB_POS_VALUES = { none = "None", center = "Center", top = "Top", bottom = "Bottom", left = "Left", right = "Right" }
@@ -3571,7 +3819,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     bd[prefix .. "TextA"] = a
                     RefreshTBB()
                 end,
-                true, 20)
+                true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", region._lastInline or ctrl, "LEFT", -8, 0)
             region._lastInline = swatch
 
@@ -3623,7 +3871,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
         local nameRow
         nameRow, h = W:DualRow(parent, y,
-            { type = "dropdown", text = "Name Text",
+            { type = "dropdown", text = "Name Text", undoDeep = ns.GetTrackedBuffBars, undoCogShallow = true,
               values = TBB_POS_VALUES, order = TBB_POS_ORDER,
               disabled = function()
                   local bd = SelectedTBB()
@@ -3642,7 +3890,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                   bd.showName = (v ~= "none")
                   RefreshTBB(); EllesmereUI:RefreshPage()
               end },
-            { type = "dropdown", text = "Duration Text",
+            { type = "dropdown", text = "Duration Text", undoDeep = ns.GetTrackedBuffBars, undoCogShallow = true,
               values = TBB_POS_VALUES, order = TBB_POS_ORDER,
               getValue = function()
                   local bd = SelectedTBB(); if not bd then return "right" end
@@ -3676,7 +3924,6 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 end,
                 rows = {
                     { type = "input", label = "Custom Name", inputWidth = 120, commitOnBlur = true,
-                      tooltip = "Leave empty to show the spell's name.",
                       get = function()
                           local bd = SelectedTBB()
                           return bd and bd.customName or ""
@@ -3720,6 +3967,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local rgn = nameRow._leftRegion
             EllesmereUI.BuildSyncIcon({
                 region  = rgn,
+                undoDeep = ns.GetTrackedBuffBars,   -- tracking bars live outside the profile
                 tooltip = "Apply Name Text to all Bars",
                 isSynced = function()
                     local bd = SelectedTBB(); if not bd then return false end
@@ -3770,7 +4018,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             -- Engine-rendered tenths below the threshold (see EllesmereUICdmTbbDecimals.lua).
                 table.insert(durationRows, 2,
                     { type = "toggle", label = "Decimals",
-                      tooltip = "Cannot work for pet/totem summon bars (Call Dreadstalkers, etc.) -- they expose no readable timer.",
+                      tooltip = "Doesn't work on pet or totem summon bars.",
                       get = function() local bd = SelectedTBB(); return bd and bd.timerDecimals == true end,
                       set = function(v)
                           local bd = SelectedTBB(); if not bd then return end
@@ -3806,6 +4054,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local rgn = nameRow._rightRegion
             EllesmereUI.BuildSyncIcon({
                 region  = rgn,
+                undoDeep = ns.GetTrackedBuffBars,   -- tracking bars live outside the profile
                 tooltip = "Apply Duration Text to all Bars",
                 isSynced = function()
                     local bd = SelectedTBB(); if not bd then return false end
@@ -3834,7 +4083,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         -- Stacks Text (dropdown + resize cog: size, x, y) | Bar Strata
         local stacksRow
         stacksRow, h = W:DualRow(parent, y,
-            { type = "dropdown", text = "Stacks Text",
+            { type = "dropdown", text = "Stacks Text", undoDeep = ns.GetTrackedBuffBars, undoCogShallow = true,
               values = TBB_POS_VALUES, order = TBB_POS_ORDER,
               getValue = function() local bd = SelectedTBB(); return bd and bd.stacksPosition or "center" end,
               setValue = function(v)
@@ -3843,7 +4092,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                   bd.stacksPosition = v; RefreshTBB(); EllesmereUI:RefreshPage()
               end },
             { type = "dropdown", text = "Bar Strata",
-              tooltip = "Screen layer the bar renders on; changing a grouped bar changes its whole group.",
+              tooltip = "Changing a grouped bar changes its whole group.",
               values = EllesmereUI.FRAME_STRATA_LABELS,
               order = EllesmereUI.FRAME_STRATA_ORDER_FULL,
               getValue = function() local bd = SelectedTBB(); return bd and bd.strata or "MEDIUM" end,
@@ -3898,6 +4147,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local rgn = stacksRow._leftRegion
             EllesmereUI.BuildSyncIcon({
                 region  = rgn,
+                undoDeep = ns.GetTrackedBuffBars,   -- tracking bars live outside the profile
                 tooltip = "Apply Stacks Text to all Bars",
                 isSynced = function()
                     local bd = SelectedTBB(); if not bd then return false end
@@ -3931,14 +4181,14 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         local fillDirRow
         fillDirRow, h = W:DualRow(parent, y,
             { type = "toggle", text = "Reverse Fill",
-              tooltip = "Mirrors which end of the bar the fill is anchored to. It does not change the direction the bar travels: use Fill Up for that.",
+              tooltip = "Flips which end the fill anchors to. Use Fill Up to change direction.",
               getValue = function() local bd = SelectedTBB(); return bd and bd.reverseFill end,
               setValue = function(v)
                   local bd = SelectedTBB(); if not bd then return end
                   bd.reverseFill = v; RefreshTBB()
               end },
             { type = "toggle", text = "Fill Up",
-              tooltip = "Fills the bar as the cooldown recovers instead of draining it as the cooldown runs down.",
+              tooltip = "Fills as the cooldown recovers instead of draining.",
               disabled = function()
                   local bd = SelectedTBB()
                   -- Charge Hash Lines drives its own recovery bar, which
@@ -3983,7 +4233,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         local chargeHashRow
         chargeHashRow, h = W:DualRow(parent, y,
             { type = "toggle", text = "Charge Hash Lines",
-              tooltip = "Divides a cooldown-tracking bar into one recovery section per ability charge. The timer shows the next charge's cooldown.",
+              tooltip = "Splits the bar into one section per charge.",
               disabled = function()
                   local bd = SelectedTBB()
                   return not bd or bd.trackType ~= "cooldown"
@@ -4008,7 +4258,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                   RefreshTBB(); EllesmereUI:RefreshPage()
               end },
             { type = "dropdown", text = "Smooth Bars",
-              tooltip = "Eases bar movement instead of snapping. Affects all Tracking Bars of that type, in every spec of this profile.",
+              tooltip = "Applies to all Tracking Bars of that type, in every spec.",
               values = { __placeholder = "..." }, order = { "__placeholder" },
               getValue = function() return "__placeholder" end,
               setValue = function() end });  y = y - h
@@ -4056,7 +4306,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                           RefreshTBB()
                       end },
                     { type = "toggle", label = "Partial Charge Shade",
-                      tooltip = "Darkens the section of the bar that is still recharging the next charge.",
+                      tooltip = "Darkens the section that is still recharging.",
                       get = function()
                           local bd = SelectedTBB()
                           return bd and bd.chargeHashShade == true
@@ -4098,7 +4348,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 function(k, v)
                     local s = ns.GetTBBSmoothSettings and ns.GetTBBSmoothSettings()
                     if s then s[k] = v and true or false end
-                end)
+                    -- A game-drawn twin eases as it was registered: its buffs
+                    -- smoothing is part of its signature, so it is built again.
+                    if k == "buffs" and ns.TBBDecimals_Sync then ns.TBBDecimals_Sync(true) end
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
             rgn._lastInline = nil
@@ -4115,14 +4368,13 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         -- Visibility: one control, the shared axis list plus the TBB-only Hide When
         -- Inactive row (single-lane, so it rides in as an extraItem). No mouseover for
         -- CDM-family bars; "Only In Combat" is the In Combat axis.
-        local _, tbbVisH = EllesmereUI.BuildVisibilityRow(W, parent, y,
+        local tbbVisRow, tbbVisH = EllesmereUI.BuildVisibilityRow(W, parent, y,
             { getStore = SelectedTBB, legacyKey = "barVisibility",
               caps = { partyIncludesRaid = false, noMouseover = true, luaDragonriding = true },
               onChanged = function() RefreshTBB() end,
               onOptionChanged = function() RefreshTBB() end,
               extraItems = {
                   { key = "hideWhenInactive", label = "Hide When Inactive",
-                    tooltip = "Only show this bar while the tracked buff/cooldown is active. Unchecked keeps an empty bar on screen at all times.",
                     -- nil means ON everywhere this is read, so it cannot go through a
                     -- plain truthiness path.
                     get = function()
@@ -4142,8 +4394,29 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
               getValue = function() local bd = SelectedTBB(); return bd and bd.iconDisplay or "none" end,
               setValue = function(v)
                   local bd = SelectedTBB(); if not bd then return end
-                  bd.iconDisplay = v; RefreshTBB()
+                  bd.iconDisplay = v; RefreshTBB(); EllesmereUI:RefreshPage()
               end });  y = y - tbbVisH
+        EllesmereUI.BuildInlineCog(tbbVisRow._rightRegion, {
+            title = "Icon Settings", tip = "Icon Settings",
+            disabled = function()
+                local bd = SelectedTBB()
+                return EllesmereUI.BlizzStyle.Get("cdmbars") or not bd or (bd.iconDisplay or "none") == "none"
+            end,
+            disabledTooltip = function()
+                if EllesmereUI.BlizzStyle.Get("cdmbars") then return EllesmereUI.BlizzStyle.Label("cdmbars") end
+                return "This option requires an icon position to be selected."
+            end,
+            requireState = "disabled",
+            rows = {
+                { type = "toggle", label = "Show Icon Divider",
+                  tooltip = "Draws the bar's border between the icon and the fill.",
+                  get = function() local bd = SelectedTBB(); return bd and bd.showIconDivider == true end,
+                  set = function(v)
+                      local bd = SelectedTBB(); if not bd then return end
+                      bd.showIconDivider = v; RefreshTBB()
+                  end },
+            },
+        })
 
         -- Opacity | Background Color (moved up from its old trailing half-row below)
         local iconRow
@@ -4160,6 +4433,35 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
               end },
             { type = "multiSwatch", text = "Background Color",
               swatches = {
+                  -- The background Gradient (the parent's gradient swatch): from the
+                  -- Background Color (its Start) to its own color.
+                  GateBlizzardOnly("cdmbars", { tooltip = "Gradient", hasAlpha = true,
+                    getValue = function()
+                        local bd = SelectedTBB()
+                        local c = bd and bd.bgGradientColor
+                        if c then return c.r or 0.20, c.g or 0.20, c.b or 0.80, c.a or (bd.bgA or 0.4) end
+                        return 0.20, 0.20, 0.80, (bd and bd.bgA or 0.4)
+                    end,
+                    setValue = function(r, g, b, a)
+                        local bd = SelectedTBB(); if not bd then return end
+                        bd.bgGradientColor = { r = r, g = g, b = b, a = a }; RefreshTBB()
+                    end,
+                    gradientPicker = EllesmereUI.GradientPickerKeys(SelectedTBB, "bgGradientEnabled", "bgGradientDir", RefreshTBB, {
+                        start = function()
+                            local bd = SelectedTBB()
+                            return (bd and bd.bgR or 0), (bd and bd.bgG or 0), (bd and bd.bgB or 0), (bd and bd.bgA or 0.4)
+                        end,
+                        setStart = function(r, g, b, a)
+                            local bd = SelectedTBB(); if not bd then return end
+                            bd.bgR, bd.bgG, bd.bgB, bd.bgA = r, g, b, a; RefreshTBB()
+                        end,
+                        startHasAlpha = true,
+                        snapshot = function()
+                            local bd = SelectedTBB()
+                            return bd and EllesmereUI.KeySnapshot(bd, RefreshTBB, "bgGradientEnabled", "bgGradientDir",
+                                "bgGradientColor", "bgR", "bgG", "bgB", "bgA")
+                        end,
+                    }) }),
                   GateBlizzardOnly("cdmbars", { tooltip = "Background Color", hasAlpha = true,
                     getValue = function()
                         local bd = SelectedTBB()
@@ -4172,33 +4474,81 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
               } }
         );  y = y - h
 
-        -- Fill Color (dropdown: auto/custom + gradient mode + 2 inline swatches) | Show Spark
+        -- Fill Color (the gradient swatch and the fill color swatch) | Show Spark. The
+        -- gradient swatch is the row's Custom Color / Horizontal / Vertical choice: off
+        -- is the flat fill color, and its picker sets both colors and the direction (the
+        -- same gradientEnabled / gradientDir / gradient color keys as before). Blizzard
+        -- Style keeps the flat atlas fill, so the gradient is inert there.
         local fillRow
         fillRow, h = W:DualRow(parent, y,
-            EllesmereUI.BlizzStyle.Gate("cdmbars", { type = "dropdown", text = "Fill Color",
-              values = {
-                  none = "Custom Color",
-                  VERTICAL = "Vertical Gradient",
-                  HORIZONTAL = "Horizontal Gradient",
-              },
-              order = { "none", "HORIZONTAL", "VERTICAL" },
-              getValue = function()
-                  local bd = SelectedTBB(); if not bd then return "none" end
-                  -- Treat legacy "auto" as "custom" (no migration needed)
-                  if not bd.gradientEnabled then return "none" end
-                  return bd.gradientDir or "HORIZONTAL"
-              end,
-              setValue = function(v)
-                  local bd = SelectedTBB(); if not bd then return end
-                  bd.fillColorMode = "custom"
-                  if v == "none" then
-                      bd.gradientEnabled = false
-                  else
-                      bd.gradientEnabled = true
-                      bd.gradientDir = v
-                  end
-                  RefreshTBB(); EllesmereUI:RefreshPage()
-              end }),
+            { type = "multiSwatch", text = "Fill Color",
+              swatches = {
+                  { tooltip = "Gradient", hasAlpha = true,
+                    disabled = function()
+                        return not SelectedTBB() or (EllesmereUI.BlizzStyle.Get("cdmbars") and true or false)
+                    end,
+                    disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("cdmbars") end,
+                    requireState = "disabled",
+                    getValue = function()
+                        local bd = SelectedTBB()
+                        if not bd then return 0.20, 0.20, 0.80, 1 end
+                        return bd.gradientR, bd.gradientG, bd.gradientB, bd.gradientA
+                    end,
+                    setValue = function(r, g, b, a)
+                        local bd = SelectedTBB(); if not bd then return end
+                        bd.gradientR, bd.gradientG, bd.gradientB, bd.gradientA = r, g, b, a; RefreshTBB()
+                    end,
+                    -- Every write selects the custom fill mode, as the old dropdown did
+                    -- (a legacy "auto" reads as custom, no migration).
+                    gradientPicker = {
+                        startHasAlpha = true,
+                        enabled = function() local bd = SelectedTBB(); return (bd and bd.gradientEnabled) and true or false end,
+                        setEnabled = function(v)
+                            local bd = SelectedTBB(); if not bd then return end
+                            bd.fillColorMode = "custom"
+                            bd.gradientEnabled = v and true or false
+                            RefreshTBB()
+                        end,
+                        dir = function() local bd = SelectedTBB(); return bd and bd.gradientDir or "HORIZONTAL" end,
+                        setDir = function(v)
+                            local bd = SelectedTBB(); if not bd then return end
+                            bd.fillColorMode = "custom"
+                            bd.gradientDir = v
+                            RefreshTBB()
+                        end,
+                        start = function()
+                            local bd = SelectedTBB()
+                            if not bd then return 1, 0.70, 0, 1 end
+                            return bd.fillR, bd.fillG, bd.fillB, bd.fillA
+                        end,
+                        setStart = function(r, g, b, a)
+                            local bd = SelectedTBB(); if not bd then return end
+                            bd.fillColorMode = "custom"
+                            bd.fillR, bd.fillG, bd.fillB, bd.fillA = r, g, b, a; RefreshTBB()
+                        end,
+                        snapshot = function()
+                            local bd = SelectedTBB()
+                            return bd and EllesmereUI.KeySnapshot(bd, RefreshTBB, "gradientEnabled", "gradientDir",
+                                "gradientR", "gradientG", "gradientB", "gradientA",
+                                "fillR", "fillG", "fillB", "fillA", "fillColorMode")
+                        end,
+                    } },
+                  { tooltip = "Fill Color", hasAlpha = true,
+                    getValue = function()
+                        local bd = SelectedTBB()
+                        if not bd then
+                            local _, cf = UnitClass("player")
+                            local cc = RAID_CLASS_COLORS[cf]
+                            return cc and cc.r or 1, cc and cc.g or 0.70, cc and cc.b or 0, 1
+                        end
+                        return bd.fillR, bd.fillG, bd.fillB, bd.fillA
+                    end,
+                    setValue = function(r, g, b, a)
+                        local bd = SelectedTBB(); if not bd then return end
+                        bd.fillColorMode = "custom"
+                        bd.fillR, bd.fillG, bd.fillB, bd.fillA = r, g, b, a; RefreshTBB()
+                    end },
+              } },
             { type = "toggle", text = "Show Spark",
               getValue = function() local bd = SelectedTBB(); return bd and bd.showSpark end,
               setValue = function(v)
@@ -4206,82 +4556,6 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                   bd.showSpark = v; RefreshTBB()
               end }
         );  y = y - h
-        -- Inline swatches on Fill Color dropdown: fill color + gradient end color
-        do
-            local rgn = fillRow._leftRegion
-            local ctrl = rgn._control
-
-            -- Swatch 1 (rightmost, closer to dropdown): Fill Color
-            local fillSwatch, updateFillSwatch = EllesmereUI.BuildColorSwatch(
-                rgn, fillRow:GetFrameLevel() + 3,
-                function()
-                    local bd = SelectedTBB()
-                    if not bd then
-                        local _, cf = UnitClass("player")
-                        local cc = RAID_CLASS_COLORS[cf]
-                        return cc and cc.r or 1, cc and cc.g or 0.70, cc and cc.b or 0, 1
-                    end
-                    return bd.fillR, bd.fillG, bd.fillB, bd.fillA
-                end,
-                function(r, g, b, a)
-                    local bd = SelectedTBB(); if not bd then return end
-                    bd.fillColorMode = "custom"
-                    bd.fillR, bd.fillG, bd.fillB, bd.fillA = r, g, b, a; RefreshTBB()
-                end,
-                true, 20)
-            PP.Point(fillSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-
-            -- Swatch 2 (left of swatch 1): Gradient End Color
-            local gradSwatch, updateGradSwatch = EllesmereUI.BuildColorSwatch(
-                rgn, fillRow:GetFrameLevel() + 3,
-                function()
-                    local bd = SelectedTBB()
-                    if not bd then return 0.20, 0.20, 0.80, 1 end
-                    return bd.gradientR, bd.gradientG, bd.gradientB, bd.gradientA
-                end,
-                function(r, g, b, a)
-                    local bd = SelectedTBB(); if not bd then return end
-                    bd.gradientR, bd.gradientG, bd.gradientB, bd.gradientA = r, g, b, a; RefreshTBB()
-                end,
-                true, 20)
-            PP.Point(gradSwatch, "RIGHT", fillSwatch, "LEFT", -4, 0)
-
-            -- Disable block on fill swatch when Auto mode
-            local fillBlock = CreateFrame("Frame", nil, fillSwatch)
-            fillBlock:SetAllPoints(); fillBlock:SetFrameLevel(fillSwatch:GetFrameLevel() + 10)
-            fillBlock:EnableMouse(true)
-            fillBlock:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(fillSwatch, EllesmereUI.DisabledTooltip("This option requires Fill Color to be set to Custom"))
-            end)
-            fillBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- Disable block on gradient swatch when gradient is off or auto mode
-            local gradBlock = CreateFrame("Frame", nil, gradSwatch)
-            gradBlock:SetAllPoints(); gradBlock:SetFrameLevel(gradSwatch:GetFrameLevel() + 10)
-            gradBlock:EnableMouse(true)
-            gradBlock:SetScript("OnEnter", function()
-                local bd = SelectedTBB()
-                local isAuto = false
-                local msg = isAuto and "Set Fill Color to a Custom option" or "This option requires a gradient to be set"
-                EllesmereUI.ShowWidgetTooltip(gradSwatch, EllesmereUI.DisabledTooltip(msg))
-            end)
-            gradBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            local function UpdateSwatchStates()
-                local bd = SelectedTBB()
-                local isAuto = false
-                -- Blizzard Style keeps the flat atlas fill, so the gradient end colour is inert there.
-                local noGrad = not bd or not bd.gradientEnabled or EllesmereUI.BlizzStyle.Get("cdmbars")
-                -- Fill swatch: disabled in auto mode
-                if isAuto then fillSwatch:SetAlpha(0.3); fillBlock:Show()
-                else fillSwatch:SetAlpha(1); fillBlock:Hide() end
-                -- Grad swatch: disabled in auto mode OR when no gradient
-                if isAuto or noGrad then gradSwatch:SetAlpha(0.3); gradBlock:Show()
-                else gradSwatch:SetAlpha(1); gradBlock:Hide() end
-            end
-            EllesmereUI.RegisterWidgetRefresh(function() updateFillSwatch(); updateGradSwatch(); UpdateSwatchStates() end)
-            UpdateSwatchStates()
-        end
 
         -- Border Texture dropdown (+ inline offset cog) | empty
         do
@@ -4293,13 +4567,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                   getValue=function() local bd = SelectedTBB(); return bd and bd.borderTexture or "solid" end,
                   setValue=function(v)
                       local bd = SelectedTBB(); if not bd then return end
-                      bd.borderTexture = v; bd.borderTextureOffset = nil; bd.borderTextureOffsetY = nil; bd.borderTextureShiftX = nil; bd.borderTextureShiftY = nil
-                      local _bcol, _bbehind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                      bd.borderR = _bcol.r; bd.borderG = _bcol.g; bd.borderB = _bcol.b
-                      bd.borderBehind = _bbehind
-                      local defSz = EllesmereUI.GetBorderDefaultSize("resourcebars", v)
-                      if defSz then bd.borderSize = defSz end
-                      if bd.borderSizePx then bd.borderSizePx = false end
+                      -- The style and its side writes: ns.CDMO_PickTBBBorderStyle.
+                      ns.CDMO_PickTBBBorderStyle(bd, v)
                       RefreshTBB(); EllesmereUI:RefreshPage(true)
                   end }),
                 -- Classic WoW UI: the slot sizes the vanilla frame instead.
@@ -4309,14 +4578,11 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                         local bd = SelectedTBB(); if not bd then return end
                         bd.stockBorderScale = v; RefreshTBB()
                     end) or
-                EllesmereUI.BlizzStyle.Gate("cdmbars", EllesmereUI.BorderPxSliderCfg({ text = "Border Size",
-                  getStep = function() local bd = SelectedTBB(); return bd and bd.borderSize or 0 end,
-                  setStep = function(step) local bd = SelectedTBB(); if bd then bd.borderSize = step end end,
-                  getTex = function() local bd = SelectedTBB(); return bd and bd.borderTexture or "solid" end,
-                  getPx = function() local bd = SelectedTBB(); return bd and bd.borderSizePx end,
-                  setPx = function(v) local bd = SelectedTBB(); if bd then bd.borderSizePx = v end end,
+                -- The step and exact size: ns.CDMO_TBBBorderSizeSpec.
+                EllesmereUI.BlizzStyle.Gate("cdmbars", EllesmereUI.BorderPxSliderCfg(ns.CDMO_TBBBorderSizeSpec(SelectedTBB, {
+                  text = "Border Size", trackWidth = 120,
                   apply = function() RefreshTBB() end,
-                })));  y = y - h
+                }))));  y = y - h
             -- Width Offset | Height Offset: the textured border's outward offsets,
             -- present only while a textured style is selected (built on the
             -- prebuild pass too, so the y advance is identical).
@@ -4341,25 +4607,158 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                         EllesmereUI.BlizzStyle.Gate("cdmbars", ocfgR));  y = y - h
                 end
             end
-            -- Inline border color swatch on Border Size (right region); none
-            -- under Classic WoW UI, whose slider sizes the vanilla frame.
-            if EllesmereUI.BlizzStyle.Active("cdmbars") ~= "classic" then
-                local rgn = tbbBsRow._rightRegion
-                local ctrl = rgn._control
-                local borderSwatch, updateBorderSwatch = EllesmereUI.BuildColorSwatch(
-                    rgn, tbbBsRow:GetFrameLevel() + 3,
-                    function()
+            -- Border Size (right region): the Corner Radius cog, then the border
+            -- color list left of it (none under Classic WoW UI, whose slider
+            -- sizes the vanilla frame).
+            EllesmereUI.BuildInlineCog(tbbBsRow._rightRegion, {
+                title = "Corner Radius", tip = "Corner Radius",
+                disabled = function()
+                    local bd = SelectedTBB()
+                    return EllesmereUI.BlizzStyle.Get("cdmbars") or not bd or not EllesmereUI.RoundedStyleOK(bd.borderTexture)
+                end,
+                disabledTooltip = function()
+                    if EllesmereUI.BlizzStyle.Get("cdmbars") then return EllesmereUI.BlizzStyle.Label("cdmbars") end
+                    return "This option requires the Solid, Glow or Shadow border style."
+                end,
+                requireState = "disabled",
+                rows = { EllesmereUI.AuraRadiusRow(
+                    function() local bd = SelectedTBB(); return bd and bd.borderCornerRadius or 0 end,
+                    function(v)
                         local bd = SelectedTBB()
-                        return (bd and bd.borderR or 0), (bd and bd.borderG or 0), (bd and bd.borderB or 0)
-                    end,
-                    function(r, g, b)
+                        if bd then ns.CDMO_PickTBBRadius(bd, v); RefreshTBB() end
+                    end) },
+            })
+            -- The border color list left of the cog: Gradient | Custom Color |
+            -- Class Colored | Accent Colored (borderColorMode, unset = Custom; the
+            -- Gradient over borderGradientEnabled / Dir / Color, drawn by
+            -- ns.TBBBorderRGB and the style's border painter). Built outside the
+            -- prebuild guard so the settings search finds the Gradient.
+            if EllesmereUI.BlizzStyle.Active("cdmbars") ~= "classic" then
+                local function Mode() local bd = SelectedTBB(); return bd and bd.borderColorMode or "custom" end
+                -- Every color mode pick and color write: ns.CDMO_PickTBBBorderColor.
+                local function Pick(m)
+                    return function()
                         local bd = SelectedTBB(); if not bd then return end
-                        bd.borderR, bd.borderG, bd.borderB = r, g, b; RefreshTBB()
-                    end,
-                    false, 20)
-                PP.Point(borderSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-                EllesmereUI.RegisterWidgetRefresh(function() updateBorderSwatch() end)
-                EllesmereUI.BlizzStyle.BlockInline("cdmbars", borderSwatch)
+                        ns.CDMO_PickTBBBorderColor(bd, { mode = m })
+                        RefreshTBB(); EllesmereUI:RefreshPage()
+                    end
+                end
+                local function ModeAlpha(m)
+                    return function() return (Mode() == m) and 1 or 0.3 end
+                end
+                local function ClassRGB()
+                    local cc = EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+                    if cc then return cc.r, cc.g, cc.b end
+                    return 1, 1, 1
+                end
+                local function AccentRGB()
+                    local r, g, b = EllesmereUI.ResolveActiveAccent()
+                    return r or 1, g or 1, b or 1
+                end
+                EllesmereUI.BuildInlineSwatches(tbbBsRow._rightRegion, {
+                    { tooltip = "Gradient",
+                      disabled = function()
+                          local bd = SelectedTBB()
+                          return not bd or (bd.borderSize or 0) <= 0
+                              or not EllesmereUI.GetBorderGradientPainter(bd.borderTexture or "solid")
+                      end,
+                      disabledTooltip = function()
+                          local bd = SelectedTBB()
+                          if bd and not EllesmereUI.GetBorderGradientPainter(bd.borderTexture or "solid") then
+                              return EllesmereUI.BORDER_GRADIENT_STYLES_TIP
+                          end
+                          return "This option requires a Border Size above 0."
+                      end,
+                      rawTooltip = function()
+                          local bd = SelectedTBB()
+                          return bd and not EllesmereUI.GetBorderGradientPainter(bd.borderTexture or "solid") and true or false
+                      end,
+                      getValue = function()
+                          local bd = SelectedTBB()
+                          local c = bd and bd.borderGradientColor
+                          if c then return c.r or 0.20, c.g or 0.20, c.b or 0.80 end
+                          return 0.20, 0.20, 0.80
+                      end,
+                      setValue = function(r, g, b)
+                          local bd = SelectedTBB(); if not bd then return end
+                          bd.borderGradientColor = { r = r, g = g, b = b }; RefreshTBB()
+                      end,
+                      gradientPicker = EllesmereUI.GradientPickerKeys(SelectedTBB, "borderGradientEnabled", "borderGradientDir", RefreshTBB, {
+                          start = function()
+                              local bd = SelectedTBB()
+                              if not bd then return 0, 0, 0 end
+                              return ns.TBBBorderRGB(bd)
+                          end,
+                          setStart = function(r, g, b)
+                              local bd = SelectedTBB(); if not bd then return end
+                              local wasMode = bd.borderColorMode
+                              bd.borderColorMode = nil
+                              bd.borderR, bd.borderG, bd.borderB = r, g, b
+                              RefreshTBB()
+                              if wasMode then EllesmereUI:RefreshPage() end
+                          end,
+                          startNote = function()
+                              local m = Mode()
+                              if m == "class" then return "Class Colored. Picking a color switches the border to Custom Color." end
+                              if m == "accent" then return "Accent Colored. Picking a color switches the border to Custom Color." end
+                          end,
+                          -- Start's chips: Class Colored and Accent Colored, as the
+                          -- row's swatches select them; Custom writes the stored
+                          -- border color back.
+                          startModes = {
+                              { id = "class", label = "Class",
+                                on = function() return Mode() == "class" end,
+                                set = function()
+                                    local bd = SelectedTBB(); if not bd then return end
+                                    bd.borderColorMode = "class"; RefreshTBB()
+                                end,
+                                color = ClassRGB, follows = "Follows your class color" },
+                              { id = "accent", label = "Accent",
+                                on = function() return Mode() == "accent" end,
+                                set = function()
+                                    local bd = SelectedTBB(); if not bd then return end
+                                    bd.borderColorMode = "accent"; RefreshTBB()
+                                end,
+                                color = AccentRGB, follows = "Follows the accent color" },
+                          },
+                          startCustom = function()
+                              local bd = SelectedTBB()
+                              return (bd and bd.borderR or 0), (bd and bd.borderG or 0), (bd and bd.borderB or 0)
+                          end,
+                          -- End's chips: the End mode (borderGradientEndMode, unset =
+                          -- the picked color; the style pass resolves it and the
+                          -- accent callback repaints it).
+                          endModes = EllesmereUI.GradientEndModes(SelectedTBB, "borderGradientEndMode", RefreshTBB,
+                              { "class", "accent" }, nil, { class = "Follows your class color" }),
+                          snapshot = function()
+                              local bd = SelectedTBB()
+                              return bd and EllesmereUI.KeySnapshot(bd, RefreshTBB, "borderGradientEnabled", "borderGradientDir",
+                                  "borderGradientColor", "borderGradientEndMode", "borderR", "borderG", "borderB",
+                                  "borderColorMode")
+                          end,
+                      }) },
+                    { tooltip = "Custom Color", refreshAlpha = ModeAlpha("custom"),
+                      getValue = function()
+                          local bd = SelectedTBB()
+                          return (bd and bd.borderR or 0), (bd and bd.borderG or 0), (bd and bd.borderB or 0)
+                      end,
+                      setValue = function(r, g, b)
+                          local bd = SelectedTBB(); if not bd then return end
+                          ns.CDMO_PickTBBBorderColor(bd, { mode = "custom", r = r, g = g, b = b }); RefreshTBB()
+                      end,
+                      onClick = function(self, ...)
+                          if Mode() ~= "custom" then Pick("custom")(); return end
+                          if self._eabOrigClick then self._eabOrigClick(self, ...) end
+                      end },
+                    { tooltip = "Class Colored", refreshAlpha = ModeAlpha("class"),
+                      getValue = ClassRGB, setValue = function() end, onClick = Pick("class") },
+                    { tooltip = "Accent Colored", refreshAlpha = ModeAlpha("accent"),
+                      getValue = AccentRGB, setValue = function() end, onClick = Pick("accent") },
+                }, {
+                    disabled = function() return EllesmereUI.BlizzStyle.Get("cdmbars") and true or false end,
+                    disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("cdmbars") end,
+                    requireState = "disabled",
+                })
             end
             do
                 local rgn = tbbBsRow._leftRegion
@@ -4431,7 +4830,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             local rightSlot
             if bd0 and bd0.trackType ~= "cooldown" then
                 rightSlot = { type = "toggle", text = "Stack Based Bar",
-                    tooltip = "Fill this bar from current stacks out of Max Stacks instead of remaining time (requires Enable Max Stacks below).",
+                    tooltip = "Fills by stacks out of Max Stacks. Needs Enable Max Stacks.",
                     getValue = function() local bd = SelectedTBB(); return bd and bd.stackBasedBar end,
                     setValue = function(v)
                         local bd = SelectedTBB(); if not bd then return end
@@ -4456,6 +4855,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 if EllesmereUI.BuildSyncIcon and EllesmereUI.ApplyPandemicGlowToAll then
                     EllesmereUI.BuildSyncIcon({
                         region = tbbPanRow._leftRegion,
+                        undoBarrier = true,   -- also writes Nameplates and other bars' stores
                         tooltip = "Apply this pandemic glow to Nameplates, all CDM bars, and other tracking bars. A surface that can't show a style uses its closest match.",
                         isSynced = function()
                             local src = SelectedTBB(); if not src then return true end
@@ -4485,7 +4885,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                   bd.stackThresholdMaxEnabled = v; RefreshTBB(); EllesmereUI:RefreshPage()
               end },
             { type = "label", text = "Ticks at Stacks",
-              tooltip = "Comma separated stack counts to put a tick mark at. Type all to mark every stack." }
+              tooltip = "Comma-separated stack counts, or all for every stack." }
         );  y = y - h
         -- Inline slider on Enable Max Stacks toggle (same as inline swatch positioning)
         do
@@ -4592,7 +4992,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     bd.stackThresholdTickR, bd.stackThresholdTickG = r, g
                     bd.stackThresholdTickB, bd.stackThresholdTickA = b, a; RefreshTBB()
                 end,
-                true, 20)
+                true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(tickSwatch, "RIGHT", box, "LEFT", -8, 0)
             local tickBlock = CreateFrame("Frame", nil, tickSwatch)
             tickBlock:SetAllPoints(); tickBlock:SetFrameLevel(tickSwatch:GetFrameLevel() + 10)
@@ -4620,7 +5020,6 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         local threshRow
         threshRow, h = W:DualRow(parent, y,
             { type = "toggle", text = "Enable Stack Threshold",
-              tooltip = "This will change the color of your bar if you have more than your chosen number of stacks",
               getValue = function() local bd = SelectedTBB(); return bd and bd.stackThresholdEnabled end,
               setValue = function(v)
                   local bd = SelectedTBB(); if not bd then return end
@@ -4677,7 +5076,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     local bd = SelectedTBB(); if not bd then return end
                     bd.stackThresholdR, bd.stackThresholdG, bd.stackThresholdB, bd.stackThresholdA = r, g, b, a; RefreshTBB()
                 end,
-                true, 20)
+                true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(threshSwatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
             rgn._lastInline = threshSwatch
             local threshBlock = CreateFrame("Frame", nil, threshSwatch)

@@ -307,7 +307,7 @@ end
 local KIND_RANK = { page = 1 }
 -- The sidebar's order is its groups' (read at load, before any other addon runs);
 -- every key outside them (plugins, other addons' pages) takes 1000.
-local _moduleRank = { [EllesmereUI.GLOBAL_KEY] = 0 }
+local _moduleRank = { [EllesmereUI.GLOBAL_KEY] = 0, [EllesmereUI.APPEARANCE_KEY] = 0.5 }
 do
     local n = 0
     for _, group in ipairs(EllesmereUI.ADDON_GROUPS) do
@@ -392,17 +392,32 @@ end
 -- words ("raid" also appears in other modules' option labels) never do.
 local _moduleAliases
 
+-- An alias with a page filters to that one page of its module (a sidebar
+-- module that became a tab); one without filters to the whole module. A
+-- filter set maps a folder to true (the whole module) or to its pages.
+local function AddToFilter(set, m)
+    if not m.page then set[m.folder] = true; return end
+    local cur = set[m.folder]
+    if cur == true then return end
+    if not cur then cur = {}; set[m.folder] = cur end
+    cur[m.page] = true
+end
+local function InFilter(set, entry)
+    local v = set[entry.module]
+    return v == true or (v ~= nil and v[entry.page] == true)
+end
+
 local function BuildModuleAliases()
     _moduleAliases = {}
     local seen = {}
-    local function Add(alias, folder, wholeOnly)
+    local function Add(alias, folder, wholeOnly, page)
         if not alias then return end
         alias = alias:lower():gsub("^%s+", ""):gsub("%s+$", "")
         if alias == "" then return end
-        local key = alias .. "\1" .. folder
+        local key = alias .. "\1" .. folder .. "\1" .. (page or "")
         if seen[key] then return end
         seen[key] = true
-        _moduleAliases[#_moduleAliases + 1] = { alias = alias, folder = folder, wholeOnly = wholeOnly }
+        _moduleAliases[#_moduleAliases + 1] = { alias = alias, folder = folder, wholeOnly = wholeOnly, page = page }
     end
     for folder, config in pairs(ns.modules or {}) do
         Add(config.title and EllesmereUI.L(config.title), folder)
@@ -439,6 +454,28 @@ local function BuildModuleAliases()
     for folder, list in pairs(EXTRA_ALIASES) do
         if ns.modules and ns.modules[folder] then
             for _, a in ipairs(list) do Add(a, folder) end
+        end
+    end
+    -- Sidebar modules and pages that became a tab: the old name filters to the
+    -- tab (EUI Legends, the last Global Settings tab; the Global Settings pages
+    -- and the General row that moved to Appearance; Textures to both tabs that
+    -- hold its cards), while the tab is there.
+    local MOVED_PAGES = {
+        { name = "EUI Legends", folder = EllesmereUI.GLOBAL_KEY, page = "EUI Legends" },
+        { name = "Fonts", folder = EllesmereUI.APPEARANCE_KEY, page = "Text" },
+        { name = "Numbers", folder = EllesmereUI.APPEARANCE_KEY, page = "Text" },
+        { name = "Relaxed Animations", folder = EllesmereUI.APPEARANCE_KEY, page = "Motion" },
+        { name = "Textures", folder = EllesmereUI.APPEARANCE_KEY, page = "Bars" },
+        { name = "Textures", folder = EllesmereUI.APPEARANCE_KEY, page = "Windows" },
+    }
+    for _, mv in ipairs(MOVED_PAGES) do
+        local config = ns.modules and ns.modules[mv.folder]
+        for _, p in ipairs(config and config.pages or {}) do
+            if p == mv.page then
+                Add(mv.name, mv.folder, nil, mv.page)
+                Add(EllesmereUI.L(mv.name), mv.folder, nil, mv.page)
+                break
+            end
         end
     end
     table.sort(_moduleAliases, function(a, b) return #a.alias > #b.alias end)
@@ -576,7 +613,7 @@ local function SearchIndex(query, maxResults)
                 -- Several modules can share one alias (a plugin section label).
                 filterSet = {}
                 for _, other in ipairs(_moduleAliases) do
-                    if other.alias == a then filterSet[other.folder] = true end
+                    if other.alias == a then AddToFilter(filterSet, other) end
                 end
                 subNeedle = (needle:sub(1, s - 1) .. " " .. needle:sub(e + 1))
                     :gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
@@ -601,7 +638,7 @@ local function SearchIndex(query, maxResults)
             for _, m in ipairs(_moduleAliases) do
                 if not m.wholeOnly and m.alias:sub(1, #chunk) == chunk then
                     set = set or {}
-                    set[m.folder] = true
+                    AddToFilter(set, m)
                 end
             end
             if set then
@@ -627,7 +664,7 @@ local function SearchIndex(query, maxResults)
         end
         local function Consider(list)
             for _, entry in ipairs(list) do
-                if not folderSet or folderSet[entry.module] then
+                if not folderSet or InFilter(folderSet, entry) then
                     if n == "" then
                         if entry.kind == "page" then
                             -- Bare module name: pages in tab order.
@@ -880,6 +917,21 @@ local function AbsorberRegister(labelText, tooltipText, isSection)
 end
 
 local AbsorberW = {}
+
+-- The section of a search entry a builder registers by hand (a checklist row
+-- whose items the search cannot see): the index pass's own tracker while the
+-- absorber builds (its section headers never touch the page frame, so the
+-- frame's _currentSection reads nil there and the entry would land on the
+-- page alone, with no row highlight), else the section the live build left
+-- on the page frame.
+function EllesmereUI._SearchSection(parent)
+    if EllesmereUI.Widgets == AbsorberW then return _absSection end
+    local sec = type(parent) == "table" and parent._currentSection
+    local name = sec and sec._sectionName
+    if type(name) == "string" then return name end
+    return nil
+end
+
 function AbsorberW:SectionHeader(parent, text, yOffset)
     _absSection = text
     AbsorberRegister(text, nil, true)
@@ -919,7 +971,11 @@ function AbsorberW:DualRow(parent, yOffset, leftCfg, rightCfg)
     if BS and BS.RowHidden and BS.RowHidden(leftCfg, rightCfg) then return AbsorberRow(leftCfg, rightCfg, nil, true), 0 end
     AbsorberRegister(leftCfg and leftCfg.text, leftCfg and leftCfg.tooltip)
     AbsorberRegister(rightCfg and rightCfg.text, rightCfg and rightCfg.tooltip)
-    return AbsorberRow(leftCfg, rightCfg), 40
+    local row = AbsorberRow(leftCfg, rightCfg)
+    -- A multiSwatch half's gradient swatch (the live half registers it as it builds).
+    if leftCfg and leftCfg.swatches then EllesmereUI._RegisterGradientSearch(rawget(row, "_leftRegion"), leftCfg.swatches) end
+    if rightCfg and rightCfg.swatches then EllesmereUI._RegisterGradientSearch(rawget(row, "_rightRegion"), rightCfg.swatches) end
+    return row, 40
 end
 function AbsorberW:TripleRow(parent, yOffset, leftCfg, midCfg, rightCfg, splits)
     AbsorberRegister(leftCfg and leftCfg.text, leftCfg and leftCfg.tooltip)
@@ -1059,6 +1115,21 @@ function EllesmereUI._RegisterCogSearch(rgn, opts)
     end
     -- The cog's identity, for MarkSearchCog after a jump to one of its rows.
     if module and page then return CogSearchKey(module, page, host, title) end
+end
+
+-- A gradient swatch (an entry with gradientPicker, EllesmereUI_Widgets_Gradient.lua)
+-- is found as "Gradient" under its row, as a cog's rows are. swatches: the swatch
+-- list of the slot rgn. Called by the swatch builders, live and in the index pass.
+local GRADIENT_SEARCH = { rows = { { label = "Gradient", tooltip = "Gradient start color, end color and direction" } } }
+function EllesmereUI._RegisterGradientSearch(rgn, swatches)
+    if type(swatches) ~= "table" then return end
+    for i = 1, #swatches do
+        local sc = swatches[i]
+        if type(sc) == "table" and sc.gradientPicker then
+            EllesmereUI._RegisterCogSearch(rgn, GRADIENT_SEARCH)
+            return
+        end
+    end
 end
 
 -- ONE reused wrapper for every job: with the widget factory absorbed,

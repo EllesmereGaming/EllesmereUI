@@ -1,10 +1,10 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r Quest Tracker
 ## Category: |cff0cd29fEllesmere|rUI
 ## Group: EllesmereUI
 ## Notes: A clean, updated reskin of Blizzard's Quest Tracker.
 ## Author: Ellesmere
-## Version: 9.9.1
+## Version: 10.0.9
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIQuestTrackerDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -19,8 +19,11 @@ EllesmereUIQuestTracker_QoL.lua
 EllesmereUIQuestTracker_Position.lua
 EllesmereUIQuestTracker_Forever.lua
 EllesmereUIQuestTracker_Custom.lua
+EllesmereUIQuestTracker_Kept.lua
+EllesmereUIQuestTracker_Sections.lua
 EllesmereUIQuestTracker_QuestAudio.lua
 EllesmereUIQuestTracker_Details.lua
 EllesmereUIQuestTracker_QuestLinks.lua
+EllesmereUIQuestTracker_Probe.lua
 
 # Options

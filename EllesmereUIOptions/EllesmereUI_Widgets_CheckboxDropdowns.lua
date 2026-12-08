@@ -160,6 +160,14 @@ end
 --  opts.disabled (fn) + disabledTooltip/rawTooltip/requireState (as
 --  ResolveDisabledTip): greyed and click-blocked while it answers true, the
 --  reason on hover, re-checked with the page's widgets.
+--  opts.undo: true = each click is an undo step of its row's key (setFn
+--  writes that key alone); "list" = one step over every row's value (a click
+--  that changes other rows too); false = a draft nothing saves yet, no step.
+--  opts.undoDeep (true or fn -> root table) + opts.undoAfter (fn): each click
+--  is an undo step over every key of that root it changed; undo writes them
+--  back, then calls undoAfter. For setters that write several keys.
+--  Action rows and top actions with item.undo are steps the same way.
+--  Without an option each click is an undo barrier.
 --  Returns: ddBtn, refreshFn. refreshFn(true) also reads a dynamic items list
 --  again while the menu is closed, for a change made outside the menu.
 -------------------------------------------------------------------------------
@@ -181,6 +189,54 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
     -- painters leave it alone (a setter's own rebuild, a kept refresher).
     local dressGen = PoolGen(ddBtn)
     PP.Size(ddBtn, ddW, 30)
+    -- Closes a click's undo step; a click no step recorded is a barrier,
+    -- so undo never jumps back over it.
+    local function EndUndo(u)
+        if u then
+            EllesmereUI._UndoEnd(u)
+        elseif opts.undo ~= false then
+            EllesmereUI._UndoBarrier(ddBtn)
+        end
+    end
+    -- An action row's step (it may set every row): a diff over opts.undoDeep,
+    -- or with opts.undo one step over the value of every row (both lanes of a
+    -- dual row), replayed through setFn for the rows that differ.
+    local SummaryLabel
+    local function BeginListUndo()
+        local UB = EllesmereUI._UndoBegin
+        if opts.undoDeep then
+            return UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+        end
+        if not opts.undo then return nil end
+        local list = items
+        local function get()
+            local t, n = {}, 0
+            for _, it in ipairs(list) do
+                if it.key ~= nil and not (it.isHeader or it.isTopAction or it.isAction) then
+                    n = n + 1; t[n] = getFn(it.key) and true or false
+                    if it.dual then n = n + 1; t[n] = getFn(it.key, true) and true or false end
+                end
+            end
+            return unpack(t, 1, n)
+        end
+        local function set(...)
+            local n = 0
+            for _, it in ipairs(list) do
+                if it.key ~= nil and not (it.isHeader or it.isTopAction or it.isAction) then
+                    n = n + 1
+                    local v = (select(n, ...))
+                    if (getFn(it.key) and true or false) ~= v then setFn(it.key, v) end
+                    if it.dual then
+                        n = n + 1
+                        v = (select(n, ...))
+                        if (getFn(it.key, true) and true or false) ~= v then setFn(it.key, v, true) end
+                    end
+                end
+            end
+            if onChanged then onChanged() end
+        end
+        return UB(ddBtn, get, set, "list", SummaryLabel)
+    end
     ddBtn:SetFrameLevel(fLevel)
     local ddBg = ddBtn:CreateTexture(nil, "BACKGROUND")
     ddBg:SetAllPoints()
@@ -199,7 +255,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
     ddLbl:SetPoint("RIGHT", arrow, "LEFT", -5, 0)
 
     local menu
-    local function SummaryLabel()
+    function SummaryLabel()
         local names = {}
         local total = 0
         local hiddenCount = 0
@@ -335,6 +391,8 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 ico:SetPoint("LEFT", row, "LEFT", 10, 0)
             end
             ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            -- The list's clip mask blanks icons; it sits clear of the corners anyway.
+            EllesmereUI.SkipListClip(ico)
             row._ico = ico
             lblAnchor = ico
         end
@@ -444,8 +502,11 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             mBg:SetColorTexture(EllesmereUI.DD_BG_R, EllesmereUI.DD_BG_G, EllesmereUI.DD_BG_B, EllesmereUI.DD_BG_HA)
             EllesmereUI.MakeRoundedBorder(menu, 1, 1, 1, EllesmereUI.DD_BRD_A, mBg, nil, true)
         end
-        local ppScale = EllesmereUI.GetPopupScale() or 1
-        menu:SetScale(ppScale)
+        -- The list takes its button's scale (as the sibling dropdowns do), so it
+        -- is the button's width inside a popup that carries its own bump too
+        -- (the setup wizard, the 10.0 announcement), not only in the panel. Its
+        -- parent (OverlayParent) is UIParent or a full-size child of it.
+        menu:SetScale(ddBtn:GetEffectiveScale() / UIParent:GetEffectiveScale())
         for _, pool in pairs(rowPools) do pool.used = 0 end
 
         -- Top-action rows above the search box, divider under the group.
@@ -494,7 +555,22 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 row:SetScript("OnClick", function()
                     if TALocked() then return end
                     menu:Hide()
+                    -- item.undo: the action writes the list's values (Remove,
+                    -- Select All): one step like an action row's, or over
+                    -- item.undoDeep's root (an action that writes outside it).
+                    local u
+                    if item.undo then
+                        local UB = item.undoDeep and EllesmereUI._UndoBegin
+                        if UB then
+                            u = UB(ddBtn, nil, item.undoAfter, "diff", SummaryLabel, nil, item.undoDeep)
+                        else
+                            u = BeginListUndo()
+                        end
+                    end
                     if item.onClick then item.onClick() end
+                    -- Without item.undo the click is a barrier (the contract
+                    -- above), so undo never reaches past what it wrote.
+                    EndUndo(u)
                 end)
                 ay = ay - ITEM_H
             end
@@ -597,8 +673,11 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 local _, cursorY = GetCursorPosition()
                 local dragStartY = cursorY / self:GetEffectiveScale()
                 local dragStartScroll = sf:GetVerticalScroll()
+                -- Keeps the menu open while the thumb is dragged past its edge.
+                menu._ddThumbDragging = true
                 self:SetScript("OnUpdate", function(self2)
                     if not IsMouseButtonDown("LeftButton") then
+                        menu._ddThumbDragging = false
                         self2:SetScript("OnUpdate", nil)
                         return
                     end
@@ -617,6 +696,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             end)
             cbThumb:SetScript("OnMouseUp", function(self, button)
                 if button ~= "LeftButton" then return end
+                menu._ddThumbDragging = false
                 self:SetScript("OnUpdate", nil)
             end)
 
@@ -718,6 +798,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 row:SetScript("OnLeave", function() UpdateActionLocked(); hl:SetColorTexture(1, 1, 1, 0) end)
                 row:SetScript("OnClick", function()
                     if item.lockedFn and item.lockedFn() then return end
+                    local u = BeginListUndo()
                     setFn(item.key, true)
                     -- Refresh all checkbox visuals + dynamic action labels
                     for _, r in ipairs(_allRows) do
@@ -727,6 +808,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                     end
                     for i = 1, #_taTints do _taTints[i]() end
                     UpdateLabel()
+                    EndUndo(u)
                 end)
                 _allRows[#_allRows + 1] = { frame = row, isHeader = false, isAction = true, label = item.label, height = ITEM_H }
                 yOff = yOff - ITEM_H
@@ -781,10 +863,10 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             -- untouched. item.showLockedFn dims the show lane; while it is locked, row clicks
             -- fall through to the hide lane (broad "All" modes already show everything).
             local negBox, negBrd, negChk = row._negBox, row._negBrd, row._negChk
-            -- Opt-in colour swatch (item.swatch = { get = fn -> r, g, b, a, set = fn(r, g, b, a),
+            -- Opt-in color swatch (item.swatch = { get = fn -> r, g, b, a, set = fn(r, g, b, a),
             -- hasAlpha, disabled = fn, disabledTooltip (+ rawTooltip / requireState, as
             -- ResolveDisabledTip) }): its own button at the row's right edge, so a click
-            -- opens the colour picker and never toggles the row. While disabled it dims
+            -- opens the color picker and never toggles the row. While disabled it dims
             -- and a blocker takes its clicks and explains the requirement.
             local sw, swUpdate, swBlock = row._sw, row._swUpdate, row._swBlock
             if sw then row._swSpec = item.swatch end
@@ -900,6 +982,18 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             UpdateLocked()
             -- snap: the slot snapshot the click took before its setter ran
             -- (EllesmereUI._SOAttribution), or nil.
+            -- Opens the click's undo step (opts.undo / opts.undoDeep), or nil.
+            local function BeginUndo(neg)
+                local UB = EllesmereUI._UndoBegin
+                if opts.undoDeep or opts.undo == "list" then return BeginListUndo() end
+                if not opts.undo then return nil end
+                local k = item.key
+                return UB(ddBtn, function() return getFn(k, neg) and true or false end,
+                    function(v)
+                        setFn(k, v, neg)
+                        if onChanged then onChanged() end
+                    end, "toggle", item.label)
+            end
             local function AfterToggle(snap)
                 -- opts.notifyWrites: join the primary capture path every other widget's
                 -- setter uses. Without it a checklist has only the polling fallback,
@@ -920,6 +1014,10 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 end
                 for i = 1, #_taTints do _taTints[i]() end
                 if onChanged then
+                    -- Relaxed Animations: an unroll still gliding lands first, so the
+                    -- center read below is the laid-out list's (nil while off).
+                    local M = EllesmereUI._widgetInternals._motion
+                    if M then M.Settle(menu) end
                     -- Anchor menu to absolute screen position BEFORE callback so a page rebuild (which destroys
                     -- ddBtn) can't shift us. GetCenter and SetPoint offsets are both in the menu's own coordinate
                     -- space, so the values pass through unscaled -- scaling them by effective-scale ratios made
@@ -937,20 +1035,26 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 local snap = opts.notifyWrites and EllesmereUI._SOAttribution(ddBtn) or nil
                 -- The slot's Apply to link stays a few seconds after the pick.
                 EllesmereUI._SyncPickNotice(ddBtn)
+                local u
                 if negBox and ShowLaneLocked() then
+                    u = BeginUndo(true)
                     setFn(item.key, not getFn(item.key, true), true)
                 else
+                    u = BeginUndo(nil)
                     setFn(item.key, not getFn(item.key))
                 end
                 AfterToggle(snap)
+                EndUndo(u)
             end)
             if negBox then
                 negBox:SetScript("OnClick", function()
                     if RowLocked() then return end
                     local snap = opts.notifyWrites and EllesmereUI._SOAttribution(ddBtn) or nil
                     EllesmereUI._SyncPickNotice(ddBtn)
+                    local u = BeginUndo(true)
                     setFn(item.key, not getFn(item.key, true), true)
                     AfterToggle(snap)
+                    EndUndo(u)
                 end)
                 negBox:SetScript("OnEnter", function()
                     if row._isLocked then
@@ -1032,7 +1136,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                     sealLbl:SetPoint("TOPRIGHT", seal, "TOPRIGHT", -6, -5)
                     sealLbl:SetText(EllesmereUI.L("Not overridable"))
                     -- The section header's divider line runs straight THROUGH the caption at
-                    -- this height. A plate in the menu's own background colour cuts the line
+                    -- this height. A plate in the menu's own background color cuts the line
                     -- for the width of the text: the seal sits at a higher frame level than
                     -- the header, so anything it draws covers that line.
                     local plate = seal:CreateTexture(nil, "ARTWORK", nil, 6)
@@ -1207,28 +1311,40 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
 
     local function ApplyNormal()
         if PoolGen(ddBtn) ~= dressGen then return end
+        -- Relaxed Animations: a state painted at once stops a running ease (nil while off).
+        local WI = EllesmereUI._widgetInternals
+        if WI._motion then WI.DropdownSnap(ddBtn, 0) end
         ddLbl:SetTextColor(1, 1, 1, EllesmereUI.DD_TXT_A)
         ddBrd:SetColor(1, 1, 1, EllesmereUI.DD_BRD_A)
         ddBg:SetColorTexture(EllesmereUI.DD_BG_R, EllesmereUI.DD_BG_G, EllesmereUI.DD_BG_B, EllesmereUI.DD_BG_A)
     end
     local function ApplyHover()
         if PoolGen(ddBtn) ~= dressGen then return end
+        local WI = EllesmereUI._widgetInternals
+        if WI._motion then WI.DropdownSnap(ddBtn, 1) end
         ddLbl:SetTextColor(1, 1, 1, EllesmereUI.DD_TXT_HA)
         ddBrd:SetColor(1, 1, 1, EllesmereUI.DD_BRD_HA)
         ddBg:SetColorTexture(EllesmereUI.DD_BG_R, EllesmereUI.DD_BG_G, EllesmereUI.DD_BG_B, EllesmereUI.DD_BG_HA)
     end
+    -- Relaxed Animations: the hover look eases in and out, the button's colors
+    -- being the shared dropdown look's (RD_DD_COLOURS; nil while off).
     ddBtn:SetScript("OnEnter", function()
-        ApplyHover()
+        local WI = EllesmereUI._widgetInternals
+        if not (WI._motion and WI.DropdownEase(ddBtn, ddLbl, ddBg, ddBrd, EllesmereUI.RD_DD_COLOURS, 1)) then ApplyHover() end
         if not (menu and menu:IsShown()) then EllesmereUI._widgetInternals.ShowDropdownTip(ddBtn, ddLbl) end
     end)
     ddBtn:SetScript("OnLeave", function()
         if not (menu and menu:IsShown()) then
-            ApplyNormal()
+            local WI = EllesmereUI._widgetInternals
+            if not (WI._motion and WI.DropdownEase(ddBtn, ddLbl, ddBg, ddBrd, EllesmereUI.RD_DD_COLOURS, 0)) then ApplyNormal() end
         end
         EllesmereUI._widgetInternals.HideDropdownTip(ddBtn)
     end)
 
     local function ShowMenu()
+        -- Relaxed Animations: the open that builds the list keeps the fade (its
+        -- outline's first fit lands a frame later, mid-glide).
+        local built = not menu
         -- Dynamic items: re-evaluate and lay the menu out again on every open (only when about to show -- a toggle-close never rebuilds).
         if itemsFn and not (menu and menu:IsShown()) then
             items = itemsFn() or {}
@@ -1258,14 +1374,28 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
         EllesmereUI.SeatDropdownMenu(menu)
         ApplyHover()
         menu:Show()
+        -- Relaxed Animations (EllesmereUI_Motion.lua, M from the widget base): the
+        -- list unrolls from its button through the engine's shared record, else
+        -- it fades in through the engine's shared group (an unrolling list takes
+        -- no fade; nil while off).
+        local M = EllesmereUI._widgetInternals._motion
+        if M then
+            if not built then EllesmereUI._widgetInternals.UnrollOpen(menu) end
+            M.ArriveShared(menu, "menu")
+        end
         -- Track the open menu globally so popup outside-click watchers don't treat clicks on rows that extend below the popup as a dismissing outside click.
         EllesmereUI._openDropdownMenu = menu
         menu:SetScript("OnUpdate", function(self)
-            -- Close when left-clicking outside the menu and button. The shared colour
+            -- Close when left-clicking outside the menu and button. The shared color
             -- picker is a separate popup a row swatch opens: working in it keeps the menu.
             local cp = EllesmereUI._colorPickerPopup
-            if not self:IsMouseOver() and not ddBtn:IsMouseOver() and IsMouseButtonDown("LeftButton")
-                and not (cp and cp:IsShown()) then
+            if not IsMouseButtonDown("LeftButton") then
+                -- A thumb hidden while held (the list reopened with no scrollbar,
+                -- a search that hid it) never sees its release: its flag clears
+                -- with the button.
+                if self._ddThumbDragging then self._ddThumbDragging = false end
+            elseif not self:IsMouseOver() and not ddBtn:IsMouseOver()
+                and not self._ddThumbDragging and not (cp and cp:IsShown()) then
                 self:Hide()
                 return
             end
@@ -1582,7 +1712,15 @@ end
 --      onTail   = function(key),
 --      tailSelected = function(key) -> boolean,  -- shows a tail row as the current choice
 --      openOrder = function() -> keys | nil,     -- on every open: these movable rows first, in this
---  }                                             -- order, the rest in their first order
+--                                                --   order, the rest in their first order
+--      undo     = true,                          -- each row click is an undo step for its key (setFn  -- eui-style: allow comment-budget (option reference)
+--                                                --   writes that key alone)
+--      undoDeep = true | function() -> root,     -- each click or drop is an undo step over every key
+--      undoAfter = function(),                   --   of that root it changed; undo writes them back,
+--  }                                             --   then calls undoAfter
+--  The head and tail rows' picks and a writing onClose are steps the same
+--  way. Without undoDeep each of them is an undo barrier; undo = false: a
+--  draft list, no step and no barrier.
 --  A plain row calls its callback, then closes the menu (onClose sees the pick).
 --  Returns ddBtn, RefreshAll (same contract as BuildVisOptsCBDropdown).
 -------------------------------------------------------------------------------
@@ -1655,6 +1793,27 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
         ddLbl:SetText(SummaryLabel())
     end
     UpdateLabel()
+    -- The click's or drop's undo step (opts.undoDeep), or nil.
+    -- item: the clicked row (row clicks only); order: the movable keys then.
+    local function BeginUndo(item, order)
+        local UB = EllesmereUI._UndoBegin
+        if opts.undoDeep then
+            return UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+        end
+        if not (item and opts.undo) then return nil end
+        local k = item.key
+        return UB(ddBtn, function() return getFn(k) and true or false end,
+            function(v) setFn(k, v, order) end, "toggle", item.label)
+    end
+    local picking = false   -- a head/tail pick runs: its step covers the close
+    -- Closes the click's or drop's step; one no step recorded is a barrier.
+    local function EndUndo(u)
+        if u then
+            EllesmereUI._UndoEnd(u)
+        elseif opts.undo ~= false then
+            EllesmereUI._UndoBarrier(ddBtn)
+        end
+    end
 
     local menu
     local orderChanged = false
@@ -1668,6 +1827,7 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
     local HINT_H = (not hasHint) and 0 or (opts.hint2 and 32 or 18)
     local FIXED_DIV = hasHint and DIV_H or 0
 
+    local rowDrag   -- the list's row drag state (EnsureMenu), read by the click-away
     local function EnsureMenu()
         if menu then return end
         local HEAD_H = (#head > 0) and (#head * ITEM_H + DIV_H) or 0
@@ -1745,9 +1905,14 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
             row:SetScript("OnLeave", function() hover = false; Paint() end)
             row:SetScript("OnClick", function()
                 hover = false
+                local u = onPick and BeginUndo()
+                -- The pick's step covers what the close then writes.
+                picking = true
                 if onPick then onPick(item.key) end
                 menu:Hide()
+                picking = false
                 UpdateLabel()
+                if onPick then EndUndo(u) end
             end)
         end
         for i = 1, #head do
@@ -1764,6 +1929,7 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
         -- Shared with the row reorder (AttachRowReorder below): the rows' own
         -- scripts stand down while a drag runs.
         local dragState = { dragging = false }
+        rowDrag = dragState
         local insLine = menu:CreateTexture(nil, "OVERLAY", nil, 7)
         insLine:SetHeight(2)
         insLine:SetColorTexture(EG.r, EG.g, EG.b, 0.9)
@@ -1841,12 +2007,15 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
             row:SetScript("OnClick", function()
                 if row._suppressClick then row._suppressClick = nil; return end
                 if dragState.dragging then return end
-                setFn(row._item.key, not getFn(row._item.key), MovableKeys())
+                local order = MovableKeys()
+                local u = BeginUndo(row._item, order)
+                setFn(row._item.key, not getFn(row._item.key), order)
                 UpdateLabel()
                 for _, r in ipairs(allRows) do
                     if r._updateCheck then r._updateCheck() end
                 end
                 PaintPlainRows()
+                EndUndo(u)
             end)
             allRows[#allRows + 1] = row
             return row
@@ -1879,8 +2048,10 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
             end,
             onDrop = function(keys)
                 orderChanged = true
+                local u = opts.setOrder and BeginUndo()
                 if opts.setOrder then opts.setOrder(keys) end
                 UpdateLabel()
+                if opts.setOrder then EndUndo(u) end
             end,
         })
 
@@ -1915,7 +2086,10 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
 
         -- Every open: the caller's row order (opts.openOrder), then the check
         -- and choice visuals.
-        menu:HookScript("OnShow", function()
+        menu:HookScript("OnShow", function(self)
+            -- The open list: Escape in the window closes it first, and popup
+            -- outside-click watchers leave clicks on it alone.
+            EllesmereUI._openDropdownMenu = self
             if opts.openOrder then
                 local keys = opts.openOrder()
                 local byKey, used, n = {}, {}, 0
@@ -1945,7 +2119,8 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
         end)
 
         -- One close notification per open/close cycle (reload prompts hook this)
-        menu:HookScript("OnHide", function()
+        menu:HookScript("OnHide", function(self)
+            if EllesmereUI._openDropdownMenu == self then EllesmereUI._openDropdownMenu = nil end
             for _, row in ipairs(movableRows) do row:_cancelDrag() end
             dragState.dragging = false
             insLine:Hide()
@@ -1955,7 +2130,20 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
             if ddBtn:IsMouseOver() then EllesmereUI._widgetInternals.ShowDropdownTip(ddBtn, ddLbl) end
             local changed = orderChanged
             orderChanged = false
-            if opts.onClose then opts.onClose(changed) end
+            if opts.onClose then
+                -- A close that writes (a slot emptied by the clicks) joins
+                -- the history; one that writes nothing adds nothing.
+                local u = not picking and BeginUndo() or nil
+                if u then u.quiet = true end
+                opts.onClose(changed)
+                if u then
+                    EllesmereUI._UndoEnd(u)
+                elseif changed and not picking then
+                    -- Without undoDeep a close that writes a new order holds
+                    -- no step: a barrier (the contract above).
+                    EndUndo(nil)
+                end
+            end
         end)
 
         EllesmereUI.TrackOverlay(menu)
@@ -1964,26 +2152,39 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
 
     local function ApplyNormal()
         if PoolGen(ddBtn) ~= dressGen then return end
+        -- Relaxed Animations: a state painted at once stops a running ease (nil while off).
+        local WI = EllesmereUI._widgetInternals
+        if WI._motion then WI.DropdownSnap(ddBtn, 0) end
         ddLbl:SetTextColor(1, 1, 1, EllesmereUI.DD_TXT_A)
         ddBrd:SetColor(1, 1, 1, EllesmereUI.DD_BRD_A)
         ddBg:SetColorTexture(EllesmereUI.DD_BG_R, EllesmereUI.DD_BG_G, EllesmereUI.DD_BG_B, EllesmereUI.DD_BG_A)
     end
     local function ApplyHover()
         if PoolGen(ddBtn) ~= dressGen then return end
+        local WI = EllesmereUI._widgetInternals
+        if WI._motion then WI.DropdownSnap(ddBtn, 1) end
         ddLbl:SetTextColor(1, 1, 1, EllesmereUI.DD_TXT_HA)
         ddBrd:SetColor(1, 1, 1, EllesmereUI.DD_BRD_HA)
         ddBg:SetColorTexture(EllesmereUI.DD_BG_R, EllesmereUI.DD_BG_G, EllesmereUI.DD_BG_B, EllesmereUI.DD_BG_HA)
     end
+    -- Relaxed Animations: the hover look eases in and out (RD_DD_COLOURS; nil while off).
     ddBtn:SetScript("OnEnter", function()
-        ApplyHover()
+        local WI = EllesmereUI._widgetInternals
+        if not (WI._motion and WI.DropdownEase(ddBtn, ddLbl, ddBg, ddBrd, EllesmereUI.RD_DD_COLOURS, 1)) then ApplyHover() end
         if not (menu and menu:IsShown()) then EllesmereUI._widgetInternals.ShowDropdownTip(ddBtn, ddLbl) end
     end)
     ddBtn:SetScript("OnLeave", function()
-        if not (menu and menu:IsShown()) then ApplyNormal() end
+        if not (menu and menu:IsShown()) then
+            local WI = EllesmereUI._widgetInternals
+            if not (WI._motion and WI.DropdownEase(ddBtn, ddLbl, ddBg, ddBrd, EllesmereUI.RD_DD_COLOURS, 0)) then ApplyNormal() end
+        end
         EllesmereUI._widgetInternals.HideDropdownTip(ddBtn)
     end)
 
     local function ShowMenu()
+        -- Relaxed Animations: the open that builds the list keeps the fade (its
+        -- outline's first fit lands a frame later, mid-glide).
+        local built = not menu
         EnsureMenu()
         if menu:IsShown() then
             menu:Hide()
@@ -1995,8 +2196,17 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
         EllesmereUI.SeatDropdownMenu(menu)
         ApplyHover()
         menu:Show()
+        -- Relaxed Animations: the list unrolls from its button, else it fades in
+        -- (M from the widget base; nil while off).
+        local M = EllesmereUI._widgetInternals._motion
+        if M then
+            if not built then EllesmereUI._widgetInternals.UnrollOpen(menu) end
+            M.ArriveShared(menu, "menu")
+        end
         menu:SetScript("OnUpdate", function(self)
-            if not self:IsMouseOver() and not ddBtn:IsMouseOver() and IsMouseButtonDown("LeftButton") then
+            -- A row dragged past the list's edge keeps it open (the drag ends on release).
+            if not self:IsMouseOver() and not ddBtn:IsMouseOver() and IsMouseButtonDown("LeftButton")
+                and not (rowDrag and rowDrag.dragging) then
                 self:Hide()
             end
         end)
@@ -2056,6 +2266,9 @@ function EllesmereUI.BuildSliderDropdown(parentFrame, ddW, fLevel, items, opts)
 
     local function Paint(hover)
         if PoolGen(ddBtn) ~= dressGen then return end
+        -- Relaxed Animations: a state painted at once stops a running ease (nil while off).
+        local WI = EllesmereUI._widgetInternals
+        if WI._motion then WI.DropdownSnap(ddBtn, hover and 1 or 0) end
         ddLbl:SetTextColor(1, 1, 1, hover and EllesmereUI.DD_TXT_HA or EllesmereUI.DD_TXT_A)
         ddBrd:SetColor(1, 1, 1, hover and EllesmereUI.DD_BRD_HA or EllesmereUI.DD_BRD_A)
         ddBg:SetColorTexture(EllesmereUI.DD_BG_R, EllesmereUI.DD_BG_G, EllesmereUI.DD_BG_B,
@@ -2168,6 +2381,9 @@ function EllesmereUI.BuildSliderDropdown(parentFrame, ddW, fLevel, items, opts)
     -- Whether the button scrolls with the page (decided on the first open).
     local inScroll
     local function ShowMenu()
+        -- Relaxed Animations: the open that builds the list keeps the fade (its
+        -- outline's first fit lands a frame later, mid-glide).
+        local built = not menu
         EnsureMenu()
         if menu:IsShown() then
             menu:Hide()
@@ -2179,6 +2395,13 @@ function EllesmereUI.BuildSliderDropdown(parentFrame, ddW, fLevel, items, opts)
         EllesmereUI.SeatDropdownMenu(menu)
         Paint(true)
         menu:Show()
+        -- Relaxed Animations: the list unrolls from its button, else it fades in
+        -- (M from the widget base; nil while off).
+        local M = EllesmereUI._widgetInternals._motion
+        if M then
+            if not built then EllesmereUI._widgetInternals.UnrollOpen(menu) end
+            M.ArriveShared(menu, "menu")
+        end
         EllesmereUI._openDropdownMenu = menu
         local sf = EllesmereUI._scrollFrame
         if inScroll == nil then
@@ -2206,12 +2429,17 @@ function EllesmereUI.BuildSliderDropdown(parentFrame, ddW, fLevel, items, opts)
         end)
         if EllesmereUI.PadCursorShown() then EllesmereUI.PadFocus(menu) end
     end
+    -- Relaxed Animations: the hover look eases in and out (RD_DD_COLOURS; nil while off).
     ddBtn:SetScript("OnEnter", function()
-        Paint(true)
+        local WI = EllesmereUI._widgetInternals
+        if not (WI._motion and WI.DropdownEase(ddBtn, ddLbl, ddBg, ddBrd, EllesmereUI.RD_DD_COLOURS, 1)) then Paint(true) end
         if not (menu and menu:IsShown()) then EllesmereUI._widgetInternals.ShowDropdownTip(ddBtn, ddLbl) end
     end)
     ddBtn:SetScript("OnLeave", function()
-        if not (menu and menu:IsShown()) then Paint(false) end
+        if not (menu and menu:IsShown()) then
+            local WI = EllesmereUI._widgetInternals
+            if not (WI._motion and WI.DropdownEase(ddBtn, ddLbl, ddBg, ddBrd, EllesmereUI.RD_DD_COLOURS, 0)) then Paint(false) end
+        end
         EllesmereUI._widgetInternals.HideDropdownTip(ddBtn)
     end)
     ddBtn:SetScript("OnClick", function() EllesmereUI._widgetInternals.HideDropdownTip(ddBtn); ShowMenu() end)

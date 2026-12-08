@@ -101,7 +101,7 @@ local GENERAL_DEFS = {
             { key = "opt4", label = "Quel'Danas Rations",         items = {260264} },
             { key = "opt5", label = "Mana Lily Tea",              items = {242297} },
             { key = "opt6", label = "Springrunner Sparkling",     items = {260260} },
-            { key = "opt7", label = "Tranquility Bloom Tea",      items = {1226196} },
+            { key = "opt7", label = "Tranquility Bloom Tea",      items = {242300} },
             { key = "opt8", label = "Sanguithorn Tea",            items = {242299} },
             { key = "opt9", label = "Azeroot Tea",                items = {242301} },
             { key = "opt10", label = "Argentleaf Tea",            items = {242298} },
@@ -211,6 +211,8 @@ if EllesmereUI.IS_FOREVER == true then
                 {{4593, 4542, 3770, 422, 4538, 4606}, "Vendor Food (Level 15)"},
                 {{4592, 4541, 2287, 414, 4537, 4605}, "Vendor Food (Level 5)"},
                 {{787, 4540, 117, 2070, 4536, 4604}, "Vendor Food (Level 1)"},
+                -- Out of rank order: a new option goes last, so saved orders and checkboxes keep their slots.
+                {13724, "Enriched Manna Biscuit"},
             }),
         },
         {
@@ -222,6 +224,8 @@ if EllesmereUI.IS_FOREVER == true then
                 {5350, "Conjured Water"}, {{8766, 287964}, "Morning Glory Dew", 8766},
                 {1645, "Moonberry Juice"}, {1708, "Sweet Nectar"}, {1205, "Melon Juice"},
                 {1179, "Ice Cold Milk"}, {159, "Refreshing Spring Water"},
+                -- Out of rank order: a new option goes last, so saved orders and checkboxes keep their slots.
+                {13724, "Enriched Manna Biscuit"},
             }),
         },
         {
@@ -1423,7 +1427,9 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                     local insLine = menuFrame:CreateTexture(nil, "OVERLAY", nil, 7)
                     insLine:SetHeight(2); insLine:SetColorTexture(EG.r, EG.g, EG.b, 0.9); insLine:Hide()
 
-                    for ci, cb in ipairs(cbItems) do
+                    local savedOrder = EnsureOrder(GetDB(), #cbItems)
+                    for ci = 1, #cbItems do
+                        local cb = cbItems[savedOrder[ci]]
                         local row = CreateFrame("Button", nil, menuFrame)
                         row:SetHeight(MH); row._baseY = mY; row._cbIndex = ci; row._cb = cb
                         row:SetPoint("TOPLEFT", menuFrame, "TOPLEFT", 1, mY)

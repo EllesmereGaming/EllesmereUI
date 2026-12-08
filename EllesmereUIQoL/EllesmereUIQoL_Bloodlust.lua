@@ -174,40 +174,43 @@ local function _snapOff(v)
     return v
 end
 
--- Custom-shape outline, shared with the Battle Res icon (EllesmereUIQoL_BattleRes.lua).
+-- Custom-shape outline, the border's Gradient end and the edge border's
+-- Gradient, shared with the Battle Res icon (EllesmereUIQoL_BattleRes.lua).
 local _applyShapeOutline = ns.QoL_ApplyShapeOutline
+local _gradientEnd = ns.QoL_GradientEnd
+local _applySquareBorder = ns.QoL_ApplySquareBorder
+local _squareBorderOff = ns.QoL_SquareBorderOff
 
--- Border for one icon layer: PP edge strips for "none"/"cropped", the
--- shape-matching atlas (shapeTex) otherwise. Applied to the debuff icon AND to
--- the 40s buff overlay, whose opaque icon would otherwise cover the debuff
--- icon's border. level pins the PP strip container (see CreateBloodlustFrame).
-local function _applyBorder(host, shapeTex, level)
+-- Border for one icon layer: for "none"/"cropped" the square border (Border
+-- Style, Corner Radius; Solid = the PP edge strips) shared with Battle Res,
+-- the shape-matching atlas (shapeTex) otherwise. Applied to the debuff icon
+-- AND to the 40s buff overlay, whose opaque icon would otherwise cover the
+-- debuff icon's border. level pins the PP strip container and a styled
+-- border (see CreateBloodlustFrame); icon / cd / w, h: the layer's texture,
+-- swipe and size. Every border key proxies to Battle Res like its color.
+local function _applyBorder(host, shapeTex, level, icon, cd, w, h)
     local PP = EllesmereUI and EllesmereUI.PP
     local shape = EP("shape") or "none"
     local bs = BORDER_PX[EP("borderSize") or "thin"] or 1
+    -- The End mode is read only while the Gradient is on (false: Custom here).
+    local gOn = EP("borderGradientEnabled")
 
     if shape == "none" or shape == "cropped" then
         shapeTex:Hide()
         _applyShapeOutline(host, nil, 0)
-        if PP then
-            if not PP.GetBorders(host) then PP.CreateBorder(host, 0, 0, 0, 1, 1, "OVERLAY", 2) end
-            local brd = PP.GetBorders(host)
-            if brd then brd:SetFrameLevel(level) end
-            if bs > 0 then
-                local r, g, b, a = _resolveBorderColor()
-                PP.UpdateBorder(host, bs, r, g, b, a)
-                PP.ShowBorder(host)
-            else
-                PP.HideBorder(host)
-            end
-        end
+        local r, g, b, a = _resolveBorderColor()
+        _applySquareBorder(host, icon, cd, w, h, level, EP("borderSize"), EP("borderTexture"),
+            EP("borderBehind"), EP("borderCornerRadius"), r, g, b, a,
+            _gradientEnd(gOn, EP("borderGradientDir"), EP("borderGradientColor"), gOn and EP("borderGradientEndMode")))
         return
     end
 
     if PP and PP.GetBorders(host) then PP.HideBorder(host) end
+    _squareBorderOff(host)
     shapeTex:Hide()
     local r, g, b, a = _resolveBorderColor()
-    _applyShapeOutline(host, shape, bs, r, g, b, a)
+    _applyShapeOutline(host, shape, bs, r, g, b, a,
+        _gradientEnd(gOn, EP("borderGradientDir"), EP("borderGradientColor"), gOn and EP("borderGradientEndMode")))
 end
 
 -- Configure the buff overlay (texture coords + optional shape mask) so it
@@ -222,7 +225,20 @@ local function _applyBuffShape()
     buffTex:SetAllPoints(buffOverlay)
     buffCooldown:ClearAllPoints()
     buffCooldown:SetAllPoints(buffOverlay)
-    _applyBorder(buffOverlay, buffBorderTex, buffCooldown:GetFrameLevel() + 1)
+    local fw, fh = frame:GetSize()
+    -- A custom shape's mask and swipe come off before the border pass, whose
+    -- rounding (a Corner Radius) sets the rounded swipe last.
+    if (shape == "none" or shape == "cropped") and buffTex._mask then
+        if not buffCooldown:IsForbidden() then
+            pcall(buffCooldown.RemoveMaskTexture, buffCooldown, buffTex._mask)
+            pcall(buffCooldown.SetSwipeTexture, buffCooldown, "")
+        end
+        buffTex:RemoveMaskTexture(buffTex._mask)
+        buffTex._mask:SetTexture(nil)
+        buffTex._mask:Hide()
+        buffTex._mask = nil
+    end
+    _applyBorder(buffOverlay, buffBorderTex, buffCooldown:GetFrameLevel() + 1, buffTex, buffCooldown, fw, fh)
 
     -- Match the debuff icon's duration text exactly (font, size, position).
     buffDurationFS:SetFont((EllesmereUI.GetFontPath("extras")) or STANDARD_TEXT_FONT, EP("durationSize") or 12, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
@@ -231,19 +247,10 @@ local function _applyBuffShape()
         _snapOff(EP("durationOffsetX") or 0), _snapOff(EP("durationOffsetY") or 0))
 
     if shape == "none" or shape == "cropped" then
-        if buffTex._mask then
-            if not buffCooldown:IsForbidden() then
-                pcall(buffCooldown.RemoveMaskTexture, buffCooldown, buffTex._mask)
-                pcall(buffCooldown.SetSwipeTexture, buffCooldown, "")
-            end
-            buffTex:RemoveMaskTexture(buffTex._mask)
-            buffTex._mask:SetTexture(nil)
-            buffTex._mask:Hide()
-            buffTex._mask = nil
-        end
         local z = (EP("iconZoom") or 11) / 100
         if shape == "cropped" then
-            buffTex:SetTexCoord(z, 1 - z, z + 0.10, 1 - z - 0.10)
+            -- Only the top and bottom are cut, the art keeps its proportions.
+            buffTex:SetTexCoord(EllesmereUI.CropTexCoords(z, EP("iconCropPercent")))
         elseif z > 0 then
             buffTex:SetTexCoord(z, 1 - z, z, 1 - z)
         else
@@ -277,7 +284,7 @@ local function ApplyShape()
 
     local size = EP("iconSize") or 40
     local fw, fh = size, size
-    if shape == "cropped" then fh = math.floor(size * 0.80 + 0.5) end
+    if shape == "cropped" then fh = EllesmereUI.CropHeight(size, EP("iconCropPercent")) end
     if PP and PP.Snap then fw, fh = PP.Snap(fw), PP.Snap(fh) end
     frame:SetSize(fw, fh)
     iconTex:ClearAllPoints()
@@ -302,7 +309,7 @@ local function ApplyShape()
         _snapOff(-2 + (EP("countOffsetX") or 0)), _snapOff(2 + (EP("countOffsetY") or 0)))
 
     -- Ready label: same font family as the countdown it replaces, but its own
-    -- size, colour and offset. Dropped back to hidden so the next poll re-renders
+    -- size, color and offset. Dropped back to hidden so the next poll re-renders
     -- it with the new style instead of leaving a stale string on screen.
     if readyFS then
         readyFS:SetFont((EllesmereUI.GetFontPath("extras")) or STANDARD_TEXT_FONT, RP("readySize") or 12, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
@@ -314,34 +321,38 @@ local function ApplyShape()
         _readyShown = false
     end
 
+    -- A custom shape's mask and swipe come off before the border pass, whose
+    -- rounding (a Corner Radius) sets the rounded swipe last.
+    if (shape == "none" or shape == "cropped") and iconTex._mask then
+        if cooldownFrame and not cooldownFrame:IsForbidden() then
+            pcall(cooldownFrame.RemoveMaskTexture, cooldownFrame, iconTex._mask)
+            if cooldownFrame.SetSwipeTexture then
+                pcall(cooldownFrame.SetSwipeTexture, cooldownFrame, "")
+            end
+        end
+        iconTex:RemoveMaskTexture(iconTex._mask)
+        iconTex._mask:SetTexture(nil)
+        iconTex._mask:ClearAllPoints()
+        iconTex._mask:SetSize(0.001, 0.001)
+        iconTex._mask:Hide()
+        iconTex._mask = nil
+    end
+
     -- PP.CreateBorder parents its container to frame+1, the SAME level
     -- cooldownFrame sits at -- a level TIE the border only won by creation
     -- order. Pin it to its slot in the stack documented at CreateBloodlustFrame
     -- instead of an implicit tie-break a future overlay could flip.
-    _applyBorder(frame, borderTex, frame:GetFrameLevel() + 2)
+    _applyBorder(frame, borderTex, frame:GetFrameLevel() + 2, iconTex, cooldownFrame, fw, fh)
 
     -----------------------------------------------------------------------
     --  BASE CASE: "none" or "cropped" -- plain texture, no mask
     -----------------------------------------------------------------------
     if shape == "none" or shape == "cropped" then
-        if iconTex._mask then
-            if cooldownFrame and not cooldownFrame:IsForbidden() then
-                pcall(cooldownFrame.RemoveMaskTexture, cooldownFrame, iconTex._mask)
-                if cooldownFrame.SetSwipeTexture then
-                    pcall(cooldownFrame.SetSwipeTexture, cooldownFrame, "")
-                end
-            end
-            iconTex:RemoveMaskTexture(iconTex._mask)
-            iconTex._mask:SetTexture(nil)
-            iconTex._mask:ClearAllPoints()
-            iconTex._mask:SetSize(0.001, 0.001)
-            iconTex._mask:Hide()
-            iconTex._mask = nil
-        end
 
         local z = (EP("iconZoom") or 11) / 100
         if shape == "cropped" then
-            iconTex:SetTexCoord(z, 1 - z, z + 0.10, 1 - z - 0.10)
+            -- Only the top and bottom are cut, the art keeps its proportions.
+            iconTex:SetTexCoord(EllesmereUI.CropTexCoords(z, EP("iconCropPercent")))
         elseif z > 0 then
             iconTex:SetTexCoord(z, 1 - z, z, 1 - z)
         else
@@ -603,7 +614,7 @@ local function _hideReadyState()
 end
 
 -- Grey the base icon while it shows a lockout (real or preview), never in the
--- ready state. The 40s buff overlay is its own texture and stays in colour.
+-- ready state. The 40s buff overlay is its own texture and stays in color.
 local _lastDesat = false
 local function _syncDesat()
     if not iconTex then return end
@@ -1028,7 +1039,7 @@ local function RegisterUnlock()
                 local PPb = EllesmereUI and EllesmereUI.PP
                 p.iconSize = math.max(16, PPb and PPb.Snap(w) or math.floor(w + 0.5))
                 Apply()
-                if EllesmereUI._unlockActive and EllesmereUI.RepositionBarToMover then
+                if EllesmereUI._unlockActive then
                     EllesmereUI.RepositionBarToMover("EUI_Bloodlust")
                 end
             end,
@@ -1037,7 +1048,7 @@ local function RegisterUnlock()
                 local PPb = EllesmereUI and EllesmereUI.PP
                 p.iconSize = math.max(16, PPb and PPb.Snap(h) or math.floor(h + 0.5))
                 Apply()
-                if EllesmereUI._unlockActive and EllesmereUI.RepositionBarToMover then
+                if EllesmereUI._unlockActive then
                     EllesmereUI.RepositionBarToMover("EUI_Bloodlust")
                 end
             end,

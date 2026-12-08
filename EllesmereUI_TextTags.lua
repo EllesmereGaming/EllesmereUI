@@ -23,35 +23,40 @@ EllesmereUI.TextTags = TextTags
 --  reads: the value a key shows -- "hp", "pp", "abs", "habs", "id" (name or
 --  level, changes on identity events only), "tgt" (the unit's target),
 --  "roster" (group membership). width: estimated pixels. sample: preview value.
+--  num: the sample amount of a number key, drawn as the frame would (abr: its
+--  Number Format type, else the full number with Thousands Separators).
 -------------------------------------------------------------------------------
 TextTags.UNIT = {
-    mods = { "max", "abr", "pct", "first", "last", "abbr" },  -- order of the modifiers inside a key
+    mods = { "max", "missing", "abr", "pct", "first", "last", "abbr" },  -- order of the modifiers inside a key
     modAliases = { percent = "pct" },
     tags = {  -- order of the help text
-        { tag = "hp", aliases = { "health" }, keys = { "hp", "hp:abr", "hp:max", "hp:max:abr", "hp:pct" } },
+        { tag = "hp", aliases = { "health" }, keys = { "hp", "hp:abr", "hp:max", "hp:max:abr", "hp:missing", "hp:missing:abr", "hp:pct" } },
         { tag = "pp", aliases = { "power" }, keys = { "pp", "pp:abr", "pp:max", "pp:max:abr", "pp:pct" } },
         { tag = "absorb", keys = { "absorb", "absorb:abr" } },
         { tag = "healabsorb", keys = { "healabsorb", "healabsorb:abr" } },
         { tag = "name", keys = { "name", "name:first", "name:last", "name:abbr" } },
         { tag = "target", keys = { "target", "target:first", "target:last", "target:abbr" } },
         { tag = "level", keys = { "level" } },
+        { tag = "classification", keys = { "classification", "classification:abbr" } },
         { tag = "group", keys = { "group" } },
     },
     keys = {
-        ["hp"]             = { reads = "hp", width = 45, sample = "132456" },
-        ["hp:abr"]         = { reads = "hp", width = 38, sample = "132 K" },
-        ["hp:max"]         = { reads = "hp", width = 45, sample = "150000" },
-        ["hp:max:abr"]     = { reads = "hp", width = 38, sample = "150 K" },
+        ["hp"]             = { reads = "hp", width = 45, sample = "132456", num = 132456 },
+        ["hp:abr"]         = { reads = "hp", width = 38, sample = "132 K", num = 132456, abr = "health" },
+        ["hp:max"]         = { reads = "hp", width = 45, sample = "150000", num = 150000 },
+        ["hp:max:abr"]     = { reads = "hp", width = 38, sample = "150 K", num = 150000, abr = "maxHealth" },
+        ["hp:missing"]     = { reads = "hp", width = 45, sample = "17544", num = 17544 },
+        ["hp:missing:abr"] = { reads = "hp", width = 38, sample = "18 K", num = 17544, abr = "health" },
         ["hp:pct"]         = { reads = "hp", width = 30, sample = "88" },
-        ["pp"]             = { reads = "pp", width = 45, sample = "31250" },
-        ["pp:abr"]         = { reads = "pp", width = 38, sample = "31 K" },
-        ["pp:max"]         = { reads = "pp", width = 45, sample = "50000" },
-        ["pp:max:abr"]     = { reads = "pp", width = 38, sample = "50 K" },
+        ["pp"]             = { reads = "pp", width = 45, sample = "31250", num = 31250 },
+        ["pp:abr"]         = { reads = "pp", width = 38, sample = "31 K", num = 31250, abr = "power" },
+        ["pp:max"]         = { reads = "pp", width = 45, sample = "50000", num = 50000 },
+        ["pp:max:abr"]     = { reads = "pp", width = 38, sample = "50 K", num = 50000, abr = "power" },
         ["pp:pct"]         = { reads = "pp", width = 30, sample = "62" },
-        ["absorb"]         = { reads = "abs", width = 45, sample = "12345" },
-        ["absorb:abr"]     = { reads = "abs", width = 38, sample = "12 K" },
-        ["healabsorb"]     = { reads = "habs", width = 45, sample = "4200" },
-        ["healabsorb:abr"] = { reads = "habs", width = 38, sample = "4 K" },
+        ["absorb"]         = { reads = "abs", width = 45, sample = "12345", num = 12345 },
+        ["absorb:abr"]     = { reads = "abs", width = 38, sample = "12 K", num = 12345, abr = "absorb" },
+        ["healabsorb"]     = { reads = "habs", width = 45, sample = "4200", num = 4200 },
+        ["healabsorb:abr"] = { reads = "habs", width = 38, sample = "4 K", num = 4200, abr = "absorb" },
         ["name"]           = { reads = "id", width = 80, sample = "Thrall" },
         ["name:first"]     = { reads = "id", width = 48, sample = "Thrall" },
         ["name:last"]      = { reads = "id", width = 64, sample = "Stormrage" },
@@ -61,6 +66,8 @@ TextTags.UNIT = {
         ["target:last"]    = { reads = "tgt", width = 72, sample = "Proudmoore" },
         ["target:abbr"]    = { reads = "tgt", width = 72, sample = "J. Proudmoore" },
         ["level"]          = { reads = "id", width = 24, sample = "80" },
+        ["classification"] = { reads = "id", width = 58, sample = "Elite" },
+        ["classification:abbr"] = { reads = "id", width = 18, sample = "+" },
         ["group"]          = { reads = "roster", width = 10, sample = "3" },
     },
     -- Built on demand: the active locale is resolved only at ADDON_LOADED.
@@ -71,10 +78,12 @@ TextTags.UNIT = {
                 absorb = EllesmereUI.L("Absorb shield"), healabsorb = EllesmereUI.L("Heal absorb"),
                 name = EllesmereUI.L("Unit name"), target = EllesmereUI.L("Name of the unit's target"),
                 level = EllesmereUI.L("Unit level"), group = EllesmereUI.L("Raid group number"),
+                classification = EllesmereUI.L("Elite, Rare, or Rare Elite (abbr: +, R, R+)"),
             },
             mods = {
                 abr = EllesmereUI.L("Abbreviated (132 K)"),
                 max = EllesmereUI.L("Maximum instead of current"),
+                missing = EllesmereUI.L("Missing instead of current"),
                 pct = EllesmereUI.L("Percent, number only"),
                 first = EllesmereUI.L("First word"),
                 last = EllesmereUI.L("Last word"),
@@ -84,6 +93,7 @@ TextTags.UNIT = {
             keys = {
                 ["hp"] = EllesmereUI.L("Current health"), ["hp:abr"] = EllesmereUI.L("Current, abbreviated"),
                 ["hp:max"] = EllesmereUI.L("Maximum health"), ["hp:max:abr"] = EllesmereUI.L("Maximum, abbreviated"),
+                ["hp:missing"] = EllesmereUI.L("Missing health"), ["hp:missing:abr"] = EllesmereUI.L("Missing, abbreviated"),
                 ["hp:pct"] = EllesmereUI.L("Health percent"),
                 ["pp"] = EllesmereUI.L("Current power"), ["pp:abr"] = EllesmereUI.L("Current, abbreviated"),
                 ["pp:max"] = EllesmereUI.L("Maximum power"), ["pp:max:abr"] = EllesmereUI.L("Maximum, abbreviated"),
@@ -97,6 +107,8 @@ TextTags.UNIT = {
                 ["target:first"] = EllesmereUI.L("Target, first name"), ["target:last"] = EllesmereUI.L("Target, last name"),
                 ["target:abbr"] = EllesmereUI.L("Target, abbreviated"),
                 ["level"] = EllesmereUI.L("Unit level"), ["group"] = EllesmereUI.L("Raid group"),
+                ["classification"] = EllesmereUI.L("Unit classification"),
+                ["classification:abbr"] = EllesmereUI.L("Unit classification, abbreviated"),
             },
         }
     end,
@@ -178,7 +190,7 @@ local strlen = strlenutf8 or string.len
 --- one %s per tag, keys the schema key of each, has / reads sets of the keys
 --- and value classes used, literalChars the UTF-8 length outside the tags,
 --- unknown the bracketed text that is no bound key (left as typed, no repeats).
---- "%" is escaped and "|" doubled: no colour or texture escape can be typed.
+--- "%" is escaped and "|" doubled: no color or texture escape can be typed.
 --- Cached and shared by every reader (read-only); transient (the popup's
 --- per-keystroke preview) reads the cache but never fills it.
 function TextTags.Parse(cat, template, transient)
@@ -238,11 +250,20 @@ local function Descs(cat)
 end
 local DIM, MOD, UNKNOWN = EllesmereUI.COLOR_CODES.DIM, "|cffffd27a", "|cffffa633"
 
---- The parse filled with the schema's samples. mark (a colour escape such as
---- "|cffffa633"), when given, colours the unknown tags left as text.
+--- A key's preview text: a number key through the Number Format, so a preview
+--- reads like the frame (Precision, Thousands Separators); else its sample.
+function TextTags.Sample(def)
+    local n = def.num
+    if not n then return def.sample end
+    if def.abr then return EllesmereUI.AbbreviateValue(n, def.abr) end
+    return EllesmereUI.FormatFullValue(n)
+end
+
+--- The parse filled with the schema's samples. mark (a color escape such as
+--- "|cffffa633"), when given, colors the unknown tags left as text.
 function TextTags.Preview(cat, parsed, mark)
     local keys, defs = parsed.keys, cat.schema.keys
-    for i = 1, #keys do scratch[i] = defs[keys[i]].sample end
+    for i = 1, #keys do scratch[i] = TextTags.Sample(defs[keys[i]]) end
     local out = sformat(parsed.fmt, unpack(scratch, 1, #keys))
     if mark then
         local unknown = parsed.unknown
@@ -334,7 +355,7 @@ function TextTags.HelpText(cat, opts)
                 lines[#lines + 1] = head .. EllesmereUI.L("Examples") .. "|r"
             end
             shown = shown + 1
-            -- Modifiers in their legend colour; "|" doubled before any colour escape is added.
+            -- Modifiers in their legend color; "|" doubled before any color escape is added.
             local shownText = sgsub(sgsub(examples[i], "|", "||"), "%[(%w+)(:[%w:]+)%]", "[%1" .. MOD .. "%2|r]")
             lines[#lines + 1] = shownText .. "  " .. DIM .. "=  " .. TextTags.Preview(cat, parsed) .. "|r"
         end
@@ -344,8 +365,8 @@ end
 
 --- Completion for the tag being typed: text up to cursor (in bytes, as
 --- EditBox:GetCursorPosition counts) ending in "[" plus an unclosed partial
---- tag. Returns nil, or (items, from, to): items { text = "hp:abr]", label (modifiers coloured),
---- desc, detail = sample } in schema order, and the text[from..to] range an
+--- tag. Returns nil, or (items, from, to): items { text = "hp:abr]", label (modifiers colored),
+--- desc, detail = the preview sample, TextTags.Sample } in schema order, and the text[from..to] range an
 --- item replaces (a "]" right after the caret included). A bare tag name lists
 --- its variants, a partial name one entry per matching tag. An item with longer
 --- variants inserts without "]" (its variants are listed next), unless it is
@@ -405,7 +426,7 @@ function TextTags.Complete(cat, text, cursor)
             end
         end
         local label = sgsub(key, "^(%w+)(:.+)$", "%1" .. MOD .. "%2|r")
-        items[#items + 1] = { text = open and key or (key .. "]"), label = label, desc = descs[key], detail = defs[key].sample }
+        items[#items + 1] = { text = open and key or (key .. "]"), label = label, desc = descs[key], detail = TextTags.Sample(defs[key]) }
     end
     for i = 1, #cat.tags do
         local t = cat.tags[i]
@@ -467,9 +488,12 @@ local CLOSE_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
 TextTags.EDIT_ICON = EDIT_ICON
 
 --- The template popup. o: cat (the module's catalog), get() / set(text) (the stored
---- template, single pipes), color (the preview's text colour; nil = white), tagNotes
---- (as TextTags.HelpText's), onSave (after the template is stored). Spaces only opens
---- the popup again with a hint instead of closing unsaved.
+--- template, single pipes), color (the preview's text color; nil = white), tagNotes
+--- (as TextTags.HelpText's), examples (the help's examples, in place of the schema's:
+--- for a catalog that binds only some of its keys), onSave (after the template is
+--- stored), undo ({ frame = region or fn returning it, deep = true or root fn, after =
+--- fn }: the save, template and onSave, is one undo step on that row). Spaces only
+--- opens the popup again with a hint instead of closing unsaved.
 function TextTags.EditPopup(o, warning)
     local cur = o.get()
     -- The edit box holds a typed "|" doubled.
@@ -493,11 +517,22 @@ function TextTags.EditPopup(o, warning)
                 TextTags.EditPopup(o, EllesmereUI.L("Enter at least one tag or character."))
                 return
             end
-            o.set(txt)
-            if o.onSave then o.onSave() end
+            local function Save()
+                o.set(txt)
+                if o.onSave then o.onSave() end
+            end
+            local u = o.undo
+            if u and EllesmereUI._UndoDo then
+                local frame = u.frame
+                if type(frame) == "function" then frame = frame() end
+                EllesmereUI._UndoDo(frame, nil, nil, u.deep, u.after, Save)
+            else
+                Save()
+            end
         end,
     }
-    TextTags.PopupOpts(o.cat, popupOpts, o.tagNotes and { tagNotes = o.tagNotes } or nil)
+    TextTags.PopupOpts(o.cat, popupOpts, (o.tagNotes or o.examples)
+        and { tagNotes = o.tagNotes, examples = o.examples } or nil)
     EllesmereUI:ShowInputPopup(popupOpts)
 end
 

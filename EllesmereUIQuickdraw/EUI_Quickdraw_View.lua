@@ -300,6 +300,9 @@ local function CreateSlotWidget(view, index)
     w.cd:SetAllPoints(w.icon)
     w.cd:SetHideCountdownNumbers(false)
     w.cd:SetDrawEdge(false)
+    -- The countdown wears the module font; PaintCell sizes it to the icon.
+    w.cdText = w.cd.GetCountdownFontString and w.cd:GetCountdownFontString()
+    if w.cdText then AdoptFontString(w.cdText, true) end
 
     -- The suite's pixel-perfect border system, INSET: snap-managed strips at
     -- exactly borderSize PHYSICAL pixels whatever the scale chain (the
@@ -356,6 +359,17 @@ local function CreateSlotWidget(view, index)
         t:Hide()
         w.nestDots[d] = t
     end
+
+    -- A name written on the icon (emotes: every one wears the same bubble),
+    -- held on both sides so a long name ends in an ellipsis. Sized and shown
+    -- per paint (PaintCell).
+    w.iconName = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    w.iconName:SetPoint("BOTTOMLEFT", w, "BOTTOMLEFT", 2, 3)
+    w.iconName:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -2, 3)
+    w.iconName:SetJustifyH("CENTER")
+    w.iconName:SetWordWrap(false)
+    w.iconName:Hide()
+    AdoptFontString(w.iconName, true)
 
     w.label = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     AdoptFontString(w.label)

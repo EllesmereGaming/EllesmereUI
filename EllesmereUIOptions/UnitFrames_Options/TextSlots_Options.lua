@@ -14,9 +14,10 @@ end
 -- Custom text popup for any text slot. prefix names the slot's keys
 -- (<prefix>CustomFormat, ClassColor, ColorR/G/B); db is the unit's settings;
 -- onSave runs after the format is stored and selects Custom for the slot.
-function ns.UFO_EditCustomText(prefix, db, unit, onSave)
+-- undo: as TextTags.EditPopup's (the save as one step).
+function ns.UFO_EditCustomText(prefix, db, unit, onSave, undo)
     local key = prefix .. "CustomFormat"
-    -- The preview in the slot's text colour, as the unit preview shows it.
+    -- The preview in the slot's text color, as the unit preview shows it.
     local color
     -- Power Colored: the page's unit while it exists (boss1 for Boss),
     -- else the player, as the unit preview shows it.
@@ -44,7 +45,7 @@ function ns.UFO_EditCustomText(prefix, db, unit, onSave)
         color = { r = db[prefix .. "ColorR"] or 1, g = db[prefix .. "ColorG"] or 1, b = db[prefix .. "ColorB"] or 1 }
     end
     EllesmereUI.TextTags.EditPopup({
-        cat = ns.UF_TextTags, color = color, onSave = onSave,
+        cat = ns.UF_TextTags, color = color, onSave = onSave, undo = undo,
         tagNotes = { hp = EllesmereUI.L("shows DEAD or OFFLINE") },
         get = function() return db[key] end,
         set = function(txt) db[key] = txt end,
@@ -63,7 +64,7 @@ end
 -- For a dropdown whose selection keeps the page: rebuilds the given regions'
 -- menus once the list has closed, for Custom's pencil to follow the selection.
 -- The widget refresh is the menu's own deferred one, which Custom's popup path
--- never reaches: without it colour swatches and cogs keep the previous state.
+-- never reaches: without it color swatches and cogs keep the previous state.
 function ns.UFO_RefreshMenus(...)
     local n, rgns = select("#", ...), { ... }
     C_Timer.After(0, function()
@@ -116,7 +117,7 @@ function ns.UFO_AddCustomFormatAccessor(rgn, label, prefix, content, getDB, appl
         function(v) getDB()[fk] = v; apply() end)
 end
 
--- Level coloring is shared by the unit, and edited from its level-text cogs.
+-- Level settings are shared by the unit, and edited from its level-text cogs.
 function ns.UF_CoreTextRows(prefix, contentDefault, get, set, rows)
     rows = ns.UF_NameFormatRows(prefix, contentDefault, get, set, rows)
     local content = get(prefix .. "Content", contentDefault)
@@ -126,21 +127,23 @@ function ns.UF_CoreTextRows(prefix, contentDefault, get, set, rows)
         or (parsed and parsed.has.level)
     if not hasLevel then return rows end
     rows[#rows + 1] = { type="toggle", label="Level Text: Difficulty Color",
-        tooltip="Colors level text by difficulty, from grey (trivial) through green, yellow and orange to red (5+ levels above you).",
-        get=function() return get("levelDifficultyColor", false) == true end,
+            get=function() return get("levelDifficultyColor", false) == true end,
         set=function(v)
             set("levelDifficultyColor", v)
             ns._UFO_OptEnv.UpdatePreview()
         end }
     rows[#rows + 1] = { type="toggle", label="Level Text: Include Friendly",
-        tooltip="Friendly units get their level's color too, instead of gold.",
-        disabled=function() return get("levelDifficultyColor", false) ~= true end,
+            disabled=function() return get("levelDifficultyColor", false) ~= true end,
         disabledTooltip="Level Text: Difficulty Color",
         get=function() return get("levelDifficultyColorFriendly", false) == true end,
         set=function(v)
             set("levelDifficultyColorFriendly", v)
             ns._UFO_OptEnv.UpdatePreview()
         end }
+    rows[#rows + 1] = { type="toggle", label="Level Text: Classification",
+        tooltip="Adds + for elites, R for rares, and R+ for rare elites.",
+        get=function() return get("levelClassification", false) == true end,
+        set=function(v) set("levelClassification", v or nil) end }
     return rows
 end
 
@@ -169,22 +172,52 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
     local function Notify(key)
         ns._ufTextNotify = { unit = opts.unit, key = key }
     end
+    -- Add, Move and a content pick write more than one key (a pick clears
+    -- another slot showing the same unique content): one undo step over every
+    -- key of the unit's settings they change (undo writes them back, applies).
+    -- fmt names the change: Add/Move the text's position before (from) and
+    -- after (to), a content pick the slot's content.
+    local undoAt
+    local function UndoAt()
+        return EllesmereUI.L(undoAt and values[undoAt] or "None")
+    end
+    local function WithUndo(frame, fmt, fn, a, b, from, to)
+        undoAt = from
+        local u = frame and EllesmereUI._UndoBegin(frame, nil, opts.apply, "diff", fmt, nil, opts.db)
+        fn(a, b)
+        undoAt = to
+        if u then EllesmereUI._UndoEnd(u) end
+        undoAt = nil
+    end
+    local addFrame
     for i = 1, #slots do
         local s = slots[i]
         order[i], values[s.key], byKey[s.key] = s.key, s.position, s
         if textValues.custom then
             -- Custom is an action entry: it opens the format popup, and a saved
-            -- format selects it for the slot (a selection rebuilds the page).
-            s.cfg.values = ns.UFO_CustomTextValues(textValues, s.cfg.getValue, function()
+            -- format selects it for the slot (a selection rebuilds the page). The
+            -- save is one undo step on the dropdown's row (btn); rawSet, as a
+            -- content step of its own would copy the root after the template.
+            s.cfg.values = ns.UFO_CustomTextValues(textValues, s.cfg.getValue, function(btn)
                 ns.UFO_EditCustomText(s.key, opts.db(), opts.unit, function()
                     Notify(s.key)
-                    s.cfg.setValue("custom")
-                end)
+                    s.rawSet("custom")
+                end, { frame = btn, deep = opts.db, after = opts.apply })
             end)
         else
             s.cfg.values = textValues
         end
         if s.cfg.getValue() ~= "none" then cells[#cells + 1] = s end
+        -- The content pick as one diff step on the slot's row (s.rgn, set by
+        -- Finish); the dropdown's own step hands over to it. Add calls rawSet.
+        local rawSet = s.cfg.setValue
+        local function Content()
+            local t = textValues[s.cfg.getValue()]
+            if type(t) == "table" then t = t.text end
+            return type(t) == "string" and EllesmereUI.L(t) or nil
+        end
+        s.rawSet = rawSet
+        s.cfg.setValue = function(v) WithUndo(s.rgn, Content, rawSet, v) end
     end
     local function Assigned(key)
         local s = byKey[key]
@@ -214,13 +247,9 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
             EllesmereUI:RefreshPage(true); return
         end
         Notify(key)
-        byKey[key].cfg.setValue(v)
+        WithUndo(addFrame, UndoAt, byKey[key].rawSet, v, nil, nil, key)
     end
-    local function Move(source, dest)
-        if source == dest then return end
-        if not Assigned(source) or not byKey[dest] or Assigned(dest) then
-            EllesmereUI:RefreshPage(true); return
-        end
+    local function MoveWrite(source, dest)
         local db = opts.db()
         local content = byKey[source].cfg.getValue()
         local size = db[source .. "Size"] or db.textSize or 12
@@ -241,6 +270,14 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         Notify(dest)
         opts.apply()
         EllesmereUI:RefreshPage(true)
+    end
+    -- A pick that moves nothing only resyncs the page (no undo step).
+    local function Move(source, dest, frame)
+        if source == dest then return end
+        if not Assigned(source) or not byKey[dest] or Assigned(dest) then
+            EllesmereUI:RefreshPage(true); return
+        end
+        WithUndo(frame, UndoAt, MoveWrite, source, dest, source, dest)
     end
 
     local addOpen
@@ -265,6 +302,7 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         local rgn = row[side]
         if cell == addCfg then
             if not EllesmereUI._prebuilding then
+                addFrame = rgn._control
                 addOpen = EllesmereUI.AttachButtonMenu(rgn._control, { width=220,
                     order=order, values=values, setValue=Add,
                     itemDisabled=function(v) return Assigned(v) or Candidate() == nil end })
@@ -273,11 +311,12 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         end
         if not cell.key then return end
         targets[cell.key] = { row=row, side=side }
+        cell.rgn = rgn
         -- Index pass: only the slot's cogs, for search
         if EllesmereUI._prebuilding then pcall(cell.decorate, rgn) return end
         EllesmereUI.BuildRowLabelMenu(rgn, { order=order, values=values,
             getValue=function() return cell.key end,
-            setValue=function(v) Move(cell.key, v) end,
+            setValue=function(v) Move(cell.key, v, rgn) end,
             itemDisabled=function(v)
                 if not Assigned(cell.key) then return true end
                 if v ~= cell.key and Assigned(v) then return true end

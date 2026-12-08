@@ -1,0 +1,8 @@
+<Bindings>
+	<Binding name="EUI_TOGGLE_UNLOCKMODE" header="EUI_GENERAL" category="EllesmereUI">
+		if EllesmereUI and EllesmereUI.ToggleUnlockModeKey then EllesmereUI.ToggleUnlockModeKey() end
+	</Binding>
+	<Binding name="EUI_TOGGLE_CLICKTOEDIT" category="EllesmereUI">
+		if EllesmereUI and EllesmereUI.ToggleClickToEdit then EllesmereUI.ToggleClickToEdit() end
+	</Binding>
+</Bindings>

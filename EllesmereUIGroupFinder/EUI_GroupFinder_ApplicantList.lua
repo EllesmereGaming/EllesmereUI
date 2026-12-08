@@ -8,6 +8,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local FOLDER, ns = ...
 if EllesmereUI.HELD_BACK_ADDONS[FOLDER] then return end -- held back (EllesmereUIGroupFinder.lua)
+if EllesmereUI.IS_FOREVER then return end -- retail premade groups only, forever has its own file
 local EUI = EllesmereUI
 
 local GAP, ROLE_GAP = 2, 4
@@ -605,14 +606,14 @@ local function PaintSpec(l, class, specID, grey)
         t:SetColorTexture(0.3, 0.3, 0.3, 1)
     end
     local bpx = tonumber(ns.OwnListGet("borderSize")) or 0
-    local br, bg, bb = ns.OwnListBorderColor()
+    local br, bg, bb, ba = ns.OwnListBorderColor()
     if square then
         if bpx > 0 and EUI.ApplyBorderStyle then
             local btex = ns.OwnListGet("borderTexture") or "solid"
-            local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb
+            local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb .. ":" .. ba
             if bf._key ~= bkey then
                 bf._key = bkey
-                EUI.ApplyBorderStyle(bf, bpx, br, bg, bb, 1, btex)
+                EUI.ApplyBorderStyle(bf, bpx, br, bg, bb, ba, btex)
             end
             bf:Show()
         end
@@ -623,7 +624,7 @@ local function PaintSpec(l, class, specID, grey)
             ring:ClearAllPoints()
             ring:SetPoint("TOPLEFT", t, "TOPLEFT", -bpx, bpx)
             ring:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", bpx, -bpx)
-            ring:SetColorTexture(br, bg, bb, 1)
+            ring:SetColorTexture(br, bg, bb, ba)
             ring:Show()
         end
     end
@@ -654,7 +655,7 @@ local function PaintRole(rb, role, class)
     local gsz = math.floor(iconPx * 0.7 + 0.5)
     rb.tex:SetSize(gsz, gsz)
     local bpx = tonumber(ns.OwnListGet("borderSize")) or 0
-    local br, bg, bb = ns.OwnListBorderColor()
+    local br, bg, bb, ba = ns.OwnListBorderColor()
     rb.ring:Hide()
     rb.border:Hide()
     if bpx <= 0 then return end
@@ -662,14 +663,14 @@ local function PaintRole(rb, role, class)
         rb.ring:ClearAllPoints()
         rb.ring:SetPoint("TOPLEFT", rb.bg, "TOPLEFT", -bpx, bpx)
         rb.ring:SetPoint("BOTTOMRIGHT", rb.bg, "BOTTOMRIGHT", bpx, -bpx)
-        rb.ring:SetColorTexture(br, bg, bb, 1)
+        rb.ring:SetColorTexture(br, bg, bb, ba)
         rb.ring:Show()
     elseif EUI.ApplyBorderStyle then
         local btex = ns.OwnListGet("borderTexture") or "solid"
-        local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb
+        local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb .. ":" .. ba
         if rb.border._key ~= bkey then
             rb.border._key = bkey
-            EUI.ApplyBorderStyle(rb.border, bpx, br, bg, bb, 1, btex)
+            EUI.ApplyBorderStyle(rb.border, bpx, br, bg, bb, ba, btex)
         end
         rb.border:Show()
     end
@@ -859,7 +860,7 @@ local function FillBlock(b, id, numAllowed, current, numInvited)
     -- same row highlight and fade as a results row
     local on = st and ns.OwnListGet(st[5]) ~= false or false
     local style = ns.OwnListGet("statusStyle")
-    if style == "none" then on = false end  -- the status text keeps its colour
+    if style == "none" then on = false end  -- the status text keeps its color
     local rowFx = on and style == "row" or false
     if rowFx then b.stat:SetColorTexture(lr * 0.15 + 0.045, lg * 0.15 + 0.045, lb * 0.15 + 0.045, 1)
     elseif on then b.under:SetColorTexture(lr, lg, lb, 0.9) end
@@ -1050,7 +1051,9 @@ local function Paint()
         local title, roles = AV.EntryName, AV.DataDisplay
         local tl, rl = title and title:GetLeft(), roles and roles:GetLeft()
         cover:ClearAllPoints()
-        if tl and rl then
+        -- The game can keep the entry name's place secret (a tester's error,
+        -- 2026-11-27): then the note hangs under the name, as with no reading.
+        if tl and rl and not Secret(tl) and not Secret(rl) then
             cover:SetPoint("LEFT", roles, "LEFT", tl - rl, 0)
         elseif title then
             cover:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -24)

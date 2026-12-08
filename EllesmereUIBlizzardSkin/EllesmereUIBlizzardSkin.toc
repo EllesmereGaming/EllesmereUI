@@ -1,52 +1,56 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r Blizzard Skins+
 ## Category: |cff0cd29fEllesmere|rUI
 ## Group: EllesmereUI
 ## Notes: Clean and beautiful visual refreshes for Blizzard UI elements.
 ## Author: Ellesmere
-## Version: 9.9.1
+## Version: 10.0.9
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIBlizzardSkinDB, EllesmereUIDragonRidingDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
 
 # Main Luas
-EllesmereUIBlizzardSkin.lua
-EUI_BlizzardSkin_TooltipSkin.lua
-EUI_BlizzardSkin_Dialogs.lua
-EUI_BlizzardSkin_TooltipAnchor.lua
-EUI_BlizzardSkin_TooltipVisibility.lua
-EUI_BlizzardSkin_HUD.lua
-EllesmereUIBlizzardSkin_DiminishingReturns.lua
-EllesmereUIBlizzardSkin_CharacterSheet.lua
-EllesmereUIBlizzardSkin_SocketPanel.lua
-EllesmereUIBlizzardSkin_InspectSheet.lua
-EllesmereUIBlizzardSkin_DragonRiding.lua
-EllesmereUIBlizzardSkin_GreatVault.lua
+Core\EUI_BlizzardSkin_Core.lua
+Frames\Unmigrated\EUI_BlizzardSkin_TooltipSkin.lua
+Frames\Unmigrated\EUI_BlizzardSkin_Dialogs.lua
+Frames\Unmigrated\EUI_BlizzardSkin_TooltipAnchor.lua
+Frames\Unmigrated\EUI_BlizzardSkin_TooltipVisibility.lua
+Frames\Unmigrated\EUI_BlizzardSkin_HUD.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_DiminishingReturns.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_CharacterSheet.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_SocketPanel.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_InspectSheet.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_DragonRiding.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_GreatVault.lua
 # Chat bubbles: Blizzard's own bubbles stay on, we blank their chrome and draw a styled
 # frame on the frame that carries their position.
-EllesmereUIBlizzardSkin_ChatBubbles.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_ChatBubbles.lua
 
 # Window Skins (shared engine + per-window packs)
-EllesmereUIBlizzardSkin_WindowEngine.lua
-EllesmereUIBlizzardSkin_GroupFinder.lua
-EllesmereUIBlizzardSkin_WindowPacks.lua
-EllesmereUIBlizzardSkin_MerchantBulkBuy.lua
+Core\EUI_BlizzardSkin_WindowEngine.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_GroupFinder.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_WindowPacks.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_MerchantBulkBuy.lua
 # The Mail card's Alt List beside Send Mail (WoW Forever: with Guild and Friends tabs)
-EllesmereUIBlizzardSkin_MailAlts.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_MailAlts.lua
 # WoW Forever only: plain window treatment + stats sidebar for the character sheet
-EllesmereUIBlizzardSkin_CharacterSheetForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_CharacterSheetForever.lua
 # WoW Forever only: the stock friends list under the standard window treatment
-EllesmereUIBlizzardSkin_FriendsForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_FriendsForever.lua
 # WoW Forever only: the vanilla Looking For Group window (LFGParentFrame)
-EllesmereUIBlizzardSkin_GroupFinderForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_GroupFinderForever.lua
 # WoW Forever only: the bag bar slot buttons in the house style
-EllesmereUIBlizzardSkin_BagBarForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_BagBarForever.lua
 # WoW Forever only: the Progress Legacy window (LegacySystemFrame)
-EllesmereUIBlizzardSkin_LegacySystemForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_LegacySystemForever.lua
 # WoW Forever only: the hunter Pet Stable window (PetStableFrame)
-EllesmereUIBlizzardSkin_StableForever.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_StableForever.lua
 # WoW Forever only: the keyring window (the container frame showing bag -1)
-EllesmereUIBlizzardSkin_KeyringForever.lua
-EllesmereUIBlizzardSkin_SkinAPI.lua
+Frames\Unmigrated\EllesmereUIBlizzardSkin_KeyringForever.lua
+# WoW Forever only: the world refresh timer toast (ShardTransferImminentFrame), its skin and Unlock Mode box
+Frames\EUI_BlizzardSkin_ShardTransfer.lua
+# Both clients: the flight master maps (TaxiFrame, FlightMapFrame)
+Frames\EUI_BlizzardSkin_FlightMap.lua
+Core\EUI_BlizzardSkin_SkinAPI.lua
 
 # Options

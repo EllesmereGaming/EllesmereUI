@@ -8,6 +8,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local FOLDER, ns = ...
 if EllesmereUI.HELD_BACK_ADDONS[FOLDER] then return end -- held back (EllesmereUIGroupFinder.lua)
+if EllesmereUI.IS_FOREVER then return end -- retail premade groups only, forever has its own file
 local GFNS = ns
 local EUI = EllesmereUI
 
@@ -50,17 +51,20 @@ function ns.OwnListGet(k)
     if v == nil then return DISPLAY_DEFAULTS[k] end
     return v
 end
--- user's border color, else the style's
-function ns.OwnListBorderColor()
+-- the custom color: the user's border color, else the style's
+function ns.OwnListBorderCustomColor()
     local bc = ns.OwnListGet("borderColor")
-    if type(bc) == "table" then return bc.r or 1, bc.g or 1, bc.b or 1 end
+    if type(bc) == "table" then return bc.r or 1, bc.g or 1, bc.b or 1, bc.a or 1 end
     local btex = ns.OwnListGet("borderTexture") or "solid"
     if btex ~= "solid" and ns.OwnListGet("iconShape") == "square" then
         local c = EUI.GetBorderStyleSelectDefaults(btex)
-        return c.r, c.g, c.b
+        return c.r, c.g, c.b, 1
     end
-    if ns.ThemeBorder then return ns.ThemeBorder() end
-    return 1, 1, 1
+    if ns.ThemeBorder then
+        local r, g, b = ns.ThemeBorder()
+        return r, g, b, 1
+    end
+    return 1, 1, 1, 1
 end
 function ns.SetOwnListValue(k, v)
     DB()[k] = v
@@ -223,7 +227,7 @@ local seen, isApp, passOf, sortVal = {}, {}, {}, {}
 -- pending applications your filters would now leave out, the ones cancelled for it,
 -- and each one's pass when first seen applied (only a pass that turns into a fail counts)
 local mismatch, autoCancelled, cancelSent, firstPass = {}, {}, {}, {}
--- only worked out while the colour or the auto cancel is on
+-- only worked out while the color or the auto cancel is on
 local function MismatchOn()
     if ns.OwnListGet("lineMismatch") ~= false then return true end
     local gc = GFNS.Cfg and GFNS.Cfg()
@@ -286,6 +290,18 @@ end
 -- the note's line under the row
 local function NoteHeight() return ns.OwnListSize("lineSize") + 4 end
 local sortDown, sortAppsFirst = false, true
+-- the info field extraSortBy orders by, nil when it keeps the list order
+local function SortField()
+    local gc = GFNS.Cfg and GFNS.Cfg()
+    local by = gc and gc.extraSortBy
+    return (by == "high" or by == "low") and "leaderOverallDungeonScore"
+        or (by == "big" or by == "small") and "numMembers" or nil, by
+end
+local function SortValOf(id, field)
+    local info = C_LFGList.GetSearchResultInfo(id)
+    local v = Readable(info) and info[field]
+    return (type(v) == "number" and not Secret(v)) and v or 0
+end
 local function BySortVal(a, b)
     if sortAppsFirst and isApp[a] ~= isApp[b] then return isApp[a] == true end
     local va, vb = sortVal[a], sortVal[b]
@@ -350,18 +366,11 @@ local function Collect()
         table.sort(shown, ByPos)
     end
     -- sort by score or size, applications stay on top
-    local gc = GFNS.Cfg and GFNS.Cfg()
-    local by = gc and gc.extraSortBy
-    local field = (by == "high" or by == "low") and "leaderOverallDungeonScore"
-        or (by == "big" or by == "small") and "numMembers"
+    local field, by = SortField()
+    wipe(sortVal)
     if field then
         sortDown, sortAppsFirst = by == "high" or by == "big", appsFirst
-        wipe(sortVal)
-        for _, id in ipairs(shown) do
-            local info = C_LFGList.GetSearchResultInfo(id)
-            local v = Readable(info) and info[field]
-            sortVal[id] = (type(v) == "number" and not Secret(v)) and v or 0
-        end
+        for _, id in ipairs(shown) do sortVal[id] = SortValOf(id, field) end
         table.sort(shown, BySortVal)
     end
     wipe(noteOf)
@@ -441,14 +450,14 @@ local NEED_ATLAS = { TANK = "groupfinder-icon-role-micro-tank", HEALER = "groupf
 local BLIZZ_RR_ATLAS = { TANK = "groupfinder-icon-role-large-tank", HEALER = "groupfinder-icon-role-large-heal",
     DAMAGER = "groupfinder-icon-role-large-dps" }
 local BLIZZ_RR_SCALE = 1.22  -- art size over its visible ring
--- a delisted group's text colour: the delisted row highlight colour, set on each paint (not DB: that's the settings)
+-- a delisted group's text color: the delisted row highlight color, set on each paint (not DB: that's the settings)
 local DelR, DelG, DelB = 0x5B / 255, 0x5B / 255, 0x5B / 255
 local REMAINING = { TANK = "TANK_REMAINING", HEALER = "HEALER_REMAINING", DAMAGER = "DAMAGER_REMAINING" }
 local PERSON_TEX = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-person.png"
 local PLAYERS_COLOR = { 0.4, 0.4, 0.42 }
 -- a count circle's border, the same as the member icons get (ring when round,
 -- border style when square)
-local function CircleEdge(p, round, px, cr, cg, cb, tex, key)
+local function CircleEdge(p, round, px, cr, cg, cb, ca, tex, key)
     p.ring:Hide()
     p.edge:Hide()
     if px <= 0 then return end
@@ -456,12 +465,12 @@ local function CircleEdge(p, round, px, cr, cg, cb, tex, key)
         p.ring:ClearAllPoints()
         p.ring:SetPoint("TOPLEFT", p.bg, "TOPLEFT", -px, px)
         p.ring:SetPoint("BOTTOMRIGHT", p.bg, "BOTTOMRIGHT", px, -px)
-        p.ring:SetColorTexture(cr, cg, cb, 1)
+        p.ring:SetColorTexture(cr, cg, cb, ca)
         p.ring:Show()
     else
         if p.edge._key ~= key then
             p.edge._key = key
-            EUI.ApplyBorderStyle(p.edge, px, cr, cg, cb, 1, tex)
+            EUI.ApplyBorderStyle(p.edge, px, cr, cg, cb, ca, tex)
         end
         p.edge:Show()
     end
@@ -525,6 +534,37 @@ local LINE_OF = {
     [STATUS.declined] = LINE_DECLINED, [STATUS.declined_full] = LINE_DECLINED, [STATUS.timedout] = LINE_DECLINED,
     [STATUS.invitedeclined] = LINE_DECLINED, [STATUS.failed] = LINE_DECLINED,
 }
+
+-- a row's tooltip, built from an empty one
+local function RowTip(row)
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT", 25, 0)
+    LFGListUtil_SetSearchEntryTooltip(GameTooltip, row.resultID)
+    GameTooltip:Show()
+end
+
+-- shift / ctrl / alt while a row's tooltip shows: other addons add to it again
+-- on the press, so the next frame redraws it from scratch (only while hovered;
+-- presses and releases in one frame make one redraw)
+local modWatch, modRow, modPending
+local function Redraw()
+    modPending = nil
+    local row = modRow
+    if row and row.resultID and row:IsVisible() and GameTooltip:IsOwned(row) then RowTip(row) end
+end
+local function WatchModifiers(row)
+    modRow = row
+    if not modWatch then
+        if not row then return end
+        modWatch = CreateFrame("Frame")
+        modWatch:SetScript("OnEvent", function()
+            if modPending then return end
+            modPending = true
+            C_Timer.After(0, Redraw)
+        end)
+    end
+    if row then modWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
+    else modWatch:UnregisterEvent("MODIFIER_STATE_CHANGED") end
+end
 
 -- parent: the settings preview's, else the list's (only the list's go in rows)
 local function MakeRow(i, parent)
@@ -752,11 +792,13 @@ local function MakeRow(i, parent)
             return
         end
         if not self.resultID then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT", 25, 0)
-        LFGListUtil_SetSearchEntryTooltip(GameTooltip, self.resultID)
-        GameTooltip:Show()
+        RowTip(self)
+        WatchModifiers(self)
     end)
-    r:SetScript("OnLeave", GameTooltip_Hide)
+    r:SetScript("OnLeave", function()
+        WatchModifiers(nil)
+        GameTooltip_Hide()
+    end)
     if i then rows[i] = r end
     return r
 end
@@ -916,7 +958,7 @@ local LIVE = {
 }
 
 -- line three: playstyle | region | time since you signed up
--- a font string in the delisted grey, or back to the colour it was made with
+-- a font string in the delisted grey, or back to the color it was made with
 local function Grey(fs, gone)
     if not fs.baseColor then fs.baseColor = { fs:GetTextColor() } end
     if gone then fs:SetTextColor(DelR, DelG, DelB)
@@ -1059,7 +1101,7 @@ local function Fill(r, id, src)
     local line = stale and LINE_MISMATCH or st and LINE_OF[st]
     local on = line and ns.OwnListGet(line[1]) ~= false or false
     local style = ns.OwnListGet("statusStyle")
-    if style == "none" then on = false end  -- the status text keeps its colour
+    if style == "none" then on = false end  -- the status text keeps its color
     local rowFx = on and style == "row" or false
     if on then
         local lr, lg, lb = StatusColor(line)
@@ -1131,17 +1173,8 @@ local function Fill(r, id, src)
     local square = ns.OwnListGet("iconShape") == "square"
     local bpx = tonumber(ns.OwnListGet("borderSize")) or 0
     local btex = ns.OwnListGet("borderTexture") or "solid"
-    local br, bg, bb = 1, 1, 1
-    local bc = ns.OwnListGet("borderColor")
-    if type(bc) == "table" then
-        br, bg, bb = bc.r or 1, bc.g or 1, bc.b or 1
-    elseif btex ~= "solid" and square then
-        local c = EUI.GetBorderStyleSelectDefaults(btex)
-        br, bg, bb = c.r, c.g, c.b
-    elseif ns.ThemeBorder then
-        br, bg, bb = ns.ThemeBorder()
-    end
-    local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb
+    local br, bg, bb, ba = ns.OwnListBorderColor()
+    local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb .. ":" .. ba
     local blizzMissing = ns.OwnListGet("missingIcons") ~= "ellesmere"
     local nextNeed = 1
     for k = 1, 5 do
@@ -1179,7 +1212,7 @@ local function Fill(r, id, src)
                 if bpx > 0 then
                     if bf._key ~= bkey then
                         bf._key = bkey
-                        EUI.ApplyBorderStyle(bf, bpx, br, bg, bb, 1, btex)
+                        EUI.ApplyBorderStyle(bf, bpx, br, bg, bb, ba, btex)
                     end
                     bf:Show()
                 end
@@ -1191,7 +1224,7 @@ local function Fill(r, id, src)
                     ring:ClearAllPoints()
                     ring:SetPoint("TOPLEFT", t, "TOPLEFT", -bpx, bpx)
                     ring:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", bpx, -bpx)
-                    ring:SetColorTexture(br, bg, bb, 1)
+                    ring:SetColorTexture(br, bg, bb, ba)
                     ring:Show()
                 end
             end
@@ -1253,7 +1286,7 @@ local function Fill(r, id, src)
                 p.bg:SetColorTexture(c[1], c[2], c[3], 1)
                 if round and not p.masked then p.bg:AddMaskTexture(p.mask); p.masked = true
                 elseif not round and p.masked then p.bg:RemoveMaskTexture(p.mask); p.masked = nil end
-                CircleEdge(p, round, bpx, br, bg, bb, btex, bkey)
+                CircleEdge(p, round, bpx, br, bg, bb, ba, btex, bkey)
                 p.icon:SetAtlas(NEED_ATLAS[role])
                 local gsz = math.floor(isz * 0.7 + 0.5)
                 p.icon:SetSize(gsz, gsz)
@@ -1297,7 +1330,7 @@ local function Fill(r, id, src)
         pc.bg:ClearAllPoints()
         pc.bg:SetPoint("RIGHT", r.mid, "RIGHT", x, 0)
         pc.bg:Show()
-        CircleEdge(pc, round, bpx, br, bg, bb, btex, bkey)
+        CircleEdge(pc, round, bpx, br, bg, bb, ba, btex, bkey)
         local gsz = math.floor(isz * 0.7 + 0.5)
         pc.icon:SetTexture(PERSON_TEX)
         pc.icon:SetSize(gsz, gsz)
@@ -1820,8 +1853,8 @@ end
 
 -- the frame after result updates: each changed group repaints its own row.
 -- The whole list collects again only when it has to: a group gone secret, one
--- whose filter pass changed, a sort that follows score or size, or a refresh
--- that was asked for
+-- whose filter pass changed or whose score or size moved it in the sort, or a
+-- refresh that was asked for
 local function Flush()
     flusher:Hide()
     if not active then
@@ -1832,15 +1865,16 @@ local function Flush()
     local full = fullDirty
     fullDirty = false
     if not full then
-        local gc = GFNS.Cfg and GFNS.Cfg()
-        local by = gc and gc.extraSortBy
-        full = by == "high" or by == "low" or by == "big" or by == "small"
-    end
-    if not full then
         local notesOn = ns.OwnListGet("groupNotes")
         local judge = MismatchOn()
+        local field = SortField()
         for id in pairs(dirty) do
             if ResultSecret(id) then
+                full = true
+                break
+            end
+            -- a shown group's score or size changed: it may move in the sort
+            if field and sortVal[id] ~= nil and SortValOf(id, field) ~= sortVal[id] then
                 full = true
                 break
             end

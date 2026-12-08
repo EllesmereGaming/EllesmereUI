@@ -1,10 +1,10 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r Cooldown Manager
 ## Category: |cff0cd29fEllesmere|rUI
 ## Group: EllesmereUI
 ## Notes: A CDM replacement focused on performance, customizations and alerts.
 ## Author: Ellesmere
-## Version: 9.9.1
+## Version: 10.0.9
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUICooldownManagerDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -53,6 +53,8 @@ EUI_CDM_BuffBarTick.lua
 EUI_CDM_BuffBarBuild.lua
 EUI_CDM_BuffBarUnlock.lua
 EllesmereUICdmTbbDecimals.lua
+EUI_CDM_StackGlowTwin.lua
+EUI_CDM_BarGlowStackGate.lua
 EllesmereUICdmFakeActive.lua
 EllesmereUICdmRPTSync.lua
 EllesmereUICdmTalentConditions.lua
@@ -60,6 +62,7 @@ EllesmereUICdmStanceBar.lua
 EUI_CDM_AuraIcons.lua
 EUI_CDM_ForeverSwingSweep.lua
 EUI_CDM_ForeverLinkedAura.lua
+EUI_CDM_ForeverFrigidPower.lua
 EUI_CDM_CdBuffStacks.lua
 
 # Options

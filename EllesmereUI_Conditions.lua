@@ -46,7 +46,7 @@ local L = function(s) return EllesmereUI.L(s) or s end
 -------------------------------------------------------------------------------
 -- The Dark Mode condition holds while every per-module Dark Mode is on
 -- except the class resource bar's (the Dark Mode checkbox dropdown on
--- Global Settings > Colors; users commonly dark one without the other).
+-- Appearance > Bars; users commonly dark one without the other).
 -- That is exactly what the old main "Dark Mode" toggle read.
 local function _dmMainFilter(p) return p.id ~= "resourceBars" end
 local function DarkModeMasterOn()
@@ -68,8 +68,10 @@ end
 EllesmereUI.CONDITIONS = {
     { id = "keybind",      label = "Keybind (out of combat)" },
     { id = "party",        label = "Party (in a group, not a raid)" },
+    -- The group, wherever it is (open world, a dungeon run as a raid); "raid" is the zone.
+    { id = "raidgroup",    label = "Raid Group" },
     { id = "dungeon",      label = "Dungeon" },
-    { id = "raid",         label = "Raid" },
+    { id = "raid",         label = "Raid (instance)" },
     { id = "arena",        label = "Arena" },
     { id = "battleground", label = "Battleground" },
     { id = "solo",         label = "Solo (not in a group)" },
@@ -82,7 +84,7 @@ EllesmereUI.CONDITIONS = {
     { id = "darkmode",     label = "Dark Mode",
       requires = DarkModeMasterOn,
       tooltip = "Active while Dark Mode is on.",
-      requiresHint = "Check every Dark Mode in Global Settings > Colors, except Class Resource Bar, to use this condition." },
+      requiresHint = "Check every Dark Mode in Appearance > Bars, except Class Resource Bar, to use this condition." },
 }
 -- WoW Forever only: its Gamepad interface style has no retail counterpart
 -- (PadGamepadUI reads false there), so retail lists no row or icon for it; a
@@ -170,19 +172,34 @@ local function PartyGroup(groups)
     return nil
 end
 
---- The currently-ACTIVE conditional group per the ladder, or nil.
+-- Tier 5 too: the first group that checks Raid Group, while the player is in a
+-- raid group, in or out of an instance (Party's mirror; never both at once).
+-- Inside a dungeon it outranks Dungeon (a dungeon run as a raid, such as a
+-- 10-player one), but never Raid (instance), Arena or Battleground: a
+-- battleground's group is a raid too. nil for every profile with no such group.
+local function RaidGroupGroup(groups)
+    if not IsInRaid() then return nil end
+    for _, g in ipairs(groups) do
+        if g.conds and g.conds.raidgroup then return g end
+    end
+    return nil
+end
+
+--- The currently-ACTIVE conditional group per the ladder, or nil. Second
+--- return: the id of the condition that made it active (an EllesmereUI.CONDITIONS
+--- id: the Buff and Debuff Manager lock tooltip names what to leave).
 function EllesmereUI.Conditions_ActiveGroup()
     local groups = EllesmereUI.Conditions_GetGroups()
     if not groups or #groups == 0 then return nil end
     -- Tier 1: keybind toggles (explicit user action).
     for _, g in ipairs(groups) do
-        if g.conds and g.conds.keybind and g.keyOn then return g end
+        if g.conds and g.conds.keybind and g.keyOn then return g, "keybind" end
     end
     -- Tier 2: WoW Forever's Gamepad interface style (an explicit input-mode
     -- switch, so it outranks the ambient tiers; always false on retail).
     if EllesmereUI.PadGamepadUI() then
         for _, g in ipairs(groups) do
-            if g.conds and g.conds.gamepad then return g end
+            if g.conds and g.conds.gamepad then return g, "gamepad" end
         end
     end
     -- Tier 3: every per-module Dark Mode but the Class Resource Bar's (it is
@@ -190,32 +207,43 @@ function EllesmereUI.Conditions_ActiveGroup()
     -- Location-independent, so it is checked BEFORE the instance early-outs.
     if DarkModeMasterOn() then
         for _, g in ipairs(groups) do
-            if g.conds and g.conds.darkmode then return g end
+            if g.conds and g.conds.darkmode then return g, "darkmode" end
         end
     end
     -- Tier 3b: WoW Forever's secondary spec group (never on retail).
     if ActiveSpecGroup() == 2 then
         for _, g in ipairs(groups) do
-            if g.conds and g.conds.secondaryspec then return g end
+            if g.conds and g.conds.secondaryspec then return g, "secondaryspec" end
         end
     end
     -- Tier 4: instance type (client reports exactly one).
     local _, instanceType = IsInInstance()
     local cond = instanceType and INSTANCE_COND[instanceType]
     if cond then
-        for _, g in ipairs(groups) do
-            if g.conds and g.conds[cond] then return g end
+        -- A raid group in a dungeon: Raid Group first.
+        if cond == "dungeon" then
+            local rg = RaidGroupGroup(groups)
+            if rg then return rg, "raidgroup" end
         end
-        -- In an instance: party can still apply, solo never does.
-        return PartyGroup(groups)
+        for _, g in ipairs(groups) do
+            if g.conds and g.conds[cond] then return g, cond end
+        end
+        -- In an instance: Party or Raid Group can still apply, solo never does.
+        local pg = PartyGroup(groups)
+        if pg then return pg, "party" end
+        local rg = RaidGroupGroup(groups)
+        if rg then return rg, "raidgroup" end
+        return nil
     end
-    -- Tier 5: party.
+    -- Tier 5: party or raid group.
     local pg = PartyGroup(groups)
-    if pg then return pg end
+    if pg then return pg, "party" end
+    local rg = RaidGroupGroup(groups)
+    if rg then return rg, "raidgroup" end
     -- Tier 6: solo.
     if not IsInGroup() then
         for _, g in ipairs(groups) do
-            if g.conds and g.conds.solo then return g end
+            if g.conds and g.conds.solo then return g, "solo" end
         end
     end
     return nil

@@ -47,6 +47,10 @@ local RAID_CLASS_COLORS      = RAID_CLASS_COLORS
 local C_Container            = C_Container
 local GetInventoryItemCooldown = GetInventoryItemCooldown
 local GetPlayerAuraBySpellID = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+-- 12.2 ACCESS [CooldownViewer items]: the overlay, the cd-state paint and the
+-- engine-edge wiring leave a Blizzard item that refuses our calls alone
+-- (ns.CdmSkip, which owes the lift's refresh; the next edge after it re-runs them).
+local IS_122 = EllesmereUI.IS_122 == true
 
 -- 12.1 ONLY: engine-slot driver for aura-triggered built-in rules. Ebon Might
 -- (395296) was removed from the never-secret list in build 68824, so
@@ -129,6 +133,12 @@ local _needUsable, _needForms, _needFormAuras, _formSeen = false, false, false, 
 local _needStance = false
 local _formAuraRules = {}
 local _formAuraQueued = false
+-- The cd-state rules on Hidden Until Castable (CD_STATE_HIDE power; spells
+-- only): the player's power joins the edges while one exists. Power moves on
+-- every frame while a resource regenerates or decays, so its events only ask
+-- these rules, once a frame (_power.Flush), and a rule is evaluated when its
+-- "cannot cast" answer flipped (rule._castNo, the last one).
+local _power = { rules = {} }
 
 -- CD-ready sound "armed" state, keyed by ability so it survives the rule-object
 -- churn of FakeActive_Rearm (rebuilds are frequent in M+ and would otherwise eat
@@ -289,7 +299,7 @@ RestoreOverlayBorders = function(iconFrame, o)
     o._brdSavedLvl, o._sbSavedLvl, o._brdRaised = nil, nil, false
 end
 
--- Active swipe colour: class, custom, or default gold. Drives our own swipe.
+-- Active swipe color: class, custom, or default gold. Drives our own swipe.
 ResolveSwipeColor = function(ss)
     local cr, cg, cb
     if ss and ss.activeSwipeClassColor then
@@ -373,6 +383,8 @@ end
 --  Show / hide the overlay on a single icon frame.
 -- ---------------------------------------------------------------------------
 ApplyToFrame = function(iconFrame, rule, win)
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(iconFrame) then return end
     local o = GetOverlay(iconFrame)
     -- Bar data + per-spell settings. User rules carry their own styling entry
     -- (profile-level, travels with the spell); built-in rules (e.g. Ebon Might)
@@ -430,7 +442,7 @@ ApplyToFrame = function(iconFrame, rule, win)
         end
         -- Feed the active glow + border the underlying icon's shape / border so
         -- Shape Glow masks to the shape (it reads the shape from its glow frame's
-        -- parent FC) and Active Border can recolour the real (now-raised) border.
+        -- parent FC) and Active Border can recolor the real (now-raised) border.
         local ufd  = ns._hookFrameData and ns._hookFrameData[iconFrame]
         local uifc = ns._ecmeFC and ns._ecmeFC[iconFrame]
         o.borderFrame = (ufd and ufd.borderFrame) or nil
@@ -641,8 +653,11 @@ end
                         -- arm: this walk only ever runs for built-in engine-slot
                         -- rules, and a stale cached spellID on a reused custom-
                         -- bar frame must not donate srcFrame/crop/styling here.
+                        -- 12.2 ACCESS [CooldownViewer items]: a refusing item
+                        -- donates nothing; the next re-arm builds (ns.CdmSkip).
                         if fc and fc.barKey and NATIVE_VIEWER_BARKEYS[fc.barKey]
-                           and KeyMatches(rule.spellID, fc.spellID) then
+                           and KeyMatches(rule.spellID, fc.spellID)
+                           and (not IS_122 or not ns.CdmSkip(f)) then
                             local barKey = fc.barKey
                             bd = barKey and ns.barDataByKey and ns.barDataByKey[barKey]
                             ss = rule.cas
@@ -753,7 +768,7 @@ end
                         tc:SetFrameLevel(cd:GetFrameLevel() + 5)
                         local fs = tc:CreateFontString(nil, "OVERLAY")
                         local cdFont = (EllesmereUI.GetFontPath("cdm"))
-                            or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.TTF"
+                            or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
                         local fsScale = (scale and scale > 0.01) and scale or 1
                         local cdSize = ((ss and ss.cooldownFontSize) or (bd and bd.cooldownFontSize) or 12) / fsScale
                         if EllesmereUI.ApplyIconTextFont then
@@ -998,7 +1013,10 @@ end
 -- updateInfo: UNIT_AURA's payload (UNIT_SPELLCAST_SUCCEEDED's cast GUID, unused);
 -- ITEM_DATA_LOAD_RESULT brings the item ID in unit and the success flag in updateInfo
 OnEvent = function(self, event, unit, updateInfo, spellID)
-    if event == "UNIT_AURA" then
+    if event == "UNIT_POWER_FREQUENT" or event == "RUNE_POWER_UPDATE" then
+        -- Hidden Until Castable: its rules are asked on the next frame.
+        _power.frame:Show()
+    elseif event == "UNIT_AURA" then
         -- Registered for aura rules, or for form rules: a powershift's return,
         -- and the exception auras a form rule can hang on
         if _needAura then
@@ -1089,6 +1107,21 @@ UpdateListeners = function()
         else _events:UnregisterEvent("PLAYER_REGEN_ENABLED") end
         if _needUsable then _events:RegisterEvent("SPELL_UPDATE_USABLE")
         else _events:UnregisterEvent("SPELL_UPDATE_USABLE") end
+        -- Every power type; a Death Knight's runes come back through
+        -- RUNE_POWER_UPDATE.
+        if #_power.rules > 0 then
+            if not _power.frame then
+                _power.frame = CreateFrame("Frame")
+                _power.frame:Hide()
+                _power.frame:SetScript("OnUpdate", _power.Flush)
+            end
+            _events:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
+            _events:RegisterEvent("RUNE_POWER_UPDATE")
+        else
+            _events:UnregisterEvent("UNIT_POWER_FREQUENT")
+            _events:UnregisterEvent("RUNE_POWER_UPDATE")
+            if _power.frame then _power.frame:Hide() end
+        end
         -- Trinket swaps only matter when the player actually uses custom states.
         if _hasUserRules then _events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
         else _events:UnregisterEvent("PLAYER_EQUIPMENT_CHANGED") end
@@ -1326,12 +1359,14 @@ local function FrameBaseAlpha(fc)
 end
 
 -- cas is the rule's styling entry (passed in so a trinket, whose frame key is a
--- slot, still gets the per-item glow colour). Marks the frame "touched" so the
+-- slot, still gets the per-item glow color). Marks the frame "touched" so the
 -- restore pass below can find it even after the trinket has been swapped out.
 -- hide and glow are the two halves of the effect (ns.CdStateOf), each applied
 -- on its own: the hide runs on hideCD (the form alone, or unusable counting as
 -- unavailable; ready for Hidden (CD Ready)), the glow on the plain onCD.
 ApplyCdState = function(frame, fc, cas, hide, glow, hideCD, onCD, ready)
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fd = ns._hookFrameData and ns._hookFrameData[frame]
     if fd then fd._presetCdTouched = true end
     if hide == "hiddenOnCD" or hide == "hiddenReady"
@@ -1422,7 +1457,9 @@ RestoreAllCdState = function()
         for i = 1, #list do
             local f = list[i]
             local fd = ns._hookFrameData and ns._hookFrameData[f]
-            if fd and fd._presetCdTouched then
+            -- 12.2 ACCESS [CooldownViewer items]: a refusing item stays touched
+            -- for the next restore (ns.CdmSkip).
+            if fd and fd._presetCdTouched and (not IS_122 or not ns.CdmSkip(f)) then
                 local fc = FCt[f]
                 f:SetAlpha(FrameBaseAlpha(fc))
                 if fc then
@@ -1477,6 +1514,8 @@ local function WireCdStateFrame(f)
     -- a natively tracked racial's icon is Blizzard's own pooled viewer frame.
     local wfd = ns._hookFrameData and ns._hookFrameData[f]
     if not wfd or wfd._cdsWired then return end
+    -- 12.2 ACCESS [CooldownViewer items]: wired on the first pass after the lift.
+    if IS_122 and ns.CdmSkip(f) then return end
     local cd = f.cd or f.Cooldown
     if not cd then return end
     wfd._cdsWired = true
@@ -1511,10 +1550,16 @@ local function EvalCdStateRule(rule, icons, FCt)
     if soundKey == "none" then soundKey = nil end
     local stance = ns.CdmStanceBarOf(cas)
     if hide or glow or soundKey or stance then
-        local onCD = PresetOnCD(rule.spellID)
+        -- WoW Forever: a typed spell's icon reads another rank of it
+        -- (ns._cdmRankOf, kept by the injection); the cooldown, the usable
+        -- test and the form test are that rank's, the rule stays the typed ID's.
+        local cdKey = rule.spellID
+        local rankOf = ns._cdmRankOf
+        if rankOf then cdKey = rankOf[cdKey] or cdKey end
+        local onCD = PresetOnCD(cdKey)
         -- Separate read for the Hidden (CD Ready) effects: a charge spell is
         -- ready only at max charges (items fall through to "not onCD").
-        local ready = PresetCdReady(rule.spellID, onCD)
+        local ready = PresetCdReady(cdKey, onCD)
         -- Hidden Until Usable paints as Hidden (On CD) with "not usable"
         -- counting as unavailable, Hidden Outside Form/Stance with only the
         -- form deciding (ns.CD_STATE_HIDE); the glow and the sound below keep
@@ -1524,9 +1569,9 @@ local function EvalCdStateRule(rule, icons, FCt)
         if m and (m.usable or m.form) then
             hide = m.shift and "hiddenOnCDShift" or "hiddenOnCD"
             if m.form then
-                hideCD = PresetSpellTest(rule.spellID, ns.CdmSpellOutsideForm)
+                hideCD = PresetSpellTest(cdKey, ns.CdmSpellOutsideForm)
             elseif not onCD then
-                hideCD = PresetSpellTest(rule.spellID, ns.CdmSpellNotUsable)
+                hideCD = PresetSpellTest(cdKey, m.power and ns.CdmSpellNotCastable or ns.CdmSpellNotUsable)
             end
         end
         -- Stance Bar: hidden on (or off) a stance bar page whatever the
@@ -1593,6 +1638,29 @@ EvalCdStateNow = function()
     end
 end
 
+-- Hidden Until Castable on a preset or a spell added by ID: one probe a
+-- frame, however many power events came (energy and combo points, runic power
+-- and each rune), and only a rule whose answer flipped is evaluated. The test
+-- is the evaluator's own (the drawn rank's on WoW Forever).
+_power.Flush = function(self)
+    self:Hide()
+    local icons = ns.cdmBarIcons
+    local FCt = ns._ecmeFC
+    if not icons or not FCt then return end
+    local rankOf = ns._cdmRankOf
+    local rules = _power.rules
+    for i = 1, #rules do
+        local rule = rules[i]
+        local key = rule.spellID
+        if rankOf then key = rankOf[key] or key end
+        local no = PresetSpellTest(key, ns.CdmSpellNotCastable)
+        if no ~= rule._castNo then
+            rule._castNo = no
+            EvalCdStateRule(rule, icons, FCt)
+        end
+    end
+end
+
 -- After an exception aura came or went (ns.CdmFormAuraEdge): only the form
 -- rules that hang on one, unless a full pass is queued for the same frame.
 local function RunFormAuraEval()
@@ -1615,6 +1683,11 @@ end
 local function MapCast(rule)
     local spells, pending = ResolveCastSpells(rule.triggerSpellID or rule.spellID)
     _pendingCastRules[rule] = pending and next(pending) and pending or nil
+    -- WoW Forever: a cast reports the rank cast, which for a typed spell is
+    -- the rank its icon reads (ns._cdmRankOf).
+    local rankOf = ns._cdmRankOf
+    local rk = rankOf and not rule.triggerSpellID and rankOf[rule.spellID]
+    if rk then spells[#spells + 1] = rk end
     for i = 1, #spells do
         local sp = spells[i]
         local list = _castMap[sp]
@@ -1651,6 +1724,16 @@ RetryPendingCasts = function(itemID, success)
     if changed and not next(_pendingCastRules) then UpdateListeners() end
 end
 
+-- The rank a typed spell's icon reads changed (the injection, WoW Forever):
+-- its cast rules map the new rank and the state rules read it at once.
+function ns.FakeActive_RankChanged(sid)
+    for i = 1, #_rules do
+        local rule = _rules[i]
+        if rule.spellID == sid and rule.trigger == "cast" then MapCast(rule) end
+    end
+    QueueCdStateEval()
+end
+
 local function AddRule(rule)
     _rules[#_rules + 1] = rule
     local tr = rule.trigger
@@ -1675,6 +1758,8 @@ end
 -- mask + geometry + swipe) and forces a fresh border raise. No-op unless an
 -- overlay is currently shown on this icon.
 function ns.FakeActive_OnIconRestyled(iconFrame)
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(iconFrame) then return end
     local o = _overlays[iconFrame]
     if not o or not o._rule then return end           -- no overlay / no open window
     local st121 = FA121 and FA121.byRule[o._rule]
@@ -1690,7 +1775,7 @@ function ns.FakeActive_OnIconRestyled(iconFrame)
     local bd = barKey and ns.barDataByKey and ns.barDataByKey[barKey]
     IconTexture(iconFrame, o, o._rule)
     if ns.ApplyShapeToOverlay then ns.ApplyShapeToOverlay(iconFrame, o.icon, o.cd, bd) end
-    -- Re-apply Duration Text styling too (the font/size/colour may have changed).
+    -- Re-apply Duration Text styling too (the font/size/color may have changed).
     if ns.StyleOverlayCooldownText then
         ns.StyleOverlayCooldownText(o.cd, bd, o._ss, iconFrame:GetScale())
     end
@@ -1705,10 +1790,10 @@ function ns.FakeActive_OnIconRestyled(iconFrame)
     o._brdRaised = false
     RaiseOverlayBorders(iconFrame, o, bd)
     -- Re-feed the active glow / border the underlying shape + border refs, then
-    -- re-apply so a glow-colour / active-border edit takes effect live (the glow
-    -- only restarts if its style/colour actually changed). ApplyShapeToCDMIcon
-    -- just reset the shape border to its configured colour, so drop the stale
-    -- saved colour first to re-capture it for restore-on-falloff.
+    -- re-apply so a glow-color / active-border edit takes effect live (the glow
+    -- only restarts if its style/color actually changed). ApplyShapeToCDMIcon
+    -- just reset the shape border to its configured color, so drop the stale
+    -- saved color first to re-capture it for restore-on-falloff.
     local ufd  = ns._hookFrameData and ns._hookFrameData[iconFrame]
     local uifc = ns._ecmeFC and ns._ecmeFC[iconFrame]
     o.borderFrame = (ufd and ufd.borderFrame) or nil
@@ -1772,6 +1857,7 @@ function ns.FakeActive_Rearm()
     RefreshSlotItemKeys()
     _needAura, _needCast, _armed, _hasUserRules, _needUsable, _needForms, _needFormAuras = false, false, false, false, false, false, false
     _needStance = false
+    wipe(_power.rules)
     if FA121 then FA121.BeginSweep() end
 
     -- 1. Built-in rules (class/spec gated).
@@ -1833,6 +1919,10 @@ function ns.FakeActive_Rearm()
                 _cdStateRules[#_cdStateRules + 1] = rule
                 local m = hide and ns.CD_STATE_HIDE[hide]
                 if m and m.usable then _needUsable = true end
+                -- An item key never reads unusable (PresetSpellTest).
+                if m and m.power and matchKey > 0 then
+                    _power.rules[#_power.rules + 1] = rule
+                end
                 if m and m.form then _needForms = true end
                 if stance then _needStance = true end
             end

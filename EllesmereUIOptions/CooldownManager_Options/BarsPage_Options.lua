@@ -14,7 +14,151 @@ if not ns then return end  -- module disabled: no options page
 -- frame for the session (PoolKept), dressed again on each open; PoolBegin
 -- hands its rows out again in place when the open menu draws itself again.
 local CreateFrame = EllesmereUI._Pool.CreateFrame
+
+-- The Gradient an Apply-to-all link carries with the color it copies, and its
+-- synced test (EllesmereUI_Widgets_Gradient.lua). Read at the call: that file
+-- defines them in its deferred init, after this file has loaded.
+local function CopyGradientKeys(src, dst, prefix) return EllesmereUI.CopyGradientKeys(src, dst, prefix) end
+local function SameGradientKeys(a, b, prefix) return EllesmereUI.SameGradientKeys(a, b, prefix) end
 local PoolKept, PoolBegin = EllesmereUI._Pool.Kept, EllesmereUI._Pool.Begin
+
+-------------------------------------------------------------------------------
+--  The icon look picks: one function per CDM Bars setting, called by that
+--  setting's rows (both branches of the page) and by the Appearance look
+--  controls (EUI_Appearance_Adapters_ActionCDM.lua). Each writes a bar's
+--  settings table bd exactly as a pick on the row does, side writes
+--  included; the caller rebuilds and refreshes. ns.CDMO_PICK_KEYS names every
+--  key each pick can write (the look controls' Undo records them).
+-------------------------------------------------------------------------------
+-- The icon size match caches a shape or crop change drops (they were
+-- measured against the old icon height).
+local MATCH_CACHES = { "_matchIconPhys", "_matchExtraPixels", "_matchStride", "_matchExtraPixelsH", "_matchStrideH" }
+ns.CDMO_PICK_KEYS = {
+    radius = { "borderCornerRadius" },
+    crop = { "iconCropPercent", MATCH_CACHES[1], MATCH_CACHES[2], MATCH_CACHES[3], MATCH_CACHES[4], MATCH_CACHES[5] },
+    shape = { "iconShape", "iconZoom", "borderThickness", "borderSize", "activeStateAnim",
+        MATCH_CACHES[1], MATCH_CACHES[2], MATCH_CACHES[3], MATCH_CACHES[4], MATCH_CACHES[5] },
+    borderStyle = { "borderTexture", "borderTextureOffset", "borderTextureOffsetY", "borderTextureShiftX",
+        "borderTextureShiftY", "borderR", "borderG", "borderB", "borderA", "borderClassColor", "borderBehind",
+        "borderThickness", "borderSize", "borderSizePx" },
+    borderSize = { "borderThickness", "borderSize", "borderSizePx" },
+    borderColor = { "borderR", "borderG", "borderB", "borderClassColor", "borderGradientEnabled",
+        "borderGradientDir", "borderGradientColor", "borderGradientEndMode" },
+}
+local function DropMatchCaches(bd)
+    for i = 1, #MATCH_CACHES do bd[MATCH_CACHES[i]] = nil end
+end
+
+-- The bars every Apply to all Bars link reaches: not the Hidden CDs bar, and
+-- not the FocusKick bar (a nameplate-anchored identity of its own).
+function ns.CDMO_IsSyncBar(b)
+    return not b.isGhostBar and b.key ~= "focuskick"
+end
+
+-- Corner Radius (borderCornerRadius, 0 to 16, unset = square).
+function ns.CDMO_PickCornerRadius(bd, v)
+    bd.borderCornerRadius = v
+end
+
+-- Adjust Crop (iconCropPercent, per side; ns.CdmCropFactor): the icon height
+-- changes, so the match caches go too. The shape stays as it is.
+function ns.CDMO_PickCropPercent(bd, v)
+    bd.iconCropPercent = v
+    DropMatchCaches(bd)
+end
+
+-- Custom Icon Shape: the shape's own icon zoom, the border thickness default
+-- for the new shape mode (a custom shape also takes the Blizzard Active State
+-- animation), and the match caches dropped.
+function ns.CDMO_PickIconShape(bd, v)
+    local STEP = EllesmereUI.BORDER_STEP_OF_LABEL
+    bd.iconShape = v
+    bd.iconZoom = ns.CDM_SHAPE_ZOOM_DEFAULTS[v] or 0.08
+    if v ~= "none" and v ~= "cropped" then
+        bd.borderThickness = "strong"; bd.borderSize = STEP.strong
+        bd.activeStateAnim = "blizzard"
+    else
+        bd.borderThickness = "thin"; bd.borderSize = STEP.thin
+    end
+    DropMatchCaches(bd)
+end
+
+-- Border Style: the style's offsets cleared, its default color (Class Colored
+-- off), Show Behind and default size (as a label and its step; a set exact
+-- size goes with it: false travels, nil would not).
+function ns.CDMO_PickBorderStyle(bd, v)
+    bd.borderTexture = v; bd.borderTextureOffset = nil; bd.borderTextureOffsetY = nil; bd.borderTextureShiftX = nil; bd.borderTextureShiftY = nil
+    local col, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
+    bd.borderR = col.r; bd.borderG = col.g; bd.borderB = col.b; bd.borderA = 1
+    bd.borderClassColor = false
+    bd.borderBehind = behind
+    local defTh = EllesmereUI.GetBorderDefaultSize("cdm", v)
+    -- An unregistered SharedMedia border defaults to the NUMBER 1: store its label.
+    if type(defTh) == "number" then defTh = EllesmereUI.BORDER_LABEL_OF_STEP[defTh] or "thin" end
+    if defTh then
+        bd.borderThickness = defTh; bd.borderSize = EllesmereUI.BORDER_STEP_OF_LABEL[defTh] or 1
+    end
+    if bd.borderSizePx then bd.borderSizePx = false end
+end
+
+-- Border Size of a None or Cropped icon (EllesmereUI.BorderPxSliderCfg's
+-- spec over getBD()): the step as its label and step, with the exact size
+-- beside it. extra: the slider's other fields (nil = none).
+function ns.CDMO_BorderSizeSpec(getBD, extra)
+    local spec = extra or {}
+    spec.getStep = function() return getBD().borderSize or 1 end
+    spec.setStep = function(step)
+        local bd = getBD()
+        bd.borderThickness = EllesmereUI.BORDER_LABEL_OF_STEP[step] or "thin"; bd.borderSize = step
+    end
+    spec.getTex = function() return getBD().borderTexture or "solid" end
+    spec.getPx = function() return getBD().borderSizePx end
+    spec.setPx = function(v) getBD().borderSizePx = v end
+    return spec
+end
+-- The pixels a bar's icon border shows, and a pick of px pixels.
+function ns.CDMO_BorderSizePx(bd)
+    return EllesmereUI.BorderPxSliderCfg(ns.CDMO_BorderSizeSpec(function() return bd end)).getValue()
+end
+function ns.CDMO_PickBorderSize(bd, px)
+    EllesmereUI.BorderPxSliderCfg(ns.CDMO_BorderSizeSpec(function() return bd end)).setValue(px)
+end
+
+-- The icon border's Gradient draws (its swatch is not greyed): the
+-- EllesmereUI look, a border above None, a square or Cropped shape and the
+-- Solid style.
+function ns.CDMO_BorderGradientDrawn(bd)
+    if EllesmereUI.BlizzStyle.Get("cdmicons") then return false end
+    if (bd.borderThickness or "thin") == "none" then return false end
+    local shape = bd.iconShape or "none"
+    if shape ~= "none" and shape ~= "cropped" then return false end
+    return (bd.borderTexture or "solid") == "solid"
+end
+
+-- Border Color. v: { mode = "custom", r, g, b } (no r: the mode alone, the
+-- stored color kept), { mode = "class" }, or { mode = "gradient", r, g, b
+-- (the start, written as the Custom Color), dir, er, eg, eb (the end),
+-- endMode }. A Custom or Class Colored pick turns a Gradient that draws off,
+-- as a click on either swatch does while it shows (a greyed one stays on).
+function ns.CDMO_PickBorderColor(bd, v)
+    local m = v.mode
+    if m == "gradient" then
+        bd.borderClassColor = false
+        bd.borderR, bd.borderG, bd.borderB = v.r, v.g, v.b
+        bd.borderGradientEnabled = true
+        bd.borderGradientDir = v.dir or "HORIZONTAL"
+        bd.borderGradientColor = { r = v.er or 0.20, g = v.eg or 0.20, b = v.eb or 0.80 }
+        bd.borderGradientEndMode = v.endMode
+        return
+    end
+    if bd.borderGradientEnabled and ns.CDMO_BorderGradientDrawn(bd) then bd.borderGradientEnabled = false end
+    if m == "class" then
+        bd.borderClassColor = true
+        return
+    end
+    if bd.borderClassColor then bd.borderClassColor = false end
+    if v.r ~= nil then bd.borderR, bd.borderG, bd.borderB = v.r, v.g, v.b end
+end
 
 -- Live preview on mount and dismount (skyriding swaps the icons the preview
 -- copies). One event frame for the session, registered only while the CDM
@@ -45,6 +189,9 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     local y = yOffset
     local _, h, hdr
 
+    -- Undo: no bar shown yet (the bar's own view follows below).
+    EllesmereUI._UndoView("bar:-", function() end)
+
     local p = DB()
     if not p or not p.cdmBars then return math.abs(yOffset) end
 
@@ -63,6 +210,17 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     -- jump to a bar-specific setting (e.g. HoverCast/FocusKick-only rows) restores this exact
     -- bar first via EllesmereUI._setCDMBar -- otherwise the matched row wouldn't exist under whatever bar is selected when the player jumps there.
     EllesmereUI._buildingSelector = { setter = EllesmereUI._setCDMBar, key = barData.key }
+    -- Undo: a step keeps this bar (by key: an add or delete moves the indexes)
+    -- and undo selects it again. No name: the page also holds rows that are
+    -- the same for every bar.
+    do
+        local key = barData.key
+        EllesmereUI._UndoView("bar:" .. tostring(key), function()
+            for bi, bb in ipairs(DB().cdmBars.bars) do
+                if bb.key == key then optState.selectedCDMBarIndex = bi; return end
+            end
+        end)
+    end
 
     -- Capture the key so closures always look up the CURRENT bar data from the profile (no
     -- stale references across reorders/rebuilds). Searchable single-select "Sync From"
@@ -756,6 +914,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                             cancelText = "Cancel",
                             onConfirm = function()
                                 ns.RemoveCDMBar(delKey)
+                                EllesmereUI._UndoWipe()
                                 -- Select the cooldowns bar after deletion
                                 optState.selectedCDMBarIndex = 1
                                 for bi, bb in ipairs(bars) do
@@ -867,6 +1026,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     addItem:SetScript("OnClick", function()
                         menu:Hide()
                         ns.AddCDMBar(bType)
+                        EllesmereUI._UndoWipe()
                         optState.selectedCDMBarIndex = #p.cdmBars.bars
                         Refresh()
                         -- Other pages' saved headers name the bars; this
@@ -960,7 +1120,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     local function ForEachSyncBar(fn)
         local pp = DB(); if not pp or not pp.cdmBars then return end
         for _, b in ipairs(pp.cdmBars.bars) do
-            if not b.isGhostBar and b.key ~= "focuskick" then fn(b) end
+            if ns.CDMO_IsSyncBar(b) then fn(b) end
         end
     end
 
@@ -987,7 +1147,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
           end },
         -- Number of Rows moved up into the slot the Visibility Options dropdown
         -- left behind; its Row Icons cog moved with it.
-        { type="slider", text="Number of Rows",
+        { type="slider", text="Number of Rows", undoDeep=true,
           min=1, max=6, step=1,
           getValue=function() return BD().numRows or 1 end,
           setValue=function(v)
@@ -1083,36 +1243,48 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
           end },
         row3Right);  y = y - h
 
-    -- Inline color swatch on Bar Background (left)
-    if not EllesmereUI._prebuilding then
-        local rgn = opacityRow._leftRegion
-        local ctrl = rgn and rgn._control
-        if ctrl and EllesmereUI.BuildColorSwatch then
-            local bgSwatch, updateBgSwatch = EllesmereUI.BuildColorSwatch(
-                rgn, opacityRow:GetFrameLevel() + 3,
-                function() return BD().barBgR or 0, BD().barBgG or 0, BD().barBgB or 0, BD().barBgA or 0.5 end,
-                function(r, g, b, a)
-                    BD().barBgR = r; BD().barBgG = g; BD().barBgB = b; BD().barBgA = a
-                    ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
-                end,
-                true, 20)
-            PP.Point(bgSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-            local block = CreateFrame("Frame", nil, bgSwatch)
-            block:SetAllPoints(); block:SetFrameLevel(bgSwatch:GetFrameLevel() + 10); block:EnableMouse(true)
-            block:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(bgSwatch, EllesmereUI.DisabledTooltip("Bar Background"))
-            end)
-            block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            EllesmereUI.RegisterWidgetRefresh(function()
-                if updateBgSwatch then updateBgSwatch() end
-                local on = BD().barBgEnabled == true
-                bgSwatch:SetAlpha(on and 1 or 0.3)
-                if on then block:Hide() else block:Show() end
-            end)
-            local on = BD().barBgEnabled == true
-            bgSwatch:SetAlpha(on and 1 or 0.3)
-            if on then block:Hide() else block:Show() end
-        end
+    -- Inline swatches on Bar Background (left): the background Gradient (the
+    -- parent's gradient swatch: from the background color to its own color) and
+    -- the background color. Built outside the prebuild guard so the settings
+    -- search finds the Gradient (the builder returns in the prebuild itself).
+    do
+        local function ApplyBarBg() ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview() end
+        EllesmereUI.BuildInlineSwatches(opacityRow._leftRegion, {
+            { tooltip = "Gradient", hasAlpha = true,
+              getValue = function()
+                  local bd = BD()
+                  local c = bd.barBgGradientColor
+                  if c then return c.r or 0.20, c.g or 0.20, c.b or 0.80, c.a or (bd.barBgA or 0.5) end
+                  return 0.20, 0.20, 0.80, (bd.barBgA or 0.5)
+              end,
+              setValue = function(r, g, b, a)
+                  BD().barBgGradientColor = { r = r, g = g, b = b, a = a }; ApplyBarBg()
+              end,
+              gradientPicker = EllesmereUI.GradientPickerKeys(BD, "barBgGradientEnabled", "barBgGradientDir", ApplyBarBg, {
+                  start = function()
+                      local bd = BD()
+                      return bd.barBgR or 0, bd.barBgG or 0, bd.barBgB or 0, bd.barBgA or 0.5
+                  end,
+                  setStart = function(r, g, b, a)
+                      local bd = BD()
+                      bd.barBgR, bd.barBgG, bd.barBgB, bd.barBgA = r, g, b, a; ApplyBarBg()
+                  end,
+                  startHasAlpha = true,
+                  snapshot = function()
+                      return EllesmereUI.KeySnapshot(BD(), ApplyBarBg, "barBgGradientEnabled", "barBgGradientDir",
+                          "barBgGradientColor", "barBgR", "barBgG", "barBgB", "barBgA")
+                  end,
+              }) },
+            { tooltip = "Background Color", hasAlpha = true,
+              getValue = function() return BD().barBgR or 0, BD().barBgG or 0, BD().barBgB or 0, BD().barBgA or 0.5 end,
+              setValue = function(r, g, b, a)
+                  BD().barBgR = r; BD().barBgG = g; BD().barBgB = b; BD().barBgA = a
+                  ApplyBarBg()
+              end },
+        }, {
+            disabled = function() return BD().barBgEnabled ~= true end,
+            disabledTooltip = "Bar Background",
+        })
     end
 
     -- Inline cog on Number of Rows (now in the Visibility row's right slot):
@@ -1145,11 +1317,11 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         if BD().verticalOrientation then
             rowGrowValues = { CENTER = "Grow Centered", RIGHT = "Grow Right", LEFT = "Grow Left" }
             rowGrowOrder = { "CENTER", "RIGHT", "LEFT" }
-            rowGrowTip = "How extra columns grow when the second column appears or disappears. Grow Right keeps the left column in place, Grow Left keeps the right column in place, Grow Centered keeps the bar centered."
+            rowGrowTip = "Which column stays in place when the second column appears."
         else
             rowGrowValues = { CENTER = "Grow Centered", DOWN = "Grow Down", UP = "Grow Up" }
             rowGrowOrder = { "CENTER", "DOWN", "UP" }
-            rowGrowTip = "How extra rows grow when the second row appears or disappears. Grow Down keeps the top row in place, Grow Up keeps the bottom row in place, Grow Centered keeps the bar centered."
+            rowGrowTip = "Which row stays in place when the second row appears."
         end
         EllesmereUI.BuildInlineCog(leftRgn, { anchorTo = ctrl,
             title = "Row Icons",
@@ -1200,7 +1372,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                   end },
                 { type="slider", label="Base Row Icons",
                   min=1, max=15, step=1,
-                  tooltip="How many icons to show on the base row (the row that fills first and that Row Growth keeps in place). The rest go on the second row.",
+                  tooltip="The rest of the icons go on the second row.",
                   disabled=function() return rowsNotTwo() or customTopOff() end,
                   disabledTooltip=function()
                       if rowsNotTwo() then return "This option requires exactly 2 rows" end
@@ -1241,7 +1413,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                   end },
                 { type="slider", label="Base Icon Size",
                   min=-20, max=20, step=1,
-                  tooltip="Offsets the base row's icon size in pixels from Icon Scale. The second row keeps the base size.",
+                  tooltip="Pixels added to Icon Scale for this row.",
                   disabled=function() return rowsNotTwo() or rowSizeMatched() or not BD().customTopRowSizeEnabled end,
                   disabledTooltip=function()
                       if rowsNotTwo() then return "This option requires exactly 2 rows" end
@@ -1272,7 +1444,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                   end },
                 { type="slider", label="Second Row Icon Size",
                   min=-20, max=20, step=1,
-                  tooltip="Offsets the second row's icon size in pixels from Icon Scale. The base row keeps the base size.",
+                  tooltip="Pixels added to Icon Scale for this row.",
                   disabled=function() return rowsNotTwo() or rowSizeMatched() or not BD().customBottomRowSizeEnabled end,
                   disabledTooltip=function()
                       if rowsNotTwo() then return "This option requires exactly 2 rows" end
@@ -1302,8 +1474,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             title = "Out of Combat Alpha",
             rows = {
                 { type="toggle", label="Fade Out of Combat",
-                  tooltip="Dims this bar while out of combat.",
-                  rawTooltip=true,
                   get=function() return BD().oocFadeEnabled == true end,
                   set=function(v)
                       BD().oocFadeEnabled = v
@@ -1512,7 +1682,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                   EllesmereUI:RefreshPage()
               end },
             { type="toggle", text="Focus Text Reminders",
-              tooltip = "This will display the word \"FOCUS\" below caster/miniboss mobs in M+ if you have not set your focus. Disabled for specs with no kick.",
+              tooltip = "Shows \"FOCUS\" below caster mobs in M+ while you have no focus set.",
               getValue = function()
                   local bd = BD()
                   return bd.focusReminderEnabled == true
@@ -1551,7 +1721,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         -- Accent swatch (next to the cog) is the active mode by default; custom swatch dims and blocks while accent is on.
         do
             local rgn = npRow._rightRegion
-            local ctrl = rgn and rgn._control
 
             EllesmereUI.BuildInlineCog(rgn, {
                 title = "Focus Reminder Settings",
@@ -1577,98 +1746,48 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 },
             })
 
-            if not EllesmereUI._prebuilding then
-            -- Right (accent) swatch: one-click activation, displays live ELLESMERE_GREEN
-            local accentSwatch, updateAccentSwatch = EllesmereUI.BuildColorSwatch(
-                rgn, npRow:GetFrameLevel() + 3,
-                function()
-                    local eg = EllesmereUI.ELLESMERE_GREEN
-                    if eg then return eg.r, eg.g, eg.b end
-                    return 0.047, 0.824, 0.624
-                end,
-                function() end,  -- read-only display, no picker
-                false, 20)
-            PP.Point(accentSwatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
-            accentSwatch:SetScript("OnClick", function()
-                BD().focusReminderUseAccent = true
-                if ns.RefreshFocusReminders then ns.RefreshFocusReminders() end
-                EllesmereUI:RefreshPage()
-            end)
-            accentSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(accentSwatch, "Accent Color")
-            end)
-            accentSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- Left (custom) swatch: color picker when accent mode is off
-            local customSwatch, updateCustomSwatch = EllesmereUI.BuildColorSwatch(
-                rgn, npRow:GetFrameLevel() + 3,
-                function()
-                    local bd = BD()
-                    return bd.focusReminderR or 1, bd.focusReminderG or 1, bd.focusReminderB or 1
-                end,
-                function(r, g, b)
-                    BD().focusReminderR, BD().focusReminderG, BD().focusReminderB = r, g, b
-                    BD().focusReminderUseAccent = false
-                    if ns.RefreshFocusReminders then ns.RefreshFocusReminders() end
-                end,
-                false, 20)
-            PP.Point(customSwatch, "RIGHT", accentSwatch, "LEFT", -8, 0)
-            customSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-            end)
-            customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- Block overlay: while accent mode is active, clicking the custom swatch flips accent mode off instead of opening the color picker.
-            local customBlock = CreateFrame("Button", nil, customSwatch)
-            customBlock:SetAllPoints()
-            customBlock:SetFrameLevel(customSwatch:GetFrameLevel() + 10)
-            customBlock:EnableMouse(true)
-            customBlock:SetScript("OnClick", function()
-                if BD().focusReminderUseAccent then
-                    BD().focusReminderUseAccent = false
-                    if ns.RefreshFocusReminders then ns.RefreshFocusReminders() end
-                    EllesmereUI:RefreshPage()
-                end
-            end)
-            customBlock:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-            end)
-            customBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            rgn._lastInline = customSwatch
-
-            -- Disable both swatches + cog when Focus Text Reminders toggle is off
-            local enableBlock = CreateFrame("Frame", nil, customSwatch)
-            enableBlock:SetAllPoints()
-            enableBlock:SetFrameLevel(customSwatch:GetFrameLevel() + 20)
-            enableBlock:EnableMouse(true)
-            enableBlock:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(customSwatch, EllesmereUI.DisabledTooltip("Focus Text Reminders"))
-            end)
-            enableBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            local function UpdateFRSwatchState()
-                local bd = BD()
-                local on = bd.focusReminderEnabled == true
-                if not on then
-                    accentSwatch:SetAlpha(0.3); customSwatch:SetAlpha(0.3)
-                    customBlock:Hide(); enableBlock:Show()
-                else
-                    enableBlock:Hide()
-                    local useAccent = bd.focusReminderUseAccent
-                    if useAccent then
-                        accentSwatch:SetAlpha(1)
-                        customSwatch:SetAlpha(0.3); customBlock:Show()
-                    else
-                        accentSwatch:SetAlpha(0.3)
-                        customSwatch:SetAlpha(1); customBlock:Hide()
-                    end
-                end
-            end
-            EllesmereUI.RegisterWidgetRefresh(function()
-                updateAccentSwatch(); updateCustomSwatch(); UpdateFRSwatchState()
-            end)
-            UpdateFRSwatchState()
-            end
+            -- While Focus Text Reminders is off both swatches dim and block.
+            EllesmereUI.BuildInlineSwatches(rgn, {
+                -- Left (custom) swatch: color picker when accent mode is off; while
+                -- accent mode is active, a click flips accent mode off instead.
+                { tooltip = "Custom Color", hasAlpha = false,
+                  getValue = function()
+                      local bd = BD()
+                      return bd.focusReminderR or 1, bd.focusReminderG or 1, bd.focusReminderB or 1
+                  end,
+                  setValue = function(r, g, b)
+                      BD().focusReminderR, BD().focusReminderG, BD().focusReminderB = r, g, b
+                      BD().focusReminderUseAccent = false
+                      if ns.RefreshFocusReminders then ns.RefreshFocusReminders() end
+                  end,
+                  onClick = function(self)
+                      if BD().focusReminderUseAccent then
+                          BD().focusReminderUseAccent = false
+                          if ns.RefreshFocusReminders then ns.RefreshFocusReminders() end
+                          EllesmereUI:RefreshPage()
+                          return
+                      end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function() return BD().focusReminderUseAccent and 0.3 or 1 end },
+                -- Right (accent) swatch: one-click activation, displays live ELLESMERE_GREEN
+                { tooltip = "Accent Color", hasAlpha = false,
+                  getValue = function()
+                      local eg = EllesmereUI.ELLESMERE_GREEN
+                      if eg then return eg.r, eg.g, eg.b end
+                      return 0.047, 0.824, 0.624
+                  end,
+                  setValue = function() end,  -- read-only display, no picker
+                  onClick = function()
+                      BD().focusReminderUseAccent = true
+                      if ns.RefreshFocusReminders then ns.RefreshFocusReminders() end
+                      EllesmereUI:RefreshPage()
+                  end,
+                  refreshAlpha = function() return BD().focusReminderUseAccent and 1 or 0.3 end },
+            }, {
+                disabled = function() return BD().focusReminderEnabled ~= true end,
+                disabledTooltip = "Focus Text Reminders",
+            })
         end
 
         -- Row 2: Focus Cast Sound (left) | Interrupt Spell picker (right). Sound values come
@@ -1794,7 +1913,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                   if ns.RefreshFocusKickProxies then ns.RefreshFocusKickProxies() end
               end },
             { type = "dropdown", text = "Interrupt Spell",
-              tooltip = "Pick your kick to play the sound only while it is off cooldown, or Any Cast (Sound Only) to play it on every enemy cast.\nLeave the bar above empty for a sound with no nameplate icon.",
+              tooltip = "Your kick plays the sound only while it is off cooldown.",
               values = spellValues, order = spellOrder,
               getValue = function()
                   local sid, anyCast = ns.GetFocusKickPick(BD())
@@ -1836,7 +1955,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         -- Row: Show on Target
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Show on Target",
-              tooltip = "Show the FocusKick bar on your current target's nameplate instead of your focus target's nameplate.",
+              tooltip = "Uses your target's nameplate instead of your focus target's.",
               getValue = function() return BD().focusKickUseTarget == true end,
               setValue = function(v)
                   BD().focusKickUseTarget = v
@@ -1876,8 +1995,150 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         return s ~= "none" and s ~= "cropped"
     end
 
+    local function RadiusCogConfig()
+        return EllesmereUI.AuraRadiusCogCfg(BD().borderTexture,
+            function() return BD().borderCornerRadius or 0 end,
+            function(v)
+                local bd = BD()
+                ns.CDMO_PickCornerRadius(bd, v)
+                ns.RefreshCDMIconAppearance(bd.key)
+                -- WoW Forever's swing sweep copies the icon's swipe shape at a sync.
+                if ns.CDM_SwingSweepSync then ns.CDM_SwingSweepSync() end
+                UpdateCDMPreview()
+            end,
+            function() return IsCustomShape() or EllesmereUI.BlizzStyle.Get("cdmicons") end,
+            function()
+                if EllesmereUI.BlizzStyle.Get("cdmicons") then return EllesmereUI.BlizzStyle.Label("cdmicons") end
+                return "This option requires a non-custom button shape"
+            end)
+    end
+
+    -- The icon border color swatches on a Border Size slot: Gradient | Custom |
+    -- Class Colored. The Gradient (the parent's gradient swatch over the bar's
+    -- borderGradientEnabled / borderGradientDir / borderGradientColor, drawn by
+    -- ns.CdmBorderGradient) runs a Solid square border from the Custom or Class
+    -- color to its own color. buffBar: the buff bars' wording, and a click on
+    -- the dimmed Custom swatch there also opens its picker. Built outside the
+    -- prebuild guard so the settings search finds the Gradient.
+    local function BuildBorderColorSwatches(rgn, buffBar)
+        local function ApplyBorder()
+            ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
+        end
+        local function ClassRGB()
+            local _, classFile = UnitClass("player")
+            local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+            if cc then return cc.r, cc.g, cc.b end
+            return 1, 1, 1
+        end
+        local function Blizz() return EllesmereUI.BlizzStyle.Get("cdmicons") end
+        local function IsNone() return (BD().borderThickness or "thin") == "none" or Blizz() end
+        EllesmereUI.BuildInlineSwatches(rgn, {
+            { tooltip = "Gradient",
+              disabled = function()
+                  return IsNone() or IsCustomShape() or (BD().borderTexture or "solid") ~= "solid"
+              end,
+              disabledTooltip = function()
+                  if Blizz() then return EllesmereUI.BlizzStyle.Label("cdmicons") end
+                  if IsCustomShape() then return "This option requires a non-custom button shape" end
+                  if (BD().borderTexture or "solid") ~= "solid" then
+                      return "This option requires the Border Style to be set to Solid"
+                  end
+                  return "Border Size"
+              end,
+              requireState = function() return Blizz() and "disabled" or nil end,
+              getValue = function()
+                  local c = BD().borderGradientColor
+                  if c then return c.r or 0.20, c.g or 0.20, c.b or 0.80 end
+                  return 0.20, 0.20, 0.80
+              end,
+              setValue = function(r, g, b)
+                  BD().borderGradientColor = { r = r, g = g, b = b }; ApplyBorder()
+              end,
+              gradientPicker = EllesmereUI.GradientPickerKeys(BD, "borderGradientEnabled", "borderGradientDir", ApplyBorder, {
+                  start = function()
+                      local bd = BD()
+                      if bd.borderClassColor then return ClassRGB() end
+                      return bd.borderR or 0, bd.borderG or 0, bd.borderB or 0
+                  end,
+                  setStart = function(r, g, b)
+                      local bd = BD()
+                      local wasClass = bd.borderClassColor
+                      bd.borderClassColor = false
+                      bd.borderR, bd.borderG, bd.borderB = r, g, b
+                      ApplyBorder()
+                      if wasClass then EllesmereUI:RefreshPage() end
+                  end,
+                  startNote = function()
+                      if BD().borderClassColor then return "Class Colored. Picking a color switches the border to Custom Color." end
+                  end,
+                  -- Start's chips: Class Colored, as the row's Class Colored swatch
+                  -- selects it; Custom writes the stored border color back.
+                  startModes = {
+                      { id = "class", label = "Class",
+                        on = function() return BD().borderClassColor and true or false end,
+                        set = function()
+                            if Blizz() then return end
+                            BD().borderClassColor = true
+                            ApplyBorder()
+                        end,
+                        color = ClassRGB,
+                        follows = "Follows your class color" },
+                  },
+                  startCustom = function()
+                      local bd = BD()
+                      return bd.borderR or 0, bd.borderG or 0, bd.borderB or 0
+                  end,
+                  -- End's chips: the End mode (borderGradientEndMode, unset = the
+                  -- picked color; ns.CdmPaintBorderGradient and _AC.BuildStyle
+                  -- resolve it).
+                  endModes = EllesmereUI.GradientEndModes(BD, "borderGradientEndMode", ApplyBorder, { "class" }, nil,
+                      { class = "Follows your class color" }),
+                  snapshot = function()
+                      return EllesmereUI.KeySnapshot(BD(), ApplyBorder, "borderGradientEnabled", "borderGradientDir",
+                          "borderGradientColor", "borderGradientEndMode", "borderR", "borderG", "borderB",
+                          "borderClassColor")
+                  end,
+              }) },
+            { tooltip = buffBar and "Custom Colored" or "Custom Color",
+              getValue = function() return BD().borderR or 0, BD().borderG or 0, BD().borderB or 0 end,
+              setValue = function(r, g, b)
+                  -- Picking a color always switches off class color so the
+                  -- chosen custom color actually applies (ns.CDMO_PickBorderColor).
+                  ns.CDMO_PickBorderColor(BD(), { mode = "custom", r = r, g = g, b = b })
+                  ApplyBorder()
+              end,
+              -- The dimmed Custom swatch switches back from class color; on a buff
+              -- bar the same click opens the picker (a toggle-only first click
+              -- leaves the border black and the swatch looking stuck). No border
+              -- selected: no picker.
+              onClick = function(self, ...)
+                  if Blizz() or (buffBar and IsNone()) then return end
+                  if BD().borderClassColor then
+                      -- Custom Color with the stored color: Class Colored off.
+                      ns.CDMO_PickBorderColor(BD(), { mode = "custom" })
+                      ApplyBorder()
+                      EllesmereUI:RefreshPage()
+                      if not buffBar then return end
+                  end
+                  if IsNone() then return end
+                  if self._eabOrigClick then self._eabOrigClick(self, ...) end
+              end,
+              refreshAlpha = function() return (BD().borderClassColor or IsNone()) and 0.3 or 1 end },
+            { tooltip = "Class Colored",
+              getValue = ClassRGB,
+              setValue = function() end,
+              onClick = function()
+                  if Blizz() then return end
+                  ns.CDMO_PickBorderColor(BD(), { mode = "class" })
+                  ApplyBorder()
+                  EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function() return (BD().borderClassColor and not IsNone()) and 1 or 0.3 end },
+        })
+    end
+
     -- Adjust Crop cog on Custom Icon Shape (both shape rows below). Writes the per-bar
-    -- iconCropPercent that ns.CdmCropFactor / ns.CdmCropTrim read; unset = 10 = the classic
+    -- iconCropPercent that ns.CdmCropFactor reads; unset = 10 = the classic
     -- crop. Disabled unless the shape is Cropped. Under a stock style both shape rows are
     -- fully gated, so the row (and this cog with it) is hidden by the widget factory.
     local function AttachCropCog(rgn)
@@ -1886,20 +2147,12 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             disabledTooltip = "This option requires Custom Icon Shape to be set to Cropped",
             title = "Custom Icon Shape",
             rows = {
-                { type="slider", label="Adjust Crop", min=5, max=25, step=1,
-                  tooltip="How much is trimmed from the icon's top and bottom, as a percentage per side. 10% is the classic cropped look.",
-                  get=function() return ns.CdmCropPercent(BD()) end,
-                  set=function(v)
-                      local bd = BD()
-                      bd.iconCropPercent = v
-                      -- Icon height changes: drop the same match caches the shape setter drops.
-                      bd._matchIconPhys = nil
-                      bd._matchExtraPixels = nil
-                      bd._matchStride = nil
-                      bd._matchExtraPixelsH = nil
-                      bd._matchStrideH = nil
+                EllesmereUI.CropRow(function() return BD().iconCropPercent end,
+                  function(v)
+                      -- The percent and the match caches: ns.CDMO_PickCropPercent.
+                      ns.CDMO_PickCropPercent(BD(), v)
                       ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreviewAndResize()
-                  end },
+                  end),
             },
         })
     end
@@ -2039,21 +2292,8 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
               end,
               getValue=function() return BD().iconShape or "none" end,
               setValue=function(v)
-                  local bd = BD()
-                  bd.iconShape = v
-                  bd.iconZoom = ns.CDM_SHAPE_ZOOM_DEFAULTS[v] or 0.08
-                  local isCS = (v ~= "none" and v ~= "cropped")
-                  if isCS then
-                      bd.borderThickness = "strong"; bd.borderSize = BORDER_SIZES["strong"]
-                      bd.activeStateAnim = "blizzard"
-                  else
-                      bd.borderThickness = "thin"; bd.borderSize = BORDER_SIZES["thin"]
-                  end
-                  bd._matchIconPhys = nil
-                  bd._matchExtraPixels = nil
-                  bd._matchStride = nil
-                  bd._matchExtraPixelsH = nil
-                  bd._matchStrideH = nil
+                  -- The shape and its side writes: ns.CDMO_PickIconShape.
+                  ns.CDMO_PickIconShape(BD(), v)
                   ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreviewAndResize()
                   -- The Border Size slot is a different control under a custom shape: rebuild the page.
                   EllesmereUI:RefreshPage(true)
@@ -2146,17 +2386,10 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                       ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
                   end }
             else
-                buffSizeCfg = EllesmereUI.BorderPxSliderCfg({ text="Border Size",
-                  getStep=function() return BD().borderSize or 1 end,
-                  setStep=function(step)
-                      local bd = BD()
-                      bd.borderThickness = EllesmereUI.BORDER_LABEL_OF_STEP[step] or "thin"; bd.borderSize = step
-                  end,
-                  getTex=function() return BD().borderTexture or "solid" end,
-                  getPx=function() return BD().borderSizePx end,
-                  setPx=function(v) BD().borderSizePx = v end,
+                -- The step, label and exact size: ns.CDMO_BorderSizeSpec.
+                buffSizeCfg = EllesmereUI.BorderPxSliderCfg(ns.CDMO_BorderSizeSpec(BD, { text="Border Size", trackWidth=120,
                   apply=function() ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview() end,
-                })
+                }))
             end
             buffBsRow, h = W:DualRow(parent, y,
                 EllesmereUI.BlizzStyle.Gate("cdmicons", buffSizeCfg),
@@ -2166,19 +2399,8 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                   values=texValues, order=texOrder,
                   getValue=function() return BD().borderTexture or "solid" end,
                   setValue=function(v)
-                      local bd = BD()
-                      bd.borderTexture = v; bd.borderTextureOffset = nil; bd.borderTextureOffsetY = nil; bd.borderTextureShiftX = nil; bd.borderTextureShiftY = nil
-                      local _bcol, _bbehind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                      bd.borderR = _bcol.r; bd.borderG = _bcol.g; bd.borderB = _bcol.b; bd.borderA = 1
-                      bd.borderClassColor = false
-                      bd.borderBehind = _bbehind
-                      local defTh = EllesmereUI.GetBorderDefaultSize("cdm", v)
-                      -- An unregistered SharedMedia border defaults to the NUMBER 1: store its label.
-                      if type(defTh) == "number" then defTh = EllesmereUI.BORDER_LABEL_OF_STEP[defTh] or "thin" end
-                      if defTh then
-                          bd.borderThickness = defTh; bd.borderSize = BORDER_SIZES[defTh] or 1
-                      end
-                      if bd.borderSizePx then bd.borderSizePx = false end
+                      -- The style and its side writes: ns.CDMO_PickBorderStyle.
+                      ns.CDMO_PickBorderStyle(BD(), v)
                       ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
                       EllesmereUI:RefreshPage(true)
                   end }));  y = y - h
@@ -2259,86 +2481,25 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     UpdateCogVis()
                 end
             end
+            EllesmereUI.BuildInlineCog(buffBsRow._leftRegion, RadiusCogConfig())
             -- Inline border color swatches on Border Size (left region of row 4)
-            if not EllesmereUI._prebuilding then
-                local leftRgn = buffBsRow._leftRegion
-                local ctrl = leftRgn._control
-
-                local classBorderSwatch, updateClassBorderSwatch = EllesmereUI.BuildColorSwatch(
-                    leftRgn, buffBsRow:GetFrameLevel() + 3,
-                    function()
-                        local _, classFile = UnitClass("player")
-                        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-                        if cc then return cc.r, cc.g, cc.b end
-                        return 1, 1, 1
-                    end,
-                    function() end,
-                    false, 20)
-                PP.Point(classBorderSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-                classBorderSwatch:SetScript("OnClick", function()
-                    if EllesmereUI.BlizzStyle.Get("cdmicons") then return end
-                    BD().borderClassColor = true
-                    ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
-                    EllesmereUI:RefreshPage()
-                end)
-                classBorderSwatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(classBorderSwatch, "Class Colored")
-                end)
-                classBorderSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-                local UpdateBorderState
-                local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
-                    leftRgn, buffBsRow:GetFrameLevel() + 3,
-                    function() return BD().borderR or 0, BD().borderG or 0, BD().borderB or 0 end,
-                    function(r, g, b)
-                        -- Picking a color always switches off class color so the chosen custom color actually applies.
-                        BD().borderClassColor = false
-                        BD().borderR, BD().borderG, BD().borderB = r, g, b
-                        ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
-                    end,
-                    false, 20)
-                PP.Point(swatch, "RIGHT", classBorderSwatch, "LEFT", -8, 0)
-                swatch:SetScript("OnEnter", function()
-                    EllesmereUI.ShowWidgetTooltip(swatch, "Custom Colored")
-                end)
-                swatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-                -- Clicking the custom swatch switches class color off AND opens
-                -- the color picker in the same click (a toggle-only first click
-                -- leaves the border black and the swatch looking stuck).
-                local origClick = swatch:GetScript("OnClick")
-                swatch:SetScript("OnClick", function(self, ...)
-                    -- No border selected (or Blizzard Style): don't open the color picker
-                    if (BD().borderThickness or "thin") == "none" or EllesmereUI.BlizzStyle.Get("cdmicons") then return end
-                    if BD().borderClassColor then
-                        BD().borderClassColor = false
-                        ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
-                        updateSwatch(); UpdateBorderState()
-                    end
-                    if origClick then origClick(self, ...) end
-                end)
-
-                function UpdateBorderState()
-                    local isClassColored = BD().borderClassColor
-                    local isNone = (BD().borderThickness or "thin") == "none" or EllesmereUI.BlizzStyle.Get("cdmicons")
-                    swatch:SetAlpha((isClassColored or isNone) and 0.3 or 1)
-                    classBorderSwatch:SetAlpha((isClassColored and not isNone) and 1 or 0.3)
-                end
-                EllesmereUI.RegisterWidgetRefresh(function() updateSwatch(); updateClassBorderSwatch(); UpdateBorderState() end)
-                UpdateBorderState()
-            end
+            BuildBorderColorSwatches(buffBsRow._leftRegion, true)
             -- Sync icon: Border Size (left region)
             if not EllesmereUI._prebuilding then
             EllesmereUI.BuildSyncIcon({
                 region  = buffBsRow._leftRegion,
-                tooltip = "Apply Border Size to all Bars",
+                tooltip = "Apply Border Size and Corner Radius to all Bars",
                 isSynced = function()
                     local bd = BD()
                     local v = bd.borderThickness or "thin"
                     local px = bd.borderSizePx or false
                     local cc = bd.borderClassColor
                     local synced = true
-                    ForEachSyncBar(function(b) if (b.borderThickness or "thin") ~= v or (b.borderSizePx or false) ~= px or b.borderClassColor ~= cc then synced = false end end)
+                    ForEachSyncBar(function(b)
+                        if (b.borderThickness or "thin") ~= v or (b.borderSizePx or false) ~= px
+                            or (b.borderCornerRadius or 0) ~= (bd.borderCornerRadius or 0)
+                            or b.borderClassColor ~= cc then synced = false end
+                    end)
                     return synced
                 end,
                 onClick = function()
@@ -2349,6 +2510,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     local cc = bd.borderClassColor
                     ForEachSyncBar(function(b)
                         b.borderThickness = v; b.borderSize = sz
+                        b.borderCornerRadius = bd.borderCornerRadius
                         local pxv = px
                         if pxv == nil and b.borderSizePx ~= nil then pxv = false end
                         b.borderSizePx = pxv
@@ -2517,7 +2679,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                       and { AUTO = "Follow Grow", START = "Top", CENTER = "Center", END = "Bottom" }
                       or  { AUTO = "Follow Grow", START = "Left", CENTER = "Center", END = "Right" },
                   order={ "AUTO", "START", "CENTER", "END" },
-                  tooltip="Where icons sit in the reserved space.",
                   get=function() return BD().minSizeAlign or "AUTO" end,
                   set=function(v)
                       BD().minSizeAlign = (v ~= "AUTO") and v or nil
@@ -2553,17 +2714,10 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                   ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
               end }
         else
-            sizeCfg = EllesmereUI.BorderPxSliderCfg({ text="Border Size",
-              getStep=function() return BD().borderSize or 1 end,
-              setStep=function(step)
-                  local bd = BD()
-                  bd.borderThickness = EllesmereUI.BORDER_LABEL_OF_STEP[step] or "thin"; bd.borderSize = step
-              end,
-              getTex=function() return BD().borderTexture or "solid" end,
-              getPx=function() return BD().borderSizePx end,
-              setPx=function(v) BD().borderSizePx = v end,
+            -- The step, label and exact size: ns.CDMO_BorderSizeSpec.
+            sizeCfg = EllesmereUI.BorderPxSliderCfg(ns.CDMO_BorderSizeSpec(BD, { text="Border Size", trackWidth=120,
               apply=function() ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview() end,
-            })
+            }))
         end
         bsRow, h = W:DualRow(parent, y,
             EllesmereUI.BlizzStyle.Gate("cdmicons", { type="dropdown", text="Border Style",
@@ -2572,19 +2726,8 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
               values=texValues, order=texOrder,
               getValue=function() return BD().borderTexture or "solid" end,
               setValue=function(v)
-                  local bd = BD()
-                  bd.borderTexture = v; bd.borderTextureOffset = nil; bd.borderTextureOffsetY = nil; bd.borderTextureShiftX = nil; bd.borderTextureShiftY = nil
-                  local _bcol, _bbehind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                  bd.borderR = _bcol.r; bd.borderG = _bcol.g; bd.borderB = _bcol.b; bd.borderA = 1
-                  bd.borderClassColor = false
-                  bd.borderBehind = _bbehind
-                  local defTh = EllesmereUI.GetBorderDefaultSize("cdm", v)
-                  -- An unregistered SharedMedia border defaults to the NUMBER 1: store its label.
-                  if type(defTh) == "number" then defTh = EllesmereUI.BORDER_LABEL_OF_STEP[defTh] or "thin" end
-                  if defTh then
-                      bd.borderThickness = defTh; bd.borderSize = BORDER_SIZES[defTh] or 1
-                  end
-                  if bd.borderSizePx then bd.borderSizePx = false end
+                  -- The style and its side writes: ns.CDMO_PickBorderStyle.
+                  ns.CDMO_PickBorderStyle(BD(), v)
                   ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
                   EllesmereUI:RefreshPage(true)
               end }),
@@ -2717,78 +2860,14 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             end,
         })
         end
+        EllesmereUI.BuildInlineCog(bsRow._rightRegion, RadiusCogConfig())
         -- Inline color swatches on Border Size (right region)
-        if not EllesmereUI._prebuilding then
-            local rightRgn = bsRow._rightRegion
-            local ctrl = rightRgn._control
-
-            -- Class color swatch (rightmost)
-            local classBorderSwatch, updateClassBorderSwatch = EllesmereUI.BuildColorSwatch(
-                rightRgn, bsRow:GetFrameLevel() + 3,
-                function()
-                    local _, classFile = UnitClass("player")
-                    local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-                    if cc then return cc.r, cc.g, cc.b end
-                    return 1, 1, 1
-                end,
-                function() end,
-                false, 20)
-            PP.Point(classBorderSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-            classBorderSwatch:SetScript("OnClick", function()
-                if EllesmereUI.BlizzStyle.Get("cdmicons") then return end
-                BD().borderClassColor = true
-                ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
-                EllesmereUI:RefreshPage()
-            end)
-            classBorderSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(classBorderSwatch, "Class Colored")
-            end)
-            classBorderSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- Custom color swatch (left of class swatch)
-            local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
-                rightRgn, bsRow:GetFrameLevel() + 3,
-                function() return BD().borderR or 0, BD().borderG or 0, BD().borderB or 0 end,
-                function(r, g, b)
-                    BD().borderR, BD().borderG, BD().borderB = r, g, b
-                    ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
-                end,
-                false, 20)
-            PP.Point(swatch, "RIGHT", classBorderSwatch, "LEFT", -8, 0)
-            swatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(swatch, "Custom Color")
-            end)
-            swatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- Click the dimmed custom swatch to switch back from class color (no block overlay)
-            local origClick = swatch:GetScript("OnClick")
-            swatch:SetScript("OnClick", function(self, ...)
-                if EllesmereUI.BlizzStyle.Get("cdmicons") then return end
-                if BD().borderClassColor then
-                    BD().borderClassColor = false
-                    ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
-                    EllesmereUI:RefreshPage()
-                    return
-                end
-                -- No border selected: allow swapping boxes but do not open the color picker
-                if (BD().borderThickness or "thin") == "none" then return end
-                if origClick then origClick(self, ...) end
-            end)
-
-            local function UpdateBorderSwatchState()
-                local isClassColored = BD().borderClassColor
-                local isNone = (BD().borderThickness or "thin") == "none" or EllesmereUI.BlizzStyle.Get("cdmicons")
-                swatch:SetAlpha((isClassColored or isNone) and 0.3 or 1)
-                classBorderSwatch:SetAlpha((isClassColored and not isNone) and 1 or 0.3)
-            end
-            EllesmereUI.RegisterWidgetRefresh(function() updateSwatch(); updateClassBorderSwatch(); UpdateBorderSwatchState() end)
-            UpdateBorderSwatchState()
-        end
+        BuildBorderColorSwatches(bsRow._rightRegion, false)
         -- Sync icon on Border Size (right region)
         if not EllesmereUI._prebuilding then
         EllesmereUI.BuildSyncIcon({
             region  = bsRow._rightRegion,
-            tooltip = "Apply Border Size to all Bars",
+            tooltip = "Apply Border Size and Corner Radius to all Bars",
             isSynced = function()
                 local bd = BD()
                 local v = bd.borderThickness or "thin"
@@ -2800,9 +2879,12 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 local br, bg, bb, ba = bd.borderR or 0, bd.borderG or 0, bd.borderB or 0, bd.borderA or 1
                 local synced = true
                 ForEachSyncBar(function(b)
-                    if (b.borderThickness or "thin") ~= v or (b.borderSizePx or false) ~= px or b.borderClassColor ~= cc or (b.borderTexture or "solid") ~= bt then synced = false end
+                    if (b.borderThickness or "thin") ~= v or (b.borderSizePx or false) ~= px
+                        or (b.borderCornerRadius or 0) ~= (bd.borderCornerRadius or 0)
+                        or b.borderClassColor ~= cc or (b.borderTexture or "solid") ~= bt then synced = false end
                     if b.borderTextureShiftX ~= sx or b.borderTextureShiftY ~= sy then synced = false end
                     if (b.borderR or 0) ~= br or (b.borderG or 0) ~= bg or (b.borderB or 0) ~= bb or (b.borderA or 1) ~= ba then synced = false end
+                    if not SameGradientKeys(bd, b, "border") then synced = false end
                 end)
                 return synced
             end,
@@ -2818,12 +2900,14 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 local br, bg, bb, ba = bd.borderR, bd.borderG, bd.borderB, bd.borderA
                 ForEachSyncBar(function(b)
                     b.borderThickness = v; b.borderSize = sz
+                    b.borderCornerRadius = bd.borderCornerRadius
                         local pxv = px
                         if pxv == nil and b.borderSizePx ~= nil then pxv = false end
                         b.borderSizePx = pxv
                     b.borderClassColor = cc; b.borderTexture = bt
                     b.borderTextureShiftX = sx; b.borderTextureShiftY = sy
                     b.borderR = br; b.borderG = bg; b.borderB = bb; b.borderA = ba
+                    CopyGradientKeys(bd, b, "border")
                 end)
                 ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview(); EllesmereUI:RefreshPage()
             end,
@@ -2852,21 +2936,8 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             end,
             getValue=function() return BD().iconShape or "none" end,
             setValue=function(v)
-                local bd = BD()
-                bd.iconShape = v
-                bd.iconZoom = ns.CDM_SHAPE_ZOOM_DEFAULTS[v] or 0.08
-                local isCS = (v ~= "none" and v ~= "cropped")
-                if isCS then
-                    bd.borderThickness = "strong"; bd.borderSize = BORDER_SIZES["strong"]
-                    bd.activeStateAnim = "blizzard"
-                else
-                    bd.borderThickness = "thin"; bd.borderSize = BORDER_SIZES["thin"]
-                end
-                bd._matchIconPhys = nil
-                bd._matchExtraPixels = nil
-                bd._matchStride = nil
-                bd._matchExtraPixelsH = nil
-                bd._matchStrideH = nil
+                -- The shape and its side writes: ns.CDMO_PickIconShape.
+                ns.CDMO_PickIconShape(BD(), v)
                 ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreviewAndResize()
                 -- The Border Size slot is a different control under a custom shape: rebuild the page.
                 EllesmereUI:RefreshPage(true)
@@ -2966,7 +3037,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                       ns.RefreshCDMIconAppearance(BD().key); Refresh(); EllesmereUI:RefreshPage()
                   end },
                 { type="toggle", label="Duration Above Glows",
-                  tooltip="Draws the duration text above glows. The swipe stays below them.",
                   get=function() return BD().cooldownTextAboveGlow == true end,
                   set=function(v)
                       BD().cooldownTextAboveGlow = v or nil
@@ -3002,7 +3072,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     BD().cooldownTextR = r; BD().cooldownTextG = g; BD().cooldownTextB = b
                     ns.RefreshCDMIconAppearance(BD().key); Refresh(); UpdateCDMPreview()
                 end,
-                false, 20)
+                false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(durSwatch, "RIGHT", leftRgn._lastInline or ctrl, "LEFT", -8, 0)
             leftRgn._lastInline = durSwatch
 
@@ -3052,7 +3122,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 -- Crafted-rank pip on tracked items (ranks share icon art, so
                 -- two ranks are otherwise indistinguishable). Off by default.
                 { type="toggle", label="Show Item Quality",
-                  tooltip="Show the crafted quality rank on tracked items, matching the rank icon on the action bars. Items with no crafted quality are unaffected.",
                   get=function() return BD().showItemQuality == true end,
                   set=function(v)
                       BD().showItemQuality = v
@@ -3062,7 +3131,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 -- bars hide counters via the per-spell Hide Charge Text
                 -- lane, which owns their counter alpha channel.
                 { type="toggle", label="Show Charge/Stack Text",
-                  tooltip="Show the charge and stack counters on this bar's icons.",
                   get=function() return BD().showChargeStackText ~= false end,
                   -- if/else, NOT `v and nil or false`: that expression is
                   -- ALWAYS false (the nil arm falls through the or).
@@ -3105,7 +3173,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                     BD().stackCountR = r; BD().stackCountG = g; BD().stackCountB = b
                     ns.RefreshCDMIconAppearance(BD().key); ns.BuildAllCDMBars(); Refresh(); UpdateCDMPreview()
                 end,
-                false, 20)
+                false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(scSwatch, "RIGHT", rightRgn._lastInline or ctrl, "LEFT", -8, 0)
             rightRgn._lastInline = scSwatch
 
@@ -3133,11 +3201,11 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         local sgcdRow
         sgcdRow, h = W:DualRow(parent, y,
             { type="toggle", text="Suppress GCD",
-              tooltip="Hide the brief GCD swipe that flashes when you cast any spell. The actual ability cooldown swipe still shows.",
+              tooltip="Hides the global cooldown swipe only, not ability cooldowns.",
               getValue=function() return BD().suppressGCD == true end,
               setValue=function(v) BD().suppressGCD = v and true or false; Refresh() end },
             { type="slider", text="Pixel Glow Thickness", min=1, max=4, step=1, trackWidth=120,
-              tooltip="Thickness of any Pixel Glow assigned to this bar's buttons. Assign glows by right-clicking an icon in the preview.",
+              tooltip="Assign glows by right-clicking an icon in the preview.",
               getValue=function() return BD().pixelGlowThickness or 2 end,
               setValue=function(v)
                   BD().pixelGlowThickness = v
@@ -3188,14 +3256,12 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         local pgRow
         pgRow, h = W:DualRow(parent, y,
             { type="slider", text="Pixel Glow Thickness", min=1, max=4, step=1, trackWidth=120,
-              tooltip="Thickness of the Pixel Glow applied to this bar's buff icons.",
               getValue=function() return BD().buffGlowThickness or 2 end,
               setValue=function(v)
                   BD().buffGlowThickness = v
                   ns.BuildAllCDMBars(); if ns.RefreshBuffGlows then ns.RefreshBuffGlows() end; Refresh()
               end },
             { type="toggle", text="Only Show Numbers",
-              tooltip="Hide this bar's icons and show only the duration text.",
               getValue=function() return BD().onlyShowNumbers == true end,
               setValue=function(v)
                   BD().onlyShowNumbers = v and true or nil
@@ -3245,14 +3311,12 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
        and (barData.barType == "cooldowns" or barData.barType == "utility") then
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Charges/Stacks Only (No Icon)",
-              tooltip="Hide this bar's icon art, cooldown swipe, recharge edge and cooldown text, leaving only the charge or stack count.",
               getValue=function() return BD().chargesOnly == true end,
               setValue=function(v)
                   BD().chargesOnly = v and true or nil
                   ns.BuildAllCDMBars(); Refresh()
               end },
             { type="toggle", text="Hide Charge Count at 0",
-              tooltip="Hide the charge number while a spell has no charges left, instead of showing a 0. The number returns as soon as a charge comes back.",
               getValue=function() return BD().hideZeroChargeText == true end,
               setValue=function(v)
                   BD().hideZeroChargeText = v and true or nil
@@ -3274,7 +3338,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     -- family. Buff bars carry it in the tooltip row's right slot; CD and
     -- utility bars keep it beside Mirror Key Presses further down.
     local hideMissingCfg = { type="toggle", text="Hide Items if Missing",
-          tooltip = "Hide consumable items (potions, healthstone) from the bar when you have none in your bags, instead of showing them dimmed. They reappear automatically once you have the item again.",
           getValue=function() return BD().hideItemsIfMissing == true end,
           setValue=function(v)
               BD().hideItemsIfMissing = v
@@ -3339,6 +3402,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             if EllesmereUI.BuildSyncIcon and EllesmereUI.ApplyPandemicGlowToAll then
                 EllesmereUI.BuildSyncIcon({
                     region = panGlowRow._leftRegion,
+                    undoBarrier = true,   -- also writes Nameplates and other bars' stores
                     tooltip = "Apply this pandemic glow to Nameplates, all CDM bars, and tracking bars. A surface that can't show a style uses its closest match.",
                     isSynced = function()
                         return EllesmereUI.IsPandemicGlowSyncedToAll(EllesmereUI.PandemicPayloadFromCdmBar(BD()), { skipCdmKey = barKey })
@@ -3356,7 +3420,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     -- Assisted Highlight: there the trinket toggle closes the section
     -- instead (beside Show Glows Only in Combat, or as the odd last slot).
     local trinketCfg = { type="toggle", text="Show Non-On Use Trinkets",
-          tooltip = "Show equipped trinkets even if they don't have an on-use effect.",
           getValue=function() return BD().showPassiveTrinkets == true end,
           setValue=function(v)
               BD().showPassiveTrinkets = v
@@ -3366,7 +3429,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     _, h = W:DualRow(parent, y,
         trinketCfg,
         { type="toggle", text="Show Rotation Helper",
-          tooltip = "Highlight Blizzard's next recommended ability on all CDM bars. Requires Assisted Highlight to be enabled in Blizzard's options. Disabling this hides only the CDM highlight.\n\nPress the normal ability's keybind yourself. This does not cast spells or use the Single-Button Assistant, so it does not add that assistant's global cooldown penalty. Only abilities present on your CDM bars can be highlighted.",
+          tooltip = "Highlights Blizzard's next recommended ability. It never casts for you.",
           disabled=function() return not ns.RotationAssistAvailable() end,
           disabledTooltip="This option requires Blizzard's Assisted Highlight to be enabled",
           rawTooltip=true,
@@ -3424,7 +3487,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
               gcd="GCD", modern="Modern WoW Glow", classic="Classic WoW Glow",
           },
           order={ "blizzard", "solid", "pixel", "shape", "button", "autocast", "gcd", "modern", "classic" },
-          tooltip="Choose the profile-wide border or glow used for Blizzard's Assisted Combat suggestion.",
           getValue=function()
               local c = RotationBars(); return (c and c.rotationAssistStyle) or "blizzard"
           end,
@@ -3546,7 +3608,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     local rotRows = RotRowsKey()
     if rotRows > 0 then
         local thicknessCfg = { type="slider", text="Rotation Assist Thickness", min=1, max=8, step=1, trackWidth=120,
-          tooltip="Thickness in physical pixels for Solid Border and Pixel Glow.",
+          tooltip="Applies to Solid Border and Pixel Glow only.",
           getValue=function()
               local c = RotationBars(); return (c and c.rotationAssistThickness) or 3
           end,
@@ -3556,7 +3618,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
               if ns.UpdateRotationHighlights then ns.UpdateRotationHighlights() end
           end }
         local outsetCfg = { type="slider", text="Rotation Assist Outset", min=0, max=12, step=1, trackWidth=120,
-          tooltip="How many pixels the custom effect extends beyond the icon.",
           getValue=function()
               local c = RotationBars(); return (c and c.rotationAssistOutset) or 1
           end,
@@ -3603,7 +3664,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     _, h = W:DualRow(parent, y,
         hideMissingCfg,
         { type="toggle", text="Mirror Key Presses",
-          tooltip = "When you press an ability's keybind, show the action button's \"pushed down\" look on its icon on this bar -- even while the ability is on cooldown.",
+          tooltip = "Shows the pressed-down look on the icon, even while on cooldown.",
           getValue=function() return BD().pressMirror == true end,
           setValue=function(v)
               BD().pressMirror = v
@@ -3617,7 +3678,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     -- while riding the cursor; this applies only when not cursor-anchored.
     -- Same values/labels as the Tracking Bars "Bar Strata" dropdown.
     local strataCfg = { type = "dropdown", text = "Bar Strata",
-          tooltip = "Screen layer this bar and its icons render on.",
           values = EllesmereUI.FRAME_STRATA_LABELS,
           order = EllesmereUI.FRAME_STRATA_ORDER_FULL,
           getValue = function() return BD().barStrata or "MEDIUM" end,
@@ -3634,7 +3694,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     -- draws, hence the label. Beside Bar Strata on buff-family bars; on
     -- cooldown/utility bars it leads the row under the cooldown edge row.
     local glowCombatCfg = { type="toggle", text="Show Glows Only in Combat (global)",
-          tooltip = "Hide every Cooldown Manager glow out of combat and bring them all back the moment you enter combat.",
           getValue=function()
               local p = DB()
               return (p and p.cdmBars and p.cdmBars.glowsOnlyInCombat) == true
@@ -3667,7 +3726,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     -- Show Rotation Helper above).
     if barData.barType == "cooldowns" or barData.barType == "utility" then
     local edgeCfg = { type="toggle", text="Always Show Cooldown Edge",
-          tooltip="Show the rotating cooldown edge on every cooldown in this bar, not just while a charge is recharging. Hide Recharge Edge still overrides this for individual charge spells.",
+          tooltip="Per-spell Hide Recharge Edge still overrides this.",
           getValue=function() return BD().showCooldownEdge == true end,
           setValue=function(v)
               BD().showCooldownEdge = v and true or nil
@@ -3719,11 +3778,11 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         end
         _, h = W:DualRow(parent, y,
             { type = "slider", pixel = true, text = "Offset X", min = -500, max = 500, step = 1, trackWidth = 120,
-              tooltip = "Extra horizontal shift stacked on top of this bar's normal position. Unlock mode shows the base position; the offset re-applies when you exit.",
+              tooltip = "Added on top of the bar's position. Unlock Mode shows the base position.",
               getValue = function() local b = BD(); return (b and b.addOffsetX) or 0 end,
               setValue = function(v) SetAddOffset("addOffsetX", v) end },
             { type = "slider", pixel = true, text = "Offset Y", min = -500, max = 500, step = 1, trackWidth = 120,
-              tooltip = "Extra vertical shift stacked on top of this bar's normal position. Unlock mode shows the base position; the offset re-applies when you exit.",
+              tooltip = "Added on top of the bar's position. Unlock Mode shows the base position.",
               getValue = function() local b = BD(); return (b and b.addOffsetY) or 0 end,
               setValue = function(v) SetAddOffset("addOffsetY", v) end }
         );  y = y - h

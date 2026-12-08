@@ -1,8 +1,9 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EUI_QoL_Alerts_Options.lua
---  ALERTS section: Combat Alert, Potion Ready Alert, Unspent Talents Alert and
---  Announce Group Deaths. The first three share one movable anchor (Unlock Mode:
+--  ALERTS section: Combat Alert, Potion Ready Alert, Unspent Talents Alert,
+--  Unspent Legacy Points Alert (WoW Forever) and
+--  Announce Group Deaths. The first four share one movable anchor (Unlock Mode:
 --  Alerts) and have their own text, size and color; their runtime is
 --  EllesmereUIQoL_Alerts.lua. Group Deaths keeps its own overlay (EllesmereUIQoL.lua).
 -------------------------------------------------------------------------------
@@ -57,7 +58,6 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
     local row1
     row1, h = W:DualRow(parent, y,
         { type="toggle", text="Combat Alert",
-          tooltip="Shows a large on-screen text when you enter and/or leave combat (e.g. \"+Combat\" / \"-Combat\"). Use the cog to set the display text, size, colors and which transitions are shown; use Unlock Mode to reposition the alert.",
           getValue=function()
               return EllesmereUI.QoLExtrasGet("combatAlertEnabled") or false
           end,
@@ -67,7 +67,6 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
               EllesmereUI:RefreshPage()
           end },
         { type="toggle", text="Potion Ready Alert",
-          tooltip="Shows on-screen text when a potion you used is off cooldown again. Use the cog to set the text, size and color; use Unlock Mode to reposition the alerts.",
           getValue=function()
               return EllesmereUI.QoLExtrasGet("potionAlertEnabled") or false
           end,
@@ -81,7 +80,6 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
     local row2
     row2, h = W:DualRow(parent, y,
         { type="toggle", text="Unspent Talents Alert",
-          tooltip="Shows on-screen text while you have unspent talent points. It stays up until you spend them or open your talents, and returns after a level-up. Use the cog to set the text, size and color; use Unlock Mode to reposition the alerts.",
           getValue=function()
               return EllesmereUI.QoLExtrasGet("talentAlertEnabled") or false
           end,
@@ -91,7 +89,6 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
               EllesmereUI:RefreshPage()
           end },
         { type="toggle", text="Announce Group Deaths",
-          tooltip="Shows a large on-screen alert (e.g. \"Player DIED!\") whenever a party or raid member dies, so you immediately notice deaths during dungeons and raids. Use Unlock Mode to reposition the alert.",
           getValue=function()
               return EllesmereUI.QoLExtrasGet("announceGroupDeaths") or false
           end,
@@ -101,6 +98,23 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
               EllesmereUI:RefreshPage()
           end }
     );  y = y - h
+
+    -- WoW Forever: points of the Legacy trees left to spend.
+    local row3
+    if EllesmereUI.IS_FOREVER then
+        row3, h = W:DualRow(parent, y,
+            { type="toggle", text="Unspent Legacy Points Alert",
+              getValue=function()
+                  return EllesmereUI.QoLExtrasGet("legacyAlertEnabled") or false
+              end,
+              setValue=function(v)
+                  EllesmereUI.QoLExtrasSet("legacyAlertEnabled", v)
+                  if EllesmereUI._applyLegacyAlert then EllesmereUI._applyLegacyAlert() end
+                  EllesmereUI:RefreshPage()
+              end },
+            EllesmereUI.BlankRowCfg()
+        );  y = y - h
+    end
 
     -- Inline cog (text, size, colors, mode) on the Combat Alert toggle.
     do
@@ -219,6 +233,18 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
             disabledTooltip = "Unspent Talents Alert",
         })
 
+        if row3 then
+            EllesmereUI.BuildInlineCog(row3._leftRegion, {
+                title = "Unspent Legacy Points Alert Settings",
+                minWidth = 300,
+                rows = AlertCogRows("legacyAlert", "_legacyAlertFrame", "_legacyAlertPreview"),
+                footer = { unlockKey = "EUI_CombatAlert" },
+                gap = 9,
+                disabled = function() return not EllesmereUI.QoLExtrasGet("legacyAlertEnabled") end,
+                disabledTooltip = "Unspent Legacy Points Alert",
+            })
+        end
+
         -- Inline cog (Text Size, Sound) on the Announce Group Deaths toggle
         local function deathOff()
             return not EllesmereUI.QoLExtrasGet("announceGroupDeaths")
@@ -239,6 +265,14 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
                   set=function(v)
                     EllesmereUI.QoLExtrasSet("groupDeathTextSize", v)
                     if EllesmereUI._applyGroupDeathAlert then EllesmereUI._applyGroupDeathAlert() end
+                    if EllesmereUI._groupDeathShowVisual then EllesmereUI._groupDeathShowVisual() end
+                  end },
+                { type="toggle", label="Role Icon",
+                  get=function()
+                    return EllesmereUI.QoLExtrasGet("groupDeathRoleIcon") or false
+                  end,
+                  set=function(v)
+                    EllesmereUI.QoLExtrasSet("groupDeathRoleIcon", v)
                     if EllesmereUI._groupDeathShowVisual then EllesmereUI._groupDeathShowVisual() end
                   end },
                 { type="dropdown", label="Sound",

@@ -1,15 +1,17 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
-if not EllesmereUI.IS_FOREVER then return end
 -------------------------------------------------------------------------------
 -- EllesmereUIQuestTracker_Forever.lua
 --
--- WoW Forever only: quest sorting, filtering and zone auto-track (behind the
--- Experimental Quest Tools switch), objective progress colors, completion
--- sounds and party progress announcements. Nothing here exists on retail:
--- the file returns above, and the loader, the skin and the options reach it
--- only through EQT fields that are nil there.
+-- The quest tools: quest sorting, filtering and zone auto-track, objective
+-- progress colors, completion sounds and party progress announcements. Our
+-- own tracker reads them on both clients (its list is a view of the watch
+-- list, never an edit of it). Under Blizzard's tracker they act on WoW
+-- Forever alone, behind the Experimental Quest Tools switch: on retail the
+-- entry points the loader and the skin reach do nothing there (the end of
+-- this file).
 -------------------------------------------------------------------------------
 local _, ns = ...
+if EllesmereUI.IS_FOREVER ~= true and ns.TRACKER_DEV ~= true then return end   -- RETAIL TRACKER GATE
 local EQT = ns.EQT
 local function Cfg(k) return EQT.Cfg(k) end
 
@@ -72,13 +74,18 @@ local logUpdatePending = false
 local instancePass = false  -- one pass on entering a dungeon; see CanEditWatches
 local selfEdit = false      -- inside our own watch edit: its events are ours
 local sortIDs, sortGroup, sortKey, sortKey2, sortRank = {}, {}, {}, {}, {}
+local distKey = {}  -- Distance sort keys, held while moving and in combat
 local watched = {}
 local updated, completeSeen = {}, {}  -- QUEST_WATCH_UPDATE probe
 
 -- The pass's quest log snapshot: one GetInfo per entry per pass.
 local logList = {}                                           -- every entry, log order
-local logInfo, logHeader, logZone, logIndex = {}, {}, {}, {}  -- by questID
-local passZone, passInInstance, passInstance
+local logInfo, logHeader, logIndex = {}, {}, {}  -- by questID
+-- The log positions last read while the game sorted its log around the
+-- player's own map (see Snapshot), and whether this pass's log is sorted
+-- around another map.
+local ownIndex = {}
+local passZone, passInInstance, passInstance, passForeign
 
 -- The custom tracker (Custom.lua) sorts, filters and auto-tracks its own list
 -- with no watch edits, so the tools need no experimental switch there.
@@ -87,17 +94,21 @@ local function Exp()
     return Cfg("questWatchExperimental") == true
 end
 -- Quest Log Order is the base mode (a saved "default", the retired Blizzard
--- order mode, reads as it).
+-- order mode, reads as it). Distance is custom tracker only: Blizzard's is
+-- sorted by watch edits, which drop the super-track.
 local function SortMode()
     local m = Cfg("questSortMode")
     if m == nil or m == "default" then return "log" end
+    if m == "distance" and not ns.UseCustomTracker() then return "log" end
     return m
 end
 local function SortCompleted() return Cfg("questSortCompleted") or "mixed" end
 -- Secondary key; ignored when the primary is already unique per quest.
 local function SortThenBy()
     if SortMode() == "log" then return "none" end
-    return Cfg("questSortThenBy") or "none"
+    local m = Cfg("questSortThenBy") or "none"
+    if m == "distance" and not ns.UseCustomTracker() then return "none" end
+    return m
 end
 -- The tools keep the watch list sorted while they are on.
 local function SortOn() return Exp() end
@@ -152,23 +163,37 @@ local function FillWatched()
 end
 
 local function Snapshot()
-    wipe(logList); wipe(logInfo); wipe(logHeader); wipe(logZone); wipe(logIndex)
+    wipe(logList); wipe(logInfo); wipe(logHeader); wipe(logIndex)
     passZone = GetRealZoneText()
     passInInstance = IsInInstance()
     passInstance = passInInstance and GetInstanceInfo() or nil
-    local title, headerIdx = nil, 0
+    local title
     for i = 1, C_QuestLog.GetNumQuestLogEntries() do
         local info = C_QuestLog.GetInfo(i)
         if info then
             logList[#logList + 1] = info
             if info.isHeader then
-                title, headerIdx = info.title, i
+                title = info.title
             elseif info.questID then
                 local questID = info.questID
                 logInfo[questID], logHeader[questID] = info, title
-                logZone[questID], logIndex[questID] = headerIdx, i
+                logIndex[questID] = i
             end
         end
+    end
+    -- The game sorts its quest log around the map it shows quest POIs for:
+    -- Blizzard's quest log sets that to the World Map's map while the map
+    -- shows (QuestLogMixin:Refresh: SetMapForQuestPOIs, then SortQuests) and
+    -- back to the player's own at its first refresh after the map closes. So
+    -- with a quest of another zone shown on the map, the log lists that zone
+    -- first, and Quest Log Order swapped the tracker's zones (owner report
+    -- 2026-12-01). The order read around the player's map stands in while it
+    -- is another map's.
+    local poiMap, playerMap = C_QuestLog.GetMapForQuestPOIs(), C_Map.GetBestMapForUnit("player")
+    passForeign = poiMap ~= nil and playerMap ~= nil and poiMap ~= playerMap
+    if not passForeign then
+        wipe(ownIndex)
+        for questID, i in pairs(logIndex) do ownIndex[questID] = i end
     end
 end
 
@@ -304,9 +329,22 @@ local TYPE_RANK = {
     [QC.Questline] = 5, [QC.Normal] = 6, [QC.Recurring] = 7,
 }
 
+-- Zone sort keys by quest log header ("1" + the lowercased name), built once
+-- per header: zone names are a fixed set.
+local zoneSortKey = {}
+
 local function SortKeyFor(mode, questID, rank)
     if mode == "zone" then
-        return logZone[questID] or 0
+        -- Current zone first, then A-Z: the log's own header order moves with the map.
+        local header = logHeader[questID]
+        if not header then return "2" end
+        if header == passZone or (passInInstance and header == passInstance) then return "0" end
+        local key = zoneSortKey[header]
+        if not key then
+            key = "1" .. header:lower()
+            zoneSortKey[header] = key
+        end
+        return key
     elseif mode == "progress" then
         -- Most complete first: negated share of all objective counts.
         if C_QuestLog.IsComplete(questID) then return -1 end
@@ -328,6 +366,10 @@ local function SortKeyFor(mode, questID, rank)
         if r == 6 and info.frequency and info.frequency ~= Enum.QuestFrequency.Default then r = 7 end
         return r
     elseif mode == "log" then
+        -- The player's own log order (Snapshot): while the log is sorted
+        -- around another map, the positions read around theirs, a quest not
+        -- among them after the rest in the log's present order.
+        if passForeign then return ownIndex[questID] or (1000 + (logIndex[questID] or 0)) end
         return logIndex[questID] or 0
     elseif mode == "level" then
         local info = logInfo[questID]
@@ -335,6 +377,15 @@ local function SortKeyFor(mode, questID, rank)
     elseif mode == "name" then
         local info = logInfo[questID]
         return info and info.title and info.title:lower() or ""
+    elseif mode == "distance" then
+        -- Nearest first; quests with no distance (another continent) last.
+        -- Held while moving, so the list moves when the player stops, and in
+        -- combat, where the item buttons cannot follow a re-sort.
+        if distKey[questID] == nil or not (IsPlayerMoving() or InCombatLockdown()) then
+            local distSq, onContinent = C_QuestLog.GetDistanceSqToQuest(questID)
+            distKey[questID] = onContinent and distSq or math.huge
+        end
+        return distKey[questID]
     elseif mode == "none" then
         return 0
     end
@@ -345,6 +396,11 @@ end
 -- log snapshot.
 local function SortList(ids, mode, completed, thenBy)
     wipe(sortGroup); wipe(sortKey); wipe(sortKey2); wipe(sortRank)
+    -- A pass that reads every distance afresh starts clean, so a quest that left
+    -- the list does not come back later with the distance it had then.
+    if (mode == "distance" or thenBy == "distance") and not (IsPlayerMoving() or InCombatLockdown()) then
+        wipe(distKey)
+    end
     for i, questID in ipairs(ids) do
         sortRank[questID] = i
         local group = 1
@@ -412,6 +468,32 @@ function EQT.IsQuestFiltered(questID)
     return FilterOn() and IsFiltered(questID, C_SuperTrack.GetSuperTrackedQuestID())
 end
 function EQT.AutoTrackOn() return AutoOn() end
+EQT.SortUses = SortUses
+-- The custom tracker's stop check: reads every listed quest's distance afresh
+-- (kept as the held distances) and answers whether the nearest-first order of
+-- any two of them changed, or one had none held: only then does a re-sort show
+-- anything. Out of combat only (in combat the held distances must stay).
+local probeOld = {}
+function EQT.DistanceOrderMoved(ids)
+    local n, moved = #ids, false
+    for i = 1, n do
+        local questID = ids[i]
+        local old = distKey[questID]
+        probeOld[i] = old
+        if old == nil then moved = true end
+        local distSq, onContinent = C_QuestLog.GetDistanceSqToQuest(questID)
+        distKey[questID] = onContinent and distSq or math.huge
+    end
+    if moved then return true end
+    for i = 1, n - 1 do
+        local oa, na = probeOld[i], distKey[ids[i]]
+        for j = i + 1, n do
+            local ob, nb = probeOld[j], distKey[ids[j]]
+            if (oa < ob) ~= (na < nb) or (ob < oa) ~= (nb < na) then return true end
+        end
+    end
+    return false
+end
 function EQT.SortQuestList(ids)
     SortList(ids, SortMode(), SortCompleted(), SortThenBy())
 end
@@ -688,6 +770,38 @@ local function ProgressOn()
         or Cfg("announceProgress")
 end
 
+-- An objective text as chat takes it. Chat refuses the |4 plural escape some
+-- locales put in objective texts (frFR "1/1 |4personnage tue:personnages tues;"),
+-- so each one is resolved against the number just before it, as the game draws
+-- it: one:other, or Russian's one:few:many; with no number before it, the last
+-- form. Nil while any other escape is left (chat would refuse the line).
+local ChatText
+do
+    local function Form(n, forms)
+        local one, few, many = forms:match("^([^:]*):([^:]*):([^:]*)$")
+        if one then
+            if not n then return many end
+            local d, h = n % 10, n % 100
+            if d == 1 and h ~= 11 then return one end
+            if d >= 2 and d <= 4 and (h < 12 or h > 14) then return few end
+            return many
+        end
+        local other
+        one, other = forms:match("^([^:]*):(.*)$")
+        if not one then return forms end
+        if n == 1 then return one end
+        return other
+    end
+    local function ByNumber(n, between, forms) return n .. between .. Form(tonumber(n), forms) end
+    local function Bare(forms) return Form(nil, forms) end
+    function ChatText(text)
+        text = text:gsub("(%d+)([^|%d]*)|4([^;]*);", ByNumber)
+        text = text:gsub("|4([^;]*);", Bare)
+        if text:find("|", 1, true) then return nil end
+        return text
+    end
+end
+
 -- A finished objective, with a quest link. Party or instance group only; never
 -- raids, never in chat lockdown.
 local function Announce(questID, text)
@@ -698,6 +812,8 @@ local function Announce(questID, text)
     elseif IsInGroup(LE_PARTY_CATEGORY_HOME) then chatType = "PARTY"
     else return end
     if C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return end
+    text = ChatText(text)
+    if not text then return end
     local quest = GetQuestLink(questID) or C_QuestLog.GetTitleForQuestID(questID) or ""
     C_ChatInfo.SendChatMessage("[EUI] " .. quest .. ": " .. text, chatType)
 end
@@ -912,6 +1028,18 @@ function EQT.ColorObjectiveLines(block)
             if objectives and type(key) == "number" then
                 stampText[fs], stampStyle[fs], stampGen[fs] = fs:GetText(), fs.colorStyle, gen
             end
+        end
+    end
+end
+
+-- Retail: the tools serve our own tracker alone. Under Blizzard's tracker
+-- there, the entry points the loader and the skin reach do nothing, so no
+-- watch list edit, header button or line color of ours ever runs on it.
+if EllesmereUI.IS_FOREVER ~= true then
+    for _, name in ipairs({ "ApplyQuestWatches", "ApplyQuestProgress", "ColorObjectiveLines", "ObjColorsWanted" }) do
+        local fn = EQT[name]
+        EQT[name] = function(...)
+            if ns.UseCustomTracker() then return fn(...) end
         end
     end
 end

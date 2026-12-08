@@ -470,6 +470,116 @@ local function FormatSlots(used, total, reagent, format)
     return EllesmereUI.Lf("%d / %d Slots", used, total)
 end
 
+-- WoW Forever's Separate 5th Bag Slot Counter: the fifth bag's half, named by
+-- the client's own word for its kind ("Herb Bag", "Soul Bag"; a plain bag
+-- "5th Bag"), in the same three formats.
+local function FifthBagName()
+    local itemID = GetInventoryItemID("player", C_Container.ContainerIDToInventoryID(5))
+    if itemID then
+        local _, _, subType, _, _, _, subclassID = C_Item.GetItemInfoInstant(itemID)
+        if subType and subType ~= "" and subclassID ~= 0 then return subType end
+    end
+    return EllesmereUI.L("5th Bag")
+end
+local function FormatFifthSlots(used, total, format)
+    local name = FifthBagName()
+    if format == "free" then return EllesmereUI.Lf("%s: %d free", name, total - used) end
+    if format == "free_total" then return EllesmereUI.Lf("%s: %d / %d free", name, total - used, total) end
+    return EllesmereUI.Lf("%s: %d / %d", name, used, total)
+end
+
+-------------------------------------------------------------------------------
+--  Relaxed Animations: the bag cascade. A bag window that showed in this
+--  frame (its OnShow stamps _waveAt, only while the feature is on) fades the
+--  slots it shows in as a soft wave from the top-left, together with its own
+--  arrival: about 24 ms per step of row plus column, the whole spread at most
+--  0.30 s. What fades is the holder around each item button (a frame of ours
+--  whose alpha nothing writes) and the grid's filler pads, never a secure
+--  button; the engine writes their alpha by hand (no animation group: website
+--  bug #575), counts the wave as one start and refuses it in combat. A
+--  refresh of a window already shown, a sort, a search or a view change never
+--  waves: _waveAt is the showing frame's only. A slot scrolled out of view
+--  keeps its alpha. The two arrays are built at the first wave and reused (the
+--  engine copies them at the start).
+-------------------------------------------------------------------------------
+local WaveSlots
+do
+    -- WAVE_AGAIN: a little over a window's arrival (0.35 s)
+    local WAVE_STEP, WAVE_SPREAD, WAVE_MAX, WAVE_AGAIN = 0.024, 0.30, 600, 0.4
+    local itemSlots = I.itemSlots
+    local frames, delays
+    local function DelayOf(i) return delays[i] end
+    local n, vTop, vBottom, waveNow = 0, nil, nil, nil
+    -- f takes part while shown and, with a view, while inside it; delays[n]
+    -- holds its distance from the top-left first (left minus top). A frame a
+    -- layout earlier in the same frame already waved is skipped before its
+    -- place is read (_mWaved: that frame's time).
+    local function Add(f)
+        if n >= WAVE_MAX or f._mWaved == waveNow or not f:IsShown() then return end
+        local top, left = f:GetTop(), f:GetLeft()
+        if not (top and left) then return end
+        if vTop and (top <= vBottom or top - f:GetHeight() >= vTop) then return end
+        n = n + 1
+        frames[n] = f
+        delays[n] = left - top
+        f._mWaved = waveNow
+    end
+    local function AddHolders(buttons)
+        if not buttons then return end
+        for i = 1, #buttons do
+            local b = buttons[i]
+            if b then Add(b:GetParent()) end
+        end
+    end
+    -- win: EUI_Bags (its scroll frame is the view) or EUI_BagsReagent
+    function WaveSlots(win)
+        local M = ns._motion
+        if not M or InCombatLockdown() then return end
+        -- Hidden at once and shown again while its own arrival still plays (the
+        -- engine lets that arrival go on): the window keeps the wave it had, so
+        -- a slot that already faded never starts over at the window's alpha.
+        -- Every layout of the showing frame still waves.
+        local now = GetTime()
+        local last = win._waveLast
+        if last and last ~= now and now - last < WAVE_AGAIN then return end
+        -- A window whose own arrival goes on from an earlier show stands at a
+        -- partial alpha: its slots would show at their own alpha under it for a
+        -- frame before the wave's hold takes them (a blink), so it keeps its
+        -- fade alone. A fresh arrival reads 0 (written before it plays), or 1
+        -- when this layout runs before the arrival starts.
+        local wa = win:GetAlpha()
+        if type(wa) == "number" and wa > 0 and wa < 1 then return end
+        win._waveLast = now
+        if not frames then frames, delays = {}, {} end
+        n, vTop, vBottom, waveNow = 0, nil, nil, now
+        if win == EUI_Bags then
+            local sf = EUI_Bags._scrollFrame
+            if not sf then return end
+            vTop, vBottom = sf:GetTop(), sf:GetBottom()
+            if not (vTop and vBottom) then return end
+            AddHolders(itemSlots)
+            AddHolders(ns.ListRows)
+            local pads = EUI_Bags._emptyPads
+            if pads then
+                for i = 1, #pads do Add(pads[i]) end
+            end
+        else
+            AddHolders(reagentSlots)
+        end
+        if n == 0 then return end
+        -- distance to delay: one step per slot pitch, the spread kept to WAVE_SPREAD
+        local lo, hi = delays[1], delays[1]
+        for i = 2, n do
+            local d = delays[i]
+            if d < lo then lo = d elseif d > hi then hi = d end
+        end
+        local k = WAVE_STEP / (SLOT_SIZE + SPACING)
+        if (hi - lo) * k > WAVE_SPREAD then k = WAVE_SPREAD / (hi - lo) end
+        for i = 1, n do delays[i] = (delays[i] - lo) * k end
+        M.Cascade(frames, n, DelayOf)
+    end
+end
+
 local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
     -- In combat the sort button's lock depends on the view just painted.
     if InCombatLockdown() and EUI_Bags._applySortEnabled then EUI_Bags._applySortEnabled() end
@@ -507,6 +617,34 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
         EUI_Bags._asMaxGridW = EUI_Bags.AutoSizeNext(gridContentW, EUI_Bags._asMaxGridW)
         totalW = sidebarW + EUI_Bags._asMaxGridW
     end
+
+    if EUI_Bags.Header and EUI_Bags.Header.itemCount then
+        -- Optional capacity formats count physical slots, not filtered items.
+        local format = BP().bagSlotCountFormat
+        -- Retail: Separate Reagent Slots, the reagent bag on a second line.
+        -- WoW Forever: Separate 5th Bag Slot Counter, the fifth bag on the same
+        -- line (its header keeps one).
+        local fifth = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
+        local separate = fifth or (not EllesmereUI.IS_FOREVER and BP().bagSeparateReagentSlots == true)
+        local countText
+        -- A virtual view shows the whole bag, so it counts slots as All Items does.
+        if not separate and format ~= "free" and format ~= "free_total"
+            and selectedCategoryIndex ~= 0 and selectedCategoryIndex ~= -1 and selectedCategoryIndex ~= -2
+            and not EUI_CategoryManager:GetViewByIndex(selectedCategoryIndex) then
+            countText = EllesmereUI.Lf("%d Items", totalCount)
+        elseif separate then
+            countText = FormatSlots(regularUsed, regularTotal, false, format)
+            if reagentTotal > 0 and fifth then
+                countText = countText .. "  |  " .. FormatFifthSlots(reagentUsed, reagentTotal, format)
+            elseif reagentTotal > 0 then
+                countText = countText .. "\n" .. FormatSlots(reagentUsed, reagentTotal, true, format)
+            end
+        else
+            countText = FormatSlots(regularUsed + reagentUsed, regularTotal + reagentTotal, false, format)
+        end
+        EUI_Bags:SetItemCount(countText)
+    end
+
     local currencyFooterH = UpdateCurrencyDisplays(totalW) or FOOTER_H
 
     -- A grip-set height overrides WoW Forever's grow-only content fit (Auto-Size hides the grip)
@@ -539,27 +677,6 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
         EUI_Bags:SetHeight(userH or (FIXED_H + currencyFooterH - FOOTER_H))
     end
 
-    if EUI_Bags.Header and EUI_Bags.Header.itemCount then
-        -- Optional capacity formats count physical slots, not filtered items.
-        local format = BP().bagSlotCountFormat
-        local separate = not EllesmereUI.IS_FOREVER and BP().bagSeparateReagentSlots == true
-        local countText
-        -- A virtual view shows the whole bag, so it counts slots as All Items does.
-        if not separate and format ~= "free" and format ~= "free_total"
-            and selectedCategoryIndex ~= 0 and selectedCategoryIndex ~= -1 and selectedCategoryIndex ~= -2
-            and not EUI_CategoryManager:GetViewByIndex(selectedCategoryIndex) then
-            countText = EllesmereUI.Lf("%d Items", totalCount)
-        elseif separate then
-            countText = FormatSlots(regularUsed, regularTotal, false, format)
-            if reagentTotal > 0 then
-                countText = countText .. "\n" .. FormatSlots(reagentUsed, reagentTotal, true, format)
-            end
-        else
-            countText = FormatSlots(regularUsed + reagentUsed, regularTotal + reagentTotal, false, format)
-        end
-        EUI_Bags.Header.itemCount:SetText(countText)
-    end
-
     UpdateBagMoneyDisplay()
     ns.ApplyWindowBackground(EUI_Bags.bg, EUI_Bags.bgOverlay)
     -- View may have changed under a held item (catch layer on / off)
@@ -567,6 +684,8 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
     ns.UpdateResizeGrip(EUI_Bags, EUI_Bags.IsListMode() and _bagListGripCfg or _bagGripCfg)
     -- the offline bank panel goes over the items (bank picked, or an alt)
     if ns.OfflinePanel then ns.OfflinePanel(sidebarW) end
+    -- Relaxed Animations: the bags just showed, so their slots wave in
+    if ns._motion and EUI_Bags._waveAt == GetTime() then WaveSlots(EUI_Bags) end
 end
 
 -- A turned-off category (Enabled Categories, or Delete on a default one) shows
@@ -589,6 +708,19 @@ local function LeaveTurnedOff()
     I.SetSelectedCategoryIndex(ns.OpenBagViewIndex())
     if EUI_Bags._scrollFrame then EUI_Bags._scrollFrame:SetVerticalScroll(0) end
 end
+
+-- Item totals of the gathered items (bags 0-5) for the hold's put-in check
+local holdTotals = {}
+local function HoldBagTotals(tempItems)
+    wipe(holdTotals)
+    for i = 1, #tempItems do
+        local info = tempItems[i].info
+        local id = info.itemID
+        if id then holdTotals[id] = (holdTotals[id] or 0) + (info.stackCount or 1) end
+    end
+    return holdTotals
+end
+local holdWasOn = false  -- the last pass ran the hold: an off pass drops its recording
 
 function EUI_Bags:RefreshInventory()
     if not EUI_Bags:IsVisible() then return end
@@ -620,11 +752,15 @@ function EUI_Bags:RefreshInventory()
     local regularUsed, regularTotal = 0, 0
     local reagentUsed, reagentTotal = 0, 0
     local special = ns.SpecialBags()
+    -- Separate 5th Bag Slot Counter: the fifth bag counts apart whatever it holds.
+    local fifthApart = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
+    -- the option read first: an off pass makes no Hold call
+    local holdOn = BP().bagHoldLayout == true and ns.Hold.On("bags")
 
     for bag = 0, 5 do
         local numSlots = C_Container.GetContainerNumSlots(bag)
         local restricted = special and special[bag]
-        if bag == 5 and EllesmereUI.IS_FOREVER then
+        if bag == 5 and EllesmereUI.IS_FOREVER and not fifthApart then
             -- The fifth slot is the reagent bag slot, so a bag that takes
             -- materials counts there: a reagent bag (family 0) and a profession
             -- bag alike. Only one that holds nothing but arrows (1), bullets (2)
@@ -679,7 +815,7 @@ function EUI_Bags:RefreshInventory()
                     -- The List view's iLvl column always needs the real level
                     d._giIlvl = isGear and (BP().showItemlevelInBags ~= false or EUI_Bags.IsListMode())
                         and GetItemLevelAtLocation(loc, itemLink) or nil
-                    -- Upgrade tracks: the grid's item level colour and rank; the
+                    -- Upgrade tracks: the grid's item level color and rank; the
                     -- List view only while its Track column shows or sorts.
                     if isGear and GetUpgradeTrack
                         and (not EUI_Bags.IsListMode() or ns.ListUsesColumn("track")) then
@@ -742,6 +878,16 @@ function EUI_Bags:RefreshInventory()
     local isAllItems = selectedCategoryIndex == 0 and not selectedGroupName
     local swapDetected = DetectAndApplySwaps(tempItems, isAllItems)
     TakeBagSnapshot(tempItems)
+
+    -- Only an item-event pass with no put-in holds
+    local held = false
+    if holdOn then
+        holdWasOn = true
+        held = ns.Hold.BeginPass("bags", HoldBagTotals(tempItems))
+    elseif holdWasOn then
+        holdWasOn = false
+        ns.Hold.BeginPass("bags")
+    end
 
     -- Show blocked-swap tooltip in category/group views (not All Items, not OneBag)
     if swapDetected and not isAllItems and selectedCategoryIndex ~= -1 and selectedCategoryIndex ~= -2 then
@@ -839,9 +985,10 @@ function EUI_Bags:RefreshInventory()
     do
         local cats = EUI_CategoryManager:GetCategories()
         -- The "Item Set Gear" anchor view (and any group holding it) folds in the
-        -- split-mode set children, which hold the actual items.
-        local function AddSetChildren(anchorIdx)
+        -- split-mode set children; a group keeps them when they are separated too.
+        local function AddSetChildren(anchorIdx, inGroup)
             if not BP().bagSplitSetGearBySet then return end
+            if not inGroup and not EUI_CategoryManager:FoldSetChildren() then return end
             if not (cats[anchorIdx] and cats[anchorIdx].isSetGear and not cats[anchorIdx].isEquipSet) then return end
             for i, c in ipairs(cats) do
                 if c.isEquipSet then filterSet[i] = true end
@@ -852,7 +999,7 @@ function EUI_Bags:RefreshInventory()
             local members = EUI_CategoryManager:GetGroupMembers(selectedGroupName)
             for _, mi in ipairs(members) do
                 filterSet[mi] = true
-                AddSetChildren(mi)
+                AddSetChildren(mi, true)
             end
         elseif selectedCategoryIndex > 0 and not isRecentView and not isPinnedView and not reagentView then
             filterSet = { [selectedCategoryIndex] = true }
@@ -969,7 +1116,7 @@ function EUI_Bags:RefreshInventory()
         if selectedCategoryIndex > 0 and not selectedGroupName then
             n = (categoryCounts and categoryCounts[selectedCategoryIndex]) or #tempItems
             -- The anchor view folds in its set children's items; count them too
-            if BP().bagSplitSetGearBySet then
+            if EUI_CategoryManager:FoldSetChildren() then
                 local szCats = EUI_CategoryManager:GetCategories()
                 local selCat = szCats[selectedCategoryIndex]
                 if selCat and selCat.isSetGear and not selCat.isEquipSet and categoryCounts then
@@ -985,7 +1132,7 @@ function EUI_Bags:RefreshInventory()
             S = 0
             if categoryCounts then
                 -- Set children fold into their anchor's section: count them as one
-                local sizeCats = BP().bagSplitSetGearBySet and EUI_CategoryManager:GetCategories() or nil
+                local sizeCats = EUI_CategoryManager:FoldSetChildren() and EUI_CategoryManager:GetCategories() or nil
                 local hasSetChild = false
                 for i, c in pairs(categoryCounts) do
                     if i ~= reagentCatIdx and c and c > 0 then
@@ -1038,7 +1185,10 @@ function EUI_Bags:RefreshInventory()
         local maxCols = math.max(baseCols, math.floor(maxGridW / (SLOT_SIZE + SPACING)))
         if ideal < baseCols then ideal = baseCols end
         if ideal > maxCols then ideal = maxCols end
-        EUI_Bags._asCols = EUI_Bags.AutoSizeNext(ideal, EUI_Bags._asCols)
+        local cols = EUI_Bags.AutoSizeNext(ideal, EUI_Bags._asCols)
+        -- Shrink would reflow the held groups: a held pass keeps the columns
+        if held and EUI_Bags._asCols and cols < EUI_Bags._asCols then cols = EUI_Bags._asCols end
+        EUI_Bags._asCols = cols
     end
 
     local columns = GetColumns()
@@ -1128,6 +1278,9 @@ function EUI_Bags:RefreshInventory()
     end
 
     FinishRefresh(curY, gridW + gridPadX * 2 + scrollbarPad + 2, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
+
+    -- A held group outgrew its cells: lay out once more without the hold
+    if held and ns.Hold.ReleaseOutgrown("bags") then EUI_Bags:RefreshInventory() end
 end
 
 -------------------------------------------------------------------------------
@@ -1225,6 +1378,8 @@ function EUI_BagsReagent:RefreshInventory()
 
     EUI_BagsReagent:SetWidth((REAGENT_COLUMNS * (SLOT_SIZE + SPACING)) + 30)
     EUI_BagsReagent:SetHeight(math.abs(startY) + (math.ceil(#tempItems / REAGENT_COLUMNS) * (SLOT_SIZE + SPACING)) + 40)
+    -- Relaxed Animations: the reagent bag just showed, so its slots wave in
+    if ns._motion and EUI_BagsReagent._waveAt == GetTime() then WaveSlots(EUI_BagsReagent) end
 end
 
 function EUI_BagsWindow:RefreshBags()

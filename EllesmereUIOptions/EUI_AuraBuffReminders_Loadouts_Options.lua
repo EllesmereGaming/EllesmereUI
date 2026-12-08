@@ -297,7 +297,7 @@ local function CardRow(parent, cy, h, shade, divider)
     return row
 end
 
--- The card's title (its description line hangs off it) in the class colour
+-- The card's title (its description line hangs off it) in the class color
 -- at full strength.
 local function CardClassTitle(tile, class)
     if not class then return end
@@ -320,7 +320,7 @@ local ACTIVITY_TIPS = {
     raidold = "Every other raid, on any difficulty.",
     tw      = "Timewalking dungeons and raids.",
     world   = "Applies when you leave an instance.",
-    riding  = "Gear only. Worn while you are mounted in the open world; your previous gear comes back when you dismount.",
+    riding  = "Gear only. Worn while mounted in the open world.",
 }
 
 -- The keys an "All" entry ticks.
@@ -361,6 +361,9 @@ local function True() return true end
 --    top = { { label = , onClick = }, ... }  actions above the list
 --    mplusTip  the Mythic+ Dungeons header's tooltip
 --    maxVisible (14), emptyLabel ("Select Activities")
+--    undo (false: a draft nothing saves yet), undoDeep + undoAfter: the
+--      checklist's undo (EllesmereUI.BuildVisOptsCBDropdown). Without undoDeep
+--      a click is one step over every row ("All" sets its whole group).
 --  Returns the dropdown button and its refresh (as BuildVisOptsCBDropdown).
 -------------------------------------------------------------------------------
 local function BuildActivityChecklist(parent, w, level, spec)
@@ -398,7 +401,8 @@ local function BuildActivityChecklist(parent, w, level, spec)
     local function Items()
         local items = {}
         for _, t in ipairs(spec.top or {}) do
-            items[#items + 1] = { isTopAction = true, label = t.label, onClick = t.onClick }
+            items[#items + 1] = { isTopAction = true, label = t.label, onClick = t.onClick,
+                undo = t.undo, undoDeep = t.undoDeep, undoAfter = t.undoAfter }
         end
         if FOREVER then
             for _, key in ipairs(LM.ActivityOrder()) do items[#items + 1] = Item(key, LM.ActivityLabel(key)) end
@@ -443,7 +447,9 @@ local function BuildActivityChecklist(parent, w, level, spec)
     return EllesmereUI.BuildVisOptsCBDropdown(parent, w, level, Items, Get, Set, nil,
         spec.maxVisible or 14, false, false, nil,
         { emptyLabel = spec.emptyLabel or "Select Activities", noAllLabel = true, dimLocked = true,
-          summaryFn = Summary })
+          summaryFn = Summary,
+          undo = (spec.undo == false) and false or "list",
+          undoDeep = spec.undoDeep, undoAfter = spec.undoAfter })
 end
 ns.BuildActivityChecklist = BuildActivityChecklist
 ns.ActivityKeys = ActivityKeys
@@ -483,7 +489,6 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
         -- What swaps on its own: a view over gearEnabled, talentEnabled and
         -- askBeforeSwap (LM.GetSwapMode / LM.SetSwapMode).
         { type = "dropdown", text = "Auto-Swap",
-          tooltip = "What swaps on its own. Ask Before Swap asks Yes or No before every swap.",
           values = {
               ask    = "Ask Before Swap",
               gear   = "Auto-Swap Gear",
@@ -500,7 +505,6 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
         title = "Auto-Swap",
         rows = {
             { type = "toggle", label = "Queue In Combat",
-              tooltip = "Apply a swap due in combat once it ends.",
               get = function() return DB().queueInCombat and true or false end,
               set = function(v) LM.SetQueueInCombat(v) end },
             { type = "toggle", label = "Re-Swap On Spec Change",
@@ -556,6 +560,8 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     local actDD = BuildActivityChecklist(addRow, DD_W, level, {
         get = function(key) return pend.acts[key] == true end,
         set = function(key, on) pend.acts[key] = on or nil end,
+        -- The add form's picks: saved only by Add.
+        undo = false,
         -- Dimmed while a loadout holds it where this one lands (your spec; on
         -- WoW Forever the picked talents' spec group); adding moves it.
         dim = function(key) return LM.HolderOf(key, pend.talentKey) ~= nil end,
@@ -567,7 +573,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     })
     PP.Size(actDD, DD_W, DD_H)
     PP.Point(actDD, "TOPLEFT", addRow, "TOPLEFT", startX, 0)
-    actDD._ttText = "The activities this loadout applies to. Each activity holds one loadout per spec."
+    actDD._ttText = "Each activity holds one loadout per spec."
 
     local gearValues, gearOrder, gearUpdate, gearAttach = LivePicker(
         DIM .. EllesmereUI.L("No Gear Set") .. "|r", GearEntries,
@@ -602,7 +608,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
     PP.Size(talentDD, DD_W, DD_H)
     PP.Point(talentDD, "TOPLEFT", addRow, "TOPLEFT", startX + (DD_W + DD_GAP) * 2, 0)
     talentDD._ttText = FOREVER and "The spec (Primary or Secondary) this loadout switches to."
-        or "The talent loadout this loadout loads. Your current spec's loadouts are listed."
+        or "The talent loadout to load. Your current spec's are listed."
     talentAttach(talentDD)
     -- The pickers' lists refill first (registered above), then their labels:
     -- a pick renamed or deleted in the game reads as none.

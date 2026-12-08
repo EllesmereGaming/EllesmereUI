@@ -810,6 +810,33 @@ end
 -- re-anchored on every sidebar build. It never first shows in combat (the box
 -- takes the mouse over the grid), and it waits while its row is scrolled out
 -- of the list's view.
+-- Its layer and level come from the window's at every placement and after
+-- every raise (EUI_Bags:RepinIconLevels), as the item buttons' do: the window
+-- is raised on every open and click and moved by Frame Strata.
+-- With Relaxed Animations on it shows at full alpha, carried in by the bag
+-- window's own fade, never with its own fade-in: the tip is shown right before
+-- the window's fade starts (its OnShow hooks), and the alpha it set itself
+-- during that fade went back to its alpha at the fade's start, 0, the moment
+-- the fade ended (owner report 2026-11-27: it faded in over the opening bags,
+-- then vanished as their fade stopped; his dump: shown, level 61 over the
+-- window's 1).
+function ns.RelevelCategoryTip()
+    local tip = EUI_Bags._catTip
+    if not tip then return end
+    tip:SetFrameStrata(EUI_Bags:GetFrameStrata())
+    tip:SetFrameLevel(EUI_Bags:GetFrameLevel() + 60)
+end
+
+-- The first open after a login or reload shows sidebar rows built while the
+-- window was hidden, whose rects come with that open's first layout pass: the
+-- tip is asked again once, a frame later, when its row's place cannot be read
+-- yet (it never showed on that open before).
+local _catTipRetry = false
+local function RetryCategoryTip()
+    _catTipRetry = false
+    if not EllesmereUIDB.bagCategoryTipSeen then ns.ShowCategoryTip() end
+end
+
 function ns.ShowCategoryTip()
     if EllesmereUIDB.bagCategoryTipSeen then return end
     local sidebar, sf = EUI_Bags._sidebar, EUI_Bags._sidebarSF
@@ -830,7 +857,14 @@ function ns.ShowCategoryTip()
     if not target then return end
     local _, cy = target:GetCenter()
     local top, bottom = sf:GetTop(), sf:GetBottom()
-    if not (cy and top and bottom and cy <= top and cy >= bottom) then
+    if not (cy and top and bottom) then
+        if not _catTipRetry then
+            _catTipRetry = true
+            C_Timer.After(0, RetryCategoryTip)
+        end
+        return
+    end
+    if not (cy <= top and cy >= bottom) then
         if tip then tip:Hide() end
         return
     end
@@ -846,13 +880,22 @@ function ns.ShowCategoryTip()
         })
         EUI_Bags._catTip = tip
     end
+    ns.RelevelCategoryTip()
     -- Drawn at the options panel's density (GetPopupScale on UIParent: one unit
     -- = one physical pixel x Window Scale) whatever the bag window's and the
     -- UI's scale, so it matches the panel's tips; built with PanelPP for that.
     tip:SetScale(UIParent:GetEffectiveScale() * EllesmereUI.GetPopupScale() / EUI_Bags:GetEffectiveScale())
     tip:ClearAllPoints()
     tip:SetPoint("LEFT", target, "RIGHT", 12, 0)
-    if not tip:IsShown() then EllesmereUI.ShowTipCallout(tip) end
+    if not tip:IsShown() then
+        if EllesmereUI.Motion.IsOn("windows") then
+            tip:SetScript("OnUpdate", nil)   -- an own fade left from an earlier show
+            tip:SetAlpha(1)
+            tip:Show()
+        else
+            EllesmereUI.ShowTipCallout(tip)
+        end
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -987,17 +1030,14 @@ local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroup
         rows.title = EllesmereUI.L("Unpin Item")
     -- A category items can be assigned to: every item assigned to it.
     elseif not isGroupHeader and EUI_CategoryManager:CanAssignToCategory(catIdx) then
-        local assignments = EllesmereUIDB and EllesmereUIDB.bagItemAssignments
         local catKey = cat._defaultName
-        if assignments and catKey then
-            for itemID, aKey in pairs(assignments) do
-                if aKey == catKey then
-                    local name, link = GetItemInfo(itemID)
-                    rows[#rows + 1] = { text = link or name or ("item:" .. itemID), sort = name or "", fn = function()
-                        EUI_CategoryManager:UnassignItem(itemID)
-                        EUI_Bags:RefreshInventory()
-                    end }
-                end
+        if catKey then
+            for _, itemID in ipairs(EUI_CategoryManager:AssignedItems(catKey)) do
+                local name, link = GetItemInfo(itemID)
+                rows[#rows + 1] = { text = link or name or ("item:" .. itemID), sort = name or "", fn = function()
+                    EUI_CategoryManager:UnassignItem(itemID)
+                    EUI_Bags:RefreshInventory()
+                end }
             end
             table.sort(rows, function(a, b) return a.sort < b.sort end)
         end
@@ -1403,6 +1443,18 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
             end
         end
 
+        -- Gear per character: the category's gear differs per character
+        if not isGroupHeader and EUI_CategoryManager:CanAssignToCategory(catIdx)
+            and cat._defaultName ~= EUI_CategoryManager.JUNK_KEY then
+            local catKey = cat._defaultName
+            local perChar = EUI_CategoryManager:IsCategoryPerCharacter(catKey)
+            rootDescription:CreateButton(perChar and EllesmereUI.L("Share Gear Across Characters") or EllesmereUI.L("Keep Gear per Character"), function()
+                EUI_CategoryManager:SetCategoryPerCharacter(catKey, not perChar)
+                EUI_Bags:RefreshInventory()
+                ns.RefreshOpenBank()
+            end)
+        end
+
         -- Delete: one the user made is removed, a default one turned off (never
         -- from a group's header row, which stands for the whole group)
         if not isGroupHeader and EUI_CategoryManager:CanDisableCategory(cat) then
@@ -1477,6 +1529,8 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     -- wherever it sits (plain or inside a group), skipped by the main loop.
     -- Scan gated on split mode: zero extra work while it's off.
     local setChildren, setChildTotal = nil, 0
+    -- Separated: the set rows sit at the anchor's own level, like categories
+    local setsApart = BP().bagSplitSetGearBySet and not EUI_CategoryManager:FoldSetChildren()
     if BP().bagSplitSetGearBySet then
         for i, c in ipairs(cats) do
             if c.isEquipSet then
@@ -1487,13 +1541,14 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         end
     end
     local function EmitSetChildren(level)
-        if not setChildren or collapsed then return end
+        if setsApart then level = level - 1 end
+        if not setChildren or (collapsed and level > 0) then return end
         for _, sci in ipairs(setChildren) do
             local sc = cats[sci]
             displayList[#displayList + 1] = {
                 catIdx = sci, name = sc.name, icon = sc.icon or 134400,
                 count = categoryCounts and categoryCounts[sci] or 0,
-                indent = level, isEquipSet = true,
+                indent = level > 0 and level or nil, isEquipSet = true,
             }
         end
     end
@@ -1536,9 +1591,10 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                             local mc = cats[mi]
                             if not EUI_CategoryManager:IsCategoryOff(mc, dc) then
                                 local anchor = IsSetAnchor(mc)
+                                local folded = anchor and not setsApart
                                 displayList[#displayList + 1] = {
                                     catIdx = mi, name = mc.name, icon = mc.icon or 134400, isAtlas = mc.isAtlas,
-                                    count = (categoryCounts and categoryCounts[mi] or 0) + (anchor and setChildTotal or 0),
+                                    count = (categoryCounts and categoryCounts[mi] or 0) + (folded and setChildTotal or 0),
                                     indent = true, groupName = cat.groupName, isGroupMember = true,
                                     isUserCreated = mc.isUserCreated,
                                 }
@@ -1555,7 +1611,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             -- Turned off: no row
         else
             local anchor = IsSetAnchor(cat)
-            local count = (categoryCounts and categoryCounts[ci] or 0) + (anchor and setChildTotal or 0)
+            local count = (categoryCounts and categoryCounts[ci] or 0) + (anchor and not setsApart and setChildTotal or 0)
             local isUserCreated = not cat.isCatchAll and (not cat.types or #cat.types == 0)
             -- Skip Pinned/Recent Items if disabled
             if cat.isPinned and BP().bagShowPinnedItems == false then
@@ -1649,6 +1705,9 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     end
                     return
                 end
+                -- Pinned Items pins the held item, as the pin "+" cell and Compact's
+                -- Pinned zone do (an empty cursor falls through to the view)
+                if self._isPinned and ns.PinCursorItem() then return end
                 -- Drag-to-sidebar: if the cursor holds an item, assign it to this
                 -- category; a group's header files it in the group's first member
                 -- that is on (the header row's own index stays its first member)
@@ -1870,6 +1929,19 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     title:SetPoint("TOPLEFT", popup, "TOPLEFT", 10, -10)
                     title:SetTextColor(1, 1, 1, 0.9)
                     title:SetText(EllesmereUI.L("New Custom Category"))
+
+                    -- Close X (the look of the module's other dialogs): closes as
+                    -- Escape and a second click on Add Category do.
+                    local close = CreateFrame("Button", nil, popup)
+                    close:SetSize(12, 12)
+                    close:SetPoint("TOPRIGHT", popup, "TOPRIGHT", -9, -9)
+                    close.icon = close:CreateTexture(nil, "OVERLAY")
+                    close.icon:SetAllPoints()
+                    close.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
+                    close.icon:SetAlpha(0.7)
+                    close:SetScript("OnEnter", function() close.icon:SetAlpha(0.9) end)
+                    close:SetScript("OnLeave", function() close.icon:SetAlpha(0.7) end)
+                    close:SetScript("OnClick", function() popup:Hide() end)
 
                     local eb = CreateFrame("EditBox", nil, popup)
                     eb:SetSize(220, 22)

@@ -30,6 +30,22 @@ local GetCastbarColor, ApplyUnitFrameCastColor, IsKickCastbarUnit, UpdateUnitFra
     I.GetCastbarColor, I.ApplyUnitFrameCastColor, I.IsKickCastbarUnit, I.UpdateUnitFrameKickTick
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
+-- Relaxed Animations (EllesmereUI_Motion.lua); nil while the feature is off.
+-- While its Bar Fill is on (M.ease), every health bar eases as Smooth
+-- Health Bars eases one; turning it on or off puts each built frame's choice
+-- back (nothing before they exist).
+local M
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v)
+    M = v
+    if not db then return end
+    local SBI = Enum.StatusBarInterpolation
+    for unit, frame in pairs(frames) do
+        if type(unit) == "string" and unit:sub(1, 1) ~= "_" and type(frame) == "table" and frame.Health then
+            local s = GetSettingsForUnit(unit)
+            frame.Health.smoothing = ((s and s.smoothBars) or (v and v.ease)) and SBI.ExponentialEaseOut or SBI.Immediate
+        end
+    end
+end
 
 -- Detached portrait click overlays on the settled geometry; true while any
 -- frame wants one.
@@ -254,7 +270,7 @@ ReloadFramesBody = function()
 
     -- Uses global font
     local donorFontPath = EllesmereUI.GetFontPath("unitFrames")
-        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.TTF"
+        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
 
     -- Live enable/disable frames without reload
     local function ToggleFrame(unit, frame)
@@ -354,11 +370,9 @@ ReloadFramesBody = function()
                 end
             end
             local settings = GetSettingsForUnit(unit)
-            local pStyle = settings.portraitStyle or db.profile.portraitStyle or "attached"
-            -- Mini frames never use detached portraits
-            local unitIsMini = unit == "pet" or unit == "targettarget" or unit == "focustarget" or unit:match("^boss%d$")
-            if unitIsMini and pStyle == "detached" then pStyle = "attached" end
+            local pStyle = ns.UF_EffectivePortraitStyle(settings, unit)
             local showPortrait = pStyle ~= "none" and settings.showPortrait ~= false
+            local isBarOverlayNow = showPortrait and pStyle == "barOverlay"
 
             -- Keep the cached portrait side in sync with user-edited settings. Downstream
             -- re-snap code (SnapLayout, health anchor math) reads this lookup, so without
@@ -371,9 +385,13 @@ ReloadFramesBody = function()
             if frame.Portrait and frame.Portrait.backdrop and settings.portraitSide then
                 local bd = frame.Portrait.backdrop
                 local pSide = settings.portraitSide
-                local isInsideNow = pSide == "insideleft" or pSide == "insideright" or pSide == "insidecenter"
+                local isInsideNow = (not isBarOverlayNow) and (pSide == "insideleft" or pSide == "insideright" or pSide == "insidecenter")
                 bd._isInside = isInsideNow
-                if isInsideNow then
+                bd._isBarOverlay = isBarOverlayNow
+                if isBarOverlayNow then
+                    if bd._bg then bd._bg:Hide() end
+                    bd:SetClipsChildren(false)
+                elseif isInsideNow then
                     if bd._bg then bd._bg:Hide() end
                     local healthAnchor = frame.Health or frame
                     local pXO = settings.portraitX or 0
@@ -488,7 +506,7 @@ ReloadFramesBody = function()
                 local pSizeAdj = settings.portraitSize or 0
                 local pXOff = settings.portraitX or 0
                 local pYOff = settings.portraitY or 0
-                if not isAttached then pSizeAdj = pSizeAdj + 10; pYOff = pYOff + 5 end
+                if not isAttached and not isBarOverlayNow then pSizeAdj = pSizeAdj + 10; pYOff = pYOff + 5 end
 
                 if unit == "player" then
                     local pSide = settings.portraitSide or "left"
@@ -517,7 +535,7 @@ ReloadFramesBody = function()
 
                     PP.Size(frame, totalWidth, playerTargetHeightWithCp + btbExtra)
 
-                    if frame.Portrait and frame.Portrait.backdrop and not frame.Portrait.backdrop._isInside then
+                    if frame.Portrait and frame.Portrait.backdrop and not frame.Portrait.backdrop._isInside and not frame.Portrait.backdrop._isBarOverlay then
                         PP.Size(frame.Portrait.backdrop, adjPortraitH, adjPortraitH)
                         -- Reposition portrait for attached/detached
                         frame.Portrait.backdrop:ClearAllPoints()
@@ -776,7 +794,7 @@ ReloadFramesBody = function()
                                 btb.bg:SetColorTexture(bgc.r, bgc.g, bgc.b, bga)
                             end
                             if btb._applyBTBTextTags then
-                                btb._applyBTBTextTags(settings.btbLeftContent or "none", settings.btbRightContent or "none", settings.btbCenterContent or "none")
+                                btb._applyBTBTextTags(settings)
                             end
                             if btb._applyBTBTextPositions then
                                 btb._applyBTBTextPositions(settings)
@@ -785,7 +803,7 @@ ReloadFramesBody = function()
                             btb:Show()
                         end
                     elseif frame.BottomTextBar then
-                        frame.BottomTextBar:Hide()
+                        ns.UF_HideBottomTextBar(frame.BottomTextBar)
                     end
 
                     UpdateBordersForScale(frame, unit)
@@ -818,7 +836,7 @@ ReloadFramesBody = function()
 
                     PP.Size(frame, totalWidth, targetFrameHeight)
 
-                    if frame.Portrait and frame.Portrait.backdrop and not frame.Portrait.backdrop._isInside then
+                    if frame.Portrait and frame.Portrait.backdrop and not frame.Portrait.backdrop._isInside and not frame.Portrait.backdrop._isBarOverlay then
                         PP.Size(frame.Portrait.backdrop, adjPortraitH, adjPortraitH)
                         frame.Portrait.backdrop:ClearAllPoints()
                         local btbTopOff = (btbPos == "top" and settings.bottomTextBar) and (settings.bottomTextBarHeight or 16) or 0
@@ -935,7 +953,7 @@ ReloadFramesBody = function()
                                 btb.bg:SetColorTexture(bgc.r, bgc.g, bgc.b, bga)
                             end
                             if btb._applyBTBTextTags then
-                                btb._applyBTBTextTags(settings.btbLeftContent or "none", settings.btbRightContent or "none", settings.btbCenterContent or "none")
+                                btb._applyBTBTextTags(settings)
                             end
                             if btb._applyBTBTextPositions then
                                 btb._applyBTBTextPositions(settings)
@@ -944,7 +962,7 @@ ReloadFramesBody = function()
                             btb:Show()
                         end
                     elseif frame.BottomTextBar then
-                        frame.BottomTextBar:Hide()
+                        ns.UF_HideBottomTextBar(frame.BottomTextBar)
                     end
 
                     -- Castbar (target)
@@ -1059,16 +1077,16 @@ ReloadFramesBody = function()
                 local fBtbIsAtt = (fBtbPos == "top" or fBtbPos == "bottom")
                 local fBtbExtra = (settings.bottomTextBar and fBtbIsAtt) and (settings.bottomTextBarHeight or 16) or 0
                 local totalWidth = 0
-                local focusPStyle = settings.portraitStyle or db.profile.portraitStyle or "attached"
+                local focusPStyle = pStyle
                 local isAttached = focusPStyle == "attached"
                 local pSide = settings.portraitSide or "right"
                 local effectiveSide = pSide
                 if isAttached and pSide == "top" then effectiveSide = "right" end
                 local pSizeAdj = settings.portraitSize or 0
-                if not isAttached then pSizeAdj = pSizeAdj + 10 end
+                if not isAttached and not isBarOverlayNow then pSizeAdj = pSizeAdj + 10 end
                 local pXOff = settings.portraitX or 0
                 local pYOff = settings.portraitY or 0
-                if not isAttached then pYOff = pYOff + 5 end
+                if not isAttached and not isBarOverlayNow then pYOff = pYOff + 5 end
                 local adjPortraitH = focusBarHeight + pSizeAdj
                 if adjPortraitH < 8 then adjPortraitH = 8 end
 
@@ -1082,7 +1100,7 @@ ReloadFramesBody = function()
 
                 PP.Size(frame, totalWidth, focusBarHeight + fBtbExtra)
 
-                if frame.Portrait and frame.Portrait.backdrop and not frame.Portrait.backdrop._isInside then
+                if frame.Portrait and frame.Portrait.backdrop and not frame.Portrait.backdrop._isInside and not frame.Portrait.backdrop._isBarOverlay then
                     PP.Size(frame.Portrait.backdrop, adjPortraitH, adjPortraitH)
                     -- Trim portrait to stay within frame bounds
                     if showPortrait and isAttached then
@@ -1213,7 +1231,7 @@ ReloadFramesBody = function()
                             btb.bg:SetColorTexture(bgc.r, bgc.g, bgc.b, bga)
                         end
                         if btb._applyBTBTextTags then
-                            btb._applyBTBTextTags(settings.btbLeftContent or "none", settings.btbRightContent or "none", settings.btbCenterContent or "none")
+                            btb._applyBTBTextTags(settings)
                         end
                         if btb._applyBTBTextPositions then
                             btb._applyBTBTextPositions(settings)
@@ -1222,7 +1240,7 @@ ReloadFramesBody = function()
                         btb:Show()
                     end
                 elseif frame.BottomTextBar then
-                    frame.BottomTextBar:Hide()
+                    ns.UF_HideBottomTextBar(frame.BottomTextBar)
                 end
 
                 -- Castbar (focus)
@@ -1234,9 +1252,9 @@ ReloadFramesBody = function()
             elseif unit == "pet" or unit == "targettarget" or unit == "focustarget" then
                 -- Pet, ToT and FoT all share the same simple-frame layout:
                 -- optional portrait on either side, health bar filling the rest.
-                -- A WoW Forever pet adds its own power bar (built at spawn): an
-                -- attached bar grows the stack and the portrait squares off it.
-                local miniPower = (unit == "pet" and ns.UF_PetHasPower and not ns.UF_Blizz()) and frame.Power or nil
+                -- An EUI mini power bar (built at spawn), when attached, grows
+                -- the stack and the portrait squares off it.
+                local miniPower = (ns.UF_MiniHasPower(unit) and not ns.UF_Blizz()) and frame.Power or nil
                 local miniPpPos = miniPower and (settings.powerPosition or "below") or "none"
                 local miniPowerH = (miniPpPos == "below" or miniPpPos == "above") and (settings.powerHeight or 6) or 0
                 local miniAboveOff = (miniPpPos == "above") and miniPowerH or 0
@@ -1310,9 +1328,10 @@ ReloadFramesBody = function()
                 local bPpIsAtt = (bPpPos == "below" or bPpPos == "above")
                 local powerHeight = bPpIsAtt and (settings.powerHeight or 6) or 0
                 local bossBarHeight = settings.healthHeight + powerHeight
+                local bossIsAttached = (pStyle == "attached")
                 local totalWidth = 0
 
-                if not showPortrait then
+                if not (showPortrait and bossIsAttached) then
                     totalWidth = settings.frameWidth
                 else
                     totalWidth = bossBarHeight + settings.frameWidth
@@ -1320,7 +1339,7 @@ ReloadFramesBody = function()
 
                 PP.Size(frame, totalWidth, bossBarHeight)
 
-                if frame.Portrait and frame.Portrait.backdrop then
+                if frame.Portrait and frame.Portrait.backdrop and not isBarOverlayNow then
                     PP.Size(frame.Portrait.backdrop, bossBarHeight, bossBarHeight)
                     local bossPSide = settings.portraitSide or "right"
                     frame.Portrait.backdrop:ClearAllPoints()
@@ -1335,7 +1354,7 @@ ReloadFramesBody = function()
                     frame.Health:ClearAllPoints()
                     -- Use portrait's actual snapped width for flush alignment
                     local bossPortW = 0
-                    if showPortrait then
+                    if showPortrait and bossIsAttached then
                         if frame.Portrait and frame.Portrait.backdrop then
                             bossPortW = frame.Portrait.backdrop:GetWidth()
                         else
@@ -1343,8 +1362,8 @@ ReloadFramesBody = function()
                         end
                     end
                     local bossPSide = settings.portraitSide or "right"
-                    local bossLeftOff  = (showPortrait and bossPSide == "left")  and bossPortW or 0
-                    local bossRightInset = (showPortrait and bossPSide == "right") and bossPortW or 0
+                    local bossLeftOff  = (showPortrait and bossIsAttached and bossPSide == "left")  and bossPortW or 0
+                    local bossRightInset = (showPortrait and bossIsAttached and bossPSide == "right") and bossPortW or 0
                     local bPowerAboveOff = (bPpPos == "above") and (settings.powerHeight or 6) or 0
                     PP.Point(frame.Health, "TOPLEFT", frame, "TOPLEFT", bossLeftOff, -bPowerAboveOff)
                     PP.Point(frame.Health, "RIGHT", frame, "RIGHT", -bossRightInset, 0)
@@ -1519,8 +1538,10 @@ ReloadFramesBody = function()
             ns.UF_HealPredApply(frame, unit, settings)
             ns.UF_MaxHpApply(frame, unit)
             ns.UF_AbsorbGlowApply(frame, unit)
-            -- Smooth bar interpolation (live toggle without /reload)
-            if settings.smoothBars then
+            ns.UF_ApplyPortraitBarOverlay(frame, unit, settings)
+            -- Smooth bar interpolation (live toggle without /reload; Relaxed
+            -- Animations' Bar Fill eases it too)
+            if settings.smoothBars or (M and M.ease) then
                 frame.Health.smoothing = Enum and Enum.StatusBarInterpolation
                     and Enum.StatusBarInterpolation.ExponentialEaseOut
             else
@@ -1528,9 +1549,16 @@ ReloadFramesBody = function()
                     and Enum.StatusBarInterpolation.Immediate
             end
 
-            -- Apply power bar opacity
+            -- Apply power bar opacity and smoothing
             if frame.Power then
                 ApplyPowerBarAlpha(frame.Power, UnitToSettingsKey(unit))
+                if settings.smoothPowerBars then
+                    frame.Power.smoothing = Enum and Enum.StatusBarInterpolation
+                        and Enum.StatusBarInterpolation.ExponentialEaseOut
+                else
+                    frame.Power.smoothing = Enum and Enum.StatusBarInterpolation
+                        and Enum.StatusBarInterpolation.Immediate
+                end
 
                 -- Re-apply power bar fill color based on powerPercentPowerColor toggle.
                 -- Gradient (additive) layers on top of the resolved custom/power-type color.
@@ -1572,9 +1600,12 @@ ReloadFramesBody = function()
                         local gc = s2.powerGradientColor
                         local ga = s2.powerBarOpacity or 100
                         if ga > 1.0 then ga = ga / 100 end
+                        local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+                        -- End mode (powerGradientEndMode; unset = the picked end color).
+                        local endMode = s2.powerGradientEndMode
+                        if endMode then er, eg, eb = ns.UF_GradientEndRGB(endMode, unit, unit, er, eg, eb, self._euiPTok) end
                         ApplyBarGradient(self:GetStatusBarTexture(), s2.powerGradientDir or "HORIZONTAL",
-                            bR, bG, bB, ga,
-                            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, ga)
+                            bR, bG, bB, ga, er, eg, eb, ga)
                     elseif not useP then
                         local cf = s2.customPowerFillColor
                         if cf then self:SetStatusBarColor(cf.r, cf.g, cf.b) else self:SetStatusBarColor(0, 0, 1) end
@@ -1589,8 +1620,10 @@ ReloadFramesBody = function()
                         local pr, pg, pb = EllesmereUI.ResolveUnitPowerColor(unit)
                         if pr then
                             local f = EllesmereUI.GetPowerBgDarkenFactor()
-                            self.bg:SetColorTexture(pr * f, pg * f, pb * f, 1)
+                            ns.UF_PaintPowerBg(self.bg, s2, pr * f, pg * f, pb * f, nil, unit)
                         end
+                    elseif s2.powerBgGradientEndMode and self.bg then
+                        ns.UF_PowerBgFollowEnd(self, s2, unit)
                     end
                     -- Keep the power-percent text color in sync with this unit
                     -- (per-unit power color; set up in CreatePowerBar). Gated on
@@ -1604,11 +1637,13 @@ ReloadFramesBody = function()
                     local btb = frame.BottomTextBar
                     if btb and btb._applyBTBPowerColors then btb._applyBTBPowerColors(s2) end
                 end
+                -- Forced: the Textured Background swap above (ApplyHealthBarTexture)
+                -- may have reset the texture under an unchanged Gradient.
                 local customBg = settings.customPowerBgColor
                 if customBg and frame.Power.bg then
-                    frame.Power.bg:SetColorTexture(customBg.r, customBg.g, customBg.b, 1)
+                    ns.UF_PaintPowerBg(frame.Power.bg, settings, customBg.r, customBg.g, customBg.b, true, unit)
                 elseif frame.Power.bg then
-                    frame.Power.bg:SetColorTexture(17/255, 17/255, 17/255, 1)
+                    ns.UF_PaintPowerBg(frame.Power.bg, settings, 17/255, 17/255, 17/255, true, unit)
                 end
                 -- The repaint above clears any gray: the pass's closing repaint
                 -- (ApplyEnemyColors) grays an ordinary enemy's bar again.
@@ -1649,26 +1684,29 @@ ReloadFramesBody = function()
 
             if frame.unifiedBorder then
                 frame.unifiedBorder:ClearAllPoints()
-                -- Mini frames (ToT/Focus Target/Pet) may override ONLY the border
-                -- size per frame (settings.borderSizeOverride); color and texture
-                -- still inherit from the donor. nil = inherit the donor size.
+                -- Mini frames (ToT/Focus Target/Pet) may override the border size
+                -- (settings.borderSizeOverride) and its Width / Height Offset
+                -- (ns.UF_BorderOffsets) per frame; color and texture still inherit
+                -- from the donor. nil = inherit the donor's.
                 -- Boss frames paint from ns.UF_BossBorderSettings: the donor's
                 -- border until the boss Border Style leaves Inherit.
                 -- ns.UF_FrameBorderPad mirrors this apply for size matching: change the two together.
+                local boss = unit:match("^boss%d$")
                 local bsrc = donorSettings
-                if unit:match("^boss%d$") then bsrc = ns.UF_BossBorderSettings() end
+                if boss then bsrc = ns.UF_BossBorderSettings() end
                 local bs = settings.borderSizeOverride or bsrc.borderSize or 1
                 local bc = bsrc.borderColor or { r = 0, g = 0, b = 0 }
                 local btex = bsrc.borderTexture or "solid"
-                -- The donor's exact size rides along only while the size IS the
-                -- donor's own; a per-frame override is a substitute step (legacy path).
-                local bpx = nil
-                if not settings.borderSizeOverride then
-                    bpx = EllesmereUI.BorderPx(bsrc.borderSizePx, bs, btex)
-                end
+                -- The donor's exact size applies while the step matches its own (BorderPx checks).
+                local bpx = EllesmereUI.BorderPx(bsrc.borderSizePx, bs, btex)
+                local box, boy = ns.UF_BorderOffsets(UnitToSettingsKey(unit), settings, bsrc)
                 PP.Point(frame.unifiedBorder, "TOPLEFT", frame, "TOPLEFT", 0, 0)
                 PP.Point(frame.unifiedBorder, "BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
-                EllesmereUI.ApplyBorderStyle(frame.unifiedBorder, bs, bc.r, bc.g, bc.b, bsrc.borderAlpha or 1, btex, bsrc.borderTextureOffset, bsrc.borderTextureOffsetY, bsrc.borderTextureShiftX, bsrc.borderTextureShiftY, "unitframes", bs, nil, bpx)
+                EllesmereUI.ApplyBorderStyle(frame.unifiedBorder, bs, bc.r, bc.g, bc.b, bsrc.borderAlpha or 1, btex, box, boy, bsrc.borderTextureShiftX, bsrc.borderTextureShiftY, "unitframes", bs, nil, bpx,
+                    ns.UF_KeepBorderGradient(bsrc, unit, frame))
+                if not boss then
+                    ns.UF_ApplyBorderGradient(frame.unifiedBorder, bsrc, unit, frame)
+                end
             end
             -- Boss Hover/Target border: the border was just restyled to its normal
             -- color above, so re-apply the hover/target recolor (both default off,
@@ -1868,6 +1906,10 @@ ReloadFramesBody = function()
             local src = isBoss and ns.UF_BossBorderSettings()
                 or (isMini and GetMiniDonorSettings(unit)) or GetSettingsForUnit(unit)
             local us = GetSettingsForUnit(unit)
+            if frame._euiBorderColorSource or (src and (src.borderClassColored or ns.UF_ClassificationBorderEnabled(src, unit)
+                or ns.UF_KeepBorderGradient(src, unit))) then
+                ns.UF_SyncBorderColor(frame, unit, src)
+            end
             local radius = (not frame._blizzArtFrame and src and src.cornerRadius) or 0
             local corners = src and src.cornerMask
             local power = frame.Power
@@ -1908,6 +1950,9 @@ ReloadFramesBody = function()
                     EllesmereUI.RoundCorners(power, 0)
                 end
             end
+            -- The cast bar's own Corner Radius, after every texture and border
+            -- pass of the sweep (nothing while unset and never rounded).
+            if frame.Castbar then ns.UF_RoundCastBar(frame.Castbar, us, unit) end
         end
     end
 
@@ -1946,7 +1991,7 @@ ns.UF_PAD_KEYS = { "player", "target", "focus", "pet", "targettarget", "focustar
 -- Size matching: the width and height the unit frame's textured border draws
 -- OUTSIDE the frame, from exactly what the reload sweep's unified border apply
 -- passes (the paint that lands last: the minis take the donor's border, and a
--- per-frame Border Size override drops the donor's exact size). The border
+-- per-frame Border Size at another step drops the donor's exact size). The border
 -- wraps the frame getSize measures. nil for a solid border, under the stock
 -- looks (no EllesmereUI border), for the class resource bar and the boss
 -- stack. Reads settings only. Change together with the sweep.
@@ -1959,11 +2004,9 @@ function ns.UF_FrameBorderPad(k)
     local btex = d.borderTexture or "solid"
     if btex == "solid" then return nil end
     local bs = settings.borderSizeOverride or d.borderSize or 1
-    local bpx = nil
-    if not settings.borderSizeOverride then
-        bpx = EllesmereUI.BorderPx(d.borderSizePx, bs, btex)
-    end
-    return EllesmereUI.BorderMatchPad(bs, btex, d.borderTextureOffset, d.borderTextureOffsetY,
+    local bpx = EllesmereUI.BorderPx(d.borderSizePx, bs, btex)
+    local ox, oy = ns.UF_BorderOffsets(k, settings, d)
+    return EllesmereUI.BorderMatchPad(bs, btex, ox, oy,
         d.borderTextureShiftX, d.borderTextureShiftY, "unitframes", bs, bpx, nil, d.borderAlpha or 1)
 end
 

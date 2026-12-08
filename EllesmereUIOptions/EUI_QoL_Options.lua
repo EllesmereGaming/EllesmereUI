@@ -22,6 +22,7 @@ local PAGE_UPGCALC  = "Upgrader"
 local PAGE_SHIFTER  = "Shifter"
 local PAGE_MOVEMENT = "MoveAlert"
 local PAGE_RAIDTOOLS = "Raid Tools"
+local PAGE_LOOT     = "Loot"
 
 -------------------------------------------------------------------------------
 --  Hide Item Transforms picker popup
@@ -39,7 +40,7 @@ local function ShowTransformsPopup()
     if not data then return end
 
     if not transformsPopup then
-        local FONT = EllesmereUI._font or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf"
+        local FONT = EllesmereUI._font or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
         local EG = EllesmereUI.ELLESMERE_GREEN or { r = 0.05, g = 0.82, b = 0.62 }
         local PP = EllesmereUI.PanelPP
         local COL_W, COL_GAP = 190, 12
@@ -295,7 +296,7 @@ local function BuildSelfCombatTextSection(parent, y)
           getValue=function() return SCTGet(key) end,
           setValue=function(v) SCTSet(key, v) end }
     end
-    -- A category toggle's colour, locked while the feature or that category is off
+    -- A category toggle's color, locked while the feature or that category is off
     local function sctSwatch(rgn, key, colorKey, label)
         if EllesmereUI._prebuilding then return end
         EllesmereUI.BuildInlineSwatches(rgn, { {
@@ -309,7 +310,7 @@ local function BuildSelfCombatTextSection(parent, y)
     local sctRow
     sctRow, h = W:DualRow(parent, y,
         { type="toggle", text="Self Combat Text",
-          tooltip="Shows your damage taken, healing, avoids and combat enter/leave above the player frame instead of Blizzard's combat text, whose other messages are hidden while this is on. Move it in Unlock Mode.",
+          tooltip="Blizzard's own combat text is hidden while this is on.",
           getValue=function() return not sctOff() end,
           setValue=EllesmereUI.SectionToggleSetValue(function(v) SCTSet("enabled", v) end) },
         { type="slider", text="Combat Text Size", min=10, max=48, step=1,
@@ -330,7 +331,6 @@ local function BuildSelfCombatTextSection(parent, y)
                   get=function() return SCTGet("critScale") end,
                   set=function(v) SCTSet("critScale", v) end },
                 { type="toggle", label="Stagger Hits",
-                  tooltip="Spaces out hits that land together so none hides another.",
                   get=function() return SCTGet("stagger") end,
                   set=function(v) SCTSet("stagger", v) end },
             },
@@ -522,7 +522,6 @@ initFrame:SetScript("OnEvent", function(self)
             local items = {}
             items[#items + 1] = { key = "hideBlizzardPartyFrame", label = "Party Panel (Sidebar)",
                 alias = "Hide Blizzard Party Panel",
-                tooltip = "Hides the collapsed Blizzard party/raid sidebar panel on the side of the screen.",
                 read = function() return EllesmereUIDB and EllesmereUIDB.hideBlizzardPartyFrame or false end,
                 write = function(v)
                     QDB().hideBlizzardPartyFrame = v
@@ -531,7 +530,6 @@ initFrame:SetScript("OnEvent", function(self)
             if RETAIL then
                 items[#items + 1] = { key = "hideTalkingHead", label = "Talking Head",
                     alias = "Hide Talking Head",
-                    tooltip = "Hides the large NPC dialogue popup that appears during quests and dungeons.",
                     read = function() return EllesmereUIDB and EllesmereUIDB.hideTalkingHead or false end,
                     write = function(v)
                         QDB().hideTalkingHead = v
@@ -539,7 +537,6 @@ initFrame:SetScript("OnEvent", function(self)
                     end }
                 items[#items + 1] = { key = "muteTalkingHead", label = "Talking Head Audio",
                     alias = "Mute Talking Head",
-                    tooltip = "Silences the talking head's voice lines.",
                     read = function() return EllesmereUIDB and EllesmereUIDB.muteTalkingHead == true end,
                     write = function(v)
                         QDB().muteTalkingHead = v
@@ -548,7 +545,6 @@ initFrame:SetScript("OnEvent", function(self)
             end
             items[#items + 1] = { key = "hideTutorials", label = "Tutorial Popups",
                 alias = "Hide Tutorial Pop-ups",
-                tooltip = "Hides Blizzard's tutorial UI: the yellow HelpTip bubbles and the glowing (i) help-plate buttons on the spellbook, talents, map, collections, and other panels.",
                 read = function() return EllesmereUIDB and EllesmereUIDB.hideTutorials or false end,
                 write = function(v)
                     QDB().hideTutorials = v
@@ -556,7 +552,7 @@ initFrame:SetScript("OnEvent", function(self)
                 end }
             items[#items + 1] = { key = "hideErrorMessages", label = "Error Messages",
                 alias = "Hide Error Messages",
-                tooltip = "Hides most red error messages (such as 'Not enough rage' or 'Ability is not ready yet'). Important errors like a full bag or quest log are still shown.",
+                tooltip = "Important errors, like a full bag, still show.",
                 read = function() return EllesmereUIDB and EllesmereUIDB.hideErrorMessages or false end,
                 write = function(v)
                     QDB().hideErrorMessages = v
@@ -569,12 +565,15 @@ initFrame:SetScript("OnEvent", function(self)
                             confirmText = "Reload Now",
                             cancelText  = "Later",
                             reload      = true,
+                            -- The list's own step holds the one-key write; the
+                            -- prompt only offers the reload (no row flag here).
+                            undoOwnStep = true,
                         })
                     end
                 end }
             items[#items + 1] = { key = "hideLootHistory", label = "Group Loot Rolls Window",
                 alias = "Hide Loot Rolls Window",
-                tooltip = "Hides Blizzard's \"Loot Rolls\" window -- the running list of dropped items showing who rolled what and who won. Use the cog to let it appear briefly and close itself instead. The Need/Greed roll popups themselves are not affected.",
+                tooltip = "Hides the list of who rolled what, not the roll popups.",
                 read = function() return EllesmereUIDB and EllesmereUIDB.hideLootHistory or false end,
                 write = function(v)
                     QDB().hideLootHistory = v
@@ -584,7 +583,6 @@ initFrame:SetScript("OnEvent", function(self)
             if RETAIL then
                 items[#items + 1] = { key = "hideBanners", label = "Top Screen Banners",
                     alias = "Hide Banners",
-                    tooltip = "Hides the big banners at the top of the screen.",
                     read = function() return EllesmereUIDB and EllesmereUIDB.hideBanners or false end,
                     write = function(v)
                         QDB().hideBanners = v
@@ -595,7 +593,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Global Settings > Developer, applied on login by the parent.
             items[#items + 1] = { key = "suppressErrors", label = "Lua Errors",
                 alias = "Suppress Lua Errors",
-                tooltip = "Hides the Lua error popup. The same setting as Global Settings > Developer.",
+                tooltip = "Same setting as Global Settings > Developer.",
                 read = function() return not (EllesmereUIDB and EllesmereUIDB.suppressErrors == false) end,
                 write = function(v)
                     QDB().suppressErrors = v
@@ -625,15 +623,13 @@ initFrame:SetScript("OnEvent", function(self)
                 local labelLoc = EllesmereUI.L(HBE_LABEL)
                 EllesmereUI._RegisterSearchEntry(HBE_LABEL, labelLoc ~= HBE_LABEL and labelLoc or nil,
                     table.concat(words, " "), EllesmereUI._buildingModule, EllesmereUI._buildingPage,
-                    parent._currentSection and parent._currentSection._sectionName)
+                    EllesmereUI._SearchSection(parent))
             end
 
             local row1
             row1, h = W:DualRow(parent, y,
-                { type="label", text=HBE_LABEL,
-                  tooltip="Choose which Blizzard elements to hide." },
+                { type="label", text=HBE_LABEL },
                 { type="toggle", text="Skip Cinematics",
-                  tooltip="When you press Escape or Space during a cinematic, the confirmation prompt is automatically accepted.",
                   getValue=function()
                       return EllesmereUIDB and EllesmereUIDB.skipCinematics or false
                   end,
@@ -652,7 +648,7 @@ initFrame:SetScript("OnEvent", function(self)
                     local hbeDD, hbeDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         leftRgn, 210, leftRgn:GetFrameLevel() + 2, items,
                         function(key) return byKey[key].read() end,
-                        function(key, v) byKey[key].write(v) end)
+                        function(key, v) byKey[key].write(v) end, nil, nil, nil, nil, nil, { undo = true })
                     PP.Point(hbeDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
                     leftRgn._control = hbeDD
                     leftRgn._lastInline = nil
@@ -718,7 +714,7 @@ initFrame:SetScript("OnEvent", function(self)
         local row2
         row2, h = W:DualRow(parent, y,
             { type="toggle", text="Quick Loot",
-              tooltip="Enables auto loot and hides the loot window when looting. Hold Shift when looting to show.",
+              tooltip="Hold Shift while looting to show the loot window.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.quickLoot or false
               end,
@@ -728,7 +724,6 @@ initFrame:SetScript("OnEvent", function(self)
                   if EllesmereUI._applyQuickLoot then EllesmereUI._applyQuickLoot() end
               end },
             { type="toggle", text="Auto-Fill Delete Confirmation",
-              tooltip="Automatically types DELETE when throwing away a valuable item. Also allows you to press enter to accept the deletion.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.autoFillDelete or false
               end,
@@ -743,7 +738,6 @@ initFrame:SetScript("OnEvent", function(self)
         local repairRow
         repairRow, h = W:DualRow(parent, y,
             { type="toggle", text="Auto Repair",
-              tooltip="Automatically repair all gear when visiting a repair vendor.",
               getValue=function()
                   if not EllesmereUIDB then return true end
                   return EllesmereUIDB.autoRepair ~= false
@@ -754,7 +748,6 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI:RefreshPage()
               end },
             { type="toggle", text="Auto Sell Junk",
-              tooltip="Automatically sell all junk items when visiting a vendor.",
               getValue=function()
                   if not EllesmereUIDB then return true end
                   return EllesmereUIDB.autoSellJunk ~= false
@@ -802,7 +795,7 @@ initFrame:SetScript("OnEvent", function(self)
         local transformRow
         transformRow, h = W:DualRow(parent, y,
             { type="toggle", text="Hide Item Transforms (ex: Chef's Hat)",
-              tooltip="Automatically removes cosmetic transforms when they are applied to you, such as profession gear, holiday costumes, toys and consumables. Use the cog to pick exactly which transforms are removed. Transforms applied during combat are removed when combat ends.",
+              tooltip="Transforms applied in combat are removed afterward.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.hideTransforms or false
               end,
@@ -815,7 +808,6 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI:RefreshPage()  -- update the picker cog disabled state
               end },
             { type="toggle", text="Auto Select Single Gossip",
-              tooltip="Picks an NPC's only dialog option for you.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.autoGossip or false
               end,
@@ -889,7 +881,7 @@ initFrame:SetScript("OnEvent", function(self)
             local dialogKeysRow
             dialogKeysRow, h = W:DualRow(parent, y,
                 { type="toggle", text="Dialog Keys",
-                  tooltip="Answer NPC windows with the keyboard. The Dialog Key presses Accept, Continue or Complete Quest, or a gossip window's top choice, and number keys (top row or numpad) press a numbered choice. Use the cog to turn the number keys off, or to let the Dialog Key confirm Abandon Quest. Off in combat.",
+                  tooltip="Answers NPC windows with your keyboard. Off in combat.",
                   getValue=function()
                       return EllesmereUIDB and EllesmereUIDB.dialogKeys or false
                   end,
@@ -914,7 +906,7 @@ initFrame:SetScript("OnEvent", function(self)
                 title = "Dialog Keys Settings",
                 rows = {
                     { type="toggle", label="Number Keys",
-                      tooltip="Number keys 1-9 and 0, on the top row or the numpad, press the numbered choice. A quest ready to turn in shows its number in gold. Turn off to leave the keys to your action bars.",
+                      tooltip="Turn off to leave 1-9 and 0 to your action bars.",
                       get=function()
                           return not (EllesmereUIDB and EllesmereUIDB.dialogKeysNumbers == false)
                       end,
@@ -924,7 +916,7 @@ initFrame:SetScript("OnEvent", function(self)
                           if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
                       end },
                     { type="toggle", label="Confirm Popups",
-                      tooltip="The Dialog Key also presses Yes on Abandon Quest. Never on popups the game or other players send you, like summons, invites or duels.",
+                      tooltip="Lets the Dialog Key press Yes on Abandon Quest.",
                       get=function()
                           return EllesmereUIDB and EllesmereUIDB.dialogKeysPopups == true
                       end,
@@ -959,13 +951,32 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
-        -- Type /cd to open Blizzard CDM | AH Current Expansion Only. The AH
-        -- filter is not offered on WoW Forever (its runtime block does not
-        -- exist there), so that slot is blank there.
+        -- Level Up Toast PAUSED (owner 2026-12-01, coming back later): its file
+        -- is commented out of the QoL TOC. To bring it back, uncomment this
+        -- block, the Forever half and the retail row below, the reset lines in
+        -- onReset and the 10.0 What's New card.
+        -- Level Up Toast (EllesmereUIQoL_LevelUp.lua): ticking it plays a
+        -- preview. On WoW Forever it takes the /cd row's right half, which the
+        -- AH filter leaves empty there; on retail it opens a row of its own.
+        -- local levelUpCfg = { type="toggle", text="Level Up Toast",
+        --     tooltip="Replaces Blizzard's level-up banner.",
+        --     -- On by default: unset reads on, only Off is saved (false).
+        --     getValue=function()
+        --         return not (EllesmereUIDB and EllesmereUIDB.levelUpToast == false)
+        --     end,
+        --     setValue=function(v)
+        --         if not EllesmereUIDB then EllesmereUIDB = {} end
+        --         if v then EllesmereUIDB.levelUpToast = nil else EllesmereUIDB.levelUpToast = false end
+        --         if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
+        --         if v and EllesmereUI._previewLevelUpToast then EllesmereUI._previewLevelUpToast() end
+        --     end }
+
+        -- Type /cd to open Blizzard CDM | AH Current Expansion Only (retail) or
+        -- a blank half (WoW Forever, where the AH filter's runtime block does
+        -- not exist; the Level Up Toast's place while it is paused).
         _, h = W:DualRow(parent, y,
             -- Cooldown Manager registers /cd at load from this key, so a change reloads
-            { type="toggle", text="Type /cd to open Blizzard CDM",
-              tooltip="Lets /cd open or close Blizzard's Cooldown Manager settings.",
+            { type="toggle", text="Type /cd to open Blizzard CDM", undoReload=true,
               disabled=function() return not EllesmereUI._ModuleNS["EllesmereUICooldownManager"] end,
               disabledTooltip="Cooldown Manager",
               getValue=function()
@@ -982,9 +993,9 @@ initFrame:SetScript("OnEvent", function(self)
                       reload      = true,
                   })
               end },
+            -- Level Up Toast paused: EllesmereUI.IS_FOREVER and levelUpCfg or
             EllesmereUI.IS_FOREVER and EllesmereUI.BlankRowCfg() or
             { type="toggle", text="AH Current Expansion Only",
-              tooltip="Automatically enables the 'Current Expansion Only' filter whenever you open the Auction House.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.ahCurrentExpansion or false
               end,
@@ -993,6 +1004,11 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUIDB.ahCurrentExpansion = v
               end }
         );  y = y - h
+
+        -- Level Up Toast paused (retail's own row):
+        -- if not EllesmereUI.IS_FOREVER then
+        --     _, h = W:DualRow(parent, y, levelUpCfg, EllesmereUI.BlankRowCfg());  y = y - h
+        -- end
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -1028,19 +1044,18 @@ initFrame:SetScript("OnEvent", function(self)
                 return not EllesmereUI.QoLExtrasGet("showFPS")
             end
 
-            -- Inline class + custom colour swatches, the same convention as the
+            -- Inline class + custom color swatches, the same convention as the
             -- Secondary Stats row: the active mode renders at full alpha, the
             -- other dimmed, each with a naming tooltip.
             local function fpsMode()
                 -- No mode saved: custom -- the look before the mode existed,
-                -- which is white until a colour is actually picked.
+                -- which is white until a color is actually picked.
                 return EllesmereUI.QoLExtrasGet("fpsColorMode") or "custom"
             end
-            local fpsUpdateState   -- forward: swatches reference it from OnClick
             local function fpsSetMode(v)
                 EllesmereUI.QoLExtrasSet("fpsColorMode", v)
                 if EllesmereUI._applyFPSDisplay then EllesmereUI._applyFPSDisplay() end
-                if fpsUpdateState then fpsUpdateState() end
+                EllesmereUI:RefreshPage()
             end
 
             local fpsSwGet = function()
@@ -1052,7 +1067,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI.QoLExtrasSet("fpsColor", { r = r, g = g, b = b, a = a })
                 EllesmereUI.QoLExtrasSet("fpsColorMode", "custom")
                 if EllesmereUI._applyFPSDisplay then EllesmereUI._applyFPSDisplay() end
-                if fpsUpdateState then fpsUpdateState() end
             end
 
             EllesmereUI.BuildInlineCog(leftRgn, {
@@ -1125,70 +1139,27 @@ initFrame:SetScript("OnEvent", function(self)
                 gap = 9, disabled = fpsOff, disabledTooltip = "Show FPS Counter",
             })
 
-            if not EllesmereUI._prebuilding then
-                -- Custom swatch (nearest the cog): a click switches to custom
-                -- mode first; a second click opens the picker.
-                local fpsSwatch, fpsUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, fpsSwGet, fpsSwSet, true, 20)
-                do
-                    local openPicker = fpsSwatch:GetScript("OnClick")
-                    fpsSwatch:SetScript("OnClick", function(self)
-                        if fpsMode() ~= "custom" then fpsSetMode("custom") return end
-                        if openPicker then openPicker(self) end
-                    end)
-                end
-                PP.Point(fpsSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
-                leftRgn._lastInline = fpsSwatch
-
-                -- Class-colour swatch: live player class colour.
-                local fpsClassSw, fpsUpdClass = EllesmereUI.BuildColorSwatch(
-                    leftRgn, leftRgn:GetFrameLevel() + 5,
-                    function()
-                        local cc = EllesmereUI.GetClassColor(select(2, UnitClass("player")))
-                        if cc then return cc.r, cc.g, cc.b end
-                        return 1, 1, 1
-                    end,
-                    function() end, nil, 20)
-                fpsClassSw:SetScript("OnClick", function() fpsSetMode("class") end)
-                PP.Point(fpsClassSw, "RIGHT", leftRgn._lastInline, "LEFT", -8, 0)
-                leftRgn._lastInline = fpsClassSw
-
-                local fpsTips = { { fpsClassSw, "Class Color" }, { fpsSwatch, "Custom Color" } }
-                for _, e in ipairs(fpsTips) do
-                    e[1]:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(e[1], e[2]) end)
-                    e[1]:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                end
-
-                -- Blocking overlays while Show FPS Counter is off (shown from the
-                -- single refresh below, like the swatch alphas).
-                local fpsBlocks = {}
-                for _, e in ipairs(fpsTips) do
-                    local sw = e[1]
-                    local block = CreateFrame("Frame", nil, sw)
-                    block:SetAllPoints()
-                    block:SetFrameLevel(sw:GetFrameLevel() + 10)
-                    block:EnableMouse(true)
-                    block:SetScript("OnEnter", function()
-                        EllesmereUI.ShowWidgetTooltip(sw, EllesmereUI.DisabledTooltip("Show FPS Counter"))
-                    end)
-                    block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    fpsBlocks[#fpsBlocks + 1] = block
-                end
-
-                -- While the counter is off both swatches dim flat; while on, the
-                -- active mode is bright and the other dimmed. One refresh owns
-                -- both, plus the swatch fills (class color changes, custom picks).
-                fpsUpdateState = function()
-                    if fpsUpdateSwatch then fpsUpdateSwatch() end
-                    if fpsUpdClass then fpsUpdClass() end
-                    local off = fpsOff()
-                    for _, block in ipairs(fpsBlocks) do block:SetShown(off) end
-                    local m = not off and fpsMode() or nil
-                    fpsClassSw:SetAlpha(m == "class" and 1 or 0.3)
-                    fpsSwatch:SetAlpha(m == "custom" and 1 or 0.3)
-                end
-                EllesmereUI.RegisterWidgetRefresh(fpsUpdateState)
-                fpsUpdateState()
-            end
+            -- Custom swatch (nearest the cog): a click switches to custom mode
+            -- first; a second click opens the picker. Left of it the class
+            -- color. While the counter is off both dim flat and block clicks.
+            EllesmereUI.BuildInlineSwatches(leftRgn, {
+                { tooltip = "Class Color",
+                  getValue = function()
+                      local cc = EllesmereUI.GetClassColor(select(2, UnitClass("player")))
+                      if cc then return cc.r, cc.g, cc.b end
+                      return 1, 1, 1
+                  end,
+                  setValue = function() end,
+                  onClick = function() fpsSetMode("class") end,
+                  refreshAlpha = function() return fpsMode() == "class" and 1 or 0.3 end },
+                { tooltip = "Custom Color", hasAlpha = true,
+                  getValue = fpsSwGet, setValue = fpsSwSet,
+                  onClick = function(self)
+                      if fpsMode() ~= "custom" then fpsSetMode("custom") return end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function() return fpsMode() == "custom" and 1 or 0.3 end },
+            }, { disabled = fpsOff, disabledTooltip = "Show FPS Counter" })
         end
 
         -- FPS Toggle Keybind (built into right region of fpsRow)
@@ -1219,7 +1190,7 @@ initFrame:SetScript("OnEvent", function(self)
         local durWarnRow
         durWarnRow, h = W:DualRow(parent, y,
             { type="toggle", text="Low Durability Warning",
-              tooltip="Flashes a warning on screen when any equipped item drops below the configured durability threshold. Only triggers out of combat.",
+              tooltip="Only warns out of combat.",
               getValue=function()
                 return EllesmereUI.QoLExtrasGet("repairWarning") ~= false
               end,
@@ -1232,7 +1203,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI:RefreshPage()
               end },
             { type="dropdown", text="Disable Right Click",
-              tooltip="Suppresses right click targeting. Enemies applies everywhere. Allies In Combat only suppresses friendly targets while you are in combat, so you can still right click vendors and NPCs out of combat.\n\nNote: while this is active, holding Left+Right click to move forward won't work if your cursor is over a suppressed nameplate/unit, since this feature has to take over the right mouse button entirely to block targeting.",
+              tooltip="Left+Right click movement fails while the cursor is over a blocked unit.",
               values={ ["_placeholder"]="..." }, order={ "_placeholder" },
               getValue=function() return "_placeholder" end,
               setValue=function() end }
@@ -1265,7 +1236,7 @@ initFrame:SetScript("OnEvent", function(self)
                         EllesmereUIDB.disableRightClickTargetAllyCombat = v
                     end
                     if EllesmereUI._applyRightClickTarget then EllesmereUI._applyRightClickTarget() end
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(rcCB, "RIGHT", rcRgn, "RIGHT", -20, 0)
             rcRgn._control = rcCB
             rcRgn._lastInline = nil
@@ -1334,7 +1305,7 @@ initFrame:SetScript("OnEvent", function(self)
                     EllesmereUI.QoLExtrasSet("durWarnColor", { r = r, g = g, b = b })
                     if EllesmereUI._applyDurWarn then EllesmereUI._applyDurWarn() end
                 end
-                local durSwatch, durUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, durSwGet, durSwSet, nil, 20)
+                local durSwatch, durUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, durSwGet, durSwSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(durSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
                 leftRgn._lastInline = durSwatch
 
@@ -1438,9 +1409,6 @@ initFrame:SetScript("OnEvent", function(self)
         local row4
         row4, h = W:DualRow(parent, y,
             { type="toggle", text="Secondary Stat Display",
-              tooltip=EllesmereUI.IS_FOREVER
-                  and "Displays your character stats at the top left of the screen."
-                  or "Displays secondary stat percentages (Crit, Haste, Mastery, Vers) at the top left of the screen.",
               getValue=function()
                 return EllesmereUI.QoLExtrasGet("showSecondaryStats") or false
               end,
@@ -1456,7 +1424,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI:RefreshPage()
               end },
             { type="toggle", text="Guild Chat Privacy Cover",
-              tooltip="Displays a spoiler tag over guild chat in the communities window that you can click to hide",
+              tooltip="Covers guild chat in Communities until you click it.",
               getValue=function()
                 return EllesmereUIDB and EllesmereUIDB.guildChatPrivacy or false
               end,
@@ -1600,6 +1568,12 @@ initFrame:SetScript("OnEvent", function(self)
                       end },
                     { type = "reordercheck", label = "Stats to Show",
                       items = StatItems,
+                      -- A click replaces the hidden set, a drop the order:
+                      -- one step over the profile.
+                      undoDeep = true,
+                      undoAfter = function()
+                          if EllesmereUI._applySecondaryStats then EllesmereUI._applySecondaryStats() end
+                      end,
                       hint = "Drag to Reorder",
                       get = function(key)
                           local hidden = EllesmereUI.QoLExtrasGet("secondaryStatsHidden")
@@ -1677,10 +1651,12 @@ initFrame:SetScript("OnEvent", function(self)
                 disabled = statsOff, disabledTooltip = "Secondary Stat Display",
             })
 
-            if not EllesmereUI._prebuilding then
-                -- Inline default + class + custom colour swatches, following the
-                -- minimap border's swatch-row convention: the active mode renders
-                -- at full alpha, the others dimmed, each with a naming tooltip.
+            -- Inline default + class + custom color swatches, following the
+            -- minimap border's swatch-row convention: the active mode renders
+            -- at full alpha, the others dimmed, each with a naming tooltip.
+            -- While Secondary Stat Display is off every swatch dims flat and
+            -- blocks its click.
+            do
                 local function ssMode()
                     local m = EllesmereUI.QoLExtrasGet("secondaryStatsColorMode")
                     if m then return m end
@@ -1688,100 +1664,52 @@ initFrame:SetScript("OnEvent", function(self)
                     -- color -- the pre-mode default look.
                     return EllesmereUI.QoLExtrasGet("secondaryStatsColor") and "custom" or "class"
                 end
-                local ssUpdateState   -- forward: swatches reference it from OnClick
                 local function ssSetMode(v)
                     EllesmereUI.QoLExtrasSet("secondaryStatsColorMode", v)
                     if EllesmereUI._applySecondaryStats then EllesmereUI._applySecondaryStats() end
-                    if ssUpdateState then ssUpdateState() end
+                    EllesmereUI:RefreshPage()
                 end
-
-                -- Custom swatch (nearest the cog): stored custom colour. A
-                -- click switches to custom mode first; a second click opens the
-                -- picker (same two-step as the minimap border swatches).
-                local ssCustom, ssUpdCustom = EllesmereUI.BuildColorSwatch(
-                    leftRgn, leftRgn:GetFrameLevel() + 5,
-                    function()
-                        local c = EllesmereUI.QoLExtrasGet("secondaryStatsColor")
-                        if c then return c.r, c.g, c.b end
-                        return 1, 1, 1
-                    end,
-                    function(r, g, b)
-                        EllesmereUI.QoLExtrasSet("secondaryStatsColor", { r = r, g = g, b = b })
-                        EllesmereUI.QoLExtrasSet("secondaryStatsColorMode", "custom")
-                        if EllesmereUI._applySecondaryStats then EllesmereUI._applySecondaryStats() end
-                        if ssUpdateState then ssUpdateState() end
-                    end, nil, 20)
-                do
-                    local openPicker = ssCustom:GetScript("OnClick")
-                    ssCustom:SetScript("OnClick", function(self)
-                        if ssMode() ~= "custom" then ssSetMode("custom") return end
-                        if openPicker then openPicker(self) end
-                    end)
+                local function ModeAlpha(mode)
+                    return function() return ssMode() == mode and 1 or 0.3 end
                 end
-                PP.Point(ssCustom, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
-                leftRgn._lastInline = ssCustom
-
-                -- Class-colour swatch: live player class colour.
-                local ssClass, ssUpdClass = EllesmereUI.BuildColorSwatch(
-                    leftRgn, leftRgn:GetFrameLevel() + 5,
-                    function()
-                        local cc = EllesmereUI.GetClassColor(select(2, UnitClass("player")))
-                        if cc then return cc.r, cc.g, cc.b end
-                        return 1, 1, 1
-                    end,
-                    function() end, nil, 20)
-                ssClass:SetScript("OnClick", function() ssSetMode("class") end)
-                PP.Point(ssClass, "RIGHT", leftRgn._lastInline, "LEFT", -8, 0)
-                leftRgn._lastInline = ssClass
-
-                -- Multicolored swatch (outermost): the per-stat palette, previewed
-                -- by its first hue (crit gold).
-                local ssMulti, ssUpdMulti = EllesmereUI.BuildColorSwatch(
-                    leftRgn, leftRgn:GetFrameLevel() + 5,
-                    function() return 1, 209 / 255, 0 end,
-                    function() end, nil, 20)
-                ssMulti:SetScript("OnClick", function() ssSetMode("palette") end)
-                PP.Point(ssMulti, "RIGHT", leftRgn._lastInline, "LEFT", -8, 0)
-                leftRgn._lastInline = ssMulti
-
-                local ssTips = { { ssMulti, "Multicolored" }, { ssClass, "Class Color" }, { ssCustom, "Custom Color" } }
-                for _, e in ipairs(ssTips) do
-                    e[1]:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(e[1], e[2]) end)
-                    e[1]:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                end
-
-                -- Blocking overlays while Secondary Stat Display is off (shown from
-                -- the single refresh below, like the swatch alphas).
-                local ssBlocks = {}
-                for _, e in ipairs(ssTips) do
-                    local sw = e[1]
-                    local block = CreateFrame("Frame", nil, sw)
-                    block:SetAllPoints()
-                    block:SetFrameLevel(sw:GetFrameLevel() + 10)
-                    block:EnableMouse(true)
-                    block:SetScript("OnEnter", function()
-                        EllesmereUI.ShowWidgetTooltip(sw, EllesmereUI.DisabledTooltip("Secondary Stat Display"))
-                    end)
-                    block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    ssBlocks[#ssBlocks + 1] = block
-                end
-
-                -- While the display is off every swatch dims flat; while on, the
-                -- active mode is bright and the others dimmed. One refresh owns
-                -- both, plus the swatch fills (class color changes, custom picks).
-                ssUpdateState = function()
-                    if ssUpdCustom then ssUpdCustom() end
-                    if ssUpdClass then ssUpdClass() end
-                    if ssUpdMulti then ssUpdMulti() end
-                    local off = statsOff()
-                    for _, block in ipairs(ssBlocks) do block:SetShown(off) end
-                    local m = not off and ssMode() or nil
-                    ssMulti:SetAlpha(m == "palette" and 1 or 0.3)
-                    ssClass:SetAlpha(m == "class" and 1 or 0.3)
-                    ssCustom:SetAlpha(m == "custom" and 1 or 0.3)
-                end
-                EllesmereUI.RegisterWidgetRefresh(ssUpdateState)
-                ssUpdateState()
+                EllesmereUI.BuildInlineSwatches(leftRgn, {
+                    -- Multicolored swatch (outermost): the per-stat palette, previewed
+                    -- by its first hue (crit gold).
+                    { tooltip = "Multicolored",
+                      getValue = function() return 1, 209 / 255, 0 end,
+                      setValue = function() end,
+                      onClick = function() ssSetMode("palette") end,
+                      refreshAlpha = ModeAlpha("palette") },
+                    -- Class-color swatch: live player class color.
+                    { tooltip = "Class Color",
+                      getValue = function()
+                          local cc = EllesmereUI.GetClassColor(select(2, UnitClass("player")))
+                          if cc then return cc.r, cc.g, cc.b end
+                          return 1, 1, 1
+                      end,
+                      setValue = function() end,
+                      onClick = function() ssSetMode("class") end,
+                      refreshAlpha = ModeAlpha("class") },
+                    -- Custom swatch (nearest the cog): stored custom color. A
+                    -- click switches to custom mode first; a second click opens the
+                    -- picker (same two-step as the minimap border swatches).
+                    { tooltip = "Custom Color",
+                      getValue = function()
+                          local c = EllesmereUI.QoLExtrasGet("secondaryStatsColor")
+                          if c then return c.r, c.g, c.b end
+                          return 1, 1, 1
+                      end,
+                      setValue = function(r, g, b)
+                          EllesmereUI.QoLExtrasSet("secondaryStatsColor", { r = r, g = g, b = b })
+                          EllesmereUI.QoLExtrasSet("secondaryStatsColorMode", "custom")
+                          if EllesmereUI._applySecondaryStats then EllesmereUI._applySecondaryStats() end
+                      end,
+                      onClick = function(self)
+                          if ssMode() ~= "custom" then ssSetMode("custom") return end
+                          if self._eabOrigClick then self._eabOrigClick(self) end
+                      end,
+                      refreshAlpha = ModeAlpha("custom") },
+                }, { disabled = statsOff, disabledTooltip = "Secondary Stat Display" })
             end
         end
 
@@ -1791,7 +1719,6 @@ initFrame:SetScript("OnEvent", function(self)
         restedRow, h = W:DualRow(parent, y,
             EllesmereUI.RestedIndicatorCfg(),
             { type="toggle", text="Target Distance (Range) Text",
-              tooltip="Shows the approximate distance to your current target as movable on-screen text (default 30-35). Use the cog for format, alignment, and text size; use Unlock Mode to position or Anchor to your Player Frame.",
               getValue=function()
                   return EllesmereUI.QoLExtrasGet("targetDistanceEnabled") or false
               end,
@@ -1861,7 +1788,7 @@ initFrame:SetScript("OnEvent", function(self)
                         if EllesmereUI._applyTargetDistanceFrame then EllesmereUI._applyTargetDistanceFrame() end
                       end },
                     { type="dropdown", label="Frame Strata",
-                      tooltip="Controls the order that overlapping elements display in. Set higher to show above other elements.",
+                      tooltip="Higher shows above other elements.",
                       values = EllesmereUI.FRAME_STRATA_LABELS,
                       order = EllesmereUI.FRAME_STRATA_ORDER_BASE,
                       get=function()
@@ -1882,7 +1809,6 @@ initFrame:SetScript("OnEvent", function(self)
         pingRow, h = W:DualRow(parent, y,
             { type="label", text="Environment Ping" },
             { type="toggle", text="Show Coordinates on Map",
-              tooltip="Displays cursor and player coordinates at the bottom of the world map.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.mapCoords or false
               end,
@@ -1926,7 +1852,7 @@ initFrame:SetScript("OnEvent", function(self)
                     EllesmereUIDB.envPingKey = v
                     if EllesmereUI._applyEnvPing then EllesmereUI._applyEnvPing() end
                 end,
-                tooltip = "While held, left-clicking the world sends a ping that ignores units and only targets the environment.\n\nLeft-click to set a keybind.\nRight-click to unbind.",
+                tooltip = "While held, left-click pings the environment only.", hint = true,
             })
             PP.Point(kbBtn, "RIGHT", rgn, "RIGHT", -20, 0)
             EllesmereUI.RegisterWidgetRefresh(refresh)
@@ -1934,7 +1860,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Auto-Accept Resurrection: right of Row 6, or its own row on WoW Forever.
         local resCfg = { type="toggle", text="Auto-Accept Resurrection",
-            tooltip="Automatically accepts resurrections from players who are out of combat, such as raid resses after a wipe. Use the cog to also accept combat resurrections.",
+            tooltip="Only from players out of combat. The cog adds combat resurrections.",
             getValue=function()
                 return EllesmereUIDB and EllesmereUIDB.autoAcceptRes or false
             end,
@@ -1969,7 +1895,6 @@ initFrame:SetScript("OnEvent", function(self)
             local sidebarsRow
             sidebarsRow, h = W:DualRow(parent, y,
                 { type="toggle", text="Transparent World Map Sidebars",
-                  tooltip="Clears the black bars beside the maximized map.",
                   getValue=function()
                       return EllesmereUIDB and EllesmereUIDB.mapSidebarsClear or false
                   end,
@@ -2000,7 +1925,6 @@ initFrame:SetScript("OnEvent", function(self)
                               if EllesmereUI._applyMapSidebars then EllesmereUI._applyMapSidebars() end
                           end },
                         { type = "toggle", label = "Click Through",
-                          tooltip = "Lets clicks and camera turns pass through.",
                           get = function()
                               return not (EllesmereUIDB and EllesmereUIDB.mapSidebarsClickThrough == false)
                           end,
@@ -2065,7 +1989,6 @@ initFrame:SetScript("OnEvent", function(self)
         local crosshairRow
         crosshairRow, h = W:DualRow(parent, y,
             { type="dropdown", text="Character Crosshair",
-              tooltip="Displays a crosshair at the center of the screen.",
               -- "Custom" is only selectable when a custom thickness is
               -- stored (re-evaluated each time the menu opens); otherwise it's
               -- greyed, since picking it would just produce a preset look.
@@ -2110,7 +2033,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI:RefreshPage()
               end },
             { type="dropdown", text="Visibility",
-              tooltip="Choose when the crosshair is shown.",
               disabled=function() return crosshairOff() end,
               disabledTooltip="Enable the crosshair to set its visibility.", rawTooltip=true,
               -- Real control is a multi-select checkbox dropdown injected below;
@@ -2131,12 +2053,11 @@ initFrame:SetScript("OnEvent", function(self)
 
             local function curVis() return cget("crosshairVisibility") or "always" end
             local visItems = {
-                { key = "always",    label = "Always",
-                  tooltip = "Always show the crosshair." },
+                { key = "always",    label = "Always" },
                 { key = "combat",    label = "Combat",
-                  tooltip = "Show only while in combat. Combine with Instances to show only during instanced combat." },
+                  tooltip = "Combine with Instances for instanced combat only." },
                 { key = "instances", label = "Instances",
-                  tooltip = "Show only while in a dungeon, raid, arena or battleground. Combine with Combat to show only during instanced combat." },
+                  tooltip = "Combine with Combat for instanced combat only." },
             }
             local visCB, visCBRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 visRgn, 200, visRgn:GetFrameLevel() + 2,
@@ -2165,7 +2086,7 @@ initFrame:SetScript("OnEvent", function(self)
                     elseif instances then nv = "instances" end
                     cset("crosshairVisibility", nv)
                     if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(visCB, "RIGHT", visRgn, "RIGHT", -20, 0)
             visRgn._control = visCB
             visRgn._lastInline = nil
@@ -2249,7 +2170,7 @@ initFrame:SetScript("OnEvent", function(self)
                       get=function() return cget("crosshairYOffset") or 0 end,
                       set=function(v) dbset("crosshairYOffset", v) end },
                     { type="dropdown", label="Frame Strata",
-                      tooltip="Controls the order that overlapping elements display in. Set higher to show above other elements.",
+                      tooltip="Higher shows above other elements.",
                       values = EllesmereUI.FRAME_STRATA_LABELS,
                       order = EllesmereUI.FRAME_STRATA_ORDER_BASE,
                       get=function() return cget("crosshairStrata") or "MEDIUM" end,
@@ -2289,7 +2210,7 @@ initFrame:SetScript("OnEvent", function(self)
                 cset("crosshairColor", { r = r, g = g, b = b, a = a or 1 })
                 if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
             end
-            local chSwatch, chUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, chSwGet, chSwSet, true, 20)
+            local chSwatch, chUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, chSwGet, chSwSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(chSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             leftRgn._lastInline = chSwatch
 
@@ -2322,12 +2243,13 @@ initFrame:SetScript("OnEvent", function(self)
         local meleeRow
         meleeRow, h = W:DualRow(parent, y,
             { type="toggle", text="Color Out of Range",
+              -- The label says what it does; the tip names the range in use.
               tooltip=function()
-                  local s = EllesmereUI.L("Changes the crosshair color when your current target is out of range.")
                   if EllesmereUI._getCrosshairCutoffRange then
                       local range = EllesmereUI._getCrosshairCutoffRange()
-                      s = s .. " " .. EllesmereUI.Lf("Currently active range cutoff: %1$syd.", range)
+                      return EllesmereUI.Lf("Currently active range cutoff: %1$syd.", range)
                   end
+                  local s = EllesmereUI.L("Changes the crosshair color when your current target is out of range.")
                   return s
               end,
               disabled=function() return crosshairOff() end,
@@ -2355,7 +2277,7 @@ initFrame:SetScript("OnEvent", function(self)
                 cset("crosshairMeleeColor", { r = r, g = g, b = b, a = a or 1 })
                 if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
             end
-            local mcSwatch, mcUpdate = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, mcGet, mcSet, true, 20)
+            local mcSwatch, mcUpdate = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, mcGet, mcSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(mcSwatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
             leftRgn._lastInline = mcSwatch
 
@@ -2393,7 +2315,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- same account-wide switches). WoW Forever has no keystones and no premade
         -- group list, so only Announce Instance Reset is built there.
         local autoKeyCfg = { type="toggle", text="Auto Insert Keystone",
-              tooltip="Automatically inserts your key into the Font of Power.",
               getValue=function()
                   if not EllesmereUIDB then return true end
                   return EllesmereUIDB.autoInsertKeystone ~= false
@@ -2403,7 +2324,6 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUIDB.autoInsertKeystone = v
               end }
         local announceCfg = { type="toggle", text="Announce Instance Reset",
-              tooltip="After a successful instance reset, automatically announces it in party or raid chat so your group knows they can re-enter.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.instanceResetAnnounce or false
               end,
@@ -2415,7 +2335,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end
               end }
         local quickCfg = { type="toggle", text="Quick Signup",
-              tooltip="Double-click a group listing to instantly sign up without pressing the Sign Up button. Hold Shift to keep the dialog open, e.g. to type a signup note.",
+              tooltip="Double-click a listing to sign up. Hold Shift to keep the dialog open.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.quickSignup or false
               end,
@@ -2425,7 +2345,7 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI._applyQuickSignup()
               end }
         local persistCfg = { type="toggle", text="Persistent Signup Note",
-              tooltip="Keeps a saved signup note you can copy into the Sign Up dialog with the Copy button.",
+              tooltip="Keeps a note you can copy into the Sign Up dialog.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.persistSignupNote or false
               end,
@@ -2481,7 +2401,6 @@ initFrame:SetScript("OnEvent", function(self)
 
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Hide Screenshot Status",
-              tooltip="Hides the 'Screenshot saved' notification that appears on screen after taking a screenshot.",
               getValue=function()
                   if not EllesmereUIDB then return true end
                   return EllesmereUIDB.hideScreenshotStatus ~= false
@@ -2494,7 +2413,6 @@ initFrame:SetScript("OnEvent", function(self)
                   end
               end },
             { type="toggle", text="Train All Button",
-              tooltip="Adds a 'Train All' button next to the Train button at profession trainers, allowing you to learn all available skills with one click.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.trainAllButton or false
               end,
@@ -2511,7 +2429,6 @@ initFrame:SetScript("OnEvent", function(self)
         local autoOpenContainerRow
         autoOpenContainerRow, h = W:DualRow(parent, y,
             { type="toggle", text="Auto Unwrap Collections",
-              tooltip="Automatically dismisses the 'new mount/pet/toy' fanfare notification when you receive one, so you don't have to click through the collections journal.",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.autoUnwrapCollections or false
               end,
@@ -2523,7 +2440,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end
               end },
             { type="toggle", text="Auto Open Containers",
-              tooltip="Automatically opens bags, boxes and parcels in your inventory when they are added to your bags.\n\nContainers received from the mailbox are held until you close the mailbox, so opening them cannot collide with mail still delivering items.",
+              tooltip="Containers from the mailbox open after you close it.",
               getValue=function()
                   if not EllesmereUIDB then return false end
                   return EllesmereUIDB.autoOpenContainers == true
@@ -2558,7 +2475,7 @@ initFrame:SetScript("OnEvent", function(self)
                           EllesmereUIDB.autoOpenContainersExcludeWarbound = v
                       end },
                     { type="toggle", label="Hold Capped Artisan Payouts",
-                      tooltip="Keeps Artisan's Consortium Payouts closed while Shard of Dundun is at its maximum, then resumes automatic opening after you spend shards.",
+                      tooltip="Keeps Payouts closed while Shard of Dundun is capped.",
                       get=function()
                           return EllesmereUIDB
                               and EllesmereUIDB.autoOpenContainersHoldCappedArtisanPayouts == true
@@ -2584,7 +2501,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         bonusRollRow, h = W:DualRow(parent, y,
             { type="toggle", text=EllesmereUI.L("Bonus Roll Confirmation"),
-              tooltip=EllesmereUI.L("Asks before spending a bonus roll and shows your loot specialization. Use the cog to also confirm Pass."),
+              tooltip=EllesmereUI.L("Shows your loot specialization when confirming. The cog adds Pass."),
               disabled=bonusRollConflict,
               disabledTooltip=EllesmereUI.L("BonusRollConfirm is loaded and handles confirmation. Disable that addon and reload to use this feature."),
               rawTooltip=true,
@@ -2604,7 +2521,6 @@ initFrame:SetScript("OnEvent", function(self)
                 title = EllesmereUI.L("Bonus Roll Settings"),
                 rows = {
                     { type="toggle", label=EllesmereUI.L("Only Confirm Roll"),
-                      tooltip=EllesmereUI.L("Pass immediately without confirmation. Turn off to confirm both Roll and Pass."),
                       get=function()
                           return not EllesmereUIDB or EllesmereUIDB.bonusRollOnly ~= false
                       end,
@@ -2634,10 +2550,12 @@ initFrame:SetScript("OnEvent", function(self)
         return math.abs(y)
     end
 
-    local pages = { PAGE_QOL, PAGE_RAIDTOOLS, PAGE_CURSOR, PAGE_SHIFTER, PAGE_MOVEMENT }
+    local pages = { PAGE_QOL, PAGE_RAIDTOOLS, PAGE_LOOT, PAGE_CURSOR, PAGE_SHIFTER, PAGE_MOVEMENT }
     -- No item upgrade system on WoW Forever: the Upgrader tab is not offered there
     -- (its resident file returns at load, so the page builder never exists either).
-    if not EllesmereUI.IS_FOREVER then pages[#pages + 1] = PAGE_UPGCALC end
+    if not EllesmereUI.IS_FOREVER then
+        pages[#pages + 1] = PAGE_UPGCALC
+    end
     local searchTerms = { "brez", "bres", "battle res", "combat res", "cursor", "macro", "fps", "logging", "combat log", "warcraft logs", "upgrade", "ilvl", "item level", "crest", "upgrade calculator", "upgrade tooltips", "tooltip", "shifter", "move", "drag", "position", "demodal", "drift", "combat alert", "enter combat", "leave combat", "in combat", "combat text", "combat notification", "transform", "transforms", "costume", "disguise", "chef's hat", "noggenfogger", "target distance", "distance to target", "range text", "yard", "yards", "movement", "mobility", "gap closer", "blink", "gateway", "warlock gateway", "control shard", "time spiral", "free movement", "raid tools", "raid", "pull timer", "pull", "ready check", "role check", "raid marker", "target marker", "world marker", "flare", "disband", "convert to raid", "countdown" }
     -- Terms for features WoW Forever does not have (the Battle Res indicator)
     -- are dropped there, so a sidebar search for them does not list this
@@ -2647,6 +2565,15 @@ initFrame:SetScript("OnEvent", function(self)
         for i = #searchTerms, 1, -1 do
             if foreverDrop[searchTerms[i]] then table.remove(searchTerms, i) end
         end
+        -- The Unspent Legacy Points alert exists only there.
+        searchTerms[#searchTerms + 1] = "legacy"
+        searchTerms[#searchTerms + 1] = "legacy points"
+    else
+        -- Transmog rolls are retail only.
+        searchTerms[#searchTerms + 1] = "transmog"
+    end
+    for _, term in ipairs({ "loot", "loot roll", "roll", "need", "greed", "item level", "item quality", "timer", "bop", "boe", "pass", "winner", "roll count" }) do
+        searchTerms[#searchTerms + 1] = term
     end
     EllesmereUI:RegisterModule("EllesmereUIQoL", {
         title       = "Quality of Life",
@@ -2661,6 +2588,12 @@ initFrame:SetScript("OnEvent", function(self)
             if pageName ~= PAGE_RAIDTOOLS and not EllesmereUI._prebuilding
                and _G._EUI_RaidTools_Preview then
                 _G._EUI_RaidTools_Preview(false)
+            end
+            -- Likewise the Loot page's on-screen preview (its eye button).
+            local lootRolls = EllesmereUI._LootRolls
+            if pageName ~= PAGE_LOOT and not EllesmereUI._prebuilding
+               and lootRolls and lootRolls.SamplesShown() then
+                lootRolls.ShowSamples(false)
             end
             if pageName == PAGE_QOL then
                 return BuildQoLPage(pageName, parent, yOffset)
@@ -2680,6 +2613,14 @@ initFrame:SetScript("OnEvent", function(self)
             if pageName == PAGE_RAIDTOOLS and _G._EUI_BuildRaidToolsPage then
                 return _G._EUI_BuildRaidToolsPage(pageName, parent, yOffset)
             end
+            if pageName == PAGE_LOOT and _G._EUI_BuildLootPage then
+                return _G._EUI_BuildLootPage(pageName, parent, yOffset)
+            end
+        end,
+        -- The Loot page's preview lives in the content header; declaring its
+        -- builder makes a cached page whose header was dropped rebuild with it.
+        getHeaderBuilder = function(pageName)
+            if pageName == PAGE_LOOT then return _G._EUI_LootRollsHeaderBuilder end
         end,
         -- Cached pages are restored WITHOUT a rebuild, so buildPage never runs
         -- on the warm path -- reopening the window onto Raid Tools would leave
@@ -2687,6 +2628,10 @@ initFrame:SetScript("OnEvent", function(self)
         -- arrangement: mirror the flag on BOTH paths).
         onPageCacheRestore = function(pageName)
             if EllesmereUI._prebuilding then return end
+            local lootRolls = EllesmereUI._LootRolls
+            if pageName ~= PAGE_LOOT and lootRolls and lootRolls.SamplesShown() then
+                lootRolls.ShowSamples(false)
+            end
             if _G._EUI_RaidTools_Preview then
                 _G._EUI_RaidTools_Preview(pageName == PAGE_RAIDTOOLS)
             end
@@ -2750,8 +2695,12 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.hideAlertToastsLoot = nil
                 EllesmereUIDB.hideAlertToastsAchievements = nil
                 EllesmereUIDB.hideAlertToastsHousing = nil
+                -- Level Up Toast paused (its saved pick is kept for its return):
+                -- EllesmereUIDB.levelUpToast = nil
+                -- if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
                 EllesmereUIDB.announceGroupDeaths = false
                 EllesmereUIDB.groupDeathTextSize = nil
+                EllesmereUIDB.groupDeathRoleIcon = nil
                 EllesmereUIDB.groupDeathAlertPos = nil
                 EllesmereUIDB.groupDeathSound = nil      -- legacy boolean (pre-dropdown)
                 EllesmereUIDB.groupDeathSoundKey = nil
@@ -2776,6 +2725,11 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.talentAlertTextSize = nil
                 EllesmereUIDB.talentAlertColor = nil
                 EllesmereUIDB.talentAlertUseClassColor = nil
+                EllesmereUIDB.legacyAlertEnabled = false
+                EllesmereUIDB.legacyAlertText = nil
+                EllesmereUIDB.legacyAlertTextSize = nil
+                EllesmereUIDB.legacyAlertColor = nil
+                EllesmereUIDB.legacyAlertUseClassColor = nil
                 EllesmereUIDB.targetDistanceEnabled = false
                 EllesmereUIDB.targetDistanceFormat = nil
                 EllesmereUIDB.targetDistanceAlign = nil
@@ -2790,7 +2744,7 @@ initFrame:SetScript("OnEvent", function(self)
                 for _, k in ipairs({
                     "targetDistanceEnabled", "targetDistanceFormat", "targetDistanceAlign",
                     "targetDistanceTextSize", "targetDistanceStrata", "targetDistancePos",
-                    "announceGroupDeaths", "groupDeathTextSize", "groupDeathAlertPos", "groupDeathSound",
+                    "announceGroupDeaths", "groupDeathTextSize", "groupDeathRoleIcon", "groupDeathAlertPos", "groupDeathSound",
                     "groupDeathSoundKey",
                     "combatAlertEnabled", "combatAlertMode", "combatAlertTextSize", "combatAlertPos",
                     "combatAlertEnterText", "combatAlertLeaveText", "combatAlertEnterColor", "combatAlertLeaveColor",
@@ -2799,9 +2753,12 @@ initFrame:SetScript("OnEvent", function(self)
                     "potionAlertUseClassColor",
                     "talentAlertEnabled", "talentAlertText", "talentAlertTextSize", "talentAlertColor",
                     "talentAlertUseClassColor",
+                    "legacyAlertEnabled", "legacyAlertText", "legacyAlertTextSize", "legacyAlertColor",
+                    "legacyAlertUseClassColor",
                     -- not repairWarning: the Global Settings reset owns that switch
                     "durWarnThreshold", "durWarnTextSize", "durWarnColor", "durWarnYOffset",
                     "durWarnPos", "durWarnIgnoreThrown",
+                    "waypointArrow",
                 }) do
                     EllesmereUI.QoLExtrasSet(k, nil)
                 end
@@ -2815,20 +2772,25 @@ initFrame:SetScript("OnEvent", function(self)
                     EllesmereUIDB.unlockAnchors.EUI_CombatAlert = nil
                     EllesmereUIDB.unlockAnchors.EUI_BattleRes = nil
                     EllesmereUIDB.unlockAnchors.EUI_Bloodlust = nil
+                    EllesmereUIDB.unlockAnchors.EUI_LootRolls = nil
+                    EllesmereUIDB.unlockAnchors.EUI_WaypointArrow = nil
                 end
                 EllesmereUIDB.hideTransforms = false
                 EllesmereUIDB.hideTransformItems = nil
-                -- The /keys popup, LFG Reminder, /way and /euipaste sections (the reset reloads).
+                -- The /keys popup, LFG Reminder, /way, /euipaste and Waypoint Arrow sections (the reset reloads).
                 EllesmereUIDB.keystonePopup = nil
                 EllesmereUIDB.teleportPrompt = nil
                 EllesmereUIDB.waypointCmd = nil
                 EllesmereUIDB.pasteCommands = nil
+                EllesmereUIDB.waypointArrow = nil
             end
             EllesmereUIDB.autoLogging = nil
             if _G._EUI_ResetUpgradeCalc then _G._EUI_ResetUpgradeCalc() end
             if _G._EBS_ResetCursor then _G._EBS_ResetCursor() end
             -- Battle Res and Bloodlust do not exist on WoW Forever.
             if _G._EUI_BattleRes_Reset then _G._EUI_BattleRes_Reset() end
+            -- The Loot Roll Frame, on both clients.
+            if _G._EUI_LootRolls_Reset then _G._EUI_LootRolls_Reset() end
             EllesmereUI._applyHideBlizzardPartyFrame()
             if EllesmereUI._applyBonusRollConfirmation then EllesmereUI._applyBonusRollConfirmation() end
             if EllesmereUI._applyHideErrorMessages then EllesmereUI._applyHideErrorMessages() end
@@ -2836,6 +2798,7 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._applyCombatAlert then EllesmereUI._applyCombatAlert() end
             if EllesmereUI._applyPotionAlert then EllesmereUI._applyPotionAlert() end
             if EllesmereUI._applyTalentAlert then EllesmereUI._applyTalentAlert() end
+            if EllesmereUI._applyLegacyAlert then EllesmereUI._applyLegacyAlert() end
             if EllesmereUI._applyTargetDistance then EllesmereUI._applyTargetDistance() end
             if EllesmereUI._applyHideTransforms then EllesmereUI._applyHideTransforms() end
             if EllesmereUI._applyQuickSignup then EllesmereUI._applyQuickSignup() end
@@ -2850,12 +2813,13 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI._ModuleNS["EllesmereUIQoL"].SCT_Reset()
             EllesmereUI:InvalidatePageCache()
         end,
-        -- Tears down Duration Warning, Raid Tools, and Movement Alert
-        -- previews on module switch (Movement Alert also stops its ticker).
+        -- Tears down Duration Warning, Raid Tools, Movement Alert, and Loot
+        -- Roll previews on module switch (Movement Alert also stops its ticker).
         onModuleLeave = function()
             if EllesmereUI._durWarnHidePreview then EllesmereUI._durWarnHidePreview() end
             if _G._EUI_RaidTools_Preview then _G._EUI_RaidTools_Preview(false) end
             if EllesmereUI._MovementAlertPreview then EllesmereUI._MovementAlertPreview(false) end
+            if EllesmereUI._LootRolls then EllesmereUI._LootRolls.ShowSamples(false) end
         end,
     })
 

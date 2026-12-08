@@ -14,6 +14,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Lua branch on a secret value.
 --------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
+-- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: the kick marker
+-- takes its values from EllesmereUI.KickMarkerValues / KickRemaining. The sites
+-- in UpdateKickTick and RefreshKickTick are tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 
 local db  -- Lite DB handle, handed over by ns.TFB_OnEnable
 
@@ -39,6 +43,7 @@ local function SetFSFont(fs, size) EllesmereUI.ApplyModuleFontFamily(fs, nil, si
 --  State: two bar objects, built lazily. `bars.target` / `bars.focus`.
 --------------------------------------------------------------------------------
 local bars = {}
+ns.TFB_Bars = bars  -- read only by Click to Edit Anything (the bars' parts)
 local active = false          -- events registered
 local activeCastCount = 0     -- casts live across both bars (watcher arm/disarm)
 local castColorTicker         -- 0.2s re-tint while any cast is up
@@ -95,6 +100,9 @@ local function BuildBarChrome(which, parent)
     bar.icon = bar.iconFrame:CreateTexture(nil, "ARTWORK")
     bar.icon:SetAllPoints(bar.iconFrame)
     bar.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- Game icon art at the bar's left end: a rounded bar gives it one-corner
+    -- caps, never its sliced mask, which blanks such art.
+    EllesmereUI.RoundedIcon(bar.icon, 5)
 
     bar.sb = CreateFrame("StatusBar", nil, holder)
     -- Placeholder fill: a StatusBar has NO texture object until one is set, and
@@ -129,7 +137,9 @@ local function BuildBarChrome(which, parent)
     bar.shieldFrame = CreateFrame("Frame", nil, holder)
     bar.shieldFrame:SetPoint("CENTER", holder, "LEFT", 0, 0)
     bar.shieldFrame:SetFrameLevel(holder:GetFrameLevel() + 5)
-    bar.shieldFrame:Hide()
+    -- Shown at alpha 0: the cast color pass shows the shield by its alpha
+    -- alone (an uninterruptible cast).
+    bar.shieldFrame:SetAlpha(0)
     bar.shield = bar.shieldFrame:CreateTexture(nil, "OVERLAY")
     bar.shield:SetAllPoints()
     bar.shield:SetAtlas("nameplates-InterruptShield")
@@ -245,6 +255,34 @@ local function BuildBar(which)
 end
 
 --------------------------------------------------------------------------------
+--  Corner Radius (cornerRadius per bar, unset = square; owner pick 2026-11-27,
+--  the parity gap): the background, icon, fill, its washes and the kick tick
+--  round inside the bar's own 1px edge (EllesmereUI.RoundCorners), the spark
+--  left out as on the Cast Bars. At the end of every StyleBar pass: the live
+--  bars, the preview and the header sample. Nothing until a radius is set.
+--------------------------------------------------------------------------------
+local CORNER_TEX = {}
+local CORNER_OPTS = { roots = {}, textures = CORNER_TEX, style = "solid" }
+local function RoundBar(bar, cfg, h)
+    local radius = cfg.cornerRadius or 0
+    local cap = math.floor((h - 1) / 2)
+    if radius > cap then radius = cap end
+    if radius > 0 then
+        local t = CORNER_TEX
+        t[1], t[2], t[3] = bar.bg, bar.icon, bar.sb:GetStatusBarTexture()
+        t[4], t[5], t[6], t[7] = bar.overlay, bar.flash, bar.kickReadyFill, bar.kickTick
+        CORNER_OPTS.border = bar.frame
+        EllesmereUI.RoundCorners(bar.frame, radius, CORNER_OPTS)
+        CORNER_OPTS.border = nil
+        for i = 1, 7 do t[i] = nil end
+        bar._tfbRound = true
+    elseif bar._tfbRound then
+        bar._tfbRound = nil
+        EllesmereUI.RoundCorners(bar.frame, 0)
+    end
+end
+
+--------------------------------------------------------------------------------
 --  Style pass
 --------------------------------------------------------------------------------
 local function StyleBar(bar)
@@ -305,6 +343,8 @@ local function StyleBar(bar)
 
     bar.name:SetShown(cfg.showSpellName ~= false)
     bar.timer:SetShown(showTimer)
+    -- Over the border just drawn (one field read while unset).
+    if bar._tfbRound or cfg.cornerRadius then RoundBar(bar, cfg, h) end
 end
 
 --------------------------------------------------------------------------------
@@ -391,6 +431,15 @@ local function UpdateKickTick(bar, kickProtected, isChannel, isEmpowered)
     local interruptCD = C_Spell.GetSpellCooldownDuration(GetActiveKickSpell())
     if not interruptCD then HideKickTick(bar) return end
 
+    local kElapsed, kRemain
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once tagged,
+    -- drop this block and the IS_122 branch below.
+    if IS_122 then
+        local total
+        total, kElapsed, kRemain = EllesmereUI.KickMarkerValues(castDuration, interruptCD, GetActiveKickSpell())
+        if not total then HideKickTick(bar) return end
+        totalDur = total
+    end
     local h = bar.frame:GetHeight()
     local barW = bar.sb:GetWidth()
     bar.kickPositioner:SetSize(barW, h)
@@ -398,8 +447,14 @@ local function UpdateKickTick(bar, kickProtected, isChannel, isEmpowered)
     bar.kickMarker:SetMinMaxValues(0, totalDur)
     bar.kickMarker:SetSize(barW, h)
     -- PAIRED snapshot: elapsed + kick CD remaining sampled at one instant.
-    bar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
-    bar.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]
+    if IS_122 then
+        bar.kickPositioner:SetValue(kElapsed)
+        bar.kickMarker:SetValue(kRemain)
+    else
+        bar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+        bar.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+    end
     local kc = tf.kickTickColor or { r = 1, g = 1, b = 1 }
     bar.kickTick:SetColorTexture(kc.r, kc.g, kc.b, 1)
 
@@ -508,8 +563,16 @@ local function RefreshKickTick(bar)
         castDuration = UnitCastingDuration(bar.unit)
     end
     if not castDuration then return end
-    bar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
-    bar.kickMarker:SetValue(icd:GetRemainingDuration())
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once tagged, drop this branch.
+    if IS_122 then
+        local total, elapsed, remain = EllesmereUI.KickMarkerValues(castDuration, icd, GetActiveKickSpell())
+        if not total then HideKickTick(bar) return end
+        bar.kickPositioner:SetValue(elapsed)
+        bar.kickMarker:SetValue(remain)
+    else
+        bar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+        bar.kickMarker:SetValue(icd:GetRemainingDuration())
+    end
 end
 
 --------------------------------------------------------------------------------
@@ -924,7 +987,7 @@ end
 --  sample). Plain SetValue on a bar with no armed timer -- nothing reads
 --  units.
 --------------------------------------------------------------------------------
--- The static content alone: icon, texts, colour, fill. Shared by the on-screen
+-- The static content alone: icon, texts, color, fill. Shared by the on-screen
 -- preview (the live bar) and the options header sample (a chrome-only bar).
 local function PaintSampleCast(bar, which, tf)
     bar.icon:SetTexture(134400)

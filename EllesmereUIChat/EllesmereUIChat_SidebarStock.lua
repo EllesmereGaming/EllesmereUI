@@ -4,7 +4,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  The chat sidebar under the stock styles (Global Settings > Style):
 --  Blizzard Style dresses it as Blizzard's own chat button column (the
---  ButtonFrame seat, a copy of its bordered backdrop in the window colour,
+--  ButtonFrame seat, a copy of its bordered backdrop in the window color,
 --  the chat button plates, the QuickJoin friends button, the voice plate, the
 --  chat menu bubble, the settings gear and the return-to-bottom arrow);
 --  Classic WoW UI dresses it as the vanilla column (bevelled square buttons,
@@ -37,6 +37,7 @@ local GOLD_R, GOLD_G, GOLD_B = 1, 0.82, 0
 local function PNG(name)
     return { file = MEDIA .. name, w = 18, h = 18, gold = true }
 end
+local COMMUNITIES_GLYPH = PNG("chat_communities.png")
 -- A kit entry: the base button's fields, then the entry's own.
 local function Entry(base, t)
     t = t or {}
@@ -83,6 +84,7 @@ ECHAT.SB_KITS = {
         friends    = Entry(QJ),
         guild      = Entry(PLATE, { count = "below", glyph = {
                         { atlas = "friends-icon-tab-guildmates", w = 17, h = 17 }, PNG("chat_guild.png") } }),
+        communities = Entry(PLATE, { count = "below", glyph = { COMMUNITIES_GLYPH } }),
         durability = Entry(PLATE, { count = "below", alert = true, glyph = { PNG("chat_durability.png") } }),
         copy       = Entry(PLATE, { glyph = { PNG("chat_copy.png") } }),
         portals    = Entry(PLATE, { glyph = { PNG("chat_portal.png") } }),
@@ -107,6 +109,7 @@ ECHAT.SB_KITS = {
         col = { dx = 1, top = -4, bot = 4 }, gap = 4, flash = "blink",
         friends    = Entry(QJ),
         guild      = Entry(BEVEL, { count = "below", glyph = { PNG("chat_guild.png") } }),
+        communities = Entry(BEVEL, { count = "below", glyph = { COMMUNITIES_GLYPH } }),
         durability = Entry(BEVEL, { count = "below", alert = true, glyph = { PNG("chat_durability.png") } }),
         copy       = Entry(BEVEL, { glyph = {
                         { file = "Interface\\Buttons\\UI-GuildButton-PublicNote-Up", probe = true,
@@ -140,7 +143,7 @@ ECHAT.SB_KITS.classic.scroll.chat = Entry(ECHAT.SB_KITS.classic.scroll.sidebar, 
 -- own alertColors would override it.
 ECHAT.SB_ALERT = { [0] = { GOLD_R, GOLD_G, GOLD_B, 1 }, { 1, 0.5, 0.1, 1 }, { 0.93, 0.07, 0.07, 1 } }
 ECHAT.SB_REF = {
-    friends = "friendsBtn", guild = "guildBtn", durability = "durabilityBtn", copy = "copyBtn",
+    friends = "friendsBtn", guild = "guildBtn", communities = "communitiesBtn", durability = "durabilityBtn", copy = "copyBtn",
     portals = "portalBtn", voice = "voiceBtn", chatmenu = "chatMenuBtn", settings = "settingsBtn",
 }
 ECHAT._sbBdMemo = {}
@@ -222,7 +225,7 @@ end
 
 -- Blizzard Style: a copy of the chat window's bordered backdrop (the
 -- FloatingBorderedFrame template Blizzard hangs on its ButtonFrame) on a
--- child of our sidebar, under the buttons, in the window colour.
+-- child of our sidebar, under the buttons, in the window color.
 local BD = "Interface\\ChatFrame\\"
 function ECHAT.SB_BuildBackdrop(sidebar, d)
     local bd = CreateFrame("Frame", nil, sidebar)
@@ -275,7 +278,7 @@ function ECHAT.SB_BuildBackdrop(sidebar, d)
     if ECHAT.SB_SyncBackdrop then ECHAT.SB_SyncBackdrop(true) end
 end
 
--- The backdrop in the SELECTED window's stored colour and opacity (what
+-- The backdrop in the SELECTED window's stored color and opacity (what
 -- Blizzard paints its own column in); memoised, a secret read skips.
 function ECHAT._SB_SyncBackdropImpl(force)
     local cf1 = _G.ChatFrame1
@@ -492,7 +495,7 @@ function ECHAT.SB_MakeCount(btn, sidebar, key)
     local fs = btn:CreateFontString(nil, "OVERLAY")
     EUI.PrimeFontShadow(fs, true)
     fs:SetFont(ECHAT.GetFont(), 10, "")
-    -- A kit count colour (WoW Forever's tan), else white.
+    -- A kit count color (WoW Forever's tan), else white.
     local cc = ECHAT.SB_KIT and ECHAT.SB_KIT.countColor
     if cc then fs:SetTextColor(cc[1], cc[2], cc[3], 1) else fs:SetTextColor(1, 1, 1, 1) end
     if inside then
@@ -509,8 +512,9 @@ end
 -- Sizes, pads and free-move heights from the kit and Icon Size (constants,
 -- never a geometry read). The build call (force) only stamps; a slider change
 -- re-runs the chain (through the width pass when the width follows Icon Size).
-local COUNT_REF = { "friendsCount", "guildCount", "durabilityPct" }
-local COUNT_OWNER = { friendsCount = "friendsBtn", guildCount = "guildBtn", durabilityPct = "durabilityBtn" }
+local COUNT_REF = { "friendsCount", "guildCount", "communitiesCount", "durabilityPct" }
+local COUNT_OWNER = { friendsCount = "friendsBtn", guildCount = "guildBtn", communitiesCount = "communitiesBtn",
+    durabilityPct = "durabilityBtn" }
 function ECHAT.SB_ApplyScale(d, s, force)
     -- Memo inputs: the scale and the count font (a profile swap can change
     -- the font alone).

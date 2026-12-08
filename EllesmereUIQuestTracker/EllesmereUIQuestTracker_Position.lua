@@ -222,6 +222,9 @@ function EQT.InitPosition()
                 return f:GetWidth(), EQT.DB().height or f:GetHeight()
             end,
             isHidden = function() return not EQT.Cfg("enabled") end,
+            -- Blizzard's tracker takes its size from Edit Mode: the cog shows
+            -- Width and Height greyed, pointing there.
+            sizeNote = "Controlled in Blizzard Edit Mode",
             isPositionHeld = Held,
             -- The shared Edit Mode layout holds the spot, and a change takes a
             -- reload: one spot for every spec.

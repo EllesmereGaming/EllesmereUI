@@ -111,10 +111,18 @@ local function Update()
 end
 
 -- Custom Icon ID (opts.customID): the file id typed into the row's box, or
--- nil while the box holds none.
+-- nil while the box holds none. With opts.customName the box also takes an
+-- icon name or a texture path (a bare name is a file under Interface\Icons),
+-- handed over as the file id it names, and nil for a file the game lacks.
 local function CustomID()
-    local id = tonumber(picker.customBox:GetText())
-    return id and id > 0 and id or nil
+    local text = strtrim(picker.customBox:GetText() or "")
+    if text:match("^%d+$") then
+        local id = tonumber(text)
+        return id > 0 and id or nil
+    end
+    if not picker.customName or text == "" then return nil end
+    if not text:find("[\\/]") then text = "Interface\\Icons\\" .. text end
+    return GetFileIDFromPath(text)
 end
 
 -- The typed icon shows beside the box as it is typed; Apply is live only
@@ -231,13 +239,11 @@ local function Build()
     p.customRow = row
     local lbl = MakeFont(row, 12, nil, 1, 1, 1, EllesmereUI.TEXT_DIM_A)
     lbl:SetPoint("LEFT", row, "LEFT", 0, 0)
-    lbl:SetText(EllesmereUI.L("Custom Icon ID:"))
+    p.customLbl = lbl
+    -- Its label, width and what it accepts are set per open (opts.customName).
     local box = CreateFrame("EditBox", nil, row)
-    box:SetSize(90, 26)
-    box:SetPoint("LEFT", lbl, "RIGHT", 8, 0)
+    box:SetHeight(26)
     box:SetAutoFocus(false)
-    box:SetNumeric(true)
-    box:SetMaxLetters(9)
     box:SetFont(EllesmereUI.EXPRESSWAY or "Fonts\\FRIZQT__.TTF", 13, "")
     box:SetTextColor(1, 1, 1, 1)
     box:SetTextInsets(8, 8, 0, 0)
@@ -266,7 +272,8 @@ end
 --  icons, listed first; may be empty); atlas (optional set of lead icons that
 --  are atlas names, drawn whole); customID (true adds the Custom Icon ID row:
 --  a file id typed in is picked by Apply or Enter and handed to onPick as a
---  number); onPick(icon) (a file id as a number, any
+--  number); customName (with customID: the row also takes an icon name or a
+--  texture path, handed to onPick as the file id it names); onPick(icon) (a file id as a number, any
 --  other icon as the string listed). One picker at a time: an open for
 --  another caller replaces every value of the open one, whose onPick is never
 --  called. Escape, a click on the dimmer and Cancel close it with no pick.
@@ -293,9 +300,26 @@ function EllesmereUI.ShowIconPicker(opts)
     p.sub:SetText(hasSub and sub or "")
     p.sub:SetShown(hasSub)
     p.cancel._resetAnim()
-    -- The Custom Icon ID row starts empty on every open that asks for it
+    -- Built once, so a FULLSCREEN_DIALOG menu of ours made later (the Quickdraw
+    -- action picker sits at 300) would draw over it; raised on every open, its
+    -- descendants shift with it.
+    p.dimmer:SetFrameLevel(400)
+    -- The Custom Icon ID row starts empty on every open that asks for it. A
+    -- name takes the room up to the typed icon; an id needs only a short box.
     p.custom = opts.customID == true
+    p.customName = p.custom and opts.customName == true
     p.customRow:SetShown(p.custom)
+    local box = p.customBox
+    box:SetNumeric(not p.customName)
+    box:SetMaxLetters(p.customName and 120 or 9)
+    box:ClearAllPoints()
+    box:SetPoint("LEFT", p.customLbl, "RIGHT", 8, 0)
+    if p.customName then
+        box:SetPoint("RIGHT", p.customApply, "LEFT", -42, 0)
+    else
+        box:SetWidth(90)
+    end
+    p.customLbl:SetText(p.customName and EllesmereUI.L("Icon ID or Name:") or EllesmereUI.L("Custom Icon ID:"))
     p.customBox:SetText("")
     p.customApply._resetAnim()
     CustomChanged()

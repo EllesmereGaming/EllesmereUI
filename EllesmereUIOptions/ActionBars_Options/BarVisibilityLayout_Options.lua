@@ -44,13 +44,13 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
             local loc = EllesmereUI.L(s)
             if loc ~= s then text[#text + 1] = loc end
         end
-        Add(tooltip)
+        if tooltip then Add(tooltip) end
         for i = 1, #words do Add(words[i]) end
         local labelLoc = EllesmereUI.L(label)
         local sel = EllesmereUI._buildingSelector
         EllesmereUI._RegisterSearchEntry(label, labelLoc ~= label and labelLoc or nil,
             table.concat(text, " "), EllesmereUI._buildingModule, EllesmereUI._buildingPage,
-            parent._currentSection and parent._currentSection._sectionName,
+            EllesmereUI._SearchSection(parent),
             sel and sel.setter, sel and sel.key)
     end
 
@@ -110,8 +110,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
         -- Visibility Extras: the times this bar shows beyond its Visibility
         -- setting, one checkbox per setting, each a view over its own key.
         local VIS_EXTRAS = "Visibility Extras"
-        local VIS_EXTRAS_TIP = "More times this bar shows, beyond its Visibility setting."
-        IndexChecklistRow(VIS_EXTRAS, VIS_EXTRAS_TIP,
+        IndexChecklistRow(VIS_EXTRAS, nil,
             { "Show When Spellbook Is Open", "Show During Drag", "Show All Bars on Mouseover" })
 
         local visRow1
@@ -146,7 +145,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
             -- The placeholder the Visibility Extras checklist replaces. Its getter
             -- reads the three keys the checklist writes, so the Spec Overrides
             -- gold walk marks the slot while one of them is overridden.
-            { type="dropdown", text=VIS_EXTRAS, tooltip=VIS_EXTRAS_TIP,
+            { type="dropdown", text=VIS_EXTRAS,
               values={ __placeholder = "..." }, order={ "__placeholder" },
               getValue=function()
                   local s = SB()
@@ -222,14 +221,11 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
             local items = {
                 -- Available in EVERY visibility mode (unlike Show During Drag,
                 -- whose behavior IS the default outside Never).
-                { key = "spellbookShow", label = "Show When Spellbook Is Open",
-                  tooltip = "While the spellbook or macro panel is open, this bar appears so you can drag abilities onto it." },
+                { key = "spellbookShow", label = "Show When Spellbook Is Open", },
                 { key = "dragShow", label = "Show During Drag",
-                  tooltip = "While dragging a spell or item, this bar appears so you can drop onto it.",
                   lockedFn = NeverOnly,
                   lockedTooltip = function() return EllesmereUI.DisabledTooltip("Visibility set to Never") end },
                 { key = "mouseoverShowAll", label = "Show All Bars on Mouseover",
-                  tooltip = "Hovering one Mouseover bar shows them all.",
                   lockedFn = function() return not AnyMouseoverBar() end,
                   lockedTooltip = "This option requires a bar set to Mouseover" },
             }
@@ -259,7 +255,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                     end
                 end, nil, nil, nil, nil, nil,
                 -- Spec Overrides see each click as it happens (the slot's capture).
-                { notifyWrites = true, dimLocked = true })
+                { undo = true, notifyWrites = true, dimLocked = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
             rgn._lastInline = nil
@@ -362,7 +358,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
         local words = { "Advanced Fade Opacity", "Fade In Time", "Fade Out Time" }
         for i = 1, #fadeItems do words[#words + 1] = fadeItems[i].label end
         IndexChecklistRow("Advanced Fade",
-            "Fades this bar to Advanced Fade Opacity while one of the conditions you check holds (in combat, with a target, mounted and more). With none checked, Bar Opacity and Visibility alone decide.",
+            "Fades the bar while a condition you check holds, such as combat or a target.",
             words)
     end
     row, h = W:DualRow(parent, y,
@@ -390,7 +386,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
         -- Its getter reads the opacity the cog holds, so the Spec Overrides gold
         -- walk marks the slot while Advanced Fade Opacity is overridden.
         { type="dropdown", text="Advanced Fade",
-          tooltip="Fades this bar to Advanced Fade Opacity while one of the conditions you check holds (in combat, with a target, mounted and more). With none checked, Bar Opacity and Visibility alone decide.",
+          tooltip="Fades the bar while a condition you check holds, such as combat or a target.",
           values={ ["_placeholder"]="..." }, order={ "_placeholder" },
           getValue=function()
               local _ = SB().fadeMaxAlpha
@@ -459,7 +455,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                 EAB:RefreshCustomFadeForBar(key, true)
                 EllesmereUI:RefreshPage()
             end, nil, nil, nil, nil, nil,
-            { disabled = _visBlizzDis, disabledTooltip = _visBlizzDis and _VIS_BLIZZ_TIP or nil, rawTooltip = true })
+            { undo = true, disabled = _visBlizzDis, disabledTooltip = _visBlizzDis and _VIS_BLIZZ_TIP or nil, rawTooltip = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -471,16 +467,13 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
             disabledTooltip = AdvancedFadeOffTip, rawTooltip = true,
             rows = {
                 { type="slider", label="Advanced Fade Opacity", min=0, max=100, step=1,
-                  tooltip="The opacity the bar fades to while one of its Advanced Fade conditions holds, above or below Bar Opacity. Visibility still decides whether the bar shows at all.",
                   disabled=AdvancedFadeOff, disabledTooltip=AdvancedFadeOffTip, rawTooltip=true,
                   get=function() return floor(((SB().fadeMaxAlpha ~= nil and SB().fadeMaxAlpha or 1) * 100) + 0.5) end,
                   set=function(v) SSet("fadeMaxAlpha", v / 100, function(k) EAB:RefreshCustomFadeForBar(k, true) end) end },
                 { type="slider", label="Fade In Time", min=0.01, max=2, step=0.01,
-                  tooltip="Seconds the fade to Advanced Fade Opacity takes.",
                   get=function() return SB().fadeInSpeed or 0.15 end,
                   set=function(v) SSet("fadeInSpeed", v) end },
                 { type="slider", label="Fade Out Time", min=0.01, max=2, step=0.01,
-                  tooltip="Seconds the fade back to Bar Opacity takes.",
                   get=function() return SB().fadeOutSpeed or 0.15 end,
                   set=function(v) SSet("fadeOutSpeed", v) end },
             },
@@ -518,7 +511,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
           end)
           SUpdatePreview()
       end,
-      tooltip="Show button backgrounds even if a spell is not assigned to that slot." }
+      tooltip="Shows empty slots too." }
     if visOnly then
         _, h = W:DualRow(parent, y, alwaysShowCfg, EllesmereUI.BlankRowCfg());  y = y - h
     else
@@ -547,7 +540,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                     return v ~= "always" and v ~= "never"
                 end,
                 disabledTip = "Visibility set to Always or Never",
-                tooltip = "Toggling an action bar is only available out of combat\n\nLeft-click to set a keybind.\nRight-click to unbind.",
+                tooltip = "Left-click to bind, right-click to unbind. Out of combat only.",
             })
             PP.Point(kbBtn, "RIGHT", rgn, "RIGHT", -20, 0)
             EllesmereUI.RegisterWidgetRefresh(refresh)

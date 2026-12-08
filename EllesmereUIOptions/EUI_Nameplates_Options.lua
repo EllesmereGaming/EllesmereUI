@@ -16,7 +16,7 @@ local PoolGen, PoolKeep = EllesmereUI._Pool.Gen, EllesmereUI._Pool.Keep
 local function GetNPOptOutline() return EllesmereUI.GetFontOutlineFlag("nameplates") end
 
 -- Rows the Blizzard kit replaces but the classic plate leaves to the user
--- (bar background, cast bar texture, cast background and colours, the
+-- (bar background, cast bar texture, cast background and colors, the
 -- border wrap): gated only while Blizzard Style renders, live under Classic
 -- WoW UI. ns fields so the page builders gain no upvalue; the gate returns
 -- cfg for inline use like BlizzStyle.Gate.
@@ -566,7 +566,6 @@ initFrame:SetScript("OnEvent", function(self)
         -- Set content header with preview centered above nameplate preview
         _displayHeaderBuilder = function(headerParent, headerW)
 
-            local PRESET_HEADER_H = 0
             local PREVIEW_TOP_PAD = 5
             local PREVIEW_BOTTOM_PAD = 5
             local previewH = ns.NPO_BuildNameplatePreview(headerParent, headerW)
@@ -574,13 +573,13 @@ initFrame:SetScript("OnEvent", function(self)
             if optState.activePreview then
                 optState.activePreview:ClearAllPoints()
                 local correction = UIParent:GetEffectiveScale() / headerParent:GetEffectiveScale()
-                optState.activePreview:SetPoint("TOP", headerParent, "TOP", 0, -(PRESET_HEADER_H + PREVIEW_TOP_PAD) / correction)
-                optState.activePreview._headerExtra = PRESET_HEADER_H + PREVIEW_TOP_PAD + PREVIEW_BOTTOM_PAD
+                optState.activePreview:SetPoint("TOP", headerParent, "TOP", 0, -PREVIEW_TOP_PAD / correction)
+                optState.activePreview._headerExtra = PREVIEW_TOP_PAD + PREVIEW_BOTTOM_PAD
             end
 
             -- "Click elements" hint: parented to activePreview (not headerParent directly, which orphaned it via ClearContentHeaderInner on page switch) so the FontString travels through the content-header cache.
             return (Nav.Hint(PAGE_DISPLAY, optState.activePreview or headerParent, headerParent, 17,
-                previewH + PRESET_HEADER_H + PREVIEW_TOP_PAD + PREVIEW_BOTTOM_PAD))
+                previewH + PREVIEW_TOP_PAD + PREVIEW_BOTTOM_PAD))
         end
         EllesmereUI:SetContentHeader(_displayHeaderBuilder)
 
@@ -680,16 +679,7 @@ initFrame:SetScript("OnEvent", function(self)
         }
         local slotOrder = { "top", "left", "right", "topleft", "topright", "bottom", "none" }
         local function RefreshAllSlots()
-            RefreshAllAuras()
-            for _, plate in pairs(plates) do
-                plate:UpdateRaidIcon()
-                plate:UpdateClassification()
-                -- Rare/Quest + Faction: the classification pass already ran it.
-                if not DBVal("classificationIncludeFaction") then plate:UpdateFaction() end
-                if ns.ApplySlotStrata then ns.ApplySlotStrata(plate) end
-            end
-            for _, fp in pairs(ns.friendlyPlates) do fp:UpdateRaidIcon() end
-            ns.NP_RefreshFriendlyFaction()
+            ns._NPO_OptEnv.RefreshSlotsLive()
             UpdatePreview()
             EllesmereUI:RefreshPage()
         end
@@ -1127,15 +1117,13 @@ initFrame:SetScript("OnEvent", function(self)
     end
 
     -- Textured Background: the Texture Settings cog row, shared by the Display
-    -- page and Global Settings > Textures. kind: "health" or "cast"; apply: the
+    -- page and the texture cards on Appearance > Bars. kind: "health" or "cast"; apply: the
     -- page's own refresh after a write.
     local function TexBgRowCfg(kind, apply)
         local cast = kind == "cast"
         local key = cast and "castTextureBg" or "healthTextureBg"
         local texKey = cast and "castBarTexture" or "healthBarTexture"
         return ns.NP_BlizzOnlyGate({ type = "toggle", label = "Textured Background",
-            tooltip = cast and "Draws the bar texture on the cast bar background too."
-                or "Draws the bar texture on the health bar background too.",
             disabled = function() return (DBVal(texKey) or "none") == "none" end,
             disabledTooltip = cast and "This option requires a Cast Bar Texture other than None."
                 or "This option requires a Bar Texture other than None.",
@@ -1157,6 +1145,21 @@ initFrame:SetScript("OnEvent", function(self)
         optState = optState, PAGE_DISPLAY = PAGE_DISPLAY, PAGE_FRIENDLY = PAGE_FRIENDLY, PAGE_TFH = PAGE_TFH,
         pairs = pairs, pcall = pcall, plates = plates, PP = PP,
         RandomizePreviewValues = RandomizePreviewValues, RefreshAllAuras = RefreshAllAuras,
+        -- The live plates after a Core Positions or aura row change: the aura
+        -- rows, then each plate's raid marker, indicators, faction badge and
+        -- slot strata (the Display page's slot cogs, the Appearance Icons look).
+        RefreshSlotsLive = function()
+            RefreshAllAuras()
+            for _, plate in pairs(plates) do
+                plate:UpdateRaidIcon()
+                plate:UpdateClassification()
+                -- Rare/Quest + Faction: the classification pass already ran it.
+                if not DBVal("classificationIncludeFaction") then plate:UpdateFaction() end
+                if ns.ApplySlotStrata then ns.ApplySlotStrata(plate) end
+            end
+            for _, fp in pairs(ns.friendlyPlates) do fp:UpdateRaidIcon() end
+            ns.NP_RefreshFriendlyFaction()
+        end,
         RefreshAllPlates = RefreshAllPlates, RefreshAllTextures = RefreshAllTextures,
         SearchWords = SearchWords,
         SECTION_AURA = SECTION_AURA, SECTION_CASTBAR = SECTION_CASTBAR,
@@ -1183,7 +1186,7 @@ initFrame:SetScript("OnEvent", function(self)
             end)
         elseif EllesmereUI:GetActiveModule() == "EllesmereUINameplates"
            and EllesmereUI:GetActivePage() == PAGE_DISPLAY then
-            -- Closed on the Display page: a spec preset can rewrite the texts, and
+            -- Closed on the Display page: a spec change can rewrite the texts, and
             -- a reopen shows the cached page without a restore. RefreshPage only
             -- flags a hidden panel, so the next open rebuilds this page once.
             EllesmereUI:RefreshPage(true)
@@ -1232,9 +1235,9 @@ initFrame:SetScript("OnEvent", function(self)
         onPageCacheRestore = function(pageName)
             if pageName == PAGE_DISPLAY then
                 -- Rebuild when the texts' structure changed behind the cached
-                -- page (a spec change while the panel was closed, a preset, a
-                -- Style swap), so Core Text Positions and Core Text Coloring
-                -- match the profile.
+                -- page (a spec change while the panel was closed, a Style
+                -- swap), so Core Text Positions and Core Text Coloring match
+                -- the profile.
                 if optState._npTextFP and ns.NPO_TextStructureFP() ~= optState._npTextFP then
                     C_Timer.After(0, function()
                         if EllesmereUI:GetActiveModule() == "EllesmereUINameplates"
@@ -1243,9 +1246,6 @@ initFrame:SetScript("OnEvent", function(self)
                         end
                     end)
                 end
-                -- Re-evaluate Set as Default button visibility (cache restore blanket-shows all children, which can ghost the button).
-                local pState = EllesmereUI._presetState and EllesmereUI._presetState[""]
-                if pState and pState.UpdateDefaultBtnState then pState.UpdateDefaultBtnState() end
                 -- Randomize preview values when switching TO this tab
                 RandomizePreviewValues()
                 -- Refresh the preview after cache restore
@@ -1265,29 +1265,9 @@ initFrame:SetScript("OnEvent", function(self)
         onReset     = function()
             -- Invalidate page cache so pages are rebuilt with fresh defaults
             EllesmereUI:InvalidatePageCache()
-            -- Preserve user-saved presets (display + color), Custom presets, AND spec assignments across reset
             local old = DB()
             if old then
-                local pD = old._presets
-                local oD = old._presetOrder
-                local pC = old._color_presets
-                local oC = old._color_presetOrder
-                local cD = old._customPreset
-                local cC = old._color_customPreset
-                local sA = old._specAssignments
-                local sCA = old._color_specAssignments
-                local sDP = old._specDefaultPreset
                 for k in pairs(old) do old[k] = nil end
-                if pD and next(pD) then old._presets = pD; old._presetOrder = oD end
-                if pC and next(pC) then old._color_presets = pC; old._color_presetOrder = oC end
-                if cD then old._customPreset = cD end
-                if cC then old._color_customPreset = cC end
-                if sA and next(sA) then old._specAssignments = sA end
-                if sCA and next(sCA) then old._color_specAssignments = sCA end
-                if sDP then old._specDefaultPreset = sDP end
-                -- Explicitly activate EllesmereUI for both preset systems
-                old._activePreset = "ellesmereui"
-                old._color_activePreset = "ellesmereui"
             end
         end,
     })
@@ -1305,27 +1285,10 @@ initFrame:SetScript("OnEvent", function(self)
         if msg == "reset" then
             -- The reload first (RequestReload); the reset below lands before it.
             EllesmereUI.RequestReload()
+            EllesmereUI.ProfileBackup_Take("reset", "EllesmereUINameplates", "profile")
             local _db = DB()
             if _db then
-                local pD = _db._presets
-                local oD = _db._presetOrder
-                local pC = _db._color_presets
-                local oC = _db._color_presetOrder
-                local cD = _db._customPreset
-                local cC = _db._color_customPreset
-                local sA = _db._specAssignments
-                local sCA = _db._color_specAssignments
-                local sDP = _db._specDefaultPreset
                 for k in pairs(_db) do _db[k] = nil end
-                if pD and next(pD) then _db._presets = pD; _db._presetOrder = oD end
-                if pC and next(pC) then _db._color_presets = pC; _db._color_presetOrder = oC end
-                if cD then _db._customPreset = cD end
-                if cC then _db._color_customPreset = cC end
-                if sA and next(sA) then _db._specAssignments = sA end
-                if sCA and next(sCA) then _db._color_specAssignments = sCA end
-                if sDP then _db._specDefaultPreset = sDP end
-                _db._activePreset = "ellesmereui"
-                _db._color_activePreset = "ellesmereui"
             end
             return
         end

@@ -19,12 +19,21 @@ function ns.ERB_HasCallTotemSection()
     return (EllesmereUI.IS_FOREVER and select(2, UnitClass("player")) == "SHAMAN") and true or false
 end
 
+local TIMER_OUTLINE_VALUES = {
+    ["__global"] = { text = "EUI Global Default" },
+    ["none"]     = { text = "Drop Shadow" },
+    ["outline"]  = { text = "Outline" },
+    ["thick"]    = { text = "Thick Outline" },
+}
+local TIMER_OUTLINE_ORDER = { "__global", "none", "outline", "thick" }
+
 -- One totem bar section. S: title, key (the profile table), unlockKey, off()
 -- (the section's controls grey while it returns true) with its disabled
 -- tooltip (req, raw), and enableRow(y, sizeCfg, RefreshTotem) -> row, h: the
 -- first row, whose left slot turns the bar on and whose right slot is sizeCfg
 -- (Icon Size). mapIcon / mapTimer: the preview's click mapping keys.
 -- flyoutCog: the Flyout Settings cog on Orientation (the call totem bar).
+-- cornerRadius: the Corner Radius cog on Border Size (the active totem bar).
 local function BuildTotemSection(parent, y, S)
     local env = ns._ERB_OptEnv
     local DB = env.DB
@@ -51,6 +60,11 @@ local function BuildTotemSection(parent, y, S)
         return totemOff() or (t and not t.showTimer)
     end
     local req, raw = S.req, S.raw
+    -- req may be a function (the call totem bar names whichever switch locks it).
+    local function ReqText()
+        if type(req) == "function" then return req() end
+        return req
+    end
 
     local section
     section, h = W:SectionHeader(parent, S.title, y);  y = y - h
@@ -106,6 +120,37 @@ local function BuildTotemSection(parent, y, S)
           end }
     );  y = y - h
 
+    -- Timer Settings cog on Show Timer
+    do
+        local rows = {
+            { type = "dropdown", label = "Font Outline",
+              tooltip = "Outline style of the timer numbers. EUI Global Default follows the Resource Bars font outline.",
+              values = TIMER_OUTLINE_VALUES, order = TIMER_OUTLINE_ORDER,
+              get = function() local t = T(); return t and t.timerOutline or "__global" end,
+              set = function(v)
+                  local t = T(); if not t then return end
+                  t.timerOutline = v; RefreshTotem()
+              end },
+        }
+        if S.totemDurationCog then
+            rows[#rows + 1] = { type = "toggle", label = "Show Totem Duration",
+                tooltip = "While its totem is out, each element slot shows how long the totem has left. Once it is gone, the slot shows the spell's cooldown.",
+                get = function() local t = T(); return t and t.showTotemDuration == true or false end,
+                set = function(v)
+                    local t = T(); if not t then return end
+                    t.showTotemDuration = v and true or false
+                    RefreshTotem(); EllesmereUI:RefreshPage()
+                end }
+        end
+        EllesmereUI.BuildInlineCog(timerRow._rightRegion, {
+            title = "Timer Settings",
+            disabled = timerOff,
+            disabledTooltip = function() return totemOff() and ReqText() or "Show Timer" end,
+            rawTooltip = function() return totemOff() and raw or false end,
+            rows = rows,
+        })
+    end
+
     -- Row 3: Border Style | Border Size (+ inline swatch + offset cog)
     do
         local texValues, texOrder = EllesmereUI.GetBorderTextureDropdown()
@@ -118,27 +163,15 @@ local function BuildTotemSection(parent, y, S)
               getValue = function() local t = T(); return t and (t.borderTexture or "solid") end,
               setValue = function(v)
                   local t = T(); if not t then return end
-                  t.borderTexture = v
-                  t.borderTextureOffset = nil; t.borderTextureOffsetY = nil
-                  t.borderTextureShiftX = nil; t.borderTextureShiftY = nil
-                  local _bcol, _bbehind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-                  t.borderR = _bcol.r; t.borderG = _bcol.g; t.borderB = _bcol.b; t.borderA = 1
-                  t.borderBehind = _bbehind
-                  local defSz = EllesmereUI.GetBorderDefaultSize("resourcebars", v)
-                  if defSz then t.borderSize = defSz end
-                  if t.borderSizePx then t.borderSizePx = false end
+                  ns.ERB_PickBorderStyle(t, v)
                   RefreshTotem(); EllesmereUI:RefreshPage(true)
               end },
-            EllesmereUI.BorderPxSliderCfg({ text = "Border Size",
+            EllesmereUI.BorderPxSliderCfg(ns.ERB_BorderSizeSpec(T, 0, {
+              text = "Border Size",
               disabled = totemOff,
               disabledTooltip = req, rawTooltip = raw,
-              getStep = function() local t = T(); return t and (t.borderSize or 0) or 0 end,
-              setStep = function(v) local t = T(); if t then t.borderSize = v end end,
-              getTex = function() local t = T(); return t and (t.borderTexture or "solid") or "solid" end,
-              getPx = function() local t = T(); return t and t.borderSizePx end,
-              setPx = function(v) local t = T(); if t then t.borderSizePx = v end end,
               apply = function() RefreshTotem(); EllesmereUI:RefreshPage() end,
-            })
+            }))
         );  y = y - h
         -- Width Offset | Height Offset: own row while a textured style is selected.
         do
@@ -163,43 +196,44 @@ local function BuildTotemSection(parent, y, S)
             end
         end
 
-        -- Inline border color swatch on Border Size slider; none in the search
-        -- pre-build (it indexes nothing, and the row is a stand-in there)
-        if not EllesmereUI._prebuilding then
-            local rgn = bsRow._rightRegion
-            local ctrl = rgn._control
-            local PP = EllesmereUI.PanelPP
-            local borderSwatch, updateBorderSwatch = EllesmereUI.BuildColorSwatch(
-                rgn, bsRow:GetFrameLevel() + 3,
+        -- Corner Radius (S.cornerRadius: the active totem bar's buttons), an
+        -- inline cog beside the Border Size slider, built before the swatch so
+        -- the swatch lands left of it; outside the prebuild guard (the search
+        -- indexes its row). The buttons round inside their border, so it needs
+        -- one, on the styles bars round (EllesmereUI.AuraRadiusCogCfg greys it
+        -- for any other style).
+        if S.cornerRadius then
+            local t0 = T()
+            local cog = EllesmereUI.AuraRadiusCogCfg(t0 and t0.borderTexture or "solid",
+                function() local t = T(); return t and t.cornerRadius or 0 end,
+                function(v) local t = T(); if not t then return end; ns.ERB_PickCornerRadius(t, v); RefreshTotem() end,
+                function() local t = T(); return totemOff() or not t or (t.borderSize or 0) == 0 end,
                 function()
-                    local t = T()
-                    return (t and t.borderR or 0), (t and t.borderG or 0),
-                           (t and t.borderB or 0), (t and t.borderA or 1)
-                end,
-                function(r, g, b, a)
-                    local t = T(); if not t then return end
-                    t.borderR = r; t.borderG = g; t.borderB = b; t.borderA = a
-                    RefreshTotem(); EllesmereUI:RefreshPage()
-                end,
-                true, 20)
-            PP.Point(borderSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
-            -- Disable swatch when border size is 0
-            local borderSwatchBlock = CreateFrame("Frame", nil, borderSwatch)
-            borderSwatchBlock:SetAllPoints()
-            borderSwatchBlock:SetFrameLevel(borderSwatch:GetFrameLevel() + 10)
-            borderSwatchBlock:EnableMouse(true)
-            borderSwatchBlock:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(borderSwatch, EllesmereUI.DisabledTooltip("This option requires a Border Size above 0."))
-            end)
-            borderSwatchBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            local function UpdateBorderSwatchState()
-                local t = T()
-                local noBorder = not t or (t.borderSize or 0) == 0
-                if noBorder then borderSwatch:SetAlpha(0.3); borderSwatchBlock:Show()
-                else borderSwatch:SetAlpha(1); borderSwatchBlock:Hide() end
-            end
-            EllesmereUI.RegisterWidgetRefresh(function() updateBorderSwatch(); UpdateBorderSwatchState() end)
-            UpdateBorderSwatchState()
+                    if totemOff() then return ReqText() end
+                    return "This option requires a Border Size above 0."
+                end)
+            -- The section's lock is a whole sentence, as every other reason here.
+            cog.rawTooltip = true
+            EllesmereUI.BuildInlineCog(bsRow._rightRegion, cog)
+        end
+
+        -- Inline border color swatch on Border Size (the shared row swatch: it
+        -- builds nothing in the search pre-build), locked at Border Size 0.
+        do
+            local function NoBorder() local t = T(); return not t or (t.borderSize or 0) == 0 end
+            EllesmereUI.BuildInlineSwatches(bsRow._rightRegion, {
+                { tooltip = "Border Color", hasAlpha = true,
+                  getValue = function()
+                      local t = T()
+                      return (t and t.borderR or 0), (t and t.borderG or 0),
+                             (t and t.borderB or 0), (t and t.borderA or 1)
+                  end,
+                  setValue = function(r, g, b, a)
+                      local t = T(); if not t then return end
+                      ns.ERB_SetBorderCustom(t, r, g, b, a)
+                      RefreshTotem(); EllesmereUI:RefreshPage()
+                  end },
+            }, { disabled = NoBorder, disabledTooltip = "This option requires a Border Size above 0." })
         end
 
         -- Border Options cog on Border Style (left region): hidden for "solid",
@@ -260,7 +294,7 @@ local function BuildTotemSection(parent, y, S)
     local orientRow
     orientRow, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Frame Strata",
-          tooltip = "Controls the order that overlapping elements display in. Set higher to show above other elements.",
+          tooltip = "Higher shows above other elements.",
           disabled = totemOff,
           disabledTooltip = req, rawTooltip = raw,
           values = tmStrataValues, order = tmStrataOrder,
@@ -297,7 +331,7 @@ local function BuildTotemSection(parent, y, S)
                 return totemOff() or not (t and t.orientation == "VERTICAL")
             end,
             disabledTooltip = function()
-                if totemOff() then return req end
+                if totemOff() then return ReqText() end
                 return "This option requires the Vertical orientation."
             end,
             rows = {
@@ -347,7 +381,7 @@ function ns.ERB_BuildTotemBarPage(pageName, parent, yOffset)
     -- of two totem bar sections.
     y = BuildTotemSection(parent, y, {
         title = forever and "ACTIVE TOTEM BAR" or "LAYOUT",
-        key = "totemBar", unlockKey = "ERB_TotemBar",
+        key = "totemBar", unlockKey = "ERB_TotemBar", cornerRadius = true,
         mapIcon = "totemIcon", mapTimer = "totemTimer",
         off = function()
             local p = DB()
@@ -413,7 +447,7 @@ function ns.ERB_BuildTotemBarPage(pageName, parent, yOffset)
                     end
                     RefreshTotem()
                     EllesmereUI:RefreshPage()
-                end, nil, 8, false)
+                end, nil, 8, false, nil, nil, { undo = "list" })
             EllesmereUI.PanelPP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
             leftRgn._control = cbDD
             leftRgn._lastInline = nil
@@ -424,25 +458,58 @@ function ns.ERB_BuildTotemBarPage(pageName, parent, yOffset)
     })
 
     -- WoW Forever: Blizzard's call totem bar (Call of the Elements, the four
-    -- element slots, Totemic Recall), reskinned and owned by Unlock Mode.
-    -- Shamans only (the runtime file loads for no other class).
+    -- element slots, Totemic Recall). Its own section shows or hides it
+    -- (callTotemBar.hideBlizzard, unset = shown); the next one reskins it and
+    -- moves it with Unlock Mode, greyed while it is hidden. Shamans only (the
+    -- runtime file loads for no other class).
     if ns.ERB_HasCallTotemSection() then
+        local function CallCfg()
+            local p = DB()
+            return p and p.callTotemBar
+        end
+        local function BlizzHidden()
+            local c = CallCfg()
+            return c and c.hideBlizzard == true or false
+        end
+
+        _, h = W:Spacer(parent, y, 16);  y = y - h
+        _, h = W:SectionHeader(parent, "BLIZZARD'S TOTEM BAR", y);  y = y - h
+        _, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Show Blizzard's Totem Bar",
+              tooltip = "Key bindings still work while hidden, but Call of the Elements totems can't be changed.",
+              getValue = function() return not BlizzHidden() end,
+              setValue = function(v)
+                  local c = CallCfg()
+                  if not c then return end
+                  c.hideBlizzard = (not v) or nil
+                  if ns.CT_Apply then ns.CT_Apply() end
+                  EllesmereUI.NotifyElementResized("ERB_CallTotemBar")
+                  env.UpdateTotemPreview()
+                  EllesmereUI:RefreshPage()
+              end },
+            EllesmereUI.BlankRowCfg());  y = y - h
+
         _, h = W:Spacer(parent, y, 16);  y = y - h
         y = BuildTotemSection(parent, y, {
             title = "CALL TOTEM BAR",
             key = "callTotemBar", unlockKey = "ERB_CallTotemBar",
             mapIcon = "callTotemIcon", mapTimer = "callTotemTimer",
             flyoutCog = true,
+            totemDurationCog = true,
             off = function()
-                local p = DB()
-                local c = p and p.callTotemBar
-                return not (c and c.enabled)
+                local c = CallCfg()
+                return not (c and c.enabled) or BlizzHidden()
             end,
-            req = "Call Totem Bar",
+            req = function()
+                if BlizzHidden() then return "Show Blizzard's Totem Bar" end
+                return "Call Totem Bar"
+            end,
             enableRow = function(ry, sizeCfg, RefreshTotem)
                 return W:DualRow(parent, ry,
                     { type = "toggle", text = "Enable Call Totem Bar",
-                      tooltip = "Reskins Blizzard's call totem bar in this look and moves it with Unlock Mode instead of Edit Mode.",
+                      tooltip = "Reskins Blizzard's call totem bar and moves it with Unlock Mode.",
+                      disabled = BlizzHidden,
+                      disabledTooltip = "Show Blizzard's Totem Bar",
                       getValue = function()
                           local p = DB()
                           local c = p and p.callTotemBar

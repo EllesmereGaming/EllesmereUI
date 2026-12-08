@@ -58,9 +58,22 @@ I.gcdBarFrameSetters[#I.gcdBarFrameSetters + 1] = function(v) gcdBarFrame = v en
 local totemBarFrame
 I.totemBarFrameSetters[#I.totemBarFrameSetters + 1] = function(v) totemBarFrame = v end
 local cachedPrimary
-I.cachedPrimarySetters[#I.cachedPrimarySetters + 1] = function(v) cachedPrimary = v end
+I.cachedPrimarySetters[#I.cachedPrimarySetters + 1] = function(v)
+    -- Relaxed Animations: the Power Bar's first write of a new power type lands at once.
+    if ns._motion and ns._motion.ease and primaryBar and v ~= cachedPrimary then primaryBar._mSnap = true end
+    cachedPrimary = v
+end
 local cachedSecondary
 I.cachedSecondarySetters[#I.cachedSecondarySetters + 1] = function(v) cachedSecondary = v end
+
+-- Relaxed Animations (EllesmereUI_Motion.lua): the module's one setter. It
+-- keeps the engine's table on ns._motion, nil while the feature is off, which
+-- the other Resource Bars files test at their seams, and re-decides the bar
+-- easing (ApplySmoothing returns while the profile or the bars do not exist).
+EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v)
+    ns._motion = v
+    ERB:ApplySmoothing()
+end
 
 -- Master Apply Native StatusBar fill smoothing (opt-in per bar; default off): store the
 -- interpolation mode on the bar and let the CreateStatusBar SetValue wrapper
@@ -68,17 +81,28 @@ I.cachedSecondarySetters[#I.cachedSecondarySetters + 1] = function(v) cachedSeco
 -- added cost (plain SetValue). Only the three main bars are toggled here (pips
 -- never smooth; the WoW Forever druid mana bar follows the Power Bar's). The
 -- cast bar has its own Smooth Bar Animation (castBar.smoothFill) and the GCD
--- bar its own bar._castInterp.
+-- bar its own bar._castInterp. While Relaxed Animations' Bar Fill is on
+-- (ns._motion.ease) all three ease as if their Smooth Bars item were ticked;
+-- off, the items decide.
 function ERB:ApplySmoothing()
     local interp = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.ExponentialEaseOut
     local p = ERB.db and ERB.db.profile
     if not (interp and p) then return end
+    local relaxed = ns._motion and ns._motion.ease and true or false
     local _hCfg = _G._ERB_ResolveHealthCfg(p)
     local _pCfg = _G._ERB_ResolvePowerCfg(p)
     local _sCfg = _G._ERB_ResolveSecondaryCfg(p)
-    if healthBar    then healthBar._smoothing    = (_hCfg      and _hCfg.smoothBars)        and interp or nil end
-    if primaryBar   then primaryBar._smoothing   = (_pCfg      and _pCfg.smoothBars)        and interp or nil end
-    if secondaryBar then secondaryBar._smoothing = (_sCfg and _sCfg.smoothBars) and interp or nil end
+    if healthBar    then healthBar._smoothing    = (relaxed or (_hCfg and _hCfg.smoothBars)) and interp or nil end
+    if primaryBar   then primaryBar._smoothing   = (relaxed or (_pCfg and _pCfg.smoothBars)) and interp or nil end
+    if secondaryBar then secondaryBar._smoothing = (relaxed or (_sCfg and _sCfg.smoothBars)) and interp or nil end
+    -- Relaxed Animations: each bar's first write after this apply (a rebuild, a
+    -- settings change, the feature turned on) lands at once; only later value
+    -- changes ease (the bar's SetValue reads _mSnap, EUI_ResourceBars_Frames.lua).
+    if relaxed then
+        if healthBar then healthBar._mSnap = true end
+        if primaryBar then primaryBar._mSnap = true end
+        if secondaryBar then secondaryBar._mSnap = true end
+    end
 end
 
 -- Legacy "Anchor To" retirement. The Bar Position "Anchor To" dropdown for the
@@ -912,7 +936,7 @@ function ERB:OnEnable()
     RegisterUnlockElements()
 
     -- Re-render when the global Dark Mode palette changes so the class resource
-    -- bar's dark colours update live (colours are fetched live each render, so a
+    -- bar's dark colors update live (colors are fetched live each render, so a
     -- plain rebuild is enough). ApplyAll touches secure positioning, so guard combat.
     EllesmereUI.RegisterDarkModeRefresh(function()
         if InCombatLockdown() then return end

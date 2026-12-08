@@ -149,7 +149,7 @@ end
 local addSpellPopup
 local function ShowAddSpellPopup(onAdded)
     local PP = EllesmereUI.PanelPP
-    local FONT = EllesmereUI._font or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf"
+    local FONT = EllesmereUI._font or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
 
     if not addSpellPopup then
         local dimmer = CreateFrame("Frame", nil, UIParent)
@@ -254,7 +254,7 @@ end
 local customTextPopup
 local function ShowCustomTextPopup(titleText, initial, onSave)
     local PP = EllesmereUI.PanelPP
-    local FONT = EllesmereUI._font or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf"
+    local FONT = EllesmereUI._font or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
 
     if not customTextPopup then
         local dimmer = CreateFrame("Frame", nil, UIParent)
@@ -343,7 +343,7 @@ end
 local function BuildMovementAlertPage(pageName, parent, yOffset)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
-    local FONT = EllesmereUI._font or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf"
+    local FONT = EllesmereUI._font or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
     local EG = EllesmereUI.ELLESMERE_GREEN or { r = 0.05, g = 0.82, b = 0.62 }
     local ma = MA()
     if not ma then return 0 end
@@ -416,9 +416,8 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
     local enableRow
     enableRow, h = W:DualRow(parent, y,
         { type="label", text="Enable Movement Alerts",
-          tooltip="Shows the checked classes' mobility spell(s) counting down on cooldown. Nothing checked = feature disabled. Use Unlock Mode to reposition/resize." },
+          tooltip="Nothing checked turns the feature off." },
         { type="toggle", text="Combat Only",
-          tooltip="Only show the alert while in combat.",
           disabled=maOff, disabledTooltip="Select a class above", rawTooltip=true,
           getValue=function() return ma.combatOnly == true end,
           setValue=function(v) ma.combatOnly = v; Refresh() end }
@@ -467,7 +466,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                 if EllesmereUI._UpdateMovementAlertEvents then EllesmereUI._UpdateMovementAlertEvents() end
                 Refresh()
                 EllesmereUI:RefreshPage()
-            end, nil, 8, false)
+            end, nil, 8, false, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
         leftRgn._control = cbDD
         EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
@@ -609,55 +608,38 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
             gap = 9, disabled = maOff, disabledTooltip = "Select an Enabled Class",
         })
 
-        if not EllesmereUI._prebuilding then
-            local dmAnchor = leftRgn._lastInline or leftRgn._control
-
-            -- Class Colored swatch (nearest the cog)
-            local dmClassSwatch, dmUpdateClassSwatch = EllesmereUI.BuildColorSwatch(
-                leftRgn, leftRgn:GetFrameLevel() + 5,
-                function()
-                    local _, classFile = UnitClass("player")
-                    local cc = classFile and EllesmereUI.GetClassColor(classFile)
-                    if cc then return cc.r, cc.g, cc.b end
-                    return 1, 1, 1
-                end,
-                function() end, nil, 20)
-            PP.Point(dmClassSwatch, "RIGHT", dmAnchor, "LEFT", -8, 0)
-            dmClassSwatch:SetScript("OnClick", function()
-                if DMSwatchesDisabled() then return end
-                ma.textColorUseClass = true; Refresh(); EllesmereUI:RefreshPage()
-            end)
-            dmClassSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(dmClassSwatch, "Class Colored") end)
-            dmClassSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- Custom Colored swatch (left of the class swatch): opens the picker;
-            -- clicking while class color is active switches back to custom first.
-            local dmSwatch, dmUpdateSwatch = EllesmereUI.BuildColorSwatch(
-                leftRgn, leftRgn:GetFrameLevel() + 5,
-                function() return ma.textColorR or 1, ma.textColorG or 1, ma.textColorB or 1 end,
-                function(r, g, b) ma.textColorR, ma.textColorG, ma.textColorB = r, g, b; Refresh() end,
-                nil, 20)
-            PP.Point(dmSwatch, "RIGHT", dmClassSwatch, "LEFT", -8, 0)
-            leftRgn._lastInline = dmSwatch
-            local dmOrigClick = dmSwatch:GetScript("OnClick")
-            dmSwatch:SetScript("OnClick", function(self, ...)
-                if DMSwatchesDisabled() then return end
-                if ma.textColorUseClass then
-                    ma.textColorUseClass = false; Refresh(); EllesmereUI:RefreshPage(); return
-                end
-                if dmOrigClick then dmOrigClick(self, ...) end
-            end)
-            dmSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(dmSwatch, "Custom Colored") end)
-            dmSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            local function UpdateDmSwatches()
-                local off = DMSwatchesDisabled()
-                local isClass = ma.textColorUseClass == true
-                dmSwatch:SetAlpha((off or isClass) and 0.3 or 1)
-                dmClassSwatch:SetAlpha((isClass and not off) and 1 or 0.3)
-            end
-            EllesmereUI.RegisterWidgetRefresh(function() dmUpdateSwatch(); dmUpdateClassSwatch(); UpdateDmSwatches() end)
-            UpdateDmSwatches()
-        end
+        -- Custom Colored (left) opens the picker; clicking it while class color is
+        -- active switches back to custom first. Class Colored sits nearest the cog.
+        EllesmereUI.BuildInlineSwatches(leftRgn, {
+            { tooltip = "Custom Colored",
+              getValue = function() return ma.textColorR or 1, ma.textColorG or 1, ma.textColorB or 1 end,
+              setValue = function(r, g, b) ma.textColorR, ma.textColorG, ma.textColorB = r, g, b; Refresh() end,
+              onClick = function(self)
+                  if DMSwatchesDisabled() then return end
+                  if ma.textColorUseClass then
+                      ma.textColorUseClass = false; Refresh(); EllesmereUI:RefreshPage(); return
+                  end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function()
+                  return (DMSwatchesDisabled() or ma.textColorUseClass == true) and 0.3 or 1
+              end },
+            { tooltip = "Class Colored",
+              getValue = function()
+                  local _, classFile = UnitClass("player")
+                  local cc = classFile and EllesmereUI.GetClassColor(classFile)
+                  if cc then return cc.r, cc.g, cc.b end
+                  return 1, 1, 1
+              end,
+              setValue = function() end,
+              onClick = function()
+                  if DMSwatchesDisabled() then return end
+                  ma.textColorUseClass = true; Refresh(); EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function()
+                  return (ma.textColorUseClass == true and not DMSwatchesDisabled()) and 1 or 0.3
+              end },
+        })
     end
 
     -- TTS Voice doubles as the TTS enable ("None" = off, the default) -- a
@@ -671,7 +653,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
           getValue=function() return ma.maSoundKey or "none" end,
           setValue=function(v) ma.maSoundKey = v end },
         { type="dropdown", text="TTS Voice", values=ttsValues, order=ttsOrder,
-          tooltip="Speaks the ability name once, right when it comes off cooldown -- not a running countdown. None = no speech.",
+          tooltip="Speaks the ability name once when it comes off cooldown.",
           disabled=maOff, disabledTooltip="Select a class above", rawTooltip=true,
           getValue=function()
               if not ma.maTtsEnabled then return "NONE" end
@@ -1009,7 +991,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
     local extraRow
     extraRow, h = W:DualRow(parent, y,
         { type="toggle", text="Enable Time Spiral Tracker",
-          tooltip="Flashes a banner whenever a tracked mobility spell's cooldown is proc-reset. Use Unlock Mode to reposition/resize.",
+          tooltip="Flashes a banner when a mobility spell's cooldown is reset.",
           getValue=function() return ma.tsEnabled == true end,
           setValue=function(v)
               ma.tsEnabled = v
@@ -1018,7 +1000,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
               EllesmereUI:RefreshPage()
           end },
         { type="toggle", text="Enable Gateway Shard Alert",
-          tooltip="Warlock only. Alerts when your Gateway Control Shard is usable. Use Unlock Mode to reposition/resize.",
+          tooltip="Warlock only.",
           getValue=function() return ma.gwEnabled == true end,
           setValue=function(v)
               ma.gwEnabled = v
@@ -1086,7 +1068,6 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
             minWidth = 300,
             rows = {
                 { type="toggle", label="Combat Only",
-                  tooltip="Only show the alert while in combat.",
                   get=function() return ma.gwCombatOnly == true end,
                   set=function(v) ma.gwCombatOnly = v; Refresh() end },
                 { type="input", label="Text",

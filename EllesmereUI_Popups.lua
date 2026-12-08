@@ -5,6 +5,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  the confirm / info / input popups. Loads right after EllesmereUI.lua.
 -------------------------------------------------------------------------------
 local EllesmereUI = _G.EllesmereUI
+-- Private namespace shared with the other parent files: Relaxed Animations' M
+-- (EllesmereUI_Motion.lua) is read from it at the call (EUI_NS._motion, set by
+-- EllesmereUI_Panel.lua's setter; nil while the feature is off).
+local _, EUI_NS = ...
+EUI_NS = EUI_NS.__euiCoreNS or EUI_NS  -- standalone builds: the core's own table (EllesmereUI.lua)
 
 local PanelPP         = EllesmereUI.PanelPP
 local MakeFont        = EllesmereUI.MakeFont
@@ -78,14 +83,35 @@ function EllesmereUI.ClampPopupToScreen(popup, w, h)
     popup:SetScale(popup:GetScale() * fit)
 end
 
+-- The dimmers of this file's popups (each built once; on the namespace, not a
+-- file local: 200-local cap), read by EllesmereUI.PopupShowing.
+EUI_NS.popupDimmers = {}
+
+-- True while one of our popups shows (a confirm, info or input popup, or a
+-- popup shell): a mode of ours that takes Escape leaves that key to it.
+function EllesmereUI.PopupShowing()
+    local list = EUI_NS.popupDimmers
+    for i = 1, #list do
+        if list[i]:IsShown() then return true end
+    end
+    return false
+end
+
+-- The height of the top bar a window-look shell draws (BuildPopupShell's windowLook),
+-- in panel units, as Blizzard Skins+' window shell draws its own.
+EllesmereUI.POPUP_TOP_BAR_H = 25
+
 -- Announcement popup shell: full-screen dimmer (name.."Dimmer") and a centred panel
 -- (name.."Popup") with a rounded 1 px outline (popup._brd) and Escape handling. opts: w, h;
 -- bump (PopupBump mult; nil = caller scales both frames later); strata; dimAlpha; bg {r,g,b};
 -- edge {r,g,b,a}; clamp (ClampPopupToScreen); onEscape (nil = Escape is only swallowed);
--- onDimmerDown. Other keys propagate. Returns dimmer, popup.
+-- onDimmerDown; windowLook (true: the EllesmereUI window look over the fill -- the stone
+-- backdrop, its dark wash and a black top bar POPUP_TOP_BAR_H tall, popup._topBar).
+-- Other keys propagate. Returns dimmer, popup.
 function EllesmereUI.BuildPopupShell(name, opts)
     local strata = opts.strata or "FULLSCREEN_DIALOG"
     local dimmer = CreateFrame("Frame", name .. "Dimmer", UIParent)
+    EUI_NS.popupDimmers[#EUI_NS.popupDimmers + 1] = dimmer
     dimmer:SetFrameStrata(strata)
     dimmer:SetAllPoints(UIParent)
     dimmer:EnableMouse(true)
@@ -114,6 +140,32 @@ function EllesmereUI.BuildPopupShell(name, opts)
     -- The outline sits on a pixel layer: whole physical pixels at every later scale.
     local e = opts.edge or { 1, 1, 1, 0.15 }
     popup._brd = EllesmereUI.MakeRoundedBorder(popup, e[1], e[2], e[3], e[4], bg)
+
+    -- The window look: what Blizzard Skins+' window shell lays on an EllesmereUI
+    -- window (its stone backdrop under a 62% black wash, a black top bar at 50%),
+    -- the backdrop's texture coords as the confirm popup's. The three share one
+    -- rounded mask of the outline's shape; the fill stays under them.
+    if opts.windowLook then
+        local back = popup:CreateTexture(nil, "BACKGROUND", nil, 1)
+        -- Loaded before it draws: a masked texture whose file is still loading
+        -- can draw blank.
+        back:SetBlockingLoadsRequested(true)
+        back:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\modern_blizz.png")
+        back:SetTexCoord(0.25, 1, 0, 0.75)
+        back:SetAllPoints()
+        local wash = popup:CreateTexture(nil, "BACKGROUND", nil, 2)
+        wash:SetColorTexture(0, 0, 0, 0.62)
+        wash:SetAllPoints()
+        local top = popup:CreateTexture(nil, "BACKGROUND", nil, 3)
+        top:SetColorTexture(0, 0, 0, 0.5)
+        top:SetPoint("TOPLEFT")
+        top:SetPoint("TOPRIGHT")
+        PanelPP.Height(top, EllesmereUI.POPUP_TOP_BAR_H)
+        local m = EllesmereUI.RoundBody(popup, back)
+        wash:AddMaskTexture(m)
+        top:AddMaskTexture(m)
+        popup._topBar = top
+    end
 
     local onEscape = opts.onEscape
     -- EnableKeyboard and SetPropagateKeyboardInput are protected in combat:
@@ -147,7 +199,7 @@ end
 
 -- Announcement action button, 38 tall: primary is bright, secondary dim. opts: w;
 -- secondary; hoverA (secondary border alpha on hover); hoverRGB {r,g,b} (secondary
--- hovers to that colour instead, border alpha 0.95); square (the square outline,
+-- hovers to that color instead, border alpha 0.95); square (the square outline,
 -- for a window that is square by design). The caller anchors it.
 function EllesmereUI.MakeActionButton(parent, font, text, r, g, b, opts)
     local secondary, hoverRGB = opts.secondary, opts.hoverRGB
@@ -188,8 +240,8 @@ function EllesmereUI.MakeActionButton(parent, font, text, r, g, b, opts)
 end
 
 -- Fading popup button (confirm and input popups): 125x27; text and border lerp from the
--- default to the hover colours over 0.1s. Exposes btn._lbl, btn._resetAnim and
--- btn._setColors (new colours, same argument order as the defaults below).
+-- default to the hover colors over 0.1s. Exposes btn._lbl, btn._resetAnim and
+-- btn._setColors (new colors, same argument order as the defaults below).
 -- square (optional): the square outline, for a window that is square by design.
 function EllesmereUI.MakePopupButton(parent, anchorPoint, anchorTo, anchorRef, xOff, yOff, defR, defG, defB, defA, hovR, hovG, hovB, hovA, bDefR, bDefG, bDefB, bDefA, bHovR, bHovG, bHovB, bHovA, square)
     local FADE_DUR = 0.1
@@ -232,7 +284,7 @@ function EllesmereUI.MakePopupButton(parent, anchorPoint, anchorTo, anchorRef, x
 
     btn._lbl = lbl
     btn._resetAnim = function() progress = 0; target = 0; Apply(0); btn:SetScript("OnUpdate", nil) end
-    -- Replaces the default and hover colours and repaints at the current hover progress.
+    -- Replaces the default and hover colors and repaints at the current hover progress.
     btn._setColors = function(...)
         defR, defG, defB, defA, hovR, hovG, hovB, hovA,
             bDefR, bDefG, bDefB, bDefA, bHovR, bHovG, bHovB, bHovA = ...
@@ -276,19 +328,43 @@ local confirmPopup
 -- Escape stands aside, the buttons still answer). It lets go when the host
 -- hides out of combat, so a popup shown again in combat holds no keyboard
 -- (an Escape that closed it left propagation off).
+-- A host is hooked once for as long as its hooks last, the frame it brings up
+-- read at the show: a host the options frame pool keeps whole between opens
+-- (a named dimmer whose OnShow / OnHide survive its resets) would otherwise
+-- gather a pair of hooks per open; a pooled host's reset drops them, so its next
+-- dress hooks again. keysHooked holds the pool generation the hooks were made
+-- in (true for a host the pool does not manage).
+local keysFrame = setmetatable({}, { __mode = "k" })
+local keysHooked = setmetatable({}, { __mode = "k" })
+local function TakeKeys(frame)
+    if not frame or InCombatLockdown() then return end
+    frame:EnableKeyboard(true)
+    frame:SetPropagateKeyboardInput(true)
+end
+local function KeysHostShown(host) TakeKeys(keysFrame[host]) end
+local function KeysHostHidden(host)
+    local frame = keysFrame[host]
+    if frame and not InCombatLockdown() then frame:EnableKeyboard(false) end
+end
+local function KeysHooked(host)
+    local mark = keysHooked[host]
+    if mark == nil then return false end
+    if mark == true then return true end
+    local pool = EllesmereUI._Pool
+    if pool.Gen and pool.Gen(host) == mark then return true end
+    return pool.ScriptsKept and pool.ScriptsKept(host, "OnShow") or false
+end
 function EllesmereUI.PopupTakeKeys(frame, host)
-    local function Take()
-        if InCombatLockdown() then return end
-        frame:EnableKeyboard(true)
-        frame:SetPropagateKeyboardInput(true)
-    end
     if host then
-        host:HookScript("OnShow", Take)
-        host:HookScript("OnHide", function()
-            if not InCombatLockdown() then frame:EnableKeyboard(false) end
-        end)
+        keysFrame[host] = frame
+        if not KeysHooked(host) then
+            host:HookScript("OnShow", KeysHostShown)
+            host:HookScript("OnHide", KeysHostHidden)
+            local pool = EllesmereUI._Pool
+            keysHooked[host] = (pool and pool.Gen and pool.Gen(host)) or true
+        end
     end
-    Take()
+    TakeKeys(frame)
 end
 
 local function WirePopupEscape(popup, dimmer)
@@ -318,7 +394,13 @@ local function WirePopupEscape(popup, dimmer)
     end)
     -- Release keyboard capture when the popup is dismissed
     dimmer:HookScript("OnHide", function() TakeKeys(false) end)
-    dimmer:HookScript("OnShow", function() TakeKeys(true) end)
+    dimmer:HookScript("OnShow", function()
+        TakeKeys(true)
+        -- Relaxed Animations: the popup fades in as it opens, dropping into place
+        -- with its dimmer (closing stays instant).
+        local M = EUI_NS._motion
+        if M then M.Arrive(dimmer, "menu") end
+    end)
     if dimmer:IsShown() then TakeKeys(true) end
     -- Controller Back takes the same route as Escape (modal popups swallow it).
     -- It counts only when a controller is in use at the show, so the keyboard
@@ -394,6 +476,7 @@ local function CreateConfirmPopup()
 
     -- Full-screen dimming overlay
     local dimmer = CreateFrame("Frame", "EUIConfirmDimmer", UIParent)
+    EUI_NS.popupDimmers[#EUI_NS.popupDimmers + 1] = dimmer
     dimmer:SetFrameStrata("FULLSCREEN_DIALOG")
     dimmer:SetFrameLevel(100)  -- above unlock mode movers (level ~21)
     dimmer:SetAllPoints(UIParent)
@@ -841,6 +924,7 @@ local function CreateInfoPopup()
 
     -- Dimmer
     local dimmer = CreateFrame("Frame", "EUIInfoDimmer", UIParent)
+    EUI_NS.popupDimmers[#EUI_NS.popupDimmers + 1] = dimmer
     dimmer:SetFrameStrata("FULLSCREEN_DIALOG")
     dimmer:SetAllPoints(UIParent)
     dimmer:EnableMouse(true)
@@ -943,14 +1027,15 @@ end
 --  Custom Input Popup  (matches EllesmereUI aesthetic, with EditBox)
 --  Usage:  EllesmereUI:ShowInputPopup({ title, message, placeholder, confirmText, cancelText, onConfirm, onCancel })
 --          onConfirm receives the entered text as its first argument. A copy box for
---          a link: initialText + selectText (starts selected) + hideCancel (one button).
+--          a link: initialText + selectText (starts selected) + hideCancel (one button)
+--          + allowEmpty (that button still closes it once the text is cut or deleted).
 --          infoTooltip (string or function) adds a hover info badge left of the input;
 --          infoTooltipOpts go to ShowWidgetTooltip, anchored to the popup frame.
 --          preview(text) returns a preview line (under the input, below previewLabel,
 --          in previewColor) and a hint line. complete(text, cursor) returns
 --          items { text, label, desc, detail }, from, to: a suggestion list under the input
 --          (Up/Down select, Tab inserts, Esc closes it). messageSize sets the message size,
---          messageColor { r, g, b[, a] } its colour (a red note). warning adds an
+--          messageColor { r, g, b[, a] } its color (a red note). warning adds an
 --          orange line under the input, redWarning a red one below it. numeric takes digits
 --          only. validate(text) runs on a confirm: a message it returns shows in red under
 --          the input and keeps the popup open. checkbox (a label) adds a box above the
@@ -1018,6 +1103,7 @@ function EllesmereUI:ShowInputPopup(opts)
         local POPUP_W, POPUP_H = 390, 194
 
         local dimmer = CreateFrame("Frame", "EUIInputDimmer", UIParent)
+        EUI_NS.popupDimmers[#EUI_NS.popupDimmers + 1] = dimmer
         dimmer:SetFrameStrata("FULLSCREEN_DIALOG")
         dimmer:SetAllPoints(UIParent)
         dimmer:EnableMouse(true)
@@ -1344,10 +1430,10 @@ function EllesmereUI:ShowInputPopup(opts)
     popup._info._tip = opts.infoTooltip
     popup._info._tipOpts = opts.infoTooltipOpts
     popup._info:SetShown(opts.infoTooltip ~= nil)
-    -- Optional colour swatch left of the input (opts.swatch = { get, onClick,
+    -- Optional color swatch left of the input (opts.swatch = { get, onClick,
     -- tooltip }), built on its first use. It is painted from get() -> r, g, b
     -- as the popup shows and each time the caller's onClick(swatch, repaint)
-    -- calls repaint(). The caller opens the colour picker, and an open one
+    -- calls repaint(). The caller opens the color picker, and an open one
     -- closes with the popup: before a confirm runs its callback, and when the
     -- popup is dismissed (so the picker's own cancel comes first).
     local sw = opts.swatch
@@ -1764,8 +1850,9 @@ end
 --  even one step fits); Shift on -/+ moves by the range's shiftStep when set.
 --  Built once per caller, dressed by opts.skin, refilled on every use:
 --    d:SetRange(step, max[, shiftStep]), d:SetValue(n), d:Current(),
---    d:Open(owner), d:FocusInput(); d._eb, d._extra, d._buttons[key].
---  opts: name, width, height, title, editWidth, maxLetters, extraLine,
+--    d:Open(owner[, xOffset]), d:FocusInput(); d._eb, d._extra, d._buttons[key].
+--    d._title, d._minus and d._plus are available for visual layout.
+--  opts: name, width, height, title, editWidth, maxLetters, extraLine, maxFormat,
 --    buttons = { { key, label, width, height, point ("BOTTOMLEFT", "BOTTOM" or
 --    "BOTTOMRIGHT"), onClick, tooltip (text, or a function read on every
 --    hover), tooltipOpts (ShowWidgetTooltip's opts), primary } }, onEnter, onChange(n),
@@ -1810,7 +1897,11 @@ function EllesmereUI.CreateQuantityDialog(opts)
     end
     function d:SetRange(step, top, shiftStep)
         d._step, d._max, d._shiftStep = math.max(step or 1, 1), top, shiftStep
-        d._maxLbl:SetText("/ " .. top)
+        if opts.maxFormat then
+            d._maxLbl:SetFormattedText(opts.maxFormat, top)
+        else
+            d._maxLbl:SetText("/ " .. top)
+        end
     end
     local function Nudge(dir)
         d:SetValue(d:Current() + dir * ((IsShiftKeyDown() and d._shiftStep) or d._step))
@@ -1890,9 +1981,9 @@ function EllesmereUI.CreateQuantityDialog(opts)
     end)
     EllesmereUI.RegisterEscapeClose(d)
 
-    function d:Open(owner)
+    function d:Open(owner, xOffset)
         d:ClearAllPoints()
-        d:SetPoint("BOTTOMLEFT", owner, "TOPLEFT", -4, 6)
+        d:SetPoint("BOTTOMLEFT", owner, "TOPLEFT", xOffset or -4, 6)
         d:Show()
     end
     -- Keyboard on the amount, or, with a controller cursor on screen, the
@@ -1905,8 +1996,11 @@ function EllesmereUI.CreateQuantityDialog(opts)
             eb:HighlightText()
         end
     end
+    d._title, d._minus, d._plus = title, minus, plus
     return d
 end
+
+EllesmereUI.QuantityDialogHasLayoutControls = true
 
 -- Blizzard's StackSplitFrame when it is open on owner and ours to take over:
 -- returns its max. Not when a key is still held in it (its OnHide replays key
@@ -1926,4 +2020,33 @@ end
 -- and writes owner.hasStackSplit = 0 onto the button it was open on.
 function EllesmereUI.TakeStackSplit()
     StackSplitFrame:Hide()
+end
+-- The 3D portrait performance warning, shown until confirmed once (account-
+-- wide, EllesmereUIDB.dismissed3DWarning). Returns true when it asked
+-- (onConfirm runs on Enable, Cancel refreshes the page), false when it was
+-- already dismissed and the caller applies the pick itself. The one copy:
+-- Unit Frames and Raid & Party Frames options both ask through it.
+-- undo (optional) { frame, after }: Enable records onConfirm as one options
+-- undo step over the profile on that row (the click itself wrote nothing).
+function EllesmereUI.Ask3DPortraits(onConfirm, undo)
+    if EllesmereUIDB and EllesmereUIDB.dismissed3DWarning then return false end
+    local undoDo = undo and EllesmereUI._UndoDo
+    EllesmereUI:ShowConfirmPopup({
+        title       = "3D Portraits",
+        message     = "3D portraits may cause a slight loss in performance efficiency. Do you want to enable them?",
+        confirmText = "Enable",
+        cancelText  = "Cancel",
+        undoOwnStep = undoDo and true or nil,
+        onConfirm   = function()
+            if not EllesmereUIDB then EllesmereUIDB = {} end
+            EllesmereUIDB.dismissed3DWarning = true
+            if undoDo then
+                undoDo(undo.frame, nil, nil, true, undo.after, onConfirm)
+            else
+                onConfirm()
+            end
+        end,
+        onCancel    = function() EllesmereUI:RefreshPage() end,
+    })
+    return true
 end

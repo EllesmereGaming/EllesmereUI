@@ -70,6 +70,282 @@ local function SetFlyoutItemLocked(si, locked, tip)
     end
 end
 
+-------------------------------------------------------------------------------
+--  WoW Forever: a cooldown icon's per-icon settings follow its slot's own spell.
+--  Every rank of a spell is a spell ID of its own there, and a bar may list any
+--  of them (the picker adds the rank the icon shows). The runtime reads a
+--  cooldown icon's settings by its slot's own spell first (cooldownInfo.spellID,
+--  ResolveSpellSettings' direct hit in EUI_CDM_HookResolve.lua), then by the
+--  ranks it shows, so an entry saved under a rank can hide behind an older one
+--  under the own spell, and ranks split one spell's settings. So the menu shows
+--  the entry the icon reads, and its first write moves that entry to the own
+--  spell, lists the slot under that spell on the bar (the bar's list ID is the
+--  key Replace with Buff and Apply to Bar read) and drops the slot's other
+--  per-rank entries, which the icon no longer reads. Nothing changes at load or
+--  for an icon nobody edits. A slot that another entry of a cooldown bar also
+--  names, a typed, racial or custom-timed spell, the FocusKick bar, an own
+--  spell whose name has not loaded and an icon whose Replace with Buff sits on
+--  another entry than the one it reads stay keyed by the bar's entry, as does Retail.
+-------------------------------------------------------------------------------
+local RankSlot = {}
+
+local function RankSlotID(id)
+    return type(id) == "number" and not (issecretvalue and issecretvalue(id)) and id > 0
+end
+
+-- True when the linked list holds id.
+local function RankSlotLinks(linked, id)
+    if type(linked) ~= "table" then return false end
+    for i = 1, #linked do
+        local l = linked[i]
+        if RankSlotID(l) and l == id then return true end
+    end
+    return false
+end
+
+-- The slot a bar entry stands for: its own spell, its linked spells and, while
+-- the icon is drawn, its live frame (its cache holds the cooldownInfo.spellID
+-- as baseSpellID). Candidates: the bar's live icons, then Blizzard's catalogue
+-- (every cooldown category, unlearned entries included). A slot whose own spell
+-- is the entry wins, then one that links it, then one of its rank name; a live
+-- icon before a catalogue row of the same rung.
+function RankSlot.Find(barKey, spellID)
+    local RankName = ns.CDMRankName
+    local rn = RankName(spellID)
+    local best, bestRung
+    local function Offer(own, linked, frame)
+        if not RankSlotID(own) then return end
+        local rung
+        if own == spellID then
+            rung = 1
+        elseif RankSlotLinks(linked, spellID) then
+            rung = 2
+        elseif rn and RankName(own) == rn then
+            rung = 3
+        end
+        if rung and (not bestRung or rung < bestRung) then
+            best, bestRung = { own, linked, frame }, rung
+        end
+    end
+    local function OfferIcons(list)
+        if type(list) ~= "table" then return end
+        for i = 1, #list do
+            local icon = list[i]
+            local fc = icon and ns._ecmeFC and ns._ecmeFC[icon]
+            local fd = icon and ns._hookFrameData and ns._hookFrameData[icon]
+            if fc and not fc.isHostedBuff and not fc.replacesCd and not icon._isPlaceholderFrame
+               and not (fd and fd._isBuffViewerFrame) and type(icon.cooldownID) == "number" then
+                Offer(fc.baseSpellID, fc.linkedSpellIDs, icon)
+            end
+        end
+    end
+    OfferIcons(ns.cdmBarIcons and ns.cdmBarIcons[barKey])
+    OfferIcons(ns.TalentCondHiddenFrames and ns.TalentCondHiddenFrames(barKey))
+    local gcs = C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCategorySet
+    local gci = C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCooldownInfo
+    if bestRung ~= 1 and gcs and gci and ns.CDM_ICON_CD_CATS then
+        local cats = {}
+        for c in pairs(ns.CDM_ICON_CD_CATS) do cats[#cats + 1] = c end
+        table.sort(cats)
+        for _, c in ipairs(cats) do
+            local ids = gcs(c, true)
+            for i = 1, (type(ids) == "table" and #ids or 0) do
+                local info = gci(ids[i])
+                if info then Offer(info.spellID, info.linkedSpellIDs, nil) end
+            end
+        end
+    end
+    if best then return best[1], best[2], best[3] end
+    return nil
+end
+
+-- True when the bar list entry e names the slot: its own spell, the bar's
+-- entry, a linked spell, a variant of the own spell or any rank of it.
+function RankSlot.Names(st, e)
+    if not RankSlotID(e) then return false end
+    if e == st.own or e == st.listed or RankSlotLinks(st.linked, e) then return true end
+    if ns.IsVariantOf and ns.IsVariantOf(e, st.own) then return true end
+    return st.rn ~= nil and ns.CDMRankName(e) == st.rn
+end
+
+-- The key of the entry the icon reads now: the own spell (the runtime's direct
+-- hit), else what the runtime resolver returns for the live frame. With no
+-- live frame: the bar's entry, the linked spells in order, then any other rank
+-- (lowest ID first). nil = none; false = the icon reads another spell's entry.
+function RankSlot.ReadKey(st)
+    local store = st.store
+    if type(store[st.own]) == "table" then return st.own end
+    if st.frame then
+        local fc = ns._ecmeFC[st.frame]
+        local res = fc and fc.spellID and ns.ResolveSpellSettings
+            and ns.ResolveSpellSettings(st.frame, fc.spellID, st.sd, st.barKey)
+        if type(res) == "table" then
+            for k, v in pairs(store) do
+                if v == res then return RankSlot.Names(st, k) and k or false end
+            end
+        end
+        return nil
+    end
+    if type(store[st.listed]) == "table" then return st.listed end
+    local linked = st.linked
+    if type(linked) == "table" then
+        for i = 1, #linked do
+            local l = linked[i]
+            if RankSlotID(l) and type(store[l]) == "table" then return l end
+        end
+    end
+    local best
+    for k, v in pairs(store) do
+        if type(v) == "table" and RankSlotID(k) and st.rn ~= nil and ns.CDMRankName(k) == st.rn
+           and (not best or k < best) then
+            best = k
+        end
+    end
+    return best
+end
+
+-- True when the entry e carries a Replace with Buff (raw: never a bar tier's).
+function RankSlot.HasRB(e)
+    return type(e) == "table" and (rawget(e, "replaceBuffID") ~= nil or rawget(e, "replaceBuffCdID") ~= nil)
+end
+
+-- A per-icon menu state when this icon's settings follow its slot's own spell,
+-- else nil (the menu stays keyed by the bar's entry).
+function RankSlot.Open(barKey, sd, store, spellID, slotIndex)
+    if not (EllesmereUI.IS_FOREVER and ns.CDMRankName and store and sd) then return nil end
+    if not RankSlotID(spellID) or barKey == ns.FOCUSKICK_BAR_KEY then return nil end
+    local bdS = ns.barDataByKey and ns.barDataByKey[barKey]
+    if bdS and bdS.isGhostBar then return nil end
+    local list = sd.assignedSpells
+    if type(list) ~= "table" or list[slotIndex] ~= spellID then return nil end
+    if (sd.customSpellIDs and sd.customSpellIDs[spellID])
+       or (ns._myRacialsSet and ns._myRacialsSet[spellID])
+       or (sd.spellDurations and (sd.spellDurations[spellID] or 0) > 0)
+       or (sd.customSpellDurations and sd.customSpellDurations[spellID])
+       or (sd.customSpellGroups and sd.customSpellGroups[spellID])
+       or (sd.hostedBuffSpellIDs and sd.hostedBuffSpellIDs[spellID]) then
+        return nil
+    end
+    local own, linked, frame = RankSlot.Find(barKey, spellID)
+    if not own then return nil end
+    -- The own spell's rank key: nil while its name or icon has not loaded, and
+    -- then no rank can be told apart from another spell: the bar's entry.
+    local rn = ns.CDMRankName(own)
+    if rn == nil then return nil end
+    local st = { own = own, linked = linked, frame = frame, listed = spellID, slot = slotIndex,
+        rn = rn, store = store, sd = sd, barKey = barKey }
+    -- One listing: no other entry of a cooldown bar (Hidden CDs included) names the slot.
+    local sp = ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
+    local sk = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+    st.prof = sp and sk and sp[sk]
+    local bsAll = st.prof and st.prof.barSpells
+    if type(bsAll) ~= "table" then return nil end
+    for k, bsd in pairs(bsAll) do
+        local bdK = ns.barDataByKey and ns.barDataByKey[k]
+        local buffFam = (bdK and bdK.barType == "custom_buff")
+            or (ns.IsBarBuffFamily and ns.IsBarBuffFamily(bdK or k))
+        if not buffFam and type(bsd) == "table" and type(bsd.assignedSpells) == "table" then
+            for i, e in ipairs(bsd.assignedSpells) do
+                if not (k == barKey and i == slotIndex) and RankSlot.Names(st, e) then return nil end
+            end
+        end
+    end
+    -- A bar entry that is another slot's own spell names two slots: the bar's entry.
+    if spellID ~= own and RankSlot.OtherOwn(st, spellID) then return nil end
+    st.readKey = RankSlot.ReadKey(st)
+    if st.readKey == false then return nil end
+    -- Replace with Buff is read under the bar's list ID (the route map's Pass
+    -- 3c, and Talent Conditions' replacement branch), every other setting under
+    -- the own spell first: while the icon reads another entry than the bar's,
+    -- a replacement saved on either keeps this icon on the bar's entry, so a first
+    -- write never drops a working replacement or wakes a dormant one.
+    if st.readKey ~= spellID and (RankSlot.HasRB(store[spellID])
+       or (st.readKey and RankSlot.HasRB(store[st.readKey]))) then
+        return nil
+    end
+    -- An entry that is another cooldown slot's own spell stays where it is.
+    if st.readKey and st.readKey ~= own and RankSlot.OtherOwn(st, st.readKey) then return nil end
+    return st
+end
+
+-- True when k is the own spell of another cooldown slot of Blizzard's catalogue
+-- (built once per menu state, on first need): such an entry is never moved or dropped.
+function RankSlot.OtherOwn(st, k)
+    local others = st.others
+    if not others then
+        others = {}
+        st.others = others
+        local gcs = C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCategorySet
+        local gci = C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCooldownInfo
+        if gcs and gci then
+            for c in pairs(ns.CDM_ICON_CD_CATS or {}) do
+                local ids = gcs(c, true)
+                for i = 1, (type(ids) == "table" and #ids or 0) do
+                    local info = gci(ids[i])
+                    local o = info and info.spellID
+                    if RankSlotID(o) and o ~= st.own then others[o] = true end
+                end
+            end
+        end
+    end
+    return others[k] == true
+end
+
+-- Every write through the menu: the first moves the entry the icon reads (st.ss)
+-- to the slot's own spell, lists the slot under that spell on the bar and drops
+-- the slot's other per-rank entries (the bar's old entry and the linked spells);
+-- a later one only puts st.ss back under the own spell if an apply pruned it.
+-- Returns the own spell (the settings key from now on).
+function RankSlot.Commit(st)
+    local store, ss, own = st.store, st.ss, st.own
+    if st.done then
+        if store[own] ~= ss then
+            store[own] = ss
+            ns._cdmResGen = (ns._cdmResGen or 0) + 1
+        end
+        return own
+    end
+    st.done = true
+    local rk = st.readKey
+    if rk and rk ~= own and store[rk] == ss then store[rk] = nil end
+    store[own] = ss
+    local function Drop(k)
+        if RankSlotID(k) and k ~= own and type(store[k]) == "table" and store[k] ~= ss
+           and not RankSlot.OtherOwn(st, k) then
+            store[k] = nil
+        end
+    end
+    Drop(st.listed)
+    local linked = st.linked
+    if type(linked) == "table" then
+        for i = 1, #linked do Drop(linked[i]) end
+    end
+    if st.listed ~= own then
+        local list = st.sd.assignedSpells
+        local idx
+        if type(list) == "table" then
+            if list[st.slot] == st.listed then
+                idx = st.slot
+            else
+                for i = 1, #list do
+                    if list[i] == st.listed then idx = i; break end
+                end
+            end
+        end
+        if idx and ns.ReplaceTrackedSpell then
+            ns.ReplaceTrackedSpell(st.barKey, idx, own)
+            -- An imported entry's protection follows it (EUI_CDM_Reconcile.lua, ImportKeepKey).
+            local keep = st.prof and st.prof._importKeep
+            if keep and (keep[st.listed] or keep[ns.NormalizeToBase(st.listed)]) then keep[own] = true end
+            ns._spellOrderDirty = true
+            if ns.RebuildSpellRouteMap then ns.RebuildSpellRouteMap() end
+            st.listed = own
+        end
+    end
+    ns._cdmResGen = (ns._cdmResGen or 0) + 1
+    return own
+end
+
 local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSelect, removeOnly)
     local env = ns._CDMO_OptEnv
     local FONT_PATH, FitMenuWidth, GetCDMOptOutline, RefreshCDPreview = env.FONT_PATH, env.FitMenuWidth, env.GetCDMOptOutline, env.RefreshCDPreview
@@ -349,7 +625,6 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
             tcLbl:SetTextColor(1, 1, 1, 1)
             tcHl:SetColorTexture(1, 1, 1, hlA); tcHl:SetAlpha(1)
             if menu._openSub and menu._openSub:IsShown() then menu._openSub:Hide() end
-            EllesmereUI.ShowWidgetTooltip(tcRow, EllesmereUI.L("Show this icon only while the talents you pick are taken, or not taken."))
         end)
         tcRow:SetScript("OnLeave", function()
             tcLbl:SetTextColor(tDimR, tDimG, tDimB, tDimA); tcHl:SetAlpha(0)
@@ -429,9 +704,14 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 local store = ns.GetSpellSettingsStore(isHostedBuff and "buffs" or barKey, true)
                 local bdSel = ns.barDataByKey and ns.barDataByKey[barKey]
                 local famKey = ns.SettingsFamilyKey(isHostedBuff and "buffs" or barKey)
+                -- WoW Forever: this icon's settings follow its slot's own spell
+                -- (RankSlot above): the entry the icon reads, moved on the first write.
+                local slotSt = (not isBuffBar) and (not isHostedBuff)
+                    and RankSlot.Open(barKey, sd, store, spellID, slotIndex) or nil
                 -- Effective-read view: the entry (or a not-yet-persisted fresh table)
                 -- chained to the bar tiers, so the menu shows the values the icon actually renders with; EnsureSS() persists the entry on first WRITE.
-                local ss = store and store[spellID]
+                local ss = slotSt and (slotSt.readKey and store[slotSt.readKey] or {})
+                    or (store and store[spellID])
                 -- An entry saved under another form of this spell (its base or
                 -- its talent override: the spell was added to this bar in
                 -- another form than the one its settings were made on) is the
@@ -449,7 +729,12 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     ss = type(src) == "table" and CopyTable(src) or {}
                 end
                 ns.ChainSettings(ss, (not isHostedBuff) and ns.GetBarTierSettings(sd, barKey) or nil)
+                if slotSt then slotSt.ss = ss end
                 local function EnsureSS()
+                    if slotSt then
+                        RankSlot.Commit(slotSt)
+                        return ss
+                    end
                     -- An entry found under another form of the spell is stored already.
                     if store and not store[spellID] and ns.ResolveVariantValue(store, spellID) ~= ss then
                         store[spellID] = ss
@@ -547,10 +832,15 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         -- Hosted buffs are excluded from Apply-to-Bar: never treat one as a
                         -- bar member (so a bar apply can't clear/overwrite its per-spell settings).
                         local hosted = bsX.hostedBuffSpellIDs
+                        -- A buff bar lists a cd-claimed member by its marker and keeps
+                        -- that member's settings under "c"..cooldownID.
+                        local buffBar = (bdSel and bdSel.barType == "custom_buff") or ns.IsBarBuffFamily(barKey)
                         for _, sid2 in ipairs(bsX.assignedSpells) do
                             if not (hosted and hosted[sid2]) then
-                                local e = st[sid2]
-                                if type(e) == "table" then fn(sid2, e) end
+                                local cdID2 = buffBar and ns.CdClaimMarkerToCdID(sid2)
+                                local key2 = cdID2 and ("c" .. cdID2) or sid2
+                                local e = st[key2]
+                                if type(e) == "table" then fn(key2, e) end
                             end
                         end
                     end
@@ -849,7 +1139,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     if not applyWrite then return end
                     local keys = applyKeys or {}
                     -- Resolve the value ONCE, before anything below clears a thing. A payload
-                    -- writer (custom colour, Threshold Seconds) reads the source spell's own keys
+                    -- writer (custom color, Threshold Seconds) reads the source spell's own keys
                     -- back out of its entry, and the sweeps clear exactly those keys -- re-running
                     -- it per tier and per stamp would make the result depend on sweep order.
                     local temp = {}
@@ -1164,7 +1454,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     local sInner = CreateFrame("Frame", nil, s)
                     sInner:SetWidth(SUBW)
                     sInner:SetPoint("TOPLEFT")
-                    -- One scope row: _active drives BOTH the accent label colour and the
+                    -- One scope row: _active drives BOTH the accent label color and the
                     -- persistent white overlay (the "selected" look, same as a subnav item); _rest repaints from it.
                     local function MakeScopeItem(text)
                         local b = CreateFrame("Button", nil, sInner)
@@ -1207,7 +1497,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     b3._shown = false
                     -- Exclude/Include This Spell reads apart from the scope rows: soft red
                     -- when it will Exclude, soft green when it will Include, and NO persistent
-                    -- white overlay when active (hover overlay only) -- b3._excluded (set in _updateActive) picks the colour.
+                    -- white overlay when active (hover overlay only) -- b3._excluded (set in _updateActive) picks the color.
                     b3._rest = function()
                         if b3._excluded then
                             b3._label:SetTextColor(0.55, 0.82, 0.55, 1)  -- Include: soft green
@@ -1218,7 +1508,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     end
                     b3:SetScript("OnEnter", function()
                         -- Hover overlay same as the other rows (the texture's own
-                        -- colour is already hlA, so SetAlpha(1) shows it); only the
+                        -- color is already hlA, so SetAlpha(1) shows it); only the
                         -- ACTIVE/persistent overlay is suppressed, in _rest.
                         b3._rest(); b3._hl:SetAlpha(1)
                     end)
@@ -1291,7 +1581,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         b2._active = (not excluded) and holds(bdSel and bdSel.barSpellSettings, false)
                         thisBtn._rest(); b1._rest(); b2._rest()
                         -- Exclude/Include This Spell: shown whenever a bar apply drives the
-                        -- setting (so this spell+spec can opt out/back in). Label + soft red/green colour flip on the excluded state (b3._excluded drives the colour -- see b3._rest above).
+                        -- setting (so this spell+spec can opt out/back in). Label + soft red/green color flip on the excluded state (b3._excluded drives the color -- see b3._rest above).
                         if AB.KeysBarApplied(keys) then
                             b3._excluded = excluded
                             b3._setText(excluded and ("+ " .. EllesmereUI.L("Include This Spell"))
@@ -1324,6 +1614,8 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     local function DoApply(allSpecs)
                         local ctx = s._ctx
                         if not ctx then return end
+                        -- WoW Forever: an apply is a write (RankSlot.Commit): the bar's sweep finds this spell's entry.
+                        if slotSt then RankSlot.Commit(slotSt) end
                         local val = ctx.valueOf and ctx.valueOf()
                         local keys = ctx.keys or {}
                         -- Simulate the write once: drives the rejoin match test, the toggle-off check, and the replace warning below.
@@ -1346,7 +1638,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         -- Apply to Bar/All Specs means "rejoin the bar" (same as Include This
                         -- Spell) -- not re-applying the bar's value, which would just toggle it
                         -- off. Items with a payload the flyout val doesn't capture (scalar
-                        -- Threshold Seconds; custom colour, where "custom" is fixed and the RGB
+                        -- Threshold Seconds; custom color, where "custom" is fixed and the RGB
                         -- lives in ss; + Border Color's flag + RGBA): rejoin ONLY when the payload matches this scope; otherwise fall through and push it -- rejoining would silently discard it.
                         if AB.KeysBarApplied(keys) and AB.SpellHasOwn(keys)
                            and (not (ctx.scalarApply or ctx.payloadValue)
@@ -1361,10 +1653,10 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         -- Toggle OFF: clicking a scope that already holds this exact value
                         -- un-applies it. Binary toggles carry no value, so any active scope is
                         -- an un-apply gesture -- EXCEPT + Border Color, whose RGBA payload makes
-                        -- equality meaningful: un-apply only on a colour match, else push the new
-                        -- one (un-applying would discard it). Custom-colour value items aren't toggles; isToggle already gates them -- only the rejoin branch above needed the payloadValue guard.
+                        -- equality meaningful: un-apply only on a color match, else push the new
+                        -- one (un-applying would discard it). Custom-color value items aren't toggles; isToggle already gates them -- only the rejoin branch above needed the payloadValue guard.
                         if scopeActive and (valuesMatch or (ctx.isToggle and not ctx.payloadValue)) then
-                            -- Payload items (custom colour RGB, scalar seconds): the apply swept
+                            -- Payload items (custom color RGB, scalar seconds): the apply swept
                             -- the per-icon originals, so this scope holds the ONLY copy of the
                             -- value -- a plain un-apply would discard it and snap the setting to
                             -- default. Seed the removed value back into the spell in hand first, so toggle-off is an undo (recreates its pre-apply own value) instead of a silent reset.
@@ -1473,6 +1765,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     b3:SetScript("OnClick", function()
                         local ctx = s._ctx
                         if not (ctx and ctx.write) then return end
+                        if slotSt then RankSlot.Commit(slotSt) end
                         local keys = ctx.keys or {}
                         if AB.SpellHasOwn(keys) then
                             -- Include: drop this spell's own value -> rejoin the bar.
@@ -1760,15 +2053,17 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     { val = "hiddenOnCDShift",  label = "Hidden on CD (Shift Icons)" },
                     { val = "hiddenReadyShift", label = "Hidden CD Ready (Shift Icons)" },
                     { val = "hiddenUnusableShift", label = "Hidden Until Usable (Shift Icons)",
-                      tooltip = "Only shown while usable and off cooldown, such as Overpower or Victory Rush after a proc. Low resources do not hide it." },
-                    { val = "hiddenFormShift", label = "Hidden Outside Form/Stance (Shift Icons)",
-                      tooltip = "Only shown in the form or stance the spell needs, even while it is on cooldown." },
+                      tooltip = "Shown only while usable and off cooldown. Low resources don't hide it." },
+                    { val = "hiddenCastableShift", label = "Hidden Until Castable (Shift Icons)",
+                      tooltip = "Shown only while usable, off cooldown and affordable." },
+                    { val = "hiddenFormShift", label = "Hidden Outside Form/Stance (Shift Icons)" },
                     { val = "hiddenOnCD",      label = "Hidden (On CD)" },
                     { val = "hiddenReady",     label = "Hidden (CD Ready)" },
                     { val = "hiddenUnusable",  label = "Hidden (Until Usable)",
-                      tooltip = "Only shown while usable and off cooldown, such as Overpower or Victory Rush after a proc. Low resources do not hide it." },
-                    { val = "hiddenForm",      label = "Hidden (Outside Form/Stance)",
-                      tooltip = "Only shown in the form or stance the spell needs, even while it is on cooldown." },
+                      tooltip = "Shown only while usable and off cooldown. Low resources don't hide it." },
+                    { val = "hiddenCastable",  label = "Hidden (Until Castable)",
+                      tooltip = "Shown only while usable, off cooldown and affordable." },
+                    { val = "hiddenForm",      label = "Hidden (Outside Form/Stance)" },
                 }
                 -- The English label of every hide and glow value, for the lock
                 -- tooltips that name the choice blocking an item (both menus: the
@@ -1844,8 +2139,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 if ns.CDM_IsSwingSweepSpell then
                     AB.SWING_SWEEP_ITEMS = {
                         { val = nil,  label = "Off" },
-                        { val = true, label = "Show Swing Timer",
-                          tooltip = "Shows your weapon swing as a cooldown swipe on this icon, starting again on every swing." },
+                        { val = true, label = "Show Swing Timer" },
                     }
                 end
 
@@ -1996,7 +2290,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         -- which live outside this scope but capture `sub`.
                         sub._refreshSelection = RefreshFlyoutSelection
                         -- True when apply keys contain an R/G/B triple, i.e. the item carries a
-                        -- per-spell colour the flyout val doesn't capture. Structural on purpose:
+                        -- per-spell color the flyout val doesn't capture. Structural on purpose:
                         -- keying off val == "custom" missed payload toggles that use a different discriminator (Threshold Color, + Border Color), silently reintroducing the reset bug.
                         local function hasColourPayload(ks)
                             if not ks then return false end
@@ -2079,7 +2373,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             end
 
                             local sHl = si:CreateTexture(nil, "ARTWORK")
-                            -- Colour fixed to the hover white; alpha toggles it. The
+                            -- Color fixed to the hover white; alpha toggles it. The
                             -- SELECTED single-select item keeps this overlay on (a
                             -- persistent "hovered" look) so the active choice reads
                             -- clearly; the "+" items (toggles, choices, Border Color) never do.
@@ -2168,7 +2462,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                         isToggle = isChargeToggle or isActiveBorder or isFnToggle,
                                         excludeOff = isChoice,
                                         -- Item whose val is only a discriminator while the real value
-                                        -- carries a per-spell colour payload (an R/G/B triple in applyKeys),
+                                        -- carries a per-spell color payload (an R/G/B triple in applyKeys),
                                         -- or an item the row flags as carrying another payload (apply.payload(item): the Blackout opacity).
                                         -- For those, equality must be judged by valuesMatch, not the identifier, or the rejoin/toggle-off shortcuts discard the payload (see the two branches in the apply handler above).
                                         -- A scalar item (Threshold Seconds, Also Show Below) is a payload too:
@@ -2506,7 +2800,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         end
 
                         -- A later open re-derives everything a fresh build would show:
-                        -- each item's selection, caption, arrow, lock and swatch colour,
+                        -- each item's selection, caption, arrow, lock and swatch color,
                         -- the width from the base, an empty search and the top of the list.
                         reshowSub = function()
                             for _, e in ipairs(flyoutEntries) do
@@ -2586,7 +2880,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                               if s > 0 then return base .. " (" .. s .. "s)" end
                               return base
                           end,
-                          tooltip = "Seconds remaining below which Threshold Color and Threshold Decimals apply (0 = off).",
+                          tooltip = "Threshold Color and Decimals apply below this many seconds.",
                           toggleGet = function() return armedSeconds() > 0 end,
                           applyKeys = { "thresholdSeconds" },
                           applyWrite = function(t, v)
@@ -2596,7 +2890,6 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                               t.thresholdSeconds = (s > 0) and s or false
                           end },
                         { val = "color", label = "Threshold Color",
-                          tooltip = "Recolor the countdown text below Threshold Seconds.",
                           toggleGet = function() return acc.get("thresholdColorEnabled") == true end,
                           toggleSet = function(v)
                               if v then
@@ -2621,14 +2914,13 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                   t.thresholdColorG = acc.get("thresholdColorG") or 0.2
                                   t.thresholdColorB = acc.get("thresholdColorB") or 0.2
                               else
-                                  -- Colour keys belong to the enabled state only; clear them so a stale colour can't linger in the tier and make valuesMatch always fail.
+                                  -- Color keys belong to the enabled state only; clear them so a stale color can't linger in the tier and make valuesMatch always fail.
                                   t.thresholdColorR = nil
                                   t.thresholdColorG = nil
                                   t.thresholdColorB = nil
                               end
                           end },
                         { val = "decimals", label = "Threshold Decimals",
-                          tooltip = "Show a 1-decimal countdown (2.7) below Threshold Seconds.",
                           toggleGet = function() return acc.get("thresholdDecimals") == true end,
                           toggleSet = function(v)
                               if v then acc.set("thresholdDecimals", true)
@@ -2749,7 +3041,9 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                   if s > 0 then return base .. " (" .. s .. "s)" end
                                   return base
                               end,
-                              tooltip = "With Show When Missing, also show the buff for its last seconds. Buffs whose timers are hidden from addons in instances stay hidden there.",
+                              tooltip = EllesmereUI.IS_FOREVER
+                                  and "Also shows the buff for its last seconds. In combat it shows once combat ends."
+                                  or "Also shows the buff for its last seconds. Stays hidden in instances.",
                               toggleGet = function() return (tonumber(ss.missingShowBelow) or 0) > 0 end,
                               applyKeys = { "missingShowBelow" },
                               applyWrite = function(t, v)
@@ -2778,7 +3072,8 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                         SetOwn("missingShowBelow", (v and v > 0) and v or nil)
                                         ns.QueueReanchor()
                                     end, EllesmereUI.L("Also Show Below"),
-                                        EllesmereUI.L("Seconds left when the buff shows again (0 = off)"))
+                                        EllesmereUI.L("Seconds left when the buff shows again (0 = off)"),
+                                        3600)  -- long buffs (30-60 min) need minutes, not just seconds
                                 end)
                             end,
                             -- Mutually exclusive with the bar's "Keep Buffs in Same Place": that
@@ -2884,7 +3179,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                     end } })
 
                     -- Cooldown Swipe (buffs only): tints the aura-duration swipe. Default =
-                    -- the bar's swipe colour; Class/Custom mirror Glow Effect Color; None fully hides the swipe (alpha 0). Applied on the buff frame by the SetSwipeColor hook (which reads these keys).
+                    -- the bar's swipe color; Class/Custom mirror Glow Effect Color; None fully hides the swipe (alpha 0). Applied on the buff frame by the SetSwipeColor hook (which reads these keys).
                     local CD_SWIPE_COLOR_ITEMS = {
                         { val = nil,      label = "Default" },
                         { val = "class",  label = "Class Color" },
@@ -3064,7 +3359,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             frameStrata = "FULLSCREEN_DIALOG", frameLevel = 350,
                             rows = {
                                 { type="toggle", label="Glow at Stacks",
-                                  tooltip="Replaces Buff Glow: the icon glows when its stack count matches the comparison below, using this spell's Buff Glow style (Modern WoW Glow if none is set).",
+                                  tooltip="Replaces Buff Glow with a glow at the stack comparison below.",
                                   get=function() return ss.buffGlowStackEnabled == true end,
                                   set=function(v) EnsureSS(); ss.buffGlowStackEnabled = v or nil; if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end if row._updateLabel then row._updateLabel() end end },
                                 { type="dropdown", label="Comparison",
@@ -3402,15 +3697,17 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         { val = "hiddenOnCDShift",  label = "Hidden on CD (Shift Icons)" },
                         { val = "hiddenReadyShift", label = "Hidden CD Ready (Shift Icons)" },
                         { val = "hiddenUnusableShift", label = "Hidden Until Usable (Shift Icons)",
-                          tooltip = "Only shown while usable and off cooldown, such as Overpower or Victory Rush after a proc. Low resources do not hide it." },
-                        { val = "hiddenFormShift", label = "Hidden Outside Form/Stance (Shift Icons)",
-                          tooltip = "Only shown in the form or stance the spell needs, even while it is on cooldown." },
+                          tooltip = "Shown only while usable and off cooldown. Low resources don't hide it." },
+                        { val = "hiddenCastableShift", label = "Hidden Until Castable (Shift Icons)",
+                          tooltip = "Shown only while usable, off cooldown and affordable." },
+                        { val = "hiddenFormShift", label = "Hidden Outside Form/Stance (Shift Icons)" },
                         { val = "hiddenOnCD",      label = "Hidden (On CD)" },
                         { val = "hiddenReady",     label = "Hidden (CD Ready)" },
                         { val = "hiddenUnusable",  label = "Hidden (Until Usable)",
-                          tooltip = "Only shown while usable and off cooldown, such as Overpower or Victory Rush after a proc. Low resources do not hide it." },
-                        { val = "hiddenForm",      label = "Hidden (Outside Form/Stance)",
-                          tooltip = "Only shown in the form or stance the spell needs, even while it is on cooldown." },
+                          tooltip = "Shown only while usable and off cooldown. Low resources don't hide it." },
+                        { val = "hiddenCastable",  label = "Hidden (Until Castable)",
+                          tooltip = "Shown only while usable, off cooldown and affordable." },
+                        { val = "hiddenForm",      label = "Hidden (Outside Form/Stance)" },
                     }
                     local KEEP_COLORED_ITEMS = {
                         { val = nil,  label = "None" },
@@ -3421,7 +3718,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         { val = true, label = "Color Out of Range" },
                     }
 
-                    -- Right-aligned colour swatch on a subnav item.
+                    -- Right-aligned color swatch on a subnav item.
                     -- Per-spell settings are outside Spec Overrides, so the swatch opts out of capture.
                     local function MakeColorSwatch(si, getR, getG, getB, onChanged)
                         si._noCapture = true
@@ -3530,7 +3827,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             PaintToggle()
                             tg:SetScript("OnEnter", function()
                                 tgLbl:SetTextColor(1, 1, 1, 1); tgHl:SetAlpha(1)
-                                EllesmereUI.ShowWidgetTooltip(tg, EllesmereUI.L("When your bags hold none of the potion the icon tracks, it tracks the next potion in the priority order that you own."))
+                                EllesmereUI.ShowWidgetTooltip(tg, EllesmereUI.L("Tracks the next potion in priority order that you own."))
                             end)
                             tg:SetScript("OnLeave", function()
                                 PaintToggle(); tgHl:SetAlpha(0)
@@ -3686,7 +3983,11 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                 end)
                             end
                         end,
-                        { itemState = AB.CdStateItemState(cas, nil, true),
+                        -- A typed custom spell's glows also lock while its Proc Glow is
+                        -- set, as on a tracked spell (the Proc Glow row below).
+                        { itemState = AB.CdStateItemState(cas, (sd.customSpellIDs and sd.customSpellIDs[spellID])
+                              and function() return (cas.procGlow and cas.procGlow > 0) and true or false end
+                              or nil, true),
                           onRefresh = function()
                               if (ns.CdStateGlowOf(cas) ~= nil) ~= hadGlowC then menu._rebuildPending = true end
                           end,
@@ -3744,7 +4045,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                        and not (ns._myRacialsSet and ns._myRacialsSet[spellID]) then
                         satItems = { KEEP_COLORED_ITEMS[1], KEEP_COLORED_ITEMS[2],
                             { val = "ignoreResource", label = "+ Ignore Resource Cost",
-                              tooltip = "Keeps the icon in full color while you lack the resource to cast it. Out of range still tints it red.",
+                              tooltip = "Keeps full color when you can't afford it. Out of range still tints red.",
                               toggleGet = function() return cas.noResourceTint == true end,
                               toggleSet = function(v)
                                   SetCasOwn("noResourceTint", v or nil)
@@ -3929,7 +4230,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             menu:Hide()
                         end)
                     else
-                        -- Active State (swipe colour / class / hide)
+                        -- Active State (swipe color / class / hide)
                         MakeSubnavRow("Active State", CA_SWIPE_ITEMS,
                             function()
                                 if cas and cas.activeSwipeMode == "none" then return "none" end
@@ -3974,15 +4275,15 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             { apply = { keys = { "activeSwipeMode", "activeSwipeClassColor",
                                                  "activeSwipeR", "activeSwipeG", "activeSwipeB", "activeSwipeA" },
                                         write = function(t, v)
-                                            -- Read the source colour BEFORE the clear below: a bar
-                                            -- apply stamps every preset member's cas entry, this icon's included, so clearing first would wipe the colour this write then reads back.
+                                            -- Read the source color BEFORE the clear below: a bar
+                                            -- apply stamps every preset member's cas entry, this icon's included, so clearing first would wipe the color this write then reads back.
                                             local pr, pg, pb, pa
                                             if cas then
                                                 pr, pg, pb, pa = cas.activeSwipeR, cas.activeSwipeG,
                                                                  cas.activeSwipeB, cas.activeSwipeA
                                             end
-                                            -- Colour keys belong to Custom only; clear them for
-                                            -- class/none so a stale colour from an earlier Custom
+                                            -- Color keys belong to Custom only; clear them for
+                                            -- class/none so a stale color from an earlier Custom
                                             -- apply can't linger in the tier. Leftover R/G/B/A
                                             -- make valuesMatch always fail, so the apply never
                                             -- toggles off and re-prompts the overwrite popup
@@ -4020,7 +4321,57 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                         write = function(t, v) t.activeGlow = v end } })
                     end
 
-                    -- Glow Effect Color (colours the active glow AND the CD-ready glow).
+                    -- Proc Glow and Max Charges Glow, typed custom spells only: the
+                    -- game's proc events and charge state reach any spell, so their
+                    -- icons glow as a tracked spell's do (the runtime reads both from
+                    -- this store: EUI_CDM_Glows.lua ShowProcGlow and
+                    -- EUI_CDM_HookIconStyle.lua MaxStacksSettingsFor). Racials and
+                    -- items keep the rows they had. A pick redraws a lit glow at once
+                    -- (the appearance pass RefreshCDMIconSettings runs restarts a lit
+                    -- proc glow; ApplyMaxStacksGlow relights on a style or color
+                    -- change), and the Proc Glow row locks as the tracked spell's
+                    -- does: on a custom-shaped bar (always Shape Glow) and, for its
+                    -- glow choices, while a Cooldown State glow is set.
+                    if sd.customSpellIDs and sd.customSpellIDs[spellID] then
+                        MakeSubnavRow("Proc Glow", GLOW_ITEMS,
+                            function()
+                                local v = cas.procGlow
+                                if v == false then v = nil end
+                                return v
+                            end,
+                            function(v)
+                                SetCasOwn("procGlow", v)
+                                if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
+                            end,
+                            function() return not cas.procGlow and cas.procGlow ~= 0 end,
+                            nil,
+                            { disabled = function()
+                                  local cbd = ns.barDataByKey and ns.barDataByKey[barKey]
+                                  local shp = cbd and cbd.iconShape
+                                  return (shp and shp ~= "none" and shp ~= "cropped") and true or false
+                              end,
+                              disabledTooltip = "Custom shapes always use Shape Glow. Set the bar's Icon Shape to None or Cropped to pick a different glow.",
+                              itemState = function(si, item)
+                                  if item.val and item.val > 0 then
+                                      SetFlyoutItemLocked(si, ns.CdStateGlowOf(cas) ~= nil,
+                                          "Disable the Cooldown State glow first")
+                                  end
+                              end })
+                        MakeSubnavRow("Max Charges Glow", ACTIVE_GLOW_ITEMS,
+                            function()
+                                local v = cas.maxStacksGlow
+                                if v == false then v = nil end
+                                return v
+                            end,
+                            function(v)
+                                SetCasOwn("maxStacksGlow", v)
+                                if v and v > 0 then ns._cdmAnyMaxStacksGlow = true end
+                                if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
+                            end,
+                            function() return not cas.maxStacksGlow end)
+                    end
+
+                    -- Glow Effect Color (colors the active glow AND the CD-ready glow).
                     MakeSubnavRow("Glow Effect Color", GLOW_COLOR_ITEMS,
                         function()
                             if cas and cas.glowColor == "class" then return "class" end
@@ -4074,7 +4425,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                 e.duration = nil
                                 -- Prune only when nothing but active-overlay keys is left:
                                 -- the other rows (cd state, saturation, swipe, range, glow
-                                -- colour, sound, threshold) store here too. pairs walks own
+                                -- color, sound, threshold) store here too. pairs walks own
                                 -- keys only, so a chained slot stamp never holds it alive.
                                 local keep
                                 for k in pairs(e) do
@@ -4185,7 +4536,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                 -- Persist before mutating: for a spell with no saved settings yet
                                 -- (e.g. a freshly added Hero-talent spell like Wither/Celestial
                                 -- Conduit), `ss` is a throwaway {} -- without EnsureSS the picked
-                                -- colour is written to a temporary table and lost, so the swipe never changes and reverts to default on reopen.
+                                -- color is written to a temporary table and lost, so the swipe never changes and reverts to default on reopen.
                                 EnsureSS()
                                 -- Ensure custom mode is selected. SetOwn: a plain nil write would inherit a bar-tier "none"/class value instead of meaning custom.
                                 SetOwn("activeSwipeMode", nil)
@@ -4229,12 +4580,12 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     { apply = { keys = { "activeSwipeMode", "activeSwipeClassColor",
                                          "activeSwipeR", "activeSwipeG", "activeSwipeB", "activeSwipeA" },
                                 write = function(t, v)
-                                    -- Read the source colour BEFORE the clear below: "Apply to This
-                                    -- Spell" passes ss itself, so clearing first would wipe the picked colour this write then reads back, resetting it to the default.
+                                    -- Read the source color BEFORE the clear below: "Apply to This
+                                    -- Spell" passes ss itself, so clearing first would wipe the picked color this write then reads back, resetting it to the default.
                                     local pr, pg, pb, pa = ss.activeSwipeR, ss.activeSwipeG,
                                                            ss.activeSwipeB, ss.activeSwipeA
-                                    -- Colour keys belong to Custom only; clear them for class/none so a
-                                    -- stale colour from an earlier Custom apply can't linger in the tier and make valuesMatch always fail (perpetual overwrite popup, no change).
+                                    -- Color keys belong to Custom only; clear them for class/none so a
+                                    -- stale color from an earlier Custom apply can't linger in the tier and make valuesMatch always fail (perpetual overwrite popup, no change).
                                     t.activeSwipeR = nil; t.activeSwipeG = nil
                                     t.activeSwipeB = nil; t.activeSwipeA = nil
                                     if v == "class" then
@@ -4333,7 +4684,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     { val = nil,  label = "None" },
                     { val = true, label = "Keep Colored (On CD)" },
                     { val = "ignoreResource", label = "+ Ignore Resource Cost",
-                      tooltip = "Keeps the icon in full color while you lack the resource to cast it. Out of range still tints it red.",
+                      tooltip = "Keeps full color when you can't afford it. Out of range still tints red.",
                       toggleGet = function() return ss.noResourceTint == true end,
                       toggleSet = function(v)
                           EnsureSS(); SetOwn("noResourceTint", v or nil)
@@ -4579,7 +4930,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 if ns.CdBuffStacksEligible and (ns.CdBuffStacksEligible(spellID) or ns.CdBuffStacksEligible(bsKey)) then
                     local BUFF_STACKS_ITEMS = {
                         { val = nil, label = "Show Buff Stacks",
-                          tooltip = "Shows this spell's buff stacks on the icon while Blizzard's Cooldown Manager displays that buff." },
+                          tooltip = "Needs Blizzard's Cooldown Manager to display that buff." },
                         { val = "off", label = "Off" },
                     }
                     MakeSubnavRow("Buff Stacks", BUFF_STACKS_ITEMS,
@@ -4665,6 +5016,59 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     cdReadySoundRow:SetScript("OnLeave", function()
                         EllesmereUI.HideWidgetTooltip()
                     end)
+                end
+
+                -- 4d. Frigid Power Glow / Audio (WoW Forever Mages, Ice Barrier only): glow
+                -- the icon while Frigid Power is down (60 s after the last Ice Barrier cast),
+                -- in the picked context, with the picked style and the Glow Effect Color;
+                -- the sound plays when the buff expires. Runtime in
+                -- EUI_CDM_ForeverFrigidPower.lua, gated by ns._cdmAnyFrigidPower. Not for an
+                -- Ice Barrier added by ID, which the runtime leaves out (an injected frame).
+                if ns.CDM_IsFrigidPowerSpell and ns.CDM_IsFrigidPowerSpell(spellID) and not isCustomInjected then
+                    AB.FrigidStyleGet = function() return ss.frigidGlowStyle or 3 end
+                    AB.FrigidStyleSet = function(v)
+                        if v == nil then return end
+                        EnsureSS()
+                        SetOwn("frigidGlowStyle", v ~= 3 and v or nil)
+                        if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
+                    end
+                    AB.FRIGID_ITEMS = {
+                        { val = nil,        label = "Off" },
+                        { val = "always",   label = "Always" },
+                        { val = "instance", label = "Only in Dungeons and Raids" },
+                        { val = "combat",   label = "Only in Combat" },
+                        { divider = true },
+                    }
+                    for i = 1, #ACTIVE_GLOW_ITEMS do
+                        if ACTIVE_GLOW_ITEMS[i].val then
+                            AB.FRIGID_ITEMS[#AB.FRIGID_ITEMS + 1] = {
+                                val = ACTIVE_GLOW_ITEMS[i].val, label = ACTIVE_GLOW_ITEMS[i].label,
+                                choiceGet = AB.FrigidStyleGet, choiceSet = AB.FrigidStyleSet }
+                        end
+                    end
+                    MakeSubnavRow("Frigid Power Glow", AB.FRIGID_ITEMS,
+                        function() return ss.frigidGlow or nil end,
+                        function(v)
+                            EnsureSS()
+                            SetOwn("frigidGlow", v)
+                            if v then ns._cdmAnyFrigidPower = true end
+                        end,
+                        function() return not ss.frigidGlow end)
+                    MakeSubnavRow("Frigid Power Audio", CDR_AUDIO_ITEMS,
+                        function() return ss.frigidSoundKey or "none" end,
+                        function(v)
+                            EnsureSS()
+                            SetOwn("frigidSoundKey", (v ~= "none" and v) or nil)
+                        end,
+                        function() return ss.frigidSoundKey == nil end,
+                        AddCdrSoundPreview,
+                        { searchable = true,
+                          -- The sound plays only on the edge that lights the glow: the
+                          -- sounds lock while Frigid Power Glow is Off (None stays).
+                          itemState = function(si, item)
+                              if not item.val or item.val == "none" then return end
+                              SetFlyoutItemLocked(si, not ss.frigidGlow, "Requires Frigid Power Glow")
+                          end })
                 end
 
                 -- 5. Glow Effect Color (unified color for all glow types)
@@ -4756,7 +5160,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     rbRow:SetScript("OnEnter", function()
                         rbLbl:SetTextColor(1, 1, 1, 1)
                         rbHl:SetColorTexture(1, 1, 1, hlA); rbHl:SetAlpha(1)
-                        EllesmereUI.ShowWidgetTooltip(rbRow, EllesmereUI.L("Show a tracked buff in this slot while it is active."))
+                        EllesmereUI.ShowWidgetTooltip(rbRow, EllesmereUI.L("Shows the buff here while it is active."))
                     end)
                     rbRow:SetScript("OnLeave", function()
                         rbLbl:SetTextColor(tDimR, tDimG, tDimB, tDimA); rbHl:SetAlpha(0)
@@ -4767,7 +5171,9 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         menu:Hide()
                         ShowBuffToCDPicker(rbRow, barKey, nil, function(buffSID, buffCdID)
                             if ns.SetCooldownBuffReplacement then
-                                ns.SetCooldownBuffReplacement(barKey, spellID, buffSID, buffCdID)
+                                -- WoW Forever: under the slot's own spell (RankSlot.Commit).
+                                ns.SetCooldownBuffReplacement(barKey,
+                                    slotSt and RankSlot.Commit(slotSt) or spellID, buffSID, buffCdID)
                             end
                             RefreshCDPreview()
                         end)
@@ -4843,7 +5249,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 -- copy of the spell + its per-spell settings onto the SAME bar in the picked specs; specs that already have it anywhere are skipped. Self-contained row (MakeActionRow helpers are out of scope).
                 if sd.customSpellIDs and sd.customSpellIDs[spellID] then
                     -- Label flips to Remove once the spell lives on other specs.
-                    local otherSpecs = (ns.SpecsWithCustomSpell and ns.SpecsWithCustomSpell(spellID)) or {}
+                    local otherSpecs = (ns.SpecsWithCustomSpell and ns.SpecsWithCustomSpell(spellID, isHostedBuff)) or {}
                     local isRemove = next(otherSpecs) ~= nil
                     local copyRow = CreateFrame("Button", nil, inner)
                     copyRow:SetHeight(ITEM_H)
@@ -4891,7 +5297,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                 foreverActiveKey = curKey,
                                 onConfirm     = function(selectedSpecs)
                                     if ns.RemoveCustomSpellFromSpecs then
-                                        ns.RemoveCustomSpellFromSpecs(spellID, selectedSpecs)
+                                        ns.RemoveCustomSpellFromSpecs(spellID, selectedSpecs, isHostedBuff)
                                     end
                                 end,
                             })
@@ -4907,7 +5313,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                 foreverActiveKey = curKey,
                                 onConfirm     = function(selectedSpecs)
                                     if ns.CopyCustomSpellToSpecs then
-                                        ns.CopyCustomSpellToSpecs(barKey, spellID, selectedSpecs)
+                                        ns.CopyCustomSpellToSpecs(barKey, spellID, selectedSpecs, isHostedBuff)
                                     end
                                 end,
                             })
@@ -5010,7 +5416,8 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
         end)
         csItem:SetScript("OnClick", function()
             menu:Hide()
-            -- Only this caller offers Show Charges (CD/utility bars).
+            -- The last argument marks a CD/utility bar (only this caller):
+            -- the popup refuses spells the spell list already offers.
             ns.CDMO_ShowCustomSpellIDPopup(bd and bd.key, function(sid)
                 if ns.UpdateCustomBuffAuraTracking then ns.UpdateCustomBuffAuraTracking() end
                 if onSelect then onSelect(sid, true) end
@@ -5357,6 +5764,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     si:SetFrameLevel(optState._customTrackingSub:GetFrameLevel() + 2)
                     si:RegisterForClicks("AnyUp")
                     local sIco = si:CreateTexture(nil, "ARTWORK")
+                    EllesmereUI.SkipListClip(sIco)
                     local icoSz = SUB_ITEM_H - 2
                     sIco:SetSize(icoSz, icoSz)
                     sIco:SetPoint("RIGHT", si, "RIGHT", -6, 0)
@@ -5692,6 +6100,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                     si:RegisterForClicks("AnyUp")
 
                     local sIco = si:CreateTexture(nil, "ARTWORK")
+                    EllesmereUI.SkipListClip(sIco)
                     local icoSz = SUB_ITEM_H - 2
                     sIco:SetSize(icoSz, icoSz)
                     sIco:SetPoint("RIGHT", si, "RIGHT", -6, 0)
@@ -5819,6 +6228,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                 si:SetFrameLevel(menu:GetFrameLevel() + 2)
 
                 local sIco = si:CreateTexture(nil, "ARTWORK")
+                EllesmereUI.SkipListClip(sIco)
                 local icoSz = ITEM_H - 2
                 sIco:SetSize(icoSz, icoSz)
                 sIco:SetPoint("RIGHT", si, "RIGHT", -6, 0)
@@ -5883,6 +6293,7 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
         item:SetFrameLevel(menu:GetFrameLevel() + 2)
 
         local ico = item:CreateTexture(nil, "ARTWORK")
+        EllesmereUI.SkipListClip(ico)
         local icoSz = ITEM_H - 2
         ico:SetSize(icoSz, icoSz)
         ico:SetPoint("RIGHT", item, "RIGHT", -6, 0)

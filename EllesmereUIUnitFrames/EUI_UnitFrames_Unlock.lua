@@ -41,10 +41,12 @@ local function RegisterUFUnlockElements()
 
         local function Rebuild() ns.ReloadFrames() end
 
-        -- Which frame's Visibility governs each mover (the minis follow their
-        -- parent, and so does a class resource bar unlocked from the player frame).
-        local MOVER_VIS_OF = { pet = "player", targettarget = "target",
-                               focustarget = "focus", classPower = "player" }
+        -- Which frame's Visibility governs each mover: the minis follow their
+        -- owner (ns.UF_MINI_OWNER), and so does a class resource bar unlocked
+        -- from the player frame.
+        local function MoverVisKey(key)
+            return ns.UF_MINI_OWNER[key] or (key == "classPower" and "player") or key
+        end
         local function MakeUFElement(key, order)
             return MK({
                 key = key,
@@ -65,10 +67,8 @@ local function RegisterUFUnlockElements()
                 -- minis and an unlocked class resource bar have no Visibility of
                 -- their own and ride the frame they follow; Always Show Pet opts out.
                 isHidden = function()
-                    if key == "pet" and db.profile.pet and db.profile.pet.alwaysShow then
-                        return false
-                    end
-                    return ns.VisEffective(db.profile[MOVER_VIS_OF[key] or key]) == "never"
+                    if key == "pet" and ns.UF_PetAlwaysShown() then return false end
+                    return ns.VisEffective(db.profile[MoverVisKey(key)]) == "never"
                 end,
                 getFrame = function(k)
                     if k == "boss" then return frames["boss1"] end
@@ -137,8 +137,7 @@ local function RegisterUFUnlockElements()
                     local oldW = s.frameWidth
                     -- The pet, ToT and FoT frames always attach their portrait.
                     local miniUnit = unit == "pet" or unit == "targettarget" or unit == "focustarget"
-                    local wPStyle = s.portraitStyle or db.profile.portraitStyle or "attached"
-                    if miniUnit and wPStyle == "detached" then wPStyle = "attached" end
+                    local wPStyle = ns.UF_EffectivePortraitStyle(s, unit)
                     local showPortrait = wPStyle ~= "none" and s.showPortrait ~= false
                     local isAttached = wPStyle == "attached"
                     if showPortrait and isAttached then
@@ -149,10 +148,9 @@ local function RegisterUFUnlockElements()
                         local powerIsAtt = (powerPos == "below" or powerPos == "above")
                         if miniUnit then
                             -- A mini portrait squares off the bar stack, which
-                            -- only a WoW Forever pet's attached power bar grows
-                            -- (StyleSimpleFrame); Size does not touch it.
-                            local petPowerH = (unit == "pet" and ns.UF_PetHasPower and powerIsAtt) and (s.powerHeight or 6) or 0
-                            adjPH = s.healthHeight + petPowerH
+                            -- an attached power bar grows (StyleSimpleFrame).
+                            local miniPowerH = (ns.UF_MiniHasPower(unit) and powerIsAtt) and (s.powerHeight or 6) or 0
+                            adjPH = s.healthHeight + miniPowerH
                         else
                             local pSizeAdj = s.portraitSize or 0
                             local ptH = s.healthHeight + (powerIsAtt and (s.powerHeight or 6) or 0)

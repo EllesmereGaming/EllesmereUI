@@ -1230,6 +1230,16 @@ local function DropPartial(key, buffer)
     partialsOf[buffer.sender] = left > 0 and left or nil
 end
 
+
+
+function Comms:Receiving(sender, within)
+    local now = GetTime()
+    for _, buffer in pairs(pending) do
+        if now - buffer.at <= within and addon.Player:IsSame(buffer.sender, sender) then return true end
+    end
+    return false
+end
+
 local blockedSince
 
 

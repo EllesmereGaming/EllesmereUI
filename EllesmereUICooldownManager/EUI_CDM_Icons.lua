@@ -24,8 +24,85 @@ local ApplyShapeToCDMIcon
 -- public slot, so nothing written to that slot later reaches the live icons.
 local POOL = EllesmereUI._Pool
 
+-------------------------------------------------------------------------------
+--  Icon border Gradient (borderGradientEnabled / borderGradientDir /
+--  borderGradientColor on the bar, off by default): the square Solid border
+--  runs from the border color (the class color too) to the end color through
+--  the parent's border gradient engine. A custom shape, a textured style and
+--  the stock styles keep the flat color, as does an active-state tint while it
+--  shows. Every writer of an icon's base border color passes
+--  ns.CdmBorderGradient(bd) as ApplyBorderStyle's keepGradient (so a bar
+--  without one clears what a previous owner left) and then paints through
+--  ns.CdmPaintBorderGradient.
+-------------------------------------------------------------------------------
+function ns.CdmBorderGradient(bd)
+    if not (bd and bd.borderGradientEnabled) then return nil end
+    local tex = bd.borderTexture or "solid"
+    if tex ~= "solid" and tex ~= "" then return nil end
+    local shape = bd.iconShape
+    if shape and shape ~= "none" and shape ~= "cropped" then return nil end
+    if ns.CdmBlizzIcons() then return nil end
+    return EllesmereUI.GetBorderGradientPainter("solid")
+end
+
+-- Paints the bar's gradient on one square border from (r, g, b, a); false when
+-- the bar has none (the caller's flat color stands). The end color follows
+-- the bar's End mode (borderGradientEndMode: unset = the picked color;
+-- "class" = the player's class color, through EllesmereUI.GradientEndColor).
+function ns.CdmPaintBorderGradient(border, bd, r, g, b, a)
+    local paint = ns.CdmBorderGradient(bd)
+    if not paint then return false end
+    local c = bd.borderGradientColor
+    local er, eg, eb = c and c.r or 0.20, c and c.g or 0.20, c and c.b or 0.80
+    local em = bd.borderGradientEndMode
+    if em then er, eg, eb = EllesmereUI.GradientEndColor(em, nil, nil, er, eg, eb) end
+    return paint(border, r, g, b, er, eg, eb, a or 1,
+        bd.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL") and true or false
+end
+
 local _inCombat = false
 I.inCombatSetters[#I.inCombatSetters + 1] = function(v) _inCombat = v end
+
+-- Layout can give different rows (or matched columns) different icon sizes.
+local function RefitRoundedIconOnScale(fc)
+    local st = fc.auraRound
+    if st and st.on then
+        local cell = st.swipeStart
+        ns.FitCDMRoundedIcon(fc.roundIcon, fc, st.w, st.h, true)
+        -- No reanchor follows a UI scale change: WoW Forever's swing sweep takes
+        -- the new swipe cell here (its sync returns at once with no swing sweep).
+        if st.swipeStart ~= cell and ns.CDM_SwingSweepSync then ns.CDM_SwingSweepSync() end
+    end
+end
+
+function ns.FitCDMRoundedIcon(icon, fc, w, h, fromLayout)
+    local fd = _getFD(icon)
+    local border = (fd and fd.borderFrame) or icon
+    local art = (fd and fd.tex) or icon._tex
+    if not art then return end
+    local cd = (fd and fd.cooldown) or icon._cooldown
+    local previous = fc.auraRound and fc.auraRound.swipeStart
+    local st = EllesmereUI.RoundAuraCorners(border, fc, art, cd, border, fc.roundRadius, w, h, fc.roundTexture)
+    if st then
+        if not fc.roundIcon and (not POOL.Gen or not POOL.Gen(icon)) then
+            fc.roundIcon = icon
+            EllesmereUI.RegisterPxReapply(fc, RefitRoundedIconOnScale)
+        end
+        EllesmereUI.TrackRoundedBorderColor(st, border)
+        EllesmereUI.MaskRoundedIconLayer(st, (fd and fd.bg) or icon._bg)
+        EllesmereUI.MaskRoundedIconLayer(st, icon.OutOfRange)
+        if fromLayout then
+            if previous ~= st.swipeStart and ns.FakeActive_OnIconRestyled then ns.FakeActive_OnIconRestyled(icon) end
+        elseif cd and previous == st.swipeStart then
+            -- A full appearance pass reanchors the swipe even at the same size.
+            EllesmereUI.ApplyRoundedIconSwipe(cd, st)
+        end
+    elseif fc.roundIcon then
+        EllesmereUI.RegisterPxReapply(fc, nil)
+        fc.roundIcon = nil
+    end
+    return st
+end
 
 -------------------------------------------------------------------------------
 --  Apply custom shape to a CDM icon
@@ -63,6 +140,17 @@ ApplyShapeToCDMIcon = function(icon, shape, barData, ssb)
     -- Classic WoW UI).
     local blizzArt = ns.CdmBlizzIcons()
     if blizzArt then shape = "none"; zoom = 0 end
+    local radius = barData.borderCornerRadius
+    -- Icons round on the styles bars round on (Solid, Glow, Shadow); the style
+    -- rides with the radius so every later fit draws the same art round.
+    if radius and (radius <= 0 or blizzArt or barData.onlyShowNumbers or barData.chargesOnly or borderSz <= 0
+        or (shape and shape ~= "none" and shape ~= "cropped")
+        or (barData.borderTexture and barData.borderTexture ~= "" and not EllesmereUI.RoundedStyleOK(barData.borderTexture))) then radius = nil end
+    if radius or ifc.roundRadius then
+        ifc.roundRadius = radius
+        ifc.roundTexture = radius and barData.borderTexture or nil
+        if not radius then ns.FitCDMRoundedIcon(icon, ifc) end
+    end
     if shape == "none" or shape == "cropped" or not shape then
         -- Remove shape mask if previously applied
         if ifc.shapeMask then
@@ -92,7 +180,11 @@ ApplyShapeToCDMIcon = function(icon, shape, barData, ssb)
             if fd and fd.borderFrame then
                 fd.borderFrame:SetFrameLevel(barData.borderBehind and math.max(0, icon:GetFrameLevel() - 1) or (icon:GetFrameLevel() + (EllesmereUI._pixelArtBorders[texKey] and 14 or 13)))
             end
-            EllesmereUI.ApplyBorderStyle(bdrTarget, borderSz, brdR, brdG, brdB, brdA, texKey, barData.borderTextureOffset, barData.borderTextureOffsetY, barData.borderTextureShiftX, barData.borderTextureShiftY, "cdm", barData.borderThickness or "thin", true, edgePx)
+            -- The bar's border Gradient, unless a per-icon border color stands in.
+            local grad = not (ssb and (ssb.borderR ~= nil or ssb.borderG ~= nil or ssb.borderB ~= nil))
+                and ns.CdmBorderGradient(barData) or nil
+            EllesmereUI.ApplyBorderStyle(bdrTarget, borderSz, brdR, brdG, brdB, brdA, texKey, barData.borderTextureOffset, barData.borderTextureOffsetY, barData.borderTextureShiftX, barData.borderTextureShiftY, "cdm", barData.borderThickness or "thin", true, edgePx, grad and true or nil)
+            if grad then ns.CdmPaintBorderGradient(bdrTarget, barData, brdR, brdG, brdB, brdA) end
         end
 
         -- Restore icon texture, filling the entire frame: PP.CreateBorder renders the border on top, so no inset is needed.
@@ -115,8 +207,10 @@ ApplyShapeToCDMIcon = function(icon, shape, barData, ssb)
                 -- the unsnapped cooldown swipe (1px swipe/icon split at some effective scales), so snapping is disabled to render the exact rect. No size change.
                 if tex.SetSnapToPixelGrid then tex:SetSnapToPixelGrid(false) end
                 if tex.SetTexelSnappingBias then tex:SetTexelSnappingBias(0) end
-                local trim = ns.CdmCropTrim(barData)
-                tex:SetTexCoord(zoom, 1 - zoom, zoom + trim + extraCrop, 1 - zoom - trim - extraCrop)
+                -- Only the top and bottom are cut: the vertical span is the zoomed span times the
+                -- icon's height factor, so the art keeps its proportions.
+                local half = (1 - 2 * zoom) * ns.CdmCropFactor(barData) / 2
+                tex:SetTexCoord(zoom, 1 - zoom, 0.5 - half + extraCrop, 0.5 + half - extraCrop)
             else
                 -- Restore default grid snapping so an icon switched away from cropped stays crisp.
                 if tex.SetSnapToPixelGrid then tex:SetSnapToPixelGrid(true) end
@@ -135,6 +229,14 @@ ApplyShapeToCDMIcon = function(icon, shape, barData, ssb)
         -- Restore background
         if bg then
             bg:ClearAllPoints(); bg:SetAllPoints()
+        end
+        if radius and tex then
+            local w, h = icon:GetSize()
+            if issecretvalue(w) or issecretvalue(h) or w <= 0 or h <= 0 then
+                w = barData.iconSize or 36
+                h = shape == "cropped" and w * ns.CdmCropFactor(barData) or w
+            end
+            ns.FitCDMRoundedIcon(icon, ifc, w, h)
         end
         return
     end
@@ -259,16 +361,48 @@ ns.ApplyShapeToCDMIcon = ApplyShapeToCDMIcon
 -- swipe over a CDM icon during a custom active window. The overlay MUST copy the underlying
 -- icon's custom shape or a square icon/swipe is drawn over the shaped icon and the mask looks
 -- broken. Reuses the underlying shapeMask: masking is screen-space and the overlay covers the same region, so one mask serves both. A none/cropped shape clears any mask we added and restores a plain square swipe.
+local roundedOverlays = setmetatable({}, { __mode = "k" })
+local uvZero, uvOne = { x = 0, y = 0 }, { x = 1, y = 1 }
 function ns.ApplyShapeToOverlay(icon, oIcon, oCd, barData)
     if not icon then return end
     local ifc = FC(icon)
     local mask = ifc.shapeMask
     local shape = ifc.shapeApplied and ifc.shapeName or nil
+    local rounded = ifc.auraRound and ifc.auraRound.on and ifc.auraRound
+    local previous = oIcon and roundedOverlays[oIcon]
+    if previous and previous ~= rounded then
+        if previous.layers and previous.layers[oIcon] then
+            pcall(oIcon.RemoveMaskTexture, oIcon, previous.mask)
+            previous.layers[oIcon] = nil
+        end
+        roundedOverlays[oIcon] = nil
+    end
+    if oCd and roundedOverlays[oCd] and not rounded then
+        oCd:ClearAllPoints()
+        oCd:SetAllPoints(oCd:GetParent())
+        oCd:SetTexCoordRange(uvZero, uvOne)
+        roundedOverlays[oCd] = nil
+    end
 
     -- Drop mask refs we added before (the shape may have changed / cleared).
     if mask then
         if oIcon then pcall(oIcon.RemoveMaskTexture, oIcon, mask) end
         if oCd then pcall(oCd.RemoveMaskTexture, oCd, mask) end
+    end
+
+    if rounded then
+        if oIcon then
+            oIcon:ClearAllPoints()
+            oIcon:SetAllPoints(oIcon:GetParent())
+            EllesmereUI.MaskRoundedIconLayer(rounded, oIcon)
+            roundedOverlays[oIcon] = rounded
+        end
+        if oCd then
+            EllesmereUI.ApplyRoundedIconSwipe(oCd, rounded)
+            if oCd.SetUseCircularEdge then oCd:SetUseCircularEdge(false) end
+            roundedOverlays[oCd] = rounded
+        end
+        return
     end
 
     local maskTex = shape and CDM_SHAPES.masks[shape]
@@ -357,7 +491,7 @@ end
 -- The overlay (EllesmereUICdmFakeActive.lua) runs its own Cooldown widget whose
 -- number would otherwise use Blizzard's default font. Mirrors the Duration Text
 -- styling the real icon gets in RefreshCDMIconAppearance: font, size
--- (scale-compensated), colour, position, offset, show/hide. ssb is the resolved
+-- (scale-compensated), color, position, offset, show/hide. ssb is the resolved
 -- per-icon settings, falling back to the bar's (nil is fine). Call AFTER
 -- SetCooldown so Blizzard's countdown FontString exists.
 function ns.StyleOverlayCooldownText(oCd, barData, ssb, iconScale)
@@ -519,7 +653,7 @@ do
     end
 end
 
--- Styles the custom-spell "Show Charges" count text (created lazily by the CdmHooks ticker) to
+-- Styles the custom-spell count text (created lazily by the preset cooldown drain) to
 -- match the bar's native stack/charge text: font, size, color, anchor position and X/Y offset.
 -- Called at creation and from every RefreshCDMIconAppearance pass so option changes apply live. With no bar data the defaults resolve to size 11, bottom-right, +2 nudge.
 -- fs: another count FontString of ours on the icon (Buff Stacks); defaults to
@@ -608,7 +742,9 @@ local function RefreshCDMIconAppearance(barKey)
         -- so a bar's Glow (CD Ready) or other "apply to bar" effect can never
         -- attach to it (its bogus marker id never carries a real cooldown, so
         -- it would otherwise resolve as permanently ready and glow forever).
-        if not icon._isEmptySlotFrame then
+        -- 12.2 ACCESS [CooldownViewer items]: an item refusing our calls keeps its
+        -- look until the lift's refresh restyles the bar (ns.CdmSkip).
+        if not icon._isEmptySlotFrame and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(icon)) then
         local fd = _getFD(icon)
         local tex = fd and fd.tex or icon._tex
         local cd = fd and fd.cooldown or icon._cooldown
@@ -638,8 +774,10 @@ local function RefreshCDMIconAppearance(barKey)
         end
         -- "Hide Text at 0 Stacks" (bar-level): enroll/refresh on the same login + settings-change
         -- pass. Gated on the bar's key plus a next() probe so turning it OFF still reaches the unwatch/restore path; both empty = skipped entirely.
+        -- Sticky: Show Item Count also gates reagent counters there; stays set so Always restores.
+        if barData.showItemCount == false or barData.itemCountOOC then ns._cdmAnyItemCountGate = true end
         if not isBuffFamilyBar and ns.WatchZeroChargeTextIfEnabled
-           and (barData.hideZeroChargeText or ns._cdmAnyHideChargeText
+           and (barData.hideZeroChargeText or ns._cdmAnyHideChargeText or ns._cdmAnyItemCountGate
                 or next(ns._zeroChargeTextWatch or {}) ~= nil) then
             ns.WatchZeroChargeTextIfEnabled(icon)
         end
@@ -882,8 +1020,9 @@ local function RefreshCDMIconAppearance(barKey)
             -- Blizzard Style: no EUI border or background (ring + mask instead).
         elseif fd and fd.borderFrame or EllesmereUI.PP.GetBorders(icon) then
             local textureKey = barData.borderTexture or "solid"
+            -- A set border Gradient stays through this pass; the shape pass below repaints it.
             EllesmereUI.ApplyBorderStyle(bdrTgt, borderSize, barData.borderR or 0, barData.borderG or 0, barData.borderB or 0, barData.borderA or 1, textureKey, barData.borderTextureOffset, barData.borderTextureOffsetY, barData.borderTextureShiftX, barData.borderTextureShiftY, "cdm", barData.borderThickness or "thin", true,
-                EllesmereUI.BorderPx(barData.borderSizePx, borderSize, textureKey))
+                EllesmereUI.BorderPx(barData.borderSizePx, borderSize, textureKey), ns.CdmBorderGradient(barData) and true or nil)
         end
         -- Update background
         if bg and not blizzArt then
@@ -961,9 +1100,13 @@ local function RefreshCDMIconAppearance(barKey)
             icon._itemCountText:SetPoint(scPoint, txOverlay or icon, scPoint, scX, scY)
             if showItemCount then icon._itemCountText:Show() else icon._itemCountText:Hide() end
         end
-        -- Custom-spell "Show Charges" count text (our own lazy fontstring from the CdmHooks ticker) follows the same stack/charge text settings.
+        -- Custom-spell count text (our own lazy fontstring from the preset cooldown drain) follows the same stack/charge text settings.
         if icon._castCountText then
             ns.StyleCustomChargeText(icon, barKey)
+            -- Its count and the bar's Hide Text at 0 Stacks are read again on
+            -- the next drain pass (EUI_CDM_HookPresetCooldowns.lua).
+            icon._cdEvalArm = true
+            if ns._MarkPresetCdDirty then ns._MarkPresetCdDirty() end
         end
         -- Per-spell Buff Stacks text (EUI_CDM_CdBuffStacks.lua), same settings.
         if ns.CdBuffStacksRestyle then ns.CdBuffStacksRestyle(icon, barKey) end
@@ -1091,10 +1234,10 @@ local function RefreshCDMIconAppearance(barKey)
             local csSs = ns.ResolveSpellSettings and ns.ResolveSpellSettings(icon, csSid, csSd, csBk)
             -- The effect is a hide and a glow, each run on its own below.
             local cse, csGlow = ns.CdStateOf(csSs, icon)
-            -- The hide effects run as their base mode plus flags (ns.CD_STATE_HIDE: Shift Icons, Hidden Until Usable, Hidden Outside Form/Stance), so the branches below stay as-is.
+            -- The hide effects run as their base mode plus flags (ns.CD_STATE_HIDE: Shift Icons, Hidden Until Usable, Hidden Until Castable, Hidden Outside Form/Stance), so the branches below stay as-is.
             local m = cse and ns.CD_STATE_HIDE[cse]
-            local cseShift, cseUsable, cseForm
-            if m then cse, cseShift, cseUsable, cseForm = m.base, m.shift, m.usable, m.form end
+            local cseShift, cseUsable, cseForm, csePower
+            if m then cse, cseShift, cseUsable, cseForm, csePower = m.base, m.shift, m.usable, m.form, m.power end
             -- Stance Bar (EllesmereUICdmStanceBar.lua): one more hide reason. Alone,
             -- it runs as Hidden (On CD) with the cooldown never read.
             local stance = ns.CdmStanceBarOf(csSs, icon)
@@ -1121,15 +1264,16 @@ local function RefreshCDMIconAppearance(barKey)
                     onCD = realCD
                 end
                 if cseUsable then
-                    if not onCD then onCD = ns.CdmSpellNotUsable(csLive) end
-                    -- Proc edges change only usability: SPELL_UPDATE_USABLE watch.
-                    ns.WatchCdUsable(icon)
+                    if not onCD then onCD = ns.CdmSpellNotUsable(csLive, csePower) end
+                    -- Proc edges change only usability: SPELL_UPDATE_USABLE watch
+                    -- (and the power edge for Hidden Until Castable).
+                    ns.WatchCdUsable(icon, nil, nil, true, csePower)
                 end
                 local sHide, sShift = false, false
                 if stance then
                     sHide, sShift = ns.CdmStanceBarHidden(stance)
                     -- Page changes re-arm through the stance bar watch.
-                    ns.WatchCdUsable(icon, cseForm, true, cseUsable)
+                    ns.WatchCdUsable(icon, cseForm, true, cseUsable, csePower)
                 end
                 if sHide then
                     icon:SetAlpha(0)
@@ -1241,6 +1385,8 @@ ns.RefreshCDMIconAppearance = RefreshCDMIconAppearance
 -- Per-icon menu setters: a buff's settings also style its "Replace with Buff" icons on cd/util bars.
 function ns.RefreshCDMIconSettings(barKey)
     RefreshCDMIconAppearance(barKey)
+    -- WoW Forever Mages: a lit Frigid Power Glow takes a new mode, style or color.
+    if ns.CDM_FrigidPowerSync then ns.CDM_FrigidPowerSync() end
     -- Desaturate Inactive (fd._desatOverride, stashed above) is drawn by the
     -- dirty-gated buff ticker.
     ns._btDirty = true

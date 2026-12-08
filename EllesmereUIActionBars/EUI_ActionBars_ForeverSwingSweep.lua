@@ -38,6 +38,7 @@ local BAR_CONFIG, GetButtonActionSlot = I.BAR_CONFIG, I.GetButtonActionSlot
 local ButtonSpellID = I.GetButtonSpellID
 
 local sweeps = setmetatable({}, { __mode = "k" })   -- [button] = our Cooldown over it
+local UV0, UV1 = { x = 0, y = 0 }, { x = 1, y = 1 }   -- the full swipe cell
 local stamps = setmetatable({}, { __mode = "k" })   -- [button] = the style inputs it was dressed with
 local armed = setmetatable({}, { __mode = "k" })    -- [button] = the swing start the swipe was set for
 local shown = {}                        -- [button] = its swing while the swipe is on
@@ -49,7 +50,7 @@ local dirtySlots = {}                   -- [action slot] = true: re-test the but
 local ev = ns.TakeShell()
 
 -- Our Cooldown, dressed as the button's own: its rect and level, the profile's
--- swipe colour and the button's shape. The stamp names every input.
+-- swipe color and the button's shape. The stamp names every input.
 local function Style(btn)
     local cd = sweeps[btn]
     if not cd then
@@ -59,7 +60,7 @@ local function Style(btn)
         cd:SetHideCountdownNumbers(true)
         cd:EnableMouse(false)
         sweeps[btn] = cd
-        stamps[btn] = {}
+        stamps[btn] = { round = false }
     end
     local own = btn.cooldown
     if own and own:IsForbidden() then own = nil end
@@ -73,6 +74,20 @@ local function Style(btn)
     local mask = fd and fd.shapeApplied and fd.shapeMask or false
     local path = mask and fd.shapeMaskPath or ""
     local st = stamps[btn]
+    -- A rounded button (Corner Radius): the rounded swipe over the round's
+    -- rect, keyed on its swipe cell; leaving it re-dresses rect and swipe.
+    local round = fd and fd.auraRound
+    local rk = round and round.on and round.swipeStart or false
+    if st.round ~= rk then
+        if rk then
+            EllesmereUI.ApplyRoundedIconSwipe(cd, round)
+        else
+            cd:SetTexCoordRange(UV0, UV1)
+        end
+        st.round = rk
+        st.host, st.path = nil, nil
+    end
+    if rk then host = round.mask end
     if st.host ~= host or st.level ~= level then
         st.host, st.level = host, level
         cd:SetAllPoints(host)
@@ -88,7 +103,7 @@ local function Style(btn)
         st.mask = mask
     end
     -- One mask per button is reused across shapes: its file is the input.
-    if st.path ~= path then
+    if not rk and st.path ~= path then
         st.path = path
         cd:SetSwipeTexture(path)
     end

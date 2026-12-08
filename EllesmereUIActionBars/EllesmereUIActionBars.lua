@@ -8,7 +8,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  + _childupdate-eab-page with explicit action attrs.
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePoint and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.PadGamepadUI and EllesmereUI.PadModeOn and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.CharData and EllesmereUI.ForeverNextSwingOf and EllesmereUI.ForeverNextSwingNames) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the extra bars move Edit Mode systems through the parent's SetFramePoint, and Blizzard's main bar hides through its HideFrame; WoW Forever's Gamepad interface style is read through its PadGamepadUI, and Hide Bar When Using Gamepad follows its PadModeOn; the XP bar's Time This Level asks /played through RequestTimePlayed and its time texts read FormatDuration; its per-character data is in the parent's roster: CharData; the WoW Forever Swing Timer swipe finds its attacks through ForeverNextSwingOf and ForeverNextSwingNames)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePoint and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.PadGamepadUI and EllesmereUI.PadModeOn and EllesmereUI.RequestTimePlayed and EllesmereUI.FormatDuration and EllesmereUI.CharData and EllesmereUI.ForeverNextSwingOf and EllesmereUI.ForeverNextSwingNames and EllesmereUI.GetActiveProfileData and EllesmereUI.ForeverClassSpec and EllesmereUI.EditModeOpen and EllesmereUI.BuildPopupShell and EllesmereUI.MakeActionButton and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.CropFactor and EllesmereUI.CropTexCoords and EllesmereUI.RoundedStyleOK and EllesmereUI.RoundAuraCorners and EllesmereUI.MaskRoundedIconLayer and EllesmereUI.ApplyRoundedIconSwipe and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.GradientEndColor and EllesmereUI._HookSwiftmendIcon and EllesmereUI._SwiftmendEnabled and EllesmereUI._RestoreSwiftmendIcons and EllesmereUI._SetIconTintPassSwiftmend) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the extra bars move Edit Mode systems through the parent's SetFramePoint, and Blizzard's main bar hides through its HideFrame; WoW Forever's Gamepad interface style is read through its PadGamepadUI, and Hide Bar When Using Gamepad follows its PadModeOn; the XP bar's Time This Level asks /played through RequestTimePlayed and its time texts read FormatDuration; its per-character data is in the parent's roster: CharData; the WoW Forever Swing Timer swipe finds its attacks through ForeverNextSwingOf and ForeverNextSwingNames; the Builder's action bar spells are read from the active profile (GetActiveProfileData), a WoW Forever class's under its retail spec key (ForeverClassSpec), with their per-character state in the roster (CharData), and the Choose Bars view is built on the popup shell (BuildPopupShell, MakeActionButton) and stays shut while Edit Mode is open (EditModeOpen); Relaxed Animations eases the XP bar's fill through its Motion; the XP bar's gradient paints through its Gradient, as do the XP bar and action bar backgrounds; the button borders' Border Gradient picks its painter through GetBorderGradientPainter; a Cropped bar's Adjust Crop sizes and crops its buttons through CropFactor and CropTexCoords; the buttons' Corner Radius rounds through RoundedStyleOK, RoundAuraCorners, MaskRoundedIconLayer, ApplyRoundedIconSwipe, TrackRoundedBorderColor and RoundedBorderColor, and the XP, Reputation and House Favor bars' through RoundCorners; the Border Gradient's and the Reputation and House Favor Gradients' End modes resolve through GradientEndColor; Prevent Swiftmend Icon Dim hooks a druid's button icons through _HookSwiftmendIcon, reads its switch through _SwiftmendEnabled and gives the tints back through _RestoreSwiftmendIcons, and Out of Range Coloring tints every class's icons through _SetIconTintPassSwiftmend)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 local EAB = EllesmereUI.Lite.NewAddon(ADDON_NAME)
 ns.EAB = EAB
@@ -309,6 +309,34 @@ function ns.AB_LayoutShape(s)
     if ns.AB_Style() ~= "eui" then return "none" end
     return (s and s.buttonShape) or "none"
 end
+
+-- A Cropped bar's button height as a share of its width (the bar's Adjust
+-- Crop, s.iconCropPercent, per side; unset = 10, the classic 80% tall
+-- button), and its icon's texture coordinates for a zoom: the parent's crop
+-- helpers, so the layout, the unlock sizes, the glows, the flyout and the
+-- options preview read one number.
+function ns.AB_CropFactor(s)
+    return EllesmereUI.CropFactor(s and s.iconCropPercent)
+end
+function ns.AB_CropTexCoords(zoom, s)
+    return EllesmereUI.CropTexCoords(zoom, s and s.iconCropPercent)
+end
+
+-- A bar's button Corner Radius (s.borderCornerRadius, 0 to 16; unset =
+-- square), or nil where the buttons stay square: the stock looks, round
+-- icons off, a custom shape, no border, or a Border Style the rounding does
+-- not draw (it draws Solid, Glow and Shadow: EllesmereUI.RoundedStyleOK).
+function ns.AB_RoundRadius(s)
+    local r = s and s.borderCornerRadius
+    if not r or r <= 0 or ns.AB_Style() ~= "eui" then return nil end
+    local p = EAB.db and EAB.db.profile
+    if not (p and p.squareIcons) then return nil end
+    local shape = s.buttonShape or "none"
+    if shape ~= "none" and shape ~= "cropped" then return nil end
+    if not EllesmereUI.RoundedStyleOK(s.borderTexture or "solid") then return nil end
+    if ns.ResolveBorderThickness(s) <= 0 then return nil end
+    return r
+end
 local RegisterStateDriver = RegisterStateDriver
 local RegisterAttributeDriver = RegisterAttributeDriver
 local GetBindingKey = GetBindingKey
@@ -509,7 +537,7 @@ end
 -------------------------------------------------------------------------------
 local MEDIA_DIR = "Interface\\AddOns\\EllesmereUIActionBars\\Media\\"
 local FONT_PATH = (EllesmereUI.GetFontPath("actionBars"))
-    or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.TTF"
+    or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
 local HIGHLIGHT_TEXTURES = {
     MEDIA_DIR .. "highlight-2.png",
     MEDIA_DIR .. "highlight-3.png",
@@ -600,7 +628,7 @@ local defaults = {
         -- 100 = disabled (zero cost); below 100 dims the icon to that opacity
         -- while on a real cooldown, same detection as Desaturate on Cooldown.
         alphaWhenOnCD = 100,
-        -- Cooldown swipe colour+opacity; defaults mirror Blizzard (black, 80%)
+        -- Cooldown swipe color+opacity; defaults mirror Blizzard (black, 80%)
         -- so applying them is a no-op until customized.
         cdSwipeColor = { r = 0, g = 0, b = 0 },
         cdSwipeAlpha = 80,
@@ -825,6 +853,9 @@ defaults.profile.showEquippedBorder = (EllesmereUI.IS_FOREVER == true)
 -- Stock vehicle / override bar suppression. Opt-in, and inert until switched
 -- on: no frame, no events and no hook exist while it is false.
 defaults.profile.hideBlizzardVehicleBar = false
+-- Retail Bag Skin (WoW Forever only, EUI_ActionBars_RetailBags.lua): opt-in;
+-- the setup wizard turns it on for a new install that picks EllesmereUI Style.
+defaults.profile.retailBagSkin = false
 
 ns.defaults = defaults
 
@@ -1055,7 +1086,9 @@ ns.ButtonHasAction = ButtonHasAction
 -- counts as empty only while a pet bar is out: with no pet the [pet] driver
 -- already hides the whole bar, and a pet button hidden out of combat cannot be
 -- shown again until combat ends (the buttons are secure), so a pet called in
--- combat would bring back an empty bar.
+-- combat would bring back an empty bar. A pet with no pet bar (an engineering
+-- mind control) stays in that "never empty" state too: its icons are painted
+-- (EUI_ActionBars_Setup.lua, PaintPetSlot), its slots never hidden.
 function ns.AB_EmptySlot(btn, info)
     if info.isPetBar and not PetHasActionBar() then return false end
     return not ButtonHasAction(btn, info.blizzBtnPrefix)

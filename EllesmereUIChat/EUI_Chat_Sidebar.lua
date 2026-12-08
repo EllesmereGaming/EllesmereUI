@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_Chat_Sidebar.lua
 --
---  Sidebar side, icon colour, background and scale, free-moved icons, the
+--  Sidebar side, icon color, background and scale, free-moved icons, the
 --  portal flyout, the input position and the sidebar width.
 --  Reads the earlier Chat files through ns and ns._internals.
 -------------------------------------------------------------------------------
@@ -68,6 +68,10 @@ function ECHAT.ApplySidebarPosition()
         CFD(cf1).sidebarDiv:SetShown(cfg.sidebarSeparate ~= true and not ECHAT.BordersHidden(cfg))
     end
 
+    -- Under the panel's Gradient the sidebar takes the color of the edge it
+    -- now stands beside (ECHAT.PaintPanelFill); its band follows below.
+    if ECHAT.BgGradient(cfg) then ECHAT.PaintSidebarFill() end
+
     -- Re-place the behind-tabs divider continuation onto the new edge.
     if ECHAT.ApplyTabPadding then
         ECHAT.ApplyTabPadding()
@@ -95,14 +99,16 @@ function ECHAT.ApplyIconColor()
     local ICON_HOVER_ALPHA = 0.9
     local d = CFD(cf1)
     local ICON_LABELS = {
-        friendsBtn = "Friends", guildBtn = "Guild", durabilityBtn = "Durability", copyBtn = "Copy Chat",
+        friendsBtn = "Friends", guildBtn = "Guild", communitiesBtn = "Communities",
+        durabilityBtn = "Durability", copyBtn = "Copy Chat",
         portalBtn = "M+ Portals", voiceBtn = "Voice/Channels", chatMenuBtn = "Chat Menu", settingsBtn = "Settings",
         scrollBtn = "Scroll to Bottom",
     }
     local fc = d.friendsCount
     local gc = d.guildCount
+    local cmc = d.communitiesCount
     local dp = d.durabilityPct
-    for _, key in ipairs({ "friendsBtn", "guildBtn", "durabilityBtn", "copyBtn", "portalBtn", "voiceBtn", "chatMenuBtn",
+    for _, key in ipairs({ "friendsBtn", "guildBtn", "communitiesBtn", "durabilityBtn", "copyBtn", "portalBtn", "voiceBtn", "chatMenuBtn",
         "settingsBtn", "scrollBtn" }) do
         local btn = CFD(cf1)[key]
         if btn and btn._icon then
@@ -130,6 +136,18 @@ function ECHAT.ApplyIconColor()
                 btn:SetScript("OnLeave", function(self)
                     btn._icon:SetVertexColor(r, g, b, ICON_ALPHA)
                     gc:SetTextColor(r, g, b, 0.5)
+                    HideSidebarIconTooltip(self)
+                end)
+            elseif key == "communitiesBtn" and cmc then
+                cmc:SetTextColor(r, g, b, 0.5)
+                btn:SetScript("OnEnter", function(self)
+                    btn._icon:SetVertexColor(r, g, b, ICON_HOVER_ALPHA)
+                    cmc:SetTextColor(r, g, b, 0.9)
+                    if not self._freeMoveJustDragged then ShowSidebarIconTooltip(self, label) end
+                end)
+                btn:SetScript("OnLeave", function(self)
+                    btn._icon:SetVertexColor(r, g, b, ICON_ALPHA)
+                    cmc:SetTextColor(r, g, b, 0.5)
                     HideSidebarIconTooltip(self)
                 end)
             elseif key == "durabilityBtn" and dp then
@@ -223,6 +241,15 @@ function ECHAT.ApplySidebarIconScale()
     if CFD(cf1).guildCount then
         CFD(cf1).guildCount:SetFont(GetFont(), max(7, BASE_FONT * scale), "")
         CFD(cf1).guildCount._freeMoveH = max(7, BASE_FONT * scale)
+    end
+
+    if CFD(cf1).communitiesBtn then
+        CFD(cf1).communitiesBtn:SetSize(BASE_FRIEND * scale, BASE_FRIEND * scale)
+        CFD(cf1).communitiesBtn._freeMoveH = BASE_FRIEND * scale
+    end
+    if CFD(cf1).communitiesCount then
+        CFD(cf1).communitiesCount:SetFont(GetFont(), max(7, BASE_FONT * scale), "")
+        CFD(cf1).communitiesCount._freeMoveH = max(7, BASE_FONT * scale)
     end
 
     if CFD(cf1).durabilityPct then
@@ -379,6 +406,7 @@ function ECHAT.ApplyIconFreeMove()
     local btns = {
         { ref = "friendsBtn",    key = "friends" },
         { ref = "guildBtn",      key = "guild" },
+        { ref = "communitiesBtn", key = "communities" },
         { ref = "durabilityBtn", key = "durability" },
         { ref = "copyBtn",       key = "copy" },
         { ref = "portalBtn",     key = "portals" },
@@ -461,6 +489,11 @@ end
 -- strip height, and the divider that marks the box's lower edge.
 local INPUT_TOP_DROP = 5
 
+-- Last focus edge per box, from the focus callbacks: chat lockdown can make
+-- HasFocus secret (Battle.net whisper reply in a battleground).
+local focusEdge = setmetatable({}, { __mode = "k" })
+function ECHAT.NoteBoxFocus(box, focused) focusEdge[box] = focused end
+
 -- Input-on-top overlays the top strip of the text area, and OUR message frame
 -- hands that strip back (_smfTopExtra) so no line renders under the input.
 -- Reserving it permanently costs a line of chat even while nothing is being
@@ -490,8 +523,16 @@ local INPUT_TOP_DROP = 5
 local function BoxUp(box)
     if not box:IsShown() then return false end
     if GetCVar("chatStyle") ~= "im" then return true end
-    if box:HasFocus() then return true end
-    return box == ChatFrameUtil.GetActiveWindow() and not box:ShouldDeactivateChatOnEditFocusLost()
+    local focused = box:HasFocus()
+    if issecretvalue and issecretvalue(focused) then focused = focusEdge[box] end
+    if focused then return true end
+    if box ~= ChatFrameUtil.GetActiveWindow() then return false end
+    -- Blizzard's rule (ShouldDeactivateChatOnEditFocusLost) compares the
+    -- text with "", which errors from our code once lockdown makes the text
+    -- secret; read it here and take a secret text as a draft.
+    local text = box:GetText()
+    if issecretvalue and issecretvalue(text) then return true end
+    return text ~= ""
 end
 
 local function DockedEditBoxShown()
@@ -555,9 +596,13 @@ function ECHAT.ApplyInputTopStrip(cf)
     if eb then
         local idle = ECHAT.InputOnTop(cfg) and eb:IsShown() and not BoxUp(eb)
         local ed = CFD(eb)
-        if idle and not ed.mouseOff and eb:IsMouseEnabled() then
-            eb:EnableMouse(false)
-            ed.mouseOff = true
+        if idle and not ed.mouseOff then
+            -- Chat lockdown can make this secret too; read that as enabled.
+            local on = eb:IsMouseEnabled()
+            if (issecretvalue and issecretvalue(on)) or on then
+                eb:EnableMouse(false)
+                ed.mouseOff = true
+            end
         elseif not idle and ed.mouseOff then
             eb:EnableMouse(true)
             ed.mouseOff = nil

@@ -117,55 +117,27 @@ end
 -- Cached empower stage thresholds (set once at empower start, avoids per-frame API call)
 local cachedStageThresholds
 I.stageThresholdsSetters[#I.stageThresholdsSetters + 1] = function(v) cachedStageThresholds = v end
--- Reusable CreateColor objects for gradient (avoids per-frame allocation)
-local empowerColorA = CreateColor(1, 0, 0, 1)
-local empowerColorB = CreateColor(1, 0, 0, 1)
 
--- Bar gradients use two REUSED color objects so applying one allocates nothing
--- (CreateColor would allocate two tables/call). Re-issued on every color update
--- (cheap, same order as flat bars' SetVertexColor) and never skipped or cached,
--- so it can never go stale.
-local _gradColorA = CreateColor(1, 1, 1, 1)
-local _gradColorB = CreateColor(1, 1, 1, 1)
+-- Bar gradients and flat fills paint through EllesmereUI.Gradient (the parent's
+-- one painter: it skips an unchanged call and keeps a secret color flat).
+local Gradient = EllesmereUI.Gradient
 
 local function ApplyBarGradient(ft, dir, br, bg, bb, ba, er, eg, eb, ea)
-    -- Bar colour only changes on a config edit or threshold/band crossing, but this
-    -- runs on every power/health event, so skip when inputs (plus the fill-opacity
-    -- multiplier scaling the alphas below) are unchanged -- else four C calls
-    -- repaint an identical gradient a dozen times a second. State lives on our own
-    -- texture (already carries _erbSetVC/_erbFillOp).
-    if ft._lgOn and ft._lgDir == dir and ft._lgFop == ft._erbFillOp
-       and ft._lgBr == br and ft._lgBg == bg and ft._lgBb == bb and ft._lgBa == ba
-       and ft._lgEr == er and ft._lgEg == eg and ft._lgEb == eb and ft._lgEa == ea then
-        return
-    end
-    ft._lgOn, ft._lgDir, ft._lgFop = true, dir, ft._erbFillOp
-    ft._lgBr, ft._lgBg, ft._lgBb, ft._lgBa = br, bg, bb, ba
-    ft._lgEr, ft._lgEg, ft._lgEb, ft._lgEa = er, eg, eb, ea
-    ft._lfOn = nil   -- a gradient invalidates any cached flat colour
-
-    -- Bypass the Fill Opacity SetVertexColor wrapper (if installed): gradient
-    -- opacity is carried in the endpoint alphas below, and its re-assert would
-    -- fight the corner alphas.
-    local rawVC = ft._erbSetVC or ft.SetVertexColor
-    rawVC(ft, 1, 1, 1, 1)
+    -- Bar color only changes on a config edit or threshold/band crossing, but this
+    -- runs on every power/health event: the painter skips an unchanged call (the
+    -- fill-opacity multiplier is in the alphas it compares). Opacity rides the
+    -- endpoint alphas, and the white under them is written past the Fill Opacity
+    -- SetVertexColor wrapper (if installed), whose re-assert would fight them.
     local _fop = ft._erbFillOp
     if _fop then ba = (ba or 1) * _fop; ea = (ea or 1) * _fop end
-    _gradColorA:SetRGBA(br, bg, bb, ba)
-    _gradColorB:SetRGBA(er, eg, eb, ea)
-    ft:SetGradient(dir, _gradColorA, _gradColorB)
+    Gradient.Paint(ft, dir, br, bg, bb, ba, er, eg, eb, ea, ft._erbSetVC)
 end
 
 -- Flat-color a bar fill (no gradient).
 local function ApplyBarFlat(ft, r, g, b, a)
-    -- As ApplyBarGradient: re-asserting an unchanged colour every event is waste.
-    a = a or 1
-    if ft._lfOn and ft._lfR == r and ft._lfG == g and ft._lfB == b and ft._lfA == a then
-        return
-    end
-    ft._lfOn, ft._lfR, ft._lfG, ft._lfB, ft._lfA = true, r, g, b, a
-    ft._lgOn = nil   -- a flat fill invalidates any cached gradient
-    ft:SetVertexColor(r, g, b, a)
+    -- As ApplyBarGradient: re-asserting an unchanged color every event is waste.
+    -- Written through the texture's own SetVertexColor (the Fill Opacity wrapper).
+    Gradient.Flat(ft, r, g, b, a)
 end
 -- Shared with EUI_ResourceBars_SwingTimer.lua, which paints its rows the way the
 -- GCD bar paints its fill. Exported, not duplicated, so the change-gates stay one.
@@ -332,7 +304,7 @@ local function ApplyBarTexture(bar, texKey)
 end
 
 -- Textured Background: the bar's own texture on a background, tinted by the
--- background colour. Callers repaint the flat colour around it; nil path clears
+-- background color. Callers repaint the flat color around it; nil path clears
 -- the tint a texture left behind (SetColorTexture keeps it).
 function ns.ERB_BgTexture(bg, path, r, g, b, a)
     if path then
@@ -343,6 +315,103 @@ function ns.ERB_BgTexture(bg, path, r, g, b, a)
         bg._erbBgTex = nil
         bg:SetVertexColor(1, 1, 1, 1)
     end
+end
+
+-- A Gradient's end color ({ r, g, b }; unset: the suite's default end).
+local function GradEnd(gc)
+    if gc then return gc.r or 0.20, gc.g or 0.20, gc.b or 0.80 end
+    return 0.20, 0.20, 0.80
+end
+
+-- End modes (<x>GradientEndMode: unset = the picked end color, "class" /
+-- "power" / "accent" = that color of the player, the picked alpha kept), resolved
+-- through EllesmereUI.GradientEndColor. Every caller reads the mode from the
+-- settings it already holds and calls in only while one is set, so an unset mode
+-- paints call for call as before.
+-- The power token ("MANA", "EBON_MIGHT", ...) of a power type as the bars keep
+-- it (an Enum.PowerType number or a string key); false: none.
+function ns.ERB_PowerToken(pt)
+    if type(pt) == "number" then return I.POWER_ENUM_TO_KEY[pt] or false end
+    return pt or false
+end
+-- The class resource fill Gradient's end as one reused { r, g, b } (sp: the class
+-- resource settings, sp.gradientEndMode set), for ns.ERB_PipRamp and the bar fill.
+local pipGradEnd = {}
+function ns.ERB_FillGradEnd(sp)
+    local er, eg, eb = GradEnd(sp.gradientColor)
+    pipGradEnd.r, pipGradEnd.g, pipGradEnd.b = EllesmereUI.GradientEndColor(sp.gradientEndMode, nil, false, er, eg, eb)
+    return pipGradEnd
+end
+
+-- A bar background (health, power, the class resource's full-bar backdrop, the
+-- WoW Forever druid mana bar): its color flat, or from it to the Gradient color
+-- gc at the same opacity while on (dir "HORIZONTAL" / "VERTICAL"), through the
+-- parent's painter. texPath: Textured Background, the bar's texture under that
+-- color; nil puts a solid color back. Every writer of these backgrounds' color
+-- goes through here (a Gradient tint must never stay under a flat color).
+function ns.ERB_PaintBarBg(bg, on, dir, gc, r, g, b, a, texPath)
+    if on then
+        local er, eg, eb = GradEnd(gc)
+        dir = dir or "HORIZONTAL"
+        Gradient.Solid(bg, dir, r, g, b, a, er, eg, eb, a)
+        if texPath then
+            -- The texture replaces the white Solid wrote; the Gradient is put on again over it.
+            bg:SetTexture(texPath)
+            bg._erbBgTex = true
+            Gradient.Repaint(bg, dir, r, g, b, a, er, eg, eb, a)
+        else
+            bg._erbBgTex = nil
+        end
+        return
+    end
+    Gradient.Solid(bg, nil, r, g, b, a)
+    if texPath or bg._erbBgTex then ns.ERB_BgTexture(bg, texPath, r, g, b, a) end
+end
+
+-- The class resource fill Gradient across a row of pips (secondary.gradientEnabled
+-- / gradientColor, off by default): the color of piece i of the n shown, from the
+-- fill color to the Gradient color (t = (i - 1) / (n - 1); one piece = the fill
+-- color). Each pip is then painted flat in it. gc: the setting's color table, or
+-- true for the default end.
+function ns.ERB_PipRamp(gc, i, n, r, g, b, a)
+    if n <= 1 then return r, g, b, a end
+    local er, eg, eb = GradEnd(type(gc) == "table" and gc or nil)
+    return Gradient.Ramp((i - 1) / (n - 1), r, g, b, a, er, eg, eb, a)
+end
+
+-- The fill Gradient on a row of pips or runes runs ALONG the row when its
+-- direction is the row's axis (Class Resource Orientation): a ramp, each pip flat
+-- (ns.ERB_PipRamp). Across the row, every pip carries the whole Gradient: this
+-- returns that direction and the end color then, else nil.
+function ns.ERB_PipGradEach(sp)
+    local dir = sp.gradientDir or "HORIZONTAL"
+    local rowVertical = (sp.pipOrientation or "HORIZONTAL") ~= "HORIZONTAL"
+    if (dir == "VERTICAL") == rowVertical then return nil end
+    local er, eg, eb = GradEnd(sp.gradientColor)
+    if sp.gradientEndMode then er, eg, eb = EllesmereUI.GradientEndColor(sp.gradientEndMode, nil, false, er, eg, eb) end
+    return dir, er, eg, eb
+end
+
+-- A pip's status bar overlay (the secret count's fill, the band reset fill) in
+-- its base color, or the whole Gradient (gdir: ns.ERB_PipGradEach).
+local function PipBarSetVC(tex, r, g, b, a) tex:GetParent():SetStatusBarColor(r, g, b, a) end
+function ns.ERB_PaintPipBar(sb, r, g, b, a, gdir, er, eg, eb)
+    if gdir then
+        Gradient.Repaint(sb:GetStatusBarTexture(), gdir, r, g, b, a, er, eg, eb, a, PipBarSetVC)
+    else
+        sb:SetStatusBarColor(r, g, b, a)
+    end
+end
+
+-- The class resource background Gradient (secondary.barBgGradientEnabled /
+-- barBgGradientColor) at t across the row, for the pieces that carry the
+-- background while the full-bar backdrop is hidden (each pip's own backdrop, the
+-- gaps). Never in Dark Mode (its backdrop color is fixed). These pieces always
+-- ramp along the row, whatever the direction: each stays a flat color because
+-- the fill toggles its alpha (a vertex Gradient's own alpha would not survive it).
+local function BarBgAt(sp, t, r, g, b, a)
+    local er, eg, eb = GradEnd(sp.barBgGradientColor)
+    return Gradient.Ramp(t, r, g, b, a, er, eg, eb, a)
 end
 
 
@@ -466,6 +535,103 @@ local function MakePixelBorder(parent, r, g, b, a, size, textureKey, texOffset, 
     }
 end
 
+-------------------------------------------------------------------------------
+--  Border color modes and the border Gradient: the health, power, class
+--  resource, cast and GCD bars (the Other Bars draw the cast bar's border and
+--  the WoW Forever druid mana bar the power bar's). New keys, unset by
+--  default, so a bar that sets none draws exactly as before:
+--    borderColorMode        nil (or "custom") = the Border color, "class" =
+--                           the player's class color, "accent" = the accent
+--                           color; the alpha is always the Border color's
+--    borderGradientEnabled  the border runs from that color to
+--    borderGradientColor    { r, g, b } (0.20, 0.20, 0.80 while unset), along
+--    borderGradientDir      "HORIZONTAL" (unset) or "VERTICAL", through the
+--                           border style's own painter
+--                           (EllesmereUI.GetBorderGradientPainter; a style
+--                           with none stays flat)
+--    borderGradientEndMode  nil = the Gradient color as picked, "class" /
+--                           "accent" = that color (EllesmereUI.GradientEndColor)
+--  Read where the bars draw their borders (their build and style passes). An
+--  accent change applies the bars again only while a border, or a border
+--  Gradient's end, takes the accent (the callback is registered the first time
+--  one does).
+-------------------------------------------------------------------------------
+do
+    local BORDER_KEYS = { "health", "primary", "secondary", "castBar", "gcdBar" }
+    local GRAD_R, GRAD_G, GRAD_B = 0.20, 0.20, 0.80
+    local accentHooked = false
+    local drawnR, drawnG, drawnB
+    -- The accent a border Gradient's end was last drawn in (End mode "accent").
+    local endR, endG, endB
+
+    -- The accent changed: the bars are applied again while one of their
+    -- borders (or a border Gradient's end) takes the accent and it differs
+    -- from the one last drawn there.
+    local function OnAccent(r, g, b)
+        local startOld = not (r == drawnR and g == drawnG and b == drawnB)
+        -- No End accent drawn yet: nothing of the end is stale (its first draw
+        -- reads the accent as it is).
+        local endOld = endR ~= nil and not (r == endR and g == endG and b == endB)
+        if not startOld and not endOld then return end
+        local p = ERB.db and ERB.db.profile
+        if not p then return end
+        for i = 1, #BORDER_KEYS do
+            local c = p[BORDER_KEYS[i]]
+            if c and ((startOld and c.borderColorMode == "accent")
+                    or (endOld and c.borderGradientEnabled and c.borderGradientEndMode == "accent")) then
+                if _G._ERB_Apply then _G._ERB_Apply() end
+                return
+            end
+        end
+    end
+    local function HookAccent()
+        if accentHooked then return end
+        accentHooked = true
+        EllesmereUI.RegAccent({ type = "callback", fn = OnAccent })
+    end
+
+    -- The color a bar's border is drawn in (c = the bar's settings): r, g, b, a.
+    function ns.ERB_BorderRGBA(c)
+        local a = c.borderA or 1
+        local mode = c.borderColorMode
+        if mode == "class" then
+            local _, cf = UnitClass("player")
+            local cc = cf and EllesmereUI.GetClassColor(cf)
+            if cc then return cc.r, cc.g, cc.b, a end
+        elseif mode == "accent" then
+            HookAccent()
+            -- The active profile's accent as the parent resolves it (the one its
+            -- login apply then hands the callback, so a login draws it once).
+            local r, g, b = EllesmereUI.ResolveActiveAccent()
+            drawnR, drawnG, drawnB = r, g, b
+            return r, g, b, a
+        end
+        return c.borderR or 0, c.borderG or 0, c.borderB or 0, a
+    end
+
+    -- The border Gradient on a border this pass just drew (bf: the frame
+    -- ApplyBorderStyle drew on; r, g, b, a: ns.ERB_BorderRGBA's), right after
+    -- the draw, which takes off a gradient it finds. Nothing while it is off.
+    function ns.ERB_BorderGradient(bf, c, r, g, b, a)
+        if not (bf and c.borderGradientEnabled) then return end
+        local tex = c.borderTexture
+        local paint = EllesmereUI.GetBorderGradientPainter((tex and tex ~= "") and tex or "solid")
+        if not paint then return end
+        local gc = c.borderGradientColor
+        local er, eg, eb = gc and gc.r or GRAD_R, gc and gc.g or GRAD_G, gc and gc.b or GRAD_B
+        local em = c.borderGradientEndMode
+        if em then
+            er, eg, eb = EllesmereUI.GradientEndColor(em, nil, false, er, eg, eb)
+            if em == "accent" then
+                HookAccent()
+                endR, endG, endB = er, eg, eb
+            end
+        end
+        paint(bf, r, g, b, er, eg, eb, a,
+            c.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
+    end
+end
+
 -- Bar creation helpers
 local function CreateStatusBar(parent, name, w, h, borderSize, borderR, borderG, borderB, borderA)
     -- Outer container: holds the border and text (never clipped).
@@ -494,7 +660,14 @@ local function CreateStatusBar(parent, name, w, h, borderSize, borderR, borderG,
         -- bars whose toggle is on; nil elsewhere, so every write lands at once.
         -- The toggle alone decides: callers pass the value only.
         if bar._smoothing then
-            sb:SetValue(v, bar._smoothing)
+            -- Relaxed Animations (ns._motion): the first write after a rebuild
+            -- or a new power type lands at once (_mSnap, set only while it is on).
+            if ns._motion and bar._mSnap then
+                bar._mSnap = nil
+                sb:SetValue(v)
+            else
+                sb:SetValue(v, bar._smoothing)
+            end
         else
             sb:SetValue(v)
         end
@@ -704,18 +877,30 @@ local function CreatePip(parent, w, h, idx, borderSize, borderR, borderG, border
     pip._active = false
     pip._idx = idx
 
-    function pip:SetActive(active, r, g, b, a)
+    -- gdir, er, eg, eb: the fill Gradient across this pip (ns.ERB_PipGradEach).
+    function pip:SetActive(active, r, g, b, a, gdir, er, eg, eb)
+        -- Relaxed Animations (ns._motion): a soft flash when the pip really fills or
+        -- empties; none under the stock styles or rounded corners (shaped pips).
+        if ns._motion and (not self._active) ~= (not active) and not ns.ERB_BarsBlizz()
+            and (_G._ERB_ResolveSecondaryCfg().cornerRadius or 0) <= 0 then ns._motion.Flash(self, active and "gain" or "spend") end
         self._active = active
         if active then
-            self._fill:SetVertexColor(r, g, b, a or 1)
-            -- Fill Opacity on: re-assert fill alpha (unified channel, wiped by the
-            -- SetVertexColor above) and hide bg so the translucent fill shows the
-            -- world. _fillOp is nil unless below 100 (inert default). At
-            -- factor 1 (Background on individual pips) the colour alpha
-            -- written above already is the fill alpha, so it is kept.
-            if self._fillOp then
-                if self._fillOp < 1 then self._fill:SetAlpha(self._fillOp) end
-                self._bg:SetAlpha(0)
+            if gdir then
+                -- The Gradient's ends take the fill alpha the flat write below ends on.
+                local ga = (self._fillOp and self._fillOp < 1) and self._fillOp or (a or 1)
+                Gradient.Repaint(self._fill, gdir, r, g, b, ga, er, eg, eb, ga)
+                if self._fillOp then self._bg:SetAlpha(0) end
+            else
+                self._fill:SetVertexColor(r, g, b, a or 1)
+                -- Fill Opacity on: re-assert fill alpha (unified channel, wiped by the
+                -- SetVertexColor above) and hide bg so the translucent fill shows the
+                -- world. _fillOp is nil unless below 100 (inert default). At
+                -- factor 1 (Background on individual pips) the color alpha
+                -- written above already is the fill alpha, so it is kept.
+                if self._fillOp then
+                    if self._fillOp < 1 then self._fill:SetAlpha(self._fillOp) end
+                    self._bg:SetAlpha(0)
+                end
             end
             self._fill:Show()
         else
@@ -741,7 +926,8 @@ end
 -- background UNDER the overlay tint so empty slots keep the same stacked look.
 -- force: Background on individual pips (ns.ERB_PipBgOn), which hides the
 -- full-bar backdrop at every Fill Opacity, so the composite applies at 100 too.
-function ERB.PipBgColor(sp, force)
+-- t: the piece's place in the row (0..1), for the background Gradient.
+function ERB.PipBgColor(sp, force, t)
     local ovR, ovG, ovB, ovA = sp.bgR, sp.bgG, sp.bgB, sp.bgA
     if sp.darkTheme then
         local dr, dg, db = EllesmereUI.GetDarkModeBg()
@@ -756,6 +942,7 @@ function ERB.PipBgColor(sp, force)
         bbR, bbG, bbB, bbA = 0, 0, 0, 1
     else
         bbR, bbG, bbB, bbA = sp.barBgR or 0, sp.barBgG or 0, sp.barBgB or 0, sp.barBgA or 0.5
+        if t and sp.barBgGradientEnabled then bbR, bbG, bbB, bbA = BarBgAt(sp, t, bbR, bbG, bbB, bbA) end
     end
     -- Standard alpha compositing: overlay OVER bar background
     local a = ovA + bbA * (1 - ovA)
@@ -779,12 +966,15 @@ function ERB.ApplyGapFills(frame, slots, count, isVertical, isReversed, sp, pipB
     end
     if not fills then fills = {}; frame._gapFills = fills end
     local r, g, b, a
+    -- The gaps carry the bar background: its Gradient, if on, at each gap's place.
+    local ramp = false
     if sp.gapColorEnabled then
         r, g, b, a = sp.gapR or 0, sp.gapG or 0, sp.gapB or 0, sp.gapA or 1
     elseif sp.darkTheme then
         r, g, b, a = 0, 0, 0, 1
     else
         r, g, b, a = sp.barBgR or 0, sp.barBgG or 0, sp.barBgB or 0, sp.barBgA or 0.5
+        ramp = sp.barBgGradientEnabled and true or false
     end
     local n = 0
     for i = 1, count - 1 do
@@ -798,7 +988,11 @@ function ERB.ApplyGapFills(frame, slots, count, isVertical, isReversed, sp, pipB
                 tex = frame:CreateTexture(nil, "BACKGROUND", nil, 0)  -- above _barBg (sublevel -1)
                 fills[n] = tex
             end
-            tex:SetColorTexture(r, g, b, a)
+            if ramp then
+                tex:SetColorTexture(BarBgAt(sp, (i - 0.5) / (count - 1), r, g, b, a))
+            else
+                tex:SetColorTexture(r, g, b, a)
+            end
             tex:ClearAllPoints()
             if isVertical then
                 if isReversed then
@@ -908,8 +1102,8 @@ I._erbEventFrame, I._totemBorderOverlays = _erbEventFrame, _totemBorderOverlays
 I.ApplyBarFlat, I.ApplyBarGradient = ApplyBarFlat, ApplyBarGradient
 I.ApplyBarOrientation, I.ApplyBarTexture = ApplyBarOrientation, ApplyBarTexture
 I.BuildMainFrame, I.CalcPipGeometry, I.CreatePip = BuildMainFrame, CalcPipGeometry, CreatePip
-I.CreateStatusBar, I.empowerColorA = CreateStatusBar, empowerColorA
-I.empowerColorB, I.GetCurrentEmpowerStage = empowerColorB, GetCurrentEmpowerStage
+I.CreateStatusBar = CreateStatusBar
+I.GetCurrentEmpowerStage = GetCurrentEmpowerStage
 I.GetEmpowerStageColor, I.IsPowerBarHidden = GetEmpowerStageColor, IsPowerBarHidden
 I.IsSpecDisabled, I.IsVerticalOrientation = IsSpecDisabled, IsVerticalOrientation
 I.MakePixelBorder, I.OrientedSize, I.pips = MakePixelBorder, OrientedSize, pips

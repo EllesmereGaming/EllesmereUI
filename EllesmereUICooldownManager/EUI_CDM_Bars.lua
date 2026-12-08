@@ -475,7 +475,10 @@ BuildCDMBar = function(barIndex)
                 local icons = cdmBarIcons[key]
                 if icons then
                     for ii = 1, #icons do
-                        if icons[ii] and icons[ii]:GetFrameStrata() == "TOOLTIP" then
+                        -- 12.2 ACCESS [CooldownViewer items]: a refusing item is
+                        -- left for the lift's refresh (ns.CdmSkip).
+                        if icons[ii] and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(icons[ii]))
+                           and icons[ii]:GetFrameStrata() == "TOOLTIP" then
                             icons[ii]:SetFrameStrata(barData.barStrata or "MEDIUM")
                             icons[ii]:SetFrameLevel(5 + ii)
                         end
@@ -488,7 +491,8 @@ BuildCDMBar = function(barIndex)
                 local icons = cdmBarIcons[key]
                 if icons then
                     for ii = 1, #icons do
-                        if icons[ii] then
+                        -- 12.2 ACCESS [CooldownViewer items] (ns.CdmSkip)
+                        if icons[ii] and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(icons[ii])) then
                             icons[ii]:SetFrameStrata("TOOLTIP")
                             icons[ii]:SetFrameLevel(9980 + ii)
                         end
@@ -522,7 +526,8 @@ BuildCDMBar = function(barIndex)
             if icons then
                 for ii = 1, #icons do
                     local ic = icons[ii]
-                    if ic then
+                    -- 12.2 ACCESS [CooldownViewer items] (ns.CdmSkip)
+                    if ic and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(ic)) then
                         if ic:IsMouseEnabled() then ic:EnableMouse(false) end
                         if ic.IsMouseMotionEnabled and ic:IsMouseMotionEnabled() then
                             ic:EnableMouseMotion(false)
@@ -846,7 +851,7 @@ end })
 -- The width and height a CDM bar's own textured icon border draws OUTSIDE the
 -- bar frame, in bar units, from exactly the arguments the icon border renderer
 -- passes (bar-level size, texture, offsets and shifts, the "cdm" registry keyed
--- by the thickness label, the exact px, the colour's alpha). The outer icons sit
+-- by the thickness label, the exact px, the color's alpha). The outer icons sit
 -- flush with the bar's edges, so their reach is the bar's. The renderer
 -- normalizes the icon's scale away (UIParent / icon), so in bar units the ratio
 -- is UIParent / bar. nil for buff-family bars (never in a match), the stock
@@ -914,6 +919,17 @@ LayoutCDMBar = function(barKey)
         frame:ClearAllPoints()
         frame:SetPoint(frame._mousePoint or "LEFT", UIParent, "BOTTOMLEFT", -10000, -10000)
         return
+    end
+
+    -- 12.2 ACCESS [CooldownViewer items]: a bar holding an item that refuses our
+    -- calls keeps its layout as it stands (laying out the rest would slide our
+    -- own frames into the locked items' slots); ns.CdmSkip owes the lift's
+    -- refresh, which lays every bar out again.
+    if EllesmereUI.IS_122 == true then
+        for i = 1, #icons do
+            local ic = icons[i]
+            if ic and ns.CdmSkip(ic) then return end
+        end
     end
 
     -- Shift-Icons cd-state modes: shift-hidden icons are dropped from the layout entirely, so
@@ -1266,7 +1282,14 @@ LayoutCDMBar = function(barKey)
         frame._barBg:ClearAllPoints()
         frame._barBg:SetPoint("TOPLEFT", 0, 0)
         frame._barBg:SetPoint("BOTTOMRIGHT", 0, 0)
-        frame._barBg:SetColorTexture(barData.barBgR or 0, barData.barBgG or 0, barData.barBgB or 0, barData.barBgA or 0.5)
+        -- The background Gradient (barBgGradientEnabled / barBgGradientDir /
+        -- barBgGradientColor, off by default) from the background color, else flat.
+        local bgA = barData.barBgA or 0.5
+        local gc = barData.barBgGradientEnabled and barData.barBgGradientColor
+        EllesmereUI.Gradient.Solid(frame._barBg,
+            barData.barBgGradientEnabled and (barData.barBgGradientDir or "HORIZONTAL") or nil,
+            barData.barBgR or 0, barData.barBgG or 0, barData.barBgB or 0, bgA,
+            gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, gc and gc.a or bgA)
         frame._barBg:Show()
     elseif frame._barBg then
         frame._barBg:Hide()
@@ -1293,8 +1316,10 @@ LayoutCDMBar = function(barKey)
             local rowN     = (rowIdx == 1) and topN or (sizeCount - topN)
             local wPx, hPx = rowWPx[rowIdx], rowHPx[rowIdx]
 
-            FC(icon).matchExpanded = nil
+            local fc = FC(icon)
+            fc.matchExpanded = nil
             icon:SetSize(wPx * onePx * iS, hPx * onePx * iS)
+            if fc.roundRadius then ns.FitCDMRoundedIcon(icon, fc, wPx * onePx * iS, hPx * onePx * iS, true) end
             if blizzIcons then ns.CdmApplyBlizzIconArt(icon) end
 
             if isMouseBar then
@@ -1409,8 +1434,10 @@ LayoutCDMBar = function(barKey)
             thisIconH = expandedCol and (iconH + onePx) or iconH
             thisIconW = expandedRow and (iconW + onePx) or iconW
         end
-        FC(icon).matchExpanded = (expandedCol or expandedRow) or nil
+        local fc = FC(icon)
+        fc.matchExpanded = (expandedCol or expandedRow) or nil
         icon:SetSize(thisIconW * iS, thisIconH * iS)
+        if fc.roundRadius then ns.FitCDMRoundedIcon(icon, fc, thisIconW * iS, thisIconH * iS, true) end
         if blizzIcons then ns.CdmApplyBlizzIconArt(icon) end
 
         -- Cumulative offsets: each prior expanded icon shifts later icons by 1 physical pixel on
@@ -1690,7 +1717,10 @@ local function ApplyCDMTooltipState(barKey)
         if icons then
             for i = 1, #icons do
                 local ic = icons[i]
-                if ic and ic.EnableMouseMotion then
+                -- 12.2 ACCESS [CooldownViewer items]: a refusing item keeps its
+                -- mouse state until the lift's refresh (ns.CdmSkip).
+                if ic and ic.EnableMouseMotion
+                   and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(ic)) then
                     -- Invisible placeholders, Empty Slots and Show When Missing
                     -- icons hidden while active are excluded even with tooltips
                     -- on: a slot with no art has nothing to hover, so capturing

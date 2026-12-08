@@ -21,9 +21,11 @@ local GOLD_R, GOLD_G, GOLD_B = 1.0, 0.80, 0.18
 local BRONZE_R, BRONZE_G, BRONZE_B = 0.86, 0.65, 0.42
 local FOREVER_R, FOREVER_G, FOREVER_B = 0.47, 0.75, 0.95
 -- The EllesmereUI card and its mock keep the stock #0CD29D teal (the
--- EllesmereUI theme preset) on every client, whatever accent colour the user
+-- EllesmereUI theme preset) on every client, whatever accent color the user
 -- has picked.
 local EUI_TEAL = EllesmereUI.THEME_PRESETS["EllesmereUI"]
+-- A card not in use under opts.stateColors: light gray.
+local IDLE_R, IDLE_G, IDLE_B = 0.78, 0.78, 0.78
 local IS_FOREVER = EllesmereUI.IS_FOREVER == true
 -- The vanilla frame sheet: the player frame samples it flipped (portrait on
 -- the left); 193x77 of visible art at 1x.
@@ -333,13 +335,39 @@ local function DrawClassicMock(stage, PP, _mb, _eg, font)
 end
 
 -------------------------------------------------------------------------------
+--  EllesmereUI.PlaceStyleCards(parent, topY, cards, opts)
+--
+--  Places card frames (a list, in reading order) in rows of opts.perRow
+--  (every card in one row when absent; the last row may hold fewer), each row
+--  centered on parent's center line, the first row's tops topY below parent's
+--  TOP and each next row opts.cardH (the card height) plus opts.rowGap lower.
+--  BuildStyleCards places its cards with it; a caller that shows only some of
+--  its cards places the shown ones again.
+-------------------------------------------------------------------------------
+function EllesmereUI.PlaceStyleCards(parent, topY, cards, opts)
+    local PP = EllesmereUI.PanelPP
+    opts = opts or {}
+    local n = #cards
+    local per = math.max(1, opts.perRow or n)
+    local step = (opts.cardH or CARD_H) + (opts.rowGap or CARD_GAP)
+    for i = 1, n do
+        local row = math.floor((i - 1) / per)
+        local first = row * per
+        local inRow = math.min(per, n - first)
+        local card = cards[i]
+        card:ClearAllPoints()
+        PP.Point(card, "TOP", parent, "TOP", (i - first - (inRow + 1) / 2) * ((opts.cardW or CARD_W) + CARD_GAP), topY - row * step)
+    end
+end
+
+-------------------------------------------------------------------------------
 --  EllesmereUI.BuildStyleCards(parent, topY, opts) -> handles
 --
 --  Three cards in a row (four pick cards on the WoW Forever client,
 --  EllesmereUI.STYLE_CARDS_W wide), centred on parent's centre line, their
 --  tops topY below parent's TOP. Each card is one click target: the whole
 --  card and its button pick that style, and hover lights the card in its own
---  colour. opts:
+--  color. opts:
 --    onPick(styleKey)  called on a pick ("eui" | "blizzard" | "classic",
 --                      or "forever" on the WoW Forever client)
 --    buttonText        a string for every card, or a table keyed by style
@@ -350,9 +378,37 @@ end
 --    inUseAlpha        the card's opacity while it is IN USE (1); its
 --                      badge stays whole
 --    badgeSize         the IN USE badge's font size (11)
+--    badgeText         the badge's English text in place of "IN USE" (the
+--                      setup wizard's DEFAULT: nothing is in use before it
+--                      finishes)
+--    badgeKey          the card that wears the badge, a key or a function
+--                      returning one (read at every SetState), in place of
+--                      the card IN USE: the setup wizard's DEFAULT over its
+--                      suggestion while the pick stays lit. The look cards
+--                      then tag every card by its art (no DEFAULT tag)
+--    defs              the caller's own cards in place of the looks (the
+--                      Appearance Motion tab): a list of { key, r, g, b,
+--                      title, tag, caption, draw(stage, PP, MakeBorder, teal,
+--                      font), noButton }, laid out in that order; no WoW
+--                      Forever card and no defaultKey retag. noButton: that
+--                      card is built as a display card (no button, no click or
+--                      hover) at the row's height, for a caller that puts a
+--                      control of its own where the button would be (the 10.0
+--                      announcement's Relaxed Animations dropdown)
+--    cardH, stageH     a shorter card and mock stage (the Appearance Theme
+--                      tab's cards); the caption and button follow
+--    perRow, rowGap    rows of perRow cards, rowGap apart (PlaceStyleCards)
+--    cardW             a wider card (the Appearance Motion tab's): the stage,
+--                      caption and button follow (PlaceStyleCards takes it too)
+--    stateColors       true: the card IN USE wears the accent color
+--                      (EllesmereUI.ELLESMERE_GREEN, read at each SetState)
+--                      and every other card light gray, in place of its def
+--                      color (the Appearance Theme and Motion tabs)
 --  Returns a table keyed by style; handle:SetState(inUse, pickable, label)
 --  keeps a card lit with an IN USE badge, and dims its button (picks then do
---  nothing) with an optional label while it has nothing to apply.
+--  nothing) with an optional label while it has nothing to apply. A handle
+--  also holds the card's frame (card), its title and tag lines (title, tag)
+--  and its mock stage (stage), for a caller that repaints them.
 -------------------------------------------------------------------------------
 function EllesmereUI.BuildStyleCards(parent, topY, opts)
     local CreateFrame = POOL.CreateFrame
@@ -363,10 +419,11 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
     -- The options font once it has loaded, else the locale-aware core font
     -- (the picker runs before the options addon loads).
     local FONT = EllesmereUI._font or EllesmereUI.EXPRESSWAY
-        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf"
+        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
     opts = opts or {}
 
-    local DEFS = {
+    local custom = opts.defs ~= nil
+    local DEFS = opts.defs or {
         { key = "eui", r = EUI_TEAL.r, g = EUI_TEAL.g, b = EUI_TEAL.b, title = "EllesmereUI Style", tag = "DEFAULT",
           caption = "Flat, clean and modern. The look EllesmereUI was designed around.",
           draw = DrawEUIMock },
@@ -382,7 +439,7 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
     local inUseAlpha = opts.inUseAlpha or 1
     -- WoW Forever: its own pick card on that client, second in the row (the
     -- announcement cards never show there).
-    if IS_FOREVER and not display then
+    if IS_FOREVER and not display and not custom then
         table.insert(DEFS, 2, { key = "forever", r = FOREVER_R, g = FOREVER_G, b = FOREVER_B,
           title = "WoW Forever", tag = "FOREVER ART",
           caption = "Forever's bronze frames, gryphons and round badges, with EllesmereUI's features.",
@@ -391,7 +448,10 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
     -- Another default look: its card takes the DEFAULT tag where it stands,
     -- so the EllesmereUI card still leads the row.
     local dk = opts.defaultKey
-    if dk and dk ~= "eui" and not display then
+    if opts.badgeKey ~= nil and not display and not custom then
+        -- The badge names the default: the tags name each card's art.
+        DEFS[1].tag = "FLAT & MODERN"
+    elseif dk and dk ~= "eui" and not display and not custom then
         for i = 2, #DEFS do
             if DEFS[i].key == dk then
                 DEFS[1].tag = "FLAT & MODERN"
@@ -400,15 +460,20 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
             end
         end
     end
-    local mid = (#DEFS + 1) / 2
-    local handles = {}
-    for index, def in ipairs(DEFS) do
+    local cardH = opts.cardH or (display and DISPLAY_CARD_H or CARD_H)
+    local stateColors = opts.stateColors == true
+    local cardW = opts.cardW or CARD_W
+    local handles, placed = {}, {}
+    for _, def in ipairs(DEFS) do
         local accentR, accentG, accentB = def.r, def.g, def.b
-        local card = CreateFrame(display and "Frame" or "Button", nil, parent)
+        if stateColors then accentR, accentG, accentB = IDLE_R, IDLE_G, IDLE_B end
+        -- A display card, or a card its caller fills in itself.
+        local plain = display or (custom and def.noButton == true)
+        local card = CreateFrame(plain and "Frame" or "Button", nil, parent)
         card:SetFrameLevel(parent:GetFrameLevel() + 1)
-        PP.Size(card, CARD_W, display and DISPLAY_CARD_H or CARD_H)
-        PP.Point(card, "TOP", parent, "TOP", (index - mid) * (CARD_W + CARD_GAP), topY)
-        -- Accent band along the top edge: the colour is the first indicator.
+        PP.Size(card, cardW, cardH)
+        placed[#placed + 1] = card
+        -- Accent band along the top edge: the color is the first indicator.
         local brd = EllesmereUI.MakeRoundedCard(card, 0.14, 1, 3, 0.103, 0.095, 0.088)
         brd.accent:SetColorTexture(accentR, accentG, accentB, 0.9)
 
@@ -432,13 +497,36 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
         badge:SetFont(FONT, opts.badgeSize or 11, "")
         badge:SetTextColor(accentR, accentG, accentB, 1)
         PP.Point(badge, "BOTTOM", card, "TOP", 0, 6)
-        badge:SetText(L("IN USE"))
+        badge:SetText(L(opts.badgeText or "IN USE"))
         badge:Hide()
+        -- The badge goes with IN USE, or stays on opts.badgeKey's card.
+        local function Badge(on)
+            local bk = opts.badgeKey
+            if bk == nil then return on end
+            if type(bk) == "function" then bk = bk() end
+            return bk == def.key
+        end
+
+        -- stateColors: the card's color follows its IN USE state (the band,
+        -- title, tag and badge here; the border and button in each paint).
+        local function Tint(on)
+            if not stateColors then return end
+            local EG = EllesmereUI.ELLESMERE_GREEN
+            if on and EG then
+                accentR, accentG, accentB = EG.r, EG.g, EG.b
+            else
+                accentR, accentG, accentB = IDLE_R, IDLE_G, IDLE_B
+            end
+            brd.accent:SetColorTexture(accentR, accentG, accentB, 0.9)
+            ct:SetTextColor(accentR, accentG, accentB, 1)
+            tagFS:SetTextColor(accentR, accentG, accentB, 0.7)
+            badge:SetTextColor(accentR, accentG, accentB, 1)
+        end
 
         -- Mock area: a dark stage the style mock is drawn on.
         local stage = CreateFrame("Frame", nil, card)
         stage:SetFrameLevel(card:GetFrameLevel() + 1)
-        PP.Size(stage, MOCK_W, MOCK_H)
+        PP.Size(stage, cardW - (CARD_W - MOCK_W), opts.stageH or MOCK_H)
         PP.Point(stage, "TOP", tagFS, "BOTTOM", 0, -12)
         local sbg = stage:CreateTexture(nil, "BACKGROUND")
         sbg:SetAllPoints()
@@ -449,7 +537,7 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
         local cap = card:CreateFontString(nil, "OVERLAY")
         cap:SetFont(FONT, 12, "")
         cap:SetTextColor(1, 1, 1, 0.7)
-        cap:SetWidth(CARD_W - 28)
+        cap:SetWidth(cardW - 28)
         cap:SetJustifyH("CENTER")
         cap:SetWordWrap(true)
         -- Three lines fit between the stage and the button; a longer wrap
@@ -458,13 +546,14 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
         PP.Point(cap, "TOP", stage, "BOTTOM", 0, -10)
         cap:SetText(L(def.caption))
 
-        if display then
+        if plain then
             -- Announcement card: nothing to press, only an IN USE state.
             handles[def.key] = {
-                card = card,
+                card = card, title = ct, tag = tagFS, stage = stage,
                 SetState = function(_, isInUse)
                     local on = isInUse and true or false
-                    badge:SetShown(on)
+                    Tint(on)
+                    badge:SetShown(Badge(on))
                     card:SetAlpha(on and inUseAlpha or 1)
                     if on then
                         brd:SetColor(accentR, accentG, accentB, 0.9)
@@ -476,7 +565,7 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
         else
             local btn = CreateFrame("Button", nil, card)
             btn:SetFrameLevel(card:GetFrameLevel() + 2)
-            PP.Size(btn, CARD_W - 32, 34)
+            PP.Size(btn, cardW - 32, 34)
             PP.Point(btn, "BOTTOM", card, "BOTTOM", 0, 14)
             local bbg = btn:CreateTexture(nil, "BACKGROUND")
             bbg:SetAllPoints()
@@ -486,7 +575,16 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
             PP.Point(lbl, "CENTER", btn, "CENTER", 0, 0)
             local bt = opts.buttonText
             local btnText = (type(bt) == "table" and bt[def.key]) or (type(bt) == "string" and bt) or ""
-            lbl:SetText(L(btnText))
+            -- A label wider than the button (a long translation) shrinks to
+            -- fit, down to 10.
+            local fitW = cardW - 32 - 16
+            local function SetLabel(text)
+                lbl:SetFont(FONT, 14, "")
+                lbl:SetText(text)
+                local w = lbl.GetUnboundedStringWidth and lbl:GetUnboundedStringWidth() or lbl:GetStringWidth()
+                if w and w > fitW then lbl:SetFont(FONT, math.max(10, math.floor(14 * fitW / w)), "") end
+            end
+            SetLabel(L(btnText))
 
             local inUse, pickable, hovered = false, true, false
             local function Paint()
@@ -524,16 +622,19 @@ function EllesmereUI.BuildStyleCards(parent, topY, opts)
             Paint()
 
             handles[def.key] = {
-                card = card,
+                card = card, title = ct, tag = tagFS, stage = stage,
                 SetState = function(_, isInUse, canPick, label)
                     inUse, pickable = isInUse and true or false, canPick ~= false
-                    badge:SetShown(inUse)
+                    Tint(inUse)
+                    badge:SetShown(Badge(inUse))
                     card:SetAlpha(inUse and inUseAlpha or 1)
-                    lbl:SetText(L(label or btnText))
+                    SetLabel(L(label or btnText))
                     Paint()
                 end,
             }
         end
     end
+    EllesmereUI.PlaceStyleCards(parent, topY, placed, { perRow = opts.perRow, cardH = cardH, rowGap = opts.rowGap,
+        cardW = opts.cardW })
     return handles
 end

@@ -270,6 +270,25 @@ function EAB_VTABLE.ExtraBars.RefreshManagedNonSecureVisibility()
     end
 end
 
+-- Blizzard's keyboard-and-mouse setup (MainActionBar_InitializeMKB, run from
+-- its PLAYER_ENTERING_WORLD on every loading screen) shows the bag bar again;
+-- the Bag Bar's own visibility is put back right after it (in combat its
+-- suppression defers to the combat-end ApplyAll). The micro menu needs
+-- nothing: we hide its container, and Blizzard shows only the menu inside.
+if type(_G.MainActionBar_InitializeMKB) == "function" then
+    local bagBarInfo
+    for _, info in ipairs(EXTRA_BARS) do
+        if info.key == "BagBar" then bagBarInfo = info end
+    end
+    if bagBarInfo then
+        hooksecurefunc("MainActionBar_InitializeMKB", function()
+            if ns._eabFinishSetupDone then
+                EAB_VTABLE.ExtraBars.ApplyManagedNonSecureVisibility(bagBarInfo)
+            end
+        end)
+    end
+end
+
 -------------------------------------------------------------------------------
 --  Hide Bar When Using Gamepad (per bar, s.gamepadHideBar, default off; set
 --  on the Global Settings Gamepad page).
@@ -708,10 +727,12 @@ function EAB:RebuildVisToggleBindings()
             elseif self._visOverride and self._visOverride[info.key] then
                 -- An override change took the bar out of the toggle set: drop its
                 -- toggle state, its key may no longer be bound to undo it.
-                -- Spellbook / drag surfacing own their entries and restore them.
+                -- Spellbook / drag / Choose Bars surfacing own their entries
+                -- and restore them.
                 local g = _gridState
                 if not ((g._sbNeverForced and g._sbNeverForced[info.key])
-                        or (g._dragNeverForced and g._dragNeverForced[info.key])) then
+                        or (g._dragNeverForced and g._dragNeverForced[info.key])
+                        or (g._popForced and g._popForced[info.key])) then
                     self._visOverride[info.key] = nil
                 end
             end
@@ -759,7 +780,15 @@ function EAB:ApplyClickThroughForBar(barKey)
                 local holder = extraBarHolders[barKey]
                 if holder then SafeEnableMouse(holder, false) end
                 local bf = _G[info.frameName]
-                if bf then SafeEnableMouse(bf, true) end
+                -- The bag bar keeps its whole length while collapsed (retail's
+                -- arrow, WoW Forever's Retail Bag Skin): mouse motion only, so
+                -- the hover fade still sees it and a click on its empty part
+                -- reaches the world (owner 2026-12-01); its buttons take their own.
+                if bf and barKey == "BagBar" then
+                    SafeEnableMouseMotionOnly(bf, true)
+                elseif bf then
+                    SafeEnableMouse(bf, true)
+                end
             else
                 local frame = _G[info.frameName]
                 if frame then SafeEnableMouse(frame, not s.clickThrough) end

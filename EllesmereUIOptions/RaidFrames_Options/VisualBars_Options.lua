@@ -43,6 +43,21 @@ local function StopAnimEyesOnHide()
     end
 end
 
+-- The tab's settings as one table, for EllesmereUI.GradientEndModes: a read is
+-- the tab's value (env.SGet: on a custom party section an unset party key reads
+-- the raid's), a write goes to the stored key (env.SWrite). There the End's
+-- Custom chip stores false, not nil, so the party keeps its own Custom while the
+-- raid follows a mode (false reads as unset everywhere else).
+local function TabSettingsView(env)
+    return setmetatable({}, {
+        __index = function(_, k) return env.SGet(k) end,
+        __newindex = function(_, k, v)
+            if v == nil and env.SKey(k) ~= k then v = false end
+            env.SWrite(k, v)
+        end,
+    })
+end
+
 local function BuildVisualBars(parent, y, W, onSection, EYE)
     local env = ns._RFO_OptEnv
     local AbbreviateNumbers, absorbStyleOrder, absorbStyleValues, db = env.AbbreviateNumbers, env.absorbStyleOrder, env.absorbStyleValues, env.db
@@ -52,6 +67,8 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
     local SGet, SGetPx, SSet, SVal = env.SGet, env.SGetPx, env.SSet, env.SVal
     local SWrite = env.SWrite
     local TexBgRowCfg = env.TexBgRowCfg
+    -- The Gradients' End mode keys are read and written through it.
+    local tabView = TabSettingsView(env)
     local _, h
     local row
     local _secY  -- section start tracker
@@ -266,12 +283,11 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             title = "Health Bar Fill",
             rows = {
                 ns.RF_PartyKitGate({ type="toggle", label="Vertical Fill",
-                  tooltip="Fill the health bar bottom-to-top instead of left-to-right. Absorbs, heal prediction and the bar background follow the same axis.",
                   get=function() return SVal("healthVerticalFill", false) end,
                   -- RefreshPage re-labels Absorbs Placement for the new axis; cog popups bake labels in on first build.
                   set=function(v) SSet("healthVerticalFill", v); EllesmereUI:RefreshPage() end }),
                 ns.RF_PartyKitGate({ type="toggle", label="Fill Missing Health",
-                  tooltip="The bar fills with missing health, growing as the unit takes damage.",
+                  tooltip="The bar grows as the unit loses health.",
                   get=function() return SVal("healthInvertFill", false) end,
                   set=function(v) SSet("healthInvertFill", v) end }),
                 TexBgRowCfg(SVal, SSet),
@@ -282,7 +298,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
 
     row, h = W:DualRow(parent, y,
         { type="dropdown", text="Fill Color", values=healthColorValues, order=healthColorOrder,
-          tooltip="Custom Dynamic Colors: the health bar smoothly blends between three colors you pick -- one for full health (100%), one for half (50%), and one for empty (0%) -- shifting through them as the unit takes damage or is healed.",
+          tooltip="Custom Dynamic Colors blends between three colors by health.",
           getValue=function() return SVal("healthColorMode", "class") end,
           setValue=function(v)
               SSet("healthColorMode", v)
@@ -292,7 +308,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
           end },
         { type="slider", text="Background", min=0, max=100, step=1,
           disabled=function() return SVal("healthColorMode", "class") == "dark" end,
-          disabledTooltip="Not available in Dark Mode. Dark Mode colors can be adjusted in Global Settings -> Colors.", rawTooltip=true,
+          disabledTooltip="Not available in Dark Mode. Dark Mode colors can be adjusted in Appearance -> Bars.", rawTooltip=true,
           getValue=function() return SVal("bgDarkness", 50) end,
           setValue=function(v) SSet("bgDarkness", v) end });  y = y - h
     -- Fill Color's "dark" choice IS the Dark Mode condition's input, so lock the dropdown while a Dark Mode conditional is being edited -- else the override could capture a mode change that flips its own condition.
@@ -313,15 +329,83 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             title = "Gradient Thresholds",
             rows = {
                 { type="slider", label="Low Threshold (%)", min=0, max=20, step=1,
-                  tooltip="At or below this health the 0% color holds fully; it blends toward the 50% color above it.",
+                  tooltip="At or below this health, the 0% color is used fully.",
                   get=function() return SVal("dynamicLow", 0) end,
                   set=function(v) SSet("dynamicLow", v) end },
                 { type="slider", label="High Threshold (%)", min=80, max=100, step=1,
-                  tooltip="At or above this health the 100% color holds fully; it blends toward the 50% color below it.",
+                  tooltip="At or above this health, the 100% color is used fully.",
                   get=function() return SVal("dynamicHigh", 100) end,
                   set=function(v) SSet("dynamicHigh", v) end },
             },
         })
+
+        -- The fill Gradient (the parent's gradient swatch): from the fill color to
+        -- its own end color, in the Class Color and Custom Color fills only (the
+        -- other fills paint from curves the game may keep secret). Its Start is
+        -- the fill color; a pick there switches the fill to Custom Color.
+        local function FillMode() return SVal("healthColorMode", "class") end
+        local function CustomFillRGB()
+            local c = SGet("customFillColor")
+            if c then return c.r, c.g, c.b, 1 end
+            return 37/255, 193/255, 29/255, 1
+        end
+        local function PlayerClassRGB()
+            local _, ct = UnitClass("player")
+            local cc = ct and EllesmereUI.GetClassColor(ct)
+            if cc then return cc.r, cc.g, cc.b, 1 end
+            return 0.5, 0.5, 0.5, 1
+        end
+        -- Its stops' chips: Start's Class is the Class Color fill (the row's own
+        -- mode), End's the new healthGradientEndMode (unset = the picked color).
+        local healthEndModes = EllesmereUI.GradientEndModes(function() return tabView end,
+            "healthGradientEndMode", ReloadAndUpdate, { "class" })
+        local healthGradient = {
+            tooltip = "Gradient", hasAlpha = false,
+            disabled = function() local m = FillMode(); return m ~= "class" and m ~= "custom" end,
+            disabledTooltip = "Gradients work with the Class Color and Custom Color fills.", rawTooltip = true,
+            getValue = function()
+                local c = SGet("healthGradientColor")
+                if c then return c.r, c.g, c.b, 1 end
+                return 0.20, 0.20, 0.80, 1
+            end,
+            setValue = function(r, g, b)
+                SWrite("healthGradientColor", { r = r, g = g, b = b })
+                ReloadAndUpdate()
+            end,
+            gradientPicker = {
+                enabled = function() return SVal("healthGradientEnabled", false) == true end,
+                setEnabled = function(v) SSet("healthGradientEnabled", v and true or false) end,
+                dir = function() return SVal("healthGradientDir", "HORIZONTAL") == "VERTICAL" and "VERTICAL" or "HORIZONTAL" end,
+                setDir = function(v) SSet("healthGradientDir", v) end,
+                start = function()
+                    if FillMode() == "custom" then return CustomFillRGB() end
+                    return PlayerClassRGB()
+                end,
+                setStart = function(r, g, b)
+                    SWrite("customFillColor", { r = r, g = g, b = b })
+                    if FillMode() ~= "custom" then SSet("healthColorMode", "custom") else ReloadAndUpdate() end
+                end,
+                startModes = {
+                    { id = "class", label = "Class",
+                      on = function() return FillMode() == "class" end,
+                      set = function() SSet("healthColorMode", "class") end,
+                      color = PlayerClassRGB, follows = "Follows each unit's class color" },
+                },
+                startCustom = CustomFillRGB,
+                endModes = healthEndModes,
+                startNote = function()
+                    if FillMode() == "class" then
+                        return "Each member's class color (yours shown here). Picking a color switches the fill to Custom Color."
+                    end
+                end,
+                snapshot = function()
+                    local SKey = env.SKey
+                    return EllesmereUI.KeySnapshot(env.db.profile, ReloadAndUpdate, SKey("healthGradientEnabled"),
+                        SKey("healthGradientDir"), SKey("healthGradientColor"), SKey("healthGradientEndMode"),
+                        SKey("customFillColor"), SKey("healthColorMode"))
+                end,
+            },
+        }
 
         if not EllesmereUI._prebuilding then
             local swatch = EllesmereUI.BuildColorSwatch(
@@ -334,7 +418,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                 function(r, g, b)
                     SWrite("customFillColor", { r=r, g=g, b=b })
                     ReloadAndUpdate()
-                end, false, 20)
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             -- Blocking overlay: non-clickable + tooltip unless Fill Color is Custom.
@@ -344,6 +428,16 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             block:EnableMouse(true)
             block:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(swatch, "Only available with Custom fill color") end)
             block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+            -- While the Gradient is on, the Custom swatch dims and its click turns the Gradient off.
+            -- Under Class Color the swatch is no mode of its own (the dropdown picks the fill), so
+            -- there its click only turns the Gradient off: it is the row's one way off there
+            -- (tester report 2026-11-27: the Gradient could not be turned off under Class Color).
+            local customAlpha = EllesmereUI.GradientSibling(rgn, swatch,
+                { refreshAlpha = function() return FillMode() == "custom" and 1 or 0.3 end,
+                  offOnly = function() return FillMode() ~= "custom" end }, healthGradient, true)
+            local function GradientOn()
+                return healthGradient.gradientPicker.enabled() and not healthGradient.disabled()
+            end
 
             -- Three gradient-stop swatches, built right-to-left so the visual order reads 100% | 50% | 0%; tooltips carry the pct.
             -- The thresholds belong to Custom Dynamic alone: Class Reactive shows the 0% swatch
@@ -393,11 +487,13 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                 -- the class color: only the 0%/50% swatches apply there.
                 local isClassReactive = mode == "classReactive"
                 -- Single custom swatch: live only in Custom mode, dimmed+blocked in other modes, fully HIDDEN in Dynamic/Class Reactive modes so it doesn't sit behind the dynamic swatches.
+                -- Under Class Color with the Gradient on it stays dimmed but takes the click that
+                -- turns the Gradient off (customAlpha's offOnly).
                 if isDynamic or isClassReactive then
                     swatch:Hide(); block:Hide()
                 else
                     swatch:Show()
-                    if mode == "custom" then swatch:SetAlpha(1); block:Hide()
+                    if mode == "custom" or GradientOn() then swatch:SetAlpha(customAlpha()); block:Hide()
                     else swatch:SetAlpha(0.3); block:Show() end
                 end
                 for i, sw in ipairs(dynSwatches) do
@@ -408,74 +504,128 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             EllesmereUI.RegisterWidgetRefresh(UpdateSwatchVis)
             UpdateSwatchVis()
         end
+        -- The Gradient swatch, left of the Custom swatch (the search finds it as
+        -- "Gradient" under this row). Hidden in the fills that show the three
+        -- stop swatches, which take that place.
+        EllesmereUI.BuildInlineSwatches(rgn, { healthGradient })
+        if not EllesmereUI._prebuilding then
+            local gradSw = rgn._lastInline
+            local function GradientVis()
+                local m = FillMode()
+                gradSw:SetShown(m ~= "customDynamic" and m ~= "classReactive")
+            end
+            EllesmereUI.RegisterWidgetRefresh(GradientVis)
+            GradientVis()
+        end
     end
     -- Background Custom + Class swatch pair: clicking either toggles bgClassColored, the inactive one dims (mirrors the fill picker).
-    if not EllesmereUI._prebuilding then
-        local rgn = row._rightRegion
-        -- Class swatch shows the player's class color and is not editable.
-        local bgClassSwatch = EllesmereUI.BuildColorSwatch(
-            rgn, row:GetFrameLevel() + 3,
-            function()
-                local _, ct = UnitClass("player")
-                local cc = ct and EllesmereUI.GetClassColor(ct)
-                if cc then return cc.r, cc.g, cc.b, 1 end
-                return 1, 1, 1, 1
-            end,
-            function() end, false, 20)
-        bgClassSwatch:SetScript("OnClick", function()
-            SSet("bgClassColored", true)
-            ReloadAndUpdate(); EllesmereUI:RefreshPage()
-        end)
-        bgClassSwatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgClassSwatch, "Class Colored Background") end)
-        bgClassSwatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        bgClassSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = bgClassSwatch
-
-        local bgSwatch = EllesmereUI.BuildColorSwatch(
-            rgn, row:GetFrameLevel() + 3,
-            function()
-                local c = SGet("customBgColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 17/255, 17/255, 17/255, 1
-            end,
-            function(r, g, b)
-                SWrite("customBgColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
-            end, false, 20)
-        bgSwatch._eabOrigClick = bgSwatch:GetScript("OnClick")
-        bgSwatch:SetScript("OnClick", function(self)
-            if SVal("bgClassColored", false) then
-                SSet("bgClassColored", false)
-                ReloadAndUpdate(); EllesmereUI:RefreshPage()
-                return
-            end
-            if self._eabOrigClick then self._eabOrigClick(self) end
-        end)
-        bgSwatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgSwatch, "Custom Background Color") end)
-        bgSwatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        bgSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = bgSwatch
-        -- Blocking overlay spans BOTH swatches: Dark Mode has no background.
-        local bgBlock = CreateFrame("Frame", nil, rgn)
-        bgBlock:SetPoint("TOPLEFT", bgSwatch, "TOPLEFT", 0, 0)
-        bgBlock:SetPoint("BOTTOMRIGHT", bgClassSwatch, "BOTTOMRIGHT", 0, 0)
-        bgBlock:SetFrameLevel(bgClassSwatch:GetFrameLevel() + 10)
-        bgBlock:EnableMouse(true)
-        bgBlock:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgSwatch, "Not available in Dark Mode. Dark Mode colors can be adjusted in Global Settings -> Colors.") end)
-        bgBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        local function UpdateBgSwatchVis()
-            if SVal("healthColorMode", "class") == "dark" then
-                bgSwatch:SetAlpha(0.3); bgClassSwatch:SetAlpha(0.3); bgBlock:Show()
-            else
-                bgBlock:Hide()
-                local classOn = SVal("bgClassColored", false)
-                bgSwatch:SetAlpha(classOn and 0.3 or 1)
-                bgClassSwatch:SetAlpha(classOn and 1 or 0.3)
-            end
-        end
-        EllesmereUI.RegisterWidgetRefresh(UpdateBgSwatchVis)
-        UpdateBgSwatchVis()
+    -- The background Gradient (the parent's gradient swatch) sits left of them: from the
+    -- background color (its Start; a pick there is the custom color) to its own color, not
+    -- in Dark Mode or under Textured Background; while it is on the pair dims and a click
+    -- on either turns it off. Its stops' chips: Start's Class is Class Colored
+    -- Background (the row's own mode), End's the new bgGradientEndMode (unset =
+    -- the picked color).
+    local function BgPlayerClassRGB()
+        local _, ct = UnitClass("player")
+        local cc = ct and EllesmereUI.GetClassColor(ct)
+        if cc then return cc.r, cc.g, cc.b, 1 end
+        return 1, 1, 1, 1
     end
+    local function CustomBgRGB()
+        local c = SGet("customBgColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 17/255, 17/255, 17/255, 1
+    end
+    local bgGradient = {
+        tooltip = "Gradient", hasAlpha = false,
+        disabled = function() return SVal("healthColorMode", "class") == "dark" or SVal("textureBg", false) end,
+        disabledTooltip = function()
+            if SVal("healthColorMode", "class") == "dark" then
+                return "Not available in Dark Mode. Dark Mode colors can be adjusted in Appearance -> Bars."
+            end
+            return "Not available with Textured Background."
+        end, rawTooltip = true,
+        getValue = function()
+            local c = SGet("bgGradientColor")
+            if c then return c.r, c.g, c.b, 1 end
+            return 0.20, 0.20, 0.80, 1
+        end,
+        setValue = function(r, g, b)
+            SWrite("bgGradientColor", { r = r, g = g, b = b })
+            ReloadAndUpdate()
+        end,
+        gradientPicker = {
+            enabled = function() return SVal("bgGradientEnabled", false) == true end,
+            setEnabled = function(v) SSet("bgGradientEnabled", v and true or false) end,
+            dir = function() return SVal("bgGradientDir", "HORIZONTAL") == "VERTICAL" and "VERTICAL" or "HORIZONTAL" end,
+            setDir = function(v) SSet("bgGradientDir", v) end,
+            start = function()
+                if SVal("bgClassColored", false) then return BgPlayerClassRGB() end
+                return CustomBgRGB()
+            end,
+            setStart = function(r, g, b)
+                SWrite("customBgColor", { r = r, g = g, b = b })
+                if SVal("bgClassColored", false) then SSet("bgClassColored", false) else ReloadAndUpdate() end
+            end,
+            startModes = {
+                { id = "class", label = "Class",
+                  on = function() return SVal("bgClassColored", false) and true or false end,
+                  set = function() SSet("bgClassColored", true) end,
+                  color = BgPlayerClassRGB, follows = "Follows each unit's class color" },
+            },
+            startCustom = CustomBgRGB,
+            endModes = EllesmereUI.GradientEndModes(function() return tabView end,
+                "bgGradientEndMode", ReloadAndUpdate, { "class" }),
+            startNote = function()
+                if SVal("bgClassColored", false) then
+                    return "Each member's class color (yours shown here). Picking a color switches to the custom background color."
+                end
+            end,
+            snapshot = function()
+                local SKey = env.SKey
+                return EllesmereUI.KeySnapshot(env.db.profile, ReloadAndUpdate, SKey("bgGradientEnabled"),
+                    SKey("bgGradientDir"), SKey("bgGradientColor"), SKey("bgGradientEndMode"),
+                    SKey("customBgColor"), SKey("bgClassColored"))
+            end,
+        },
+    }
+    -- The search finds the Gradient under the row, so the list is built outside the
+    -- prebuild guard. The pair is blocked in Dark Mode, which has no background.
+    EllesmereUI.BuildInlineSwatches(row._rightRegion, {
+        bgGradient,
+        { tooltip = "Custom Background Color", hasAlpha = false,
+          getValue = function()
+              local c = SGet("customBgColor")
+              if c then return c.r, c.g, c.b, 1 end
+              return 17/255, 17/255, 17/255, 1
+          end,
+          setValue = function(r, g, b)
+              SWrite("customBgColor", { r=r, g=g, b=b })
+              ReloadAndUpdate()
+          end,
+          onClick = function(self)
+              if SVal("bgClassColored", false) then
+                  SSet("bgClassColored", false)
+                  ReloadAndUpdate(); EllesmereUI:RefreshPage()
+                  return
+              end
+              if self._eabOrigClick then self._eabOrigClick(self) end
+          end,
+          refreshAlpha = function() return SVal("bgClassColored", false) and 0.3 or 1 end },
+        -- Class swatch shows the player's class color and is not editable.
+        { tooltip = "Class Colored Background", hasAlpha = false,
+          getValue = BgPlayerClassRGB,
+          setValue = function() end,
+          onClick = function()
+              SSet("bgClassColored", true)
+              ReloadAndUpdate(); EllesmereUI:RefreshPage()
+          end,
+          refreshAlpha = function() return SVal("bgClassColored", false) and 1 or 0.3 end },
+    }, {
+        disabled = function() return SVal("healthColorMode", "class") == "dark" end,
+        disabledTooltip = "Not available in Dark Mode. Dark Mode colors can be adjusted in Appearance -> Bars.",
+        rawTooltip = true,
+    })
 
     -- Rows the test panel's Edit buttons scroll to. The search prebuild's rows
     -- are stand-ins, so it records them in a scratch table instead.
@@ -505,7 +655,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             function(r, g, b)
                 SWrite("healPredColor", { r=r, g=g, b=b })
                 ReloadAndUpdate()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         local function UpdateHealPredSwatchVis()
@@ -559,7 +709,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             title = "Threat Borders",
             rows = {
                 { type="toggle", label="Color Custom Borders",
-                  tooltip="Recolors the frame border in the threat color while the unit has aggro instead of drawing a separate border.",
+                  tooltip="Recolors the frame border instead of drawing a separate one.",
                   disabled=CustomBorderOff,
                   disabledTooltip=CustomBorderOffTip,
                   requireState="disabled",
@@ -714,7 +864,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                   get=function() SyncAbsorbEdgeLabels(); return SVal("absorbEdgeMode", "overlay") end,
                   set=function(v) SSet("absorbEdgeMode", v) end },
                 { type="dropdown", label="Show Overshield",
-                  tooltip="Overshield is the part of an absorb exceeding your empty health. Always backfills it over current health from the shield's edge; From Left grows it from the opposite end of the bar; Never hides it.",
+                  tooltip="Overshield is the part of an absorb beyond missing health.",
                   values = { never = "Never", always = "Always", fromleft = "From Left" },
                   order = { "never", "always", "fromleft" },
                   -- From Left only exists in the plain Overlay placement:
@@ -738,7 +888,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                       SSet("overshieldMode", v)
                   end },
                 { type="toggle", label="Blizzard Glow Line",
-                  tooltip="Adds the Default Blizz Frames glow line where the shield meets current health.",
+                  tooltip="Adds a glow line where the shield meets current health.",
                   disabled = function()
                       if (not kitPage) and SVal("healthVerticalFill", false) == true then return true end
                       return SVal("absorbEdgeMode", "overlay") == "left" and SVal("absorbStyle", "none") ~= "blizzardModern"
@@ -777,7 +927,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             function(r, g, b)
                 SWrite("absorbColor", { r=r, g=g, b=b })
                 ReloadAndUpdate()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         -- BuildColorSwatch has no disabled state, so a mouse-enabled frame on top eats clicks when the color isn't user-editable (no absorb, or hardcoded-color "Blizzard (Modern)").
@@ -866,7 +1016,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             function(r, g, b, a)
                 SWrite("absorbBarColor", { r=r, g=g, b=b, a=a })
                 ReloadAndUpdate()
-            end, true, 20)
+            end, true, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         local function UpdateAbsorbBarSwatchVis()
@@ -949,7 +1099,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             function(r, g, b)
                 SWrite("healAbsorbColor", { r=r, g=g, b=b })
                 ReloadAndUpdate()
-            end, false, 20)
+            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         -- Blocked for "none" and the pre-colored heal styles (healBlizzModern is hardcoded white).
@@ -996,7 +1146,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                 function(r, g, b, a)
                     SWrite("healAbsorbBarColor", { r=r, g=g, b=b, a=a })
                     ReloadAndUpdate()
-                end, true, 20)
+                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             local function UpdateHealAbsorbBarSwatchVis()
@@ -1082,7 +1232,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                 function(r, g, b)
                     SWrite("maxHealthColor", { r=r, g=g, b=b })
                     ReloadAndUpdate()
-                end, false, 20)
+                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             -- Blocked for "none" and the pre-colored styles.
@@ -1279,11 +1429,10 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                 title = "Power Height",
                 rows = {
                     { type="toggle", label="Icons Ignore Power Bar",
-                      tooltip="Anchor icons and text as if no power bar existed, so frames with and without one line up identically.",
+                      tooltip="Anchors icons and text as if there were no power bar.",
                       get=function() return SVal("powerUniformAnchors", false) end,
                       set=function(v) SSet("powerUniformAnchors", v) end },
                     { type="toggle", label="Extend Health Bar Behind Power",
-                      tooltip="Health bar spans the full frame height and the power bar draws on top of it.",
                       get=function() return SVal("extendHealthBehindPower", false) end,
                       set=function(v) SSet("extendHealthBehindPower", v) end },
                 },
@@ -1300,7 +1449,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                     SSet(showForKeyMap[k], v)
                     if ns.UpdatePowerEventRegistration then ns.UpdatePowerEventRegistration() end
                     EllesmereUI:RefreshPage()
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
             rgn._lastInline = nil
@@ -1365,7 +1514,6 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             title="Power Border Options",
             rows={
                 ns.RF_PartyKitGate({ type="toggle", label="Match Frame Border",
-                  tooltip="Uses the frame border's art, size and color.",
                   get=function() return SVal("powerBorderMatchFrame", false) end,
                   set=function(v) SSet("powerBorderMatchFrame", v); EllesmereUI:RefreshPage(true) end }),
                 ns.RF_PartyKitGate({ type="toggle", label="Match Highlight Colors",
@@ -1394,7 +1542,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                     SWrite("powerBorderColor", { r=r, g=g, b=b })
                     SWrite("powerBorderAlpha", a)
                     ReloadAndUpdate()
-                end, true, 20)
+                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             local block = CreateFrame("Frame", nil, swatch)
@@ -1427,61 +1575,88 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
           getValue=function() return SVal("powerBgDarkness", 70) end,
           setValue=function(v) SSet("powerBgDarkness", v) end });  y = y - h
     -- Power bg Custom + Power Colored swatch pair: clicking either toggles powerBgPowerColored, the inactive one dims (mirrors the health bg).
-    if not EllesmereUI._prebuilding then
-        local rgn = pwBgRow._rightRegion
+    EllesmereUI.BuildInlineSwatches(pwBgRow._rightRegion, {
+        { tooltip = "Custom Colored Background", hasAlpha = false,
+          getValue = function()
+              local c = SGet("powerBgColor")
+              if c then return c.r, c.g, c.b, 1 end
+              return 0, 0, 0, 1
+          end,
+          setValue = function(r, g, b)
+              SWrite("powerBgColor", { r=r, g=g, b=b })
+              ReloadAndUpdate()
+          end,
+          onClick = function(self)
+              if SVal("powerBgPowerColored", false) then
+                  SSet("powerBgPowerColored", false)
+                  EllesmereUI:RefreshPage()
+                  return
+              end
+              if self._eabOrigClick then self._eabOrigClick(self) end
+          end,
+          refreshAlpha = function() return SVal("powerBgPowerColored", false) and 0.3 or 1 end },
         -- Power swatch shows the player's power color and is not editable.
-        local bgPwrSwatch = EllesmereUI.BuildColorSwatch(
-            rgn, pwBgRow:GetFrameLevel() + 3,
-            function()
-                local _, pToken = UnitPowerType("player")
-                local info = EllesmereUI.GetPowerColor(pToken or "MANA")
-                local f = EllesmereUI.GetPowerBgDarkenFactor()
-                if info then return info.r * f, info.g * f, info.b * f, 1 end
-                return 0, 0.5 * f, f, 1
-            end,
-            function() end, false, 20)
-        bgPwrSwatch:SetScript("OnClick", function()
-            SSet("powerBgPowerColored", true)
-            EllesmereUI:RefreshPage()
-        end)
-        bgPwrSwatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgPwrSwatch, "Power Colored Background. Power colors can be adjusted in Global Settings -> Colors.") end)
-        bgPwrSwatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        bgPwrSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = bgPwrSwatch
+        { tooltip = "Power Colored Background. Power colors can be adjusted in Appearance -> Colors.", hasAlpha = false,
+          getValue = function()
+              local _, pToken = UnitPowerType("player")
+              local info = EllesmereUI.GetPowerColor(pToken or "MANA")
+              local f = EllesmereUI.GetPowerBgDarkenFactor()
+              if info then return info.r * f, info.g * f, info.b * f, 1 end
+              return 0, 0.5 * f, f, 1
+          end,
+          setValue = function() end,
+          onClick = function()
+              SSet("powerBgPowerColored", true)
+              EllesmereUI:RefreshPage()
+          end,
+          refreshAlpha = function() return SVal("powerBgPowerColored", false) and 1 or 0.3 end },
+    })
 
-        local bgSwatch = EllesmereUI.BuildColorSwatch(
-            rgn, pwBgRow:GetFrameLevel() + 3,
-            function()
-                local c = SGet("powerBgColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 0, 0, 0, 1
-            end,
-            function(r, g, b)
-                SWrite("powerBgColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
-            end, false, 20)
-        bgSwatch._eabOrigClick = bgSwatch:GetScript("OnClick")
-        bgSwatch:SetScript("OnClick", function(self)
-            if SVal("powerBgPowerColored", false) then
-                SSet("powerBgPowerColored", false)
-                EllesmereUI:RefreshPage()
-                return
-            end
-            if self._eabOrigClick then self._eabOrigClick(self) end
-        end)
-        bgSwatch:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(bgSwatch, "Custom Colored Background") end)
-        bgSwatch:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        bgSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
-        rgn._lastInline = bgSwatch
-
-        local function UpdatePwBgSwatchVis()
-            local pwrOn = SVal("powerBgPowerColored", false)
-            bgSwatch:SetAlpha(pwrOn and 0.3 or 1)
-            bgPwrSwatch:SetAlpha(pwrOn and 1 or 0.3)
-        end
-        EllesmereUI.RegisterWidgetRefresh(UpdatePwBgSwatchVis)
-        UpdatePwBgSwatchVis()
+    -- Fill Color: the fill Gradient (the parent's gradient swatch) from each
+    -- member's power color (its Start, set in Appearance -> Colors) to its own
+    -- end color, beside the Power Colored swatch, which shows that color and turns
+    -- the Gradient off while it is on. The power color is never secret.
+    local function PlayerPowerRGB()
+        local _, pToken = UnitPowerType("player")
+        local info = EllesmereUI.GetPowerColor(pToken or "MANA")
+        if info then return info.r, info.g, info.b, 1 end
+        return 0, 0.5, 1, 1
     end
+    _, h = W:DualRow(parent, y,
+        { type="multiSwatch", text="Fill Color",
+          disabled=function() return IsPowerOff() end,
+          disabledTooltip="Show Power Bar For",
+          swatches = {
+            { tooltip = "Gradient", hasAlpha = false,
+              getValue = function()
+                  local c = SGet("powerGradientColor")
+                  if c then return c.r, c.g, c.b, 1 end
+                  return 0.20, 0.20, 0.80, 1
+              end,
+              setValue = function(r, g, b)
+                  SWrite("powerGradientColor", { r = r, g = g, b = b })
+                  ReloadAndUpdate()
+              end,
+              gradientPicker = {
+                  enabled = function() return SVal("powerGradientEnabled", false) == true end,
+                  setEnabled = function(v) SSet("powerGradientEnabled", v and true or false) end,
+                  dir = function() return SVal("powerGradientDir", "HORIZONTAL") == "VERTICAL" and "VERTICAL" or "HORIZONTAL" end,
+                  setDir = function(v) SSet("powerGradientDir", v) end,
+                  start = PlayerPowerRGB,
+                  startNote = "Power Colored Fill. Power colors can be adjusted in Appearance -> Colors.",
+                  snapshot = function()
+                      local SKey = env.SKey
+                      return EllesmereUI.KeySnapshot(env.db.profile, ReloadAndUpdate, SKey("powerGradientEnabled"),
+                          SKey("powerGradientDir"), SKey("powerGradientColor"))
+                  end,
+              } },
+            { tooltip = "Power Colored Fill. Power colors can be adjusted in Appearance -> Colors.",
+              hasAlpha = false,
+              getValue = PlayerPowerRGB,
+              setValue = function() end,
+              onClick = function() end },
+          } },
+        EllesmereUI.BlankRowCfg());  y = y - h
 
     -------------------------------------------------------------------
     --  TEXT DISPLAY

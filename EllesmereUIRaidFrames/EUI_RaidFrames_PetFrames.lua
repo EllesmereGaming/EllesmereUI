@@ -32,8 +32,9 @@ I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
 -------------------------------------------------------------------------------
 --  Pet Frames: party and raid pets in one Blizzard pet header, beside the
 --  groups like Friendly Boss, or (Party tab, Beside Owner) one pet button
---  beside each party frame. Health, name, range, hover/target borders and
---  click-cast only, on the FB visuals, painter and anchor; out of the raid
+--  beside each party frame. Health, name, range, hover/target borders,
+--  click-cast and the aura containers (debuffs, dispel overlay, Buff Manager
+--  indicators), on the FB visuals, painter and anchor; out of the raid
 --  routing maps, trackers of their own. Built on first Show Pets.
 -------------------------------------------------------------------------------
 do
@@ -72,7 +73,7 @@ PF.pvBlock = setmetatable({}, { __mode = "k" })
 PF.Raw = function()
     return db and db.profile and db.profile.petFrames
 end
--- The pets' colour settings are one set for both tabs, read off the saved table (never the per-tab
+-- The pets' color settings are one set for both tabs, read off the saved table (never the per-tab
 -- view): Fill Color (healthColorMode, nothing saved until a pick differs from what following the
 -- frames gives), its Custom Color (healthColor), the three gradient stops, and Text Color.
 
@@ -86,14 +87,14 @@ PF.Dark = function(s)
 end
 
 -- The Fill Color unpicked pets take beside ctx's frames ("party" or "raid"): Dark Mode with them,
--- else the pets' own colour. The options show it, and save a pick only where it differs.
+-- else the pets' own color. The options show it, and save a pick only where it differs.
 function ns.PF_FollowMode(ctx)
     local s
     if ctx == "party" then s = PF.PartySource() else s = ns._scaledProfile or db.profile end
     return (s and s.healthColorMode == "dark") and "dark" or "custom"
 end
 
--- The owner's class colour for pet token u (a preview pet, no token, is yours). Plain numbers;
+-- The owner's class color for pet token u (a preview pet, no token, is yours). Plain numbers;
 -- nothing while the class cannot be read.
 PF.OwnerRGB = function(u)
     local _, ct = UnitClass(u and PF.OWNER_OF[u] or "player")
@@ -104,7 +105,7 @@ PF.OwnerRGB = function(u)
 end
 
 -- Text Color, the pet's name only (the text engine asks through the button's _txName): the owner's
--- class colour or the custom colour. Nothing while neither is set: the name keeps the Name Color of
+-- class color or the custom color. Nothing while neither is set: the name keeps the Name Color of
 -- the frames the pets are styled from.
 PF.NameRGB = function(u)
     local raw = PF.Raw()
@@ -134,7 +135,7 @@ end
 
 -- The pets' own fill (FB.PaintBarColor calls it once it has ruled Dark Mode out and reset the fill's
 -- alpha): the picked Fill Color at the frames' Fill Opacity a; nothing picked is the pets' own
--- colour. Class Color is the owner's. pv: a preview pet's made-up health (0 to 1), which stands in
+-- color. Class Color is the owner's. pv: a preview pet's made-up health (0 to 1), which stands in
 -- for the unit.
 PF.Fill = function(b, s, a, pv)
     local health = b._health
@@ -391,7 +392,7 @@ PF.Revalidate = function(b)
     PF.Refresh(b)
 end
 
--- Every pet button on screen (cross-module colour and name pushes).
+-- Every pet button on screen (cross-module color and name pushes).
 function ns._PF_RefreshVisible()
     PF.EachShown(PF.Refresh)
 end
@@ -459,7 +460,8 @@ PF.ChainAnchor = function(pset)
 end
 
 -- map: the unit -> button map the button keeps itself in (none for your own Beside Owner pet).
-PF.StyleButton = function(b, map)
+-- party: aura containers use the party settings (Beside Owner), else the raid settings (Pet Group).
+PF.StyleButton = function(b, map, party)
     b:RegisterForClicks("AnyUp")
     ns.EllesmereUI.SetLeftClickTarget(b)
     -- The engine gates SecureUnitButton's togglemenu; route right-click through a SecureActionButton proxy so the menu works without taint.
@@ -471,14 +473,16 @@ PF.StyleButton = function(b, map)
         PF.visCount = (PF.visCount or 0) + 1
         -- A button showing again holds its unit's map entry, which another button may have taken
         -- and dropped while this one was off screen with the same unit.
+        local u = self:GetAttribute("unit")
+        local d = GetFFD(self)
         if map then
-            local u = self:GetAttribute("unit")
-            local d = GetFFD(self)
             local old = d.pfUnit
             if old and old ~= u and map[old] == self then map[old] = nil end
             if u then map[u] = self end
             d.pfUnit = u
         end
+        -- Containers first, as on the friendly boss frames.
+        if u and ns.RFC_OnUnitAssigned then ns.RFC_OnUnitAssigned(self, d, u) end
         -- Header buttons hidden at the last restyle catch up as they show.
         local g = PF.styledGen[self]
         if g and g ~= PF.styleGen then PF.StyleHeaderButton(self) end
@@ -517,6 +521,7 @@ PF.StyleButton = function(b, map)
             if not value then FB.tgt[self] = nil end
             return
         end
+        if ns.RFC_OnUnitAssigned then ns.RFC_OnUnitAssigned(self, d, value) end
         if value == d.pfPaintUnit then
             local g = UnitGUID(value)
             if issecretvalue(g) then g = nil end
@@ -527,6 +532,13 @@ PF.StyleButton = function(b, map)
 
     -- Full click-cast / hovercast binding suite (mouseover heals included)
     if ns.CC_RegisterFrame then ns.CC_RegisterFrame(b) end
+
+    -- Buffs, debuffs, dispel and Buff Manager containers, as on the friendly boss frames.
+    if ns.RFC_SetupButton then
+        local d = GetFFD(b)
+        d._isParty = party or nil
+        ns.RFC_SetupButton(b, b._health, d)
+    end
 end
 
 -- One header button at the header's current size and style.
@@ -566,7 +578,7 @@ end
 -- True when the inputs differ from the ones last styled under key ("hdr": the header, "owner": the
 -- Beside Owner pets, "pt": the party target frames), which they then become (two lists trade
 -- places, nothing allocated). extra(t), when given, writes the key's own inputs after the shared
--- ones, n slots in all (the party target frames' colour settings). The second return is the first
+-- ones, n slots in all (the party target frames' color settings). The second return is the first
 -- slot that differs (0 with nothing styled yet), so a key with extra slots can tell a change to
 -- its own inputs alone (past PF.STYLE_N) from one the styler reads.
 PF.StyleChanged = function(key, s, texPath, extra, n)
@@ -661,7 +673,7 @@ PF.PaintHealth = function(b, u)
     if not UnitExists(u) then return end
     local s = FB.Source(b)
     FB.PaintHealth(b, u, s)
-    -- The gradient Fill Colors follow the health, so every tick recolours them (a picked mode, so
+    -- The gradient Fill Colors follow the health, so every tick recolors them (a picked mode, so
     -- the pets are not drawing dark).
     local raw = PF.Raw()
     local mode = raw and raw.healthColorMode
@@ -759,7 +771,7 @@ PF.EnsureOwnerBuilt = function()
     local sp = CreateFrame("Button", nil, ns._partyContainerFrame, "SecureUnitButtonTemplate")
     sp:SetAttribute("unit", "pet")
     sp:Hide()
-    PF.StyleButton(sp)
+    PF.StyleButton(sp, nil, true)
     FB.src[sp] = PF.PartySource
     PF.selfPet = sp
     PF.ownerButtons[1] = sp
@@ -769,7 +781,7 @@ PF.EnsureOwnerBuilt = function()
             b:Hide()
             b:SetIgnoreParentAlpha(true)
             PF.ownerOf[b] = owner
-            PF.StyleButton(b, PF.ownerByUnit)
+            PF.StyleButton(b, PF.ownerByUnit, true)
             FB.src[b] = PF.PartySource
             PF.ownerButtons[#PF.ownerButtons + 1] = b
             SecureHandlerSetFrameRef(owner, "pfpet", b)
@@ -916,10 +928,17 @@ end
 -- Size, side and style of the Beside Owner pets: only what changed is touched (the party layout pass
 -- runs this on every roster edge). restyle (a settings reload) checks the style inputs, and restyles
 -- the fonts, textures and borders only when they changed; a size change alone resizes. OOC only.
+-- A Beside Owner pet's gap to its owner: the party frames' spacing, at most 15, so a wide spacing
+-- (the slider goes to 50) never parts a pet from its owner (the Party Targets rule).
+local OWNER_GAP_MAX = 15
+PF.OwnerGap = function(sp)
+    return sp > OWNER_GAP_MAX and OWNER_GAP_MAX or sp
+end
+
 PF.OwnerLayout = function(restyle)
     local w, h, sp = PF.Geometry("party")
     local side, extra = PF.ResolveOwnerSide(db.profile)
-    local baseGap = PixelSnap(sp)
+    local baseGap = PixelSnap(PF.OwnerGap(sp))
     local gap = baseGap + PixelSnap(extra)
     local resized = w ~= PF.ownerW or h ~= PF.ownerH
     local moved = side ~= PF.ownerSideCur or gap ~= PF.ownerGap
@@ -959,6 +978,13 @@ PF.OwnerLayout = function(restyle)
     end
 end
 
+-- Hide Self with Hide Your Pet on (its cog): your own pet hides with you, in play (the self pet
+-- button and the pet header) and in the options preview. s: the settings read (the profile by default).
+PF.SelfPetHidden = function(s)
+    s = s or db.profile
+    return s.partyHideSelf == true and s.partyHideSelfPet == true
+end
+
 -- Your own pet: beside the self button while that shows you. With Hide Self (in a group), in your
 -- frame's empty slot after the last party frame: seated here, then re-seated by the party frames'
 -- unit snippet after whichever frame the header fills last, so joins, leaves and re-sorts in combat
@@ -971,7 +997,8 @@ PF.PlaceSelfPet = function(force)
     local mode = "off"
     if PF.watching then
         local m = ns._partySelfMode
-        if m == "button" or (m == "hidden" and IsInGroup()) then mode = m end
+        -- Hide Your Pet (Hide Self's cog) hides it with you.
+        if m == "button" or (m == "hidden" and IsInGroup() and not PF.SelfPetHidden()) then mode = m end
     end
     if mode == "off" then
         if force or PF.spMode ~= "off" then
@@ -1173,6 +1200,8 @@ PF.Layout = function(restyle)
     -- One batch: the header re-runs once below, not per attribute.
     local changed = SetAttr(hdr, "groupFilter", group, false)
     changed = SetAttr(hdr, "showSolo", solo, changed)
+    -- Your pet leaves the party pets with you under Hide Self's Hide Your Pet.
+    changed = SetAttr(hdr, "showPlayer", not (party and PF.SelfPetHidden()), changed)
     changed = SetAttr(hdr, "point", point, changed)
     changed = SetAttr(hdr, "xOffset", xOff, changed)
     changed = SetAttr(hdr, "yOffset", yOff, changed)
@@ -1283,7 +1312,7 @@ PF.PvStyle = function()
 end
 
 -- One preview pass's shared paint values (reused table). The texts are the frame's texts (no
--- class for pets: a class colour mode reads white).
+-- class for pets: a class color mode reads white).
 PF.pvc = {}
 PF.PvColors = function(s)
     local c = PF.pvc
@@ -1346,7 +1375,7 @@ PF.OwnerPreviewSpec = function(s, w, h, sp)
     pw = PixelSnap(math.max(10, pw + (v.extraWidth or 0)))
     ph = PixelSnap(math.max(10, ph + (v.extraHeight or 0)))
     local side, extra = PF.ResolveOwnerSide(s)
-    gap = gap + PixelSnap(extra)
+    gap = PixelSnap(PF.OwnerGap(gap)) + PixelSnap(extra)
     local max = math.max
     local spec = { owner = true, w = pw, h = ph, side = side, gap = gap, padL = 0, padT = 0, padR = 0, padB = 0 }
     if side == "right" then
@@ -1358,7 +1387,7 @@ PF.OwnerPreviewSpec = function(s, w, h, sp)
     else
         spec.padT, spec.padR = gap + ph, max(0, pw - w)
     end
-    if s.partyHideSelf then
+    if s.partyHideSelf and not PF.SelfPetHidden(s) then
         local grow = ns._PartyGrowth(s)
         spec.selfSlot = true
         -- The next slot: the party frames' pitch, party target frames along the stack included.
@@ -1418,11 +1447,12 @@ function ns.PF_PreviewSpec(party, s, w, h, sp, boxW, boxH, ptSpec)
         gap = ns.RF_GroupSpacing(s)
         grow = s.unitGrowth or "DOWN"
         side = s.groupGrowth or "RIGHT"
-        -- The grid flow ends in the rightmost column too, so the pets hang off
-        -- the same edge a plain RIGHT run uses -- FB.Anchor agrees. Read raw,
+        -- The grid flows attach like a plain RIGHT run: the pets hang off the
+        -- right of the last group (with Right and then Down and a short last
+        -- row, that is inside the grid's empty cells) -- FB.Anchor agrees. Read raw,
         -- PF.OPPOSITE would return nil for it and the side would fall through
         -- to the vertical branch, drawing the pets above the groups.
-        if side == "DOWNRIGHT" then side = "RIGHT" end
+        if ns._RFIsGridFlow(side) then side = "RIGHT" end
         if before then side = PF.OPPOSITE[side] end
     end
 

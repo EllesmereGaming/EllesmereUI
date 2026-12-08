@@ -36,6 +36,11 @@ I.tickFrameSetters[#I.tickFrameSetters + 1] = function(v) tbbTickFrame = v end
 function ns.BuildTrackedBuffBars()
     SetECME(ns.ECME)
     if not ECME or not ECME.db then return end
+    -- Relaxed Animations (ns._motion, nil while off; see the tick file): the
+    -- rebuild hides every bar and the next tick shows the active ones again;
+    -- those shows are not arrivals.
+    local M = ns._motion
+    if M then M.Quiet() end
     -- No InCombatLockdown guard needed: TBB frames are ours (UIParent), not secure Blizzard frames, so positioning in combat is safe.
     SetRebuildPending(false)
     SetReflowDirty(true)
@@ -133,7 +138,7 @@ function ns.BuildTrackedBuffBars()
                         if spInfo then iconID = spInfo.iconID end
                     end
                 end
-                if iconID then bar._icon._tex:SetTexture(iconID) end
+                if iconID then ns.SetTBBIconTexture(bar._icon, iconID) end
                 -- Rebuilds can re-pair bar index <-> config (add/remove shifts indices), so
                 -- reset per-bar icon source state and let the next tick re-derive instead of trusting stale caches.
                 bar._lastIconSID = nil

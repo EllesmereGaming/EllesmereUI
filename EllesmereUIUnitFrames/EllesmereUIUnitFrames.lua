@@ -1,7 +1,7 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 local GetSpecialization = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
 local addonName, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.PadGamepadUI and EllesmereUI.SetEditModeChildInert and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.PadModeOn and EllesmereUI.UIScaledAlpha and EllesmereUI.OnUIAlphaChanged and EllesmereUI.CastChromeGeom and EllesmereUI.SetLeftClickTarget and EllesmereUI.ForeverDruidLacksCat and EllesmereUI.FitFactionArt and EllesmereUI.FactionBoxCenter) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Blizzard frame suppression hides through the parent's HideFrame, the player absorb glow line is the parent's AbsorbGlow, the player cast bar's Full Craft Time is the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, and the Name Format asks its UnitNameFormat, the [name:last] and [target:last] tags its OwnSurnameHidden, and the WoW Forever gamepad target menu keeps Blizzard's TargetFrame live through its PadGamepadUI and SetEditModeChildInert, and the frame texts take their font family through its ApplyModuleFontFamily, and the gamepad cast bar hide follows its PadModeOn, and the 3D portraits follow a faded UI through its UIScaledAlpha and OnUIAlphaChanged, and the stock cast bar art seats from its CastChromeGeom, and the unit buttons' left-click target comes from its SetLeftClickTarget, and a WoW Forever druid without Cat Form gets no combo point row through its ForeverDruidLacksCat, and the Faction/PvP Indicator sizes and centres its art through its FitFactionArt and FactionBoxCenter)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.FormatFullValue and EllesmereUI.FormatFullAmount and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.PadGamepadUI and EllesmereUI.SetEditModeChildInert and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.PadModeOn and EllesmereUI.UIScaledAlpha and EllesmereUI.OnUIAlphaChanged and EllesmereUI.CastChromeGeom and EllesmereUI.SetLeftClickTarget and EllesmereUI.ForeverDruidLacksCat and EllesmereUI.FitFactionArt and EllesmereUI.FactionBoxCenter and EllesmereUI.RoundAuraOverlay and EllesmereUI.AuraKit and EllesmereUI.AuraKit.DurationFmtStamp and EllesmereUI.TextTags and EllesmereUI.TextTags.UNIT.keys["classification:abbr"] and EllesmereUI.TextTags.UNIT.keys["hp:missing:abr"] and EllesmereUI.GetBorderGradientPainter and EllesmereUI.Motion and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.CropFactor and EllesmereUI.CropPercent and EllesmereUI.CropHeight and EllesmereUI.RoundedAttach and EllesmereUI.RoundedIcon and EllesmereUI.PortraitVeilSplit) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Blizzard frame suppression hides through the parent's HideFrame, the player absorb glow line is the parent's AbsorbGlow, the player cast bar's Full Craft Time is the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, the full-number tags format through its FormatFullValue and FormatFullAmount, and the Name Format asks its UnitNameFormat, the [name:last] and [target:last] tags its OwnSurnameHidden, and the WoW Forever gamepad target menu keeps Blizzard's TargetFrame live through its PadGamepadUI and SetEditModeChildInert, and the frame texts take their font family through its ApplyModuleFontFamily, and the gamepad cast bar hide follows its PadModeOn, and the 3D portraits follow a faded UI through its UIScaledAlpha and OnUIAlphaChanged, and the stock cast bar art seats from its CastChromeGeom, and the unit buttons' left-click target comes from its SetLeftClickTarget, and a WoW Forever druid without Cat Form gets no combo point row through its ForeverDruidLacksCat, and the Faction/PvP Indicator sizes and centres its art through its FitFactionArt and FactionBoxCenter, and Player Aura Bars round a rounded icon's filter border through its RoundAuraOverlay, and the [classification] and [hp:missing] tags bind its TextTags schema keys, and a gradient frame border takes its painter from its GetBorderGradientPainter, and the bars, cast bars and class resource pips register for Relaxed Animations with its Motion; the bar, background, absorb, class resource, cast bar and shape border gradients paint through its Gradient, a gradient's End mode resolves through its GradientEndColor, and the aura Adjust Crop sizes its icons through its CropFactor and CropHeight, and the dispel overlay joins a rounded frame through its RoundedAttach, and a rounded cast icon is marked as game icon art through its RoundedIcon, and a Health Bar Overlay portrait splits the Fill Opacity through its PortraitVeilSplit)
 EllesmereUI._ModuleNS[addonName] = ns  -- LOD options files read this module ns via the registry
 
 local math_floor, math_ceil, math_max, math_min, math_abs =
@@ -171,6 +171,12 @@ do
                 for i = 1, (_G.MAX_BOSS_FRAMES or 5) do
                     HandleFrame("Boss" .. i .. "TargetFrame", true)
                 end
+                -- 12.2 CHANGE [BossFrameContainer]: the compact-frame boss container (an Edit Mode system of its
+                -- own, shown instead of the frames above unless the
+                -- useLegacyBossFrames CVar is set).
+                if EllesmereUI.IS_122 == true then
+                    HandleFrame("BossFrameContainer")
+                end
             end
         end
         -- Unmapped units (tot/fot ride their parents' children) are no-ops.
@@ -187,6 +193,12 @@ EllesmereUI.RegisterBorderDefaults("unitframes", EllesmereUI.BORDER_DEFAULTS_FRA
 
 -- External lookup for portrait side per frame (writing custom props onto oUF frames would taint their secure execution chain).
 EllesmereUI._ufPortraitSide = EllesmereUI._ufPortraitSide or setmetatable({}, { __mode = "k" })
+
+ns.UF_ClassificationBorderDefaults = {
+    borderRareColor = { r = 0.75, g = 0.78, b = 0.82 },
+    borderEliteColor = { r = 1, g = 0.82, b = 0.25 },
+}
+ns.UF_BorderGradientDefault = { r = 0.20, g = 0.20, b = 0.80 }
 
 local db
 local defaults = {
@@ -371,10 +383,13 @@ local defaults = {
             btbClassIconLocation = "left",
             btbClassIconX = 0,
             btbClassIconY = 0,
+            pingSelfOnly = false,
             showPortrait = true,
             portraitStyle = "attached",
             portraitMode = "2d",
             portraitNonPlayer = "2d",
+            portraitOverlayOpacity = 25,
+            portraitOverlayOffsetZ = 0,
             classThemeStyle = "modern",
             portraitSide = "left",
             portraitSize = 0,
@@ -483,6 +498,10 @@ local defaults = {
             -- client.
             foreverComboLocation = (EllesmereUI.IS_FOREVER == true) and "target" or nil,
             borderSize = 1,
+            borderClassColored = false,
+            borderGradientEnabled = false,
+            borderGradientDir = "HORIZONTAL",
+            borderGradientColor = ns.UF_BorderGradientDefault,
             borderColor = { r = 0, g = 0, b = 0 },
             borderTexture = "solid",
             borderPowerSeam = false,  -- Border Options cog "Power Bar Seam" (opt-in)
@@ -532,6 +551,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
             powerReverseFill = false,
         },
         target = {
@@ -548,6 +568,7 @@ local defaults = {
             healthHeight = 46,
             powerHeight = 6,
             powerPosition = "below",
+            hideEmptyPower = false,  -- Hide Empty Power Bar (WoW Forever, opt-in)
             powerWidth = 0,
             powerX = 0,
             powerY = -4,
@@ -694,6 +715,8 @@ local defaults = {
             portraitStyle = "attached",
             portraitMode = "2d",
             portraitNonPlayer = "2d",
+            portraitOverlayOpacity = 25,
+            portraitOverlayOffsetZ = 0,
             classThemeStyle = "modern",
             portraitSide = "right",
             portraitSize = 0,
@@ -722,6 +745,15 @@ local defaults = {
             healthBarOpacity = 90,
             powerBarOpacity = 100,
             borderSize = 1,
+            borderClassColored = false,
+            borderGradientEnabled = false,
+            borderGradientDir = "HORIZONTAL",
+            borderGradientColor = ns.UF_BorderGradientDefault,
+            borderRareColored = false,
+            borderEliteColored = false,
+            borderExcludeFriendly = false,
+            borderRareColor = ns.UF_ClassificationBorderDefaults.borderRareColor,
+            borderEliteColor = ns.UF_ClassificationBorderDefaults.borderEliteColor,
             borderColor = { r = 0, g = 0, b = 0 },
             borderTexture = "solid",
             borderPowerSeam = false,  -- Border Options cog "Power Bar Seam" (opt-in)
@@ -775,6 +807,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
             powerReverseFill = false,
         },
         playerTarget = {
@@ -831,6 +864,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
             powerReverseFill = false,
         },
         targettarget = {
@@ -862,9 +896,25 @@ local defaults = {
             borderTexture = "solid",
             highlightColor = { r = 1, g = 1, b = 1 },
             powerPosition = "none",
+            powerHeight = 6,
+            powerWidth = 0,
+            powerX = 0,
+            powerY = -4,
+            powerPercentText = "none",
+            powerTextFormat = "perpp",
+            powerShowPercent = true,
+            powerPercentSize = 9,
+            powerPercentX = 0,
+            powerPercentY = 0,
+            powerPercentPowerColor = true,
+            powerBgPowerColored = false,
+            powerPercentTextPowerColor = false,
+            powerBarOpacity = 100,
+            powerReverseFill = false,
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
         },
         -- Focus Target: independent clone of Target of Target defaults. MUST stay
         -- byte-identical to the targettarget block above (old shared totPet migrates
@@ -898,9 +948,25 @@ local defaults = {
             borderTexture = "solid",
             highlightColor = { r = 1, g = 1, b = 1 },
             powerPosition = "none",
+            powerHeight = 6,
+            powerWidth = 0,
+            powerX = 0,
+            powerY = -4,
+            powerPercentText = "none",
+            powerTextFormat = "perpp",
+            powerShowPercent = true,
+            powerPercentSize = 9,
+            powerPercentX = 0,
+            powerPercentY = 0,
+            powerPercentPowerColor = true,
+            powerBgPowerColored = false,
+            powerPercentTextPowerColor = false,
+            powerBarOpacity = 100,
+            powerReverseFill = false,
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
         },
         pet = {
             frameWidth = 101,
@@ -982,12 +1048,14 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
         },
         focus = {
             frameWidth = 160,
             healthHeight = 34,
             powerHeight = 6,
             powerPosition = "below",
+            hideEmptyPower = false,  -- Hide Empty Power Bar (WoW Forever, opt-in)
             powerWidth = 0,
             powerX = 0,
             powerY = -4,
@@ -1105,6 +1173,8 @@ local defaults = {
             portraitStyle = "attached",
             portraitMode = "2d",
             portraitNonPlayer = "2d",
+            portraitOverlayOpacity = 25,
+            portraitOverlayOffsetZ = 0,
             classThemeStyle = "modern",
             portraitSide = "right",
             portraitSize = 0,
@@ -1168,6 +1238,15 @@ local defaults = {
             debuffOffsetY = 0,
             textSize = 12,
             borderSize = 1,
+            borderClassColored = false,
+            borderGradientEnabled = false,
+            borderGradientDir = "HORIZONTAL",
+            borderGradientColor = ns.UF_BorderGradientDefault,
+            borderRareColored = false,
+            borderEliteColored = false,
+            borderExcludeFriendly = false,
+            borderRareColor = ns.UF_ClassificationBorderDefaults.borderRareColor,
+            borderEliteColor = ns.UF_ClassificationBorderDefaults.borderEliteColor,
             borderColor = { r = 0, g = 0, b = 0 },
             borderTexture = "solid",
             borderPowerSeam = false,  -- Border Options cog "Power Bar Seam" (opt-in)
@@ -1192,6 +1271,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
             powerReverseFill = false,
         },
         boss = {
@@ -1256,8 +1336,11 @@ local defaults = {
             castBorderBehind = false,
             healthDisplay = "perhp",
             showPortrait = false,
+            portraitStyle = "attached",
             portraitSide = "right",
             portraitMode = "2d",
+            portraitOverlayOpacity = 25,
+            portraitOverlayOffsetZ = 0,
             healthBarOpacity = 90,
             powerBarOpacity = 100,
             onlyPlayerDebuffs = true,
@@ -1323,6 +1406,9 @@ local defaults = {
             borderCustom = false,
             borderSize = 1,
             borderColor = { r = 0, g = 0, b = 0 },
+            borderGradientEnabled = false,
+            borderGradientDir = "HORIZONTAL",
+            borderGradientColor = ns.UF_BorderGradientDefault,
             borderTexture = "solid",
             highlightColor = { r = 1, g = 1, b = 1 },
             -- Boss Hover / Target border recolor (mirrors Raid Frames "Hover
@@ -1342,6 +1428,7 @@ local defaults = {
             healthReverseFill = false,
             healthVerticalFill = false,
             smoothBars = false,
+            smoothPowerBars = false,
         },
         enabledFrames = {
             player = true,
@@ -1402,19 +1489,112 @@ local function GetCastbarColor()
     return CASTBAR_COLOR
 end
 
--- Bar gradients reuse two shared color objects to avoid per-call allocation (CreateColor
--- would allocate two tables each time). oUF re-flattens bar color every health/power
--- event so PostUpdateColor must repaint the gradient each time; SetGradient copies
--- values at call time, so one shared pair is safe across all frames.
-local _gradColorA = CreateColor(1, 1, 1, 1)
-local _gradColorB = CreateColor(1, 1, 1, 1)
-
+-- Bar gradients paint through EllesmereUI.Gradient. The bar's own color pass
+-- writes its flat color right before PostUpdateColor calls this (on color
+-- events, and on every tick of a color that follows health), so it always paints.
 local function ApplyBarGradient(ft, dir, br, bg, bb, ba, er, eg, eb, ea)
-    ft:SetVertexColor(1, 1, 1, 1)
-    _gradColorA:SetRGBA(br, bg, bb, ba)
-    _gradColorB:SetRGBA(er, eg, eb, ea)
-    ft:SetGradient(dir, _gradColorA, _gradColorB)
+    EllesmereUI.Gradient.Repaint(ft, dir, br, bg, bb, ba, er, eg, eb, ea)
 end
+
+-- The end color of a gradient whose End mode (<x>GradientEndMode: "class",
+-- "power" or "accent") is set: the picked end color r, g, b resolved through
+-- EllesmereUI.GradientEndColor with the shown unit's own class and power
+-- tokens. unit: the unit token the element shows (nil: the player; false: a
+-- unit with neither, as a boss preview). unitKey "pet" takes its owner's class,
+-- as the pet's Class Colored modes do. A unit with no class of its own (an NPC)
+-- passes false, so "class" keeps the picked color there; a secret token goes to
+-- the resolver, which keeps the picked color too (SetGradient refuses secrets).
+-- The power token is the string key, recovered from the plain integer type
+-- when the string is withheld, the player's Power Type override first. Called
+-- only while a mode is set: the unset paint never reaches it.
+do
+    local function ClassToken(unit)
+        if unit == nil or unit == "player" then return nil end
+        if unit == false then return false end
+        if not (UnitIsPlayer(unit) or (UnitInPartyIsAI and UnitInPartyIsAI(unit))) then return false end
+        local _, token = UnitClass(unit)
+        if issecretvalue(token) then return token end
+        return token or false
+    end
+    -- stash: the power bar's own token from its paint pass (element._euiPTok),
+    -- which saves the UnitPowerType call; the player's override still wins.
+    local function PowerToken(unit, stash)
+        if unit == false then return false end
+        unit = unit or "player"
+        local keys = EllesmereUI.POWER_ENUM_TO_KEY
+        if unit == "player" and EllesmereUI.GetPlayerPowerOverride then
+            local override = EllesmereUI.GetPlayerPowerOverride()
+            local key = override ~= nil and keys[override]
+            if key then return key end
+        end
+        if stash and EllesmereUI.GetPowerColor(stash) then return stash end
+        local pType, token = UnitPowerType(unit)
+        if not issecretvalue(token) and token and EllesmereUI.GetPowerColor(token) then return token end
+        if not issecretvalue(pType) then
+            local key = pType and keys[pType]
+            if key then return key end
+        end
+        return false
+    end
+    function ns.UF_GradientEndRGB(mode, unit, unitKey, r, g, b, ptok)
+        local classToken, powerToken
+        if mode == "class" then
+            classToken = ClassToken(unitKey == "pet" and "player" or unit)
+        elseif mode == "power" then
+            powerToken = PowerToken(unit, ptok)
+        end
+        local er, eg, eb = EllesmereUI.GradientEndColor(mode, classToken, powerToken, r, g, b)
+        return er, eg, eb
+    end
+end
+
+-- A health bar background (a solid color texture): from its color to the
+-- unit's background Gradient color while bgGradientEnabled is on (bgGradientDir
+-- / bgGradientColor, off by default), else its color flat. Opacity stays the
+-- texture's own (Background opacity, SetAlpha). Every writer of the
+-- background's color goes through here or EllesmereUI.Gradient.Solid. unit /
+-- unitKey: the unit the frame shows, read only while bgGradientEndMode is set
+-- (the end color follows that unit's class: ns.UF_GradientEndRGB).
+-- The plain color is recorded for the Health Bar Overlay cover only on a
+-- background its cover linked (bgTex._ufCoverHealth, set by
+-- UF_SetHealthPortraitCover): every other background pays one field read.
+local function PaintHealthBg(bgTex, s, r, g, b, unit, unitKey)
+    local health = bgTex and bgTex._ufCoverHealth
+    if s and s.bgGradientEnabled then
+        local gc = s.bgGradientColor
+        local dir = s.bgGradientDir or "HORIZONTAL"
+        local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+        local endMode = s.bgGradientEndMode
+        if endMode then er, eg, eb = ns.UF_GradientEndRGB(endMode, unit, unitKey, er, eg, eb) end
+        EllesmereUI.Gradient.Solid(bgTex, dir, r, g, b, 1, er, eg, eb, 1)
+        -- Textured Background: the swapped paint (PaintHealth) tints the texture
+        -- layer over the background, and Solid's white left it white: the layer
+        -- takes the Gradient too.
+        local layer = rawget(bgTex, "SetColorTexture") and bgTex._euiBgTex
+        if layer then EllesmereUI.Gradient.Repaint(layer, dir, r, g, b, 1, er, eg, eb, 1) end
+        if health then
+            if not issecretvalue(r) then
+                health._bgR, health._bgG, health._bgB, health._bgTexA = r, g, b, 1
+                health._bgGradDir, health._bgGradER, health._bgGradEG, health._bgGradEB = dir, er, eg, eb
+            end
+            if health._portraitCover._active then
+                ns.UF_SyncPortraitCoverPaint(health)
+            end
+        end
+    else
+        EllesmereUI.Gradient.Solid(bgTex, nil, r, g, b, 1)
+        if health then
+            if not issecretvalue(r) then
+                health._bgR, health._bgG, health._bgB, health._bgTexA = r, g, b, 1
+                health._bgGradDir = nil
+            end
+            if health._portraitCover._active then
+                ns.UF_SyncPortraitCoverPaint(health)
+            end
+        end
+    end
+end
+ns.UF_PaintHealthBg = PaintHealthBg
 
 local SOLID_BACKDROP = { bgFile = "Interface\\Buttons\\WHITE8X8" }
 
@@ -1423,11 +1603,11 @@ local SOLID_BACKDROP = { bgFile = "Interface\\Buttons\\WHITE8X8" }
 -- locale's glyphs, else falls back to the system font. Do NOT re-decide locale fallback
 -- locally or locale clients could never use a custom font here.
 local cachedFontPath = (EllesmereUI.GetFontPath("unitFrames"))
-    or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.TTF"
+    or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
 local cachedFontPaths = {}  -- per-unit font cache
 local function ResolveFontPath(unitKey)
     local gPath = EllesmereUI.GetFontPath("unitFrames")
-        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.TTF"
+        or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
     cachedFontPath = gPath
     for _, uKey in ipairs({"player", "target", "focus", "boss", "pet", "targettarget", "focustarget"}) do
         cachedFontPaths[uKey] = gPath
@@ -1515,10 +1695,14 @@ local function ApplyHealthBarTexture(health, unitKey, texKeyOverride)
     end
     local path   = EllesmereUI.ResolveTexturePath(healthBarTextures, texKey, "Interface\\Buttons\\WHITE8x8")
     health:SetStatusBarTexture(path)
+    health._euiFillTexPath = path
     local hFill = health:GetStatusBarTexture()
     if hFill then UnsnapTex(hFill) end
     -- The swap replaced the fill object; re-derive rotation for the bar's axis.
     ns.ApplyFillRotation(health)
+    if health._portraitVeil and health._portraitVeil._active then
+        ns.UF_SyncPortraitVeil(health)
+    end
 
     -- Power bar: same texture. Walk up from health to find the oUF frame
     -- (health may be parented to a clip container, not the oUF frame directly).
@@ -1540,7 +1724,7 @@ local function ApplyHealthBarTexture(health, unitKey, texKeyOverride)
     ns.UF_TexBgApply(health, unitKey, texKey, power)
     -- Blizzard Style: the swaps above replaced the fill objects, so the stock
     -- masks are seated again on the new fills. The textures themselves stay
-    -- the user's choice, so every colour renders exactly as picked.
+    -- the user's choice, so every color renders exactly as picked.
     if frame and frame.Health == health and ns.UF_Blizz() then ns.UF_ApplyBlizzBarArt(frame) end
 end
 
@@ -1561,11 +1745,11 @@ end
 -------------------------------------------------------------------------------
 --  Textured Background (per-frame textureBg, profile castTextureBg; unset = off).
 --  While on, our own background textures swap SetColorTexture (and on health
---  SetAlpha) for versions that draw the bar texture tinted by the colour each
+--  SetAlpha) for versions that draw the bar texture tinted by the color each
 --  paint passes, so these backgrounds are painted ONLY through those two methods
 --  (SetTexture / SetAtlas would go around it). Health's bg hugs the fill edge,
 --  where a texture would stretch, so a fixed full-size layer over it carries the
---  texture, shown only while the fill is opaque. Colours are forwarded, never
+--  texture, shown only while the fill is opaque. Colors are forwarded, never
 --  read: the class background can be secret.
 -------------------------------------------------------------------------------
 do
@@ -1629,7 +1813,7 @@ do
     end
 
     -- Swap a background to the texture at path, tinted by its paints; nil puts the
-    -- flat colour back at the next paint. Also the Forever form bar's.
+    -- flat color back at the next paint. Also the Forever form bar's.
     function ns.UF_TexBgTint(bg, path)
         if path then
             TexM = TexM or { SetColorTexture = bg.SetColorTexture, SetAlpha = bg.SetAlpha }
@@ -1685,13 +1869,25 @@ do
             TexM = TexM or { SetColorTexture = bg.SetColorTexture, SetAlpha = bg.SetAlpha }
             local fill = health:GetStatusBarTexture()
             local tiled = fill and (fill:GetHorizTile() or fill:GetVertTile())
-            local layer = ns.UF_TexBgLayer(health, path, s.healthVerticalFill and not ns.UF_Blizz() and not tiled)
+            local vert = s.healthVerticalFill and not ns.UF_Blizz() and not tiled
+            local layer = ns.UF_TexBgLayer(health, path, vert)
+            health._euiBgTexPath = path
+            health._euiBgTexVert = vert
             bg._euiBgTex = layer
             bg.SetColorTexture, bg.SetAlpha = PaintHealth, AlphaHealth
             layer:SetAlpha(bg:GetAlpha())
+            if health._portraitCover and health._portraitCover._active then
+                layer:Hide()
+                ns.UF_SyncPortraitCoverPaint(health)
+            end
         elseif bg.SetAlpha == AlphaHealth then
             bg.SetColorTexture, bg.SetAlpha = nil, nil
+            health._euiBgTexPath = nil
+            health._euiBgTexVert = nil
             health._euiBgTex:Hide()
+            if health._portraitCover and health._portraitCover._active then
+                ns.UF_SyncPortraitCoverPaint(health)
+            end
         end
     end
 
@@ -1723,9 +1919,9 @@ do
     end
 end
 
--- Cast bars reuse the unit's health bar texture. The cast bar stacks three textures
--- over the fill bounds (base fill + cast tint + shielded tint, all WHITE8X8 by
--- default), so apply to each. On ns to avoid the Lua 200-local cap.
+-- Cast bars reuse the unit's health bar texture: the base fill and the cast tint over
+-- it (the whole bar, masked to the fill) take it; the shielded tint keeps WHITE8X8
+-- (below). On ns to avoid the Lua 200-local cap.
 ns.ApplyCastBarTexture = function(castbar, texKey)
     if not castbar then return end
     ns.UF_TexBgCast(castbar, texKey)
@@ -1741,7 +1937,7 @@ ns.ApplyCastBarTexture = function(castbar, texKey)
     if texKey == "blizzard" then
         -- The "Blizzard" fill: the vanilla cast bar's own texture (the same
         -- entry the Resource Bars cast bar offers), tinted by the bar's
-        -- colours like any file; the cast tint rides the same art.
+        -- colors like any file; the cast tint rides the same art.
         castbar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
         local fill = castbar:GetStatusBarTexture()
         if fill then
@@ -1766,7 +1962,7 @@ ns.ApplyCastBarTexture = function(castbar, texKey)
     -- 2026-08-12, the invisible-interrupt-shield report), so re-pointing it
     -- at the art killed the shield entirely. Only Blizzard Style still shows
     -- that wash; elsewhere ApplyUnitFrameCastColor folds the uninterruptible
-    -- colour into the textured tint layer and base fill instead.
+    -- color into the textured tint layer and base fill instead.
 end
 
 -- Cast bar Fill Opacity (player/target/focus). Below 100 the active-cast tint layer
@@ -1778,7 +1974,7 @@ end
 -- (relational anchors + plain alphas only), so secret cast states render identically.
 -- castbar._castTintOn mirrors "the last alpha we wrote to castTintLayer was
 -- above zero". It exists because castTintLayer:GetAlpha() cannot be trusted to
--- return a plain number: this castbar's tint layer and base fill take colours
+-- return a plain number: this castbar's tint layer and base fill take colors
 -- folded from the SECRET notInterruptible flag (and Blizzard Style drives the
 -- shield's alpha from it), and once secrecy is in a castbar's render state an
 -- alpha read comes back secret. Comparing that
@@ -1796,7 +1992,13 @@ ns.ApplyCastFillOpacity = function(castbar, settings)
             castbar._fillOp = nil
             if bgTex then
                 bgTex:ClearAllPoints()
-                bgTex:SetAllPoints(bgHost)
+                if castbar._blizzCast then
+                    -- Stock styles: the background spans the bar, not the icon slot.
+                    bgTex:SetPoint("TOPLEFT", castbar, "TOPLEFT", -1, 1)
+                    bgTex:SetPoint("BOTTOMRIGHT", castbar, "BOTTOMRIGHT", 1, -1)
+                else
+                    bgTex:SetAllPoints(bgHost)
+                end
             end
             -- Mid-cast restore: the tint's active/idle state comes from our own
             -- flag, never from reading the widget back (see _castTintOn).
@@ -1810,18 +2012,325 @@ ns.ApplyCastFillOpacity = function(castbar, settings)
     castbar._fillOp = op / 100
     local tex = castbar:GetStatusBarTexture()
     if bgTex and tex then
+        local edge = castbar._blizzCast and castbar or bgHost
         bgTex:ClearAllPoints()
         if castbar.GetReverseFill and castbar:GetReverseFill() then
-            bgTex:SetPoint("TOPLEFT", bgHost, "TOPLEFT", 0, 0)
+            bgTex:SetPoint("TOPLEFT", edge, "TOPLEFT", 0, 0)
             bgTex:SetPoint("BOTTOMRIGHT", tex, "BOTTOMLEFT", 0, 0)
         else
             bgTex:SetPoint("TOPLEFT", tex, "TOPRIGHT", 0, 0)
-            bgTex:SetPoint("BOTTOMRIGHT", bgHost, "BOTTOMRIGHT", 0, 0)
+            bgTex:SetPoint("BOTTOMRIGHT", edge, "BOTTOMRIGHT", 0, 0)
         end
     end
     -- Mid-cast application: retune the tint if it is currently active.
     if castbar.castTintLayer and castbar._castTintOn then
         castbar.castTintLayer:SetAlpha(op / 100)
+    end
+end
+
+-------------------------------------------------------------------------------
+--  Health Bar Portrait Cover & Veil (3D Health Bar Overlay)
+--
+--  PlayerModel ignores MaskTexture, SetClipsChildren, and fractional SetAlpha
+--  on character meshes. Lazily created veil (frame + 5, anchored to fillTex)
+--  and missing-health cover (frame + 6, anchored to the empty side of fillTex)
+--  blend and clip the 3D portrait as health moves, without reading health values.
+-------------------------------------------------------------------------------
+do
+    local COVER_DEF_R, COVER_DEF_G, COVER_DEF_B = 0x11/255, 0x11/255, 0x11/255
+
+    function ns.UF_AnchorPortraitCover(health)
+        local cover = health and health._portraitCover
+        if not (cover and cover._active) then return end
+        local tex = health.GetStatusBarTexture and health:GetStatusBarTexture()
+        if not tex then return end
+        local reversed = health.GetReverseFill and health:GetReverseFill()
+        local vert = health.GetOrientation and health:GetOrientation() == "VERTICAL"
+        local aKey = (vert and "V" or "H") .. (reversed and "R" or "N")
+        if cover._anchorTex == tex and cover._anchorKey == aKey then
+            local veil = health._portraitVeil
+            if veil and veil._active and veil._anchorTex ~= tex then
+                veil._anchorTex = tex
+                veil:ClearAllPoints()
+                veil:SetAllPoints(tex)
+            end
+            return
+        end
+        cover._anchorTex = tex
+        cover._anchorKey = aKey
+        cover:ClearAllPoints()
+        if vert then
+            if reversed then
+                cover:SetPoint("TOPLEFT", tex, "BOTTOMLEFT", 0, 0)
+                cover:SetPoint("BOTTOMRIGHT", health, "BOTTOMRIGHT", 0, 0)
+            else
+                cover:SetPoint("TOPLEFT", health, "TOPLEFT", 0, 0)
+                cover:SetPoint("BOTTOMRIGHT", tex, "TOPRIGHT", 0, 0)
+            end
+        elseif reversed then
+            cover:SetPoint("TOPLEFT", health, "TOPLEFT", 0, 0)
+            cover:SetPoint("BOTTOMRIGHT", tex, "BOTTOMLEFT", 0, 0)
+        else
+            cover:SetPoint("TOPLEFT", tex, "TOPRIGHT", 0, 0)
+            cover:SetPoint("BOTTOMRIGHT", health, "BOTTOMRIGHT", 0, 0)
+        end
+        local veil = health._portraitVeil
+        if veil and veil._active then
+            veil._anchorTex = tex
+            veil:ClearAllPoints()
+            veil:SetAllPoints(tex)
+            ns.UF_SyncPortraitVeil(health)
+        end
+    end
+
+    -- Fill Opacity split between the veil and the fill under it (the parent's,
+    -- shared with Raid & Party Frames); baked = a Gradient carries the alpha in
+    -- its endpoints. Read by the live veil and the options preview.
+    ns.UF_PortraitVeilSplit = EllesmereUI.PortraitVeilSplit
+
+    -- 2D health-bar veil drawn above the 3D model over the filled portion
+    -- (alpha from UF_PortraitVeilSplit) so the face blends into the bar fill.
+    function ns.UF_SyncPortraitVeil(health, r, g, b)
+        local veil = health and health._portraitVeil
+        if not (veil and veil._active) then return end
+        local fill = health.GetStatusBarTexture and health:GetStatusBarTexture()
+        local vtex = veil._tex
+        if not (fill and vtex) then return end
+        if veil._anchorTex ~= fill then
+            veil._anchorTex = fill
+            veil:ClearAllPoints()
+            veil:SetAllPoints(fill)
+        end
+        local path = health._euiFillTexPath or (fill.GetTexture and fill:GetTexture()) or "Interface\\Buttons\\WHITE8X8"
+        if vtex._euiPath ~= path then
+            vtex:SetTexture(path)
+            vtex._euiPath = path
+            UnsnapTex(vtex)
+        end
+        local vert = health.GetOrientation and health:GetOrientation() == "VERTICAL"
+        local tiled = (fill.GetHorizTile and fill:GetHorizTile()) or (fill.GetVertTile and fill:GetVertTile())
+        vtex:SetHorizTile(fill.GetHorizTile and fill:GetHorizTile() or false)
+        vtex:SetVertTile(fill.GetVertTile and fill:GetVertTile() or false)
+        if vert and not tiled then
+            vtex:SetTexCoord(1, 0, 0, 0, 1, 1, 0, 1)
+        else
+            vtex:SetTexCoord(0, 1, 0, 1)
+        end
+        if r == nil then
+            r, g, b = health:GetStatusBarColor()
+        end
+        if r ~= nil then
+            vtex:SetVertexColor(r, g, b, 1)
+        end
+        -- The fill's Gradient as last painted (UF_SyncPortraitVeilGradient):
+        -- the settings pass seats the overlay after the color repaint, so the
+        -- flat write above must not stand in for it.
+        if veil._gOn then
+            ApplyBarGradient(vtex, veil._gDir, veil._g1r, veil._g1g, veil._g1b, 1,
+                veil._g2r, veil._g2g, veil._g2b, 1)
+        end
+        -- Fill Opacity splits between veil and fill so bar areas outside the
+        -- face keep exactly the Fill Opacity at any Overlay Opacity.
+        local v, f = ns.UF_PortraitVeilSplit(health._euiFillA or 1, veil._opacity or 0.25, health._euiFillBaked)
+        veil:SetAlpha(v)
+        fill:SetAlpha(f)
+    end
+
+    -- Every health Fill Opacity write; baked = the Gradient carries the alpha
+    -- in its endpoints (region alpha 1). The overlay veil reapplies the split.
+    function ns.UF_SetHealthFillAlpha(health, a, baked)
+        health._euiFillA, health._euiFillBaked = a, baked
+        local veil = health._portraitVeil
+        if veil and veil._active then return ns.UF_SyncPortraitVeil(health) end
+        local fill = health:GetStatusBarTexture()
+        if fill then fill:SetAlpha(baked and 1 or a) end
+    end
+
+    function ns.UF_SyncPortraitVeilGradient(health, dir, r1, g1, b1, r2, g2, b2)
+        local veil = health and health._portraitVeil
+        if not (veil and veil._active and veil._tex) then return end
+        veil._gOn, veil._gDir = true, dir
+        veil._g1r, veil._g1g, veil._g1b = r1, g1, b1
+        veil._g2r, veil._g2g, veil._g2b = r2, g2, b2
+        ApplyBarGradient(veil._tex, dir, r1, g1, b1, 1, r2, g2, b2, 1)
+    end
+
+    -- Repaints only when an input moved (the cover's own memo): with Dynamic
+    -- Health Color PaintHealthBg reaches here on every health tick.
+    function ns.UF_SyncPortraitCoverPaint(health)
+        local cover = health and health._portraitCover
+        if not (cover and cover._active) then return end
+        local r = health._bgR or COVER_DEF_R
+        local g = health._bgG or COVER_DEF_G
+        local b = health._bgB or COVER_DEF_B
+        local ta = health._bgTexA or 1
+        local regA = health._bgRegA or 1
+        local path = health._euiBgTexPath
+        local vert = health._euiBgTexVert and true or false
+        local dir = health._bgGradDir
+        local er, eg, eb
+        if dir then er, eg, eb = health._bgGradER, health._bgGradEG, health._bgGradEB end
+        if cover._mOk and cover._mR == r and cover._mG == g and cover._mB == b
+            and cover._mTA == ta and cover._mRA == regA and cover._mPath == path
+            and cover._mVert == vert and cover._mDir == dir
+            and cover._mER == er and cover._mEG == eg and cover._mEB == eb then
+            return
+        end
+        cover._mOk = true
+        cover._mR, cover._mG, cover._mB, cover._mTA, cover._mRA = r, g, b, ta, regA
+        cover._mPath, cover._mVert, cover._mDir = path, vert, dir
+        cover._mER, cover._mEG, cover._mEB = er, eg, eb
+        if path then
+            if not cover._texFrame then
+                local tf = CreateFrame("Frame", nil, cover)
+                tf:SetAllPoints(health)
+                tf:EnableMouse(false)
+                local tl = tf:CreateTexture(nil, "OVERLAY", nil, 1)
+                tl:SetAllPoints(tf)
+                cover._texFrame = tf
+                cover._texLayer = tl
+                EllesmereUI.RoundedAttach(cover:GetParent(), tl)
+            end
+            cover:SetClipsChildren(true)
+            cover._tex:Hide()
+            local tl = cover._texLayer
+            if tl._euiPath ~= path then
+                tl:SetTexture(path)
+                tl._euiPath = path
+            end
+            if health._euiBgTexVert then
+                tl:SetTexCoord(1, 0, 0, 0, 1, 1, 0, 1)
+            else
+                tl:SetTexCoord(0, 1, 0, 1)
+            end
+            if health._bgGradDir then
+                EllesmereUI.Gradient.Repaint(tl, health._bgGradDir, r, g, b, ta,
+                    health._bgGradER, health._bgGradEG, health._bgGradEB, ta)
+            else
+                EllesmereUI.Gradient.Flat(tl, r, g, b, ta)
+            end
+            tl:SetAlpha(regA)
+            cover._texFrame:Show()
+        else
+            if cover._texFrame then cover._texFrame:Hide() end
+            cover:SetClipsChildren(false)
+            if health._bgGradDir then
+                EllesmereUI.Gradient.Solid(cover._tex, health._bgGradDir, r, g, b, ta,
+                    health._bgGradER, health._bgGradEG, health._bgGradEB, ta)
+            else
+                EllesmereUI.Gradient.Solid(cover._tex, nil, r, g, b, ta)
+            end
+            cover._tex:SetAlpha(regA)
+            cover._tex:Show()
+        end
+    end
+
+    function ns.UF_TrackHealthBg(health, r, g, b, a)
+        if not health then return end
+        if not issecretvalue(r) then
+            health._bgR, health._bgG, health._bgB, health._bgTexA = r, g, b, a
+            health._bgGradDir = nil
+        end
+        if health._portraitCover and health._portraitCover._active then
+            ns.UF_SyncPortraitCoverPaint(health)
+        end
+    end
+
+    function ns.UF_AlphaHealthBg(health, a)
+        if not health or not health.bg then return end
+        health.bg:SetAlpha(a)
+        if not issecretvalue(a) then
+            health._bgRegA = a
+        end
+        if health._portraitCover and health._portraitCover._active then
+            ns.UF_SyncPortraitCoverPaint(health)
+        end
+    end
+
+    function ns.UF_SetHealthPortraitCover(health, active, level, hostFrame, overlayOpacity)
+        if not health then return end
+        local cover = health._portraitCover
+        local veil = health._portraitVeil
+        if not active then
+            if cover and cover._active then
+                cover._active = false
+                cover._mOk = nil
+                cover:Hide()
+                if health.bg then health.bg:Show() end
+                if health._euiBgTex and health._euiBgTexPath then health._euiBgTex:Show() end
+            end
+            if veil and veil._active then
+                veil._active = false
+                veil:Hide()
+                if health._euiFillA then
+                    ns.UF_SetHealthFillAlpha(health, health._euiFillA, health._euiFillBaked)
+                end
+            end
+            return
+        end
+        -- Must be parented OUTSIDE frame._barClip (SetClipsChildren draws its entire
+        -- subtree as one group below sibling frames, so a cover inside _barClip would
+        -- render behind Portrait.backdrop / PlayerModel regardless of frame level).
+        local parent = hostFrame or health
+        if not cover then
+            cover = CreateFrame("Frame", nil, parent)
+            cover:EnableMouse(false)
+            local tex = cover:CreateTexture(nil, "OVERLAY", nil, 0)
+            tex:SetAllPoints(cover)
+            cover._tex = tex
+            health._portraitCover = cover
+            -- Outside the bar clip the frame's Corner Radius pass never walks
+            -- them: veil and cover join its rounded body as they are made.
+            EllesmereUI.RoundedAttach(parent, tex)
+        elseif cover:GetParent() ~= parent then
+            cover:SetParent(parent)
+        end
+        if not veil then
+            veil = CreateFrame("Frame", nil, parent)
+            veil:EnableMouse(false)
+            local vtex = veil:CreateTexture(nil, "OVERLAY", nil, 0)
+            vtex:SetAllPoints(veil)
+            veil._tex = vtex
+            health._portraitVeil = veil
+            EllesmereUI.RoundedAttach(parent, vtex)
+            if not health._portraitVeilHooked then
+                health._portraitVeilHooked = true
+                hooksecurefunc(health, "SetStatusBarColor", function(self, r, g, b)
+                    local v = self._portraitVeil
+                    if v and v._active then
+                        -- A flat fill write; PostUpdateColor's Gradient branch
+                        -- sets the veil's Gradient again right after.
+                        v._gOn = nil
+                        v._tex:SetVertexColor(r, g, b, 1)
+                    end
+                end)
+            end
+        elseif veil:GetParent() ~= parent then
+            veil:SetParent(parent)
+        end
+        local coverLvl = level or (parent:GetFrameLevel() + 6)
+        cover._active = true
+        cover:SetFrameStrata(parent:GetFrameStrata())
+        cover:SetFrameLevel(coverLvl)
+        veil._active = true
+        veil._opacity = overlayOpacity or 0.25
+        veil:SetFrameStrata(parent:GetFrameStrata())
+        veil:SetFrameLevel(coverLvl - 1)
+        -- Link the background so PaintHealthBg records its color for the cover
+        -- from now on; the first link repaints it once (the settings pass and
+        -- the builders paint it before the overlay is seated).
+        local bg = health.bg
+        if bg and bg._ufCoverHealth ~= health then
+            bg._ufCoverHealth = health
+            ns.ApplyDarkTheme(health, parent._euiUnit)
+        end
+        if health.bg then health.bg:Hide() end
+        if health._euiBgTex then health._euiBgTex:Hide() end
+        ns.UF_AnchorPortraitCover(health)
+        ns.UF_SyncPortraitCoverPaint(health)
+        ns.UF_SyncPortraitVeil(health)
+        veil:Show()
+        cover:Show()
     end
 end
 
@@ -1835,11 +2344,11 @@ local function ApplyHealthBarAlpha(health, unitKey)
     -- Old profiles stored opacity as a 0-1 float instead of a 0-100 int.
     if opacity <= 1.0 then opacity = opacity * 100 end
     local fillA = opacity / 100
-    local fillTex = health:GetStatusBarTexture()
     -- With a gradient active the opacity is baked into the gradient endpoints,
-    -- so region alpha must stay 1 to avoid double-dimming.
-    if fillTex then fillTex:SetAlpha((s and s.gradientEnabled) and 1 or fillA) end
-    if health.bg then health.bg:SetAlpha((s and (s.customBgAlpha or 100) or 100) / 100) end
+    -- so region alpha stays 1 to avoid double-dimming (under the Health Bar
+    -- Overlay the veil split sets it instead).
+    ns.UF_SetHealthFillAlpha(health, fillA, (s and s.gradientEnabled) and true or false)
+    if health.bg then ns.UF_AlphaHealthBg(health, (s and (s.customBgAlpha or 100) or 100) / 100) end
 end
 
 -------------------------------------------------------------------------------
@@ -1892,7 +2401,7 @@ end
 -------------------------------------------------------------------------------
 --  Dark Mode -- flat dark health bar with gray background
 -------------------------------------------------------------------------------
--- Fallback bg colour (#111) when no class/custom colour source exists. Dark Mode
+-- Fallback bg color (#111) when no class/custom color source exists. Dark Mode
 -- fill/bg come from the global per-profile palette via GetDarkModeFill()/GetDarkModeBg().
 local DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B = 0x11/255, 0x11/255, 0x11/255  -- #111111
 
@@ -1915,6 +2424,9 @@ local function AnchorHealthBg(health)
     -- the texture OBJECT (retexture replaces it) or the axis/direction.
     local aKey = (vert and "V" or "H") .. (reversed and "R" or "N")
     if health._bgAnchorTex == tex and health._bgAnchorKey == aKey then
+        if health._portraitCover and health._portraitCover._active then
+            ns.UF_AnchorPortraitCover(health)
+        end
         return
     end
     health._bgAnchorTex = tex
@@ -1934,6 +2446,9 @@ local function AnchorHealthBg(health)
     else
         bg:SetPoint("TOPLEFT", tex, "TOPRIGHT", 0, 0)
         bg:SetPoint("BOTTOMRIGHT", health, "BOTTOMRIGHT", 0, 0)
+    end
+    if health._portraitCover and health._portraitCover._active then
+        ns.UF_AnchorPortraitCover(health)
     end
 end
 
@@ -2245,14 +2760,14 @@ local function ApplyDarkTheme(health, unit)
         local dfr, dfg, dfb, dfa = EllesmereUI.GetDarkModeFill()
         local dbr, dbg, dbb, dba = EllesmereUI.GetDarkModeBg()
         health:SetStatusBarColor(dfr, dfg, dfb)
-        local darkFillTex = health:GetStatusBarTexture()
-        if darkFillTex then darkFillTex:SetAlpha(dfa) end
+        ns.UF_SetHealthFillAlpha(health, dfa, false)
         if health.bg then
             AnchorHealthBg(health)
             -- Background opacity rides the texture alpha; region alpha stays 1 so
             -- the two never multiply into a double-darkened background.
-            health.bg:SetColorTexture(dbr, dbg, dbb, dba)
-            health.bg:SetAlpha(1)
+            EllesmereUI.Gradient.Solid(health.bg, nil, dbr, dbg, dbb, dba)
+            ns.UF_TrackHealthBg(health, dbr, dbg, dbb, dba)
+            ns.UF_AlphaHealthBg(health, 1)
         end
         -- Re-apply dark color after oUF's class-color attempt and re-anchor bg to the
         -- fill edge. Alpha is NOT re-applied: SetStatusBarColor(r,g,b) with 3 args
@@ -2341,9 +2856,16 @@ local function ApplyDarkTheme(health, unit)
                 -- the gradient endpoint alphas instead of SetAlpha.
                 local ga = uSettings.healthBarOpacity or 90
                 if ga > 1.0 then ga = ga / 100 end
+                local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
+                -- End mode (gradientEndMode; unset = the picked end color).
+                local endMode = uSettings.gradientEndMode
+                if endMode then er, eg, eb = ns.UF_GradientEndRGB(endMode, unit or self._euiUnit, uKey, er, eg, eb) end
                 ApplyBarGradient(self:GetStatusBarTexture(), uSettings.gradientDir or "HORIZONTAL",
-                    bR, bG, bB, ga,
-                    gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, ga)
+                    bR, bG, bB, ga, er, eg, eb, ga)
+                if self._portraitVeil and self._portraitVeil._active then
+                    ns.UF_SyncPortraitVeilGradient(self, uSettings.gradientDir or "HORIZONTAL",
+                        bR, bG, bB, er, eg, eb)
+                end
             elseif haveDyn then
                 -- Must be written explicitly: the health element painted the flat
                 -- class/reaction color a moment ago, and unlike the pet/custom
@@ -2358,31 +2880,33 @@ local function ApplyDarkTheme(health, unit)
             end
             if self.bg then
                 AnchorHealthBg(self)
+                -- The unit a Gradient End mode follows (PaintHealthBg reads it only then).
+                local bgUnit = unit or self._euiUnit or uKey
                 local bgClassOk, bgClassR, bgClassG, bgClassB
                 if bgClassColored then
-                    local classUnit = ClassColorSourceUnit(uKey, unit or self._euiUnit or uKey)
+                    local classUnit = ClassColorSourceUnit(uKey, bgUnit)
                     bgClassOk, bgClassR, bgClassG, bgClassB = ns.ResolveBgClassColor(classUnit)
                 end
                 if bgClassOk then
                     -- Full class color; opacity comes from customBgAlpha (SetAlpha).
-                    self.bg:SetColorTexture(bgClassR, bgClassG, bgClassB, 1)
+                    PaintHealthBg(self.bg, uSettings, bgClassR, bgClassG, bgClassB, bgUnit, uKey)
                 elseif cBg then
-                    self.bg:SetColorTexture(cBg.r, cBg.g, cBg.b, 1)
+                    PaintHealthBg(self.bg, uSettings, cBg.r, cBg.g, cBg.b, bgUnit, uKey)
                 elseif cFill and not classColored then
-                    self.bg:SetColorTexture(cFill.r * 0.2, cFill.g * 0.2, cFill.b * 0.2, 1)
+                    PaintHealthBg(self.bg, uSettings, cFill.r * 0.2, cFill.g * 0.2, cFill.b * 0.2, bgUnit, uKey)
                 elseif color and color.GetRGB then
                     local r, g, b = color:GetRGB()
                     -- SetColorTexture takes secrets; the multiply does not, and there is no
                     -- C-side blend to darken one with. So a restricted unit's background
                     -- degrades to the default dark rather than throwing on the tint.
                     if issecretvalue(r) then
-                        self.bg:SetColorTexture(DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B, 1)
+                        PaintHealthBg(self.bg, uSettings, DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B, bgUnit, uKey)
                     else
-                        self.bg:SetColorTexture(r * 0.2, g * 0.2, b * 0.2, 1)
+                        PaintHealthBg(self.bg, uSettings, r * 0.2, g * 0.2, b * 0.2, bgUnit, uKey)
                     end
                 else
                     -- No color source (e.g. no target): default bg.
-                    self.bg:SetColorTexture(DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B, 1)
+                    PaintHealthBg(self.bg, uSettings, DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B, bgUnit, uKey)
                 end
             end
         end
@@ -2397,14 +2921,14 @@ local function ApplyDarkTheme(health, unit)
             end
             if bgClassOk then
                 -- Full class color; PostUpdateColor keeps it correct on updates.
-                health.bg:SetColorTexture(bgClassR, bgClassG, bgClassB, 1)
+                PaintHealthBg(health.bg, unitSettings, bgClassR, bgClassG, bgClassB, unitKey, unitKey)
             elseif customBg then
-                health.bg:SetColorTexture(customBg.r, customBg.g, customBg.b, 1)
+                PaintHealthBg(health.bg, unitSettings, customBg.r, customBg.g, customBg.b, unitKey, unitKey)
             elseif customFill then
-                health.bg:SetColorTexture(customFill.r * 0.2, customFill.g * 0.2, customFill.b * 0.2, 1)
+                PaintHealthBg(health.bg, unitSettings, customFill.r * 0.2, customFill.g * 0.2, customFill.b * 0.2, unitKey, unitKey)
             else
                 -- No custom colors: default dark bg (#111).
-                health.bg:SetColorTexture(DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B, 1)
+                PaintHealthBg(health.bg, unitSettings, DARK_HEALTH_R, DARK_HEALTH_G, DARK_HEALTH_B, unitKey, unitKey)
             end
         end
         -- Converge the SETUP paint with the REPAINT paint. Everything above only
@@ -2423,11 +2947,43 @@ local function ApplyDarkTheme(health, unit)
         -- the element has not resolved one yet.
         if health.PostUpdateColor then health:PostUpdateColor(unit, nil) end
     end
+    -- Hide Empty Power Bar's second health bar takes the same paint (WoW
+    -- Forever; EUI_UnitFrames_ForeverEmptyPower.lua). Off: one field read.
+    if health._epMirror then ns.UF_EmptyPowerPaint(health, unit) end
+    -- The Forever druid combo row's health strip takes the same paint (EUI_UnitFrames_Init.lua).
+    if health._euiStrip then ns.UF_PaintHealthMirror(health, unit, "_euiStrip", "_euiStripChain") end
 end
 ns.ApplyDarkTheme = ApplyDarkTheme
 
+-- A second health bar of ours over part of the frame (Hide Empty Power Bar's,
+-- the WoW Forever druid combo row's strip), held in health[mirrorKey]: painted
+-- as the health bar is painted, its PostUpdateColor chained behind the health
+-- bar's (health[chainKey] marks the chain). Returns the bar, nil without one.
+function ns.UF_PaintHealthMirror(health, unit, mirrorKey, chainKey)
+    local m = health[mirrorKey]
+    if not m then return nil end
+    local key = health._euiUnitKey
+    m._euiUnitKey = key
+    ApplyHealthBarTexture(m, key)
+    m:SetStatusBarColor(health:GetStatusBarColor())
+    ApplyHealthBarAlpha(m, key)
+    m:SetReverseFill(health:GetReverseFill() and true or false)
+    ApplyDarkTheme(m, unit)
+    local puc = health.PostUpdateColor
+    if puc and puc ~= health[chainKey] then
+        local function chain(self, u, color)
+            puc(self, u, color)
+            local mm = self[mirrorKey]
+            if mm and mm.PostUpdateColor then mm:PostUpdateColor(u, color) end
+        end
+        health[chainKey] = chain
+        health.PostUpdateColor = chain
+    end
+    return m
+end
+
 -- Re-apply dark theme to every frame when the global Dark Mode palette changes
--- (fill/bg colour + opacity). Class/power darken propagates via ApplyColorsToOUF,
+-- (fill/bg color + opacity). Class/power darken propagates via ApplyColorsToOUF,
 -- which RefreshDarkMode() calls right after these refreshers.
 if EllesmereUI.RegisterDarkModeRefresh then
     EllesmereUI.RegisterDarkModeRefresh(function()
@@ -2502,10 +3058,14 @@ function ns.GetUnitFrameSource(unit)
         -- of TargetFrame/FocusFrame, lives only while that parent does), so
         -- "blizzard" is honored for them ONLY when the parent is itself on
         -- Blizzard's frame; else fall back to the EllesmereUI frame.
+        -- The pet likewise: Blizzard's PetFrame is a child of PlayerFrame (its XML
+        -- parent), so it is hidden with the player frame we take over.
         if unit == "targettarget" then
             return ns.GetUnitFrameSource("target") == "blizzard" and "blizzard" or "eui"
         elseif unit == "focustarget" then
             return ns.GetUnitFrameSource("focus") == "blizzard" and "blizzard" or "eui"
+        elseif unit == "pet" then
+            return ns.GetUnitFrameSource("player") == "blizzard" and "blizzard" or "eui"
         end
         return "blizzard"
     end
