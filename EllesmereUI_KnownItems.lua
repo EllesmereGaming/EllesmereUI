@@ -32,7 +32,23 @@ local COLLECTION_EVENTS = {
     "NEW_PET_ADDED",
     "NEW_TOY_ADDED",
     "SKILL_LINES_CHANGED",
+    "TRANSMOG_COLLECTION_UPDATED",
+    "TRANSMOG_COLLECTION_SOURCE_ADDED",
+    "TRANSMOG_COLLECTION_SOURCE_REMOVED",
+    "PET_JOURNAL_LIST_UPDATE",
+    "PET_JOURNAL_PET_DELETED",
+    "PET_JOURNAL_PET_REVOKED",
+    "PET_JOURNAL_PET_RESTORED",
+    "COMPANION_LEARNED",
+    "COMPANION_UNLEARNED",
 }
+
+-- Matches Blizzard's "Collected (%d/%d)" line literally (same pattern as Flag Owned Items).
+local PET_COLLECTED
+if type(_G.ITEM_PET_KNOWN) == "string" and _G.ITEM_PET_KNOWN ~= "" then
+    PET_COLLECTED = _G.ITEM_PET_KNOWN:gsub("%%%d?%$?d", "\001")
+    PET_COLLECTED = "^" .. PET_COLLECTED:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("\001", "%%d+") .. "$"
+end
 
 local DEFAULT_R, DEFAULT_G, DEFAULT_B = 0.05, 0.85, 0.65
 
@@ -44,7 +60,8 @@ EllesmereUI.KNOWN_ITEM_COLOR = color
 
 local active = false
 local eventFrame
-local knownCache = {}    -- itemID -> true (wiped on collection/skill change or disable)
+local pendingNotify = false
+local knownCache = {}    -- itemID -> true/false (wiped on collection/skill change or disable)
 local nonKnowable = {}   -- itemID -> true (class/cosmetic never changes)
 local changeListeners = {}
 
@@ -88,7 +105,15 @@ end
 
 local function onCollectionEvent(_, event)
     wipe(knownCache)
-    if event ~= "SKILL_LINES_CHANGED" then
+    if event == "SKILL_LINES_CHANGED" then return end
+    if C_Timer and C_Timer.After then
+        if pendingNotify then return end
+        pendingNotify = true
+        C_Timer.After(0, function()
+            pendingNotify = false
+            if active then notifyChanged(false) end
+        end)
+    else
         notifyChanged(false)
     end
 end
@@ -98,6 +123,7 @@ function EllesmereUI.SetKnownItemsActive(on)
     EllesmereUI.SyncKnownItemsColor()
     if on == active then return end
     active = on
+    pendingNotify = false
     if on then
         if not eventFrame then
             eventFrame = CreateFrame("Frame")
@@ -132,14 +158,11 @@ end
 
 local function linesIndicateKnown(lines)
     local knownText = _G.ITEM_SPELL_KNOWN
-    local collectedText = _G.COLLECTED
     for i = 1, #lines do
         local text = lines[i] and lines[i].leftText
         if text then
             if knownText and text == knownText then return true end
-            if collectedText and text:find(collectedText, 1, true) then
-                return true
-            end
+            if PET_COLLECTED and text:find(PET_COLLECTED) then return true end
         end
     end
     return false
@@ -162,7 +185,8 @@ function EllesmereUI.IsItemKnown(itemID, itemLink, guildBankSlot)
     if not itemID then return false end
 
     if itemID ~= PET_CAGE_ITEM_ID then
-        if knownCache[itemID] then return true end
+        local cached = knownCache[itemID]
+        if cached ~= nil then return cached end
         if nonKnowable[itemID] then return false end
     end
 
@@ -193,9 +217,9 @@ function EllesmereUI.IsItemKnown(itemID, itemLink, guildBankSlot)
     local lines = tip and tip.lines
     if not lines then return false end
 
-    if linesIndicateKnown(lines) then
-        if itemID ~= PET_CAGE_ITEM_ID then knownCache[itemID] = true end
-        return true
+    local known = linesIndicateKnown(lines)
+    if itemID ~= PET_CAGE_ITEM_ID then
+        knownCache[itemID] = known
     end
-    return false
+    return known
 end

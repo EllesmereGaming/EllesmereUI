@@ -45,6 +45,14 @@ local function ownedMarkerOn()
     return db and db.merchantMarkOwned == true and db.reskinMerchant ~= false or false
 end
 
+local function nativeMerchantParked()
+    if EUI._Merchant_CustomGridPerPage and EUI._Merchant_CustomGridPerPage() then
+        return true
+    end
+    local db = EllesmereUIDB
+    return db and db.merchantShowAsList == true and db.reskinMerchant ~= false or false
+end
+
 local function isKnownHeirloom(itemID)
     return itemID and C_Heirloom and C_Heirloom.IsItemHeirloom
         and C_Heirloom.IsItemHeirloom(itemID)
@@ -77,7 +85,7 @@ end
 --  Merchant native page and buyback
 -------------------------------------------------------------------------------
 local function paintVendorSell()
-    if not enabled or ownedMarkerOn() then return end
+    if not enabled or ownedMarkerOn() or nativeMerchantParked() then return end
     local f = _G.MerchantFrame
     if not f or not f:IsShown() or (f.selectedTab or 1) ~= 1 then return end
     local numItems = GetMerchantNumItems and GetMerchantNumItems() or 0
@@ -88,7 +96,7 @@ local function paintVendorSell()
         if index > numItems then break end
         local tile = _G["MerchantItem" .. i]
         local btn = (tile and tile.ItemButton) or _G["MerchantItem" .. i .. "ItemButton"]
-        if btn and btn:IsShown() and (not tile or tile:IsShown()) then
+        if btn and btn:IsVisible() and (not tile or tile:IsVisible()) then
             local info = C_MerchantFrame and C_MerchantFrame.GetItemInfo(index)
             local usable = info and info.isUsable
             local available = info and info.numAvailable
@@ -117,7 +125,7 @@ local function paintVendorSell()
 end
 
 local function paintVendorBuyback()
-    if not enabled then return end
+    if not enabled or nativeMerchantParked() then return end
     local f = _G.MerchantFrame
     if not f or not f:IsShown() or f.selectedTab ~= 2 then return end
     local numItems = GetNumBuybackItems and GetNumBuybackItems() or 0
@@ -126,7 +134,7 @@ local function paintVendorBuyback()
         if index > numItems then break end
         local tile = _G["MerchantItem" .. index]
         local btn = (tile and tile.ItemButton) or _G["MerchantItem" .. index .. "ItemButton"]
-        if btn and btn:IsShown() and (not tile or tile:IsShown()) then
+        if btn and btn:IsVisible() and (not tile or tile:IsVisible()) then
             local _, _, _, _, _, usable = GetBuybackItemInfo(index)
             local link = GetBuybackItemLink and GetBuybackItemLink(index)
             if usable and link then
@@ -158,7 +166,7 @@ local function restoreVendor()
     local buyback = shown and f.selectedTab == 2
     for btn in pairs(vendorTinted) do
         local r, g, b = 1, 1, 1
-        if shown and btn:IsShown() then
+        if shown and btn:IsVisible() then
             local index = btn.GetID and btn:GetID()
             if index and index > 0 then
                 if buyback then
@@ -321,12 +329,8 @@ local function paintAuctionRow(child)
 end
 
 local function paintAuctionBox(box)
-    if not enabled then return end
-    local target = box and box.ScrollTarget
-    if not target then return end
-    for i = 1, target:GetNumChildren() do
-        paintAuctionRow(select(i, target:GetChildren()))
-    end
+    if not (enabled and box and box.ForEachFrame) then return end
+    box:ForEachFrame(paintAuctionRow)
 end
 
 local function restoreAuctionHouse()
@@ -469,8 +473,11 @@ function EUI._applyTintKnownItems()
         ensureMerchantHooks()
         hookGuildBank()
         hookAuctionHouse()
-        if EUI.SetKnownItemsActive then EUI.SetKnownItemsActive(true) end
-        repaintAllVisible()
+        if EUI.SetKnownItemsActive then
+            EUI.SetKnownItemsActive(true)
+        else
+            repaintAllVisible()
+        end
     else
         if eventsFrame then
             for i = 1, #WINDOW_EVENTS do
