@@ -184,14 +184,13 @@ end
 -- events below.
 local function Refresh()
     if not navFrame then return end
+    local d = C_Navigation.GetDistance()
     -- Hidden once the game says you got there, until you walk back out a few
     -- yards past that distance (coming back in, it says so again).
-    if arrivedAt then
-        local d = C_Navigation.GetDistance()
-        if not IsSecret(d) and d and d > arrivedAt + ARRIVE_MARGIN then arrivedAt = nil end
-    end
-    -- Only in the state Forever reports, where the game shows no marker.
-    local show = not arrivedAt and C_Navigation.HasValidScreenPosition()
+    if arrivedAt and not IsSecret(d) and d and d > arrivedAt + ARRIVE_MARGIN then arrivedAt = nil end
+    -- Only in the state Forever reports, where the game shows no marker. No
+    -- distance (another instance or map): the game's frame sits nowhere real.
+    local show = not arrivedAt and d ~= nil and C_Navigation.HasValidScreenPosition()
         and C_Navigation.GetTargetState() == NS.Invalid
     local edge, nx, ny, scale
     if show then
