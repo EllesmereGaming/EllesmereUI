@@ -435,6 +435,13 @@ do
         if not container.GetEffectiveScale then return end
         local ok, es = pcall(container.GetEffectiveScale, container)
         if not ok or not es then return end
+        -- Near-zero scale (a shown frame hidden via SetScale(0.001)): 1px would size ~1000x.
+        -- Skip and re-snap on show; owners that restore scale in place re-snap themselves.
+        if es < 0.1 then
+            container._snapEdge = nil
+            PP.ArmPendingSnap(container, frame)
+            return
+        end
         -- Degenerate PARENT-scale guard, OPT-IN via container._scaleGuard (nameplates, see
         -- PP.CreateBorder): those containers are scale-DECOUPLED so their own es pins to 1
         -- and onePixel cannot explode, but the plate they anchor to hits near-zero scale during
