@@ -27,7 +27,6 @@ If you change `.tools/guardrails.py`, run its tests as well: `python3 .tools/tes
 | Do not compare, index, or do arithmetic on secret values (12.x combat aura and unit data). Pass them straight to the widget API that accepts them. | Judgment only. No reliable mechanical check. |
 | For frames positioned by a StatusBar fill, show the bar and set its value before reanchoring those frames to the fill. Reanchor after each value change; do not hide the clipping frame on every active refresh. | Judgment only. No reliable mechanical check. |
 | Do not write to protected Blizzard frames or call protected functions from insecure code, and do not do it in combat. Hook with `hooksecurefunc` and keep the work cosmetic. | Judgment only. No reliable mechanical check. |
-| Do not cancel a pending tooltip hide merely because `GameTooltip:Show()` or `ProcessInfo` is called: the same tooltip can refresh during the delay and remain stuck. Cancel on owner changes or actual show/hide transitions instead. | Judgment only. No reliable mechanical check. |
 
 ## Exceptions
 
