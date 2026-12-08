@@ -13,7 +13,6 @@ local CreateFrame = EllesmereUI._Pool.CreateFrame
 
 -- The Talent Conditions picker's texts, in the swing timer's words (made on
 -- the first open).
-local selectedBand = "MELEE"
 local swingTalentTexts
 local function SwingTalentTexts()
     if not swingTalentTexts then
@@ -811,40 +810,47 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
     end
     RangeRow(size, RangeSlider("Indicator Opacity", "indicatorOpacity", 100, 0, 100))
 
-    local function RangeSwatch(label, get, set)
+    RangeRow(RangeSlider("Width", "rangeWidth", 110, 30, 800), RangeSlider("Height", "rangeHeight", 25, 8, 100))
+    RangeRow(RangeSlider("X Offset", "rangeX", 1, -1600, 1600, 0.5),
+        RangeSlider("Y Offset", "rangeY", -24.5, -1000, 1000, 0.5))
+
+    _, h = W:SectionHeader(parent, "RANGE INDICATOR COLORS", y); y = y - h
+    local function ColorSwatch(label, band)
+        local function get()
+            local cfg = StCfg()
+            if cfg then
+                local color
+                if band then color = cfg.indicatorColors and cfg.indicatorColors[band]
+                else color = cfg.indicatorTextColor end
+                if color then return unpack(color) end
+                if band then return ns.ST_RangeBaseColor(cfg) end
+            end
+            return 1, 1, 1, 1
+        end
+        local function set(...)
+            local cfg = StCfg()
+            if not cfg then return end
+            if band then
+                cfg.indicatorColors = cfg.indicatorColors or {}
+                cfg.indicatorColors[band] = { ... }
+            else
+                cfg.indicatorTextColor = { ... }
+            end
+            RefreshST()
+        end
         return { type = "multiSwatch", text = label, swatches = {
             { tooltip = label, hasAlpha = true, getValue = get, setValue = set },
         } }
     end
-    local picker = { type = "dropdown", text = "Range to Edit", values = ns.ST_RangeLabels,
-        order = { "MELEE", "DEAD", "Y10", "Y15", "Y20", "Y25", "Y30", "Y35", "MAX", "SNIPER", "OOR" },
-        getValue = function() return selectedBand end,
-        setValue = function(v) selectedBand = v; EllesmereUI:RefreshPage() end }
-    RangeRow(picker, RangeSwatch("Range Color", function()
-        local cfg = StCfg()
-        local c = cfg and cfg.indicatorColors and cfg.indicatorColors[selectedBand]
-        if c then return unpack(c) end
-        if cfg then return ns.ST_RangeBaseColor(cfg) end
-        return 1, 1, 1, 1
-    end, function(...)
-        local cfg = StCfg()
-        if cfg then
-            cfg.indicatorColors = cfg.indicatorColors or {}
-            cfg.indicatorColors[selectedBand] = { ... }
-            RefreshST()
-        end
-    end))
-    RangeRow(RangeSwatch("Text Color", function()
-        local cfg = StCfg()
-        if cfg and cfg.indicatorTextColor then return unpack(cfg.indicatorTextColor) end
-        return 1, 1, 1, 1
-    end, function(...)
-        local cfg = StCfg()
-        if cfg then cfg.indicatorTextColor = { ... }; RefreshST() end
-    end), EllesmereUI.BlankRowCfg())
-    RangeRow(RangeSlider("Width", "rangeWidth", 110, 30, 800), RangeSlider("Height", "rangeHeight", 25, 8, 100))
-    RangeRow(RangeSlider("X Offset", "rangeX", 1, -1600, 1600, 0.5),
-        RangeSlider("Y Offset", "rangeY", -24.5, -1000, 1000, 0.5))
+    local function BandSwatch(band)
+        return ColorSwatch(ns.ST_RangeLabels[band], band)
+    end
+    RangeRow(BandSwatch("MELEE"), BandSwatch("DEAD"))
+    RangeRow(BandSwatch("Y10"), BandSwatch("Y15"))
+    RangeRow(BandSwatch("Y20"), BandSwatch("Y25"))
+    RangeRow(BandSwatch("Y30"), BandSwatch("Y35"))
+    RangeRow(BandSwatch("MAX"), BandSwatch("SNIPER"))
+    RangeRow(BandSwatch("OOR"), ColorSwatch("Text Color"))
 
     return math.abs(y)
 end
