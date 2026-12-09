@@ -4,13 +4,13 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  EllesmereUIForeverEssentials_Fishing.lua  (WoW Forever only)
 --  Fishing helpers, each its own setting (all off by default):
 --  Fishing Key      one key casts; it first equips a pole when none is in
---                   hand (Equip Pole, cog) and applies a lure (cog). With
+--                   hand (Equip Pole) and applies the selected lure. With
 --                   Reel In (cog), once soft interact targets the bobber the
 --                   key reels in; where the target's identity is secret, any
 --                   soft target does. The Bobber Indicator (cog) shows
 --                   whether it reels.
 --  Double-Click     a pole in hand: a quick second right-click on the world
---                   casts (its own Apply Lure in its cog).
+--                   casts or applies the selected lure.
 --  Fishing Sounds   sound and effects on and up, music and ambience down,
 --                   for the session (the game's sound off before: the
 --                   effects alone).
@@ -32,8 +32,8 @@ end
 -- Fishing Key (nil: none); held: [set] = { [cvar] = the value before };
 -- pos: where Unlock Mode put the Bobber Indicator.
 local F = module.Feature("fishing", {
-    reel = true, indicator = true, lure = true, equip = true,
-    doubleClick = false, clickLure = false, sound = false,
+    reel = true, indicator = true, equip = true,
+    doubleClick = false, sound = false,
 }, { point = "CENTER", relPoint = "CENTER", x = 0, y = -180 })
 
 -- The Fishing ranks, highest first.
@@ -41,7 +41,7 @@ local FISHING_SPELLS = { 18248, 7732, 7731, 7620 }
 
 -- Lures, best first (item ID): Aquadynamic Fish Attractor, Bright Baubles,
 -- Flesh Eating Worm, Nightcrawlers, Aquadynamic Fish Lens, Shiny Bauble.
-local LURES = { 6533, 6532, 7307, 6530, 6811, 6529 }
+local supplies = module.FishingSupplies
 
 -- The bobber (game object ID).
 local BOBBER = 35591
@@ -78,14 +78,21 @@ local SOUND_OFF_CVARS = {
     Sound_EnableSoundWhenGameIsInBG = SOUND_CVARS.Sound_EnableSoundWhenGameIsInBG,
 }
 
-local function KeyOn() return F.Get("key") ~= nil end
-local function ReelOn() return KeyOn() and F.Get("reel") end
-local function IndicatorOn() return ReelOn() and F.Get("indicator") end
-local function AnyOn() return KeyOn() or F.Get("doubleClick") or F.Get("sound") end
+local modeActive = false
+local function LegacyKey() return F.Get("key") and not F.Get("fishingKey") and not F.Get("modeConfigured") end
+local function CastKey() return LegacyKey() and F.Get("key") or F.Get("fishingKey") end
+local function KeyOn() return LegacyKey() or (modeActive and F.Get("key") ~= nil and F.Get("fishingKey") ~= nil and F.Get("fishingKey") ~= F.Get("key")) end
+local function ReelOn() return KeyOn() and (not LegacyKey() or F.Get("reel")) end
+local function IndicatorOn() return (LegacyKey() and F.Get("reel") or (not LegacyKey() and F.Get("key") ~= nil and F.Get("fishingKey") ~= nil)) and F.Get("indicator") end
+local function AnyOn() return F.Get("key") ~= nil or F.Get("doubleClick") or F.Get("sound") end
 
 local ev = CreateFrame("Frame")
 local clickOwner = CreateFrame("Frame")  -- holds the double-click's binding
-local castButton, indicator
+local castButton, indicator, restoreButton
+local BindCast, EndSession
+local gear = module.FishingGear
+local function GearState(create) return EllesmereUI.CharData("fishingGear", create) end
+local function FishError(message) print("EllesmereUI: " .. message) end
 local fishingID, fishingName  -- the Fishing rank known (nil: none)
 local inSession = false
 local lineOut = false         -- the Fishing channel runs
@@ -95,6 +102,7 @@ local clickArmed = false      -- the right-click is bound to the button
 local lastRightClick = 0
 local armedAt = 0             -- when the right-click was bound to the button
 local worldHooked = false
+local FOOD_AURAS = { 433, 434, 435, 1127, 1129, 1131, 2639, 5004, 5006, 5007, 6410, 7737, 10256, 24005, 24707, 24869, 25660, 29008, 29073, 470362, 470369, 1225769, 1225771, 1225772 }
 
 -------------------------------------------------------------------------------
 --  Helpers
@@ -137,9 +145,7 @@ local function PoleInBags()
 end
 
 local function BestLure()
-    for i = 1, #LURES do
-        if C_Item.GetItemCount(LURES[i]) > 0 then return LURES[i] end
-    end
+    return supplies.Resolve(F.Get("lureChoice") or "best", supplies.lures)
 end
 
 -- The game object ID in a "GameObject-0-...-35591-..." GUID, or nil.
@@ -195,8 +201,8 @@ local INDICATOR_SIZE = 40
 local ICON = "Interface\\Icons\\Trade_Fishing"  -- the Fishing profession
 
 local function IndicatorTip()
-    if secretReel then return EllesmereUI.Lf("Line out: %s uses Interact to reel in", GetBindingText(F.Get("key"))) end
-    if reeling then return EllesmereUI.Lf("Bobber found: %s reels in", GetBindingText(F.Get("key"))) end
+    if secretReel then return EllesmereUI.Lf("Line out: %s uses Interact to reel in", GetBindingText(CastKey())) end
+    if reeling then return EllesmereUI.Lf("Bobber found: %s reels in", GetBindingText(CastKey())) end
     return EllesmereUI.L("Bobber not found: keep it on screen, cast again, or right-click it to reel in.")
 end
 
@@ -237,7 +243,7 @@ local function UpdateIndicator()
     if reeling then r, g, b = 0.2, 1, 0.3 end
     EllesmereUI.PP.SetBorderColor(indicator, r, g, b, 1)
     indicator.icon:SetDesaturated(not reeling)
-    indicator.key:SetText(GetBindingText(F.Get("key"), true))
+    indicator.key:SetText(GetBindingText(CastKey(), true))
     indicator:Show()
     if indicator:IsMouseOver() then EllesmereUI.ShowWidgetTooltip(indicator, IndicatorTip()) end
 end
@@ -247,24 +253,53 @@ end
 -------------------------------------------------------------------------------
 -- What the next press does (viaClick: the double-click's, which has its own
 -- Apply Lure). Out of combat only.
+local function UpdateRestoreButton()
+    if not restoreButton or InCombatLockdown() then return end
+    local state = GearState()
+    if state and gear.Valid(state) then
+        restoreButton:SetAttribute("type", "equipmentset")
+        restoreButton:SetAttribute("equipmentset", state.name)
+    else
+        restoreButton:SetAttribute("type", nil)
+    end
+end
+
 local function UpdateCastButton(viaClick)
     if not castButton then return end
     if InCombatLockdown() then
         EllesmereUI.CombatQueue.Defer("FishingButton", UpdateCastButton)
         return
     end
-    if not PoleInHand() then
+    if LegacyKey() and not viaClick and not PoleInHand() then
         local pole = F.Get("equip") and PoleInBags()
         if pole then
             castButton:SetAttribute("type", "item")
             castButton:SetAttribute("item", "item:" .. pole)
             return
         end
-    elseif F.Get(viaClick and "clickLure" or "lure") and not GetWeaponEnchantInfo() then
+    end
+    if PoleInHand() and not GetWeaponEnchantInfo() then
         local lure = BestLure()
         if lure then
             castButton:SetAttribute("type", "macro")
             castButton:SetAttribute("macrotext", "/use item:" .. lure .. "\n/use " .. INVSLOT_MAINHAND)
+            return
+        end
+    end
+    local food = supplies.Resolve(F.Get("foodChoice"), supplies.foods, UnitLevel("player"))
+    if food and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+       and not (EllesmereUI.AuraKit and EllesmereUI.AuraKit.AurasRestricted()) then
+        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, 1249521)
+        for i = 1, #FOOD_AURAS do
+            local found, active = pcall(C_UnitAuras.GetPlayerAuraBySpellID, FOOD_AURAS[i])
+            if found and active then
+                castButton:SetAttribute("type", nil)
+                return
+            end
+        end
+        if ok and aura == nil then
+            castButton:SetAttribute("type", "item")
+            castButton:SetAttribute("item", "item:" .. food)
             return
         end
     end
@@ -273,14 +308,14 @@ local function UpdateCastButton(viaClick)
 end
 
 -- The key on the button (casts). Out of combat only.
-local function BindCast()
+BindCast = function()
     if not castButton then return end
     if InCombatLockdown() then
         EllesmereUI.CombatQueue.Defer("FishingBind", BindCast)
         return
     end
     ClearOverrideBindings(castButton)
-    local key = F.Get("key")
+    local key = KeyOn() and CastKey() or nil
     -- A wheel notch has no release, so a wheel key acts on its press; an armed
     -- double-click keeps the release until Disarm puts the key's phase back.
     castButton:SetAttribute("useOnKeyDown", not clickArmed and IsWheelKey(key))
@@ -304,7 +339,7 @@ local function UpdateReel(newTarget)
         if not reeling then
             reeling = true
             ClearOverrideBindings(castButton)
-            SetOverrideBinding(castButton, true, F.Get("key"), "INTERACTTARGET")
+            SetOverrideBinding(castButton, true, CastKey(), "INTERACTTARGET")
         end
         UpdateIndicator()
     else
@@ -317,7 +352,7 @@ local function Disarm()
     if clickArmed and not InCombatLockdown() then
         ClearOverrideBindings(clickOwner)
         clickArmed = false
-        castButton:SetAttribute("useOnKeyDown", IsWheelKey(F.Get("key")))
+        castButton:SetAttribute("useOnKeyDown", IsWheelKey(CastKey()))
         UpdateCastButton()  -- back to what the key does
     end
 end
@@ -331,6 +366,7 @@ local function StartSession()
         -- Asked only as the hold is taken: once held, the game's sound reads on.
         local off = C_CVar.GetCVar("Sound_EnableAllSound") == "0"
         Hold("sound", off and SOUND_OFF_CVARS or SOUND_CVARS)
+        if F.Get("soundMaster") then Hold("master", { Sound_MasterVolume = function() return 1 end }) end
     end
     if inSession then return end
     inSession = true
@@ -338,10 +374,11 @@ local function StartSession()
     if ReelOn() then ev:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED") end
 end
 
-local function EndSession()
+EndSession = function()
     StopReel()
     Release("reel")
     Release("sound")
+    Release("master")
     if not inSession then return end
     inSession = false
     ev:UnregisterEvent("PLAYER_STARTED_MOVING")
@@ -356,16 +393,76 @@ local function BuildButton()
     -- notch has no release; useOnKeyDown follows the key), and the double-click's
     -- second right-click casts as it comes up (arming holds useOnKeyDown false).
     castButton:RegisterForClicks("AnyUp", "AnyDown")
-    castButton:SetAttribute("useOnKeyDown", IsWheelKey(F.Get("key")))
+    castButton:SetAttribute("useOnKeyDown", IsWheelKey(CastKey()))
     castButton:Hide()
+    restoreButton = CreateFrame("Button", "EllesmereUIFishingRestoreButton", UIParent, "SecureActionButtonTemplate")
+    restoreButton:RegisterForClicks("AnyUp", "AnyDown")
+    restoreButton:Hide()
+    local toggling
+    restoreButton:SetScript("PreClick", function(self, _, down)
+        if InCombatLockdown() then return end
+        if not down then return end
+        toggling = nil
+        self:SetAttribute("type", nil)
+        local state = GearState(true)
+        if modeActive then
+            if state.id then
+                UpdateRestoreButton()
+                if not self:GetAttribute("type") then
+                    FishError(EllesmereUI.L("Saved fishing equipment set not found."))
+                end
+            end
+            toggling = false
+        else
+            if not gear.KeysValid(F.Get("key"), F.Get("fishingKey")) then
+                FishError(EllesmereUI.L("Fishing and toggle keys must be different and set."))
+                return
+            end
+            local setID = state.fishingSet
+            local setName, equipped
+            if setID then setName, _, _, equipped = C_EquipmentSet.GetEquipmentSetInfo(setID) end
+            if setID and not gear.SetValid(setID, state.fishingSetName) then
+                FishError(EllesmereUI.L("Fishing equipment set not found."))
+                return
+            end
+            local pole = not setID and not PoleInHand() and PoleInBags()
+            if (setName and not equipped) or pole then
+                if not gear.Capture(state) then
+                    FishError(EllesmereUI.L("Could not save your previous equipment."))
+                    return
+                end
+                if setName then
+                    self:SetAttribute("type", "equipmentset")
+                    self:SetAttribute("equipmentset", setName)
+                else
+                    self:SetAttribute("type", "item")
+                    self:SetAttribute("item", "item:" .. pole)
+                end
+            end
+            toggling = true
+        end
+    end)
+    restoreButton:SetScript("PostClick", function(self, _, down)
+        if InCombatLockdown() or toggling == nil then return end
+        local onDown = self:GetAttribute("useOnKeyDown")
+        if (onDown and down) or (not onDown and not down) then
+            self:SetAttribute("type", nil)
+            modeActive = toggling
+            GearState(true).active = modeActive
+            toggling = nil
+            if not modeActive then EndSession() end
+            BindCast()
+        end
+    end)
     -- The press sets what the click does (pole, lure or cast), out of combat; in
     -- combat it does what was set last. The session starts in the phase the
     -- click acts on.
     castButton:SetScript("PreClick", function(self, _, down)
         if InCombatLockdown() then return end
-        if down then
+        if down or (clickArmed and not down) then
             -- An armed double-click keeps reading its own Apply Lure, not the key's.
             UpdateCastButton(clickArmed)
+
         end
         local onDown = self:GetAttribute("useOnKeyDown")
         -- No pole in hand (Equip Pole off): the cast fails, so no session.
@@ -374,7 +471,7 @@ local function BuildButton()
             StartSession()
         end
     end)
-    castButton:SetScript("PostClick", function(_, _, down)
+    castButton:SetScript("PostClick", function(self, _, down)
         if not down then Disarm() end
     end)
 end
@@ -407,8 +504,29 @@ end
 -------------------------------------------------------------------------------
 --  Events
 -------------------------------------------------------------------------------
-ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
-    if event == "PLAYER_SOFT_INTERACT_CHANGED" then
+ev:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
+    if event == "EQUIPMENT_SWAP_FINISHED" then
+        local state = GearState()
+        if state and state.id and arg2 == state.id then
+            if arg1 and gear.Valid(state) then
+                local expectedID, expectedName = state.id, state.name
+                C_Timer.After(0, function()
+                    if InCombatLockdown() or state.id ~= expectedID or state.name ~= expectedName
+                       or not gear.Valid(state) then return end
+                    local _, _, _, equipped = C_EquipmentSet.GetEquipmentSetInfo(state.id)
+                    if equipped then
+                        C_EquipmentSet.DeleteEquipmentSet(state.id)
+                        state.id, state.name, state.worn = nil, nil, nil
+                        UpdateRestoreButton()
+                    else
+                        FishError(EllesmereUI.L("Could not restore your previous equipment."))
+                    end
+                end)
+            else
+                FishError(EllesmereUI.L("Could not restore your previous equipment."))
+            end
+        end
+    elseif event == "PLAYER_SOFT_INTERACT_CHANGED" then
         UpdateReel(arg2)
     elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
         -- arg3: the spell ID
@@ -432,7 +550,7 @@ ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
         if event == "PLAYER_REGEN_DISABLED" then
             ClearOverrideBindings(clickOwner)
             clickArmed = false
-            castButton:SetAttribute("useOnKeyDown", IsWheelKey(F.Get("key")))
+            if not InCombatLockdown() then castButton:SetAttribute("useOnKeyDown", IsWheelKey(CastKey())) end
         end
         lineOut = false
         EndSession()
@@ -454,6 +572,14 @@ local function Apply()
     if not booted then
         -- What a reload or a disconnect mid-session left held goes back.
         booted = true
+        local state = GearState()
+        if state then
+            if state.active == nil then
+                modeActive = gear.Valid(state) and true or false
+            else
+                modeActive = state.active
+            end
+        end
         local held = F.Read().held
         if held then
             for set in pairs(held) do Release(set) end
@@ -462,12 +588,20 @@ local function Apply()
     EndSession()
     Disarm()
     if castButton then ClearOverrideBindings(castButton) end
+    if restoreButton then ClearOverrideBindings(restoreButton) end
+    ev:UnregisterAllEvents()
     UpdateIndicator()
     if not AnyOn() then
         ev:UnregisterAllEvents()
         return
     end
     BuildButton()
+    local toggleKey = F.Get("key")
+    if toggleKey and not LegacyKey() then
+        restoreButton:SetAttribute("useOnKeyDown", IsWheelKey(toggleKey))
+        SetOverrideBindingClick(restoreButton, true, toggleKey, "EllesmereUIFishingRestoreButton")
+        ev:RegisterEvent("EQUIPMENT_SWAP_FINISHED")
+    end
     ResolveFishing()
     if IndicatorOn() then BuildIndicator() end  -- placed in Unlock Mode before the first cast
     for i = 1, #FEATURE_EVENTS do ev:RegisterEvent(FEATURE_EVENTS[i]) end
@@ -487,6 +621,8 @@ end
 EllesmereUI._Fishing = {
     Get = F.Get,
     Cfg = F.Cfg,
+    GearState = GearState,
+    Supplies = supplies,
     Apply = Apply,
 }
 

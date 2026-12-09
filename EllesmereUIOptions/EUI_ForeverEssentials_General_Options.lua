@@ -846,27 +846,23 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     -- the Fishing Key bound with Reel In and Bobber Indicator on (the cog's
     -- rows), so the button names whichever of the three is missing.
     EllesmereUI.BuildSectionUnlockJump(hdr, { key = "EUI_FishingBobber",
-        disabled = function() return FI.Get("key") == nil or not FI.Get("reel") or not FI.Get("indicator") end,
+        disabled = function() return FI.Get("key") == nil or FI.Get("fishingKey") == nil or not FI.Get("indicator") end,
         disabledTooltip = function()
             if FI.Get("key") == nil then return "Fishing Key" end
-            if not FI.Get("reel") then return "Reel In With the Key" end
+            if FI.Get("fishingKey") == nil then return "Fishing Keybind" end
             return "Bobber Indicator"
         end })
 
-    -- Fishing Key (keybind, its options in the cog) | Double-Click to Cast
+    local function fishRow(label, tooltip, key)
+        return { type = "toggle", label = label, tooltip = tooltip,
+            get = function() return FI.Get(key) end,
+            set = function(v) SetFish(key, v) end }
+    end
     local fishKeyRow
     fishKeyRow, h = W:DualRow(parent, y,
-        { type = "label", text = "Fishing Key",
-          tooltip = "Casts your line, equipping your best pole first." },
-        { type = "toggle", text = "Double-Click to Cast",
-          tooltip = "Double right-click the world to cast.",
-          disabled = function() return EllesmereUI.PadGamepadUI() end,
-          disabledTooltip = "This option does not work with the Gamepad interface style.",
-          getValue = function() return FI.Get("doubleClick") end,
-          setValue = function(v)
-              SetFish("doubleClick", v)
-              EllesmereUI:RefreshPage()  -- the cog's disabled state
-          end }
+        { type = "label", text = "Toggle Fishing Mode",
+          tooltip = "Equip fishing gear or restore your previous gear." },
+        { type = "label", text = "Fishing Keybind" }
     );  y = y - h
     do
         local rgn = fishKeyRow._leftRegion
@@ -877,6 +873,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             w = 140, h = 30, font = 13, wheel = true, mouse = true,
             get = function() return FI.Get("key") end,
             set = function(v)
+                FI.Cfg().modeConfigured = true
                 SetFish("key", v)
                 EllesmereUI:RefreshPage()  -- the cog's disabled state
             end,
@@ -886,43 +883,99 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         EllesmereUI.RegisterWidgetRefresh(refresh)
         end
 
-        local function fishRow(label, tooltip, key)
-            return { type = "toggle", label = label, tooltip = tooltip,
-                get = function() return FI.Get(key) end,
-                set = function(v) SetFish(key, v) end }
-        end
         -- A label half has no control: the cog sits left of the keybind
         -- button, which also bounds the label.
         EllesmereUI.BuildInlineCog(rgn, {
-            title = "Fishing Key",
+            title = "Toggle Fishing Mode",
             rows = {
-                fishRow("Equip Pole", "Equips your best pole first when none is in hand. Off: the key only casts.", "equip"),
-                fishRow("Reel In With the Key", nil, "reel"),
                 fishRow("Bobber Indicator", "Shows if the key will reel in. Move it in Unlock Mode.", "indicator"),
-                fishRow("Apply Lure", "Applies your best lure if your pole has none.", "lure"),
             },
             anchorTo = kbBtn,
             disabled = function() return FI.Get("key") == nil end,
             disabledTooltip = "Fishing Key",
         })
-        EllesmereUI.BuildInlineCog(fishKeyRow._rightRegion, {
-            title = "Double-Click to Cast",
-            rows = { fishRow("Apply Lure", "Applies your best lure if your pole has none.", "clickLure") },
-            disabled = function() return EllesmereUI.PadGamepadUI() or not FI.Get("doubleClick") end,
-            disabledTooltip = function()
-                if EllesmereUI.PadGamepadUI() then return "This option does not work with the Gamepad interface style." end
-                return "Double-Click to Cast"
-            end,
-        })
+
     end
 
-    _, h = W:DualRow(parent, y,
+    if not EllesmereUI._prebuilding then
+        local button, refresh = EllesmereUI.BuildKeybindButton(fishKeyRow._rightRegion, {
+            w = 140, h = 30, font = 13, wheel = true, mouse = true,
+            get = function() return FI.Get("fishingKey") end,
+            set = function(v) FI.Cfg().modeConfigured = true; SetFish("fishingKey", v) end,
+            tooltip = "Left-click, then press a key or scroll.\nRight-click to unbind.",
+        })
+        EllesmereUI.PanelPP.Point(button, "RIGHT", fishKeyRow._rightRegion, "RIGHT", -20, 0)
+        EllesmereUI.RegisterWidgetRefresh(refresh)
+    end
+
+    local doubleRow
+    doubleRow, h = W:DualRow(parent, y,
+        { type = "toggle", text = "Double-Click to Cast",
+          tooltip = "Double right-click the world to cast.",
+          disabled = function() return EllesmereUI.PadGamepadUI() end,
+          disabledTooltip = "This option does not work with the Gamepad interface style.",
+          getValue = function() return FI.Get("doubleClick") end,
+          setValue = function(v)
+              SetFish("doubleClick", v)
+              EllesmereUI:RefreshPage()  -- the cog's disabled state
+          end },
         { type = "toggle", text = "Fishing Sounds",
           tooltip = "Boosts sound and lowers music while you fish, even in the background.",
           getValue = function() return FI.Get("sound") end,
-          setValue = function(v) SetFish("sound", v) end },
+          setValue = function(v) SetFish("sound", v) end }
+    ); y = y - h
+    do
+        EllesmereUI.BuildInlineCog(doubleRow._rightRegion, {
+            title = "Fishing Sounds",
+            rows = { fishRow("Include Master", "Set master volume to 100% while fishing and restore it afterward.", "soundMaster") },
+            disabled = function() return not FI.Get("sound") end,
+            disabledTooltip = "Fishing Sounds",
+        })
+    end
+
+    local lureValues, lureOrder = { best = "Best in Bags", none = "None" }, { "best", "none" }
+    for _, entry in ipairs(FI.Supplies.lures) do
+        local item = entry[1]
+        lureValues[item] = C_Item.GetItemNameByID(item) or ("item:" .. item)
+        lureOrder[#lureOrder + 1] = item
+    end
+    local foodValues, foodOrder = { best = "Best in Bags", none = "None" }, { "none", "best" }
+    for _, entry in ipairs(FI.Supplies.foods) do
+        local item = entry[1]
+        foodValues[item] = C_Item.GetItemNameByID(item) or ("item:" .. item)
+        foodOrder[#foodOrder + 1] = item
+    end
+    _, h = W:DualRow(parent, y,
+        { type = "dropdown", text = "Fishing Lure",
+          values = lureValues, order = lureOrder,
+          getValue = function() return FI.Get("lureChoice") or "best" end,
+          setValue = function(v) SetFish("lureChoice", v) end },
+        { type = "dropdown", text = "Fishing Food",
+          values = foodValues, order = foodOrder,
+          getValue = function() return FI.Get("foodChoice") or "none" end,
+          setValue = function(v) SetFish("foodChoice", v) end }
+    ); y = y - h
+
+    local setValues, setOrder = { none = "None" }, { "none" }
+    for _, id in ipairs(C_EquipmentSet.GetEquipmentSetIDs()) do
+        local name = C_EquipmentSet.GetEquipmentSetInfo(id)
+        if name and id ~= (FI.GearState() or {}).id then
+            setValues[id] = name
+            setOrder[#setOrder + 1] = id
+        end
+    end
+    _, h = W:DualRow(parent, y,
+        { type = "dropdown", text = "Fishing Equipment Set",
+          values = setValues, order = setOrder,
+          getValue = function() return (FI.GearState() or {}).fishingSet or "none" end,
+          setValue = function(v)
+              local state = FI.GearState(true)
+              state.fishingSet = v ~= "none" and v or nil
+              state.fishingSetName = state.fishingSet and C_EquipmentSet.GetEquipmentSetInfo(state.fishingSet) or nil
+              FI.Apply()
+          end },
         BLANK()
-    );  y = y - h
+    ); y = y - h
 
     return math.abs(y)
 end
