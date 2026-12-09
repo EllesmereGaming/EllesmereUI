@@ -928,10 +928,17 @@ end
 -- Size, side and style of the Beside Owner pets: only what changed is touched (the party layout pass
 -- runs this on every roster edge). restyle (a settings reload) checks the style inputs, and restyles
 -- the fonts, textures and borders only when they changed; a size change alone resizes. OOC only.
+-- A Beside Owner pet's gap to its owner: the party frames' spacing, at most 15, so a wide spacing
+-- (the slider goes to 50) never parts a pet from its owner (the Party Targets rule).
+local OWNER_GAP_MAX = 15
+PF.OwnerGap = function(sp)
+    return sp > OWNER_GAP_MAX and OWNER_GAP_MAX or sp
+end
+
 PF.OwnerLayout = function(restyle)
     local w, h, sp = PF.Geometry("party")
     local side, extra = PF.ResolveOwnerSide(db.profile)
-    local baseGap = PixelSnap(sp)
+    local baseGap = PixelSnap(PF.OwnerGap(sp))
     local gap = baseGap + PixelSnap(extra)
     local resized = w ~= PF.ownerW or h ~= PF.ownerH
     local moved = side ~= PF.ownerSideCur or gap ~= PF.ownerGap
@@ -1368,7 +1375,7 @@ PF.OwnerPreviewSpec = function(s, w, h, sp)
     pw = PixelSnap(math.max(10, pw + (v.extraWidth or 0)))
     ph = PixelSnap(math.max(10, ph + (v.extraHeight or 0)))
     local side, extra = PF.ResolveOwnerSide(s)
-    gap = gap + PixelSnap(extra)
+    gap = PixelSnap(PF.OwnerGap(gap)) + PixelSnap(extra)
     local max = math.max
     local spec = { owner = true, w = pw, h = ph, side = side, gap = gap, padL = 0, padT = 0, padR = 0, padB = 0 }
     if side == "right" then

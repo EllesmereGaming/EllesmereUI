@@ -917,6 +917,21 @@ local function AbsorberRegister(labelText, tooltipText, isSection)
 end
 
 local AbsorberW = {}
+
+-- The section of a search entry a builder registers by hand (a checklist row
+-- whose items the search cannot see): the index pass's own tracker while the
+-- absorber builds (its section headers never touch the page frame, so the
+-- frame's _currentSection reads nil there and the entry would land on the
+-- page alone, with no row highlight), else the section the live build left
+-- on the page frame.
+function EllesmereUI._SearchSection(parent)
+    if EllesmereUI.Widgets == AbsorberW then return _absSection end
+    local sec = type(parent) == "table" and parent._currentSection
+    local name = sec and sec._sectionName
+    if type(name) == "string" then return name end
+    return nil
+end
+
 function AbsorberW:SectionHeader(parent, text, yOffset)
     _absSection = text
     AbsorberRegister(text, nil, true)

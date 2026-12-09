@@ -96,6 +96,12 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         Apply()
     end
     local function Rebuild() EllesmereUI:RefreshPage(true) end
+    -- A list edit (add, move, remove, a typed spell) as one undo step over the
+    -- plates' profile, named after frame's row; one inside a menu pick's or a
+    -- checklist's step takes that step over.
+    local function Undoable(frame, fn)
+        EllesmereUI._UndoDo(frame, nil, nil, true, Apply, fn)
+    end
     local function SpellName(id, fallback)
         return (id and C_Spell and C_Spell.GetSpellName(id)) or fallback
     end
@@ -257,46 +263,55 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         EllesmereUI:RefreshPage()
     end
     local function Move(cell, dir)
-        local singles, combos = Read(cell.class)
-        local list = cell.kind == "combo" and combos or singles
-        local j = cell.n + dir
-        if not (list[cell.n] and list[j]) then return end
-        list[cell.n], list[j] = list[j], list[cell.n]
-        Write(cell.class, singles, combos, cell.rgn)
-        Rebuild()
+        Undoable(cell.rgn, function()
+            local singles, combos = Read(cell.class)
+            local list = cell.kind == "combo" and combos or singles
+            local j = cell.n + dir
+            if not (list[cell.n] and list[j]) then return end
+            list[cell.n], list[j] = list[j], list[cell.n]
+            Write(cell.class, singles, combos, cell.rgn)
+            Rebuild()
+        end)
     end
     local function Remove(cell)
-        local singles, combos = Read(cell.class)
-        local list = cell.kind == "combo" and combos or singles
-        if not list[cell.n] then return end
-        table.remove(list, cell.n)
-        Write(cell.class, singles, combos, cell.rgn)
-        Rebuild()
+        Undoable(cell.rgn, function()
+            local singles, combos = Read(cell.class)
+            local list = cell.kind == "combo" and combos or singles
+            if not list[cell.n] then return end
+            table.remove(list, cell.n)
+            Write(cell.class, singles, combos, cell.rgn)
+            Rebuild()
+        end)
     end
     -- A new debuff starts unchosen; a new combo pairs the class's top two.
-    local function AddSingle(class)
+    -- frame: the add button's row (the undo step's name).
+    local function AddSingle(class, frame)
         local singles, combos = Read(class)
         if #singles >= DC.MAX_SINGLES then return end
-        singles[#singles + 1] = { spell = 0, color = CopyColor(DC.SINGLE_COLOR) }
-        Write(class, singles, combos)
-        debuffColorOpen[class] = true
-        debuffColorAdded = { kind = "single", class = class, n = #singles }
-        Rebuild()
-        debuffColorAdded = nil
+        Undoable(frame, function()
+            singles[#singles + 1] = { spell = 0, color = CopyColor(DC.SINGLE_COLOR) }
+            Write(class, singles, combos)
+            debuffColorOpen[class] = true
+            debuffColorAdded = { kind = "single", class = class, n = #singles }
+            Rebuild()
+            debuffColorAdded = nil
+        end)
     end
     local function ComboRoom(class)
         local singles, combos = Read(class)
         return #combos < DC.MAX_COMBOS and #Chosen(singles) >= 2
     end
-    local function AddCombo(class)
+    local function AddCombo(class, frame)
         if not ComboRoom(class) then return end
-        local singles, combos = Read(class)
-        local picks = Chosen(singles)
-        combos[#combos + 1] = { spells = { picks[1], picks[2] }, color = CopyColor(DC.COMBO_COLOR) }
-        Write(class, singles, combos)
-        debuffColorAdded = { kind = "combo", class = class, n = #combos }
-        Rebuild()
-        debuffColorAdded = nil
+        Undoable(frame, function()
+            local singles, combos = Read(class)
+            local picks = Chosen(singles)
+            combos[#combos + 1] = { spells = { picks[1], picks[2] }, color = CopyColor(DC.COMBO_COLOR) }
+            Write(class, singles, combos)
+            debuffColorAdded = { kind = "combo", class = class, n = #combos }
+            Rebuild()
+            debuffColorAdded = nil
+        end)
     end
 
     -- Debuff Coloring: a pure view over debuffColorsEnabled (off = None) and
@@ -511,7 +526,7 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
                         EllesmereUI.PrintError(MISSING_FULL)
                         return
                     end
-                    SetSpell(cell, value, cell.rgn)
+                    Undoable(cell.rgn, function() SetSpell(cell, value, cell.rgn) end)
                 end,
             })
         end }
@@ -537,8 +552,9 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
                 if id == 0 then return "none" end
                 return tostring(id)
             end,
+            -- "none" only from an undo replay: the row back to unchosen.
             setValue=function(v)
-                local id = DC.SpellID(v)
+                local id = v == "none" and 0 or DC.SpellID(v)
                 if id then SetSpell(cell, id) end
             end,
             -- Never the row's own spell (a list saved with a duplicate keeps
@@ -739,17 +755,22 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         end
     end
     local function SingleRoom(class) return #Read(class) < DC.MAX_SINGLES end
+    -- cfg.rgn: its row, set by CellChrome (the undo step's name).
     local function AddSingleCfg(class)
-        return { type="button", text="+ Add Debuff", width=ADD_W,
-            onClick=function() AddSingle(class) end,
+        local cfg
+        cfg = { type="button", text="+ Add Debuff", width=ADD_W,
+            onClick=function() AddSingle(class, cfg.rgn) end,
             disabled=function() return not SingleRoom(class) end,
             disabledTooltip="This class has ten debuffs.", rawTooltip=true }
+        return cfg
     end
     local function AddComboCfg(class)
-        return { type="button", text="+ Add Combo", width=ADD_W,
-            onClick=function() AddCombo(class) end,
+        local cfg
+        cfg = { type="button", text="+ Add Combo", width=ADD_W,
+            onClick=function() AddCombo(class, cfg.rgn) end,
             disabled=function() return not ComboRoom(class) end,
             disabledTooltip="This option requires two debuffs for the same class" }
+        return cfg
     end
 
     local function CellCfg(c)
@@ -758,7 +779,11 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         return c.kind == "combo" and ComboCfg(c) or SingleCfg(c)
     end
     local function CellChrome(rgn, c)
-        if EllesmereUI._prebuilding or c == nil or c.type then return end
+        if EllesmereUI._prebuilding or c == nil then return end
+        if c.type then
+            if c.type == "button" then c.rgn = rgn end
+            return
+        end
         c.rgn = rgn
         if rgn._captureCfg then
             rgn._captureCfg = setmetatable({ text = FullLabel(c) }, { __index = rgn._captureCfg })
@@ -878,7 +903,7 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
             for i = 1, #kids do
                 if kids[i]:IsShown() then btn = kids[i]; break end
             end
-            if btn then openClass = AddPicker(btn, unlisted, AddSingle) end
+            if btn then openClass = AddPicker(btn, unlisted, function(class) AddSingle(class, btn) end) end
         end
     end
     _, h = W:Spacer(parent, y, 20); y = y - h

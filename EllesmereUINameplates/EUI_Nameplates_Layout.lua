@@ -923,19 +923,19 @@ do
     local P = {
         ["hp"] = function(u)
             if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
-            return sf("%d", UnitHealth(u) or 0)
+            return EllesmereUI.FormatFullValue(UnitHealth(u) or 0)
         end,
         ["hp:abr"] = function(u)
             if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
             return ns.AbbreviateValue(UnitHealth(u) or 0, "health")
         end,
-        ["hp:max"] = function(u) return sf("%d", UnitHealthMax(u) or 0) end,
+        ["hp:max"] = function(u) return EllesmereUI.FormatFullValue(UnitHealthMax(u) or 0) end,
         ["hp:max:abr"] = function(u) return ns.AbbreviateValue(UnitHealthMax(u) or 0, "maxHealth") end,
         ["hp:pct"] = function(u)
             if UnitIsDeadOrGhost(u) then return "0" end
             return sf("%d", UnitHealthPercent(u, true, CurveConstants.ScaleTo100) or 0)
         end,
-        ["absorb"] = function(u) return C_StringUtil.TruncateWhenZero(UnitGetTotalAbsorbs(u) or 0) end,
+        ["absorb"] = function(u) return EllesmereUI.FormatFullAmount(UnitGetTotalAbsorbs(u) or 0) end,
         ["absorb:abr"] = function(u)
             local v = UnitGetTotalAbsorbs(u) or 0
             if IsZeroValue(v) then return "" end

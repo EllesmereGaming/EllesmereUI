@@ -789,34 +789,76 @@ function EllesmereUI.SetPlayerCastBarSuppressed(owner, suppressed)
 end
 
 -------------------------------------------------------------------------------
---  Swiftmend Brightness Fix (shared hook utility) -- Blizzard dims Swiftmend based on
---  Efflorescence state (secret value in Midnight). Child addons call this on icon textures they identify as Swiftmend; the hook prevents vertex-color dimming and desaturation.
+--  Swiftmend Brightness Fix (shared hook utility) -- Blizzard dims Swiftmend's
+--  icon via SetVertexColor. Child addons hook every icon that can show it; the
+--  hooks keep Swiftmend white and leave other spells' tints alone. Tint args are
+--  only stored and passed back, never compared (they can be secret).
 -------------------------------------------------------------------------------
 do
-    local hooked = {}
+    local state = {}            -- [tex] = { r, g, b, a, has=, whitened=, passed= }
+    local vcGuard, passTint = false, false
     local function isEnabled()
         return not EllesmereUIDB or EllesmereUIDB.brightenSwiftmend ~= false
     end
-    function EllesmereUI._HookSwiftmendIcon(tex)
-        if not tex or hooked[tex] then
-            -- Already hooked; just force bright if re-enabling
-            if tex and hooked[tex] and isEnabled() then
-                tex:SetVertexColor(1, 1, 1)
-            end
-            return
-        end
-        hooked[tex] = true
-        local vcGuard = false
-        hooksecurefunc(tex, "SetVertexColor", function(_, r, g, b)
-            if not vcGuard and isEnabled() and not (r == 1 and g == 1 and b == 1) then
-                vcGuard = true
-                tex:SetVertexColor(1, 1, 1)
-                vcGuard = false
-            end
-        end)
-        -- Force bright immediately (icon may already be dimmed before hook)
-        if isEnabled() then tex:SetVertexColor(1, 1, 1) end
+    local function showsSwiftmend(tex)
+        local t = tex:GetTexture()
+        return not issecretvalue(t) and t == EllesmereUI._SWIFTMEND_ICON
     end
+    local function paint(tex, r, g, b, a)
+        vcGuard = true
+        tex:SetVertexColor(r, g, b, a or 1)
+        vcGuard = false
+    end
+    local function restore(tex, s)
+        s.whitened = false
+        if s.has then paint(tex, s[1], s[2], s[3], s[4]) end
+    end
+    local function onVertexColor(tex, r, g, b, a)
+        if vcGuard or not isEnabled() then return end
+        local s = state[tex]
+        s[1], s[2], s[3], s[4] = r, g, b, a
+        s.has, s.whitened, s.passed = true, false, passTint
+        if not passTint and showsSwiftmend(tex) then
+            paint(tex, 1, 1, 1)
+            s.whitened = true
+        end
+    end
+    -- Blizzard tints before it swaps the texture on a page change, so decide
+    -- again once the new texture lands.
+    local function onTexture(tex)
+        if not isEnabled() then return end
+        local s = state[tex]
+        if showsSwiftmend(tex) then
+            if not s.passed then
+                paint(tex, 1, 1, 1)
+                s.whitened = true
+            end
+        elseif s.whitened then
+            restore(tex, s)
+        end
+    end
+    function EllesmereUI._HookSwiftmendIcon(tex)
+        if not tex then return end
+        if not state[tex] then
+            state[tex] = {}
+            hooksecurefunc(tex, "SetVertexColor", onVertexColor)
+            hooksecurefunc(tex, "SetTexture", onTexture)
+        end
+        onTexture(tex)
+    end
+    -- Option turned off: give whitened icons back the tint last asked for.
+    function EllesmereUI._RestoreSwiftmendIcons()
+        for tex, s in pairs(state) do
+            if s.whitened then restore(tex, s) end
+        end
+    end
+    -- Tints that should show on Swiftmend too (Out of Range coloring).
+    function EllesmereUI._SetIconTintPassSwiftmend(tex, r, g, b)
+        passTint = true
+        tex:SetVertexColor(r, g, b)
+        passTint = false
+    end
+    EllesmereUI._SwiftmendEnabled = isEnabled
     EllesmereUI._SWIFTMEND_SPELL = 18562
     EllesmereUI._SWIFTMEND_ICON  = 134914
 end
@@ -1427,6 +1469,18 @@ do
     end
 end
 
+-- Health Bar Overlay portraits (Unit Frames, Raid & Party Frames): the Fill Opacity fA
+-- split between the veil drawn over the 3D model and the fill under it, so the two
+-- together give exactly fA at any Overlay Opacity: veil v = (1 - overlay) * fA, fill f
+-- with v + f * (1 - v) = fA. Returns the veil's alpha and the fill region's alpha
+-- (divided by fA when baked: the fill's color already carries fA).
+function EllesmereUI.PortraitVeilSplit(fA, overlay, baked)
+    local v = (1 - overlay) * fA
+    local f = (v < 1) and (1 - (1 - fA) / (1 - v)) or 1
+    if baked then f = (fA > 0) and f / fA or 0 end
+    return v, f
+end
+
 -------------------------------------------------------------------------------
 --  Full Craft Time (player cast bars). A repeat craft queues the rest of the
 --  batch behind the current cast. SetCraftBatch fills f._craftExtra (seconds
@@ -1850,5 +1904,109 @@ do
             end
         end
         return true
+    end
+end
+
+-- Spell and macro usability for this character.
+do
+    -- Player or pet book.
+    local function KnownForm(sid)
+        if not sid or sid <= 0 then return false end
+        if C_SpellBook.IsSpellKnown(sid) then return true end
+        local inBook = C_SpellBook.IsSpellKnownOrInSpellBook
+        if not inBook then return false end
+        if inBook(sid) then return true end
+        local pet = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Pet
+        return pet ~= nil and inBook(sid, pet) or false
+    end
+
+    -- Errs toward yes (any stored/override/base form; bad id): hiding a castable entry is worse than showing a dead one.
+    local function SpellKnownHere(id)
+        if type(id) ~= "number" or id <= 0 then return true end
+        if KnownForm(id) then return true end
+        local ovr = C_SpellBook and C_SpellBook.FindSpellOverrideByID
+            and C_SpellBook.FindSpellOverrideByID(id)
+        if ovr ~= id and KnownForm(ovr) then return true end
+        local base = C_Spell.GetBaseSpell and C_Spell.GetBaseSpell(id)
+        return base ~= id and KnownForm(base)
+    end
+    EllesmereUI.SpellKnownHere = SpellKnownHere
+
+    local function MountCollected(sid)
+        local journal = C_MountJournal
+        local mountID = journal and journal.GetMountFromSpell and journal.GetMountFromSpell(sid)
+        if not mountID then return false end
+        local isCollected = select(11, journal.GetMountInfoByID(mountID))
+        return isCollected or false
+    end
+
+    -- Only the list commands take comma-separated entries; spell names can contain commas.
+    local SLASH_KINDS = {
+        CAST         = { use = false, list = false },
+        CASTSEQUENCE = { use = false, list = true },
+        CASTRANDOM   = { use = false, list = true },
+        USE          = { use = true,  list = false },
+        USERANDOM    = { use = true,  list = true },
+    }
+    local slashKinds
+    local function SlashKinds()
+        if slashKinds then return slashKinds end
+        slashKinds = {}
+        for key, kind in pairs(SLASH_KINDS) do
+            for i = 1, 20 do
+                local cmd = _G["SLASH_" .. key .. i]
+                if not cmd then break end
+                slashKinds[strlower(cmd)] = kind
+            end
+        end
+        return slashKinds
+    end
+
+    -- Forever ranks are part of the name ("Create Soulstone (Minor)"), so the full name goes first.
+    local function SpellIDByName(name)
+        local info = C_Spell.GetSpellInfo(name)
+        if not info then
+            local unranked = name:gsub("%s*%(.-%)$", "")
+            if unranked ~= name then info = C_Spell.GetSpellInfo(unranked) end
+        end
+        return info and info.spellID
+    end
+
+    -- true: usable here; false: a spell this character lacks; nil: cannot tell.
+    local function TokenVerdict(token, isUse)
+        token = strtrim(token):gsub("^!%s*", "")
+        if token == "" or token:find("^%d+$") then return nil end
+        local itemID = tonumber(token:match("^item:(%d+)"))
+            or (C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(token))
+        if itemID then return nil end
+        local sid = SpellIDByName(token)
+        if sid and (SpellKnownHere(sid) or MountCollected(sid)) then return true end
+        if isUse and not sid then return nil end
+        return false
+    end
+
+    -- Hidden only when the macro casts spells and this character knows none of them; items count neither way.
+    function EllesmereUI.MacroUsableHere(nameOrIndex)
+        local idx = nameOrIndex
+        if type(idx) ~= "number" then idx = idx and GetMacroIndexByName(idx) end
+        if not idx or idx <= 0 then return false end
+        local body = GetMacroBody(idx)
+        if not body then return false end
+        local sid = GetMacroSpell(idx)
+        if sid and SpellKnownHere(sid) then return true end
+        local kinds, sawUnknown = SlashKinds(), false
+        for line in body:gmatch("[^\r\n]+") do
+            local cmd, args = line:match("^%s*(/%S+)%s*(.*)$")
+            local kind = cmd and kinds[strlower(cmd)]
+            if kind then
+                args = args:gsub("%b[]", ""):gsub("reset=%S+", "")
+                for token in args:gmatch(kind.list and "[^;,]+" or "[^;]+") do
+                    local verdict = TokenVerdict(token, kind.use)
+                    if verdict then return true end
+                    if verdict == false then sawUnknown = true end
+                end
+            end
+        end
+        return not sawUnknown
     end
 end

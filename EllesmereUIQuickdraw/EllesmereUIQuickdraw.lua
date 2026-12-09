@@ -45,7 +45,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
 local EQD = EllesmereUI.Lite.NewAddon(ADDON_NAME)
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.ShowIconPicker) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.ShowIconPicker and EllesmereUI.SpellKnownHere and EllesmereUI.MacroUsableHere) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (Hide Unavailable Actions tests spells and macros through the parent's SpellKnownHere and MacroUsableHere, taken at load)
 EllesmereUI._ModuleNS[ADDON_NAME] = select(2, ...)  -- LOD options files read this module ns via the registry
 
 -- The live palette's frame. CreateLiveView fills it in, and this is the one
@@ -293,11 +293,10 @@ local DB_DEFAULTS = {
         -- the arc draws the logo at 40, full alpha (see Layout). hubIcon*
         -- keys left in stored profiles are never read.
 
-        -- The caption ("Show Action Text Label"): the selected action's NAME
-        -- beside the selection, one switch for every layout -- it took over
-        -- the fan's own Show Action Text. Off by default: the icons read as
-        -- a palette on their own, and the tooltip already names whatever is
-        -- selected.
+        -- Action Info, what a selection says about itself, is a view over two
+        -- keys: actionTooltip (Tooltip, the action's game tooltip; nil = off)
+        -- and showActionText (Action Text, the caption: the selected action's
+        -- NAME beside the selection). Neither on is None.
         showActionText = false,
         -- Per-slot labels are FIXED off, the arc's connector needle FIXED
         -- on, and the palette-name-and-keybind rest caption is simply gone
@@ -611,7 +610,7 @@ local APPEARANCE_KEYS = {
     radius = true, iconSize = true,
     nestBand = true, nestScale = true, gridNestStyle = true,
     arcChildOverflow = true, arcChildMaxSpan = true,
-    showCooldowns = true, showUsability = true, showActionText = true,
+    showCooldowns = true, showUsability = true, showActionText = true, actionTooltip = true,
     hideUnusable = true,
     selectColorCustom = true, selectColor = true, useClassColor = true,
     -- Per palette on purpose: a marker ring wants the flick it has always had,
@@ -741,6 +740,27 @@ local function ChildIndex(slot)
     return idx
 end
 ns.ChildIndex = ChildIndex
+
+-- Default Action: one of a palette's own entries carries isDefault, so the
+-- mark follows the entry through a reorder. A nest entry fires nothing and
+-- cannot be the default.
+local function DefaultCell(slots)
+    if not slots then return nil end
+    for i = 1, #slots do
+        local slot = slots[i]
+        if slot.isDefault and slot.kind ~= "palette" then return i end
+    end
+    return nil
+end
+ns.DefaultCell = DefaultCell
+
+-- Marks slots[index] as the palette's default, or clears it (nil).
+function ns.SetDefaultSlot(palette, index)
+    if not palette then return end
+    for i = 1, #palette.slots do
+        palette.slots[i].isDefault = (i == index) or nil
+    end
+end
 
 -- Assigned with the usability filter in EUI_Quickdraw_Actions.lua (it needs
 -- SpecIndexFor; see SetUsableSlots); ChildSlots reads through it so a nested

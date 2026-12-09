@@ -402,6 +402,9 @@ local function PushPalette(index)
     btn:SetAttribute("eqdMode", model)
     btn:SetAttribute("eqdShown", n)
     btn:SetAttribute("eqdInvert", p.fanInvert == true)
+    -- Default Action: the cell a release fires when the pointer never chose
+    -- another. Off the usable list, so a hidden default fires nothing.
+    btn:SetAttribute("eqdDefault", ns.DefaultCell(slotsEff))
 
     -- Toggle Menu Open, and the key a latched menu answers to. Both are read by
     -- the press branch of SNIPPET_PRE, which latches only when it has the two of
@@ -712,6 +715,11 @@ local function RequestPush()
         pushQueued = false
         PushAllPalettes()
     end)
+end
+
+-- UNIT_PET: only the player's own pet moves a usability answer.
+local function PetChanged(_, _, unit)
+    if unit == "player" then RequestPush() end
 end
 
 -- Land a pending push NOW rather than at the end of its window. Called by the
@@ -1065,6 +1073,9 @@ function SetEventsEnabled(on)
         -- PLAYER_REGEN_ENABLED like every other push.
         EQD:RegisterEvent("SPELLS_CHANGED", RequestPush)
         EQD:RegisterEvent("UPDATE_MACROS", RequestPush)
+        -- The pet's book, which a pet macro is tested against: the player's
+        -- pet coming or going (every group member's pet fires it too).
+        EQD:RegisterEvent("UNIT_PET", PetChanged)
         -- Re-resolve player-facing indexes after outfits change order.
         EQD:RegisterEvent("TRANSMOG_OUTFITS_CHANGED", RequestPush)
         EQD:RegisterEvent("EQUIPMENT_SETS_CHANGED", RequestPush)
@@ -1134,6 +1145,7 @@ function SetEventsEnabled(on)
         EQD:UnregisterEvent("PLAYER_SPECIALIZATION_CHANGED")
         EQD:UnregisterEvent("SPELLS_CHANGED")
         EQD:UnregisterEvent("UPDATE_MACROS")
+        EQD:UnregisterEvent("UNIT_PET")
         EQD:UnregisterEvent("TRANSMOG_OUTFITS_CHANGED")
         EQD:UnregisterEvent("EQUIPMENT_SETS_CHANGED")
         EQD:UnregisterEvent("RAID_TARGET_UPDATE")

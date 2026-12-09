@@ -2655,6 +2655,7 @@ do
         265100, -- Corewarden's Hearthstone
         142298, -- Astonishingly Scarlet Slippers
         264367, -- Mushroom
+        281615, -- Shadeweaver's Hearthstone
     }
     local SHAMAN_ASTRAL_RECALL = 556
     local DALARAN_HS = 253629
@@ -2708,12 +2709,41 @@ do
     end
     EllesmereUI.CanUseHearthToy = CanUseHearthToy
 
+    -- Prioritize Favorite Hearthstones (EllesmereUIDB.prioritizeFavoriteHearthstones, account-wide, off):
+    -- every random hearthstone pick (both portal flyouts, Quickdraw's Random Hearthstone, the Data Bars
+    -- Travel block) draws only from the Toy Box favorites among its candidates while one of them is a
+    -- favorite. Returns the list to draw from: `out` refilled with the favorites, or `list` itself (off, or
+    -- no favorite among them). `out` is the caller's own reused table; a non-toy (item 6948) never counts.
+    local function FavoriteHearthPool(list, out)
+        local db = EllesmereUIDB
+        if not (db and db.prioritizeFavoriteHearthstones) then return list end
+        local isFav = C_ToyBox and C_ToyBox.GetIsFavorite
+        if not (isFav and PlayerHasToy) then return list end
+        local n = 0
+        for i = 1, #list do
+            local id = list[i]
+            if PlayerHasToy(id) then
+                local fav = isFav(id)
+                if not issecretvalue(fav) and fav then
+                    n = n + 1
+                    out[n] = id
+                end
+            end
+        end
+        for i = #out, n + 1, -1 do out[i] = nil end
+        if n > 0 then return out end
+        return list
+    end
+    EllesmereUI.FavoriteHearthPool = FavoriteHearthPool
+
     -- Resolve slot 1: For Shamans with Astral Recall known:
     --   In M+/raid combat -> always Astral Recall (no CD checks, no secret values)
-    --   If any owned toy is on CD -> Astral Recall (shorter CD)
-    --   Otherwise -> random owned toy (variety)
-    -- For non-Shamans: random owned toy HS, fallback to item 6948
+    --   If any candidate toy is on CD -> Astral Recall (shorter CD)
+    --   Otherwise -> random candidate toy (variety)
+    -- For non-Shamans: random candidate toy HS, fallback to item 6948
+    -- Candidates: the owned, usable toys, narrowed to the favorites by FavoriteHearthPool.
     -- noAstralRecall: resolve as a non-Shaman (Quickdraw's Random Hearthstone).
+    local favPool = {}
     function EllesmereUI.ResolveHearthSlot(noAstralRecall)
         local _, cls = UnitClass("player")
         local isShaman = not noAstralRecall
@@ -2733,9 +2763,11 @@ do
             end
         end
 
-        if isShaman and #owned > 0 then
+        local pool = FavoriteHearthPool(owned, favPool)
+
+        if isShaman and #pool > 0 then
             local anyOnCD = false
-            for _, id in ipairs(owned) do
+            for _, id in ipairs(pool) do
                 if IsHearthOnCD(id) then anyOnCD = true; break end
             end
             if anyOnCD then
@@ -2744,11 +2776,11 @@ do
             end
         end
 
-        if #owned == 0 then
+        if #pool == 0 then
             local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(6948) or 134414
             return "item", 6948, icon
         end
-        local pick = owned[math.random(#owned)]
+        local pick = pool[math.random(#pool)]
         return "item", pick, ToyIcon(pick)
     end
 
@@ -2783,7 +2815,8 @@ end
 -- trackParent (sf), level (2, above trackParent), trackAlpha (0.02), thumbAlpha (0.27),
 -- child (range = child height - sf height, else SafeScrollRange), onScroll(v), thumb (false = wheel only),
 -- panelWheel (true: a surface inside the options panel, where Shift + wheel scales the panel instead),
--- passWheel (true: while there is nothing to scroll, the wheel goes on to the options page; a surface inside a page).
+-- passWheel (true: while there is nothing to scroll, the wheel goes on to the options page; a surface inside a page),
+-- smooth (false: the wheel and the controller steps move at once, no glide).
 -- Returns UpdateThumb, ScrollTo(v) (immediate: stops the lerp, clamps, syncs the thumb).
 -- While a controller is in use the bar also carries step arrows and a page strip.
 -- On a page-pool host (EllesmereUI_FramePool.lua) its parts are pooled with the
@@ -2867,6 +2900,7 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
     end)
     sf:EnableMouseWheel(true)
     local panelWheel, passWheel = opts.panelWheel, opts.passWheel
+    local instant = opts.smooth == false
     sf:SetScript("OnMouseWheel", function(self, delta)
         if panelWheel and EllesmereUI._ShiftWheelScale(delta) then return end
         local maxScroll = MaxScroll()
@@ -2878,6 +2912,7 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
         end
         local base = smoothing and target or self:GetVerticalScroll()
         target = math.max(0, math.min(maxScroll, base - delta * step))
+        if instant then Set(target) return end
         if not smoothing then smoothing = true; smoothFrame:Show() end
     end)
 
@@ -2905,6 +2940,7 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
         if maxScroll <= 0 then return end
         local base = smoothing and target or sf:GetVerticalScroll()
         target = math.max(0, math.min(maxScroll, base + delta))
+        if instant then Set(target) return end
         if not smoothing then smoothing = true; smoothFrame:Show() end
     end
     local function PadArrow(point, icon, delta)
@@ -3050,6 +3086,9 @@ EllesmereUI._IS_STANDALONE  = IS_STANDALONE
 --               sectionName, preSelectFn, highlightText }. module may be a
 --               plugin's (EllesmereUI.GetPluginModuleKey)
 --    noResize   (boolean) true for Blizzard elements that cannot be resized
+--    sizeNote   (string) the cog's Width / Height boxes show the element's
+--               size (getSize) greyed, with this tooltip, and take no input
+--               (a size another tool owns, as Blizzard's Edit Mode)
 --    sizeFixedByLook (boolean) the current look fixes the element's size
 --               (Blizzard Style unit frames): getSize reports that look's size,
 --               not the element's own setting. Stored width/height matches to
@@ -3098,6 +3137,7 @@ function EllesmereUI.MakeUnlockElement(opts)
         linkedKeys    = opts.linkedKeys,
         elementOptions = opts.elementOptions,
         noResize          = opts.noResize,
+        sizeNote          = opts.sizeNote,
         linkedDimensions  = opts.linkedDimensions,
         -- noInitHook: self-positioning element; ApplySavedPositions /
         -- NotifyElementResized (EUI_UnlockMode) must not re-apply its stored position.
@@ -3578,7 +3618,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "10.0.5"
+EllesmereUI.VERSION = "10.0.9"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end
@@ -3652,6 +3692,27 @@ end
 -- bottom of this block only runs it automatically if the first-install popup has already been shown in a prior session.
 EllesmereUI._RunConflictCheck = function()
     if _G._EUI_ConflictCheckRan then return end
+    -- 12.2 ACCESS [CooldownViewer items]: with 12.2 UNTAGGED [C_DamageMeter amounts], what this one-time
+    -- warning names. On the 12.2 PTR it comes first in this chain (after the intro popups, before any
+    -- conflict), once per account, while the Cooldown Manager or Damage Meters is loaded; its Okay
+    -- saves the flag and runs the check again. Delete the block once both modules work on 12.2.
+    if EllesmereUI.IS_122 == true and not (EllesmereUIDB and EllesmereUIDB.ptr122WarningShown)
+       and C_AddOns and (C_AddOns.IsAddOnLoaded("EllesmereUICooldownManager")
+       or C_AddOns.IsAddOnLoaded("EllesmereUIDamageMeters")) then
+        EllesmereUI:ShowConfirmPopup({
+            title       = "PTR Warning",
+            message     = "EllesmereUI is still being updated for the 12.2 PTR. The errors have been fixed, but a lot of the Cooldown Manager's functionality is still broken, along with some other things such as the Damage Meters bar fills.\n\nI suggest disabling the Cooldown Manager and Damage Meters on the PTR until they are fixed.",
+            confirmText = "Okay",
+            hideCancel  = true,
+            modal       = true,
+            onConfirm   = function()
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.ptr122WarningShown = true
+                EllesmereUI._RunConflictCheck()
+            end,
+        })
+        return
+    end
     _G._EUI_ConflictCheckRan = true
     do
         local IsLoaded = C_AddOns and C_AddOns.IsAddOnLoaded
@@ -4581,10 +4642,10 @@ initFrame:SetScript("OnEvent", function(self, event)
     -- Create native minimap button
     EllesmereUI.CreateMinimapButton()
 
-    -- Add EllesmereUI + Unlock Mode buttons to the Game Menu (pause menu); both share a single Layout hook to avoid double-push conflicts.
+    -- Add EllesmereUI + Unlock Mode + Reload UI buttons to the Game Menu (pause menu); all share a single Layout hook to avoid double-push conflicts.
     if GameMenuFrame and not EllesmereUI._GetFFD(GameMenuFrame).euiBtn then
         -- The pause menu's skin lives in Blizzard Skins+ (its window packs, the
-        -- Pause Menu card), which also dresses these two buttons as window
+        -- Pause Menu card), which also dresses these buttons as window
         -- buttons. While it skins the menu, their labels take the house font
         -- here, as the menu's own buttons do. Defined only while Blizzard
         -- Skins+ loads.
@@ -4625,21 +4686,36 @@ initFrame:SetScript("OnEvent", function(self, event)
         end)
         EllesmereUI._GetFFD(GameMenuFrame).unlockBtn = unlockBtn
 
+        -- Reload UI button: built on first use, while its toggle is on.
+        local reloadBtn
+        local function GetReloadBtn()
+            if reloadBtn then return reloadBtn end
+            reloadBtn = CreateFrame("Button", "EllesmereUI_ReloadMenuButton", GameMenuFrame, "MainMenuFrameButtonTemplate")
+            reloadBtn:SetSize(200, 35)
+            reloadBtn:SetScript("OnClick", function() EllesmereUI.RequestReload() end)
+            EllesmereUI._GetFFD(GameMenuFrame).reloadBtn = reloadBtn
+            if EllesmereUI._StyleGameMenuButton then EllesmereUI._StyleGameMenuButton(reloadBtn) end
+            return reloadBtn
+        end
+
         local _gameMenuBaseHeight = nil
         hooksecurefunc(GameMenuFrame, "Layout", function()
             if InCombatLockdown() then
                 btn:Hide()
                 unlockBtn:Hide()
+                if reloadBtn then reloadBtn:Hide() end
                 return
             end
 
             -- Determine which buttons are visible
             local showEUI = not (EllesmereUIDB and EllesmereUIDB.hideGameMenuButton)
             local showUnlock = EllesmereUIDB and EllesmereUIDB.hideUnlockMenuButton == false
+            local showReload = EllesmereUIDB and EllesmereUIDB.hideReloadMenuButton == false
 
             if not showEUI then btn:Hide() end
             if not showUnlock then unlockBtn:Hide() end
-            if not showEUI and not showUnlock then return end
+            if not showReload and reloadBtn then reloadBtn:Hide() end
+            if not showEUI and not showUnlock and not showReload then return end
 
             -- Find the Shop button to anchor below (fall back to Options)
             local anchorBtn
@@ -4659,6 +4735,7 @@ initFrame:SetScript("OnEvent", function(self, event)
             if anchorW and anchorW > 0 then
                 btn:SetSize(anchorW, anchorH or 35)
                 unlockBtn:SetSize(anchorW, anchorH or 35)
+                if showReload then GetReloadBtn():SetSize(anchorW, anchorH or 35) end
             end
 
             -- Position our buttons in a chain below the anchor
@@ -4670,10 +4747,11 @@ initFrame:SetScript("OnEvent", function(self, event)
             -- read the same on Blizzard's menu and on the skinned one.
             local EG = EllesmereUI.ELLESMERE_GREEN or { r = .27, g = .86, b = .49 }
             local brandHex = EllesmereUI.HexColor(EG.r, EG.g, EG.b)
+            local WHITE = EllesmereUI.COLOR_CODES.WHITE
 
             if showEUI then
                 btn:Show()
-                btn:SetText(brandHex .. "Ellesmere|r|cffffffffUI|r")
+                btn:SetText(brandHex .. "Ellesmere|r" .. WHITE .. "UI|r")
                 if _reskinMenu then
                     local fs = btn:GetFontString()
                     if fs then fs:SetFont(euiFont, btnFontSize, "") end
@@ -4685,13 +4763,26 @@ initFrame:SetScript("OnEvent", function(self, event)
             end
             if showUnlock then
                 unlockBtn:Show()
-                unlockBtn:SetText(brandHex .. "EUI|r |cffffffffUnlock Mode|r")
+                unlockBtn:SetText(brandHex .. "EUI|r " .. WHITE .. EllesmereUI.L("Unlock Mode") .. "|r")
                 if _reskinMenu then
                     local fs2 = unlockBtn:GetFontString()
                     if fs2 then fs2:SetFont(euiFont, btnFontSize, "") end
                 end
                 unlockBtn:ClearAllPoints()
                 unlockBtn:SetPoint("TOP", lastBtn, "BOTTOM", 0, showEUI and -4 or -12)
+                lastBtn = unlockBtn
+                extraH = extraH + 40
+            end
+            if showReload then
+                local rlBtn = GetReloadBtn()
+                rlBtn:Show()
+                rlBtn:SetText(brandHex .. "EUI|r " .. WHITE .. EllesmereUI.L("Reload UI") .. "|r")
+                if _reskinMenu then
+                    local fs3 = rlBtn:GetFontString()
+                    if fs3 then fs3:SetFont(euiFont, btnFontSize, "") end
+                end
+                rlBtn:ClearAllPoints()
+                rlBtn:SetPoint("TOP", lastBtn, "BOTTOM", 0, lastBtn == anchorBtn and -12 or -4)
                 extraH = extraH + 40
             end
 

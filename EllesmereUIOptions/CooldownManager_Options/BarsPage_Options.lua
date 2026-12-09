@@ -189,6 +189,9 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     local y = yOffset
     local _, h, hdr
 
+    -- Undo: no bar shown yet (the bar's own view follows below).
+    EllesmereUI._UndoView("bar:-", function() end)
+
     local p = DB()
     if not p or not p.cdmBars then return math.abs(yOffset) end
 
@@ -207,6 +210,17 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
     -- jump to a bar-specific setting (e.g. HoverCast/FocusKick-only rows) restores this exact
     -- bar first via EllesmereUI._setCDMBar -- otherwise the matched row wouldn't exist under whatever bar is selected when the player jumps there.
     EllesmereUI._buildingSelector = { setter = EllesmereUI._setCDMBar, key = barData.key }
+    -- Undo: a step keeps this bar (by key: an add or delete moves the indexes)
+    -- and undo selects it again. No name: the page also holds rows that are
+    -- the same for every bar.
+    do
+        local key = barData.key
+        EllesmereUI._UndoView("bar:" .. tostring(key), function()
+            for bi, bb in ipairs(DB().cdmBars.bars) do
+                if bb.key == key then optState.selectedCDMBarIndex = bi; return end
+            end
+        end)
+    end
 
     -- Capture the key so closures always look up the CURRENT bar data from the profile (no
     -- stale references across reorders/rebuilds). Searchable single-select "Sync From"
@@ -956,7 +970,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 end)
                 item:SetScript("OnClick", function()
                     menu:Hide()
-                    if idx ~= optState.selectedCDMBarIndex then EllesmereUI._UndoWipe() end
                     optState.selectedCDMBarIndex = idx
                     -- The rebuild builds this page's header with the page,
                     -- once (no other page's header shows the selection).
@@ -1708,7 +1721,6 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         -- Accent swatch (next to the cog) is the active mode by default; custom swatch dims and blocks while accent is on.
         do
             local rgn = npRow._rightRegion
-            local ctrl = rgn and rgn._control
 
             EllesmereUI.BuildInlineCog(rgn, {
                 title = "Focus Reminder Settings",
@@ -1734,98 +1746,48 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
                 },
             })
 
-            if not EllesmereUI._prebuilding then
-            -- Right (accent) swatch: one-click activation, displays live ELLESMERE_GREEN
-            local accentSwatch, updateAccentSwatch = EllesmereUI.BuildColorSwatch(
-                rgn, npRow:GetFrameLevel() + 3,
-                function()
-                    local eg = EllesmereUI.ELLESMERE_GREEN
-                    if eg then return eg.r, eg.g, eg.b end
-                    return 0.047, 0.824, 0.624
-                end,
-                function() end,  -- read-only display, no picker
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(accentSwatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
-            accentSwatch:SetScript("OnClick", function()
-                BD().focusReminderUseAccent = true
-                if ns.RefreshFocusReminders then ns.RefreshFocusReminders() end
-                EllesmereUI:RefreshPage()
-            end)
-            accentSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(accentSwatch, "Accent Color")
-            end)
-            accentSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- Left (custom) swatch: color picker when accent mode is off
-            local customSwatch, updateCustomSwatch = EllesmereUI.BuildColorSwatch(
-                rgn, npRow:GetFrameLevel() + 3,
-                function()
-                    local bd = BD()
-                    return bd.focusReminderR or 1, bd.focusReminderG or 1, bd.focusReminderB or 1
-                end,
-                function(r, g, b)
-                    BD().focusReminderR, BD().focusReminderG, BD().focusReminderB = r, g, b
-                    BD().focusReminderUseAccent = false
-                    if ns.RefreshFocusReminders then ns.RefreshFocusReminders() end
-                end,
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PP.Point(customSwatch, "RIGHT", accentSwatch, "LEFT", -8, 0)
-            customSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-            end)
-            customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- Block overlay: while accent mode is active, clicking the custom swatch flips accent mode off instead of opening the color picker.
-            local customBlock = CreateFrame("Button", nil, customSwatch)
-            customBlock:SetAllPoints()
-            customBlock:SetFrameLevel(customSwatch:GetFrameLevel() + 10)
-            customBlock:EnableMouse(true)
-            customBlock:SetScript("OnClick", function()
-                if BD().focusReminderUseAccent then
-                    BD().focusReminderUseAccent = false
-                    if ns.RefreshFocusReminders then ns.RefreshFocusReminders() end
-                    EllesmereUI:RefreshPage()
-                end
-            end)
-            customBlock:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-            end)
-            customBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            rgn._lastInline = customSwatch
-
-            -- Disable both swatches + cog when Focus Text Reminders toggle is off
-            local enableBlock = CreateFrame("Frame", nil, customSwatch)
-            enableBlock:SetAllPoints()
-            enableBlock:SetFrameLevel(customSwatch:GetFrameLevel() + 20)
-            enableBlock:EnableMouse(true)
-            enableBlock:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(customSwatch, EllesmereUI.DisabledTooltip("Focus Text Reminders"))
-            end)
-            enableBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            local function UpdateFRSwatchState()
-                local bd = BD()
-                local on = bd.focusReminderEnabled == true
-                if not on then
-                    accentSwatch:SetAlpha(0.3); customSwatch:SetAlpha(0.3)
-                    customBlock:Hide(); enableBlock:Show()
-                else
-                    enableBlock:Hide()
-                    local useAccent = bd.focusReminderUseAccent
-                    if useAccent then
-                        accentSwatch:SetAlpha(1)
-                        customSwatch:SetAlpha(0.3); customBlock:Show()
-                    else
-                        accentSwatch:SetAlpha(0.3)
-                        customSwatch:SetAlpha(1); customBlock:Hide()
-                    end
-                end
-            end
-            EllesmereUI.RegisterWidgetRefresh(function()
-                updateAccentSwatch(); updateCustomSwatch(); UpdateFRSwatchState()
-            end)
-            UpdateFRSwatchState()
-            end
+            -- While Focus Text Reminders is off both swatches dim and block.
+            EllesmereUI.BuildInlineSwatches(rgn, {
+                -- Left (custom) swatch: color picker when accent mode is off; while
+                -- accent mode is active, a click flips accent mode off instead.
+                { tooltip = "Custom Color", hasAlpha = false,
+                  getValue = function()
+                      local bd = BD()
+                      return bd.focusReminderR or 1, bd.focusReminderG or 1, bd.focusReminderB or 1
+                  end,
+                  setValue = function(r, g, b)
+                      BD().focusReminderR, BD().focusReminderG, BD().focusReminderB = r, g, b
+                      BD().focusReminderUseAccent = false
+                      if ns.RefreshFocusReminders then ns.RefreshFocusReminders() end
+                  end,
+                  onClick = function(self)
+                      if BD().focusReminderUseAccent then
+                          BD().focusReminderUseAccent = false
+                          if ns.RefreshFocusReminders then ns.RefreshFocusReminders() end
+                          EllesmereUI:RefreshPage()
+                          return
+                      end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function() return BD().focusReminderUseAccent and 0.3 or 1 end },
+                -- Right (accent) swatch: one-click activation, displays live ELLESMERE_GREEN
+                { tooltip = "Accent Color", hasAlpha = false,
+                  getValue = function()
+                      local eg = EllesmereUI.ELLESMERE_GREEN
+                      if eg then return eg.r, eg.g, eg.b end
+                      return 0.047, 0.824, 0.624
+                  end,
+                  setValue = function() end,  -- read-only display, no picker
+                  onClick = function()
+                      BD().focusReminderUseAccent = true
+                      if ns.RefreshFocusReminders then ns.RefreshFocusReminders() end
+                      EllesmereUI:RefreshPage()
+                  end,
+                  refreshAlpha = function() return BD().focusReminderUseAccent and 1 or 0.3 end },
+            }, {
+                disabled = function() return BD().focusReminderEnabled ~= true end,
+                disabledTooltip = "Focus Text Reminders",
+            })
         end
 
         -- Row 2: Focus Cast Sound (left) | Interrupt Spell picker (right). Sound values come

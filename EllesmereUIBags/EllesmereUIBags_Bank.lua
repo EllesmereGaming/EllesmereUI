@@ -8,7 +8,6 @@ local EUI = EllesmereUI
 local ns = select(2, ...)  -- helpers shared with EllesmereUIBags.lua and the EUI_Bags_*.lua files (loaded first)
 local GetItemInfo = C_Item.GetItemInfo
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
-local GetItemQualityColor = C_Item.GetItemQualityColor
 -- Profile access helper (DB created in EUI_Bags_Options.lua, loaded first per TOC)
 local _emptyP = {}
 local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
@@ -1594,9 +1593,7 @@ local function GetOrCreateBankSlot(idx)
     ns.SkinItemButton(btn, { flatHighlight = true })
 
     -- Empty bg
-    btn._emptyBg = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
-    btn._emptyBg:SetAllPoints()
-    ns.SetSlotBackgroundTexture(btn._emptyBg, true)
+    ns.GetBagSlotBackground(btn)
 
     _bankSlots[idx] = btn
     return btn
@@ -1890,8 +1887,8 @@ local ARMORY_SLOT_KEYS = {
     INVTYPE_TRINKET  = { 150, "INVTYPE_TRINKET" },
 }
 local ARM_WAND     = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Wand) or 19
-local ARM_BOW      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Bow) or 2
-local ARM_GUN      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Gun) or 3
+local ARM_BOW      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Bows) or 2
+local ARM_GUN      = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Guns) or 3
 local ARM_CROSSBOW = (Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Crossbow) or 18
 local ARM_COSMETIC = Enum.ItemArmorSubclass and Enum.ItemArmorSubclass.Cosmetic
 
@@ -2968,24 +2965,7 @@ function EUI_Bank:RefreshBank()
             if btn.ItemLevelText then
                 if showIlvl then
                     btn.ItemLevelText:SetText(giIlvl or "")
-                    local r, g, b
-                    if GetUpgradeTrack then
-                        local rankText, trackColor = GetUpgradeTrack(itemLink)
-                        if BP().itemlevelUseCustomColor and BP().itemlevelCustomColor then
-                            r, g, b = BP().itemlevelCustomColor.r, BP().itemlevelCustomColor.g, BP().itemlevelCustomColor.b
-                        elseif rankText and rankText ~= "" and trackColor then
-                            r, g, b = trackColor.r, trackColor.g, trackColor.b
-                        else
-                            local craftedColor = EUI.GetCraftedTrackColor(itemLink)
-                            if craftedColor then
-                                r, g, b = craftedColor.r, craftedColor.g, craftedColor.b
-                            end
-                        end
-                    end
-                    if not r then
-                        r, g, b = GetItemQualityColor(quality)
-                    end
-                    btn.ItemLevelText:SetTextColor(r, g, b, 1)
+                    btn.ItemLevelText:SetTextColor(ns.ItemLevelColor(itemLink, quality))
                 else
                     btn.ItemLevelText:SetText("")
                 end
@@ -3795,20 +3775,33 @@ end
 -------------------------------------------------------------------------------
 --  Events: Open/Close Bank
 -------------------------------------------------------------------------------
--- Debounced refresh (many BAG_UPDATE/PLAYERBANKSLOTS_CHANGED fire rapidly)
-local bankRefreshPending = false
+-- Debounced refresh (many BAG_UPDATE/PLAYERBANKSLOTS_CHANGED fire rapidly): 0.1 s
+-- after the first event. While a bank sort runs, its stream of moves would repaint
+-- ten times a second for the whole sort: after the first paint, a window in which
+-- events kept landing re-arms on the trailing edge instead (at most four 0.1 s
+-- deferrals), as the bags' refresh does in a burst, so the sort still shows its
+-- progress about twice a second and is painted once more when it settles.
+local bankRefreshPending, bankRefreshAgain, bankRefreshDefers, bankRefreshBurst = false, false, 0, false
+local function FireBankRefresh()
+    if bankSortLocked and bankRefreshBurst and bankRefreshAgain and bankRefreshDefers < 4 then
+        bankRefreshAgain = false
+        bankRefreshDefers = bankRefreshDefers + 1
+        C_Timer.After(0.1, FireBankRefresh)
+        return
+    end
+    bankRefreshBurst = bankRefreshAgain and bankSortLocked
+    bankRefreshPending, bankRefreshAgain, bankRefreshDefers = false, false, 0
+    if EUI_Bank:IsVisible() then
+        -- an item-event pass: it may hold
+        ns.Hold.events.bank = true
+        EUI_Bank:RefreshBank()
+        if RefreshBankBags then RefreshBankBags() end
+    end
+end
 local function ScheduleBankRefresh()
-    if bankRefreshPending then return end
-    bankRefreshPending = true
-    C_Timer.After(0.1, function()
-        bankRefreshPending = false
-        if EUI_Bank:IsVisible() then
-            -- an item-event pass: it may hold
-            ns.Hold.events.bank = true
-            EUI_Bank:RefreshBank()
-            if RefreshBankBags then RefreshBankBags() end
-        end
-    end)
+    if bankRefreshPending then bankRefreshAgain = true; return end
+    bankRefreshPending, bankRefreshAgain, bankRefreshDefers = true, false, 0
+    C_Timer.After(0.1, FireBankRefresh)
 end
 -- The debounced refresh for other files (the bags' EQUIPMENT_SETS_CHANGED), shown only.
 EUI_Bank.ScheduleRefresh = function()
@@ -3836,7 +3829,7 @@ eventFrame:RegisterEvent("PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED")
 -- A skill rank change can flip an item's unusable tint, which the bank draws too.
 eventFrame:RegisterEvent("SKILL_LINES_CHANGED")
 if EUI.IS_FOREVER then eventFrame:RegisterEvent("BAG_CONTAINER_UPDATE") end
-eventFrame:SetScript("OnEvent", function(_, event)
+eventFrame:SetScript("OnEvent", function(_, event, arg1)
     if event == "BANKFRAME_OPENED" then
         -- WoW Forever's Gamepad interface style at login: Blizzard's bank
         -- (left in place) carries the D-pad navigation; ours stays closed.
@@ -3966,6 +3959,10 @@ eventFrame:SetScript("OnEvent", function(_, event)
 
     elseif event == "BAG_UPDATE" or event == "PLAYERBANKSLOTS_CHANGED"
         or event == "PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED" or event == "SKILL_LINES_CHANGED" then
+        -- The bank shows only its own containers: a change in the player's
+        -- bags (0-5: a bag sort, loot) is not the bank's. A deposit or a
+        -- withdrawal also updates the bank container it touches.
+        if event == "BAG_UPDATE" and type(arg1) == "number" and arg1 >= 0 and arg1 <= 5 then return end
         if EUI_Bank:IsVisible() then
             ScheduleBankRefresh()
         end

@@ -70,7 +70,7 @@ local function ItemTooltipHas(bag, slot, link, text)
 end
 
 -- The spell the player can cast on this bag item, or nil. Equipment set gear
--- is never offered to Disenchant.
+-- and Protected Items are never offered to Disenchant.
 local function SpellFor(bag, slot, info)
     local itemID = info.itemID
     if EUI.IS_FOREVER and SCROLLS[itemID] then
@@ -81,6 +81,7 @@ local function SpellFor(bag, slot, info)
         local q = info.quality or 0
         if q >= 2 and q <= 4 and not (classID == IC_ARMOR and subID == ARMOR_COSMETIC)
             and Known(DISENCHANT)
+            and not ns.IsItemProtected(itemID)
             and not C_Container.GetContainerItemEquipmentSetInfo(bag, slot)
             and not ItemTooltipHas(bag, slot, info.hyperlink, ITEM_DISENCHANT_NOT_DISENCHANTABLE) then
             return DISENCHANT
@@ -284,6 +285,8 @@ function SetActive(on)
     on = on and true or false
     if on == (active or false) or (on and InCombatLockdown()) then return end
     active = on or nil
+    -- One mode at a time: Protected Items' catcher would cover the same slots.
+    if on and ns.ProtectModeOff then ns.ProtectModeOff() end
     StopHover()
     HideCast()
     if on then
@@ -348,6 +351,9 @@ local function SyncEnabled(on)
         wipe(slots)
     end
 end
+
+-- Ends the mode (Protected Items turning its own on).
+function ns.QuickActionsModeOff() SetActive(false) end
 
 -- Called by EUI_Bags:SyncHeaderIcons: places the icon left of prev while the
 -- Quick Actions Icon is on, and returns it then.

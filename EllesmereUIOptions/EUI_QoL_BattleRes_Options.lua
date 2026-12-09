@@ -222,10 +222,8 @@ local function IndexBorderColor(parent)
     if not EllesmereUI._RegisterSearchEntry then return end
     local label = "Border Color"
     local loc = EllesmereUI.L(label)
-    local section = parent._currentSection and parent._currentSection._sectionName
-    if type(section) ~= "string" then section = nil end
     EllesmereUI._RegisterSearchEntry(label, loc ~= label and loc or nil, nil,
-        EllesmereUI._buildingModule, EllesmereUI._buildingPage, section)
+        EllesmereUI._buildingModule, EllesmereUI._buildingPage, EllesmereUI._SearchSection(parent))
 end
 
 local function MakeBorderColorSwatches()

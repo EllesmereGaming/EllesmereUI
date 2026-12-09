@@ -1,15 +1,17 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
-if not EllesmereUI.IS_FOREVER then return end
 -------------------------------------------------------------------------------
 -- EllesmereUIQuestTracker_Forever.lua
 --
--- WoW Forever only: quest sorting, filtering and zone auto-track (behind the
--- Experimental Quest Tools switch), objective progress colors, completion
--- sounds and party progress announcements. Nothing here exists on retail:
--- the file returns above, and the loader, the skin and the options reach it
--- only through EQT fields that are nil there.
+-- The quest tools: quest sorting, filtering and zone auto-track, objective
+-- progress colors, completion sounds and party progress announcements. Our
+-- own tracker reads them on both clients (its list is a view of the watch
+-- list, never an edit of it). Under Blizzard's tracker they act on WoW
+-- Forever alone, behind the Experimental Quest Tools switch: on retail the
+-- entry points the loader and the skin reach do nothing there (the end of
+-- this file).
 -------------------------------------------------------------------------------
 local _, ns = ...
+if EllesmereUI.IS_FOREVER ~= true and ns.TRACKER_DEV ~= true then return end   -- RETAIL TRACKER GATE
 local EQT = ns.EQT
 local function Cfg(k) return EQT.Cfg(k) end
 
@@ -1026,6 +1028,18 @@ function EQT.ColorObjectiveLines(block)
             if objectives and type(key) == "number" then
                 stampText[fs], stampStyle[fs], stampGen[fs] = fs:GetText(), fs.colorStyle, gen
             end
+        end
+    end
+end
+
+-- Retail: the tools serve our own tracker alone. Under Blizzard's tracker
+-- there, the entry points the loader and the skin reach do nothing, so no
+-- watch list edit, header button or line color of ours ever runs on it.
+if EllesmereUI.IS_FOREVER ~= true then
+    for _, name in ipairs({ "ApplyQuestWatches", "ApplyQuestProgress", "ColorObjectiveLines", "ObjColorsWanted" }) do
+        local fn = EQT[name]
+        EQT[name] = function(...)
+            if ns.UseCustomTracker() then return fn(...) end
         end
     end
 end

@@ -15,7 +15,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    - Copy Chat button + session history (own message store)
 -------------------------------------------------------------------------------
 local addonName, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.PadGamepadUI and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedRadiusCap) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the panel and tab backgrounds paint their gradients through Gradient, and the panel border its gradient through GetBorderGradientPainter; the panel border's and the selected tab's Gradient ends follow their End mode through GradientEndColor; the panel's Corner Radius rounds through RoundCorners, capped by RoundedRadiusCap)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.PadGamepadUI and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedRadiusCap and EllesmereUI.Communities) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the panel and tab backgrounds paint their gradients through Gradient, and the panel border its gradient through GetBorderGradientPainter; the panel border's and the selected tab's Gradient ends follow their End mode through GradientEndColor; the panel's Corner Radius rounds through RoundCorners, capped by RoundedRadiusCap; the Communities icon counts and opens through Communities)
 EllesmereUI._ModuleNS[addonName] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 local EUI = _G.EllesmereUI
@@ -79,6 +79,7 @@ local CHAT_DEFAULTS = {
             font = "__global",
             outlineMode = "__global",
             fontSize = 12,
+            lineSpacing = 0,  -- extra physical pixels between chat lines
             tabFont = "__global",
             tabFontSize = 11,
             tabFontColor = { r=1, g=1, b=1, a=0.65 },
@@ -120,6 +121,8 @@ local CHAT_DEFAULTS = {
             -- off (chat_sidebar_icon_defaults_existing_v1, EllesmereUI_Migration.lua).
             showFriends = true,
             showGuild = false,
+            -- Opt-in: online members of the chosen communities (EllesmereUI.Communities).
+            showCommunities = false,
             showDurability = (EllesmereUI.IS_FOREVER == true),
             showCopy = true,
             showPortals = true,
@@ -945,9 +948,8 @@ function ECHAT.ApplyFonts()
             -- Same per-window font FAMILY as our display view (CJK members):
             -- the invisible Blizzard frame owns hyperlink hit-zones, so its
             -- glyph metrics must match ours on lines carrying CJK text.
-            local fam = ECHAT.EngineFontFamily and ECHAT.EngineFontFamily(i, font, size, outline)
-            if fam then
-                cf:SetFontObject(fam)
+            if ECHAT.EngineSetFrameFont then
+                ECHAT.EngineSetFrameFont(cf, i, font, size, outline)
             else
                 cf:SetFont(font, size, outline)
             end
@@ -1780,6 +1782,12 @@ do
                         end
                     end
                     if lastFontSize[i] and ECHAT.EngineApplyFontTo then
+                        -- The tab menu raw-SetFonts Blizzard's frame, dropping
+                        -- the family and its line spacing: re-attach it so the
+                        -- hit-zones keep the spacing our view draws.
+                        if ECHAT.EngineSetFrameFont then
+                            ECHAT.EngineSetFrameFont(cf, i, GetFont(), size, GetOutlineFlag())
+                        end
                         ECHAT.EngineApplyFontTo(cf)
                     end
                     lastFontSize[i] = size

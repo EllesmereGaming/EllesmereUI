@@ -162,6 +162,7 @@ function ns.ShowHoverEffect(plate)
             plate.hoverOverlayFill:SetAlpha(ha)
             plate.hoverOverlayFill:SetVertexColor(hc.r, hc.g, hc.b)
             plate.hoverOverlayBg:SetTexture(texPath)
+            ns.NP_OverlayArtChanged(plate.hoverOverlayFill, plate.hoverOverlayBg)
             plate.hoverOverlayBg:SetAlpha(bgAlpha)
             plate.hoverOverlayBg:SetVertexColor(hc.r, hc.g, hc.b)
         end
@@ -338,6 +339,15 @@ function ns.FriendlyNameClassCVar(db)
     return on and 1 or 0
 end
 
+-- Value (1/0) of nameplateShowFriendlyRealmName for the friendly player names
+-- Blizzard draws: Show Realm Names (off). Retail only (nil on WoW Forever, whose
+-- names carry no realm): off reads "Name (*)" there, and the names our code
+-- writes carry the bare form outside instances.
+function ns.FriendlyRealmCVar(db)
+    if EllesmereUI.IS_FOREVER then return nil end
+    return db.friendlyShowRealmName == true and 1 or 0
+end
+
 -- Show Enemy Pet Nameplates as last written to nameplateShowEnemyPets (nil until
 -- the login pass): ns.NP_SyncEnemyPets compares a profile or override flip
 -- against it.
@@ -368,7 +378,13 @@ local function SetupAuraCVars()
         -- Blizzard's own settings. Friendly NPC and enemy pet CVars are always managed.
         if showPlayers then
             EllesmereUI.SetCVar("nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
-            EllesmereUI.SetCVar("UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
+            -- Blizzard-drawn friendly names (Name Only, and the Nameplate style's
+            -- plates inside instances) need this only while names are not
+            -- force-shown; otherwise it is Blizzard's world-name checkbox and
+            -- stays the user's.
+            if not GetCVarBool("nameplateForceShowUnitName") then
+                EllesmereUI.SetCVar("UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
+            end
             -- Visibility is NOT re-asserted: nameplateShowFriends/nameplateShowFriendlyPlayers
             -- persist across sessions, so forcing them each login would re-show plates the user
             -- deliberately hid. The one-time seed below covers a first install only.
@@ -414,14 +430,8 @@ local function SetupAuraCVars()
         EllesmereUI.SetCVar("clampTargetNameplateToScreen", 1, "EllesmereUINameplates")
         if showPlayers then
             EllesmereUI.SetCVar("nameplateUseClassColorForFriendlyPlayerUnitNames", ns.FriendlyNameClassCVar(db), "EllesmereUINameplates")
-        end
-    end
-    -- Hide realm names on friendly nameplates inside instances
-    if NamePlateFriendlyFrameOptions and TextureLoadingGroupMixin then
-        if NamePlateFriendlyFrameOptions.updateNameUsesGetUnitName then
-            local wrapper = { textures = NamePlateFriendlyFrameOptions }
-            NamePlateFriendlyFrameOptions.updateNameUsesGetUnitName = 0
-            TextureLoadingGroupMixin.RemoveTexture(wrapper, "updateNameUsesGetUnitName")
+            local realm = ns.FriendlyRealmCVar(db)
+            if realm then EllesmereUI.SetCVar("nameplateShowFriendlyRealmName", realm, "EllesmereUINameplates") end
         end
     end
     -- Apply stacking state via the Midnight bitfield CVar.

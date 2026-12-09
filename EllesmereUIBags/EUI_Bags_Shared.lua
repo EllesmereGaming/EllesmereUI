@@ -281,6 +281,17 @@ function ns.SetSlotBackgroundTexture(tex, interactive)
     tex:SetTexture("Interface\\AddOns\\EllesmereUIBags\\Media\\icon-bg.png")
 end
 
+-- A slot button's empty-slot backdrop, built once on its first call (every
+-- slot kind: bags grid, bank, keyring, the offline views).
+function ns.GetBagSlotBackground(btn)
+    if not btn._emptyBg then
+        btn._emptyBg = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
+        btn._emptyBg:SetAllPoints()
+        ns.SetSlotBackgroundTexture(btn._emptyBg, true)
+    end
+    return btn._emptyBg
+end
+
 -- Tint over an empty slot's backdrop. Keep painted regions weakly so a
 -- color change can retint them without a relayout.
 local slotBgs = setmetatable({}, { __mode = "k" })
@@ -332,6 +343,21 @@ function ns.UnmaskItemButton(btn)
     if not m then return end
     DropMask(btn.icon, m)
     DropMask(btn:GetPushedTexture(), m)
+end
+
+-- An item-level label's color by the Bags settings: the custom color, else the
+-- upgrade track's, else the crafted track's, else the quality's. The bank's
+-- slots and the offline bags and banks paint through it.
+function ns.ItemLevelColor(link, quality)
+    local p = BP()
+    local color = p.itemlevelUseCustomColor and p.itemlevelCustomColor
+    if not color and link and EUI.GetUpgradeTrack then
+        local rank, trackColor = EUI.GetUpgradeTrack(link)
+        color = rank and rank ~= "" and trackColor or EUI.GetCraftedTrackColor(link)
+    end
+    if color then return color.r, color.g, color.b end
+    local r, g, b = C_Item.GetItemQualityColor(quality)
+    return r, g, b
 end
 
 -- An item's icon on a slot. WoW Forever's SetItemButtonTexture resets the

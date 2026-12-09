@@ -356,7 +356,7 @@ local function CreateMover(barKey)
     local existing = movers[barKey]
 
     -- Skip elements that are intentionally hidden or currently anchored
-    if elem and ((elem.isHidden and elem.isHidden())
+    if elem and ((elem.isHidden and elem.isHidden(barKey))
         or (elem.isAnchored and elem.isAnchored())) then
         if existing then existing:Hide() end
         return nil
@@ -1532,7 +1532,7 @@ local function CreateMover(barKey)
         -- bar) must NOT be shown. Mirrors the CreateMover guard so blanket
         -- `for _, m in pairs(movers) do m:Sync() end` loops can't re-show a mover
         -- CreateMover intentionally hid. Action bars resolve elem == nil (no-op); isHidden is read live, so an un-hidden element still syncs.
-        if elem and ((elem.isHidden and elem.isHidden())
+        if elem and ((elem.isHidden and elem.isHidden(bk))
                   or (elem.isAnchored and elem.isAnchored())) then
             self:Hide()
             return
@@ -3520,10 +3520,18 @@ local function CreateMover(barKey)
                 -- and the options sliders -- physical pixels (ToPixels) diverge from the actual setting at non-1.0 UI scales.
                 box:SetNumber(floor((initVal or 0) + 0.5))
 
-                -- Disable if this element is width/height matched
+                -- Disable if this element is width/height matched, or its size is
+                -- another tool's (sizeNote: the box shows the size, greyed).
                 local isWidth = (axis == "Width")
                 local matchTarget = isWidth and EllesmereUI.GetWidthMatchTarget(barKey) or (not isWidth and EllesmereUI.GetHeightMatchTarget(barKey))
-                if matchTarget then
+                if elem.sizeNote then
+                    box:Disable()
+                    box:SetTextColor(0.4, 0.4, 0.4, 0.7)
+                    box:SetScript("OnEnter", function()
+                        EllesmereUI.ShowWidgetTooltip(box, EllesmereUI.L(elem.sizeNote))
+                    end)
+                    box:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                elseif matchTarget then
                     box:Disable()
                     box:SetTextColor(0.4, 0.4, 0.4, 0.7)
                     local targetName = UM.GetBarLabel(matchTarget) or matchTarget
@@ -3593,9 +3601,10 @@ local function CreateMover(barKey)
             -- so a resize here would write the SHARED module setting mid-session
             -- while looking like a per-group edit. Users resize from the options panel instead.
             if not isCDMBar and not EllesmereUI._specialUnlockGroup then
-                -- A size row shows only when the element has its setter.
-                wBox = elem.setWidth and MakeSizeRow("Width", curW) or nil
-                hBox = elem.setHeight and MakeSizeRow("Height", curH) or nil
+                -- A size row shows only when the element has its setter, or
+                -- (greyed) when its size is another tool's (sizeNote).
+                wBox = (elem.setWidth or elem.sizeNote) and MakeSizeRow("Width", curW) or nil
+                hBox = (elem.setHeight or elem.sizeNote) and MakeSizeRow("Height", curH) or nil
                 -- Re-read both boxes after an Extra Width / Height commit.
                 mover._syncCogSize = function()
                     if not elem.getSize then return end
@@ -4639,7 +4648,7 @@ do
                 -- re-enabled mid-session -- the drop half always worked, the
                 -- restore half never did). Session temp-hides
                 -- (Shift+Right-Click) stay respected.
-                if elem.isHidden and elem.isHidden() then
+                if elem.isHidden and elem.isHidden(key) then
                     movers[key]:Hide()
                 elseif not movers[key]:IsShown() and not movers[key]._tempHidden then
                     movers[key]:Sync()

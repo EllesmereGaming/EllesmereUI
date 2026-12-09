@@ -1280,9 +1280,6 @@ local function CreateSeasonIcon(isFolio)
     btn:SetScript("OnEnter", function(self)
         self.tooltipShown = true
         local text = self.isFolio and EllesmereUI.L("Omnium Folio") or EllesmereUI.L("Great Vault")
-        if self.isFolio and not FolioUnlocked() then
-            text = text .. "\n" .. EllesmereUI.L("Unlock the Omnium Folio to use this shortcut.")
-        end
         EllesmereUI.ShowWidgetTooltip(self, text, { anchor = "right" })
     end)
     local function HideTooltip(self)
@@ -1337,28 +1334,29 @@ RefreshSeasonPanel = function()
         and PaperDollFrame and PaperDollFrame:IsVisible()) and true or false
     SeasonWatch(on)
     -- The vault is its own opt-in (Great Vault Shortcut, in the Season Panel
-    -- cog); the folio shows in a Midnight season. Nothing to offer = no plate.
+    -- cog); the folio shows in a Midnight season once the player has unlocked
+    -- it (a locked folio is not shown at all). Nothing to offer = no plate.
     local vault = on and db.charSheetSeasonVault == true
-    local folio = on and IsMidnightSeason() and true or false
+    local season = on and IsMidnightSeason() and true or false
+    local folio = season and FolioUnlocked() and true or false
+    -- The unlock quest is the one live change left once season data is in, and
+    -- it never reverts: watch the quest log only while the folio is still locked.
+    if seasonWatch then
+        if season and not folio then
+            seasonWatch:RegisterEvent("QUEST_LOG_UPDATE")
+        else
+            seasonWatch:UnregisterEvent("QUEST_LOG_UPDATE")
+        end
+    end
     if not (vault or folio) then
-        if seasonWatch then seasonWatch:UnregisterEvent("QUEST_LOG_UPDATE") end
         if seasonPanel then seasonPanel:Hide() end
         return
     end
     if not seasonPanel then seasonPanel = CreatePanelFrame("EUI_CharSheet_SeasonPanel") end
     if vault and not seasonPanel.vault then seasonPanel.vault = CreateSeasonIcon(false) end
     if folio and not seasonPanel.folio then seasonPanel.folio = CreateSeasonIcon(true) end
-    local unlocked = folio and FolioUnlocked() and true or false
-    -- The unlock quest is the one live change left once season data is in, and
-    -- it never reverts: watch the quest log only while a locked folio shows.
-    if folio and not unlocked then
-        seasonWatch:RegisterEvent("QUEST_LOG_UPDATE")
-    else
-        seasonWatch:UnregisterEvent("QUEST_LOG_UPDATE")
-    end
-    if vault ~= seasonPanel.lastVault or folio ~= seasonPanel.lastFolio
-        or unlocked ~= seasonPanel.lastUnlocked then
-        seasonPanel.lastVault, seasonPanel.lastFolio, seasonPanel.lastUnlocked = vault, folio, unlocked
+    if vault ~= seasonPanel.lastVault or folio ~= seasonPanel.lastFolio then
+        seasonPanel.lastVault, seasonPanel.lastFolio = vault, folio
         local n = (vault and 1 or 0) + (folio and 1 or 0)
         local contentW = 2 * EDGE_X + n * SIZE + (n - 1) * PAD
         local panelW = math.max(MIN_W, contentW)
@@ -1377,7 +1375,6 @@ RefreshSeasonPanel = function()
             if folio then
                 seasonPanel.folio:ClearAllPoints()
                 seasonPanel.folio:SetPoint("LEFT", seasonPanel, "LEFT", x, ICON_Y)
-                seasonPanel.folio:SetAlpha(unlocked and 1 or 0.4)
             end
         end
         seasonPanel:SetWidth(panelW)

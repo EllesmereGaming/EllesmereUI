@@ -1131,7 +1131,7 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
     -- flips the reputation and House Favor bars together.
     y = K.Section(y, "RepBar", "REPUTATION BAR", "Rep Bar Visibility", function(ry)
         return K.StyleRow(ry,
-            { type="toggle", text="Use Blizzard's Rep Bars",
+            { type="toggle", text="Use Blizzard's Rep Bars", undoReload=true,
               tooltip="Also sets the XP Bar style to Blizz Default.",
               getValue=function() return EAB.db.profile.useBlizzardDataBars end,
               setValue=function(v) K.AfterSwitch(ns.SetUseBlizzardDataBars(v)) end },

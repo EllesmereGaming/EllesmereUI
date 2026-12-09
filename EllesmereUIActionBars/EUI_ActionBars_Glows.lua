@@ -25,6 +25,12 @@ local I = ns._internals
 local BAR_CONFIG, buttonToBar, barBaseSize = I.BAR_CONFIG, I.buttonToBar, I.barBaseSize
 local SHAPE_EDGE_SCALES = I.SHAPE_EDGE_SCALES
 local GetButtonActionSlot, MaskFrameTextures = I.GetButtonActionSlot, I.MaskFrameTextures
+-- 12.2 ACCESS [ActionButtonSpellAlertTemplate]: Blizzard's proc alert
+-- (btn.SpellActivationAlert) refuses every call of ours while auras are secret;
+-- each write to it below (UpdateFlipbook, HideGlow, the ShowAlert hook; tagged
+-- the same) skips it then.
+local IS_122 = EllesmereUI.IS_122 == true
+local CanAccessObject = EllesmereUI.CanAccessObject
 
 -------------------------------------------------------------------------------
 --  Custom Proc Glow (FlipBook-based, no LibCustomGlow)
@@ -59,6 +65,10 @@ local _procState = { hooked = false, active = {} }
 
 local function UpdateFlipbook(btn)
     local region = btn.SpellActivationAlert
+    -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]: an alert that refuses our
+    -- calls is left alone this pass (its alpha 0
+    -- from an earlier pass stays: Blizzard shows the alert but never sets it).
+    if IS_122 and region and not CanAccessObject(region) then region = nil end
     local fd = EFD(btn)
     if region and fd.shapeMask and fd.shapeApplied and not EFD(region).shapeMasked then
         for _, tex in ipairs({region:GetRegions()}) do
@@ -285,7 +295,19 @@ function EAB:HookProcGlow()
             gw:Hide()
         end
         local sa = btn.SpellActivationAlert
-        if sa then sa:SetAlpha(1); sa:Hide() end
+        -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
+        if IS_122 then
+            -- 12.2: skipped while the alert refuses our calls. On our own art it
+            -- also keeps alpha 0 between procs (the ShowAlert hook below parks it
+            -- on every show anyway), so a proc while auras are secret, when
+            -- nothing of ours can park it, never shows it beside our glow.
+            if sa and CanAccessObject(sa) then
+                if not (EFD(btn).squared and not IsBlizzStyle()) then sa:SetAlpha(1) end
+                sa:Hide()
+            end
+        else
+            if sa then sa:SetAlpha(1); sa:Hide() end
+        end
     end
     local GetButtonSpellID = _procState.GetButtonSpellID
 
@@ -413,7 +435,9 @@ function EAB:HookProcGlow()
         hooksecurefunc(ActionButtonSpellAlertManager, "ShowAlert", function(_, btn)
             if btn and EFD(btn).squared and not IsBlizzStyle()
                and not _procState.active[btn]
-               and btn.SpellActivationAlert then
+               -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
+               and btn.SpellActivationAlert
+               and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
                 btn.SpellActivationAlert:SetAlpha(0)
             end
         end)

@@ -444,13 +444,41 @@ function EABR.CurrentWhereBucket(inInstance)
 end
 
 -- Per-section gate. "In Combat" is an orthogonal state gate layered on top of
--- the location buckets.
-function EABR.SectionShows(whereToShow, inInstance)
-    if whereToShow and whereToShow.in_combat == false and InCombat() then return false end
+-- the location buckets; ignoreCombat skips it for sections that do not offer it.
+function EABR.SectionShows(whereToShow, inInstance, ignoreCombat)
+    if not ignoreCombat and whereToShow and whereToShow.in_combat == false and InCombat() then return false end
     local bucket = EABR.CurrentWhereBucket(inInstance)
     if not bucket then return true end
     if not whereToShow then return true end
     return whereToShow[bucket] ~= false
+end
+
+-- True when a custom entry filters on solo / party / raid and needs
+-- GROUP_ROSTER_UPDATE refreshes.
+function EABR.FvCustomConditionNeedsRoster(cond)
+    return cond ~= nil and (cond.solo == false or cond.party == false or cond.raid == false)
+end
+
+-- Per-item gate layered on top of a Forever section's "Where to Show".
+-- Absent fields remain enabled so existing entries keep identical behavior.
+function EABR.FvCustomConditionMet(cond, inInstance)
+    if not cond then return true end
+    local inst = cond.instance
+    if inst then
+        if not inInstance then return false end
+        if inst == "dungeon" and _cachedIType ~= "party" then return false end
+        if inst == "raid" and _cachedIType ~= "raid" then return false end
+    end
+    if cond.solo == false or cond.party == false or cond.raid == false then
+        if IsInRaid() then
+            if cond.raid == false then return false end
+        elseif IsInGroup() then
+            if cond.party == false then return false end
+        else
+            if cond.solo == false then return false end
+        end
+    end
+    return true
 end
 
 -- Rogue, Paladin, Shaman and Pets each keep their own "Where to Show" (and,

@@ -89,6 +89,71 @@ local enemyWatcherFrames = {}
 -- Forward declarations so the two watchers can reference each other
 local AcquirePendingWatcher, AcquireEnemyWatcher
 
+-- Enemy plate per Blizzard nameplate, by its ns.plates key (the token swap in
+-- UpdateHealthValues / UpdateName rewrites plate.unit, so that cannot be used).
+local plateKeyByBase = {}
+
+-- Release a unit's enemy plate, if any. Every Acquire site calls this first: a
+-- replaced plate would stay on its nameplate with live unit events until /reload.
+local function ReleaseEnemyPlate(unit)
+    local plate = ns.plates[unit]
+    if not plate then return end
+    local base = plate.nameplate
+    if base and plateKeyByBase[base] == unit then plateKeyByBase[base] = nil end
+    if ns._ClearMouseoverPlate then ns._ClearMouseoverPlate(plate) end
+    if ns._cachedTargetPlate == plate then ns._cachedTargetPlate = nil end
+    if ns._cachedFocusPlate  == plate then ns._cachedFocusPlate  = nil end
+    plate:ClearUnit()
+    frameCache:Release(plate)
+    ns.plates[unit] = nil
+end
+
+-- Release the enemy plate still on this nameplate under another unit token.
+local function ReleaseBasePlate(nameplate)
+    local key = plateKeyByBase[nameplate]
+    if key then ReleaseEnemyPlate(key) end
+end
+
+local function AttachEnemyPlate(unit, nameplate)
+    local plate = frameCache:Acquire()
+    if not plate._mixedIn then
+        Mixin(plate, NameplateFrame)
+        plate._mixedIn = true
+    end
+    ns.plates[unit] = plate
+    plateKeyByBase[nameplate] = unit
+    plate:SetUnit(unit, nameplate)
+    return plate
+end
+
+-- Friendly pieces a unit drops when it turns enemy. The name-only NPC overlay is
+-- nameplate-keyed, outside friendlyPlates[], so it needs its own teardown.
+local function DropFriendlySide(unit, nameplate)
+    if ns.RemoveFriendlyNPCOverlayForUnit then
+        ns.RemoveFriendlyNPCOverlayForUnit(unit, nameplate)
+    end
+    ns.NP_DropNameOnlyMarker(nameplate)
+    -- Remove friendly plate WITHOUT restoring Blizzard UF (we'll suppress it as enemy)
+    if ns.RemoveFriendlyPlateNoRestore then
+        ns.RemoveFriendlyPlateNoRestore(unit)
+    elseif ns.RemoveFriendlyPlate then
+        ns.RemoveFriendlyPlate(unit)
+    end
+end
+
+-- The name-only player's Y offset (+ the baseline lift, ns.FRIENDLY_Y_BASE) on
+-- Blizzard's UnitFrame: from the friendly add and from the flip back after a
+-- duel, whose UnitFrame may carry Blizzard's acquire anchors (an enemy add).
+local function LiftNameOnlyFrame(nameplate, db)
+    local uf = nameplate.UnitFrame
+    local yOff = (db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE
+    if yOff ~= 0 and uf then
+        uf:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, yOff)
+        uf:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, yOff)
+        _npYOffsetState[nameplate] = true
+    end
+end
+
 -- Watches a friendly/pending unit for becoming attackable (e.g. duel start)
 local function PendingWatcherOnEvent(self, event, u)
     if not UnitCanAttack("player", u) then return end
@@ -97,28 +162,11 @@ local function PendingWatcherOnEvent(self, event, u)
     pendingWatchers[u] = nil
     pendingUnits[u] = nil
     local currentPlate = C_NamePlate.GetNamePlateForUnit(u)
-    -- Name-only friendly NPCs are suppressed via a nameplate-keyed name
-    -- overlay, not the friendlyPlates[] pool the calls below clean up.
-    -- Tear it down here or the old friendly name text is left rendering
-    -- on top of the new enemy plate/bar.
-    if ns.RemoveFriendlyNPCOverlayForUnit then
-        ns.RemoveFriendlyNPCOverlayForUnit(u, currentPlate)
-    end
-    ns.NP_DropNameOnlyMarker(currentPlate)
-    -- Remove friendly plate WITHOUT restoring Blizzard UF (we'll suppress it as enemy)
-    if ns.RemoveFriendlyPlateNoRestore then
-        ns.RemoveFriendlyPlateNoRestore(u)
-    elseif ns.RemoveFriendlyPlate then
-        ns.RemoveFriendlyPlate(u)
-    end
+    DropFriendlySide(u, currentPlate)
+    ReleaseEnemyPlate(u)
     if currentPlate then
-        local plate = frameCache:Acquire()
-        if not plate._mixedIn then
-            Mixin(plate, NameplateFrame)
-            plate._mixedIn = true
-        end
-        ns.plates[u] = plate
-        plate:SetUnit(u, currentPlate)
+        ReleaseBasePlate(currentPlate)
+        AttachEnemyPlate(u, currentPlate)
     end
     -- Watch for the reverse transition (enemy -> friendly, e.g. duel end)
     enemyWatchers[u] = AcquireEnemyWatcher(u)
@@ -130,16 +178,7 @@ local function EnemyWatcherOnEvent(self, event, u)
     -- Unit became friendly again -> tear down enemy plate, restore to pending
     self:UnregisterAllEvents()
     enemyWatchers[u] = nil
-    local plate = ns.plates[u]
-    if plate then
-        if ns._ClearMouseoverPlate then ns._ClearMouseoverPlate(plate) end
-        -- Same cached-ref release as NAME_PLATE_UNIT_REMOVED.
-        if ns._cachedTargetPlate == plate then ns._cachedTargetPlate = nil end
-        if ns._cachedFocusPlate  == plate then ns._cachedFocusPlate  = nil end
-        plate:ClearUnit()
-        frameCache:Release(plate)
-        ns.plates[u] = nil
-    end
+    ReleaseEnemyPlate(u)
     -- Re-add as pending friendly
     local currentPlate = C_NamePlate.GetNamePlateForUnit(u)
     if currentPlate then
@@ -151,7 +190,13 @@ local function EnemyWatcherOnEvent(self, event, u)
         pendingUnits[u] = currentPlate
         pendingWatchers[u] = AcquirePendingWatcher(u)
         if ns.TryAddFriendlyPlate then ns.TryAddFriendlyPlate(u) end
-        ns.NP_SyncNameOnlyMarker(currentPlate, u)
+        -- A UNIT_FLAGS-only flip reaches no Blizzard name update; redo ours.
+        ns.NP_RestoreNameOnlyPlayer(currentPlate, u)
+        -- A plate added as an enemy never got the name-only lift.
+        local db = p or defaults
+        if ns.FriendlyNameOnlyNow(db) and UnitIsPlayer(u) then
+            LiftNameOnlyFrame(currentPlate, db)
+        end
     end
 end
 
@@ -175,6 +220,11 @@ AcquireEnemyWatcher = function(unit)
         enemyWatcherFrames[unit] = watcher
     end
     watcher:RegisterUnitEvent("UNIT_FLAGS", unit)
+    -- Blizzard's frame needs its own faction event back (HideBlizzardFrame cut it)
+    -- to leave its health-bar layout at duel end; else that bar shows, frozen.
+    local np = C_NamePlate.GetNamePlateForUnit(unit)
+    local uf = np and np.UnitFrame
+    if uf and not uf:IsForbidden() then uf:RegisterUnitEvent("UNIT_FACTION", unit) end
     return watcher
 end
 
@@ -376,6 +426,15 @@ manager:SetScript("OnEvent", function(self, event, unit)
     if event == "NAME_PLATE_UNIT_ADDED" then
         local nameplate = C_NamePlate.GetNamePlateForUnit(unit)
         if not nameplate then return end
+        -- Re-added without a REMOVED: clear what this token or nameplate still holds.
+        -- A friendly watcher left running would promote this unit a second time.
+        local wasPending = pendingWatchers[unit]
+        if wasPending then
+            wasPending:UnregisterAllEvents()
+            pendingWatchers[unit] = nil
+        end
+        ReleaseEnemyPlate(unit)
+        ReleaseBasePlate(nameplate)
         if not UnitCanAttack("player", unit) then
             pendingUnits[unit] = nameplate
             pendingWatchers[unit] = AcquirePendingWatcher(unit)
@@ -406,26 +465,19 @@ manager:SetScript("OnEvent", function(self, event, unit)
                         uf:Show()
                     end
                 end
-                -- Apply Y-offset (+ the name-only baseline lift; see
-                -- ns.FRIENDLY_Y_BASE)
-                local yOff = (db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE
-                if yOff ~= 0 and nameplate.UnitFrame then
-                    nameplate.UnitFrame:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, yOff)
-                    nameplate.UnitFrame:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, yOff)
-                    _npYOffsetState[nameplate] = true
-                end
+                LiftNameOnlyFrame(nameplate, db)
                 -- Font is applied globally via SystemFont_NamePlate override
             end
             return
         end
         pendingUnits[unit] = nil
-        local plate = frameCache:Acquire()
-        if not plate._mixedIn then
-            Mixin(plate, NameplateFrame)
-            plate._mixedIn = true
+        if wasPending then DropFriendlySide(unit, nameplate) end
+        local plate = AttachEnemyPlate(unit, nameplate)
+        -- A duel or Mind Control target re-added while hostile still needs the
+        -- duel-end switch back to friendly (open world only, where duels happen).
+        if factionFrameActive and UnitIsPlayer(unit) then
+            enemyWatchers[unit] = AcquireEnemyWatcher(unit)
         end
-        ns.plates[unit] = plate
-        plate:SetUnit(unit, nameplate)
         -- If this plate is the current target, update the cached ref so class power pips
         -- track it immediately: no PLAYER_TARGET_CHANGED fires on recycle for the same target.
         if UnitIsUnit(unit, "target") then
@@ -462,16 +514,7 @@ manager:SetScript("OnEvent", function(self, event, unit)
             enemyWatchers[unit]:UnregisterAllEvents()
             enemyWatchers[unit] = nil
         end
-        local plate = ns.plates[unit]
-        if plate then
-            if ns._ClearMouseoverPlate then ns._ClearMouseoverPlate(plate) end
-            -- Clear cached refs before release
-            if ns._cachedTargetPlate == plate then ns._cachedTargetPlate = nil end
-            if ns._cachedFocusPlate  == plate then ns._cachedFocusPlate  = nil end
-            plate:ClearUnit()
-            frameCache:Release(plate)
-            ns.plates[unit] = nil
-        end
+        ReleaseEnemyPlate(unit)
         if ns.RemoveFriendlyPlate then ns.RemoveFriendlyPlate(unit) end
     elseif event == "PLAYER_TARGET_CHANGED" then
         -- PERF: only update old + new target plates instead of iterating all

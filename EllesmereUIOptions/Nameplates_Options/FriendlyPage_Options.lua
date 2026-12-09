@@ -158,6 +158,8 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                     "nameplateShowOnlyNameForFriendlyPlayerUnits",
                     "ShowClassColorInFriendlyNameplate",
                     "nameplateUseClassColorForFriendlyPlayerUnitNames",
+                    -- Show Realm Names' CVar (retail only: EUI never writes it on WoW Forever).
+                    not EllesmereUI.IS_FOREVER and "nameplateShowFriendlyRealmName" or nil,
                 }) do
                     local d = GetCVarDefault(cvar)
                     if d ~= nil then pcall(EllesmereUI.SetCVar, cvar, d, "EllesmereUINameplates") end
@@ -168,10 +170,13 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
             db.friendlyNameOnly = nameOnly
             if was == "blizzard" then
                 db.showFriendlyPlayers = true
-                -- Back from Blizzard Default: re-assert every friendly-player CVar that SetupAuraCVars sets on load (it skips these under Blizzard Default) -- runtime is the only restore path short of /reload.
+                -- Back from Blizzard Default: re-assert the friendly-player CVars SetupAuraCVars sets on load (it skips these under Blizzard Default) -- runtime is the only restore path short of /reload.
                 -- One of only two places EUI is allowed to force friendly plates visible; also clears any follower-dungeon capture.
                 if ns.ForceFriendlyPlayerCVarsOn then ns.ForceFriendlyPlayerCVarsOn() end
-                pcall(EllesmereUI.SetCVar, "UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
+                -- As on load: Blizzard's world-name checkbox only while names are not force-shown (else it stays the user's).
+                if not GetCVarBool("nameplateForceShowUnitName") then
+                    pcall(EllesmereUI.SetCVar, "UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
+                end
                 pcall(EllesmereUI.SetCVar, "nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
                 pcall(EllesmereUI.SetCVar, "ShowClassColorInFriendlyNameplate", (db.classColorFriendly ~= false) and 1 or 0, "EllesmereUINameplates")
             else
@@ -291,6 +296,20 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
             if ns.NP_RefreshFriendlyMarkersInFront then ns.NP_RefreshFriendlyMarkersInFront() end
           end }
 
+    -- Show Realm Names: the fifth row of the first row's cog, retail only (WoW
+    -- Forever's names carry no realm). The friendly pass writes the CVar
+    -- Blizzard's own names follow; ours are recomposed.
+    local realmRow = not EllesmereUI.IS_FOREVER and
+        { type="toggle", label="Show Realm Names",
+          tooltip="Adds the realm to friendly players from other realms. While off, Blizzard shows (*) instead inside instances.",
+          disabled=friendlyPlayersOff, disabledTooltip=STYLE_REQ, rawTooltip=true,
+          get=function() return DBVal("friendlyShowRealmName") == true end,
+          set=function(v)
+            DB().friendlyShowRealmName = v and true or false
+            if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
+            if ns.RefreshFriendlyBelowName then ns.RefreshFriendlyBelowName() end
+          end } or nil
+
     -- The health bar plate's two rows (the bar's size; its color and the health
     -- percent) are on the page only under the Nameplate style, and the name size
     -- row holds the slider of the style in use: a pick of the style builds the
@@ -307,6 +326,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     SearchWords("Friendly Nameplate Style", "FRIENDLY PLAYERS", "Show EUI Friendly Player Nameplates",
         "Make Friendly Nameplates Name Only", npSizeRow.label, npSizeRow.tooltip, bracketsRow.label, bracketsRow.tooltip,
         instNameOnlyRow.label, instNameOnlyRow.tooltip, markersRow.label,
+        realmRow and realmRow.label or "", realmRow and realmRow.tooltip or "",
         "Raid Marker", "Target Marker",
         unpack(OFF_PAGE))
     SearchWords("Name Color", "FRIENDLY PLAYERS", "Class Colored Names", "Class Color", "Custom Color",
@@ -928,7 +948,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     do
         EllesmereUI.BuildInlineCog(friendlyRow._leftRegion, {
             title = "Friendly Nameplate Settings",
-            rows = { npSizeRow, bracketsRow, instNameOnlyRow, markersRow },
+            rows = { npSizeRow, bracketsRow, instNameOnlyRow, markersRow, realmRow },
             quiet = true,
         })
     end

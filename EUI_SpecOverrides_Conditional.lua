@@ -774,13 +774,16 @@ end
 --- clear when it matches) so a transition harvest never seeds default-equal
 --- junk maps onto entries the group never customized; the default maps
 --- themselves always track live verbatim.
-function Cond.Harvest(gid)
+--- baseline: Default view edits are shared-default edits, so bank the default
+--- maps and skip what the applied group gid holds (never touches a group map).
+function Cond.Harvest(gid, baseline)
     local store = Cond.GetStore()
     if not store or #store == 0 then return end
     -- Defaults may only rebank over CANONICAL live data: while any editing session or
     -- the Default view holds swapped values, banking poisons the recorded defaults.
-    -- (HarvestCurrent orders its call after the canonical restore; this is the belt
-    -- for any other caller.)
+    -- (Callers clear the view first: the Default view banks its conditional-only
+    -- settings, canonical there, with baseline before its overlay; an Editing-as
+    -- session banks after the canonical restore. This is the belt for any other caller.)
     local sessionLive = _defaultView or _editGroup or Cond._edit
     -- An fkey the spec store tracks is banked into the GROUP map only while the
     -- conditional wins it (Cond.SpecWins false: live is the conditional's or the
@@ -790,7 +793,7 @@ function Cond.Harvest(gid)
     -- live values are never banked either (structure change; mirror of HarvestMap --
     -- would alias store to profile).
     for _, entry in ipairs(store) do
-        if gid then
+        if gid and not baseline then
             local map = entry.values[gid]
             for fkey, dv in pairs(entry.values.default) do
                 -- FKeyLoaded: a disabled module reads nil for every path, which would
@@ -820,9 +823,10 @@ function Cond.Harvest(gid)
             if map and not next(map) then entry.values[gid] = nil end
         elseif not sessionLive then
             local map = entry.values.default
+            local held = baseline and gid and entry.values[gid] or nil
             for fkey in pairs(map) do
                 if not EntryOwning(fkey) and FKeyLoaded(fkey)
-                   and not MatchOwnedFKey(fkey) then
+                   and not MatchOwnedFKey(fkey) and not (held and held[fkey] ~= nil) then
                     local live = ReadLive(fkey)
                     if type(live) ~= "table" then
                         map[fkey] = live == nil and NIL_SENT or live

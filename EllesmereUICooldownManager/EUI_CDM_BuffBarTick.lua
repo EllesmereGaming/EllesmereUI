@@ -14,6 +14,14 @@ I.broken = true
 
 local GetTime = GetTime
 local pcall = pcall
+-- 12.2 UNTAGGED [AuraData.applications, Blizzard buff bar GetValue] and 12.2
+-- ACCESS [CooldownViewer Buff Bar items]: a bar takes a secret only when it is a
+-- tagged quantity (unit health and power): an aura's stack count and Blizzard's
+-- buff bar values are not, and Blizzard's buff bar refuses our reads while auras
+-- are secret. Each is unreadable then, and an unreadable fill here shows full.
+-- The four sites below are tagged the same (blzLocked: the paired item's reads).
+local IS_122 = EllesmereUI.IS_122 == true
+local CanAccessObject = EllesmereUI.CanAccessObject
 local abs = math.abs
 local min = math.min
 
@@ -274,10 +282,12 @@ function ns.UpdateTrackedBuffBarTimers()
         elseif ns._tbbPlaceholderMode then
             tickLive = true
             -- An engine bar (EllesmereUICdmTbbDecimals.lua): the preview shows the
-            -- bar itself whole, its game-drawn twin off.
+            -- bar itself whole, its game-drawn twin off (a stack twin's too).
             if bar._tbbEngineMode then
                 bar._tbbIdleHidden = nil
                 bar._tbbIdleSet = nil
+                ns.TBBTwin_Set(bar, false)
+            elseif bar._tbbStackTwin then
                 ns.TBBTwin_Set(bar, false)
             end
             -- A Decimals timer twin stands aside for the preview's own text.
@@ -413,6 +423,11 @@ function ns.UpdateTrackedBuffBarTimers()
 
             -- Read Blizzard's StatusBar (the data source for fill/timer)
             local blizzBar = blzChild and blzChild.Bar
+            -- 12.2 ACCESS [CooldownViewer Buff Bar items]: the paired item refuses our
+            -- calls while auras are secret (ns.CdmSkip): its fill color, label,
+            -- timer text and icon are not read then (the color and label kept, the
+            -- timer hidden, the icon from the aura data or the bar's spell).
+            local blzLocked = IS_122 and blzChild and ns.CdmSkip(blzChild)
 
             if isActive then
                 local wasShown = bar:IsShown()
@@ -444,7 +459,14 @@ function ns.UpdateTrackedBuffBarTimers()
                         -- Stack-based fill: current stacks over the user's Max Stacks instead
                         -- of the time mirror. An unreadable count (no cached aura data, no
                         -- readable instance id) fails open to a full bar, like every unreadable fill here.
-                        if bar._stackUnreadable then
+                        -- A stack twin (EllesmereUICdmTbbDecimals.lua, where a count can hide)
+                        -- draws the fill from the game's own count over ours, held empty.
+                        if bar._tbbStackTwin then
+                            sb:SetMinMaxValues(0, 1)
+                            sb:SetValue(0)
+                            ns.TBBTwin_Set(bar, true)
+                        -- 12.2 UNTAGGED [AuraData.applications]: once tagged, drop the IS_122 test.
+                        elseif bar._stackUnreadable or (IS_122 and issecretvalue(bar._stackCount)) then
                             sb:SetMinMaxValues(0, 1)
                             sb:SetValue(1)
                         else
@@ -455,6 +477,12 @@ function ns.UpdateTrackedBuffBarTimers()
                                 sb:SetValue(bar._stackCount or 0)
                             end
                         end
+                        if not bar._tbbStackTwin then ns.TBBStackTwin_Ask(bar) end
+                    -- 12.2 ACCESS [CooldownViewer Buff Bar items] + UNTAGGED [Blizzard
+                    -- buff bar GetValue]: full while the mirror cannot be read or fed.
+                    elseif IS_122 and not (CanAccessObject(blizzBar) and not issecretvalue(blizzBar:GetValue())) then
+                        sb:SetMinMaxValues(0, 1)
+                        sb:SetValue(1)
                     elseif bar._linkedFull then
                         -- Blizzard's time left over the full duration, not over the
                         -- refreshed aura's duration (its time left: a full bar).
@@ -471,10 +499,12 @@ function ns.UpdateTrackedBuffBarTimers()
                         sb:SetMinMaxValues(blizzBar:GetMinMaxValues())
                         sb:SetValue(blizzBar:GetValue())
                     end
-                    if cfg.showSpark and bar._spark then bar._spark:Show() end
+                    -- A stack twin draws its own spark on its fill.
+                    if cfg.showSpark and bar._spark then bar._spark:SetShown(not bar._tbbStackTwin) end
 
                     -- Auto fill color from Blizzard's bar texture
-                    if content and (cfg.fillColorMode or "auto") == "auto" then
+                    -- 12.2 ACCESS [CooldownViewer Buff Bar items]: blzLocked (above).
+                    if content and not blzLocked and (cfg.fillColorMode or "auto") == "auto" then
                         -- Cache texture refs: GetStatusBarTexture() allocates userdata per call.
                         local blizzFillTex = bar._cachedBlizzFillTex
                         if not blizzFillTex then
@@ -534,7 +564,8 @@ function ns.UpdateTrackedBuffBarTimers()
                         -- since binding is caught before its label is read (the
                         -- sticky pass applies the identical test on its own
                         -- schedule); a mismatch skips the label and falls through.
-                        if blzChild and blzChild:IsShown() and blizzBar
+                        -- 12.2 ACCESS [CooldownViewer Buff Bar items]: blzLocked (above).
+                        if blzChild and not blzLocked and blzChild:IsShown() and blizzBar
                            and type(blzChild.auraInstanceID) ~= "nil"
                            and (_tbbStickyCdID[cfg] == nil
                                 or blzChild.cooldownID == _tbbStickyCdID[cfg]) then
@@ -607,6 +638,10 @@ function ns.UpdateTrackedBuffBarTimers()
                     -- from Blizzard's FontString every frame (it changes constantly).
                     if MirrorEngineTimer(bar, cfg) then
                         bar._timerText:Show()
+                    -- 12.2 ACCESS [CooldownViewer Buff Bar items]: Blizzard's timer
+                    -- text cannot be read (blzLocked, above): no stale number.
+                    elseif blzLocked then
+                        if bar._timerText then bar._timerText:Hide() end
                     else
                         local _, blizzTimerFS = GetBlizzBarFontStrings(blizzBar)
                         if cfg.showTimer and bar._timerText and blizzTimerFS then
@@ -635,7 +670,8 @@ function ns.UpdateTrackedBuffBarTimers()
                             bar._cachedBlizzIconOwner = blzChild
                         end
                         local blzIconTex = bar._cachedBlizzIconTex
-                        if blzIconTex then
+                        -- 12.2 ACCESS [CooldownViewer Buff Bar items]: blzLocked (above).
+                        if blzIconTex and not blzLocked then
                             local file = blzIconTex:GetTexture()
                             if file then
                                 ns.SetTBBIconTexture(bar._icon, file)
@@ -742,17 +778,28 @@ function ns.UpdateTrackedBuffBarTimers()
                     if not apps or (not (isSec and isSec(apps)) and apps < 1) then
                         apps = 1
                     end
-                    sb:SetMinMaxValues(0, cfg.stackThresholdMax or 10)
                     local smooth = _tbbWake._smoothBuffs and wasShown and Enum
                         and Enum.StatusBarInterpolation
                         and Enum.StatusBarInterpolation.ExponentialEaseOut
-                    if smooth then
-                        sb:SetValue(apps, smooth)
+                    if bar._tbbStackTwin then
+                        -- A stack twin draws the fill and the count (as in the mirror branch).
+                        sb:SetMinMaxValues(0, 1)
+                        sb:SetValue(0)
+                        ns.TBBTwin_Set(bar, true)
+                    -- 12.2 UNTAGGED [AuraData.applications]: once tagged, drop this branch.
+                    elseif IS_122 and isSec and isSec(apps) then
+                        sb:SetMinMaxValues(0, 1)
+                        sb:SetValue(1)
                     else
-                        sb:SetValue(apps)
+                        sb:SetMinMaxValues(0, cfg.stackThresholdMax or 10)
+                        if smooth then
+                            sb:SetValue(apps, smooth)
+                        else
+                            sb:SetValue(apps)
+                        end
                     end
                     bar._stackCount = apps
-                    if bar._stacksText and not bar._stacksHidden then
+                    if bar._stacksText and not bar._stacksHidden and not bar._tbbStackTwin then
                         bar._stacksText:SetText(apps)
                         bar._stacksText:Show()
                     elseif bar._stacksText then
@@ -774,7 +821,7 @@ function ns.UpdateTrackedBuffBarTimers()
                     elseif bar._timerText then
                         bar._timerText:SetShown(MirrorEngineTimer(bar, cfg))
                     end
-                    if cfg.showSpark and bar._spark then bar._spark:Show() end
+                    if cfg.showSpark and bar._spark then bar._spark:SetShown(not bar._tbbStackTwin) end
                 elseif sb then
                     if clean and dur > 0 then
                         local remaining = exp - GetTime()

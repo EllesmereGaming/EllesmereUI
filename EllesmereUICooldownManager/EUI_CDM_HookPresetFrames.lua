@@ -115,6 +115,8 @@ function ns._AuraCustomPoke(barKey)
     -- The kept slots of a buff bar that keeps its slots follow the same edges
     -- (EUI_CDM_AuraIcons.lua).
     if ns.CDM_KeptAuraPoke then ns.CDM_KeptAuraPoke(barKey) end
+    -- So do the Glow at Stacks twins over the bar's icons (EUI_CDM_StackGlowTwin.lua).
+    if ns.StackGlowTwin_Poke then ns.StackGlowTwin_Poke(barKey) end
 end
 
 -- Coalesced holder re-anchoring, driven by the bar-frame hooks.

@@ -645,10 +645,11 @@ local function BuildCogPopup(opts)
                 lbl:SetText(EllesmereUI.L(row.label))
                 lbl:SetPoint('LEFT', ca, 'TOPLEFT', SIDE_PAD, curY - DROPDOWN_ROW_H / 2 - 1)
 
-                local items = type(row.items) == "function" and row.items() or row.items or {}
+                local items = row.items
+                if type(items) == "function" then items = items() end
                 local ddBtn, refresh
                 ddBtn, refresh = EllesmereUI.BuildReorderCBDropdown(
-                    pf, row.ddWidth or COG_DD_W, pf:GetFrameLevel() + 2, items,
+                    pf, row.ddWidth or COG_DD_W, pf:GetFrameLevel() + 2, items or {},
                     row.get,
                     function(k, v, order)
                         row.set(k, v, order)

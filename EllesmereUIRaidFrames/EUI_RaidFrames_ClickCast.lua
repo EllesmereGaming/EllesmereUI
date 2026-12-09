@@ -1447,7 +1447,7 @@ function ns.CC_GetGlobalMacros()
     local numGlobal = select(1, GetNumMacros()) or 0
     for i = 1, numGlobal do
         local name, iconTex, body = GetMacroInfo(i)
-        if name then
+        if name and EllesmereUI.MacroUsableHere(i) then
             macros[#macros + 1] = { index = i, name = name, icon = iconTex, isGlobal = true }
         end
     end
@@ -1460,7 +1460,7 @@ function ns.CC_GetAllMacros()
     numChar = numChar or 0
     for i = MAX_ACCOUNT_MACROS + 1, MAX_ACCOUNT_MACROS + numChar do
         local name, iconTex, body = GetMacroInfo(i)
-        if name then
+        if name and EllesmereUI.MacroUsableHere(i) then
             macros[#macros + 1] = { index = i, name = name, icon = iconTex, isGlobal = false }
         end
     end

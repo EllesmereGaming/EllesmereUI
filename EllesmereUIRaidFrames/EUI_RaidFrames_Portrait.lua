@@ -651,10 +651,37 @@ local function PaintOverlayBg(tex, dir, r, g, b, er, eg, eb)
     end
 end
 
+-- Every raid / party health Fill Opacity write. baked = the color carries the alpha
+-- (vertex alpha or Gradient endpoints), so the region alpha only scales it.
+function ns.RF_SetHealthFillAlpha(health, a, baked)
+    health._rfFillA, health._rfFillBaked = a, baked
+    local fill = health:GetStatusBarTexture()
+    if not fill then return end
+    local bd = health._rfPtBd
+    if not (bd and bd._veilSplit) then
+        fill:SetAlpha(baked and 1 or a)
+        return
+    end
+    -- Veil and fill split the Fill Opacity so bar areas outside the face
+    -- keep exactly it at any Overlay Opacity (Unit Frames' split).
+    local v, f = EllesmereUI.PortraitVeilSplit(a, bd._overlayOp or 0.25, baked)
+    bd._veil:SetAlpha(v)
+    fill:SetAlpha(f)
+end
+
+-- Leaving the split (overlay off, dead / offline, Inverted Fill): the fill
+-- takes back its own opacity.
+local function EndVeilSplit(bd, health)
+    if not bd._veilSplit then return end
+    bd._veilSplit = nil
+    if health._rfFillA then ns.RF_SetHealthFillAlpha(health, health._rfFillA, health._rfFillBaked) end
+end
+
 local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected, deadOrGhost, previewBg)
     local bg = st.bg or st._bg
     if not active then
         bd._ovState = nil
+        EndVeilSplit(bd, health)
         if bd._veil then bd._veil:Hide() end
         if bd._cover then bd._cover:Hide() end
         if bd._bgHidden then
@@ -765,6 +792,7 @@ local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected
     end
 
     if isDeadOrOff then
+        EndVeilSplit(bd, health)
         veil:Hide()
         cov:ClearAllPoints()
         cov:SetAllPoints(health)
@@ -785,6 +813,7 @@ local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected
 
     if inv then
         -- Inverted fill: fillTex paints MISSING health, bg paints CURRENT health.
+        EndVeilSplit(bd, health)
         if bd._bgHidden then
             bd._bgHidden = nil
             if bg then bg:Show() end
@@ -823,7 +852,12 @@ local function SyncBarOverlayVisuals(owner, st, bd, health, s, active, connected
             EllesmereUI.Gradient.Repaint(veil._tex, bd._fgDir, bd._fg1r, bd._fg1g, bd._fg1b, 1,
                 bd._fg2r, bd._fg2g, bd._fg2b, 1)
         end
-        veil:SetAlpha(1 - op)
+        bd._veilSplit = true
+        if health._rfFillA then
+            ns.RF_SetHealthFillAlpha(health, health._rfFillA, health._rfFillBaked)
+        else
+            veil:SetAlpha(1 - op)
+        end
         veil:Show()
 
         cov:ClearAllPoints()

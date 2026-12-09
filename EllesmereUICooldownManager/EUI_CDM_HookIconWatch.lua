@@ -19,6 +19,11 @@ local GetTime = GetTime
 local _isDruid, GetViewerFrame, hookFrameData = I._isDruid, I.GetViewerFrame, I.hookFrameData
 local IsCDMSettingsOpen, ResolveFrameSpellID = I.IsCDMSettingsOpen, I.ResolveFrameSpellID
 local ResolveSpellSettings, CdmChargeInfoFor = I.ResolveSpellSettings, I.CdmChargeInfoFor
+-- 12.2 ACCESS [CooldownViewer items]: every watcher and hook below that writes
+-- to a Blizzard item, its Cooldown, its charge text or its icon texture leaves
+-- an item that refuses our calls as Blizzard draws it (ns.CdmSkip, which owes
+-- the lift's refresh). The watch sets keep the item for after the lift.
+local IS_122 = EllesmereUI.IS_122 == true
 
 -------------------------------------------------------------------------------
 --  Audio Effect on CD Ready -- per-spell (CD/utility bars only)
@@ -383,6 +388,8 @@ ns._chargeCdTextWatch = ns._chargeCdTextWatch or setmetatable({}, { __mode = "k"
 -- current charge state. Self-unwatches when the setting is off or the frame lost
 -- its spell, so the set drains itself (mirrors EvalMaxStacksFrame).
 local function EvalChargeCdTextFrame(frame, fd)
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fcw = _ecmeFC[frame]
     local sidw = fcw and fcw.spellID
     local bkw = fcw and fcw.barKey
@@ -499,6 +506,8 @@ local function ReagentCountHidden(sid, bd)
 end
 
 local function EvalZeroChargeTextFrame(frame, fd)
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fs = frame.ChargeCount and frame.ChargeCount.Current
     local fcz = _ecmeFC[frame]
     local sidz = fcz and fcz.spellID
@@ -560,6 +569,8 @@ end
 
 function ns.WatchZeroChargeTextIfEnabled(frame)
     if not frame then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fd = hookFrameData[frame]
     if not fd then return end
     local fcz = _ecmeFC[frame]
@@ -641,6 +652,8 @@ do
     local wrote = setmetatable({}, { __mode = "k" })
 
     local function WriteChargeCount(frame)
+        -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+        if IS_122 and ns.CdmSkip(frame) then return end
         local cc = frame.ChargeCount
         local fs = cc and cc.Current
         if not fs then return end
@@ -1200,6 +1213,8 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
         fd._cdStatePending = pending
         pending:SetScript("OnUpdate", function(self)
             self:Hide()
+            -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+            if IS_122 and ns.CdmSkip(frame) then return end
             local fc3 = _ecmeFC[frame]
             local sid3 = fc3 and fc3.spellID
             local bk3 = fc3 and fc3.barKey
@@ -1620,6 +1635,8 @@ local function TryHookSwiftmend(frame, fd)
     hooksecurefunc(iconWidget, "SetVertexColor", function()
         if smGuard then return end
         if not SwiftmendEnabled() then return end
+        -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+        if IS_122 and ns.CdmSkip(frame) then return end
         smGuard = true
         iconWidget:SetVertexColor(1, 1, 1)
         smGuard = false
@@ -1671,6 +1688,8 @@ end
 
 local function ApplyResourceTint(frame, fd, fromBlizzard)
     if not ns._cdmAnyNoResourceTint then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local tex = fd and fd.tex
     if not tex or fd._isBuffViewerFrame then return end
@@ -1735,6 +1754,8 @@ ns.CdmApplyResourceTint = ApplyResourceTint
 -------------------------------------------------------------------------------
 local function ApplyCustomIcon(frame, fd)
     if not ns._cdmAnyCustomIcon then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local tex = fd and fd.tex
     if not tex then return end
@@ -1795,6 +1816,8 @@ ns.ApplyCustomIcon = ApplyCustomIcon
 -------------------------------------------------------------------------------
 local function ApplyOnlyNumbers(frame, fd, barData)
     if not barData then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local osn = barData.onlyShowNumbers
     if osn or barData.chargesOnly then

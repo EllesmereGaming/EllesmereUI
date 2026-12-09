@@ -358,9 +358,10 @@ local function BuildNameplatePreview(parent, parentW, mode)
 
     -- Absorb preview: the live plates' own clip-frame bars and placement
     -- (ns.NP_BuildAbsorbBars), so the preview draws exactly what plates do.
+    -- Clamped like the live plates' mask (EUI_Nameplates_PlatePool.lua), so it bounds the bar.
     local absorbMask = health:CreateMaskTexture()
     absorbMask:SetAllPoints(health)
-    absorbMask:SetTexture("Interface\\Buttons\\WHITE8X8")
+    absorbMask:SetTexture("Interface\\Buttons\\WHITE8X8", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
     local pvAbs = {}
     ns.NP_BuildAbsorbBars(pvAbs, health, absorbMask)
     local function ApplyPreviewAbsorbStyle()

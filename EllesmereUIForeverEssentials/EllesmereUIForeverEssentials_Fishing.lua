@@ -5,8 +5,9 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  Fishing helpers, each its own setting (all off by default):
 --  Fishing Key      one key casts; it first equips a pole when none is in
 --                   hand and applies a lure (cog). With Reel In (cog), once
---                   soft interact targets the bobber the key reels in; the
---                   Bobber Indicator (cog) shows whether it does.
+--                   soft interact targets the bobber the key reels in; where
+--                   the target's identity is secret, any soft target does.
+--                   The Bobber Indicator (cog) shows whether it reels.
 --  Double-Click     a pole in hand: a quick second right-click on the world
 --                   casts (its own Apply Lure in its cog).
 --  Fishing Sounds   sound and effects on and up, music and ambience down,
@@ -88,6 +89,7 @@ local fishingID, fishingName  -- the Fishing rank known (nil: none)
 local inSession = false
 local lineOut = false         -- the Fishing channel runs
 local reeling = false         -- the key is bound to Interact With Target
+local secretReel = false      -- native Interact fallback for a secret target
 local clickArmed = false      -- the right-click is bound to the button
 local lastRightClick = 0
 local armedAt = 0             -- when the right-click was bound to the button
@@ -141,7 +143,8 @@ end
 
 -- The game object ID in a "GameObject-0-...-35591-..." GUID, or nil.
 local function ObjectID(guid)
-    if not guid or issecretvalue(guid) then return nil end
+    if issecretvalue(guid) then return nil end
+    if not guid then return nil end
     -- Only the object's ID field is read: the server and spawn fields before
     -- and after it may be obfuscated.
     return tonumber(guid:match("^GameObject%-[^-]*%-[^-]*%-[^-]*%-[^-]*%-(%d+)%-"))
@@ -191,6 +194,7 @@ local INDICATOR_SIZE = 40
 local ICON = "Interface\\Icons\\Trade_Fishing"  -- the Fishing profession
 
 local function IndicatorTip()
+    if secretReel then return EllesmereUI.Lf("Line out: %s uses Interact to reel in", GetBindingText(F.Get("key"))) end
     if reeling then return EllesmereUI.Lf("Bobber found: %s reels in", GetBindingText(F.Get("key"))) end
     return EllesmereUI.L("Bobber not found: keep it on screen, cast again, or right-click it to reel in.")
 end
@@ -283,10 +287,28 @@ local function BindCast()
 end
 
 local function StopReel()
+    secretReel = false
     if not reeling then return end
     reeling = false
     BindCast()
     UpdateIndicator()
+end
+
+-- Readable targets retain bobber detection; secret targets use native Interact.
+local function UpdateReel(newTarget)
+    if InCombatLockdown() then return end
+    local secret = issecretvalue(newTarget)
+    if ReelOn() and lineOut and (secret or ObjectID(newTarget) == BOBBER) then
+        secretReel = secret
+        if not reeling then
+            reeling = true
+            ClearOverrideBindings(castButton)
+            SetOverrideBinding(castButton, true, F.Get("key"), "INTERACTTARGET")
+        end
+        UpdateIndicator()
+    else
+        StopReel()
+    end
 end
 
 -- The right-click back to the game. Out of combat only.
@@ -385,26 +407,16 @@ end
 -------------------------------------------------------------------------------
 ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
     if event == "PLAYER_SOFT_INTERACT_CHANGED" then
-        -- arg2: the new soft interact target. The bobber with the line in the
-        -- water: the key reels in. Anything else: it casts again.
-        if InCombatLockdown() then return end
-        if ReelOn() and lineOut and ObjectID(arg2) == BOBBER then
-            if not reeling then
-                reeling = true
-                ClearOverrideBindings(castButton)
-                SetOverrideBinding(castButton, true, F.Get("key"), "INTERACTTARGET")
-                UpdateIndicator()
-            end
-        else
-            StopReel()
-        end
+        UpdateReel(arg2)
     elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
         -- arg3: the spell ID
         if not (fishingName and arg3) or issecretvalue(arg3) then return end
         if C_Spell.GetSpellName(arg3) == fishingName then
             lineOut = true
             StartSession()
-            UpdateIndicator()
+            UpdateReel(UnitGUID("softinteract"))
+            -- A reel just bound has painted it already.
+            if not reeling then UpdateIndicator() end
         end
     elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
         lineOut = false

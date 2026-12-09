@@ -297,7 +297,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         if not EllesmereUI._prebuilding then
             -- While the Gradient draws, the Border Color swatch dims and a click on it
             -- turns the Gradient off.
-            local borderAlpha = EllesmereUI.GradientSibling(leftRgn, swatch, {}, targetGradient)
+            local borderAlpha = EllesmereUI.GradientSibling(leftRgn, swatch, {}, targetGradient, true)
             refreshTargetBorderSwatch = function()
                 local off = not ns.GetTargetGlowBorderColor()
                 swatch:SetAlpha(off and 0.15 or borderAlpha())
@@ -358,58 +358,44 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         })
     end
 
-    -- Inline Custom + Class color swatches on Target Arrows (custom adjacent to the cog, class to its left); click to switch, inactive swatch dims, both gray out when arrows off.
+    -- Inline Custom + Class color swatches on Target Arrows (custom adjacent to the cog, class to its left); click to switch, inactive swatch dims, both gray out when arrows off (a click then does nothing).
     do
-        local rightRgn = targetGlowRow._rightRegion
         local arrowOff = function() return DBVal("showTargetArrows") ~= true end
-        local customSwatch, updateCustom, classSwatch, updateClass
-        local function refreshArrowSwatches()
-            if updateCustom then updateCustom() end
-            if updateClass then updateClass() end
-            local off = arrowOff()
-            local useClass = DBVal("targetArrowClassColor") == true
-            customSwatch:SetAlpha(off and 0.15 or (useClass and 0.3 or 1))
-            classSwatch:SetAlpha(off and 0.15 or (useClass and 1 or 0.3))
-            customSwatch:SetMouseClickEnabled(not off)
-            classSwatch:SetMouseClickEnabled(not off)
-        end
-        customSwatch, updateCustom = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
-            function() local c = DBVal("targetArrowColor") or defaults.targetArrowColor; return c.r, c.g, c.b end,
-            function(r, g, b)
-                DB().targetArrowColor = { r = r, g = g, b = b }
-                DB().targetArrowClassColor = false
-                for _, plate in pairs(plates) do plate:ApplyTarget() end
-                UpdatePreview(); refreshArrowSwatches()
-            end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(customSwatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
-        local origCustomClick = customSwatch:GetScript("OnClick")
-        customSwatch:SetScript("OnClick", function(self, ...)
-            if arrowOff() then return end
-            if DBVal("targetArrowClassColor") == true then
-                DB().targetArrowClassColor = false
-                for _, plate in pairs(plates) do plate:ApplyTarget() end
-                UpdatePreview(); refreshArrowSwatches()
-                return
-            end
-            if origCustomClick then origCustomClick(self, ...) end
-        end)
-        customSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color") end)
-        customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        classSwatch, updateClass = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
-            function() local _, ct = UnitClass("player"); local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct); if cc then return cc.r, cc.g, cc.b end return 1, 1, 1 end,
-            function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-        PP.Point(classSwatch, "RIGHT", customSwatch, "LEFT", -8, 0)
-        rightRgn._lastInline = classSwatch
-        classSwatch:SetScript("OnClick", function()
-            if arrowOff() then return end
-            DB().targetArrowClassColor = true
-            for _, plate in pairs(plates) do plate:ApplyTarget() end
-            UpdatePreview(); refreshArrowSwatches()
-        end)
-        classSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(classSwatch, "Class Color") end)
-        classSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-        EllesmereUI.RegisterWidgetRefresh(refreshArrowSwatches)
-        refreshArrowSwatches()
+        local function UseClass() return DBVal("targetArrowClassColor") == true end
+        EllesmereUI.BuildInlineSwatches(targetGlowRow._rightRegion, {
+            { tooltip = "Class Color",
+              getValue = function() local _, ct = UnitClass("player"); local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct); if cc then return cc.r, cc.g, cc.b end return 1, 1, 1 end,
+              setValue = function() end,
+              onClick = function()
+                  if arrowOff() then return end
+                  DB().targetArrowClassColor = true
+                  for _, plate in pairs(plates) do plate:ApplyTarget() end
+                  UpdatePreview(); EllesmereUI:RefreshPage()
+              end,
+              refreshAlpha = function() return arrowOff() and 0.15 or (UseClass() and 1 or 0.3) end },
+            { tooltip = "Custom Color",
+              getValue = function() local c = DBVal("targetArrowColor") or defaults.targetArrowColor; return c.r, c.g, c.b end,
+              setValue = function(r, g, b)
+                  local wasClass = UseClass()
+                  DB().targetArrowColor = { r = r, g = g, b = b }
+                  DB().targetArrowClassColor = false
+                  for _, plate in pairs(plates) do plate:ApplyTarget() end
+                  UpdatePreview()
+                  -- the Class swatch dims (only when it flips: a drag writes per tick)
+                  if wasClass then EllesmereUI:RefreshPage() end
+              end,
+              onClick = function(self)
+                  if arrowOff() then return end
+                  if UseClass() then
+                      DB().targetArrowClassColor = false
+                      for _, plate in pairs(plates) do plate:ApplyTarget() end
+                      UpdatePreview(); EllesmereUI:RefreshPage()
+                      return
+                  end
+                  if self._eabOrigClick then self._eabOrigClick(self) end
+              end,
+              refreshAlpha = function() return arrowOff() and 0.15 or (UseClass() and 0.3 or 1) end },
+        }, { disabled = arrowOff, disabledTooltip = "Target Arrows" })
     end
 
     -- Target Color ---- Target Texture
@@ -1222,7 +1208,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         if not EllesmereUI._prebuilding then
         -- While the Gradient draws, the Border Color swatch dims and a click on it turns
         -- the Gradient off.
-        local hvBorderAlpha = EllesmereUI.GradientSibling(rightRgn, hvBSwatch, {}, hoverGradient)
+        local hvBorderAlpha = EllesmereUI.GradientSibling(rightRgn, hvBSwatch, {}, hoverGradient, true)
         refreshHoverBorderSwatch = function()
             local off = not ns.GetHoverGlowBorderColor()
             hvBSwatch:SetAlpha(off and 0.15 or hvBorderAlpha())

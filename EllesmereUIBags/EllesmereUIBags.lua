@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EllesmereUIBags.lua -- Enhanced Bags System for EllesmereUI (Midnight): sidebar category filter + flat item grid layout.
 -------------------------------------------------------------------------------
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.CreateQuantityDialog and EllesmereUI.ReleaseStaleHold and EllesmereUI.ForeverLookMajority and EllesmereUI.ForeverHeavyOK and EllesmereUI.ForeverHeavy and EllesmereUI.ForeverHeavySeat and EllesmereUI.ForeverHeavyTitle and EllesmereUI.ForeverBorder and EllesmereUI.ForeverBorderSeat and EllesmereUI.ForeverBorderPaint and EllesmereUI.CharData and EllesmereUI.CharGUID and EllesmereUI.ShowIconPicker and EllesmereUI.Gradient and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard:a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the stack splitter is the parent's quantity window; ReleaseStaleHold / DropHold, the sort's sound effects mute; the WoW Forever style draws the parent's Forever frames and follows its look majority; its per-character data is in the parent's roster: CharData, CharGUID; Change Icon opens the parent's icon picker: ShowIconPicker; the window background's Gradient paints through its Gradient; the gold summary takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the category tip asks Motion whether Relaxed Animations is on)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.CreateQuantityDialog and EllesmereUI.ReleaseStaleHold and EllesmereUI.ForeverLookMajority and EllesmereUI.ForeverHeavyOK and EllesmereUI.ForeverHeavy and EllesmereUI.ForeverHeavySeat and EllesmereUI.ForeverHeavyTitle and EllesmereUI.ForeverBorder and EllesmereUI.ForeverBorderSeat and EllesmereUI.ForeverBorderPaint and EllesmereUI.CharData and EllesmereUI.CharGUID and EllesmereUI.Chars and EllesmereUI.CharFieldMap and EllesmereUI.ForgetCharField and EllesmereUI.ShowIconPicker and EllesmereUI.Gradient and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard:a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the stack splitter is the parent's quantity window; ReleaseStaleHold / DropHold, the sort's sound effects mute; the WoW Forever style draws the parent's Forever frames and follows its look majority; its per-character data is in the parent's roster: CharData, CharGUID, Chars, CharFieldMap and ForgetCharField; Change Icon opens the parent's icon picker: ShowIconPicker; the window background's Gradient paints through its Gradient; the gold summary takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the category tip asks Motion whether Relaxed Animations is on)
 local ns = select(2, ...)
 EllesmereUI._ModuleNS["EllesmereUIBags"] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
@@ -242,7 +242,9 @@ end
 -- family. Like the reagent bag they get their own category and sections and
 -- stay out of Main Bags, the header count, OneBag's sort, Auto Split and drop
 -- placement. nil on retail or with none equipped; the next call reuses the
--- set, so read it right away. A bag in the fifth slot (bag 5) is not in the
+-- set, so read it right away. Each bag's value is its bag family (a number:
+-- every reader but the sort's special bag routing tests it for truth only).
+-- A bag in the fifth slot (bag 5) is not in the
 -- set: it keeps the reagent bag's section, sort and split paths, and the
 -- header count leaves out only a quiver, ammo pouch or soul bag there
 -- (families 1, 2, 4; EUI_Bags:RefreshInventory).
@@ -254,15 +256,16 @@ do
         local any = false
         for bag = 1, 4 do
             local _, family = C_Container.GetContainerNumFreeSlots(bag)
-            if family and family ~= 0 then special[bag] = true; any = true end
+            if family and family ~= 0 then special[bag] = family; any = true end
         end
         return any and special or nil
     end
 
     -- WoW Forever: the bag family of the fifth slot's bag, the one read the
-    -- header count and OneBag's reagent routing share; each applies its own
-    -- rule (the count keeps families 1, 2, 4 out, the routing skips any
-    -- non-zero family). nil on retail.
+    -- header count and OneBag's sort share; each applies its own rule (the
+    -- count keeps families 1, 2, 4 out; the reagent routing skips any
+    -- non-zero family, which the special bag routing fills instead). nil on
+    -- retail.
     function ns.FifthSlotFamily()
         if not EllesmereUI.IS_FOREVER then return nil end
         local _, family = C_Container.GetContainerNumFreeSlots(5)

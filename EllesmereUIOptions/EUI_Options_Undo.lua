@@ -11,6 +11,27 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  A multiSwatch swatch's own click (sc.onClick) is a swatch step: it keeps
 --  which swatch of its group was lit (refreshAlpha 1) before and after, and
 --  undo clicks the one lit before, as a click on it by hand would.
+--  Undo for a new control (factory rows need nothing):
+--    row whose setter writes more than its key  cfg.undoDeep = true (or fn -> root)
+--    setter that writes, then a reload prompt   cfg.undoReload = true
+--    selector that only changes the view        frame._undoView = true
+--    hand-built write with no undo step         _NotifySettingWrite(frame, snap) after it (the barrier)
+--    write that cannot be undone, on purpose    cfg.noUndo / frame._noUndo (every control below
+--                                               that frame too; the check stays quiet)
+--    segmented control                          cfg.undo = true
+--    checkbox dropdown                          opts.undo = true (one key per row) or "list",
+--                                               opts.undoDeep + undoAfter, item.undo (action
+--                                               rows), opts.undo = false (a draft list)
+--    hand-built color swatches                  BuildInlineSwatches, or
+--                                               _UndoSwatchClick(frame, swatches, i, run)
+--    hand-built edit box commit                 _UndoInputBegin / _UndoInputEnd
+--    module action (add, delete, copy, rename)  _UndoDo(frame, label, tag, deep, after, fn, keep),
+--                                               or a page wrapper from _UndoAction
+--    confirm prompt whose Enable writes         undoOwnStep = true + _UndoDo in onConfirm
+--    one write into several modules             frame._undoRecord (see Appearance)
+--    check a new control                        /euidev (dev mode): chat names writes that notify
+--                                               without a step, blocked steps, and clicks that
+--                                               changed EllesmereUIDB with neither (silent writes)
 -------------------------------------------------------------------------------
 local EllesmereUI = _G.EllesmereUI
 local L = EllesmereUI.L
@@ -29,7 +50,21 @@ local scratch = { n = 0 }
 local btn, UpdateButton
 local card, redoStep            -- the result card and the step its click redoes
 local pendingCancel             -- an undone step whose reload prompt may still be cancelled
-local identNext = false         -- the next _UndoBegin is a module action's (see _UndoDoBegin)
+local identNext = false         -- the next _UndoBegin keeps table identity (_UndoDoBegin, _UndoInputBegin ident)
+
+-- The color picker open: undo and redo wait, as Ctrl+Z does (a press on the
+-- button or the card keeps the picker open, see its click-off close).
+local function PickerOpen()
+    local cp = EllesmereUI._colorPickerPopup
+    return cp and cp:IsShown() or false
+end
+
+--- For the picker's click-off close: the press lands on the undo button or
+--- the clickable result card, which refuse while the picker is open.
+function EllesmereUI._UndoKeepsPicker()
+    return (btn and btn:IsVisible() and btn:IsMouseOver())
+        or (card and card:IsVisible() and card:IsMouseEnabled() and card:IsMouseOver()) or false
+end
 
 local function Pack(t, ...)
     local n = select("#", ...)
@@ -85,11 +120,20 @@ local pickOpenedAt   -- GetTime() of the last picker opening
 -- step, not a whole-profile diff per picker tick.
 -- view: a control flagged _undoView only switches what the page shows (a
 -- spec or element selector): its write is neither a step nor a barrier.
+-- _undoSlot = { text, undoReload } names a hand-built slot that is its own
+-- section header (a Window Skins card header): its section opens the jump
+-- but is not shown (headerSlot), the text names the card.
+-- card: the _undoCard of the slot's frame chain (a Window Skins card's key),
+-- handed to the page's nav pre-hook by the undo jump.
 local function SlotOf(frame)
-    local label, section, inPanel, noUndo, deep, reload, shallowCog, bind, view, shallowColor
+    local label, section, inPanel, noUndo, deep, reload, shallowCog, bind, view, shallowColor, headerSlot, own, card
     local n, hops, viaCog = frame, 0, false
     while n and hops < 40 do
         if n._noUndo then noUndo = true end
+        if card == nil and n._undoCard ~= nil then card = n._undoCard end
+        -- A slot that keeps its own record of what a write changed (see
+        -- _UndoBegin): its steps hold, undo and redo through it.
+        if not own and n._undoRecord then own = n._undoRecord end
         if n._undoView then view = true end
         local cc = n._captureCfg
         -- A dual row half whose cfg is no setting (a label hosting a checkbox
@@ -110,6 +154,10 @@ local function SlotOf(frame)
             local hdr = row and row._sectionHeader
             section = hdr and hdr._sectionName
         end
+        local hs = not label and n._undoSlot
+        if hs then
+            label, reload, section, headerSlot = hs.text, hs.undoReload, n._sectionName, true
+        end
         if n == _G.EllesmereUIFrame or n == EllesmereUI._colorPickerPopup then
             inPanel = true
         end
@@ -124,7 +172,7 @@ local function SlotOf(frame)
         n = owner or (n.GetParent and n:GetParent()) or nil
         hops = hops + 1
     end
-    return label, section, inPanel, noUndo, deep, reload, shallowCog, bind, view, shallowColor
+    return label, section, inPanel, noUndo, deep, reload, shallowCog, bind, view, shallowColor, headerSlot, own, card
 end
 
 -- A step from a reused module popup still fits only while that popup was not
@@ -222,29 +270,46 @@ local function AddIdent(out, byKey, live, k, oldObj, oldC, newObj, stack, path)
     return path
 end
 
+-- A table with only plain values inside (a color, a stored position): when
+-- it comes, goes or replaces a value, it is one value itself, written back
+-- as a copy. Rows read such tables through their key.
+local function Leaf(t)
+    for _, v in pairs(t) do
+        if type(v) == "table" then return false end
+    end
+    return true
+end
+
 -- Collects the changed keys of live against its copy snap into out. stack
 -- holds the keys down to live; a path is copied only for a table with a
 -- change. byKey: live table -> key -> entry (a merged slider step only
--- updates the new value). A subtable that came or went returns false (the
--- old table may still be held), unless wholeTables (the caller replaces them
--- whole: one entry keeps a copy of each side). map (CopyMapped): a key whose
--- table object changed, came or went is one identity entry.
+-- updates the new value). A subtable holding tables that came or went returns
+-- false (the old table may still be held), unless wholeTables (the caller
+-- replaces them whole: one entry keeps a copy of each side); a Leaf one is a
+-- value. map (CopyMapped): a key whose table object changed, came or went is
+-- one identity entry.
 local function DiffInto(snap, live, stack, out, byKey, wholeTables, map)
     local path
     for k, lv in pairs(live) do
         local sv = snap[k]
         local tl, ts = type(lv) == "table", type(sv) == "table"
+        local m = byKey[live]
+        local held = m and m[k]
         if tl and ts and not (map and map[sv] ~= lv) then
-            local n = stack.n + 1
-            stack[n], stack.n = k, n
-            local ok = DiffInto(sv, lv, stack, out, byKey, wholeTables, map)
-            stack[n], stack.n = nil, n - 1
-            if not ok then return false end
+            -- A value table an earlier write of the burst brought: its entry
+            -- re-reads the whole table (CloseDiff), no entries inside it.
+            if not (held and not held.ident) then
+                local n = stack.n + 1
+                stack[n], stack.n = k, n
+                local ok = DiffInto(sv, lv, stack, out, byKey, wholeTables, map)
+                stack[n], stack.n = nil, n - 1
+                if not ok then return false end
+            end
         elseif map and (tl or ts) then
             path = AddIdent(out, byKey, live, k, ts and map[sv] or nil, ts and sv or nil,
                 tl and lv or nil, stack, path)
         elseif tl or ts then
-            if not wholeTables then return false end
+            if not (wholeTables or ((not tl or Leaf(lv)) and (not ts or Leaf(sv)))) then return false end
             path = AddDiff(out, byKey, live, k, Own(sv), Own(lv), stack, path)
         elseif lv ~= sv then
             path = AddDiff(out, byKey, live, k, sv, lv, stack, path)
@@ -255,7 +320,7 @@ local function DiffInto(snap, live, stack, out, byKey, wholeTables, map)
             if type(sv) == "table" and map then
                 path = AddIdent(out, byKey, live, k, map[sv], sv, nil, stack, path)
             else
-                if type(sv) == "table" and not wholeTables then return false end
+                if type(sv) == "table" and not (wholeTables or Leaf(sv)) then return false end
                 path = AddDiff(out, byKey, live, k, Own(sv), nil, stack, path)
             end
         end
@@ -344,6 +409,178 @@ local function PushBarrier()
     DropCopy(top)
     list[#list + 1] = { barrier = true }
     Trim()
+end
+
+-- Undo check while dev mode is on (/euidev, its DEV MODE badge shows it):
+-- names every write undo cannot follow; the table at the top says what to
+-- use instead. A write that notifies nothing never gets here.
+local UndoWarn, Checking, Seen
+do
+    local IsDev = EllesmereUI.IsDevModeActive
+    function Checking() return IsDev() end
+    local held, heldN, upFrame = {}, 0, nil   -- a drag's lines, printed on release
+    local function Flush()
+        upFrame:UnregisterEvent("GLOBAL_MOUSE_UP")
+        for i = 1, heldN do EllesmereUI.PrintError(held[i]); held[i] = nil end
+        heldN = 0
+    end
+    -- A control no row names: its first visible texts (a segmented control's
+    -- button labels), at most three, at most three frames deep.
+    local function Texts(f, out, depth)
+        local regions = { f:GetRegions() }
+        for i = 1, #regions do
+            local r = regions[i]
+            if #out >= 3 then return end
+            if r:GetObjectType() == "FontString" and r:IsShown() then
+                local t = r:GetText()
+                if type(t) == "string" and not (isSecret and isSecret(t)) and t ~= "" then out[#out + 1] = t end
+            end
+        end
+        if depth >= 3 then return end
+        local kids = { f:GetChildren() }
+        for i = 1, #kids do
+            if #out >= 3 then return end
+            Texts(kids[i], out, depth + 1)
+        end
+    end
+    function UndoWarn(label, section, why, frame)
+        if not Checking() then return end
+        local where
+        if label then
+            where = section and (" (" .. tostring(section) .. ")") or ""
+        else
+            local out = {}
+            if type(frame) == "table" and frame.GetRegions then Texts(frame, out, 0) end
+            label = out[1] and table.concat(out, " / ") or "unnamed control"
+            where = format(" on %s / %s", tostring(EllesmereUI:GetActiveModule()), tostring(EllesmereUI:GetActivePage()))
+        end
+        local line = format("Undo check: %q%s %s (see the top of EUI_Options_Undo.lua)", tostring(label), where, why)
+        -- A drag (a slider) reports once, when the mouse button is released.
+        if IsMouseButtonDown("LeftButton") then
+            for i = 1, heldN do if held[i] == line then return end end
+            heldN = heldN + 1
+            held[heldN] = line
+            if not upFrame then
+                upFrame = CreateFrame("Frame")
+                upFrame:SetScript("OnEvent", Flush)
+            end
+            upFrame:RegisterEvent("GLOBAL_MOUSE_UP")
+            return
+        end
+        EllesmereUI.PrintError(line)
+    end
+
+    -- Silent writes: a click in the panel that changed saved data while no
+    -- write of it reached undo (no _UndoBegin, no barrier, no undo/redo).
+    -- Copies EllesmereUIDB at mouse down (the active profile, no backups or
+    -- logs) and compares one frame after mouse up, when OnClick has run.
+    -- Left out: the profiles (the active one is compared on its own), backups
+    -- and logs, the panel's own UI state (hints as /euiresethint lists them,
+    -- sidebar groups, search picks, tips) and profile management, which undo
+    -- handles by clearing its history.
+    local SKIP = { profiles = true, profileBackups = true, debugErrors = true, _anchorDebugLog = true,
+        previewHintDismissed = true, unlockTipSeen = true, sidebarUnlockTipSeen = true,
+        rfEyeHintSeen = true, bmIconHintDismissed = true, cdmButtonTipSeen = true,
+        bagCategoryTipSeen = true, inlineCogTipSeen = true, cogSeen = true, appearanceNewSeen = true,
+        sidebarCollapsed = true, searchPicks = true, patchDotPending = true,
+        videoGuidesSeen = true, tutorialTipsSeen = true, profileOrder = true, specProfiles = true }
+    local snap, snapGen, snapProfile, seen, watchFrame
+    function Seen() seen = true end
+    -- EllesmereUIDB as compared: its own keys, and the active profile under
+    -- "profiles.<name>" (a copy when copy is set).
+    local function View(copy)
+        local db = _G.EllesmereUIDB
+        if type(db) ~= "table" then return nil end
+        local v = {}
+        for k, x in pairs(db) do
+            if not SKIP[k] then v[k] = (copy and type(x) == "table") and DeepCopy(x) or x end
+        end
+        local name = db.activeProfile or "Default"
+        local p = type(db.profiles) == "table" and db.profiles[name]
+        if type(p) == "table" then v["profiles." .. tostring(name)] = copy and DeepCopy(p) or p end
+        return v
+    end
+    -- The path of the first key that differs, or nil.
+    local function FirstDiff(a, b, path, depth)
+        if a == b then return nil end
+        if type(a) ~= "table" or type(b) ~= "table" then return path end
+        if depth >= 8 then return (not Eq(a, b)) and path or nil end
+        for k, x in pairs(a) do
+            local p = FirstDiff(x, b[k], path .. "." .. tostring(k), depth + 1)
+            if p then return p end
+        end
+        for k in pairs(b) do
+            if a[k] == nil then return path .. "." .. tostring(k) end
+        end
+    end
+    local function Compare()
+        local s = snap
+        snap = nil
+        -- Not recording now: the click opened an override edit session (it
+        -- writes the override values into the profile) or closed the panel.
+        if not s or seen or gen ~= snapGen or not Checking() or not Recording() then return end
+        -- A profile switch: undo clears its history for it on its own.
+        local db = _G.EllesmereUIDB
+        if type(db) ~= "table" or db.activeProfile ~= snapProfile then return end
+        local path = FirstDiff(s, View(false), "EllesmereUIDB", 0)
+        if not path then return end
+        EllesmereUI.PrintError(format("Undo check: silent write on %s / %s: %s (no undo step, no _NotifySettingWrite; see the top of EUI_Options_Undo.lua)",
+            tostring(EllesmereUI:GetActiveModule()), tostring(EllesmereUI:GetActivePage()), path))
+    end
+    local function OnMouse(_, event, button)
+        if button ~= "LeftButton" then return end
+        if event == "GLOBAL_MOUSE_DOWN" then
+            snap = nil
+            if not Recording() then return end
+            -- Only a click on the panel or one of its popups, not on a noUndo slot.
+            local foci = GetMouseFoci and GetMouseFoci()
+            local f = foci and foci[1]
+            if type(f) ~= "table" or not f.GetParent or (f.IsForbidden and f:IsForbidden()) then return end
+            local _, _, inPanel, noUndo = SlotOf(f)
+            if noUndo then return end
+            -- A page dropdown's menu sits on UIParent: an options popup counts too.
+            local n, hops = f, 0
+            while not inPanel and n and hops < 40 do
+                if n._euiOptionsPopup then inPanel = true end
+                n, hops = n.GetParent and n:GetParent() or nil, hops + 1
+            end
+            if not inPanel then return end
+            local db = _G.EllesmereUIDB
+            snap, snapGen, seen = View(true), gen, false
+            snapProfile = type(db) == "table" and db.activeProfile or nil
+        elseif snap then
+            C_Timer.After(0, Compare)
+        end
+    end
+    -- Mouse events only while dev mode is on: each /euidev toggle (and login)
+    -- calls UpdateDevModeIndicator.
+    local function SyncWatch()
+        if Checking() then
+            if not watchFrame then
+                watchFrame = CreateFrame("Frame")
+                watchFrame:SetScript("OnEvent", OnMouse)
+            end
+            watchFrame:RegisterEvent("GLOBAL_MOUSE_DOWN")
+            watchFrame:RegisterEvent("GLOBAL_MOUSE_UP")
+        elseif watchFrame then
+            watchFrame:UnregisterAllEvents()
+            snap = nil
+        end
+    end
+    SyncWatch()
+    hooksecurefunc(EllesmereUI, "UpdateDevModeIndicator", SyncWatch)
+end
+-- Why a step ended blocked: a prompt or reload (the hooks below), or a write
+-- the step could not replay.
+local function BlockedWhy(e)
+    if e.blockedBy == "prompt" then
+        return "opened a prompt (undoReload / undoOwnStep, or noUndo if intended)"
+    elseif e.blockedBy == "swatch" then
+        return "left several swatches lit (no one swatch to click back)"
+    elseif e.blockedBy == "outside" then
+        return "changed nothing in its undo root (wrote outside it, or nothing)"
+    end
+    return "wrote something undo cannot replay (a table or secret value, a table added or removed: _UndoDo)"
 end
 
 -- The row highlight an undo or redo's jump put up lasts as long as its card
@@ -452,10 +689,13 @@ end
 ---     module's own button); without a section it opens no jump.
 ---   keepKeys: { [key] = true } for a diff step: changes of those keys are
 ---     left out of it (an id counter that must never hand an id back).
-function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep)
+--- fallback (optional): an own record (see own below) for the step when
+--- deep finds no root (a module without a profile, keys in EllesmereUIDB).
+function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallback)
     -- A new write (recorded or not): a cancelled reload prompt can no longer
     -- hand its step back.
     pendingCancel = nil
+    Seen()   -- the undo check: this click's write reached undo
     local ident = identNext
     identNext = false
     local diffOnly = kind == "diff"
@@ -472,25 +712,41 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep)
         if not (diffOnly and cur.fresh) then return nil end
         host = cur
     end
-    local label, section, inPanel, noUndo, cfgDeep, reload, shallowCog, bind, view, shallowColor = SlotOf(frame)
+    local label, section, inPanel, noUndo, cfgDeep, reload, shallowCog, bind, view, shallowColor, headerSlot, own, card = SlotOf(frame)
     if noUndo or view or not inPanel then return nil end
+    -- own: the slot records what its writes change itself (several modules
+    -- at once, Appearance): own.new() -> rec, own.open(rec) before the write,
+    -- own.close(rec) -> true when it changed something, own.holds(rec, side),
+    -- own.apply(rec, side); rec.mixed: the old side has no one value to name.
+    -- The getter only names the values. No diff root then.
+    if own then deep, cfgDeep = false, nil end
     -- A reused popup's forwarder resolved to the setter wired right now: that
-    -- one keeps editing its own element, so the step needs no binding.
-    if bind and not diffOnly and bind._undoResolve then
-        local g, s = bind._undoResolve(set)
-        if g and s then get, set, bind = g, s, nil end
+    -- one keeps editing its own element, so the step needs no binding (keep:
+    -- the popup keeps it for its highlight; a dropped one leaves its name).
+    -- A diff step's resolver answers its after function alone.
+    local tag
+    if bind and bind._undoResolve then
+        local g, s, keep = bind._undoResolve(set, get, diffOnly)
+        if s and (g or diffOnly) then
+            get, set = g, s
+            if not keep then tag, bind = bind._undoTag, nil end
+        end
     end
     if deep == nil and not (shallowCog and kind == "slider") and not (shallowColor and kind == "color") then
         deep = cfgDeep
     end
     local module = EllesmereUI:GetActiveModule()
     local root = deep and RootOf(deep, module)
-    -- A deep row without its root: no step, its write becomes a barrier.
-    if deep and not root then return nil end
+    -- A deep row without its root: no step, its write becomes a barrier,
+    -- unless the caller records the step itself then (fallback).
+    if deep and not root then
+        if not fallback then return nil end
+        own, deep = fallback, false
+    end
     local top = list[#list]
     local view = views[ViewKey(module, EllesmereUI:GetActivePage())]
     local e
-    if not diffOnly and top and not top.barrier and top.bind == bind and BindHolds(top)
+    if (not diffOnly or group) and top and not top.barrier and top.bind == bind and BindHolds(top) and top.own == own
         and (top.view and top.view.new.tok) == (view and view.tok)
         and ((group and top.group == group)
         or (kind == "slider" and not group and top.set == set and top.t and now - top.t < SLIDER_MERGE)) then
@@ -500,7 +756,13 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep)
         -- (allocates only for what changed), not copied again per tick.
         if e.deep then
             if root ~= e.root then return nil end
-            if e.snap then SyncTo(e.snap, root) else e.snap = DeepCopy(root) end
+            -- A picker opening (fromStart) keeps the copy from its first write
+            -- and diffs every write against it (CloseDiff): a setter that puts
+            -- a new color table per tick leaves no entry on a table now gone.
+            if not (e.fromStart and e.snap) then
+                e.fromStart = nil
+                if e.snap then SyncTo(e.snap, root) else e.snap = DeepCopy(root) end
+            end
         end
     else
         -- The burst of the step below is over: its copy is not needed any more.
@@ -511,10 +773,14 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep)
               group = group, label = label, section = section, reload = reload,
               module = module, page = EllesmereUI:GetActivePage(),
               profile = EllesmereUI.GetActiveProfileName(), fresh = true }
+        e.headerSlot, e.card, e.src = headerSlot, card, frame   -- src: names an unlabeled slot (undo check)
+        if own then e.own, e.rec = own, own.new() end
         if bind then
             e.bind, e.bindOwner, e.bindGen = bind, bind._undoOwner, bind._undoGen
             e.frame = frame   -- highlighted inside the popup while it is open
             e.labelTag = bind._undoTag   -- the popup's name after the row's
+        elseif tag then
+            e.labelTag = tag
         end
         -- A manager page's selection: undo selects it again (see Views).
         if view then
@@ -523,14 +789,19 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep)
         end
         if deep then
             e.deep, e.root, e.diff = deep, root, {}
-            -- A module action's step tells moved or replaced tables apart
-            -- (CopyMapped); other diff steps keep comparing them by content.
-            if diffOnly and ident then
+            -- A module action's step (or an input commit asking for it)
+            -- tells moved or replaced tables apart (CopyMapped); other diff
+            -- steps keep comparing them by content. A picker opening's diff
+            -- step maps them too: its setters put a new color table per
+            -- write, and undo must put the opening's table back (an older
+            -- opening's step holds that one).
+            if diffOnly and (ident or group) then
                 e.map = {}
                 e.snap = CopyMapped(root, e.map)
             else
                 e.snap = DeepCopy(root)
             end
+            e.fromStart = group ~= nil or nil
         end
         -- A diff-only step's fmt (optional) reads what the row shows (a
         -- checklist's summary): the change has no single value otherwise.
@@ -540,6 +811,7 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep)
         end
     end
     e.gen, e.blocked, e.t0 = gen, nil, now
+    if own then own.open(e.rec) end
     if host then
         host.taken = true
         DropCopy(host)
@@ -550,7 +822,8 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep)
 end
 
 -- Diffs a deep step's copy against its root (merged into the diff a merged
--- slider step already has). false: a subtable came or went, not replayable.
+-- slider step already has). false: a subtable holding tables came or went,
+-- not replayable.
 -- The copy stays on the step; the caller drops it when no write can merge.
 local function CloseDiff(e)
     local snap = e.snap
@@ -558,7 +831,12 @@ local function CloseDiff(e)
     -- The lookup lives as long as the copy; a step that merges again after
     -- it went (a redone picker step) builds it once from its diff.
     local d, byKey = e.diff, e.byKey
-    if not byKey then
+    if e.fromStart then
+        -- Diffed anew against the opening's copy (see _UndoBegin).
+        for i = #d, 1, -1 do d[i] = nil end
+        byKey = {}
+        e.byKey = byKey
+    elseif not byKey then
         byKey = {}
         for i = 1, #d do
             local x = d[i]
@@ -571,7 +849,8 @@ local function CloseDiff(e)
     -- A diff-only step's caller (the visibility checklist) replaces its
     -- subtables whole, so a subtable coming or going is a value there; a
     -- swatch click sets or clears a color table the same way.
-    if not DiffInto(snap, e.root, { n = 0 }, d, byKey, e.kind == "diff" or e.kind == "swatch", e.map) then return false end
+    local whole = e.kind == "diff" or e.kind == "swatch"
+    if not DiffInto(snap, e.root, { n = 0 }, d, byKey, whole, e.map) then return false end
     -- Re-read the new values; drop the paths that are back at their old
     -- value, and the keys the caller keeps out of the step (keepKeys: an id
     -- counter, never handed back).
@@ -586,6 +865,8 @@ local function CloseDiff(e)
             back = x.new == x.old and (x.new == nil or Eq(x.newC, x.oldC))
         else
             x.new = Own(x.tbl[x.key])
+            -- A value table that gained a table later in the burst is no value.
+            if type(x.new) == "table" and not whole and not Leaf(x.new) then return false end
             back = Eq(x.new, x.old) or (keep and keep[x.key])
         end
         if back then
@@ -597,19 +878,31 @@ local function CloseDiff(e)
 end
 
 function EllesmereUI._UndoEnd(e)
-    if not e or cur ~= e then return end
+    if not e or cur ~= e then
+        -- A step ended out of turn still lets go of its own record.
+        if e and e.own then e.own.close(e.rec) end
+        return
+    end
     -- A pick's step a diff step took over: only a prompt it met still counts.
     if e.taken then
+        if e.own then e.own.close(e.rec) end
         cur = nil
-        if e.blocked and e.gen == gen then PushBarrier() end
+        if e.blocked and e.gen == gen then
+            PushBarrier()
+            UndoWarn(e.label, e.section, BlockedWhy(e), e.src)
+        end
         UpdateButton()
         return
     end
     cur, e.host = e.host, nil
     local drop
+    local changed = e.own and e.own.close(e.rec)
     if e.blocked or e.gen ~= gen then
         drop = true
         DropCopy(e)
+    elseif e.own then
+        drop = not changed
+        if e.get then pcall(ReadInto, e.new, e.get) end
     else
         local same
         if e.get then
@@ -628,7 +921,7 @@ function EllesmereUI._UndoEnd(e)
             -- to click back, a write undo cannot replay.
             DropCopy(e)
             drop = true
-            if not same then e.blocked = true end
+            if not same then e.blocked, e.blockedBy = true, "swatch" end
         elseif e.deep then
             if not CloseDiff(e) then
                 e.blocked = true
@@ -642,7 +935,7 @@ function EllesmereUI._UndoEnd(e)
                 -- A diff-only click that changed nothing in its root wrote
                 -- somewhere else: keep the barrier it had before. A quiet step
                 -- (Apply to All) knows it writes only there: nothing changed.
-                if drop and e.kind == "diff" and not e.quiet then e.blocked = true end
+                if drop and e.kind == "diff" and not e.quiet then e.blocked, e.blockedBy = true, "outside" end
             end
         else
             drop = same
@@ -660,7 +953,10 @@ function EllesmereUI._UndoEnd(e)
     end
     if drop then
         if not e.fresh and list[#list] == e then list[#list] = nil end
-        if e.blocked and e.gen == gen then PushBarrier() end
+        if e.blocked and e.gen == gen then
+            PushBarrier()
+            UndoWarn(e.label, e.section, BlockedWhy(e), e.src)
+        end
     elseif e.fresh then
         e.fresh = nil
         list[#list + 1] = e
@@ -682,28 +978,33 @@ hooksecurefunc(EllesmereUI, "ShowConfirmPopup", function(_, opts)
     -- A prompt whose confirm records its own step (opts.undoOwnStep): the
     -- click wrote nothing yet, its step ends empty.
     if type(opts) == "table" and opts.undoOwnStep then return end
-    cur.blocked = true
+    cur.blocked, cur.blockedBy = true, "prompt"
 end)
-hooksecurefunc(EllesmereUI, "RequestReload", function() if cur then cur.blocked = true end end)
+hooksecurefunc(EllesmereUI, "RequestReload", function() if cur then cur.blocked, cur.blockedBy = true, "prompt" end end)
 
 --- A write no step covers (text inputs, keybinds, segmented controls, checkbox
 --- dropdowns, noUndo rows, module-own writes) becomes a barrier. Options writes
 --- notify; the widgets that do not call this after their write. The factory
 --- notifies before _UndoEnd, so a recorded write still has cur set here.
 function EllesmereUI._UndoBarrier(frame)
+    Seen()
     -- A step left over from a setter that raised (older t0) is no running write.
     if cur and cur.t0 ~= GetTime() then cur = nil end
-    if cur or type(frame) ~= "table" or not list[1] or not Recording() then return end
+    if cur or type(frame) ~= "table" or not (list[1] or Checking()) or not Recording() then return end
     -- A cog swatch click notifies after its onClick; one that only opened the
     -- picker wrote nothing (the picker's writes are steps of their own).
     if pickOpenedAt == GetTime() then return end
     -- A cog swatch click recorded as a swatch step: its notify is that step.
     local top = list[#list]
     if top and top.kind == "swatch" and top.t == GetTime() then return end
-    local _, _, inPanel, _, _, _, _, _, view = SlotOf(frame)
+    local label, section, inPanel, noUndo, _, _, _, _, view = SlotOf(frame)
     if inPanel and not view then
-        PushBarrier()
-        UpdateButton()
+        -- The check names it even with no history yet (no barrier to push then).
+        if not noUndo then UndoWarn(label, section, "is no undo step", frame) end
+        if list[1] then
+            PushBarrier()
+            UpdateButton()
+        end
     end
 end
 hooksecurefunc(EllesmereUI, "_NotifySettingWrite", function(frame) EllesmereUI._UndoBarrier(frame) end)
@@ -725,13 +1026,21 @@ end
 --- Without a step it keeps the value (get) or a copy of the root (deep, for
 --- a diff write), so _UndoInputEnd notifies a barrier only for a real change.
 --- Hand the result to _UndoInputEnd after the write (nil is fine).
-function EllesmereUI._UndoInputBegin(holder, frame, get, set, kind, fmt, deep)
+--- ident: a diff write whose tables may move (a re-sort); undo puts the
+--- same tables back, as for _UndoDoBegin.
+function EllesmereUI._UndoInputBegin(holder, frame, get, set, kind, fmt, deep, ident)
     local moved = holder and (holder._undoMod ~= EllesmereUI:GetActiveModule()
         or holder._undoPage ~= EllesmereUI:GetActivePage())
-    local u = not moved and EllesmereUI._UndoBegin(frame, get, set, kind, fmt, nil, deep) or nil
+    local u
+    if not moved then
+        identNext = ident and true or false
+        u = EllesmereUI._UndoBegin(frame, get, set, kind, fmt, nil, deep)
+        identNext = false
+    end
     if u then return u end
-    -- No history, or not recording: a barrier would not be kept anyway.
-    if not list[1] or not Recording() then return nil end
+    -- No history, or not recording: a barrier would not be kept anyway
+    -- (the undo check still names the write).
+    if not (list[1] or Checking()) or not Recording() then return nil end
     local t = { input = true, frame = frame, get = get }
     if get then
         t.before = {}
@@ -856,9 +1165,28 @@ end
 --  Swatch steps: a multiSwatch group (Rows, BuildInlineSwatches, cog rows)
 --  whose swatches carry refreshAlpha (1 lit, 0.3 dim) and their own onClick.
 -------------------------------------------------------------------------------
+-- The group's gradient entry a sibling click turns off (EllesmereUI.GradientOf),
+-- nil while it is disabled: GradientSibling then leaves it alone too.
+local function GradientIn(swatches)
+    local g = EllesmereUI.GradientOf and EllesmereUI.GradientOf(swatches)
+    if not g then return nil end
+    local d = g.disabled
+    if type(d) == "function" then d = d() end
+    if d then return nil end
+    return g
+end
+
 -- The lit swatch of a group: its index, 0 when none is lit, false when
 -- several are (no single swatch a click could bring back).
 local function LitSwatch(swatches)
+    -- A gradient that is on is the row's color: the siblings are dimmed
+    -- under it whatever their own mode, so it alone counts as lit.
+    local g = GradientIn(swatches)
+    if g and g.gradientPicker.enabled() then
+        for i = 1, #swatches do
+            if swatches[i] == g then return i end
+        end
+    end
     local lit = 0
     for i = 1, #swatches do
         local ra = swatches[i].refreshAlpha
@@ -879,7 +1207,18 @@ local REPLAY_SELF = { _eabOrigClick = Noop }
 -- Undo and redo click swatch i, the one lit on that side. 0 (none lit): the
 -- lit one is clicked, which switches a toggle swatch off; a click on a lit
 -- mode swatch changes nothing, and Apply then finds the side not reached.
+-- A gradient in the group is set first, as the real click left it: on for
+-- its own index, off for any other (GradientSibling turns it off).
 local function ClickSwatch(swatches, i)
+    local g = GradientIn(swatches)
+    if g then
+        local on = i ~= 0 and swatches[i] == g
+        local gp = g.gradientPicker
+        if (gp.enabled() and true or false) ~= on then gp.setEnabled(on) end
+        if on then return end
+        -- The real click on a sibling already lit only turned the gradient off.
+        if i ~= 0 and LitSwatch(swatches) == i then return end
+    end
     if i == 0 then i = LitSwatch(swatches) end
     local sc = i and swatches[i]
     if sc and sc.onClick then sc.onClick(REPLAY_SELF) end
@@ -895,9 +1234,10 @@ end
 --- The click handler for swatches[i]: runs its own onClick inside a swatch
 --- step. frame: the swatch's parent (the slot the step names). The step also
 --- diffs the module profile (when the module has one), so undo can put back
---- what the replayed click leaves out (see Apply).
-function EllesmereUI._UndoSwatchClick(frame, swatches, i)
-    local onClick = swatches[i].onClick
+--- what the replayed click leaves out (see Apply). run (optional): what the
+--- real click runs in place of the onClick (a gradient sibling's wrapper).
+function EllesmereUI._UndoSwatchClick(frame, swatches, i, run)
+    local onClick = run or swatches[i].onClick
     -- Per call, no cache: a weak-keyed cache whose values close over the key
     -- never lets the key go in Lua 5.1 (no ephemerons).
     local function get() return LitSwatch(swatches) end
@@ -918,10 +1258,15 @@ for _, name in ipairs({ "SwitchProfile", "ApplyProfileData", "SpecOverrides_OnSp
     if EllesmereUI[name] then hooksecurefunc(EllesmereUI, name, Wipe) end
 end
 -- A deep link that pre-selects a unit, bar or type (search, Unlock Mode, What's New):
--- the page's rows then edit another element. The selector setters themselves stay
--- free of it, since the search prebuild runs them for every variant.
-hooksecurefunc(EllesmereUI, "NavigateToElementSettings", function(_, _, _, _, preSelectFn)
-    if preSelectFn then Wipe() end
+-- the target page's view selects a step's element again before undo replays it.
+-- A link that did not land (page refused, e.g. during an override session), or
+-- one that landed on a page with no view (a plugin's selector page), still
+-- clears: its pre-select changed a selection no step can select back.
+hooksecurefunc(EllesmereUI, "NavigateToElementSettings", function(_, m, p, s, preSelectFn)
+    if not preSelectFn or InCombatLockdown() then return end
+    m, p = EllesmereUI._ResolveMovedPage(m, p, s)
+    if EllesmereUI:GetActiveModule() ~= m or EllesmereUI:GetActivePage() ~= p
+        or not views[ViewKey(m, p)] then Wipe() end
 end)
 
 -------------------------------------------------------------------------------
@@ -938,7 +1283,7 @@ local function Crumb(e)
     local parts = {}
     local title = e.module and EllesmereUI:GetModuleTitle(e.module)
     if title then parts[#parts + 1] = L(title) end
-    if e.section then parts[#parts + 1] = L(e.section) end
+    if e.section and not e.headerSlot then parts[#parts + 1] = L(e.section) end
     return table.concat(parts, SEP)
 end
 
@@ -992,6 +1337,7 @@ end
 -- step, every key of its diff.
 local function Holds(e, side)
     if not BindHolds(e) then return false end
+    if e.own then return e.own.holds(e.rec, side) and true or false end
     if e.get and not (pcall(ReadInto, scratch, e.get) and Same(scratch, e[side]) == true) then return false end
     return not e.deep or DiffHolds(e, side)
 end
@@ -1036,8 +1382,9 @@ end
 local function Change(e, from, to)
     -- A diff-only step shows the row's text, or only its name without one;
     -- a swatch step the names of the swatches lit.
-    if e.kind == "diff" or e.kind == "list" or e.kind == "swatch" then
-        local Text = e.kind == "swatch" and SwatchName or DiffText
+    local mixed = e.rec and e.rec.mixed
+    if e.kind == "diff" or e.kind == "list" or e.kind == "swatch" or mixed then
+        local Text = e.kind == "swatch" and not mixed and SwatchName or DiffText
         local a, b = Text(e, from), Text(e, to)
         if not (a and b) then return RowName(e) end
         return RowName(e) .. "   " .. GREY .. a .. "|r " .. ARROW .. " " .. GREEN .. b .. "|r"
@@ -1128,6 +1475,7 @@ local function MakeCard()
     card:SetScript("OnEnter", function(self) self._fade:Stop(); self:SetAlpha(1) end)
     card:SetScript("OnLeave", function(self) self._fade:Play() end)
     card:SetScript("OnClick", function(self)
+        if PickerOpen() then return end
         local s = redoStep
         HideCard()
         if s then Redo(s) end
@@ -1180,8 +1528,9 @@ end
 
 -- "<row> back to <value>": what the click on the button or the card set.
 local function BackTo(e, t)
-    if e.kind == "diff" or e.kind == "list" or e.kind == "swatch" then
-        local s = (e.kind == "swatch" and SwatchName or DiffText)(e, t)
+    local mixed = e.rec and e.rec.mixed and t == e.old
+    if e.kind == "diff" or e.kind == "list" or e.kind == "swatch" or mixed then
+        local s = (e.kind == "swatch" and not mixed and SwatchName or DiffText)(e, t)
         if s then return EllesmereUI.Lf("%1$s back to %2$s", RowName(e), s) end
         if t == e.old then return EllesmereUI.Lf("%1$s: change undone", RowName(e)) end
         return EllesmereUI.Lf("%1$s: change redone", RowName(e))
@@ -1247,7 +1596,7 @@ end
 -- it left out are written back, then the lit swatch's setter re-applies them.
 local function Apply(e, side)
     local vals = e[side]
-    local swatch = e.kind == "swatch"
+    local swatch = e.kind == "swatch" and not e.own
     -- One copy of the root as it is now. A deep step writes the side's diff
     -- values into it: the state to end in. A swatch step keeps it as the
     -- state before the replay until the replay's result is known.
@@ -1263,8 +1612,11 @@ local function Apply(e, side)
     end
     popupWhileApplying = false
     applying = true
+    Seen()
     local ok, err, reached
-    if e.kind == "diff" then
+    if e.own then
+        ok, err = pcall(e.own.apply, e.rec, side)
+    elseif e.kind == "diff" then
         if e.set then ok, err = pcall(e.set) else ok = true end
     else
         ok, err = pcall(e.set, unpack(vals, 1, vals.n))
@@ -1315,15 +1667,21 @@ local function Apply(e, side)
         nh[#nh + 1] = hl
     elseif e.section then
         navJump = true
-        EllesmereUI:NavigateToElementSettings(e.module, e.page, e.section, nil, e.label)
+        -- _undoJump: a page's own nav pre-hook can tell this jump from a
+        -- search or deep link: true, or the step's card (Window Skins opens
+        -- only that card).
+        EllesmereUI._undoJump = e.card or true
+        local okN, errN = pcall(EllesmereUI.NavigateToElementSettings, EllesmereUI, e.module, e.page, e.section, nil, e.label)
+        EllesmereUI._undoJump = nil
+        if not okN then geterrorhandler()(errN) end
     end
 end
 
 -- The result card's click: writes the undone step's value again and puts the
 -- step back on the history, unless something changed that value since.
 Redo = function(e)
-    if InCombatLockdown() or applying or SessionActive() then return end
-    -- A wipe since the undo (deep link, spec or profile switch): the getter may
+    if InCombatLockdown() or applying or SessionActive() or PickerOpen() then return end
+    -- A wipe since the undo (spec or profile switch, a refused deep link): the getter may
     -- read another element now.
     if e.gen ~= gen then return end
     if e.profile ~= EllesmereUI.GetActiveProfileName() then return end
@@ -1350,7 +1708,7 @@ end
 -------------------------------------------------------------------------------
 
 function EllesmereUI.UndoLast()
-    if InCombatLockdown() or applying or SessionActive() then return end
+    if InCombatLockdown() or applying or SessionActive() or PickerOpen() then return end
     local mf = _G.EllesmereUIFrame
     if not (mf and mf:IsShown()) then return end
     if not list[1] then return end
@@ -1395,8 +1753,8 @@ function EllesmereUI.UndoLast()
         -- dropped without a word: never overwrite that. The next step is tried.
         -- A manager page's step first gets its element selected again.
         local onPage, viewOk = OpenStep(e, e.view and e.view.new)
-        -- Building the page can clear the history (another selector page
-        -- whose selection changed while it was not shown): the step went with it.
+        -- A wipe while the page opened (a guard; page builds no longer clear
+        -- the history): the step went with it.
         if e.gen ~= gen then
             BackToStart()
             UpdateButton()
@@ -1452,10 +1810,25 @@ UpdateButton = function()
         HideCard()
     end
     if not btn then return end
+    -- The picker's show and hide light the button down and up again (the
+    -- gradient picker opens it without ShowColorPicker).
+    local cp = EllesmereUI._colorPickerPopup
+    if cp and not cp._undoHooked then
+        cp._undoHooked = true
+        cp:HookScript("OnShow", function() UpdateButton() end)
+        cp:HookScript("OnHide", function() UpdateButton() end)
+    end
     -- Lit only when a click would do something: matches the tooltip.
-    local on = list[1] and not SessionActive() and NextShown() ~= nil
+    local on = list[1] and not SessionActive() and not PickerOpen() and NextShown() ~= nil
+    btn._undoOn = on and true or false
     btn._baseAlpha = on and 0.9 or 0.3
-    if not btn:IsMouseOver() then btn:SetAlpha(btn._baseAlpha) end
+    -- Under the cursor it keeps its hover light only while a click still does
+    -- something (undoing the last step leaves it dim at once).
+    if not btn:IsMouseOver() or not on then
+        btn:SetAlpha(btn._baseAlpha)
+    else
+        btn:SetAlpha(1)
+    end
 end
 
 local function PlaceButton()
@@ -1470,8 +1843,11 @@ local function PlaceButton()
         PP.Point(tex, "CENTER", btn, "CENTER", 0, 0)
         tex:SetTexture(EllesmereUI.UNDO_ICON)
         btn:SetScript("OnEnter", function(self)
-            -- No hover light while undo is off (override editing).
-            if not SessionActive() then self:SetAlpha(1) end
+            -- No hover at all while the picker is open (the button waits),
+            -- no hover light while a click would do nothing (nothing to undo,
+            -- override editing): the same test that lights the button.
+            if PickerOpen() then return end
+            if self._undoOn then self:SetAlpha(1) end
             EllesmereUI.ShowWidgetTooltip(self, TipText, TIP_OPTS)
         end)
         btn:SetScript("OnLeave", function(self)

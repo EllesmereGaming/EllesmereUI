@@ -24,6 +24,12 @@ local MAIN_BAR_KEYS       = ns.MAIN_BAR_KEYS
 
 local floor   = math.floor
 local GetTime = GetTime
+-- 12.2 UNTAGGED [AuraData.applications]: a bar takes a secret only when it is a
+-- tagged quantity (unit health and power), and an aura's applications are not.
+-- Its site (StackGlow_Feed) is tagged the same.
+-- 12.2 ACCESS [CooldownViewer items]: the item OnHide hooks and the Show When
+-- Missing deadline leave an item that refuses our calls alone (ns.CdmSkip).
+local IS_122 = EllesmereUI.IS_122 == true
 local _, _playerClass = UnitClass("player")
 local _isDruid = (_playerClass == "DRUID")
 
@@ -154,6 +160,9 @@ do
     end
 
     local function StackGlowOnHide(icon)
+        -- 12.2 ACCESS [CooldownViewer items]: the glow and gates hang on the item
+        -- and refuse with it; the lift's refresh restyles them (ns.CdmSkip).
+        if IS_122 and ns.CdmSkip(icon) then return end
         local fd = hookFrameData[icon]
         local st = fd and fd.stackGlow
         if st then StopStackGlow(st) end
@@ -184,6 +193,7 @@ do
             operator = "gte"
         end
         if not (threshold and threshold >= 1 and style and style >= 1) then
+            if ns.StackGlowTwin_Configure then ns.StackGlowTwin_Configure(icon, nil) end
             if st and st.threshold then
                 st.threshold = nil
                 StopStackGlow(st)
@@ -265,6 +275,9 @@ do
             end
             StopStackGlow(st)
         end
+        -- Where a count can hide, a twin the game draws may take the glow over
+        -- (EUI_CDM_StackGlowTwin.lua); it reads the settings from st.
+        if ns.StackGlowTwin_Configure then ns.StackGlowTwin_Configure(icon, st, changed) end
         ns._btDirty = true
         if ns.ArmBuffTicker then ns.ArmBuffTicker() end
     end
@@ -276,6 +289,11 @@ do
         local fd = icon and hookFrameData[icon]
         local st = fd and fd.stackGlow
         if not (st and st.threshold) then return end
+        -- A twin the game draws has the glow (EUI_CDM_StackGlowTwin.lua).
+        if fd.sgTwin then
+            if st.started then StopStackGlow(st) end
+            return
+        end
         if not active then
             StopStackGlow(st)
             return
@@ -286,7 +304,12 @@ do
         end
         local applications = ReadBuffApplications(icon)
         local secret = issecretvalue and issecretvalue(applications)
-        if not secret then
+        -- 12.2 UNTAGGED [AuraData.applications]: once tagged, drop this branch.
+        if IS_122 and secret then
+            -- 12.2: the gate cannot take it; a hidden count fails open, as an
+            -- unknown one does below.
+            applications = st.openValue
+        elseif not secret then
             -- Unknown count on an active buff fails OPEN; known counts use the
             -- selected comparison without touching the secret-value path.
             if applications == nil then
@@ -371,6 +394,9 @@ end
 -- leaves it set -- so a visibility toggle mid-pandemic keeps its glow. The bias is
 -- deliberate: a suppressed glow costs a tick, a wrong one is what was reported.
 function ns._PandemicIconHide(self)
+    -- 12.2 ACCESS [CooldownViewer items]: the overlay hangs on the item and
+    -- refuses with it; the lift's refresh runs the buff ticker (ns.CdmSkip).
+    if IS_122 and ns.CdmSkip(self) then return end
     local fd = hookFrameData[self]
     if fd then
         if fd.pandemicGlowActive then
@@ -541,7 +567,10 @@ do
     -- A deadline: the same aura on a shown, routed frame flips in place; any
     -- other change goes back to the full reanchor pass.
     Deadline = function(frame, fc, exp)
-        if fc._missingN and fc.barKey and frame:IsShown() and ReadExpiration(frame) == exp then
+        -- 12.2 ACCESS [CooldownViewer items]: a refusing item takes the reanchor
+        -- path, which waits for the lift (ns.CdmSkip).
+        if fc._missingN and fc.barKey and (not IS_122 or not ns.CdmSkip(frame))
+           and frame:IsShown() and ReadExpiration(frame) == exp then
             Recheck(frame, fc)
         else
             fc._missingExp = nil

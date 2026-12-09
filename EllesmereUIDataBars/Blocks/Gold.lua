@@ -363,7 +363,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
         local ci = D().coinIcons == true
         -- Show Tooltip Data checklist: each section defaults ON.
         local showSession = D().tipSession ~= false
-        -- Account gold tracking (Bags options) only covers the character roster and warbank; the session record needs no ledger writes.
+        -- Account gold tracking (the shared switch) only covers the character roster and warbank; the session record needs no ledger writes.
         local tracking    = GL.IsTracking()
         local showChars   = D().tipCharacters ~= false and tracking
         local showToken   = D().tipToken ~= false
@@ -451,9 +451,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
             -- Warbank rides the character list as its final row, no separator under a single realm:
             -- it reads as one more entry. Under several realms a blank line sets it apart, since it
             -- belongs to none of them. Live when readable, otherwise the ledger's last known balance.
-            GL.RecordWarband()
-            local wband = GL.Data().warband
-            local wbank = wband and wband.money
+            local wbank = GL.WarbandMoney()
             if wbank and wbank > 0 then
                 if realmCount > 1 then ns.Tip_AddLine(" ") end
                 ns.Tip_AddColumns(EllesmereUI.L("Warbank"), ns.MoneyTokens(wbank, sm, ci, true), 1, 0.82, 0)

@@ -56,15 +56,16 @@ for i = 1, #ns.NPO_TEXT_SLOTS do
 end
 
 -- Custom text popup for a text position: the template is stored in
--- <slot>CustomFormat, then onSave selects Custom for the position.
-function ns.NPO_EditCustomText(slotKey, onSave)
+-- <slot>CustomFormat, then onSave selects Custom for the position. undo: as
+-- TextTags.EditPopup's (the save as one step).
+function ns.NPO_EditCustomText(slotKey, onSave, undo)
     local env = ns._NPO_OptEnv
     local key = slotKey .. "CustomFormat"
     -- The slot's color as the nameplate preview paints it (Text Coloring mode),
     -- copied: the level color is a reused table.
     local c = ns.NPO_PreviewSlotColor(slotKey)
     EllesmereUI.TextTags.EditPopup({
-        cat = ns.NP_TextTags, color = c and { r = c.r, g = c.g, b = c.b }, onSave = onSave,
+        cat = ns.NP_TextTags, color = c and { r = c.r, g = c.g, b = c.b }, onSave = onSave, undo = undo,
         tagNotes = { hp = EllesmereUI.L("shows DEAD") },
         get = function() return env.DB()[key] end,
         set = function(txt) env.DB()[key] = txt end,
@@ -2763,13 +2764,14 @@ local function BuildDisplayLayout(parent, y, ctx)
     local function TextCellCfg(s)
         local function get() return DBVal(s.key) end
         -- Custom opens its popup; a saved template selects it (the new cell reports
-        -- the write to Spec Overrides, as Add Text Slot does).
-        local values = ns.NPO_CustomTextValues(textElementValues, get, function()
+        -- the write to Spec Overrides, as Add Text Slot does). The save is one undo
+        -- step on the dropdown's row (btn: the dropdown the entry was picked from).
+        local values = ns.NPO_CustomTextValues(textElementValues, get, function(btn)
             ns.NPO_EditCustomText(s.key, function()
                 optState._npNotifySlot = s.key
                 TextSlotSetValue(s.key, "custom")
                 optState._npNotifySlot = nil
-            end)
+            end, { frame = btn, deep = true, after = TextUndoAfter })
         end)
         return { type="dropdown", text=s.label, undoDeep=true, undoCogShallow=true, values=values, order=textElementOrder,
           getValue=get,

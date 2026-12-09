@@ -119,8 +119,11 @@ end
 -- standing still, or while the game keeps the speed secret). Rewritten only
 -- when one of them changes: the time counts down in seconds up to 89, in
 -- whole minutes above (SecondsToTime with one unit turns to minutes at 90 s).
-local function UpdateTexts()
-    local yards = math.floor(C_Navigation.GetDistance() + 0.5)
+local function UpdateTexts(dist)
+    -- dist: Refresh's one read. A secret distance writes nothing (the last
+    -- line stays); with none the marker is hidden before this.
+    if dist == nil or IsSecret(dist) then return end
+    local yards = math.floor(dist + 0.5)
     local eta
     local speed = GetUnitSpeed("player")
     if not IsSecret(speed) and speed > 0 then
@@ -180,11 +183,14 @@ end
 -- events below.
 local function Refresh()
     if not navFrame then return end
+    local d = C_Navigation.GetDistance()
     -- Hidden once the game says you got there, until you walk back out a few
     -- yards past that distance (coming back in, it says so again).
-    if arrivedAt and C_Navigation.GetDistance() > arrivedAt + ARRIVE_MARGIN then arrivedAt = nil end
-    -- Only in the state Forever reports, where the game shows no marker.
-    local show = not arrivedAt and C_Navigation.HasValidScreenPosition()
+    if arrivedAt and not IsSecret(d) and d and d > arrivedAt + ARRIVE_MARGIN then arrivedAt = nil end
+    -- Only in the state Forever reports, where the game shows no marker. No
+    -- distance (the game withholds your position here, as in an instance or a
+    -- battleground): its frame shows nothing real.
+    local show = not arrivedAt and d ~= nil and C_Navigation.HasValidScreenPosition()
         and C_Navigation.GetTargetState() == NS.Invalid
     local edge, nx, ny, scale
     if show then
@@ -226,7 +232,7 @@ local function Refresh()
             PlaceAtEdge(nx * s - cx, ny * s - cy)
         end
     else
-        UpdateTexts()
+        UpdateTexts(d)
     end
 end
 
@@ -340,7 +346,8 @@ eventFrame:SetScript("OnEvent", function(_, event, region)
         if event == "SUPER_TRACKING_CHANGED" then
             UpdateTarget()
         elseif event == "NAVIGATION_DESTINATION_REACHED" then
-            arrivedAt = C_Navigation.GetDistance()
+            local d = C_Navigation.GetDistance()
+            if not IsSecret(d) and d then arrivedAt = d end
         end
         Refresh()
     elseif event == "SUPER_TRACKING_CHANGED" then

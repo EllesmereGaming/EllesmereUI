@@ -92,14 +92,24 @@ every other module that can't be overridden.
 
 ## Reference
 
-`EllesmereUI.PLUGIN_API_VERSION` is `7`. The API only ever grows; existing
+`EllesmereUI.PLUGIN_API_VERSION` is `10`. The API only ever grows; existing
 functions and fields will not change. Version 2 added
 `EllesmereUI.GetCDMIconsForSpell`, version 3 `EllesmereUI.RequestCDMRepopulate`,
 version 4 `EllesmereUI.GetCDMRepopulateStatus`, version 5
 `EllesmereUI.RegisterQuestTrackerRow` and `EllesmereUI.RefreshQuestTrackerRows`,
 version 6 `EllesmereUI.RegisterMerchantItemCallback` and
 `EllesmereUI.RefreshMerchantItems`, version 7 the `elementOptions` field of
-[Unlock Mode movers](#unlock-mode-movers-elementoptions).
+[Unlock Mode movers](#unlock-mode-movers-elementoptions), version 8 the
+[optional mover fields](#optional-mover-fields),
+[`EllesmereUI.NotifyElementResized`](#ellesmereuinotifyelementresizedkey), the
+[Unlock Mode and panel callbacks](#unlock-mode-and-panel-callbacks) and the
+[font helpers](#fonts), version 9
+[`EllesmereUI.MailContacts`](#ellesmereuimailcontacts), the
+[row types](#wdualrow-row-types) of `W:DualRow` (`reorderCheck` among them),
+more [font helpers](#fonts), [client flags](#client-flags),
+[UI helpers](#ui-helpers) and [data helpers](#data-helpers), version 10
+`MC.IsHidden` and `MC.SetHidden` of
+[`EllesmereUI.MailContacts`](#ellesmereuimailcontacts).
 
 ### `EllesmereUI.RegisterPlugin(id, spec)` -> `boolean`
 
@@ -282,7 +292,8 @@ end
 WoW Forever only. Adds your own icons or buttons to the quest rows of EUI's
 Custom Quest Tracker, the way addons decorate Blizzard's tracker. The custom
 tracker draws its own rows, so hooks on Blizzard's tracker never reach it;
-register here as well.
+register here as well. Only quest rows take a hook: the tracker's other rows
+(a recipe) do not.
 
 - `id`: your addon's folder name. One registration per id.
 - `fn(slot, questID, title)`: runs for every quest title row each time the
@@ -411,6 +422,115 @@ f:SetScript("OnEvent", function()
 end)
 ```
 
+### `EllesmereUI.MailContacts`
+
+For addons that list mail recipients. It is EUI's own list of who the player
+can mail, the one the Blizzard Skins+ Alt List beside Send Mail shows: the
+player's other characters, guild members and Battle.net friends' characters,
+with the address each takes and how far mail reaches it. It is a table of
+functions that the parent addon defines on retail and WoW Forever, whatever
+modules are on. At login it brings the character logged into back if it was
+removed (`RemoveChar`); nothing else runs, registers or is saved until you
+call one. It is `nil` before version 9, so test for it. Below, `MC` is
+`EllesmereUI.MailContacts`.
+
+Every function takes and returns plain entries:
+
+| Field | Meaning |
+|---|---|
+| `name` | The name to show: your character's name (the full name, "Name Surname", on WoW Forever), a guild member's as the guild roster shows it, a friend's character name. |
+| `target` | Guild members and friends: the mail address. Your characters have none (`Reach` gives theirs). |
+| `realmKey` | Your characters: their realm as mail addresses it (their ruleset on WoW Forever). |
+| `class` | Class file token, such as `"MAGE"`. |
+| `level` | Level, or `nil` while unknown. |
+| `faction` | `"Alliance"` or `"Horde"` (your characters and friends). |
+| `seen` | A `time()` value: last played (your characters), now or the last time online (guild), last seen online (friends). |
+| `far`, `rules` | Friends: `far` is `true` for a character in another region, `rules` the ruleset its realm name ends in (WoW Forever). |
+
+Your characters' entries are EUI's character records and friends' entries its
+saved store: read them, and change them only through `RemoveChar`,
+`SetHidden` and `ForgetFriend`, which the Alt List shares with you. An open
+Alt List shows your change the next time Send Mail shows.
+
+Your characters:
+
+- `MC.Roster()` -> `{ [guid] = entry }`: every character EUI has recorded
+  (each one logged in with EUI loaded), the current one included, minus those
+  removed. A new table each call.
+- `MC.Hidden()` -> `{ [guid] = true }` or `nil`: the characters the player
+  ignores: the Alt List's Ignore This Character and Shown Characters, or
+  `SetHidden`.
+- `MC.IsHidden(guid)` -> `boolean`: whether the player ignores this
+  character (version 10).
+- `MC.SetHidden(guid, on)` -> `boolean`: ignores the character (`on` true) or
+  shows it again; `false` when EUI has no record of that GUID. The Alt List
+  shares the mark, and the Blizzard Skins+ module reset clears every one
+  (version 10).
+- `MC.RemoveChar(guid)` -> `boolean`: leaves a deleted or moved character
+  (the game never tells) out of every list, the Alt List's too, until it next
+  logs in.
+
+Guild members and friends:
+
+- `MC.GatherGuild(into, pool, me, now)`: every guild member but the GUID `me`
+  into `into`, keyed by mail address. `pool` is an array of entry tables you
+  keep and pass on every call: they are reused, so an entry changes on the
+  next call. `now` is `time()`. Call `C_GuildInfo.GuildRoster()` first and
+  gather again on `GUILD_ROSTER_UPDATE`.
+- `MC.GatherFriends(into, now)`: saves the Battle.net friends' characters
+  online in this game now, then puts every saved one into `into`, keyed by
+  mail address. One unseen for `MC.FRIEND_KEEP` seconds (90 days) is
+  forgotten. Gather again on `BN_FRIEND_INFO_CHANGED`.
+- `MC.RememberFriend(accountInfo, now)`: saves one friend's character from a
+  `C_BattleNet.GetFriendAccountInfo` result, while it is online in this game.
+- `MC.ForgetFriend(address)` -> `boolean`: forgets a friend's character until
+  it is seen online again.
+- `MC.FriendStore()` -> the saved friends' characters by mail address, or
+  `nil` before saved variables load.
+- `MC.Locked()` -> `true` during chat messaging lockdown (a Mythic+ run, a
+  raid encounter). The guild roster and friends are not read then: no guild
+  members, and the saved friends stay listed.
+
+Reach and order:
+
+- `MC.ReachContext()` -> `ctx`: what `Reach` compares with (this character's
+  realm, its connected realms, faction and ruleset). Read it once per list.
+- `MC.Reach(entry, ctx)` -> `target, foreign, limited`:
+  - `target`: the address for the To: box. For your characters, the name, or
+    "Name-Realm" for another realm; on WoW Forever the full name.
+  - `foreign`: `true` for your character on another realm (another ruleset
+    on WoW Forever).
+  - `limited`: `false` when any mail reaches it. `true` when only part does
+    (retail: your character on a realm that is not connected, which takes
+    Warbound items only) or none does (WoW Forever: the other faction).
+    On WoW Forever also `"region"` or `"ruleset"`: a friend mail cannot
+    reach. On retail guild members and friends always read `false`.
+- `MC.Sorter(kind [, map])` -> a `table.sort` comparator. `kind`: `"recent"`
+  (by `seen`, newest first), `"level"` (highest first) or `"name"`; ties go
+  by name, then realm. With `map`, sort a list of keys into it (the GUIDs
+  of `Roster()`, the addresses of a gather).
+- `MC.Describe(entry)` -> `"Level 80 Mage, Horde"`, in Blizzard's own
+  strings, for a tooltip line.
+- `MC.OwnRealmKey()`, `MC.ConnectedRealms()` (`{ [realmKey] = true }`) and
+  `MC.OwnRules()` (WoW Forever) are what `ReachContext` reads.
+
+```lua
+local MC = EllesmereUI and EllesmereUI.MailContacts
+if MC then
+    local roster, me = MC.Roster(), UnitGUID("player")
+    local ctx, guids = MC.ReachContext(), {}
+    for guid in pairs(roster) do
+        if guid ~= me then guids[#guids + 1] = guid end
+    end
+    table.sort(guids, MC.Sorter("recent", roster))
+    for _, guid in ipairs(guids) do
+        local e = roster[guid]
+        local target, foreign, limited = MC.Reach(e, ctx)
+        MyAddon:AddRecipient(target, MC.Describe(e), limited)
+    end
+end
+```
+
 ### Unlock Mode movers: `elementOptions`
 
 A frame of yours gets a mover in EUI's Unlock Mode when you build an element
@@ -461,8 +581,176 @@ EllesmereUI:RegisterUnlockElements({
             page = "Display",
         },
     }),
-})
+}, "MyAddon")
 ```
+
+#### Optional mover fields
+
+| Field | Meaning |
+|---|---|
+| `setWidth(key, w)` | Lets the cog's Width box and width matches set your frame's width: store it and rebuild. `w` may be `nil`: re-apply your stored width. Without it the element can't be resized or width-matched from Unlock Mode. |
+| `setHeight(key, h)` | The same for height. |
+| `isHidden(key)` | Return `true` while your frame is turned off; Unlock Mode hides its mover. |
+| `noInitHook` | `true` when your addon places the frame itself (for example a window that grows from one edge). EUI never applies its stored position to it: at login it leaves the frame alone, and after a resize, a size match or a revert it calls your `applyPos` instead. |
+| `noSpecLayout` | `true` keeps the element out of per-spec Unlock Mode layouts: one position for every spec. |
+
+`EllesmereUI:RegisterUnlockElements(elements [, folder])`: pass your addon's
+folder name as `folder` so layout export and import attribute your elements,
+and their anchor and match links, to your addon.
+
+### `EllesmereUI.NotifyElementResized(key)`
+
+Call it after your element's size changes outside Unlock Mode (a setting in
+your own options, a rebuild), so elements width- or height-matched to it, or
+anchored to it, follow. It does nothing while Unlock Mode is open, and EUI
+ignores calls made while it is applying a match itself, so calling it from a
+rebuild that `setWidth` triggered is safe. Calls are throttled per key: one
+that lands inside the throttle window runs again when the window closes, so
+the size a burst of calls ends at is applied.
+
+### Unlock Mode and panel callbacks
+
+`EllesmereUI:RegisterUnlockModeListener(owner, fn)`: `fn(active, closeAction)`
+runs when an Unlock Mode session opens (`active` is `true`) and when it closes
+(`false`). Registering while a session is open calls `fn(true)` at once.
+Combat pausing Unlock Mode does not end the session. Use your folder name as
+`owner`; one listener per owner. `EllesmereUI:UnregisterUnlockModeListener(owner)`
+removes it, and `EllesmereUI:IsUnlockModeActive()` tells whether a session is
+open. `closeAction` is:
+
+- `"save"`: positions were committed through `savePos` before `fn` runs.
+- `"exit"`: closed with no changes, or with Exit Without Saving, after EUI
+  restored positions by calling `savePos` with the values `loadPos` gave when
+  the session opened.
+- `"discard"`: EUI closed the session itself because the layout changed;
+  unsaved positions are reverted the same way.
+
+So `savePos` must accept a position your `loadPos` returned and put the frame
+back there.
+
+`EllesmereUI:RegisterOnShow(fn)` / `EllesmereUI:RegisterOnHide(fn)`: `fn()`
+runs each time the options panel opens or closes, for example to apply a font
+the player changed in EUI's Fonts settings. They can be called any time after
+EUI has loaded, and cannot be unregistered.
+
+### Fonts
+
+To match EUI's text:
+
+- `EllesmereUI.GetFontPath([addonKey])` -> font file path.
+- `EllesmereUI.GetFontOutlineFlag([addonKey])` -> `"OUTLINE, SLUG"`,
+  `"THICKOUTLINE, SLUG"` or `""` (none or shadow), with "Never Show Slug"
+  already applied.
+- `EllesmereUI.GetFontUseShadow([addonKey])` -> `true` when the outline mode
+  is "none" or "shadow" (text gets EUI's drop shadow rather than an outline).
+
+Leave `addonKey` out for the global setting. EUI's own modules pass their
+font key (`"unitFrames"`, ...) for their per-module override.
+
+To set a font string in that font (version 9):
+
+- `EllesmereUI.ApplyModuleFont(fs, fontPath, size [, addonKey [, flags]])`:
+  `fontPath` and `flags` default to the font and outline above (pass `nil`
+  for `fontPath`); a `""` outline gets EUI's drop shadow.
+- `EllesmereUI.ApplyModuleFontFamily(fs, fontPath, size [, addonKey [, flags]])`:
+  the same as a font family, for text that can show other players' writing
+  (names, chat, mail), so Cyrillic and CJK draw in their own glyphs. Once a
+  font string has a family, don't call `ApplyModuleFont` on it.
+- `EllesmereUI.GetFontFamily(fontPath, size, flags, shadow)` -> font object or
+  `nil`: the family itself, for an edit box (`SetFontObject`). `nil` when the
+  client can't make one: set the font the plain way then.
+
+### Client flags
+
+- `EllesmereUI.IS_FOREVER`: `true` on WoW Forever, `false` on retail.
+- `EllesmereUI.ForeverLookMajority()` -> `boolean`: on WoW Forever, `true`
+  while most of EUI's styled surfaces use the WoW Forever look, for a window of
+  your own that should match them. Always `false` on retail.
+- `EUI_CLIENT_BLOCKED` (a global): set on a client EUI refuses to run on (older
+  than 12.1), and when a partial update leaves EUI's files out of step with
+  each other. EUI stops loading then. Start each of your Lua files with
+  `if EUI_CLIENT_BLOCKED then return end`, as EUI's own files do.
+
+### UI helpers
+
+For frames of your own that should look like EUI's. They exist once EUI has
+loaded, except `RegisterEscapeClose`, which is defined at `PLAYER_LOGIN`.
+
+**Pixel-perfect placement.** `EllesmereUI.PP` for frames in the game UI,
+`EllesmereUI.PanelPP` for frames inside the options panel (it follows the
+panel's scale):
+
+- `PP.Size(frame, w, h)`, `PP.Point(region, point, ...)` (as `SetPoint`),
+  `PP.Scale(x)`: sizes and offsets snapped to whole physical pixels.
+- `PP.CreateBorder(frame, r, g, b, a [, size [, drawLayer [, subLevel]]])`,
+  `PP.SetBorderColor(frame, r, g, b, a)`, `PP.SetBorderSize(frame, size)`: a
+  1-pixel (or `size`) border that stays crisp at any UI scale. Call
+  `CreateBorder` once per frame: each call makes a new border that stays for
+  the session. Change it later with the two setters.
+
+**Colors.**
+
+- `EllesmereUI.GetAccentColor()` -> `r, g, b`: the player's accent color.
+- `EllesmereUI.RegAccent({ type = "callback", fn = function(r, g, b) end })`:
+  `fn` runs whenever the accent changes. `{ type = "solid", obj = texture, a = alpha }`
+  and `{ type = "vertex", obj = texture }` recolor a texture for you.
+  Registering the same `fn` or `obj` again replaces the entry.
+- `EllesmereUI.CB_BOX_R`, `CB_BOX_G`, `CB_BOX_B`, `CB_BRD_A`, `CB_ACT_BRD_A`:
+  the options checkboxes' box color and border alpha (resting and checked).
+- `EllesmereUI.Gradient.Solid(tex, dir, sr, sg, sb, sa, er, eg, eb, ea)`:
+  with `dir` (`"HORIZONTAL"` or `"VERTICAL"`), a gradient from the start color
+  to the end color on a texture; with `dir` `nil`, the start color flat (leave
+  the end color out).
+
+**Buttons.** `EllesmereUI.MakeStyledButton(button, text, fontSize, colours, onClick [, square])`
+-> `bg, border, label` styles a `Button` of yours as EUI's buttons, with
+their hover. `EllesmereUI.WB_COLOURS` is EUI's own `colours` table; a table of
+your own has the same 24 numbers: fill, border and text color, each resting
+then hovered, as `r, g, b, a`.
+
+**Tooltips.** `EllesmereUI.ShowWidgetTooltip(anchor, text [, opts])` shows
+EUI's plain-text tooltip by `anchor`; `opts` may hold `color = { r, g, b }`,
+`width` and `footer` (a dimmer line under the text). `EllesmereUI.HideWidgetTooltip()`
+hides it.
+
+**Context menus.** `EllesmereUI.ShowContextMenu(anchor, items [, opts])` opens
+EUI's menu at the cursor; a second call from the same `anchor` while it is open
+closes it. Each item is `{ text = "...", onClick = fn, isDisabled = fn }`, or
+`"---"` for a separator; an item may also have `tooltip`, `checked` (keeps the
+menu open; `onClick` returns the new state), `children` (a submenu) and
+`icon`. `opts.below = true` hangs it under `anchor` instead of the cursor.
+`EllesmereUI.CloseContextMenu()` closes it. The menu closes when combat
+starts.
+
+**Confirm popups.** `EllesmereUI:ShowConfirmPopup(opts)` -> `handle`. `opts`:
+`title`, `message`, `confirmText`, `cancelText`, `onConfirm(checked)`,
+`onCancel`, and optionally `onDismiss` (Escape or a click outside; defaults to
+`onCancel`), `checkbox` (a checkbox label; its state goes to `onConfirm`),
+`hideCancel`, `modal` (no Escape or click-outside) and `typeToConfirm` (a word
+the player types before confirming). `EllesmereUI:CloseConfirmPopup(handle)`
+closes it if it still shows your request, without calling anything.
+
+**Escape.** `EllesmereUI.RegisterEscapeClose(frame [, opts])`: Escape (and a
+controller's Back) hides `frame` while it shows, newest window first. Use it
+for your windows rather than `UISpecialFrames`. `opts.onEscape(frame)` runs
+instead of the hide.
+
+**Friends art.** `EllesmereUI.FriendsKit.StatusOrbArt(tex)` paints the status
+orb of EUI's friend tiles on `tex`; tint it yourself.
+
+### Data helpers
+
+- `EllesmereUI.IsSecret(v)` -> `boolean`: `v` is a secret value (12.x). Don't
+  compare, index or do arithmetic on one.
+- `EllesmereUI.PlainString(v)` -> `string` or `nil`: `v` when it is a
+  readable, non-empty string.
+- `EllesmereUI.WithSurname(name, surname [, ignorePreference])`: on WoW Forever
+  "First Last", as Blizzard shows names; pass `UnitName(unit)`'s two returns.
+  Retail gives `name` back.
+- `EllesmereUI.CharGUID()`: this character's GUID, or `nil` while it can't be
+  read.
+- `EllesmereUI.ClassTokenFromLocalized(name)`: the class token (`"MAGE"`) for
+  a localized class name, or `nil`.
 
 ## Building pages
 
@@ -472,6 +760,62 @@ use) is always available there. Widgets such as `W:SectionHeader` and
 `W:Toggle` take the parent and the current y offset and return the created
 frame plus its height; subtract the height from your running offset as in the
 quick-start example.
+
+### `W:DualRow` row types
+
+`W:DualRow(parent, yOffset, left, right)` -> `row, height` puts two settings
+side by side, as EUI's own pages do. `left` and `right` each describe one
+half. Fill halves left to right; never pass `nil` for `right`: use
+`EllesmereUI.BlankRowCfg()` (a new blank half each call). Only the last row
+of a section may have a blank half.
+
+Every half has `type` and `text` (its label), and may have `tooltip`,
+`disabled` (a function: `true` greys the half out and blocks it) and
+`disabledTooltip` (why, shown on hover while disabled). The types:
+
+| `type` | Fields |
+|---|---|
+| `"label"` | Just the label. |
+| `"toggle"` | `getValue()`, `setValue(on)` |
+| `"slider"` | `min`, `max`, `step`, `getValue()`, `setValue(v)` |
+| `"dropdown"` | `values` (`{ [key] = label }`), `order` (a list of keys), `getValue()`, `setValue(key)`, optional `dropdownWidth` |
+| `"colorpicker"` | `getValue()` -> `r, g, b[, a]`, `setValue(r, g, b, a)`, `hasAlpha` |
+| `"multiSwatch"` | `swatches`: a list of `{ tooltip, getValue, setValue, hasAlpha }`, shown left to right. A swatch with `gradientPicker` edits a gradient (below). |
+| `"input"` | `getValue()` -> text, `setValue(text)` (on Enter or focus loss), optional `inputWidth` |
+| `"labeledButton"` | `buttonText`, `onClick`, optional `width`: a button on the right of the label |
+| `"button"` | `onClick`, optional `width`: a button filling the half, `text` on it |
+| `"reorderCheck"` | `items`, `getValue(key)`, `setValue(key, on)`, and for dragging `setOrder(keys)` (below) |
+
+Every setter is recorded for EUI's Undo on its own. When a setter changes what
+other rows show, call `EllesmereUI:RefreshPage()`.
+
+**`reorderCheck`** is a checkbox dropdown whose rows can be dragged into
+order, like the Minimap page's button list. `items` is a list (or a function
+returning one) of `{ key, label }`; `fixed = true` keeps an item checkbox-only,
+under the others. `setValue(key, on)` runs on each click, `setOrder(keys)` on
+each drop with the movable keys in their new order, and `openOrder()` may give
+the order to show when the menu opens. `hint` is a line above the rows
+(`"Drag to Reorder"`), `grip = true` draws a drag handle on each row, and
+`dropdownWidth` defaults to 210. Each click is an undo step for its key; with
+`undoDeep = function() return yourSettingsTable end` (and `undoAfter`, called
+after an undo) each click and drop is one step over every key of that table it
+changed.
+
+**Frame strata dropdowns:** `values = EllesmereUI.FRAME_STRATA_LABELS` with
+`order = EllesmereUI.FRAME_STRATA_ORDER_BASE` (Background to Dialog) or
+`FRAME_STRATA_ORDER_FULL` (up to Tooltip).
+
+**Gradients:** a `multiSwatch` swatch with `gradientPicker` shows and edits a
+gradient. Its own `getValue` / `setValue` are the end color.
+`EllesmereUI.GradientPickerKeys(getTable, onKey, dirKey, apply [, extra])`
+builds the `gradientPicker` for a gradient kept as `t[onKey]` (on or off) and
+`t[dirKey]` (`"HORIZONTAL"` / `"VERTICAL"`) in the table `getTable()` returns,
+calling `apply()` after each write. Put the picker's other fields in `extra`:
+`start()` -> `r, g, b, a` (the start color as drawn), `setStart(r, g, b, a)`,
+`startHasAlpha`, and `snapshot`, a function returning
+`EllesmereUI.KeySnapshot(t, apply, key, ...)`: that puts the keys back as they
+were when the picker opened, for its Cancel. Every field is listed at the top
+of `EllesmereUIOptions/EllesmereUI_Widgets_Gradient.lua`.
 
 ## Search
 
@@ -539,6 +883,15 @@ guards your callbacks and lets you pick your section's label and position.
 | Adds a page or tab to an EUI module, for example by wrapping `EllesmereUI.RegisterModule` | Move that page into your own section with `RegisterPlugin` |
 | Builds its own rows into EUI's sidebar, or draws its pages over EUI's content area | Register a plugin: EUI builds your rows and hands each page a frame to draw into |
 | Inserts rows into one of EUI's sidebar sections | Register your own section; for now those rows are moved into one for you |
+
+## Naming your addon
+
+- Don't start your addon's folder name with `EllesmereUI`. EUI treats every
+  such folder as one of its own modules: **Uninstall EllesmereUI** turns them
+  off, and messages strip the prefix as if the folder were an EUI module.
+- Use your folder name as the plugin id, the `folder` of
+  `RegisterUnlockElements`, the `owner` of `RegisterUnlockModeListener`, and
+  the prefix of your mover keys (`MyAddon_Frame`).
 
 ## Before you release
 

@@ -606,14 +606,14 @@ local function PaintSpec(l, class, specID, grey)
         t:SetColorTexture(0.3, 0.3, 0.3, 1)
     end
     local bpx = tonumber(ns.OwnListGet("borderSize")) or 0
-    local br, bg, bb = ns.OwnListBorderColor()
+    local br, bg, bb, ba = ns.OwnListBorderColor()
     if square then
         if bpx > 0 and EUI.ApplyBorderStyle then
             local btex = ns.OwnListGet("borderTexture") or "solid"
-            local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb
+            local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb .. ":" .. ba
             if bf._key ~= bkey then
                 bf._key = bkey
-                EUI.ApplyBorderStyle(bf, bpx, br, bg, bb, 1, btex)
+                EUI.ApplyBorderStyle(bf, bpx, br, bg, bb, ba, btex)
             end
             bf:Show()
         end
@@ -624,7 +624,7 @@ local function PaintSpec(l, class, specID, grey)
             ring:ClearAllPoints()
             ring:SetPoint("TOPLEFT", t, "TOPLEFT", -bpx, bpx)
             ring:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", bpx, -bpx)
-            ring:SetColorTexture(br, bg, bb, 1)
+            ring:SetColorTexture(br, bg, bb, ba)
             ring:Show()
         end
     end
@@ -655,7 +655,7 @@ local function PaintRole(rb, role, class)
     local gsz = math.floor(iconPx * 0.7 + 0.5)
     rb.tex:SetSize(gsz, gsz)
     local bpx = tonumber(ns.OwnListGet("borderSize")) or 0
-    local br, bg, bb = ns.OwnListBorderColor()
+    local br, bg, bb, ba = ns.OwnListBorderColor()
     rb.ring:Hide()
     rb.border:Hide()
     if bpx <= 0 then return end
@@ -663,14 +663,14 @@ local function PaintRole(rb, role, class)
         rb.ring:ClearAllPoints()
         rb.ring:SetPoint("TOPLEFT", rb.bg, "TOPLEFT", -bpx, bpx)
         rb.ring:SetPoint("BOTTOMRIGHT", rb.bg, "BOTTOMRIGHT", bpx, -bpx)
-        rb.ring:SetColorTexture(br, bg, bb, 1)
+        rb.ring:SetColorTexture(br, bg, bb, ba)
         rb.ring:Show()
     elseif EUI.ApplyBorderStyle then
         local btex = ns.OwnListGet("borderTexture") or "solid"
-        local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb
+        local bkey = btex .. ":" .. bpx .. ":" .. br .. ":" .. bg .. ":" .. bb .. ":" .. ba
         if rb.border._key ~= bkey then
             rb.border._key = bkey
-            EUI.ApplyBorderStyle(rb.border, bpx, br, bg, bb, 1, btex)
+            EUI.ApplyBorderStyle(rb.border, bpx, br, bg, bb, ba, btex)
         end
         rb.border:Show()
     end

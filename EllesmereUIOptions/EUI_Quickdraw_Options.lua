@@ -671,6 +671,9 @@ initFrame:SetScript("OnEvent", function(self)
             end
             text = EllesmereUI.L(name or slot.kind)
                 .. "\n|cff999999" .. EllesmereUI.L(caption) .. "|r"
+            if slot.isDefault and slot.kind ~= "palette" then
+                text = text .. "\n|cffffd100" .. EllesmereUI.L("Default Action") .. "|r"
+            end
             -- Custom macros and nested menus: Shift + right-click edits.
             if slot.kind == "palette" then
                 text = text .. EllesmereUI.L("\n|cff66ccffDrag to reorder."
@@ -695,7 +698,11 @@ initFrame:SetScript("OnEvent", function(self)
                 .. "\n|cff66ccffLeft-click to pick an action from a list."
                 .. "\nYou can also drop an action from the cursor here.|r")
         end
-        EllesmereUI.ShowWidgetTooltip(widget, text)
+        local side = previewView and previewView:SlotTooltipSide()
+        EllesmereUI.ShowWidgetTooltip(widget, text,
+            (side == "above" and { anchor = "below" })
+            or (side == "left" and { anchor = "right" })
+            or (side == "right" and { anchor = "left" }) or nil)
     end
 
     local function HidePreviewTooltip()
@@ -711,6 +718,8 @@ initFrame:SetScript("OnEvent", function(self)
         if widget.isPlaceholder then
             if not ns.AddSlot(palette, slot) then return end
         else
+            -- A replaced Default Action stays the default.
+            slot.isDefault = palette.slots[widget.index].isDefault
             palette.slots[widget.index] = slot
         end
         ClearCursor()
@@ -1046,7 +1055,7 @@ initFrame:SetScript("OnEvent", function(self)
         local function AddBlock(first, count)
             for i = first, first + (count or 0) - 1 do
                 local name, icon = GetMacroInfo(i)
-                if name then
+                if name and EllesmereUI.MacroUsableHere(i) then
                     -- Stored by name, matching SlotFromCursor: the index moves
                     -- when the macro list is reordered, the name does not.
                     out[#out + 1] = { icon = icon, name = name,
@@ -1365,6 +1374,8 @@ initFrame:SetScript("OnEvent", function(self)
             -- every removal path closes the picker, but a guard is cheaper
             -- than the certainty.
             if not palette.slots[pickerReplaceIndex] then return false end
+            -- A replaced Default Action stays the default.
+            slot.isDefault = palette.slots[pickerReplaceIndex].isDefault
             palette.slots[pickerReplaceIndex] = slot
         elseif not ns.AddSlot(palette, slot) then
             -- ns.AddSlot refuses a full palette. Unreachable from here -- a
@@ -2039,9 +2050,32 @@ initFrame:SetScript("OnEvent", function(self)
     --  from what THIS character knows or carries at the moment the chooser
     --  opens -- a preset must never seed a slot that cannot fire. A preset
     --  whose builder comes back empty is left out of the chooser, which is
-    --  also how the class-specific ones gate themselves: IsPlayerSpell answers
+    --  also how the class-specific ones gate themselves: KnowsSpell answers
     --  no to every spell on the wrong class.
     ---------------------------------------------------------------------------
+    -- IsPlayerSpell is a deprecated global, loaded only behind loadDeprecationFallbacks.
+    local function KnowsSpell(spellID)
+        return C_SpellBook.IsSpellKnown(spellID)
+            or (C_SpellBook.IsSpellKnownOrInSpellBook
+                and C_SpellBook.IsSpellKnownOrInSpellBook(spellID)) or false
+    end
+
+    -- The spell presets' one walk: each known spell of the list as an entry,
+    -- in list order, up to MAX_SLOTS (dropped counts the rest).
+    local function KnownSpellSlots(list)
+        local out, dropped = {}, 0
+        for _, spellID in ipairs(list or {}) do
+            if KnowsSpell(spellID) then
+                if #out < MAX_SLOTS then
+                    out[#out + 1] = { kind = "spell", id = spellID }
+                else
+                    dropped = dropped + 1
+                end
+            end
+        end
+        return out, dropped
+    end
+
     local function TargetMarkerSlots()
         local out = {}
         for i = 1, 8 do out[#out + 1] = { kind = "raidtarget", id = i } end
@@ -2102,7 +2136,7 @@ initFrame:SetScript("OnEvent", function(self)
         54452,  64488,  93672,  142542, 162973, 163045, 165669, 165670,
         165802, 166746, 166747, 168907, 172179, 180290, 182773, 183716,
         184353, 188952, 190196, 190237, 193588, 200630, 206195, 208704,
-        209035, 212337, 228940,
+        209035, 212337, 228940, 281615,
     }
     -- A builder returns what it found and, second, how many it had to leave
     -- out. A preset that quietly stopped at the cap was the "it also seems to
@@ -2162,18 +2196,7 @@ initFrame:SetScript("OnEvent", function(self)
         },
     }
     local function TeleportSlots()
-        local out, dropped = {}, 0
-        local list = TELEPORT_SPELLS[select(2, UnitClass("player"))]
-        for _, spellID in ipairs(list or {}) do
-            if IsPlayerSpell(spellID) then
-                if #out < MAX_SLOTS then
-                    out[#out + 1] = { kind = "spell", id = spellID }
-                else
-                    dropped = dropped + 1
-                end
-            end
-        end
-        return out, dropped
+        return KnownSpellSlots(TELEPORT_SPELLS[select(2, UnitClass("player"))])
     end
 
     -- The same bag walk ItemEntries does, narrowed to drinkable consumables.
@@ -2203,7 +2226,7 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- Every form a druid can be in, plus the two that are really ways of
     -- moving between them. Aquatic and Flight are listed even though Travel
-    -- Form has absorbed both on most builds: IsPlayerSpell is what decides,
+    -- Form has absorbed both on most builds: KnowsSpell is what decides,
     -- and a spell nobody has simply does not appear.
     local FORM_SPELLS = {
         5487,    -- Bear Form
@@ -2216,16 +2239,7 @@ initFrame:SetScript("OnEvent", function(self)
         114282,  -- Treant Form
     }
     local function FormSlots()
-        local out, dropped = {}, 0
-        for _, spellID in ipairs(FORM_SPELLS) do
-            if IsPlayerSpell(spellID) then
-                if #out < MAX_SLOTS then
-                    out[#out + 1] = { kind = "spell", id = spellID }
-                else
-                    dropped = dropped + 1
-                end
-            end
-        end
+        local out, dropped = KnownSpellSlots(FORM_SPELLS)
         -- Getting OUT is the half of shapeshifting no form spell covers, and
         -- there is no spell for it at all -- /cancelform is the whole of it.
         -- Only offered once a form has been found, so the preset stays hidden
@@ -2247,17 +2261,22 @@ initFrame:SetScript("OnEvent", function(self)
         PALADIN = { 465, 32223, 183435, 317920 },  -- Devotion, Crusader, Retribution, Concentration
     }
     local function StanceSlots()
-        local out, dropped = {}, 0
-        for _, spellID in ipairs(STANCE_SPELLS[select(2, UnitClass("player"))] or {}) do
-            if IsPlayerSpell(spellID) then
-                if #out < MAX_SLOTS then
-                    out[#out + 1] = { kind = "spell", id = spellID }
-                else
-                    dropped = dropped + 1
-                end
-            end
-        end
-        return out, dropped
+        return KnownSpellSlots(STANCE_SPELLS[select(2, UnitClass("player"))])
+    end
+
+    -- Warlock demons and hunter pet slots; Infernal and Doomguard are cooldowns, not pets.
+    local PET_SPELLS = {
+        688,     -- Summon Imp
+        697,     -- Summon Voidwalker
+        712,     -- Summon Succubus
+        713,     -- Summon Incubus
+        366222,  -- Summon Sayaad
+        691,     -- Summon Felhunter
+        30146,   -- Summon Felguard
+        883, 83242, 83243, 83244, 83245,  -- Call Pet 1-5
+    }
+    local function PetSlots()
+        return KnownSpellSlots(PET_SPELLS)
     end
 
     -- By position rather than by identity. A preset is the palette a player
@@ -2360,6 +2379,7 @@ initFrame:SetScript("OnEvent", function(self)
         { label = "Potions",        build = PotionSlots },
         { label = "Druid Forms",    build = FormSlots },
         { label = "Stances",        build = StanceSlots },
+        { label = "Pets",           build = PetSlots },
         { label = "Specializations", build = SpecSlots },
         { label = "Professions",    build = ProfessionSlots },
         { label = "Quest Items",    build = QuestItemSlots },
@@ -2993,6 +3013,8 @@ initFrame:SetScript("OnEvent", function(self)
             w:SetAlpha(0.4)
             w:SetFrameLevel(previewView:GetFrame():GetFrameLevel() + 20)
             HidePreviewTooltip()
+            previewView.tipSuppressed = true
+            previewView:HideSlotTooltip()
         end
         -- The entry under the cursor. The "+" entry resolves to the
         -- last real slot, so dropping there means "move to the end".
@@ -3012,6 +3034,7 @@ initFrame:SetScript("OnEvent", function(self)
             w:SetFrameLevel(previewView:GetFrame():GetFrameLevel() + 1)
         end
         dragFrom, dragging = nil, false
+        previewView.tipSuppressed = nil
         if previewBlock then previewBlock:SetScript("OnUpdate", nil) end
         previewView:SetSelection(nil)
     end
@@ -3176,6 +3199,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- panel down by itself. OnHide propagates from the wrapper, so
                 -- this covers closing the window and switching page alike.
                 HidePicker()
+                if previewView then previewView:SetSelection(nil) end
             end)
 
             -- Blocks the preview outright while the module is off, matching the
@@ -3409,6 +3433,66 @@ initFrame:SetScript("OnEvent", function(self)
         return ROW_H
     end
 
+    -- "Default Action": the entry a release fires when the pointer never chose
+    -- another (unmoved, or in the arc's dead zone), stored as isDefault on the
+    -- slot (ns.SetDefaultSlot). Lists the edited menu's own entries except
+    -- nests, which fire nothing; refilled on every page refresh, since adding,
+    -- removing or reordering entries changes the list.
+    local function BuildDefaultRow(parent, y)
+        local PPQ = EllesmereUI.PanelPP
+        local palIdx = editPalette
+        local ROW_H = 40
+        if EllesmereUI._prebuilding then return ROW_H end
+        local contentPad = EllesmereUI.CONTENT_PAD or 45
+        local rowFrame = CreateFrame("Frame", nil, parent)
+        PPQ.Size(rowFrame, parent:GetWidth() - contentPad * 2, ROW_H)
+        PPQ.Point(rowFrame, "TOPLEFT", parent, "TOPLEFT", contentPad, y)
+
+        local values, order = {}, {}
+        local function Fill()
+            wipe(values)
+            wipe(order)
+            values[0] = EllesmereUI.L("None")
+            order[1] = 0
+            local pal = Palette(palIdx)
+            for i, slot in ipairs(pal and pal.slots or {}) do
+                if slot.kind ~= "palette" then
+                    local _, name = ns.SlotDisplay(slot)
+                    values[i] = name and EllesmereUI.L(name)
+                        or EllesmereUI.Lf("Action %1$s", i)
+                    order[#order + 1] = i
+                end
+            end
+        end
+        Fill()
+
+        local DD_W, GAP = 220, 12
+        local dd = EllesmereUI.BuildDropdownControl(
+            rowFrame, DD_W, rowFrame:GetFrameLevel() + 2, values, order,
+            function()
+                local pal = Palette(palIdx)
+                return (pal and ns.DefaultCell(pal.slots)) or 0
+            end,
+            function(i)
+                ns.SetDefaultSlot(Palette(palIdx), i ~= 0 and i or nil)
+                Refresh()
+            end)
+        EllesmereUI.RegisterWidgetRefresh(function()
+            Fill()
+            dd._invalidateMenu()
+        end)
+        -- The shared dropdown tooltip (hidden while the list is open).
+        dd._ttText = "Fires when you release the keybind without pointing at another action."
+
+        local label = EllesmereUI.MakeFont(rowFrame, 14, nil, 1, 1, 1)
+        label:SetText(EllesmereUI.L("Default Action"))
+        label:SetTextColor(1, 1, 1, 0.6)
+        local totalW = label:GetStringWidth() + GAP + DD_W
+        label:SetPoint("LEFT", rowFrame, "CENTER", -totalW / 2, 0)
+        dd:SetPoint("LEFT", label, "RIGHT", GAP, 0)
+        return ROW_H
+    end
+
     ---------------------------------------------------------------------------
     --  Build Page
     ---------------------------------------------------------------------------
@@ -3416,6 +3500,14 @@ initFrame:SetScript("OnEvent", function(self)
         -- The search index prebuild leaves no page behind for the watcher to
         -- keep current, so the watcher waits for the first live build.
         if not EllesmereUI._prebuilding then EnsureBindWatcher() end
+        -- The rows edit the selected action menu: undo selects a step's menu again.
+        do
+            local cur = editPalette
+            local pal = PaletteRead(cur)
+            EllesmereUI._UndoView("palette:" .. cur, function()
+                if PaletteRead(cur) then editPalette = cur end
+            end, (pal and pal.name) or AutoName(cur))
+        end
 
         local W = EllesmereUI.Widgets
         local y = yOffset
@@ -3450,6 +3542,9 @@ initFrame:SetScript("OnEvent", function(self)
 
         local orientValues = { HORIZONTAL = "Horizontal", VERTICAL = "Vertical" }
         local orientOrder  = { "HORIZONTAL", "VERTICAL" }
+
+        local infoValues = { NONE = "None", TEXT = "Action Text", TOOLTIP = "Tooltip" }
+        local infoOrder  = { "NONE", "TEXT", "TOOLTIP" }
 
 
         -----------------------------------------------------------------------
@@ -3607,6 +3702,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Assign to Spec, and beside it Apply All Settings From while there is
         -- another menu to copy from.
         y = y - BuildApplyRow(parent, y, paletteCount > 1)
+        y = y - BuildDefaultRow(parent, y)
 
         -----------------------------------------------------------------------
         --  LAYOUT
@@ -3923,114 +4019,96 @@ initFrame:SetScript("OnEvent", function(self)
         -- is a stand-in with no frame to build on.
         row, h = W:DualRow(parent, y,
             { type="label", text="Selection Color" },
-            { type="toggle", text="Show Action Text Label",
+            { type="dropdown", text="Action Info",
               disabled=Disabled, disabledTooltip="the module",
-              getValue=function() return ACfg("showActionText") == true end,
-              setValue=function(v) ASet("showActionText", v); Refresh() end })
-        if not EllesmereUI._prebuilding then
+              values=infoValues, order=infoOrder,
+              -- A view over two keys (the module's DB_DEFAULTS note): both
+              -- written on every pick, so a menu never holds the two on.
+              getValue=function()
+                  if ACfg("actionTooltip") == true then return "TOOLTIP" end
+                  return ACfg("showActionText") == true and "TEXT" or "NONE"
+              end,
+              setValue=function(v)
+                  ASet("showActionText", v == "TEXT")
+                  ASet("actionTooltip", v == "TOOLTIP")
+                  Refresh()
+              end })
+        do
             local rgn = row._leftRegion
-            local PPQ = EllesmereUI.PanelPP
-
-            local customSwatch, updateCustom = EllesmereUI.BuildColorSwatch(
-                rgn, row:GetFrameLevel() + 3,
-                function()
-                    local c = ACfg("selectColor") or {}
-                    return c[1] or 0.047, c[2] or 0.824, c[3] or 0.624
-                end,
-                function(r2, g2, b2)
-                    ASet("selectColor", { r2, g2, b2 })
-                    ASet("selectColorCustom", true)
-                    ASet("useClassColor", false)
-                    Refresh()
-                end,
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PPQ.Point(customSwatch, "RIGHT", rgn, "RIGHT", -20, 0)
-            local origClick = customSwatch:GetScript("OnClick")
-            customSwatch:SetScript("OnClick", function(self2, ...)
-                if Disabled() then return end
-                if ACfg("selectColorCustom") ~= true or ACfg("useClassColor") == true then
-                    -- First click only chooses the mode; the second opens the
-                    -- picker, exactly like the window-skin pairs.
-                    ASet("selectColorCustom", true)
-                    ASet("useClassColor", false)
-                    Refresh()
-                    return
-                end
-                if origClick then origClick(self2, ...) end
-            end)
-            customSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(customSwatch, "Custom Color")
-            end)
-            customSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            local accentSwatch, updateAccent = EllesmereUI.BuildColorSwatch(
-                rgn, row:GetFrameLevel() + 3,
-                function() return EllesmereUI.ResolveActiveAccent() end,
-                function()
-                    ASet("selectColorCustom", false)
-                    ASet("useClassColor", false)
-                    Refresh()
-                end,
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PPQ.Point(accentSwatch, "RIGHT", customSwatch, "LEFT", -8, 0)
-            accentSwatch:SetScript("OnClick", function()
-                if Disabled() then return end
-                ASet("selectColorCustom", false)
-                ASet("useClassColor", false)
-                Refresh()
-            end)
-            accentSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(accentSwatch, "Accent Color")
-            end)
-            accentSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-
-            -- The Class Color swatch: the player's own class color, resolved
-            -- live like the accent. Its click chooses the mode; there is no
-            -- picker behind it, the class decides the color.
-            local classSwatch, updateClass = EllesmereUI.BuildColorSwatch(
-                rgn, row:GetFrameLevel() + 3,
-                function()
-                    local c = RAID_CLASS_COLORS
-                        and RAID_CLASS_COLORS[select(2, UnitClass("player"))]
-                    if c then return c.r, c.g, c.b end
-                    return 1, 1, 1
-                end,
-                function()
-                    ASet("useClassColor", true)
-                    Refresh()
-                end,
-                false, EllesmereUI.INLINE_SWATCH_SIZE)
-            PPQ.Point(classSwatch, "RIGHT", accentSwatch, "LEFT", -8, 0)
-            classSwatch:SetScript("OnClick", function()
-                if Disabled() then return end
-                ASet("useClassColor", true)
-                Refresh()
-            end)
-            classSwatch:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(classSwatch, "Class Color")
-            end)
-            classSwatch:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            rgn._lastInline = classSwatch
-
-            local function refreshSwatches()
-                updateCustom(); updateAccent(); updateClass()
-                if Disabled() then
-                    customSwatch:SetAlpha(0.3)
-                    accentSwatch:SetAlpha(0.3)
-                    classSwatch:SetAlpha(0.3)
-                else
-                    -- Exactly one of the three lit: class outranks custom,
-                    -- matching the module's SelectColor resolution.
-                    local class = ACfg("useClassColor") == true
-                    local custom = not class and ACfg("selectColorCustom") == true
-                    classSwatch:SetAlpha(class and 1 or 0.3)
-                    customSwatch:SetAlpha(custom and 1 or 0.3)
-                    accentSwatch:SetAlpha((class or custom) and 0.3 or 1)
-                end
+            -- A label half has no control: an empty anchor 12 px in from the
+            -- right edge puts the custom swatch where the slot's control sits.
+            if not EllesmereUI._prebuilding then
+                local anchor = CreateFrame("Frame", nil, rgn)
+                EllesmereUI.PanelPP.Size(anchor, 1, 1)
+                EllesmereUI.PanelPP.Point(anchor, "LEFT", rgn, "RIGHT", -12, 0)
+                rgn._lastInline = anchor
             end
-            EllesmereUI.RegisterWidgetRefresh(refreshSwatches)
-            refreshSwatches()
-
+            -- Exactly one of the three lit: class outranks custom, matching
+            -- the module's SelectColor resolution.
+            local function IsClass() return ACfg("useClassColor") == true end
+            local function IsCustom() return not IsClass() and ACfg("selectColorCustom") == true end
+            EllesmereUI.BuildInlineSwatches(rgn, {
+                -- The Class Color swatch: the player's own class color, resolved
+                -- live like the accent. Its click chooses the mode; there is no
+                -- picker behind it, the class decides the color.
+                { tooltip = "Class Color", hasAlpha = false,
+                  getValue = function()
+                      local c = RAID_CLASS_COLORS
+                          and RAID_CLASS_COLORS[select(2, UnitClass("player"))]
+                      if c then return c.r, c.g, c.b end
+                      return 1, 1, 1
+                  end,
+                  setValue = function()
+                      ASet("useClassColor", true)
+                      Refresh()
+                  end,
+                  onClick = function()
+                      if Disabled() then return end
+                      ASet("useClassColor", true)
+                      Refresh()
+                  end,
+                  refreshAlpha = function() return (not Disabled() and IsClass()) and 1 or 0.3 end },
+                { tooltip = "Accent Color", hasAlpha = false,
+                  getValue = function() return EllesmereUI.ResolveActiveAccent() end,
+                  setValue = function()
+                      ASet("selectColorCustom", false)
+                      ASet("useClassColor", false)
+                      Refresh()
+                  end,
+                  onClick = function()
+                      if Disabled() then return end
+                      ASet("selectColorCustom", false)
+                      ASet("useClassColor", false)
+                      Refresh()
+                  end,
+                  refreshAlpha = function()
+                      return (not Disabled() and not IsClass() and not IsCustom()) and 1 or 0.3
+                  end },
+                { tooltip = "Custom Color", hasAlpha = false,
+                  getValue = function()
+                      local c = ACfg("selectColor") or {}
+                      return c[1] or 0.047, c[2] or 0.824, c[3] or 0.624
+                  end,
+                  setValue = function(r2, g2, b2)
+                      ASet("selectColor", { r2, g2, b2 })
+                      ASet("selectColorCustom", true)
+                      ASet("useClassColor", false)
+                      Refresh()
+                  end,
+                  onClick = function(self2)
+                      if Disabled() then return end
+                      if ACfg("selectColorCustom") ~= true or ACfg("useClassColor") == true then
+                          -- First click only chooses the mode; the second opens the
+                          -- picker, exactly like the window-skin pairs.
+                          ASet("selectColorCustom", true)
+                          ASet("useClassColor", false)
+                          Refresh()
+                          return
+                      end
+                      if self2._eabOrigClick then self2._eabOrigClick(self2) end
+                  end,
+                  refreshAlpha = function() return (not Disabled() and IsCustom()) and 1 or 0.3 end },
+            })
         end
         -- No Selection Effects cog: the zoom and both falloffs are hardcoded
         -- off in the module (FalloffRatios / SelectedZoom), pending the

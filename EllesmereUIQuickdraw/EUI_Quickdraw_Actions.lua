@@ -279,50 +279,28 @@ end
 -- between the push and the open (a pet swap mid-fight, say) -- usability is
 -- allowed to go stale until the next push rather than ever disagreeing with
 -- what a cell index fires. Every input that can change an answer lands here
--- through that same wipe: SPELLS_CHANGED and UPDATE_MACROS request a push,
--- every slot edit, the toggle itself and an Assign to Spec pick request one
--- through Refresh, a spec change that moves which palettes load requests one
--- through SpecSync, class and spec-list are fixed for the session, and a
--- profile switch hands out different palette tables (weak keys let the old
--- ones go).
+-- through that same wipe: SPELLS_CHANGED, UPDATE_MACROS and the player's
+-- UNIT_PET (the pet's book, for a pet macro) request a push, every slot
+-- edit, the toggle itself and an Assign to Spec pick request one through
+-- Refresh, a spec change that moves which palettes load requests one through
+-- SpecSync, class and spec-list are fixed for the session, and a profile
+-- switch hands out different palette tables (weak keys let the old ones go).
+-- Not covered until the next push: a macro line naming an item the client
+-- has not cached yet, and a mount learned since (MacroUsableHere reads both).
 local usableMemo = setmetatable({}, { __mode = "k" })
 
--- KnownForm, SpellKnownHere and SlotUsable are private to UsableSlots, and
--- are scoped so they cost no main-chunk local: as one file the module's main
--- chunk was at Lua's ceiling of 200 locals, and merging two features into it
--- went over. usableMemo stays outside the block -- PushAllPalettes wipes it.
+-- Scoped so SlotUsable and the two parent helpers cost no main-chunk local:
+-- this chunk sits at Lua's 200-local cap.
 do
--- Is this one spell id in either of this character's books, player or pet?
-local function KnownForm(sid)
-    return (sid and sid > 0)
-        and (C_SpellBook.IsSpellKnown(sid)
-             or (C_SpellBook.IsSpellKnownOrInSpellBook
-                 and C_SpellBook.IsSpellKnownOrInSpellBook(sid)))
-        or false
-end
-
--- Whether this character's books hold the spell in ANY of its forms: the
--- stored id, its talent override, and its base form. Generous on purpose --
--- hiding a castable entry is a worse failure than drawing a dead one, so
--- every form is checked before answering no, and a malformed id answers yes
--- and leaves the slot to render as the placeholder it always was.
-local function SpellKnownHere(id)
-    if type(id) ~= "number" or id <= 0 then return true end
-    if KnownForm(id) then return true end
-    local ovr = C_SpellBook and C_SpellBook.FindSpellOverrideByID
-        and C_SpellBook.FindSpellOverrideByID(id)
-    if ovr ~= id and KnownForm(ovr) then return true end
-    local base = C_Spell.GetBaseSpell and C_Spell.GetBaseSpell(id)
-    return base ~= id and KnownForm(base)
-end
+local SpellKnownHere, MacroUsableHere = EllesmereUI.SpellKnownHere, EllesmereUI.MacroUsableHere
 
 -- Can this character do anything with the slot? Only the kinds that resolve
 -- against one character's own kit are tested -- another class's
 -- specialization, a profession position this character does not reach, a
--- spell no book here holds, a macro this character does not have, a
--- resurrection this class has none of. Everything else (items, toys,
--- mounts, pets, markers, nested menus) is account-wide or self-resolving
--- and stays.
+-- spell no book here holds, a macro this character lacks or whose spells it
+-- knows none of, a resurrection this class has none of. Everything else
+-- (items, toys, mounts, pets, markers, nested menus) is account-wide or
+-- self-resolving and stays.
 local function SlotUsable(slot)
     local k = slot and slot.kind
     if k == "spec" or k == "dynamicspec" then
@@ -332,7 +310,7 @@ local function SlotUsable(slot)
     elseif k == "spell" then
         return SpellKnownHere(tonumber(slot.id))
     elseif k == "macro" then
-        return GetMacroInfo(slot.name or slot.id) ~= nil
+        return MacroUsableHere(slot.name or slot.id)
     elseif k == "outfit" then
         return ns.OutfitInfo(slot) ~= nil
     elseif k == "equipmentset" then
@@ -671,6 +649,24 @@ end
 -- rather than a path, so the two cannot be compared without this.
 local QUESTION_MARK_ID = GetFileIDFromPath and GetFileIDFromPath(QUESTION_MARK)
 
+-- A macro action's index: by macro NAME resolved to an index, which is the
+-- pairing the rest of the suite settled on (EllesmereUICooldownManager.lua:
+-- 6986-6992): the id a macro action carries is not reliably a macro index, and
+-- GetMacroSpell / GetMacroItem want the index.
+function ns.MacroIndex(nameOrIndex)
+    if not nameOrIndex then return nil end
+    local index = nameOrIndex
+    if type(index) ~= "number" then index = GetMacroIndexByName(index) end
+    if not index or index <= 0 then return nil end
+    return index
+end
+
+-- A mount's summon spell; slot.id is a mountID, never a spellID.
+function ns.MountSpellID(slot)
+    if slot.spellID or type(slot.id) ~= "number" then return slot.spellID end
+    return (select(2, C_MountJournal.GetMountInfoByID(slot.id)))
+end
+
 -- The icon for what a macro would fire RIGHT NOW, or nil to fall back to the
 -- icon the macro was saved with.
 --
@@ -685,16 +681,11 @@ local QUESTION_MARK_ID = GetFileIDFromPath and GetFileIDFromPath(QUESTION_MARK)
 -- resolving over the top of it would take the choice away. It also makes this
 -- safe whichever of the two things GetMacroInfo does -- return the saved icon,
 -- or resolve the dynamic one itself -- because in the resolving case a "?" macro
--- never reaches here with a question mark to begin with.
---
--- By macro NAME resolved to an index, which is the pairing the rest of the suite
--- settled on (EllesmereUICooldownManager.lua:6986-6992): the id a macro action
--- carries is not reliably a macro index, and these two want the index.
+-- never reaches here with a question mark to begin with. The index comes from
+-- ns.MacroIndex above.
 local function MacroIcon(nameOrIndex)
-    if not nameOrIndex then return nil end
-    local index = nameOrIndex
-    if type(index) ~= "number" then index = GetMacroIndexByName(index) end
-    if not index or index <= 0 then return nil end
+    local index = ns.MacroIndex(nameOrIndex)
+    if not index then return nil end
 
     local spellID = GetMacroSpell(index)
     if spellID then
@@ -997,6 +988,32 @@ local function SlotItemID(slot)
     return nil
 end
 
+-- Fills an owned tooltip with the entry's game tooltip, or its name where it has none.
+function ns.SlotTooltip(tt, slot)
+    local spellID, itemID, kind = SlotSpellID(slot), SlotItemID(slot), slot.kind
+    if kind == "randomhearth" then kind = Hearth.Current() end
+    if spellID then
+        tt:SetSpellByID(spellID)
+    elseif itemID then
+        if kind == "toy" then tt:SetToyByItemID(itemID) else tt:SetItemByID(itemID) end
+    elseif kind == "mount" then
+        local mountSpell = ns.MountSpellID(slot)
+        if mountSpell then tt:SetMountBySpellID(mountSpell) end
+    elseif kind == "macro" then
+        local index = ns.MacroIndex(slot.name or slot.id)
+        if index then
+            local macroSpell = GetMacroSpell(index)
+            local link = not macroSpell and GetMacroItem and select(2, GetMacroItem(index))
+            if macroSpell then tt:SetSpellByID(macroSpell) elseif link then tt:SetHyperlink(link) end
+        end
+    end
+    if tt:NumLines() > 0 then return true end
+    local _, name = SlotDisplay(slot)
+    if not name or name == "" then return false end
+    tt:SetText(EllesmereUI.L(name))
+    return true
+end
+
 -- Display data the client only has once it has been ASKED for: GetSpellInfo
 -- answers nothing for a spell whose data has not been loaded this session
 -- (SpellDocumentation.lua:800-803), and the toy and item getters answer nothing
@@ -1050,7 +1067,7 @@ local function SlotCooldown(slot)
         if k == "mount" then
             -- No falling back to slot.id here: that is a mountID, and looking
             -- a mountID up as a spellID reports some unrelated spell's cooldown.
-            id = slot.spellID or select(2, C_MountJournal.GetMountInfoByID(slot.id))
+            id = ns.MountSpellID(slot)
         elseif k == "outfit" then
             id = Constants.TransmogOutfitDataConsts.EQUIP_TRANSMOG_OUTFIT_MANUAL_SPELL_ID
         else

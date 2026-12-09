@@ -236,7 +236,8 @@ local function BuildFrame()
         if M then M.Arrive(EllesmereUI._panelBody, "window") end
         -- Panel borders are resnapped by the tab-switch ResnapBordersUnder (active page only, ~2ms);
         -- a global ResnapAllBorders here costs ~74ms and is unnecessary, since non-panel borders have their own scale and resnap triggers.
-        for _, fn in ipairs(_onShowCallbacks) do fn() end
+        -- Each callback guarded: one that raises (another addon's) is reported and the rest still run.
+        for _, fn in ipairs(_onShowCallbacks) do xpcall(fn, EUI_NS.ReportError) end
         -- Controller cursor: every open is one the player asked for (slash, button,
         -- binding, pause menu), so bring the gamepad pointer up.
         if EllesmereUI.PadNative() then EllesmereUI.RaiseGamePadCursor() end
@@ -253,7 +254,7 @@ local function BuildFrame()
         -- Close the sidebar sync popup so it never lingers after the window is dismissed.
         EllesmereUI.CloseSyncPopup()
         if _onHideCallbacks then
-            for _, fn in ipairs(_onHideCallbacks) do fn() end
+            for _, fn in ipairs(_onHideCallbacks) do xpcall(fn, EUI_NS.ReportError) end
         end
         -- Built pages stay cached for the session: frames can never be freed, so
         -- dropping them on close would only turn every revisit into a rebuild.
@@ -3743,6 +3744,18 @@ local function CollectAllChildren(wrapper)
     return sections, orphans
 end
 
+-- A row outside every section (a manager page's sidebar toggle) a deep link
+-- can highlight: the page names it by its English label as it builds it,
+-- under "<module>::<page>". Kept weakly; a frame a later render left hidden
+-- is never highlighted (the deep link checks IsVisible).
+function EllesmereUI._NavTarget(pageKey, text, frame)
+    local all = EllesmereUI._navTargets
+    if not all then all = {}; EllesmereUI._navTargets = all end
+    local t = all[pageKey]
+    if not t then t = setmetatable({}, { __mode = "v" }); all[pageKey] = t end
+    t[text] = frame
+end
+
 function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
     moduleName, pageName = EllesmereUI._ResolveMovedPage(moduleName, pageName, sectionName)
     -- For split rows (DualRow etc.), narrow a deep-link highlight to the half/slot whose own
@@ -3906,6 +3919,22 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
                 end
                 return
             end
+        end
+        -- No section by that name: a row the page named for deep links
+        -- (EllesmereUI._NavTarget), if it shows.
+        local byPage = highlightText and EllesmereUI._navTargets and EllesmereUI._navTargets[cacheKey]
+        local row = byPage and byPage[highlightText]
+        if row and row:IsVisible() then
+            C_Timer.After(0.15, function()
+                if EUI_NS.navSerial ~= serial or not row:IsVisible() then return end
+                local hl = GetSearchHighlight()
+                PlaySearchHighlight(hl, row)
+                EUI_NS.navHl, EUI_NS.navHlRow = hl, row
+                local nh = EllesmereUI._navHighlights
+                if not nh then nh = {}; EllesmereUI._navHighlights = nh end
+                nh[#nh + 1] = hl
+                hl._undoRow = row
+            end)
         end
     end)
 end
@@ -6236,7 +6265,7 @@ end
 --  (a module can opt out of the latter with searchPrebuild = false).
 --  Developer guide: PLUGINS_API.md.
 -------------------------------------------------------------------------------
-EllesmereUI.PLUGIN_API_VERSION = 7
+EllesmereUI.PLUGIN_API_VERSION = 10
 
 do
     local PREFIX          = EUI_NS.PLUGIN_PREFIX
