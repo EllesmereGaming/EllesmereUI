@@ -646,106 +646,12 @@ local function MigrationPositions(pv, db, native)
     return positions
 end
 
-local function ReleaseConfirmLease(e, expectedLease, allowWhileOwned)
-    local lease = e and e.confirmLease
-    if not lease then return end
-    if expectedLease and lease ~= expectedLease then return end
-    e.confirmLease = nil
-    if lease.handle and e.confirmHandle == lease.handle then
-        e.confirmHandle = nil
-    end
-    if lease.show and EUI.ShowConfirmPopup == lease.show then
-        EUI.ShowConfirmPopup = lease.nativeShow
-    end
-    local dimmer, popup = lease.dimmer, lease.popup
-    local popupOwned = allowWhileOwned
-        or not (dimmer and dimmer:IsShown())
-        or (popup and popup._handle == lease.handle)
-    if dimmer and dimmer._npoConfirmOwner == lease then
-        dimmer._npoConfirmOwner = nil
-        if dimmer:GetScript("OnHide") == lease.hide then
-            dimmer:SetScript("OnHide", lease.nativeHide)
-        end
-        if popupOwned then
-            dimmer:SetToplevel(lease.dimmerToplevel)
-            dimmer:SetFrameStrata(lease.dimmerStrata)
-            dimmer:SetFrameLevel(lease.dimmerLevel)
-        end
-    end
-    if popup and popup._npoConfirmOwner == lease then
-        popup._npoConfirmOwner = nil
-        if popupOwned then
-            popup:SetToplevel(lease.popupToplevel)
-            popup:SetFrameStrata(lease.popupStrata)
-            popup:SetFrameLevel(lease.popupLevel)
-        end
-    end
-end
-
-local function LeaseConfirmPopup(e, handle, prevDimLevel, wasShown)
-    if not (e and e:IsShown() and handle) then return end
-    ReleaseConfirmLease(e)
-    local dimmer, popup = _G.EUIConfirmDimmer, _G.EUIConfirmPopup
-    if not (dimmer and popup) then return end
-    if popup._handle ~= nil and popup._handle ~= handle then return end
-    local dLevel = wasShown and (prevDimLevel or dimmer:GetFrameLevel() or 100) or 100
-    local pLevel = wasShown and (popup:GetFrameLevel() or 110) or 110
-    local lease = {
-        dimmer = dimmer, popup = popup, handle = handle,
-        nativeHide = dimmer:GetScript("OnHide"),
-        nativeShow = EUI.ShowConfirmPopup,
-        dimmerStrata = wasShown and dimmer:GetFrameStrata() or "FULLSCREEN_DIALOG",
-        dimmerLevel = dLevel,
-        dimmerToplevel = wasShown and (dimmer:IsToplevel() and true or false) or false,
-        popupStrata = wasShown and popup:GetFrameStrata() or "FULLSCREEN_DIALOG",
-        popupLevel = pLevel,
-        popupToplevel = wasShown and (popup:IsToplevel() and true or false) or false,
-    }
-    lease.hide = function(self, ...)
-        if lease.nativeHide then lease.nativeHide(self, ...) end
-        if e.confirmLease == lease then ReleaseConfirmLease(e, lease) end
-        if e.confirmHandle == handle then e.confirmHandle = nil end
-    end
-    if lease.nativeShow then
-        lease.show = function(self, opts, ...)
-            if e.confirmLease == lease then
-                ReleaseConfirmLease(e, lease, true)
-            end
-            return lease.nativeShow(self, opts, ...)
-        end
-        EUI.ShowConfirmPopup = lease.show
-    end
-    e.confirmLease = lease
-    dimmer._npoConfirmOwner = lease
-    popup._npoConfirmOwner = lease
-    dimmer:SetScript("OnHide", lease.hide)
-    local baseLevel = math.max(dLevel, pLevel, (e:GetFrameLevel() or 100) + 200)
-    dimmer:SetFrameStrata("TOOLTIP")
-    dimmer:SetFrameLevel(baseLevel)
-    dimmer:SetToplevel(true)
-    dimmer:Raise()
-    popup:SetFrameStrata("TOOLTIP")
-    popup:SetFrameLevel(baseLevel + 10)
-    popup:SetToplevel(true)
-    popup:Raise()
-end
-
 local function Notify(message)
-    local edShown = editor and editor:IsShown()
-    local prevDimLevel, wasShown
-    if edShown then
-        ReleaseConfirmLease(editor)
-        local d = _G.EUIConfirmDimmer
-        wasShown = d and d:IsShown() and true or false
-        prevDimLevel = (wasShown and d:GetFrameLevel()) or 100
-    end
-    local handle = EUI:ShowConfirmPopup({ title = EllesmereUI.L("Independent Element Positions"), message = message,
-        frameLevel = edShown and editor:GetFrameLevel() + 200 or 100,
-        confirmText = EllesmereUI.L("Close") })
-    if edShown then
-        editor.confirmHandle = handle
-        LeaseConfirmPopup(editor, handle, prevDimLevel, wasShown)
-    end
+    local handle = EUI:ShowConfirmPopup({
+        title = EllesmereUI.L("Independent Element Positions"), message = message,
+        confirmText = EllesmereUI.L("Close"), hideCancel = true,
+    })
+    if editor and editor:IsShown() then editor.confirmHandle = handle end
 end
 
 local function CancelMigration()
@@ -779,7 +685,7 @@ local function SelectIndependent(db, repaint)
     end)
     if not measured or not positions then Notify(EllesmereUI.L("Invalid position data")); return end
     local tx = M.Stage(db, positions)
-    if not tx then Notify(EllesmereUI.L("Invalid profile or archive. No data was changed.")); return end
+    if not tx then Notify(EllesmereUI.L("Invalid profile. No data was changed.")); return end
     local valid, reason = M.ValidatePositions(tx.profile.auraPositionOffsets)
     if not valid then
         for _, kind in ipairs({ "debuffs", "buffs", "cc", "kick", "arrows" }) do
@@ -791,7 +697,7 @@ local function SelectIndependent(db, repaint)
         Notify(reason)
         return
     end
-    local text = EllesmereUI.L("A backup will be saved for this profile. Conversion is approximate. Groups may overlap. Use Edit Element Positions to adjust positions or restore the backup.")
+    local text = EllesmereUI.L("Conversion is approximate. Groups may overlap. Use Edit Element Positions to adjust positions. Switch to Slot Based to use Core Positions again.")
     for _, kind in ipairs({ "debuffs", "buffs", "cc", "kick", "arrows" }) do
         local v = tx.profile.auraPositionOffsets[kind]
         text = text .. "\n" .. kind .. ": X=" .. v.x .. " Y=" .. v.y
@@ -805,6 +711,10 @@ local function SelectIndependent(db, repaint)
     migrationEvents:RegisterEvent("PLAYER_REGEN_DISABLED")
     request.handle = EUI:ShowConfirmPopup({ title = EllesmereUI.L("Independent Element Positions"), message = text,
         confirmText = EllesmereUI.L("Accept"), cancelText = EllesmereUI.L("Cancel"),
+        undoOwnStep = true,
+        onDismiss = function()
+            if pendingMigration == request then CancelMigration() end
+        end,
         onCancel = function()
             if pendingMigration ~= request then return end
             CancelMigration()
@@ -813,57 +723,30 @@ local function SelectIndependent(db, repaint)
         onConfirm = function()
             if pendingMigration ~= request then return end
             CancelMigration()
-            if ns._NPO_OptEnv.optState.activePreview ~= pv or not pv:IsVisible() or not M.Commit(tx) then
-                Notify(EllesmereUI.L("Invalid profile or archive. No data was changed."))
+            local function Refresh()
+                ns.NP_RefreshAuraPositions()
+                repaint()
+            end
+            local ok = ns._NPO_OptEnv.optState.activePreview == pv and pv:IsVisible()
+                and EUI._UndoCommitTransaction and EUI._UndoCommitTransaction(
+                    EditorTx.undoAnchorFrame, EllesmereUI.L("Element Positions"), false, ns.NP_GetProfile,
+                    Refresh, function()
+                        if not M.Commit(tx) then error("Stale Independent migration", 0) end
+                    end, {
+                        validateSide = function(_, root)
+                            local name, spec, condition = M.ContextToken()
+                            return root == db and name == tx.profileName and spec == tx.spec
+                                and condition == tx.condition and not M.IsContextBlocked()
+                        end,
+                    })
+            if not ok then
+                Notify(EllesmereUI.L("Invalid profile. No data was changed."))
                 EUI:RefreshPage()
                 return
             end
-            ns.NP_RefreshAuraPositions()
-            repaint()
+            Refresh()
             EUI:RefreshPage()
         end })
-end
-
-local function RestorePositions(e)
-    if e.dirty then
-        Notify(EllesmereUI.L("Apply or Cancel your unapplied editor changes before restoring previous positions."))
-        return
-    end
-    local M = ns.NPO_PositionMigration
-    local src = e.sourceProfile or e.profile
-    local tx = M.PrepareRestore(src)
-    if not tx then return end
-    ReleaseConfirmLease(e)
-    local d = _G.EUIConfirmDimmer
-    local wasShown = d and d:IsShown() and true or false
-    local prevDimLevel = (wasShown and d:GetFrameLevel()) or 100
-    local session = e.session
-    local handle
-    handle = EUI:ShowConfirmPopup({ title = EllesmereUI.L("Restore Previous Positions"),
-        frameLevel = e:GetFrameLevel() + 200,
-        message = EllesmereUI.L("Save the current Independent data, then restore the previous data. Legacy data remains in Slot Based until you explicitly migrate it again."),
-        confirmText = EllesmereUI.L("Restore"), cancelText = EllesmereUI.L("Cancel"),
-        onCancel = function()
-            if e.confirmLease and e.confirmLease.handle == handle then
-                ReleaseConfirmLease(e, e.confirmLease)
-            end
-            if e.confirmHandle == handle then e.confirmHandle = nil end
-        end,
-        onConfirm = function()
-            if e.confirmHandle ~= handle then return end
-            if e.confirmLease and e.confirmLease.handle == handle then
-                ReleaseConfirmLease(e, e.confirmLease)
-            end
-            e.confirmHandle = nil
-            if not e:IsVisible() or e.session ~= session or e.dirty or not M.Restore(tx) then return end
-            local repaint = e.repaint
-            EditorTx.Discard(e)
-            ns.NP_RefreshAuraPositions()
-            if repaint then repaint() end
-            EUI:RefreshPage()
-        end })
-    e.confirmHandle = handle
-    LeaseConfirmPopup(e, handle, prevDimLevel, wasShown)
 end
 
 local function CloseEditorMenu(e)
@@ -988,7 +871,7 @@ local function InViewport(view, x, y)
 end
 
 local function CurrentProfile()
-    return ns._NPO_OptEnv.DB()
+    return ns.NP_GetProfile()
 end
 
 local function ClearHistory(e)
@@ -1095,7 +978,8 @@ local function ReadValue(e, kind, field)
 end
 
 function ns.NPO_SetAuraElementSize(db, elem, value)
-    if InCombatLockdown() then return false end
+    if db.independentAuraPositions == true and db.auraPositionSchema == 2
+        and InCombatLockdown() then return false end
     if elem ~= "debuffs" and elem ~= "buffs" and elem ~= "ccs" then return false end
     if value ~= nil and (type(value) ~= "number" or not (value >= 10 and value <= 50)
         or value ~= math.floor(value)) then return false end
@@ -1108,8 +992,8 @@ local function CanEdit(e)
     if EUI._clickToEditActive or EUI._unlockModeSessionActive then return false end
     local M = ns.NPO_PositionMigration
     if M and M.IsContextBlocked and M.IsContextBlocked() then return false end
-    local curGen = EUI.NP_GetContextGen and EUI.NP_GetContextGen() or 1
-    if e.sessionContextGen and curGen ~= e.sessionContextGen then return false end
+    local name, spec, condition = M.ContextToken()
+    if name ~= e.sessionProfileName or spec ~= e.sessionSpec or condition ~= e.sessionCondition then return false end
     local src = e.sourceProfile
     if not src or CurrentProfile() ~= src then return false end
     if src.independentAuraPositions ~= true or src.auraPositionSchema ~= 2 then return false end
@@ -1314,18 +1198,10 @@ do
             Notify(EllesmereUI.L("Session context changed or editing is blocked. No data was changed."))
             return false, "invalid_context"
         end
-        local curProfileName = EUI.GetActiveProfileName and EUI.GetActiveProfileName() or (EllesmereUIDB and EllesmereUIDB.activeProfile)
-        local curFlavor = EUI.IS_FOREVER == true and "forever" or "retail"
-        if e.sessionProfileName ~= curProfileName or e.sessionClientFlavor ~= curFlavor then
-            Notify(EllesmereUI.L("Active profile changed. No data was changed."))
-            return false, "stale_profile"
-        end
-        if EUI.NP_ValidateIndependentBlock then
-            local okBlock = EUI.NP_ValidateIndependentBlock(e.profile)
-            if not okBlock then
-                Notify(EllesmereUI.L("Invalid position data"))
-                return false, "invalid_data"
-            end
+        local M = ns.NPO_PositionMigration
+        if not M.ValidateProfile(e.profile) then
+            Notify(EllesmereUI.L("Invalid position data"))
+            return false, "invalid_data"
         end
         local diff = EditorTx.ComputeDiff(e.baseline, e.profile)
         if #diff == 0 then
@@ -1342,7 +1218,7 @@ do
         end
         local anchorFrame = e.undoAnchorFrame or EUI._panelBody or EUI._mainFrame
         local repaintFn = e.repaint
-        local ctxGen = e.sessionContextGen
+        local name, spec, condition = M.ContextToken()
         local expectedSource = e.sourceProfile
         local ok, status, stepOrErr = EUI._UndoCommitTransaction(
             anchorFrame,
@@ -1357,9 +1233,10 @@ do
                 EditorTx.ApplyDiffToProfile(root, diff)
             end,
             {
-                contextGen = ctxGen,
                 validateSide = function(side, root)
-                    if root ~= expectedSource then return false end
+                    local currentName, currentSpec, currentCondition = M.ContextToken()
+                    if root ~= expectedSource or currentName ~= name or currentSpec ~= spec
+                        or currentCondition ~= condition or M.IsContextBlocked() then return false end
                     return EditorTx.ValidateSide(diff, side, root)
                 end,
             }
@@ -1401,38 +1278,29 @@ do
             EditorTx.Discard(e)
             return
         end
-        ReleaseConfirmLease(e)
-        local d = _G.EUIConfirmDimmer
-        local wasShown = d and d:IsShown() and true or false
-        local prevDimLevel = (wasShown and d:GetFrameLevel()) or 100
         local session = e.session
         local handle
         handle = EUI:ShowConfirmPopup({
             title = EllesmereUI.L("Unapplied Editor Changes"),
-            frameLevel = e:GetFrameLevel() + 200,
             message = EllesmereUI.L("Apply your changes to the profile, Discard them, or press Escape to stay in the editor."),
             confirmText = EllesmereUI.L("Apply"),
             cancelText = EllesmereUI.L("Discard"),
             undoOwnStep = true,
             onConfirm = function()
                 if e.confirmHandle ~= handle then return end
-                if e.confirmLease and e.confirmLease.handle == handle then ReleaseConfirmLease(e, e.confirmLease) end
                 e.confirmHandle = nil
                 if e:IsVisible() and e.session == session then EditorTx.Commit(e) end
             end,
             onCancel = function()
                 if e.confirmHandle ~= handle then return end
-                if e.confirmLease and e.confirmLease.handle == handle then ReleaseConfirmLease(e, e.confirmLease) end
                 e.confirmHandle = nil
                 if e:IsVisible() and e.session == session then EditorTx.Discard(e) end
             end,
             onDismiss = function()
-                if e.confirmLease and e.confirmLease.handle == handle then ReleaseConfirmLease(e, e.confirmLease) end
                 if e.confirmHandle == handle then e.confirmHandle = nil end
             end,
         })
         e.confirmHandle = handle
-        LeaseConfirmPopup(e, handle, prevDimLevel, wasShown)
     end
 end
 
@@ -3320,10 +3188,9 @@ local function BuildSectionControls(e, kind, section, resetColours)
             if e.colorTx then e.colorTx.cancel(true) end
             local resolved, profile, session = ResolveField(field), e.profile, e.session
             local tx = { field = resolved, kind = kind }
-            local openSlot = EUI._SOAttribution and EUI._SOAttribution(section, {})
-            local popup, nativeHide, hide, strata, level, toplevel
+            local popup
             local function Owned()
-                return e.colorTx == tx and popup and popup._npoColorOwner == tx
+                return e.colorTx == tx
             end
             local function Valid()
                 return Owned() and CanEdit(e) and e.profile == profile and e.session == session
@@ -3331,10 +3198,6 @@ local function BuildSectionControls(e, kind, section, resetColours)
             end
             local function Release()
                 if not Owned() then return end
-                popup._npoColorOwner = nil
-                if popup:GetScript("OnHide") == hide then popup:SetScript("OnHide", nativeHide) end
-                popup:SetToplevel(toplevel)
-                popup:SetFrameStrata(strata); popup:SetFrameLevel(level)
                 e.colorTx, e.colorPreview = nil, nil
                 if updateSwatch then updateSwatch() end
                 if CanEdit(e) and e.preview and e.preview.Update then e.preview:Update() end
@@ -3361,28 +3224,21 @@ local function BuildSectionControls(e, kind, section, resetColours)
                 swatchFunc = Preview, opacityFunc = Preview, cancelFunc = function() tx.cancel(false) end }, swatch)
             popup = EUI._colorPickerPopup
             if not popup then return end
-            nativeHide, strata, level = popup:GetScript("OnHide"), popup:GetFrameStrata(), popup:GetFrameLevel()
-            toplevel = popup:IsToplevel()
-            e.colorTx, popup._npoColorOwner = tx, tx
-            hide = function(self, ...)
-                if not Owned() then return end
-                if nativeHide then nativeHide(self, ...) end
-                -- Native Cancel releases the lease, including replacement without Hide.
-                if not Owned() then return end
+            e.colorTx = tx
+            tx.accept = function()
                 local value = Valid() and tx.value
                 if value and math.abs(value.r - r) < 1e-6 and math.abs(value.g - g) < 1e-6
                     and math.abs(value.b - b) < 1e-6 and (not hasAlpha or math.abs(value.a - a) < 1e-6) then value = nil end
                 Release()
-                if value then
-                    Write(resolved, value)
-                end
+                if value then Write(resolved, value) end
             end
-            popup:SetScript("OnHide", hide)
-            -- Seat after native Open/Show; editor click-to-front must stay below this lease.
-            popup:SetFrameStrata("TOOLTIP")
-            popup:SetFrameLevel(math.max(level, e:GetFrameLevel() + 200))
-            popup:SetToplevel(true)
-            popup:Raise()
+            if e.colorPicker ~= popup then
+                e.colorPicker = popup
+                -- Native cancel/replacement clears the draft before OnHide hooks run.
+                popup:HookScript("OnHide", function(self)
+                    if e.colorPicker == self and e.colorTx then e.colorTx.accept() end
+                end)
+            end
         end)
         swatch:SetPoint("TOPRIGHT", section, "TOPRIGHT", -4, -y - 2)
         e.inputs[kind][#e.inputs[kind] + 1] = function()
@@ -3632,13 +3488,15 @@ end
 
 local function BuildEditor(profile, building)
     local e = CreateFrame("Frame", nil, EUI._panelBody)
+    e._noUndo = true
+    e._undoView = true
     building.frame = e
     e:Hide()
     e.profile = profile
     e:SetIgnoreParentScale(true)
     e:SetScale(UIParent:GetEffectiveScale())
     e:SetPoint("CENTER", UIParent)
-    e:SetFrameStrata("FULLSCREEN_DIALOG")
+    e:SetFrameStrata("DIALOG")
     e:SetToplevel(true)
     e:SetMovable(true)
     e:SetClampedToScreen(true)
@@ -4095,7 +3953,6 @@ local function BuildEditor(profile, building)
     lockMark:SetColorTexture(139 / 255, 210 / 255, 1, 1)
     lockMark:Hide()
     lockButton._activeMark = lockMark
-    e.restoreButton = Toolbar(EllesmereUI.L("Restore Previous Positions"), 666, 170, function() RestorePositions(e) end)
     local snapButton
     snapButton = Toolbar(EllesmereUI.L("Snap to Elements"), 842, 126, function()
         StopGesture(e)
@@ -4110,7 +3967,7 @@ local function BuildEditor(profile, building)
     snapMark:SetColorTexture(1, .45, .1, 1)
     snapMark:Hide()
     snapButton._activeMark = snapMark
-    e.toolbar = { e.undoButton, e.redoButton, gridButton, guidesButton, namesButton, centerButton, lockButton, e.restoreButton, snapButton }
+    e.toolbar = { e.undoButton, e.redoButton, gridButton, guidesButton, namesButton, centerButton, lockButton, snapButton }
 
     local grid = CreateFrame("Frame", nil, canvas)
     grid:SetAllPoints(canvas)
@@ -4243,7 +4100,6 @@ local function BuildEditor(profile, building)
         local closeHandle = self.confirmHandle
         self.confirmHandle = nil
         if closeHandle and EUI.CloseConfirmPopup then EUI:CloseConfirmPopup(closeHandle) end
-        ReleaseConfirmLease(self)
         CloseEditorMenu(self)
         FinishResize(self)
         FinishNudge(self)
@@ -4265,14 +4121,18 @@ local function BuildEditor(profile, building)
         self.dirty = false
         if self.applyButton then self.applyButton:SetEnabled(false) end
         self.sourceProfile, self.profile, self.baseline = nil, nil, nil
-        self.sessionContextGen, self.sessionProfileName, self.sessionClientFlavor = nil, nil, nil
+        self.sessionProfileName, self.sessionSpec, self.sessionCondition = nil, nil, nil
         self.repaint, self.panX, self.panY = nil, nil, nil
         if self:IsShown() then self:Hide() end
         owner:Hide()
         owner:SetParent(UIParent)
         EUI.HideWidgetTooltip()
     end)
-    e:SetScript("OnEvent", function(self, event)
+    e:SetScript("OnEvent", function(self, event, unit)
+        if event == "PLAYER_SPECIALIZATION_CHANGED" then
+            if unit == "player" then EditorTx.Discard(self) end
+            return
+        end
         if event == "MODIFIER_STATE_CHANGED" then
             if not IsShiftKeyDown() then FinishResize(self) end
             return
@@ -4320,7 +4180,7 @@ local function OpenEditor(db, repaint)
     if EUI._clickToEditActive or EUI._unlockModeSessionActive then return end
     local M = ns.NPO_PositionMigration
     if M and M.IsContextBlocked and M.IsContextBlocked() then
-        Notify(EllesmereUI.L("Exit Edit-As or Default View before editing Independent Element Positions."))
+        Notify(EllesmereUI.L("Exit Edit-As before editing Independent Element Positions."))
         return
     end
     if db.auraPositionSchema ~= 2 or db.independentAuraPositions ~= true then return end
@@ -4365,12 +4225,10 @@ local function OpenEditor(db, repaint)
     editor.profile = draft
     editor.baseline = baseline
     editor.dirty = false
-    editor.sessionContextGen = EUI.NP_GetContextGen and EUI.NP_GetContextGen() or 1
-    editor.sessionProfileName = EUI.GetActiveProfileName and EUI.GetActiveProfileName() or (EllesmereUIDB and EllesmereUIDB.activeProfile)
-    editor.sessionClientFlavor = EUI.IS_FOREVER == true and "forever" or "retail"
+
+    editor.sessionProfileName, editor.sessionSpec, editor.sessionCondition = M.ContextToken()
     editor.undoAnchorFrame = EditorTx.undoAnchorFrame
     editor.repaint = repaint
-    editor.restoreButton:SetShown(M and M.PrepareRestore(db) ~= nil or false)
     if editor.applyButton then editor.applyButton:SetEnabled(false) end
     editor.refresh = RefreshEditor
     ClearHistory(editor)
@@ -4396,6 +4254,7 @@ local function OpenEditor(db, repaint)
     editor.owner:SetParent(EUI._mainFrame or pv)
     editor.owner:Show()
     editor:RegisterEvent("PLAYER_REGEN_DISABLED")
+    editor:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
     editor:RegisterEvent("UI_SCALE_CHANGED")
     editor:RegisterEvent("DISPLAY_SIZE_CHANGED")
     local list = EUI._onScaleChanged
@@ -4415,20 +4274,13 @@ function ns.NPO_CancelAuraPositionEdit(force)
     RefreshEditor()
 end
 
-function ns.NPO_OnContextInvalidated(reason)
-    CancelMigration()
-    local e = editor
-    if e and e:IsShown() then
-        EditorTx.Discard(e)
-    end
-end
-
 function ns.NPO_BuildAuraPositionControls(parent, y, W, DB, repaint)
     local row, h = W:DualRow(parent, y,
         { type = "dropdown", text = EllesmereUI.L("Element Positions"),
           values = { slot = EllesmereUI.L("Slot Based"), independent = EllesmereUI.L("Independent") },
           order = { "slot", "independent" },
-          tooltip = EllesmereUI.L("Use independent anchors in the integrated editor. Legacy profiles require explicit migration; groups may overlap and need manual adjustment. Slot Based restores Core Positions. Independent positions cannot be edited directly in Edit-As or Default View; use Spec-Linked Profiles for different specialization layouts."),
+          undoDeep = ns.NP_GetProfile,
+          tooltip = EllesmereUI.L("Use independent anchors in the integrated editor. Legacy profiles require explicit migration; groups may overlap and need manual adjustment. Slot Based restores Core Positions. Independent positions cannot be edited directly in Edit-As; use Spec-Linked Profiles for different specialization layouts."),
           getValue = function()
               local db = DB()
               return db and db.independentAuraPositions == true and db.auraPositionSchema == 2 and "independent" or "slot"
@@ -4438,7 +4290,7 @@ function ns.NPO_BuildAuraPositionControls(parent, y, W, DB, repaint)
               if not db or InCombatLockdown() or (v ~= "slot" and v ~= "independent") then return end
               local M = ns.NPO_PositionMigration
               if M and M.IsContextBlocked and M.IsContextBlocked() then
-                  Notify(EllesmereUI.L("Exit Edit-As or Default View before changing Element Positions mode."))
+                  Notify(EllesmereUI.L("Exit Edit-As before changing Element Positions mode."))
                   EUI:RefreshPage()
                   return
               end
@@ -4457,11 +4309,12 @@ function ns.NPO_BuildAuraPositionControls(parent, y, W, DB, repaint)
               local db = DB()
               return not db or db.auraPositionSchema ~= 2 or db.independentAuraPositions ~= true
           end,
-          disabledTooltip = EllesmereUI.L("Requires Independent Element Positions"),
+          disabledTooltip = EllesmereUI.L("Independent Element Positions"),
           onClick = function()
               local db = DB()
               if db then OpenEditor(db, repaint) end
           end })
+    if EUI._prebuilding then return y - h end
     EditorTx.undoAnchorFrame = row
     if editor then editor.undoAnchorFrame = row end
     local left, right = row._leftRegion, row._rightRegion

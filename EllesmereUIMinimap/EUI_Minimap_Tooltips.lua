@@ -155,6 +155,8 @@ local FTT_DIV_PAD = 5   -- padding above and below the divider line
 local FTT_NOTE_H  = 12  -- height of the optional note line under a row
 local FTT_NOTE_INDENT = 8
 local FTT_NOTE_MAX_W  = 260  -- longer notes truncate instead of widening the tooltip
+local FTT_HDR_MAX_W   = 260  -- a section title widens the tooltip up to this, then truncates
+local NO_COMMUNITIES  = {}   -- community sections while the option is off (read only)
 
 -- The name and note lines and the section headers (a community's title) show
 -- other players' writing: a font family (no outline, no shadow), so Cyrillic,
@@ -371,15 +373,16 @@ local function EnsureFTTRow(idx)
     btn._hl = hl
     btn:SetScript("OnEnter", function(self)
         CancelFTTHide()
-        if self._entry then self._hl:Show() end
+        if self._entry and (self._fttTarget or self._fttBnet) then self._hl:Show() end
     end)
     btn:SetScript("OnLeave", function(self)
         self._hl:Hide()
         ScheduleFTTHide()
     end)
     -- Left-click whispers (frame-scoped, no FCF taint); right-click opens the menu.
+    -- A row with no one to whisper (a Battle.net community member) takes no clicks.
     btn:SetScript("OnClick", function(self, mouseButton)
-        if not self._entry then return end
+        if not (self._entry and (self._fttTarget or self._fttBnet)) then return end
         if mouseButton == "RightButton" then
             FTTShowRowMenu(self)
         elseif mouseButton == "LeftButton" then
@@ -425,6 +428,8 @@ local function EnsureFTTHeader(idx)
     local fs = tt:CreateFontString(nil, "OVERLAY")
     FTTNameFont(fs, 12)
     fs:SetJustifyH("CENTER")
+    fs:SetWordWrap(false)
+    fs:SetMaxLines(1)
     fs:SetTextColor(1, 1, 1, 0.9)
     _friendsTTHeaders[idx] = fs
     return fs
@@ -452,8 +457,7 @@ function ShowFriendsTooltip(anchor)
     local guild, favorites, friends = GatherOnlineFriends()
     local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
     -- Opt-in: one section per community with someone online (EllesmereUI_Communities.lua).
-    local communities = (mp and mp.friendsCommunities and EllesmereUI.Communities
-        and EllesmereUI.Communities.GatherOnline()) or {}
+    local communities = (mp and mp.friendsCommunities and EllesmereUI.Communities.GatherOnline()) or NO_COMMUNITIES
     local tt = GetFriendsTT()
     -- Scale the whole tooltip to the user's Custom Tooltip Size and the game
     -- tooltip's Font Size Scale (re-applied each show).
@@ -523,7 +527,7 @@ function ShowFriendsTooltip(anchor)
     local rowIdx = 0
     local hdrIdx = 0
     local divIdx = 0
-    local maxNameW, maxZoneW, maxNoteW = 0, 0, 0
+    local maxNameW, maxZoneW, maxNoteW, maxHdrW = 0, 0, 0, 0
     local curY = -FTT_PAD
 
     for si, sec in ipairs(sections) do
@@ -549,6 +553,8 @@ function ShowFriendsTooltip(anchor)
         hdr:ClearAllPoints()
         hdr:SetPoint("TOP", tt, "TOP", 0, curY)
         hdr:Show()
+        local hw = hdr:GetUnboundedStringWidth() or 0
+        if hw > maxHdrW then maxHdrW = hw end
         curY = curY - FTT_HDR_H - 5  -- spacing below header
 
         local shown = #sec.list
@@ -634,8 +640,16 @@ function ShowFriendsTooltip(anchor)
 
     local contentW = FTT_PAD + maxNameW + 16 + maxZoneW + FTT_PAD
     local noteW = FTT_PAD + FTT_NOTE_INDENT + maxNoteW + FTT_PAD
-    local ttW = math.max(contentW, noteW, 160)
+    local hdrW = FTT_PAD + math.min(maxHdrW, FTT_HDR_MAX_W) + FTT_PAD
+    local ttW = math.max(contentW, noteW, hdrW, 160)
     local ttH = -curY + FTT_PAD
+    -- A title wider than the tooltip (a long community name) truncates; every
+    -- other header goes back to its own width (width 0).
+    local fitW = ttW - 2 * FTT_PAD
+    for i = 1, hdrIdx do
+        local hdr = _friendsTTHeaders[i]
+        hdr:SetWidth((hdr:GetUnboundedStringWidth() or 0) > fitW and fitW or 0)
+    end
 
     tt:SetSize(ttW, ttH)
     FTTPlace(tt, anchor)

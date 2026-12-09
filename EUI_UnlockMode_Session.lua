@@ -2047,11 +2047,6 @@ function ns.OpenUnlockMode()
         print(EllesmereUI.L("|cffff6060[EllesmereUI]|r Cannot enter Unlock Mode during combat."))
         return
     end
-    do
-        local reg = EllesmereUI and EllesmereUI._ModuleNS
-        local np = reg and reg.EllesmereUINameplates
-        if np and np.NPO_CancelAuraPositionEdit then pcall(np.NPO_CancelAuraPositionEdit, true) end
-    end
     -- Standardized options-panel roundtrip: entering unlock mode by ANY means
     -- (minimap, /euiunlock, ...) while the options panel is open reopens it on exit,
     -- exactly like the sidebar Unlock Mode tab. Options-side entries capture their
@@ -2527,7 +2522,7 @@ function ns.OpenUnlockMode()
                             -- Mover exists but bar frame was not ready on
                             -- first Sync -- re-sync now that it may be available
                             local re = registeredElements[rk]
-                            if not (re and re.isHidden and re.isHidden()) then
+                            if not (re and re.isHidden and re.isHidden(rk)) then
                                 local rm = movers[rk]
                                 rm:Sync()
                                 if rm:IsShown() then

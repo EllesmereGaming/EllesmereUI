@@ -617,6 +617,34 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
         EUI_Bags._asMaxGridW = EUI_Bags.AutoSizeNext(gridContentW, EUI_Bags._asMaxGridW)
         totalW = sidebarW + EUI_Bags._asMaxGridW
     end
+
+    if EUI_Bags.Header and EUI_Bags.Header.itemCount then
+        -- Optional capacity formats count physical slots, not filtered items.
+        local format = BP().bagSlotCountFormat
+        -- Retail: Separate Reagent Slots, the reagent bag on a second line.
+        -- WoW Forever: Separate 5th Bag Slot Counter, the fifth bag on the same
+        -- line (its header keeps one).
+        local fifth = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
+        local separate = fifth or (not EllesmereUI.IS_FOREVER and BP().bagSeparateReagentSlots == true)
+        local countText
+        -- A virtual view shows the whole bag, so it counts slots as All Items does.
+        if not separate and format ~= "free" and format ~= "free_total"
+            and selectedCategoryIndex ~= 0 and selectedCategoryIndex ~= -1 and selectedCategoryIndex ~= -2
+            and not EUI_CategoryManager:GetViewByIndex(selectedCategoryIndex) then
+            countText = EllesmereUI.Lf("%d Items", totalCount)
+        elseif separate then
+            countText = FormatSlots(regularUsed, regularTotal, false, format)
+            if reagentTotal > 0 and fifth then
+                countText = countText .. "  |  " .. FormatFifthSlots(reagentUsed, reagentTotal, format)
+            elseif reagentTotal > 0 then
+                countText = countText .. "\n" .. FormatSlots(reagentUsed, reagentTotal, true, format)
+            end
+        else
+            countText = FormatSlots(regularUsed + reagentUsed, regularTotal + reagentTotal, false, format)
+        end
+        EUI_Bags:SetItemCount(countText)
+    end
+
     local currencyFooterH = UpdateCurrencyDisplays(totalW) or FOOTER_H
 
     -- A grip-set height overrides WoW Forever's grow-only content fit (Auto-Size hides the grip)
@@ -647,33 +675,6 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
     else
         EUI_Bags:SetWidth(totalW)
         EUI_Bags:SetHeight(userH or (FIXED_H + currencyFooterH - FOOTER_H))
-    end
-
-    if EUI_Bags.Header and EUI_Bags.Header.itemCount then
-        -- Optional capacity formats count physical slots, not filtered items.
-        local format = BP().bagSlotCountFormat
-        -- Retail: Separate Reagent Slots, the reagent bag on a second line.
-        -- WoW Forever: Separate 5th Bag Slot Counter, the fifth bag on the same
-        -- line (its header keeps one).
-        local fifth = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
-        local separate = fifth or (not EllesmereUI.IS_FOREVER and BP().bagSeparateReagentSlots == true)
-        local countText
-        -- A virtual view shows the whole bag, so it counts slots as All Items does.
-        if not separate and format ~= "free" and format ~= "free_total"
-            and selectedCategoryIndex ~= 0 and selectedCategoryIndex ~= -1 and selectedCategoryIndex ~= -2
-            and not EUI_CategoryManager:GetViewByIndex(selectedCategoryIndex) then
-            countText = EllesmereUI.Lf("%d Items", totalCount)
-        elseif separate then
-            countText = FormatSlots(regularUsed, regularTotal, false, format)
-            if reagentTotal > 0 and fifth then
-                countText = countText .. "  |  " .. FormatFifthSlots(reagentUsed, reagentTotal, format)
-            elseif reagentTotal > 0 then
-                countText = countText .. "\n" .. FormatSlots(reagentUsed, reagentTotal, true, format)
-            end
-        else
-            countText = FormatSlots(regularUsed + reagentUsed, regularTotal + reagentTotal, false, format)
-        end
-        EUI_Bags.Header.itemCount:SetText(countText)
     end
 
     UpdateBagMoneyDisplay()

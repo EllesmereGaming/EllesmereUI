@@ -421,13 +421,7 @@ end
 if not _G["EllesmereUIDMResetBindBtn"] then
     local btn = CreateFrame("Button", "EllesmereUIDMResetBindBtn", UIParent)
     btn:Hide()
-    btn:SetScript("OnClick", function()
-        if C_DamageMeter and C_DamageMeter.ResetAllCombatSessions then
-            C_DamageMeter.ResetAllCombatSessions()
-            SetCombatEndTime(0); SetCurViewFrozenDur(0)
-            for _, w in ipairs(_windows) do w.Refresh() end
-        end
-    end)
+    btn:SetScript("OnClick", function() ns.DMResetAllData() end)
 end
 
 -- Show/hide all windows keybind button (hidden, receives override binding click)

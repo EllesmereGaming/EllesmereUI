@@ -57,6 +57,7 @@ do
                 if staticEx then for k in pairs(staticEx) do merged[k] = true end end
             end
         end
+        local blacklisted = EUI_NS._soInternals and EUI_NS._soInternals.BlacklistedFKey
         local function addStore(store)
             if type(store) ~= "table" then return end
             for _, entry in ipairs(store) do
@@ -67,7 +68,7 @@ do
                             for fkey in pairs(m) do
                                 if type(fkey) == "string" then
                                     local f, path = fkey:match("^([^\31]+)\31(.*)$")
-                                    if f == folder and path and path ~= "" then
+                                    if f == folder and path and path ~= "" and not (blacklisted and blacklisted(fkey)) then
                                         ensure()
                                         merged[path:gsub("\30", ".")] = true
                                     end
@@ -112,53 +113,6 @@ do
         end
         addProf(srcProf)
         addProf(dstProf)
-        if folder == "EllesmereUINameplates" then
-            local indepKeys = EllesmereUI.NP_INDEPENDENT_KEYS or {
-                "independentAuraPositions", "auraPositionSchema",
-                "auraPositionOffsets", "elementPositionOffsets",
-                "independentPositionArchive",
-                "independentLastSlots", "elementStrataOverrides", "elementGrowthOverrides", "elementAnchors",
-            }
-            local curEx = merged or staticEx
-            local excludeBlock = false
-            if curEx then
-                for i = 1, #indepKeys do
-                    local ik = indepKeys[i]
-                    if curEx[ik] then
-                        excludeBlock = true
-                        break
-                    end
-                    local pre = ik .. "."
-                    for exKey in pairs(curEx) do
-                        if type(exKey) == "string" and exKey:sub(1, #pre) == pre then
-                            excludeBlock = true
-                            break
-                        end
-                    end
-                    if excludeBlock then break end
-                end
-            end
-            local srcBlob = type(srcProf) == "table" and srcProf.addons and srcProf.addons[folder]
-            local dstBlob = type(dstProf) == "table" and dstProf.addons and dstProf.addons[folder]
-            if not excludeBlock and type(srcBlob) == "table" and EllesmereUI.NP_ValidateIndependentBlock then
-                local okBlock = EllesmereUI.NP_ValidateIndependentBlock(srcBlob)
-                if not okBlock then
-                    excludeBlock = true
-                elseif EllesmereUI.NP_HasIndependentBlock
-                    and not EllesmereUI.NP_HasIndependentBlock(srcBlob)
-                    and EllesmereUI.NP_HasIndependentBlock(dstBlob) then
-                    -- Source has no Independent block (pure Slot Based C); preserve destination's
-                    -- complete Independent block atomically during sync (D-03).
-                    excludeBlock = true
-                end
-            end
-            if excludeBlock then
-                ensure()
-                for i = 1, #indepKeys do
-                    merged[indepKeys[i]] = true
-                end
-            end
-        end
         return merged or staticEx
     end
 
@@ -408,9 +362,6 @@ do
                     end
                     local dst = prof.addons[folder]
                     if profName == active then
-                        if folder == "EllesmereUINameplates" and EllesmereUI.NP_InvalidateContext then
-                            EllesmereUI.NP_InvalidateContext("profile_sync")
-                        end
                         -- Live profile: adopt in place, never replace the table
                         if type(dst) ~= "table" then
                             dst = {}

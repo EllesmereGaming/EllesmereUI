@@ -92,6 +92,12 @@ local function UpdateBagMoneyDisplay(event)
     end
 end
 
+local function ResetAllGoldData()
+    GoldLedger.Reset()
+    GoldLedger.RecordCharacter()
+    GoldLedger.RecordWarband()
+end
+
 -- Ledger callback: repaint the money readouts after every recorded change.
 local function OnGoldChanged(event)
     UpdateBagMoneyDisplay(event)
@@ -137,6 +143,12 @@ local function GetGoldTooltip()
     title:SetText(EllesmereUI.L("Gold Summary"))
     f._title = title
 
+    local hint = f:CreateFontString(nil, "OVERLAY")
+    hint:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
+    hint:SetTextColor(1, 0.4, 0.4, 1)
+    hint:SetText(EllesmereUI.L("Ctrl + Right-Click: Reset all data"))
+    f._hint = hint
+
     _goldTT = f
     return f
 end
@@ -147,6 +159,7 @@ local function EnsureGoldRows(count, cols)
     local fontFlags = (EllesmereUI.GetFontOutlineFlag("bags")) or ""
     local tt = GetGoldTooltip()
     tt._title:SetFont(fontPath, 11, fontFlags)
+    tt._hint:SetFont(fontPath, 10, fontFlags)
     for i = 1, count do
         local row = _goldTTRows[i]
         if not row then
@@ -277,7 +290,12 @@ local function ShowGoldTooltip(anchor)
         end
     end
 
-    local totalH = titleTop + (rowCount - 1) * GOLD_ROW_H + 4 + GOLD_ROW_H + GOLD_PAD
+    local lastRowY = titleTop + (rowCount - 1) * GOLD_ROW_H + 4 + GOLD_ROW_H + 6
+    tt._hint:ClearAllPoints()
+    tt._hint:SetPoint("TOPLEFT", tt, "TOPLEFT", GOLD_PAD, -lastRowY)
+    local hintW = (tt._hint:GetStringWidth() or 0) + GOLD_PAD * 2
+    if hintW > totalW then totalW = hintW end
+    local totalH = lastRowY + (tt._hint:GetStringHeight() or 10) + GOLD_PAD
 
     tt:SetSize(totalW, totalH)
     -- The game tooltip's Font Size Scale, as the whole summary's scale.
@@ -299,6 +317,26 @@ local function PositionBagMoney(inset)
         money:SetPoint("RIGHT", footer._coinBox, "RIGHT", -inset, 0)
     else
         money:SetPoint("BOTTOMRIGHT", footer, "BOTTOMRIGHT", -inset, 7)
+    end
+end
+
+function EUI_Bags:SetItemCount(text)
+    local header, footer = self.Header, self.Footer
+    if BP().bagSlotCountInFooter == true then
+        if not footer.itemCount then
+            local count = footer:CreateFontString(nil, "OVERLAY")
+            SetBagFont(count, 11)
+            count:SetTextColor(header.itemCount:GetTextColor())
+            count:SetJustifyH("LEFT")
+            count:SetWordWrap(true)
+            footer.itemCount = count
+        end
+        footer.itemCount:SetText(text)
+        footer.itemCount:Show()
+        header.itemCount:SetText("")
+    else
+        if footer.itemCount then footer.itemCount:Hide() end
+        header.itemCount:SetText(text)
     end
 end
 
@@ -340,6 +378,12 @@ local function CreateFooter()
 
     moneyHitbox:SetScript("OnEnter", function(self) ShowGoldTooltip(self) end)
     moneyHitbox:SetScript("OnLeave", function() HideGoldTooltip() end)
+    moneyHitbox:SetScript("OnMouseDown", function(self, button)
+        if not GoldLedger.IsTracking() then return end
+        if button == "RightButton" and IsControlKeyDown() then
+            ResetAllGoldData(); HideGoldTooltip(); return
+        end
+    end)
 
     -- Top-edge separator (1px physical pixel)
     local PP = EUI and EUI.PP
@@ -456,6 +500,22 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     footerWidth = footerWidth or footer:GetWidth() or EUI_Bags:GetWidth() or 0
     if footerWidth <= 0 then footerWidth = EUI_Bags:GetWidth() or 400 end
     local availableWidth = math.max(40, footerWidth - leftOffset - rightMargin)
+    local count = footer.itemCount
+    local countHeight, currencyOffset = 0, 0
+    if count and count:IsShown() then
+        local countX = leftOffset
+        local place = EUI_Bags._padPlaceBtn
+        if place and place:IsShown() then countX = math.max(countX, place:GetWidth() + 16) end
+        count:SetWidth(math.max(1, footerWidth - countX - rightMargin))
+        count:ClearAllPoints()
+        if coinBox then
+            count:SetPoint("BOTTOMLEFT", coinBox, "LEFT", countX, -rowHeight / 2)
+        else
+            count:SetPoint("BOTTOMLEFT", footer, "BOTTOMLEFT", countX, bottomPad)
+        end
+        countHeight = math.max(rowHeight, count:GetStringHeight())
+        currencyOffset = countHeight + rowGap
+    end
     local currentRow = 0
     local currentX = leftOffset
     local currencyLayout = {}
@@ -487,16 +547,18 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     end
 
     local numRows = math.max(1, currentRow + 1)
+    if countHeight > 0 and #currencyLayout == 0 then numRows = 0 end
     local footerHeight = math.max(
         FOOTER_H,
         bottomPad + topPad + numRows * rowHeight + math.max(0, numRows - 1) * rowGap
+            + countHeight + (countHeight > 0 and numRows > 0 and rowGap or 0)
     )
 
     for _, layout in ipairs(currencyLayout) do
         local display = pool.displays[layout.idx]
         display:ClearAllPoints()
         local rowFromBottom = numRows - 1 - layout.row
-        local yPos = rowFromBottom * (rowHeight + rowGap)
+        local yPos = rowFromBottom * (rowHeight + rowGap) + currencyOffset
         if coinBox then
             display:SetPoint("LEFT", coinBox, "LEFT", layout.x, yPos)
         else

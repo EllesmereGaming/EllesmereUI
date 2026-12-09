@@ -46,6 +46,10 @@ if not I or I.broken then return end
 local GetViewerFrame, hookFrameData = I.GetViewerFrame, I.hookFrameData
 local IsSecret = EllesmereUI.IsSecret
 local CV = C_CooldownViewer
+-- 12.2 ACCESS [CooldownViewer items]: a push from a buff item that refuses our
+-- calls, or onto a cooldown item that does (our text hangs on it), waits for
+-- the lift's reanchor, which pushes every count again (ns.CdmSkip).
+local IS_122 = EllesmereUI.IS_122 == true
 
 -- cooldown frame -> our FontString
 local texts = setmetatable({}, { __mode = "k" })
@@ -192,6 +196,8 @@ end
 -- between passes shows or hides.
 local function Push(buff)
     if enN == 0 then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(buff) then return end
     local a, b = SpellsOf(buff.cooldownID)
     if not a and not b then return end
     -- A hooked item Blizzard re-pointed to a spell no icon names.
@@ -204,7 +210,8 @@ local function Push(buff)
         if (a and (a == ea or a == eb)) or (b and (b == ea or b == eb)) then
             local frame = enFrame[i]
             local fs = texts[frame]
-            if fs then
+            -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+            if fs and (not IS_122 or not ns.CdmSkip(frame)) then
                 if shown then
                     -- Possibly secret: passed on untouched.
                     fs:SetText(afs:GetText())

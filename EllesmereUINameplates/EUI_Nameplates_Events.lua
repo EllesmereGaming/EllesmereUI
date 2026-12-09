@@ -120,6 +120,7 @@ local function AttachEnemyPlate(unit, nameplate)
         Mixin(plate, NameplateFrame)
         plate._mixedIn = true
     end
+    if ns.NP_ReassignElementPositions then ns.NP_ReassignElementPositions(plate) end
     ns.plates[unit] = plate
     plateKeyByBase[nameplate] = unit
     plate:SetUnit(unit, nameplate)
@@ -138,6 +139,19 @@ local function DropFriendlySide(unit, nameplate)
         ns.RemoveFriendlyPlateNoRestore(unit)
     elseif ns.RemoveFriendlyPlate then
         ns.RemoveFriendlyPlate(unit)
+    end
+end
+
+-- The name-only player's Y offset (+ the baseline lift, ns.FRIENDLY_Y_BASE) on
+-- Blizzard's UnitFrame: from the friendly add and from the flip back after a
+-- duel, whose UnitFrame may carry Blizzard's acquire anchors (an enemy add).
+local function LiftNameOnlyFrame(nameplate, db)
+    local uf = nameplate.UnitFrame
+    local yOff = (db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE
+    if yOff ~= 0 and uf then
+        uf:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, yOff)
+        uf:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, yOff)
+        _npYOffsetState[nameplate] = true
     end
 end
 
@@ -179,6 +193,11 @@ local function EnemyWatcherOnEvent(self, event, u)
         if ns.TryAddFriendlyPlate then ns.TryAddFriendlyPlate(u) end
         -- A UNIT_FLAGS-only flip reaches no Blizzard name update; redo ours.
         ns.NP_RestoreNameOnlyPlayer(currentPlate, u)
+        -- A plate added as an enemy never got the name-only lift.
+        local db = p or defaults
+        if ns.FriendlyNameOnlyNow(db) and UnitIsPlayer(u) then
+            LiftNameOnlyFrame(currentPlate, db)
+        end
     end
 end
 
@@ -447,14 +466,7 @@ manager:SetScript("OnEvent", function(self, event, unit)
                         uf:Show()
                     end
                 end
-                -- Apply Y-offset (+ the name-only baseline lift; see
-                -- ns.FRIENDLY_Y_BASE)
-                local yOff = (db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE
-                if yOff ~= 0 and nameplate.UnitFrame then
-                    nameplate.UnitFrame:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, yOff)
-                    nameplate.UnitFrame:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, yOff)
-                    _npYOffsetState[nameplate] = true
-                end
+                LiftNameOnlyFrame(nameplate, db)
                 -- Font is applied globally via SystemFont_NamePlate override
             end
             return

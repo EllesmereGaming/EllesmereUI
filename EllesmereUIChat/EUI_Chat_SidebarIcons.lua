@@ -140,7 +140,7 @@ local SIDEBAR_CHAIN_KEYS = {
     "showChatMenu", "showSettings",
 }
 -- No C_Club (communities) on this client: the Communities icon leaves the chain.
-if not (EllesmereUI.Communities and EllesmereUI.Communities.Available()) then
+if not EllesmereUI.Communities.Available() then
     for i = #SIDEBAR_CHAIN_KEYS, 1, -1 do
         if SIDEBAR_CHAIN_KEYS[i] == "showCommunities" then table.remove(SIDEBAR_CHAIN_KEYS, i) end
     end
@@ -172,9 +172,9 @@ local SIDEBAR_FALLBACK_ORDER = {
     showCopy = 1, showPortals = 2, showVoice = 3, showChatMenu = 4, showSettings = 4,
 }
 -- An icon with no saved place takes its neighbour's (a tie goes to list
--- position): Chat Menu sorts just above Settings in any saved order, and no
--- other icon moves.
-local SIDEBAR_FALLBACK_WITH = { showChatMenu = "showSettings" }
+-- position): Chat Menu sorts just above Settings and Communities just below
+-- Guild in any saved order, and no other icon moves.
+local SIDEBAR_FALLBACK_WITH = { showChatMenu = "showSettings", showCommunities = "showGuild" }
 
 -- Chain-icon keys sorted into the user's saved order. Used by the sidebar
 -- creation pass (reload-time source of truth), by ApplySidebarIcons when no

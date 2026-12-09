@@ -145,6 +145,10 @@ _CDMApplyVisibility = function()
     local visState = { inCombat = inCombat, inRaid = inRaid, inParty = inParty }
 
     local unlockActive = EllesmereUI._unlockActive
+    -- 12.2 ACCESS [CooldownViewer items]: an item refusing our calls keeps its
+    -- alpha and mouse state until the lift's refresh (ns.CdmSkip). A function
+    -- local: this file's main chunk sits at the 200-local cap.
+    local IS_122 = EllesmereUI.IS_122 == true
 
     for _, barData in ipairs(p.cdmBars.bars) do
         local frame = cdmBarFrames[barData.key]
@@ -210,7 +214,8 @@ _CDMApplyVisibility = function()
                 if icons then
                     for ii = 1, #icons do
                         local ic = icons[ii]
-                        if ic then
+                        -- 12.2 ACCESS [CooldownViewer items] (see the pass's top)
+                        if ic and (not IS_122 or not ns.CdmSkip(ic)) then
                             ic:SetAlpha(0)
                             if not icCombat then ic:EnableMouse(false) end
                         end
@@ -237,7 +242,8 @@ _CDMApplyVisibility = function()
                 if icons then
                     for ii = 1, #icons do
                         local ic = icons[ii]
-                        if ic then
+                        -- 12.2 ACCESS [CooldownViewer items] (see the pass's top)
+                        if ic and (not IS_122 or not ns.CdmSkip(ic)) then
                             local phHidden = IsPlaceholderRenderHidden(ic, barData)
                             -- EnableMouse/EnableMouseMotion are protected on Blizzard CDM frames; skip during combat to avoid ADDON_ACTION_BLOCKED when dismounting mid-combat.
                             if not icCombat2 then
@@ -328,10 +334,13 @@ local function ApplyBarOpacity(barKey)
     if barKey == FOCUSKICK_BAR_KEY then return end
     local a = EffectiveBarAlpha(barData)
     local icons = cdmBarIcons[barKey]
+    -- 12.2 ACCESS [CooldownViewer items]: a refusing item keeps its alpha until
+    -- the lift's refresh (ns.CdmSkip).
+    local IS_122 = EllesmereUI.IS_122 == true
     if icons then
         for i = 1, #icons do
             local ic = icons[i]
-            if ic then
+            if ic and (not IS_122 or not ns.CdmSkip(ic)) then
                 local icfc = _ecmeFC[ic]
                 if IsPlaceholderRenderHidden(ic, barData) then
                     -- Hide Icon: an Always-Show placeholder keeps its reserved
@@ -810,6 +819,14 @@ local function ApplyCachedKeybinds()
             local ifc = _ecmeFC[icon]
             local sid = ifc and ifc.spellID
             if ifc then ifc.keybindSid = sid end
+            -- 12.2 ACCESS [CooldownViewer items]: the keybind text sits on the
+            -- item's tree and refuses with it (ns.CdmSkip): left as it is, and
+            -- marked unresolved so the lift's reanchor applies it again
+            -- (ns.RefreshStaleCDMKeybinds).
+            if kbText and EllesmereUI.IS_122 == true and ns.CdmSkip(icon) then
+                if ifc then ifc.keybindSid = false end
+                kbText = nil
+            end
             if kbText then
                 if bd and bd.showKeybind and sid then
                     local key = ResolveCDMKeybind(sid)

@@ -50,11 +50,15 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
     plate.hashLine:SetPoint("TOP", plate.health, "TOP", 0, 0)
     plate.hashLine:SetPoint("BOTTOM", plate.health, "BOTTOM", 0, 0)
     plate.hashLine:Hide()
-    -- Mask texture: constrains absorb rendering to exact health bar bounds at the GPU level,
-    -- preventing the 1px subpixel bleed absorb textures show at certain nameplate positions.
+    -- Bar-sized mask: holds the absorbs, cast tints, debuff tints and the target / focus /
+    -- hover patterns to the health bar's exact bounds (their clip frames alone let a pixel
+    -- row past the bar at some plate positions).
+    -- CLAMPTOBLACKADDITIVE is what makes it a bound: under the default wrap the white edge
+    -- texels extend past the mask's rect and nothing is held in. NEAREST keeps bilinear from
+    -- fading the outer 1/16 of each side of the stretched 8x8 texture into that black.
     local absorbMask = plate.health:CreateMaskTexture()
     absorbMask:SetAllPoints(plate.health)
-    absorbMask:SetTexture("Interface\\Buttons\\WHITE8X8")
+    absorbMask:SetTexture("Interface\\Buttons\\WHITE8X8", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
     plate._absorbMask = absorbMask
 
     ns.NP_BuildAbsorbBars(plate, plate.health, absorbMask)

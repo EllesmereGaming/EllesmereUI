@@ -735,8 +735,7 @@ end)
     local function ScanABSwiftmend()
         local _, cls = UnitClass("player")
         if cls ~= "DRUID" then return end
-        local hook = EllesmereUI and EllesmereUI._HookSwiftmendIcon
-        if not hook then return end
+        local hook = EllesmereUI._HookSwiftmendIcon
         if not EllesmereUI._SwiftmendEnabled() then
             EllesmereUI._RestoreSwiftmendIcons()
             return

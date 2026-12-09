@@ -1,11 +1,11 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## AllowLoadGameType: standard, camelot
 ## Title: |cff0cd29fEllesmereUI|r Group Finder
 ## Category: |cff0cd29fEllesmere|rUI
 ## Group: EllesmereUI
 ## Notes: Premade Group search filters, group list, applicant list, and application tools.
 ## Author: Ellesmere
-## Version: 10.0.7
+## Version: 10.0.9
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIGroupFinderDB
 ## SavedVariablesPerCharacter: EllesmereUIGroupFinderCharDB

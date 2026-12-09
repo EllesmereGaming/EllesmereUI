@@ -35,8 +35,7 @@ local StripRealm, _hoverPollFrame, _ttBars = I.StripRealm, I._hoverPollFrame, I.
 local ApplyInheritedBlizzardBorder = I.ApplyInheritedBlizzardBorder
 local EnsureTooltipFrame, HideBarTooltip = I.EnsureTooltipFrame, I.HideBarTooltip
 local HideTTTargets, TT_HDR_H, TT_WIDTH = I.HideTTTargets, I.TT_HDR_H, I.TT_WIDTH
-local SetActiveRow, SetCombatEndTime = I.SetActiveRow, I.SetCombatEndTime
-local SetCurViewFrozenDur = I.SetCurViewFrozenDur
+local SetActiveRow = I.SetActiveRow
 
 -- Shared state: one copy per file. A write goes through the Set<Name>
 -- function of ns._dmInternals, which hands the value to every copy.
@@ -95,6 +94,18 @@ function ns.DMMotionFill(W, bar, hi, v)
         fill:SetValue(v)
     end
     bar._mList, bar._mPaint = W._mList, n
+end
+
+-- 12.2 UNTAGGED [C_DamageMeter amounts]: a bar takes a secret only when it is
+-- tagged a quantity (unit health and power), and the meter's amounts are not.
+-- While they are secret (combat) a row shows full, as the top row always does,
+-- and its text carries the amount. Called only behind `EllesmereUI.IS_122 ==
+-- true`, from every site tagged the same (rows, pinned row, breakdowns here;
+-- tooltip rows in EUI_DamageMeters_Tooltip.lua). Once Blizzard tags the amounts,
+-- drop those branches and this function.
+function ns.DMSecretFill(fill)
+    fill:SetMinMaxValues(0, 1)
+    fill:SetValue(1)
 end
 
 -- EDM Context Menu (shared)
@@ -1122,11 +1133,7 @@ local function CreateDMWindow(winIdx)
 
     -- Reset Data button, left of win action button
     W.resetBtn = MakeHeaderBtn("dm_undo.png", -(btnSize * 3 + btnPad * 4 + 2), "Reset Data", function()
-        if C_DamageMeter and C_DamageMeter.ResetAllCombatSessions then
-            C_DamageMeter.ResetAllCombatSessions()
-            SetCombatEndTime(0); SetCurViewFrozenDur(0)
-            for _, w in ipairs(_windows) do w.Refresh() end
-        end
+        ns.DMResetAllData()
     end, "reset")
 
     -- Ordered list of header buttons for live resize/reposition
@@ -1795,6 +1802,9 @@ local function CreateDMWindow(winIdx)
         -- Per-tick: value + text only
         if isDeaths then
             bar.fill:SetMinMaxValues(0, 1); bar.fill:SetValue(1)
+        -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop this branch.
+        elseif EUI.IS_122 == true and (issecretvalue(maxAmt) or issecretvalue(src.totalAmount)) then
+            ns.DMSecretFill(bar.fill)
         elseif ns._motion then
             ns.DMMotionFill(W, bar, maxAmt, src.totalAmount or 0)
         else
@@ -1987,6 +1997,9 @@ local function CreateDMWindow(winIdx)
                         if isDeaths then
                             bar.fill:SetMinMaxValues(0, 1)
                             bar.fill:SetValue(1)
+                        -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop this branch.
+                        elseif EUI.IS_122 == true and (issecretvalue(maxAmt) or issecretvalue(src.totalAmount)) then
+                            ns.DMSecretFill(bar.fill)
                         elseif mPaint then
                             ns.DMMotionFill(W, bar, maxAmt, src.totalAmount or 0)
                         else
@@ -2330,6 +2343,9 @@ local function CreateDMWindow(winIdx)
                     -- The breakdown row rounds as a meter row does, again only when its inputs moved.
                     ns.DMRowCornersIfMoved(bar, c, barH)
                     if hpPct then bar.fill:SetMinMaxValues(0, 1); bar.fill:SetValue(hpPct)
+                    -- 12.2 UNTAGGED [C_DeathRecap health]: a secret recap HP is no
+                    -- tagged quantity: an empty fill. Once tagged, drop this branch.
+                    elseif EUI.IS_122 == true then bar.fill:SetMinMaxValues(0, 1); bar.fill:SetValue(0)
                     else bar.fill:SetMinMaxValues(0, maxHPSecret or maxHP); bar.fill:SetValue(curHP) end
                     local evType = ev.event or ""
                     if IsSecret(evType) then evType = "" end
@@ -2427,7 +2443,10 @@ local function CreateDMWindow(winIdx)
                     local iconOffset = ResolveIcon(iconSrc, bar.classIcon, barH)
                     bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar.row, "TOPLEFT", iconOffset, 0)
                     bar.fill:SetPoint("TOPRIGHT", bar.row, "TOPRIGHT", 0, 0); bar.fill:SetHeight(barH)
-                    ApplyBarTexture(bar.fill, texPath, texKey); bar.fill:SetMinMaxValues(0, maxAmt); bar.fill:SetValue(p.total)
+                    ApplyBarTexture(bar.fill, texPath, texKey)
+                    -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop the IS_122 branch.
+                    if EUI.IS_122 == true and (issecretvalue(maxAmt) or issecretvalue(p.total)) then ns.DMSecretFill(bar.fill)
+                    else bar.fill:SetMinMaxValues(0, maxAmt); bar.fill:SetValue(p.total) end
                     -- The breakdown row rounds as a meter row does, again only when its inputs moved.
                     ns.DMRowCornersIfMoved(bar, c, barH)
                     local cc = p.class and RAID_CLASS_COLORS[p.class] and EUI.GetClassColor(p.class)
@@ -2503,7 +2522,10 @@ local function CreateDMWindow(winIdx)
                 else bar.classIcon:Hide() end
                 bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar.row, "TOPLEFT", iconOffset, 0)
                 bar.fill:SetPoint("TOPRIGHT", bar.row, "TOPRIGHT", 0, 0); bar.fill:SetHeight(barH)
-                ApplyBarTexture(bar.fill, texPath, texKey); bar.fill:SetMinMaxValues(0, maxAmt); bar.fill:SetValue(entry.amount)
+                ApplyBarTexture(bar.fill, texPath, texKey)
+                -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop the IS_122 branch.
+                if EUI.IS_122 == true and (issecretvalue(maxAmt) or issecretvalue(entry.amount)) then ns.DMSecretFill(bar.fill)
+                else bar.fill:SetMinMaxValues(0, maxAmt); bar.fill:SetValue(entry.amount) end
                 -- The breakdown row rounds as a meter row does, again only when its inputs moved.
                 ns.DMRowCornersIfMoved(bar, c, barH)
                 if W.sourceClass and RAID_CLASS_COLORS[W.sourceClass] then
@@ -2567,7 +2589,10 @@ local function CreateDMWindow(winIdx)
                     bar.classIcon:Hide()
                     bar.fill:ClearAllPoints(); bar.fill:SetPoint("TOPLEFT", bar.row, "TOPLEFT", 0, 0)
                     bar.fill:SetPoint("TOPRIGHT", bar.row, "TOPRIGHT", 0, 0); bar.fill:SetHeight(barH)
-                    ApplyBarTexture(bar.fill, texPath, texKey); bar.fill:SetMinMaxValues(0, tMaxAmt); bar.fill:SetValue(t.total)
+                    ApplyBarTexture(bar.fill, texPath, texKey)
+                    -- 12.2 UNTAGGED [C_DamageMeter amounts]: once tagged, drop the IS_122 branch.
+                    if EUI.IS_122 == true and (issecretvalue(tMaxAmt) or issecretvalue(t.total)) then ns.DMSecretFill(bar.fill)
+                    else bar.fill:SetMinMaxValues(0, tMaxAmt); bar.fill:SetValue(t.total) end
                     -- The breakdown row rounds as a meter row does, again only when its inputs moved.
                     ns.DMRowCornersIfMoved(bar, c, barH)
                     bar.fill:SetStatusBarColor(0xDD/255, 0x31/255, 0x31/255)

@@ -43,13 +43,10 @@ local RangeUpdate
 ns._emptyList = ns._emptyList or {}
 local function ReloadFrames(skipButtons)
     local s = ns._scaledProfile
-    -- Keep UNIT_FLAGS registration in lockstep with the combat-icon toggle so a
-    -- disabled option listens for nothing (runs no event code).
-    if ns.UpdateCombatEventRegistration then ns.UpdateCombatEventRegistration() end
-    -- UNIT_DISTANCE_CHECK_UPDATE
-    if ns.UpdateDistanceEventRegistration then ns.UpdateDistanceEventRegistration() end
-    -- UNIT_OTHER_PARTY_CHANGED
-    if ns.UpdateOtherPartyEventRegistration then ns.UpdateOtherPartyEventRegistration() end
+    -- Keep the opt-in unit events (UNIT_FLAGS, In Other Phase / Party) in lockstep with
+    -- their toggles so a disabled option listens for nothing (runs no event code).
+    ns.UpdateCombatEventRegistration()
+    ns.UpdatePhasePartyEventRegistration()
     -- Hide Groups 5-8 in Mythic Raid hears difficulty switches only while on.
     if db.profile.mythicRaidHideGroups then eventFrame:RegisterEvent("PLAYER_DIFFICULTY_CHANGED")
     else eventFrame:UnregisterEvent("PLAYER_DIFFICULTY_CHANGED") end

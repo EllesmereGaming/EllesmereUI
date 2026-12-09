@@ -1,8 +1,8 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r
 ## Notes: Shared framework for the EllesmereUI addon suite
 ## Author: Ellesmere
-## Version: 10.0.7
+## Version: 10.0.9
 ## SavedVariables: EllesmereUIDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
 ## X-Curse-Project-ID: 1477613
@@ -104,6 +104,9 @@ EllesmereUI_FriendsKit.lua
 # Custom friends list: rows of our own over the Social UI friends list, for a
 # tile height and friend groups (its hosts start it after the kit's tiles)
 EllesmereUI_FriendsList.lua
+# Who the player can mail (own characters, guild, Battle.net friends) and how
+# far mail reaches them, for the Blizzard Skins+ Alt List
+EllesmereUI_MailContacts.lua
 # Online community members for the minimap friends tooltip and the chat
 # Communities button (both opt-in)
 EllesmereUI_Communities.lua

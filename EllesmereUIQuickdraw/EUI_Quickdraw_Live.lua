@@ -87,8 +87,9 @@ local SNIPPET_WHEEL = [==[
     local step = -1
     if delta <= 0 then step = 1 end
 
-    -- The press seeds this at 1, the entry the strip opens centred on, so every
-    -- tick is a plain step from wherever the strip already is. The `or 1` is for
+    -- The press seeds this with the entry the strip opens centred on (the
+    -- Default Action, else 1), so every tick is a plain step from wherever the
+    -- strip already is. The `or 1` is for
     -- a tick that arrives with no press behind it at all.
     local t = (tonumber(self:GetAttribute("eqdFanTarget")) or 1) + step
     self:SetAttribute("eqdFanTarget", t)
@@ -236,6 +237,7 @@ local function OnPaletteUpdate(_, elapsed)
     -- the cursor moving, and that is the whole gesture this answers.
     liveView:AdvanceLiveIcons()
     liveView:AdvancePendingIcons()
+    liveView:KeepSlotTooltip()
     -- Outside the steer skip: the connector line's grow-in and sweep both
     -- keep moving under a cursor that is holding still. Costs two table
     -- reads per frame when no line is up.

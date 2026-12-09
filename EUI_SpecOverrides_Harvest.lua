@@ -657,6 +657,11 @@ function EllesmereUI.SpecOverrides_OnSpecChanged(oldSpecID, newSpecID)
         -- own values were banked when the view was entered.
         SetDefaultView(false)
         HarvestDefaults()
+        -- Conditional-only edits are shared-default edits (Cond.Harvest baseline).
+        if EllesmereUI._CondOv then
+            EllesmereUI._CondOv.Harvest(EllesmereUI.Conditions_AppliedGid
+                and EllesmereUI.Conditions_AppliedGid() or nil, true)
+        end
         if UpdateIndicator then UpdateIndicator() end
     elseif oldSpecID and oldSpecID ~= newSpecID then
         Harvest(oldSpecID)
@@ -717,14 +722,15 @@ function EllesmereUI.SpecOverrides_HarvestCurrent()
             return
         end
     end
-    -- Conditional values bank ONLY over canonical live data: in the session
-    -- branches below this runs AFTER WriteSpecValues restores the real values.
-    -- Banking while a session's swapped values sit live rebanks view-state
-    -- values into the cond defaults (default poisoning).
-    local function BankCond()
+    -- Conditional values bank only over settings that are canonical live: after
+    -- an Editing-as session this runs AFTER WriteSpecValues restores the real
+    -- values. The Default view swaps only spec-tracked settings, so its
+    -- conditional-only ones are canonical and bank as shared defaults
+    -- (baseline) BEFORE the overlay writes the recorded values back.
+    local function BankCond(baseline)
         if EllesmereUI._CondOv then
             EllesmereUI._CondOv.Harvest(EllesmereUI.Conditions_AppliedGid
-                and EllesmereUI.Conditions_AppliedGid() or nil)
+                and EllesmereUI.Conditions_AppliedGid() or nil, baseline)
         end
     end
     if _editGroup then
@@ -743,10 +749,10 @@ function EllesmereUI.SpecOverrides_HarvestCurrent()
         -- caller (export/switch/logout) sees canonical live data.
         SetDefaultView(false)
         HarvestDefaults()
+        BankCond(true)
         if UpdateIndicator then UpdateIndicator() end
         local touched = CondOverlay(WriteSpecValues(_activeSpec or CurrentSpecID()))
         if touched then RunRefreshers(touched) end
-        BankCond()
         return
     end
     BankCond()

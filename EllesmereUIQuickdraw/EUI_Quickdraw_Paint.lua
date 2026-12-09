@@ -31,6 +31,7 @@ local HasTint = I.SlotHasTint
 local UsableSlots, ApplyIconCrop = I.UsableSlots, I.ApplyIconCrop
 local ApplySlotVisual, PaletteView = I.ApplySlotVisual, I.PaletteView
 local RefreshFonts, secureButtons = I.RefreshFonts, I.secureButtons
+local ApplyModuleFont = I.ApplyModuleFont
 
 -- Paint one cell from its slot. Shared by the palette's own entries and by the
 -- nested ones, which differ only in where they are placed and when they are
@@ -111,6 +112,14 @@ local function PaintCell(w, slot, placeholder, showLabels, showCooldowns, wantLa
             CooldownFrame_Set(w.cd, start, duration, enable)
         else
             w.cd:Clear()
+        end
+        -- About a third of the icon, so a long timer stays inside the border
+        -- instead of running under it.
+        local cdText = w.cdText
+        local cdSize = max(8, floor((iconSize or 40) * 0.3))
+        if cdText and cdText.eqdFontSize ~= cdSize then
+            cdText.eqdFontSize = cdSize
+            ApplyModuleFont(cdText)
         end
         w.cd:Show()
     else
@@ -200,13 +209,13 @@ function PaletteView:Layout(paletteIndex)
     -- windows and scrolls exactly the way the live strip does.
     local fanSide = opts.interactive and self:LayoutMode() == "FAN"
     self._fanCrossOff = (fanSide and self:FanHoriz()) and -14 or nil
-    -- The caption ("Show Action Text Label"): the selected action's NAME and
+    -- The caption ("Action Text"): the selected action's NAME and
     -- nothing else, on every layout -- no palette name at rest, no hint
-    -- line, no center text, and no text at all while the switch is off.
-    -- SetSelection writes the name and anchors it beside the selection. (It
-    -- took over the fan's own Show Action Text; a fanShowText key left in
-    -- stored profiles is never read.)
-    self._hubNameOnly = p.showActionText == true
+    -- line, no center text, and no text at all in the other modes.
+    -- SetSelection writes the name and anchors it beside the selection.
+    -- Action Info (a view over two keys): Tooltip wins over Action Text.
+    self._tipMode = p.actionTooltip == true
+    self._hubNameOnly = not self._tipMode and p.showActionText == true
     local shown = (opts.interactive and not arcCenter and not fanSide
         and n < MAX_SLOTS) and (n + 1) or n
     self.slotCount, self.shownCount = n, shown
@@ -520,6 +529,7 @@ function PaletteView:Layout(paletteIndex)
     -- selection writes just the action's name -- see SetSelection.
     hub.text:SetText("")
     hub.hint:SetText("")
+    self:HideSlotTooltip()
 end
 
 -- Redraw the cells whose icon can move, if anything they follow has moved since
@@ -673,6 +683,7 @@ function PaletteView:AdvanceLiveIcons()
             local icon = SlotDisplay(slot)
             ns.SetIconTexture(w.icon, icon)
             ApplyIconCrop(w.icon, icon)
+            if self._tipMode and index == self.selection then self:ShowSlotTooltip(index) end
         end
     end
 end
@@ -719,6 +730,7 @@ function PaletteView:AdvancePendingIcons()
                 local icon = SlotDisplay(slot)
                 ns.SetIconTexture(w.icon, icon)
                 ApplyIconCrop(w.icon, icon)
+                if self._tipMode and index == self.selection then self:ShowSlotTooltip(index) end
             end
             tremove(cells, k)
         end
@@ -866,6 +878,69 @@ function PaletteView:UpdateNestShown(index)
     end
 end
 
+function PaletteView:HideSlotTooltip()
+    local owner = self._tipOwner
+    self._tipOwner, self._tipSide = nil, nil
+    if owner and GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
+end
+
+-- Placed like the caption, except on the arc (away from the centre) and in a nest (away from its parent).
+function PaletteView:ShowSlotTooltip(index)
+    local slot, claim = self:CellSlot(index)
+    local w = self.widgets[index]
+    local origin = claim and self.widgets[claim.parent]
+    if self.tipSuppressed or not (slot and w) or w.isPlaceholder or (claim and not origin) then
+        return self:HideSlotTooltip()
+    end
+    local tip = GameTooltip
+    tip:SetOwner(w, "ANCHOR_NONE")
+    self._tipOwner = w
+    if not ns.SlotTooltip(tip, slot) then return self:HideSlotTooltip() end
+    tip:ClearAllPoints()
+    local side
+    if origin or self:LayoutMode() == "ARC" then
+        local x, y = w:GetCenter()
+        local cx, cy = (origin or self:GetFrame()):GetCenter()
+        local dx, dy = (x or 0) - (cx or 0), (y or 0) - (cy or 0)
+        if abs(dy) > abs(dx) then
+            side = dy > 0 and "above" or "below"
+        else
+            side = dx < 0 and "left" or "right"
+        end
+    elseif self:LayoutMode() ~= "FAN" or self:FanHoriz() then
+        side = "below"
+    else
+        side = self.opts.interactive and "right" or "left"
+    end
+    if side == "above" then
+        tip:SetPoint("BOTTOM", w, "TOP", 0, 6)
+    elseif side == "below" then
+        tip:SetPoint("TOP", w, "BOTTOM", 0, -6)
+    elseif side == "left" then
+        tip:SetPoint("TOPRIGHT", w, "TOPLEFT", -10, 0)
+    else
+        tip:SetPoint("TOPLEFT", w, "TOPRIGHT", 10, 0)
+    end
+    tip:Show()
+    self._tipSide = side
+end
+
+-- Which side of its entry the action tooltip opened on, or nil when none is up.
+function PaletteView:SlotTooltipSide()
+    local owner = self._tipOwner
+    return owner and GameTooltip:IsOwned(owner) and self._tipSide or nil
+end
+
+-- Takes the tooltip back from whatever claimed it, at most four times a second.
+function PaletteView:KeepSlotTooltip()
+    local owner = self._tipOwner
+    if not (owner and self.selection) or GameTooltip:IsOwned(owner) then return end
+    local now = GetTime()
+    if now - (self._tipRetake or 0) < 0.25 then return end
+    self._tipRetake = now
+    self:ShowSlotTooltip(self.selection)
+end
+
 -- Paint selection state. Called from OnUpdate whenever the hovered slot
 -- changes, and once from Open so the initial state is drawn.
 function PaletteView:SetSelection(index)
@@ -889,7 +964,7 @@ function PaletteView:SetSelection(index)
         local w = widgets[index]
         ApplySlotVisual(w, true, index == self._armedParent)
 
-        -- The caption ("Show Action Text Label") rides the SELECTION on
+        -- The caption ("Action Text") rides the SELECTION on
         -- every layout: hover can select any drawn entry, so a name parked
         -- at a fixed point floated beside the wrong icon. Anchored to the
         -- selected entry's own widget -- which also carries it through the
@@ -899,8 +974,8 @@ function PaletteView:SetSelection(index)
         -- PARENT, the fixed thing the eye tracks the nest by. The editor
         -- deviates only around its add button: a vertical strip's entries
         -- caption on the RIGHT (the "+" sits left), and the "+"'s own
-        -- caption mirrors away from the entries. Off, the palette draws no
-        -- text at all and none of this work is done.
+        -- caption mirrors away from the entries. In the other modes the palette
+        -- draws no text and none of this work is done.
         if self._hubNameOnly then
             local slot, claim = self:CellSlot(index)
             local _, name = SlotDisplay(slot)
@@ -934,6 +1009,8 @@ function PaletteView:SetSelection(index)
             end
         end
 
+        if self._tipMode then self:ShowSlotTooltip(index) end
+
         -- The connector line to the chosen entry, always drawn where one is
         -- drawn at all (the Show Direction Needle setting was removed; a
         -- showNeedle key left in stored profiles is never read). Only the
@@ -950,6 +1027,7 @@ function PaletteView:SetSelection(index)
             -- selected action's name.
             hub.text:SetText("")
         end
+        self:HideSlotTooltip()
         self:HideNeedle()
     end
 end

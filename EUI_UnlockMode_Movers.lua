@@ -356,7 +356,7 @@ local function CreateMover(barKey)
     local existing = movers[barKey]
 
     -- Skip elements that are intentionally hidden or currently anchored
-    if elem and ((elem.isHidden and elem.isHidden())
+    if elem and ((elem.isHidden and elem.isHidden(barKey))
         or (elem.isAnchored and elem.isAnchored())) then
         if existing then existing:Hide() end
         return nil
@@ -1532,7 +1532,7 @@ local function CreateMover(barKey)
         -- bar) must NOT be shown. Mirrors the CreateMover guard so blanket
         -- `for _, m in pairs(movers) do m:Sync() end` loops can't re-show a mover
         -- CreateMover intentionally hid. Action bars resolve elem == nil (no-op); isHidden is read live, so an un-hidden element still syncs.
-        if elem and ((elem.isHidden and elem.isHidden())
+        if elem and ((elem.isHidden and elem.isHidden(bk))
                   or (elem.isAnchored and elem.isAnchored())) then
             self:Hide()
             return
@@ -4648,7 +4648,7 @@ do
                 -- re-enabled mid-session -- the drop half always worked, the
                 -- restore half never did). Session temp-hides
                 -- (Shift+Right-Click) stay respected.
-                if elem.isHidden and elem.isHidden() then
+                if elem.isHidden and elem.isHidden(key) then
                     movers[key]:Hide()
                 elseif not movers[key]:IsShown() and not movers[key]._tempHidden then
                     movers[key]:Sync()

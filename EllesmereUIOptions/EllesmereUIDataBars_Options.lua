@@ -3210,9 +3210,7 @@ initFrame:SetScript("OnEvent", function(self)
                     -- Account-wide switch shared with the Bags options (noCapture: Spec
                     -- Overrides never capture an account setting).
                     { type = "toggle", text = "Gold Tracking and History", noCapture = true,
-                      tooltip = "Shows the gold of all your characters on hover, from Syndicator.",
-                      disabled = function() return not EllesmereUI.GetGoldLedger().Available() end,
-                      disabledTooltip = "Requires the Syndicator addon.",
+                      tooltip = "Shows every character's gold on hover.",
                       getValue = function() return EllesmereUI.GetGoldLedger().IsTracking() end,
                       setValue = function(v) EllesmereUI.GetGoldLedger().SetTracking(v) end },
                 }
@@ -3619,6 +3617,19 @@ initFrame:SetScript("OnEvent", function(self)
                         EllesmereUI:RefreshPage(true)
                     end }
                 if b.type ~= "micromenu" then typeRows[#typeRows + 1] = iconStyleCfg end
+            end
+            -- Travel, last so the block's own rows keep their pairs: Prioritize Favorite Hearthstones, the
+            -- parent's account-wide switch (EllesmereUI.FavoriteHearthPool; also the Minimap's M+ Portals cog
+            -- on retail, the only control on WoW Forever). noCapture: Spec Overrides never capture an account
+            -- setting. Every random pick reads it live, so nothing is applied.
+            if b.type == "travel" then
+                typeRows[#typeRows + 1] = { type = "toggle", text = "Prioritize Favorite Hearthstones", noCapture = true,
+                    tooltip = "Random hearthstone picks use your Toy Box favorites.",
+                    getValue = function() return EllesmereUIDB and EllesmereUIDB.prioritizeFavoriteHearthstones or false end,
+                    setValue = function(v)
+                        if not EllesmereUIDB then return end
+                        EllesmereUIDB.prioritizeFavoriteHearthstones = v or nil
+                    end }
             end
             for k = 1, #typeRows, 2 do
                 local rightCfg = typeRows[k + 1]

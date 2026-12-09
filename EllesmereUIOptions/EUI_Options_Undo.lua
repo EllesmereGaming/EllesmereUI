@@ -361,10 +361,6 @@ local function DiffHolds(e, side)
     local root = RootOf(e.deep, e.module)
     if root ~= e.root then return false end
     if e.strictTx then
-        if e.contextGen ~= nil then
-            local curGen = EllesmereUI.NP_GetContextGen and EllesmereUI.NP_GetContextGen() or 1
-            if curGen ~= e.contextGen then return false end
-        end
         if e.validateSide then
             local okV, valid = pcall(e.validateSide, side, root)
             if not (okV and valid) then return false end
@@ -436,7 +432,7 @@ end
 local UndoWarn, Checking, Seen
 do
     local IsDev = EllesmereUI.IsDevModeActive
-    function Checking() return IsDev ~= nil and IsDev() end
+    function Checking() return IsDev() end
     local held, heldN, upFrame = {}, 0, nil   -- a drag's lines, printed on release
     local function Flush()
         upFrame:UnregisterEvent("GLOBAL_MOUSE_UP")
@@ -554,7 +550,7 @@ do
             -- Only a click on the panel or one of its popups, not on a noUndo slot.
             local foci = GetMouseFoci and GetMouseFoci()
             local f = foci and foci[1]
-            if type(f) ~= "table" or not f.GetParent then return end
+            if type(f) ~= "table" or not f.GetParent or (f.IsForbidden and f:IsForbidden()) then return end
             local _, _, inPanel, noUndo = SlotOf(f)
             if noUndo then return end
             -- A page dropdown's menu sits on UIParent: an options popup counts too.
@@ -587,9 +583,7 @@ do
         end
     end
     SyncWatch()
-    if EllesmereUI.UpdateDevModeIndicator then
-        hooksecurefunc(EllesmereUI, "UpdateDevModeIndicator", SyncWatch)
-    end
+    hooksecurefunc(EllesmereUI, "UpdateDevModeIndicator", SyncWatch)
 end
 -- Why a step ended blocked: a prompt or reload (the hooks below), or a write
 -- the step could not replay.
@@ -1155,7 +1149,6 @@ function EllesmereUI._UndoCommitTransaction(frame, label, tag, deep, after, writ
     end
     u.strictTx = true
     if opts then
-        u.contextGen = opts.contextGen
         u.validateSide = opts.validateSide
         u.softRefresh = opts.softRefresh
         u.onApplyError = opts.onApplyError

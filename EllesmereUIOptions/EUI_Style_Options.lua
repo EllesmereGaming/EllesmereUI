@@ -336,17 +336,17 @@ BY_KEY.threatmeter.enableName = "Forever Essentials"
 end
 Register("questtracker", "EllesmereUIQuestTracker",    "Quest Tracker",
     QTProfile, "useBlizzardStyle", "useClassicStyle", "QT_Style")
--- WoW Forever: a switch to the EllesmereUI look or the WoW Forever look turns
--- our own quest tracker on (owner 2026-11-29: "EUI enable quest tracker should
--- be on by default if a user activates the wow forever or ellesmereui theme"),
--- through its toggle's own write, which the toggle can turn off again later.
--- Blizzard Style and Classic WoW UI leave the pick as it is.
-if IS_FOREVER then
-    BY_KEY.questtracker.onSwitch = function(p, to)
-        local n = NS("EllesmereUIQuestTracker")
-        if (to == "eui" or to == "forever") and n and n.SetCustomTrackerWanted then
-            n.SetCustomTrackerWanted(p, true)
-        end
+-- A switch to the EllesmereUI look or the WoW Forever look turns our own
+-- quest tracker on (owner 2026-11-29: "EUI enable quest tracker should be on
+-- by default if a user activates the wow forever or ellesmereui theme"; on
+-- retail too, owner 2026-12-08), through its toggle's own write, which the
+-- toggle can turn off again later. Blizzard Style and Classic WoW UI leave
+-- the pick as it is.
+BY_KEY.questtracker.onSwitch = function(p, to)
+    local n = NS("EllesmereUIQuestTracker")
+    if not IS_FOREVER and not (n and n.TRACKER_DEV == true) then return end   -- RETAIL TRACKER GATE
+    if (to == "eui" or to == "forever") and n and n.SetCustomTrackerWanted then
+        n.SetCustomTrackerWanted(p, true)
     end
 end
 Register("chat",         "EllesmereUIChat",            "Chat",

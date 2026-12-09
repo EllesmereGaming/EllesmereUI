@@ -19,7 +19,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  built again, on the next read.
 --
 --  the switch is account-wide (EllesmereUIDB.bagOfflineBank), set on the
---  bags' bank page through Offline.Set.
+--  Bags page (SYNDICATOR) through Offline.Set.
 -------------------------------------------------------------------------------
 local EUI = EllesmereUI
 local ns = select(2, ...)

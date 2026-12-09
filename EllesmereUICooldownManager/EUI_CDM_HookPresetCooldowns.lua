@@ -192,7 +192,9 @@ function ns.ItemEntryPreview(barKey, key)
         for i = 1, #icons do
             local f = icons[i]
             local fc = f and _ecmeFC[f]
-            if fc and fc.spellID == key then
+            -- 12.2 ACCESS [CooldownViewer items]: a refusing Blizzard row's art is
+            -- not read (ns.CdmSkip); the bag answer below stands in.
+            if fc and fc.spellID == key and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(f)) then
                 local tex = f._tex or f.Icon
                 local art = tex and tex.GetTexture and tex:GetTexture()
                 if art then return art, f._displayItemID or itemID end
@@ -270,6 +272,9 @@ do
     end
 
     local function Apply(frame)
+        -- 12.2 ACCESS [CooldownViewer items]: a refusing row keeps Blizzard's
+        -- count until its next refresh after the lift (ns.CdmSkip).
+        if EllesmereUI.IS_122 == true and ns.CdmSkip(frame) then return end
         local fc = _ecmeFC[frame]
         local cc = frame.ChargeCount
         local fs = cc and cc.Current

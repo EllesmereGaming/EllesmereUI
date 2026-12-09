@@ -196,24 +196,6 @@ local function OnEvent(self, event, arg1, ...)
         if ns._CombatIconEnabled() and ns._UpdateCombatIcons then ns._UpdateCombatIcons() end
     elseif event == "PLAYER_REGEN_ENABLED" then
         SetInCombat(false)
-
-        -- idempotent wrapper for ReloadFrames and ns.ReloadPartyFrames
-        local reloadedFrames = false
-        local reloadedPartyFrames = false
-        local ReloadFramesOnce = function ()
-            if not reloadedFrames then
-                ReloadFrames()
-                reloadedFrames = true
-            end
-        end
-        local ReloadPartyFramesOnce = function ()
-            if not reloadedPartyFrames and ns.ReloadPartyFrames then
-                ns.ReloadPartyFrames()
-                reloadedPartyFrames = true;
-            end
-        end
-
-        local rcMouseHandlersDirty = ns._rcMouseHandlersDirtyInCombat
         local frameStrataDirty = ns._frameStrataDirty
         if frameStrataDirty and ns.ApplyFrameStrata then ns.ApplyFrameStrata() end
         -- Combat ended: restore any role/leader icons suppressed during combat.
@@ -244,7 +226,7 @@ local function OnEvent(self, event, arg1, ...)
             if framesVisible then
                 if sizeTierDirty then
                     -- Size tier crossed during combat: full reload now safe
-                    ReloadFramesOnce()
+                    ReloadFrames()
                 else
                     LayoutGroups()
                 end
@@ -293,8 +275,8 @@ local function OnEvent(self, event, arg1, ...)
         local kitDirty = ns._partyKitDirtyInCombat
         ns._partyKitDirtyInCombat = nil
         if frameStrataDirty then
-            if not (sizeTierDirty and framesVisible) then ReloadFramesOnce() end
-            ReloadPartyFramesOnce()
+            if not (sizeTierDirty and framesVisible) then ReloadFrames() end
+            if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
             -- The re-stack reset the child levels the Color Custom Borders copies took at
             -- their last restyle, which ran in combat before the strata applied; the
             -- fingerprint-gated reload above will not restyle them again.
@@ -304,15 +286,22 @@ local function OnEvent(self, event, arg1, ...)
                 AK.RestyleSoon("rf:dispel:party")
                 AK.RestyleSoon("rf:dispel:extra")
             end
-        elseif kitDirty then
-            ReloadPartyFramesOnce()
+        elseif kitDirty and ns.ReloadPartyFrames then
+            ns.ReloadPartyFrames()
         end
-
-        if rcMouseHandlersDirty then
-            ReloadFramesOnce()
-            ReloadPartyFramesOnce()
+        -- Status icon mouse scripts (In Other Phase / Party) a pass wanted switched in
+        -- combat: each button's toggle, a no-op where the state already matches.
+        if ns._rcMouseHandlersDirtyInCombat then
+            ns._rcMouseHandlersDirtyInCombat = nil
+            for _, btn in ipairs(allButtons) do
+                local t = GetFFD(btn).ToggleReadyCheckMouseHandlers
+                if t then t() end
+            end
+            for _, btn in ipairs(ns._partyAllButtons) do
+                local t = GetFFD(btn).ToggleReadyCheckMouseHandlers
+                if t then t() end
+            end
         end
-
         -- Pet frames: the roster changes and applies deferred through combat, after the layout above.
         ns.PF_Flush()
     elseif event == "ENCOUNTER_START" then
@@ -527,29 +516,22 @@ local function OnEvent(self, event, arg1, ...)
             end
         end
     elseif event == "UNIT_DISTANCE_CHECK_UPDATE" then
+        -- Registered only while In Other Phase is on: repaint on a 250-yard flip.
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
-        if btn then
-            if UpdateDistance(btn, arg1) then
-                UpdateReadyCheck(btn, arg1)
-            end
-        end
+        if btn and UpdateDistance(btn, arg1) then UpdateReadyCheck(btn, arg1) end
     elseif event == "UNIT_OTHER_PARTY_CHANGED" then
+        -- Registered only while In Other Party is on.
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
-        if btn then
-            UpdateReadyCheck(btn, arg1)
-        end
+        if btn then UpdateReadyCheck(btn, arg1) end
     elseif event == "UNIT_PHASE" then
         -- Phasing doesn't fire UNIT_IN_RANGE_UPDATE; re-evaluate all (rare).
         if ns._RangeSeedAll then ns._RangeSeedAll() end
-        
+        -- In Other Phase: repaint the status icon only on a button that shows it.
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
         if btn then
             local d = GetFFD(btn)
             local s = d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile
-
-            if s.showInOtherPhase then
-                UpdateReadyCheck(btn, arg1)
-            end
+            if s.showInOtherPhase then UpdateReadyCheck(btn, arg1) end
         end
     elseif event == "UNIT_POWER_UPDATE" then
         -- Healer Mana Display rides the same per-unit registration: one hash

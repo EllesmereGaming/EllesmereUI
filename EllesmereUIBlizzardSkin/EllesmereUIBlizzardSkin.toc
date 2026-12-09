@@ -1,10 +1,10 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r Blizzard Skins+
 ## Category: |cff0cd29fEllesmere|rUI
 ## Group: EllesmereUI
 ## Notes: Clean and beautiful visual refreshes for Blizzard UI elements.
 ## Author: Ellesmere
-## Version: 10.0.7
+## Version: 10.0.9
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIBlizzardSkinDB, EllesmereUIDragonRidingDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -49,6 +49,8 @@ Frames\Unmigrated\EllesmereUIBlizzardSkin_StableForever.lua
 Frames\Unmigrated\EllesmereUIBlizzardSkin_KeyringForever.lua
 # WoW Forever only: the world refresh timer toast (ShardTransferImminentFrame), its skin and Unlock Mode box
 Frames\EUI_BlizzardSkin_ShardTransfer.lua
+# Both clients: the flight master maps (TaxiFrame, FlightMapFrame)
+Frames\EUI_BlizzardSkin_FlightMap.lua
 Core\EUI_BlizzardSkin_SkinAPI.lua
 
 # Options

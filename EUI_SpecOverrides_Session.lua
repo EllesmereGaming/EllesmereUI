@@ -1181,6 +1181,9 @@ ExitDefaultView = function(restore)
     if not _defaultView then return end
     SetDefaultView(false)
     HarvestDefaults()
+    -- Conditional-only settings are canonical in this view: bank their edits as
+    -- shared defaults before the overlay below writes the recorded values back.
+    Cond.Harvest(EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil, true)
     if restore ~= false then
         local touched = CondOverlay(WriteSpecValues(_activeSpec or CurrentSpecID()))
         if touched then RunRefreshers(touched) end
@@ -1435,9 +1438,6 @@ Cond.ExitEdit = function(noRestore, noRecheck)
     EllesmereUI.SpecOverrides_BmSessionRelease(noRestore and true or false)
     EllesmereUI.SpecOverrides_DmSessionRelease(noRestore and true or false)
     local g = Cond._edit
-    if g ~= nil and EllesmereUI.NP_InvalidateContext then
-        EllesmereUI.NP_InvalidateContext("cond_edit_session")
-    end
     Cond._edit = nil
     Cond.SweepUncapturedEdit(g)
     Cond.HarvestEdit(g)
@@ -1522,9 +1522,6 @@ Cond.EnterEdit = function(g, force)
     else
         EllesmereUI.SpecOverrides_HarvestCurrent()
         touched = WriteDefaultValues()
-    end
-    if Cond._edit ~= g and EllesmereUI.NP_InvalidateContext then
-        EllesmereUI.NP_InvalidateContext("cond_edit_session")
     end
     Cond._edit = g
     local t2 = Cond.WriteValues(g.id, true)

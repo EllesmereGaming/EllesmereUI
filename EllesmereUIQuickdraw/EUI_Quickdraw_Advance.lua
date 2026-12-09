@@ -54,7 +54,7 @@ function PaletteView:AdvanceGrid(noPointer)
     -- Pointer offset from the grid's centre, or nil while the movement gate is
     -- still armed -- without it an entry is selected the instant the grid opens
     -- and "open and release" would fire instead of cancelling.
-    local dx, dy
+    local dx, dy, atGate
     local fx, fy = frame:GetCenter()
     if fx and not noPointer then
         local es = frame:GetEffectiveScale()
@@ -65,6 +65,11 @@ function PaletteView:AdvanceGrid(noPointer)
             self._steered = true
         end
         if self._steered then dx, dy = mx - fx, my - fy end
+        -- Back within a unit of where the menu opened: the release snippet's
+        -- unmoved box, which does not latch, so a release there fires the
+        -- Default Action. Drawn the same way (live menus with a default only).
+        local gx = self._defaultCell and self._gateX
+        atGate = gx and abs(mx - gx) < 1 and abs(my - self._gateY) < 1
     end
 
     -- Nested cells first, and by CONTAINMENT rather than by nearness: a nest is
@@ -100,8 +105,9 @@ function PaletteView:AdvanceGrid(noPointer)
         end
         if bestK and bestK > GRID_REACH then best = nil end
     end
-    -- Unmoved on a live menu: the Default Action, as the release fires it.
-    if not dx and not noPointer then best = self._defaultCell end
+    -- Unmoved on a live menu (or back in the unmoved box): the Default Action,
+    -- as the release fires it.
+    if not noPointer and (not dx or atGate) then best = self._defaultCell end
 
     -- Which nest is open, settled before anything is drawn: a style that fades
     -- the block behind it has to know while the block is being painted, not a

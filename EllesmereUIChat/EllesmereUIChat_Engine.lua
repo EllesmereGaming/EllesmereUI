@@ -393,9 +393,10 @@ end
 local CJK_SPACING = { korean = 3 }
 -- The user's extra gap between lines (Font Settings cog: Line Spacing), in
 -- PHYSICAL pixels, added to every alphabet on top of its own pad. It rides
--- the family members, and the Blizzard frame shares our view's family object,
--- so both layouts space alike and the invisible hyperlink hit-zones stay
--- under the rendered lines.
+-- the family members: Blizzard's frame holds the window's family, our view a
+-- copy of it (EngineApplyFontTo's shadow writes make Blizzard's mixin copy
+-- it), so both layouts space alike and the invisible hyperlink hit-zones stay
+-- under the rendered lines only while every font pass fonts both.
 --
 -- Whole pixels, not UI units: the client already snaps a font's line height
 -- to whole pixels (size 12 at scale 0.64 on 1440p: 11.67 units = 14 px), but
@@ -411,8 +412,13 @@ local CJK_SPACING = { korean = 3 }
 local function PixelSize(id)
     local _, physH = GetPhysicalScreenSize()
     local cf = _G["ChatFrame" .. id]
-    local scale = (cf and cf.GetEffectiveScale and cf:GetEffectiveScale())
-        or (UIParent and UIParent:GetEffectiveScale())
+    local scale = cf and cf.GetEffectiveScale and cf:GetEffectiveScale()
+    -- An effective scale reads secret while the frame's Scale aspect is: no
+    -- whole-pixel rounding then (LineSpacing falls back to UI units).
+    local isSecret = _G.issecretvalue
+    if isSecret and isSecret(scale) then return nil end
+    if not scale then scale = UIParent and UIParent:GetEffectiveScale() end
+    if isSecret and isSecret(scale) then return nil end
     if not physH or physH <= 0 or not scale or scale <= 0 then return nil end
     return 768 / physH / scale
 end
@@ -428,7 +434,13 @@ local function LineSpacing(id, pad)
     if not unit then return pad + px end
     return (math.floor(pad / unit + 0.5) + px) * unit
 end
-local appliedGap = {} -- window id -> LineSpacing(id) as of its last font pass
+-- Per FRAME, ours and Blizzard's apart: a pass that fonts Blizzard's frame
+-- alone (SkinPass after Blizzard reset its font) must never mark our view
+-- current, or a pixel-size change landing in that pass would leave the two
+-- spaced differently and the hit-zones off under the lines.
+local appliedGap = {} -- frame -> LineSpacing as of its last font pass
+local appliedId = {}  -- frame -> its chat window id
+local LATIN_ALPHABETS = { "roman", "russian" }
 function ECHAT.EngineFontFamily(id, font, size, flags)
     flags = flags or ""
     local fam = FAMS[id]
@@ -455,7 +467,7 @@ function ECHAT.EngineFontFamily(id, font, size, flags)
         fam = created
     end
     local ok = pcall(function()
-        for _, alphabet in ipairs({ "roman", "russian" }) do
+        for _, alphabet in ipairs(LATIN_ALPHABETS) do
             local member = fam:GetFontObjectForAlphabet(alphabet)
             member:SetFont(font, size, flags)
             member:SetSpacing(LineSpacing(id))
@@ -477,13 +489,14 @@ end
 -- through here so the two layouts cannot drift apart.
 function ECHAT.EngineSetFrameFont(frame, id, font, size, flags)
     flags = flags or ""
-    appliedGap[id] = LineSpacing(id)
+    local gap = LineSpacing(id)
+    appliedGap[frame], appliedId[frame] = gap, id
     local fam = ECHAT.EngineFontFamily(id, font, size, flags)
     if fam then
         frame:SetFontObject(fam)
     else
         frame:SetFont(font, size, flags)
-        if frame.SetSpacing then frame:SetSpacing(appliedGap[id]) end
+        if frame.SetSpacing then frame:SetSpacing(gap) end
     end
 end
 
@@ -491,8 +504,13 @@ end
 -- the same pixel count is a different spacing in UI units. Re-font only when
 -- it moved.
 function ECHAT.EngineRefreshLineSpacing()
-    for id, gap in pairs(appliedGap) do
-        if LineSpacing(id) ~= gap then
+    for frame, gap in pairs(appliedGap) do
+        if LineSpacing(appliedId[frame]) ~= gap then
+            -- ApplyFonts fonts both layers of every window and writes each
+            -- frame back; a frame it no longer fonts drops out instead of
+            -- asking again on every pass.
+            wipe(appliedGap)
+            wipe(appliedId)
             if ECHAT.ApplyFonts then ECHAT.ApplyFonts() end
             return
         end

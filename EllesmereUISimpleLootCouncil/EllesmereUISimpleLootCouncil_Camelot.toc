@@ -1,11 +1,11 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r Simple Loot Council
 ## Category: Loot
 ## Group: EllesmereUI
 ## Notes: Lets a raid's loot council vote on item distribution over addon comms.
 ## Author: Laxx
 ## X-License: All Rights Reserved
-## Version: 10.0.7
+## Version: 10.0.9
 ## DefaultState: disabled
 ## X-SLC-Version: 1.4.2
 ## X-SLC-Commit: fbdd15ec9df3

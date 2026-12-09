@@ -2535,8 +2535,11 @@ function ns.NP_RefreshAuraPositions()
 end
 
 function ns.NP_ConfigureAuraProfile()
-    if ns.NPO_CancelAuraPositionEdit then ns.NPO_CancelAuraPositionEdit() end
-    local state = ns.NP_PrepareAuraProfile(ns.NP_GetProfile())
+    if ns.NPO_CancelAuraPositionEdit then ns.NPO_CancelAuraPositionEdit(true) end
+    local db = ns.NP_GetProfile()
+    if Positions.enabled == false and Positions.profile == db
+        and not (db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return end
+    local state = ns.NP_PrepareAuraProfile(db)
     ns.NP_PublishAuraProfile(state)
     if state.changed then SyncPositions(state.modeChanged) end
 end
@@ -2744,7 +2747,7 @@ function ns.NP_PrepareAuraProfile(db)
     local arrow = (ns.NP_ElementPositions and ns.NP_ElementPositions.PrepareArrowPosition)
         and ns.NP_ElementPositions.PrepareArrowPosition(enabled, db, ax, ay)
         or ns.NP_PrepareArrowPosition(enabled, ax, ay)
-    return { enabled = enabled, cache = cache, arrow = arrow,
+    return { enabled = enabled, profile = db, cache = cache, arrow = arrow,
         modeChanged = enabled ~= (Positions.enabled == true),
         kickX = kx, kickY = ky,
         members = enabled and Positions.membersOn or Positions.membersOff,
@@ -2763,7 +2766,7 @@ function ns.NP_PublishAuraProfile(state)
     AnchorNPContainer, PositionLockout, ChainPlaceAfter = state.anchor, state.lockout, state.chain
     ns.NPC_SideRow, ns.NPC_ReloadAll = state.side, state.reload
     ns.NP_PublishArrowPosition(state.arrow)
-    Positions.enabled, Positions.arrow = state.enabled, state.arrow
+    Positions.enabled, Positions.profile, Positions.arrow = state.enabled, state.profile, state.arrow
     Positions.kickX, Positions.kickY = state.kickX, state.kickY
     local reg = EllesmereUI._ModuleNS
     local kt = reg and reg.EllesmereUIMythicTimer

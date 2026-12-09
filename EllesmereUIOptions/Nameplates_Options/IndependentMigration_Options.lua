@@ -4,7 +4,6 @@ local ns = EllesmereUI._ModuleNS["EllesmereUINameplates"]
 if not ns then return end
 local M = {}
 ns.NPO_PositionMigration = M
-local fields = { "independentAuraPositions", "auraPositionSchema", "auraPositionOffsets" }
 local kinds = { "debuffs", "buffs", "cc", "kick", "arrows" }
 local originalNativeFields = {
     debuffSlot = true, buffSlot = true, ccSlot = true, raidMarkerPos = true,
@@ -61,104 +60,6 @@ local foreverReferenceFields = {
     classPowerEnergyAnchor = true, classPowerEnergyYOffset = true,
 }
 
-local allNativeFields = {}
-for key in pairs(originalNativeFields) do allNativeFields[key] = true end
-for key in pairs(addedNativeFields) do allNativeFields[key] = true end
-
-local VALID_SLOTS = {
-    top = true, bottom = true, left = true, right = true,
-    topleft = true, topright = true, none = true,
-}
-local VALID_GROWTHS = { left = true, right = true, up = true }
-local VALID_TEXT_ELEMENTS = {
-    none = true, enemyName = true, levelName = true, nameLevel = true,
-    level = true, targetOfTarget = true, healthPercent = true,
-    healthPercentNoSign = true, healthNumber = true, healthPctNum = true,
-    healthNumPct = true, healthPctNumDash = true, healthNumPctDash = true,
-    healthNumMax = true, custom = true,
-}
-local VALID_ORDER_TOKENS = {
-    debuffs = true, buffs = true, ccs = true, raidmarker = true,
-    rare = true, quest = true, questtext = true, faction = true,
-}
-
-local nativeSchema = {
-    debuffSlot = "slot", buffSlot = "slot", ccSlot = "slot", raidMarkerPos = "slot",
-    classificationSlot = "slot", factionSlot = "slot", questTextSlot = "slot",
-    classificationHideRare = "boolean", classificationHideQuest = "boolean",
-    classificationIncludeFaction = "boolean", replaceQuestIconWithObjective = "boolean",
-    debuffYOffset = "number", sideAuraXOffset = "number", auraSpacing = "number",
-    debuffSpacing = "number", buffSpacing = "number", ccSpacing = "number",
-    debuffCoreSize = "posnumber", buffCoreSize = "posnumber", ccCoreSize = "posnumber",
-    nameYOffset = "number",
-    raidMarkerCoreSize = "posnumber", rareCoreSize = "posnumber",
-    questCoreSize = "posnumber", factionCoreSize = "posnumber",
-    questObjectiveTextSize = "posnumber",
-    showQuestObjectiveTypeIcon = "boolean",
-    questObjectiveTypeIconScale = "posnumber",
-    textSlotTop = "textElement", textSlotTopSize = "posnumber",
-    textSlotTopXOffset = "number", textSlotTopYOffset = "number",
-    textSlotTopLeft = "textElement", textSlotTopLeftSize = "posnumber", textSlotTopLeftYOffset = "number",
-    textSlotTopRight = "textElement", textSlotTopRightSize = "posnumber", textSlotTopRightYOffset = "number",
-}
-for _, slot in ipairs({ "top", "bottom", "left", "right", "topleft", "topright" }) do
-    nativeSchema[slot .. "SlotXOffset"] = "number"
-    nativeSchema[slot .. "SlotYOffset"] = "number"
-    nativeSchema[slot .. "SlotGrowth"] = "growth"
-    nativeSchema[slot .. "SlotElementSpacing"] = "number"
-    nativeSchema[slot .. "SlotSize"] = "posnumber"
-    nativeSchema[slot .. "SlotOrder"] = "order"
-end
-
-local function FiniteNumber(v)
-    return type(v) == "number" and v == v and math.abs(v) ~= math.huge
-end
-
-local function ValidOrderString(v)
-    if type(v) ~= "string" then return false end
-    if v == "" then return true end
-    local seen = {}
-    local start = 1
-    while true do
-        local comma = string.find(v, ",", start, true)
-        local token = comma and string.sub(v, start, comma - 1) or string.sub(v, start)
-        if token == "" or not VALID_ORDER_TOKENS[token] or seen[token] then return false end
-        seen[token] = true
-        if not comma then break end
-        start = comma + 1
-    end
-    return true
-end
-
-local function ValidNativeValue(key, value)
-    local spec = nativeSchema[key]
-    if not spec then return false end
-    if spec == "number" then return FiniteNumber(value) end
-    if spec == "posnumber" then return FiniteNumber(value) and value > 0 end
-    if spec == "boolean" then return type(value) == "boolean" end
-    if spec == "slot" then return type(value) == "string" and VALID_SLOTS[value] == true end
-    if spec == "growth" then return type(value) == "string" and VALID_GROWTHS[value] == true end
-    if spec == "textElement" then return type(value) == "string" and VALID_TEXT_ELEMENTS[value] == true end
-    if spec == "order" then return ValidOrderString(value) end
-    return false
-end
-
-local fieldSet = {}
-for _, k in ipairs(fields) do fieldSet[k] = true end
-local snapshotAllowedKeys = {
-    version = true, values = true, present = true,
-    native = true, nativeVersion = true, nativePresent = true,
-}
-local archiveAllowedKeys = { version = true, records = true, revision = true }
-local recordAllowedKeys = { id = true, action = true, before = true }
-
-local function OnlyKeys(t, allowed)
-    for k in pairs(t) do
-        if not allowed[k] then return false end
-    end
-    return true
-end
-
 function M.HasNativePositions(db)
     local defaults = ns.defaults or (ns._NPO_OptEnv and ns._NPO_OptEnv.defaults) or {}
     for _, group in ipairs({ originalNativeFields, addedNativeFields, referenceFields }) do
@@ -213,109 +114,21 @@ local function Equal(a, b)
     return true
 end
 
-local function Capture(db)
-    local t = { version = 1, values = {}, present = {}, nativeVersion = 3, native = {}, nativePresent = {} }
-    for _, k in ipairs(fields) do
-        local v = rawget(db, k)
-        t.present[k] = v ~= nil
-        t.values[k] = Copy(v)
-    end
-    for key in pairs(allNativeFields) do
-        local v = rawget(db, key)
-        t.nativePresent[key] = v ~= nil
-        t.native[key] = v
-    end
-    return t
-end
-
-local function SnapshotOK(t)
-    if type(t) ~= "table" or t.version ~= 1 or type(t.values) ~= "table" or type(t.present) ~= "table" then return false end
-    if not OnlyKeys(t, snapshotAllowedKeys) or not OnlyKeys(t.values, fieldSet) or not OnlyKeys(t.present, fieldSet) then return false end
-    for _, k in ipairs(fields) do
-        if type(t.present[k]) ~= "boolean" or t.present[k] ~= (t.values[k] ~= nil) then return false end
-    end
-    local nv = t.nativeVersion
-    if nv == nil then
-        -- Explicit fix1 / RC1 legacy snapshot path (no nativePresent metadata).
-        if t.nativePresent ~= nil then return false end
-        if t.native ~= nil then
-            if type(t.native) ~= "table" then return false end
-            for key, value in pairs(t.native) do
-                if not originalNativeFields[key] or not ValidNativeValue(key, value) then return false end
-            end
-        end
-    elseif nv == 2 then
-        -- Explicit fix2 snapshot path (no nativePresent metadata).
-        if t.nativePresent ~= nil or type(t.native) ~= "table" then return false end
-        for key, value in pairs(t.native) do
-            if not allNativeFields[key] or not ValidNativeValue(key, value) then return false end
-        end
-    elseif nv == 3 then
-        -- Current fix3 snapshot path: requires complete presence metadata for every native field.
-        if type(t.native) ~= "table" or type(t.nativePresent) ~= "table" then return false end
-        if not OnlyKeys(t.native, allNativeFields) or not OnlyKeys(t.nativePresent, allNativeFields) then return false end
-        for key in pairs(allNativeFields) do
-            local pres = t.nativePresent[key]
-            local val = t.native[key]
-            if type(pres) ~= "boolean" or pres ~= (val ~= nil) then return false end
-            if val ~= nil and not ValidNativeValue(key, val) then return false end
-        end
-    else
-        return false
-    end
-    if t.values.independentAuraPositions ~= nil and type(t.values.independentAuraPositions) ~= "boolean" then return false end
-    if t.values.auraPositionSchema ~= nil and t.values.auraPositionSchema ~= 2 then return false end
-    local offsets = t.values.auraPositionOffsets
-    if offsets ~= nil then
-        if type(offsets) ~= "table" then return false end
-        if not pcall(Copy, offsets) then return false end
-        for _, k in ipairs(kinds) do
-            local p = offsets[k]
-            if p ~= nil and (type(p) ~= "table" or not FiniteNumber(p.x) or not FiniteNumber(p.y)) then return false end
-        end
-    end
-    return true
-end
-M.SnapshotOK = SnapshotOK
-
-local function ArchiveOK(a)
-    if a == nil then return true end
-    if type(a) ~= "table" or not OnlyKeys(a, archiveAllowedKeys) or a.version ~= 1
-        or type(a.records) ~= "table" or not FiniteNumber(a.revision)
-        or a.revision < 0 or a.revision ~= math.floor(a.revision) then return false end
-    local count = 0
-    for k in pairs(a.records) do
-        if type(k) ~= "number" or k < 1 or k > a.revision or k ~= math.floor(k) then return false end
-        count = count + 1
-    end
-    if count ~= a.revision then return false end
-    for i = 1, a.revision do
-        local r = a.records[i]
-        if type(r) ~= "table" or not OnlyKeys(r, recordAllowedKeys) or r.id ~= i
-            or not SnapshotOK(r.before) or r.action ~= (i % 2 == 1 and "activate" or "restore") then return false end
-    end
-    return true
-end
-M.ArchiveOK = ArchiveOK
-
 local function IsContextBlocked()
     if EllesmereUI then
         if EllesmereUI.SpecOverrides_EditSessionActive and EllesmereUI.SpecOverrides_EditSessionActive() then
             return true, "edit_as"
-        end
-        if EllesmereUI.SpecOverrides_DefaultViewActive and EllesmereUI.SpecOverrides_DefaultViewActive() then
-            return true, "default_view"
         end
     end
     return false
 end
 M.IsContextBlocked = IsContextBlocked
 
-local function ContextToken()
-    local gen = (EllesmereUI and EllesmereUI.NP_GetContextGen) and EllesmereUI.NP_GetContextGen() or 1
-    local pname = EllesmereUIDB and EllesmereUIDB.activeProfile or nil
-    local flavor = (EllesmereUI and EllesmereUI.IS_FOREVER == true) and "forever" or "retail"
-    return gen, pname, flavor
+function M.ContextToken()
+    return (EllesmereUI.GetActiveProfileName and EllesmereUI.GetActiveProfileName()
+            or (EllesmereUIDB and EllesmereUIDB.activeProfile)),
+        EllesmereUI._specID,
+        EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid()
 end
 
 function M.ValidatePositions(positions)
@@ -333,8 +146,8 @@ end
 
 local function StageCastOffsets(db, profile)
     local elements = ns.NP_ElementPositions
-    if not elements or not elements.InitialCastTextOffsets then return true end
-    local calculated = elements.InitialCastTextOffsets(db)
+    if not elements or not elements.InitialCastOffsets then return true end
+    local calculated = elements.InitialCastOffsets(db)
     local offsets = profile.elementPositionOffsets
     if offsets ~= nil and type(offsets) ~= "table" then return false end
     local changed
@@ -356,13 +169,11 @@ end
 
 function M.Stage(db, positions)
     if InCombatLockdown() or IsContextBlocked() or type(db) ~= "table" or (positions ~= nil and type(positions) ~= "table")
-        or not ArchiveOK(db.independentPositionArchive)
         or db.auraPositionSchema ~= nil
         or (db.auraPositionOffsets ~= nil and type(db.auraPositionOffsets) ~= "table") then return nil end
-    local archive = db.independentPositionArchive
-    if (archive and archive.revision % 2 ~= 0) or (not positions and M.HasNativePositions(db)) then return nil end
+    if not positions and M.HasNativePositions(db) then return nil end
     local ok, stamp = pcall(Copy, db)
-    if not ok or not SnapshotOK(Capture(db)) then return nil end
+    if not ok then return nil end
     local profile = Copy(db)
     profile.auraPositionSchema, profile.independentAuraPositions = 2, true
     profile.auraPositionOffsets = Copy(db.auraPositionOffsets or {})
@@ -379,18 +190,18 @@ function M.Stage(db, positions)
     end
     local calculated, valid, castChanged = pcall(StageCastOffsets, db, profile)
     if not calculated or not valid then return nil end
-    local ctxGen, ctxProfile, ctxFlavor = ContextToken()
+    local ctxProfile, ctxSpec, ctxCondition = M.ContextToken()
     return {
         source = db, stamp = stamp, profile = profile, castChanged = castChanged,
-        contextGen = ctxGen, profileName = ctxProfile, clientFlavor = ctxFlavor,
+        profileName = ctxProfile, spec = ctxSpec, condition = ctxCondition,
     }
 end
 
 local function Current(tx)
     if InCombatLockdown() or IsContextBlocked() or type(tx) ~= "table" or type(tx.source) ~= "table"
         or type(tx.stamp) ~= "table" or tx.done or ns.NP_GetProfile() ~= tx.source then return false end
-    local ctxGen, ctxProfile, ctxFlavor = ContextToken()
-    if tx.contextGen ~= ctxGen or tx.profileName ~= ctxProfile or tx.clientFlavor ~= ctxFlavor then
+    local ctxProfile, ctxSpec, ctxCondition = M.ContextToken()
+    if tx.profileName ~= ctxProfile or tx.spec ~= ctxSpec or tx.condition ~= ctxCondition then
         return false
     end
     local ok, current = pcall(Copy, tx.source)
@@ -398,17 +209,11 @@ local function Current(tx)
 end
 M.Current = Current
 
-local function Record(db, action)
-    local a = Copy(db.independentPositionArchive or { version = 1, records = {}, revision = 0 })
-    a.revision = a.revision + 1
-    a.records[a.revision] = { id = a.revision, action = action, before = Capture(db) }
-    return a
-end
-
 function M.Commit(tx)
     if not Current(tx) or type(tx.profile) ~= "table" or tx.profile.auraPositionSchema ~= 2
-        or tx.profile.independentAuraPositions ~= true or not ArchiveOK(tx.source.independentPositionArchive)
+        or tx.profile.independentAuraPositions ~= true
         or not M.ValidatePositions(tx.profile.auraPositionOffsets) then return false end
+    if not M.ValidateProfile(tx.profile) then return false end
     local ok, positions = pcall(Copy, tx.profile.auraPositionOffsets)
     if not ok then return false end
     local castOffsets
@@ -418,45 +223,8 @@ function M.Commit(tx)
         if not castOK or type(castOffsets) ~= "table" then return false end
     end
     local db = tx.source
-    local archive = Record(db, "activate")
-    db.independentPositionArchive = archive
     if castOffsets then db.elementPositionOffsets = castOffsets end
     db.auraPositionOffsets, db.auraPositionSchema, db.independentAuraPositions = positions, 2, true
-    tx.done = true
-    return true
-end
-
-function M.PrepareRestore(db)
-    if InCombatLockdown() or IsContextBlocked() or type(db) ~= "table" or db.auraPositionSchema ~= 2
-        or not ArchiveOK(db.independentPositionArchive) then return nil end
-    local a = db.independentPositionArchive
-    if not a or a.revision == 0 or a.records[a.revision].action ~= "activate" then return nil end
-    local ok, stamp = pcall(Copy, db)
-    if not ok or not SnapshotOK(Capture(db)) then return nil end
-    local ctxGen, ctxProfile, ctxFlavor = ContextToken()
-    return {
-        source = db, stamp = stamp, before = Copy(a.records[a.revision].before),
-        contextGen = ctxGen, profileName = ctxProfile, clientFlavor = ctxFlavor,
-    }
-end
-
-function M.Restore(tx)
-    if not Current(tx) or not ArchiveOK(tx.source.independentPositionArchive) or not SnapshotOK(tx.before) then return false end
-    local db = tx.source
-    local a = db.independentPositionArchive
-    if not a or a.revision < 1 or a.records[a.revision].action ~= "activate" or not Equal(tx.before, a.records[a.revision].before) then return false end
-    local okArchive, archive = pcall(Record, db, "restore")
-    local okBefore, before = pcall(Copy, tx.before)
-    if not okArchive or not okBefore or not ArchiveOK(archive) or not SnapshotOK(before) then return false end
-    for _, k in ipairs(fields) do db[k] = before.values[k] end
-    if before.nativeVersion == nil then
-        if before.native then
-            for key in pairs(originalNativeFields) do db[key] = before.native[key] end
-        end
-    elseif before.nativeVersion == 2 or before.nativeVersion == 3 then
-        for key in pairs(allNativeFields) do db[key] = before.native[key] end
-    end
-    db.independentPositionArchive = archive
     tx.done = true
     return true
 end
@@ -465,13 +233,171 @@ end
 function M.InitializeFresh(db)
     if InCombatLockdown() or IsContextBlocked() or type(db) ~= "table" or ns.NP_GetProfile() ~= db
         or db.auraPositionSchema ~= nil or db.independentAuraPositions == true
-        or db.auraPositionOffsets ~= nil or db.independentPositionArchive ~= nil
+        or db.auraPositionOffsets ~= nil
         or M.HasNativePositions(db) then return false end
     local tx = M.Stage(db)
-    if not tx or not Current(tx) or not M.ValidatePositions(tx.profile.auraPositionOffsets) then return false end
-    if tx.castChanged then db.elementPositionOffsets = tx.profile.elementPositionOffsets end
-    db.auraPositionOffsets = tx.profile.auraPositionOffsets
-    db.auraPositionSchema, db.independentAuraPositions = 2, true
-    tx.done = true
-    return true
+    return tx ~= nil and M.Commit(tx)
+end
+
+do
+    local function FiniteNum(v)
+        return type(v) == "number" and v == v and math.abs(v) ~= math.huge
+    end
+    local function CheckPlainTree(v, seen)
+        local tv = type(v)
+        if tv ~= "table" then
+            if tv == "function" or tv == "userdata" or tv == "thread" then return false end
+            if tv == "number" and not FiniteNum(v) then return false end
+            return true
+        end
+        seen = seen or {}
+        if seen[v] then return false end
+        seen[v] = true
+        for k, val in pairs(v) do
+            if not CheckPlainTree(k, seen) or not CheckPlainTree(val, seen) then
+                seen[v] = nil
+                return false
+            end
+        end
+        seen[v] = nil
+        return true
+    end
+    local AURA_KINDS = { "debuffs", "buffs", "cc", "kick", "arrows" }
+    local CORE_INDEP_KINDS = {
+        debuffs = true, buffs = true, cc = true, raidMarker = true,
+        rareIndicator = true, questIndicator = true, questText = true, factionIndicator = true,
+    }
+    local AURA_GROWTH_KINDS = { debuffs = true, buffs = true, cc = true }
+    local VALID_LAST_SLOTS = { top = true, bottom = true, left = true, right = true, topleft = true, topright = true }
+    local VALID_GROWTHS = { left = true, right = true, up = true }
+    local ANCHOR_POINTS = {
+        TOPLEFT = true, TOP = true, TOPRIGHT = true,
+        LEFT = true, CENTER = true, RIGHT = true,
+        BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
+    }
+    local ANCHOR_CHILDREN = {
+        nameText = true, levelBox = true,
+        castBar = true, castIcon = true, castText = true, castTime = true, castTarget = true,
+        raidMarker = true, rareIndicator = true, questIndicator = true, questText = true, factionIndicator = true,
+        debuffs = true, buffs = true, cc = true, classPower = true, arrows = true,
+    }
+    local ANCHOR_PARENTS = {
+        nameText = true, levelBox = true,
+        castBar = true, castIcon = true, castText = true, castTime = true, castTarget = true,
+        raidMarker = true, rareIndicator = true, questIndicator = true, questText = true, factionIndicator = true,
+    }
+    local function ValidateAnchorsTable(anchors)
+        if type(anchors) ~= "table" or not CheckPlainTree(anchors) then return false, "invalid_anchors" end
+        for child, entry in pairs(anchors) do
+            if not ANCHOR_CHILDREN[child] or type(entry) ~= "table" then return false, "invalid_anchor_entry" end
+            for k in pairs(entry) do
+                if k ~= "parent" and k ~= "point" and k ~= "relPoint" and k ~= "x" and k ~= "y" then
+                    return false, "invalid_anchor_entry"
+                end
+            end
+            local parent = entry.parent
+            if not ANCHOR_PARENTS[parent] or parent == child then return false, "invalid_anchor_parent" end
+            if not ANCHOR_POINTS[entry.point] or not ANCHOR_POINTS[entry.relPoint] then return false, "invalid_anchor_point" end
+            local x, y = entry.x, entry.y
+            if (_G.issecretvalue and (_G.issecretvalue(x) or _G.issecretvalue(y)))
+                or not FiniteNum(x) or not FiniteNum(y)
+                or x < -500 or x > 500 or y < -500 or y > 500
+                or x ~= math.floor(x) or y ~= math.floor(y) then
+                return false, "invalid_anchor_offset"
+            end
+        end
+        -- Bounded 3-color DFS cycle detection (0=unvisited, 1=visiting, 2=visited)
+        local state = {}
+        local function HasCycle(node, depth)
+            if depth > 32 then return true end
+            local st = state[node]
+            if st == 1 then return true end
+            if st == 2 then return false end
+            state[node] = 1
+            local entry = anchors[node]
+            if entry and entry.parent and anchors[entry.parent] then
+                if HasCycle(entry.parent, depth + 1) then return true end
+            end
+            state[node] = 2
+            return false
+        end
+        for child in pairs(anchors) do
+            if HasCycle(child, 0) then return false, "invalid_anchor_cycle" end
+        end
+        return true
+    end
+
+    function M.ValidateProfile(tbl)
+        if type(tbl) ~= "table" then return false, "invalid_table" end
+        local ind = rawget(tbl, "independentAuraPositions")
+        local schema = rawget(tbl, "auraPositionSchema")
+        local auraOff = rawget(tbl, "auraPositionOffsets")
+        local elOff = rawget(tbl, "elementPositionOffsets")
+        local lastSlots = rawget(tbl, "independentLastSlots")
+        local strataOv = rawget(tbl, "elementStrataOverrides")
+        local growthOv = rawget(tbl, "elementGrowthOverrides")
+        local anchors = rawget(tbl, "elementAnchors")
+        if ind == nil and schema == nil and auraOff == nil and elOff == nil
+            and lastSlots == nil and strataOv == nil and growthOv == nil and anchors == nil then
+            return true, "slot_based"
+        end
+        if ind ~= nil and type(ind) ~= "boolean" then return false, "invalid_independent_flag" end
+        if schema ~= nil and schema ~= 2 then return false, "invalid_schema" end
+        if ind == true and schema ~= 2 then return false, "missing_schema_for_independent" end
+        if ind == false and schema == nil and auraOff == nil and elOff == nil
+            and lastSlots == nil and strataOv == nil and growthOv == nil and anchors == nil then
+            return true, "slot_based"
+        end
+        if auraOff ~= nil then
+            if type(auraOff) ~= "table" or not CheckPlainTree(auraOff) then return false, "invalid_aura_offsets" end
+            for i = 1, #AURA_KINDS do
+                local pt = auraOff[AURA_KINDS[i]]
+                if pt ~= nil then
+                    if type(pt) ~= "table" or not FiniteNum(pt.x) or not FiniteNum(pt.y)
+                        or pt.x < -500 or pt.x > 500 or pt.y < -500 or pt.y > 500 then
+                        return false, "invalid_aura_offset_entry"
+                    end
+                end
+            end
+        end
+        if elOff ~= nil then
+            if type(elOff) ~= "table" or not CheckPlainTree(elOff) then return false, "invalid_element_offsets" end
+            for _, pt in pairs(elOff) do
+                if type(pt) ~= "table" or not FiniteNum(pt.x) or not FiniteNum(pt.y)
+                    or pt.x < -500 or pt.x > 500 or pt.y < -500 or pt.y > 500
+                    or pt.x ~= math.floor(pt.x) or pt.y ~= math.floor(pt.y) then
+                    return false, "invalid_element_offset_entry"
+                end
+            end
+        end
+        if lastSlots ~= nil then
+            if type(lastSlots) ~= "table" or not CheckPlainTree(lastSlots) then return false, "invalid_last_slots" end
+            for k, v in pairs(lastSlots) do
+                if not CORE_INDEP_KINDS[k] or not VALID_LAST_SLOTS[v] then
+                    return false, "invalid_last_slot_entry"
+                end
+            end
+        end
+        if strataOv ~= nil then
+            if type(strataOv) ~= "table" or not CheckPlainTree(strataOv) then return false, "invalid_strata_overrides" end
+            for k, v in pairs(strataOv) do
+                if not CORE_INDEP_KINDS[k] or type(v) ~= "boolean" then
+                    return false, "invalid_strata_override_entry"
+                end
+            end
+        end
+        if growthOv ~= nil then
+            if type(growthOv) ~= "table" or not CheckPlainTree(growthOv) then return false, "invalid_growth_overrides" end
+            for k, v in pairs(growthOv) do
+                if not AURA_GROWTH_KINDS[k] or not VALID_GROWTHS[v] then
+                    return false, "invalid_growth_override_entry"
+                end
+            end
+        end
+        if anchors ~= nil then
+            local okAnch, anchReason = ValidateAnchorsTable(anchors)
+            if not okAnch then return false, anchReason end
+        end
+        return true, (ind == true and schema == 2) and "independent" or "dormant"
+    end
 end

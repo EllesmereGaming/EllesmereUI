@@ -77,7 +77,7 @@ initFrame:SetScript("OnEvent", function(self)
                           if v == BagsNS.BankDisplayMode(db.profile) then return end
                           db.profile.bankListView = (v == "list")
                           db.profile.bankCompactView = (v == "compact")
-                          -- Bags page rows depend on this; rebuild it on next visit
+                          -- the Bags page's slot rows grey by this; rebuild it on next visit
                           EllesmereUI:InvalidateModulePageCache("EllesmereUIBags")
                           -- the grouping-dependent toggles grey in List View
                           EllesmereUI:RefreshPage()
@@ -222,6 +222,42 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                 end
 
+                local Offline = BagsNS and BagsNS.Offline
+                if Offline then
+                    _, h = W:SectionHeader(parent, "OFFLINE BANK", y); y = y - h
+                    -- The view the bags window's offline Bank shows; unset, it follows the
+                    -- bags' Default Selected Bag (Offline.BankLayout reads both).
+                    _, h = W:DualRow(parent, y,
+                        { type="dropdown", text="Offline Bank View",
+                          values = { all="All Items", onebag="OneBag", multibag="MultiBag" },
+                          order = { "all", "onebag", "multibag" },
+                          disabled=function() return not Offline.Enabled() end,
+                          disabledTooltip="Turn on Offline (Alt) Bags & Bank on the Bags page first.",
+                          rawTooltip=true,
+                          getValue=function() return Offline.BankLayout() end,
+                          setValue=function(v)
+                              db.profile.bagOfflineBankType = v
+                              Offline.SyncButton()
+                              EllesmereUI:RefreshPage()
+                          end },
+                        { type="toggle", text="Show Empty Slots",
+                          tooltip="Show empty slots in their saved positions in OneBag and MultiBag.",
+                          disabled=function() return not Offline.Enabled() or Offline.BankLayout() == "all" end,
+                          disabledTooltip=function()
+                              if not Offline.Enabled() then
+                                  return "Turn on Offline (Alt) Bags & Bank on the Bags page first."
+                              end
+                              return "Pick OneBag or MultiBag in Offline Bank View first."
+                          end,
+                          rawTooltip=true,
+                          getValue=function() return db.profile.bagOfflineBankShowEmpty == true end,
+                          setValue=function(v)
+                              db.profile.bagOfflineBankShowEmpty = v
+                              Offline.SyncButton()
+                          end }
+                    ); y = y - h
+                end
+
                 _, h = W:Spacer(parent, y, 20); y = y - h
                 return math.abs(y)
                 end) -- end pcall
@@ -268,35 +304,15 @@ initFrame:SetScript("OnEvent", function(self)
                 local m = db.profile.bagDisplayMode
                 return (m == "list" or m == "compact") and m or "grid"
             end
-            -- The Display sections are only built while the bags or the bank use
-            -- that display: Grid and Compact share one, List has its own.
+            -- The Display sections follow the Bag Style: Grid and Compact share
+            -- one, List has its own (the bank's own display does not add one).
             local bagList = BagDisplayValue() == "list"
-            local anyGrid = not bagList or db.profile.bankListView ~= true
-            local anyList = bagList or db.profile.bankListView == true
             -- Slot Size, Slot Spacing and Slot Background only draw in Grid and
             -- Compact: they grey out while the bags and the bank both use List
             local function NoSlotGrid()
                 return BagDisplayValue() == "list" and BagsNS.BankDisplayMode(db.profile) == "list"
             end
             local NO_SLOT_GRID = "This option requires the Grid or Compact display in the bags or the bank"
-
-            -- syndicator compatibility: other characters' bags and banks come from
-            -- the Syndicator addon, so the toggle is greyed out without it. account-wide
-            local Offline = BagsNS and BagsNS.Offline
-            if Offline then
-                _, h = W:SectionHeader(parent, "SYNDICATOR", y); y = y - h
-                _, h = W:DualRow(parent, y,
-                    { type="toggle", text="Syndicator Compatibility",
-                      tooltip=EllesmereUI.IS_FOREVER
-                          and "Shows your other characters' bags, bank and currencies from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and Bank in the bags sidebar for their bank, from anywhere. Applies to all characters."
-                          or "Shows your other characters' bags, bank and currencies, and the warband bank, from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and Bank in the bags sidebar for their bank or the warband bank, from anywhere. Applies to all characters.",
-                      disabled=function() return not Offline.Available() end,
-                      disabledTooltip="Requires the Syndicator addon.",
-                      getValue=function() return Offline.Enabled() end,
-                      setValue=function(v) Offline.Set("bagOfflineBank", v) end },
-                    EllesmereUI.BlankRowCfg()
-                ); y = y - h
-            end
 
             ---------------------------------------------------------------------------
             --  LAYOUT
@@ -466,6 +482,20 @@ initFrame:SetScript("OnEvent", function(self)
                       db.profile.bagHoldLayout = v and true or false
                       if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                   end }
+            end
+            -- Last: other characters' bags and banks, from the Syndicator addon, so
+            -- the toggle is greyed out without it. Account-wide
+            local Offline = BagsNS and BagsNS.Offline
+            if Offline then
+                layoutSlots[#layoutSlots + 1] = { type="toggle", text="Offline (Alt) Bags & Bank",
+                  tooltip=EllesmereUI.IS_FOREVER
+                      and "Shows your other characters' bags, bank and gold from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and Bank in the bags sidebar for their bank, from anywhere. Applies to all characters."
+                      or "Shows your other characters' bags, bank and gold, and the warband bank, from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and Bank in the bags sidebar for their bank or the warband bank, from anywhere. Applies to all characters.",
+                  disabled=function() return not Offline.Available() end,
+                  disabledTooltip="This option requires the addon \"Syndicator\" to track all your character's bags. Please install it to enable this setting.",
+                  rawTooltip=true,
+                  getValue=function() return Offline.Enabled() end,
+                  setValue=function(v) Offline.Set("bagOfflineBank", v) end }
             end
             -- Each slot's half of its row, by the slot's label: the inline cogs hang on them
             local slotRgn = {}
@@ -814,7 +844,7 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
 
-            if anyGrid then
+            if not bagList then
                 ---------------------------------------------------------------------------
                 --  DISPLAY (GRID / COMPACT)
                 ---------------------------------------------------------------------------
@@ -957,8 +987,7 @@ initFrame:SetScript("OnEvent", function(self)
                 end
 
                 -- Show Set Name on Gear (+ inline cog: Text Size; the bags' and the
-                -- bank's slot buttons) | Nest by Expansion (bags only, a blank half
-                -- while only the bank uses this display)
+                -- bank's slot buttons) | Nest by Expansion
                 do
                     local setNameRow
                     setNameRow, h = W:DualRow(parent, y,
@@ -972,7 +1001,6 @@ initFrame:SetScript("OnEvent", function(self)
                               if bank and bank.RefreshBank then bank:RefreshBank() end
                               EllesmereUI:RefreshPage()  -- refresh the cog's disabled state
                           end },
-                        bagList and EllesmereUI.BlankRowCfg() or
                         { type="toggle", text="Nest by Expansion",
                           tooltip="Only in the All Items bag view.",
                           getValue=function() return db.profile.bagNestByExpansion == true end,
@@ -1004,7 +1032,7 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             end
 
-            if anyList then
+            if bagList then
                 ---------------------------------------------------------------------------
                 --  DISPLAY (LIST)
                 ---------------------------------------------------------------------------
@@ -1012,8 +1040,6 @@ initFrame:SetScript("OnEvent", function(self)
 
                 -- Left Gap | Right Gap | Row Height | Text Size | Round Icons |
                 -- Section Gold Value | Split by Type | Hide Row Stripes, two per row.
-                -- Section Gold Value and Split by Type are bags only, so they drop
-                -- out while only the bank uses the List display.
                 local listSlots = {
                     { type="slider", text="Left Gap", min=0, max=50, step=1,
                       getValue=function() return db.profile.bagListGapL or 15 end,
@@ -1057,19 +1083,16 @@ initFrame:SetScript("OnEvent", function(self)
                           if bank and bank.RefreshBank then bank:RefreshBank() end
                       end },
                 }
-                local splitSlot
-                if bagList then
-                    listSlots[#listSlots + 1] = { type="toggle", text="Section Gold Value",
-                      tooltip="Shows the total vendor sell price of each section.",
-                      getValue=function() return db.profile.bagListSectionValue == true end,
-                      setValue=function(v)
-                          db.profile.bagListSectionValue = v and true or false
-                          if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                      end }
-                    splitSlot = #listSlots + 1
-                    listSlots[splitSlot] = { type="label", text="Split by Type",
-                      tooltip="Groups checked kinds under sub-headers. Group Gear by Slot overrides it for gear." }
-                end
+                listSlots[#listSlots + 1] = { type="toggle", text="Section Gold Value",
+                  tooltip="Shows the total vendor sell price of each section.",
+                  getValue=function() return db.profile.bagListSectionValue == true end,
+                  setValue=function(v)
+                      db.profile.bagListSectionValue = v and true or false
+                      if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                  end }
+                local splitSlot = #listSlots + 1
+                listSlots[splitSlot] = { type="label", text="Split by Type",
+                  tooltip="Groups checked kinds under sub-headers. Group Gear by Slot overrides it for gear." }
                 listSlots[#listSlots + 1] = { type="toggle", text="Hide Row Stripes",
                   getValue=function() return db.profile.bagListHideStripes == true end,
                   setValue=function(v)
@@ -1215,9 +1238,7 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="label", text="Top Bar Icons",
                   tooltip="The Junk Icon is the Junk Marker." },
                 { type="toggle", text="Gold Tracking and History",
-                  tooltip="Shows the gold of all your characters on hover, from Syndicator.",
-                  disabled=function() return not EllesmereUI.GetGoldLedger().Available() end,
-                  disabledTooltip="Requires the Syndicator addon.",
+                  tooltip="Shows gold from all your characters on hover.",
                   getValue=function() return EllesmereUI.GetGoldLedger().IsTracking() end,
                   setValue=function(v)
                       EllesmereUI.GetGoldLedger().SetTracking(v)
@@ -1235,6 +1256,8 @@ initFrame:SetScript("OnEvent", function(self)
                         { key = "bagShowQuickIcon", label = "Quick Actions" },
                         { key = "bagShowSortIcon", label = "Sort" },
                     }
+                    -- Protected Items (EllesmereUIBags_Protect.lua)
+                    table.insert(TOP_BAR_ICONS, 3, { key = "bagShowProtectIcon", label = "Protect" })
                     if EllesmereUI.IS_FOREVER then
                         TOP_BAR_ICONS[#TOP_BAR_ICONS + 1] = { key = "bagShowKeyringIcon", label = "Keyring" }
                     end
@@ -1245,10 +1268,11 @@ initFrame:SetScript("OnEvent", function(self)
                             db.profile[key] = v and true or false
                             local bags = _G.EUI_Bags
                             if bags and bags.SyncHeaderIcons then
-                                if key == "bagShowJunkIcon" then
+                                if key == "bagShowJunkIcon" or key == "bagShowProtectIcon" then
                                     -- The Junk category exists only while the Junk Marker is
-                                    -- on: rebuild the categories and re-resolve the selected
-                                    -- view by stable key
+                                    -- on, and a protected grey leaves it only while Protected
+                                    -- Items is on: rebuild the categories and re-resolve the
+                                    -- selected view by stable key
                                     bags.InvalidateSetCategories()
                                     bags:SyncHeaderIcons()
                                     bags:RefreshInventory()
@@ -1508,7 +1532,8 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- Slot Count Format | Separate Reagent Slots (WoW Forever: Separate
             -- 5th Bag Slot Counter)
-            _, h = W:DualRow(parent, y,
+            local countRow
+            countRow, h = W:DualRow(parent, y,
                 { type="dropdown", text="Slot Count Format",
                   values={ used_total="Used / Total", free_total="Free / Total", free="Free" },
                   order={ "used_total", "free_total", "free" },
@@ -1533,6 +1558,20 @@ initFrame:SetScript("OnEvent", function(self)
                       if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
                   end }
             ); y = y - h
+            -- Inline cog on Slot Count Format: the count in the footer instead
+            -- of the header
+            EllesmereUI.BuildInlineCog(countRow._leftRegion, {
+                title = "Slot Count Options",
+                rows = {
+                    { type="toggle", label="Show in Footer",
+                      tooltip="Moves the slot count to the bottom-left of the gold bar, including separate reagent or fifth bag counts.",
+                      get=function() return db.profile.bagSlotCountInFooter == true end,
+                      set=function(v)
+                          db.profile.bagSlotCountInFooter = v and true or false
+                          if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
+                      end },
+                },
+            })
 
             _, h = W:Spacer(parent, y, 20); y = y - h
             return math.abs(y)
@@ -1560,6 +1599,8 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.bagPinsPerCharacter = nil
                 EllesmereUIDB.bagItemAssignments = nil
                 EllesmereUIDB.bagJunkPrev = nil
+                EllesmereUIDB.bagCategoriesPerCharacter = nil
+                EllesmereUI.ClearCharField("bagItemAssign")
                 -- Legacy gold stores: they stay on disk until a gold module loads and absorbs them.
                 EllesmereUIDB.characterGold = nil
                 EllesmereUIDB.dataBarsGold = nil
@@ -1575,7 +1616,8 @@ initFrame:SetScript("OnEvent", function(self)
             end
             local bagsNS = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS["EllesmereUIBags"]
             local Offline = bagsNS and bagsNS.Offline
-            if Offline then Offline.SyncButton() end
+            -- the switch went off: take Syndicator's callbacks back too
+            if Offline then Offline.Sync(); Offline.SyncButton() end
             if bagsNS and bagsNS.AutoGold then bagsNS.AutoGold.Sync() end
             EllesmereUI:InvalidatePageCache()
         end,

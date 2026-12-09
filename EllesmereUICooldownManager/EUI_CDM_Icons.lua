@@ -742,7 +742,9 @@ local function RefreshCDMIconAppearance(barKey)
         -- so a bar's Glow (CD Ready) or other "apply to bar" effect can never
         -- attach to it (its bogus marker id never carries a real cooldown, so
         -- it would otherwise resolve as permanently ready and glow forever).
-        if not icon._isEmptySlotFrame then
+        -- 12.2 ACCESS [CooldownViewer items]: an item refusing our calls keeps its
+        -- look until the lift's refresh restyles the bar (ns.CdmSkip).
+        if not icon._isEmptySlotFrame and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(icon)) then
         local fd = _getFD(icon)
         local tex = fd and fd.tex or icon._tex
         local cd = fd and fd.cooldown or icon._cooldown

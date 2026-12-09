@@ -16,26 +16,17 @@ local kinds = {
     raidMarker = true, rareIndicator = true, questIndicator = true,
     questText = true, factionIndicator = true, classPower = true,
 }
-local slots, slotOrder = {}, {}
+local slots = {}
 for _, slot in ipairs(I.HP_BAR_SLOTS) do
     slots[slot.key] = slot
-    slotOrder[#slotOrder + 1] = slot.key
 end
-slotOrder[#slotOrder + 1] = "textSlotTop"
 
-local cornerSlots = {
-    textSlotBottomLeft = true, textSlotBottomRight = true,
-    textSlotTopLeft = true, textSlotTopRight = true,
-}
-local slotLabels = {
-    textSlotTop = "Top", textSlotRight = "Right", textSlotLeft = "Left", textSlotCenter = "Center",
-    textSlotBottomLeft = "Bottom Left", textSlotBottomRight = "Bottom Right",
-    textSlotTopLeft = "Top Left", textSlotTopRight = "Top Right",
-}
 local coreSlotLabels = {
     top = "Top", bottom = "Bottom", left = "Left", right = "Right",
     topleft = "Top Left", topright = "Top Right",
 }
+
+E.CoreSlotLabels = coreSlotLabels
 
 local function Value(db, key, fallback)
     local value = db and db[key]
@@ -44,46 +35,20 @@ local function Value(db, key, fallback)
     return value
 end
 
-local function CopyColor(c)
-    if type(c) ~= "table" then return nil end
-    if c.a ~= nil then return { r = c.r, g = c.g, b = c.b, a = c.a } end
-    return { r = c.r, g = c.g, b = c.b }
-end
-
-local function IsValidColor(v)
-    return type(v) == "table"
-        and type(v.r) == "number" and v.r >= 0 and v.r <= 1
-        and type(v.g) == "number" and v.g >= 0 and v.g <= 1
-        and type(v.b) == "number" and v.b >= 0 and v.b <= 1
-end
-
-local function IsHealthElement(el)
-    return el == "healthNumber" or el == "healthPercent" or el == "healthPercentNoSign"
-        or (el ~= nil and ns.IsComboHealthText and ns.IsComboHealthText(el))
-end
-
-local function IsPercentHealthElement(el)
-    return el == "healthPercent" or el == "healthPercentNoSign"
-        or (el ~= nil and el ~= "healthNumber" and el ~= "healthNumMax"
-            and ns.IsComboHealthText and ns.IsComboHealthText(el))
-end
-
-local function IsNameElement(el)
-    if ns.IsNameElement then return ns.IsNameElement(el) == true end
-    return el == "enemyName" or el == "levelName" or el == "nameLevel"
+-- Write-only anchor sink: live nameplate regions forbid FrameMeasurement
+-- (GetPoint/GetNumPoints) in Forever/Retail, and native layout or recycled frames
+-- can replace anchors directly without invalidating a Lua-side cache.
+local function PlacePoint(frame, point, relative, relPoint, x, y)
+    frame:ClearAllPoints()
+    frame:SetPoint(point, relative, relPoint, x, y)
 end
 
 local function IsClassic()
     return ns.NP_Classic and ns.NP_Classic() == true or false
 end
 
-local function IsBlizz()
-    return ns.NP_Blizz and ns.NP_Blizz() == true or false
-end
-
-local function IsBlizzOnly()
-    return ns.NP_BlizzOnly and ns.NP_BlizzOnly() == true or false
-end
+E.Value = Value
+E.IsClassic = IsClassic
 
 local function IsForeverBoxOn(db)
     if not (ns.NP_Forever and ns.NP_Forever() == true) then return false end
@@ -180,176 +145,13 @@ end
 
 function E.Supports(kind) return kinds[kind] == true end
 
-function E.Targets(pv, kind)
-    if kind == "healthBar" then return { pv._health }
-    elseif kind == "healthText" then return { pv._hpText, pv._hpNumber }
-    elseif kind == "nameText" then return { pv._nameFS }
-    elseif kind == "levelBox" then return { pv._fvLevelBox }
-    elseif kind == "castBar" then return { pv._cast }
-    elseif kind == "castIcon" then return { pv._castIconFrame }
-    elseif kind == "castText" then return { pv._castNameFS }
-    elseif kind == "castTime" then return { pv._castTimerFS }
-    elseif kind == "castTarget" then return { pv._castTargetFS }
-    elseif kind == "raidMarker" then return { pv._raidFrame }
-    elseif kind == "rareIndicator" then return { pv._classIcon }
-    elseif kind == "questIndicator" then return { pv._questIcon }
-    elseif kind == "questText" then return { pv._questTextFrame }
-    elseif kind == "factionIndicator" then return { pv._factionIcon }
-    elseif kind == "classPower" then
-        local out = {}
-        if pv._cpBar and pv._cpBar:IsShown() then
-            out[#out + 1] = pv._cpBar
-        elseif type(pv._cpPips) == "table" then
-            for i = 1, #pv._cpPips do
-                local pip = pv._cpPips[i]
-                if pip and pip:IsShown() then out[#out + 1] = pip end
-            end
-        end
-        if pv._cpEnergy and pv._cpEnergy:IsShown() then
-            out[#out + 1] = pv._cpEnergy
-        end
-        return out
-    elseif kind == "arrows" then
-        if pv._arrows then return { pv._arrows.left, pv._arrows.right } end
-        return {}
-    elseif kind == "kick" then
-        if pv._kickFrame then return { pv._kickFrame } end
-        return {}
-    end
-    return {}
-end
-
-local nativeRanges = {
-    healthBarWidth = { -50, 100 },
-    healthBarHeight = { 6, 50 },
-    bgAlpha = { 0, 100 },
-    absorbAlpha = { 5, 100 },
-    castBarHeight = { 10, 40 },
-    castBorderSize = { 0, 4 },
-    castIconScale = { 0.5, 2, 0.1 },
-    enemyNameWidthPct = { 10, 150 },
-    nameRaidMarkerSize = { 6, 32 },
-    castNameWidthPct = { 10, 150 },
-    castCombinedWidthPct = { 10, 150 },
-    castTargetWidthPct = { 10, 150 },
-    auraStackTextSize = { 6, 20 },
-    auraStackTextX = { -50, 50 },
-    auraStackTextY = { -50, 50 },
-    raidMarkerCoreSize = { 10, 50 },
-    rareCoreSize = { 10, 50 },
-    questCoreSize = { 10, 50 },
-    questObjectiveTextSize = { 6, 24 },
-    questObjectiveTypeIconScale = { 50, 200, 5 },
-    factionCoreSize = { 10, 50 },
-    classPowerScale = { 0.5, 4, 0.1 },
-    classPowerGap = { -5, 10 },
-    classPowerBorderSize = { 1, 4 },
-    targetArrowScale = { 0.5, 3, 0.1 },
-    independentArrowSpacing = { -100, 250 },
-}
-local nativeBooleans = {
-    healthTextureBg = true,
-    castTextureBg = true,
-    castBarSparkEnabled = true,
-    castIconOnRight = true,
-    castIconFullSize = true,
-    castbarIconInWidth = true,
-    hideCastIconBorder = true,
-    castIconTargetBorder = true,
-    enemyNameWrap = true,
-    nameRaidMarkerEnabled = true,
-    castNameWrap = true,
-    castTargetWrap = true,
-    castTargetClassColor = true,
-    showQuestObjectiveTypeIcon = true,
-    classPowerClassColors = true,
-    classPowerBorder = true,
-    targetArrowClassColor = true,
-    topSlotRaiseStrata = true,
-    bottomSlotRaiseStrata = true,
-    leftSlotRaiseStrata = true,
-    rightSlotRaiseStrata = true,
-    topleftSlotRaiseStrata = true,
-    toprightSlotRaiseStrata = true,
-}
-local nativeColors = {
-    bgColor = true,
-    absorbColor = true,
-    castBar = true,
-    castBarUninterruptible = true,
-    castBarImportant = true,
-    castBorderColor = true,
-    castNameColor = true,
-    castTimerColor = true,
-    castTargetColor = true,
-    auraStackTextColor = true,
-    classPowerCustomColor = true,
-    classPowerBgColor = true,
-    classPowerBorderColor = true,
-    targetArrowColor = true,
-}
-local nativeTextures = {
-    healthBarTexture = true,
-    castBarTexture = true,
-}
-local ENUMS = {
-    colorModes = { custom = true, class = true, level = true },
-    nameFormats = { full = true, first = true, last = true, abbr = true },
-    absorbStyles = {
-        blizzard = true, striped = true, ["striped-v2"] = true, ["striped-wide-v2"] = true,
-        ["stripes-medium"] = true, ["stripes-small-close"] = true, ["stripes-small-spread"] = true,
-        ["striped-tiny"] = true, clean = true, pixelsShield = true, pixelsShieldEdge = true,
-        pixelsShieldFill = true,
-    },
-    absorbEdgeModes = { overlay = true, overlayReverse = true, right = true, left = true },
-    timerPositions = {
-        none = true, topleft = true, topright = true,
-        bottomleft = true, bottomright = true, center = true,
-    },
-    slotGrowths = { left = true, right = true, up = true },
-    factionPvP = { dim = true, only = true, ignore = true },
-    classPowerPos = { top = true, bottom = true },
-    classPowerShapes = {
-        rectangle = true, square = true, circle = true, diamond = true, hexagon = true,
-        shield = true, rune = true, holypower = true, shard = true, combo = true,
-        chi = true, arcane = true, essence = true,
-    },
-    arrowModes = { auto = true, healthBar = true, independent = true },
-    textElements = {
-        none = true, enemyName = true, levelName = true, nameLevel = true,
-        level = true, targetOfTarget = true, healthPercent = true,
-        healthPercentNoSign = true, healthNumber = true, healthPctNum = true,
-        healthNumPct = true, healthPctNumDash = true, healthNumPctDash = true,
-        healthNumMax = true, custom = true,
-    },
-}
-local slotFields = {}
-
-for _, key in ipairs(ns.textSlotKeys) do
-    nativeRanges[key .. "Size"] = { 6, 30 }
-    nativeRanges[key .. "WidthPct"] = { 10, 150 }
-    nativeBooleans[key .. "Wrap"] = true
-    nativeBooleans[key .. "PctDecimal"] = true
-    nativeColors[key .. "Color"] = true
-    for _, suffix in ipairs({ "Size", "WidthPct", "Wrap", "PctDecimal", "ColorMode", "Color", "NameFormat" }) do
-        slotFields[key .. suffix] = { slot = key, suffix = suffix }
-    end
-end
+local arrowModes = { auto = true, healthBar = true, independent = true }
+E.ArrowModes = arrowModes
+local slotGrowths = { left = true, right = true, up = true }
+E.SlotGrowths = slotGrowths
 
 local castKeys = { castText = "castName", castTime = "castTimer", castTarget = "castTarget" }
-for _, prefix in pairs(castKeys) do nativeRanges[prefix .. "Size"] = { 6, 20 } end
-
-function E.CastAvailable(db, kind)
-    local prefix = castKeys[kind]
-    if not prefix then return end
-    if kind == "castTarget" and Value(db, "castCombineNameTarget", false) then return false end
-    if kind == "castTime" then return Value(db, "showCastTimer", true) == true end
-    return Value(db, prefix .. "Side", kind == "castText" and "left" or "right") ~= "none"
-end
-
-function E.CastIconAvailable(db)
-    return Value(db, "showCastIcon", true) == true
-end
+E.CastKeys = castKeys
 
 function E.CastBarDetached(db)
     if not (db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return false end
@@ -463,33 +265,18 @@ do
         return Value(db, pos .. "SlotRaiseStrata", false) == true
     end
 
-    function E.WriteStrataOverride(db, kind, value)
-        if InCombatLockdown() or not (db and STRATA_KINDS[kind]) then return false end
-        if value ~= nil and type(value) ~= "boolean" then return false end
-        if value == nil then
-            if type(db.elementStrataOverrides) == "table" then
-                db.elementStrataOverrides[kind] = nil
-                if next(db.elementStrataOverrides) == nil then db.elementStrataOverrides = nil end
-            end
-        else
-            if type(db.elementStrataOverrides) ~= "table" then db.elementStrataOverrides = {} end
-            db.elementStrataOverrides[kind] = value
-        end
-        return true
-    end
-
     function E.HasExplicitGrowth(db, kind)
         if not (db and db.independentAuraPositions == true and db.auraPositionSchema == 2 and GROWTH_KINDS[kind]) then
             return false
         end
         local ov = db.elementGrowthOverrides
-        return type(ov) == "table" and ENUMS.slotGrowths[ov[kind]] == true
+        return type(ov) == "table" and slotGrowths[ov[kind]] == true
     end
 
     function E.ElementGrowth(db, kind, slotVal)
         if db and db.independentAuraPositions == true and db.auraPositionSchema == 2 and GROWTH_KINDS[kind] then
             local ov = db.elementGrowthOverrides
-            if type(ov) == "table" and ENUMS.slotGrowths[ov[kind]] then
+            if type(ov) == "table" and slotGrowths[ov[kind]] then
                 return ov[kind]
             end
         end
@@ -500,21 +287,6 @@ do
             return "left"
         end
         return "right"
-    end
-
-    function E.WriteGrowthOverride(db, kind, value)
-        if InCombatLockdown() or not (db and GROWTH_KINDS[kind]) then return false end
-        if value ~= nil and not ENUMS.slotGrowths[value] then return false end
-        if value == nil then
-            if type(db.elementGrowthOverrides) == "table" then
-                db.elementGrowthOverrides[kind] = nil
-                if next(db.elementGrowthOverrides) == nil then db.elementGrowthOverrides = nil end
-            end
-        else
-            if type(db.elementGrowthOverrides) ~= "table" then db.elementGrowthOverrides = {} end
-            db.elementGrowthOverrides[kind] = value
-        end
-        return true
     end
 
     function E.IndependentElementSize(elem, db)
@@ -648,33 +420,6 @@ do
         return depth > 32
     end
 
-    function A.ValidateGraph(anchorsMap)
-        if anchorsMap == nil then return true end
-        if type(anchorsMap) ~= "table" then return false, "invalid_anchors" end
-        for child, entry in pairs(anchorsMap) do
-            local ok, reason = A.ValidateEntry(child, entry)
-            if not ok then return false, reason end
-        end
-        local state = {}
-        local function Visit(node, depth)
-            if depth > 32 then return false end
-            local st = state[node]
-            if st == 1 then return false end
-            if st == 2 then return true end
-            state[node] = 1
-            local entry = anchorsMap[node]
-            if entry and entry.parent and anchorsMap[entry.parent] then
-                if not Visit(entry.parent, depth + 1) then return false end
-            end
-            state[node] = 2
-            return true
-        end
-        for child in pairs(anchorsMap) do
-            if not Visit(child, 0) then return false, "cycle" end
-        end
-        return true
-    end
-
     function A.Get(db, kind)
         if not (db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return nil end
         local map = db.elementAnchors
@@ -683,29 +428,6 @@ do
         if type(entry) ~= "table" then return nil end
         if not A.ValidateEntry(kind, entry) then return nil end
         return entry
-    end
-
-    function A.Write(db, kind, entry)
-        if InCombatLockdown() or not (db and ALLOWED_CHILDREN[kind]) then return false, "blocked" end
-        if entry == nil or (type(entry) == "table" and entry.parent == "healthBar") then
-            if type(db.elementAnchors) == "table" then
-                db.elementAnchors[kind] = nil
-                if next(db.elementAnchors) == nil then db.elementAnchors = nil end
-            end
-            return true
-        end
-        local ok, reason = A.ValidateEntry(kind, entry)
-        if not ok then return false, reason end
-        if A.WouldCycle(db.elementAnchors, kind, entry.parent) then return false, "cycle" end
-        if type(db.elementAnchors) ~= "table" then db.elementAnchors = {} end
-        db.elementAnchors[kind] = {
-            parent = entry.parent,
-            point = entry.point,
-            relPoint = entry.relPoint,
-            x = entry.x,
-            y = entry.y,
-        }
-        return true
     end
 
     local POINT_U = {
@@ -795,9 +517,6 @@ do
         compiledCount, compiledRootParentCount = BuildOrder(db, compiledOrder, compiledMap, compiledParents, compiledRootParents)
         return compiledCount
     end
-
-    function A.HasCompiled() return compiledCount > 0 end
-    function A.GetCompiledOrder() return compiledOrder, compiledCount end
 
     function A.ResolvePlateRegion(plate, kind)
         if not plate then return nil end
@@ -922,12 +641,6 @@ do
         return ResolveVirtualAnchorTarget(target, parentKind, relPoint, db, map, isPreview, 0)
     end
 
-    -- Reports whether safe logical geometry exists for parentKind on target (shown, hidden, or virtual).
-    function A.IsParentActive(db, parentKind, parentFrame, isPreview)
-        if parentFrame ~= nil then return true end
-        return CORE_INDICATOR_LIFT[parentKind] ~= nil
-    end
-
     local function ApplyArrowsToParent(target, leftArrow, rightArrow, entry, db, map, isPreview)
         if not (leftArrow and rightArrow) then return false end
         local lFrame, lRel, lx, ly = ResolveAnchorTarget(target, entry.parent, "LEFT", db, map, isPreview)
@@ -977,8 +690,7 @@ do
             local anc, ancRel, ex, ey = ResolveAnchorTarget(plate, pEntry.parent, pEntry.relPoint, db, compiledMap, false)
             if anc and anc ~= pFrame then
                 SyncHiddenParentSize(plate, parentKind, pFrame, db, false)
-                pFrame:ClearAllPoints()
-                pFrame:SetPoint(pEntry.point, anc, ancRel, ex + PP.Scale(pEntry.x), ey + PP.Scale(pEntry.y))
+                PlacePoint(pFrame, pEntry.point, anc, ancRel, ex + PP.Scale(pEntry.x), ey + PP.Scale(pEntry.y))
             end
         end
     end
@@ -996,8 +708,7 @@ do
         if not (anchorFrame and anchorFrame ~= container) then
             return false
         end
-        container:ClearAllPoints()
-        container:SetPoint(entry.point, anchorFrame, anchorRelPt, ex + PP.Scale(entry.x), ey + PP.Scale(entry.y))
+        PlacePoint(container, entry.point, anchorFrame, anchorRelPt, ex + PP.Scale(entry.x), ey + PP.Scale(entry.y))
         return true
     end
 
@@ -1031,8 +742,7 @@ do
                                 if isHiddenParent then
                                     SyncHiddenParentSize(plate, childKind, childFrame, d, false)
                                 end
-                                childFrame:ClearAllPoints()
-                                childFrame:SetPoint(entry.point, anchorFrame, anchorRelPt, ex + PP.Scale(entry.x), ey + PP.Scale(entry.y))
+                                PlacePoint(childFrame, entry.point, anchorFrame, anchorRelPt, ex + PP.Scale(entry.x), ey + PP.Scale(entry.y))
                             end
                         elseif A._placeFallback then
                             A._placeFallback(plate, childKind, d)
@@ -1043,15 +753,15 @@ do
         end
     end
 
-    local previewOrder = {}
-    local previewMap = {}
-    local previewParents = {}
-    local previewRootParents = {}
-    local PREVIEW_ROWS = { debuffs = "_debuffs", buffs = "_buffs", cc = "_ccs" }
+    local previewOrder, previewMap, previewParents, previewRootParents, PREVIEW_ROWS
 
     function A.ApplyForPreview(pv, db)
         if not (pv and db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return end
         if type(db.elementAnchors) ~= "table" then return end
+        if not previewOrder then
+            previewOrder, previewMap, previewParents, previewRootParents = {}, {}, {}, {}
+            PREVIEW_ROWS = { debuffs = "_debuffs", buffs = "_buffs", cc = "_ccs" }
+        end
         for k in pairs(previewMap) do previewMap[k] = nil end
         for i = 1, #previewOrder do previewOrder[i] = nil end
         for k in pairs(previewParents) do previewParents[k] = nil end
@@ -1068,8 +778,9 @@ do
                     local icons = pv[PREVIEW_ROWS[childKind]]
                     if anchorFrame and type(icons) == "table" and icons[1] and icons[1]:IsShown() then
                         local first = icons[1]
-                        local w = first.GetWidth and first:GetWidth() or 24
-                        local h = first.GetHeight and first:GetHeight() or 24
+                        local fallbackSz = E.IndependentElementSize(childKind == "cc" and "ccs" or childKind, db)
+                        local w = (first.GetWidth and SafeNumber(first:GetWidth())) or fallbackSz
+                        local h = (first.GetHeight and SafeNumber(first:GetHeight())) or fallbackSz
                         local gapKey = childKind == "cc" and "ccSpacing" or (childKind == "buffs" and "buffSpacing" or "debuffSpacing")
                         local gap = Value(db, gapKey, 4)
                         local growth = E.ElementGrowth(db, childKind)
@@ -1106,8 +817,7 @@ do
                             if isHiddenParent then
                                 SyncHiddenParentSize(pv, childKind, childFrame, db, true)
                             end
-                            childFrame:ClearAllPoints()
-                            childFrame:SetPoint(entry.point, anchorFrame, anchorRelPt, ex + entry.x, ey + entry.y)
+                            PlacePoint(childFrame, entry.point, anchorFrame, anchorRelPt, ex + entry.x, ey + entry.y)
                         end
                     end
                 end
@@ -1116,33 +826,11 @@ do
     end
 end
 
-function E.ActiveHealthSlot(db, which)
-    for _, key in ipairs(slotOrder) do
-        local el = Value(db, key)
-        if which == "hpNumber" and el == "healthNumber" then
-            return key, slotLabels[key] or key, cornerSlots[key] == true, el
-        elseif which == "hpText" and el ~= "healthNumber" and IsHealthElement(el) then
-            return key, slotLabels[key] or key, cornerSlots[key] == true, el
-        end
-    end
-    return nil
-end
-
-function E.ActiveNameSlot(db)
-    local key = ns.FindNameSlot and ns.FindNameSlot(db)
-    if not key then return nil end
-    return key, slotLabels[key] or key, cornerSlots[key] == true
-end
-
--- Config-only Level Box attachment detection for Target Arrows Automatic mode.
--- Uses explicit profile offsets and known non-secret geometry only; zero live
--- region measurement or secret reads. ATTACH_GAP = 12 covers the native 5px
--- gap plus small tweaks and detaches cleanly once moved away.
 local ARROW_ATTACH_GAP = 12
 
 function E.ArrowAnchorMode(db)
     local m = db and db.independentArrowMode
-    if m and ENUMS.arrowModes[m] then return m end
+    if m and arrowModes[m] then return m end
     return "auto"
 end
 
@@ -1287,7 +975,8 @@ function E.PlaceCastBar(plate, db, footprintW, castH, isPreview)
     local offsetX = ns.GetCastBarOffsetX and ns.GetCastBarOffsetX() or Value(db, "castBarOffsetX", 0)
     if not isPreview and (offsetY ~= 0 or offsetX ~= 0) and PP and plate.GetEffectiveScale then
         local plateES = plate:GetEffectiveScale()
-        local onePx = (plateES and plateES > 0) and (PP.perfect / plateES) or (PP.mult or 1)
+        local validES = not (issecretvalue and issecretvalue(plateES)) and type(plateES) == "number" and plateES > 0
+        local onePx = validES and (PP.perfect / plateES) or (PP.mult or 1)
         offsetY = math.floor(offsetY / onePx + 0.5) * onePx
         offsetX = math.floor(offsetX / onePx + 0.5) * onePx
     end
@@ -1363,35 +1052,10 @@ function E.PlaceCastIcon(plate, db, castH, isPreview)
     if not isPreview and ns.NP_PlaceCastGlowArt then ns.NP_PlaceCastGlowArt(plate) end
 end
 
-local function CastTextBandAnchor(point, width, shiftX, barW)
+function E.CastTextBandAnchor(point, width, shiftX, barW)
     if point == "LEFT" then return "BOTTOMLEFT", shiftX end
     if point == "RIGHT" then return "BOTTOMRIGHT", shiftX + width - barW end
     return "BOTTOM", shiftX + (width - barW) / 2
-end
-
--- Convert native anchors once while staging an explicit Slot Based migration.
-function E.InitialCastTextOffsets(db)
-    local width, castH, shiftX, barOffX, barOffY, barW = E.CastBandGeometry(db)
-    local showTimer = Value(db, "showCastTimer", true)
-    local timerSide = Value(db, "castTimerSide", "right")
-    local timerWidth = Value(db, "castTimerSize", 10) * 2.2
-    local offsets = {}
-    local y = barOffY - castH / 2
-    for kind, prefix in pairs(castKeys) do
-        local isTimer = kind == "castTime"
-        local side = Value(db, prefix .. "Side", kind == "castText" and "left" or "right")
-        local pushed = not isTimer and showTimer and timerSide == side
-        local point, nativeInset = ns.GetCastTextAnchor(side, pushed, timerWidth, isTimer)
-        local _, inset = ns.GetCastTextAnchor(side, false, 0, isTimer)
-        local _, bandShift = CastTextBandAnchor(point, width, shiftX, barW)
-        local nativeX = bandShift + barOffX + Value(db, prefix .. "OffsetX", 0)
-        local nativeY = y + Value(db, prefix .. "OffsetY", 0)
-        offsets[kind] = {
-            x = math.floor(nativeX + nativeInset - PP.Scale(nativeX + inset) + 0.5),
-            y = math.floor(nativeY - PP.Scale(nativeY) + 0.5),
-        }
-    end
-    return offsets
 end
 
 -- Cast text follows the configured static band and its own saved offset.
@@ -1405,7 +1069,7 @@ function E.PlaceCastText(plate, db)
             local side = Value(db, prefix .. "Side", kind == "castText" and "left" or "right")
             local pt, inset, justify = ns.GetCastTextAnchor(side, false, 0, isTimer)
             local dx, dy = E.Offset(db, kind)
-            local relative, bandShift = CastTextBandAnchor(pt, width, shiftX, barW)
+            local relative, bandShift = E.CastTextBandAnchor(pt, width, shiftX, barW)
             fs:ClearAllPoints()
             fs:SetPoint(pt, plate.health, relative, PP.Scale(bandShift + barOffX + inset + Value(db, prefix .. "OffsetX", 0)) + dx,
                 PP.Scale(baseY + Value(db, prefix .. "OffsetY", 0)) + dy)
@@ -1447,649 +1111,7 @@ function E.PlaceCoreIndicator(health, f, pos, kind, db, lift)
     if not (health and f and pos and pos ~= "none") then return end
     local pt, relPt, x, y = E.CoreIndicatorAnchorSpec(pos, kind, db, lift)
     if not pt then return end
-    f:ClearAllPoints()
-    f:SetPoint(pt, health, relPt, x, y)
-end
-
-function E.NativeRange(key) return nativeRanges[key] end
-
-function E.AbsorbDefaultAlpha(style)
-    local map = ns.NP_ABSORB_STYLE_ALPHA
-    return math.floor((((map and map[style]) or 0.8) * 100) + 0.5)
-end
-
-function E.NativeValue(db, key)
-    local sf = slotFields[key]
-    if sf and sf.suffix == "ColorMode" then
-        if ns.NP_SlotColorMode then return ns.NP_SlotColorMode(sf.slot, db) end
-        return Value(db, key, "custom")
-    elseif sf and sf.suffix == "NameFormat" then
-        return (db and db[key]) or "full"
-    end
-    if key == "bgAlpha" then
-        return math.floor((Value(db, "bgAlpha", 0.6) * 100) + 0.5)
-    elseif key == "absorbStyle" then
-        return Value(db, "absorbStyle", "blizzard")
-    elseif key == "absorbAlpha" then
-        local v = db and db.absorbAlpha
-        if v == nil then v = defaults.absorbAlpha end
-        if type(v) == "number" then return v end
-        local st = Value(db, "absorbStyle", "blizzard")
-        if st == "clean" then return Value(db, "absorbCleanAlpha", 30) end
-        return E.AbsorbDefaultAlpha(st)
-    elseif key == "absorbEdgeMode" then
-        return Value(db, "absorbEdgeMode", "overlay")
-    elseif key == "auraStackTextPosition" then
-        return Value(db, "auraStackTextPosition", Value(db, "auraTextPosition", "bottomright"))
-    elseif key == "auraStackTextSize" then
-        return Value(db, "auraStackTextSize", 10)
-    elseif key == "auraStackTextX" or key == "auraStackTextY" then
-        return Value(db, key, 0)
-    elseif key == "topleftSlotGrowth" then
-        return Value(db, key, "left")
-    elseif key == "toprightSlotGrowth" then
-        return Value(db, key, "right")
-    elseif key == "raidMarkerCoreSize" then
-        return ns.NP_ElementSize and ns.NP_ElementSize("raidmarker", db) or Value(db, key, 24)
-    elseif key == "rareCoreSize" then
-        return ns.NP_ElementSize and ns.NP_ElementSize("rare", db) or Value(db, key, 20)
-    elseif key == "questCoreSize" then
-        return ns.NP_ElementSize and ns.NP_ElementSize("quest", db) or Value(db, key, 20)
-    elseif key == "factionCoreSize" then
-        return ns.NP_ElementSize and ns.NP_ElementSize("faction", db) or Value(db, key, 20)
-    elseif key == "questObjectiveTextSize" then
-        return ns.NP_QuestTextSize and ns.NP_QuestTextSize(db) or Value(db, key, 14)
-    elseif key == "questObjectiveTypeIconScale" then
-        return Value(db, key, 100)
-    elseif key == "factionStyle" then
-        return Value(db, key, "forever")
-    elseif key == "factionPvP" then
-        return Value(db, key, "dim")
-    elseif key == "classPowerPos" then
-        return Value(db, key, "top")
-    elseif key == "classPowerScale" then
-        return Value(db, key, 1.0)
-    elseif key == "classPowerGap" then
-        return Value(db, key, 2)
-    elseif key == "classPowerShape" then
-        return Value(db, key, "rectangle")
-    elseif key == "classPowerBorderSize" then
-        return Value(db, key, 1)
-    elseif key == "targetArrowStyle" then
-        return (db and db.targetArrowStyle) or (Value(db, "targetArrowDouble", false) and "double") or Value(db, "targetArrowStyle", "simple")
-    elseif key == "targetArrowScale" then
-        return Value(db, key, 1.0)
-    elseif key == "independentArrowMode" then
-        return E.ArrowAnchorMode(db)
-    elseif key == "independentArrowSpacing" then
-        return E.ArrowSpacing(db)
-    end
-    if nativeTextures[key] then return Value(db, key, "none") end
-    if nativeColors[key] then
-        local c = Value(db, key, { r = 1, g = 1, b = 1 })
-        return CopyColor(c) or { r = 1, g = 1, b = 1 }
-    end
-    if nativeBooleans[key] then
-        local fallback = key == "castBarSparkEnabled" or key == "castTargetClassColor"
-            or key == "classPowerClassColors"
-        return Value(db, key, fallback) == true
-    end
-    if key == "nameRaidMarkerSize" then return Value(db, key, 14) end
-    if key == "castIconScale" then return Value(db, key, 1) end
-    if key == "castBorderSize" then return Value(db, key, 0) end
-    if key == "castBarHeight" or key == "healthBarHeight" then return Value(db, key, 17) end
-    if key == "healthBarWidth" then return Value(db, key, 6) end
-    if key == "enemyNameWidthPct" or (sf and sf.suffix == "WidthPct") then return Value(db, key, 100) end
-    return Value(db, key, 10)
-end
-
-local function CoreSlotKeyKind(key)
-    local pos, suffix = key:match("^(%a+)Slot(Growth)$")
-    if not pos then pos, suffix = key:match("^(%a+)Slot(RaiseStrata)$") end
-    if pos and coreSlotLabels[pos] then return pos, suffix end
-end
-
-function E.NativeEnabled(db, kind, key)
-    if kind == "healthBar" then
-        if key == "healthBarWidth" or key == "healthBarHeight" or key == "healthBarTexture" then return true end
-        if key == "healthTextureBg" or key == "bgColor" or key == "bgAlpha" then return not IsBlizzOnly() end
-        if key == "absorbStyle" or key == "absorbAlpha" or key == "absorbEdgeMode" then return true end
-        if key == "absorbColor" then return Value(db, "absorbStyle", "blizzard") ~= "blizzard" end
-        return false
-    elseif kind == "castBar" then
-        if key == "castBarHeight" or key == "castBarSparkEnabled" then return true end
-        if key == "castBarTexture" or key == "castTextureBg"
-            or key == "castBar" or key == "castBarUninterruptible" then
-            return not IsBlizzOnly()
-        end
-        if key == "castBarImportant" then
-            return Value(db, "importantCastColorEnabled", false) == true
-        end
-        if key == "castBorderSize" or key == "castBorderColor" then
-            return not IsBlizz()
-        end
-        return false
-    elseif kind == "castIcon" then
-        if not E.CastIconAvailable(db) then return false end
-        if key == "castIconTargetBorder" then return true end
-        if key == "hideCastIconBorder" then return not IsBlizz() end
-        if IsClassic() then return false end
-        if key == "castIconOnRight" or key == "castIconFullSize" then return true end
-        if key == "castIconScale" or key == "castbarIconInWidth" then
-            return Value(db, "castIconFullSize", false) ~= true
-        end
-        return false
-    elseif kind == "auraStacks" then
-        return key == "auraStackTextPosition" or key == "auraStackTextSize"
-            or key == "auraStackTextX" or key == "auraStackTextY" or key == "auraStackTextColor"
-    elseif kind == "nameRaidMarker" then
-        local nameSlot = ns.FindNameSlot and ns.FindNameSlot(db)
-        if not nameSlot then return false end
-        if key == "nameRaidMarkerEnabled" then return true end
-        if key == "nameRaidMarkerSize" then return Value(db, "nameRaidMarkerEnabled", false) == true end
-        return false
-    elseif kind == "raidMarker" then
-        local pos = E.ActiveCoreSlot(db, kind)
-        if not pos then return false end
-        if key == "raidMarkerCoreSize" then return true end
-        return key == pos .. "SlotRaiseStrata"
-    elseif kind == "rareIndicator" then
-        local pos = E.ActiveCoreSlot(db, kind)
-        if not pos then return false end
-        if key == "rareCoreSize" then return true end
-        return key == pos .. "SlotRaiseStrata"
-    elseif kind == "questIndicator" then
-        local pos = E.ActiveCoreSlot(db, kind)
-        if not pos then return false end
-        if key == "questCoreSize" then return true end
-        return key == pos .. "SlotRaiseStrata"
-    elseif kind == "questText" then
-        local pos = E.ActiveCoreSlot(db, kind)
-        if not pos then return false end
-        if key == "questObjectiveTextSize" or key == "showQuestObjectiveTypeIcon" then return true end
-        if key == "questObjectiveTypeIconScale" then return Value(db, "showQuestObjectiveTypeIcon", false) == true end
-        return key == pos .. "SlotRaiseStrata"
-    elseif kind == "factionIndicator" then
-        local pos = E.ActiveCoreSlot(db, kind)
-        if not pos then return false end
-        if key == "factionCoreSize" or key == "factionStyle" or key == "factionPvP" then return true end
-        return key == pos .. "SlotRaiseStrata"
-    elseif kind == "classPower" then
-        if Value(db, "showClassPower", false) ~= true then return false end
-        if key == "classPowerPos" or key == "classPowerScale" or key == "classPowerGap"
-            or key == "classPowerClassColors" or key == "classPowerBgColor"
-            or key == "classPowerShape" or key == "classPowerBorder" then
-            return true
-        end
-        if key == "classPowerCustomColor" then return Value(db, "classPowerClassColors", true) ~= true end
-        if key == "classPowerBorderSize" or key == "classPowerBorderColor" then
-            return Value(db, "classPowerBorder", false) == true
-        end
-        return false
-    elseif kind == "arrows" then
-        if Value(db, "showTargetArrows", false) ~= true then return false end
-        if key == "independentArrowMode" or key == "independentArrowSpacing"
-            or key == "targetArrowStyle" or key == "targetArrowScale"
-            or key == "targetArrowClassColor" then
-            return true
-        end
-        if key == "targetArrowColor" then return Value(db, "targetArrowClassColor", false) ~= true end
-        return false
-    elseif kind == "debuffs" or kind == "buffs" or kind == "cc" then
-        local pos = E.ActiveCoreSlot(db, kind)
-        if not pos then return false end
-        if key == pos .. "SlotRaiseStrata" then return true end
-        if (pos == "topleft" or pos == "topright") and key == pos .. "SlotGrowth" then return true end
-        return false
-    end
-    local prefix = castKeys[kind]
-    if prefix then
-        if not E.CastAvailable(db, kind) then return false end
-        if key == prefix .. "Size" or key == prefix .. "Color" then
-            if kind == "castTarget" and key == "castTargetColor" then
-                return Value(db, "castTargetClassColor", true) ~= true
-            end
-            return true
-        end
-        if nativeBooleans[key] and (key == prefix .. "Wrap" or (kind == "castTarget" and key == "castTargetClassColor")) then
-            return true
-        end
-        if kind == "castText" then
-            return key == (Value(db, "castCombineNameTarget", false) and "castCombinedWidthPct" or "castNameWidthPct")
-        end
-        return kind == "castTarget" and key == "castTargetWidthPct"
-    end
-    local sf = slotFields[key]
-    if kind == "nameText" then
-        local nameSlot = ns.FindNameSlot and ns.FindNameSlot(db)
-        if not nameSlot then return false end
-        if key == "nameRaidMarkerEnabled" then return true end
-        if key == "nameRaidMarkerSize" then return Value(db, "nameRaidMarkerEnabled", false) == true end
-        if key == "enemyNameWidthPct" or key == "enemyNameWrap" then
-            return not cornerSlots[nameSlot]
-        end
-        if not sf or sf.slot ~= nameSlot then return false end
-        local slot, suffix = sf.slot, sf.suffix
-        if suffix == "Size" or suffix == "ColorMode" or suffix == "NameFormat" then return true end
-        if suffix == "Color" then
-            local mode = ns.NP_SlotColorMode and ns.NP_SlotColorMode(slot, db) or Value(db, slot .. "ColorMode", "custom")
-            return mode == "custom"
-        end
-        return false
-    end
-    if kind == "healthText" then
-        if not sf then return false end
-        local slot, suffix = sf.slot, sf.suffix
-        local el = Value(db, slot)
-        if not IsHealthElement(el) then return false end
-        if suffix == "Size" or suffix == "ColorMode" then return true end
-        if suffix == "WidthPct" or suffix == "Wrap" then return not cornerSlots[slot] end
-        if suffix == "PctDecimal" then return IsPercentHealthElement(el) end
-        if suffix == "Color" then
-            local mode = ns.NP_SlotColorMode and ns.NP_SlotColorMode(slot, db) or Value(db, slot .. "ColorMode", "custom")
-            return mode == "custom"
-        end
-        return false
-    end
-    return false
-end
-
-local function ValidNumber(range, value)
-    if type(value) ~= "number" or not (value >= range[1] and value <= range[2]) then return false end
-    local step = range[3]
-    if step then
-        local scaled = value / step
-        return math.abs(scaled - math.floor(scaled + 0.5)) < 1e-4
-    end
-    return value == math.floor(value)
-end
-
-local function IsValidAbsorbStyle(v)
-    if v == nil then return true end
-    if ENUMS.absorbStyles[v] then return true end
-    return type(v) == "string" and v:find("^sm:") ~= nil and ns.healthBarTextures and ns.healthBarTextures[v] ~= nil
-end
-
-local function IsValidFactionStyle(v)
-    if v == nil then return true end
-    local labels = EllesmereUI and EllesmereUI.FACTION_ART_LABELS
-    if type(labels) == "table" then return labels[v] ~= nil end
-    return type(v) == "string" and v ~= ""
-end
-
-local function IsValidArrowStyle(v)
-    if v == nil then return true end
-    if ns.TARGET_ARROW_STYLES then return ns.TARGET_ARROW_STYLES[v] ~= nil end
-    return v == "simple" or v == "double"
-end
-
-function E.WriteNative(db, kind, key, value)
-    if InCombatLockdown() or not E.NativeEnabled(db, kind, key) then return false end
-    local sf = slotFields[key]
-    if sf and sf.suffix == "ColorMode" then
-        if value ~= nil and not ENUMS.colorModes[value] then return false end
-        db[key] = value
-        return true
-    elseif sf and sf.suffix == "NameFormat" then
-        if value == "full" then value = nil end
-        if value ~= nil and not ENUMS.nameFormats[value]
-            and not (type(value) == "number" and value >= 1 and value <= 99 and value == math.floor(value)) then
-            return false
-        end
-        db[key] = value
-        return true
-    end
-    if key == "bgAlpha" then
-        if value == nil then db.bgAlpha = nil; return true end
-        if not ValidNumber(nativeRanges.bgAlpha, value) then return false end
-        db.bgAlpha = value / 100
-        return true
-    elseif key == "absorbStyle" then
-        if not IsValidAbsorbStyle(value) then return false end
-        db.absorbStyle = value
-        if value ~= nil then db.absorbAlpha = E.AbsorbDefaultAlpha(value) end
-        return true
-    elseif key == "absorbEdgeMode" then
-        if value ~= nil and not ENUMS.absorbEdgeModes[value] then return false end
-        db[key] = value
-        return true
-    elseif key == "auraStackTextPosition" then
-        if value ~= nil and not ENUMS.timerPositions[value] then return false end
-        db[key] = value
-        return true
-    elseif key == "topleftSlotGrowth" or key == "toprightSlotGrowth" then
-        if value ~= nil and not ENUMS.slotGrowths[value] then return false end
-        db[key] = value
-        return true
-    elseif key == "factionStyle" then
-        if not IsValidFactionStyle(value) then return false end
-        db[key] = value
-        return true
-    elseif key == "factionPvP" then
-        if value ~= nil and not ENUMS.factionPvP[value] then return false end
-        db[key] = value
-        return true
-    elseif key == "classPowerPos" then
-        if value ~= nil and not ENUMS.classPowerPos[value] then return false end
-        db[key] = value
-        return true
-    elseif key == "classPowerShape" then
-        if value ~= nil and not ENUMS.classPowerShapes[value] then return false end
-        db[key] = value
-        return true
-    elseif key == "targetArrowStyle" then
-        if not IsValidArrowStyle(value) then return false end
-        db[key] = value
-        return true
-    elseif key == "independentArrowMode" then
-        if value ~= nil and not ENUMS.arrowModes[value] then return false end
-        db[key] = value
-        return true
-    end
-    if nativeTextures[key] then
-        if value ~= nil and value ~= "none" and not (ns.healthBarTextures and ns.healthBarTextures[value] ~= nil) then
-            return false
-        end
-        db[key] = value
-        return true
-    end
-    if key == "classPowerGap" then
-        if value == nil then
-            if db[key] ~= nil then db[key] = nil end
-            return true
-        end
-        local pp = EllesmereUI.PP
-        local lo, hi = -5, 10
-        if pp and pp.ToPixels and pp.FromPixels then
-            lo, hi = pp.FromPixels(pp.ToPixels(lo)), pp.FromPixels(pp.ToPixels(hi))
-        end
-        if type(value) ~= "number" or not (value >= lo and value <= hi) then return false end
-        if db[key] ~= value then db[key] = value end
-        return true
-    end
-    if nativeColors[key] then
-        if value ~= nil and not IsValidColor(value) then return false end
-        if value and key == "classPowerBgColor" then
-            local prev = Value(db, "classPowerBgColor", { r = 0.082, g = 0.082, b = 0.082, a = 1 })
-            db[key] = { r = value.r, g = value.g, b = value.b, a = value.a ~= nil and value.a or (prev and prev.a) or 1 }
-        elseif value and key == "classPowerBorderColor" then
-            db[key] = { r = value.r, g = value.g, b = value.b, a = 1 }
-        else
-            db[key] = value and CopyColor(value) or nil
-        end
-        return true
-    end
-    if nativeBooleans[key] then
-        if value ~= nil and type(value) ~= "boolean" then return false end
-        db[key] = value
-        return true
-    end
-    local range = nativeRanges[key]
-    if not range then return false end
-    if value ~= nil and not ValidNumber(range, value) then return false end
-    if value ~= nil and range[3] then
-        value = math.floor(value / range[3] + 0.5) * range[3]
-    end
-    db[key] = value
-    return true
-end
-
--- Text Slot Content atomic planning & writing: enforces native restrictions
--- (combo vs centered name) and prevents silent content loss by rejecting any
--- duplicate assignment already held by another text slot.
-local UNSET = "__unset"
-
-function E.SnapshotTextSlot(db, slotKey)
-    local cmKey = slotKey .. "ColorMode"
-    return {
-        [slotKey] = db[slotKey] == nil and UNSET or db[slotKey],
-        [cmKey] = db[cmKey] == nil and UNSET or db[cmKey],
-    }
-end
-
-function E.PlanTextSlot(db, slotKey, element)
-    if not (db and slotLabels[slotKey] and ENUMS.textElements[element]) then return nil, "invalid" end
-    if element ~= "none" and element ~= "custom" then
-        if (slotKey == "textSlotLeft" or slotKey == "textSlotRight")
-            and ns.IsComboHealthText and ns.IsComboHealthText(element)
-            and IsNameElement(Value(db, "textSlotCenter", "none")) then
-            return nil, "combo_center"
-        end
-        if slotKey == "textSlotCenter" and IsNameElement(element) then
-            for _, sideKey in ipairs({ "textSlotLeft", "textSlotRight" }) do
-                local sideEl = Value(db, sideKey, "none")
-                if ns.IsComboHealthText and ns.IsComboHealthText(sideEl) then
-                    return nil, "combo_center"
-                end
-            end
-        end
-        for _, key in ipairs(ns.textSlotKeys) do
-            if key ~= slotKey then
-                local cur = Value(db, key, "none")
-                if cur == element or (IsNameElement(element) and IsNameElement(cur)) then
-                    return nil, "conflict", slotLabels[key] or key
-                end
-            end
-        end
-    end
-    local snap = E.SnapshotTextSlot(db, slotKey)
-    local prevEl = Value(db, slotKey, "none")
-    snap[slotKey] = element
-    if element == "targetOfTarget" and prevEl ~= "targetOfTarget" then
-        local cmKey = slotKey .. "ColorMode"
-        local probe = {}
-        for k, v in pairs(db) do probe[k] = v end
-        probe[slotKey] = element
-        probe[cmKey] = nil
-        local derived = ns.NP_SlotColorMode and ns.NP_SlotColorMode(slotKey, probe) or "custom"
-        snap[cmKey] = derived ~= "class" and "class" or UNSET
-    end
-    return snap
-end
-
-function E.WriteTextSlot(db, slotKey, snap)
-    if InCombatLockdown() or not (db and slotLabels[slotKey] and type(snap) == "table") then return false end
-    local cmKey = slotKey .. "ColorMode"
-    for k in pairs(snap) do
-        if k ~= slotKey and k ~= cmKey then return false end
-    end
-    local el = snap[slotKey]
-    if el == nil then return false end
-    if el ~= UNSET and not ENUMS.textElements[el] then return false end
-    local cm = snap[cmKey]
-    if cm == nil then return false end
-    if cm ~= UNSET and not ENUMS.colorModes[cm] then return false end
-    if el == UNSET then db[slotKey] = nil else db[slotKey] = el end
-    if cm == UNSET then db[cmKey] = nil else db[cmKey] = cm end
-    return true
-end
-
-local function RefreshTextColors(plate)
-    if plate._scMemo then
-        for _, entry in pairs(plate._scMemo) do entry[1] = nil end
-    end
-    if ns.NP_RefreshSlotClassFlags then ns.NP_RefreshSlotClassFlags() end
-end
-
-local function ApplyFriendlyTextures(kind)
-    for _, plate in pairs(ns.friendlyPlates or {}) do
-        if kind == "healthBar" and ns.ApplyHealthBarTexture then ns.ApplyHealthBarTexture(plate)
-        elseif kind == "castBar" and ns.ApplyCastBarTexture then ns.ApplyCastBarTexture(plate) end
-        if ns.ApplyBarBackgrounds then ns.ApplyBarBackgrounds(plate) end
-    end
-end
-
-function E.RefreshNative(kind, key)
-    if InCombatLockdown() then
-        (ns.CombatQueue or EllesmereUI.CombatQueue).Defer("NPElementNativeRefresh", function() E.RefreshNative(kind, key) end)
-        return false
-    end
-    ns._npAppearanceGen = (ns._npAppearanceGen or 0) + 1
-    if kind == "auraStacks" then
-        if ns.NPC_ReloadAll then ns.NPC_ReloadAll() end
-        return true
-    elseif kind == "textSlots" then
-        if ns.RefreshAllSettings then ns.RefreshAllSettings() end
-        return true
-    elseif kind == "classPower" then
-        if ns.RefreshClassPower then ns.RefreshClassPower() end
-        return true
-    elseif kind == "arrows" then
-        if key == "independentArrowMode" or key == "independentArrowSpacing" then
-            if ns.NP_RefreshAuraPositions then ns.NP_RefreshAuraPositions() end
-        end
-        for _, plate in pairs(ns.plates) do
-            if plate.ApplyTarget then plate:ApplyTarget() end
-            if ns.PositionArrowsOutsideAuras then ns.PositionArrowsOutsideAuras(plate) end
-        end
-        return true
-    elseif kind == "debuffs" or kind == "buffs" or kind == "cc" then
-        if ns.RefreshAllSettings then ns.RefreshAllSettings() end
-        return true
-    elseif kind == "raidMarker" or kind == "rareIndicator" or kind == "questIndicator"
-        or kind == "questText" or kind == "factionIndicator" then
-        if kind == "questText" and (key == "questObjectiveTextSize" or key == "showQuestObjectiveTypeIcon") then
-            if ns.RefreshQuestObjective then ns.RefreshQuestObjective() end
-        end
-        local _, strataSuffix = key and CoreSlotKeyKind(key)
-        if strataSuffix == "RaiseStrata" then
-            if ns.RefreshAllSettings then ns.RefreshAllSettings() end
-            return true
-        end
-        for _, plate in pairs(ns.plates) do
-            if kind == "raidMarker" and plate.UpdateRaidIcon then plate:UpdateRaidIcon()
-            elseif (kind == "rareIndicator" or kind == "questIndicator") and plate.UpdateClassification then plate:UpdateClassification()
-            elseif kind == "questText" and plate.UpdateQuestText then plate:UpdateQuestText()
-            elseif kind == "factionIndicator" and plate.UpdateFaction then plate:UpdateFaction() end
-        end
-        return true
-    end
-    if kind == "healthText" or kind == "nameText" or kind == "nameRaidMarker" then
-        if ns.NP_RefreshSlotClassFlags then ns.NP_RefreshSlotClassFlags() end
-    end
-    local w = ns.GetHealthBarWidth and ns.GetHealthBarWidth() or (150 + Value(profile, "healthBarWidth", 6))
-    local h = ns.GetHealthBarHeight and ns.GetHealthBarHeight() or Value(profile, "healthBarHeight", 17)
-    if kind == "healthBar" and (key == "absorbStyle" or key == "absorbAlpha" or key == "absorbEdgeMode" or key == "absorbColor") then
-        if ns.ApplyAbsorbStyleAll then ns.ApplyAbsorbStyleAll() end
-        return true
-    end
-    for _, plate in pairs(ns.plates) do
-        if castKeys[kind] then
-            local prefix = castKeys[kind]
-            local fs = kind == "castText" and plate.castName or kind == "castTime" and plate.castTimer or plate.castTarget
-            if fs then
-                ns.SetFSFont(fs, Value(profile, prefix .. "Size", 10), ns.GetNPOutline())
-                if kind ~= "castTime" then
-                    local wrap = Value(profile, prefix .. "Wrap", false)
-                    fs:SetWordWrap(wrap)
-                    fs:SetMaxLines(wrap and 2 or 1)
-                end
-                if kind == "castText" or kind == "castTime" then
-                    local c = Value(profile, prefix .. "Color", { r = 1, g = 1, b = 1 })
-                    if fs.SetTextColor and c then fs:SetTextColor(c.r, c.g, c.b, 1) end
-                elseif kind == "castTarget" and Value(profile, "castTargetClassColor", true) ~= true then
-                    local c = Value(profile, "castTargetColor", { r = 1, g = 1, b = 1 })
-                    if fs.SetTextColor and c then fs:SetTextColor(c.r, c.g, c.b, 1) end
-                end
-            end
-            E.PlaceCastText(plate, profile)
-        elseif kind == "healthText" then
-            RefreshTextColors(plate)
-            plate:ApplyHealthTextAppearance()
-            if plate.UpdateHealthValues then plate:UpdateHealthValues() end
-        elseif kind == "nameText" or kind == "nameRaidMarker" then
-            RefreshTextColors(plate)
-            local nameSlot = ns.FindNameSlot and ns.FindNameSlot(profile)
-            if nameSlot and plate.name and plate.name.SetTextColor then
-                local c = Value(profile, nameSlot .. "Color", { r = 1, g = 1, b = 1 })
-                if c then plate.name:SetTextColor(c.r, c.g, c.b, 1) end
-            end
-            plate:RefreshNamePosition()
-            if plate.UpdateName then plate:UpdateName() end
-            if ns.DebuffColors_NameChanged then ns.DebuffColors_NameChanged(plate) end
-        elseif kind == "healthBar" then
-            if key == "bgColor" or key == "bgAlpha" then
-                if ns.ApplyBarBackgrounds then
-                    ns.ApplyBarBackgrounds(plate)
-                elseif plate.healthBG and plate.healthBG.SetColorTexture then
-                    local c = Value(profile, "bgColor", { r = 0.08, g = 0.08, b = 0.08 })
-                    local a = Value(profile, "bgAlpha", 0.6)
-                    plate.healthBG:SetColorTexture(c.r, c.g, c.b, a)
-                end
-            elseif key == "healthBarTexture" or key == "healthTextureBg" then
-                if ns.ApplyHealthBarTexture then ns.ApplyHealthBarTexture(plate) end
-                if ns.ApplyBarBackgrounds then ns.ApplyBarBackgrounds(plate) end
-            else
-                local ch = PlateCastHeight(plate, profile)
-                plate.health:SetSize(w, h)
-                ns.NP_SizeAbsorbBars(plate, w, h)
-                ns.LayoutCastBar(plate, w, ch)
-                ns.LayoutCastIcon(plate, ch)
-                ns.NP_SetSparkHeight(plate, ch)
-                plate.kickMarker:SetSize(w, ch)
-                plate:ApplyBorder()
-                if ns.NP_Forever and ns.NP_Forever() and ns.NP_ApplyForeverLevelBox then
-                    ns.NP_ApplyForeverLevelBox(plate, h)
-                end
-                plate:UpdateNameWidth()
-                E.PlaceCastText(plate, profile)
-            end
-        elseif kind == "castBar" then
-            if key == "castBarTexture" or key == "castTextureBg" then
-                if ns.ApplyCastBarTexture then ns.ApplyCastBarTexture(plate) end
-                if ns.ApplyBarBackgrounds then ns.ApplyBarBackgrounds(plate) end
-            elseif key == "castBarSparkEnabled" then
-                if plate.castSpark then plate.castSpark:SetShown(Value(profile, "castBarSparkEnabled", true) ~= false) end
-            elseif key == "castBorderSize" or key == "castBorderColor" then
-                if plate.ApplyCastBorder then plate:ApplyCastBorder() end
-                if plate.ApplyCastBorderColor then plate:ApplyCastBorderColor() end
-            elseif key == "castBar" or key == "castBarUninterruptible" or key == "castBarImportant" then
-                if plate.castBarOverlay and not plate._blizzShieldFill then
-                    local uc = Value(profile, "castBarUninterruptible", { r = 0.7, g = 0.7, b = 0.7 })
-                    if uc and plate.castBarOverlay.SetVertexColor then
-                        plate.castBarOverlay:SetVertexColor(uc.r, uc.g, uc.b)
-                    end
-                end
-                if plate.ApplyCastColor then plate:ApplyCastColor(plate._kickProtected) end
-            else
-                local ch = PlateCastHeight(plate, profile)
-                ns.LayoutCastBar(plate, w, ch)
-                ns.LayoutCastIcon(plate, ch)
-                if ns.NP_SetSparkHeight then ns.NP_SetSparkHeight(plate, ch) end
-                if plate.kickMarker then plate.kickMarker:SetSize(w, ch) end
-            end
-        elseif kind == "castIcon" then
-            local ch = PlateCastHeight(plate, profile)
-            ns.LayoutCastBar(plate, w, ch)
-            ns.LayoutCastIcon(plate, ch)
-            if ns.ApplyCastIconBorder then ns.ApplyCastIconBorder(plate) end
-            if plate.UpdateBorderWrap and (plate._wrapActive or plate._cbWrapActive) then
-                plate:UpdateBorderWrap()
-            end
-        end
-    end
-    if key == "healthBarTexture" or key == "healthTextureBg" or key == "castBarTexture" or key == "castTextureBg" then
-        ApplyFriendlyTextures(kind)
-    elseif (kind == "healthBar" or kind == "castBar") and ns.ApplyNamePlateClickArea then
-        ns.ApplyNamePlateClickArea()
-    end
-    return true
-end
-
--- Offsets extend the accepted aura schema without modifying its data or backup.
-function E.Write(db, kind, value)
-    if InCombatLockdown() or not kinds[kind] or not E.ValidPosition(value) then return false end
-    if value == nil then
-        if type(db.elementPositionOffsets) == "table" then db.elementPositionOffsets[kind] = nil end
-    else
-        if type(db.elementPositionOffsets) ~= "table" then db.elementPositionOffsets = {} end
-        local previous = db.elementPositionOffsets[kind]
-        local merged = {}
-        if type(previous) == "table" then for key, v in pairs(previous) do merged[key] = v end end
-        for key, v in pairs(value) do merged[key] = v end
-        db.elementPositionOffsets[kind] = merged
-    end
-    return true
+    PlacePoint(f, pt, health, relPt, x, y)
 end
 
 function E.SlotAnchor(db, key)
@@ -2106,7 +1128,7 @@ function E.SlotAnchor(db, key)
     return slot.anchor, slot.point, x, y
 end
 
-local function PlaceText(plate, fs, key, kind, db)
+function E.PlaceText(plate, fs, key, kind, db)
     if not fs or not key then return end
     local point, relative, x, y = E.SlotAnchor(db, key)
     if not point then return end
@@ -2119,12 +1141,11 @@ local function PlaceText(plate, fs, key, kind, db)
         end
     end
     local dx, dy = E.Offset(db, kind)
-    fs:ClearAllPoints()
-    fs:SetPoint(point, plate.health, relative, PP.Scale(x) + dx, PP.Scale(y) + dy)
+    PlacePoint(fs, point, plate.health, relative, PP.Scale(x) + dx, PP.Scale(y) + dy)
 end
 
 local function PlaceName(plate)
-    PlaceText(plate, plate.name, ns.FindNameSlot(), "nameText", profile)
+    E.PlaceText(plate, plate.name, ns.FindNameSlot(), "nameText", profile)
 end
 
 local function PlaceHealth(plate)
@@ -2133,7 +1154,7 @@ local function PlaceHealth(plate)
     for i = 1, cache._count or 0 do
         local entry = cache[i]
         if entry.fs == plate.hpText or entry.fs == plate.hpNumber then
-            PlaceText(plate, entry.fs, entry.slotKey, "healthText", profile)
+            E.PlaceText(plate, entry.fs, entry.slotKey, "healthText", profile)
         end
     end
 end
@@ -2142,8 +1163,7 @@ local function PlaceBox(plate)
     local box = plate._fvLevelBox or plate._fvLevelBoxSpare
     if not box then return end
     local x, y = E.Offset(profile, "levelBox")
-    box:ClearAllPoints()
-    box:SetPoint("LEFT", plate.health, "RIGHT", PP.Scale(ns.NP_FOREVER_LVL.gap) + x, PP.Scale(0.5) + y)
+    PlacePoint(box, "LEFT", plate.health, "RIGHT", PP.Scale(ns.NP_FOREVER_LVL.gap) + x, PP.Scale(0.5) + y)
 end
 
 local function PlaceRaidMarker(plate)
@@ -2212,7 +1232,7 @@ E.Anchors._placeRootParent = function(target, kind, frame, db, isPreview)
     elseif kind == "nameText" then
         local slot = (ns.FindNameSlot and ns.FindNameSlot(d)) or "textSlotTop"
         local holder = isPreview and { health = health, _nameRaidMarkerShown = Value(d, "nameRaidMarkerEnabled", false) == true } or target
-        PlaceText(holder, frame, slot, "nameText", d)
+        E.PlaceText(holder, frame, slot, "nameText", d)
     elseif kind == "levelBox" then
         local x, y = E.Offset(d, "levelBox")
         frame:ClearAllPoints()
@@ -2235,28 +1255,11 @@ E.Anchors._placeRootParent = function(target, kind, frame, db, isPreview)
     end
 end
 
-local function WithBarOnlyGlow(fn, ...)
-    if not E.CastIconDetached(profile) or not ns.GetShowCastIcon then
-        return fn(...)
-    end
-    local saved = ns.GetShowCastIcon
-    ns.GetShowCastIcon = function() return false end
-    local ok, err = pcall(fn, ...)
-    ns.GetShowCastIcon = saved
-    if not ok then error(err, 0) end
-end
-
 local overrides = {}
-function overrides.UpdateCastText(self, ...)
-    originals.UpdateCastText(self, ...)
-    E.PlaceCastText(self, profile)
-    E.Anchors.ApplyForPlate(self, profile)
-end
-
 function overrides.PlaceSlotText(self, fs, slot, x, y)
     originals.PlaceSlotText(self, fs, slot, x, y)
     if fs == self.hpText or fs == self.hpNumber then
-        PlaceText(self, fs, slot.key, "healthText", profile)
+        E.PlaceText(self, fs, slot.key, "healthText", profile)
     elseif fs == self.name then
         PlaceName(self)
         E.Anchors.ApplyForPlate(self, profile)
@@ -2298,28 +1301,21 @@ end
 
 function overrides.UpdateRaidIcon(self, ...)
     originals.UpdateRaidIcon(self, ...)
-    PlaceRaidMarker(self)
     E.Anchors.ApplyForPlate(self, profile)
 end
 
 function overrides.UpdateClassification(self, ...)
     originals.UpdateClassification(self, ...)
-    PlaceRareIndicator(self)
-    PlaceQuestIndicator(self)
-    PlaceFactionIndicator(self)
-    PlaceQuestText(self)
     E.Anchors.ApplyForPlate(self, profile)
 end
 
 function overrides.UpdateQuestText(self, ...)
     originals.UpdateQuestText(self, ...)
-    PlaceQuestText(self)
     E.Anchors.ApplyForPlate(self, profile)
 end
 
 function overrides.UpdateFaction(self, ...)
     originals.UpdateFaction(self, ...)
-    PlaceFactionIndicator(self)
     E.Anchors.ApplyForPlate(self, profile)
 end
 
@@ -2337,28 +1333,23 @@ function overrides.ApplyAppearance(self, ...)
     E.Anchors.ApplyForPlate(self, profile)
 end
 
-function overrides.UpdateImportantCastGlow(self, ...)
-    WithBarOnlyGlow(originals.UpdateImportantCastGlow, self, ...)
-end
-
-function overrides.UpdateCastTargetGlow(self, ...)
-    WithBarOnlyGlow(originals.UpdateCastTargetGlow, self, ...)
-end
-
 local nsOverrides = {}
 function nsOverrides.NP_ApplyForeverLevelBox(plate, ...)
     nsOriginals.NP_ApplyForeverLevelBox(plate, ...)
-    if plate._mixedIn then PlaceBox(plate) end
+    if plate._npIndependentPositions then PlaceBox(plate) end
 end
 
-function nsOverrides.LayoutCastBar(plate, footprintW, castH)
+function nsOverrides.LayoutCastBar(plate, footprintW, castH, batch)
     E.PlaceCastBar(plate, profile, footprintW, castH, false)
-    E.Anchors.ApplyForPlate(plate, profile)
+    if not batch then
+        E.PlaceCastText(plate, profile)
+        E.Anchors.ApplyForPlate(plate, profile)
+    end
 end
 
-function nsOverrides.LayoutCastIcon(plate, castH)
+function nsOverrides.LayoutCastIcon(plate, castH, batch)
     E.PlaceCastIcon(plate, profile, castH, false)
-    E.Anchors.ApplyForPlate(plate, profile)
+    if not batch then E.Anchors.ApplyForPlate(plate, profile) end
 end
 
 function nsOverrides.GetCastIconReserve()
@@ -2377,10 +1368,6 @@ end
 function nsOverrides.NP_ApplyCastIconSeparator(cast, icon, db, customOn, strata)
     if E.CastIconDetached(db or profile) then customOn = false end
     return nsOriginals.NP_ApplyCastIconSeparator(cast, icon, db, customOn, strata)
-end
-
-function nsOverrides.NP_PlaceCastGlowArt(plate)
-    WithBarOnlyGlow(nsOriginals.NP_PlaceCastGlowArt, plate)
 end
 
 function nsOverrides.NP_TopNameWidth(self, barW)
@@ -2426,7 +1413,8 @@ function nsOverrides.ApplySlotStrata(plate)
 end
 
 local function Assign(plate, active)
-    if not plate._mixedIn then return end
+    if not plate._mixedIn or (plate._npIndependentPositions == true) == active then return end
+    plate._npIndependentPositions = active or nil
     for key, base in pairs(originals) do plate[key] = active and overrides[key] or base end
     plate._appearanceGen = nil
     if not active then
@@ -2458,8 +1446,8 @@ local function ApplyAllActivePlates()
         PlaceQuestText(plate)
         PlaceFactionIndicator(plate)
         if ns.ApplySlotStrata then ns.ApplySlotStrata(plate) end
-        if ns.LayoutCastBar then ns.LayoutCastBar(plate, w, ch) end
-        if ns.LayoutCastIcon then ns.LayoutCastIcon(plate, ch) end
+        if ns.LayoutCastBar then ns.LayoutCastBar(plate, w, ch, true) end
+        if ns.LayoutCastIcon then ns.LayoutCastIcon(plate, ch, true) end
         E.PlaceCastText(plate, profile)
         if ns.ApplyCastIconBorder then ns.ApplyCastIconBorder(plate) end
         if plate.UpdateBorderWrap and (plate._wrapActive or plate._cbWrapActive
@@ -2473,8 +1461,11 @@ local function ApplyAllActivePlates()
     if ns.RefreshClassPower then ns.RefreshClassPower() end
 end
 
--- The native pool copies methods once. Rebind both active and recycled plates
--- at configuration boundaries, retaining the original functions while off.
+-- A released secure-pool frame retains its original mixin until reacquired.
+local function AssignAcquired(plate)
+    Assign(plate, enabled)
+end
+
 function E.Configure(db)
     if InCombatLockdown() then
         (ns.CombatQueue or EllesmereUI.CombatQueue).Defer("NPElementPositions", function() E.Configure(ns.NP_GetProfile()) end)
@@ -2484,6 +1475,8 @@ function E.Configure(db)
     profile = db
     E.Anchors.Compile(active and db or nil)
     if active ~= enabled then
+        ns.NP_ReassignElementPositions = AssignAcquired
+        if ns.NP_SetIndependentSlotIcons then ns.NP_SetIndependentSlotIcons(active) end
         for key, fn in pairs(overrides) do
             if methods[key] then
                 if not originals[key] then originals[key] = methods[key] end
@@ -2496,17 +1489,7 @@ function E.Configure(db)
                 ns[key] = active and fn or nsOriginals[key]
             end
         end
-        local pool = I.frameCache
-        if pool then
-            if pool.EnumerateActive then
-                for plate in pool:EnumerateActive() do Assign(plate, active) end
-            end
-            if pool.EnumerateInactive then
-                for plate in pool:EnumerateInactive() do Assign(plate, active) end
-            elseif type(pool.inactiveObjects) == "table" then
-                for _, plate in pairs(pool.inactiveObjects) do Assign(plate, active) end
-            end
-        end
+        for _, plate in pairs(ns.plates) do Assign(plate, active) end
         enabled = active
         if active then
             ApplyAllActivePlates()
@@ -2537,103 +1520,4 @@ function E.Refresh()
     if not E.Configure(ns.NP_GetProfile()) or not enabled then return false end
     ApplyAllActivePlates()
     return true
-end
-
-local function ShiftPreviewRegion(f, dx, dy)
-    if not (f and f:IsShown() and f.GetNumPoints and f:GetNumPoints() == 1) then return end
-    local pt, rel, rp, x, y = f:GetPoint(1)
-    if pt and rel then
-        f:ClearAllPoints()
-        f:SetPoint(pt, rel, rp, (x or 0) + dx, (y or 0) + dy)
-    end
-end
-
--- Renderer-owned preview regions only. No live references enter the editor.
-function E.Preview(pv, db)
-    if not (db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return end
-    local plate = { health = pv._health, cast = pv._cast, castIconFrame = pv._castIconFrame,
-        _nameRaidMarkerShown = Value(db, "nameRaidMarkerEnabled", false) == true }
-    local barW = 150 + Value(db, "healthBarWidth", 6)
-    local nameSlot = ns.FindNameSlot and ns.FindNameSlot(db)
-    PlaceText(plate, pv._nameFS, nameSlot, "nameText", db)
-    if nameSlot == "textSlotTop" and pv._nameFS then
-        pv._nameFS:SetWidth(E.IndependentNameWidth(db, barW, plate._nameRaidMarkerShown))
-        if ns.ReflowFontString then ns.ReflowFontString(pv._nameFS) end
-    end
-    local customTop = pv._customFS and pv._customFS.textSlotTop
-    if customTop and Value(db, "textSlotTop") == "custom" then
-        local c = ns.NP_CustomCompiled and ns.NP_CustomCompiled("textSlotTop", db)
-        if c and c.has and c.has.name then
-            customTop:SetWidth(E.IndependentCustomTopNameWidth(db, barW))
-            if ns.ReflowFontString then ns.ReflowFontString(customTop) end
-        end
-    end
-    for _, key in ipairs(slotOrder) do
-        local element = Value(db, key)
-        if element == "healthNumber" then PlaceText(plate, pv._hpNumber, key, "healthText", db)
-        elseif element == "healthPercent" or element == "healthPercentNoSign"
-            or (ns.IsComboHealthText and ns.IsComboHealthText(element)) then
-            PlaceText(plate, pv._hpText, key, "healthText", db)
-        end
-    end
-    local castH = Value(db, "castBarHeight", 17)
-    E.PlaceCastBar(plate, db, barW, castH, true)
-    if pv._castIconFrame then
-        E.PlaceCastIcon(plate, db, castH, true)
-        pv._castIconFrame:SetShown(E.CastIconAvailable(db))
-    end
-    E.PlaceCastText({ health = pv._health, castName = pv._castNameFS, castTimer = pv._castTimerFS, castTarget = pv._castTargetFS }, db)
-    for kind in pairs(castKeys) do
-        local targets = E.Targets(pv, kind)
-        if targets[1] then targets[1]:SetShown(E.CastAvailable(db, kind)) end
-    end
-    if pv._fvLevelBox then
-        local x, y = E.Offset(db, "levelBox")
-        pv._fvLevelBox:ClearAllPoints()
-        pv._fvLevelBox:SetPoint("LEFT", pv._health, "RIGHT", PP.Scale(ns.NP_FOREVER_LVL.gap) + x, PP.Scale(0.5) + y)
-    end
-    local hl = pv._health and pv._health.GetFrameLevel and pv._health:GetFrameLevel() or 0
-    local function SyncPreviewStrata(frame, kindName)
-        if frame and frame.SetFrameLevel then
-            local raised = E.ElementRaiseStrata(db, kindName)
-            frame:SetFrameLevel(hl + (raised and 13 or 9))
-        end
-    end
-    if pv._raidFrame and pv._raidFrame:IsShown() then
-        local pos = E.ActiveCoreSlot(db, "raidMarker")
-        if pos then E.PlaceCoreIndicator(pv._health, pv._raidFrame, pos, "raidMarker", db, 0) end
-        SyncPreviewStrata(pv._raidFrame, "raidMarker")
-    end
-    if pv._classIcon and pv._classIcon:IsShown() then
-        local pos = E.ActiveCoreSlot(db, "rareIndicator")
-        if pos then E.PlaceCoreIndicator(pv._health, pv._classIcon, pos, "rareIndicator", db, 2) end
-        SyncPreviewStrata(pv._classIcon, "rareIndicator")
-    end
-    if pv._questIcon and pv._questIcon:IsShown() then
-        local pos = E.ActiveCoreSlot(db, "questIndicator")
-        if pos then E.PlaceCoreIndicator(pv._health, pv._questIcon, pos, "questIndicator", db, 2) end
-        SyncPreviewStrata(pv._questIcon, "questIndicator")
-    end
-    if pv._questTextFrame and pv._questTextFrame:IsShown() then
-        local pos = E.ActiveCoreSlot(db, "questText")
-        if pos then E.PlaceCoreIndicator(pv._health, pv._questTextFrame, pos, "questText", db, 2) end
-        SyncPreviewStrata(pv._questTextFrame, "questText")
-    end
-    if pv._factionIcon and pv._factionIcon:IsShown() then
-        local pos = E.ActiveCoreSlot(db, "factionIndicator")
-        if pos then E.PlaceCoreIndicator(pv._health, pv._factionIcon, pos, "factionIndicator", db, 2) end
-        SyncPreviewStrata(pv._factionIcon, "factionIndicator")
-    end
-    local cpx, cpy = E.Offset(db, "classPower")
-    if cpx ~= 0 or cpy ~= 0 then
-        if pv._cpBar and pv._cpBar:IsShown() then
-            ShiftPreviewRegion(pv._cpBar, cpx, cpy)
-        elseif type(pv._cpPips) == "table" then
-            for i = 1, #pv._cpPips do ShiftPreviewRegion(pv._cpPips[i], cpx, cpy) end
-        end
-        if pv._cpEnergy and pv._cpEnergy:IsShown() then
-            ShiftPreviewRegion(pv._cpEnergy, cpx, cpy)
-        end
-    end
-    E.Anchors.ApplyForPreview(pv, db)
 end

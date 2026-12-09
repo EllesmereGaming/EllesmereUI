@@ -57,7 +57,7 @@ ns.OnSlotMetrics(function(m)
     for _, v in ipairs(views) do
         for _, f in ipairs(v.heads) do
             f.line:ClearAllPoints()
-            f.line:SetPoint("LEFT", f.label, "RIGHT", 6, 0)
+            f.line:SetPoint("LEFT", f._label, "RIGHT", 6, 0)
             f.line:SetPoint("RIGHT", -SPACING, 0)
         end
     end
@@ -73,6 +73,36 @@ local function TabKind(v)
     if one then key = key:sub(4) end
     local kind, i = key:match("^(%a+):?(%d*)$")
     return kind or "bank", tonumber(i), one
+end
+
+-- whose per-character item filings a Syndicator key ("Name-Realm") reads: nil
+-- for this character; an alt's roster GUID, from the one roster entry of that
+-- name and realm (retail: name + realmKey; WoW Forever keeps the ruleset and
+-- the full name there, so the name alone, or its first word); none or more
+-- than one: the key itself, which no GUID-keyed entry matches (shared filings
+-- only, never another character's)
+local function RosterKey(key)
+    if not key or key == Offline.CurrentKey() then return nil end
+    local name, realm = key:match("^([^-]+)%-(.+)$")
+    local chars = name and EUI.Chars()
+    if not chars then return key end
+    local forever, found = EUI.IS_FOREVER == true, nil
+    for guid, e in pairs(chars) do
+        if type(e) == "table" and type(e.name) == "string"
+           and (e.name == name or (forever and e.name:match("^(%S+)") == name))
+           and (forever or e.realmKey == realm) then
+            if found then return key end
+            found = guid
+        end
+    end
+    return found or key
+end
+
+-- whose item assignments sort a view: the shown character's; the warband
+-- tabs, shared by all, sort as the live warband view (this character's)
+local function OfflineOwner(v)
+    if v.mode == "bank" and TabKind(v) == "warband" then return nil end
+    return RosterKey(ShownKey(v))
 end
 
 -- drop a pick that doesn't resolve anymore (option off, forgotten, source changed)
@@ -394,7 +424,7 @@ local function SlotOnEnter(self)
     GameTooltip:Show()
 end
 local function SlotOnLeave(self)
-    ns.SetInsetBorderColor(self, self._r, self._g, self._b, 1)
+    if self.str then ns.SetInsetBorderColor(self, self._r, self._g, self._b, 1) end
     GameTooltip:Hide()
 end
 local function SlotOnClick(self)
@@ -432,16 +462,16 @@ local function Head(v, i)
     if f then return f end
     f = CreateFrame("Frame", nil, v.child)
     f:SetHeight(20)
-    f.label = f:CreateFontString(nil, "OVERLAY")
-    f.label:SetPoint("LEFT")
-    f.label:SetTextColor(0.7, 0.7, 0.7)
+    f._label = f:CreateFontString(nil, "OVERLAY")
+    f._label:SetPoint("LEFT")
+    f._label:SetTextColor(0.7, 0.7, 0.7)
     local px = EUI.PP.mult
     f.line = f:CreateTexture(nil, "ARTWORK")
     f.line:SetHeight(px)
-    f.line:SetPoint("LEFT", f.label, "RIGHT", 6, 0)
+    f.line:SetPoint("LEFT", f._label, "RIGHT", 6, 0)
     f.line:SetPoint("RIGHT", -SPACING, 0)
     f.line:SetColorTexture(0.7, 0.7, 0.7, 0.2)
-    if ns.BagsForever() then ns.SetForeverBagSectionColors(f.label, f.line) end
+    if ns.BagsForever() then ns.SetForeverBagSectionColors(f._label, f.line) end
     v.heads[i] = f
     return f
 end
@@ -481,7 +511,7 @@ local function WatchCategories()
     local CM = _G.EUI_CategoryManager
     for _, m in ipairs({ "InitCategories", "SaveState", "RenameCategory", "ReorderCategory", "GroupCategories",
         "AddToGroup", "UngroupCategory", "DisbandGroup", "RenameGroup", "AddCustomCategory", "RemoveCustomCategory",
-        "AssignItem", "UnassignItem", "ToggleJunk", "OnJunkChanged", "OnEquipmentSetsChanged",
+        "AssignItem", "UnassignItem", "ToggleJunk", "OnJunkChanged", "OnEquipmentSetsChanged", "SetCategoryPerCharacter",
         "OnVirtualAnswersChanged" }) do
         if CM and type(CM[m]) == "function" then hooksecurefunc(CM, m, BumpCat) end
     end
@@ -521,9 +551,10 @@ end
 -- list, its revision, the categories or the disabled set change, so the
 -- sidebar counts and repaints share it. a pass still waiting on item data
 -- runs again. bags: it's a bags list, so the 6th container is the reagent bag.
--- src: the saved list it came from (a one-tab view wraps one of its tabs)
+-- src: the saved list it came from (a one-tab view wraps one of its tabs).
+-- owner: the roster key whose item assignments apply
 local passes = setmetatable({}, { __mode = "k" })
-local function Classified(list, bags, src)
+local function Classified(list, bags, src, owner)
     if not catHooked then WatchCategories() end
     local rev, dis = Offline.ListRev(src or list), DisabledKey()
     local separateReagentBag = bags and BP().bagCategorizeReagents ~= true
@@ -532,7 +563,8 @@ local function Classified(list, bags, src)
     if src and src ~= list then key = list[1] end
     local pass = key and passes[key]
     if pass and pass.rev == rev and pass.cat == catGen and pass.dis == dis
-        and pass.bags == bags and pass.separateReagentBag == separateReagentBag and not pass.waiting then
+        and pass.bags == bags and pass.separateReagentBag == separateReagentBag and pass.owner == owner
+        and not pass.waiting then
         return pass.items, pass.used, pass.total
     end
     local items, used, total, wait = {}, 0, 0, false
@@ -565,7 +597,7 @@ local function Classified(list, bags, src)
                 if separateReagentBag and inReagent then
                     idx = inReagent
                 elseif cats then
-                    idx = mgr:ClassifyItem(str, id, nil, nil, q or 1) or catchAll or #cats
+                    idx = mgr:ClassifyItem(str, id, nil, nil, q or 1, nil, owner) or catchAll or #cats
                 end
                 local cat = cats and cats[idx]
                 if catchAll and cat and cat._defaultName and disabled[cat._defaultName] then idx = catchAll end
@@ -573,7 +605,7 @@ local function Classified(list, bags, src)
                 local _, _, _, _, instIcon, classID = GetItemInfoInstant(id or str)
                 items[#items + 1] = {
                     str = str, id = id, name = name, lower = name:lower(), q = q or 1,
-                    icon = icon or instIcon, cat = idx, reagent = reagentShortcut,
+                    bag = pos, slot = slot, icon = icon or instIcon, cat = idx, reagent = reagentShortcut,
                     n = (t.counts and t.counts[slot]) or 1,
                     gear = classID == ITEM_CLASS_WEAPON or classID == ITEM_CLASS_ARMOR,
                 }
@@ -581,7 +613,7 @@ local function Classified(list, bags, src)
         end
     end
     if key then
-        passes[key] = { rev = rev, cat = catGen, dis = dis, bags = bags,
+        passes[key] = { rev = rev, cat = catGen, dis = dis, bags = bags, owner = owner,
             separateReagentBag = separateReagentBag, waiting = wait,
             items = items, used = used, total = total }
     end
@@ -589,8 +621,8 @@ local function Classified(list, bags, src)
 end
 
 -- the classified items, cut down to the search and the filter's categories
-local function Collect(list, bags, query, filter, reagent, src)
-    local all, used, total = Classified(list, bags, src)
+local function Collect(list, bags, query, filter, reagent, src, owner)
+    local all, used, total = Classified(list, bags, src, owner)
     if query == "" and not (filter or reagent) then return all, used, total end
     local items = {}
     for _, it in ipairs(all) do
@@ -606,7 +638,7 @@ end
 function ns.OfflineCounts()
     local c = Offline.Char(bagsView.key)
     local counts, total = {}, 0
-    for _, it in ipairs((Classified(c and c.bags, true))) do
+    for _, it in ipairs((Classified(c and c.bags, true, nil, RosterKey(bagsView.key)))) do
         counts[it.cat] = (counts[it.cat] or 0) + 1
         if it.reagent and it.reagent ~= it.cat then
             counts[it.reagent] = (counts[it.reagent] or 0) + 1
@@ -656,8 +688,62 @@ local function Group(items, categoryIndex)
     return groups
 end
 
+-- The offline bank's view in the bags window ("all" | "onebag" | "multibag"):
+-- the one picked on the Bank page, else the view the bags open on (their
+-- Default Selected Bag), read live so it follows that setting.
+local function BankLayout()
+    local v = BP().bagOfflineBankType
+    if v == "all" or v == "onebag" or v == "multibag" then return v end
+    return EUI._GetBagDefaultType and EUI._GetBagDefaultType() or "all"
+end
+Offline.BankLayout = BankLayout
+
+local function BankSlotGroups(list, items, layout, showEmpty)
+    local groups, empties = {}, {}
+    if showEmpty then
+        for bag, tab in ipairs(list) do
+            if tab then
+                for slot = 1, tab.size do
+                    if not tab.items[slot] then empties[#empties + 1] = { bag = bag, slot = slot } end
+                end
+            end
+        end
+    end
+    if layout == "onebag" then
+        return { { items = ns.BagSectionSlots(items, empties) } }
+    end
+    for bag, tab in ipairs(list) do
+        if tab then
+            local slots, used = ns.BagSectionSlots(items, empties, bag)
+            if #slots > 0 then
+                local name = tab.name and tab.name ~= "" and tab.name or EllesmereUI.Lf("Tab %1$d", bag)
+                groups[#groups + 1] = { items = slots, used = used, size = tab.size, name = name }
+            end
+        end
+    end
+    return groups
+end
+
 local function PaintSlot(b, it)
+    if not it.str then
+        b.str = nil
+        b:EnableMouse(false)
+        local bg = ns.GetBagSlotBackground(b)
+        bg:Show()
+        ns.PaintSlotBackground(bg, 0.6)
+        b.icon:SetTexture(nil)
+        b.Count:Hide()
+        b.Level:Hide()
+        -- the live MultiBag's empty slot look
+        ns.SetInsetBorderColor(b, 0.15, 0.15, 0.15, 0.5)
+        b:Show()
+        return
+    end
     local z = BP().bagItemIconZoom or 0.08
+    if b._emptyBg then b._emptyBg:Hide() end
+    b:EnableMouse(true)
+    b.Count:Show()
+    b.Level:Show()
     b.str = it.str
     b.icon:SetTexture(it.icon or 134400)
     b.icon:SetTexCoord(z, 1 - z, z, 1 - z)
@@ -667,12 +753,12 @@ local function PaintSlot(b, it)
     local lvl = it.gear and BP().showItemlevelInBags ~= false and C_Item.GetDetailedItemLevelInfo(it.str)
     if lvl and lvl > 1 then
         b.Level:SetText(lvl)
-        b.Level:SetTextColor(1, 1, 1)
+        local _, link = GetItemInfo(it.str)
+        b.Level:SetTextColor(ns.ItemLevelColor(link, it.q))
     else
         b.Level:SetText("")
     end
     b._r, b._g, b._b = ns.QualityBorderColor(it.q)
-    if not b._fvSlotBorder and it.q <= 1 and BP().bagQualityBorder ~= false then b._r, b._g, b._b = 0.25, 0.25, 0.25 end
     ns.SetInsetBorderColor(b, b._r, b._g, b._b, 1)
     b:Show()
 end
@@ -716,21 +802,44 @@ local function Signature(v, list, src, query)
     local sel, group = ns.GetSelection()
     local r, g, b = EUI.GetAccentColor()
     local dis = DisabledKey()
+    local color = p.itemlevelUseCustomColor and p.itemlevelCustomColor or _emptyP
     return strjoin("|", tostring(v.mode), tostring(list), list and list[1] and tostring(list[1]) or "",
         Offline.ListRev(src), query, v.viewTab, tostring(sel),
         tostring(group), math.floor(v.panel:GetWidth() + 0.5), SLOT_SIZE, SPACING, catGen, GetFont(),
         tostring(p.bagItemIconZoom), tostring(p.bagCountFontSize), tostring(p.itemlevelFontSize),
+        tostring(color.r), tostring(color.g), tostring(color.b),
         tostring(p.showItemlevelInBags), tostring(p.bagQualityBorder), tostring(p.bagCatTitleSize),
         tostring(p.bankSidebarCollapsed), tostring(p.bankHideTabsInSidebar), tostring(p.bankCategorySidebar),
+        tostring(p.bagOfflineBankShowEmpty), BankLayout(),
         tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b)
 end
 
--- the slot count in the window header (the live refresh keeps resetting it)
+-- the panel's bottom edge sits on the window's footer
+local function AnchorBottom(v, bottom)
+    v.panel:SetPoint("BOTTOMRIGHT", v.win, "BOTTOMRIGHT", ns.BagsForever() and -7 or -1, bottom)
+end
+
+-- the slot count in the window header, or the bags' footer under Slot Count in
+-- Footer (the live refresh keeps resetting it)
 local function PaintCount(v)
     local count = v.count and v.count()
     if count and v.countText then
         v.painting = true
-        count:SetText(v.countText)
+        if v == bagsView then
+            -- in the footer, a text with another line count changes the footer's
+            -- height: lay it out again (only when the text changed) and keep the
+            -- panel's bottom on the footer's top
+            local fc = EUI_Bags.Footer and EUI_Bags.Footer.itemCount
+            local relayout = BP().bagSlotCountInFooter == true
+                and not (fc and fc:IsShown() and fc:GetText() == v.countText)
+            EUI_Bags:SetItemCount(v.countText)
+            if relayout then
+                I.SyncBagFrameToFooter()
+                AnchorBottom(v, EUI_Bags.Footer:GetHeight())
+            end
+        else
+            count:SetText(v.countText)
+        end
         v.painting = false
     end
 end
@@ -754,43 +863,42 @@ Paint = function(v, force)
 
     local width = v.panel:GetWidth()
     local cols = math.max(math.floor((width - PAD * 2 - 10) / (SLOT_SIZE + SPACING)), 1)
-    local gridW = cols * (SLOT_SIZE + SPACING)
     v.child:SetWidth(math.max(width, 1))
     local titleSize = BP().bagCatTitleSize or 11
 
-    local items, used, total = Collect(list, v.mode == "bags", query, filter, reagent, src)
+    local items, used, total = Collect(list, v.mode == "bags", query, filter, reagent, src, OfflineOwner(v))
     local y, shown, nh = -6, 0, 0
     if list then
-        local groups = Group(items, reagent)
-        -- onebank / onewarbank: everything in one block, no headers
-        if v.mode == "bank" and select(3, TabKind(v)) then
+        local layout = v == bagsView and v.mode == "bank" and BankLayout()
+        local groups
+        if layout == "multibag" or layout == "onebag" then
+            groups = BankSlotGroups(list, items, layout, BP().bagOfflineBankShowEmpty and query == "")
+        else
+            groups = Group(items, reagent)
+        end
+        if v == bankView and v.mode == "bank" and select(3, TabKind(v)) then
             local all = {}
             for _, g in ipairs(groups) do
                 for _, it in ipairs(g.items) do all[#all + 1] = it end
             end
             groups = { { items = all } }
         end
+        local function PaintSavedSlot(item, col, row, x, top)
+            shown = shown + 1
+            local button = Slot(v, shown)
+            ns.PlaceGridSlot(button, col, row, x, top)
+            PaintSlot(button, item)
+        end
         for _, g in ipairs(groups) do
+            local header, label
             if g.name then
                 nh = nh + 1
-                local h = Head(v, nh)
-                SetFont(h.label, titleSize)
-                h:ClearAllPoints()
-                h:SetPoint("TOPLEFT", PAD + 5, y)
-                h:SetWidth(gridW)
-                h.label:SetText(g.name .. " (" .. #g.items .. ")")
-                h:Show()
-                y = y - 22
+                header = Head(v, nh)
+                SetFont(header._label, titleSize)
+                -- a container's section counts as the live MultiBag's: (used / size)
+                label = g.name .. " (" .. (g.used or #g.items) .. (g.size and (" / " .. g.size) or "") .. ")"
             end
-            for i, it in ipairs(g.items) do
-                shown = shown + 1
-                local b = Slot(v, shown)
-                b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", PAD + 5 + ((i - 1) % cols) * (SLOT_SIZE + SPACING),
-                    y - math.floor((i - 1) / cols) * (SLOT_SIZE + SPACING))
-                PaintSlot(b, it)
-            end
-            y = y - math.ceil(#g.items / cols) * (SLOT_SIZE + SPACING) - 6
+            y = ns.RenderBagSection(v.child, header, label, g.items, cols, PAD + 5, y, PaintSavedSlot)
         end
     end
     for i = shown + 1, #v.slots do v.slots[i]:Hide() end
@@ -890,10 +998,9 @@ Place = function(v, mode, left, top, bottom)
     end
     Build(v)
     local win = v.win
-    local rightInset = ns.BagsForever() and -7 or -1
     v.panel:ClearAllPoints()
     v.panel:SetPoint("TOPLEFT", win, "TOPLEFT", left, -top)
-    v.panel:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", rightInset, bottom)
+    AnchorBottom(v, bottom)
     v.panel:SetFrameLevel(win:GetFrameLevel() + 40)
     if not v.panel:IsShown() then v.track.PadSync(EUI.PadInUse()) end
     v.panel:Show()

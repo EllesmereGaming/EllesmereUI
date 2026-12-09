@@ -1,10 +1,10 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r Options
 ## Category: |cff0cd29fEllesmere|rUI
 ## Group: EllesmereUI
 ## Notes: EllesmereUI settings panel. Loads on demand when you open EllesmereUI options.
 ## Author: Ellesmere
-## Version: 10.0.7
+## Version: 10.0.9
 ## Dependencies: EllesmereUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -93,6 +93,7 @@ Nameplates_Options\DisplayLayout_Options.lua
 Nameplates_Options\FriendlyPage_Options.lua
 Nameplates_Options\FriendlyPreview_Options.lua
 Nameplates_Options\GeneralPage_Options.lua
+Nameplates_Options\ElementPositions_Options.lua
 Nameplates_Options\IndependentMigration_Options.lua
 Nameplates_Options\AuraPositionEditor_Options.lua
 Nameplates_Options\NameplatePreview_Options.lua

@@ -493,7 +493,11 @@ local SNIPPET_PRE = [==[
                 -- The lattice's own geometric pre-arm, the same reasoning as
                 -- the block gates' above: in cursor mode the strip opens with
                 -- the pointer already standing on its centre entry, and a
-                -- gate shown under a still cursor raises no OnEnter.
+                -- gate shown under a still cursor raises no OnEnter. A
+                -- position maps to its slot from the entry the strip opens
+                -- centred on (the Default Action, else entry 1), the same
+                -- mapping the lattice gates and the wheel snippet make from
+                -- eqdFanTarget, which the catcher is seeded with below.
                 if lm and lpitch > 0 and ln > 0 then
                     local pgx = tonumber(self:GetAttribute("eqdGX"))
                     local pgy = tonumber(self:GetAttribute("eqdGY"))
@@ -506,8 +510,9 @@ local SNIPPET_PRE = [==[
                            and abs(lalong - ld * lpitch) <= lband
                            and abs(ld) <= lwin + 0.5
                            and ld * 2 <= ln and -ld * 2 < ln then
+                            local lfirst = tonumber(self:GetAttribute("eqdDefault")) or 1
                             self:SetAttribute("eqdArmed",
-                                tonumber(self:GetAttribute("eqdClaimAt" .. ((ld % ln) + 1))))
+                                tonumber(self:GetAttribute("eqdClaimAt" .. (((lfirst - 1 + ld) % ln) + 1))))
                         end
                     end
                 end
@@ -544,8 +549,9 @@ local SNIPPET_PRE = [==[
         return nil, 1
     end
     -- The Select key ends the menu whatever it lands on: a click into the dead
-    -- zone is a decision to take nothing, the same reading a held palette gives
-    -- a release there. Dropped BEFORE the choosing below so every cancel path
+    -- zone, or with the pointer unmoved, takes the menu's Default Action, or
+    -- nothing without one, the same reading a held palette gives a release
+    -- there. Dropped BEFORE the choosing below so every cancel path
     -- out of it still leaves SNIPPET_POST free to tear the menu down.
     self:SetAttribute("eqdLatched", nil)
 

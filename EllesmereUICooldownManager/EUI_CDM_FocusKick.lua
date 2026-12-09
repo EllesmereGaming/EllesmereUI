@@ -131,7 +131,11 @@ local function SetFocusKickAlpha(a)
     local icons = cdmBarIcons and cdmBarIcons[FOCUSKICK_BAR_KEY]
     if icons then
         for i = 1, #icons do
-            if icons[i] then icons[i]:SetAlpha(a) end
+            -- 12.2 ACCESS [CooldownViewer items]: a refusing item keeps its alpha
+            -- until the lift's refresh (ns.CdmSkip).
+            if icons[i] and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(icons[i])) then
+                icons[i]:SetAlpha(a)
+            end
         end
     end
 end

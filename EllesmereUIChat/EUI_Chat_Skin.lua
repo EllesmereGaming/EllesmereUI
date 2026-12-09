@@ -509,14 +509,11 @@ local function SkinChatFrame(cf)
                 C_Timer.After(1, UpdateCommunitiesCount)
             end
 
-            local AK = EllesmereUI.AuraKit
-            if AK and AK.OnRestrictionLift then
-                AK.OnRestrictionLift(function()
-                    if not ccWaitLift or COMM.Locked() then return end
-                    ccWaitLift = nil
-                    QueueCommunitiesCount()
-                end)
-            end
+            EllesmereUI.AuraKit.OnRestrictionLift(function()
+                if not ccWaitLift or COMM.Locked() then return end
+                ccWaitLift = nil
+                QueueCommunitiesCount()
+            end)
 
             -- Club events only while the icon is shown: OnShow registers them
             -- and counts once, OnHide (Sidebar Visibility Never, faded on
@@ -722,10 +719,8 @@ local function SkinChatFrame(cf)
 
         if guildBtn then
         guildBtn:SetScript("OnClick", function()
-            if InCombatLockdown() then
-                UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1.0, 0.3, 0.3, 1.0)
-                return
-            end
+            -- Refused in combat and in chat lockdown (a club window).
+            if EllesmereUI.Communities.OpenRefused() then return end
             ToggleGuildFrame()
         end)
         end

@@ -890,20 +890,21 @@ local function UpdateReadyCheck(button, unit)
         return
     end
 
-    -- UnitPhaseReason() only returns reliable results within ~250 yards. We gate it with a cached UnitDistanceSquared.
-    if s.showInOtherPhase and unit and (d._isWithinDistance or false) then
-        local phaseReason = UnitPhaseReason(unit);
-
-        if not EllesmereUI.IsSecret(phaseReason) and phaseReason then
-            tex.tooltip = PartyUtil.GetPhasedReasonString(phaseReason, unit);
+    -- In another phase: the reason reads reliably only within 250 yards, so it is
+    -- asked only while the cached distance flag (UpdateDistance) says so.
+    if s.showInOtherPhase and unit and d._isWithinDistance then
+        local phaseReason = UnitPhaseReason(unit)
+        if not issecretvalue(phaseReason) and phaseReason then
+            tex.tooltip = PartyUtil.GetPhasedReasonString(phaseReason, unit)
             tex:SetAtlas("RaidFrame-Icon-Phasing")
             tex:Show()
             return
         end
     end
 
+    -- In an instance group of their own.
     if s.showInOtherParty and unit and UnitInOtherParty(unit) then
-        tex.tooltip = PARTY_IN_PUBLIC_GROUP_MESSAGE;
+        tex.tooltip = PARTY_IN_PUBLIC_GROUP_MESSAGE
         tex:SetAtlas("RaidFrame-Icon-LFR")
         tex:Show()
         return
@@ -912,34 +913,39 @@ local function UpdateReadyCheck(button, unit)
     tex:Hide()
 end
 
-local DISTANCE_THRESHOLD_SQUARED = 250 * 250;
+local DISTANCE_THRESHOLD_SQUARED = 250 * 250
 
+-- The 250-yard flag the In Other Phase icon reads (d._isWithinDistance). True when it
+-- flipped; an unchecked reading keeps the last value. Nothing runs while the option is off.
 local function UpdateDistance(button, unit)
     local d = GetFFD(button)
     local s = d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile
-
-    if not s.showInOtherPhase then
-        return false
+    if not s.showInOtherPhase then return false end
+    local distance, checkedDistance = UnitDistanceSquared(unit)
+    if checkedDistance then
+        local inDistance = distance < DISTANCE_THRESHOLD_SQUARED
+        if inDistance ~= d._isWithinDistance then
+            d._isWithinDistance = inDistance
+            return true
+        end
     end
-
-	local distance, checkedDistance = UnitDistanceSquared(unit);
-
-	if checkedDistance then
-		local inDistance = distance < DISTANCE_THRESHOLD_SQUARED;
-		if inDistance ~= d._isWithinDistance then
-			d._isWithinDistance = inDistance;
-			return true
-		end
-	end
-
     return false
 end
 
-function ns.UpdateDistanceEventRegistration()
-    if not (db and db.profile) then return end
-
-    local raidWant  = db.profile.showInOtherPhase and true or false
-    local partyWant = ns._partyProxy.showInOtherPhase and true or false
+-- An opt-in unit event the raid and party views switch apart: registered on the raid
+-- tokens while the raid key is on, on party1-4 while the party view's is, on the player
+-- while either is. Off = no tracker listens. The stamp (both wants) keeps the 45-tracker
+-- walk to real flips; nothing else registers these events on the trackers, which are
+-- built once. Event (un)registration is combat-legal. Extra Frames trackers gate
+-- separately in XF_Apply.
+local splitEventWant = {}
+local function SyncSplitEvent(event, key)
+    if not (db and db.profile) or not next(unitTrackers) then return end
+    local raidWant  = db.profile[key] and true or false
+    local partyWant = ns._partyProxy[key] and true or false
+    local stamp = (raidWant and 1 or 0) + (partyWant and 2 or 0)
+    if splitEventWant[event] == stamp then return end
+    splitEventWant[event] = stamp
     for unit, tracker in pairs(unitTrackers) do
         local want
         if unit == "player" then
@@ -950,33 +956,18 @@ function ns.UpdateDistanceEventRegistration()
             want = raidWant
         end
         if want then
-            tracker:RegisterUnitEvent("UNIT_DISTANCE_CHECK_UPDATE", unit)
+            tracker:RegisterUnitEvent(event, unit)
         else
-            tracker:UnregisterEvent("UNIT_DISTANCE_CHECK_UPDATE")
+            tracker:UnregisterEvent(event)
         end
     end
 end
 
-function ns.UpdateOtherPartyEventRegistration()
-    if not (db and db.profile) then return end
-
-    local raidWant  = db.profile.showInOtherParty and true or false
-    local partyWant = ns._partyProxy.showInOtherParty and true or false
-    for unit, tracker in pairs(unitTrackers) do
-        local want
-        if unit == "player" then
-            want = raidWant or partyWant
-        elseif unit:find("^party%d") then
-            want = partyWant
-        else
-            want = raidWant
-        end
-        if want then
-            tracker:RegisterUnitEvent("UNIT_OTHER_PARTY_CHANGED", unit)
-        else
-            tracker:UnregisterEvent("UNIT_OTHER_PARTY_CHANGED")
-        end
-    end
+-- The In Other Phase and In Other Party events. Called with UNIT_FLAGS's sync
+-- (ReloadFrames, ReloadPartyFrames, and once after the trackers are built).
+function ns.UpdatePhasePartyEventRegistration()
+    SyncSplitEvent("UNIT_DISTANCE_CHECK_UPDATE", "showInOtherPhase")
+    SyncSplitEvent("UNIT_OTHER_PARTY_CHANGED", "showInOtherParty")
 end
 
 -------------------------------------------------------------------------------
@@ -1212,29 +1203,11 @@ ns._CombatIconEnabled = function()
     return false
 end
 
--- Register UNIT_FLAGS on the per-unit trackers ONLY while the combat icon is enabled (raid key;
--- party effective key): off = no tracker listens, zero event code for a disabled feature. Event
--- (un)registration is combat-legal. Extra Frames trackers gate separately in XF_Apply. Called
--- from ReloadFrames and once after the trackers are built.
+-- UNIT_FLAGS on the per-unit trackers ONLY while the combat icon is enabled (raid key; party
+-- effective key): off = no tracker listens, zero event code for a disabled feature (SyncSplitEvent
+-- above). Called from ReloadFrames, ReloadPartyFrames and once after the trackers are built.
 ns.UpdateCombatEventRegistration = function()
-    if not (db and db.profile) then return end
-    local raidWant  = db.profile.showCombatIndicator and true or false
-    local partyWant = ns._partyProxy.showCombatIndicator and true or false
-    for unit, tracker in pairs(unitTrackers) do
-        local want
-        if unit == "player" then
-            want = raidWant or partyWant
-        elseif unit:find("^party%d") then
-            want = partyWant
-        else
-            want = raidWant
-        end
-        if want then
-            tracker:RegisterUnitEvent("UNIT_FLAGS", unit)
-        else
-            tracker:UnregisterEvent("UNIT_FLAGS")
-        end
-    end
+    SyncSplitEvent("UNIT_FLAGS", "showCombatIndicator")
 end
 
 -- Lightweight health-only update for UNIT_HEALTH / UNIT_MAXHEALTH. Skips power/name/role/leader/marker/target/threat -- each has its own event path.
