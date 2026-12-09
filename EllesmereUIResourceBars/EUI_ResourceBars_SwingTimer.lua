@@ -1762,7 +1762,6 @@ end
 -- finds the timer off and does nothing); the frame stays shown at alpha 0
 -- so anchored neighbours keep a valid rect (SetElementVisibility rule).
 local function Teardown()
-    ns.ST_ShowRangeBands(false)
     if not S.built then return end
     UnregisterEvents()
     S.seeded = nil  -- the edges stop here: re-read on the next enable
@@ -1780,7 +1779,6 @@ end
 -- A running timer's events and attack state: the full apply and a resume
 -- after a park both start here.
 local function Arm(cfg)
-    ns.ST_ShowRangeBands(cfg.rangeCheck ~= false and cfg.showRangeBands, cfg)
     RegisterEvents()
     ApplyQueueEvents(cfg)
     ApplyActiveEvents(cfg)
@@ -1922,6 +1920,7 @@ end
 
 function ns.ST_Apply()
     local cfg = P()
+    if ns.ST_ShowRangeBands then ns.ST_ShowRangeBands(cfg and cfg.showRangeBands, cfg) end
     if not cfg or not cfg.enabled then
         S.ruled = nil
         Teardown()

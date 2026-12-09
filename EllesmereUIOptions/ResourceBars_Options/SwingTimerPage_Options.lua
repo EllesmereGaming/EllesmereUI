@@ -764,8 +764,10 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
         })
     end
 
+    if not ns.ST_ShowRangeBands then return math.abs(y) end
+
     local rangeHeader
-    rangeHeader, h = W:SectionHeader(parent, "TARGET RANGE BAND", y); y = y - h
+    rangeHeader, h = W:SectionHeader(parent, "HUNTER RANGE INDICATOR", y); y = y - h
     EllesmereUI.BuildSectionUnlockJump(rangeHeader, { key = "ERB_RangeBand" })
     local function RangeOption(kind, text, key, fallback)
         return { type = kind, text = text,
@@ -800,8 +802,8 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
             RefreshST()
         end
     end
-    local enable = RangeOption("toggle", "Show Target Range Band", "showRangeBands", false)
-    enable.tooltip = "Shows the indicator while Swing Timer and Range Check are enabled."
+    local enable = RangeOption("toggle", "Show Hunter Range Indicator", "showRangeBands", false)
+    enable.tooltip = "Shows your range to a hostile target, including the hunter dead zone. Works with the swing bars turned off."
     RangeRow(enable, texture)
     local size = RangeSlider("Indicator Text Size", "indicatorTextSize", 11, 6, 48)
     size.getValue = function()

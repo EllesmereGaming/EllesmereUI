@@ -2,6 +2,8 @@ if EUI_CLIENT_BLOCKED then return end
 local _, ns = ...
 if not EllesmereUI.IS_FOREVER or not C_SwingTimer then return end
 
+if select(2, UnitClass("player")) ~= "HUNTER" then return end
+
 local distances = { 10, 15, 20, 25, 30, 35, 40, 45 }
 local items = {
     [10] = { 17626, 10699, 17689 }, [15] = { 4559 },
@@ -27,11 +29,7 @@ local function KnownRange(spell)
     return Plain(C_Spell.IsSpellInRange(spell, "target"))
 end
 
-local _, class = UnitClass("player")
-local spells = ({
-    HUNTER = { 75, 1310785 }, MAGE = { 133, 116 }, WARLOCK = { 686, 172 },
-    PRIEST = { 585, 8092, 589 }, SHAMAN = { 403 }, DRUID = { 5176, 8921 },
-})[class] or {}
+local spells = { 75, 1310785 } -- Auto Shot, Sniper Shot
 
 local function Measure()
     if not Plain(UnitCanAttack("player", "target")) then return end
@@ -49,7 +47,7 @@ local function Measure()
         end
     end
     if bound and bound <= 35 then
-        if class == "HUNTER" and bound <= 20 and KnownRange(75) == false then return "DEAD" end
+        if bound <= 20 and KnownRange(75) == false then return "DEAD" end
         return distanceKey[bound]
     end
     local checked = bound ~= nil
@@ -79,12 +77,12 @@ end
 
 function ns.ST_MakeRangeUnlockElement(MK, settings)
     return MK({
-        key = unlockKey, label = "Target Range Band", group = "Resource Bars", order = 509,
+        key = unlockKey, label = "Hunter Range Indicator", group = "Resource Bars", order = 509,
         getFrame = function() return readout end,
         getSize = function() local c = settings(); return c.rangeWidth or 110, c.rangeHeight or 25 end,
         isHidden = function()
             local c = settings()
-            return not (c.enabled and c.showRangeBands and c.rangeCheck ~= false)
+            return not c.showRangeBands
         end,
         savePos = function(_, point, relPoint, x, y)
             if not point then return end

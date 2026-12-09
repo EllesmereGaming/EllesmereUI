@@ -653,7 +653,7 @@ EllesmereUI._ELEMENT_SETTINGS_MAP = {
     ["ERB_MirrorBars"]    = { module = "EllesmereUIResourceBars",       page = "Cast Bar",                     sectionName = "OTHER BARS" },
     -- Each bar's own page, at the section its Move in Unlock Mode sits on.
     ["ERB_GCDBar"]        = { module = "EllesmereUIResourceBars",       page = "GCD Bar",                      sectionName = "LAYOUT" },
-    ["ERB_RangeBand"] = { module = "EllesmereUIResourceBars", page = "Swing Timer", sectionName = "TARGET RANGE BAND" },
+    ["ERB_RangeBand"] = { module = "EllesmereUIResourceBars", page = "Swing Timer", sectionName = "HUNTER RANGE INDICATOR" },
     ["ERB_SwingTimer"]    = { module = "EllesmereUIResourceBars",       page = "Swing Timer",                  sectionName = "LAYOUT" },
     ["ERB_TotemBar"]      = { module = "EllesmereUIResourceBars",       page = "Totem Bar",                    sectionName = (EllesmereUI.IS_FOREVER == true) and "ACTIVE TOTEM BAR" or "LAYOUT", highlightText = "Icon Size" },
     ["ERB_CallTotemBar"]  = { module = "EllesmereUIResourceBars",       page = "Totem Bar",                    sectionName = "CALL TOTEM BAR",       highlightText = "Icon Size" },
