@@ -417,7 +417,9 @@ do
                 return nil
             end
             local macroName = GetActionText(slot)
-            local macroIndex = macroName and GetMacroIndexByName(macroName)
+            local macroIndex = macroName and
+                ((ns.ResolveMacroIndexForSlot and ns.ResolveMacroIndexForSlot(slot, macroName))
+                 or GetMacroIndexByName(macroName))
             if macroIndex and macroIndex > 0 then
                 if GetMacroItem and GetMacroItem(macroIndex) then
                     return nil
