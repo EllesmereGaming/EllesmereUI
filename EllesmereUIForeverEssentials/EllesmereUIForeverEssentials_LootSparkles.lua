@@ -163,12 +163,11 @@ end
 
 local function Refresh()
     local kind
-    if UnitExists(UNIT) then
-        local object = UnitIsGameObject(UNIT)
-        if not IsSecret(object) and object then
-            kind = Kind(UNIT)
-            if kind and not F.Get(SETTINGS[kind]) then kind = nil end
-        end
+    -- UnitExists is false for a game object (WoW Forever 1.60.1).
+    local object = UnitIsGameObject(UNIT)
+    if not IsSecret(object) and object then
+        kind = Kind(UNIT)
+        if kind and not F.Get(SETTINGS[kind]) then kind = nil end
     end
     local plate = kind and C_NamePlate.GetNamePlateForUnit(UNIT)
     if not plate then
