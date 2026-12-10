@@ -14304,6 +14304,10 @@ local function Skin_AuctionHouse()
         WSkin.HookShow(f, WSkin.Debounce(function()
             if f:IsVisible() then Skin_AuctionHouse() end
         end))
+        -- Restored from a near-zero-scale hide while shown: no OnShow fires, so re-snap borders here.
+        hooksecurefunc(f, "SetScale", function(self, s)
+            if type(s) == "number" and s >= 0.1 then EllesmereUI.PP.ResnapBordersUnder(self) end
+        end)
     end
 end
 
