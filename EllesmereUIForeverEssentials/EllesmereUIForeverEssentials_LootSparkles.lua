@@ -106,18 +106,17 @@ local COLORS = {
     objects = { 0.55, 0.8, 1 },
 }
 
--- The marker, on the object under the game's icon for it: the suite's own
--- target arrows (EllesmereUI Nameplates' Simple Arrows) on each side and
--- stars rising over it. Animation groups only: no Lua
--- runs per frame.
-local ARROW_DIR = "Interface\\AddOns\\EllesmereUINameplates\\Media\\Arrows\\"
+-- The marker, on the object under the game's icon for it: stars that pop,
+-- twinkle and rise all over it. Animation groups only: no Lua runs per frame.
 local STAR_TEX = "Interface\\Cooldown\\star4"
-local DROP = -50       -- the object's middle, from the icon's
-local GAP = 30         -- each arrow's distance from that middle
-local SWAY = 5         -- how far the arrows come in
--- Stars: x, y from that middle, start delay; one loop is PERIOD seconds.
-local STARS = { { -18, -6, 0 }, { 16, -12, 0.5 }, { -8, 12, 1 }, { 13, 8, 0.25 }, { 2, -18, 0.75 }, { -20, 4, 1.25 } }
-local PERIOD = 2.4
+local DROP = -55       -- the object's middle, from the icon's
+-- Stars: x, y from that middle, size, start delay; one loop is PERIOD seconds.
+local STARS = {
+    { -24, -10, 20, 0 },    { 22, -18, 16, 0.35 }, { -10, 18, 14, 0.7 },  { 16, 10, 22, 1.05 },
+    { 2, -30, 14, 0.2 },    { -34, 8, 12, 0.55 },  { 36, -4, 14, 0.9 },   { -4, 2, 18, 1.25 },
+    { -20, -32, 12, 1.4 },  { 26, 24, 12, 0.1 },   { -30, 26, 16, 0.8 },  { 8, -14, 12, 1.6 },
+}
+local PERIOD = 2
 
 local IsSecret, PlainString = EllesmereUI.IsSecret, EllesmereUI.PlainString
 
@@ -209,34 +208,33 @@ local function BuildMarker()
     host:Hide()
     paint = {}
     local groups = {}
-    local function Add(tex)
-        local t = host:CreateTexture(nil, "OVERLAY")
-        t:SetTexture(tex)
-        paint[#paint + 1] = t
-        return t
-    end
-    for side = -1, 1, 2 do
-        local arrow = Add(ARROW_DIR .. (side < 0 and "arrow_left.png" or "arrow_right.png"))
-        arrow:SetSize(14, 20)
-        arrow:SetPoint("CENTER", host, "CENTER", side * GAP, 0)
-        local ag = Anim(arrow, "BOUNCE")
-        Move(ag, -side * SWAY, 0, 0, 0.7)
-        groups[#groups + 1] = ag
-    end
-    for _, p in ipairs(STARS) do
-        local star = Add(STAR_TEX)
+    for i, p in ipairs(STARS) do
+        local star = host:CreateTexture(nil, "OVERLAY")
+        star:SetTexture(STAR_TEX)
         star:SetBlendMode("ADD")
         star:SetDesaturated(true)
-        star:SetSize(12, 12)
+        star:SetSize(p[3], p[3])
         star:SetPoint("CENTER", host, "CENTER", p[1], p[2])
         star:SetAlpha(0)
+        paint[i] = star
         local ag = Anim(star, "REPEAT")
-        local d = p[3]
-        Fade(ag, 0, 1, d, 0.4)
-        Fade(ag, 1, 0, d + 0.4, 0.6)
+        local d = p[4]
+        Fade(ag, 0, 1, d, 0.25)
+        Fade(ag, 1, 0, d + 0.5, 0.5)
         Fade(ag, 0, 0, d + 1, PERIOD - d - 1)  -- the rest of the loop
-        Move(ag, 0, 8, d, 1)
-        groups[#groups + 1] = ag
+        -- a pop, then a twinkle down
+        local grow = ag:CreateAnimation("Scale")
+        grow:SetScaleFrom(0.3, 0.3)
+        grow:SetScaleTo(1.4, 1.4)
+        grow:SetStartDelay(d)
+        grow:SetDuration(0.3)
+        local shrink = ag:CreateAnimation("Scale")
+        shrink:SetScaleFrom(1, 1)
+        shrink:SetScaleTo(0.5, 0.5)
+        shrink:SetStartDelay(d + 0.3)
+        shrink:SetDuration(0.7)
+        Move(ag, 0, 10, d, 1)
+        groups[i] = ag
     end
     host:SetScript("OnShow", function()
         for i = 1, #groups do groups[i]:Play() end
@@ -285,7 +283,10 @@ local function Refresh()
     if kindShown ~= kind then
         kindShown = kind
         local c = COLORS[kind]
-        for i = 1, #paint do paint[i]:SetVertexColor(c[1], c[2], c[3]) end
+        -- The color a third of the way to white: bright, still the kind's.
+        for i = 1, #paint do
+            paint[i]:SetVertexColor((2 * c[1] + 1) / 3, (2 * c[2] + 1) / 3, (2 * c[3] + 1) / 3)
+        end
     end
 end
 
