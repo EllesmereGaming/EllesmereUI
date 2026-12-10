@@ -179,9 +179,10 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     --  Gathering Skill in Tooltips (EllesmereUIForeverEssentials_GatherSkill.lua;
     --  its cog: Skinning), then Auto Summon Pet | Favorites per
     --  Character, then Show Player Zones in LFG
-    --  (EllesmereUIForeverEssentials_LFGZones.lua) | Quest Item Sparkles
-    --  (EllesmereUIForeverEssentials_LootSparkles.lua). Every control reads and
-    --  writes its feature's own key and runs that feature's own apply.
+    --  (EllesmereUIForeverEssentials_LFGZones.lua) | Sparkles
+    --  (EllesmereUIForeverEssentials_LootSparkles.lua; its cog: what
+    --  sparkles). Every control reads and writes its feature's own key and
+    --  runs that feature's own apply.
     ---------------------------------------------------------------------------
     local QR, GS = EllesmereUI._QuestRewards, EllesmereUI._GatherSkill
     _, h = W:SectionHeader(parent, "GENERAL", y);  y = y - h
@@ -309,7 +310,16 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     end
 
     local LZ, LS = EllesmereUI._LFGZones, EllesmereUI._LootSparkles
-    _, h = W:DualRow(parent, y,
+    local function SparkleKind(key, label, tooltip)
+        return { type = "toggle", label = label, tooltip = tooltip,
+            get = function() return LS.Get(key) end,
+            set = function(v)
+                LS.Cfg()[key] = v
+                LS.Apply()
+            end }
+    end
+    local sparkleRow
+    sparkleRow, h = W:DualRow(parent, y,
         { type = "toggle", text = "Show Player Zones in LFG",
           tooltip = "Shows solo players' zones in the Looking For Group list.",
           getValue = function() return LZ.Get("enabled") end,
@@ -317,14 +327,29 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
               LZ.Cfg().enabled = v
               LZ.Apply()
           end },
-        { type = "toggle", text = "Quest Item Sparkles",
-          tooltip = "Makes lootable quest objects sparkle, like in retail.",
+        { type = "toggle", text = "Sparkles",
+          tooltip = "Makes quest items, gathering resources, chests and other interactable objects sparkle in the world, each picked in its cog.",
           getValue = function() return LS.Get("enabled") end,
           setValue = function(v)
               LS.Cfg().enabled = v
               LS.Apply()
+              EllesmereUI:RefreshPage()  -- the cog's disabled state
           end }
     );  y = y - h
+    EllesmereUI.BuildInlineCog(sparkleRow._rightRegion, {
+        title = "Sparkles",
+        rows = {
+            SparkleKind("quest", "Quest Items", "Makes lootable quest objects sparkle, like in retail."),
+            SparkleKind("gather", "Gathering Resources",
+                "Makes the herb or ore vein your Interact key would use sparkle, and turns the game's Interact key targeting on."),
+            SparkleKind("chests", "Chests",
+                "Makes the chest, door or lever your Interact key would use sparkle, and turns the game's Interact key targeting on."),
+            SparkleKind("objects", "Other Interactable Objects",
+                "Makes any other object your Interact key would use sparkle, such as a mailbox, and turns the game's Interact key targeting on."),
+        },
+        disabled = function() return not LS.Get("enabled") end,
+        disabledTooltip = "Sparkles",
+    })
 
     ---------------------------------------------------------------------------
     --  NAME FORMAT (while a module with a Name Format is on)
