@@ -8,7 +8,7 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --    Gathering Resources, Chests, Other Interactable Objects: the game's icon
 --      over its soft interact target (the object the Interact key would use,
 --      one at a time) and a marker of ours on that object (the suite's target
---      arrows, a ring and stars), while it is of a picked kind, told and
+--      arrows and stars), while it is of a picked kind, told and
 --      colored by the cursor the game would show for it: the
 --      herbalism and mining cursors (GatherHerbs, Mine), a plain "use" cursor
 --      (a chest, door or lever: no API tells them apart), or a cursor of its
@@ -107,13 +107,12 @@ local COLORS = {
 }
 
 -- The marker, on the object under the game's icon for it: the suite's own
--- target arrows (EllesmereUI Nameplates' Simple Arrows) on each side, a thin
--- ring on the ground and stars rising over it. Animation groups only: no Lua
+-- target arrows (EllesmereUI Nameplates' Simple Arrows) on each side and
+-- stars rising over it. Animation groups only: no Lua
 -- runs per frame.
 local ARROW_DIR = "Interface\\AddOns\\EllesmereUINameplates\\Media\\Arrows\\"
-local RING_TEX = "Interface\\AddOns\\EllesmereUI\\media\\basics\\ring_thin.tga"
 local STAR_TEX = "Interface\\Cooldown\\star4"
-local DROP = -62       -- the object's middle, from the icon's
+local DROP = -50       -- the object's middle, from the icon's
 local GAP = 30         -- each arrow's distance from that middle
 local SWAY = 5         -- how far the arrows come in
 -- Stars: x, y from that middle, start delay; one loop is PERIOD seconds.
@@ -210,18 +209,14 @@ local function BuildMarker()
     host:Hide()
     paint = {}
     local groups = {}
-    local function Add(tex, layer)
-        local t = host:CreateTexture(nil, layer or "OVERLAY")
+    local function Add(tex)
+        local t = host:CreateTexture(nil, "OVERLAY")
         t:SetTexture(tex)
         paint[#paint + 1] = t
         return t
     end
-    local ring = Add(RING_TEX, "ARTWORK")
-    ring:SetSize(64, 18)  -- a circle seen from above and to the side
-    ring:SetPoint("CENTER", host, "CENTER", 0, -22)
-    ring:SetAlpha(0.7)
     for side = -1, 1, 2 do
-        local arrow = Add(ARROW_DIR .. (side < 0 and "arrow_left" or "arrow_right"))
+        local arrow = Add(ARROW_DIR .. (side < 0 and "arrow_left.png" or "arrow_right.png"))
         arrow:SetSize(14, 20)
         arrow:SetPoint("CENTER", host, "CENTER", side * GAP, 0)
         local ag = Anim(arrow, "BOUNCE")
