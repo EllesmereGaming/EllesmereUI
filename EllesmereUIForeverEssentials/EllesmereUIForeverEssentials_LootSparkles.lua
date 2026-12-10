@@ -112,11 +112,13 @@ local function SoftOn()
     return F.Enabled() and (F.Get("gather") or F.Get("chests") or F.Get("objects"))
 end
 
--- The cursor name in an atlas ("cursor_unablemine_32") or a file path
--- ("Interface\Cursor\Mine"), without the prefix of a target out of reach.
+-- The cursor name in an atlas ("cursor_unablemine_32"), a file path
+-- ("Interface\Cursor\Mine") or the texture the game sets on a soft interact
+-- target ("Cursor Crosshair_Mine_64", WoW Forever 1.60.1), without the prefix
+-- of a target out of reach.
 local function CursorName(s)
-    s = s:lower():match("([^\\/]+)$") or ""
-    return (s:gsub("%.blp$", ""):gsub("^cursor_", ""):gsub("_%d+$", ""):gsub("^unable", ""))
+    s = s:lower():match("([^\\/ ]+)$") or ""
+    return (s:gsub("%.blp$", ""):gsub("^cursor_", ""):gsub("^crosshair_", ""):gsub("_%d+$", ""):gsub("^unable", ""))
 end
 
 -- The cursor art as a file ID, for a cursor the game sets by file alone.
