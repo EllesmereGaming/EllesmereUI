@@ -162,9 +162,12 @@ local function BuildList()
             end
         end
     end
+    local filtered = false
     for i = #order, 1, -1 do
-        if EQT.IsQuestFiltered(order[i]) then table.remove(order, i) end
+        if EQT.IsQuestFiltered(order[i]) then table.remove(order, i); filtered = true end
     end
+    -- Returned to Render: the filters removed every listed quest.
+    local filterEmptied = filtered and order[1] == nil
     EQT.SortQuestList(order)
     -- Each listed quest's group header. Grouped by zone, a pinned quest leaves
     -- its zone for the Pinned group, listed first; the rest of its zone stays
@@ -186,7 +189,7 @@ local function BuildList()
         end
         SortByRank()
     end
-    if not group then return end
+    if not group then return filterEmptied end
     -- Zones in order of their first quest.
     wipe(zoneRank)
     local n = 0
@@ -196,6 +199,7 @@ local function BuildList()
         listRank[questID] = zoneRank[z]
     end
     SortByRank()
+    return filterEmptied
 end
 
 -------------------------------------------------------------------------------
@@ -1537,7 +1541,7 @@ local function Render()
             if t.questID and t.questTimer then timerEnd[t.questID] = now + t.questTimer end
         end
     end
-    BuildList()
+    local filterEmptied = BuildList()
     local collapsed = CharDB().ctCollapsed
     local width = (Cfg("customWidth") or DEF_WIDTH) - PAD * 2 - BAR_GAP
     child:SetWidth(width)
@@ -1691,8 +1695,10 @@ local function Render()
     end
     SyncItems()
     ArmTick(GetTime())
-    -- Unlock Mode keeps it shown, so the mover stays visible.
+    -- Unlock Mode keeps it shown, so the mover stays visible; so does the
+    -- header's filter button, when the filters emptied the list.
     local nowEmpty = order[1] == nil and not EllesmereUI._unlockActive
+        and not (filterEmptied and Cfg("filterHeaderToggle") == true)
         and C_TradeSkillUI.GetRecipesTracked(false)[1] == nil
         and C_TradeSkillUI.GetRecipesTracked(true)[1] == nil
         and not EQT.SectionsAny(collapsed.all)
@@ -1885,11 +1891,14 @@ function OnLineClick(self, button)
         -- old Quest Click's key is never read): Open Quest Details (in combat
         -- too), or Open Quest Log, the overlay's own click on Blizzard's
         -- header, which reaches here only in combat or for a quest Blizzard's
-        -- tracker has no block for, and then does nothing. A click with a
-        -- modifier held folds the quest, as the title's arrow does. Unset
-        -- reads as Open Quest Log, the default (as the options row reads it).
+        -- tracker has no block for (then shown in our details window, out of
+        -- combat). A click with a modifier held folds the quest, as the title's
+        -- arrow does. Unset reads as Open Quest Log, the default (as the
+        -- options row reads it).
         if not IsModifierKeyDown() then
-            if Cfg("customQuestClick") == "details" then EQT.ShowQuestDetails(id) end
+            if Cfg("customQuestClick") == "details" or not InCombatLockdown() then
+                EQT.ShowQuestDetails(id)
+            end
             return
         end
         CollapseQuest(self)
