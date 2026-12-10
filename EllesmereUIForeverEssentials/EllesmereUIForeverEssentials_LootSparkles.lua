@@ -6,9 +6,10 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --    Quest Items: the game's own loot sparkles (a CVar graphics presets
 --      reset, so it is set again after each).
 --    Gathering Resources, Chests, Other Interactable Objects: the suite's
---      Modern WoW Glow on the game's soft interact target (the object the
---      Interact key would use, one at a time), hung on the icon its nameplate
---      shows and colored by the cursor the game would show for it: the
+--      Modern WoW Glow and rising stars on the game's soft interact target
+--      (the object the Interact key would use, one at a time), hung on the
+--      icon its nameplate shows and colored by the cursor the game would
+--      show for it: the
 --      herbalism and mining cursors (GatherHerbs, Mine), a plain "use" cursor
 --      (a chest, door or lever: no API tells them apart), or a cursor of its
 --      own (a mailbox).
@@ -100,12 +101,18 @@ local COLORS = {
 }
 local STYLE = 6     -- Modern WoW Glow (EllesmereUI.Glows.STYLES)
 local SIZE = 26     -- the square the glow frames, for the game's 24 px icon
+-- The stars around the glow: x, y from the icon's center, start delay; one
+-- loop is PERIOD seconds (C-side animations, nothing runs in Lua).
+local STARS = { { -15, -4, 0 }, { 14, -9, 0.5 }, { -7, 13, 1 }, { 11, 9, 0.25 }, { 1, -15, 0.75 }, { -16, 8, 1.25 } }
+local STAR_TEX = "Interface\\Cooldown\\star4"
+local PERIOD = 2.4
 
 local IsSecret, PlainString = EllesmereUI.IsSecret, EllesmereUI.PlainString
 
 local softEv = CreateFrame("Frame")
 local probe, refs      -- the texture the game's cursor is read from; cursor file = what the object is
 local host             -- the frame the glow runs around
+local stars = {}       -- { texture, animation group } per STARS entry
 local plateShown, kindShown
 
 local function SoftOn()
@@ -158,7 +165,39 @@ local function Stop()
     if not plateShown then return end
     plateShown, kindShown = nil, nil
     EllesmereUI.Glows.StopGlow(host)
+    for i = 1, #stars do stars[i][2]:Stop() end
     host:Hide()
+end
+
+local function Fade(ag, from, to, delay, duration)
+    local a = ag:CreateAnimation("Alpha")
+    a:SetFromAlpha(from)
+    a:SetToAlpha(to)
+    a:SetStartDelay(delay)
+    a:SetDuration(duration)
+end
+
+local function BuildStars()
+    for i, p in ipairs(STARS) do
+        local star = host:CreateTexture(nil, "OVERLAY", nil, 7)
+        star:SetTexture(STAR_TEX)
+        star:SetBlendMode("ADD")
+        star:SetDesaturated(true)
+        star:SetSize(12, 12)
+        star:SetPoint("CENTER", host, "CENTER", p[1], p[2])
+        star:SetAlpha(0)
+        local ag = star:CreateAnimationGroup()
+        ag:SetLooping("REPEAT")
+        local d = p[3]
+        Fade(ag, 0, 1, d, 0.4)
+        Fade(ag, 1, 0, d + 0.4, 0.6)
+        Fade(ag, 0, 0, d + 1, PERIOD - d - 1)  -- the rest of the loop
+        local rise = ag:CreateAnimation("Translation")
+        rise:SetOffset(0, 8)
+        rise:SetStartDelay(d)
+        rise:SetDuration(1)
+        stars[i] = { star, ag }
+    end
 end
 
 local function Refresh()
@@ -177,6 +216,7 @@ local function Refresh()
     if not host then
         host = CreateFrame("Frame")
         host:SetSize(SIZE, SIZE)
+        BuildStars()
     end
     if plateShown ~= plate then
         plateShown = plate
@@ -188,11 +228,16 @@ local function Refresh()
         host:ClearAllPoints()
         host:SetPoint("CENTER", icon, "CENTER")
         host:Show()
+        for i = 1, #stars do stars[i][2]:Play() end
     end
     if kindShown ~= kind then
         kindShown = kind
         local c = COLORS[kind]
         EllesmereUI.Glows.StartGlow(host, STYLE, SIZE, c[1], c[2], c[3])
+        -- The stars: the color halfway to white, so they read as sparkles.
+        for i = 1, #stars do
+            stars[i][1]:SetVertexColor((c[1] + 1) / 2, (c[2] + 1) / 2, (c[3] + 1) / 2)
+        end
     end
 end
 
