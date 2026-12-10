@@ -71,11 +71,29 @@ local function ClearGlow(f)
     glow:SetAlpha(0)
 end
 
+-- The backdrop's pieces (BackdropTemplateMixin). The shell's alpha fade does
+-- not hold on them: Blizzard recolors the backdrop (SetBackdropColor /
+-- SetBackdropBorderColor -> SetVertexColor with alpha 1, the same value as the
+-- region alpha) as the toast comes up at login, so they are hidden as well. A
+-- recolor never shows a piece; only a new SetBackdrop would, and the show
+-- hook covers that.
+local BACKDROP_PIECES = {
+    "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner",
+    "TopEdge", "BottomEdge", "LeftEdge", "RightEdge", "Center",
+}
+local function HideBackdrop(f)
+    for i = 1, #BACKDROP_PIECES do
+        local p = f[BACKDROP_PIECES[i]]
+        if p and p.Hide then p:Hide() end
+    end
+end
+
 local function SkinToast(f)
     if not f or f:IsForbidden() then return end
     -- The art is a backdrop (BACKDROP_TOAST_12_12) laid out as regions on the
     -- frame, which the shell fades; no top bar, there is no title row.
     WSkin.Shell("shardtransfer", f, { noTopBar = true })
+    HideBackdrop(f)
     ClearGlow(f)
     -- The house font only: the color is Blizzard's, set once in its XML.
     if f.Text then WSkin.Font(f.Text) end
@@ -84,10 +102,16 @@ end
 local function SkinButton(b)
     if not b or b:IsForbidden() then return end
     WSkin.Shell("shardtransfer", b, { noTopBar = true })
+    HideBackdrop(b)
     ClearGlow(b)
-    -- Blizzard's red expand art, faded; an icon of ours on a frame of ours.
+    -- Blizzard's red expand art, cleared (its alpha comes back the same way
+    -- as the backdrop's, and the button shows its own normal texture by
+    -- state); an icon of ours on a frame of ours.
     local nt = b.GetNormalTexture and b:GetNormalTexture()
-    if nt then nt:SetAlpha(0) end
+    if nt then
+        nt:SetTexture("")
+        nt:SetAlpha(0)
+    end
     local d = GetFD(b)
     if d.icon then return end
     local host = CreateFrame("Frame", nil, b)
@@ -107,14 +131,27 @@ WSkin.RegisterWindow({
     key = "shardtransfer",
     apply = function()
         -- Blizzard repaints nothing on these between toasts; one debounced
-        -- pass per show keeps a later template change covered.
+        -- pass per show keeps a later template change covered. A toast
+        -- already up at login (Blizzard shows it from its OnLoad) is
+        -- repainted as the world loads: one more pass a frame after each
+        -- loading screen.
+        local skins = {}
         WhenExists(TOAST, function(f)
-            WSkin.HookShow(f, WSkin.Debounce(function() SkinToast(f) end))
+            local skin = WSkin.Debounce(function() SkinToast(f) end)
+            skins[#skins + 1] = skin
+            WSkin.HookShow(f, skin)
             SkinToast(f)
         end)
         WhenExists(BUTTON, function(b)
-            WSkin.HookShow(b, WSkin.Debounce(function() SkinButton(b) end))
+            local skin = WSkin.Debounce(function() SkinButton(b) end)
+            skins[#skins + 1] = skin
+            WSkin.HookShow(b, skin)
             SkinButton(b)
+        end)
+        local world = CreateFrame("Frame")
+        world:RegisterEvent("PLAYER_ENTERING_WORLD")
+        world:SetScript("OnEvent", function()
+            for i = 1, #skins do skins[i]() end
         end)
     end,
 })
