@@ -328,7 +328,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
               LZ.Apply()
           end },
         { type = "toggle", text = "Sparkles",
-          tooltip = "Makes quest items, gathering resources, chests and other interactable objects sparkle in the world, each picked in its cog.",
+          tooltip = "Makes quest items and gathering resources sparkle in the world, each picked in its cog.",
           getValue = function() return LS.Get("enabled") end,
           setValue = function(v)
               LS.Cfg().enabled = v
@@ -342,10 +342,6 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             SparkleKind("quest", "Quest Items", "Makes lootable quest objects sparkle, like in retail."),
             SparkleKind("gather", "Gathering Resources",
                 "Makes the herb or ore vein your Interact key would use sparkle, and turns the game's Interact key targeting on."),
-            SparkleKind("chests", "Chests",
-                "Makes the chest, door or lever your Interact key would use sparkle, and turns the game's Interact key targeting on."),
-            SparkleKind("objects", "Other Interactable Objects",
-                "Makes any other object your Interact key would use sparkle, such as a mailbox, and turns the game's Interact key targeting on."),
         },
         disabled = function() return not LS.Get("enabled") end,
         disabledTooltip = "Sparkles",

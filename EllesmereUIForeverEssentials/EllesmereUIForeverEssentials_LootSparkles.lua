@@ -5,21 +5,19 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  Sparkles, on what its cog picks:
 --    Quest Items: the game's own loot sparkles (a CVar graphics presets
 --      reset, so it is set again after each).
---    Gathering Resources, Chests, Other Interactable Objects: the game's icon
---      over its soft interact target (the object the Interact key would use,
---      one at a time) and stars of ours twinkling all over that object,
---      while it is of a picked kind, told and colored by the cursor the game
---      would show for it: the herbalism and mining cursors (GatherHerbs, Mine), a plain "use" cursor
---      (a chest, door or lever: no API tells them apart), or a cursor of its
---      own (a mailbox).
---  Account-wide soft interact CVars are held through HoldCVar while one of
---  those three is on (see SOFT_CVARS); EllesmereUIDB.lootSparklesSoftWas
+--    Gathering Resources: the game's icon over its soft interact target (the
+--      object the Interact key would use, one at a time) and stars of ours
+--      twinkling all over that object, while it is a herb or an ore vein,
+--      told and colored by the cursor the game would show for it (GatherHerbs,
+--      Mine).
+--  Account-wide soft interact CVars are held through HoldCVar while
+--  Gathering Resources is on (see SOFT_CVARS); EllesmereUIDB.lootSparklesSoftWas
 --  (not exported) keeps the values put back.
 -------------------------------------------------------------------------------
 local _, module = ...
 
 -- Settings live in EllesmereUIDB.lootSparkles; unset keys read these.
-local F = module.Feature("lootSparkles", { enabled = false, quest = true, gather = false, chests = false, objects = false })
+local F = module.Feature("lootSparkles", { enabled = false, quest = true, gather = false })
 
 local OWNER = "EllesmereUIForeverEssentials"
 
@@ -71,12 +69,12 @@ ev:SetScript("OnEvent", function(_, _, name)
 end)
 
 -------------------------------------------------------------------------------
---  Gathering Resources, Chests, Other Interactable Objects
+--  Gathering Resources
 -------------------------------------------------------------------------------
 local UNIT = "softinteract"
 -- Name, value held. The first one first: the others read whether it is ours.
 -- The others (target = true) put an icon or a nameplate (the marker hangs on
--- it) on any target: held while the target is an object of a picked kind; on
+-- it) on any target: held while the target is a herb or an ore vein; on
 -- any other target, held at "0" when soft interact is on only because of us,
 -- else not held.
 local SOFT_CVARS = {
@@ -90,19 +88,11 @@ for i = 1, #SOFT_CVARS do SOFT_WATCHED[SOFT_CVARS[i][1]:lower()] = true end
 local SOFT_EVENTS = { "PLAYER_SOFT_INTERACT_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "CVAR_UPDATE" }
 
 -- The game's cursor name (the atlas cursor_<name>_<size>, lower case) = what
--- the object is; an object under any other cursor is "objects".
-local CURSOR_KINDS = {
-    gatherherbs = "herbs", mine = "ore",
-    interact = "chests", questinteract = "chests", openhand = "chests", openhandglow = "chests",
-    pickup = "chests", lootall = "chests", lock = "chests", picklock = "chests",
-}
--- What the object is = its setting.
-local SETTINGS = { herbs = "gather", ore = "gather", chests = "chests", objects = "objects" }
+-- the object is; an object under any other cursor gets nothing.
+local CURSOR_KINDS = { gatherherbs = "herbs", mine = "ore" }
 local COLORS = {
     herbs = { 0.3, 1, 0.3 },
     ore = { 1, 0.55, 0.15 },
-    chests = { 1, 0.82, 0 },
-    objects = { 0.55, 0.8, 1 },
 }
 
 -- The marker, on the object under the game's icon for it: stars that pop,
@@ -121,8 +111,6 @@ local FAR, NEAR = 38, 8.5
 local SHAPES = {
     herbs = { 8, 0.6 },
     ore = { 30, 1 },
-    chests = { 16, 0.8 },
-    objects = { 18, 0.8 },
 }
 -- Stars: x, y from the object's middle, size, then the seconds before it
 -- shows and after it has gone in each loop: loops of different lengths, so
@@ -141,13 +129,13 @@ local IsSecret, PlainString = EllesmereUI.IsSecret, EllesmereUI.PlainString
 
 local softEv = CreateFrame("Frame")
 local probe, refs      -- the texture the game's cursor is read from; cursor file = what the object is
-local iconWanted       -- the target last seen was an object of a picked kind
+local iconWanted       -- the target last seen was a herb or an ore vein
 local host, paint      -- the marker's frame; its textures, colored by kind
 local plateShown, kindShown
 local HoldSoft
 
 local function SoftOn()
-    return F.Enabled() and (F.Get("gather") or F.Get("chests") or F.Get("objects"))
+    return F.Enabled() and F.Get("gather")
 end
 
 -- The cursor name in an atlas ("cursor_unablemine_32"), a file path
@@ -186,10 +174,10 @@ local function Kind(unit)
     local name = PlainString(probe:GetAtlas())
     if not name then
         local file = probe:GetTexture()
-        if type(file) == "number" then return refs[file] or "objects" end
+        if type(file) == "number" then return refs[file] end
         name = PlainString(file)
     end
-    return name and CURSOR_KINDS[CursorName(name)] or "objects"
+    return name and CURSOR_KINDS[CursorName(name)]
 end
 
 local function Stop()
@@ -285,7 +273,7 @@ local function Layout(icon, kind)
     end
 end
 
--- An object of a picked kind: its icon and the marker; another object or a
+-- A herb or an ore vein: its icon and the marker; another object or a
 -- character: neither; no target keeps the icon of the last.
 local function Refresh()
     local want, kind = iconWanted, nil
@@ -293,8 +281,7 @@ local function Refresh()
     local object = UnitIsGameObject(UNIT)
     if IsSecret(object) then object = nil end
     if object then
-        kind = Kind(UNIT)
-        if kind and not F.Get(SETTINGS[kind]) then kind = nil end
+        kind = SoftOn() and Kind(UNIT) or nil
         want = kind ~= nil
     else
         local unit = UnitExists(UNIT)
