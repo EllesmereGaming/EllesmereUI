@@ -12,9 +12,8 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --      for it: the herbalism and mining cursors (GatherHerbs, Mine), a plain
 --      "use" cursor (a chest, door or lever: no API tells them apart), or a
 --      cursor of its own (a mailbox).
---  Three account-wide soft interact CVars are held through HoldCVar while
---  one of those three is on (the icon and nameplate ones only while the
---  target is an object of a picked kind); EllesmereUIDB.lootSparklesSoftWas
+--  Account-wide soft interact CVars are held through HoldCVar while one of
+--  those three is on (see SOFT_CVARS); EllesmereUIDB.lootSparklesSoftWas
 --  (not exported) keeps the values put back.
 -------------------------------------------------------------------------------
 local _, module = ...
@@ -75,16 +74,18 @@ end)
 --  Gathering Resources, Chests, Other Interactable Objects
 -------------------------------------------------------------------------------
 local UNIT = "softinteract"
+-- Name, value held. The first one first: the others read whether it is ours.
+-- The others (target = true) put an icon or a nameplate on any target: held
+-- while the target is an object of a picked kind; on any other target, held
+-- at "0" when soft interact is on only because of us, else not held.
 local SOFT_CVARS = {
-    SoftTargetInteract = "3",
-    SoftTargetIconGameObject = "1",
-    SoftTargetNameplateInteract = "1",
+    { "SoftTargetInteract", "3" },
+    { "SoftTargetIconGameObject", "1", target = true },
+    { "SoftTargetIconInteract", "1", target = true },
+    { "SoftTargetNameplateInteract", "1", target = true },
 }
--- Held only while the target is an object of a picked kind: they put an
--- icon and a nameplate on any object, and the nameplate on an NPC too.
-local TARGET_CVARS = { SoftTargetIconGameObject = true, SoftTargetNameplateInteract = true }
 local SOFT_WATCHED = {}  -- CVAR_UPDATE names, lower case
-for name in pairs(SOFT_CVARS) do SOFT_WATCHED[name:lower()] = true end
+for i = 1, #SOFT_CVARS do SOFT_WATCHED[SOFT_CVARS[i][1]:lower()] = true end
 local SOFT_EVENTS = { "PLAYER_SOFT_INTERACT_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "CVAR_UPDATE" }
 
 -- The game's cursor name (the atlas cursor_<name>_<size>, lower case) = what
@@ -214,7 +215,7 @@ local function Refresh()
         kind = Kind(UNIT)
         if kind and not F.Get(SETTINGS[kind]) then kind = nil end
     end
-    -- Another object or a character drops TARGET_CVARS; no target keeps them.
+    -- Another object or a character: no icon or nameplate; no target keeps them.
     local want = plateWanted
     if object then
         want = kind ~= nil
@@ -270,10 +271,14 @@ function HoldSoft()
         EllesmereUI.CombatQueue.Defer("LootSparklesSoft", HoldSoft)
         return
     end
-    for name, want in pairs(SOFT_CVARS) do
+    for i = 1, #SOFT_CVARS do
+        local name, want = SOFT_CVARS[i][1], SOFT_CVARS[i][2]
         local cur = C_CVar.GetCVar(name)
         local was = db.lootSparklesSoftWas
-        if on and (not TARGET_CVARS[name] or plateWanted) then
+        if SOFT_CVARS[i].target and not plateWanted then
+            want = was and was[SOFT_CVARS[1][1]] ~= nil and "0" or nil
+        end
+        if on and want then
             -- a client without the CVar: nothing to write
             if cur and cur ~= want and EllesmereUI.HoldCVar(name, want, OWNER) then
                 was = db.lootSparklesSoftWas
