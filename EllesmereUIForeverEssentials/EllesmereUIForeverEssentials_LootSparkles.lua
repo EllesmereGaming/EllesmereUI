@@ -108,14 +108,23 @@ local COLORS = {
 -- The marker, on the object under the game's icon for it: stars that pop,
 -- twinkle and rise all over it. Animation groups only: no Lua runs per frame.
 local STAR_TEX = "Interface\\Cooldown\\star4"
-local DROP = -55       -- the object's middle, from the icon's
--- Stars: x, y from that middle, size, start delay; one loop is PERIOD seconds.
+-- Laid out for the camera at its farthest (GetCameraZoom() ~38): the object's
+-- middle DROP below the icon's. The object the Interact key would use stands
+-- by the player, so its size on screen grows as the camera comes in, about
+-- as (FAR + NEAR) / (zoom + NEAR) (measured: a vein 3.4 times taller at zoom
+-- 5 than at 38).
+local DROP = -55
+local FAR, NEAR = 38, 8.5
+-- Stars: x, y from the object's middle, size, then the seconds before it
+-- shows and after it has gone in each loop: loops of different lengths, so
+-- the stars drift apart and twinkle at random.
 local STARS = {
-    { -24, -10, 20, 0 },    { 22, -18, 16, 0.35 }, { -10, 18, 14, 0.7 },  { 16, 10, 22, 1.05 },
-    { 2, -30, 14, 0.2 },    { -34, 8, 12, 0.55 },  { 36, -4, 14, 0.9 },   { -4, 2, 18, 1.25 },
-    { -20, -32, 12, 1.4 },  { 26, 24, 12, 0.1 },   { -30, 26, 16, 0.8 },  { 8, -14, 12, 1.6 },
+    { -24, -10, 20, 0, 0.3 },    { 22, -18, 16, 0.35, 0.5 }, { -10, 18, 14, 0.7, 0.2 },  { 16, 10, 22, 1.05, 0.4 },
+    { 2, -30, 14, 0.2, 0.6 },    { -34, 8, 12, 0.55, 0.3 },  { 36, -4, 14, 0.9, 0.5 },   { -4, 2, 18, 1.2, 0.2 },
+    { -20, -32, 12, 0.4, 0.4 },  { 26, 24, 12, 0.1, 0.6 },   { -30, 26, 16, 0.8, 0.3 },  { 8, -14, 12, 0.6, 0.5 },
+    { 30, -26, 14, 0.15, 0.45 }, { -14, -22, 16, 1, 0.35 },  { 12, 30, 12, 0.5, 0.55 },  { -38, -12, 14, 0.3, 0.25 },
 }
-local PERIOD = 2
+local SHOWN = 1.3      -- seconds each star is seen in its loop
 
 local IsSecret, PlainString = EllesmereUI.IsSecret, EllesmereUI.PlainString
 
@@ -212,15 +221,13 @@ local function BuildMarker()
         star:SetTexture(STAR_TEX)
         star:SetBlendMode("ADD")
         star:SetDesaturated(true)
-        star:SetSize(p[3], p[3])
-        star:SetPoint("CENTER", host, "CENTER", p[1], p[2])
         star:SetAlpha(0)
         paint[i] = star
         local ag = Anim(star, "REPEAT")
         local d = p[4]
         Fade(ag, 0, 1, d, 0.25)
-        Fade(ag, 1, 0, d + 0.5, 0.5)
-        Fade(ag, 0, 0, d + 1, PERIOD - d - 1)  -- the rest of the loop
+        Fade(ag, 1, 0, d + 0.8, 0.5)
+        Fade(ag, 0, 0, d + SHOWN, p[5])  -- the rest of the loop
         -- a pop, then a twinkle down
         local grow = ag:CreateAnimation("Scale")
         grow:SetScaleFrom(0.3, 0.3)
@@ -231,8 +238,8 @@ local function BuildMarker()
         shrink:SetScaleFrom(1, 1)
         shrink:SetScaleTo(0.5, 0.5)
         shrink:SetStartDelay(d + 0.3)
-        shrink:SetDuration(0.7)
-        Move(ag, 0, 10, d, 1)
+        shrink:SetDuration(SHOWN - 0.3)
+        Move(ag, 0, 10, d, SHOWN)
         groups[i] = ag
     end
     host:SetScript("OnShow", function()
@@ -241,6 +248,26 @@ local function BuildMarker()
     host:SetScript("OnHide", function()
         for i = 1, #groups do groups[i]:Stop() end
     end)
+end
+
+-- Spreads the stars for the camera's distance now (read when the target
+-- changes: no event tells a zoom).
+local layoutScale
+local function Layout(icon)
+    local z = tonumber(GetCameraZoom()) or FAR
+    local k = (FAR + NEAR) / (math.max(z, 0) + NEAR)
+    k = math.floor(math.min(math.max(k, 0.8), 4) * 10 + 0.5) / 10
+    if k == layoutScale and host:GetParent() == icon then return end
+    layoutScale = k
+    host:SetParent(icon)
+    host:ClearAllPoints()
+    host:SetPoint("CENTER", icon, "CENTER", 0, DROP * k)
+    local size = math.sqrt(k)  -- bigger stars, not as much as the spread
+    for i, p in ipairs(STARS) do
+        local star = paint[i]
+        star:SetSize(p[3] * size, p[3] * size)
+        star:SetPoint("CENTER", host, "CENTER", p[1] * k, p[2] * k)
+    end
 end
 
 -- An object of a picked kind: its icon and the marker; another object or a
@@ -268,15 +295,12 @@ local function Refresh()
         return
     end
     if not host then BuildMarker() end
+    -- A child of the game's icon frame for the target (the nameplate without
+    -- one): shown, faded and scaled with it.
+    local uf = plate.UnitFrame
+    Layout(uf and uf.SoftTargetFrame or plate)
     if plateShown ~= plate then
         plateShown = plate
-        -- A child of the game's icon frame for the target (the nameplate
-        -- without one): shown, faded and scaled with it.
-        local uf = plate.UnitFrame
-        local icon = uf and uf.SoftTargetFrame or plate
-        host:SetParent(icon)
-        host:ClearAllPoints()
-        host:SetPoint("CENTER", icon, "CENTER", 0, DROP)
         host:Show()
     end
     if kindShown ~= kind then
