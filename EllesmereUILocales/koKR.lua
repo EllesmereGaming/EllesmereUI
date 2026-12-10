@@ -932,7 +932,7 @@ L["Frigid Power Glow"] = "혹한의 힘 반짝임"
 L["Frigid Power Audio"] = "혹한의 힘 효과음"
 L["Only in Dungeons and Raids"] = "던전 및 공격대에서만"
 L["Requires Frigid Power Glow"] = "혹한의 힘 반짝임 필요"
-L["Show Glows Only in Combat (global) is enabled, so this glow and its sound only show in combat. Turn that option off on the CDM Bars page to see the glow out of combat."] = "'전투 중일 때만 반짝임 표시 (전역)' 옵션이 켜져 있어 이 반짝임과 효과음은 전투 중에만 나타납니다. 전투 밖에서도 반짝임을 보려면 CDM 바 페이지에서 이 옵션을 끄세요."
+L["Show Glows Only in Combat (global) is enabled, so this glow and its sound only show in combat. Turn that option off on the CDM Bars page to see the glow out of combat."] = "'전투 중일 때만 반짝임 표시 (전역)' 옵션이 켜져 있어 이 반짝임과 효과음은 전투 중에만 작동합니다. 전투 외에서도 반짝임을 보려면 CDM 바 페이지에서 해당 옵션을 끄세요."
 L["Charge Hash Lines"] = "충전 구분선"
 L["Charge Hash Line Settings"] = "충전 구분선 설정"
 L["Enable Charge Hash Lines first"] = "충전 구분선을 먼저 켜세요"
@@ -13270,6 +13270,17 @@ L["EllesmereUI is still being updated for the 12.2 PTR. The errors have been fix
 L["Shows gold from all your characters on hover."] = "마우스를 올리면 모든 캐릭터의 골드를 표시합니다."
 L["Shows every character's gold on hover."] = "마우스를 올리면 모든 캐릭터의 골드를 표시합니다."
 
+-- Wisp & Ruin (EUI_WispAndRuin_Options.lua, EllesmereUI_WispAndRuin.lua)
+L["Wisp & Ruin"] = "Wisp & Ruin"
+L["WISP & RUIN"] = "WISP & RUIN"
+L["Enable Wisp & Ruin"] = "Wisp & Ruin 활성화"
+L["A small action game. Type /wisp to open it anywhere."] = "간단한 액션 미니게임입니다. 어디서나 /wisp를 입력해 열 수 있습니다."
+L["A small action game, played anywhere out of combat."] = "비전투 중 어디서나 즐길 수 있는 간단한 액션 미니게임입니다."
+L["Where the game's icon shows. Never inside an instance."] = "게임 아이콘을 표시할 위치입니다. 인스턴스 던전 내부에서는 표시되지 않습니다."
+L["Rested Area"] = "휴식 지역"
+L["Flight Path"] = "비행 경로"
+L["Open"] = "열기"
+
 -- ============================================================================
 -- v10.0.8 패치 노트 (Patch Notes v10.0.8)
 -- ============================================================================
@@ -13370,3 +13381,43 @@ L["Target, Focus and Hover patterns, shields and cast tints no longer show a pix
 L["Bonus objectives in a hidden quest tracker no longer take mouse clicks."] = "숨겨진 퀘스트 추적기의 추가 목표가 마우스 클릭을 가로채던 문제를 수정했습니다."
 L["Switching to a profile that uses the other quest tracker now asks for a reload."] = "다른 퀘스트 추적기를 사용하는 프로필로 전환할 때 이제 UI 다시 불러오기를 안내합니다."
 L["Cooldown timers stay inside the entry border, drawn in the Quickdraw font."] = "재사용 대기시간 초읽기가 항목 테두리 안쪽에 유지되며 빠른 실행 글꼴로 표시됩니다."
+
+-- ============================================================================
+-- v10.1 패치 노트 (Patch Notes v10.1)
+-- ============================================================================
+-- 주요 기능 (Features)
+L["Now Works on the 12.2 PTR"] = "12.2 PTR에서 정상 작동"
+L["Cooldowns, buffs, Tracking Bars and totems now work on the 12.2 PTR, Mythic+ and raids included, with every per-spell setting kept"] = "재사용 대기시간, 강화 효과, 추적 바, 토템이 쐐기돌 및 공격대를 포함한 12.2 PTR에서 정상 작동하며 모든 주문별 설정도 그대로 유지됩니다"
+
+-- 수정 사항 (Fixes)
+L["The Window Skins row says it follows only the corner radius, and the Windows preview shows the Window Skins' own border."] = "'창 스킨' 항목에 모서리 곡률만 따른다는 안내가 표시되며, '창' 미리보기에서 창 스킨 자체의 테두리가 표시됩니다."
+L["Another character's bags no longer shrink to a thin strip when the sidebar is closed, under Auto-Size with the Compact display and on WoW Forever."] = "자동 크기를 사용하는 압축 보기 및 WoW 포에버에서 사이드바를 닫았을 때 다른 캐릭터의 가방이 가느다랗게 줄어들던 문제를 수정했습니다."
+L["The Auction House search box and Filter button borders no longer stretch into tall strips after another addon hides the auction house and brings it back."] = "다른 애드온이 경매장을 숨겼다가 다시 표시한 뒤 경매장 검색창과 '필터' 버튼의 테두리가 세로로 길게 늘어나던 문제를 수정했습니다."
+L["Window Skins borders now round with the window's Corner Radius from the first open, and Corner Radius is grayed out on border styles that cannot round."] = "창을 처음 열 때부터 창 스킨 테두리에 '모서리 곡률'이 적용되며, 모서리를 둥글게 할 수 없는 테두리 스타일에서는 '모서리 곡률' 옵션이 비활성화됩니다."
+L["The Auction House Bid button no longer overlaps Buyout, the bid's copper box takes the window skin, and its silver and copper coins show again."] = "경매장의 '입찰' 버튼이 '즉시 구입' 버튼과 겹치던 문제를 수정했으며, 입찰 동화 입력 칸에 창 스킨이 적용되고 은화와 동화 동전 아이콘도 다시 표시됩니다."
+L["Audio Effect on CD Ready now plays when the cooldown ends, and only once."] = "'재사용 준비 시 효과음'이 재사용 대기시간이 끝나는 시점에 한 번만 정상 재생됩니다."
+L["Keybinds no longer show another macro's key when two macros share a name."] = "이름이 같은 매크로가 두 개 있을 때 다른 매크로의 단축키가 표시되던 문제를 수정했습니다."
+L["Loot Feed amounts no longer run past the frame, and silver and copper line up from row to row."] = "전리품 피드의 금액이 프레임 밖으로 넘치지 않으며, 은화와 동화가 줄마다 가지런히 정렬됩니다."
+L["Several errors on the 12.2 PTR are fixed."] = "12.2 PTR에서 발생하던 여러 오류를 수정했습니다."
+L["The class resource border's Thickness now works on Circle, Diamond, Hexagon and Shield pips."] = "직업 자원 테두리의 '두께' 설정이 원, 다이아몬드, 육각형, 방패 모양 칸에서도 정상 작동합니다."
+L["Units 10 or more levels above you now show their level instead of ?? on nameplates, unit frames, raid frames and tooltips."] = "플레이어보다 10레벨 이상 높은 대상도 이름표, 유닛 프레임, 공격대 프레임, 툴팁에 ?? 대신 실제 레벨이 표시됩니다."
+L["The Debuffs bar's preview shows real debuff icons instead of question marks."] = "'약화 효과' 바 미리보기에서 물음표 대신 실제 약화 효과 아이콘이 표시됩니다."
+L["Current Zone Only and the Zone sort now go by the quests in your own zone, and a quest stays listed after its local objective is done until you leave the zone."] = "'현재 지역만' 필터와 '지역' 정렬이 이제 플레이어가 있는 지역의 퀘스트를 기준으로 동작하며, 지역 목표를 완료한 퀘스트도 해당 지역을 떠날 때까지 목록에 유지됩니다."
+L["With Show Toggle on Quests Header on, the header stays when the filters hide every quest, and clicking a quest only the EUI tracker lists opens its Quest Details."] = "'퀘스트 제목줄에 필터 토글 표시'를 켠 상태에서 필터로 모든 퀘스트가 숨겨져도 제목줄이 유지되며, EUI 추적기에만 표시된 퀘스트를 클릭하면 해당 퀘스트 상세 정보가 열립니다."
+L["Menus opened while holding right-click to turn the camera can now be used, and the camera keeps turning after the menu closes while the button is still held."] = "우클릭을 누른 채 시점을 회전하는 도중에 연 메뉴도 정상적으로 사용할 수 있으며, 버튼을 계속 누르고 있으면 메뉴가 닫힌 뒤에도 시점 회전이 유지됩니다."
+L["Macro entries now show the cooldown and charges of what they cast."] = "매크로 항목에 해당 매크로가 시전하는 기술의 재사용 대기시간과 충전 횟수가 표시됩니다."
+L["Brazilian Portuguese, German, Korean, Spanish and Traditional Chinese translations updated."] = "브라질 포르투갈어, 독일어, 한국어, 스페인어 및 중국어 번체 번역을 업데이트했습니다."
+
+-- ============================================================================
+-- v10.1.1 패치 노트 (Patch Notes v10.1.1)
+-- ============================================================================
+-- 주요 기능 (Features)
+L["Heal Prediction on Pets"] = "소환수 프레임 치유 예측"
+L["Heal Prediction can now show on pet frames too: pick Players, Pets or both"] = "이제 소환수 프레임에도 치유 예측을 표시할 수 있으며, 플레이어, 소환수 또는 둘 다 선택할 수 있습니다"
+
+-- 수정 사항 (Fixes)
+L["The World Refresh Timer no longer shows Blizzard's backdrop when it is already up at login."] = "접속 시 이미 표시되어 있는 (블리자드) 위상 새로고침 초읽기 창에 블리자드 기본 배경이 함께 보이던 문제를 수정했습니다."
+L["The Equipment Manager's icon picker no longer crops its icons to the center and follows the character sheet's Icon Zoom."] = "장비 관리창 아이콘 선택기의 아이콘이 중앙으로 잘리지 않으며, 캐릭터 창의 '아이콘 확대' 설정을 정상적으로 따릅니다."
+L["Buff durations no longer disappear in combat outside instances on the 12.2 PTR."] = "12.2 PTR에서 인스턴스 던전 외부 전투 중 강화 효과 지속 시간이 사라지던 문제를 수정했습니다."
+L["Frigid Power Glow now explains when Show Glows Only in Combat keeps it hidden outside combat."] = "'전투 중일 때만 반짝임 표시' 옵션으로 인해 전투 외에서 숨겨질 때 '혹한의 힘 반짝임'이 이를 안내하도록 개선했습니다."
+L["Brazilian Portuguese, Spanish and Traditional Chinese translations updated."] = "브라질 포르투갈어, 스페인어 및 중국어 번체 번역을 업데이트했습니다."
