@@ -7932,6 +7932,15 @@ L["Your group is forming"] = "你的隊伍正在組建中"
 L["Your UI will reload to turn off the Group Finder."] = "將重新載入介面以停用組隊搜尋器。"
 L["Your UI will reload to turn on the Group Finder."] = "將重新載入介面以啟用組隊搜尋器。"
 
+-- == Wisp & Ruin ==========================================================
+L["A small action game, played anywhere out of combat."] = "一款小型動作遊戲，脫離戰鬥時隨處可玩。"
+L["A small action game. Type /wisp to open it anywhere."] = "一款小型動作遊戲。在任何地方輸入 /wisp 即可開啟。"
+L["Enable Wisp & Ruin"] = "啟用 Wisp & Ruin"
+L["Flight Path"] = "飛行點"
+L["Open"] = "開啟"
+L["Rested Area"] = "休息區域"
+L["Where the game's icon shows. Never inside an instance."] = "遊戲圖示的顯示位置。在副本內一律不顯示。"
+
 -- == Core / General =======================================================
 L["\"%1$s\" was saved but cannot be loaded because this spec has an assigned profile."] = "「%1$s」已儲存，但由於此專精已指定了其他設定檔，因此無法載入。"
 L["\"%1$s\" was saved but cannot be loaded because this spec has an assigned profile. Switch specs or remove the spec assignment to use it."] = "「%1$s」已儲存，但由於此專精已指定了其他設定檔，因此無法載入。請切換專精或移除該專精的設定檔指定來使用它。"
@@ -10883,8 +10892,6 @@ L["Random hearthstone picks use your Toy Box favorites."] = "隨機爐石會從�
 L["SYNDICATOR"] = "SYNDICATOR"
 L["Shows your other characters' bags, bank and gold from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and Bank in the bags sidebar for their bank, from anywhere. Applies to all characters."] = "從 Syndicator 顯示你其他角色的背包、銀行與金幣。使用背包或銀行標題旁的角色按鈕查看其他角色的背包或銀行，使用背包側邊欄中的銀行隨處查看其銀行。套用至所有角色。"
 L["Shows your other characters' bags, bank and gold, and the warband bank, from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and Bank in the bags sidebar for their bank or the warband bank, from anywhere. Applies to all characters."] = "從 Syndicator 顯示你其他角色的背包、銀行與金幣，以及戰隊銀行。使用背包或銀行標題旁的角色按鈕查看其他角色的背包或銀行，使用背包側邊欄中的銀行隨處查看其銀行或戰隊銀行。套用至所有角色。"
-L["Requires the Syndicator addon."] = "需要 Syndicator 插件。"
-L["Shows the gold of all your characters on hover, from Syndicator."] = "滑鼠移過時顯示你所有角色的金幣，資料來自 Syndicator。"
 L["Delete %1$s's saved data from Syndicator? It is saved again the next time you log in on that character."] = "要從 Syndicator 刪除%1$s已儲存的資料嗎？下次登入該角色時會重新儲存。"
 L["Quest Item Sparkles"] = "任務物品閃光"
 L["Makes lootable quest objects sparkle, like in retail."] = "讓可拾取的任務物品像正式服一樣閃光。"
