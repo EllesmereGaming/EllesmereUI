@@ -167,6 +167,17 @@ local function FadeNineSlice(nsl)
 end
 WSkin.FadeNineSlice = FadeNineSlice
 
+-- A BackdropTemplate frame's nine pieces (regions on the frame itself) hidden,
+-- for a backdrop whose shell fade does not hold. Only a new SetBackdrop shows
+-- them again, so the caller runs this from its show pass as well.
+function WSkin.HideBackdrop(frame)
+    if not frame or frame:IsForbidden() then return end
+    for i = 1, #NINESLICE_PIECES do
+        local p = frame[NINESLICE_PIECES[i]]
+        if p and p.Hide then p:Hide() end
+    end
+end
+
 -------------------------------------------------------------------------------
 --  Restrip registry: frames Blizzard repaints get re-faded on demand. Every
 --  texture the engine itself created is protected via the frame's FFD entry.
@@ -350,6 +361,20 @@ local function RoundShell(frame, d)
     EUI.RoundCorners(frame, radius, _roundOpts)
     _roundOpts.textures, _roundOpts.border, _roundOpts.corners = nil, nil, nil
     d.rounded, d.roundKey, d.roundRing, d.roundStyleKey, d.roundCorners = true, radius, border, style, corners
+    -- The ring is fitted to its size at this pass (a Glow / Shadow ring caps
+    -- its corners at half its short side), and a shell is often skinned
+    -- before Blizzard lays it out (the Game Menu sizes itself to its buttons
+    -- on show): the ring kept the corners of the small frame, nearly square
+    -- around the rounded body. Fit it again when its frame (ours) changes size.
+    if border and d.roundRingHook ~= border then
+        d.roundRingHook = border
+        border:HookScript("OnSizeChanged", function(ring)
+            if d.rounded and d.roundRing == ring then
+                d.roundKey = nil
+                RoundShell(frame, d)
+            end
+        end)
+    end
 end
 
 -- A shell whose Blizzard content reaches some of its corners (region: the

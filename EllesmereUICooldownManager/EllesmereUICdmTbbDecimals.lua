@@ -410,9 +410,17 @@ local function GatesReady(thrs)
     return true
 end
 
--- Where Lua can be denied an aura's count: an instance, or /euidev's forced
--- restrictions. Only there does a bar Blizzard draws get a stack twin.
+-- Where Lua can be denied an aura's count or time: an instance, or /euidev's
+-- forced restrictions; on 12.2 anywhere. Only there do the twins that draw a
+-- hidden count or time stand ready (the stack and time twins here, the Glow at
+-- Stacks twins, the own-drawn icons' aura timers).
 local function CountsMayHide()
+    -- 12.2 CHANGE [aura secrecy in open-world combat]: on the 12.2 PTR aura
+    -- times and counts turn secret in open-world combat too (PTR reports
+    -- 2026-12-10: buff durations gone as soon as combat starts outside an
+    -- instance), so the twins stand ready everywhere. A twin draws only what
+    -- the plain path cannot, so out of combat nothing changes.
+    if EllesmereUI.IS_122 == true then return true end
     if IsInInstance() then return true end
     return EllesmereUI.IsDevModeActive() and true or false
 end

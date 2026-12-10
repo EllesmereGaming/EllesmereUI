@@ -5253,6 +5253,7 @@ L["Page"]                                                       = "Page"
 L["Paste Interrupted"]                                          = "Collage interrompu"
 L["Peek Modifier"]                                              = "Modificateur d'aperçu"
 L["Pets"]                                                       = "Familiers"
+L["Players"]                                                    = "Joueurs"
 L["Phone"]                                                      = true -- son
 L["Physical damage reduction: %.2f%%"]                          = "Réduction des dégâts physiques : %.2f%%"
 L["Pick a style for all reskinned Blizzard windows."]           = "Choisissez un style pour toutes les fenêtres Blizzard restylées."

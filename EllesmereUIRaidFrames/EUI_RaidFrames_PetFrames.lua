@@ -40,7 +40,7 @@ I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
 do
 local FB = ns._FB
 local PF = { buttons = {}, trackers = {}, byUnit = {}, ownerButtons = {}, ownerByUnit = {}, watching = false,
-             shownEv = false, tgtEv = false, petEv = false, tgtWanted = false }
+             shownEv = false, tgtEv = false, petEv = false, tgtWanted = false, predEv = false, predWanted = false }
 ns._PF = PF
 
 PF.MAX = 40
@@ -293,6 +293,165 @@ PF.TargetWanted = function()
     return (s and s.targetBorderEnabled ~= false) and true or false
 end
 
+-------------------------------------------------------------------------------
+--  Heal Prediction (the Heal Prediction row's Pets entry, ns.RF_HealPredPets;
+--  the opacity and color are the frames' own). As on the raid frames: a status
+--  bar the size of the health bar, its range the pet's maximum health, hung off
+--  the fill's health edge inside a clip over the health bar, so the heal runs
+--  into the missing health and stops at the bar's end. Built on a button's first
+--  paint with the option on; the values go straight to the bar (secret-safe).
+-------------------------------------------------------------------------------
+PF.PRED_COLOR = { r = 102/255, g = 243/255, b = 102/255 }
+-- Button -> { clip, bar, shown, sGen, sS }; settings table -> on, for the current absorb generation
+-- (an unset switch reads through the proxies' whole chain, so it is read once per generation).
+PF.pred = setmetatable({}, { __mode = "k" })
+PF.predOnOf = setmetatable({}, { __mode = "k" })
+
+PF.PredOn = function(s)
+    if PF.predGen ~= ns._absorbGen then
+        PF.predGen = ns._absorbGen
+        wipe(PF.predOnOf)
+    end
+    local v = PF.predOnOf[s]
+    if v == nil then
+        v = ns.RF_HealPredPets(s) and true or false
+        PF.predOnOf[s] = v
+    end
+    return v
+end
+
+-- One calculator for every pet (filled and read in one go), or false without the API.
+PF.Calc = function()
+    local c = PF.calc
+    if c == nil then
+        c = false
+        if CreateUnitHealPredictionCalculator and UnitGetDetailedHealPrediction then
+            c = CreateUnitHealPredictionCalculator()
+            if c.SetMaximumHealthMode then c:SetMaximumHealthMode(Enum.UnitMaximumHealthMode.Default) end
+            if not c.GetIncomingHeals then c = false end
+        end
+        PF.calc = c
+    end
+    return c
+end
+
+-- The bar's start on the fill's health edge, by the fill's axis and direction (a restyle can change
+-- both, or the fill texture). FB.StyleVisuals runs it after every restyle of the button.
+PF.PredAnchor = function(b, s)
+    local p = PF.pred[b]
+    if not p then return end
+    local health, bar = b._health, p.bar
+    local fill = health:GetStatusBarTexture()
+    local vert = ns.RF_IsVerticalFill(s)
+    bar:SetOrientation(vert and "VERTICAL" or "HORIZONTAL")
+    bar:ClearAllPoints()
+    if not fill then
+        bar:SetPoint("TOPLEFT", health, "TOPLEFT", 0, 0)
+        return
+    end
+    local hpA, hpB = ns.RF_HpEdge(vert, health._euiInv and true or false)
+    if vert then
+        bar:SetPoint("BOTTOMLEFT", fill, hpA, 0, 0)
+        bar:SetPoint("BOTTOMRIGHT", fill, hpB, 0, 0)
+    else
+        bar:SetPoint("TOPLEFT", fill, hpA, 0, 0)
+        bar:SetPoint("BOTTOMLEFT", fill, hpB, 0, 0)
+    end
+end
+
+-- The health bar's size, kept on the prediction bar (one unit of either bar is the same length).
+PF.PredSize = function(health, w, h)
+    local p = PF.pred[health:GetParent()]
+    if p then p.bar:SetSize(w, h) end
+end
+
+PF.PredBuild = function(b, s)
+    local health = b._health
+    local clip = CreateFrame("Frame", nil, b)
+    clip:SetAllPoints(health)
+    clip:SetClipsChildren(true)
+    -- Over the fill, under the border (+8) and the texts.
+    clip:SetFrameLevel(health:GetFrameLevel() + 3)
+    clip:Hide()
+    local bar = CreateFrame("StatusBar", nil, clip)
+    bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    bar:SetSize(health:GetWidth(), health:GetHeight())
+    local p = { clip = clip, bar = bar, shown = false }
+    PF.pred[b] = p
+    health:HookScript("OnSizeChanged", PF.PredSize)
+    FB.styleHooks[b] = PF.PredAnchor
+    PF.PredAnchor(b, s)
+    return p
+end
+
+PF.PredHide = function(p)
+    if p and p.shown then
+        p.shown = false
+        p.clip:Hide()
+    end
+end
+
+-- The pet's incoming heals. Hidden without a pet or with the option off for this button's settings.
+PF.PaintPred = function(b, u, s)
+    local p = PF.pred[b]
+    if not (u and PF.PredOn(s) and UnitExists(u)) then
+        PF.PredHide(p)
+        return
+    end
+    p = p or PF.PredBuild(b, s)
+    local bar = p.bar
+    if p.sGen ~= ns._absorbGen or p.sS ~= s then
+        p.sGen, p.sS = ns._absorbGen, s
+        local pc = s.healPredColor or PF.PRED_COLOR
+        bar:SetStatusBarColor(pc.r, pc.g, pc.b, (s.healPredOpacity or 75) / 100)
+    end
+    local calc = PF.Calc()
+    local maxH, inc
+    if calc then
+        UnitGetDetailedHealPrediction(u, nil, calc)
+        maxH, inc = calc:GetMaximumHealth(), calc:GetIncomingHeals()
+    else
+        maxH = UnitHealthMax(u)
+        inc = UnitGetIncomingHeals and UnitGetIncomingHeals(u)
+    end
+    ns._RFPushRange(bar, maxH or 0, not issecretvalue(maxH))
+    bar:SetValue(inc or 0)
+    if not p.shown then
+        p.shown = true
+        p.clip:Show()
+    end
+end
+
+-- UNIT_HEAL_PREDICTION: once per frame per pet, however many heals land or change. The flush reads
+-- the button's unit again (the header may have handed the button another pet since the event).
+PF.predDue = {}
+PF.PredFlush = function(self)
+    self:Hide()
+    for b in pairs(PF.predDue) do
+        PF.predDue[b] = nil
+        if b:IsVisible() then PF.PaintPred(b, FB.UnitOf(b), FB.Source(b)) end
+    end
+end
+PF.PaintPredEv = function(b)
+    PF.predDue[b] = true
+    local fl = PF.predFlusher
+    if not fl then
+        fl = CreateFrame("Frame")
+        fl:Hide()
+        fl:SetScript("OnUpdate", PF.PredFlush)
+        PF.predFlusher = fl
+    end
+    fl:Show()
+end
+
+-- Whether a pet that is up draws its incoming heals: the option on in the settings it is styled from.
+-- Read by PF.SyncListeners, which ends every apply and party restyle; those also repaint the pets on
+-- screen, so a settings write reaches the bars with no pass of its own.
+PF.PredWanted = function()
+    if PF.active and PF.PredOn(PF.StyleSource()) then return true end
+    return (PF.ownerActive and PF.PredOn(PF.PartySource())) and true or false
+end
+
 -- Every pet listener runs only while a pet button is on screen (the header hidden solo or in a pet
 -- battle, or the party frames down, leaves none): the trackers' health, name and range, the vehicle
 -- edges, UNIT_PET beside the party frames, and target changes while a Target Border can show. A
@@ -310,6 +469,21 @@ PF.SyncShownEvents = function()
         PF.petEv = pet
         if pet then ev:RegisterEvent("UNIT_PET") else ev:UnregisterEvent("UNIT_PET") end
     end
+    -- Incoming heals while a pet on screen draws them. A flip of the shown state itself is handled
+    -- below, where the trackers register (or drop) everything.
+    local pred = (want and PF.predWanted) and true or false
+    if PF.predEv ~= pred then
+        PF.predEv = pred
+        if PF.shownEv == want then
+            for _, tr in ipairs(PF.trackers) do
+                if pred then
+                    tr.frame:RegisterUnitEvent("UNIT_HEAL_PREDICTION", tr.u1, tr.u2)
+                else
+                    tr.frame:UnregisterEvent("UNIT_HEAL_PREDICTION")
+                end
+            end
+        end
+    end
     if PF.shownEv == want then return end
     PF.shownEv = want
     if want then
@@ -326,6 +500,7 @@ end
 -- Target Border setting.
 PF.SyncListeners = function()
     PF.tgtWanted = PF.TargetWanted()
+    PF.predWanted = PF.PredWanted()
     PF.SyncShownEvents()
 end
 
@@ -338,6 +513,7 @@ PF.TrackerEvents = function(tr, on)
         return
     end
     for _, ev in ipairs(PF.EVENTS) do f:RegisterUnitEvent(ev, tr.u1, tr.u2) end
+    if PF.predEv then f:RegisterUnitEvent("UNIT_HEAL_PREDICTION", tr.u1, tr.u2) end
     if tr.u1 == "pet" then
         f:RegisterUnitEvent("UNIT_IN_RANGE_UPDATE", tr.u2)
     else
@@ -372,6 +548,7 @@ PF.Refresh = function(b)
     if not FB.Update(b, PF) then FB.ApplyBorderColor(b) end
     PF.ApplyRange(b)
     local u = FB.UnitOf(b)
+    PF.PaintPred(b, u, FB.Source(b))
     local g = u and UnitGUID(u)
     if issecretvalue(g) then g = nil end
     local d = GetFFD(b)
@@ -684,6 +861,12 @@ end
 PF.PaintName = function(b, u)
     if UnitExists(u) then FB.PaintName(b, u, FB.Source(b)) end
 end
+-- A new maximum health also moves the heal prediction's range (a shown one only).
+PF.PaintHealthMax = function(b, u)
+    PF.PaintHealth(b, u)
+    local p = PF.pred[b]
+    if p and p.shown then PF.PaintPred(b, u, FB.Source(b)) end
+end
 
 -- The event's pet is on the header button holding it, and beside the party frames on its Beside
 -- Owner pet (your pet on your own pet button or on the party frame showing you: one of them shows).
@@ -693,6 +876,10 @@ PF.OnTrackerEvent = function(_, event, u)
         paint = PF.ApplyRange
     elseif event == "UNIT_NAME_UPDATE" then
         paint = PF.PaintName
+    elseif event == "UNIT_HEAL_PREDICTION" then
+        paint = PF.PaintPredEv
+    elseif event == "UNIT_MAXHEALTH" then
+        paint = PF.PaintHealthMax
     end
     local b = PF.byUnit[u]
     if b and b:IsVisible() then paint(b, u) end
@@ -1298,10 +1485,10 @@ end
 -- the first time a preview shows with Show Pets on; the preview code makes room and places them.
 PF.PV_PETS = {
     { name = "Felhunter", hp = 100 },
-    { name = "Ghoul", hp = 64 },
+    { name = "Ghoul", hp = 64, pred = 20 },
     { name = "Spirit Beast", hp = 100 },
-    { name = "Water Elemental", hp = 38 },
-    { name = "Imp", hp = 85 },
+    { name = "Water Elemental", hp = 38, pred = 25 },
+    { name = "Imp", hp = 85, pred = 10 },
 }
 PF.OPPOSITE = { RIGHT = "LEFT", LEFT = "RIGHT", DOWN = "UP", UP = "DOWN" }
 PF.pv = {}
@@ -1351,6 +1538,7 @@ PF.PvFrame = function(i, parent, s, w, h, c, grouped)
     f._health:SetValue(f._health._euiInv and (100 - pct) or pct)
     -- The fill as the real pets paint it (the Dark Mode palette, or their Fill Color at this health).
     FB.PaintBarColor(f, PF, s, pct / 100)
+    PF.PvPred(f, s, pet.pred)
     -- The texts with the boss/pet rules: made-up health (3000 per percent) and a heal absorb
     -- of a quarter of it, in the raid preview's proportions.
     local st = FB.txs[f]
@@ -1361,6 +1549,28 @@ PF.PvFrame = function(i, parent, s, w, h, c, grouped)
     ns.RF_TextPreview(st, s, pv)
     f:Show()
     return f
+end
+
+-- A preview pet's heal prediction (amt: percent of its health), as the raid preview shows it: hidden
+-- while the indicator preview shows, and in test mode with its Heal Prediction box off.
+PF.PvPred = function(f, s, amt)
+    local on = amt and PF.PredOn(s) and not ns._indicatorsVisible
+    if on and ns._testMode and ns._testHealPrediction == false then on = false end
+    local p = PF.pred[f]
+    if not on then
+        PF.PredHide(p)
+        return
+    end
+    p = p or PF.PredBuild(f, s)
+    local pc = s.healPredColor or PF.PRED_COLOR
+    p.bar:SetStatusBarColor(pc.r, pc.g, pc.b, (s.healPredOpacity or 75) / 100)
+    p.bar:SetMinMaxValues(0, 100)
+    p.bar._rMax = nil
+    p.bar:SetValue(amt)
+    if not p.shown then
+        p.shown = true
+        p.clip:Show()
+    end
 end
 
 -- Beside Owner preview: the pet size, side and gap as the real pets take them, the room it needs

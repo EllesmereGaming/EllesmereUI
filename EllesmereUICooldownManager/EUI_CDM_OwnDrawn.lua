@@ -1032,8 +1032,9 @@ end
 --  and anchored to UIParent and placed by number over the twin, never in the
 --  twin's or the bar's frame tree or anchor family; once it parents a
 --  container the proxy never shows, hides or rescales in combat (alpha does
---  it); nothing is read from a slot. Built only where times can hide (an
---  instance, or /euidev: ns.CdmCountsMayHide) and released when that turns.
+--  it); nothing is read from a slot. Built only where times can hide
+--  (ns.CdmCountsMayHide: anywhere on 12.2, where open-world combat hides
+--  them too) and released when that turns.
 --  A twin's first build goes on in or out of combat; a later one (a changed
 --  look or id set) waits for combat's end.
 -------------------------------------------------------------------------------
