@@ -5052,6 +5052,15 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                             EnsureSS()
                             SetOwn("frigidGlow", v)
                             if v then ns._cdmAnyFrigidPower = true end
+                            -- The global combat-only glow gate holds this glow out of
+                            -- combat too: say so when the pick expects it outside.
+                            if (v == "always" or v == "instance") and ns._cdmGlowOOCGate then
+                                menu:Hide()
+                                EllesmereUI:ShowInfoPopup({
+                                    title = EllesmereUI.L("Frigid Power Glow"),
+                                    content = EllesmereUI.L("Show Glows Only in Combat (global) is enabled, so this glow and its sound only show in combat. Turn that option off on the CDM Bars page to see the glow out of combat."),
+                                })
+                            end
                         end,
                         function() return not ss.frigidGlow end)
                     MakeSubnavRow("Frigid Power Audio", CDR_AUDIO_ITEMS,
