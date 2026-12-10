@@ -108,13 +108,22 @@ local COLORS = {
 -- The marker, on the object under the game's icon for it: stars that pop,
 -- twinkle and rise all over it. Animation groups only: no Lua runs per frame.
 local STAR_TEX = "Interface\\Cooldown\\star4"
--- Laid out for the camera at its farthest (GetCameraZoom() ~38): the object's
--- middle DROP below the icon's. The object the Interact key would use stands
--- by the player, so its size on screen grows as the camera comes in, about
--- as (FAR + NEAR) / (zoom + NEAR) (measured: a vein 3.4 times taller at zoom
--- 5 than at 38).
-local DROP = -55
+-- The object's middle is GAP below the game's icon (the gap from the icon to
+-- the object's top, the same at any distance), then half the object's height
+-- lower. That half height and the stars' spread are laid out for the camera
+-- at its farthest (GetCameraZoom() ~38), per kind (SHAPES: half height,
+-- spread). The object the Interact key would use stands by the player, so
+-- its size on screen grows as the camera comes in, about as
+-- (FAR + NEAR) / (zoom + NEAR) (measured: a vein 60 px under its icon at zoom
+-- 38, 130 px at zoom 5).
+local GAP = 30
 local FAR, NEAR = 38, 8.5
+local SHAPES = {
+    herbs = { 8, 0.6 },
+    ore = { 30, 1 },
+    chests = { 16, 0.8 },
+    objects = { 18, 0.8 },
+}
 -- Stars: x, y from the object's middle, size, then the seconds before it
 -- shows and after it has gone in each loop: loops of different lengths, so
 -- the stars drift apart and twinkle at random.
@@ -250,24 +259,27 @@ local function BuildMarker()
     end)
 end
 
--- Spreads the stars for the camera's distance now (read when the target
--- changes: no event tells a zoom).
-local layoutScale
-local function Layout(icon)
+-- Spreads the stars over the object of that kind for the camera's distance
+-- now (read when the target changes: no event tells a zoom).
+local laidOut
+local function Layout(icon, kind)
     local z = tonumber(GetCameraZoom()) or FAR
     local k = (FAR + NEAR) / (math.max(z, 0) + NEAR)
     k = math.floor(math.min(math.max(k, 0.8), 4) * 10 + 0.5) / 10
-    if k == layoutScale and host:GetParent() == icon then return end
-    layoutScale = k
+    local key = kind .. k
+    if key == laidOut and host:GetParent() == icon then return end
+    laidOut = key
+    local shape = SHAPES[kind]
+    local spread = shape[2] * k
     host:SetParent(icon)
     host:ClearAllPoints()
-    host:SetPoint("CENTER", icon, "CENTER", 0, DROP * k)
-    -- The stars grow as much as the spread: the object looks the same from
-    -- near and far.
+    host:SetPoint("CENTER", icon, "CENTER", 0, -(GAP + shape[1] * k))
+    -- The stars grow with the camera as much as their spread: the object
+    -- looks the same from near and far.
     for i, p in ipairs(STARS) do
         local star = paint[i]
         star:SetSize(p[3] * k, p[3] * k)
-        star:SetPoint("CENTER", host, "CENTER", p[1] * k, p[2] * k)
+        star:SetPoint("CENTER", host, "CENTER", p[1] * spread, p[2] * spread)
     end
 end
 
@@ -299,7 +311,7 @@ local function Refresh()
     -- A child of the game's icon frame for the target (the nameplate without
     -- one): shown, faded and scaled with it.
     local uf = plate.UnitFrame
-    Layout(uf and uf.SoftTargetFrame or plate)
+    Layout(uf and uf.SoftTargetFrame or plate, kind)
     if plateShown ~= plate then
         plateShown = plate
         host:Show()
