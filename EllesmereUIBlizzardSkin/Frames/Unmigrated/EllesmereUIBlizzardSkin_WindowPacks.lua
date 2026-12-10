@@ -13370,6 +13370,8 @@ local function Skin_AuctionHouse()
     local function MoneyBox(eb)
         if not eb then return end
         WSkin.EditBox(eb)
+        -- The fade takes the coin icon too; gold re-shows its own on text change.
+        if eb.texture and not eb.darkenOnDigits then eb.texture:SetAlpha(1) end
         local n = eb.GetName and eb:GetName()
         if n then
             for _, suf in ipairs({ "Left", "Middle", "Right" }) do
