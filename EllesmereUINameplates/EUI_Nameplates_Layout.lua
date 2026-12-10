@@ -715,7 +715,7 @@ do
     end
     -- The unit's level difficulty color, r, g, b; nil while its level cannot be read.
     function ns.NP_UnitLevelColor(unit)
-        local lvl = UnitEffectiveLevel(unit)
+        local lvl = EllesmereUI.UnitShownLevel(unit)
         if type(lvl) ~= "number" or (issecretvalue and issecretvalue(lvl)) then return nil end
         return LevelRGB(unit, lvl)
     end
@@ -725,7 +725,7 @@ do
     -- "??"); "diffAll" does too and ranks friendly units as well (the friendly player
     -- plates' Color Level by Difficulty); any other value returns it plain.
     function ns.GetUnitLevelText(unit, color)
-        local lvl = UnitEffectiveLevel(unit)
+        local lvl = EllesmereUI.UnitShownLevel(unit)
         if type(lvl) ~= "number" or (issecretvalue and issecretvalue(lvl)) then
             return "??"
         end
