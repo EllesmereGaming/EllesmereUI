@@ -608,6 +608,56 @@ local function _RegisterLegacyMacroItem(macroIndex, formatted, rank)
     if itemID then _SetKeybind(-itemID, formatted, rank) end
 end
 
+-- GetMacroIndexByName only takes a name, so same-named macros collide onto
+-- whichever comes first; break the tie by icon instead.
+local _ResolveMacroIndexForSlot
+do
+    -- name -> index, or a list of indices when names clash. Built on first
+    -- use, dropped on UPDATE_MACROS (ns.InvalidateMacroNameMap).
+    local nameMap
+
+    local function addMacro(map, i)
+        local name = GetMacroInfo(i)
+        if not name then return end
+        local cur = map[name]
+        if not cur then
+            map[name] = i
+        elseif type(cur) == "table" then
+            cur[#cur + 1] = i
+        else
+            map[name] = { cur, i }
+        end
+    end
+
+    local function buildNameMap()
+        local map = {}
+        local numAccount, numChar = GetNumMacros()
+        local base = Constants.MacroConsts.MAX_ACCOUNT_MACROS
+        for i = 1, numAccount or 0 do addMacro(map, i) end
+        for i = base + 1, base + (numChar or 0) do addMacro(map, i) end
+        return map
+    end
+
+    _ResolveMacroIndexForSlot = function(slot, macroName)
+        if not macroName then return nil end
+        if not nameMap then nameMap = buildNameMap() end
+        local hit = nameMap[macroName]
+        if type(hit) ~= "table" then return hit or GetMacroIndexByName(macroName) end
+        -- Real clash: only these few macros compare against the slot's icon.
+        local wantIcon = C_ActionBar.GetActionTexture(slot)
+        if wantIcon then
+            for n = 1, #hit do
+                local _, icon = GetMacroInfo(hit[n])
+                if icon == wantIcon then return hit[n] end
+            end
+        end
+        return hit[1]
+    end
+
+    function ns.InvalidateMacroNameMap() nameMap = nil end
+end
+ns.ResolveMacroIndexForSlot = _ResolveMacroIndexForSlot
+
 -- Resolve one action slot under one binding key into cache entries, at the
 -- given priority tier. Pure lookups plus writes into the two cache tables.
 local function _ResolveSlotBinding(slot, key, tier)
@@ -637,7 +687,7 @@ local function _ResolveSlotBinding(slot, key, tier)
         -- identifier -- resolve the real macro index via its name instead
         -- (same workaround EUI_CDM_HookPressMirror.lua's SlotSpellID already uses).
         local macroName = GetActionText(slot)
-        local macroIndex = macroName and GetMacroIndexByName(macroName)
+        local macroIndex = macroName and _ResolveMacroIndexForSlot(slot, macroName)
         if macroIndex and macroIndex > 0 then
             local live = GetMacroSpell(macroIndex)
             if live then _SetSpellKeybind(live, formatted, macroRank) end
