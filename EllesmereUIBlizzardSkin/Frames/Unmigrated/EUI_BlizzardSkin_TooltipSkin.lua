@@ -175,6 +175,19 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     local _ringOpts = { roots = {} }
     local _noTextures = {}
     local _roundedOwners = setmetatable({}, { __mode = "k" })  -- owner -> its border frame
+    -- A rounded ring is fitted to its frame's size at the pass (a Glow /
+    -- Shadow ring caps its corners at half its short side), and a popup is
+    -- often styled before Blizzard sizes it to its text: the ring kept the
+    -- corners of the small frame, nearly square around the rounded body. Its
+    -- frame (ours) fits it again when it changes size.
+    local _ringFit = setmetatable({}, { __mode = "k" })        -- border frame -> { radius, style }
+    local function _refitRing(border)
+        local fit = _ringFit[border]
+        if not fit then return end
+        _ringOpts.border, _ringOpts.style, _ringOpts.textures = border, fit.style, _noTextures
+        EllesmereUI.RoundCorners(border, fit.radius, _ringOpts)
+        _ringOpts.border = nil
+    end
     local function _roundConfiguredBorder(owner, prefix, textures, radius, bodyAlways)
         if not owner then return end
         local db = EllesmereUIDB or {}
@@ -191,14 +204,23 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 _ringOpts.border, _ringOpts.style, _ringOpts.textures = border, style, _noTextures
                 EllesmereUI.RoundCorners(border, radius, _ringOpts)
                 _ringOpts.border = nil
+                local fit = _ringFit[border]
+                if not fit then
+                    fit = {}
+                    _ringFit[border] = fit
+                    border:HookScript("OnSizeChanged", _refitRing)
+                end
+                fit.radius, fit.style = radius, style
             else
                 -- a style picked since that does not round: its ring square again
                 EllesmereUI.RoundCorners(border, 0)
+                if _ringFit[border] then _ringFit[border].radius = 0 end
             end
             _roundedOwners[owner] = border
         elseif _roundedOwners[owner] then
             EllesmereUI.RoundCorners(owner, 0)
             EllesmereUI.RoundCorners(_roundedOwners[owner], 0)
+            if _ringFit[_roundedOwners[owner]] then _ringFit[_roundedOwners[owner]].radius = 0 end
             _roundedOwners[owner] = nil
         end
     end
