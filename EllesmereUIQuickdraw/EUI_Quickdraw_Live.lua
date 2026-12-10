@@ -401,8 +401,43 @@ end
 -- there is nothing it may do.
 local ReleaseSecureState
 
+-- Mouselook (the right button held to turn the camera) pins and hides the
+-- cursor, so a menu opened during it could not be steered at all. The press
+-- stops it before the menu opens (ns.PauseMouselook, from the button's
+-- PreClick, ahead of the snippet that reads the cursor); the close starts it
+-- again while the right button is still down, so the camera carries on. A
+-- mouselook started here has to be ended here as well -- releasing the
+-- button does not end one an addon started -- so a GLOBAL_MOUSE_UP watch,
+-- registered only while it runs, ends it on the release (the same guard as
+-- Disable Right Click Targeting in EllesmereUIQoL).
+local mouselookPaused, mouselookGuard
+
+function ns.PauseMouselook()
+    if IsMouselooking() then
+        MouselookStop()
+        mouselookPaused = true
+    end
+end
+
+local function ResumeMouselook()
+    if not mouselookPaused then return end
+    mouselookPaused = nil
+    if not IsMouseButtonDown("RightButton") then return end
+    if not mouselookGuard then
+        mouselookGuard = CreateFrame("Frame")
+        mouselookGuard:SetScript("OnEvent", function(self)
+            if IsMouseButtonDown("RightButton") then return end
+            self:UnregisterEvent("GLOBAL_MOUSE_UP")
+            if IsMouselooking() then MouselookStop() end
+        end)
+    end
+    mouselookGuard:RegisterEvent("GLOBAL_MOUSE_UP")
+    MouselookStart()
+end
+
 function ns.Close()
     if not liveView then return end
+    ResumeMouselook()
     local palette = liveView:GetFrame()
     if not palette:IsShown() then
         ReleaseEscape()
