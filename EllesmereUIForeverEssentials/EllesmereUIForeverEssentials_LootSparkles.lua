@@ -7,12 +7,11 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --      reset, so it is set again after each).
 --    Gathering Resources, Chests, Other Interactable Objects: the suite's
 --      Modern WoW Glow and rising stars on the game's soft interact target
---      (the object the Interact key would use, one at a time), hung on the
---      icon its nameplate shows and colored by the cursor the game would
---      show for it: the
---      herbalism and mining cursors (GatherHerbs, Mine), a plain "use" cursor
---      (a chest, door or lever: no API tells them apart), or a cursor of its
---      own (a mailbox).
+--      (the object the Interact key would use, one at a time), hung on its
+--      nameplate's icon frame and colored by the cursor the game would show
+--      for it: the herbalism and mining cursors (GatherHerbs, Mine), a plain
+--      "use" cursor (a chest, door or lever: no API tells them apart), or a
+--      cursor of its own (a mailbox).
 --  Three account-wide soft interact CVars are held through HoldCVar while
 --  one of those three is on; EllesmereUIDB.lootSparklesSoftWas (not
 --  exported) keeps the values put back when all three are off.
@@ -72,7 +71,7 @@ ev:SetScript("OnEvent", function(_, _, name)
 end)
 
 -------------------------------------------------------------------------------
---  Gathering Resources, Other Interactable Objects
+--  Gathering Resources, Chests, Other Interactable Objects
 -------------------------------------------------------------------------------
 local UNIT = "softinteract"
 local SOFT_CVARS = {
@@ -101,8 +100,8 @@ local COLORS = {
 }
 local STYLE = 6     -- Modern WoW Glow (EllesmereUI.Glows.STYLES)
 local SIZE = 26     -- the square the glow frames, for the game's 24 px icon
--- The stars around the glow: x, y from the icon's center, start delay; one
--- loop is PERIOD seconds (C-side animations, nothing runs in Lua).
+-- The stars around the glow: x, y from its center, start delay; one loop is
+-- PERIOD seconds (animation groups: no Lua runs per frame).
 local STARS = { { -15, -4, 0 }, { 14, -9, 0.5 }, { -7, 13, 1 }, { 11, 9, 0.25 }, { 1, -15, 0.75 }, { -16, 8, 1.25 } }
 local STAR_TEX = "Interface\\Cooldown\\star4"
 local PERIOD = 2.4
@@ -111,7 +110,7 @@ local IsSecret, PlainString = EllesmereUI.IsSecret, EllesmereUI.PlainString
 
 local softEv = CreateFrame("Frame")
 local probe, refs      -- the texture the game's cursor is read from; cursor file = what the object is
-local host             -- the frame the glow runs around
+local host             -- the frame the glow and the stars are drawn on
 local stars = {}       -- { texture, animation group } per STARS entry
 local plateShown, kindShown
 
