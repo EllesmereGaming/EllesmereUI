@@ -13,8 +13,9 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --      "use" cursor (a chest, door or lever: no API tells them apart), or a
 --      cursor of its own (a mailbox).
 --  Three account-wide soft interact CVars are held through HoldCVar while
---  one of those three is on; EllesmereUIDB.lootSparklesSoftWas (not
---  exported) keeps the values put back when all three are off.
+--  one of those three is on (the nameplate one only while the target is a
+--  game object); EllesmereUIDB.lootSparklesSoftWas (not exported) keeps the
+--  values put back.
 -------------------------------------------------------------------------------
 local _, module = ...
 
@@ -79,6 +80,9 @@ local SOFT_CVARS = {
     SoftTargetIconGameObject = "1",
     SoftTargetNameplateInteract = "1",
 }
+-- Held only while the target is a game object: on a character (an NPC) it
+-- would give it a nameplate too.
+local PLATE_CVAR = "SoftTargetNameplateInteract"
 local SOFT_WATCHED = {}  -- CVAR_UPDATE names, lower case
 for name in pairs(SOFT_CVARS) do SOFT_WATCHED[name:lower()] = true end
 local SOFT_EVENTS = { "PLAYER_SOFT_INTERACT_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "CVAR_UPDATE" }
@@ -113,6 +117,8 @@ local probe, refs      -- the texture the game's cursor is read from; cursor fil
 local host             -- the frame the glow and the stars are drawn on
 local stars = {}       -- { texture, animation group } per STARS entry
 local plateShown, kindShown
+local plateWanted      -- the target last seen was a game object
+local HoldSoft
 
 local function SoftOn()
     return F.Enabled() and (F.Get("gather") or F.Get("chests") or F.Get("objects"))
@@ -203,9 +209,22 @@ local function Refresh()
     local kind
     -- UnitExists is false for a game object (WoW Forever 1.60.1).
     local object = UnitIsGameObject(UNIT)
-    if not IsSecret(object) and object then
+    if IsSecret(object) then object = nil end
+    if object then
         kind = Kind(UNIT)
         if kind and not F.Get(SETTINGS[kind]) then kind = nil end
+    end
+    -- A character drops the nameplate CVar; no target keeps it as it is.
+    local want = plateWanted
+    if object then
+        want = true
+    else
+        local unit = UnitExists(UNIT)
+        if not IsSecret(unit) and unit then want = false end
+    end
+    if want ~= plateWanted then
+        plateWanted = want
+        HoldSoft()
     end
     local plate = kind and C_NamePlate.GetNamePlateForUnit(UNIT)
     if not plate then
@@ -240,8 +259,10 @@ local function Refresh()
     end
 end
 
--- Holds the soft interact CVars, or puts back the ones it changed.
-local function HoldSoft()
+-- Holds the soft interact CVars wanted now, and puts back the others it
+-- changed. A write's own CVAR_UPDATE runs this function again: the saved
+-- table is read again after each write.
+function HoldSoft()
     local db = EllesmereUIDB
     local on = SoftOn()
     if not on and not db.lootSparklesSoftWas then return end
@@ -249,25 +270,24 @@ local function HoldSoft()
         EllesmereUI.CombatQueue.Defer("LootSparklesSoft", HoldSoft)
         return
     end
-    if on then
-        for name, want in pairs(SOFT_CVARS) do
-            local cur = C_CVar.GetCVar(name)
+    for name, want in pairs(SOFT_CVARS) do
+        local cur = C_CVar.GetCVar(name)
+        local was = db.lootSparklesSoftWas
+        if on and (name ~= PLATE_CVAR or plateWanted) then
             -- a client without the CVar: nothing to write
             if cur and cur ~= want and EllesmereUI.HoldCVar(name, want, OWNER) then
-                -- Read again: the write's own CVAR_UPDATE runs this function.
-                local was = db.lootSparklesSoftWas
+                was = db.lootSparklesSoftWas
                 if not was then
                     was = {}
                     db.lootSparklesSoftWas = was
                 end
                 if was[name] == nil then was[name] = cur end
             end
-        end
-    else
-        local was = db.lootSparklesSoftWas
-        db.lootSparklesSoftWas = nil
-        for name, before in pairs(was) do
-            if C_CVar.GetCVar(name) ~= before then
+        elseif was and was[name] ~= nil then
+            local before = was[name]
+            was[name] = nil
+            if next(was) == nil then db.lootSparklesSoftWas = nil end
+            if cur ~= before then
                 EllesmereUI.ReleaseCVar(name, before, OWNER)
             else
                 EllesmereUI.DropHold(name, OWNER)
