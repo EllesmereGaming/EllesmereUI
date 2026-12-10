@@ -37,18 +37,24 @@ local function Measure()
     if issecretvalue(dead) or dead then return end
     if Plain(C_SwingTimer.IsTargetWithinSwingRange(Enum.PlayerSwingType.MainHand)) then return "MELEE" end
 
-    local bound
+    local bound, previousBandKnown
     if not InCombatLockdown() then
         for _, yards in ipairs(distances) do
+            local tested = false
             for _, id in ipairs(items[yards]) do
-                if Plain(C_Item.IsItemInRange(id, "target")) then bound = yards; break end
+                local within = Plain(C_Item.IsItemInRange(id, "target"))
+                if within then bound = yards; break end
+                if within == false then tested = true end
             end
             if bound then break end
+            previousBandKnown = tested
         end
     end
     if bound and bound <= 35 then
         if bound <= 20 and KnownRange(75) == false then return "DEAD" end
-        return distanceKey[bound]
+        local key = distanceKey[bound]
+        if previousBandKnown == false then return key, "<= " .. labels[key] end
+        return key
     end
     local checked = bound ~= nil
     for _, spell in ipairs(spells) do
@@ -56,10 +62,13 @@ local function Measure()
         if within ~= nil then checked = true end
         if within then
             local band = spell == 1310785 and "SNIPER" or "MAX"
-            if bound then return band, labels[distanceKey[bound]] end
+            if bound then
+                local label = labels[distanceKey[bound]]
+                return band, previousBandKnown and label or "<= " .. label
+            end
             local info = C_Spell.GetSpellInfo(spell)
             local limit = info and Plain(info.maxRange)
-            return band, limit and limit > 0 and ("~" .. limit .. " yd") or "-"
+            return band, limit and limit > 0 and ("<= " .. limit .. " yd") or "-"
         end
     end
     if checked or not InCombatLockdown() then return "OOR" end
