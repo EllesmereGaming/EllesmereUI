@@ -2100,10 +2100,10 @@ local friendlyFrameCache = CreateFramePool("Frame", UIParent, nil, nil, false, f
     -- renders above the mouseover highlight (OVERLAY sublevel 6) and the health fill.
     local PP = EllesmereUI and EllesmereUI.PP
     if PP and PP.CreateBorder then
-        local cr, cg, cb = ns.GetBorderColor()
+        local cr, cg, cb, ca = ns.GetBorderColor()
         -- The classic plate's fixed 1px edge, else the friendly profile's own size.
         local sz = ns.NP_Classic() and 1 or ((FP() and FP().borderSize) or ns.defaults.borderSize)
-        PP.CreateBorder(plate.health, cr, cg, cb, 1, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
+        PP.CreateBorder(plate.health, cr, cg, cb, ca, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
         if not ns.IsBorderEnabled() or ns.NP_Classic() then PP.HideBorder(plate.health) end
     end
 
@@ -2140,8 +2140,8 @@ local friendlyFrameCache = CreateFramePool("Frame", UIParent, nil, nil, false, f
             ns.ApplyCustomBorderColor(plate)
         else
             -- The Basic border's color, or the unit's class color under Class Colored.
-            local cr, cg, cb = ns.NP_BaseBorderColor(plate)
-            ns.NP_BasicBorderColor(plate, cr, cg, cb, 1)
+            local cr, cg, cb, ca = ns.NP_BaseBorderColor(plate)
+            ns.NP_BasicBorderColor(plate, cr, cg, cb, ca)
         end
     end
 

@@ -432,7 +432,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
         local function Mk()
             local t = f:CreateTexture(nil, "OVERLAY", nil, 7)
             t:SetTexture(tex)
-            t:SetVertexColor(bc.r, bc.g, bc.b)
+            t:SetVertexColor(bc.r, bc.g, bc.b, bc.a or 1)
             if t.SetSnapToPixelGrid then
                 t:SetSnapToPixelGrid(false)
                 t:SetTexelSnappingBias(0)
@@ -1297,6 +1297,11 @@ local function BuildNameplatePreview(parent, parentW, mode)
             end
             return (DB() and DB()[key]) or defaults[key]
         end
+        -- The Basic border's alpha (kept in its color; class color too).
+        previewGlow.basicAlpha = function()
+            local c = (DB() and DB().borderColor) or defaults.borderColor
+            return c.a or 1
+        end
     end
     -- Core Text slot colors (file level, shared with the custom text popup).
     previewGlow.slotColor = ns.NPO_PreviewSlotColor
@@ -1572,11 +1577,11 @@ local function BuildNameplatePreview(parent, parentW, mode)
             if PP and PP.CreateBorder then
                 if cbSz and cbSz > 0 then
                     if PP.GetBorders(cast) then
-                        PP.SetBorderColor(cast, cbC.r, cbC.g, cbC.b, 1)
+                        PP.SetBorderColor(cast, cbC.r, cbC.g, cbC.b, cbC.a or 1)
                         PP.SetBorderSize(cast, cbSz)
                         PP.ShowBorder(cast)
                     else
-                        PP.CreateBorder(cast, cbC.r, cbC.g, cbC.b, 1, cbSz, "OVERLAY", 7)
+                        PP.CreateBorder(cast, cbC.r, cbC.g, cbC.b, cbC.a or 1, cbSz, "OVERLAY", 7)
                     end
                 elseif PP.GetBorders(cast) then
                     PP.HideBorder(cast)
@@ -1663,7 +1668,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 for _, e in ipairs(_solidEdges) do e:Hide() end
                 pcb:Show()
                 EllesmereUI.ApplyBorderStyle(pcb, fxSz or DBVal("borderSize") or defaults.borderSize,
-                    bc.r, bc.g, bc.b, 1, "solid")
+                    bc.r, bc.g, bc.b, fxCol and 1 or previewGlow.basicAlpha(), "solid")
                 if fxDir then
                     EllesmereUI.GetBorderGradientPainter("solid")(pcb, bc.r, bc.g, bc.b, fxER, fxEG, fxEB, 1, fxDir)
                 end
@@ -1723,10 +1728,11 @@ local function BuildNameplatePreview(parent, parentW, mode)
         end
 
         local bc = fxCol or previewGlow.baseBorder()
+        local ba = (fxCol or previewGlow.classic) and 1 or previewGlow.basicAlpha()
         if previewGlow.classic then bc = previewGlow.black end
-        for _, tex in ipairs(borderFrame._texs) do tex:SetVertexColor(bc.r, bc.g, bc.b) end
-        for _, tex in ipairs(simpleBorderFrame._texs) do tex:SetVertexColor(bc.r, bc.g, bc.b) end
-        for _, e in ipairs(_solidEdges) do e:SetColorTexture(bc.r, bc.g, bc.b, 1); if e.SetSnapToPixelGrid then e:SetSnapToPixelGrid(false); e:SetTexelSnappingBias(0) end end
+        for _, tex in ipairs(borderFrame._texs) do tex:SetVertexColor(bc.r, bc.g, bc.b, ba) end
+        for _, tex in ipairs(simpleBorderFrame._texs) do tex:SetVertexColor(bc.r, bc.g, bc.b, ba) end
+        for _, e in ipairs(_solidEdges) do e:SetColorTexture(bc.r, bc.g, bc.b, ba); if e.SetSnapToPixelGrid then e:SetSnapToPixelGrid(false); e:SetTexelSnappingBias(0) end end
 
         -- "Wrap Around Castbar" preview: skipped while never enabled (borders keep their original anchoring). When on, extends the border down to the cast bar and restores anchors on toggle-off; no re-leveling needed.
         local wrapOn = DBVal("wrapBorderCastbar")

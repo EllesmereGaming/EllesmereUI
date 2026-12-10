@@ -118,10 +118,14 @@ function ns.NPO_SetBorderClassMode(db, on)
     db.borderClassColored = on
 end
 -- The Custom Color swatch: the Custom border's color with its alpha (custom),
--- else the Basic border's color.
+-- else the Basic border's color (its alpha kept in the color).
 function ns.NPO_SetBorderCustomColor(db, custom, r, g, b, a)
-    db[custom and "customBorderColor" or "borderColor"] = { r = r, g = g, b = b }
-    if custom and a ~= nil then db.customBorderAlpha = a end
+    if custom then
+        db.customBorderColor = { r = r, g = g, b = b }
+        if a ~= nil then db.customBorderAlpha = a end
+    else
+        db.borderColor = { r = r, g = g, b = b, a = a or 1 }
+    end
 end
 -- A Border Color pick as the swatches make it: Class Colored selects the mode;
 -- a Custom Color (v.r, v.g, v.b, v.a) first leaves Class Colored, then takes
@@ -282,11 +286,11 @@ function ns.NPO_BorderColorSwatches(rgn, custom)
         return 1, 1, 1
     end
     return {
-        { tooltip = "Custom Color", hasAlpha = custom,
+        { tooltip = "Custom Color", hasAlpha = true,
           getValue = function()
               local c = (DB() and DB()[key]) or defaults[key]
               if custom then return c.r, c.g, c.b, DBVal("customBorderAlpha") or defaults.customBorderAlpha or 1 end
-              return c.r, c.g, c.b
+              return c.r, c.g, c.b, c.a or 1
           end,
           setValue = function(r, g, b, a)
               ns.NPO_SetBorderCustomColor(DB(), custom, r, g, b, a)

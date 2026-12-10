@@ -141,10 +141,10 @@ local function PaintBar(s, DBVal, lineSize, classColor)
             DBVal("customBorderShiftX"), DBVal("customBorderShiftY"),
             "nameplates", sz, nil, EllesmereUI.BorderPx(DBVal("customBorderSizePx"), sz, tex))
     elseif ns.IsBorderEnabled() then
-        local r, g, b = ns.GetBorderColor()
+        local r, g, b, a = ns.GetBorderColor()
         if cls then r, g, b = cls.r, cls.g, cls.b end
         bf:SetFrameLevel(health:GetFrameLevel() + 1)
-        EllesmereUI.ApplyBorderStyle(bf, ns.NP_BorderSize(), r, g, b, 1, "solid")
+        EllesmereUI.ApplyBorderStyle(bf, ns.NP_BorderSize(), r, g, b, a, "solid")
     else
         EllesmereUI.ApplyBorderStyle(bf, 0)
     end
