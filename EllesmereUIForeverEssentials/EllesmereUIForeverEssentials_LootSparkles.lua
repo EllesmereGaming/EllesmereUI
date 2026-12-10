@@ -6,9 +6,9 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --    Quest Items: the game's own loot sparkles (a CVar graphics presets
 --      reset, so it is set again after each).
 --    Gathering Resources, Chests, Other Interactable Objects: the game's own
---      sparkles on its soft interact target (the object the Interact key
---      would use, one at a time), with its icon above while that object is
---      of a picked kind, told by the cursor the game would show for it: the
+--      sparkles, icon and nameplate on its soft interact target (the object
+--      the Interact key would use, one at a time) while that object is of a
+--      picked kind, told by the cursor the game would show for it: the
 --      herbalism and mining cursors (GatherHerbs, Mine), a plain "use" cursor
 --      (a chest, door or lever: no API tells them apart), or a cursor of its
 --      own (a mailbox).
@@ -75,13 +75,15 @@ end)
 -------------------------------------------------------------------------------
 local UNIT = "softinteract"
 -- Name, value held. The first one first: the others read whether it is ours.
--- The others (target = true) put an icon on any target: held while the target
--- is an object of a picked kind; on any other target, held at "0" when soft
+-- The others (target = true) put an icon, or a nameplate (the game's sparkles
+-- on an object come with it), on any target: held while the target is an
+-- object of a picked kind; on any other target, held at "0" when soft
 -- interact is on only because of us, else not held.
 local SOFT_CVARS = {
     { "SoftTargetInteract", "3" },
     { "SoftTargetIconGameObject", "1", target = true },
     { "SoftTargetIconInteract", "1", target = true },
+    { "SoftTargetNameplateInteract", "1", target = true },
 }
 local SOFT_WATCHED = {}  -- CVAR_UPDATE names, lower case
 for i = 1, #SOFT_CVARS do SOFT_WATCHED[SOFT_CVARS[i][1]:lower()] = true end
@@ -168,15 +170,6 @@ local function Refresh()
     end
 end
 
--- Puts back a value kept for a CVar no longer held.
-local function PutBack(name, before)
-    if C_CVar.GetCVar(name) ~= before then
-        EllesmereUI.ReleaseCVar(name, before, OWNER)
-    else
-        EllesmereUI.DropHold(name, OWNER)
-    end
-end
-
 -- Holds the soft interact CVars wanted now, and puts back the others it
 -- changed. A write's own CVAR_UPDATE runs this function again: the saved
 -- table is read again after each write.
@@ -209,22 +202,13 @@ function HoldSoft()
             local before = was[name]
             was[name] = nil
             if next(was) == nil then db.lootSparklesSoftWas = nil end
-            PutBack(name, before)
+            if cur ~= before then
+                EllesmereUI.ReleaseCVar(name, before, OWNER)
+            else
+                EllesmereUI.DropHold(name, OWNER)
+            end
         end
     end
-    -- A CVar an earlier version held (the soft interact nameplate): put back.
-    local was = db.lootSparklesSoftWas
-    if not was then return end
-    local stale = {}
-    for name in pairs(was) do
-        if not SOFT_WATCHED[name:lower()] then stale[#stale + 1] = name end
-    end
-    for i = 1, #stale do
-        local before = was[stale[i]]
-        was[stale[i]] = nil
-        PutBack(stale[i], before)
-    end
-    if next(was) == nil then db.lootSparklesSoftWas = nil end
 end
 
 softEv:SetScript("OnEvent", function(_, event, arg)
