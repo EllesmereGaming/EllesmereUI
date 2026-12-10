@@ -88,9 +88,10 @@ end
 -- / charge race). Costs the sound on real cooldowns under ~1.6s (rare in CDM).
 local CD_READY_MIN_ARM = 1.6
 
--- Both drivers (Blizzard's available alert and the event fallback) can land on
--- the same cooldown end a frame apart -- one shared throttle keeps that single.
-local CD_READY_SOUND_GAP = 0.5
+-- One play per cooldown per spell: several frames can show one spell, and the
+-- alert/event drivers can land a GCD apart. Cleared by a new cooldown (cap: safety).
+local CD_READY_SOUND_GAP = 5
+local _cdReadyPlayedAt = {}
 
 -- Is the spell READY now? Charge spells: only at MAX charges (recharge not
 -- running). Non-charge: not on a real (non-GCD) cooldown. liveSid = resolved
@@ -139,18 +140,44 @@ end
 local function PlayCdReadySound(fd, key, liveSid, sid, bk, src)
     fd._cdReadyArmed = false
     local now = GetTime()
-    local last = fd._cdReadySoundAt
+    local last = _cdReadyPlayedAt[sid]
     if last and (now - last) < CD_READY_SOUND_GAP then return end
-    fd._cdReadySoundAt = now
+    _cdReadyPlayedAt[sid] = now
     local path = ns.FOCUSKICK_SOUND_PATHS and ns.FOCUSKICK_SOUND_PATHS[key]
     if path then PlaySoundFile(path, "Master") end
+end
+
+-- Expiry edge of our own: Blizzard runs TriggerAvailableAlert only for items with a
+-- Blizzard alert set. Alpha-0 widget re-set while armed; done -> re-evaluate.
+local EvalCdReadySound
+local function PushCdReadyExpiry(frame, fd, liveSid)
+    if not C_Spell.GetSpellCooldownDuration or CdReadyIsChargeSpell(liveSid) then return end
+    local w = fd._cdReadyExpiry
+    if not w then
+        w = CreateFrame("Cooldown", nil, UIParent)
+        w:SetSize(1, 1)
+        w:SetPoint("TOPLEFT")
+        w:SetAlpha(0)
+        w:EnableMouse(false)
+        w:SetDrawSwipe(false)
+        w:SetDrawEdge(false)
+        w:SetDrawBling(false)
+        w:SetHideCountdownNumbers(true)
+        w:SetScript("OnCooldownDone", function()
+            EvalCdReadySound(frame, fd)
+        end)
+        fd._cdReadyExpiry = w
+    end
+    -- GCD included: a reset mid-GCD leaves only the GCD, whose end is the ready edge.
+    local dur = C_Spell.GetSpellCooldownDuration(liveSid, false)
+    if dur then w:SetCooldownFromDurationObject(dur, true) end
 end
 
 -- Shared evaluator (SPELL_UPDATE_COOLDOWN + SPELL_UPDATE_CHARGES via the
 -- WatchCdReadySoundIfEnabled set). Arms while not ready, plays + disarms on the
 -- ready edge, deferred one frame and re-confirmed so a charge/GCD-tail race
 -- cannot false-fire. Zero-cost on the feature flag. primeOnly: arm state only.
-local function EvalCdReadySound(frame, fd, primeOnly)
+function EvalCdReadySound(frame, fd, primeOnly)
     if not ns._cdmAnyCdReadySound then return end
     if not fd then return end
     if fd._isProcessingOverride then return end
@@ -187,6 +214,12 @@ local function EvalCdReadySound(frame, fd, primeOnly)
         if not fd._cdReadyArmed then fd._cdReadyArmedAt = GetTime() end
         fd._cdReadyArmed = true
         fd._cdReadyArmedSid = sid2
+        -- New cooldown started (isOnGCD explicitly false; nil = unknown): allow the next play.
+        local cdn = C_Spell.GetSpellCooldown(liveSid)
+        if CdReadyIsChargeSpell(liveSid) or (cdn and cdn.isActive and cdn.isOnGCD == false) then
+            _cdReadyPlayedAt[sid2] = nil
+        end
+        PushCdReadyExpiry(frame, fd, liveSid)
     elseif fd._cdReadyArmed and not primeOnly and CdReadyIsReady(liveSid, true) then
         if fd._cdReadyArmedSid ~= sid2 then
             -- Spell on this frame changed since arming (spec/talent swap); stale arm.

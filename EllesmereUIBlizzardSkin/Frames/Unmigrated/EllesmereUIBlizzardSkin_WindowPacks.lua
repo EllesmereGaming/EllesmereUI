@@ -13370,6 +13370,8 @@ local function Skin_AuctionHouse()
     local function MoneyBox(eb)
         if not eb then return end
         WSkin.EditBox(eb)
+        -- The fade takes the coin icon too; gold re-shows its own on text change.
+        if eb.texture and not eb.darkenOnDigits then eb.texture:SetAlpha(1) end
         local n = eb.GetName and eb:GetName()
         if n then
             for _, suf in ipairs({ "Left", "Middle", "Right" }) do
@@ -13827,20 +13829,23 @@ local function Skin_AuctionHouse()
         if ibf.BuyoutFrame then StateBtn(ibf.BuyoutFrame.BuyoutButton) end
         if ibf.BidFrame then
             StateBtn(ibf.BidFrame.BidButton)
-            -- Bid button rides 20px right on the bottom bar (one-shot).
-            local bb = ibf.BidFrame.BidButton
-            if bb and not GetFFD(bb).shiftedX then
-                local np = bb:GetNumPoints() or 0
-                local pts, ok = {}, np > 0
-                for i = 1, np do
-                    local p, rel, rp, x, y = bb:GetPoint(i)
-                    if not p then ok = false break end
-                    pts[i] = { p, rel, rp, (x or 0) + 20, y or 0 }
-                end
-                if ok then
-                    GetFFD(bb).shiftedX = true
-                    bb:ClearAllPoints()
-                    for i = 1, #pts do local t = pts[i]; bb:SetPoint(t[1], t[2], t[3], t[4], t[5]) end
+            -- Bid button rides 20px right and the bid row 20px left (one-shot),
+            -- so the button clears the copper box (Forever) and still clears Buyout.
+            local bf = ibf.BidFrame
+            for fr, dx in pairs({ [bf.BidButton] = 20, [bf] = -20 }) do
+                if not GetFFD(fr).shiftedX then
+                    local np = fr:GetNumPoints() or 0
+                    local pts, ok = {}, np > 0
+                    for i = 1, np do
+                        local p, rel, rp, x, y = fr:GetPoint(i)
+                        if not p then ok = false break end
+                        pts[i] = { p, rel, rp, (x or 0) + dx, y or 0 }
+                    end
+                    if ok then
+                        GetFFD(fr).shiftedX = true
+                        fr:ClearAllPoints()
+                        for i = 1, #pts do local t = pts[i]; fr:SetPoint(t[1], t[2], t[3], t[4], t[5]) end
+                    end
                 end
             end
         end
@@ -13849,7 +13854,7 @@ local function Skin_AuctionHouse()
     end
     local function ReFadeMoney()
         for _, n in ipairs({ "AuctionHouseFrameGold", "AuctionHouseFrameSilver",
-                             "BidAmountGold", "BidAmountSilver" }) do
+                             "BidAmountGold", "BidAmountSilver", "BidAmountCopper" }) do
             MoneyBox(_G[n])
         end
     end
@@ -14304,6 +14309,10 @@ local function Skin_AuctionHouse()
         WSkin.HookShow(f, WSkin.Debounce(function()
             if f:IsVisible() then Skin_AuctionHouse() end
         end))
+        -- Restored from a near-zero-scale hide while shown: no OnShow fires, so re-snap borders here.
+        hooksecurefunc(f, "SetScale", function(self, s)
+            if type(s) == "number" and s >= 0.1 then EllesmereUI.PP.ResnapBordersUnder(self) end
+        end)
     end
 end
 
