@@ -52,8 +52,8 @@ local classPowerFormReq  -- required GetShapeshiftFormID() value, or nil if no f
 local CP_PIP_W, CP_PIP_H, CP_PIP_GAP = 8, 3, 2  -- pip geometry
 
 -- Optional pip shapes. Rectangle (default) and square are plain boxes (no mask); the rest are
--- carved from a square fill by a portrait-set mask with a matching border texture (same shape
--- art as the Cooldown Manager). On ns (cap).
+-- carved from a square fill by a portrait-set mask (same shape art as the Cooldown Manager).
+-- On ns (cap).
 ns.CP_SHAPE = {
     WHITE = "Interface\\Buttons\\WHITE8X8",
     MASKS = {
@@ -62,12 +62,9 @@ ns.CP_SHAPE = {
         hexagon = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\hexagon_mask.tga",
         shield  = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\shield_mask.tga",
     },
-    BORDERS = {
-        circle  = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\circle_border.tga",
-        diamond = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\diamond_border.tga",
-        hexagon = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\hexagon_border.tga",
-        shield  = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\shield_border.tga",
-    },
+    -- Border outset per pixel of thickness: the mask's half-size (64) over its nearest edge,
+    -- so growing the masked backplate by this much moves every edge out by one pixel.
+    BORDER_GROW = { circle = 1.25, diamond = 1.6, hexagon = 1.2, shield = 1.36 },
     -- Shapes drawn on a 1:1 (square) footprint instead of the wide pip rectangle.
     SQUARE = { square = true, circle = true, diamond = true, hexagon = true, shield = true },
 }
@@ -147,8 +144,8 @@ local CLASS_POWER_MAP = {
 }
 
 -- Apply the configured shape + optional border to one pip (and its bg). rectangle/square: plain
--- box, no mask, border = one solid box behind the pip. Other shapes: carve fill+bg with a mask,
--- frame with the matching border texture. Idempotent. bSize is pip-local (pixel-snapped) units.
+-- box, no mask. Other shapes: carve fill+bg with a mask. Border = one solid box behind the pip,
+-- carved by the same mask when shaped. Idempotent. bSize is pip-local (pixel-snapped) units.
 function ns.ApplyPipShape(plate, pip, shape, borderOn, bc, bSize)
     local bg = pip._bg
     -- Icon shapes draw real atlas art (set in the render): drop mask, borders, and the dark bg.
@@ -158,7 +155,6 @@ function ns.ApplyPipShape(plate, pip, shape, borderOn, bc, bSize)
             if bg then pcall(bg.RemoveMaskTexture, bg, pip._shapeMask) end
             pip._shapeMask:Hide()
         end
-        if pip._border then pip._border:Hide() end
         if pip._borderBox then pip._borderBox:Hide() end
         if bg then bg:Hide() end
         return
@@ -179,40 +175,39 @@ function ns.ApplyPipShape(plate, pip, shape, borderOn, bc, bSize)
         pip._shapeMask:Hide()
     end
 
-    local borderPath = ns.CP_SHAPE.BORDERS[shape]
-    if borderOn and borderPath then
-        -- Masked shapes: matching outline texture, sized to the pip.
-        if not pip._border then pip._border = plate:CreateTexture(nil, "OVERLAY", nil, 4) end
-        local b = pip._border
-        b:SetTexture(borderPath)
-        b:SetVertexColor(bc.r, bc.g, bc.b, bc.a or 1)
-        b:ClearAllPoints()
-        b:SetAllPoints(pip)
-        b:Show()
-        if pip._borderBox then pip._borderBox:Hide() end
-    elseif borderOn then
-        -- Boxy shapes (rectangle/square): one solid box behind the pip, poking out bSize on
-        -- every side as a uniform outline. A single texture rounds as one piece, staying crisp.
-        if pip._border then pip._border:Hide() end
+    if borderOn then
+        -- One solid box behind the pip, poking out on every side as the outline. Masked shapes
+        -- carve it with their own mask, grown so each edge sits bSize out from the pip's edge.
         if not pip._borderBox then
             pip._borderBox = plate:CreateTexture(nil, "OVERLAY", nil, 1)
             pip._borderBox:SetTexture(ns.CP_SHAPE.WHITE)
         end
         local box = pip._borderBox
+        local grow = bSize * (ns.CP_SHAPE.BORDER_GROW[shape] or 1)
         box:SetVertexColor(bc.r, bc.g, bc.b, bc.a or 1)
         box:ClearAllPoints()
-        box:SetPoint("TOPLEFT", pip, "TOPLEFT", -bSize, bSize)
-        box:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", bSize, -bSize)
+        box:SetPoint("TOPLEFT", pip, "TOPLEFT", -grow, grow)
+        box:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", grow, -grow)
+        if maskPath then
+            if not pip._borderMask then pip._borderMask = plate:CreateMaskTexture() end
+            local bm = pip._borderMask
+            bm:SetTexture(maskPath, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            bm:ClearAllPoints()
+            bm:SetAllPoints(box)
+            bm:Show()
+            pcall(box.RemoveMaskTexture, box, bm); box:AddMaskTexture(bm)
+        elseif pip._borderMask then
+            pcall(box.RemoveMaskTexture, box, pip._borderMask)
+            pip._borderMask:Hide()
+        end
         box:Show()
-    else
-        if pip._border then pip._border:Hide() end
-        if pip._borderBox then pip._borderBox:Hide() end
+    elseif pip._borderBox then
+        pip._borderBox:Hide()
     end
 end
 
--- Hide a pip's shape decorations (textured border + solid border box).
+-- Hide a pip's shape decorations (the solid border box).
 function ns.HidePipDecor(pip)
-    if pip._border then pip._border:Hide() end
     if pip._borderBox then pip._borderBox:Hide() end
 end
 
@@ -682,7 +677,7 @@ local function UpdateClassPowerOnPlate(plate)
             -- never enable a shape pay nothing; a pip that ever had a mask/border keeps those
             -- fields so it still routes through ApplyPipShape to clean up when reverted.
             if cpShape ~= "rectangle" or cpBorderOn
-               or pip._shapeMask or pip._border or pip._borderBox then
+               or pip._shapeMask or pip._borderBox then
                 ns.ApplyPipShape(plate, pip, cpShape, cpBorderOn, cpBorderCol, borderPx)
             end
 
