@@ -134,6 +134,8 @@ local STARS = {
     { 30, -26, 14, 0.15, 0.45 }, { -14, -22, 16, 1, 0.35 },  { 12, 30, 12, 0.5, 0.55 },  { -38, -12, 14, 0.3, 0.25 },
 }
 local SHOWN = 1.3      -- seconds each star is seen in its loop
+local BRIGHT = 0.8     -- a star at its brightest
+local STAR_SIZE = 0.75 -- the sizes in STARS, for a discreet glow
 
 local IsSecret, PlainString = EllesmereUI.IsSecret, EllesmereUI.PlainString
 
@@ -234,8 +236,8 @@ local function BuildMarker()
         paint[i] = star
         local ag = Anim(star, "REPEAT")
         local d = p[4]
-        Fade(ag, 0, 1, d, 0.25)
-        Fade(ag, 1, 0, d + 0.8, 0.5)
+        Fade(ag, 0, BRIGHT, d, 0.25)
+        Fade(ag, BRIGHT, 0, d + 0.8, 0.5)
         Fade(ag, 0, 0, d + SHOWN, p[5])  -- the rest of the loop
         -- a pop, then a twinkle down
         local grow = ag:CreateAnimation("Scale")
@@ -278,7 +280,7 @@ local function Layout(icon, kind)
     -- looks the same from near and far.
     for i, p in ipairs(STARS) do
         local star = paint[i]
-        star:SetSize(p[3] * k, p[3] * k)
+        star:SetSize(p[3] * k * STAR_SIZE, p[3] * k * STAR_SIZE)
         star:SetPoint("CENTER", host, "CENTER", p[1] * spread, p[2] * spread)
     end
 end
