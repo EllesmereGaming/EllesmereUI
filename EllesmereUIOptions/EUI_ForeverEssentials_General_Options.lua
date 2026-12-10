@@ -832,6 +832,62 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     end
 
     ---------------------------------------------------------------------------
+    --  RESTOCK AT VENDORS (EllesmereUIForeverEssentials_Restock.lua): the
+    --  switch | Gold per Visit, then one row per good of your class (buy it |
+    --  Keep in Bags), built while the switch is on (it rebuilds the page).
+    ---------------------------------------------------------------------------
+    local RS = EllesmereUI._Restock
+    local function restockOff() return not RS.Get("enabled") end
+
+    _, h = W:Spacer(parent, y, 20);  y = y - h
+    _, h = W:SectionHeader(parent, "RESTOCK AT VENDORS", y);  y = y - h
+
+    _, h = W:DualRow(parent, y,
+        { type = "toggle", text = "Restock at Vendors",
+          tooltip = "Buys class reagents, water and ammo when you open a vendor. Hold Shift to skip.",
+          getValue = function() return not restockOff() end,
+          setValue = EllesmereUI.SectionToggleSetValue(function(v)
+              RS.Cfg().enabled = v
+              RS.Apply()
+          end) },
+        { type = "slider", text = "Gold per Visit",
+          tooltip = "The most one vendor visit spends.",
+          min = 1, max = 200, step = 1, isPercent = false,
+          disabled = restockOff, disabledTooltip = "Restock at Vendors",
+          getValue = function() return RS.Get("maxSpend") end,
+          setValue = function(v) RS.Cfg().maxSpend = v end }
+    );  y = y - h
+
+    if not restockOff() then
+        local goods, class = RS.ClassGoods()
+        local className = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class] or class
+        local classTip = EllesmereUI.Lf("Each class has its own list. This one is for %s.", className)
+        local TIPS = {
+            water = EllesmereUI.L("Buys the best water your level can use. Conjured water counts.") .. "\n" .. classTip,
+            ammo = EllesmereUI.L("Buys the best arrows or bullets for your equipped weapon.") .. "\n" .. classTip,
+        }
+        for _, entry in ipairs(goods) do
+            local name = RS.Name(entry)
+            _, h = W:DualRow(parent, y,
+                { type = "toggle", text = name,
+                  tooltip = TIPS[entry.key] or classTip,
+                  getValue = function() return RS.Wanted(class, entry) end,
+                  setValue = function(v)
+                      RS.SetEntry(class, entry, "on", v)
+                      EllesmereUI:RefreshPage()  -- Keep in Bags' disabled state
+                  end },
+                { type = "slider", text = "Keep in Bags",
+                  tooltip = "Buys up to this many.",
+                  min = entry.step, max = entry.max, step = entry.step, isPercent = false,
+                  disabled = function() return not RS.Wanted(class, entry) end,
+                  disabledTooltip = name,
+                  getValue = function() return RS.Keep(class, entry) end,
+                  setValue = function(v) RS.SetEntry(class, entry, "keep", v) end }
+            );  y = y - h
+        end
+    end
+
+    ---------------------------------------------------------------------------
     --  FISHING (EllesmereUIForeverEssentials_Fishing.lua)
     ---------------------------------------------------------------------------
     local FI = EllesmereUI._Fishing
