@@ -550,7 +550,7 @@ end
 -- name in the target-name piece).
 TagFns.level = function(u)
     if not u or not UnitExists(u) then return "" end
-    local l = UnitEffectiveLevel(u)
+    local l = EllesmereUI.UnitShownLevel(u)
     if UnitIsWildBattlePet(u) or UnitIsBattlePetCompanion(u) then
         l = UnitBattlePetLevel(u)
     end

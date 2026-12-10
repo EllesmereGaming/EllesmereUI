@@ -984,8 +984,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     local _compactParts = {}
     local function _ttLineColors(tt, data, unit, cc)
         local db = EllesmereUIDB
-        if not (db and (db.tooltipLevelColor or db.tooltipClassLineColor or db.tooltipFactionColor
-            or db.tooltipGuildmateColor or db.tooltipCompactLevel)) then return end
+        if not (db and (EllesmereUI.IS_FOREVER or db.tooltipLevelColor or db.tooltipClassLineColor
+            or db.tooltipFactionColor or db.tooltipGuildmateColor or db.tooltipCompactLevel)) then return end
         local guildName = unit and GetGuildInfo(unit)
         if guildName and _isSecret and _isSecret(guildName) then guildName = nil end
         local nLines = tt.NumLines and tt:NumLines() or 0
@@ -1009,12 +1009,20 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 end
             end
         end
+        -- WoW Forever writes "??" for units 10+ above you; put back the level UnitLevel has.
+        local realLvl
+        if EllesmereUI.IS_FOREVER and levelIdx and unit then
+            local eff, shown = UnitEffectiveLevel(unit), EllesmereUI.UnitShownLevel(unit)
+            if not (_isSecret and (_isSecret(eff) or _isSecret(shown))) and eff and shown and shown ~= eff then
+                realLvl = shown
+            end
+        end
         -- Difficulty color on every unit, friendly included; battle pet levels aren't
         -- comparable to the player's, so pets keep Blizzard's line.
         local hex, compact
         if levelIdx and unit and (db.tooltipLevelColor or db.tooltipCompactLevel)
             and not (UnitIsWildBattlePet(unit) or UnitIsBattlePetCompanion(unit)) then
-            local lvl = UnitEffectiveLevel(unit)
+            local lvl = EllesmereUI.UnitShownLevel(unit)
             local r, g, b
             if db.tooltipLevelColor then r, g, b = EllesmereUI.GetLevelColor(unit, lvl, true) end
             if r then hex = EllesmereUI.ColorText("%0", r, g, b) end
@@ -1040,7 +1048,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         end
         local doClass = levelIdx and unit and cc and db.tooltipClassLineColor
         local guildColor = guildName and db.tooltipGuildmateColor and UnitIsInMyGuild(unit) and ChatTypeInfo.GUILD
-        if not (hex or compact or doClass or guildColor or db.tooltipFactionColor) then return end
+        if not (hex or compact or realLvl or doClass or guildColor or db.tooltipFactionColor) then return end
         for i = 2, nLines do
             local line = _G["GameTooltipTextLeft" .. i]
             local text = line and line:GetText()
@@ -1050,9 +1058,15 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                     -- another addon already colored.
                     if compact then
                         line:SetText(compact)
-                    elseif hex and not string.find(text, "|c", 1, true) then
-                        local newText, n = text:gsub("%d+", hex, 1)
-                        if n == 0 then newText, n = text:gsub("%?%?", hex, 1) end
+                    else
+                        local newText, n = text, 0
+                        if realLvl then newText, n = newText:gsub("%?%?", realLvl, 1) end
+                        if hex and not string.find(text, "|c", 1, true) then
+                            local m
+                            newText, m = newText:gsub("%d+", hex, 1)
+                            if m == 0 then newText, m = newText:gsub("%?%?", hex, 1) end
+                            n = n + m
+                        end
                         if n > 0 then line:SetText(newText) end
                     end
                 elseif guildColor and (not levelIdx or i < levelIdx) and _isGuildText(text, guildName) then
