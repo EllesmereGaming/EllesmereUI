@@ -4557,6 +4557,7 @@ do
         EllesmereUIGroupFinder = true,
         EllesmereUIForeverEssentials = true,
         EllesmereUISimpleLootCouncil = true,
+        EllesmereUIWispAndRuin = true,
     }
 
     -- Shared tail of every accepted registration. Only reachable from the

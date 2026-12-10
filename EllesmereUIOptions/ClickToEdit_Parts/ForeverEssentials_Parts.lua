@@ -186,6 +186,23 @@ local function LootText(name)
         nav = TEXT_NAV,
     }
 end
+-- A money amount is drawn as coin columns (a frame of numbers and coins sized
+-- to them): the row's and the Icon Tray name row's, and the tracker's two lines
+-- (the text before each line's coins, then the coins).
+local function Shown(c) if c and c:IsShown() then return c end return nil end
+local function LootCoins(id, get)
+    return {
+        id = "fe.loot." .. id, label = "Text Size", element = "fe.lootRow",
+        find = function(frame) return Shown(get(frame)) end,
+        nav = TEXT_NAV,
+    }
+end
+local function LootLine(field, i)
+    return function(frame)
+        local t = rawget(frame, field)
+        return type(t) == "table" and t[i] or nil
+    end
+end
 
 -------------------------------------------------------------------------------
 --  Junk Items (EllesmereUI._JunkItems): the title, then each cell's icon and
@@ -334,6 +351,17 @@ local parts = {
       find = function(frame) return rawget(frame, "bar") end,
       nav = Nav(P_LOOT, "LOOT FEED", "Accent Bar Width") },
     LootText("name"), LootText("sub"), LootText("value"), LootText("badge"),
+    LootCoins("coins", function(frame) return rawget(frame, "coins") end),
+    LootCoins("calloutCoins", function(frame)
+        local fn = ns.LF_Parts
+        local feed = type(fn) == "function" and fn() or nil
+        local c = feed and feed.callout
+        if not (c and c:GetParent() == frame and c:IsShown()) then return nil end
+        return rawget(c, "coins")
+    end),
+    { id = "fe.loot.pre1", label = "Text Size", element = "fe.lootRow", find = LootLine("pre", 1), nav = TEXT_NAV },
+    { id = "fe.loot.pre2", label = "Text Size", element = "fe.lootRow", find = LootLine("pre", 2), nav = TEXT_NAV },
+    LootCoins("coins2a", LootLine("coins2", 1)), LootCoins("coins2b", LootLine("coins2", 2)),
     { id = "fe.lootCallout", label = "Style", element = "fe.lootRow",
       find = function(frame)
           local fn = ns.LF_Parts

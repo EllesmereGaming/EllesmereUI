@@ -766,26 +766,38 @@ end
 
 -- Windows: the Window Skins' one Corner Radius (every reskinned window that
 -- rounds, and the Quest Details window at its next open).
-Looks.Register({
-    tab = "windows", id = "windowskins", order = 30, folder = BSK, theme = false,
-    label = EllesmereUI.L("Window Skins"),
-    open = { BSK, "Blizzard Window Skins", "GLOBAL SETTINGS" },
-    available = BSKAvailable,
-    instances = Root,
-    refresh = function() if EllesmereUI._WSkinRefreshStyles then EllesmereUI._WSkinRefreshStyles() end end,
-    controls = {
-        radius = {
-            get = function() return tonumber(EllesmereUIDB.blizzWinCornerRadius) or 0 end,
-            keys = function(inst, v, add) add("blizzWinCornerRadius") end,
-            set = function(inst, v) BLook().WindowRadius(v) end,
-            skip = function()
-                if EllesmereUI.BlizzWindowSkinsKilled and EllesmereUI.BlizzWindowSkinsKilled() then
-                    return { note = EllesmereUI.L("window skins are off for this profile") }
-                end
-            end,
+do
+    local WB = PrefixBorder("blizzWin", nil, false, true)
+    Looks.Register({
+        tab = "windows", id = "windowskins", order = 30, folder = BSK, theme = false,
+        label = EllesmereUI.L("Window Skins"),
+        sub = EllesmereUI.L("corner radius only"),
+        -- The skin's own border for the preview (nil on Default); the look never writes it.
+        ownBorder = function()
+            if not EllesmereUIDB.blizzWinBorderTexture then return nil end
+            return WB.borderStyle.get(), WB.borderSize.get(), WB.borderColor.get()
+        end,
+        open = { BSK, "Blizzard Window Skins", "GLOBAL SETTINGS" },
+        available = BSKAvailable,
+        instances = Root,
+        refresh = function() if EllesmereUI._WSkinRefreshStyles then EllesmereUI._WSkinRefreshStyles() end end,
+        controls = {
+            radius = {
+                get = function() return tonumber(EllesmereUIDB.blizzWinCornerRadius) or 0 end,
+                keys = function(inst, v, add) add("blizzWinCornerRadius") end,
+                set = function(inst, v) BLook().WindowRadius(v) end,
+                skip = function()
+                    if EllesmereUI.BlizzWindowSkinsKilled and EllesmereUI.BlizzWindowSkinsKilled() then
+                        return { note = EllesmereUI.L("window skins are off for this profile") }
+                    end
+                    -- Unset is the EllesmereUI style (the atlas edge), which rounds.
+                    local style = EllesmereUIDB.blizzWinBorderTexture
+                    if style ~= "default" and not StyleRounds(style) then return NeedsRound() end
+                end,
+            },
         },
-    },
-})
+    })
+end
 
 -- Bars: Timer Bars (Blizzard's breath, fatigue and feign death bars). Reskin
 -- Timer Bars is opt-in: skipped while off. Its border is configured only once

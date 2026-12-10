@@ -3266,7 +3266,9 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                 local cpShape     = DBVal("classPowerShape") or defaults.classPowerShape
                 local cpBorderOn  = DBVal("classPowerBorder") == true
                 local cpBorderCol = (DB() and DB().classPowerBorderColor) or defaults.classPowerBorderColor
-                local cpBorderPx  = cpBorderOn and Snap(DBVal("classPowerBorderSize") or defaults.classPowerBorderSize) or 0
+                -- Thickness in screen pixels, as on the real plates (Snap rounds to UI units).
+                local cpES        = pf:GetEffectiveScale()
+                local cpBorderPx  = cpBorderOn and ((DBVal("classPowerBorderSize") or defaults.classPowerBorderSize) * ((cpES and cpES > 0) and (EllesmereUI.PP.perfect / cpES) or 1)) or 0
                 local cpIconKind  = ns.GetPipIconKind(cpShape)
                 local cpSquare    = CP.SQUARE_SHAPE[cpShape] or (cpIconKind ~= nil)
                 local scaledW   = Snap(CP.PIP_W * cpScale)
@@ -3374,8 +3376,7 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                     else
                         pip:Hide()
                         if pip._bg then pip._bg:Hide() end
-                        if pip._border then pip._border:Hide() end
-                        if pip._borderBox then pip._borderBox:Hide() end
+                        ns.HidePipDecor(pip)
                     end
                 end
                 if eOn then

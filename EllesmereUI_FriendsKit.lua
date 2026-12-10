@@ -1074,6 +1074,13 @@ local function SuppressBlizzardArt(card)
         local fs = card[CARD_TEXT_KEYS[i]]
         if fs then fs:Hide(); fs:SetAlpha(0) end
     end
+    -- 12.2 CHANGE [friend card CharacterRuleSetOrServer]: the card's own line
+    -- for the friend's rule set or realm, which Blizzard shows at larger text
+    -- sizes. Our lines replace the card's text, so it goes with the others.
+    if EllesmereUI.IS_122 == true then
+        local fs = card.CharacterRuleSetOrServer
+        if fs then fs:Hide(); fs:SetAlpha(0) end
+    end
     if card.PresenceHolder then card.PresenceHolder:Hide(); card.PresenceHolder:SetAlpha(0) end
     if card.StateDisplay then card.StateDisplay:Hide(); card.StateDisplay:SetAlpha(0) end
     if card.GameIconHolder then card.GameIconHolder:Hide() end

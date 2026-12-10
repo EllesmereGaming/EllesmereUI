@@ -399,6 +399,8 @@ local function Build(v)
     track:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", -1, 0)
     track:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", -1, 0)
     v.scroll, v.child, v.track, v.updateThumb = scroll, child, track, updateThumb
+    -- the window may take its height after the panel's paint (a content fit)
+    scroll:SetScript("OnScrollRangeChanged", updateThumb)
     v.empty = panel:CreateFontString(nil, "OVERLAY")
     SetFont(v.empty, 12)
     v.empty:SetPoint("TOPLEFT", scroll, "TOPLEFT", PAD + 6, -PAD - 4)
@@ -921,6 +923,10 @@ Paint = function(v, force)
     end
     v.empty:SetText(empty or "")
     v.empty:SetShown(empty ~= nil)
+    -- what a content-fit window sizes to: the bar and the items under it (room
+    -- for two lines of the empty text when there are none)
+    local contentH = math.max(-y, 1)
+    v.fitH = BAR_H + (empty and math.max(contentH, 56) or contentH) + 10
 
     -- slots in the window header
     local text = ""
@@ -943,7 +949,10 @@ local function RunSoon(v)
     if not (v.panel and v.panel:IsVisible()) then return end
     -- an alt's sidebar counts come from these same items: just the sidebar, not a full refresh
     if v == bagsView and AltKey(v) then I.BuildSidebarButtons(ns.OfflineCounts()) end
+    local fitH = v.fitH
     Paint(v, f)
+    -- the bags: a content-fit window follows items that took another height
+    if v == bagsView and v.fitH ~= fitH then ns.FitBagsToOffline(v.fitH) end
 end
 local function Soon(v, force)
     if force then v.force = true end
@@ -1023,6 +1032,7 @@ function ns.BankOfflineUp() return bankView.mode ~= nil end
 
 -- runs after every bags refresh: covers the item area while bank is picked or
 -- an alt is showing, hidden otherwise. sidebarW is the sidebar's width.
+-- returns the height the panel's content takes while it is up (nil otherwise)
 function ns.OfflinePanel(sidebarW)
     local hdr = EUI_Bags.Header
     -- off: nothing to do unless it was on earlier and needs tidying up
@@ -1043,6 +1053,7 @@ function ns.OfflinePanel(sidebarW)
     local top = (hdr and hdr:GetHeight() or 35) + 1
     local bottom = EUI_Bags.Footer and EUI_Bags.Footer:GetHeight() or 30
     Place(bagsView, mode, sidebarW or 0, top, bottom)
+    return mode and bagsView.fitH or nil
 end
 
 -------------------------------------------------------------------------------

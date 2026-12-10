@@ -263,6 +263,12 @@ function ns.CDM_CdBuffStacksPlaced()
         local pool = vf and vf.itemFramePool
         if pool and pool.EnumerateActive then
             for frame in pool:EnumerateActive() do
+                -- 12.2 ACCESS [CooldownViewer items]: the count goes on the
+                -- item's own-drawn twin, the icon on the bar
+                -- (EUI_CDM_OwnDrawn.lua).
+                if IS_122 then
+                    frame = ns.OdTwinOf(frame) or frame
+                end
                 local cdID = PlainID(frame.cooldownID)
                 local fc = cdID and eligibleCd[cdID] and fcs and fcs[frame]
                 if fc and fc.barKey then

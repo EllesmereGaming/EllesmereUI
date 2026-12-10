@@ -4704,8 +4704,19 @@ initFrame:SetScript("OnEvent", function(self)
             -- Above 0 the skins' checkboxes and page arrows round too, at a
             -- radius of their own (the window engine's Rounded controls);
             -- the skins' buttons always round, whatever this reads.
+            -- Locked on a style that cannot round (Pixels, Pixels Textured),
+            -- as every other Corner Radius on this page: the windows stay
+            -- square there. The saved radius still rounds the checkboxes and
+            -- page arrows and WoW Forever's Quest Details window (owner pick
+            -- 2026-12-10: left as they are).
             { type = "slider", text = "Corner Radius",
               tooltip = "Some windows, like the character sheet, stay square.",
+              disabled = function()
+                  local style = db.blizzWinBorderTexture
+                  return style ~= nil and style ~= "" and style ~= "default" and not EllesmereUI.RoundedStyleOK(style)
+              end,
+              disabledTooltip = "This option requires the EllesmereUI, Solid, Glow or Shadow border style.",
+              rawTooltip = true,
               min = 0, max = EllesmereUI.ROUNDED_MAX_RADIUS, step = 1,
               getValue = function() return tonumber(WSLook("blizzWinCornerRadius")) or 0 end,
               setValue = function(v)

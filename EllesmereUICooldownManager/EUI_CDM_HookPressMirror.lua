@@ -417,7 +417,9 @@ do
                 return nil
             end
             local macroName = GetActionText(slot)
-            local macroIndex = macroName and GetMacroIndexByName(macroName)
+            -- Same-named macros told apart by the slot's icon (EUI_CDM_Rebuild.lua,
+            -- loaded before this file; it falls back to GetMacroIndexByName).
+            local macroIndex = macroName and ns.ResolveMacroIndexForSlot(slot, macroName)
             if macroIndex and macroIndex > 0 then
                 if GetMacroItem and GetMacroItem(macroIndex) then
                     return nil

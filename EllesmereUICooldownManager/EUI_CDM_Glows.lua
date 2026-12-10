@@ -988,10 +988,14 @@ local function InstallProcGlowHooks()
         if not frame then return end
         -- The alerted frame's own glow first: a cooldown set aside by Replace with Buff
         -- is not found below, and would come back still glowing.
-        local afd = _getFD(frame)
+        local own = frame
+        -- 12.2 ACCESS [CooldownViewer items]: with own-drawn icons the glow
+        -- is on the item's twin, never on the item.
+        if IS_122 then own = ns.OdTwinOf(frame) or frame end
+        local afd = _getFD(own)
         if afd and afd.procGlowActive then
-            StopProcGlow(frame)
-            FC(frame).lastTex = nil
+            StopProcGlow(own)
+            FC(own).lastTex = nil
         end
         local barKey, cdmChild = GetBarKeyForBlizzChild(frame)
         if not barKey or not cdmChild then return end

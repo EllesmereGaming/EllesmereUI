@@ -713,6 +713,20 @@ local function MacroIcon(nameOrIndex)
     return nil
 end
 
+-- spellID, itemID a macro entry would fire right now (its current branch), for
+-- its cooldown and count. Statement guard on GetMacroItem: see MacroIcon.
+function ns.MacroTarget(slot)
+    local index = ns.MacroIndex(slot.name or slot.id)
+    if not index then return nil end
+    local spellID = GetMacroSpell(index)
+    if spellID then return spellID end
+    if GetMacroItem then
+        local _, link = GetMacroItem(index)
+        if link then return nil, (C_Item.GetItemInfoInstant(link)) end
+    end
+    return nil
+end
+
 -- icon, name for display. Never returns nil for icon so a slot whose target
 -- has been removed from the game still renders as an occupied slot.
 --
@@ -946,7 +960,9 @@ ns.SlotDisplay = SlotDisplay
 -- CooldownFrame_Set verbatim, never compared or arithmetic'd, so secret
 -- cooldown values stay untouched.
 -- Returns EITHER a duration object (spells, mounts) OR start, duration, enable
--- (items, toys). Two shapes because only spells have a secret-safe getter.
+-- (items, toys). Two shapes because only spells have a secret-safe getter. A
+-- macro answers for what its current branch fires (ns.MacroTarget), in the
+-- shape of that spell or item.
 --
 -- Spell cooldowns must not go through C_Spell.GetSpellCooldown: it is flagged
 -- SecretWhenCooldownsRestricted (SpellDocumentation.lua:252), so once cooldowns
@@ -1084,13 +1100,21 @@ local function SlotCooldown(slot)
         if id and C_Item.GetItemCooldown then
             return nil, C_Item.GetItemCooldown(id)
         end
+    elseif k == "macro" then
+        local spellID, itemID = ns.MacroTarget(slot)
+        if spellID and C_Spell.GetSpellCooldownDuration then
+            return (C_Spell.GetSpellCooldownDuration(spellID))
+        elseif itemID and C_Item.GetItemCooldown then
+            return nil, C_Item.GetItemCooldown(itemID)
+        end
     end
     return nil
 end
 
 -- WHETHER an entry writes a number in its corner, and WHAT that number is --
 -- deliberately two returns rather than one nilable value. Two things earn a
--- number: a stack of items, and a spell's charges.
+-- number: a stack of items, and a spell's charges. A macro counts what its
+-- current branch fires (ns.MacroTarget).
 --
 -- The charge count must never be looked at, not even for truth or for nil.
 -- C_Spell.GetSpellCharges is flagged SecretWhenCooldownsRestricted
@@ -1113,21 +1137,28 @@ local function SlotCount(slot)
 
     -- A battle rez is the charge-carrying spell this matters most for: how many
     -- are left is the whole question a raid asks of it.
+    local spellID, itemID
     if k == "spell" or k == "dynamicrez" then
-        local id = SlotSpellID(slot)
-        if not id or not C_Spell.GetSpellCharges then return false end
-        local charges = C_Spell.GetSpellCharges(id)
+        spellID = SlotSpellID(slot)
+    elseif k == "item" then
+        itemID = type(slot.id) == "number" and slot.id or nil
+    elseif k == "macro" then
+        spellID, itemID = ns.MacroTarget(slot)
+    end
+
+    if spellID then
+        if not C_Spell.GetSpellCharges then return false end
+        local charges = C_Spell.GetSpellCharges(spellID)
         if not charges then return false end
         return true, charges.currentCharges
 
-    elseif k == "item" then
-        if type(slot.id) ~= "number" then return false end
+    elseif itemID then
         -- Position 8 is the stack size. It is nil until the item's data has
         -- been cached, which costs at most the count on one open -- the
         -- palette repaints from scratch every time it is drawn.
-        local stack = select(8, C_Item.GetItemInfo(slot.id))
+        local stack = select(8, C_Item.GetItemInfo(itemID))
         if not stack or stack <= 1 then return false end
-        return true, C_Item.GetItemCount(slot.id)
+        return true, C_Item.GetItemCount(itemID)
     end
 
     return false

@@ -1206,11 +1206,39 @@ local function ColorSwatches(tab)
     return out
 end
 
+-- Corner Radius (and its Sides cog) greyed only while a radius set-all would
+-- reach no module: every instance of every available module on the tab meets
+-- a gate (a Border Style that cannot round, Pixels or Pixels Textured, a
+-- module switched off). While one module still rounds, the slider stays live
+-- and the others are named in the skip note. The page's refresh after a
+-- Border Style set-all re-reads it.
+local RADIUS_STYLE_REQ = "This option requires the Solid, Glow or Shadow border style."
+function Looks.RadiusBlocked(tab)
+    local list = adapters[tab]
+    if not list then return false end
+    local v = tonumber(Looks.Shown(tab, "radius"))
+    if not v or v <= 0 then v = 4 end
+    local any = false
+    for _, def in ipairs(list) do
+        local c = def.controls and def.controls.radius
+        if c and Available(def) then
+            local insts = Instances(def, c)
+            for i = 1, #insts do
+                any = true
+                if not Gate(def, c, "radius", insts[i], v) then return false end
+            end
+        end
+    end
+    return any
+end
+
 -- A DualRow half for one control of a tab. Its getValue shows Looks.Shown;
 -- its setValue runs the set-all.
 function Looks.ControlCfg(tab, ctl)
     if ctl == "radius" then
         return { type = "slider", text = "Corner Radius", min = 0, max = EllesmereUI.ROUNDED_MAX_RADIUS, step = 1,
+            disabled = function() return Looks.RadiusBlocked(tab) end,
+            disabledTooltip = RADIUS_STYLE_REQ, rawTooltip = true,
             getValue = function() return Looks.Shown(tab, ctl) end,
             setValue = function(v) Looks.SetAll(tab, ctl, math.floor(v + 0.5)) end }
     elseif ctl == "crop" then
@@ -1290,6 +1318,8 @@ function Looks.BuildControlCog(rgn, tab, ctl, cogCtl)
     if not rgn or cogCtl ~= "corners" then return end
     EllesmereUI.BuildInlineCog(rgn, {
         title = ControlLabel(ctl), tip = ControlLabel(cogCtl),
+        disabled = function() return Looks.RadiusBlocked(tab) end,
+        disabledTooltip = RADIUS_STYLE_REQ,
         rows = EllesmereUI.RoundedCornerRows({},
             function() return Looks.Shown(tab, cogCtl) end,
             function(v) Looks.SetAll(tab, cogCtl, v) end),

@@ -65,6 +65,7 @@ eventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
 eventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 eventFrame:RegisterEvent("UPDATE_BINDINGS")
 eventFrame:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
+eventFrame:RegisterEvent("UPDATE_MACROS")
 eventFrame:RegisterEvent("ACTIONBAR_PAGE_CHANGED")
 eventFrame:RegisterEvent("UPDATE_BONUS_ACTIONBAR")
 eventFrame:RegisterEvent("UPDATE_OVERRIDE_ACTIONBAR")
@@ -174,6 +175,9 @@ local function ScheduleTalentRebuild()
                 end
             end
         end
+        -- 12.2 ACCESS [CooldownViewer items]: the own-drawn twins are no
+        -- viewer children; same reset (EUI_CDM_OwnDrawn.lua).
+        if EllesmereUI.IS_122 == true then ns.OdResetIdentity() end
         ns._cdmUnresolvedRetries = 0  -- fresh window; see FullCDMRebuild
         -- Rebuild keybind cache (talent swap may change action slot contents)
         UpdateCDMKeybinds()
@@ -210,6 +214,12 @@ local BAR_REBIND_EVENTS = {
 eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
     if not ECME.db then return end
     if ns._barGlowRebindOn and BAR_REBIND_EVENTS[event] then ns.QueueBarGlowRebind(event, unit) end
+    if event == "UPDATE_MACROS" then
+        -- Macro created, renamed or deleted: rebuild the name map on next use
+        -- (EUI_CDM_Rebuild.lua, loaded before this file).
+        ns.InvalidateMacroNameMap()
+        return
+    end
     if event == "PLAYER_LOGOUT" then
         ns.SaveCachedBarSizes()
         return

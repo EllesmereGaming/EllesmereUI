@@ -863,6 +863,20 @@ do
     EllesmereUI._SWIFTMEND_ICON  = 134914
 end
 
+-- The level to display: the effective one, except on WoW Forever, where it reads
+-- -1 for units 10+ above you while UnitLevel still has the real level.
+if EllesmereUI.IS_FOREVER then
+    function EllesmereUI.UnitShownLevel(unit)
+        local lvl = UnitEffectiveLevel(unit)
+        if issecretvalue(lvl) or not lvl or lvl >= 0 then return lvl end
+        local base = UnitLevel(unit)
+        if issecretvalue(base) or not base or base <= 0 then return lvl end
+        return base
+    end
+else
+    EllesmereUI.UnitShownLevel = UnitEffectiveLevel
+end
+
 -------------------------------------------------------------------------------
 --  Level difficulty colors (unit frame and nameplate level text), Blizzard's
 --  rule: "??" (level <= 0) red, a unit you cannot attack gold, otherwise the

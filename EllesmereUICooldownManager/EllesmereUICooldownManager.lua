@@ -17,7 +17,7 @@ EllesmereUI._ModuleNS["EllesmereUICooldownManager"] = ns  -- LOD options files r
 -- events/scripts. No release -- throwaways use CreateFrame directly.
 do
     local pool = {}
-    local n = 53 -- keep above every shell this module takes, with spare (50 call sites)
+    local n = 53 -- keep above every shell this module takes, with spare (51 call sites)
     for i = 1, n do pool[i] = CreateFrame("Frame") end
     ns.TakeShell = function()
         if n > 0 then
@@ -67,6 +67,30 @@ if EllesmereUI.IS_122 == true then
             end
         end
         return false
+    end
+
+    -- 12.2 ACCESS [CooldownViewer items]: which family's items refuse: the
+    -- cooldown viewers' (Essential, Utility: the first two of VIEWERS) and
+    -- the buff viewers' (Buff Icon, Buff Bar). The collect pass asks both:
+    -- its cooldown half works on frames of ours and runs whatever the items
+    -- answer (a /reload inside a key comes up with them refusing), its buff
+    -- half only while the buff items answer.
+    function ns.CdmFamiliesLocked()
+        local cd, buff = false, false
+        for i = 1, #VIEWERS do
+            local v = _G[VIEWERS[i]]
+            local pool = v and v.itemFramePool
+            if pool then
+                for item in pool:EnumerateActive() do
+                    -- 12.2 ACCESS [CooldownViewer items]: one item answers for its viewer.
+                    if not CanAccessObject(item) then
+                        if i <= 2 then cd = true else buff = true end
+                    end
+                    break
+                end
+            end
+        end
+        return cd, buff
     end
 
     -- Combat end wakes the lift through the module's combat queue; a wake
