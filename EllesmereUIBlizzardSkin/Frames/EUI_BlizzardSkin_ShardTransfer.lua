@@ -71,29 +71,15 @@ local function ClearGlow(f)
     glow:SetAlpha(0)
 end
 
--- The backdrop's pieces (BackdropTemplateMixin). The shell's alpha fade does
--- not hold on them: Blizzard recolors the backdrop (SetBackdropColor /
--- SetBackdropBorderColor -> SetVertexColor with alpha 1, the same value as the
--- region alpha) as the toast comes up at login, so they are hidden as well. A
--- recolor never shows a piece; only a new SetBackdrop would, and the show
--- hook covers that.
-local BACKDROP_PIECES = {
-    "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner",
-    "TopEdge", "BottomEdge", "LeftEdge", "RightEdge", "Center",
-}
-local function HideBackdrop(f)
-    for i = 1, #BACKDROP_PIECES do
-        local p = f[BACKDROP_PIECES[i]]
-        if p and p.Hide then p:Hide() end
-    end
-end
-
 local function SkinToast(f)
     if not f or f:IsForbidden() then return end
     -- The art is a backdrop (BACKDROP_TOAST_12_12) laid out as regions on the
     -- frame, which the shell fades; no top bar, there is no title row.
     WSkin.Shell("shardtransfer", f, { noTopBar = true })
-    HideBackdrop(f)
+    -- The shell's fade does not hold on the backdrop's pieces: a toast up at
+    -- login has them back at full alpha by the time the world loads (seen in
+    -- game; a backdrop recolor is the likely cause), so they are hidden too.
+    WSkin.HideBackdrop(f)
     ClearGlow(f)
     -- The house font only: the color is Blizzard's, set once in its XML.
     if f.Text then WSkin.Font(f.Text) end
@@ -102,7 +88,7 @@ end
 local function SkinButton(b)
     if not b or b:IsForbidden() then return end
     WSkin.Shell("shardtransfer", b, { noTopBar = true })
-    HideBackdrop(b)
+    WSkin.HideBackdrop(b)
     ClearGlow(b)
     -- Blizzard's red expand art, cleared (its alpha comes back the same way
     -- as the backdrop's, and the button shows its own normal texture by
@@ -131,27 +117,31 @@ WSkin.RegisterWindow({
     key = "shardtransfer",
     apply = function()
         -- Blizzard repaints nothing on these between toasts; one debounced
-        -- pass per show keeps a later template change covered. A toast
+        -- pass per show keeps a later template change covered. A frame
         -- already up at login (Blizzard shows it from its OnLoad) is
         -- repainted as the world loads: one more pass a frame after each
-        -- loading screen.
-        local skins = {}
+        -- loading screen, for a frame that is shown (a hidden one gets its
+        -- show pass).
+        local passes = {}
         WhenExists(TOAST, function(f)
             local skin = WSkin.Debounce(function() SkinToast(f) end)
-            skins[#skins + 1] = skin
+            passes[#passes + 1] = { f, skin }
             WSkin.HookShow(f, skin)
             SkinToast(f)
         end)
         WhenExists(BUTTON, function(b)
             local skin = WSkin.Debounce(function() SkinButton(b) end)
-            skins[#skins + 1] = skin
+            passes[#passes + 1] = { b, skin }
             WSkin.HookShow(b, skin)
             SkinButton(b)
         end)
         local world = CreateFrame("Frame")
         world:RegisterEvent("PLAYER_ENTERING_WORLD")
         world:SetScript("OnEvent", function()
-            for i = 1, #skins do skins[i]() end
+            for i = 1, #passes do
+                local p = passes[i]
+                if p[1]:IsShown() then p[2]() end
+            end
         end)
     end,
 })

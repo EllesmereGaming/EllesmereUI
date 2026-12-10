@@ -167,6 +167,17 @@ local function FadeNineSlice(nsl)
 end
 WSkin.FadeNineSlice = FadeNineSlice
 
+-- A BackdropTemplate frame's nine pieces (regions on the frame itself) hidden,
+-- for a backdrop whose shell fade does not hold. Only a new SetBackdrop shows
+-- them again, so the caller runs this from its show pass as well.
+function WSkin.HideBackdrop(frame)
+    if not frame or frame:IsForbidden() then return end
+    for i = 1, #NINESLICE_PIECES do
+        local p = frame[NINESLICE_PIECES[i]]
+        if p and p.Hide then p:Hide() end
+    end
+end
+
 -------------------------------------------------------------------------------
 --  Restrip registry: frames Blizzard repaints get re-faded on demand. Every
 --  texture the engine itself created is protected via the frame's FFD entry.

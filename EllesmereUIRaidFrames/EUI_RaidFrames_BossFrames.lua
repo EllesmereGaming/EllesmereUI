@@ -56,6 +56,9 @@ ns._FB = FB
 -- party frames read the party settings). Unregistered buttons, the boss group's own among them,
 -- read the raid settings.
 FB.src = setmetatable({}, { __mode = "k" })
+-- Per button: a function another file runs after each restyle, for a part it hangs off the fill
+-- (the pets' heal prediction). fn(b, s).
+FB.styleHooks = setmetatable({}, { __mode = "k" })
 FB.Source = function(b)
     local get = FB.src[b]
     return (get and get()) or ns._scaledProfile or db.profile
@@ -704,6 +707,8 @@ FB.StyleVisuals = function(b, s, w, h, texPath, bgc, dark)
     -- build ReanchorAbsorbToFill, where every other frame picks the swap up.
     b._health._euiFillOpacity = (s.healthBarOpacity or 100) / 100
     ns.RF_RefreshBarTints(b._health)
+    local hook = FB.styleHooks[b]
+    if hook then hook(b, s) end
     FB.SizeVisuals(b, w, h, s)
     FB.StyleBorder(b)
 end

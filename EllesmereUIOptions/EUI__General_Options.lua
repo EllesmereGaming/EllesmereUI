@@ -345,6 +345,26 @@ end
 EllesmereUI._WHATSNEW_PATCHES = {
     {
         -- A mini patch: no hero cards and no thank-you line.
+        version = "10.1.1",
+        mini = true,
+        features = {
+            {
+                module = "Raid & Party Frames",
+                title  = "Heal Prediction on Pets",
+                desc   = "Heal Prediction can now show on pet frames too: pick Players, Pets or both",
+                nav    = { module = "EllesmereUIRaidFrames", page = "Frames", section = "HEALTH BAR", highlight = "Heal Prediction" },
+            },
+        },
+        fixes = {
+            { module = "Blizzard Skins+", forever = true, text = "The World Refresh Timer no longer shows Blizzard's backdrop when it is already up at login." },
+            { module = "Blizzard Skins+", forever = true, text = "The Equipment Manager's icon picker no longer crops its icons to the center and follows the character sheet's Icon Zoom." },
+            { module = "Cooldown Manager", retail = true, text = "Buff durations no longer disappear in combat outside instances on the 12.2 PTR." },
+            { module = "Cooldown Manager", forever = true, text = "Frigid Power Glow now explains when Show Glows Only in Combat keeps it hidden outside combat." },
+            { module = "Localization", text = "Brazilian Portuguese, Spanish and Traditional Chinese translations updated." },
+        },
+    },
+    {
+        -- A mini patch: no hero cards and no thank-you line.
         version = "10.1",
         mini = true,
         features = {
@@ -1313,72 +1333,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Minimap", text = "With the round Blizzard Style map at the top of the screen, the zone bar and its zone name now stay on screen." },
             { module = "Raid & Party Frames", text = "Pet frames now show debuffs, dispel highlights and Buff Manager indicators." },
             { module = "Localization", text = "German, Korean, Simplified Chinese and Traditional Chinese translations updated." },
-        },
-    },
-    {
-        -- A mini patch: no hero cards and no thank-you line.
-        version = "9.9.5",
-        features = {
-            {
-                -- The Demonic Sacrifice row (warlocks) of SELF BUFFS on the Auras, Buffs & Consumables page; its cog
-                -- picks the demon (WoW Forever only).
-                module  = "AuraBuff Reminders",
-                forever = true,
-                title   = "Demonic Sacrifice",
-                desc    = "Self Buffs reminds a warlock with Demonic Sacrifice when its buff is missing; the icon summons the demon, then sacrifices it. Off by default",
-                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIAuraBuffReminders", page = "Auras, Buffs & Consumables", section = "SELF BUFFS", highlight = "Demonic Sacrifice" } or nil,
-            },
-            {
-                -- The Where to Show row of SELF BUFFS on the Auras, Buffs & Consumables page (WoW Forever only).
-                module  = "AuraBuff Reminders",
-                forever = true,
-                title   = "Self Buffs and Consumables",
-                desc    = "The reminders are split into Self Buffs and Consumables, each with its own Where to Show and sound, and weapon imbues or poisons are now separate from weapon stones and oils",
-                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIAuraBuffReminders", page = "Auras, Buffs & Consumables", section = "SELF BUFFS", highlight = "Where to Show" } or nil,
-            },
-            {
-                -- The Show Item Level for Items row, last in BLIZZARD TOOLTIP on the Tooltips, Menus & Popups page;
-                -- its cog holds the modifier, position, color, compare and bags options (WoW Forever only).
-                module  = "Blizzard Skins+",
-                forever = true,
-                title   = "Item Level on Item Tooltips",
-                desc    = "Weapon and armor tooltips can show their item level, with an optional difference from what you have equipped. Off by default",
-                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBlizzardSkin", page = "Tooltips, Menus & Popups", section = "BLIZZARD TOOLTIP", highlight = "Show Item Level for Items" } or nil,
-            },
-            {
-                -- The Clickable Cast Bar row of NAMEPLATE SPACING on the Nameplates General page (both clients).
-                module = "Nameplates",
-                title  = "Clickable Cast Bar",
-                desc   = "Enemy nameplates can include the cast bar in their click area, so clicking a cast bar targets the unit. Off by default",
-                nav    = { module = "EllesmereUINameplates", page = "General", section = "NAMEPLATE SPACING", highlight = "Clickable Cast Bar" },
-            },
-            {
-                -- Hide Your Pet sits in the cog of the Hide Self row, FRAMES on the Party page (both clients).
-                module = "Raid & Party Frames",
-                title  = "Hide Your Pet",
-                desc   = "With Hide Self on, a new option in its cog hides your own pet from the party pets too. Off by default",
-                nav    = { module = "EllesmereUIRaidFrames", page = "Party", section = "FRAMES", highlight = "Hide Self" },
-            },
-            {
-                -- Custom is a value of the Health Text dropdown, HEALTH BAR on the Class, Power and Health Bars page
-                -- (Power Text's twin in POWER BAR; both clients).
-                module = "Resource Bars",
-                title  = "Custom Health and Power Text",
-                desc   = "Health Text and Power Text gain a Custom option: write your own text with tags such as [hp:abr] or [pp:pct]%",
-                nav    = { module = "EllesmereUIResourceBars", page = "Class, Power and Health Bars", section = "HEALTH BAR", highlight = "Health Text" },
-            },
-        },
-        fixes = {
-            { module = "AuraBuff Reminders", forever = true, text = "With no Firestone or Spellstone in your bags, the warlock's weapon reminder now casts Create Firestone or Create Spellstone first; the next click applies the stone." },
-            { module = "Cooldown Manager", text = "Also Show Below accepts up to an hour (3600 seconds), so long buffs can show again in their last minutes." },
-            { module = "Cooldown Manager", forever = true, text = "Soulstone has its own item entry under Potions & Healthstone, which shows the stone's cooldown; the Soulstone Resurrection spell, which never showed one, is no longer offered for cooldown and utility bars." },
-            { module = "General", text = "Resolved an issue with various fonts displaying incorrectly." },
-            { module = "Quality of Life", text = "Self Combat Text shows the damage that gets through a partial absorb, block or resist (for example \"-1,234 (567 Absorbed)\"), as Blizzard's own combat text does, instead of only \"Absorb\"." },
-            { module = "Quest Tracker", text = "The Wowhead Link popup's Close button closes it again after the link was cut or deleted from the box." },
-            { module = "Unit Frames", text = "Cast bar textures with a gradient or pattern are no longer squeezed into the filled part: the texture stays in place as the cast fills." },
-            { module = "Unit Frames", text = "Under Blizzard Style and WoW Forever Style the cast bar background no longer shows in the empty icon slot when the cast icon is moved with its offsets." },
-            { module = "Unit Frames", text = "The options preview draws a detached power bar above or below the frame as the live frame does, following the Detached Power Bar strata." },
-            { module = "Localization", text = "Traditional Chinese, Portuguese (Brazil) and Spanish translations updated." },
         },
     },
 }

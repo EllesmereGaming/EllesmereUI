@@ -632,19 +632,54 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
     ns._editTargets = ns._editTargets or {}
     local editTargets = EllesmereUI._prebuilding and {} or ns._editTargets
 
+    -- Heal Prediction: a checkbox dropdown over the toggle's keys. Players = healPrediction, as
+    -- before; Pets = healPredictionPets, which with nothing saved reads off, and on WoW Forever
+    -- follows Players (the runtime twin: ns.RF_HealPredPets).
+    local function HealPredPets()
+        local v = SGet("healPredictionPets")
+        if v == nil then return EllesmereUI.IS_FOREVER == true and SVal("healPrediction", false) == true end
+        return v == true
+    end
+    local function HealPredAny()
+        return SVal("healPrediction", false) == true or HealPredPets()
+    end
     local healPredRow
     healPredRow, h = W:DualRow(parent, y,
-        { type="toggle", text="Heal Prediction",
-          getValue=function() return SVal("healPrediction", false) end,
-          setValue=function(v) SSet("healPrediction", v); EllesmereUI:RefreshPage() end },
+        { type="dropdown", text="Heal Prediction",
+          values={ __placeholder = "All" }, order={ "__placeholder" },
+          getValue=function() return "__placeholder" end,
+          setValue=function() end },
         { type="slider", text="Prediction Opacity", min=5, max=100, step=1,
-          disabled=function() return not SVal("healPrediction", false) end,
+          disabled=function() return not HealPredAny() end,
           disabledTooltip="Heal Prediction",
           getValue=function() return SVal("healPredOpacity", 75) end,
           setValue=function(v) SSet("healPredOpacity", v) end });  y = y - h
     editTargets.healPrediction = healPredRow
     if not EllesmereUI._prebuilding then
         local rgn = healPredRow._leftRegion
+        if rgn._control then rgn._control:Hide() end
+        local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+            rgn, 170, rgn:GetFrameLevel() + 2,
+            { { key = "players", label = "Players" }, { key = "pets", label = "Pets" } },
+            function(k)
+                if k == "pets" then return HealPredPets() end
+                return SVal("healPrediction", false) == true
+            end,
+            function(k, v)
+                if k == "pets" then
+                    SSet("healPredictionPets", v)
+                else
+                    -- Pets still following Players keep what they show now.
+                    if EllesmereUI.IS_FOREVER == true and SGet("healPredictionPets") == nil then
+                        SWrite("healPredictionPets", HealPredPets())
+                    end
+                    SSet("healPrediction", v)
+                end
+                EllesmereUI:RefreshPage()
+            end, nil, nil, nil, nil, nil, { undo = true, notifyWrites = true })
+        PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+        rgn._control = cbDD
+        rgn._lastInline = nil
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, healPredRow:GetFrameLevel() + 3,
             function()
@@ -659,7 +694,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         local function UpdateHealPredSwatchVis()
-            swatch:SetAlpha(SVal("healPrediction", false) and 1 or 0.3)
+            swatch:SetAlpha(HealPredAny() and 1 or 0.3)
         end
         EllesmereUI.RegisterWidgetRefresh(UpdateHealPredSwatchVis)
         UpdateHealPredSwatchVis()

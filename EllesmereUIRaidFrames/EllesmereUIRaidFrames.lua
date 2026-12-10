@@ -1471,6 +1471,14 @@ ns.RF_HpEdge = function(vert, invert)
     return "TOPRIGHT", "BOTTOMRIGHT"
 end
 
+-- Heal Prediction on pet frames (the Pets entry beside Players, healPredictionPets). Nothing saved
+-- reads as off, except on WoW Forever, where it follows Players (healPrediction) until it is set.
+ns.RF_HealPredPets = function(s)
+    local v = s.healPredictionPets
+    if v == nil then return EllesmereUI.IS_FOREVER == true and s.healPrediction == true end
+    return v == true
+end
+
 -- Anchors a tint or wash over the bar's CURRENT-health area: the fill texture,
 -- or under Inverted Fill (the fill then paints missing health) the rest of the
 -- bar up to the fill's HP edge, the rect the alive bg takes there

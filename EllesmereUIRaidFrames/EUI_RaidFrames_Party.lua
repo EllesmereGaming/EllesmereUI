@@ -84,7 +84,7 @@ do
             "healthGradientEnabled", "healthGradientDir", "healthGradientColor", "healthGradientEndMode",
             "bgGradientEnabled", "bgGradientDir", "bgGradientColor", "bgGradientEndMode",
             "customBgColor", "bgClassColored", "bgDarkness", "smoothBars",
-            "healPrediction", "healPredOpacity", "healPredColor",
+            "healPrediction", "healPredictionPets", "healPredOpacity", "healPredColor",
             "healthVerticalFill", "healthInvertFill",
             "textureBg",
             -- Drawn as "Threat Borders" (and its cog) on the Health Bar row, so they file here.
