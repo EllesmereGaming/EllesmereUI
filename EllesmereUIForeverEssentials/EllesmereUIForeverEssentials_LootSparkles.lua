@@ -7,10 +7,9 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --      reset, so it is set again after each).
 --    Gathering Resources, Chests, Other Interactable Objects: the game's icon
 --      over its soft interact target (the object the Interact key would use,
---      one at a time) and a marker of ours on that object (the suite's target
---      arrows and stars), while it is of a picked kind, told and
---      colored by the cursor the game would show for it: the
---      herbalism and mining cursors (GatherHerbs, Mine), a plain "use" cursor
+--      one at a time) and stars of ours twinkling all over that object,
+--      while it is of a picked kind, told and colored by the cursor the game
+--      would show for it: the herbalism and mining cursors (GatherHerbs, Mine), a plain "use" cursor
 --      (a chest, door or lever: no API tells them apart), or a cursor of its
 --      own (a mailbox).
 --  Account-wide soft interact CVars are held through HoldCVar while one of
