@@ -13,9 +13,9 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --      "use" cursor (a chest, door or lever: no API tells them apart), or a
 --      cursor of its own (a mailbox).
 --  Three account-wide soft interact CVars are held through HoldCVar while
---  one of those three is on (the nameplate one only while the target is a
---  game object); EllesmereUIDB.lootSparklesSoftWas (not exported) keeps the
---  values put back.
+--  one of those three is on (the icon and nameplate ones only while the
+--  target is an object of a picked kind); EllesmereUIDB.lootSparklesSoftWas
+--  (not exported) keeps the values put back.
 -------------------------------------------------------------------------------
 local _, module = ...
 
@@ -80,9 +80,9 @@ local SOFT_CVARS = {
     SoftTargetIconGameObject = "1",
     SoftTargetNameplateInteract = "1",
 }
--- Held only while the target is a game object: on a character (an NPC) it
--- would give it a nameplate too.
-local PLATE_CVAR = "SoftTargetNameplateInteract"
+-- Held only while the target is an object of a picked kind: they put an
+-- icon and a nameplate on any object, and the nameplate on an NPC too.
+local TARGET_CVARS = { SoftTargetIconGameObject = true, SoftTargetNameplateInteract = true }
 local SOFT_WATCHED = {}  -- CVAR_UPDATE names, lower case
 for name in pairs(SOFT_CVARS) do SOFT_WATCHED[name:lower()] = true end
 local SOFT_EVENTS = { "PLAYER_SOFT_INTERACT_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "CVAR_UPDATE" }
@@ -117,7 +117,7 @@ local probe, refs      -- the texture the game's cursor is read from; cursor fil
 local host             -- the frame the glow and the stars are drawn on
 local stars = {}       -- { texture, animation group } per STARS entry
 local plateShown, kindShown
-local plateWanted      -- the target last seen was a game object
+local plateWanted      -- the target last seen was an object of a picked kind
 local HoldSoft
 
 local function SoftOn()
@@ -214,10 +214,10 @@ local function Refresh()
         kind = Kind(UNIT)
         if kind and not F.Get(SETTINGS[kind]) then kind = nil end
     end
-    -- A character drops the nameplate CVar; no target keeps it as it is.
+    -- Another object or a character drops TARGET_CVARS; no target keeps them.
     local want = plateWanted
     if object then
-        want = true
+        want = kind ~= nil
     else
         local unit = UnitExists(UNIT)
         if not IsSecret(unit) and unit then want = false end
@@ -273,7 +273,7 @@ function HoldSoft()
     for name, want in pairs(SOFT_CVARS) do
         local cur = C_CVar.GetCVar(name)
         local was = db.lootSparklesSoftWas
-        if on and (name ~= PLATE_CVAR or plateWanted) then
+        if on and (not TARGET_CVARS[name] or plateWanted) then
             -- a client without the CVar: nothing to write
             if cur and cur ~= want and EllesmereUI.HoldCVar(name, want, OWNER) then
                 was = db.lootSparklesSoftWas
