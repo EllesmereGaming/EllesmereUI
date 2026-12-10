@@ -790,6 +790,9 @@ do
                     if EllesmereUI.BlizzWindowSkinsKilled and EllesmereUI.BlizzWindowSkinsKilled() then
                         return { note = EllesmereUI.L("window skins are off for this profile") }
                     end
+                    -- Unset is the EllesmereUI style (the atlas edge), which rounds.
+                    local style = EllesmereUIDB.blizzWinBorderTexture
+                    if style ~= "default" and not StyleRounds(style) then return NeedsRound() end
                 end,
             },
         },
