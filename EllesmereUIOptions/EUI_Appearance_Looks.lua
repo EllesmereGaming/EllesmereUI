@@ -1206,11 +1206,24 @@ local function ColorSwatches(tab)
     return out
 end
 
+-- Corner Radius (and its Sides cog) greyed while the tab shows a Border Style
+-- that cannot round (Pixels, Pixels Textured): every module on it stays
+-- square, as each module's own Corner Radius is locked there. The page's
+-- refresh after a Border Style set-all re-reads it.
+local RADIUS_STYLE_REQ = "This option requires the Solid, Glow or Shadow border style."
+function Looks.RadiusBlocked(tab)
+    local style = Looks.Shown(tab, "borderStyle")
+    return type(style) == "string" and style ~= "" and style ~= "default"
+        and not EllesmereUI.RoundedStyleOK(style)
+end
+
 -- A DualRow half for one control of a tab. Its getValue shows Looks.Shown;
 -- its setValue runs the set-all.
 function Looks.ControlCfg(tab, ctl)
     if ctl == "radius" then
         return { type = "slider", text = "Corner Radius", min = 0, max = EllesmereUI.ROUNDED_MAX_RADIUS, step = 1,
+            disabled = function() return Looks.RadiusBlocked(tab) end,
+            disabledTooltip = RADIUS_STYLE_REQ, rawTooltip = true,
             getValue = function() return Looks.Shown(tab, ctl) end,
             setValue = function(v) Looks.SetAll(tab, ctl, math.floor(v + 0.5)) end }
     elseif ctl == "crop" then
@@ -1290,6 +1303,8 @@ function Looks.BuildControlCog(rgn, tab, ctl, cogCtl)
     if not rgn or cogCtl ~= "corners" then return end
     EllesmereUI.BuildInlineCog(rgn, {
         title = ControlLabel(ctl), tip = ControlLabel(cogCtl),
+        disabled = function() return Looks.RadiusBlocked(tab) end,
+        disabledTooltip = RADIUS_STYLE_REQ,
         rows = EllesmereUI.RoundedCornerRows({},
             function() return Looks.Shown(tab, cogCtl) end,
             function(v) Looks.SetAll(tab, cogCtl, v) end),
