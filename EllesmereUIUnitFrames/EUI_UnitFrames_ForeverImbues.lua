@@ -12,18 +12,18 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  GetWeaponEnchantInfo lists every enchant per weapon, so the one the engine
 --  cell does not show (an oil or stone under an imbue; on an older client the
 --  imbue) is drawn here as a cell of the bar's own style (AK.CreateStyledCell),
---  leading the bar where the engine's weapon-enchant cells lead it: the
---  container moves along its growth by the cells shown and its line
---  shortens by as much, so the bar keeps its box. Centered growth has no
---  fixed leading corner: there the cells sit as a line of their own just
---  before the bar (above it, or left of it for vertical growth). A cell shows
---  its weapon's icon, or the enchant's own while the game's Display Temporary
---  Enchant Icon CVar is on, as Blizzard's buff frame does.
+--  right after the engine's weapon-enchant cells: the buff groups open a hole
+--  of that many cells there (ns.PAB_FvImbueGap -> groupSpacing), so the cell
+--  is part of the engine's flow and wrapped rows stay aligned. Centered
+--  growth has no fixed leading corner: there the cells sit as a line of their
+--  own just before the bar (above it, or left of it for vertical growth). A
+--  cell shows its weapon's icon, or the enchant's own while the game's Display
+--  Temporary Enchant Icon CVar is on, as Blizzard's buff frame does.
 --
 --  The Player Aura Bars file calls ns.PAB_FvImbueLayout (ApplyEnchants),
---  ns.PAB_FvImbueSync (SyncEnchantEvents) and ns.PAB_FvImbueCount
---  (BuffAuraMax); all three stay nil on every other client, where this file
---  returns at once.
+--  ns.PAB_FvImbueSync (SyncEnchantEvents), ns.PAB_FvImbueCount (BuffAuraMax)
+--  and ns.PAB_FvImbueGap (BuffLead); all four stay nil on every other
+--  client, where this file returns at once.
 --
 --  Cost: nothing while the Buffs bar's weapon-enchant row is off. On: the
 --  weapon events; the bar re-lays only when the number of imbues changes,
@@ -55,6 +55,7 @@ local numShown = 0     -- enchants the last scan found
 local numLaidFrom = 0  -- numShown the last layout was built from
 local numLaid = 0      -- cells the last layout placed (they come off the aura budget)
 local numDeclared = 0  -- weapon-enchant slots the bar declared at its last layout
+local gap = 0          -- hole the buff groups leave for the cells (ns.PAB_FvImbueGap)
 local track = {}       -- weapon slot -> { id, endTime, total }
 local cells = {}       -- cell index -> { f, d, dur, binding, inv }
 local events
@@ -239,12 +240,14 @@ function ns.PAB_FvImbueLayout(container, parent, cfg, grid, layout, anchor)
     elseif dir == "UP" then dy = step
     end
     local centered = dx == 0 and dy == 0
+    -- The cells sit after the engine's own enchant cells, in the hole below.
+    local lead = ns.PAB_ActiveEnchantCount and ns.PAB_ActiveEnchantCount(numDeclared) or 0
     for i = 1, n do
         local c = Cell(i, parent)
         local f = c.f
         f:ClearAllPoints()
         if not centered then
-            f:SetPoint(anchor, parent, anchor, (i - 1) * dx, (i - 1) * dy)
+            f:SetPoint(anchor, parent, anchor, (lead + i - 1) * dx, (lead + i - 1) * dy)
         elseif dir == "CENTER_VERTICAL" then
             f:SetPoint("RIGHT", parent, "LEFT", -lineGap, ((n + 1) / 2 - i) * step)
         else
@@ -255,11 +258,12 @@ function ns.PAB_FvImbueLayout(container, parent, cfg, grid, layout, anchor)
     end
     HideFrom(n + 1)
     numLaid = n
-    if n > 0 and not centered then
-        container:ClearAllPoints()
-        container:SetPoint(anchor, parent, anchor, n * dx, n * dy)
-        EllesmereUI.AuraKit.SetContainerRowWidth(container, math.max(step, grid.rowWidth - n * step))
-    end
+    gap = centered and 0 or n * step
+end
+
+-- Hole the buff groups open after the engine's enchant cells (groupSpacing).
+function ns.PAB_FvImbueGap()
+    return on and gap or 0
 end
 
 -- Cells showing, for the bar's aura budget (BuffAuraMax).
@@ -296,6 +300,6 @@ function ns.PAB_FvImbueSync(want)
     else
         if events then events:UnregisterAllEvents() end
         HideFrom(1)
-        numLaid, numLaidFrom = 0, 0
+        numLaid, numLaidFrom, gap = 0, 0, 0
     end
 end
