@@ -6,7 +6,7 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --    Quest Items: the game's own loot sparkles (a CVar graphics presets
 --      reset, so it is set again after each).
 --    Gathering Resources, Chests, Other Interactable Objects: the suite's
---      Auto-Cast Shine on the game's soft interact target (the object the
+--      Modern WoW Glow on the game's soft interact target (the object the
 --      Interact key would use, one at a time), hung on the icon its nameplate
 --      shows and colored by the cursor the game would show for it: the
 --      herbalism and mining cursors (GatherHerbs, Mine), a plain "use" cursor
@@ -98,14 +98,14 @@ local COLORS = {
     chests = { 1, 0.82, 0 },
     objects = { 0.55, 0.8, 1 },
 }
-local SIZE = 40     -- the square the sparkles run around, for the game's 24 px icon
-local SCALE = 1.5   -- of the shine's sparkles, sized for an action button
+local STYLE = 6     -- Modern WoW Glow (EllesmereUI.Glows.STYLES)
+local SIZE = 26     -- the square the glow frames, for the game's 24 px icon
 
 local IsSecret, PlainString = EllesmereUI.IsSecret, EllesmereUI.PlainString
 
 local softEv = CreateFrame("Frame")
 local probe, refs      -- the texture the game's cursor is read from; cursor file = what the object is
-local host             -- the frame the sparkles run around
+local host             -- the frame the glow runs around
 local plateShown, kindShown
 
 local function SoftOn()
@@ -157,7 +157,7 @@ end
 local function Stop()
     if not plateShown then return end
     plateShown, kindShown = nil, nil
-    EllesmereUI.Glows.StopAutoCastShine(host)
+    EllesmereUI.Glows.StopGlow(host)
     host:Hide()
 end
 
@@ -192,7 +192,7 @@ local function Refresh()
     if kindShown ~= kind then
         kindShown = kind
         local c = COLORS[kind]
-        EllesmereUI.Glows.StartAutoCastShine(host, SIZE, c[1], c[2], c[3], SCALE)
+        EllesmereUI.Glows.StartGlow(host, STYLE, SIZE, c[1], c[2], c[3])
     end
 end
 
