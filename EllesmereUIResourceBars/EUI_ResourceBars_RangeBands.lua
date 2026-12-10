@@ -38,17 +38,16 @@ local function Measure()
     if Plain(C_SwingTimer.IsTargetWithinSwingRange(Enum.PlayerSwingType.MainHand)) then return "MELEE" end
 
     local bound, previousBandKnown
-    if not InCombatLockdown() then
-        for _, yards in ipairs(distances) do
-            local tested = false
-            for _, id in ipairs(items[yards]) do
-                local within = Plain(C_Item.IsItemInRange(id, "target"))
-                if within then bound = yards; break end
-                if within == false then tested = true end
-            end
-            if bound then break end
-            previousBandKnown = tested
+    -- The attackable-target check above also permits hostile item checks in combat.
+    for _, yards in ipairs(distances) do
+        local tested = false
+        for _, id in ipairs(items[yards]) do
+            local within = Plain(C_Item.IsItemInRange(id, "target"))
+            if within then bound = yards; break end
+            if within == false then tested = true end
         end
+        if bound then break end
+        previousBandKnown = tested
     end
     if bound and bound <= 35 then
         if bound <= 20 and KnownRange(75) == false then return "DEAD" end
