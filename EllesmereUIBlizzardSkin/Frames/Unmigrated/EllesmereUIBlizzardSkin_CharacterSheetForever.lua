@@ -1192,6 +1192,7 @@ end
 
 -- Options-page refresh: the Icon Zoom slider lands here (the retail sheet's
 -- own refresher is replaced, it walks the retail slot list).
+local refreshEquipmentPickerIcons
 function EllesmereUI._refreshCharSheetIconZoom()
     local z = Zoom()
     for _, d in pairs(FFD) do
@@ -1200,6 +1201,7 @@ function EllesmereUI._refreshCharSheetIconZoom()
             ns.WSkin.SetIconCrop(d.cropIcon, z)
         end
     end
+    if refreshEquipmentPickerIcons then refreshEquipmentPickerIcons() end
 end
 
 --------------------------------------------------------------------------------
@@ -3593,8 +3595,8 @@ local function HookEquipmentSkin(WSkin, sheet)
                 Paint(surface)
             end
             surface.layout()
-            -- Retain the center half of each icon.
-            if math.abs(icon:GetTexCoord() - 0.25) > 0.0001 then WSkin.SetIconCrop(icon, 0.25) end
+            local z = Zoom()
+            if math.abs(icon:GetTexCoord() - z) > 0.0001 then WSkin.SetIconCrop(icon, z) end
         end
         local area, grid = box.SelectedIconArea, popup.IconSelector
         local preview = area and area.SelectedIconButton
@@ -3651,6 +3653,7 @@ local function HookEquipmentSkin(WSkin, sheet)
             if preview then DressIcon(preview) end
             if grid and grid.ScrollBox then grid.ScrollBox:ForEachFrame(DressIcon) end
         end)
+        refreshEquipmentPickerIcons = refreshPickerIcons
         if grid and grid.ScrollBox then hooksecurefunc(grid.ScrollBox, "Update", refreshPickerIcons) end
         if preview and preview.SetIconTexture then hooksecurefunc(preview, "SetIconTexture", refreshPickerIcons) end
 
