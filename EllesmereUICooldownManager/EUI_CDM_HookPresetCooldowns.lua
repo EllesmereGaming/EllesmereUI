@@ -318,6 +318,9 @@ do
                 end
             end
         end
+        -- 12.2 ACCESS [CooldownViewer items]: the own-drawn twins are in no
+        -- pool (EUI_CDM_OwnDrawn.lua).
+        if EllesmereUI.IS_122 == true then ns.OdEach(Apply) end
     end
 end
 

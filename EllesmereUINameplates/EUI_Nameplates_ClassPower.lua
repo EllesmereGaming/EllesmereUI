@@ -63,7 +63,8 @@ ns.CP_SHAPE = {
         shield  = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\shield_mask.tga",
     },
     -- Border outset per pixel of thickness: the mask's half-size (64) over its nearest edge,
-    -- so growing the masked backplate by this much moves every edge out by one pixel.
+    -- so growing the masked backplate by this much moves its nearest edge out by one pixel
+    -- (the rest a little more).
     BORDER_GROW = { circle = 1.25, diamond = 1.6, hexagon = 1.2, shield = 1.36 },
     -- Shapes drawn on a 1:1 (square) footprint instead of the wide pip rectangle.
     SQUARE = { square = true, circle = true, diamond = true, hexagon = true, shield = true },
@@ -176,15 +177,25 @@ function ns.ApplyPipShape(plate, pip, shape, borderOn, bc, bSize)
     end
 
     if borderOn then
+        local a = bc.a or 1
+        local box = pip._borderBox
+        -- This pass runs on every power update (a 10 Hz poll for string resources): a box
+        -- still shown with the shape, thickness and color it was painted with is left as
+        -- it is. It hangs off the pip by anchors, so it follows the pip by itself; any
+        -- hide (HidePipDecor, the icon shapes, the preview) makes the next pass paint it.
+        if box and box:IsShown() and pip._bdShape == shape and pip._bdSize == bSize
+           and pip._bdR == bc.r and pip._bdG == bc.g and pip._bdB == bc.b and pip._bdA == a then
+            return
+        end
         -- One solid box behind the pip, poking out on every side as the outline. Masked shapes
         -- carve it with their own mask, grown so each edge sits bSize out from the pip's edge.
         if not pip._borderBox then
             pip._borderBox = plate:CreateTexture(nil, "OVERLAY", nil, 1)
             pip._borderBox:SetTexture(ns.CP_SHAPE.WHITE)
         end
-        local box = pip._borderBox
+        box = pip._borderBox
         local grow = bSize * (ns.CP_SHAPE.BORDER_GROW[shape] or 1)
-        box:SetVertexColor(bc.r, bc.g, bc.b, bc.a or 1)
+        box:SetVertexColor(bc.r, bc.g, bc.b, a)
         box:ClearAllPoints()
         box:SetPoint("TOPLEFT", pip, "TOPLEFT", -grow, grow)
         box:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", grow, -grow)
@@ -201,6 +212,7 @@ function ns.ApplyPipShape(plate, pip, shape, borderOn, bc, bSize)
             pip._borderMask:Hide()
         end
         box:Show()
+        pip._bdShape, pip._bdSize, pip._bdR, pip._bdG, pip._bdB, pip._bdA = shape, bSize, bc.r, bc.g, bc.b, a
     elseif pip._borderBox then
         pip._borderBox:Hide()
     end

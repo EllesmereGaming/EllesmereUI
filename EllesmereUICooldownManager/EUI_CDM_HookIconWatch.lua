@@ -30,9 +30,10 @@ local IS_122 = EllesmereUI.IS_122 == true
 --  Plays a sound the moment a spell becomes ready. Edge-detected with an arm
 --  flag (armed only while NOT ready, played + disarmed on the ready edge), so it
 --  never fires on login (already ready -> never armed), on a GCD end, or per
---  render tick. The expiry edge comes from Blizzard's TriggerAvailableAlert (see
---  HookCdReadyAvailableAlert): the client sends NO event when a cooldown runs
---  out. Cooldown/charge events drive arming/readiness/resets via the
+--  render tick. The client sends NO event when a cooldown runs out, so the expiry
+--  edge comes from Blizzard's TriggerAvailableAlert where the item has a Blizzard
+--  alert (HookCdReadyAvailableAlert) and from a Cooldown widget of ours fed the
+--  spell's own duration (PushCdReadyExpiry). Cooldown/charge events drive arming/readiness/resets via the
 --  WatchCdReadySoundIfEnabled set -- NEVER the SetDesaturated visual hook, which
 --  fires at repaint moments unrelated to the real cooldown where GetSpellCooldown
 --  can report a transient isActive=true/isOnGCD=false race that false-armed
@@ -148,10 +149,11 @@ local function PlayCdReadySound(fd, key, liveSid, sid, bk, src)
 end
 
 -- Expiry edge of our own: Blizzard runs TriggerAvailableAlert only for items with a
--- Blizzard alert set. Alpha-0 widget re-set while armed; done -> re-evaluate.
+-- Blizzard alert set. A Cooldown widget of ours at alpha 0 (shown, so it ticks), set
+-- while armed; its done re-evaluates. Charge spells keep the SPELL_UPDATE_CHARGES edge.
 local EvalCdReadySound
-local function PushCdReadyExpiry(frame, fd, liveSid)
-    if not C_Spell.GetSpellCooldownDuration or CdReadyIsChargeSpell(liveSid) then return end
+local function PushCdReadyExpiry(frame, fd, liveSid, isCharge)
+    if not C_Spell.GetSpellCooldownDuration or isCharge then return end
     local w = fd._cdReadyExpiry
     if not w then
         w = CreateFrame("Cooldown", nil, UIParent)
@@ -168,8 +170,11 @@ local function PushCdReadyExpiry(frame, fd, liveSid)
         end)
         fd._cdReadyExpiry = w
     end
-    -- GCD included: a reset mid-GCD leaves only the GCD, whose end is the ready edge.
-    local dur = C_Spell.GetSpellCooldownDuration(liveSid, false)
+    -- The spell's own cooldown, GCD left out: a widget fed the GCD could end at a GCD's
+    -- end, where the cooldown read is not to be trusted outside SPELL_UPDATE_COOLDOWN (a
+    -- GCD tail reads active and not on GCD). A reset is heard at its own
+    -- SPELL_UPDATE_COOLDOWN (the ready branch), and a zero duration clears the widget.
+    local dur = C_Spell.GetSpellCooldownDuration(liveSid, true)
     if dur then w:SetCooldownFromDurationObject(dur, true) end
 end
 
@@ -211,15 +216,19 @@ function EvalCdReadySound(frame, fd, primeOnly)
     end
     if not CdReadyIsReady(liveSid) then
         -- On cooldown (or a charge spell below max): arm.
+        local same = fd._cdReadyArmed and fd._cdReadyArmedSid == sid2
         if not fd._cdReadyArmed then fd._cdReadyArmedAt = GetTime() end
         fd._cdReadyArmed = true
         fd._cdReadyArmedSid = sid2
-        -- New cooldown started (isOnGCD explicitly false; nil = unknown): allow the next play.
-        local cdn = C_Spell.GetSpellCooldown(liveSid)
-        if CdReadyIsChargeSpell(liveSid) or (cdn and cdn.isActive and cdn.isOnGCD == false) then
-            _cdReadyPlayedAt[sid2] = nil
+        -- A cooldown runs (the read above: active and not the GCD alone, or a charge
+        -- spell below max): the next ready edge may play. Cleared on every arm, never on
+        -- a second read of isOnGCD, which the docs allow to be nil.
+        _cdReadyPlayedAt[sid2] = nil
+        -- A prime (the appearance restyle, up to five a second in combat) pushes only an
+        -- icon it arms now; SPELL_UPDATE_COOLDOWN re-pushes a running one.
+        if not (primeOnly and same) then
+            PushCdReadyExpiry(frame, fd, liveSid, CdReadyIsChargeSpell(liveSid))
         end
-        PushCdReadyExpiry(frame, fd, liveSid)
     elseif fd._cdReadyArmed and not primeOnly and CdReadyIsReady(liveSid, true) then
         if fd._cdReadyArmedSid ~= sid2 then
             -- Spell on this frame changed since arming (spec/talent swap); stale arm.
@@ -260,11 +269,12 @@ function EvalCdReadySound(frame, fd, primeOnly)
     end
 end
 
--- PRIMARY driver for non-charge spells: Blizzard's "cooldown just became
--- available" edge. The client dispatches NO event on cooldown expiry;
--- TriggerAvailableAlert simulates the final SPELL_UPDATE_COOLDOWN from the
+-- Expiry driver for non-charge spells whose item has a Blizzard alert set: Blizzard's
+-- "cooldown just became available" edge. The client dispatches NO event on cooldown
+-- expiry; TriggerAvailableAlert simulates the final SPELL_UPDATE_COOLDOWN from the
 -- viewer's OnUpdate against the real endTime (riding SPELL_UPDATE_COOLDOWN alone
--- never sees the expiry). Post-hooking the alert is the same taint-safe idiom as
+-- never sees the expiry). Without a Blizzard alert the item never runs it, and our
+-- own widget (PushCdReadyExpiry) gives the edge. Post-hooking the alert is the same taint-safe idiom as
 -- EnsureBuffSoundHook on TriggerAuraAppliedAlert: no secret duration read, lands
 -- on the exact frame. Charge spells stay with the SPELL_UPDATE_CHARGES watcher:
 -- this alert fires on the FIRST charge, but CDM readiness means back at MAX.
@@ -305,7 +315,8 @@ end
 -- evaluated on SPELL_UPDATE_COOLDOWN + SPELL_UPDATE_CHARGES (refill to max),
 -- reading isActive/isOnGCD once state settles: covers arming, charge readiness
 -- and cooldown RESETS. The expiry edge belongs to the available-alert hook above
--- (this pass backs it up between GCDs); there is NO SetDesaturated driver.
+-- and the widget of PushCdReadyExpiry (this pass backs them up between GCDs);
+-- there is NO SetDesaturated driver.
 function ns.WatchCdReadySoundIfEnabled(frame)
     if not frame then return end
     local fd = hookFrameData[frame]

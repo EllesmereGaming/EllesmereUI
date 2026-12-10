@@ -163,7 +163,12 @@ local function OwnBorderKey(grp, r)
     if not r.def.ownBorder then return nil end
     local style, px, color = r.def.ownBorder()
     if not style then return "default" end
-    return style .. "/" .. tostring(px) .. "/" .. tostring(Looks.ValueKey("borderColor", color))
+    local key = style .. "/" .. tostring(px) .. "/" .. tostring(Looks.ValueKey("borderColor", color))
+    -- Class / Accent: the live color, so a class color or accent change repaints.
+    if type(color) == "table" and (color.mode == "class" or color.mode == "accent") then
+        key = key .. ("/%.3f,%.3f,%.3f"):format(PK.RGBA(color))
+    end
+    return key
 end
 
 Looks.RegisterPreview(TAB, {

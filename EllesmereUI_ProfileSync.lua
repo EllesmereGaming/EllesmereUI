@@ -21,7 +21,7 @@ do
     -- Modules that should NOT get a sync icon (no per-profile settings; Loadout
     -- Manager and Simple Loot Council keep stores of their own)
     local SYNC_EXEMPT = { EllesmereUIPartyMode = true,
-        EllesmereUISimpleLootCouncil = true }
+        EllesmereUISimpleLootCouncil = true, EllesmereUIWispAndRuin = true }
     EllesmereUI._syncExempt = SYNC_EXEMPT
 
     -- Modules with a sync icon but no per-profile data (always "synced"). BlizzardSkin hosts

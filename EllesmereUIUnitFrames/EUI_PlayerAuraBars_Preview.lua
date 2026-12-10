@@ -204,6 +204,79 @@ local PREVIEW_DEBUFF_SPELLS = {
     { id = 373429, dispel = nil }, -- Gash Frenzy
     { id = 424889, dispel = nil }, -- Brutal Strike
 }
+-- WoW Forever: most of those ids do not exist there and draw as question marks,
+-- so that client samples its own debuffs, a hand list with the same spread of
+-- dispel tokens (its bleeds carry the Bleed token too, as the color's sample).
+if EllesmereUI.IS_FOREVER then
+    PREVIEW_DEBUFF_SPELLS = {
+        -- Magic
+        { id = 122,   dispel = "Magic" }, -- Frost Nova
+        { id = 118,   dispel = "Magic" }, -- Polymorph
+        { id = 589,   dispel = "Magic" }, -- Shadow Word: Pain
+        { id = 172,   dispel = "Magic" }, -- Corruption
+        { id = 348,   dispel = "Magic" }, -- Immolate
+        { id = 8050,  dispel = "Magic" }, -- Flame Shock
+        { id = 8056,  dispel = "Magic" }, -- Frost Shock
+        { id = 8921,  dispel = "Magic" }, -- Moonfire
+        { id = 339,   dispel = "Magic" }, -- Entangling Roots
+        { id = 770,   dispel = "Magic" }, -- Faerie Fire
+        { id = 853,   dispel = "Magic" }, -- Hammer of Justice
+        { id = 5782,  dispel = "Magic" }, -- Fear
+        -- Curse
+        { id = 702,   dispel = "Curse" }, -- Curse of Weakness
+        { id = 980,   dispel = "Curse" }, -- Bane of Agony
+        { id = 704,   dispel = "Curse" }, -- Curse of Recklessness
+        { id = 1714,  dispel = "Curse" }, -- Curse of Tongues
+        { id = 603,   dispel = "Curse" }, -- Bane of Doom
+        { id = 18223, dispel = "Curse" }, -- Curse of Exhaustion
+        { id = 1010,  dispel = "Curse" }, -- Curse of Idiocy
+        { id = 3105,  dispel = "Curse" }, -- Curse of Stalvan
+        { id = 6909,  dispel = "Curse" }, -- Curse of Thorns
+        { id = 7068,  dispel = "Curse" }, -- Veil of Shadow
+        -- Disease
+        { id = 2944,  dispel = "Disease" }, -- Devouring Plague
+        { id = 3150,  dispel = "Disease" }, -- Rabies
+        { id = 7102,  dispel = "Disease" }, -- Contagion of Rot
+        { id = 3427,  dispel = "Disease" }, -- Infected Wound
+        { id = 12541, dispel = "Disease" }, -- Ghoul Rot
+        { id = 16448, dispel = "Disease" }, -- Black Rot
+        { id = 10136, dispel = "Disease" }, -- Magenta Cap Sickness
+        { id = 13528, dispel = "Disease" }, -- Decayed Power
+        { id = 29998, dispel = "Disease" }, -- Decrepit Fever
+        { id = 23155, dispel = "Disease" }, -- Brood Affliction: Red
+        -- Poison
+        { id = 2818,  dispel = "Poison" }, -- Deadly Poison
+        { id = 3409,  dispel = "Poison" }, -- Crippling Poison
+        { id = 13218, dispel = "Poison" }, -- Wound Poison
+        { id = 1978,  dispel = "Poison" }, -- Serpent Sting
+        { id = 3034,  dispel = "Poison" }, -- Viper Sting
+        { id = 3043,  dispel = "Poison" }, -- Scorpid Sting
+        { id = 744,   dispel = "Poison" }, -- Poison
+        { id = 7992,  dispel = "Poison" }, -- Slowing Poison
+        { id = 3358,  dispel = "Poison" }, -- Leech Poison
+        { id = 3815,  dispel = "Poison" }, -- Poison Cloud
+        -- Bleed
+        { id = 772,   dispel = "Bleed" }, -- Rend
+        { id = 703,   dispel = "Bleed" }, -- Garrote
+        { id = 1943,  dispel = "Bleed" }, -- Rupture
+        { id = 1079,  dispel = "Bleed" }, -- Rip
+        { id = 9007,  dispel = "Bleed" }, -- Pounce Bleed
+        { id = 1822,  dispel = "Bleed" }, -- Rake
+        -- No dispel type
+        { id = 6788,  dispel = nil }, -- Weakened Soul
+        { id = 25771, dispel = nil }, -- Forbearance
+        { id = 11196, dispel = nil }, -- Recently Bandaged
+        { id = 1160,  dispel = nil }, -- Demoralizing Shout
+        { id = 6343,  dispel = nil }, -- Thunder Clap
+        { id = 1715,  dispel = nil }, -- Hamstring
+        { id = 7386,  dispel = nil }, -- Sunder Armor
+        { id = 12294, dispel = nil }, -- Mortal Strike
+        { id = 2974,  dispel = nil }, -- Wing Clip
+        { id = 6770,  dispel = nil }, -- Sap
+        { id = 1833,  dispel = nil }, -- Cheap Shot
+        { id = 408,   dispel = nil }, -- Kidney Shot
+    }
+end
 local PREVIEW_DURATIONS = { 8, 15, 23, 41, 5, 30, 12, 60, 3, 18 }
 local PREVIEW_STACKS = { nil, 3, nil, nil, 2, nil, nil, 5, nil, 1 } -- a few icons show a fake stack count, rest hidden
 

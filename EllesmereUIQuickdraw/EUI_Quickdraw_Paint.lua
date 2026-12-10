@@ -45,8 +45,9 @@ local ApplyModuleFont = I.ApplyModuleFont
 -- on screen, which is why it is five C calls and no allocation.
 --
 -- The three modifiers are what a macro's [mod] conditionals see. Combat and a
--- dead friendly target are what a Dynamic Rez branches on. Nothing else can
--- change what an entry draws.
+-- dead friendly target are what a Dynamic Rez branches on. These are the only
+-- triggers: a macro branch that follows the target, the mouseover or a form
+-- keeps what it drew until the menu is opened again.
 local function IconState()
     return (IsShiftKeyDown() and 1 or 0)
          + (IsControlKeyDown() and 2 or 0)
@@ -78,6 +79,22 @@ local function SetCellCooldown(w, slot)
     else
         w.cd:Clear()
     end
+end
+
+-- The cell's corner count; also re-read by AdvanceLiveIcons, where a macro's
+-- branch (and so what it counts) moves with the modifiers. The value is
+-- written and shown, never read back or tested -- not even for nil, which is
+-- why SlotCount answers WHETHER separately from WHAT. iconSize is the size the
+-- layout painted the cell at (w.paintSize), never the widget's current size,
+-- which a falloff or a selection zoom would make the number breathe with.
+local function SetCellCount(w, slot, iconSize)
+    local hasCount, count = false, nil
+    if slot then hasCount, count = SlotCount(slot) end
+    if hasCount then
+        w.count:SetTextHeight(max(8, floor((iconSize or 40) * 0.34)))
+        w.count:SetText(count)
+    end
+    w.count:SetShown(hasCount)
 end
 
 local function PaintCell(w, slot, placeholder, showLabels, showCooldowns, wantLabel,
@@ -133,19 +150,10 @@ local function PaintCell(w, slot, placeholder, showLabels, showCooldowns, wantLa
         w.cd:Hide()
     end
 
-    -- The value is written and shown, never read back or tested -- not even
-    -- for nil, which is why SlotCount answers WHETHER separately from WHAT. A
-    -- placeholder has no slot to count, and a palette entry's count would be
+    -- A placeholder has no slot to count, and a palette entry's count would be
     -- whichever of its children happened to be first.
-    local hasCount, count = false, nil
-    if not placeholder and slot and slot.kind ~= "palette" then
-        hasCount, count = SlotCount(slot)
-    end
-    if hasCount then
-        w.count:SetTextHeight(max(8, floor((iconSize or 40) * 0.34)))
-        w.count:SetText(count)
-    end
-    w.count:SetShown(hasCount)
+    w.paintSize = iconSize
+    SetCellCount(w, (not placeholder and slot and slot.kind ~= "palette") and slot or nil, iconSize)
 
     -- Sized and placed per paint: an entry's icon size is a setting, and these
     -- have to stay legible at the small end without swallowing the icon at the
@@ -692,6 +700,7 @@ function PaletteView:AdvanceLiveIcons()
             ns.SetIconTexture(w.icon, icon)
             ApplyIconCrop(w.icon, icon)
             if self._showCooldowns then SetCellCooldown(w, slot) end
+            SetCellCount(w, slot, w.paintSize)
             if self._tipMode and index == self.selection then self:ShowSlotTooltip(index) end
         end
     end

@@ -13370,8 +13370,14 @@ local function Skin_AuctionHouse()
     local function MoneyBox(eb)
         if not eb then return end
         WSkin.EditBox(eb)
-        -- The fade takes the coin icon too; gold re-shows its own on text change.
-        if eb.texture and not eb.darkenOnDigits then eb.texture:SetAlpha(1) end
+        -- The fade takes the coin icon too: put it back, gold by Blizzard's own rule
+        -- (dimmed from darkenOnDigits digits on, as its OnTextChanged does; that runs
+        -- only when the text changes, so a box whose text stays would keep our fade).
+        local tex, dd = eb.texture, eb.darkenOnDigits
+        if tex then
+            local txt = dd and eb:GetText()
+            tex:SetAlpha((txt and #txt >= dd) and 0.2 or 1)
+        end
         local n = eb.GetName and eb:GetName()
         if n then
             for _, suf in ipairs({ "Left", "Middle", "Right" }) do
@@ -13379,6 +13385,22 @@ local function Skin_AuctionHouse()
                 if t and t.SetAlpha then t:SetAlpha(0) end
             end
         end
+    end
+    -- Moves a frame dx px along x once (every point it has); nothing while it
+    -- has no point or one is unreadable.
+    local function ShiftOnceX(fr, dx)
+        if not fr or GetFFD(fr).shiftedX then return end
+        local np = fr:GetNumPoints() or 0
+        if np == 0 then return end
+        local pts = {}
+        for i = 1, np do
+            local p, rel, rp, x, y = fr:GetPoint(i)
+            if not p then return end
+            pts[i] = { p, rel, rp, (x or 0) + dx, y or 0 }
+        end
+        GetFFD(fr).shiftedX = true
+        fr:ClearAllPoints()
+        for i = 1, np do local q = pts[i]; fr:SetPoint(q[1], q[2], q[3], q[4], q[5]) end
     end
     local function MoneyInputs(mi)
         if not mi then return end
@@ -13829,25 +13851,14 @@ local function Skin_AuctionHouse()
         if ibf.BuyoutFrame then StateBtn(ibf.BuyoutFrame.BuyoutButton) end
         if ibf.BidFrame then
             StateBtn(ibf.BidFrame.BidButton)
-            -- Bid button rides 20px right and the bid row 20px left (one-shot),
-            -- so the button clears the copper box (Forever) and still clears Buyout.
+            -- Bid button rides 20px right (one-shot). While the bid box shows its
+            -- copper field (WoW Forever: Blizzard widens it by 50px), the bid row rides
+            -- 20px left too, so the button clears the copper box and still clears
+            -- Buyout; retail's row stays where Blizzard put it.
             local bf = ibf.BidFrame
-            for fr, dx in pairs({ [bf.BidButton] = 20, [bf] = -20 }) do
-                if not GetFFD(fr).shiftedX then
-                    local np = fr:GetNumPoints() or 0
-                    local pts, ok = {}, np > 0
-                    for i = 1, np do
-                        local p, rel, rp, x, y = fr:GetPoint(i)
-                        if not p then ok = false break end
-                        pts[i] = { p, rel, rp, (x or 0) + dx, y or 0 }
-                    end
-                    if ok then
-                        GetFFD(fr).shiftedX = true
-                        fr:ClearAllPoints()
-                        for i = 1, #pts do local t = pts[i]; fr:SetPoint(t[1], t[2], t[3], t[4], t[5]) end
-                    end
-                end
-            end
+            ShiftOnceX(bf.BidButton, 20)
+            local copper = bf.BidAmount and bf.BidAmount.copper
+            if copper and copper:IsShown() then ShiftOnceX(bf, -20) end
         end
         ItemDisplay(ibf)
         List(ibf.ItemList, true)
@@ -14310,9 +14321,11 @@ local function Skin_AuctionHouse()
             if f:IsVisible() then Skin_AuctionHouse() end
         end))
         -- Restored from a near-zero-scale hide while shown: no OnShow fires, so re-snap borders here.
-        hooksecurefunc(f, "SetScale", function(self, s)
-            if type(s) == "number" and s >= 0.1 then EllesmereUI.PP.ResnapBordersUnder(self) end
-        end)
+        -- One pass per frame, at the scale the calls left (the Shifter's zoom step and its
+        -- re-assert land in the same frame).
+        hooksecurefunc(f, "SetScale", WSkin.Debounce(function()
+            if f:GetScale() >= 0.1 then EllesmereUI.PP.ResnapBordersUnder(f) end
+        end))
     end
 end
 

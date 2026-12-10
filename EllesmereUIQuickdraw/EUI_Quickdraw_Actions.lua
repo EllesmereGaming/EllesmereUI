@@ -960,7 +960,9 @@ ns.SlotDisplay = SlotDisplay
 -- CooldownFrame_Set verbatim, never compared or arithmetic'd, so secret
 -- cooldown values stay untouched.
 -- Returns EITHER a duration object (spells, mounts) OR start, duration, enable
--- (items, toys). Two shapes because only spells have a secret-safe getter.
+-- (items, toys). Two shapes because only spells have a secret-safe getter. A
+-- macro answers for what its current branch fires (ns.MacroTarget), in the
+-- shape of that spell or item.
 --
 -- Spell cooldowns must not go through C_Spell.GetSpellCooldown: it is flagged
 -- SecretWhenCooldownsRestricted (SpellDocumentation.lua:252), so once cooldowns
@@ -1111,7 +1113,8 @@ end
 
 -- WHETHER an entry writes a number in its corner, and WHAT that number is --
 -- deliberately two returns rather than one nilable value. Two things earn a
--- number: a stack of items, and a spell's charges.
+-- number: a stack of items, and a spell's charges. A macro counts what its
+-- current branch fires (ns.MacroTarget).
 --
 -- The charge count must never be looked at, not even for truth or for nil.
 -- C_Spell.GetSpellCharges is flagged SecretWhenCooldownsRestricted

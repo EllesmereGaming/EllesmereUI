@@ -3328,8 +3328,7 @@ local function BuildNameplatePreview(parent, parentW, mode)
                     else
                         pip:Hide()
                         if pip._bg then pip._bg:Hide() end
-                        if pip._border then pip._border:Hide() end
-                        if pip._borderBox then pip._borderBox:Hide() end
+                        ns.HidePipDecor(pip)
                     end
                 end
                 if eOn then

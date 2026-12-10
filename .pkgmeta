@@ -50,6 +50,7 @@ externals:
 enable-nolib-creation: no
 
 ignore:
+  - EllesmereUIWispAndRuin
   - .github
   - .gitignore
   - .gitattributes

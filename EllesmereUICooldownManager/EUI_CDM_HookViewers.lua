@@ -239,6 +239,12 @@ function ns.SetupViewerHooks()
                         -- Blizzard already hid the expired icon: one reanchor this frame, after
                         -- Blizzard's call returns, swaps in its placeholder before the draw.
                         local fcAS = _ecmeFC[itemFrame]
+                        -- 12.2 ACCESS [CooldownViewer items]: a Tracked Buffs item's
+                        -- routing is on its own-drawn twin (EUI_CDM_OwnDrawn.lua).
+                        if EllesmereUI.IS_122 == true and ns.OdTwinOf then
+                            local twAS = ns.OdTwinOf(itemFrame)
+                            if twAS then fcAS = _ecmeFC[twAS] end
+                        end
                         if fcAS and fcAS.barKey and not itemFrame:IsActive() then
                             if not _inactiveReanchorFrame then
                                 _inactiveReanchorFrame = ns.TakeShell()

@@ -166,18 +166,29 @@ local function FillWatched()
     end
 end
 
+-- Whether a map lies in the zone, by the map the point landed on. The map
+-- tree is static, so the answer depends on that map and the zone alone: kept
+-- per zone map and wiped when the player's map changes.
+local inZoneMemo, inZoneMemoMap = {}, nil
+
 -- A point on mapID lies in that zone or a map inside it (a neighbour drawn on
 -- it, like Moonglade on Winterspring, does not); no answer counts.
 local function PointInZone(mapID, x, y)
     local at = C_Map.GetMapInfoAtPosition(mapID, x, y)
     if not at then return true end
-    local m = at.mapID
+    local landed = at.mapID
+    if not landed then return false end
+    if inZoneMemoMap ~= mapID then wipe(inZoneMemo); inZoneMemoMap = mapID end
+    local known = inZoneMemo[landed]
+    if known ~= nil then return known end
+    local found, m = false, landed
     while m and m ~= 0 do
-        if m == mapID then return true end
+        if m == mapID then found = true; break end
         local mi = C_Map.GetMapInfo(m)
         m = mi and mi.parentMapID
     end
-    return false
+    inZoneMemo[landed] = found
+    return found
 end
 
 local function Snapshot()

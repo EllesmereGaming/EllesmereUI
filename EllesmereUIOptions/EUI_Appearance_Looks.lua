@@ -1206,15 +1206,30 @@ local function ColorSwatches(tab)
     return out
 end
 
--- Corner Radius (and its Sides cog) greyed while the tab shows a Border Style
--- that cannot round (Pixels, Pixels Textured): every module on it stays
--- square, as each module's own Corner Radius is locked there. The page's
--- refresh after a Border Style set-all re-reads it.
+-- Corner Radius (and its Sides cog) greyed only while a radius set-all would
+-- reach no module: every instance of every available module on the tab meets
+-- a gate (a Border Style that cannot round, Pixels or Pixels Textured, a
+-- module switched off). While one module still rounds, the slider stays live
+-- and the others are named in the skip note. The page's refresh after a
+-- Border Style set-all re-reads it.
 local RADIUS_STYLE_REQ = "This option requires the Solid, Glow or Shadow border style."
 function Looks.RadiusBlocked(tab)
-    local style = Looks.Shown(tab, "borderStyle")
-    return type(style) == "string" and style ~= "" and style ~= "default"
-        and not EllesmereUI.RoundedStyleOK(style)
+    local list = adapters[tab]
+    if not list then return false end
+    local v = tonumber(Looks.Shown(tab, "radius"))
+    if not v or v <= 0 then v = 4 end
+    local any = false
+    for _, def in ipairs(list) do
+        local c = def.controls and def.controls.radius
+        if c and Available(def) then
+            local insts = Instances(def, c)
+            for i = 1, #insts do
+                any = true
+                if not Gate(def, c, "radius", insts[i], v) then return false end
+            end
+        end
+    end
+    return any
 end
 
 -- A DualRow half for one control of a tab. Its getValue shows Looks.Shown;

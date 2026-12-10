@@ -329,6 +329,7 @@ end
 -- Shows copper, keeping room for the columns from reserve (a Lead) on.
 -- Returns the width its gold number needs (0 without gold).
 local function SetCoins(c, copper, reserve)
+    copper = math.floor(copper)
     local lead = Lead(copper)
     local gold = math.floor(copper / 10000)
     c.reserve = math.min(reserve or 3, lead)

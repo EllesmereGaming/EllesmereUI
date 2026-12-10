@@ -50,6 +50,14 @@ local function TooltipOwnerUsable(parent)
     if not parent then return false end
     local fn = parent.IsForbidden
     if type(fn) == "function" and fn(parent) then return false end
+    -- 12.2 ACCESS [CooldownViewer items]: an owner that refuses our calls while
+    -- its data is secret (a Cooldown Manager item hovered in a key) is not
+    -- IsForbidden, yet handing it to SetOwner raises the same error: leave
+    -- Blizzard's anchoring alone there too.
+    if EllesmereUI.IS_122 == true and parent.CanBeAccessedInContext
+            and not EllesmereUI.CanAccessObject(parent) then
+        return false
+    end
     return true
 end
 

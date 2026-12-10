@@ -4706,7 +4706,9 @@ initFrame:SetScript("OnEvent", function(self)
             -- the skins' buttons always round, whatever this reads.
             -- Locked on a style that cannot round (Pixels, Pixels Textured),
             -- as every other Corner Radius on this page: the windows stay
-            -- square there, and the saved radius waits for a style that rounds.
+            -- square there. The saved radius still rounds the checkboxes and
+            -- page arrows and WoW Forever's Quest Details window (owner pick
+            -- 2026-12-10: left as they are).
             { type = "slider", text = "Corner Radius",
               tooltip = "Some windows, like the character sheet, stay square.",
               disabled = function()

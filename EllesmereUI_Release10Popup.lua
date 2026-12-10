@@ -805,7 +805,7 @@ EllesmereUI.ShowRelease10IntroPopup = ShowRelease10Popup
 local _decision
 
 local function ComputeDecision()
-    -- 12.2 ACCESS [CooldownViewer items]: on the 12.2 PTR the one-time PTR warning (the head of
+    -- 12.2 UNTAGGED [C_DamageMeter amounts]: on the 12.2 PTR the one-time PTR warning (the head of
     -- EllesmereUI._RunConflictCheck) is the login popup instead: this announcement never shows
     -- there and nothing is stamped, so the conflict check is not held. Delete with that warning.
     if EllesmereUI.IS_122 == true then return "ptr" end

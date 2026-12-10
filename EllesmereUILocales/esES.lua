@@ -7859,8 +7859,10 @@ L["Height matched to %1$s. Unmatch in Unlock Mode to edit."] = "Altura igualada 
 L["Elements cannot size match to\n%1$s"] = "Los elementos no pueden igualar su tamaño con\n%1$s"
 L["Active while Dark Mode is on."] = "Activo mientras el modo oscuro esté activado."
 L["Corner Radius"] = "Radio de las esquinas"
+L["corner radius only"] = "solo radio de las esquinas"
 L["Rounded Corners"] = "Esquinas redondeadas"
 L["This option requires the Solid, Glow or Shadow border style."] = "Esta opción necesita el estilo de borde Sólido, Brillo o Sombra."
+L["This option requires the EllesmereUI, Solid, Glow or Shadow border style."] = "Esta opción necesita el estilo de borde EllesmereUI, Sólido, Brillo o Sombra."
 L["This option requires the Solid border style."] = "Esta opción necesita el estilo de borde Sólido."
 L["Junk Marker"] = "Marcar chatarra"
 L["Click items to mark or unmark them as junk."] = "Haz clic en los objetos para marcarlos o desmarcarlos como chatarra."
@@ -14256,7 +14258,7 @@ L["Show empty slots in their saved positions in OneBag and MultiBag."] = "Muestr
 L["Turn on Offline (Alt) Bags & Bank on the Bags page first."] = "Activa primero Bolsas y banco sin conexión (alters) en la página Bolsas."
 L["Pick OneBag or MultiBag in Offline Bank View first."] = "Elige primero OneBag o MultiBag en Vista del banco sin conexión."
 L["PTR Warning"] = "Advertencia del PTR"
-L["EllesmereUI is still being updated for the 12.2 PTR. The errors have been fixed, but a lot of the Cooldown Manager's functionality is still broken, along with some other things such as the Damage Meters bar fills.\n\nI suggest disabling the Cooldown Manager and Damage Meters on the PTR until they are fixed."] = "EllesmereUI aún se está actualizando para el PTR 12.2. Los errores se han corregido, pero gran parte del Gestor de reutilización sigue sin funcionar, junto con otras cosas como el relleno de las barras del Medidor de daño.\n\nTe recomiendo desactivar el Gestor de reutilización y el Medidor de daño en el PTR hasta que se corrijan."
+L["EllesmereUI is still being updated for the 12.2 PTR. The errors have been fixed, but some things are still broken, such as the Damage Meters bar fills.\n\nI suggest disabling Damage Meters on the PTR until they are fixed."] = "EllesmereUI aún se está actualizando para el PTR 12.2. Los errores se han corregido, pero algunas cosas siguen sin funcionar, como el relleno de las barras del Medidor de daño.\n\nTe recomiendo desactivar el Medidor de daño en el PTR hasta que se corrija."
 
 -- == 10.0.6 a 10.0.8 y frases antiguas =====================================
 L["Show All Level Ranges"] = "Ver todos los rangos de nivel"
