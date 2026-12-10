@@ -262,10 +262,11 @@ local function Layout(icon)
     host:SetParent(icon)
     host:ClearAllPoints()
     host:SetPoint("CENTER", icon, "CENTER", 0, DROP * k)
-    local size = math.sqrt(k)  -- bigger stars, not as much as the spread
+    -- The stars grow as much as the spread: the object looks the same from
+    -- near and far.
     for i, p in ipairs(STARS) do
         local star = paint[i]
-        star:SetSize(p[3] * size, p[3] * size)
+        star:SetSize(p[3] * k, p[3] * k)
         star:SetPoint("CENTER", host, "CENTER", p[1] * k, p[2] * k)
     end
 end
