@@ -327,6 +327,15 @@ ns._COMBAT_CLASS_COORDS = EllesmereUI.CLASS_ICON_SPRITE_COORDS
 -- Level Text's default position: attached to the name on WoW Forever, None on
 -- retail (the per-client default rule; every fallback below reads it).
 ns.RF_LEVEL_DEFAULT = (EllesmereUI.IS_FOREVER == true) and "name" or "none"
+-- Show Groups' default: all eight groups on WoW Forever (its raids hold 40
+-- players), groups 1-6 on retail. A new table on every call, so the defaults
+-- and the options row's fallback never share one.
+ns.RF_DefaultVisibleGroups = function()
+    if EllesmereUI.IS_FOREVER == true then
+        return { true, true, true, true, true, true, true, true }
+    end
+    return { true, true, true, true, true, true, false, false }
+end
 local defaults = {
     profile = {
         -- Size & layout
@@ -349,7 +358,7 @@ local defaults = {
         showSelfLast     = false,
         mergeGroups      = false,
         customGroupOrder = false,
-        visibleGroups    = { true, true, true, true, true, true, false, false },
+        visibleGroups    = ns.RF_DefaultVisibleGroups(),
         hideEmptyGroups  = true,     -- collapse subgroups with no members (raid only, real frames)
         excludeHiddenGroupsFromSize = true, -- hidden Show Groups don't count toward the raid-size breakpoint
         mythicRaidHideGroups = false, -- Hide Groups 5-8 in Mythic Raid (on top of Show Groups)
@@ -1412,7 +1421,22 @@ ns.RF_TintOverBarFill = function(tex, bar, r, g, b, a)
         return
     end
     tex:SetTexture(path)
-    if fill.GetTexCoord then tex:SetTexCoord(fill:GetTexCoord()) end
+    if fill.GetTexCoord then
+        -- 12.2 UNTAGGED [health fill texture coordinates]: on 12.2 SetTexCoord takes a
+        -- secret only with the Quantity tag, and a fill whose coordinates the game keeps
+        -- secret (a dungeon) hands back untagged ones, so the copy threw before the
+        -- vertex color below and left the tint the art's own white. There the tint takes
+        -- the coordinates the bar's rotation gives, as RF_TexBgLayer turns the background.
+        if EllesmereUI.IS_122 == true and issecretvalue(fill:GetTexCoord()) then
+            if bar.GetRotatesTexture and bar:GetRotatesTexture() then
+                tex:SetTexCoord(1, 0, 0, 0, 1, 1, 0, 1)
+            else
+                tex:SetTexCoord(0, 1, 0, 1)
+            end
+        else
+            tex:SetTexCoord(fill:GetTexCoord())
+        end
+    end
     tex:SetVertexColor(r, g, b, a)
 end
 

@@ -4971,6 +4971,31 @@ EllesmereUI.RegisterMigration({
 })
 end
 
+-- WoW Forever Raid & Party Frames: Show Groups shows groups 7 and 8 by default
+-- (owner 2026-12-10, "default groups 7&8 to on, and do a one time migration to
+-- enable it for everyone"), so a profile that saved them off has those two
+-- entries cleared once and reads the new default. Global scope: it runs once,
+-- before anything is picked on this build, so a profile made later keeps its
+-- owner's pick (a profile-scope pass would reach it at its next load).
+-- Registered on the Forever client only, the one whose default changed.
+if EllesmereUI.IS_FOREVER == true then
+EllesmereUI.RegisterMigration({
+    id          = "rf_show_groups_78_forever_v1",
+    scope       = "global",
+    description = "Show groups 7 and 8 on Raid & Party Frames once in every WoW Forever profile.",
+    body = function(ctx)
+        local profiles = ctx.db and ctx.db.profiles
+        if type(profiles) ~= "table" then return end
+        for _, profData in pairs(profiles) do
+            local addons = type(profData) == "table" and profData.addons
+            local rf = type(addons) == "table" and addons.EllesmereUIRaidFrames
+            local vg = type(rf) == "table" and rf.visibleGroups
+            if type(vg) == "table" then vg[7], vg[8] = nil, nil end
+        end
+    end,
+})
+end
+
 -- WoW Forever CDM spell store repairs for imported and switched profiles.
 if EllesmereUI.IS_FOREVER == true then
     local GHOST_CD = "__ghost_cd"

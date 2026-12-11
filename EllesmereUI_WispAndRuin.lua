@@ -229,6 +229,13 @@ SlashCmdList.EUIWISP = function(msg)
         if game then
             print("|cff0cd29fEllesmereUI|r Wisp & Ruin, all six abilities in Adventure: " .. (game.DevSpells() and "on" or "off"))
         end
+    elseif msg == "dev levels" and On() then
+        -- WISP GATE: opens every level built in Adventure, to play one before those ahead of it are cleared.
+        Open()
+        local game = EllesmereUI._WispAndRuin
+        if game then
+            print("|cff0cd29fEllesmereUI|r Wisp & Ruin, every level open in Adventure: " .. (game.DevLevels() and "on" or "off"))
+        end
     elseif msg == "dev reset" and On() then
         -- WISP GATE: forgets everything the game has saved, to try it from a first start.
         Open()

@@ -6279,6 +6279,8 @@ L["Casts your line, equipping your best pole first."] = "Забрасывает 
 L["Double-Click to Cast"] = "Двойной клик — заброс"
 L["Double right-click the world to cast."] = "Дважды кликните ПКМ по миру, чтобы забросить."
 L["Shows if the key will reel in. Move it in Unlock Mode."] = "Показывает, подсечет ли клавиша. Разместите в режиме «Фиксаторы»."
+L["Equip Pole"] = "Надевать удочку"
+L["Equips your best pole first when none is in hand. Off: the key only casts."] = "Сначала надевает лучшую удочку, если в руках ее нет. Выкл.: клавиша только забрасывает."
 L["Apply Lure"] = "Применять приманку"
 L["Applies your best lure if your pole has none."] = "Применяет лучшую приманку, если на удочке ее нет."
 L["Fishing Sounds"] = "Звуки рыбалки"
@@ -8984,6 +8986,9 @@ L["Show Names"] = "Показывать названия"
 L["Early Exit Button"] = "Кнопка досрочной посадки"
 L["Adds a button that lands you at the next flight point."] = "Добавляет кнопку, которая высаживает вас в следующей точке полета."
 L["Early Exit Border Options"] = "Параметры рамки кнопки посадки"
+L["Early Exit Options"] = "Параметры кнопки посадки"
+L["Hide Blizzard's Leave Button"] = "Скрыть кнопку выхода Blizzard"
+L["Hides Blizzard's leave button during a flight, as this button does the same."] = "Скрывает кнопку выхода Blizzard во время полета, так как эта кнопка делает то же самое."
 L["Enable Border"] = "Включить рамку"
 L["Use Bar Border"] = "Рамка как у полосы"
 L["Matches the bar's border instead of the plain one."] = "Повторяет рамку полосы вместо простой."
@@ -12174,6 +12179,9 @@ L["Show [] Around Group/Raid"] = "Показывать [] у группы/рей
 
 -- Aura Buff Reminders: Well Fed threshold; Bags: gold tracking
 L["Gold Tracking Options"] = "Параметры отслеживания золота"
+L["Factions"] = "Фракции"
+L["My Faction"] = "Моя фракция"
+L["All Factions"] = "Все фракции"
 
 -- Resource Bars: other bars (Breath, Fatigue, Feign Death, countdowns)
 L["Battle Start"] = "Начало боя"

@@ -1551,7 +1551,7 @@ local function BuildMainPage(pageName, parent, yOffset)
         end
         local function SetGroupVisible(k, v)
             if not db.profile.visibleGroups then
-                db.profile.visibleGroups = { true, true, true, true, true, true, false, false }
+                db.profile.visibleGroups = ns.RF_DefaultVisibleGroups()
             end
             db.profile.visibleGroups[k] = v
             ReloadAndUpdate()

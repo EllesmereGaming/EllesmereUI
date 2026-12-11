@@ -368,8 +368,9 @@ local function BuildButton()
             UpdateCastButton(clickArmed)
         end
         local onDown = self:GetAttribute("useOnKeyDown")
+        -- No pole in hand (Equip Pole off): the cast fails, so no session.
         if ((onDown and down) or (not onDown and not down))
-           and self:GetAttribute("type") == "spell" then
+           and self:GetAttribute("type") == "spell" and PoleInHand() then
             StartSession()
         end
     end)

@@ -260,6 +260,7 @@ EllesmereUI._LEGENDS.staff = {
         "grant-shoemaker", "mariusch", "Nialoshaar", "lkshrk", "PeluxGit",
         "tekert", "friberg1991", "steakbbq", "suhteevah", "kk-on-gh",
         "marco-bic", "nizar-zouaoui", "tester617", "Zac", "Delwing",
+        "galaxai",
     } },
     { group = "Multi-language Support Contributors", members = {
         "LoChinAn", "Crazyyoungs", "Barbiero", "Dlarge", "labrie75",
@@ -345,6 +346,43 @@ end
 EllesmereUI._WHATSNEW_PATCHES = {
     {
         -- A mini patch: no hero cards and no thank-you line.
+        version = "10.1.2",
+        mini = true,
+        features = {
+            {
+                module  = "Forever Essentials",
+                forever = true,
+                title   = "Hide Blizzard's Leave Button",
+                desc    = "The Flight Timer's early exit can hide Blizzard's leave button while you fly",
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIForeverEssentials", page = "Travel", section = "DISPLAY", highlight = "Early Exit Button" } or nil,
+            },
+            {
+                module  = "Forever Essentials",
+                forever = true,
+                title   = "Equip Pole",
+                desc    = "The Fishing Key can leave your pole in your bags instead of equipping it",
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIForeverEssentials", page = "General", section = "FISHING", highlight = "Fishing Key" } or nil,
+            },
+            {
+                module  = "Bags",
+                forever = true,
+                title   = "Gold by Faction",
+                desc    = "The gold summaries can list only your current faction's characters",
+                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Gold Tracking and History" } or nil,
+            },
+        },
+        fixes = {
+            { module = "Blizzard Skins+", text = "Glow and Shadow borders on the Game Menu, Ready Check, popups and right-click menus now round their corners as set." },
+            { module = "Cooldown Manager", forever = true, text = "Decimals now show on an Arcane Blast Tracking Bar." },
+            { module = "Nameplates", text = "The border and cast bar border now keep the opacity set on their color." },
+            { module = "Player Aura Bars", forever = true, text = "With an imbue and an oil or stone on a weapon, every row of the Buffs bar now starts at the bar's edge." },
+            { module = "Raid & Party Frames", retail = true, ptr = true, text = "The Health Bar Color indicator shows its color again on the 12.2 PTR instead of white." },
+            { module = "Raid & Party Frames", forever = true, text = "Raid frames now show groups 7 and 8, so 40-player raids show in full." },
+            { module = "Localization", text = "Korean translations updated." },
+        },
+    },
+    {
+        -- A mini patch: no hero cards and no thank-you line.
         version = "10.1.1",
         mini = true,
         features = {
@@ -358,7 +396,7 @@ EllesmereUI._WHATSNEW_PATCHES = {
         fixes = {
             { module = "Blizzard Skins+", forever = true, text = "The World Refresh Timer no longer shows Blizzard's backdrop when it is already up at login." },
             { module = "Blizzard Skins+", forever = true, text = "The Equipment Manager's icon picker no longer crops its icons to the center and follows the character sheet's Icon Zoom." },
-            { module = "Cooldown Manager", retail = true, text = "Buff durations no longer disappear in combat outside instances on the 12.2 PTR." },
+            { module = "Cooldown Manager", retail = true, ptr = true, text = "Buff durations no longer disappear in combat outside instances on the 12.2 PTR." },
             { module = "Cooldown Manager", forever = true, text = "Frigid Power Glow now explains when Show Glows Only in Combat keeps it hidden outside combat." },
             { module = "Localization", text = "Brazilian Portuguese, Spanish and Traditional Chinese translations updated." },
         },
@@ -372,6 +410,7 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 -- No setting row: the own-drawn icons and bars, 12.2 PTR only (behind EllesmereUI.IS_122).
                 module = "Cooldown Manager",
                 retail = true,
+                ptr    = true,
                 title  = "Now Works on the 12.2 PTR",
                 desc   = "Cooldowns, buffs, Tracking Bars and totems now work on the 12.2 PTR, Mythic+ and raids included, with every per-spell setting kept",
             },
@@ -385,7 +424,7 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Cooldown Manager", text = "Audio Effect on CD Ready now plays when the cooldown ends, and only once." },
             { module = "Cooldown Manager", text = "Keybinds no longer show another macro's key when two macros share a name." },
             { module = "Forever Essentials", forever = true, text = "Loot Feed amounts no longer run past the frame, and silver and copper line up from row to row." },
-            { module = "General", retail = true, text = "Several errors on the 12.2 PTR are fixed." },
+            { module = "General", retail = true, ptr = true, text = "Several errors on the 12.2 PTR are fixed." },
             { module = "Nameplates", text = "The class resource border's Thickness now works on Circle, Diamond, Hexagon and Shield pips." },
             { module = "Nameplates", forever = true, text = "Units 10 or more levels above you now show their level instead of ?? on nameplates, unit frames, raid frames and tooltips." },
             { module = "Player Aura Bars", forever = true, text = "The Debuffs bar's preview shows real debuff icons instead of question marks." },
@@ -1252,87 +1291,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Unit Frames", forever = true, text = "Leader of the Pack no longer leaves extra icons in Player Aura Bars when druids move in and out of range." },
             { module = "Unit Frames", text = "Escape closes the Buff Blacklist popup instead of the options window behind it, and the popup has a close button." },
             { module = "Localization", text = "Brazilian Portuguese, German, Korean, Simplified Chinese, Spanish and Traditional Chinese translations updated." },
-        },
-    },
-    {
-        version = "9.9.6",
-        thanks = true,
-        features = {
-            {
-                -- The Well Fed row of CONSUMABLES on the Auras, Buffs & Consumables page; the click is on the
-                -- reminder itself, with no setting of its own (WoW Forever only).
-                module  = "AuraBuff Reminders",
-                forever = true,
-                title   = "Click Well Fed to Eat",
-                desc    = "Clicking the Well Fed reminder eats a buff food from your bags: your Action Picker pick, else the food you last ate, else the best one you can eat",
-                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIAuraBuffReminders", page = "Auras, Buffs & Consumables", section = "CONSUMABLES", highlight = "Well Fed" } or nil,
-            },
-            {
-                -- The Show Average Item Level row of CORE OPTIONS in the Character Sheet card on the Window Skins
-                -- page; the inspect sheet's twin sits in INSPECT SHEET (WoW Forever only).
-                module  = "Blizzard Skins+",
-                forever = true,
-                title   = "Show Average Item Level",
-                desc    = "The character sheet shows your average item level under Blizz Default too, and the character and inspect sheets each gain a Show Average Item Level toggle",
-                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins", section = "CORE OPTIONS", highlight = "Show Average Item Level" } or nil,
-            },
-            {
-                -- The Tracking Bars page: Custom Cooldown ID is an entry of a bar's spell picker, under Custom
-                -- Buff ID (both clients).
-                module = "Cooldown Manager",
-                title  = "Custom Cooldown ID",
-                desc   = "Tracking Bars can follow the cooldown of any spell by its ID: pick Custom Cooldown ID in a bar's spell picker",
-                nav    = { module = "EllesmereUICooldownManager", page = "Tracking Bars" },
-            },
-            {
-                -- The CDM Bars page: Proc Glow and Max Charges Glow are rows of the menu of a spell added by ID
-                -- (both clients).
-                module = "Cooldown Manager",
-                title  = "Glows for Custom Spells",
-                desc   = "Spells added by ID now glow on procs like tracked spells, and their menu gains Proc Glow and Max Charges Glow",
-                nav    = { module = "EllesmereUICooldownManager", page = "CDM Bars" },
-            },
-            {
-                -- The CDM Bars page: Hidden (Until Castable) and Hidden Until Castable (Shift Icons) are values of
-                -- Cooldown State Effect in an icon's menu (both clients).
-                module = "Cooldown Manager",
-                title  = "Hidden Until Castable",
-                desc   = "A new Cooldown State Effect shows an icon only while its spell can be cast right now: usable, off cooldown and with enough resources. Works on spells added by ID too",
-                nav    = { module = "EllesmereUICooldownManager", page = "CDM Bars" },
-            },
-            {
-                -- The Enable Flight Timer row of FLIGHT TIMER on the Forever Essentials Travel page; the learning
-                -- has no setting of its own (WoW Forever only).
-                module  = "Forever Essentials",
-                forever = true,
-                title   = "Flight Times That Learn",
-                desc    = "After you fly a route once, the flight timer and the flight map tooltip show its real time",
-                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIForeverEssentials", page = "Travel", section = "FLIGHT TIMER", highlight = "Enable Flight Timer" } or nil,
-            },
-            {
-                -- The Player Aura Bars page of Unit Frames: both sliders sit in the Duration Text cog of a bar's
-                -- Duration row (both clients).
-                module = "Player Aura Bars",
-                title  = "Decimals Below and Color Below",
-                desc   = "A bar's Duration Text cog can show tenths of a second, and change the text's color, once an aura has only a few seconds left",
-                nav    = { module = "EllesmereUIUnitFrames", page = "Player Aura Bars" },
-            },
-        },
-        fixes = {
-            { module = "AuraBuff Reminders", forever = true, text = "Raid Buffs reminders no longer count caster talent specs, such as Restoration druids or Holy paladins, as missing Battle Shout when their addons share their spec." },
-            { module = "AuraBuff Reminders", forever = true, text = "The reminder row now shows Raid Buffs first, then Self Buffs, then Consumables." },
-            { module = "AuraBuff Reminders", forever = true, text = "Divine Spirit reminders, and the Missing Buffs Spirit icon on Raid & Party Frames, no longer count warriors and rogues." },
-            { module = "Cooldown Manager", text = "Tracking Bars for custom buff IDs now show their fill, timer and stacks in dungeon and raid combat, also for buffs Blizzard's Cooldown Manager does not track. The game draws these bars, so they show no corner radius, threshold colors, tick marks or Pandemic Glow." },
-            { module = "Cooldown Manager", text = "On buff bars with Always Show Buffs or Keep Buffs in Same Place, a custom spell ID now shows in its place in the bar's order instead of at the end." },
-            { module = "Cooldown Manager", text = "Spells added by ID now show their charges like spells from Blizzard's Cooldown Manager, with no Show Charges checkbox, and keep showing the recharge while a charge is in hand." },
-            { module = "Cooldown Manager", text = "Tracking Bars with Charge Hash Lines now show the Stack Threshold color." },
-            { module = "Cooldown Manager", text = "Tracking Bars with Decimals on now show tenths of a second in Mythic+ and raid combat too." },
-            { module = "Forever Essentials", forever = true, text = "The flight timer now follows flights the server speeds up partway, so it reaches 0:00 as you land." },
-            { module = "General", text = "Spell ID on Tooltip now shows on spells with charges in Mythic+ and raid combat." },
-            { module = "Minimap", text = "Hovering the mail icon no longer causes an error when a recent sender is unknown." },
-            { module = "Minimap", text = "With the round Blizzard Style map at the top of the screen, the zone bar and its zone name now stay on screen." },
-            { module = "Raid & Party Frames", text = "Pet frames now show debuffs, dispel highlights and Buff Manager indicators." },
-            { module = "Localization", text = "German, Korean, Simplified Chinese and Traditional Chinese translations updated." },
         },
     },
 }

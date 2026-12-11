@@ -3214,6 +3214,17 @@ initFrame:SetScript("OnEvent", function(self)
                       getValue = function() return EllesmereUI.GetGoldLedger().IsTracking() end,
                       setValue = function(v) EllesmereUI.GetGoldLedger().SetTracking(v) end },
                 }
+                -- WoW Forever: which characters the gold tooltip lists, the ledger's account-wide
+                -- choice shared with the Bags Gold Tracking Options cog (noCapture, as above).
+                if EllesmereUI.IS_FOREVER then
+                    typeRows[#typeRows + 1] = { type = "dropdown", text = "Factions", noCapture = true,
+                        values = { faction = "My Faction", all = "All Factions" },
+                        order = { "faction", "all" },
+                        disabled = function() return not EllesmereUI.GetGoldLedger().IsTracking() end,
+                        disabledTooltip = "Gold Tracking and History",
+                        getValue = function() return EllesmereUI.GetGoldLedger().FactionMode() end,
+                        setValue = function(v) EllesmereUI.GetGoldLedger().SetFactionMode(v) end }
+                end
                 -- Force English Units: only where the effective locale actually
                 -- has its own abbreviation algorithm (currently the CJK wan/yi
                 -- grouping tables in EllesmereUI_NumberFormat.lua); every other
