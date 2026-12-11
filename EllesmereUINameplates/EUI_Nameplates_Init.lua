@@ -146,7 +146,7 @@ do
         local offX = (p and p.rangeTextOffsetX) or 0
         local offY = (p and p.rangeTextOffsetY) or 0
         local rightEl = GetTextSlot("textSlotRight")
-        local anchorTo
+        local anchorTo, fixedW
         if ns.IsNameElement(rightEl) then
             anchorTo = plate.name
         elseif rightEl == "level" then
@@ -155,7 +155,9 @@ do
             anchorTo = plate.totText
         elseif rightEl == "custom" then
             anchorTo = plate.customRight
+            fixedW = ns.NP_CustomWidth("textSlotRight", p)
         elseif rightEl and rightEl ~= "none" then
+            fixedW = ns.EstimateHealthTextWidth(rightEl)
             local ca = plate._cachedHealthSlots
             if ca then
                 for i = 1, ca._count or 0 do
@@ -167,7 +169,12 @@ do
                 end
             end
         end
-        if anchorTo and anchorTo.IsShown and anchorTo:IsShown() then
+        if anchorTo and anchorTo.IsShown and anchorTo:IsShown() and fixedW then
+            -- Live HP text width changes with its digits: step off the fixed right edge by a
+            -- worst-case width, scaled from the 10pt the estimates assume.
+            local size = (p and p.textSlotRightSize) or defaults.textSlotRightSize or 10
+            RT.fs:SetPoint("RIGHT", anchorTo, "RIGHT", -(fixedW * size / 10) - 5 + offX, offY)
+        elseif anchorTo and anchorTo.IsShown and anchorTo:IsShown() then
             RT.fs:SetPoint("RIGHT", anchorTo, "LEFT", -5 + offX, offY)
         else
             -- WoW Forever: past the level box right of the bar.
@@ -215,6 +222,11 @@ do
         -- as "target" rather than plate.unit -- this is the target's plate by definition, and
         -- the token lets the shared engine serve the QoL text from one cached walk.
         local lower = EllesmereUI.Range_LowerBound("target")
+        -- No spell step below the first rung (melee and min-range spells are skipped): items refine it.
+        if not lower or lower == 0 then
+            local itemLower = EllesmereUI.Range_ItemBracket("target")
+            if itemLower and itemLower > (lower or 0) then lower = itemLower end
+        end
         if lower and lower > 0 then
             RT.fs:SetText(lower .. "+")
             RT.fs:Show()
