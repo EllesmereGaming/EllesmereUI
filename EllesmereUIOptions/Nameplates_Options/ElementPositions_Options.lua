@@ -256,11 +256,6 @@ function E.InitialCastOffsets(db)
     local timerWidth = Value(db, "castTimerSize", 10) * 2.2
     local offsets = {}
     local y = barOffY - castH / 2
-    -- Full Size is kept square; preserve the cast-side corner instead of the native stretch.
-    offsets.castIcon = {
-        x = math.floor(barOffX + 0.5),
-        y = math.floor(Value(db, "castBarOffsetY", 0) + 0.5),
-    }
     for kind, prefix in pairs(castKeys) do
         local isTimer = kind == "castTime"
         local side = Value(db, prefix .. "Side", kind == "castText" and "left" or "right")
@@ -739,7 +734,11 @@ function E.Write(db, kind, value)
         if type(db.elementPositionOffsets) ~= "table" then db.elementPositionOffsets = {} end
         local previous = db.elementPositionOffsets[kind]
         local merged = {}
-        if type(previous) == "table" then for key, v in pairs(previous) do merged[key] = v end end
+        if type(previous) == "table" then
+            for key, v in pairs(previous) do merged[key] = v end
+        elseif kind == "castIcon" then
+            merged.castBarX, merged.castBarY = 0, 0
+        end
         for key, v in pairs(value) do merged[key] = v end
         db.elementPositionOffsets[kind] = merged
     end

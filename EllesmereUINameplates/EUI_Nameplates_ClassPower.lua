@@ -367,6 +367,16 @@ local function UpdateClassPowerOnPlate(plate)
         end
     end
 
+    local pointX, pointY
+    if plate._npIndependentPositions then
+        local parent, relative, x, y, point, u, v = ns.NP_ElementPositions.Anchors.ClassPowerAnchor(plate)
+        if parent then
+            anchorFrame, anchorRelPoint, anchorPoint = parent, relative, point
+            cpXOff, cpYOff = x, y * yDir
+            pointX, pointY = u, v
+        end
+    end
+
     -- Bar-type resource (Brewmaster Stagger): single StatusBar instead of pips
     if classPowerType == "BREWMASTER_STAGGER" then
         -- Hide all pips
@@ -635,13 +645,18 @@ local function UpdateClassPowerOnPlate(plate)
 
     local emptyCol = ns.GetClassPowerEmptyColor()
 
-    local leftAnchor = (anchorPoint == "BOTTOM") and "BOTTOMLEFT" or "TOPLEFT"
+    local leftAnchor = yDir == 1 and "BOTTOMLEFT" or "TOPLEFT"
 
     -- Energy bar: "inner" sits against the health bar and pushes the pips outward.
     local eShown = ns.CP_EnergyBarActive()
     local eInner = eShown and ns.GetClassPowerEnergyAnchor() == "inner"
     local eH = eShown and math.max(1, math.floor(ns.GetClassPowerEnergyHeight() / onePx + 0.5)) * onePx or 0
     local eGap = math.max(scaledGap, onePx)
+    if pointX then
+        -- Convert the selected point of the whole pip row to its native edge.
+        cpXOff = cpXOff + halfGroup - (pointX + 0.5) * groupW
+        cpYOff = cpYOff - (pointY + 0.5 * yDir) * scaledH * yDir - (eInner and (eH + eGap) or 0)
+    end
     local pipY = yDir * (cpYOff + (eInner and (eH + eGap) or 0))
 
     -- Engine-owned warrior charge fill: size and anchor the shared overlay
@@ -1141,6 +1156,7 @@ ApplyClassPowerSetting = function()
     end
 end
 ns.ApplyClassPowerSetting = ApplyClassPowerSetting
+ns.NP_UpdateClassPowerOnPlate = UpdateClassPowerOnPlate
 ns.RefreshClassPower = RefreshClassPowerFull
 local function DarkenColor(r, g, b, factor)
     factor = factor or 0.60

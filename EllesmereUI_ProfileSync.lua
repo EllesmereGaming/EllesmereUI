@@ -57,7 +57,6 @@ do
                 if staticEx then for k in pairs(staticEx) do merged[k] = true end end
             end
         end
-        local blacklisted = EUI_NS._soInternals and EUI_NS._soInternals.BlacklistedFKey
         local function addStore(store)
             if type(store) ~= "table" then return end
             for _, entry in ipairs(store) do
@@ -68,7 +67,7 @@ do
                             for fkey in pairs(m) do
                                 if type(fkey) == "string" then
                                     local f, path = fkey:match("^([^\31]+)\31(.*)$")
-                                    if f == folder and path and path ~= "" and not (blacklisted and blacklisted(fkey)) then
+                                    if f == folder and path and path ~= "" then
                                         ensure()
                                         merged[path:gsub("\30", ".")] = true
                                     end

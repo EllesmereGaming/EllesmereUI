@@ -159,11 +159,27 @@ function E.CastBarDetached(db)
     return x ~= 0 or y ~= 0
 end
 
+local function LegacyCastIconOrigin(db)
+    return math.floor(EffectiveStaticCastBarOffsetX(db) + 0.5),
+        math.floor(Value(db, "castBarOffsetY", 0) + 0.5)
+end
+
+local function CastIconDelta(db)
+    local x, y = E.Offset(db, "castIcon")
+    local offsets = db and db.elementPositionOffsets
+    local point = type(offsets) == "table" and offsets.castIcon
+    if type(point) ~= "table" then return x, y end
+    local bx, by = point.castBarX, point.castBarY
+    if type(bx) ~= "number" or type(by) ~= "number" then bx, by = LegacyCastIconOrigin(db) end
+    return x - bx, y - by
+end
+
 function E.CastIconDetached(db)
     if not (db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return false end
     local bx, by = E.Offset(db, "castBar")
-    local ix, iy = E.Offset(db, "castIcon")
-    return bx ~= ix or by ~= iy
+    local ix, iy = CastIconDelta(db)
+    local anchors = E.Anchors
+    return bx ~= ix or by ~= iy or anchors.Get(db, "castIcon") ~= nil or anchors.Get(db, "castBar") ~= nil
 end
 
 function E.ActiveCoreSlot(db, kind)
@@ -447,8 +463,6 @@ do
     local compiledOrder = {}
     local compiledMap = {}
     local compiledParents = {}
-    local compiledRootParents = {}
-    local compiledRootParentCount = 0
     local compiledCount = 0
 
     local function BuildOrder(db, outOrder, outMap, outParents, outRootParents)
@@ -513,8 +527,7 @@ do
             compiledOrder[i] = nil
         end
         for k in pairs(compiledParents) do compiledParents[k] = nil end
-        for i = 1, compiledRootParentCount do compiledRootParents[i] = nil end
-        compiledCount, compiledRootParentCount = BuildOrder(db, compiledOrder, compiledMap, compiledParents, compiledRootParents)
+        compiledCount = BuildOrder(db, compiledOrder, compiledMap, compiledParents)
         return compiledCount
     end
 
@@ -558,8 +571,7 @@ do
         return nil
     end
 
-    -- Fallback / hidden-parent geometry hooks populated after Place* functions are defined.
-    A._placeFallback = nil
+    -- Hidden-parent placement is installed after the element placers are defined.
     A._placeRootParent = nil
 
     local function SyncHiddenParentSize(target, kind, frame, db, isPreview)
@@ -657,97 +669,116 @@ do
         return true
     end
 
-    local function ApplyClassPowerToParent(bar, pips, energy, anchorFrame, anchorRelPt, ex, ey, entry, isPreview)
-        local sx = ex + (isPreview and entry.x or PP.Scale(entry.x))
-        local sy = ey + (isPreview and entry.y or PP.Scale(entry.y))
-        if bar and bar.IsShown and bar:IsShown() then
-            bar:ClearAllPoints()
-            bar:SetPoint(entry.point, anchorFrame, anchorRelPt, sx, sy)
-        elseif type(pips) == "table" and pips[1] then
-            local first = pips[1]
-            if first.IsShown and first:IsShown() then
-                first:ClearAllPoints()
-                first:SetPoint(entry.point, anchorFrame, anchorRelPt, sx, sy)
+    local function ApplyPreviewClassPower(pv, anchorFrame, anchorRelPt, ex, ey, entry)
+        local bar, pips, energy = pv._cpBar, pv._cpPips, pv._cpEnergy
+        local x, y = ex + entry.x, ey + entry.y
+        if bar and bar:IsShown() then
+            PlacePoint(bar, entry.point, anchorFrame, anchorRelPt, x, y)
+            return
+        end
+        local first = pips and pips[1]
+        if not (first and first:IsShown()) then return end
+        local left, bottom = first:GetLeft(), first:GetBottom()
+        if not (left and bottom) then return end
+        local right = first:GetRight()
+        for i = 2, #pips do
+            if pips[i]:IsShown() then right = pips[i]:GetRight() or right end
+        end
+        local width, height = right - left, first:GetHeight()
+        x = x - (POINT_U[entry.point] + 0.5) * width
+        y = y - (POINT_V[entry.point] + 0.5) * height
+        -- Capture the other pip and energy offsets before moving the leading pip.
+        for i = 2, #pips do
+            local pip = pips[i]
+            if pip:IsShown() then
+                local px, py = pip:GetLeft(), pip:GetBottom()
+                if px and py then PlacePoint(pip, "BOTTOMLEFT", anchorFrame, anchorRelPt, x + px - left, y + py - bottom) end
             end
         end
-        if energy and energy.IsShown and energy:IsShown() then
-            energy:ClearAllPoints()
-            if bar and bar.IsShown and bar:IsShown() then
-                energy:SetPoint("TOP", bar, "BOTTOM", 0, -2)
-            else
-                energy:SetPoint("TOP", anchorFrame, anchorRelPt, sx, sy - 2)
-            end
+        if energy and energy:IsShown() then
+            local px, py = energy:GetLeft(), energy:GetBottom()
+            if px and py then PlacePoint(energy, "BOTTOMLEFT", anchorFrame, anchorRelPt, x + px - left, y + py - bottom) end
         end
+        PlacePoint(first, "BOTTOMLEFT", anchorFrame, anchorRelPt, x, y)
     end
 
-    local function EnsureAncestorForContainer(plate, parentKind, db, depth)
-        if depth > 16 or not parentKind then return end
-        local pEntry = compiledMap[parentKind]
-        if not pEntry then return end
-        EnsureAncestorForContainer(plate, pEntry.parent, db, depth + 1)
-        local pFrame = A.ResolvePlateRegion(plate, parentKind)
-        if pFrame and pFrame.IsShown and not pFrame:IsShown() then
-            local anc, ancRel, ex, ey = ResolveAnchorTarget(plate, pEntry.parent, pEntry.relPoint, db, compiledMap, false)
-            if anc and anc ~= pFrame then
-                SyncHiddenParentSize(plate, parentKind, pFrame, db, false)
-                PlacePoint(pFrame, pEntry.point, anc, ancRel, ex + PP.Scale(pEntry.x), ey + PP.Scale(pEntry.y))
-            end
-        end
-    end
-
-    function A.ApplyAuraContainer(plate, container, kind, db)
-        if compiledCount == 0 or not (plate and container) then return false end
+    local function EnsureHiddenParent(plate, kind, db, depth)
+        if depth > 16 or kind == "healthBar" then return end
+        local frame = A.ResolvePlateRegion(plate, kind)
+        if frame and (not frame.IsShown or frame:IsShown()) then return end
         local entry = compiledMap[kind]
-        if not entry then return false end
-        local d = db or profile
-        EnsureHiddenRootParents(plate, d, compiledRootParents, compiledRootParentCount, false)
-        if compiledMap[entry.parent] then
-            EnsureAncestorForContainer(plate, entry.parent, d, 0)
+        if entry then EnsureHiddenParent(plate, entry.parent, db, depth + 1) end
+        if not frame then return end
+        SyncHiddenParentSize(plate, kind, frame, db, false)
+        if entry then
+            local parent, relative, x, y = ResolveAnchorTarget(plate, entry.parent, entry.relPoint, db, compiledMap, false)
+            if parent and parent ~= frame then
+                PlacePoint(frame, entry.point, parent, relative, x + PP.Scale(entry.x), y + PP.Scale(entry.y))
+            end
+        elseif A._placeRootParent then
+            A._placeRootParent(plate, kind, frame, db, false)
         end
-        local anchorFrame, anchorRelPt, ex, ey = ResolveAnchorTarget(plate, entry.parent, entry.relPoint, d, compiledMap, false)
-        if not (anchorFrame and anchorFrame ~= container) then
-            return false
-        end
-        PlacePoint(container, entry.point, anchorFrame, anchorRelPt, ex + PP.Scale(entry.x), ey + PP.Scale(entry.y))
+    end
+
+    local function LiveTarget(plate, kind, db, relativePoint, skipParent)
+        local entry = compiledMap[kind]
+        if not entry then return end
+        if not skipParent then EnsureHiddenParent(plate, entry.parent, db, 0) end
+        local parent, relative, x, y = ResolveAnchorTarget(plate, entry.parent, relativePoint or entry.relPoint, db, compiledMap, false)
+        if not parent then return end
+        return parent, relative, x + PP.Scale(entry.x), y + PP.Scale(entry.y), entry.point
+    end
+
+    function A.PlaceRegion(plate, frame, kind, db)
+        if not frame then return false end
+        local parent, relative, x, y, point = LiveTarget(plate, kind, db or profile)
+        if not parent or parent == frame then return false end
+        PlacePoint(frame, point, parent, relative, x, y)
         return true
     end
 
-    function A.ApplyForPlate(plate, db)
-        if compiledCount == 0 or not plate then return end
-        local d = db or profile
-        EnsureHiddenRootParents(plate, d, compiledRootParents, compiledRootParentCount, false)
+    A.ApplyAuraContainer = A.PlaceRegion
+
+    function A.PlaceHiddenParent(plate, kind)
+        if compiledParents[kind] then EnsureHiddenParent(plate, kind, profile, 0) end
+    end
+
+    function A.ClassPowerAnchor(plate)
+        local parent, relative, x, y, point = LiveTarget(plate, "classPower", profile)
+        if parent then return parent, relative, x, y, point, POINT_U[point], POINT_V[point] end
+    end
+
+    function A.PlaceArrow(plate, arrow, side, aw, ah, db)
+        local left = side == "left"
+        -- The native pair calls left first, then right.
+        local parent, relative, x, y = LiveTarget(plate, "arrows", db, left and "LEFT" or "RIGHT", not left)
+        if not parent then return false end
+        local gap = PP.Scale(8 + aw / 2 + E.ArrowSpacing(db))
+        x = x + (left and -gap or gap)
+        local half = PP.Scale(ah / 2)
+        arrow:ClearAllPoints()
+        arrow:SetPoint("TOP", parent, relative, x, y + half)
+        arrow:SetPoint("BOTTOM", parent, relative, x, y - half)
+        return true
+    end
+
+    -- A lazy parent can replace a virtual target or a missing text frame.
+    -- Rebind only paths that used that missing parent; existing frame links follow it.
+    function A.RebindChildren(plate, kind)
+        if not compiledParents[kind] then return end
         for i = 1, compiledCount do
-            local childKind = compiledOrder[i]
-            local entry = compiledMap[childKind]
-            if entry then
-                if childKind == "arrows" then
-                    if not (plate.leftArrow and plate.rightArrow
-                        and ApplyArrowsToParent(plate, plate.leftArrow, plate.rightArrow, entry, d, compiledMap, false)) then
-                        if ns.PositionArrowsOutsideAuras then ns.PositionArrowsOutsideAuras(plate) end
-                    end
-                elseif childKind == "classPower" then
-                    local anchorFrame, anchorRelPt, ex, ey = ResolveAnchorTarget(plate, entry.parent, entry.relPoint, d, compiledMap, false)
-                    if anchorFrame then
-                        ApplyClassPowerToParent(plate._cpBar, plate._cpPips, plate._cpEnergy, anchorFrame, anchorRelPt, ex, ey, entry, false)
-                    elseif A._placeFallback then
-                        A._placeFallback(plate, "classPower", d)
-                    end
+            local child = compiledOrder[i]
+            local parent = compiledMap[child].parent
+            while parent ~= kind and compiledMap[parent] and not A.ResolvePlateRegion(plate, parent) do
+                parent = compiledMap[parent].parent
+            end
+            if parent == kind then
+                if child == "arrows" then
+                    ns.PositionArrowsOutsideAuras(plate)
+                elseif child == "classPower" then
+                    if plate == ns._cachedTargetPlate then ns.NP_UpdateClassPowerOnPlate(plate) end
                 else
-                    local childFrame = A.ResolvePlateRegion(plate, childKind)
-                    if childFrame then
-                        local anchorFrame, anchorRelPt, ex, ey = ResolveAnchorTarget(plate, entry.parent, entry.relPoint, d, compiledMap, false)
-                        if anchorFrame and anchorFrame ~= childFrame then
-                            local isHiddenParent = childFrame.IsShown and not childFrame:IsShown() and compiledParents[childKind] == true
-                            if not childFrame.IsShown or childFrame:IsShown() or isHiddenParent then
-                                if isHiddenParent then
-                                    SyncHiddenParentSize(plate, childKind, childFrame, d, false)
-                                end
-                                PlacePoint(childFrame, entry.point, anchorFrame, anchorRelPt, ex + PP.Scale(entry.x), ey + PP.Scale(entry.y))
-                            end
-                        elseif A._placeFallback then
-                            A._placeFallback(plate, childKind, d)
-                        end
-                    end
+                    A.PlaceRegion(plate, A.ResolvePlateRegion(plate, child), child, profile)
                 end
             end
         end
@@ -806,7 +837,7 @@ do
                 elseif childKind == "classPower" then
                     local anchorFrame, anchorRelPt, ex, ey = ResolveAnchorTarget(pv, entry.parent, entry.relPoint, db, previewMap, true)
                     if anchorFrame then
-                        ApplyClassPowerToParent(pv._cpBar, pv._cpPips, pv._cpEnergy, anchorFrame, anchorRelPt, ex, ey, entry, true)
+                        ApplyPreviewClassPower(pv, anchorFrame, anchorRelPt, ex, ey, entry)
                     end
                 else
                     local childFrame = A.ResolvePreviewRegion(pv, childKind)
@@ -871,8 +902,7 @@ end
 
 function E.CastIconArrowReserve(db, plate, side, ay, ah, isPreview)
     if IsClassic() or Value(db, "showCastIcon", true) ~= true then return 0 end
-    local ix, iy = E.Offset(db, "castIcon")
-    if ix ~= 0 or iy ~= 0 then return 0 end
+    if E.CastIconDetached(db) then return 0 end
     local onRight = Value(db, "castIconOnRight", false) == true
     local barH = Value(db, "healthBarHeight", 17)
     local castH = Value(db, "castBarHeight", 17)
@@ -884,7 +914,9 @@ function E.CastIconArrowReserve(db, plate, side, ay, ah, isPreview)
         local castBottom = (not isPreview and plate and plate._castDrop)
             or (Value(db, "castBarOffsetY", 0) - castH)
         local iconY = Value(db, "castIconOffsetY", 0)
-        if (mid - ah * 0.5) < (barH + iconY) and (castBottom + iconY) < (mid + ah * 0.5) then
+        local _, barDY = E.Offset(db, "castBar")
+        local top = barH + iconY + Value(db, "castBarOffsetY", 0) + barDY
+        if (mid - ah * 0.5) < top and (castBottom + iconY) < (mid + ah * 0.5) then
             return barH + castH
         end
         return 0
@@ -930,6 +962,10 @@ function E.PrepareArrowPosition(active, db, dx, dy)
         local offsetX, offsetY = dx, dy
         arrowCache.fn = function(plate, arrow, side, _, aw, ah)
             local d = profile or db
+            if E.Anchors.PlaceArrow(plate, arrow, side, aw, ah, d) then
+                PP.Width(arrow, aw)
+                return
+            end
             local barH = ns.GetHealthBarHeight and ns.GetHealthBarHeight() or Value(d, "healthBarHeight", 17)
             local x = 8 + aw / 2 + E.ArrowSidePush(d, plate, side, offsetY, ah, false)
             local vdy = (ah - barH) / 2
@@ -953,6 +989,18 @@ local function PlateCastHeight(plate, db)
     return ch
 end
 
+local function CastBarOffsets(plate, db, offsetY, isPreview)
+    local offsetX = ns.GetCastBarOffsetX and ns.GetCastBarOffsetX() or Value(db, "castBarOffsetX", 0)
+    if not isPreview and (offsetY ~= 0 or offsetX ~= 0) and PP and plate.GetEffectiveScale then
+        local plateES = plate:GetEffectiveScale()
+        local validES = not (issecretvalue and issecretvalue(plateES)) and type(plateES) == "number" and plateES > 0
+        local onePx = validES and (PP.perfect / plateES) or (PP.mult or 1)
+        offsetY = math.floor(offsetY / onePx + 0.5) * onePx
+        offsetX = math.floor(offsetX / onePx + 0.5) * onePx
+    end
+    return offsetX, offsetY
+end
+
 -- Independent Cast Bar: anchors directly to the immovable health bar while
 -- preserving native width, Classic layout, in-width shrink, focus height,
 -- pixel-snapping, spark, borders and cast overlay lift.
@@ -972,20 +1020,14 @@ function E.PlaceCastBar(plate, db, footprintW, castH, isPreview)
         iconW = castH * (Value(db, "castIconScale", 1) or 1)
         if not Value(db, "castIconOnRight", false) then shiftX = iconW end
     end
-    local offsetX = ns.GetCastBarOffsetX and ns.GetCastBarOffsetX() or Value(db, "castBarOffsetX", 0)
-    if not isPreview and (offsetY ~= 0 or offsetX ~= 0) and PP and plate.GetEffectiveScale then
-        local plateES = plate:GetEffectiveScale()
-        local validES = not (issecretvalue and issecretvalue(plateES)) and type(plateES) == "number" and plateES > 0
-        local onePx = validES and (PP.perfect / plateES) or (PP.mult or 1)
-        offsetY = math.floor(offsetY / onePx + 0.5) * onePx
-        offsetX = math.floor(offsetX / onePx + 0.5) * onePx
-    end
+    local offsetX
+    offsetX, offsetY = CastBarOffsets(plate, db, offsetY, isPreview)
     local dx, dy = E.Offset(db, "castBar")
     cast:ClearAllPoints()
     cast:SetSize(math.max(1, w - iconW), castH)
     cast:SetPoint("TOPLEFT", plate.health, "BOTTOMLEFT", shiftX + offsetX + dx, offsetY + dy)
     if not isPreview then
-        plate._castOffsetX = offsetX
+        plate._castOffsetX, plate._npCastIconBarY = offsetX, offsetY
         plate._castDrop = math.min(0, offsetY + dy - castH)
         if ns._npBottomUsed and plate.AnchorBottomTexts and cast:IsShown() then
             plate:AnchorBottomTexts()
@@ -994,17 +1036,16 @@ function E.PlaceCastBar(plate, db, footprintW, castH, isPreview)
     end
 end
 
--- Independent Cast Icon: anchors all variants directly to plate.health so Cast
--- Bar movement never stretches, shears, or moves the icon. Full-size translates
--- both health-relative anchors by (dx, dy) while keeping exact (healthH + castH)
--- square geometry and focus cast height scaling.
+-- Keep the square footprint while following the native Cast Bar X/Y settings.
+-- Independent Cast Bar and Cast Icon offsets still belong to separate elements.
 function E.PlaceCastIcon(plate, db, castH, isPreview)
     local icon = plate.castIconFrame
     if not icon then return end
     local healthH = Value(db, "healthBarHeight", 17)
     local xOff = Value(db, "castIconOffsetX", 0)
     local yOff = Value(db, "castIconOffsetY", 0)
-    local dx, dy = E.Offset(db, "castIcon")
+    local dx, dy = CastIconDelta(db)
+    local barY = Value(db, "castBarOffsetY", 0)
     icon:ClearAllPoints()
     if IsClassic() and ns.NP_CLASSIC and ns.NP_ClassicIconOffset and ns.NP_ClassicCastLayout then
         local C = ns.NP_CLASSIC
@@ -1012,9 +1053,16 @@ function E.PlaceCastIcon(plate, db, castH, isPreview)
         local shiftX, _, drop = ns.NP_ClassicCastLayout(150 + Value(db, "healthBarWidth", 6), healthH, castH)
         icon:SetScale(1)
         icon:SetSize(C.icon * castH, C.icon * castH)
-        icon:SetPoint("CENTER", plate.health, "BOTTOMLEFT", shiftX + ix + xOff + dx, drop - castH / 2 + iy + yOff + dy)
+        local bx, by
+        if isPreview then bx, by = CastBarOffsets(plate, db, barY + drop, true)
+        else bx, by = plate._castOffsetX or 0, plate._npCastIconBarY or barY + drop end
+        icon:SetPoint("CENTER", plate.health, "BOTTOMLEFT", shiftX + ix + xOff + dx + bx, by - castH / 2 + iy + yOff + dy)
         return
     end
+    local bx, by
+    if isPreview then bx, by = CastBarOffsets(plate, db, barY, true)
+    else bx, by = plate._castOffsetX or 0, plate._npCastIconBarY or barY end
+    dx, dy = dx + bx, dy + by
     local onRight = Value(db, "castIconOnRight", false) == true
     if Value(db, "castIconFullSize", false) == true then
         local side = healthH + castH
@@ -1059,12 +1107,12 @@ function E.CastTextBandAnchor(point, width, shiftX, barW)
 end
 
 -- Cast text follows the configured static band and its own saved offset.
-function E.PlaceCastText(plate, db)
+function E.PlaceCastText(plate, db, only)
     local width, castH, shiftX, barOffX, barOffY, barW = E.CastBandGeometry(db)
     local baseY = barOffY - castH / 2
     for kind, prefix in pairs(castKeys) do
         local fs = kind == "castText" and plate.castName or kind == "castTime" and plate.castTimer or plate.castTarget
-        if fs then
+        if fs and (not only or only == kind) then
             local isTimer = kind == "castTime"
             local side = Value(db, prefix .. "Side", kind == "castText" and "left" or "right")
             local pt, inset, justify = ns.GetCastTextAnchor(side, false, 0, isTimer)
@@ -1077,6 +1125,7 @@ function E.PlaceCastText(plate, db)
             local key = kind == "castText" and Value(db, "castCombineNameTarget", false) and "castCombinedWidthPct" or prefix .. "WidthPct"
             fs:SetWidth(isTimer and 0 or width * Value(db, key, 42) / 100)
             if ns.ReflowFontString then ns.ReflowFontString(fs) end
+            if plate._npIndependentPositions and not only then E.Anchors.PlaceRegion(plate, fs, kind, db) end
         end
     end
 end
@@ -1145,7 +1194,9 @@ function E.PlaceText(plate, fs, key, kind, db)
 end
 
 local function PlaceName(plate)
-    E.PlaceText(plate, plate.name, ns.FindNameSlot(), "nameText", profile)
+    if not E.Anchors.PlaceRegion(plate, plate.name, "nameText", profile) then
+        E.PlaceText(plate, plate.name, ns.FindNameSlot(), "nameText", profile)
+    end
 end
 
 local function PlaceHealth(plate)
@@ -1162,6 +1213,7 @@ end
 local function PlaceBox(plate)
     local box = plate._fvLevelBox or plate._fvLevelBoxSpare
     if not box then return end
+    if E.Anchors.PlaceRegion(plate, box, "levelBox", profile) then return end
     local x, y = E.Offset(profile, "levelBox")
     PlacePoint(box, "LEFT", plate.health, "RIGHT", PP.Scale(ns.NP_FOREVER_LVL.gap) + x, PP.Scale(0.5) + y)
 end
@@ -1170,51 +1222,44 @@ local function PlaceRaidMarker(plate)
     local f = plate.raidFrame
     if not (f and f:IsShown()) then return end
     local pos = E.ActiveCoreSlot(profile, "raidMarker")
-    if pos then E.PlaceCoreIndicator(plate.health, f, pos, "raidMarker", profile, 0) end
+    if pos and not E.Anchors.PlaceRegion(plate, f, "raidMarker", profile) then
+        E.PlaceCoreIndicator(plate.health, f, pos, "raidMarker", profile, 0)
+    end
 end
 
 local function PlaceRareIndicator(plate)
     local f = plate.classFrame
     if not (f and f:IsShown()) then return end
     local pos = E.ActiveCoreSlot(profile, "rareIndicator")
-    if pos then E.PlaceCoreIndicator(plate.health, f, pos, "rareIndicator", profile, 2) end
+    if pos and not E.Anchors.PlaceRegion(plate, f, "rareIndicator", profile) then
+        E.PlaceCoreIndicator(plate.health, f, pos, "rareIndicator", profile, 2)
+    end
 end
 
 local function PlaceQuestIndicator(plate)
     local f = plate.questFrame
     if not (f and f:IsShown()) then return end
     local pos = E.ActiveCoreSlot(profile, "questIndicator")
-    if pos then E.PlaceCoreIndicator(plate.health, f, pos, "questIndicator", profile, 2) end
+    if pos and not E.Anchors.PlaceRegion(plate, f, "questIndicator", profile) then
+        E.PlaceCoreIndicator(plate.health, f, pos, "questIndicator", profile, 2)
+    end
 end
 
 local function PlaceQuestText(plate)
     local f = plate.questTextFrame
     if not (f and f:IsShown()) then return end
     local pos = E.ActiveCoreSlot(profile, "questText")
-    if pos then E.PlaceCoreIndicator(plate.health, f, pos, "questText", profile, 2) end
+    if pos and not E.Anchors.PlaceRegion(plate, f, "questText", profile) then
+        E.PlaceCoreIndicator(plate.health, f, pos, "questText", profile, 2)
+    end
 end
 
 local function PlaceFactionIndicator(plate)
     local f = plate.factionFrame
     if not (f and f:IsShown()) then return end
     local pos = E.ActiveCoreSlot(profile, "factionIndicator")
-    if pos then E.PlaceCoreIndicator(plate.health, f, pos, "factionIndicator", profile, 2) end
-end
-
-E.Anchors._placeFallback = function(plate, kind, db)
-    if kind == "nameText" then PlaceName(plate)
-    elseif kind == "levelBox" then PlaceBox(plate)
-    elseif kind == "raidMarker" then PlaceRaidMarker(plate)
-    elseif kind == "rareIndicator" then PlaceRareIndicator(plate)
-    elseif kind == "questIndicator" then PlaceQuestIndicator(plate)
-    elseif kind == "questText" then PlaceQuestText(plate)
-    elseif kind == "factionIndicator" then PlaceFactionIndicator(plate)
-    elseif castKeys[kind] then E.PlaceCastText(plate, db or profile)
-    elseif kind == "castBar" then
-        local w = ns.GetHealthBarWidth and ns.GetHealthBarWidth() or (150 + Value(db or profile, "healthBarWidth", 6))
-        E.PlaceCastBar(plate, db or profile, w, PlateCastHeight(plate, db or profile), false)
-    elseif kind == "castIcon" then
-        E.PlaceCastIcon(plate, db or profile, PlateCastHeight(plate, db or profile), false)
+    if pos and not E.Anchors.PlaceRegion(plate, f, "factionIndicator", profile) then
+        E.PlaceCoreIndicator(plate.health, f, pos, "factionIndicator", profile, 2)
     end
 end
 
@@ -1251,7 +1296,7 @@ E.Anchors._placeRootParent = function(target, kind, frame, db, isPreview)
         local holder = isPreview
             and { health = health, castName = target._castNameFS, castTimer = target._castTimerFS, castTarget = target._castTargetFS }
             or target
-        E.PlaceCastText(holder, d)
+        E.PlaceCastText(holder, d, kind)
     end
 end
 
@@ -1262,7 +1307,6 @@ function overrides.PlaceSlotText(self, fs, slot, x, y)
         E.PlaceText(self, fs, slot.key, "healthText", profile)
     elseif fs == self.name then
         PlaceName(self)
-        E.Anchors.ApplyForPlate(self, profile)
     end
 end
 
@@ -1295,61 +1339,56 @@ end
 function overrides.RefreshNamePosition(self, ...)
     originals.RefreshNamePosition(self, ...)
     PlaceName(self)
-    E.Anchors.ApplyForPlate(self, profile)
     if ns.DebuffColors_NameChanged then ns.DebuffColors_NameChanged(self) end
 end
 
-function overrides.UpdateRaidIcon(self, ...)
-    originals.UpdateRaidIcon(self, ...)
-    E.Anchors.ApplyForPlate(self, profile)
-end
-
 function overrides.UpdateClassification(self, ...)
+    local hadQuest = self.questFrame
     originals.UpdateClassification(self, ...)
-    E.Anchors.ApplyForPlate(self, profile)
+    E.Anchors.PlaceHiddenParent(self, "rareIndicator")
+    E.Anchors.PlaceHiddenParent(self, "questIndicator")
+    if not hadQuest and self.questFrame then E.Anchors.RebindChildren(self, "questIndicator") end
 end
 
 function overrides.UpdateQuestText(self, ...)
+    local hadText = self.questTextFrame
     originals.UpdateQuestText(self, ...)
-    E.Anchors.ApplyForPlate(self, profile)
+    E.Anchors.PlaceHiddenParent(self, "questText")
+    if not hadText and self.questTextFrame then E.Anchors.RebindChildren(self, "questText") end
 end
 
 function overrides.UpdateFaction(self, ...)
+    local hadFaction = self.factionFrame
     originals.UpdateFaction(self, ...)
-    E.Anchors.ApplyForPlate(self, profile)
+    E.Anchors.PlaceHiddenParent(self, "factionIndicator")
+    if not hadFaction and self.factionFrame then E.Anchors.RebindChildren(self, "factionIndicator") end
 end
 
 function overrides.ApplyAppearance(self, ...)
     originals.ApplyAppearance(self, ...)
-    PlaceName(self)
-    PlaceHealth(self)
-    PlaceBox(self)
-    PlaceRaidMarker(self)
-    PlaceRareIndicator(self)
-    PlaceQuestIndicator(self)
-    PlaceQuestText(self)
-    PlaceFactionIndicator(self)
     E.PlaceCastText(self, profile)
-    E.Anchors.ApplyForPlate(self, profile)
 end
 
 local nsOverrides = {}
-function nsOverrides.NP_ApplyForeverLevelBox(plate, ...)
-    nsOriginals.NP_ApplyForeverLevelBox(plate, ...)
-    if plate._npIndependentPositions then PlaceBox(plate) end
+function nsOverrides.NP_ApplyForeverLevelBox(plate, h)
+    if not (plate and plate._npIndependentPositions) then
+        return nsOriginals.NP_ApplyForeverLevelBox(plate, h)
+    end
+    local hadBox = plate._fvLevelBox or plate._fvLevelBoxSpare
+    nsOriginals.NP_ApplyForeverLevelBox(plate, h or ns.GetHealthBarHeight())
+    PlaceBox(plate)
+    if not hadBox and plate._fvLevelBox then E.Anchors.RebindChildren(plate, "levelBox") end
 end
 
 function nsOverrides.LayoutCastBar(plate, footprintW, castH, batch)
     E.PlaceCastBar(plate, profile, footprintW, castH, false)
-    if not batch then
-        E.PlaceCastText(plate, profile)
-        E.Anchors.ApplyForPlate(plate, profile)
-    end
+    E.Anchors.PlaceRegion(plate, plate.cast, "castBar", profile)
+    if not batch then E.PlaceCastText(plate, profile) end
 end
 
-function nsOverrides.LayoutCastIcon(plate, castH, batch)
+function nsOverrides.LayoutCastIcon(plate, castH)
     E.PlaceCastIcon(plate, profile, castH, false)
-    if not batch then E.Anchors.ApplyForPlate(plate, profile) end
+    E.Anchors.PlaceRegion(plate, plate.castIconFrame, "castIcon", profile)
 end
 
 function nsOverrides.GetCastIconReserve()
@@ -1455,7 +1494,6 @@ local function ApplyAllActivePlates()
             plate:UpdateBorderWrap()
         end
         if ns.PositionArrowsOutsideAuras then ns.PositionArrowsOutsideAuras(plate) end
-        E.Anchors.ApplyForPlate(plate, profile)
         if ns.DebuffColors_NameChanged then ns.DebuffColors_NameChanged(plate) end
     end
     if ns.RefreshClassPower then ns.RefreshClassPower() end
@@ -1473,6 +1511,16 @@ function E.Configure(db)
     end
     local active = db and db.independentAuraPositions == true and db.auraPositionSchema == 2 or false
     profile = db
+    if active then
+        local offsets = db.elementPositionOffsets
+        local icon = type(offsets) == "table" and offsets.castIcon
+        -- Keep the legacy health-relative coordinates and record their old origin once.
+        if type(icon) == "table" and icon.castBarX == nil
+            and not (EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid())
+            and not (EllesmereUI.SpecOverrides_EditSessionActive and EllesmereUI.SpecOverrides_EditSessionActive()) then
+            icon.castBarX, icon.castBarY = LegacyCastIconOrigin(db)
+        end
+    end
     E.Anchors.Compile(active and db or nil)
     if active ~= enabled then
         ns.NP_ReassignElementPositions = AssignAcquired

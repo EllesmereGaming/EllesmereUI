@@ -148,7 +148,9 @@ local function PlaceIndependentSlotIcon(plate, f, pos, xOff, yOff, lift, sz)
         or f == plate.questFrame and "questIndicator" or f == plate.questTextFrame and "questText"
         or f == plate.factionFrame and "factionIndicator" or nil
     local E, db = ns.NP_ElementPositions, ns.NP_GetProfile()
-    E.PlaceCoreIndicator(plate.health, f, E.ActiveCoreSlot(db, kind) or pos, kind, db, lift)
+    if not E.Anchors.PlaceRegion(plate, f, kind, db) then
+        E.PlaceCoreIndicator(plate.health, f, E.ActiveCoreSlot(db, kind) or pos, kind, db, lift)
+    end
 end
 
 local PlaceSlotIcon = PlaceNativeSlotIcon

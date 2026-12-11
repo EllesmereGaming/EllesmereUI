@@ -1159,6 +1159,12 @@ local function BuildDisplayLayout(parent, y, ctx)
 
     local function CoreSet(pos, k, v)
         local db = DB()
+        local independent = db.independentAuraPositions == true and db.auraPositionSchema == 2
+        if independent and (k == "rare" or k == "quest" or k == "faction")
+            and DBVal("classificationIncludeFaction") == true then
+            db.factionSlot = DBVal("classificationSlot")
+            db.classificationIncludeFaction = false
+        end
         -- The Elite/Rare and Quest Indicators and Quest Objective Text are the
         -- view's inputs: the view settles into its own keys before any of them
         -- changes, so what the slots show stays as it was.
@@ -1219,8 +1225,8 @@ local function BuildDisplayLayout(parent, y, ctx)
                     -- Brought back from None: only the half that was checked.
                     if old == "none" then db[otherKey] = true end
                     db.classificationSlot = pos
-                    -- Faction already here on its own joins them.
-                    if DBVal("factionSlot") == pos then
+                    -- Faction already here on its own joins them in Slot Based.
+                    if not independent and DBVal("factionSlot") == pos then
                         db.classificationIncludeFaction = true
                         db.factionSlot = "none"
                     end
@@ -1241,7 +1247,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             end
         elseif k == "faction" then
             if v then
-                if DBVal("classificationSlot") == pos then
+                if not independent and DBVal("classificationSlot") == pos then
                     db.classificationIncludeFaction = true
                     db.factionSlot = "none"
                 else

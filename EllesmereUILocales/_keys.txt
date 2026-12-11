@@ -1442,7 +1442,7 @@ Names and values
 Names show at most this many characters.
 Names:
 Native text belongs to individual Text Slots. Configure each slot in Text Slots or Core Positions; an aggregate toggle cannot restore its content safely.
-Native visibility. None hides this element and preserves its appearance and Independent position. Spell text side conflicts are rejected without changing the other text. Combined disables separate Spell Target.
+Native visibility. None hides this element and preserves its appearance and Independent position. Combined disables separate Spell Target.
 Nature Power
 Nature Res
 Need a tank, fast and clean

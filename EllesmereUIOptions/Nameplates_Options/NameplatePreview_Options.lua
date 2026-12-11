@@ -3496,31 +3496,37 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                     pf._kickFrame = kf
                 end
                 local kf = pf._kickFrame
-                local kSz = (type(kcfg.iconSize) == "number" and kcfg.iconSize >= 10 and kcfg.iconSize <= 60) and kcfg.iconSize or 24
-                local kGap = (type(kcfg.spacing) == "number" and kcfg.spacing >= 0 and kcfg.spacing <= 20) and kcfg.spacing or 2
-                local kSide = kcfg.side or kcfg.anchor or "left"
-                local kxOff = type(kcfg.xOffset) == "number" and kcfg.xOffset or 0
-                local kyOff = type(kcfg.yOffset) == "number" and kcfg.yOffset or 0
-                local kx, ky = 0, 0
-                if DBVal("independentAuraPositions") and DBVal("auraPositionSchema") == 2 and ns.NP_AuraPosition then
-                    kx, ky = ns.NP_AuraPosition(DB(), "kick")
+                local kSz = PP.Scale(math.floor(math.max(16, math.min(48, tonumber(kcfg.size) or 28)) + 0.5))
+                local kGap = PP.Scale(2)
+                local kSide = kcfg.anchor
+                local kx = PP.Scale(tonumber(kcfg.offsetX) or -4)
+                local ky = PP.Scale(tonumber(kcfg.offsetY) or 0)
+                local independent = DBVal("independentAuraPositions") and DBVal("auraPositionSchema") == 2
+                if independent and ns.NP_AuraPosition then
+                    local dx, dy = ns.NP_AuraPosition(DB(), "kick")
+                    kx, ky = kx + dx, ky + dy
                 end
+                local first, second = kf._icons[1], kf._icons[2]
                 kf:SetSize(kSz * 2 + kGap, kSz)
-                kf._icons[1]:ClearAllPoints()
-                kf._icons[1]:SetSize(kSz, kSz)
-                kf._icons[1]:SetPoint("LEFT", kf, "LEFT", 0, 0)
-                kf._icons[2]:ClearAllPoints()
-                kf._icons[2]:SetSize(kSz, kSz)
-                kf._icons[2]:SetPoint("LEFT", kf._icons[1], "RIGHT", kGap, 0)
+                first:ClearAllPoints()
+                first:SetSize(kSz, kSz)
+                second:ClearAllPoints()
+                second:SetSize(kSz, kSz)
                 kf:ClearAllPoints()
-                if kSide == "right" then
-                    kf:SetPoint("LEFT", health, "RIGHT", 4 + kxOff + kx, kyOff + ky)
-                elseif kSide == "top" then
-                    kf:SetPoint("BOTTOM", health, "TOP", kxOff + kx, 4 + kyOff + ky)
-                elseif kSide == "bottom" then
-                    kf:SetPoint("TOP", health, "BOTTOM", kxOff + kx, -4 + kyOff + ky)
+                if kSide == "RIGHT" or kSide == "TOP" or kSide == "BOTTOM" then
+                    first:SetPoint("LEFT", kf, "LEFT")
+                    second:SetPoint("LEFT", first, "RIGHT", kGap, 0)
+                    if kSide == "RIGHT" then
+                        kf:SetPoint("LEFT", health, "RIGHT", kx, ky)
+                    elseif kSide == "TOP" then
+                        kf:SetPoint("BOTTOMLEFT", health, "TOP", kx - kSz / 2, ky)
+                    else
+                        kf:SetPoint("TOPLEFT", independent and health or cast, "BOTTOM", kx - kSz / 2, ky)
+                    end
                 else
-                    kf:SetPoint("RIGHT", health, "LEFT", -4 + kxOff + kx, kyOff + ky)
+                    first:SetPoint("RIGHT", kf, "RIGHT")
+                    second:SetPoint("RIGHT", first, "LEFT", -kGap, 0)
+                    kf:SetPoint("RIGHT", health, "LEFT", kx, ky)
                 end
                 kf:Show()
             elseif pf._kickFrame then

@@ -370,8 +370,12 @@ function Visibility.Plan(db, kind, value)
         local key = kind == "castText" and "castNameSide" or "castTargetSide"
         local other = kind == "castText" and "castTargetSide" or "castNameSide"
         values[key] = value
-        -- A collision is rejected, never an implicit mutation of the other text.
-        if value ~= "none" and Visibility.Value(db, other) == value then return nil, "conflict" end
+        if value ~= "none" and Visibility.Value(db, other) == value then
+            if kind ~= "castText" or Visibility.Value(db, "castCombineNameTarget") ~= true then
+                return nil, "conflict"
+            end
+            values.castTargetSide = "none"
+        end
     end
     return values
 end
@@ -987,17 +991,31 @@ function ns.NPO_SetAuraElementSize(db, elem, value)
     return true
 end
 
-local function CanEdit(e)
-    if not (e and e:IsVisible() and not EUI._prebuilding and not InCombatLockdown()) then return false end
+function EditorTx.AppliedCondition()
+    return EUI.Conditions_AppliedGid and EUI.Conditions_AppliedGid()
+end
+
+function EditorTx.ConditionMessage(gid)
+    local group = EUI.Conditions_GroupById and EUI.Conditions_GroupById(gid)
+    return string.format(EUI.L("Override Active: %s"), group and group.name or "?")
+end
+
+function EditorTx.CanKeepSession(e)
+    if not (e and e:IsShown() and not InCombatLockdown()) then return false end
     if EUI._clickToEditActive or EUI._unlockModeSessionActive then return false end
     local M = ns.NPO_PositionMigration
-    if M and M.IsContextBlocked and M.IsContextBlocked() then return false end
-    local name, spec, condition = M.ContextToken()
-    if name ~= e.sessionProfileName or spec ~= e.sessionSpec or condition ~= e.sessionCondition then return false end
+    if M.IsContextBlocked() then return false end
+    local name, spec = M.ContextToken()
+    if name ~= e.sessionProfileName or spec ~= e.sessionSpec then return false end
     local src = e.sourceProfile
     if not src or CurrentProfile() ~= src then return false end
     if src.independentAuraPositions ~= true or src.auraPositionSchema ~= 2 then return false end
     return e.profile ~= nil and e.profile.independentAuraPositions == true and e.profile.auraPositionSchema == 2
+end
+
+local function CanEdit(e)
+    return not EUI._prebuilding and EditorTx.CanKeepSession(e) and e:IsVisible()
+        and not EditorTx.AppliedCondition()
 end
 
 -- Transactional working-copy diff, conflict check, atomic commit & runtime refresh (Stage 4.A.2).
@@ -1151,7 +1169,7 @@ do
         if not e then return end
         local dirty = e.baseline ~= nil and e.profile ~= nil and EditorTx.HasChanges(e.baseline, e.profile)
         e.dirty = dirty
-        if e.applyButton then e.applyButton:SetEnabled(dirty) end
+        if e.applyButton then e.applyButton:SetEnabled(dirty and CanEdit(e)) end
     end
 
     local refreshingRuntime = false
@@ -1195,7 +1213,8 @@ do
         FinishNudge(e)
         StopGesture(e)
         if not CanEdit(e) then
-            Notify(EllesmereUI.L("Session context changed or editing is blocked. No data was changed."))
+            local gid = EditorTx.AppliedCondition()
+            Notify(gid and EditorTx.ConditionMessage(gid) or EllesmereUI.L("Session context changed or editing is blocked. No data was changed."))
             return false, "invalid_context"
         end
         local M = ns.NPO_PositionMigration
@@ -1229,7 +1248,7 @@ do
                 EditorTx.RefreshRuntime(repaintFn)
             end,
             function(root)
-                if root ~= expectedSource then error("Profile root mismatch during Apply", 0) end
+                if root ~= expectedSource or not CanEdit(e) then error("Editor context changed during Apply", 0) end
                 EditorTx.ApplyDiffToProfile(root, diff)
             end,
             {
@@ -1274,6 +1293,11 @@ do
         FinishNudge(e)
         StopGesture(e)
         local panelShown = EUI._mainFrame and EUI._mainFrame:IsShown()
+        local gid = EditorTx.AppliedCondition()
+        if e.dirty and panelShown and gid and EditorTx.CanKeepSession(e) then
+            Notify(EditorTx.ConditionMessage(gid))
+            return
+        end
         if not e.dirty or InCombatLockdown() or not panelShown or not CanEdit(e) then
             EditorTx.Discard(e)
             return
@@ -2166,7 +2190,7 @@ local function BuildVisibility(e, kind, header)
         end
         local current = e.profile and Visibility.Read(e.profile, kind)
         local value = VIS_SLOTS[current] or VIS_SIDES[current]
-        EUI.ShowWidgetTooltip(self, (value and (EllesmereUI.L(value) .. "\n") or "") .. EllesmereUI.L("Native visibility. None hides this element and preserves its appearance and Independent position. Spell text side conflicts are rejected without changing the other text. Combined disables separate Spell Target."))
+        EUI.ShowWidgetTooltip(self, (value and (EllesmereUI.L(value) .. "\n") or "") .. EllesmereUI.L("Native visibility. None hides this element and preserves its appearance and Independent position. Combined disables separate Spell Target."))
     end)
     control:SetScript("OnLeave", EUI.HideWidgetTooltip)
 end
@@ -2595,10 +2619,22 @@ end
 local function RefreshEditor()
     local e = editor
     local db = e.profile
-    if not CanEdit(e) or not db or db.independentAuraPositions ~= true then
+    if EUI._prebuilding then return end
+    if not EditorTx.CanKeepSession(e) then
         EditorTx.Discard(e)
         return
     end
+    local gid = EditorTx.AppliedCondition()
+    if gid then
+        StopGesture(e)
+        CloseEditorMenu(e)
+        if e.colorTx then e.colorTx.cancel(true) end
+        e.hint:SetText(EditorTx.ConditionMessage(gid))
+        EditorTx.UpdateDirtyState(e)
+        return
+    end
+    e.hint:SetText(EllesmereUI.L("Select, then drag or use Arrow keys (Shift: 5). Shift-scroll: size. Apply commits; Cancel discards."))
+    EditorTx.UpdateDirtyState(e)
     StopGesture(e)
     if not e.applying then FinishResize(e); FinishNudge(e) end
     e.refreshed = true
@@ -4183,6 +4219,8 @@ local function OpenEditor(db, repaint)
         Notify(EllesmereUI.L("Exit Edit-As before editing Independent Element Positions."))
         return
     end
+    local gid = EditorTx.AppliedCondition()
+    if gid then Notify(EditorTx.ConditionMessage(gid)); return end
     if db.auraPositionSchema ~= 2 or db.independentAuraPositions ~= true then return end
     local pv = ns._NPO_OptEnv.optState.activePreview
     if not (pv and pv:IsVisible()) then return end
@@ -4212,7 +4250,18 @@ local function OpenEditor(db, repaint)
             error(result, 0)
         end
         editor = result
+        if EUI.Conditions_Recheck then
+            -- The native transition refreshes modules before publishing its new applied group.
+            hooksecurefunc(EUI, "Conditions_Recheck", function()
+                if not editor:IsVisible() then return end
+                local applied = EditorTx.AppliedCondition()
+                if applied == editor.appliedCondition then return end
+                editor.appliedCondition = applied
+                RefreshEditor()
+            end)
+        end
     end
+    editor.appliedCondition = nil
     editor.searchQuery, editor.searchRestore = nil, nil
     editor.searchBox:SetText("")
     editor.collapsed = false
@@ -4220,7 +4269,6 @@ local function OpenEditor(db, repaint)
     editor.lockButton._activeMark:Hide()
     editor.listScroll:SetVerticalScroll(0)
     editor.session = (editor.session or 0) + 1
-    editor.hint:SetText(EllesmereUI.L("Select, then drag or use Arrow keys (Shift: 5). Shift-scroll: size. Apply commits; Cancel discards."))
     editor.sourceProfile = db
     editor.profile = draft
     editor.baseline = baseline
@@ -4267,7 +4315,7 @@ function ns.NPO_CancelAuraPositionEdit(force)
     CancelMigration()
     local e = editor
     if not e or not e:IsShown() then return end
-    if force or not CanEdit(e) then EditorTx.Discard(e); return end
+    if force or not EditorTx.CanKeepSession(e) then EditorTx.Discard(e); return end
     -- ConfigureAuraProfile also runs for ordinary native setting changes.
     StopGesture(e)
     if not e.applying then FinishResize(e); FinishNudge(e) end

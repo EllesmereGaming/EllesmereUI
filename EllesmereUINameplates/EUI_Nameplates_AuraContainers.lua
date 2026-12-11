@@ -2535,7 +2535,7 @@ function ns.NP_RefreshAuraPositions()
 end
 
 function ns.NP_ConfigureAuraProfile()
-    if ns.NPO_CancelAuraPositionEdit then ns.NPO_CancelAuraPositionEdit(true) end
+    if ns.NPO_CancelAuraPositionEdit then ns.NPO_CancelAuraPositionEdit() end
     local db = ns.NP_GetProfile()
     if Positions.enabled == false and Positions.profile == db
         and not (db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return end
