@@ -235,8 +235,7 @@ local function Build()
                     local name = type(d.character) == "string" and d.character or key
                     local realm, fold = OtherRealm(d, spelled)
                     if not mine[name .. "\n" .. fold] then
-                        out[key] = { money = money, name = name, realm = realm, class = d.className,
-                            faction = d.factionName or d.faction, other = true }
+                        out[key] = { money = money, name = name, realm = realm, class = d.className, other = true }
                     end
                 end
             end
@@ -261,7 +260,7 @@ local function Build()
     function GL.FactionMode()
         local mode = GL.Data().factionMode
         if mode == "all" or mode == "faction" then return mode end
-        return EUI.IS_FOREVER and "faction" or "all"
+        return "all"
     end
 
     function GL.SetFactionMode(mode)
@@ -320,8 +319,6 @@ local function Build()
         local e = EUI.CharData("gold", true)
         if not e then return money end
         e.money, e.updated = money, time()
-        local character = EUI.CharEntry()
-        if character then character.faction = UnitFactionGroup("player") or character.faction end
         local api = Other()
         local alias = api and OtherKey(api)
         if alias then e.alias = alias end
