@@ -47,6 +47,11 @@ local function IsClassic()
     return ns.NP_Classic and ns.NP_Classic() == true or false
 end
 
+local function NormalCastIconScale(db)
+    local scale = Value(db, "castIconScale", 1)
+    return type(scale) == "number" and scale > 0 and scale or 1
+end
+
 E.Value = Value
 E.IsClassic = IsClassic
 
@@ -702,6 +707,15 @@ do
         PlacePoint(first, "BOTTOMLEFT", anchorFrame, anchorRelPt, x, y)
     end
 
+    local function PlaceLiveAnchor(frame, kind, db, point, parent, relative, x, y)
+        if kind == "castIcon" and not IsClassic() and Value(db, "castIconFullSize", false) ~= true then
+            -- Stored anchor offsets use plate units; SetPoint uses the icon's own scale.
+            local scale = NormalCastIconScale(db)
+            x, y = x / scale, y / scale
+        end
+        PlacePoint(frame, point, parent, relative, x, y)
+    end
+
     local function EnsureHiddenParent(plate, kind, db, depth)
         if depth > 16 or kind == "healthBar" then return end
         local frame = A.ResolvePlateRegion(plate, kind)
@@ -713,7 +727,7 @@ do
         if entry then
             local parent, relative, x, y = ResolveAnchorTarget(plate, entry.parent, entry.relPoint, db, compiledMap, false)
             if parent and parent ~= frame then
-                PlacePoint(frame, entry.point, parent, relative, x + PP.Scale(entry.x), y + PP.Scale(entry.y))
+                PlaceLiveAnchor(frame, kind, db, entry.point, parent, relative, x + PP.Scale(entry.x), y + PP.Scale(entry.y))
             end
         elseif A._placeRootParent then
             A._placeRootParent(plate, kind, frame, db, false)
@@ -731,9 +745,10 @@ do
 
     function A.PlaceRegion(plate, frame, kind, db)
         if not frame then return false end
-        local parent, relative, x, y, point = LiveTarget(plate, kind, db or profile)
+        local d = db or profile
+        local parent, relative, x, y, point = LiveTarget(plate, kind, d)
         if not parent or parent == frame then return false end
-        PlacePoint(frame, point, parent, relative, x, y)
+        PlaceLiveAnchor(frame, kind, d, point, parent, relative, x, y)
         return true
     end
 
@@ -1076,8 +1091,7 @@ function E.PlaceCastIcon(plate, db, castH, isPreview)
             icon:SetPoint("BOTTOMRIGHT", plate.health, "BOTTOMLEFT", xOff + dx, -castH + yOff + dy)
         end
     else
-        local scale = Value(db, "castIconScale", 1) or 1
-        if scale <= 0 then scale = 1 end
+        local scale = NormalCastIconScale(db)
         local inWidth = Value(db, "castbarIconInWidth", false) == true
         local pt, rp
         if onRight then
@@ -1090,7 +1104,7 @@ function E.PlaceCastIcon(plate, db, castH, isPreview)
         if isPreview then
             icon:SetScale(1)
             icon:SetSize(castH * scale, castH * scale)
-            icon:SetPoint(pt, plate.health, rp, xOff + dx, yOff + dy)
+            icon:SetPoint(pt, plate.health, rp, xOff * scale + dx, yOff * scale + dy)
         else
             icon:SetScale(scale)
             icon:SetSize(castH, castH)
