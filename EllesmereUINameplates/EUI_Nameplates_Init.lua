@@ -39,7 +39,11 @@ do
         -- profile, and _C() color lookups would read the old spec's stale data.
         SetProfile(ENP.db.profile)
         RefreshThreatCache()
-        if ns.RefreshAllSettings then ns.RefreshAllSettings() end
+        if ns.RefreshAllSettings then
+            ns.RefreshAllSettings()
+        elseif ns.NP_ConfigureAuraProfile then
+            ns.NP_ConfigureAuraProfile()
+        end
     end)
 
     _G._ENP_RefreshAllSettings = function() if ns.RefreshAllSettings then ns.RefreshAllSettings() end end
@@ -49,6 +53,7 @@ local npAddon = ENP
 function npAddon:OnInitialize()
     ENP.db = EllesmereUI.Lite.NewDB("EllesmereUINameplatesDB", { profile = defaults })
     SetProfile(ENP.db.profile)
+    if ns.NP_ConfigureAuraProfile then ns.NP_ConfigureAuraProfile() end
     ns.db = ENP.db
     -- Non-Target Opacity: derive the cached value at login (no plates exist yet,
     -- so the apply loop no-ops; SetUnit fades new plates as they spawn).
@@ -66,6 +71,7 @@ end
 function npAddon:OnEnable()
     -- Re-read profile: PreSeedSpecProfile may have re-pointed db.profile between OnInitialize and OnEnable.
     SetProfile(ENP.db.profile)
+    if ns.NP_ConfigureAuraProfile then ns.NP_ConfigureAuraProfile() end
     -- A profile already on a stock style gets its one-time bar texture seed
     -- before the first plate builds (the Style page seeds on the switch);
     -- its own textures go to the EllesmereUI slot first, so a switch back

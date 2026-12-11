@@ -231,6 +231,7 @@ end
 function CastArt.Reach(plate, art)
     local l, t, r, b = art.left, art.top, art.right, art.bottom
     if not ns.GetShowCastIcon() or ns.GetCastIconFullSize() or ns.NP_Classic() then return l, t, r, b end
+    if plate._npIndependentPositions and ns.NP_ElementPositions.CastIconDetached(p) then return l, t, r, b end
     local yOff = (p and p.castIconOffsetY) or defaults.castIconOffsetY
     if yOff < -CastArt.ICON_Y or yOff > CastArt.ICON_Y then return l, t, r, b end
     local scale = ns.GetCastIconScale() or 1
