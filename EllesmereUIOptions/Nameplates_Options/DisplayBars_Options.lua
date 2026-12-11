@@ -16,12 +16,12 @@ local CreateFrame = EllesmereUI._Pool.CreateFrame
 
 -- The cast bar border's picks into the profile table db (the page's rows and
 -- the Appearance Bars look write through these; the caller repaints):
--- Cast Bar Border (0 to 4 pixels) and its color.
+-- Cast Bar Border (0 to 4 pixels) and its color with alpha.
 function ns.NPO_PickCastBorderSize(db, v)
     db.castBorderSize = v
 end
-function ns.NPO_PickCastBorderColor(db, r, g, b)
-    db.castBorderColor = { r = r, g = g, b = b }
+function ns.NPO_PickCastBorderColor(db, r, g, b, a)
+    db.castBorderColor = { r = r, g = g, b = b, a = a or 1 }
 end
 
 local function BuildDisplayBars(parent, y, ctx)
@@ -290,14 +290,14 @@ local function BuildDisplayBars(parent, y, ctx)
         local rightRgn = castBgRow._rightRegion
         local castBorderColorGet = function()
             local c = (DB() and DB().castBorderColor) or defaults.castBorderColor
-            return c.r, c.g, c.b
+            return c.r, c.g, c.b, c.a or 1
         end
-        local castBorderColorSet = function(r, g, b)
-            ns.NPO_PickCastBorderColor(DB(), r, g, b)
+        local castBorderColorSet = function(r, g, b, a)
+            ns.NPO_PickCastBorderColor(DB(), r, g, b, a)
             ns.RefreshCastBorderColor()
             UpdatePreview()
         end
-        local cbSwatch, cbUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, castBorderColorGet, castBorderColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+        local cbSwatch, cbUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, castBorderColorGet, castBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(cbSwatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
         rightRgn._lastInline = cbSwatch
         EllesmereUI.RegisterWidgetRefresh(function() cbUpdateSwatch() end)

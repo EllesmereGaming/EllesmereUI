@@ -247,7 +247,7 @@ Looks.Register({
                 local db = inst.tbl
                 if inst.part == "cast" then
                     local c = NPVal(db, "castBorderColor") or {}
-                    return Custom(c.r, c.g, c.b, 1)
+                    return Custom(c.r, c.g, c.b, c.a)
                 end
                 local b = NPBorder(db)
                 if b == "none" then return nil end
@@ -257,7 +257,7 @@ Looks.Register({
                     return Custom(c.r, c.g, c.b, NPVal(db, "customBorderAlpha") or 1)
                 end
                 local c = NPVal(db, "borderColor") or {}
-                return Custom(c.r, c.g, c.b, 1)
+                return Custom(c.r, c.g, c.b, c.a)
             end,
             keys = function(inst, v, add)
                 if inst.part == "cast" then add("castBorderColor"); return end
@@ -269,7 +269,7 @@ Looks.Register({
             set = function(inst, v)
                 local ns = NS(NP)
                 if inst.part == "cast" then
-                    ns.NPO_PickCastBorderColor(inst.tbl, v.r, v.g, v.b)
+                    ns.NPO_PickCastBorderColor(inst.tbl, v.r, v.g, v.b, v.a)
                     Mark(npBarsDirty, "castColor")
                 else
                     ns.NPO_PickBaseBorderColor(inst.tbl, v)

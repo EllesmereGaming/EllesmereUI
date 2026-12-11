@@ -1738,9 +1738,9 @@ function ns.ApplyCastIconBorder(plate)
 end
 local function GetBorderColor()
     -- Classic WoW UI: the plate's edge is always black.
-    if ns.NP_Classic() then return 0, 0, 0 end
+    if ns.NP_Classic() then return 0, 0, 0, 1 end
     local c = (p and p.borderColor) or defaults.borderColor
-    return c.r, c.g, c.b
+    return c.r, c.g, c.b, c.a or 1
 end
 ns.GetBorderColor = GetBorderColor
 -- The base border color of a plate (custom: the Custom border's, else the
@@ -1760,7 +1760,11 @@ function ns.NP_BaseBorderColor(plate, custom)
         local _, tok = UnitClass(unit)
         if not issecretvalue(tok) and tok then
             local c = EllesmereUI.GetClassColor(tok)
-            if c then return c.r, c.g, c.b end
+            if c then
+                -- The Basic border's alpha carries over (the Custom one's callers read their own).
+                local _, _, _, a = GetBorderColor()
+                return c.r, c.g, c.b, a
+            end
         end
     end
     if custom then
@@ -1777,9 +1781,9 @@ function ns.NP_BorderSize()
 end
 -- Cast bar border color: black under Classic WoW UI, else the profile's.
 function ns.NP_CastBorderColor()
-    if ns.NP_Classic() then return 0, 0, 0 end
+    if ns.NP_Classic() then return 0, 0, 0, 1 end
     local c = (p and p.castBorderColor) or defaults.castBorderColor
-    return c.r, c.g, c.b
+    return c.r, c.g, c.b, c.a or 1
 end
 -- "Wrap Border Around Castbar". The cast-visibility hook reads this on every
 -- cast show/hide, so it must stay a trivial table lookup.
