@@ -387,10 +387,10 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
         -- unlisted: stored characters the roster leaves out (the hint offers them all)
         local charCount, unlisted = 0, 0
         if showChars then
-            local store = GL.Chars()
+            local store = GL.FactionChars(GL.Chars())
             -- The list holds store KEYS (GUIDs): a delete needs the key, and the entry itself does not carry one.
             local selfKey = GL.CharKey()
-            -- Roster shows only balances above 10,000 gold (copper threshold) plus the live char; filtered chars still count into the total.
+            -- Roster shows only balances above 10,000 gold (copper threshold) plus the live char; the total includes every faction-matched character.
             -- WoW Forever has no floor: its vanilla balances rarely come near one.
             -- Hovered with Shift held, it shows every character, with no floor and no row cap, so any one can be removed.
             local all = IsShiftKeyDown()
