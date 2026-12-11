@@ -589,6 +589,11 @@ do
     end
 end
 
+-- WoW Forever: the hole the buff groups leave for its imbue cells (0 elsewhere).
+local function BuffLead()
+    return ns.PAB_FvImbueGap and ns.PAB_FvImbueGap() or 0
+end
+
 local function ApplyEnchants(container, cfg, pad, grid)
     local on = ns.PAB_EnchantsOn(cfg)
     SyncEnchantEvents(on)
@@ -752,7 +757,7 @@ local function CreateBars()
         ApplyContainerAnchorAndGrowth(container, buffsParent, buffCfg, buffGrid)
         ApplyEnchants(container, buffCfg, buffPad, buffGrid)
         declared.buffs = {}
-        ApplyGroupConfig(container, buffAllChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(buffGrid), buffPad, buffGrid.rowGap, buffCfg, BuffCandidateExtras(buffCfg))
+        ApplyGroupConfig(container, buffAllChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(buffGrid), buffPad, buffGrid.rowGap, buffCfg, BuffCandidateExtras(buffCfg), BuffLead())
         if #buffSpells > 0 then
             local includeMap = {}
             for i = 1, #buffSpells do includeMap[buffSpells[i]] = true end
@@ -764,7 +769,7 @@ local function CreateBars()
                 candidateFilters = MergeCandidateFilters({ includeSpellIDs = includeMap }, BuffCandidateExtras(buffCfg)),
                 sortMethod = ResolveSortMethod(buffCfg),
                 sortDirection = ResolveSortDirection(buffCfg),
-                layout = BuildGroupLayout(buffCfg, buffPad, buffGrid.rowGap),
+                layout = BuildGroupLayout(buffCfg, buffPad, buffGrid.rowGap, nil, BuffLead()),
             })
             declared.buffs.spells = true
         end
@@ -1135,7 +1140,7 @@ local function ApplyLiveConfig(isBuff)
                 ApplyContainerAnchorAndGrowth(newContainer, parent, cfg, grid)
                 ApplyEnchants(newContainer, cfg, pad, grid)
                 declared.buffs = {}
-                ApplyGroupConfig(newContainer, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg))
+                ApplyGroupConfig(newContainer, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg), BuffLead())
                 if #spells > 0 then
                     local includeMap = {}
                     for i = 1, #spells do includeMap[spells[i]] = true end
@@ -1147,7 +1152,7 @@ local function ApplyLiveConfig(isBuff)
                         candidateFilters = MergeCandidateFilters({ includeSpellIDs = includeMap }, BuffCandidateExtras(cfg)),
                         sortMethod = ResolveSortMethod(cfg),
                         sortDirection = ResolveSortDirection(cfg),
-                        layout = BuildGroupLayout(cfg, pad, grid.rowGap),
+                        layout = BuildGroupLayout(cfg, pad, grid.rowGap, nil, BuffLead()),
                     })
                     declared.buffs.spells = true
                 end
@@ -1164,10 +1169,10 @@ local function ApplyLiveConfig(isBuff)
             -- rebuild path the container here is the one about to be retired,
             -- and declaring three engine frames on it would leak them.
             ApplyEnchants(container, cfg, pad, grid)
-            ApplyGroupConfig(container, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg))
+            ApplyGroupConfig(container, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg), BuffLead())
             if declared.buffs.spells then
                 EllesmereUI.AuraKit.SetGroupCap(container, "spells", BuffAuraMax(grid))
-                container:SetAuraGroupLayout("spells", BuildGroupLayout(cfg, pad, grid.rowGap))
+                container:SetAuraGroupLayout("spells", BuildGroupLayout(cfg, pad, grid.rowGap, nil, BuffLead()))
                 local liveIncludeMap = {}
                 for i = 1, #spells do liveIncludeMap[spells[i]] = true end
                 container:SetAuraGroupCandidateFilters("spells",
