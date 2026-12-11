@@ -896,6 +896,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         EllesmereUI.BuildInlineCog(rgn, {
             title = "Fishing Key",
             rows = {
+                fishRow("Equip Pole", "Equips your best pole first when none is in hand. Off: the key only casts.", "equip"),
                 fishRow("Reel In With the Key", nil, "reel"),
                 fishRow("Bobber Indicator", "Shows if the key will reel in. Move it in Unlock Mode.", "indicator"),
                 fishRow("Apply Lure", "Applies your best lure if your pole has none.", "lure"),

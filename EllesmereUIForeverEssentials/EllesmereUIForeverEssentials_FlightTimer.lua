@@ -16,6 +16,11 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  of that flight. The client gives no destination or progress for a flight
 --  already under way, and saving it would go stale across a logout or crash,
 --  so the bar returns with the next takeoff instead.
+--
+--  While the bar shows its early exit button, Blizzard's leave button (out on
+--  a flight too) is faded out and click-through (Hide Blizzard's Leave Button,
+--  in the early exit cog, off by default): alpha and mouse only, never shown or
+--  hidden, and given back when the flight ends.
 -------------------------------------------------------------------------------
 local _, module = ...
 -- The options page pool's table (made by the core, filled in place when the
@@ -62,7 +67,7 @@ local DEFAULTS = {
     -- side from the retired bar style) shows.
     destText = "show", destSize = 12, destX = 0, destY = 0,
     timeText = "show", timeSize = 12, timeX = 0, timeY = 0,
-    showTotal = false, earlyExit = true, fade = false,
+    showTotal = false, earlyExit = true, hideLeave = false, fade = false,
 }
 
 local BAR_TEXTURES, BAR_TEXTURE_NAMES, BAR_TEXTURE_ORDER = EllesmereUI.BuildBarTextureTables()
@@ -488,10 +493,27 @@ local function CreateBar()
     F.Place(bar)
 end
 
+-- Blizzard's leave button repeats ours on a flight. Its shown state stays
+-- Blizzard's; only the alpha and mouse changed here are given back. The button
+-- is EditMode-managed, so the change waits for combat to end.
+local leaveFaded = false
+local function SyncLeaveButton()
+    local want = flight ~= nil and Get("earlyExit") and Get("hideLeave")
+    if want == leaveFaded then return end
+    if InCombatLockdown() then
+        EllesmereUI.CombatQueue.Defer("FlightTimerLeave", SyncLeaveButton)
+        return
+    end
+    leaveFaded = want
+    MainMenuBarVehicleLeaveButton:SetAlpha(want and 0 or 1)
+    MainMenuBarVehicleLeaveButton:EnableMouse(not want)
+end
+
 local RefreshPreview -- the options preview's restyle; defined with it below
 
 local function ApplyStyle()
     if bar then StyleBar(bar, flight) end
+    SyncLeaveButton()
     RefreshPreview()
 end
 
@@ -530,6 +552,7 @@ end
 
 local function EndFlight()
     flight = nil
+    SyncLeaveButton()
     if ticker then ticker:Cancel(); ticker = nil end
     if bar then ShowBar(false) end
 end
@@ -619,6 +642,7 @@ local function StartFlight(yards, points, key)
     ArmTimer(bar, flight)
     ShowBar(true)
     StyleBar(bar, flight)
+    SyncLeaveButton()
     UpdateText()
     if not ticker then ticker = C_Timer.NewTicker(1, UpdateText) end
 end

@@ -4,10 +4,11 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  EllesmereUIForeverEssentials_Fishing.lua  (WoW Forever only)
 --  Fishing helpers, each its own setting (all off by default):
 --  Fishing Key      one key casts; it first equips a pole when none is in
---                   hand and applies a lure (cog). With Reel In (cog), once
---                   soft interact targets the bobber the key reels in; where
---                   the target's identity is secret, any soft target does.
---                   The Bobber Indicator (cog) shows whether it reels.
+--                   hand (Equip Pole, cog) and applies a lure (cog). With
+--                   Reel In (cog), once soft interact targets the bobber the
+--                   key reels in; where the target's identity is secret, any
+--                   soft target does. The Bobber Indicator (cog) shows
+--                   whether it reels.
 --  Double-Click     a pole in hand: a quick second right-click on the world
 --                   casts (its own Apply Lure in its cog).
 --  Fishing Sounds   sound and effects on and up, music and ambience down,
@@ -31,7 +32,7 @@ end
 -- Fishing Key (nil: none); held: [set] = { [cvar] = the value before };
 -- pos: where Unlock Mode put the Bobber Indicator.
 local F = module.Feature("fishing", {
-    reel = true, indicator = true, lure = true,
+    reel = true, indicator = true, lure = true, equip = true,
     doubleClick = false, clickLure = false, sound = false,
 }, { point = "CENTER", relPoint = "CENTER", x = 0, y = -180 })
 
@@ -253,7 +254,7 @@ local function UpdateCastButton(viaClick)
         return
     end
     if not PoleInHand() then
-        local pole = PoleInBags()
+        local pole = F.Get("equip") and PoleInBags()
         if pole then
             castButton:SetAttribute("type", "item")
             castButton:SetAttribute("item", "item:" .. pole)

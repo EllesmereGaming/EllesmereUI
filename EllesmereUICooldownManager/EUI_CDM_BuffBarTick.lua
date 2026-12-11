@@ -233,6 +233,16 @@ local function TBBContentDue(bar, blzChild, cfg, wasShown, now)
     return false
 end
 
+-- WoW Forever linked-aura bar (EUI_CDM_ForeverLinkedAura.lua) with Decimals:
+-- tenths while the time left the module keeps is under the bar's threshold
+-- (true); false leaves the timer to Blizzard's text.
+local function LinkedTenths(bar, blzChild, cfg, now)
+    local left = ns.CDM_LinkedAuraLeft(blzChild, now)
+    if not left or left >= ns.TBBDecimalThreshold(cfg.timerDecimalThreshold) then return false end
+    bar._timerText:SetFormattedText("%.1f", left)
+    return true
+end
+
 -------------------------------------------------------------------------------
 --  Main Tick: UpdateTrackedBuffBarTimers
 --  Direct reskin of Blizzard's BuffBarCooldownViewer StatusBars: reads
@@ -751,6 +761,11 @@ function ns.UpdateTrackedBuffBarTimers()
                     -- text cannot be read (blzLocked, above): no stale number.
                     elseif blzLocked then
                         if bar._timerText then bar._timerText:Hide() end
+                    -- WoW Forever linked aura with Decimals: tenths below the
+                    -- threshold (LinkedTenths), Blizzard's text otherwise.
+                    elseif bar._linkedFull and cfg.timerDecimals and cfg.showTimer
+                       and bar._timerText and LinkedTenths(bar, blzChild, cfg, now) then
+                        bar._timerText:Show()
                     else
                         local _, blizzTimerFS = GetBlizzBarFontStrings(blizzBar)
                         if cfg.showTimer and bar._timerText and blizzTimerFS then

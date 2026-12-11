@@ -111,6 +111,7 @@ local function ClampThr(v)
     if v < 1 then v = 1 elseif v > 120 then v = 120 end
     return math.floor(v + 0.5)
 end
+ns.TBBDecimalThreshold = ClampThr
 
 local formatterByThr = {}
 local function GetDecimalFormatter(thr)
