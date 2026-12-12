@@ -1489,7 +1489,7 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- first / dressFirst: the slot that opens the rows (the Elixirs row), so
     -- Add Custom Consumable fills its right half.
-    local function BuildForeverCustomConsumableRows(parent, y, first, dressFirst)
+    local function BuildForeverCustomConsumableRows(parent, y)
         local f = FDB()
         local entries = f and f.customConsumables
         local lead = { type="input", text="Add Custom Consumable", inputStyle="popup",
@@ -1502,7 +1502,7 @@ initFrame:SetScript("OnEvent", function(self)
                 fo.customConsumables = fo.customConsumables or {}
                 AddCustomConsumableToList(fo.customConsumables, text)
             end }
-        local n = 2 + (entries and #entries or 0)
+        local n = 1 + (entries and #entries or 0)
         local W = EllesmereUI.Widgets
         local function FindEntry(itemID)
             local fo = FDB()
@@ -1523,9 +1523,8 @@ initFrame:SetScript("OnEvent", function(self)
                 tooltip="Reminds you when this consumable's buff is missing, for the ticked classes." }
         end
         local function SlotAt(k)
-            if k == 1 then return first end
-            if k == 2 then return lead end
-            local entry = entries and entries[k - 2]
+            if k == 1 then return lead end
+            local entry = entries and entries[k - 1]
             return entry and Slot(entry) or EllesmereUI.BlankRowCfg()
         end
         local function Remove(itemID)
@@ -1609,10 +1608,9 @@ initFrame:SetScript("OnEvent", function(self)
         end
         for k = 1, n, 2 do
             local row, h = W:DualRow(parent, y, SlotAt(k), SlotAt(k + 1))
-            if k == 1 then dressFirst(row._leftRegion) end
             if entries then
-                DressSlot(row._leftRegion, entries[k - 2])
-                DressSlot(row._rightRegion, entries[k - 1])
+                DressSlot(row._leftRegion, entries[k - 1])
+                DressSlot(row._rightRegion, entries[k])
             end
             y = y - h
         end
@@ -2695,8 +2693,52 @@ initFrame:SetScript("OnEvent", function(self)
             end
 
             local elixirs = ElixirsSlot()
-            y = BuildForeverCustomConsumableRows(parent, y, elixirs,
-                function(rgn) DressElixirsSlot(rgn, class, elixirs) end)
+            local elixirsRow
+            elixirsRow, h = W:DualRow(parent, y, elixirs,
+                WeaponToggle("Flask", "Click the icon to drink one from your bags.", "flask"))
+            y = y - h
+            DressElixirsSlot(elixirsRow._leftRegion, class, elixirs)
+            do
+                local flasks = _G._EABR_FV_FLASKS or {}
+                local values, order = { auto = "Auto", off = "Off" }, { "auto", "off" }
+                for _, fl in ipairs(flasks) do
+                    values[fl.key] = C_Item.GetItemNameByID(fl.item) or fl.name
+                    order[#order + 1] = fl.key
+                end
+                local rows = {
+                    { type="dropdown", label="Flask", values=values, order=order, ddWidth=220,
+                      tooltip="Auto drinks the first flask you carry.",
+                      get=function()
+                          local f = FDB(); local t = f and f.flaskByClass
+                          return t and t[class] or "auto"
+                      end,
+                      set=function(v)
+                          local f = FDB(); if not f then return end
+                          f.flaskByClass = f.flaskByClass or {}
+                          f.flaskByClass[class] = v ~= "auto" and v or nil
+                          RefreshAll()
+                      end },
+                    { type="toggle", label="Hide When None in Bags",
+                      tooltip="Off: a flask you do not carry still shows, greyed out.",
+                      get=function() local f = FDB(); return not f or f.flaskHideNoItem ~= false end,
+                      set=function(v) local f = FDB(); if f then f.flaskHideNoItem = v; RefreshAll() end end },
+                    { type="slider", label="Show Below (Minutes)", min=0, max=30, step=1,
+                      tooltip="0 = only once it has run out.",
+                      get=function() local f = FDB(); return f and f.flaskShowBelow or 0 end,
+                      set=function(v) local f = FDB(); if f then f.flaskShowBelow = v; RefreshAll() end end },
+                }
+                CustomConditionCogRows(rows,
+                    function() local f = FDB(); return f and f.flaskCondition end,
+                    function(field, val) SetForeverCondField("flaskCondition", field, val) end)
+                EllesmereUI.BuildInlineCog(elixirsRow._rightRegion, {
+                    title = "Flask",
+                    disabled = function() local f = FDB(); return not (f and f.flask == true) end,
+                    disabledTooltip = "Flask",
+                    minWidth = 320,
+                    rows = rows,
+                })
+            end
+            y = BuildForeverCustomConsumableRows(parent, y)
 
             -- No preview header here, so no click-to-scroll mappings to wire.
             return math.abs(y)
