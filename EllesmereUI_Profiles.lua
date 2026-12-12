@@ -2721,7 +2721,8 @@ local FULL_EXPORT_EXCLUDED = {
     setupWizardPreview    = true,
     setupWizardNewProfile = true, -- a new profile's wizard run, asked for before a reload
     chatClassColorWas     = true, -- the game's chatClassColorOverride before Chat's Name of Chatter hold
-    lootSparklesWas       = true, -- the game's loot sparkle CVar before Quest Item Sparkles' hold
+    lootSparklesWas       = true, -- the game's loot sparkle CVar before Sparkles' hold
+    lootSparklesSoftWas   = true, -- the game's soft interact CVars before Sparkles' hold
     -- Opened inline cogs: their notification dots stay for the importer
     cogSeen               = true,
     -- The Quest Tracker's dev switch (/eqt dev) is this account's alone
