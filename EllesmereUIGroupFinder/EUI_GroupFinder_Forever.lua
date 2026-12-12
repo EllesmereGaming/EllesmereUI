@@ -2999,6 +2999,16 @@ do
         for _, mixin in ipairs({ _G.MenuStyle1Mixin, _G.MenuStyle2Mixin }) do
             if mixin and type(mixin.Generate) == "function" then hooksecurefunc(mixin, "Generate", OnGenerate) end
         end
+        -- the cog's show all level ranges rebuilds its rows in place (blizzard's menu
+        -- object is private: nothing to hook). its setting changing is the cue, on our own frame
+        -- restyled from a one-shot update, before the frame draws: no blank frame, no flicker
+        local cvarWatch = CreateFrame("Frame")
+        cvarWatch:Hide()
+        cvarWatch:RegisterEvent("CVAR_UPDATE")
+        cvarWatch:SetScript("OnEvent", function(self, _, name)
+            if name == "disableSuggestedLevelActivityFilter" and OurMenuOpen() then self:Show() end
+        end)
+        cvarWatch:SetScript("OnUpdate", function(self) self:Hide(); Restyle() end)
         -- a tick redraws the rows: style them again once blizzard's done
         local act = _G.LFGBrowseFrameActivityDropdown
         if act then
@@ -3419,6 +3429,13 @@ local function Build()
             if ns.ForeverSecret(id) then dirty[0] = true
             elseif type(id) == "number" then dirty[id] = true end
             flusher:Show()
+        elseif event == "CVAR_UPDATE" then
+            -- show all level ranges flipped: out of level dungeons open up (or close)
+            if id == "disableSuggestedLevelActivityFilter" then
+                ns.ForeverSquares()
+                Collect()
+                Paint()
+            end
         else
             SyncButtons()
         end
@@ -3448,6 +3465,7 @@ function ns.ForeverRefresh()
         if active then
             frame:RegisterEvent("LFG_LIST_SEARCH_RESULT_UPDATED")
             frame:RegisterEvent("GROUP_ROSTER_UPDATE")
+            frame:RegisterEvent("CVAR_UPDATE")
         else
             frame:UnregisterAllEvents()
             if BF.NoResultsFound then BF.NoResultsFound:SetAlpha(1) end
