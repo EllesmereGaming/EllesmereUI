@@ -428,7 +428,9 @@ local function MoverInsets()
         local o = EBS._SqOut()
         return -o, -o, crop - (EBS._fvTitleOn and EBS._SqTitle() or o), crop - o
     end
-    return 0, 0, crop, crop
+    if not m then return 0, 0, 0, 0 end
+    local cropTop, cropBottom = EBS._MapCropTB(m, m.mapSize or 140)
+    return 0, 0, cropTop, cropBottom
 end
 
 -- Anchor-target edges for the unlock anchor system: an element linked to a
