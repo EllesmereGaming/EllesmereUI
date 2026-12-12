@@ -96,6 +96,14 @@ local BindCast, EndSession
 local gear = module.FishingGear
 local function GearState(create) return EllesmereUI.CharData("fishingGear", create) end
 local FishError = EllesmereUI.PrintError
+-- The game's own status line, in its info yellow.
+local function ModeNotice(on)
+    if not UIErrorsFrame then return end
+    local c = YELLOW_FONT_COLOR
+    local text = on and EllesmereUI.L("Fishing Mode on") or EllesmereUI.L("Fishing Mode off")
+    UIErrorsFrame:AddMessage(text, c.r, c.g, c.b, 1)
+end
+
 local function ReportRestore(report)
     if #report.missing > 0 then
         FishError(EllesmereUI.Lf("Not in your bags, not put back: %s", table.concat(report.missing, " ")))
@@ -518,6 +526,7 @@ local function BuildButton()
         if (onDown and down) or (not onDown and not down) then
             if not InCombatLockdown() then self:SetAttribute("type", nil) end
             modeActive = toggling
+            ModeNotice(modeActive)
             GearState(true).active = modeActive
             toggling = nil
             if not modeActive then EndSession() end
@@ -684,6 +693,7 @@ local function Apply()
         -- The toggle key was unbound mid-mode: nothing could end it any more.
         local state = GearState(true)
         modeActive, paused, state.active, state.paused = false, false, false, nil
+        ModeNotice(false)
         gear.Restore(state, IsFishingItem, ReportRestore)
     end
     EndSession()
