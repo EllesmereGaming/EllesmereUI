@@ -598,7 +598,7 @@ local function Classified(list, bags, src, owner)
                 name = name or ""
                 local _, _, _, _, instIcon, classID = GetItemInfoInstant(id or str)
                 items[#items + 1] = {
-                    str = str, itemLink = str, id = id, name = name, lower = name:lower(), q = q or 1,
+                    str = str, itemLink = str, id = id, name = name, lower = name:lower(), q = q or 1, rawQ = q,
                     bag = pos, slot = slot, icon = icon or instIcon, cat = idx, categoryIndex = idx, reagent = reagentShortcut,
                     n = (t.counts and t.counts[slot]) or 1,
                     gear = classID == ITEM_CLASS_WEAPON or classID == ITEM_CLASS_ARMOR,
@@ -614,14 +614,22 @@ local function Classified(list, bags, src, owner)
     return items, used, total
 end
 
+local searchCtx, searchInfo = {}, {}
+
 -- the classified items, cut down to the search and the filter's categories
 local function Collect(list, bags, query, filter, reagent, src, owner)
     local all, used, total = Classified(list, bags, src, owner)
     if query == "" and not (filter or reagent) then return all, used, total end
     local items = {}
+    local rule = query ~= "" and EUI_Bags.GetSearchRule() or nil
     for _, it in ipairs(all) do
-        if (query == "" or it.lower:find(query, 1, true)) and (not filter or filter[it.cat])
-            and (not reagent or it.reagent == reagent) then
+        local hit = query == "" or it.lower:find(query, 1, true) ~= nil
+        if not hit and rule then
+            searchInfo.stackCount = it.n
+            ns.Rules.Context(searchCtx, it.str, it.id, nil, nil, it.rawQ, owner, searchInfo)
+            hit = ns.Rules.Match(rule, searchCtx) == true
+        end
+        if hit and (not filter or filter[it.cat]) and (not reagent or it.reagent == reagent) then
             items[#items + 1] = it
         end
     end
@@ -1025,7 +1033,7 @@ ev:SetScript("OnEvent", function(_, _, id, ok)
 end)
 ns.Rules.OnChanged(function()
     local CM = _G.EUI_CategoryManager
-    if not (CM and CM._hasRuleCats) then return end
+    if Query() == "" and not (CM and CM._hasRuleCats) then return end
     for _, v in ipairs(views) do if v.panel and v.panel:IsVisible() then Soon(v, true) end end
 end)
 local function SyncEvents()

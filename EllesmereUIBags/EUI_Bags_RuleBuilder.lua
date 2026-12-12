@@ -276,7 +276,7 @@ if not I or I.broken then return end
 
 local EUI = EllesmereUI
 local ROW_H, GROUP_INDENT = 30, 18
-local CONN_W, PROP_W, CMP_W, VALUE_W, NOT_W, REF_W, TIMES_W = 72, 124, 76, 168, 56, 110, 14
+local CONN_W, PROP_W, CMP_W, VALUE_W, NOT_W, REF_W, TIMES_W = 72, 124, 76, 168, 72, 110, 14
 local PAREN_X = CONN_W + 4 + NOT_W + 6
 local REMOVE_W, MIN_VALUE_W = 24, 60
 local cmpFit  -- CMP_W widened to the longest comparator label, measured once
