@@ -42,6 +42,9 @@ local defaults = {
     profile = {
         lootRolls = {
             enabled    = false,
+            autoConfirmBoP = false,
+            autoConfirmNeed = true,
+            autoConfirmGreed = true,
             width      = 400,
             iconSize   = 44,      -- also the row's height
             barHeight  = 14,      -- capped so the buttons above keep 10px
@@ -1841,5 +1844,6 @@ boot:SetScript("OnEvent", function(self)
     if not (EllesmereUI.Lite and EllesmereUI.Lite.NewDB) then return end
     db = EllesmereUI.Lite.NewDB("EllesmereUIQoLDB", defaults, true)
     Apply()
+    if EllesmereUI._LootRolls.ApplyAutoConfirm then EllesmereUI._LootRolls.ApplyAutoConfirm() end
     RegisterUnlock()
 end)
