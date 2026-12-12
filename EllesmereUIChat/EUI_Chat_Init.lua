@@ -657,13 +657,132 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             end)
 
+            -- On-screen whisper alert (cfg.whisperAlert), built on first use.
+            -- Sender and message get a FontString each: in chat lockdown they
+            -- are secret values, which SetText takes but nothing may join.
+            local ALERT_W, ALERT_H = 400, 100
+            local alertFrame, alertTitle, alertName, alertMsg, alertAnim
+
+            local function ApplyAlertPosition()
+                if not alertFrame then return end
+                local cfg = ECHAT.DB()
+                local pos = cfg and cfg.whisperAlertPosition
+                alertFrame:ClearAllPoints()
+                if not (pos and pos.point) then
+                    alertFrame:SetPoint("TOP", UIParent, "TOP", 0, -180)
+                    return
+                end
+                local px, py = pos.x or 0, pos.y or 0
+                local PPa = EUI and EUI.PP
+                if PPa and PPa.SnapForES then
+                    local es = alertFrame:GetEffectiveScale()
+                    px = PPa.SnapForES(px, es)
+                    py = PPa.SnapForES(py, es)
+                end
+                alertFrame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, px, py)
+            end
+
+            local function BuildAlert()
+                if alertFrame then return alertFrame end
+                alertFrame = CreateFrame("Frame", nil, UIParent)
+                alertFrame:SetSize(ALERT_W, ALERT_H)
+                alertFrame:SetFrameStrata("HIGH")
+                alertFrame:EnableMouse(false)
+                alertFrame:Hide()
+                alertTitle = alertFrame:CreateFontString(nil, "OVERLAY")
+                alertTitle:SetPoint("TOP")
+                alertName = alertFrame:CreateFontString(nil, "OVERLAY")
+                alertName:SetPoint("TOP", alertTitle, "BOTTOM", 0, -4)
+                alertMsg = alertFrame:CreateFontString(nil, "OVERLAY")
+                alertMsg:SetPoint("TOP", alertName, "BOTTOM", 0, -4)
+                alertMsg:SetWidth(ALERT_W)
+                alertMsg:SetWordWrap(true)
+                if alertMsg.SetMaxLines then alertMsg:SetMaxLines(2) end
+                alertAnim = alertFrame:CreateAnimationGroup()
+                local fade = alertAnim:CreateAnimation("Alpha")
+                fade:SetFromAlpha(1)
+                fade:SetToAlpha(0)
+                fade:SetStartDelay(5)
+                fade:SetDuration(1)
+                alertAnim:SetScript("OnFinished", function() alertFrame:Hide() end)
+                ApplyAlertPosition()
+                return alertFrame
+            end
+
+            local function ShowWhisperAlert(event, sender, text)
+                -- Re-placed each time: a profile swap may have moved it.
+                if BuildAlert() and not EUI._unlockActive then ApplyAlertPosition() end
+                local font, flag = GetFont(), GetOutlineFlag()
+                alertTitle:SetFont(font, 24, flag)
+                alertName:SetFont(font, 20, flag)
+                alertMsg:SetFont(font, 16, flag)
+                local isBN = event == "CHAT_MSG_BN_WHISPER"
+                local info = ChatTypeInfo and ChatTypeInfo[isBN and "BN_WHISPER" or "WHISPER"]
+                local r, g, b = info and info.r or 1, info and info.g or 0.5, info and info.b or 1
+                alertTitle:SetTextColor(r, g, b)
+                alertTitle:SetText(isBN and "New Battle.net Whisper" or "New Whisper")
+                alertName:SetTextColor(1, 1, 1)
+                alertName:SetText(sender)
+                local cfg = ECHAT.DB()
+                if cfg and cfg.whisperAlertMessage == false then
+                    alertMsg:SetText("")
+                else
+                    alertMsg:SetTextColor(r, g, b)
+                    alertMsg:SetText(text)
+                end
+                alertAnim:Stop()
+                alertFrame:SetAlpha(1)
+                alertFrame:Show()
+                alertAnim:Play()
+            end
+            ECHAT.ShowWhisperAlert = ShowWhisperAlert
+
+            if EUI.RegisterUnlockElements then
+                EUI:RegisterUnlockElements({
+                    EUI.MakeUnlockElement({
+                        key   = "ECHAT_WhisperAlert",
+                        label = "Whisper Alert",
+                        group = "Chat",
+                        order = 602,
+                        noAnchorTo = true,
+                        noResize   = true,
+                        getFrame = function()
+                            local cfg = ECHAT.DB()
+                            return cfg and cfg.whisperAlert and BuildAlert() or nil
+                        end,
+                        getSize  = function() return ALERT_W, ALERT_H end,
+                        isHidden = function()
+                            local cfg = ECHAT.DB()
+                            return not (cfg and cfg.whisperAlert)
+                        end,
+                        savePos = function(_, point, relPoint, x, y)
+                            local cfg = ECHAT.DB()
+                            if not cfg or not point then return end
+                            cfg.whisperAlertPosition = { point = point, relPoint = relPoint or point, x = x, y = y }
+                            if not EUI._unlockActive then ApplyAlertPosition() end
+                        end,
+                        loadPos = function()
+                            local cfg = ECHAT.DB()
+                            return cfg and cfg.whisperAlertPosition or nil
+                        end,
+                        clearPos = function()
+                            local cfg = ECHAT.DB()
+                            if cfg then cfg.whisperAlertPosition = nil end
+                            if not EUI._unlockActive then ApplyAlertPosition() end
+                        end,
+                        applyPos = function() ApplyAlertPosition() end,
+                    }),
+                })
+            end
+
             local _whisperThrottle = 0
             local whisperFrame = CreateFrame("Frame")
             whisperFrame:RegisterEvent("CHAT_MSG_WHISPER")
             whisperFrame:RegisterEvent("CHAT_MSG_BN_WHISPER")
-            whisperFrame:SetScript("OnEvent", function()
+            whisperFrame:SetScript("OnEvent", function(_, event, text, sender)
                 OnActiveMessage()
                 local cfg = ECHAT.DB()
+                if cfg and cfg.whisperAlert then ShowWhisperAlert(event, sender, text) end
                 local key = cfg and cfg.whisperSoundKey
                 if not key or key == "none" or key == "mute" then return end
                 local now = GetTime()
