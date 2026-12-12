@@ -309,7 +309,7 @@ local function UpdateCastButton(viaClick)
             return
         end
     end
-    if PoleInHand() and not GetWeaponEnchantInfo() then
+    if PoleInHand() and not GetWeaponEnchantInfo() and F.Get("noLure") ~= (viaClick and "click" or "key") then
         local lure = BestLure()
         if lure then
             castButton:SetAttribute("type", "macro")
@@ -625,10 +625,16 @@ local function MigrateLure()
     local saved = F.Read()
     if saved.lureChoice ~= nil then return end
     if saved.lure == nil and saved.clickLure == nil and saved.key == nil and not saved.doubleClick then return end
-    local on
-    if saved.key ~= nil then on = saved.lure ~= false else on = saved.clickLure == true end
+    local keyOn, clickOn = saved.lure ~= false, saved.clickLure == true
     local cfg = F.Cfg()
-    cfg.lureChoice = on and "best" or "none"
+    if saved.key ~= nil and saved.doubleClick and keyOn ~= clickOn then
+        -- noLure: the one of the two that applied none; cleared once a lure is picked.
+        cfg.lureChoice, cfg.noLure = "best", keyOn and "click" or "key"
+    elseif saved.key ~= nil then
+        cfg.lureChoice = keyOn and "best" or "none"
+    else
+        cfg.lureChoice = clickOn and "best" or "none"
+    end
     cfg.lure, cfg.clickLure = nil, nil
 end
 

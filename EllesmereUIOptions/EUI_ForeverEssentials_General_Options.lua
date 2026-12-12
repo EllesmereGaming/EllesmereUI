@@ -1020,7 +1020,10 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         { type = "dropdown", text = "Fishing Lure",
           values = lure.values, order = lure.order,
           getValue = function() return FI.Get("lureChoice") or "best" end,
-          setValue = function(v) SetFish("lureChoice", v) end },
+          setValue = function(v)
+              FI.Cfg().noLure = nil
+              SetFish("lureChoice", v)
+          end },
         { type = "dropdown", text = "Fishing Food",
           values = food.values, order = food.order,
           getValue = function() return FI.Get("foodChoice") or "none" end,
