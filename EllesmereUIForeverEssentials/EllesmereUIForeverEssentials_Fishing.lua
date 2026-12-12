@@ -93,6 +93,17 @@ local BindCast, EndSession
 local gear = module.FishingGear
 local function GearState(create) return EllesmereUI.CharData("fishingGear", create) end
 local function FishError(message) print("EllesmereUI: " .. message) end
+local function ReportRestore(report)
+    if #report.missing > 0 then
+        FishError(EllesmereUI.Lf("Not in your bags, not put back: %s", table.concat(report.missing, " ")))
+    end
+    if #report.noSpace > 0 then
+        FishError(EllesmereUI.Lf("No bag space to take off: %s", table.concat(report.noSpace, " ")))
+    end
+    if #report.kept > 0 then
+        FishError(EllesmereUI.Lf("Changed while fishing, left on: %s", table.concat(report.kept, " ")))
+    end
+end
 local fishingID, fishingName  -- the Fishing rank known (nil: none)
 local inSession = false
 local lineOut = false         -- the Fishing channel runs
@@ -395,11 +406,13 @@ local function BuildButton()
         if not down then return end
         toggling = nil
         self:SetAttribute("type", nil)
+        if gear.Restoring() then
+            FishError(EllesmereUI.L("Still putting your gear back."))
+            return
+        end
         local state = GearState(true)
         if modeActive then
-            gear.Restore(state, function(restored)
-                if not restored then FishError(EllesmereUI.L("Could not restore your previous equipment.")) end
-            end)
+            gear.Restore(state, IsPole, ReportRestore)
             toggling = false
         else
             if not gear.KeysValid(F.Get("key"), F.Get("fishingKey")) then
@@ -414,8 +427,11 @@ local function BuildButton()
                 return
             end
             local pole = not setID and not PoleInHand() and PoleInBags()
+            if setName and equipped and not state.worn then
+                FishError(EllesmereUI.L("Fishing set already on: leaving fishing mode won't change your gear."))
+            end
             if (setName and not equipped) or pole then
-                gear.Capture(state)
+                gear.Capture(state, setName and gear.SetItems(setID) or { [INVSLOT_MAINHAND] = pole })
                 if setName then
                     self:SetAttribute("type", "equipmentset")
                     self:SetAttribute("equipmentset", setName)
@@ -555,6 +571,12 @@ local function Apply()
                 modeActive = state.worn ~= nil
             else
                 modeActive = state.active
+            end
+            -- A reload or logout in the middle of a restore: finish it once the bags have loaded.
+            if state.worn and not modeActive then
+                C_Timer.After(2, function()
+                    if not modeActive then gear.Restore(state, IsPole, ReportRestore) end
+                end)
             end
         end
         local held = F.Read().held
