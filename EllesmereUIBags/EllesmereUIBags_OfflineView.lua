@@ -792,7 +792,8 @@ local function Gold(v)
     local GL = EUI.GetGoldLedger()
     if v.mode == "bank" and TabKind(v) == "warband" then return GL.WarbandMoney() end
     local key = ShownKey(v)
-    if key == Offline.CurrentKey() then return GL.Money() end
+    -- the window's footer already shows this character's gold
+    if key == Offline.CurrentKey() then return nil end
     local c = Offline.Char(key)
     return c and c.money
 end
