@@ -102,6 +102,8 @@ local clickArmed = false      -- the right-click is bound to the button
 local lastRightClick = 0
 local armedAt = 0             -- when the right-click was bound to the button
 local worldHooked = false
+-- Well Fed from every fishing food in the supplies list; only its Fishing Skill amount differs.
+local FISHING_WELL_FED = 1249521
 local FOOD_AURAS = { 433, 434, 435, 1127, 1129, 1131, 2639, 5004, 5006, 5007, 6410, 7737, 10256, 24005, 24707, 24869, 25660, 29008, 29073, 470362, 470369, 1225769, 1225771, 1225772 }
 
 -------------------------------------------------------------------------------
@@ -253,17 +255,6 @@ end
 -------------------------------------------------------------------------------
 -- What the next press does (viaClick: the double-click's, which has its own
 -- Apply Lure). Out of combat only.
-local function UpdateRestoreButton()
-    if not restoreButton or InCombatLockdown() then return end
-    local state = GearState()
-    if state and gear.Valid(state) then
-        restoreButton:SetAttribute("type", "equipmentset")
-        restoreButton:SetAttribute("equipmentset", state.name)
-    else
-        restoreButton:SetAttribute("type", nil)
-    end
-end
-
 local function UpdateCastButton(viaClick)
     if not castButton then return end
     if InCombatLockdown() then
@@ -289,7 +280,7 @@ local function UpdateCastButton(viaClick)
     local food = supplies.Resolve(F.Get("foodChoice"), supplies.foods, UnitLevel("player"))
     if food and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
        and not (EllesmereUI.AuraKit and EllesmereUI.AuraKit.AurasRestricted()) then
-        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, 1249521)
+        local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, FISHING_WELL_FED)
         for i = 1, #FOOD_AURAS do
             local found, active = pcall(C_UnitAuras.GetPlayerAuraBySpellID, FOOD_AURAS[i])
             if found and active then
@@ -406,12 +397,9 @@ local function BuildButton()
         self:SetAttribute("type", nil)
         local state = GearState(true)
         if modeActive then
-            if state.id then
-                UpdateRestoreButton()
-                if not self:GetAttribute("type") then
-                    FishError(EllesmereUI.L("Saved fishing equipment set not found."))
-                end
-            end
+            gear.Restore(state, function(restored)
+                if not restored then FishError(EllesmereUI.L("Could not restore your previous equipment.")) end
+            end)
             toggling = false
         else
             if not gear.KeysValid(F.Get("key"), F.Get("fishingKey")) then
@@ -427,10 +415,7 @@ local function BuildButton()
             end
             local pole = not setID and not PoleInHand() and PoleInBags()
             if (setName and not equipped) or pole then
-                if not gear.Capture(state) then
-                    FishError(EllesmereUI.L("Could not save your previous equipment."))
-                    return
-                end
+                gear.Capture(state)
                 if setName then
                     self:SetAttribute("type", "equipmentset")
                     self:SetAttribute("equipmentset", setName)
@@ -504,29 +489,8 @@ end
 -------------------------------------------------------------------------------
 --  Events
 -------------------------------------------------------------------------------
-ev:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
-    if event == "EQUIPMENT_SWAP_FINISHED" then
-        local state = GearState()
-        if state and state.id and arg2 == state.id then
-            if arg1 and gear.Valid(state) then
-                local expectedID, expectedName = state.id, state.name
-                C_Timer.After(0, function()
-                    if InCombatLockdown() or state.id ~= expectedID or state.name ~= expectedName
-                       or not gear.Valid(state) then return end
-                    local _, _, _, equipped = C_EquipmentSet.GetEquipmentSetInfo(state.id)
-                    if equipped then
-                        C_EquipmentSet.DeleteEquipmentSet(state.id)
-                        state.id, state.name, state.worn = nil, nil, nil
-                        UpdateRestoreButton()
-                    else
-                        FishError(EllesmereUI.L("Could not restore your previous equipment."))
-                    end
-                end)
-            else
-                FishError(EllesmereUI.L("Could not restore your previous equipment."))
-            end
-        end
-    elseif event == "PLAYER_SOFT_INTERACT_CHANGED" then
+ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
+    if event == "PLAYER_SOFT_INTERACT_CHANGED" then
         UpdateReel(arg2)
     elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
         -- arg3: the spell ID
@@ -563,6 +527,18 @@ local FEATURE_EVENTS = { "SPELLS_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_LEAV
 -- Login and the options; takes effect immediately in both directions. The
 -- button and the bindings only change out of combat: in combat the apply
 -- waits for its end.
+-- Old Apply Lure toggles: lure (the key's, default on), clickLure (the double-click's, default off).
+local function MigrateLure()
+    local saved = F.Read()
+    if saved.lureChoice ~= nil then return end
+    if saved.lure == nil and saved.clickLure == nil and saved.key == nil and not saved.doubleClick then return end
+    local on
+    if saved.key ~= nil then on = saved.lure ~= false else on = saved.clickLure == true end
+    local cfg = F.Cfg()
+    cfg.lureChoice = on and "best" or "none"
+    cfg.lure, cfg.clickLure = nil, nil
+end
+
 local booted = false
 local function Apply()
     if InCombatLockdown() then
@@ -572,10 +548,11 @@ local function Apply()
     if not booted then
         -- What a reload or a disconnect mid-session left held goes back.
         booted = true
+        MigrateLure()
         local state = GearState()
         if state then
             if state.active == nil then
-                modeActive = gear.Valid(state) and true or false
+                modeActive = state.worn ~= nil
             else
                 modeActive = state.active
             end
@@ -600,7 +577,6 @@ local function Apply()
     if toggleKey and not LegacyKey() then
         restoreButton:SetAttribute("useOnKeyDown", IsWheelKey(toggleKey))
         SetOverrideBindingClick(restoreButton, true, toggleKey, "EllesmereUIFishingRestoreButton")
-        ev:RegisterEvent("EQUIPMENT_SWAP_FINISHED")
     end
     ResolveFishing()
     if IndicatorOn() then BuildIndicator() end  -- placed in Unlock Mode before the first cast

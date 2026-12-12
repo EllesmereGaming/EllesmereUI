@@ -959,7 +959,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     local setValues, setOrder = { none = "None" }, { "none" }
     for _, id in ipairs(C_EquipmentSet.GetEquipmentSetIDs()) do
         local name = C_EquipmentSet.GetEquipmentSetInfo(id)
-        if name and id ~= (FI.GearState() or {}).id then
+        if name then
             setValues[id] = name
             setOrder[#setOrder + 1] = id
         end
