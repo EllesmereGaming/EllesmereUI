@@ -503,20 +503,10 @@ local function Containers(v)
     return list, list
 end
 
--- category edits bump this, so the memo and a paint know the grouping moved.
--- the hooks go in with the first classify (nothing to keep up before that)
-local catGen = 0
-local catHooked = false
-local function BumpCat() catGen = catGen + 1 end
-local function WatchCategories()
-    catHooked = true
+-- category edits bump this, so the memo and a paint know the grouping moved
+local function CatGen()
     local CM = _G.EUI_CategoryManager
-    for _, m in ipairs({ "InitCategories", "SaveState", "RenameCategory", "ReorderCategory", "GroupCategories",
-        "AddToGroup", "UngroupCategory", "DisbandGroup", "RenameGroup", "AddCustomCategory", "RemoveCustomCategory",
-        "AssignItem", "UnassignItem", "ToggleJunk", "OnJunkChanged", "OnEquipmentSetsChanged", "SetCategoryPerCharacter",
-        "OnVirtualAnswersChanged" }) do
-        if CM and type(CM[m]) == "function" then hooksecurefunc(CM, m, BumpCat) end
-    end
+    return CM and CM:Gen() or 0
 end
 
 -- the settings classifying reads (disabled categories, split set gear) as one
@@ -557,21 +547,23 @@ end
 -- owner: the roster key whose item assignments apply
 local passes = setmetatable({}, { __mode = "k" })
 local function Classified(list, bags, src, owner)
-    if not catHooked then WatchCategories() end
     local rev, dis = Offline.ListRev(src or list), DisabledKey()
+    local CM = _G.EUI_CategoryManager
+    local rgen = CM and CM._hasRuleCats and ns.Rules and ns.Rules.Gen() or 0
     local separateReagentBag = bags and BP().bagCategorizeReagents ~= true
     -- a one-tab view reuses its wrapper for every tab, so it's keyed on the tab itself
     local key = list
     if src and src ~= list then key = list[1] end
     local pass = key and passes[key]
-    if pass and pass.rev == rev and pass.cat == catGen and pass.dis == dis
+    if pass and pass.rev == rev and pass.cat == CatGen() and pass.dis == dis and pass.rgen == rgen
         and pass.bags == bags and pass.separateReagentBag == separateReagentBag and pass.owner == owner
         and not pass.waiting then
         return pass.items, pass.used, pass.total
     end
     local items, used, total, wait = {}, 0, 0, false
-    local mgr = _G.EUI_CategoryManager
+    local mgr = CM
     local cats = mgr and mgr:GetCategories()
+    if mgr and mgr.BuildWalk then mgr:BuildWalk() end
     -- the catch-all and reagent bag once, not per item; disabled categories land in the catch-all
     local catchAll, reagent
     for i, cat in ipairs(cats or {}) do
@@ -599,7 +591,7 @@ local function Classified(list, bags, src, owner)
                 if separateReagentBag and inReagent then
                     idx = inReagent
                 elseif cats then
-                    idx = mgr:ClassifyItem(str, id, nil, nil, q or 1, nil, owner) or catchAll or #cats
+                    idx = mgr:ClassifyItem(str, id, nil, nil, q, nil, owner) or catchAll or #cats
                 end
                 local cat = cats and cats[idx]
                 if catchAll and cat and cat._defaultName and disabled[cat._defaultName] then idx = catchAll end
@@ -615,7 +607,7 @@ local function Classified(list, bags, src, owner)
         end
     end
     if key then
-        passes[key] = { rev = rev, cat = catGen, dis = dis, bags = bags, owner = owner,
+        passes[key] = { rev = rev, cat = CatGen(), dis = dis, rgen = rgen, bags = bags, owner = owner,
             separateReagentBag = separateReagentBag, waiting = wait,
             items = items, used = used, total = total }
     end
@@ -807,7 +799,7 @@ local function Signature(v, list, src, query)
     local color = p.itemlevelUseCustomColor and p.itemlevelCustomColor or _emptyP
     return strjoin("|", tostring(v.mode), tostring(list), list and list[1] and tostring(list[1]) or "",
         Offline.ListRev(src), query, v.viewTab, tostring(sel),
-        tostring(group), math.floor(v.panel:GetWidth() + 0.5), SLOT_SIZE, SPACING, catGen, GetFont(),
+        tostring(group), math.floor(v.panel:GetWidth() + 0.5), SLOT_SIZE, SPACING, CatGen(), GetFont(),
         tostring(p.bagItemIconZoom), tostring(p.bagCountFontSize), tostring(p.itemlevelFontSize),
         tostring(color.r), tostring(color.g), tostring(color.b),
         tostring(p.showItemlevelInBags), tostring(p.bagQualityBorder), tostring(p.bagCatTitleSize),
@@ -967,6 +959,11 @@ ev:SetScript("OnEvent", function(_, _, id, ok)
     if not pending[id] then return end
     pending[id] = nil
     if not ok then failed[id] = true end
+    for _, v in ipairs(views) do if v.panel and v.panel:IsVisible() then Soon(v, true) end end
+end)
+ns.Rules.OnChanged(function()
+    local CM = _G.EUI_CategoryManager
+    if not (CM and CM._hasRuleCats) then return end
     for _, v in ipairs(views) do if v.panel and v.panel:IsVisible() then Soon(v, true) end end
 end)
 local function SyncEvents()

@@ -128,6 +128,7 @@ if Enum and Enum.BagIndex then
         end
     end
 end
+ns.BankBagIDs = { CHARACTER_BANK_BAGS, WARBAND_BANK_BAGS }
 
 local function GetCharacterBankTabs()
     local tabs = {}

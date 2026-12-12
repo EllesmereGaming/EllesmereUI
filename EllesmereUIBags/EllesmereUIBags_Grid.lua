@@ -1628,8 +1628,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         end
                         catItems = folded or catItems
                     end
-                    local isUserCreated = cat.isUserCreated
-                    RenderSection(cat.name, catItems, isUserCreated, cat.isPinned, cat.isRecent, ci, true, cat.isReagentBag)
+                    RenderSection(cat.name, catItems, EUI_CategoryManager:KeepsEmpty(cat), cat.isPinned, cat.isRecent, ci, true, cat.isReagentBag)
                     if cat.isSetGear then RenderSetSections() end
                 end
             end
