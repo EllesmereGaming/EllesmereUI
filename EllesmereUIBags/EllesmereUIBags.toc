@@ -30,6 +30,7 @@ EUI_Bags_DropTargets.lua
 EUI_Bags_Sidebar.lua
 EUI_Bags_RuleEditor.lua
 EUI_Bags_RuleBuilder.lua
+EUI_Bags_ItemLists.lua
 EUI_Bags_RuleShare.lua
 EUI_Bags_Refresh.lua
 EUI_Bags_Start.lua

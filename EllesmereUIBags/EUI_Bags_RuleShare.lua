@@ -91,7 +91,8 @@ function Share.Export(keys, mgr)
         end
     end
     if #cats == 0 then return nil end
-    local gv, out = Rules.GRAMMAR, {}
+    local gv, out, lists, listSeen = Rules.GRAMMAR, {}, {}, {}
+    local IL = ns.ItemLists
     for i, cat in ipairs(cats) do
         local rule = type(cat.rule) == "string" and cat.rule or nil
         if rule and (tonumber(cat.gv) or 0) > gv then gv = tonumber(cat.gv) end
@@ -100,8 +101,17 @@ function Share.Export(keys, mgr)
         out[i] = { name = cat.name, icon = Share.CleanIcon(cat.icon), rule = rule,
                    prio = cat.prio, groupBy = cat.groupBy,
                    items = SortedIDs(mgr:AssignedItems(cat._defaultName)), ignore = SortedIDs(ignore) }
+        for _, lname in ipairs(IL and rule and IL.NamesIn(rule) or {}) do
+            local l = IL.Find(lname)
+            if l and not listSeen[l] then
+                listSeen[l] = true
+                local ids = {}
+                for id in pairs(type(l.items) == "table" and l.items or {}) do ids[#ids + 1] = id end
+                lists[#lists + 1] = { name = l.name, items = SortedIDs(ids) }
+            end
+        end
     end
-    return EllesmereUI.EncodeShareString(Share.TAG, { gv = gv, categories = out })
+    return EllesmereUI.EncodeShareString(Share.TAG, { gv = gv, categories = out, lists = lists[1] and lists or nil })
 end
 
 local function Decode(str)
@@ -110,7 +120,7 @@ local function Decode(str)
     if not ok or type(data) ~= "table" or type(data.categories) ~= "table" then return nil end
     local gv = data.gv
     if type(gv) ~= "number" or gv < 1 or gv > Share.GV_MAX or gv ~= math.floor(gv) then return nil end
-    return data.categories, gv
+    return data.categories, gv, type(data.lists) == "table" and data.lists or nil
 end
 
 local function ImportRule(mgr, key, name, rule, gv, problems)
@@ -140,10 +150,19 @@ end
 function Share.Import(str, mgr)
     mgr = Mgr(mgr)
     local added, problems, renamed = {}, {}, {}
-    local list, gv = Decode(str)
+    local list, gv, itemLists = Decode(str)
     if not list or not mgr or not ns.Rules then
         problems[1] = { code = "bad_string" }
         return added, problems, renamed
+    end
+    local IL = ns.ItemLists
+    for i, e in ipairs(IL and itemLists or {}) do
+        if i > Share.MAX then break end
+        local name = type(e) == "table" and IL.CleanName(e.name)
+        if name then
+            local l = IL.Find(name) or IL.Create(name)
+            for _, id in ipairs(l and CleanIDs(e.items) or {}) do IL.SetItem(l.name, id, true) end
+        end
     end
     local RC, SavedPrio = ns.RuleCats, mgr.SavedPrio
     local taken = {}
