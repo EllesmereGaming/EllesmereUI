@@ -92,12 +92,6 @@ local function FreeBagSlot(used)
     end
 end
 
-local function Finish(state, report, done)
-    state.worn, state.put = nil, nil
-    restoring = false
-    done(report)
-end
-
 -- One slot's move; true while it waits for an item to land.
 local function Step(worn, put, slot, isFishingItem, used, report)
     local want = worn[slot]
@@ -151,36 +145,37 @@ local function Step(worn, put, slot, isFishingItem, used, report)
 end
 
 -- One move per slot per pass: an off-hand can't go on until the pole has left both hands.
-local function Pass(state, isFishingItem, pass, report, done)
-    local worn = state.worn
-    if not worn then return Finish(state, report, done) end
-    if InCombatLockdown() then
-        EllesmereUI.CombatQueue.Defer("FishingRestore", function() Pass(state, isFishingItem, pass, report, done) end)
+local function Pass(job, pass)
+    local worn, report = job.worn, job.report
+    if InCombatLockdown() and not job.weaponsOnly then
+        EllesmereUI.CombatQueue.Defer("FishingRestore", function() Pass(job, pass) end)
         return
     end
     if UnitIsDeadOrGhost("player") then
-        C_Timer.After(DEAD_DELAY, function() Pass(state, isFishingItem, pass, report, done) end)
+        C_Timer.After(DEAD_DELAY, function() Pass(job, pass) end)
         return
     end
-    local put, used, waiting = state.put or {}, {}, false
+    local used, waiting = {}, false
     ClearCursor()
     for slot = FIRST_SLOT, LAST_SLOT do
-        if worn[slot] ~= nil and Step(worn, put, slot, isFishingItem, used, report) then waiting = true end
+        if worn[slot] ~= nil and Step(worn, job.put, slot, job.isFishingItem, used, report) then waiting = true end
         ClearCursor()
     end
-    if not waiting then return Finish(state, report, done) end
-    if pass >= MAX_PASSES then
-        for slot = FIRST_SLOT, LAST_SLOT do
-            if worn[slot] then
-                report.missing[#report.missing + 1] = worn[slot]
-            elseif worn[slot] == false then
-                report.noSpace[#report.noSpace + 1] = GetInventoryItemLink("player", slot)
-            end
-        end
-        return Finish(state, report, done)
+    if waiting and pass < MAX_PASSES then
+        C_Timer.After(RETRY_DELAY, function() Pass(job, pass + 1) end)
+        return
     end
-    C_Timer.After(RETRY_DELAY, function() Pass(state, isFishingItem, pass + 1, report, done) end)
+    for slot = FIRST_SLOT, LAST_SLOT do
+        if worn[slot] then
+            report.missing[#report.missing + 1] = worn[slot]
+        elseif worn[slot] == false then
+            report.noSpace[#report.noSpace + 1] = GetInventoryItemLink("player", slot)
+        end
+    end
+    job.done(report)
 end
+
+local function NewReport() return { missing = {}, noSpace = {}, kept = {} } end
 
 -- Weapons are the only gear the game lets you swap in combat.
 local COMBAT_SLOTS = { INVSLOT_MAINHAND, INVSLOT_OFFHAND, INVSLOT_RANGED }
@@ -209,8 +204,31 @@ end
 function G.Restore(state, isFishingItem, done)
     if restoring or not state.worn then return false end
     restoring = true
-    Pass(state, isFishingItem, 1, { missing = {}, noSpace = {}, kept = {} }, done)
+    Pass({ worn = state.worn, put = state.put or {}, isFishingItem = isFishingItem, report = NewReport(),
+        done = function(report)
+            state.worn, state.put = nil, nil
+            restoring = false
+            done(report)
+        end }, 1)
     return true
+end
+
+local function Always() return true end
+
+-- The current weapons, link or false per combat slot.
+function G.Weapons()
+    local weapons = {}
+    for _, slot in ipairs(COMBAT_SLOTS) do
+        weapons[slot] = GetInventoryItemLink("player", slot) or false
+    end
+    return weapons
+end
+
+-- Puts target's weapons on (link or false per combat slot); runs in combat too.
+function G.SwapWeapons(target, done)
+    local worn = {}
+    for _, slot in ipairs(COMBAT_SLOTS) do worn[slot] = target[slot] end
+    Pass({ worn = worn, put = {}, isFishingItem = Always, weaponsOnly = true, report = NewReport(), done = done }, 1)
 end
 
 ns.FishingGear = G

@@ -889,6 +889,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             title = "Toggle Fishing Mode",
             rows = {
                 fishRow("Bobber Indicator", "Shows if the key will reel in. Move it in Unlock Mode.", "indicator"),
+                fishRow("Swap Weapons in Combat", "Puts your weapons on when combat starts and the fishing pole back on after it.", "combatWeapons"),
             },
             anchorTo = kbBtn,
             disabled = function() return FI.Get("key") == nil end,

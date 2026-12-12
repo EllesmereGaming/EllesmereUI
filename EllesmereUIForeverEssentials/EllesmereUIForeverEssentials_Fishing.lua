@@ -32,7 +32,7 @@ end
 -- Fishing Key (nil: none); held: [set] = { [cvar] = the value before };
 -- pos: where Unlock Mode put the Bobber Indicator.
 local F = module.Feature("fishing", {
-    reel = true, indicator = true, equip = true,
+    reel = true, indicator = true, equip = true, combatWeapons = false,
     doubleClick = false, sound = false,
 }, { point = "CENTER", relPoint = "CENTER", x = 0, y = -180 })
 
@@ -79,9 +79,10 @@ local SOUND_OFF_CVARS = {
 }
 
 local modeActive = false
+local paused = false  -- weapons on for a fight; the fishing key comes back after it
 local function LegacyKey() return F.Get("key") and not F.Get("fishingKey") and not F.Get("modeConfigured") end
 local function CastKey() return LegacyKey() and F.Get("key") or F.Get("fishingKey") end
-local function KeyOn() return LegacyKey() or (modeActive and F.Get("key") ~= nil and F.Get("fishingKey") ~= nil and F.Get("fishingKey") ~= F.Get("key")) end
+local function KeyOn() return LegacyKey() or (modeActive and not paused and F.Get("key") ~= nil and F.Get("fishingKey") ~= nil and F.Get("fishingKey") ~= F.Get("key")) end
 local function ReelOn() return KeyOn() and (not LegacyKey() or F.Get("reel")) end
 local function IndicatorOn() return (LegacyKey() and F.Get("reel") or (not LegacyKey() and F.Get("key") ~= nil and F.Get("fishingKey") ~= nil)) and F.Get("indicator") end
 local function AnyOn() return F.Get("key") ~= nil or F.Get("doubleClick") or F.Get("sound") end
@@ -387,6 +388,31 @@ EndSession = function()
     ev:UnregisterEvent("PLAYER_SOFT_INTERACT_CHANGED")
 end
 
+local function Resume()
+    local state = GearState()
+    local weapons = state and state.paused
+    if not weapons then return end
+    if InCombatLockdown() then
+        EllesmereUI.CombatQueue.Defer("FishingResume", Resume)
+        return
+    end
+    state.paused, paused = nil, false
+    if modeActive then gear.SwapWeapons(weapons, ReportRestore) end
+    BindCast()
+end
+
+-- Swap Weapons in Combat: real weapons on while still unlocked, the fishing ones back after.
+local function PauseForCombat(state)
+    if not (F.Get("combatWeapons") and modeActive and state and state.worn) then return end
+    if not state.paused then
+        state.paused = gear.Weapons()
+        gear.SwapWeapons(state.worn, ReportRestore)
+    end
+    paused = true
+    BindCast()
+    EllesmereUI.CombatQueue.Defer("FishingResume", Resume)
+end
+
 -- Built out of combat (the caller checks).
 local function BuildButton()
     if castButton then return end
@@ -408,7 +434,9 @@ local function BuildButton()
             toggling = nil
             if modeActive then
                 toggling = false
-                gear.Restore(GearState(true), IsPole, ReportRestore)
+                local state = GearState(true)
+                state.paused, paused = nil, false
+                gear.Restore(state, IsPole, ReportRestore)
             end
             return
         end
@@ -420,6 +448,7 @@ local function BuildButton()
         end
         local state = GearState(true)
         if modeActive then
+            state.paused, paused = nil, false
             gear.Restore(state, IsPole, ReportRestore)
             toggling = false
         else
@@ -540,7 +569,8 @@ ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
             clickArmed = false
             if not InCombatLockdown() then
                 castButton:SetAttribute("useOnKeyDown", IsWheelKey(CastKey()))
-                local macro = (modeActive or gear.Restoring()) and gear.CombatMacro(GearState())
+                PauseForCombat(GearState())
+                local macro = not paused and (modeActive or gear.Restoring()) and gear.CombatMacro(GearState())
                 restoreButton:SetAttribute("type", macro and "macro" or nil)
                 restoreButton:SetAttribute("macrotext", macro or nil)
             end
@@ -586,6 +616,14 @@ local function Apply()
                 modeActive = state.active
             end
             -- A reload or logout in the middle of a restore: finish it once the bags have loaded.
+            if state.paused then
+                if modeActive then
+                    paused = true
+                    C_Timer.After(2, Resume)
+                else
+                    state.paused = nil
+                end
+            end
             if state.worn and not modeActive then
                 C_Timer.After(2, function()
                     if not modeActive then gear.Restore(state, IsPole, ReportRestore) end
