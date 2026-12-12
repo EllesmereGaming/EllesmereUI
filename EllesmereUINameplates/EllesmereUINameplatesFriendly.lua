@@ -520,7 +520,12 @@ local function UpdateOverlayRaidIcon(overlay)
         overlay.raid = overlay:CreateTexture(nil, "OVERLAY")
         overlay.raid:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
     end
-    SetRaidTargetIconTexture(overlay.raid, idx)
+    -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+    if EllesmereUI.IS_122 == true then
+        EllesmereUI.SetRaidMarkerTexture(overlay.raid, idx, ns.GetRaidMarkerSize())
+    else
+        SetRaidTargetIconTexture(overlay.raid, idx)
+    end
     local sz = ns.GetRaidMarkerSize()
     local xOff, yOff = ns.GetAuraSlotOffsets("raidMarker")
     overlay.raid:SetSize(sz, sz)
@@ -2503,7 +2508,12 @@ function FriendlyFrame:UpdateRaidIcon()
     local idx = GetRaidTargetIndex and GetRaidTargetIndex(self.unit)
     -- type() is taint-safe: "nil" / "number" without reading a secret index
     if type(idx) == "nil" then self.raidFrame:Hide(); return end
-    SetRaidTargetIconTexture(self.raid, idx)
+    -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+    if EllesmereUI.IS_122 == true then
+        EllesmereUI.SetRaidMarkerTexture(self.raid, idx, ns.GetRaidMarkerSize() - 2)
+    else
+        SetRaidTargetIconTexture(self.raid, idx)
+    end
     ns.NP_PlaceFriendlyRaidMarker(spot, self.health, pos)
     self.raidFrame:Show()
 end

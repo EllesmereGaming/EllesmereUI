@@ -1844,6 +1844,6 @@ boot:SetScript("OnEvent", function(self)
     if not (EllesmereUI.Lite and EllesmereUI.Lite.NewDB) then return end
     db = EllesmereUI.Lite.NewDB("EllesmereUIQoLDB", defaults, true)
     Apply()
-    if EllesmereUI._LootRolls.ApplyAutoConfirm then EllesmereUI._LootRolls.ApplyAutoConfirm() end
+    EllesmereUI._LootRolls.ApplyAutoConfirm()
     RegisterUnlock()
 end)

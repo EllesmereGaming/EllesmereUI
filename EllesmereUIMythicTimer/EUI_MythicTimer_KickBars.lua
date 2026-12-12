@@ -336,7 +336,12 @@ local ArmTicker
 local function PaintMarker(holder)
     local idx = holder.showMarker and holder.readyAt and holder.markerIdx
     if type(idx) == "number" then
-        SetRaidTargetIconTexture(holder.marker, idx)
+        -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+        if EllesmereUI.IS_122 == true then
+            EllesmereUI.SetRaidMarkerTexture(holder.marker, idx)
+        else
+            SetRaidTargetIconTexture(holder.marker, idx)
+        end
         holder.marker:Show()
     else
         holder.marker:Hide()

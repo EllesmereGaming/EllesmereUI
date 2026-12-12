@@ -683,7 +683,12 @@ function NameplateFrame:RefreshNamePosition(localOnly)
             self._nameRaidMarkerShown = nil
             self.nameRaidFrame:Hide()
         else
-            SetRaidTargetIconTexture(self.nameRaid, idx)
+            -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+            if EllesmereUI.IS_122 == true then
+                EllesmereUI.SetRaidMarkerTexture(self.nameRaid, idx, nameMarkerSize)
+            else
+                SetRaidTargetIconTexture(self.nameRaid, idx)
+            end
             PP.Size(self.nameRaidFrame, nameMarkerSize, nameMarkerSize)
             self._nameRaidMarkerShown = true
             self.nameRaidFrame:Show()
@@ -791,7 +796,12 @@ function NameplateFrame:UpdateRaidIcon()
         if ns.NP_CoreChain then ns.NP_CoreChain(self, pos) end
         return
     end
-    SetRaidTargetIconTexture(self.raid, idx)
+    -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+    if EllesmereUI.IS_122 == true then
+        EllesmereUI.SetRaidMarkerTexture(self.raid, idx, GetRaidMarkerSize())
+    else
+        SetRaidTargetIconTexture(self.raid, idx)
+    end
     local sz = GetRaidMarkerSize()
     self.raidFrame._npSz = sz
     PP.Size(self.raidFrame, sz, sz)
