@@ -1476,7 +1476,8 @@ local function BuildTwin(e, bar, cfg)
     proxy:Show()
     local rec = { index = e.index, sig = e.tsig, ids = e.ids, proxy = proxy, bar = bar,
         thr = e.thr, decimals = e.decimals, timerOnly = e.timerOnly, partial = e.partial,
-        timeFill = e.timeFill, stack = e.stack, maxApps = e.maxApps, on = false, a = 0 }
+        timeFill = e.timeFill, unit = e.unit, stack = e.stack, maxApps = e.maxApps,
+        on = false, a = 0 }
     local init = e.timerOnly and InitTimerTwin or InitTwin
     AK.styles[TWIN_STYLE] = AK.styles[TWIN_STYLE] or { width = 1, height = 1, noRegions = true }
     -- Every slot of the twin sits on the proxy, display-only (never a click or
@@ -1790,6 +1791,41 @@ local function WatchRestriction()
     end
 end
 
+-- Time twins on the target (a debuff bar). An aura container follows
+-- UNIT_AURA for its own unit alone, so a new target leaves a target twin
+-- holding the old target's aura until a full re-parse. Blizzard's own target
+-- frame asks UpdateAllAuras on PLAYER_TARGET_CHANGED, the use the call is
+-- exposed for; so does this (a dirty mark: one parse on the container's next
+-- frame). Registered only while a target twin stands.
+local targetFrame
+local targetWatching = false
+local function TargetChanged()
+    for _, rec in pairs(twins) do
+        local c = rec.unit == "target" and rec.container
+        if c then
+            local ok, err = pcall(c.UpdateAllAuras, c)
+            if not ok then ReportTwinError(err) end
+        end
+    end
+end
+local function WatchTarget()
+    local any = false
+    for _, rec in pairs(twins) do
+        if rec.unit == "target" and rec.container then any = true; break end
+    end
+    if any == targetWatching then return end
+    targetWatching = any
+    if any then
+        if not targetFrame then
+            targetFrame = CreateFrame("Frame")
+            targetFrame:SetScript("OnEvent", TargetChanged)
+        end
+        targetFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
+    elseif targetFrame then
+        targetFrame:UnregisterEvent("PLAYER_TARGET_CHANGED")
+    end
+end
+
 -- requested: the tick's extra sync (above), which does not count as a rebuild.
 function ns.TBBDecimals_Sync(requested)
     AK = AK or (EllesmereUI and EllesmereUI.AuraKit)
@@ -1811,6 +1847,9 @@ function ns.TBBDecimals_Sync(requested)
     owedSync = undecided
     WatchRestriction()
     WatchHide()
+    -- 12.2 ACCESS [CooldownViewer Buff Bar items]: only a time twin (12.2)
+    -- reads the target, so only 12.2 asks whether one stands.
+    if EllesmereUI.IS_122 == true then WatchTarget() end
 end
 
 -- Talent, spec or level change (MarkCDMSpellCacheDirty): only marks the debt;

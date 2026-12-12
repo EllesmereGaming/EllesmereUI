@@ -1561,6 +1561,7 @@ local function AddStatConsumableEntry(missing, group, stat, itemID, expiration, 
     else
         e.mode = "macro"
         e.macro = ConsumableMacro(itemID)
+        e.bagCount = CachedGetItemUses(itemID)
         e.cooldownItemID = itemID
         e.foreverStatItems = choices
         e.foreverStatGroup = choices and group or nil

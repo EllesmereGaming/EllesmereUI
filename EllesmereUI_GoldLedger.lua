@@ -9,6 +9,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EllesmereUIDB.goldLedger = {
 --      warband  = { money, updated },    -- nil until first successful read
 --      tracking = false,                 -- only present when switched off
+--      factionMode = "all" | "faction", -- Forever character list scope
 --  }
 --  Each character's balance is in the roster (EllesmereUI.Chars):
 --  chars[guid].gold = { money, updated, alias }; the name, realm and class are
@@ -194,7 +195,7 @@ local function Build()
     --- The current character's roster key (its GUID), or nil while it cannot be read.
     GL.CharKey = EUI.CharGUID
 
-    --- Every recorded balance: { [roster key] = { money, updated, name, realm, class } },
+    --- Every recorded balance: { [roster key] = { money, updated, name, realm, class, faction } },
     --- copies with the roster entry's name, realm and class (read only). After
     --- them, under the second source's keys and marked `other`, its characters
     --- that have no balance here: one is the same character as a recorded one
@@ -209,7 +210,7 @@ local function Build()
         for key, c in pairs(EUI.Chars() or {}) do
             local g = type(c) == "table" and c.gold
             if type(g) == "table" and IsUsable(g.money) then
-                out[key] = { money = g.money, updated = g.updated, name = c.name, realm = c.realm, class = c.class }
+                out[key] = { money = g.money, updated = g.updated, name = c.name, realm = c.realm, class = c.class, faction = c.faction }
                 if g.alias then seen[g.alias] = true end
                 local fold = Fold(c.realmKey or c.realm)
                 if spelled[fold] == nil then spelled[fold] = c.realm end
@@ -240,6 +241,30 @@ local function Build()
             end
         end
         return out
+    end
+
+    -- WoW Forever has separate faction economies. Unknown saved faction data
+    -- stays unknown and is omitted from this view until that character logs in.
+    function GL.FactionChars(chars)
+        if not EUI.IS_FOREVER then return chars end
+        if GL.FactionMode() == "all" then return chars end
+        local faction = UnitFactionGroup("player")
+        local filtered = {}
+        if faction ~= "Alliance" and faction ~= "Horde" then return filtered end
+        for key, c in pairs(chars or {}) do
+            if c.faction == faction then filtered[key] = c end
+        end
+        return filtered
+    end
+
+    function GL.FactionMode()
+        local mode = GL.Data().factionMode
+        if mode == "all" or mode == "faction" then return mode end
+        return "all"
+    end
+
+    function GL.SetFactionMode(mode)
+        GL.Data().factionMode = mode == "all" and "all" or "faction"
     end
 
     -- The only places the modules touch the money APIs. A secret or non-number

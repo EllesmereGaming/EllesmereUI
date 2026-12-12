@@ -678,7 +678,11 @@ ns._PaintButtonTail = function(button, d, s, unit)
         if s.showRaidMarker then
             local idx = GetRaidTargetIndex(unit)
             if idx then
-                if issecretvalue(idx) then
+                -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+                if EllesmereUI.IS_122 == true then
+                    EllesmereUI.SetRaidMarkerTexture(d.raidMarker, idx)
+                    d.raidMarker:Show()
+                elseif issecretvalue(idx) then
                     -- Secret-safe path: use SetSpriteSheetCell for secret marker index
                     d.raidMarker:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
                     if d.raidMarker.SetSpriteSheetCell then
@@ -1109,7 +1113,11 @@ ns._UpdateRaidMarkers = function()
         if d.raidMarker then
             local idx = GetRaidTargetIndex(unit)
             if idx then
-                if issecretvalue(idx) then
+                -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+                if EllesmereUI.IS_122 == true then
+                    EllesmereUI.SetRaidMarkerTexture(d.raidMarker, idx)
+                    d.raidMarker:Show()
+                elseif issecretvalue(idx) then
                     d.raidMarker:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
                     if d.raidMarker.SetSpriteSheetCell then
                         pcall(d.raidMarker.SetSpriteSheetCell, d.raidMarker, idx, 4, 4, 64, 64)

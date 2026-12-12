@@ -2173,6 +2173,9 @@ do
         HoT = { 1455, 43.0, 51.0 }, RoL = { 1420, 63.1, 67.5 }, CoD = { 1416, 8.8, 59.6 },
         ESW = { 1437, 47.8, 56.2 }, AP = { 1445, 75.3, 14.1 }, TDC = { 1434, 21.4, 27.9 },
         KSH = { 2548, 37.5, 37.2 }, BMH = { 1447, 38.4, 32.6 }, TST = { 1449, 48.1, 6.1 },
+        -- raids (mount hyjal is uiMapID 2482)
+        ONY = { 1445, 52.9, 77.7 }, HS = { 2482, 89.8, 32.7 },
+        ["BD:H"] = { 2482, 68.9, 62.5 }, ["BD:W"] = { 1452, 49.8, 47.2 },
     }
     -- how to find each way in, by the same codes. english here, through L() when drawn
     local TIPS = {
@@ -2205,6 +2208,10 @@ do
         AP = "On Alcaz Island, in the far northeast of Dustwallow Marsh.",
         BMH = "In northern Azshara, behind the Furbolg Gates.",
         TST = "In the hills of Un'Goro Crater, near Marshal's Refuge.",
+        ONY = "In the Wyrmbog, in southern Dustwallow Marsh. It needs its attunement.",
+        HS = "At the top of Mount Hyjal, near Nordrassil: the gate at the east end of the Summit of Eternity.",
+        ["BD:H"] = "In the hills of east-central Mount Hyjal. A third way in is the portal behind Blackmaw Hold's last boss.",
+        ["BD:W"] = "In Winterspring, at the Ruins of Kel'Theril, south of Lake Kel'Theril.",
     }
     for _, k in ipairs({ "SM:G", "SM:L", "SM:A", "SM:C" }) do TIPS[k] = TIPS.SM end
     TIPS["DM:E"], TIPS["DM:W"] = TIPS["DM:N"], TIPS["DM:N"]
@@ -2223,9 +2230,32 @@ do
         b.label = ("%s %d-%d"):format(EUI.L("Levels"), b[1], b[2])
         ns.foreverDirBands[i] = b.label
     end
+    -- the open raids, after the bands: not in blizzard's dungeon list. one row per way in
+    local RAIDS = {
+        { code = "ONY", map = 249, name = "Onyxia's Lair" },
+        { code = "HS", map = 2981, name = "Hyjal Summit" },
+        { code = "BD:H", map = 3052, name = "The Barrow Deeps", zone = 2482 },
+        { code = "BD:W", map = 3052, name = "The Barrow Deeps", zone = 1452 },
+    }
+    local RAIDS_TITLE = EUI.L("Raids")
+    ns.foreverDirBands[#ns.foreverDirBands + 1] = RAIDS_TITLE
+
+    local function Key(d) return d.code or Code(d) end
+
+    local function RaidRows()
+        local out = {}
+        for _, r in ipairs(RAIDS) do
+            local name = GetRealZoneText(r.map)
+            if not name or name == "" then name = r.name end
+            local zone = r.zone and C_Map.GetMapInfo(r.zone)
+            if zone and zone.name then name = ("%s (%s)"):format(name, zone.name) end
+            out[#out + 1] = { name = name, code = r.code }
+        end
+        return out
+    end
 
     local function Entrance(d)
-        local e = ENTRANCES[Code(d)]
+        local e = ENTRANCES[Key(d)]
         local map = e and e[1]
         if map and C_Map.CanSetUserWaypointOnMap(map) then return map, e[2], e[3] end
     end
@@ -2313,6 +2343,86 @@ do
         for _, l in ipairs(borders[button] or {}) do l:SetShown(on) end
     end
 
+    local function Title(root, label)
+        -- set as each row's drawn: the scroll list redraws rows as it scrolls
+        root:CreateTitle(label):AddInitializer(function(frame)
+            -- a divider under the title, as the activity filter's
+            local line = frame:AttachTexture()
+            line:SetColorTexture(1, 1, 1, 0.12)
+            line:SetHeight(1)
+            line:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 2)
+            line:SetPoint("BOTTOMRIGHT", VisibleEdge(frame), "BOTTOMRIGHT", -6, 0)
+            local _, size = DropFont():GetFont()
+            if ns.ForeverMenuFont then ns.ForeverMenuFont(frame.fontString, math.floor((size or 12) + 0.5)) end
+            frame.fontString:SetTextColor(0.55, 0.55, 0.55, 1)
+            return 24 + frame.fontString:GetUnboundedStringWidth(), 20 + ROW_PAD
+        end)
+    end
+
+    local function Row(root, d)
+        local map, x, y = Entrance(d)
+        local way = map and Way(map, x, y)
+        local tip = TIPS[Key(d)]
+        tip = tip and EUI.L(tip)
+        local row = root:CreateButton(d.name, function() Pick(d) end)
+        row:SetOnEnter(function(button) ShowBorder(button, true) end)
+        row:SetOnLeave(function(button) ShowBorder(button, false) end)
+        row:AddInitializer(function(button)
+            local Font = ns.ForeverMenuFont
+            local name = button.fontString
+            if Font then Font(name, DIR_ROW_FONT) end
+            if map then name:SetTextColor(1, 0.82, 0, 1) end
+            name:ClearAllPoints()
+            name:SetPoint("TOPLEFT", button, "TOPLEFT", 4, -2)
+            name:SetHeight(LINE_H)
+            local w, h = 24 + name:GetUnboundedStringWidth(), 2 + LINE_H
+            local fs
+            if way then
+                fs = button:AttachFontString()
+                fs:SetFontObject(GameFontDisableSmall)
+                if Font then Font(fs, DIR_ROW_FONT) end
+                fs:SetTextColor(0.3, 0.3, 0.3, 1)
+                fs:SetHeight(LINE_H)
+                fs:SetPoint("TOPLEFT", button, "TOPLEFT", 4, -h)
+                fs:SetJustifyH("LEFT")
+                fs:SetText(way)
+                w = math.max(w, 24 + fs:GetUnboundedStringWidth())
+                h = h + LINE_H
+            end
+            if tip then
+                -- the second line: how to find it, small and dim, wrapped
+                local fs = button:AttachFontString()
+                fs:SetFontObject(GameFontDisableSmall)
+                if Font then Font(fs, TIP_FONT) end
+                fs:SetTextColor(0.6, 0.6, 0.6, 1)
+                fs:SetJustifyH("LEFT")
+                fs:SetJustifyV("TOP")
+                fs:SetWordWrap(true)
+                fs:SetNonSpaceWrap(false)
+                if fs.SetMaxLines then fs:SetMaxLines(0) end
+                fs:SetSpacing(TIP_SPACING)
+                fs:SetWidth(TIP_W)
+                fs:SetText(tip)
+                fs:SetPoint("TOPLEFT", button, "TOPLEFT", 4, -(h + 2))
+                -- the wrapped height can read as one line before layout: at least
+                -- what the text's length needs, less a little per line for word breaks
+                local _, size = fs:GetFont()
+                local lineH = (size or TIP_FONT) + TIP_SPACING + 1
+                local lines = math.ceil((fs:GetUnboundedStringWidth() or 0) / (TIP_W * 0.88))
+                local th = math.max(math.ceil(fs:GetStringHeight() or 0), lines * lineH)
+                fs:SetHeight(th)
+                h = h + 2 + th
+            end
+            h = h + ROW_PAD
+            Hover(button)
+            return w, h
+        end)
+        if not map then
+            row:SetEnabled(false)  -- no entrance yet
+            ns.foreverDirsOff[d.name] = true
+        end
+    end
+
     local function Fill(_, root)
         root:SetTag("MENU_EUI_GROUPFINDER_DIRECTIONS")
         wipe(ns.foreverDirsOff)
@@ -2325,84 +2435,14 @@ do
                 if InBand(d.lo or 0, b) then
                     if not titled then
                         titled = true
-                        -- set as each row's drawn: the scroll list redraws rows as it scrolls
-                        root:CreateTitle(b.label):AddInitializer(function(frame)
-                            -- a divider under the title, as the activity filter's
-                            local line = frame:AttachTexture()
-                            line:SetColorTexture(1, 1, 1, 0.12)
-                            line:SetHeight(1)
-                            line:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 2)
-                            line:SetPoint("BOTTOMRIGHT", VisibleEdge(frame), "BOTTOMRIGHT", -6, 0)
-                            local _, size = DropFont():GetFont()
-                            if ns.ForeverMenuFont then ns.ForeverMenuFont(frame.fontString, math.floor((size or 12) + 0.5)) end
-                            frame.fontString:SetTextColor(0.55, 0.55, 0.55, 1)
-                            return 24 + frame.fontString:GetUnboundedStringWidth(), 20 + ROW_PAD
-                        end)
+                        Title(root, b.label)
                     end
-                    local map, x, y = Entrance(d)
-                    local way = map and Way(map, x, y)
-                    local tip = TIPS[Code(d)]
-                    tip = tip and EUI.L(tip)
-                    local row = root:CreateButton(d.name, function() Pick(d) end)
-                    row:SetOnEnter(function(button) ShowBorder(button, true) end)
-                    row:SetOnLeave(function(button) ShowBorder(button, false) end)
-                    row:AddInitializer(function(button)
-                        local Font = ns.ForeverMenuFont
-                        local name = button.fontString
-                        if Font then Font(name, DIR_ROW_FONT) end
-                        if map then name:SetTextColor(1, 0.82, 0, 1) end
-                        name:ClearAllPoints()
-                        name:SetPoint("TOPLEFT", button, "TOPLEFT", 4, -2)
-                        name:SetHeight(LINE_H)
-                        local w, h = 24 + name:GetUnboundedStringWidth(), 2 + LINE_H
-                        local fs
-                        if way then
-                            fs = button:AttachFontString()
-                            fs:SetFontObject(GameFontDisableSmall)
-                            if Font then Font(fs, DIR_ROW_FONT) end
-                            fs:SetTextColor(0.3, 0.3, 0.3, 1)
-                            fs:SetHeight(LINE_H)
-                            fs:SetPoint("TOPLEFT", button, "TOPLEFT", 4, -h)
-                            fs:SetJustifyH("LEFT")
-                            fs:SetText(way)
-                            w = math.max(w, 24 + fs:GetUnboundedStringWidth())
-                            h = h + LINE_H
-                        end
-                        if tip then
-                            -- the second line: how to find it, small and dim, wrapped
-                            local fs = button:AttachFontString()
-                            fs:SetFontObject(GameFontDisableSmall)
-                            if Font then Font(fs, TIP_FONT) end
-                            fs:SetTextColor(0.6, 0.6, 0.6, 1)
-                            fs:SetJustifyH("LEFT")
-                            fs:SetJustifyV("TOP")
-                            fs:SetWordWrap(true)
-                            fs:SetNonSpaceWrap(false)
-                            if fs.SetMaxLines then fs:SetMaxLines(0) end
-                            fs:SetSpacing(TIP_SPACING)
-                            fs:SetWidth(TIP_W)
-                            fs:SetText(tip)
-                            fs:SetPoint("TOPLEFT", button, "TOPLEFT", 4, -(h + 2))
-                            -- the wrapped height can read as one line before layout: at least
-                            -- what the text's length needs, less a little per line for word breaks
-                            local _, size = fs:GetFont()
-                            local lineH = (size or TIP_FONT) + TIP_SPACING + 1
-                            local lines = math.ceil((fs:GetUnboundedStringWidth() or 0) / (TIP_W * 0.88))
-                            local th = math.max(math.ceil(fs:GetStringHeight() or 0), lines * lineH)
-                            fs:SetHeight(th)
-                            h = h + 2 + th
-                        end
-                        h = h + ROW_PAD
-                        Hover(button)
-                        return w, h
-                    end)
-                    if not map then
-                        row:SetEnabled(false)  -- no entrance yet
-                        ns.foreverDirsOff[d.name] = true
-                    end
+                    Row(root, d)
                 end
             end
         end
+        Title(root, RAIDS_TITLE)
+        for _, d in ipairs(RaidRows()) do Row(root, d) end
     end
 
     function ns.ForeverDirections()

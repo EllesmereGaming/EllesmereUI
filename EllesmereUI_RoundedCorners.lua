@@ -48,6 +48,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  and the caller runs RoundCorners, while the owner is not rounded, while a
 --  body texture is left without the mask (the walk tries it again) or when no
 --  corner rounds.
+--  EllesmereUI.RoundedResized(owner), from an OnSizeChanged of a frame whose
+--  size reaches the owner's shape or ring (a window or popup rounded before
+--  the game laid it out): fits the owner again only when the corners it draws
+--  differ at the sizes now; every other resize costs a few size reads.
 --
 --  Masks: rounded-<r>.tga / rounded-inv-<r>.tga, (2r + 1) texels square
 --  (.tools/rounded-glow/make_rounded_masks.py), sliced at r texels; no larger,
@@ -1580,6 +1584,8 @@ local function Fit(st)
 end
 
 local function Paint(st, radius, inner, cont, glow)
+    -- What this pass drew with (EllesmereUI.RoundedResized compares).
+    st.pR, st.pI, st.pC, st.pG = radius, inner, cont or false, glow or false
     if cont then SolidOn(st, cont, radius, inner) else SolidOff(st) end
     if glow then GlowOn(st, st.border, glow, radius) else GlowOff(st) end
 end
@@ -1735,6 +1741,36 @@ function EllesmereUI.RoundedSetCorners(owner, corners)
     if st.border then byBorder[st.border] = st end
     Refit(owner)
     return true
+end
+
+-- A rounded owner whose shape or ring changed size. Its masks and ring pieces
+-- hang from their frames by points and follow on their own; only the caps
+-- move them: the radius and inner radius the shape's short side allows
+-- (Fit), and a Glow / Shadow ring's corner, held to half the glow's short
+-- side, whose pieces also read that half while it is under the band
+-- (GlowOn, GlowPieces). So it fits again, as a pixel-grid move does (no body
+-- walk), only when one of those differs from the last pass. Returns true
+-- when it fit again.
+function EllesmereUI.RoundedResized(owner)
+    local st = owner and DropStale(owner, state[owner])
+    if not (st and st.on) then return false end
+    local radius, inner, cont, glow = Fit(st)
+    local moved = radius ~= st.pR or inner ~= st.pI or (cont or false) ~= st.pC or (glow or false) ~= st.pG
+    if not moved and glow then
+        local gl = st.glow
+        local E = glow.backdropInfo and glow:GetEdgeSize()
+        if not (gl and gl.on and E and E > 0) then
+            moved = true
+        else
+            local half, was = HalfSide(glow), gl.half
+            local S = E / 2 + radius
+            if half and S > half then S = half end
+            moved = S ~= gl.S or E ~= gl.E
+                or ((half and half < E) and half or false) ~= ((was and was < E) and was or false)
+        end
+    end
+    if moved then Refit(owner) end
+    return moved
 end
 
 -------------------------------------------------------------------------------

@@ -332,6 +332,21 @@ local function ShellLayers(d, border)
     return list, moved
 end
 
+-- A shell's ring (a frame of ours) -> the shell it rounds with. The ring is
+-- fitted to its size at the pass (a Glow / Shadow ring caps its corners at
+-- half its short side), and a shell is often skinned before Blizzard lays it
+-- out (the Game Menu sizes itself to its buttons on show): the ring kept the
+-- corners of the small frame, nearly square around the rounded body. Each
+-- ring is hooked once, whichever shells it serves in turn; a resize fits the
+-- shell again only while that ring is its rounded one, and only when the
+-- corners change at the new size (EUI.RoundedResized).
+local ringShell = setmetatable({}, { __mode = "k" })
+local function RingResized(ring)
+    local frame = ringShell[ring]
+    local d = frame and FFD[frame]
+    if d and d.rounded and d.roundRing == ring then EUI.RoundedResized(frame) end
+end
+
 local function RoundShell(frame, d)
     if not (frame and d) or frame:IsForbidden() then return end
     local avoid = d.roundAvoid
@@ -361,19 +376,9 @@ local function RoundShell(frame, d)
     EUI.RoundCorners(frame, radius, _roundOpts)
     _roundOpts.textures, _roundOpts.border, _roundOpts.corners = nil, nil, nil
     d.rounded, d.roundKey, d.roundRing, d.roundStyleKey, d.roundCorners = true, radius, border, style, corners
-    -- The ring is fitted to its size at this pass (a Glow / Shadow ring caps
-    -- its corners at half its short side), and a shell is often skinned
-    -- before Blizzard lays it out (the Game Menu sizes itself to its buttons
-    -- on show): the ring kept the corners of the small frame, nearly square
-    -- around the rounded body. Fit it again when its frame (ours) changes size.
-    if border and d.roundRingHook ~= border then
-        d.roundRingHook = border
-        border:HookScript("OnSizeChanged", function(ring)
-            if d.rounded and d.roundRing == ring then
-                d.roundKey = nil
-                RoundShell(frame, d)
-            end
-        end)
+    if border then
+        if not ringShell[border] then border:HookScript("OnSizeChanged", RingResized) end
+        ringShell[border] = frame
     end
 end
 
