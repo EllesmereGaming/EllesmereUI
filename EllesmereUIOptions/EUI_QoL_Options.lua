@@ -2492,6 +2492,43 @@ initFrame:SetScript("OnEvent", function(self)
             })
         end
 
+        local function knownItemsOff()
+            return not (EllesmereUIDB and EllesmereUIDB.tintKnownItems == true)
+        end
+        local knownItemsCfg = {
+            type="toggle", text="Tint Known Items",
+            tooltip="Tints already-known recipes, mounts, toys, cosmetics, and collected pets in bags, bank, vendors, guild bank, and the auction house.",
+            getValue=function()
+                return EllesmereUIDB and EllesmereUIDB.tintKnownItems == true
+            end,
+            setValue=function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.tintKnownItems = v
+                if EllesmereUI._applyTintKnownItems then EllesmereUI._applyTintKnownItems() end
+                EllesmereUI:RefreshPage()
+            end,
+        }
+        local knownItemsSwatch = { {
+            tooltip = "Known Item Tint Color",
+            disabled = knownItemsOff,
+            disabledTooltip = "Tint Known Items",
+            getValue = function()
+                if EllesmereUI.GetKnownItemsColor then
+                    return EllesmereUI.GetKnownItemsColor()
+                end
+                local c = EllesmereUIDB and EllesmereUIDB.tintKnownItemsColor
+                if c then return c.r, c.g, c.b end
+                return 0.05, 0.85, 0.65
+            end,
+            setValue = function(r, g, b)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.tintKnownItemsColor = { r = r, g = g, b = b }
+                if EllesmereUI._applyTintKnownItemsColor then
+                    EllesmereUI._applyTintKnownItemsColor()
+                end
+            end,
+        } }
+
         -- Bonus Roll Confirmation. Not offered on WoW Forever: no bonus rolls
         -- there, so the row is not built and the runtime block does not exist.
         if not EllesmereUI.IS_FOREVER then
@@ -2514,7 +2551,7 @@ initFrame:SetScript("OnEvent", function(self)
                   if EllesmereUI._applyBonusRollConfirmation then EllesmereUI._applyBonusRollConfirmation() end
                   EllesmereUI:RefreshPage()
               end },
-            EllesmereUI.BlankRowCfg()
+            knownItemsCfg
         );  y = y - h
         do
             EllesmereUI.BuildInlineCog(bonusRollRow._leftRegion, {
@@ -2536,7 +2573,12 @@ initFrame:SetScript("OnEvent", function(self)
                 end,
                 disabledTooltip = EllesmereUI.L("Bonus Roll Confirmation"),
             })
+            EllesmereUI.BuildInlineSwatches(bonusRollRow._rightRegion, knownItemsSwatch)
         end
+        else
+            local knownItemsRow
+            knownItemsRow, h = W:DualRow(parent, y, knownItemsCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            EllesmereUI.BuildInlineSwatches(knownItemsRow._leftRegion, knownItemsSwatch)
         end -- not IS_FOREVER
 
         -- Keys, Logs & Brez sections live at the bottom of this page (the
@@ -2667,6 +2709,8 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.autoOpenContainers = false
                 EllesmereUIDB.bonusRollConfirmation = false
                 EllesmereUIDB.bonusRollOnly = true
+                EllesmereUIDB.tintKnownItems = false
+                EllesmereUIDB.tintKnownItemsColor = nil
                 EllesmereUIDB.autoOpenContainersExcludeWarbound = true
                 EllesmereUIDB.autoOpenContainersHoldCappedArtisanPayouts = false
                 EllesmereUIDB.autoRepairGuild = false
@@ -2793,6 +2837,7 @@ initFrame:SetScript("OnEvent", function(self)
             if _G._EUI_LootRolls_Reset then _G._EUI_LootRolls_Reset() end
             EllesmereUI._applyHideBlizzardPartyFrame()
             if EllesmereUI._applyBonusRollConfirmation then EllesmereUI._applyBonusRollConfirmation() end
+            if EllesmereUI._applyTintKnownItems then EllesmereUI._applyTintKnownItems() end
             if EllesmereUI._applyHideErrorMessages then EllesmereUI._applyHideErrorMessages() end
             if EllesmereUI._applyAnnounceGroupDeaths then EllesmereUI._applyAnnounceGroupDeaths() end
             if EllesmereUI._applyCombatAlert then EllesmereUI._applyCombatAlert() end

@@ -30,6 +30,7 @@ EllesmereUIQoL_SelfCombatText.lua
 EllesmereUIQoL_Alerts.lua
 EllesmereUIQoL_UpgradeTooltip.lua
 EllesmereUIQoL_DialogKeys.lua
+EllesmereUIQoL_KnownItems.lua
 # Level Up Toast paused (owner 2026-12-01, coming back later): uncomment the next line, the options row in EUI_QoL_Options.lua and its 10.0 What's New card
 # EllesmereUIQoL_LevelUp.lua
 EUI_UpgradeCalc.lua

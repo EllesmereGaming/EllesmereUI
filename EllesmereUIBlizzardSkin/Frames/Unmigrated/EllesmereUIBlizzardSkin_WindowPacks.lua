@@ -8889,10 +8889,27 @@ end
 -- Blizzard's own merchant tints (MerchantFrame_UpdateMerchantInfo; owner
 -- 2026-12-01: the red from before the grid): an item the player cannot use or
 -- buy is red at 0.9, half that while sold out or a known heirloom; only a
--- known heirloom is desaturated.
-local function TintMerchantIcon(icon, restricted, dimmed, known)
+-- known heirloom is desaturated. When Tint Known Items is enabled, usable known
+-- items use the shared known-item tint color (dimmed when sold out).
+local function MerchantItemKnownTint(itemID, itemLink, isBuyback, isUsable, knownHeirloom)
+    if not (EllesmereUI.IsKnownItemsTintEnabled and EllesmereUI.IsKnownItemsTintEnabled()) then return false end
+    if not isUsable or knownHeirloom then return false end
+    if not isBuyback and owned.on then return false end
+    return EllesmereUI.IsItemKnown and EllesmereUI.IsItemKnown(itemID, itemLink) or false
+end
+
+local function TintMerchantIcon(icon, restricted, dimmed, known, knownItem)
     icon:SetDesaturated(known or false)
-    if restricted then
+    if known then
+        if restricted then icon:SetVertexColor(0.5, 0, 0) else icon:SetVertexColor(0.5, 0.5, 0.5) end
+    elseif knownItem then
+        local kc = EllesmereUI.KNOWN_ITEM_COLOR
+        if dimmed then
+            icon:SetVertexColor(kc.dimR, kc.dimG, kc.dimB)
+        else
+            icon:SetVertexColor(kc.r, kc.g, kc.b)
+        end
+    elseif restricted then
         if dimmed then icon:SetVertexColor(0.5, 0, 0) else icon:SetVertexColor(0.9, 0, 0) end
     elseif dimmed then
         icon:SetVertexColor(0.5, 0.5, 0.5)
@@ -9013,11 +9030,19 @@ local function UpdateCustomMerchantList(sf, child)
                 row.Name:SetPoint("RIGHT", row, "RIGHT", -priceInset, 0)
             end
 
+            local merchantItemID = not isBuyback and GetMerchantItemID(i) or nil
             local restricted, dimmed, known = MerchantItemRestrictions(
-                GetMerchantItemID(i), isBuyback, isUsable, isPurchasable, numAvailable)
+                merchantItemID, isBuyback, isUsable, isPurchasable, numAvailable)
+            local knownItem = MerchantItemKnownTint(merchantItemID, itemLink, isBuyback, isUsable, known)
+            if not knownItem and merchantItemID
+                and EllesmereUI.IsKnownItemsTintEnabled and EllesmereUI.IsKnownItemsTintEnabled()
+                and not C_Item.IsItemDataCachedByID(merchantItemID)
+                and EllesmereUI._KnownItemsWatchMerchantID then
+                EllesmereUI._KnownItemsWatchMerchantID(merchantItemID)
+            end
             row.listRestricted = restricted
             PaintMerchantListQuality(row, itemLink, isBound)
-            TintMerchantIcon(row.SlotTexture, restricted, dimmed, known)
+            TintMerchantIcon(row.SlotTexture, restricted, dimmed, known, knownItem)
             if owned.markRow then owned.markRow(row, i, isBuyback) end
         else
             row:Hide()
@@ -9227,7 +9252,7 @@ local function PaintMerchantGridTile(tile, view, slot, cols, rows, hasPager, ent
     tile.Name:SetText(entry.listName)
     d.gridRestricted = entry.listRestricted
     PaintMerchantItemQuality(tile, icon, entry.listQuality, entry.listRestricted)
-    TintMerchantIcon(icon, entry.listRestricted, entry.dimmed, entry.known)
+    TintMerchantIcon(icon, entry.listRestricted, entry.dimmed, entry.known, entry.knownItem)
 
     local name = tile:GetName()
     local money = _G[name .. "MoneyFrame"]
@@ -9619,7 +9644,10 @@ local function ReadMerchantGridEntry(index, isBuyback)
     entry.listPrice = price and (not extended or price > 0) and price or nil
     entry.listQuality = link and select(3, C_Item.GetItemInfo(link))
     entry.listRestricted, entry.dimmed, entry.known = MerchantItemRestrictions(itemID, isBuyback, usable, purchasable, stock)
-    if itemID and (not name or not link or entry.listQuality == nil) then ex.pendingItems[itemID] = true end
+    entry.knownItem = MerchantItemKnownTint(itemID, link, isBuyback, usable, entry.known)
+    local knownUncached = itemID and EllesmereUI.IsKnownItemsTintEnabled and EllesmereUI.IsKnownItemsTintEnabled()
+        and not C_Item.IsItemDataCachedByID(itemID)
+    if itemID and (not name or not link or entry.listQuality == nil or knownUncached) then ex.pendingItems[itemID] = true end
     if name then return entry end
 end
 
@@ -10262,6 +10290,17 @@ end
 -- Built at load, so no skin callback wraps it. The collection events come in
 -- bursts: one repaint per frame.
 local ownedRedrawSoon = WSkin.Debounce(OwnedRedraw)
+
+EllesmereUI._Merchant_RefreshKnown = WSkin.Debounce(function()
+    local f = _G.MerchantFrame
+    if not f or not f:IsShown() then return end
+    local d = FFD[f]
+    if d and d.merchantList then
+        UpdateCustomMerchantList(d.merchantList, d.merchantListChild)
+    elseif d and d.merchantGrid then
+        ex.updateSoon()
+    end
+end)
 
 -- While the setting is on, MERCHANT_SHOW / MERCHANT_CLOSED; while a vendor is
 -- open, also what can make an item owned. The cache lasts one visit.

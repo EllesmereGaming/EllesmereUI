@@ -78,6 +78,15 @@ local function WatchExpire()
     _watchTimer = false
     StopWatch()
 end
+local function KnownTintOn()
+    return EllesmereUI.IsKnownItemsTintEnabled and EllesmereUI.IsKnownItemsTintEnabled() or false
+end
+local function IsKnownLine(text)
+    if not text then return false end
+    if ITEM_SPELL_KNOWN and text == ITEM_SPELL_KNOWN then return true end
+    if COLLECTED and text:find(COLLECTED, 1, true) then return true end
+    return false
+end
 -- Re-read one watched item; true if its answer changed. A rescan re-watches its new
 -- dataInstanceID without extending the window.
 local function Recheck(id, w)
@@ -90,6 +99,11 @@ local function Recheck(id, w)
     _rescanning = true
     local new = BagsItemUnusable(w.bagID, w.slot, w.link, w.itemID)
     _rescanning = false
+    if KnownTintOn() then
+        local newKnown = EllesmereUI.IsItemKnown
+            and EllesmereUI.IsItemKnown(w.itemID, w.link) or false
+        if newKnown ~= w.known then return true end
+    end
     return new ~= old
 end
 -- Updates only mark what to re-read (an update that names no tooltip marks every
@@ -132,7 +146,16 @@ local function WatchTip(tip, item, bagID, slot, itemLink, itemID)
     if not _rescanning then _watchEnd = GetTime() + WATCH_SECONDS end
     if GetTime() > _watchEnd then return end
     if not next(_tipItem) then _tipWatch:RegisterEvent("TOOLTIP_DATA_UPDATE") end
-    _tipItem[id] = { item = item, bagID = bagID, slot = slot, link = itemLink, itemID = itemID }
+    local known = false
+    if KnownTintOn() and tip.lines then
+        for _, row in ipairs(tip.lines) do
+            if IsKnownLine(row.leftText) then
+                known = true
+                break
+            end
+        end
+    end
+    _tipItem[id] = { item = item, bagID = bagID, slot = slot, link = itemLink, itemID = itemID, known = known }
     if not _watchTimer then
         _watchTimer = true
         C_Timer.After(WATCH_SECONDS, WatchExpire)
@@ -158,11 +181,14 @@ function BagsItemUnusable(bagID, slot, itemLink, itemID)
         if not (tip and tip.lines) then return false end
         WatchTip(tip, item, bagID, slot, itemLink, itemID)
         local red = false
+        local knownOn = KnownTintOn()
         for _, row in ipairs(tip.lines) do
             local text = row.leftText
-            if text == ITEM_SPELL_KNOWN then
-                red = true
-                break
+            if IsKnownLine(text) then
+                if not knownOn and text == ITEM_SPELL_KNOWN then
+                    red = true
+                    break
+                end
             elseif text and text:sub(1, #ITEM_SPELL_TRIGGER_ONUSE) == ITEM_SPELL_TRIGGER_ONUSE then
                 red = false
             elseif IsRed(row.leftColor) then
@@ -192,8 +218,10 @@ function BagsItemUnusable(bagID, slot, itemLink, itemID)
         end
         if tip and tip.lines then
             WatchTip(tip, item, bagID, slot, itemLink, itemID)
+            local knownOn = KnownTintOn()
             for _, row in ipairs(tip.lines) do
                 if IsRed(row.leftColor)
+                   and not (knownOn and IsKnownLine(row.leftText))
                    and row.leftText ~= ITEM_SCRAPABLE_NOT
                    and row.leftText ~= CANNOT_UNEQUIP_COMBAT
                    and row.leftText ~= ITEM_DISENCHANT_NOT_DISENCHANTABLE then
@@ -236,6 +264,16 @@ do
         wipe(_canUseCache)
         StopWatch()
     end)
+    if EllesmereUI.RegisterKnownItemsChanged then
+        EllesmereUI.RegisterKnownItemsChanged(function(colorOnly)
+            if not colorOnly then
+                wipe(_canUseCache)
+                StopWatch()
+            end
+            if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
+            if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+        end)
+    end
 end
 -- WoW Forever: the player's bags (1-4) that hold one kind of item only --
 -- quivers, ammo pouches, soul, herb and enchanting bags, by their non-zero bag
