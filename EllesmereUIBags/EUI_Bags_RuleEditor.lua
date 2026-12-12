@@ -1292,6 +1292,13 @@ local function Build()
     cancel._lbl:SetText(EllesmereUI.L("Cancel"))
     cancel:SetScript("OnClick", Close)
     E.cancel = cancel
+    E.export = EUI.MakePopupButton(popup, "BOTTOMLEFT", popup, "BOTTOMLEFT", PAD, 18,
+        1, 1, 1, 0.75, 1, 1, 1, 1, 1, 1, 1, 0.25, 1, 1, 1, 0.5)
+    E.export._lbl:SetText(EllesmereUI.L("Export"))
+    E.export:SetScript("OnClick", function()
+        local key = E.p and E.p.key
+        if key then ns.ShowRuleCatExport({ key }) end
+    end)
 
     local function OnDataChanged()
         if E.dimmer:IsShown() and E.p and E.p.user then SchedulePreview(true) end
@@ -1338,6 +1345,8 @@ function ns.OpenRuleEditor(catKey, opts)
     ApplyMode()
     E.save._resetAnim()
     E.cancel._resetAnim()
+    E.export._resetAnim()
+    E.export:SetShown(p.user and catKey ~= nil)
     E.ruleBox:SetText(Model.Escape(p.rule))
     E.dimmer:SetFrameLevel(100)
     E.dimmer:Show()
