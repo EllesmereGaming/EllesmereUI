@@ -17,6 +17,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --                                               cfg.undoAfter (run after undo / redo restored)
 --    setter that writes, then a reload prompt   cfg.undoReload = true
 --    selector that only changes the view        frame._undoView = true
+--    dropdown that edits a draft, not settings  ddBtn._draft = true (no step, notify or settings change)
 --    hand-built write with no undo step         _NotifySettingWrite(frame, snap) after it (the barrier)
 --    write that cannot be undone, on purpose    cfg.noUndo / frame._noUndo (every control below
 --                                               that frame too; the check stays quiet)
