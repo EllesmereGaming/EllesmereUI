@@ -515,6 +515,7 @@ local function DisabledKey()
     local p = BP()
     local dis = p.bagSplitSetGearBySet and "split|" or ""
     for k in pairs(p.bagDisabledCategories or _emptyP) do dis = dis .. k .. "," end
+    for k, s in pairs(p.bagCategoryScope or _emptyP) do dis = dis .. s .. ":" .. k .. "," end
     return dis
 end
 
@@ -570,7 +571,8 @@ local function Classified(list, bags, src, owner)
         if cat.isCatchAll then catchAll = i end
         if bags and cat.isReagentBag then reagent = i end
     end
-    local disabled = BP().bagDisabledCategories or _emptyP
+    local where = bags and "bags" or "bank"
+    local disabled = (mgr and mgr:DisabledFor(where)) or _emptyP
     for pos, t in ipairs(type(list) == "table" and list or {}) do
         if type(t) == "table" then
             total = total + (t.size or 0)
@@ -591,7 +593,7 @@ local function Classified(list, bags, src, owner)
                 if separateReagentBag and inReagent then
                     idx = inReagent
                 elseif cats then
-                    idx = mgr:ClassifyItem(str, id, nil, nil, q, nil, owner) or catchAll or #cats
+                    idx = mgr:ClassifyItem(str, id, nil, nil, q, nil, owner, nil, nil, where) or catchAll or #cats
                 end
                 local cat = cats and cats[idx]
                 if catchAll and cat and cat._defaultName and disabled[cat._defaultName] then idx = catchAll end

@@ -1422,7 +1422,7 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
             if not cat.noGroup then
                 -- A turned-off category shows nowhere, a group whose members are
                 -- all off neither; each list shows only when it has an entry
-                local dc = BP().bagDisabledCategories
+                local dc = EUI_CategoryManager:DisabledFor("bags")
                 local groupSub
                 for ci, other in ipairs(cats) do
                     if ci ~= catIdx and not other.groupName and not other.noGroup
@@ -1575,7 +1575,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
 
     -- A turned-off category (Enabled Categories, or Delete on a default one)
     -- shows no row, and a group whose members are all off no header
-    local dc = BP().bagDisabledCategories
+    local dc = EUI_CategoryManager:DisabledFor("bags")
     local renderedGroups = {}
     for ci, cat in ipairs(cats) do
         if cat.groupName then
@@ -1735,7 +1735,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     if cursorType == "item" and cursorItemID then
                         local target = self._catIdx
                         if self._isGroupHeader and self._groupName then
-                            target = EUI_CategoryManager:FirstOnMember(self._groupName, BP().bagDisabledCategories)
+                            target = EUI_CategoryManager:FirstOnMember(self._groupName, EUI_CategoryManager:DisabledFor("bags"))
                         end
                         if target and EUI_CategoryManager:CanAssignToCategory(target) then
                             local cat = EUI_CategoryManager:GetCategories()[target]

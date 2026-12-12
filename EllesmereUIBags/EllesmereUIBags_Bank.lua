@@ -2732,7 +2732,7 @@ function EUI_Bank:RefreshBank()
     -- that is on, shows nowhere
     if _catSel then
         local CM = _G.EUI_CategoryManager
-        local dc = BP().bagDisabledCategories
+        local dc = CM:DisabledFor("bank")
         if _catSel.group then
             if not CM:FirstOnMember(_catSel.group, dc) then _catSel = nil end
         else
@@ -3675,7 +3675,7 @@ function BuildBankSidebar()
         local renderedGroups = {}
         -- A turned-off category holds nothing here (its items are the catch-all's)
         -- and lends its group no icon
-        local dc = BP().bagDisabledCategories
+        local dc = CM:DisabledFor("bank")
         for _, cat in ipairs(cats) do
             -- Pinned / Recent / Reagent Bag / Special Bags are bag-side concepts with
             -- no bank equivalent; ClassifyItem never routes bank items to them anyway.

@@ -1502,4 +1502,23 @@ function ns.AddRuleMenuEntries(root, cat)
         end
     end
     if ns.RuleCats.CanSetGroupBy(cat) then ns.AddGroupByMenu(root, key) end
+    local mgr = Mgr()
+    if mgr and mgr:CanDisableCategory(cat) and not (cat.isReagentBag or cat.isSpecialBag or cat.isEquipSet) then
+        local sub = root:CreateButton(EllesmereUI.L("Show In"))
+        local choices = {
+            { nil, EllesmereUI.L("Bags and Bank") },
+            { "bags", EllesmereUI.L("Bags Only") },
+            { "bank", EllesmereUI.L("Bank Only") },
+        }
+        for _, c in ipairs(choices) do
+            local where = c[1]
+            sub:CreateRadio(c[2], function()
+                local m = Mgr()
+                return m ~= nil and m:GetScope(key) == where
+            end, function()
+                local m = Mgr()
+                if m then m:SetScope(key, where) end
+            end)
+        end
+    end
 end

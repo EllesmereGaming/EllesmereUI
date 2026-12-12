@@ -704,7 +704,7 @@ end
 -- show the view they open on. Costs one category lookup per refresh (a walk of
 -- the list while a group is open), nothing while no category is off.
 local function LeaveTurnedOff()
-    local dc = BP().bagDisabledCategories
+    local dc = EUI_CategoryManager:DisabledFor("bags")
     if not dc then return end
     local mgr = EUI_CategoryManager
     if selectedGroupName then
@@ -1045,7 +1045,7 @@ function EUI_Bags:RefreshInventory()
         local keepPin = view.keepPinned and showPinned and pinnedSet or nil
         local keepRec = view.keepRecent and showRecent and EUI_Bags._recentItems ~= nil
         local junkCat = EUI_CategoryManager:GetCategories()[EUI_CategoryManager._junkCatIdx or 0]
-        local junkSection = not (junkCat and EUI_CategoryManager:IsCategoryOff(junkCat, BP().bagDisabledCategories))
+        local junkSection = not (junkCat and EUI_CategoryManager:IsCategoryOff(junkCat, EUI_CategoryManager:DisabledFor("bags")))
         for _, data in ipairs(displayItems) do
             local info = data.info
             local itemID = info and info.itemID

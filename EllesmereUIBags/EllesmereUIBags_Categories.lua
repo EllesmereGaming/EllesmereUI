@@ -832,7 +832,9 @@ do
                 if rule then hasRules = true end
             end
         end
-        self._walk = ns.RuleCats.WalkOrder(cats, nil, BP().bagDisabledCategories, hasRules)
+        self._walk = ns.RuleCats.WalkOrder(cats, nil, self:DisabledFor("bags"), hasRules)
+        local sc = BP().bagCategoryScope
+        self._walkBank = (sc and next(sc)) and ns.RuleCats.WalkOrder(cats, nil, self:DisabledFor("bank"), hasRules) or self._walk
         self._walkFor = cats
         self._hasRuleCats = hasRules
         if hasRules and not self._rulesHooked then
@@ -846,8 +848,10 @@ do
     -- bag/slot are needed for C_Container.GetContainerItemQuestInfo; quality is
     -- optional (resolved from the link when nil); owner: the roster key whose
     -- item assignments apply (nil: this character)
-    function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, separateReagentBag, owner, skipAssign, info)
+    function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, separateReagentBag, owner, skipAssign, info, where)
         if not itemLink then return nil end
+        where = where or self:BagSide(bag)
+        local scope = BP().bagCategoryScope
 
         local cats = self:GetCategories()
 
@@ -869,6 +873,7 @@ do
             local assignedKey = self:GetAssignment(itemID, owner)
             -- A protected item is never sold: its Junk mark files it as if unmarked.
             if assignedKey == self.JUNK_KEY and ns.IsItemProtected(itemID) then assignedKey = nil end
+            if assignedKey and scope and scope[assignedKey] and scope[assignedKey] ~= where then assignedKey = nil end
             if assignedKey then
                 for i, cat in ipairs(cats) do
                     if cat._defaultName == assignedKey then return i end
@@ -876,8 +881,8 @@ do
             end
         end
 
-        local order = self._walk
-        if not order or self._walkFor ~= cats then order = self:BuildWalk() end
+        if not self._walk or self._walkFor ~= cats then self:BuildWalk() end
+        local order = where == "bank" and self._walkBank or self._walk
         local hasRules = self._hasRuleCats
 
         -- Get classID + equip slot via GetItemInfoInstant (locale-safe numeric IDs)
@@ -1367,6 +1372,9 @@ function CategoryManager:RemoveCustomCategory(catIndex)
     if BP().bagHiddenInAllItems then
         BP().bagHiddenInAllItems[key] = nil
     end
+    if BP().bagCategoryScope then
+        BP().bagCategoryScope[key] = nil
+    end
     local collapsed = BP().bagListCollapsed
     if collapsed then
         collapsed[key] = nil
@@ -1400,6 +1408,39 @@ function CategoryManager:IsCategoryOff(cat, dc)
     if not dc or not cat then return false end
     if cat.isEquipSet then return dc["Item Set Gear"] and true or false end
     return (dc[cat._defaultName] and self:CanDisableCategory(cat)) and true or false
+end
+
+-- "bank" for a bank or warband bank bag, else "bags"
+local _bankBag
+function CategoryManager:BagSide(bag)
+    if not bag then return "bags" end
+    if not _bankBag and ns.BankBagIDs then
+        _bankBag = {}
+        for _, list in ipairs(ns.BankBagIDs) do
+            for _, id in ipairs(list) do _bankBag[id] = true end
+        end
+    end
+    return _bankBag and _bankBag[bag] and "bank" or "bags"
+end
+
+-- The turned-off set for one side ("bags" or "bank"): bagDisabledCategories
+-- plus the categories limited to the other side
+function CategoryManager:DisabledFor(where)
+    local p = BP()
+    local dc, scope = p.bagDisabledCategories, p.bagCategoryScope
+    if not (scope and next(scope)) then return dc end
+    local t = {}
+    if dc then for k, v in pairs(dc) do t[k] = v end end
+    for k, s in pairs(scope) do
+        if s ~= where then t[k] = true end
+    end
+    return t
+end
+
+-- nil (bags and bank), "bags" or "bank"
+function CategoryManager:GetScope(key)
+    local sc = BP().bagCategoryScope
+    return sc and sc[key] or nil
 end
 
 -- The first member of a group that is on (its index and category); nil when
@@ -1997,6 +2038,19 @@ do
         self:SaveState()
         QueueRepaint()
         return true
+    end
+
+    function CategoryManager:SetScope(key, where)
+        if where ~= "bags" and where ~= "bank" then where = nil end
+        local p = BP()
+        if not p.bagCategoryScope then
+            if not where then return end
+            p.bagCategoryScope = {}
+        end
+        p.bagCategoryScope[key] = where
+        self._walk = nil
+        self:Changed()
+        QueueRepaint()
     end
 
     function CategoryManager:SetIgnored(key, itemID, on)

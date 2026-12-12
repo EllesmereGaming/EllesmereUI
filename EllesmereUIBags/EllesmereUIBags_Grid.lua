@@ -1526,7 +1526,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
         local hiddenSet = BP().bagHiddenInAllItems or {}
         -- A turned-off category shows no section (its items are in the catch-all's)
-        local dc = BP().bagDisabledCategories
+        local dc = EUI_CategoryManager:DisabledFor("bags")
         -- Separated set categories (Split Set Gear by Set's Separate Sets in Bags) draw
         -- right after their Item Set Gear anchor's section, or the section of the group
         -- holding it: they move with it in the sidebar and hide with it (a set
@@ -1815,7 +1815,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
             local hideEmpty = BP().bagHideEmptyCategories ~= false
             -- A turned-off member shows no section
-            local dc = BP().bagDisabledCategories
+            local dc = EUI_CategoryManager:DisabledFor("bags")
             for _, mi in ipairs(members) do
                 local memberCat = cats[mi]
                 local memberItems = itemsByMember[mi] or {}
