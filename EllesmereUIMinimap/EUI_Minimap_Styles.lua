@@ -145,6 +145,13 @@ end
 -- crops over the Map Size slider).
 EBS.CROP_MASK_MIN, EBS.CROP_MASK_MAX = 5, 31
 local cropMasks = {}
+-- Rectangular's canvas masks by Alignment: centered, or both strips off the
+-- bottom (Top) or the top (Bottom).
+local RECT_CROP_MASKS = {
+    center = "Interface\\AddOns\\EllesmereUIMinimap\\Media\\minimap_rectangular-crop-mask.tga",
+    top    = "Interface\\AddOns\\EllesmereUIMinimap\\Media\\minimap_rectangular-crop-mask-top.tga",
+    bottom = "Interface\\AddOns\\EllesmereUIMinimap\\Media\\minimap_rectangular-crop-mask-bottom.tga",
+}
 -- The strip cropped off the top and bottom of the square canvas, and the
 -- canvas mask that cuts it: Rectangular's 4:3 (32/256 of the canvas each), or,
 -- under a square frame on the Forever client with its title bar, half the
@@ -153,7 +160,7 @@ local cropMasks = {}
 EBS._MapCrop = function(p, mapSize)
     if not p then return 0 end
     if EBS._MapShape(p) == "rectangular" then
-        return mapSize * 32 / 256, "Interface\\AddOns\\EllesmereUIMinimap\\Media\\minimap_rectangular-crop-mask.tga"
+        return mapSize * 32 / 256, RECT_CROP_MASKS[p.rectAlign] or RECT_CROP_MASKS.center
     end
     if EBS._MinimapFvSquare() then
         local _, locationMode = GetElementModes(p)
@@ -171,24 +178,38 @@ EBS._MapCrop = function(p, mapSize)
     return 0
 end
 
+-- The strips cut off the canvas's top and bottom. Rectangular's Top or Bottom
+-- Alignment takes both off the other side, so the shown map's edge is the
+-- canvas's and sits flush with that screen edge while the whole canvas stays
+-- on screen; the player arrow then sits off center.
+EBS._MapCropTB = function(p, mapSize)
+    local crop = EBS._MapCrop(p, mapSize)
+    if crop > 0 and EBS._MapShape(p) == "rectangular" then
+        if p.rectAlign == "top" then return 0, 2 * crop end
+        if p.rectAlign == "bottom" then return 2 * crop, 0 end
+    end
+    return crop, crop
+end
+
 -- Other addons' map pins place edge icons on the full square canvas, so a crop
 -- (Rectangular, or a WoW Forever square with its title bar) hides the top and
 -- bottom ones. While a crop is on, every unprotected child of the map gets a
 -- SetPoint post-hook that pulls a single CENTER-to-map-centre point lying past
--- 0.45 x map size - crop (the inset edge pins keep from the sides) onto that
--- line, radially; a pin within that inset of the shown edge moves onto it too.
+-- 0.45 x map size - that edge's crop (the inset edge pins keep from the sides)
+-- onto that line, radially; a pin within that inset of the shown edge moves onto
+-- it too.
 -- Blizzard's zoom hover area is never hooked, a frame protected by then is
 -- never moved, and nothing moves on a map another addon has resized (a
 -- farming HUD), whose pins are not on the canvas the crop was worked out for.
 do
-    local half, edgeY = 0, nil   -- edgeY nil = no crop, hooks idle
+    local half, edgeTop, edgeBot = 0, nil, 0   -- edgeTop nil = no crop, hooks idle
     local hooked, busy, lastCount = {}, false, -1
     local evFrame
 
     local Scan
 
     local function Clamp(pin)
-        if not edgeY or busy then return end
+        if not edgeTop or busy then return end
         -- A pin made since the last scan gets picked up on its siblings' next move.
         if Minimap:GetNumChildren() ~= lastCount then Scan() end
         local pt, rel, relPt, x, y = pin:GetPoint(1)
@@ -198,9 +219,10 @@ do
         local s = pin:GetEffectiveScale() / Minimap:GetEffectiveScale()
         local ay = math.abs(y) * s
         -- Points outside the canvas (ring buttons) or inside the inset line stay.
-        if ay <= edgeY or ay > half or math.abs(x) * s > half then return end
+        local edge = (y >= 0) and edgeTop or edgeBot
+        if ay <= edge or ay > half or math.abs(x) * s > half then return end
         if math.abs(Minimap:GetHeight() - 2 * half) > 1 or pin:IsProtected() then return end
-        local k = edgeY / ay
+        local k = edge / ay
         busy = true
         pin:SetPoint("CENTER", Minimap, "CENTER", x * k, y * k)
         busy = false
@@ -230,10 +252,10 @@ do
     -- about 0.885 x half the canvas from its centre, drawn past the parent frame
     -- that clips the blips, so a crop leaves the top and bottom ones outside the
     -- shown map. A minimap inset over the whole turn pulls that ring in to the
-    -- pins' inset line. Retail keys insets by id (Blizzard's own buttons hold
-    -- others; its id-based helper marks that form); WoW Forever has one unnamed
-    -- inset, set by nothing else of Blizzard's there, so it is cleared only after
-    -- a write of ours.
+    -- pins' nearer inset line. Retail keys insets by id (Blizzard's own buttons
+    -- hold others; its id-based helper marks that form); WoW Forever has one
+    -- unnamed inset, set by nothing else of Blizzard's there, so it is cleared
+    -- only after a write of ours.
     local ARROW_RING, INSET_ID, FULL_TURN = 0.885, "EllesmereUIMinimapCrop", 2 * math.pi - 0.0001
     local insetScalar
     local function SetArrowInset(scalar)
@@ -255,13 +277,14 @@ do
         end
     end
 
-    -- Called every apply pass with the map size and its crop.
-    EBS._ApplyPinCrop = function(mapSize, crop)
-        if crop and crop > 0 then
+    -- Called every apply pass with the map size and its top and bottom crops.
+    EBS._ApplyPinCrop = function(mapSize, cropTop, cropBottom)
+        if cropTop + cropBottom > 0 then
             half = mapSize / 2
             -- Same inset from the shown edge as the pins keep from the sides.
-            edgeY = mapSize * 0.45 - crop
-            SetArrowInset(math.min(1, edgeY / (half * ARROW_RING)))
+            edgeTop = mapSize * 0.45 - cropTop
+            edgeBot = mapSize * 0.45 - cropBottom
+            SetArrowInset(math.min(1, math.min(edgeTop, edgeBot) / (half * ARROW_RING)))
             if not evFrame then
                 evFrame = CreateFrame("Frame")
                 evFrame:SetScript("OnEvent", Scan)
@@ -270,8 +293,8 @@ do
             lastCount = -1
             Scan()
             for child in pairs(hooked) do Clamp(child) end
-        elseif edgeY then
-            edgeY = nil
+        elseif edgeTop then
+            edgeTop = nil
             evFrame:UnregisterAllEvents()
             SetArrowInset(nil)
         end

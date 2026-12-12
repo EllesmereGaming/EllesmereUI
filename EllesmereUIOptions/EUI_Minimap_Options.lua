@@ -175,7 +175,7 @@ initFrame:SetScript("OnEvent", function(self)
                 m.clockPosition, m.clockOffsetY = "top", -10
             end
         end
-        local shapeCfg
+        local shapeCfg, shapeIsDropdown
         if EllesmereUI.BlizzStyle.Forever("minimap") then
             shapeCfg = { type="dropdown", text="Border Style", undoDeep=true,
               tooltip="Applies after a UI reload.",
@@ -232,6 +232,7 @@ initFrame:SetScript("OnEvent", function(self)
                 })
               end }
         else
+            shapeIsDropdown = true
             shapeCfg = EllesmereUI.BlizzStyle.Gate("minimap", { type="dropdown", text="Shape",
               values = { square = "Square", rectangular = "Rectangular", circle = "Circle", textured_circle = "Textured Circle" },
               order  = { "square", "rectangular", "circle", "textured_circle" },
@@ -268,6 +269,30 @@ initFrame:SetScript("OnEvent", function(self)
                       end },
                 },
             })
+        end
+
+        -- Inline cog on Shape: the Rectangular map's Alignment.
+        if shapeIsDropdown then
+            local cogBtn = EllesmereUI.BuildInlineCog(visRow._rightRegion, {
+                title = "Rectangular Map",
+                disabled = function() return ns.MinimapShape() ~= "rectangular" end,
+                disabledTooltip = "Rectangular Shape",
+                rows = {
+                    { type="dropdown", label="Alignment",
+                      tooltip="Top or Bottom lets the map sit flush with that edge of the screen. The player arrow then sits off center, toward the other edge.",
+                      values={ center="Center", top="Top", bottom="Bottom" },
+                      order={ "center", "top", "bottom" },
+                      get=function() local m = MinimapDB(); return (m and m.rectAlign) or "center" end,
+                      set=function(v)
+                          local m = MinimapDB(); if not m then return end
+                          m.rectAlign = v
+                          RefreshMinimap()
+                      end },
+                },
+            })
+            if not EllesmereUI._prebuilding then
+                BlockInline(cogBtn)
+            end
         end
 
         -- Row 2: Size (+ Icon Size cog) | Interactable Button Size

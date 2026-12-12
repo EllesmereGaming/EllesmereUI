@@ -46,6 +46,8 @@ local defaults = {
             -- ring. Nil on every other client, where nothing reads it.
             blizzBorder   = (EllesmereUI.IS_FOREVER == true) and "square" or nil,
             shape         = "square",
+            -- Rectangular: "center", or "top"/"bottom" to sit flush with that screen edge
+            rectAlign     = "center",
             rotateMinimap = false,
             borderSize    = 1,
             showCoords    = false,

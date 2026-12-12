@@ -301,12 +301,13 @@ local function ApplyMinimap()
     minimap:SetScale(1.0)
     local mapSize = p.mapSize or 140
     -- Blizzard's map projection and native player arrow require a square Minimap
-    -- canvas. Rectangular mode therefore crops that square canvas with a centered
-    -- 4:3 mask; resizing the Blizzard frame itself makes the terrain slide away
-    -- from the arrow as zoom changes. A square frame's title bar crops it the same
+    -- canvas. Rectangular mode therefore crops that square canvas with a 4:3 mask
+    -- (centered, or at its top or bottom: Alignment); resizing the Blizzard frame
+    -- itself makes the terrain slide away from the arrow as zoom changes. A square frame's title bar crops it the same
     -- way, with the crop mask cut for its size (EBS._MapCrop).
     minimap:SetSize(mapSize, mapSize)
     local crop, cropMask = EBS._MapCrop(p, mapSize)
+    local cropTop, cropBottom = EBS._MapCropTB(p, mapSize)
     local maskID = isCircle and 186178 or cropMask or 130937
     minimap:SetMaskTexture(maskID)
     -- Minimap button libraries and map pins read this global to place their
@@ -320,8 +321,8 @@ local function ApplyMinimap()
             GetMinimapShape = EBS._shapeFn
         end
     end
-    minimap:SetHitRectInsets(0, 0, crop, crop)
-    EBS._ApplyPinCrop(mapSize, crop)
+    minimap:SetHitRectInsets(0, 0, cropTop, cropBottom)
+    EBS._ApplyPinCrop(mapSize, cropTop, cropBottom)
     if crop > 0 and not GetFFD(minimap).layoutFrame then
         local layout = CreateFrame("Frame", nil, UIParent)
         layout:EnableMouse(false)
@@ -333,8 +334,8 @@ local function ApplyMinimap()
             -- Re-anchored every pass for the reason the border host below is: this
             -- anchor spans the deferred SetParent that hangs the canvas off it.
             layout:ClearAllPoints()
-            layout:SetPoint("CENTER", minimap, "CENTER")
-            layout:SetSize(mapSize, mapSize - 2 * crop)
+            layout:SetPoint("CENTER", minimap, "CENTER", 0, (cropBottom - cropTop) / 2)
+            layout:SetSize(mapSize, mapSize - cropTop - cropBottom)
             layout:SetFrameLevel(minimap:GetFrameLevel())
         end
     end
@@ -486,7 +487,7 @@ local function ApplyMinimap()
             tex:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -inset, inset)
         elseif crop > 0 then
             tex:SetSize(mapSize, mapSize)
-            tex:SetPoint("CENTER", frame, "CENTER")
+            tex:SetPoint("CENTER", frame, "CENTER", 0, (cropTop - cropBottom) / 2)
         else
             tex:SetAllPoints(frame)
         end
@@ -564,7 +565,7 @@ local function ApplyMinimap()
                     frame._tex:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -inset, inset)
                 elseif crop > 0 then
                     frame._tex:SetSize(mapSize, mapSize)
-                    frame._tex:SetPoint("CENTER", frame, "CENTER")
+                    frame._tex:SetPoint("CENTER", frame, "CENTER", 0, (cropTop - cropBottom) / 2)
                 else
                     frame._tex:SetAllPoints(frame)
                 end
@@ -599,7 +600,8 @@ local function ApplyMinimap()
     -- keeps the canvas's terrain on screen, so a canvas whose hidden strip passes the
     -- top or bottom edge slides its terrain inside the frame and leaves a strip with
     -- no map at that edge. A cropped map therefore stops that strip short of the top
-    -- and bottom edges; the Unlock Mode box follows the canvas there.
+    -- and bottom edges; the Unlock Mode box follows the canvas there. Rectangular's
+    -- Top or Bottom Alignment has no strip on that side, so it sits flush there.
     minimap:SetClampedToScreen(true)
     local bInset = isCircle and (p.borderSize or 1) or 0
     minimap:SetClampRectInsets(-bInset, bInset, bInset, -bInset)
