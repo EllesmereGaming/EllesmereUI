@@ -242,6 +242,10 @@ if EABR.FOREVER then
         weaponHideNoItem = true,
         weaponShowBelow = 1,
         weaponHands = {},
+        flask = false,
+        flaskHideNoItem = true,
+        flaskShowBelow = 0,
+        flaskByClass = {},  -- class -> flask key or "off" (unset: Auto)
         -- Action Picker: right-clicking a spell group or class buff reminder
         -- with more than one spell picks the spell its click casts, and the
         -- wheel over a spell picks its rank; opt-in.
@@ -256,8 +260,8 @@ if EABR.FOREVER then
         customClasses = {}, -- spell ID -> { CLASS = false }: the classes a custom ID does not remind (unset: every class)
         customGroups = {},  -- { name = string, ids = { spell IDs } }: one reminder while none of ids is active
         customConditions = {}, -- spell ID -> { solo/party/raid = false?, instance = "instance"|"dungeon"|"raid"? }
-        -- wellFedCondition, statConsumableCondition, elixirConsumableCondition and
-        -- weaponCondition stay unset (nil) until configured, sharing the same
+        -- wellFedCondition, statConsumableCondition, elixirConsumableCondition,
+        -- weaponCondition and flaskCondition stay unset (nil) until configured, sharing the same
         -- { solo/party/raid = false?, instance = ... } shape.
         customConsumables = {}, -- array of { itemID, buffSpellID?, showWithoutItem?, showBelow?, solo/party/raid?, instance? }
         customConsumableClasses = {}, -- item ID -> { CLASS = false }: the classes a custom consumable does not remind (unset: every class)

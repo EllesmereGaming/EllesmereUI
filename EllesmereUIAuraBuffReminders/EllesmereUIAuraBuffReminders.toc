@@ -17,6 +17,7 @@ EUI_AuraBuffReminders_Defaults.lua
 EUI_AuraBuffReminders_Icons.lua
 EUI_AuraBuffReminders_Collect.lua
 EUI_AuraBuffReminders_Refresh.lua
+EUI_AuraBuffReminders_Flask.lua
 EUI_AuraBuffReminders_Unlock.lua
 EUI_AuraBuffReminders_Beacon.lua
 EUI_AuraBuffReminders_Lifecycle.lua
