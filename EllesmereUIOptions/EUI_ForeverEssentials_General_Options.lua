@@ -163,6 +163,9 @@ local function NameFormatSources()
     return list
 end
 
+-- The FISHING section's listener for item names and equipment sets (built once).
+local fishNames
+
 _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
     local W = EllesmereUI.Widgets
     local SU, CS, CT = EllesmereUI._SpellUprank, EllesmereUI._ClassicSpellbook, EllesmereUI._ClassicTalents
@@ -1053,7 +1056,35 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             end
         end
         EllesmereUI.RegisterWidgetRefresh(RefreshPickers)
-        FI.WatchNames(RefreshPickers)
+        -- Item names that load later and changed sets refill the lists, heard only
+        -- while the page shows. One frame, carried over to each build of the page.
+        if not fishNames then
+            fishNames = CreateFrame("Frame")
+            fishNames.wanted = {}
+            for _, list in ipairs({ FI.Supplies.lures, FI.Supplies.foods }) do
+                for _, entry in ipairs(list) do fishNames.wanted[entry[1]] = true end
+            end
+            local function Listen(self)
+                if self:IsVisible() then
+                    self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+                    self:RegisterEvent("EQUIPMENT_SETS_CHANGED")
+                    self.refresh()
+                else
+                    self:UnregisterAllEvents()
+                end
+            end
+            fishNames.Listen = Listen
+            fishNames:SetScript("OnShow", Listen)
+            fishNames:SetScript("OnHide", Listen)
+            fishNames:SetScript("OnEvent", function(self, event, itemID)
+                if event == "GET_ITEM_INFO_RECEIVED" and not self.wanted[itemID] then return end
+                self.refresh()
+            end)
+        end
+        fishNames.refresh = RefreshPickers
+        fishNames:SetParent(parent)
+        fishNames:Show()
+        fishNames:Listen()
     end
 
     return math.abs(y)

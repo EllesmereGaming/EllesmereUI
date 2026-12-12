@@ -1315,6 +1315,36 @@ auraFollow:SetScript("OnUpdate", function(self)
     end
 end)
 
+-- The target's timers after a target change. An aura container follows
+-- UNIT_AURA for its own unit alone, so a new target leaves a target container
+-- holding the old target's auras (another target's debuff time on the icon)
+-- until a full re-parse. Blizzard's own target frame asks UpdateAllAuras on
+-- PLAYER_TARGET_CHANGED, the use the call is exposed for; so does this, on the
+-- follow frame (a dirty mark: one parse on the container's next frame).
+-- Registered only while a target container stands.
+local nTargetBuilt = 0
+local targetWatched = false
+local function TargetWatch()
+    local on = nTargetBuilt > 0
+    if on == targetWatched then return end
+    targetWatched = on
+    if on then
+        auraFollow:RegisterEvent("PLAYER_TARGET_CHANGED")
+    else
+        auraFollow:UnregisterEvent("PLAYER_TARGET_CHANGED")
+    end
+end
+auraFollow:SetScript("OnEvent", function()
+    for _, rec in pairs(auraRecs) do
+        local p = rec.parts[2]
+        local c = p and p.container
+        if c then
+            local ok, err = pcall(c.UpdateAllAuras, c)
+            if not ok then AuraReport(err) end
+        end
+    end
+end)
+
 local function AuraDue(rec)
     auraDue[rec] = true
     auraFollow:Show()
@@ -1405,10 +1435,12 @@ local function AuraRelease(rec)
             AK.ReleaseContainer(p.container)
             p.container = nil
             nAuraBuilt = nAuraBuilt - 1
+            if p.def == TARGET_PART then nTargetBuilt = nTargetBuilt - 1 end
             PartAlpha(p, 0)
             if not InCombatLockdown() then p.proxy:Hide() end
         end
     end
+    TargetWatch()
     rec.bIds, rec.bSig = nil, nil
     auraDue[rec] = nil
 end
@@ -1467,6 +1499,10 @@ local function AuraBuild(rec, include, other, look)
             slots = slots,
         })
         nAuraBuilt = nAuraBuilt + 1
+        if p.def == TARGET_PART then
+            nTargetBuilt = nTargetBuilt + 1
+            TargetWatch()
+        end
     end
 end
 

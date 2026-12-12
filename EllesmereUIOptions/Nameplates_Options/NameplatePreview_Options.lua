@@ -1458,9 +1458,10 @@ local function BuildNameplatePreview(parent, parentW, mode)
                 fl:Hide()
             end
             -- Distance to Target Text (the range text of EUI_Nameplates_Init.lua): a
-            -- sample range bucket 5 left of the Right text while one shows, else just
-            -- past the bar's right end (and WoW Forever's level box). Over the bar and
-            -- its border, under the text and aura tiers.
+            -- sample range bucket 5 left of the Right text while one shows (of the widest
+            -- that text gets, ns.NP_RangeTextRoom, as live), else just past the bar's right
+            -- end (and WoW Forever's level box). Over the bar and its border, under the
+            -- text and aura tiers.
             local rt = previewGlow.rangeText
             if m == "target" and DBVal("rangeTextEnabled") then
                 SetPVFont(rt, fontPath, DBVal("rangeTextSize"), npOutline)
@@ -1473,7 +1474,10 @@ local function BuildNameplatePreview(parent, parentW, mode)
                     or (el == "targetOfTarget" and pf._totFS) or (el == "custom" and pf._customFS.textSlotRight)
                     or (el == "healthNumber" and hpNumber) or (el ~= "none" and hpText) or nil
                 rt:ClearAllPoints()
-                if to and to:IsShown() then
+                local room = to and to:IsShown() and ns.NP_RangeTextRoom(DB())
+                if room then
+                    rt:SetPoint("RIGHT", to, "RIGHT", -room - 5 + x, y)
+                elseif to and to:IsShown() then
                     rt:SetPoint("RIGHT", to, "LEFT", -5 + x, y)
                 else
                     rt:SetPoint("LEFT", health, "RIGHT", 5 + x + ns.NP_ForeverSide(), y)

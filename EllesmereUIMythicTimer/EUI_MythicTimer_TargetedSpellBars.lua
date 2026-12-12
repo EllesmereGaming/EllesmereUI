@@ -559,7 +559,10 @@ local function ApplyRaidMarker(e, cfg)
         end
         return
     end
-    if issecretvalue and issecretvalue(idx) then
+    -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+    if EllesmereUI.IS_122 == true then
+        EllesmereUI.SetRaidMarkerTexture(holder.marker, idx)
+    elseif issecretvalue and issecretvalue(idx) then
         if holder.marker.SetSpriteSheetCell then
             pcall(holder.marker.SetSpriteSheetCell, holder.marker, idx, 4, 4, 64, 64)
         end

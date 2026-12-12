@@ -585,7 +585,12 @@ ns.Engine.SetPainter("raidicon", function(frame, unit)
     end
     local index = UnitExists(unit) and GetRaidTargetIndex(unit) or nil
     if index then
-        SetRaidTargetIconTexture(element, index)
+        -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+        if EllesmereUI.IS_122 == true then
+            EllesmereUI.SetRaidMarkerTexture(element, index)
+        else
+            SetRaidTargetIconTexture(element, index)
+        end
         element:Show()
     else
         element:Hide()

@@ -3,7 +3,7 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 local _, ns = ...
 local G = {}
 local FIRST_SLOT, LAST_SLOT = 1, 19
-local RETRY_DELAY, DEAD_DELAY, MAX_PASSES = 0.5, 2, 10
+local RETRY_DELAY, MAX_PASSES = 0.5, 10
 local restoring = false
 local jobs = 0  -- restores and weapon swaps running
 
@@ -158,15 +158,36 @@ local function Step(worn, slot, isFishingItem, used, report)
     return false
 end
 
+-- Passes held while the player is dead or a ghost, run again once alive; the
+-- frame listens only while one is held.
+local aliveWait, held
+local Pass
+local function WhenAlive(job, pass)
+    if not aliveWait then
+        held = {}
+        aliveWait = CreateFrame("Frame")
+        aliveWait:SetScript("OnEvent", function(self)
+            if UnitIsDeadOrGhost("player") then return end
+            self:UnregisterAllEvents()
+            local waiting = held
+            held = {}
+            for i = 1, #waiting do Pass(waiting[i][1], waiting[i][2]) end
+        end)
+    end
+    held[#held + 1] = { job, pass }
+    aliveWait:RegisterEvent("PLAYER_ALIVE")
+    aliveWait:RegisterEvent("PLAYER_UNGHOST")
+end
+
 -- One move per slot per pass: an off-hand can't go on until the pole has left both hands.
-local function Pass(job, pass)
+Pass = function(job, pass)
     local worn, report = job.worn, job.report
     if InCombatLockdown() and not job.weaponsOnly then
         EllesmereUI.CombatQueue.Defer("FishingRestore", function() Pass(job, pass) end)
         return
     end
     if UnitIsDeadOrGhost("player") then
-        C_Timer.After(DEAD_DELAY, function() Pass(job, pass) end)
+        WhenAlive(job, pass)
         return
     end
     local used, waiting = {}, false
@@ -220,17 +241,11 @@ function G.CombatMacro(state)
     return table.concat(lines, "\n")
 end
 
-local function Copy(t)
-    local c = {}
-    for k, v in pairs(t) do c[k] = v end
-    return c
-end
-
 -- done(report): links in report.missing, report.noSpace and report.kept; restorePending outlives a reload.
 function G.Restore(state, isFishingItem, done)
     if restoring or not state.normal then return false end
     restoring, state.restorePending = true, true
-    Run({ worn = Copy(state.normal), isFishingItem = isFishingItem, report = NewReport(),
+    Run({ worn = CopyTable(state.normal, true), isFishingItem = isFishingItem, report = NewReport(),
         done = function(report)
             restoring, state.restorePending, state.modeItems = false, nil, nil
             done(report)

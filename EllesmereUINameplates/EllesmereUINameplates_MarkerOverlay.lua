@@ -70,6 +70,11 @@ local function PaintMirror(m)
     -- type() is taint-safe: "nil" / "number" without reading a secret index
     local idx = m.unit and GetRaidTargetIndex(m.unit)
     if type(idx) == "nil" then m:Hide(); return end
+    -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+    -- The copy spans Blizzard's marker frame, which scales with the plate, so a
+    -- marker glyph of a fixed size cannot follow it: Blizzard's own marker
+    -- (never written) shows instead, not lifted in front.
+    if EllesmereUI.IS_122 == true then m:Hide(); return end
     SetRaidTargetIconTexture(m.icon, idx)
     m:Show()
 end

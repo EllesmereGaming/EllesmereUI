@@ -95,7 +95,7 @@ local castButton, indicator, restoreButton
 local BindCast, EndSession
 local gear = module.FishingGear
 local function GearState(create) return EllesmereUI.CharData("fishingGear", create) end
-local function FishError(message) print("EllesmereUI: " .. message) end
+local FishError = EllesmereUI.PrintError
 local function ReportRestore(report)
     if #report.missing > 0 then
         FishError(EllesmereUI.Lf("Not in your bags, not put back: %s", table.concat(report.missing, " ")))
@@ -118,7 +118,8 @@ local armedAt = 0             -- when the right-click was bound to the button
 local worldHooked = false
 -- Well Fed from every fishing food in the supplies list; only its Fishing Skill amount differs.
 local FISHING_WELL_FED = 1249521
-local FOOD_AURAS = { 433, 434, 435, 1127, 1129, 1131, 2639, 5004, 5006, 5007, 6410, 7737, 10256, 24005, 24707, 24869, 25660, 29008, 29073, 470362, 470369, 1225769, 1225771, 1225772 }
+-- Every eating aura a food casts: the press waits while one shows.
+local FOOD_AURAS = EllesmereUI.FOREVER_FOOD_AURAS
 
 -------------------------------------------------------------------------------
 --  Helpers
@@ -318,8 +319,7 @@ local function UpdateCastButton(viaClick)
         end
     end
     local food = supplies.Resolve(F.Get("foodChoice"), supplies.foods, UnitLevel("player"))
-    if food and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
-       and not (EllesmereUI.AuraKit and EllesmereUI.AuraKit.AurasRestricted()) then
+    if food and not EllesmereUI.AuraKit.AurasRestricted() then
         local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, FISHING_WELL_FED)
         if ok and aura == nil then
             -- Still eating toward Well Fed: the press waits rather than eating again.
@@ -532,7 +532,6 @@ local function BuildButton()
         if InCombatLockdown() then return end
         if down or (clickArmed and not down) then
             UpdateCastButton(clickArmed)
-
         end
         local onDown = self:GetAttribute("useOnKeyDown")
         -- No pole in hand (Equip Pole off): the cast fails, so no session.
@@ -617,9 +616,6 @@ end)
 
 local FEATURE_EVENTS = { "SPELLS_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_LEAVING_WORLD" }
 
--- Login and the options; takes effect immediately in both directions. The
--- button and the bindings only change out of combat: in combat the apply
--- waits for its end.
 -- Old Apply Lure toggles: lure (the key's, default on), clickLure (the double-click's, default off).
 local function MigrateLure()
     local saved = F.Read()
@@ -638,6 +634,30 @@ local function MigrateLure()
     cfg.lure, cfg.clickLure = nil, nil
 end
 
+-- The first bag update after login says the bags have loaded: a weapon swap a
+-- reload cut off mid-fight resumes, a restore cut off by a reload or logout
+-- finishes. Registered only while one waits.
+local bagWait
+local function AfterBagsLoad()
+    if not bagWait then
+        bagWait = CreateFrame("Frame")
+        bagWait:SetScript("OnEvent", function(self)
+            self:UnregisterAllEvents()
+            local state = GearState()
+            if not state then return end
+            if state.paused then
+                Resume()
+            elseif state.restorePending and not modeActive then
+                gear.Restore(state, IsFishingItem, ReportRestore)
+            end
+        end)
+    end
+    bagWait:RegisterEvent("BAG_UPDATE_DELAYED")
+end
+
+-- Login and the options; takes effect immediately in both directions. The
+-- button and the bindings only change out of combat: in combat the apply
+-- waits for its end.
 local booted = false
 local function Apply()
     if InCombatLockdown() then
@@ -651,20 +671,9 @@ local function Apply()
         local state = GearState()
         if state then
             modeActive = state.active == true
-            if state.paused then
-                if modeActive then
-                    paused = true
-                    C_Timer.After(2, Resume)
-                else
-                    state.paused = nil
-                end
-            end
-            -- A reload or logout in the middle of a restore: finish it once the bags have loaded.
-            if state.restorePending and not modeActive then
-                C_Timer.After(2, function()
-                    if not modeActive then gear.Restore(state, IsFishingItem, ReportRestore) end
-                end)
-            end
+            if state.paused and not modeActive then state.paused = nil end
+            paused = state.paused ~= nil
+            if paused or (state.restorePending and not modeActive) then AfterBagsLoad() end
         end
         local held = F.Read().held
         if held then
@@ -683,10 +692,7 @@ local function Apply()
     if restoreButton then ClearOverrideBindings(restoreButton) end
     ev:UnregisterAllEvents()
     UpdateIndicator()
-    if not AnyOn() then
-        ev:UnregisterAllEvents()
-        return
-    end
+    if not AnyOn() then return end
     BuildButton()
     local toggleKey = F.Get("key")
     if toggleKey and not LegacyKey() then
@@ -710,31 +716,12 @@ local function Apply()
     BindCast()
 end
 
--- fn runs when a supply item's name loads or the equipment sets change (the options' dropdowns).
-local namesWatch, namesFn
-local function WatchNames(fn)
-    namesFn = fn
-    if namesWatch then return end
-    local wanted = {}
-    for _, list in pairs({ supplies.lures, supplies.foods }) do
-        for _, entry in ipairs(list) do wanted[entry[1]] = true end
-    end
-    namesWatch = CreateFrame("Frame")
-    namesWatch:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-    namesWatch:RegisterEvent("EQUIPMENT_SETS_CHANGED")
-    namesWatch:SetScript("OnEvent", function(_, event, itemID)
-        if event == "GET_ITEM_INFO_RECEIVED" and not wanted[itemID] then return end
-        namesFn()
-    end)
-end
-
 -- Options-page entry points.
 EllesmereUI._Fishing = {
     Get = F.Get,
     Cfg = F.Cfg,
     Legacy = function() return LegacyKey() == true end,
     IndicatorOn = IndicatorOn,
-    WatchNames = WatchNames,
     GearState = GearState,
     Supplies = supplies,
     Apply = Apply,

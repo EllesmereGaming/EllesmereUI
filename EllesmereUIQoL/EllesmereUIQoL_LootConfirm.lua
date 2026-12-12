@@ -3,23 +3,47 @@ if EUI_CLIENT_BLOCKED then return end
 
 local frame = CreateFrame("Frame")
 local active = false
+-- The popup asking for a roll, and that roll: it closes when the roll ends, as
+-- Blizzard's does. The two cancel events are held only while it is open.
+local asked, askedRoll
 
 local LR = EllesmereUI._LootRolls
 local AUTO_KEY = { [1] = "autoConfirmNeed", [2] = "autoConfirmGreed" }
 
-frame:SetScript("OnEvent", function(_, _, rollID, rollType)
+local function Forget()
+    asked, askedRoll = nil, nil
+    frame:UnregisterEvent("CANCEL_LOOT_ROLL")
+    frame:UnregisterEvent("CANCEL_ALL_LOOT_ROLLS")
+end
+
+frame:SetScript("OnEvent", function(_, event, rollID, rollType)
+    if event ~= "CONFIRM_LOOT_ROLL" then
+        if event == "CANCEL_ALL_LOOT_ROLLS" or rollID == askedRoll then
+            EllesmereUI:CloseConfirmPopup(asked)
+            Forget()
+        end
+        return
+    end
     local key = AUTO_KEY[rollType]
     if key and LR.Get(key) then
         ConfirmLootRoll(rollID, rollType)
         return
     end
-    EllesmereUI:ShowConfirmPopup({
+    local handle
+    handle = EllesmereUI:ShowConfirmPopup({
         title       = "Bind on Pickup",
         message     = LOOT_NO_DROP:format(GetLootRollItemLink(rollID) or ""),
         confirmText = OKAY,
         cancelText  = CANCEL,
-        onConfirm   = function() ConfirmLootRoll(rollID, rollType) end,
+        onConfirm   = function()
+            if asked == handle then Forget() end
+            ConfirmLootRoll(rollID, rollType)
+        end,
+        onCancel    = function() if asked == handle then Forget() end end,
     })
+    asked, askedRoll = handle, rollID
+    frame:RegisterEvent("CANCEL_LOOT_ROLL")
+    frame:RegisterEvent("CANCEL_ALL_LOOT_ROLLS")
 end)
 
 function LR.ApplyAutoConfirm()

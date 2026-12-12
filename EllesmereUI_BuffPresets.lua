@@ -23,6 +23,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- and rank 1 an alt, so the two clients never share one stored checkbox
 -- with different defaults. Active Mitigation, Lesser Healing Buffs and
 -- Support are not offered on this client.
+-- Every eating aura a WoW Forever food casts (each food rank is its own id):
+-- the Food preset below and Forever Essentials' fishing key read it.
+local FOREVER_FOOD_AURAS = { 433, 434, 435, 1127, 1129, 1131, 2639, 5004, 5006, 5007, 6410, 7737,
+    10256, 24005, 24707, 24869, 25660, 29008, 29073, 470362, 470369, 1225769, 1225771, 1225772 }
+if EllesmereUI.IS_FOREVER == true then EllesmereUI.FOREVER_FOOD_AURAS = FOREVER_FOOD_AURAS end
+
 -- Both catalogues are built on every client: the running client's one
 -- becomes EllesmereUI.BUFF_PRESETS; the other one only feeds the cross-client
 -- id sets and preset list at the end of this file.
@@ -149,9 +155,7 @@ local function ForeverCatalogue()
             consumables = {
                 -- Food and Drink: every eating or drinking aura a Forever item
                 -- casts (each food and drink rank is its own id).
-                [433] = { class = "ALL", disabled = true, alts = { 434, 435, 1127, 1129, 1131, 2639,
-                    5004, 5006, 5007, 6410, 7737, 10256, 24005, 24707, 24869, 25660, 29008, 29073,
-                    470362, 470369, 1225769, 1225771, 1225772 } },  -- Food
+                [433] = { class = "ALL", disabled = true, alts = { select(2, unpack(FOREVER_FOOD_AURAS)) } },  -- Food
                 [430] = { class = "ALL", disabled = true, alts = { 431, 432, 1133, 1135, 1137, 22734,
                     24355, 29007, 468767 } },  -- Drink
                 [17626] = { class = "ALL" },  -- Flask of the Titans

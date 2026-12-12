@@ -69,6 +69,46 @@ if EllesmereUI.IS_122 == true then
         if remain == nil then return nil end
         return total, elapsed, remain
     end
+
+    -- 12.2 UNTAGGED [GetRaidTargetIndex]: once the raid target index is tagged,
+    -- drop this helper and its callers' 12.2 branches (Blizzard's
+    -- SetRaidTargetIconTexture works again). Paints a raid marker for a raid
+    -- target index, which addon code always gets secret. On 12.2 no texture
+    -- setter takes it: SetSpriteSheetCell (Blizzard's helper) and SetTexCoord
+    -- take only tagged secrets from addon code, and SetTexture refuses a secret
+    -- path. So the marker is drawn as an inline texture in a font string of ours
+    -- (SetFormattedText formats the secret on the C side), centered on the
+    -- marker texture, at a font size of the marker's size. The texture stays the
+    -- box: its anchors, size and Show / Hide (mirrored onto the glyph) are the
+    -- caller's as before; its own art is held at alpha 0. size: the marker's
+    -- size, passed by every nameplate caller (a plate region is never measured);
+    -- elsewhere nil reads the texture's own height. Called by the Unit Frames,
+    -- Nameplates, Raid & Party Frames and Mythic+ Tools markers, each behind the
+    -- same gate.
+    local MARKER_GLYPH = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_%d:0|t"
+    local markerGlyph = setmetatable({}, { __mode = "k" })
+    function EllesmereUI.SetRaidMarkerTexture(tex, index, size)
+        local fs = markerGlyph[tex]
+        if not fs then
+            fs = tex:GetParent():CreateFontString(nil, "OVERLAY", nil, 7)
+            fs:SetPoint("CENTER", tex, "CENTER", 0, 0)
+            fs:SetShown(tex:IsShown())
+            hooksecurefunc(tex, "Show", function() fs:Show() end)
+            hooksecurefunc(tex, "Hide", function() fs:Hide() end)
+            hooksecurefunc(tex, "SetShown", function(_, shown) fs:SetShown(shown) end)
+            tex:SetAlpha(0)
+            markerGlyph[tex] = fs
+        end
+        if not size then
+            size = tex:GetHeight()
+            if issecretvalue(size) or size <= 0 then size = 16 end
+        end
+        if fs._euiSize ~= size then
+            fs._euiSize = size
+            fs:SetFont(STANDARD_TEXT_FONT, size, "")
+        end
+        fs:SetFormattedText(MARKER_GLYPH, index)
+    end
 end
 -- Global cooldown reference spell: Forever reports nothing on 61304 and uses
 -- Classic's 29515.

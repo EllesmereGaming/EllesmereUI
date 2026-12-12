@@ -367,7 +367,7 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
 
     local autoRow
     autoRow, h = W:DualRow(parent, y,
-        { type = "toggle", text = "Auto-confirm Bind on Pickup Rolls", undoReload = true,
+        { type = "toggle", text = "Auto-Confirm Bind on Pickup Rolls", undoReload = true,
           tooltip = "Skips the bind on pickup confirmation after you roll Need or Greed (pick which in its settings). Turning it off needs a reload.",
           getValue = function() return LR.Get("autoConfirmBoP") end,
           setValue = function(v)
@@ -390,10 +390,10 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
         EllesmereUI.BlankRowCfg()
     ); y = y - h
     local function NoApply() end
-    EllesmereUI.BuildInlineCog(autoRow._leftRegion, CogOpts("Auto-confirm Settings", {
+    EllesmereUI.BuildInlineCog(autoRow._leftRegion, CogOpts("Auto-Confirm Settings", {
         CogRow({ type = "toggle", label = "Need" }, "autoConfirmNeed", NoApply),
         CogRow({ type = "toggle", label = "Greed" }, "autoConfirmGreed", NoApply),
-    }, function() return not LR.Get("autoConfirmBoP") end, "Auto-confirm Bind on Pickup Rolls"))
+    }, function() return not LR.Get("autoConfirmBoP") end, "Auto-Confirm Bind on Pickup Rolls"))
 
     _, h = W:Spacer(parent, y, 20);  y = y - h
 
