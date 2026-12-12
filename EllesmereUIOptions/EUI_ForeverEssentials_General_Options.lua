@@ -842,13 +842,11 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
 
     _, h = W:Spacer(parent, y, 20);  y = y - h
     hdr, h = W:SectionHeader(parent, "FISHING", y);  y = y - h
-    -- The Bobber Indicator's mover exists only while the indicator can show:
-    -- the Fishing Key bound with Reel In and Bobber Indicator on (the cog's
-    -- rows), so the button names whichever of the three is missing.
+    -- The Bobber Indicator's mover needs both keys bound and the indicator on; the button names what's missing.
     EllesmereUI.BuildSectionUnlockJump(hdr, { key = "EUI_FishingBobber",
         disabled = function() return FI.Get("key") == nil or FI.Get("fishingKey") == nil or not FI.Get("indicator") end,
         disabledTooltip = function()
-            if FI.Get("key") == nil then return "Fishing Key" end
+            if FI.Get("key") == nil then return "Toggle Fishing Mode" end
             if FI.Get("fishingKey") == nil then return "Fishing Keybind" end
             return "Bobber Indicator"
         end })
@@ -896,7 +894,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             },
             anchorTo = kbBtn,
             disabled = function() return FI.Get("key") == nil end,
-            disabledTooltip = "Fishing Key",
+            disabledTooltip = "Toggle Fishing Mode",
         })
 
         EllesmereUI.BuildInlineCog(modeRow._rightRegion, {
@@ -917,7 +915,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
           getValue = function() return FI.Get("doubleClick") end,
           setValue = function(v)
               SetFish("doubleClick", v)
-              EllesmereUI:RefreshPage()  -- the cog's disabled state
+              EllesmereUI:RefreshPage()
           end }
     ); y = y - h
     if not EllesmereUI._prebuilding then

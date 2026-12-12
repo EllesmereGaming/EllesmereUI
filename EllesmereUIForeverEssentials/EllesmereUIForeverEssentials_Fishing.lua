@@ -3,20 +3,24 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 -------------------------------------------------------------------------------
 --  EllesmereUIForeverEssentials_Fishing.lua  (WoW Forever only)
 --  Fishing helpers, each its own setting (all off by default):
---  Fishing Key      one key casts; it first equips a pole when none is in
---                   hand (Equip Pole) and applies the selected lure. With
---                   Reel In (cog), once soft interact targets the bobber the
---                   key reels in; where the target's identity is secret, any
---                   soft target does. The Bobber Indicator (cog) shows
---                   whether it reels.
+--  Fishing Mode     the toggle key puts the fishing set or a pole on and
+--                   binds the Fishing Keybind; pressed again, it puts back
+--                   the gear last worn outside fishing (FishingGear.lua).
+--  Fishing Keybind  in the mode, applies the selected lure and eats the
+--                   selected food when due, else casts; once soft interact
+--                   targets the bobber it reels in (any soft target where
+--                   its identity is secret). The Bobber Indicator (cog)
+--                   shows whether it reels. A key set before the mode
+--                   existed keeps working alone, equipping a pole first
+--                   (Equip Pole).
 --  Double-Click     a pole in hand: a quick second right-click on the world
---                   casts or applies the selected lure.
+--                   does what the key does, short of equipping a pole.
 --  Fishing Sounds   sound and effects on and up, music and ambience down,
 --                   for the session (the game's sound off before: the
 --                   effects alone).
 --
---  Every action is a real key press or click on a secure button, bound out
---  of combat only. A session starts with a cast and ends on moving, combat
+--  Every action but the gear swaps is a real key press or click on a secure
+--  button, bound out of combat only. A session starts with a cast and ends on moving, combat
 --  or a load; the CVars it changes go through EllesmereUI.HoldCVar, their
 --  values from before saved and put back at the next login after a reload.
 -------------------------------------------------------------------------------
@@ -29,8 +33,8 @@ local function IsWheelKey(key)
 end
 
 -- Settings live in EllesmereUIDB.fishing; unset keys read these. key: the
--- Fishing Key (nil: none); held: [set] = { [cvar] = the value before };
--- pos: where Unlock Mode put the Bobber Indicator.
+-- mode's toggle key (nil: none); fishingKey: the cast key in the mode;
+-- held: [set] = { [cvar] = the value before }; pos: the Bobber Indicator's.
 local F = module.Feature("fishing", {
     reel = true, indicator = true, equip = true, combatWeapons = false,
     doubleClick = false, sound = false,
@@ -39,8 +43,6 @@ local F = module.Feature("fishing", {
 -- The Fishing ranks, highest first.
 local FISHING_SPELLS = { 18248, 7732, 7731, 7620 }
 
--- Lures, best first (item ID): Aquadynamic Fish Attractor, Bright Baubles,
--- Flesh Eating Worm, Nightcrawlers, Aquadynamic Fish Lens, Shiny Bauble.
 local supplies = module.FishingSupplies
 
 -- The bobber (game object ID).
@@ -158,10 +160,13 @@ local function PoleInBags()
     return best
 end
 
+-- modeItems: the set the mode put on, so a set changed or deleted mid-mode still counts.
 local function IsFishingItem(slot, id)
     if IsPole(id) then return true end
     local state = GearState()
-    local items = state and state.fishingSet and gear.SetItems(state.fishingSet)
+    if not state then return false end
+    if state.modeItems and state.modeItems[slot] == id then return true end
+    local items = state.fishingSet and gear.SetItems(state.fishingSet)
     return items ~= nil and items[slot] == id
 end
 
@@ -272,7 +277,7 @@ local function BuildIndicator()
 end
 
 local function UpdateIndicator()
-    if not (lineOut and IndicatorOn()) then
+    if not (lineOut and IndicatorOn() and KeyOn()) then
         if indicator then indicator:Hide() end
         return
     end
@@ -289,8 +294,7 @@ end
 -------------------------------------------------------------------------------
 --  The key and the double-click
 -------------------------------------------------------------------------------
--- What the next press does (viaClick: the double-click's, which has its own
--- Apply Lure). Out of combat only.
+-- What the next press does (viaClick: the double-click, which never equips a pole). Out of combat only.
 local function UpdateCastButton(viaClick)
     if not castButton then return end
     if InCombatLockdown() then
@@ -317,14 +321,15 @@ local function UpdateCastButton(viaClick)
     if food and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
        and not (EllesmereUI.AuraKit and EllesmereUI.AuraKit.AurasRestricted()) then
         local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, FISHING_WELL_FED)
-        for i = 1, #FOOD_AURAS do
-            local found, active = pcall(C_UnitAuras.GetPlayerAuraBySpellID, FOOD_AURAS[i])
-            if found and active then
-                castButton:SetAttribute("type", nil)
-                return
-            end
-        end
         if ok and aura == nil then
+            -- Still eating toward Well Fed: the press waits rather than eating again.
+            for i = 1, #FOOD_AURAS do
+                local found, active = pcall(C_UnitAuras.GetPlayerAuraBySpellID, FOOD_AURAS[i])
+                if found and active then
+                    castButton:SetAttribute("type", nil)
+                    return
+                end
+            end
             castButton:SetAttribute("type", "item")
             castButton:SetAttribute("item", "item:" .. food)
             return
@@ -490,7 +495,11 @@ local function BuildButton()
                 return
             end
             local pole = not setID and not PoleInHand() and PoleInBags()
-            gear.Track(state, IsFishingItem)
+            if not gear.Track(state, IsFishingItem) then
+                FishError(EllesmereUI.L("Your gear is still moving: press again in a moment."))
+                return
+            end
+            state.modeItems = setName and gear.SetItems(setID) or nil
             if (setName and not equipped) or pole then
                 if setName then
                     self:SetAttribute("type", "equipmentset")
@@ -513,6 +522,7 @@ local function BuildButton()
             toggling = nil
             if not modeActive then EndSession() end
             BindCast()
+            UpdateIndicator()
         end
     end)
     -- The press sets what the click does (pole, lure or cast), out of combat; in
@@ -521,7 +531,6 @@ local function BuildButton()
     castButton:SetScript("PreClick", function(self, _, down)
         if InCombatLockdown() then return end
         if down or (clickArmed and not down) then
-            -- An armed double-click keeps reading its own Apply Lure, not the key's.
             UpdateCastButton(clickArmed)
 
         end
@@ -636,7 +645,6 @@ local function Apply()
         local state = GearState()
         if state then
             modeActive = state.active == true
-            -- A reload or logout in the middle of a restore: finish it once the bags have loaded.
             if state.paused then
                 if modeActive then
                     paused = true
@@ -645,6 +653,7 @@ local function Apply()
                     state.paused = nil
                 end
             end
+            -- A reload or logout in the middle of a restore: finish it once the bags have loaded.
             if state.restorePending and not modeActive then
                 C_Timer.After(2, function()
                     if not modeActive then gear.Restore(state, IsFishingItem, ReportRestore) end
@@ -655,6 +664,12 @@ local function Apply()
         if held then
             for set in pairs(held) do Release(set) end
         end
+    end
+    if modeActive and not (F.Get("key") and not LegacyKey()) then
+        -- The toggle key was unbound mid-mode: nothing could end it any more.
+        local state = GearState(true)
+        modeActive, paused, state.active, state.paused = false, false, false, nil
+        gear.Restore(state, IsFishingItem, ReportRestore)
     end
     EndSession()
     Disarm()

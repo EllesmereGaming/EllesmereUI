@@ -232,13 +232,11 @@ function G.Restore(state, isFishingItem, done)
     restoring, state.restorePending = true, true
     Run({ worn = Copy(state.normal), isFishingItem = isFishingItem, report = NewReport(),
         done = function(report)
-            restoring, state.restorePending = false, nil
+            restoring, state.restorePending, state.modeItems = false, nil, nil
             done(report)
         end })
     return true
 end
-
-function G.Busy() return jobs > 0 end
 
 local function Always() return true end
 
