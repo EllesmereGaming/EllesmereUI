@@ -858,14 +858,17 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             get = function() return FI.Get(key) end,
             set = function(v) SetFish(key, v) end }
     end
-    local fishKeyRow
-    fishKeyRow, h = W:DualRow(parent, y,
+    local modeRow
+    modeRow, h = W:DualRow(parent, y,
         { type = "label", text = "Toggle Fishing Mode",
           tooltip = "Equip fishing gear or restore your previous gear." },
-        { type = "label", text = "Fishing Keybind" }
+        { type = "toggle", text = "Fishing Sounds",
+          tooltip = "Boosts sound and lowers music while you fish, even in the background.",
+          getValue = function() return FI.Get("sound") end,
+          setValue = function(v) SetFish("sound", v) end }
     );  y = y - h
     do
-        local rgn = fishKeyRow._leftRegion
+        local rgn = modeRow._leftRegion
         local kbBtn
         if not EllesmereUI._prebuilding then
         local refresh
@@ -896,21 +899,17 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             disabledTooltip = "Fishing Key",
         })
 
-    end
-
-    if not EllesmereUI._prebuilding then
-        local button, refresh = EllesmereUI.BuildKeybindButton(fishKeyRow._rightRegion, {
-            w = 140, h = 30, font = 13, wheel = true, mouse = true,
-            get = function() return FI.Get("fishingKey") end,
-            set = function(v) FI.Cfg().modeConfigured = true; SetFish("fishingKey", v) end,
-            tooltip = "Left-click, then press a key or scroll.\nRight-click to unbind.",
+        EllesmereUI.BuildInlineCog(modeRow._rightRegion, {
+            title = "Fishing Sounds",
+            rows = { fishRow("Include Master", "Set master volume to 100% while fishing and restore it afterward.", "soundMaster") },
+            disabled = function() return not FI.Get("sound") end,
+            disabledTooltip = "Fishing Sounds",
         })
-        EllesmereUI.PanelPP.Point(button, "RIGHT", fishKeyRow._rightRegion, "RIGHT", -20, 0)
-        EllesmereUI.RegisterWidgetRefresh(refresh)
     end
 
-    local doubleRow
-    doubleRow, h = W:DualRow(parent, y,
+    local keyRow
+    keyRow, h = W:DualRow(parent, y,
+        { type = "label", text = "Fishing Keybind" },
         { type = "toggle", text = "Double-Click to Cast",
           tooltip = "Double right-click the world to cast.",
           disabled = function() return EllesmereUI.PadGamepadUI() end,
@@ -919,19 +918,17 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
           setValue = function(v)
               SetFish("doubleClick", v)
               EllesmereUI:RefreshPage()  -- the cog's disabled state
-          end },
-        { type = "toggle", text = "Fishing Sounds",
-          tooltip = "Boosts sound and lowers music while you fish, even in the background.",
-          getValue = function() return FI.Get("sound") end,
-          setValue = function(v) SetFish("sound", v) end }
+          end }
     ); y = y - h
-    do
-        EllesmereUI.BuildInlineCog(doubleRow._rightRegion, {
-            title = "Fishing Sounds",
-            rows = { fishRow("Include Master", "Set master volume to 100% while fishing and restore it afterward.", "soundMaster") },
-            disabled = function() return not FI.Get("sound") end,
-            disabledTooltip = "Fishing Sounds",
+    if not EllesmereUI._prebuilding then
+        local button, refresh = EllesmereUI.BuildKeybindButton(keyRow._leftRegion, {
+            w = 140, h = 30, font = 13, wheel = true, mouse = true,
+            get = function() return FI.Get("fishingKey") end,
+            set = function(v) FI.Cfg().modeConfigured = true; SetFish("fishingKey", v) end,
+            tooltip = "Left-click, then press a key or scroll.\nRight-click to unbind.",
         })
+        EllesmereUI.PanelPP.Point(button, "RIGHT", keyRow._leftRegion, "RIGHT", -20, 0)
+        EllesmereUI.RegisterWidgetRefresh(refresh)
     end
 
     local lureValues, lureOrder = { best = "Best in Bags", none = "None" }, { "best", "none" }
