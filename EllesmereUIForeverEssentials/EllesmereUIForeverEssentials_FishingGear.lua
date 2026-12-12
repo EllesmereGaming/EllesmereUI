@@ -182,6 +182,29 @@ local function Pass(state, isFishingItem, pass, report, done)
     C_Timer.After(RETRY_DELAY, function() Pass(state, isFishingItem, pass + 1, report, done) end)
 end
 
+-- Weapons are the only gear the game lets you swap in combat.
+local COMBAT_SLOTS = { INVSLOT_MAINHAND, INVSLOT_OFFHAND, INVSLOT_RANGED }
+
+-- A secure macro that puts the saved weapons back; set it before combat locks the button.
+function G.CombatMacro(state)
+    local worn = state and state.worn
+    if not worn then return nil end
+    local lines, used = {}, {}
+    for _, slot in ipairs(COMBAT_SLOTS) do
+        local want = worn[slot]
+        local wantID = want and LinkID(want) or nil
+        if wantID and GetInventoryItemID("player", slot) ~= wantID then
+            local bag, bagSlot = FindInBags(want, wantID, used)
+            if bag then
+                used[bag * 1000 + bagSlot] = true
+                lines[#lines + 1] = ("/equipslot %d %d %d"):format(slot, bag, bagSlot)
+            end
+        end
+    end
+    if #lines == 0 then return nil end
+    return table.concat(lines, "\n")
+end
+
 -- done(report): links in report.missing, report.noSpace and report.kept (changed while fishing).
 function G.Restore(state, isFishingItem, done)
     if restoring or not state.worn then return false end

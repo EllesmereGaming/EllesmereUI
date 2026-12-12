@@ -402,8 +402,16 @@ local function BuildButton()
     restoreButton:Hide()
     local toggling
     restoreButton:SetScript("PreClick", function(self, _, down)
-        if InCombatLockdown() then return end
         if not down then return end
+        if InCombatLockdown() then
+            -- The weapons macro set as combat started runs; armor follows once combat ends.
+            toggling = nil
+            if modeActive then
+                toggling = false
+                gear.Restore(GearState(true), IsPole, ReportRestore)
+            end
+            return
+        end
         toggling = nil
         self:SetAttribute("type", nil)
         if gear.Restoring() then
@@ -444,10 +452,10 @@ local function BuildButton()
         end
     end)
     restoreButton:SetScript("PostClick", function(self, _, down)
-        if InCombatLockdown() or toggling == nil then return end
+        if toggling == nil then return end
         local onDown = self:GetAttribute("useOnKeyDown")
         if (onDown and down) or (not onDown and not down) then
-            self:SetAttribute("type", nil)
+            if not InCombatLockdown() then self:SetAttribute("type", nil) end
             modeActive = toggling
             GearState(true).active = modeActive
             toggling = nil
@@ -530,7 +538,12 @@ ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
         if event == "PLAYER_REGEN_DISABLED" then
             ClearOverrideBindings(clickOwner)
             clickArmed = false
-            if not InCombatLockdown() then castButton:SetAttribute("useOnKeyDown", IsWheelKey(CastKey())) end
+            if not InCombatLockdown() then
+                castButton:SetAttribute("useOnKeyDown", IsWheelKey(CastKey()))
+                local macro = (modeActive or gear.Restoring()) and gear.CombatMacro(GearState())
+                restoreButton:SetAttribute("type", macro and "macro" or nil)
+                restoreButton:SetAttribute("macrotext", macro or nil)
+            end
         end
         lineOut = false
         EndSession()
