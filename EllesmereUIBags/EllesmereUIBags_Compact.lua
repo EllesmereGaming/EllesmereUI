@@ -54,8 +54,6 @@ local GetCatTitleSize = ns.GetCatTitleSize
 local GetOrCreateSlot = ns.GetOrCreateSlot
 local RenderButton = ns.RenderButton
 local ShowRecentClearButton = ns.ShowRecentClearButton
-local BuildSlotBuckets = ns.BuildSlotBuckets
-local BuildExpansionBuckets = ns.BuildExpansionBuckets
 local PlaceEmptyPad = ns.PlaceEmptyPad
 
 -- Height of a label band for a label font size (default: the bags' Category Title Size)
@@ -85,7 +83,7 @@ function ns.CompactNewOut()
         bandTop = {}, bandH = {},               -- per band
         labelBand = 0,                          -- label band height used (0: no labels)
         -- Inputs of the last plan
-        _mN = 0, _mColumns = 0, _mBandH = 0, _mLooks = 0, _mPitch = 0, _mGap = 0, _mSize = {}, _mLabel = {},
+        _mN = 0, _mColumns = 0, _mBandH = 0, _mLooks = 0, _mPitch = 0, _mGap = 0, _mSize = {}, _mLabel = {}, _mBreak = {},
         -- The last plan: per group its icon columns and block width in cells,
         -- per band its first and last group and its rows
         _pCols = {}, _pWidth = {}, _pBands = 0, _pFirst = {}, _pLast = {}, _pRows = {},
@@ -96,6 +94,8 @@ end
 -- group, the column count, the width a band may take (in BandWidth's units),
 -- the label band height
 local pSize, pColumns, pCap, pBand
+-- pBreak[g]: group g starts a new band (nil: no forced breaks)
+local pBreak
 local pLabel = {}
 -- FitBand: each block's columns, and the widening offers in the order they go
 local fbCols = {}
@@ -286,6 +286,7 @@ local function Plan(n, out)
         -- another after them, gaps included
         local kMin, kMax, before = 1, 1, -GAP_EXTRA
         for j = i, n do
+            if j > i and pBreak and pBreak[j] then break end
             local s = pSize[j]
             local need = ceil(s / pColumns)
             if need > kMin then kMin = need end
@@ -372,7 +373,7 @@ end
 -- CompactNewOut; out.contentW: the px width the window gives the grid, see
 -- below) and returns cells, bands, bottomY (6 px below the last band, like a
 -- grid section end).
-function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
+function ns.CompactPack(size, labelW, n, columns, bandH, startY, out, brk)
     if n < 1 then
         out.contentW = nil
         return 0, 0, startY
@@ -381,15 +382,16 @@ function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
     -- Memo inputs: the group count, each group's cells and label width
     -- (rounded up to whole px, which keeps every label cell count), columns,
     -- bandH, LOOKS_ROWS and the slot pitch / gap
-    local mSize, mLabel = out._mSize, out._mLabel
+    local mSize, mLabel, mBreak = out._mSize, out._mLabel, out._mBreak
     local same = out._mN == n and out._mColumns == columns and out._mBandH == bandH
         and out._mLooks == LOOKS_ROWS and out._mPitch == PITCH and out._mGap == GAP_EXTRA
     local band = 0
     for g = 1, n do
         local s, lw = size[g], ceil(labelW[g])
         if lw > 0 then band = bandH end
-        if mSize[g] ~= s or mLabel[g] ~= lw then
-            mSize[g], mLabel[g] = s, lw
+        local b = brk and brk[g] or false
+        if mSize[g] ~= s or mLabel[g] ~= lw or mBreak[g] ~= b then
+            mSize[g], mLabel[g], mBreak[g] = s, lw, b
             same = false
         end
     end
@@ -399,7 +401,7 @@ function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
     if not same then
         out._mN, out._mColumns, out._mBandH, out._mLooks = n, columns, bandH, LOOKS_ROWS
         out._mPitch, out._mGap = PITCH, GAP_EXTRA
-        pSize, pColumns, pCap, pBand = mSize, columns, columns * PITCH, band
+        pSize, pColumns, pCap, pBand, pBreak = mSize, columns, columns * PITCH, band, mBreak
         for g = 1, n do pLabel[g] = max(1, ceil((mLabel[g] + 2 * SPACING - BLOCK_GAP) / PITCH)) end
         Plan(n, out)
     end
@@ -643,7 +645,9 @@ local ZONE_PIN, ZONE_ASSIGN = 1, 2
 -- One pass's groups and cells, reused across passes (entries past the counts are stale)
 local gN, cN = 0, 0
 local gLabel, gHint, gInter, gClear, gSize, gW, gLi = {}, {}, {}, {}, {}, {}, {}
-local gZone, gKey, gPlanW, gReag = {}, {}, {}, {}
+local gZone, gKey, gPlanW, gReag, gBrk = {}, {}, {}, {}, {}
+-- The next group starts a new band (a group-by split's header and buckets)
+local breakNext = false
 local cData = {}
 -- The layout hold is active this pass; per group its hold key (false: none)
 -- and cells with pads, and a section's held buckets (made on first use)
@@ -674,6 +678,8 @@ local function AddGroup(label, hint, interactive, clear, zone, key, reagent, hol
     gZone[gN] = zone or false
     gKey[gN] = key or false
     gReag[gN] = reagent and true or false
+    gBrk[gN] = breakNext
+    breakNext = false
     if holdOn then gHKey[gN] = holdKey or false end
     gSize[gN] = 0
 end
@@ -687,6 +693,7 @@ end
 -- Starts a pass: called by ns.RenderGridView right after its per-pass reset
 function ns.CompactBagsBegin(hold)
     gN, cN = 0, 0
+    breakNext = false
     zonesOn = ns.GetSelection() >= 0
     holdOn = hold
     if hold and not gCells then gHKey, gCells, holdList = {}, {}, {} end
@@ -702,34 +709,44 @@ end
 -- "<section>: <bucket>", the others by their bucket. Labels end in their
 -- item count.
 -- holdKey: the section's hold key (default ns.Hold.LABEL .. name); an emptied held one stays.
-function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, reagent, holdKey)
+-- grouped: a group-by split, drawn as the section's own header row with its buckets on rows below.
+function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, reagent, holdKey, grouped)
     local count = #items
     local pin = kind == "pinned"
     local zone = false
     if zonesOn then
         if pin then zone = ZONE_PIN elseif assignKey then zone = ZONE_ASSIGN end
     end
-    local nested = (kind == "slot" or kind == "exp") and count > 0
+    local nested = (kind == "slot" or kind == "exp" or ns.RuleCats.IsGroupMode(kind)) and count > 0
     local hk = holdOn and (holdKey or ns.Hold.LABEL .. name)
     if nested or (hk and count == 0) then
         local buckets = items  -- no items: no buckets, only held ones
         if nested then
-            buckets = (kind == "slot") and BuildSlotBuckets(items) or BuildExpansionBuckets(items)
+            buckets = ns.RuleCats.NestBuckets(kind, items)
         end
         local keys
         if hk then buckets, keys = ns.Hold.Buckets("bags", hk, buckets, holdList, "items") end
+        grouped = grouped and nested
+        if grouped then
+            breakNext = true
+            if name ~= "" then
+                AddGroup(CountLabel(gN + 1, false, name, count), false, false, false, zone, assignKey, reagent, false)
+                breakNext = true
+            end
+        end
         local first = true
         for b = 1, #buckets do
             local bucket = buckets[b]
             local bItems = bucket.items
             local bn = #bItems
             if bn > 0 or (keys and bItems == ns.Hold.NONE) then
-                AddGroup(CountLabel(gN + 1, first and name, bucket.label, bn), false, false, false, zone, assignKey, reagent, keys and keys[b])
+                AddGroup(CountLabel(gN + 1, not grouped and first and name, bucket.label, bn), false, false, false, zone, assignKey, reagent, keys and keys[b])
                 for j = 1, bn do AddCell(bItems[j]) end
                 first = false
             end
         end
-        if not first then return end
+        if grouped then breakNext = true end
+        if not first or grouped then return end
     end
     local clear = false
     hint = hint or false
@@ -956,7 +973,7 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
     if not bagOut then bagOut = ns.CompactNewOut() end
     local out = bagOut
     local bandH = size + BAND_PAD
-    local _, _, bottomY = ns.CompactPack(sizes, gPlanW, n, columns, bandH, startY, out)
+    local _, _, bottomY = ns.CompactPack(sizes, gPlanW, n, columns, bandH, startY, out, gBrk)
     local groupX, groupY, groupW = out.groupX, out.groupY, out.groupW
 
     for g = 1, n do

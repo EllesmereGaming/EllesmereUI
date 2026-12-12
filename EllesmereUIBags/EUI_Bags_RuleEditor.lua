@@ -23,6 +23,26 @@ function Model.PrioLabels()
     }
 end
 
+-- Dropdown values and order; "default" stands for no setting (nil).
+function Model.GroupByChoices()
+    local RC = ns.RuleCats
+    local values, order = { default = RC.GroupByLabel(nil), _noLoc = true }, { "default" }
+    for _, m in ipairs(RC.VisibleGroupModes()) do
+        values[m] = RC.GroupByLabel(m)
+        order[#order + 1] = m
+    end
+    return values, order
+end
+
+function Model.GroupByKey(mode)
+    return ns.RuleCats.ValidGroupBy(mode) or "default"
+end
+
+function Model.GroupByFromKey(key)
+    if key == "default" then return nil end
+    return key
+end
+
 local function CopySet(t)
     local out = {}
     if type(t) == "table" then
@@ -38,15 +58,17 @@ function Model.Pending(mgr, key, seed)
     local p
     if key == nil then
         p = { name = seed and seed.name or "", icon = seed and seed.icon or DEFAULT_ICON, rule = "",
-              prio = NewPrio(), ignore = {}, user = true, prioOK = true }
+              prio = NewPrio(), ignore = {}, user = true, prioOK = true, gbOK = true }
     else
         local idx, cat = mgr:IndexOf(key)
         if not idx then return nil end
         p = { key = key, name = cat.name or "", icon = cat.icon, rule = cat.rule or "",
               prio = mgr:GetPriority(idx) or NewPrio(), ignore = CopySet(cat.ignore),
-              user = cat.isUserCreated and true or false, prioOK = Model.CanSetPriority(cat), gv = cat.gv }
+              user = cat.isUserCreated and true or false, prioOK = Model.CanSetPriority(cat),
+              groupBy = cat.groupBy, gbOK = ns.RuleCats.CanSetGroupBy(cat), gv = cat.gv }
     end
-    p.orig = { name = p.name, icon = p.icon, rule = p.rule, prio = p.prio, ignore = CopySet(p.ignore) }
+    p.orig = { name = p.name, icon = p.icon, rule = p.rule, prio = p.prio, ignore = CopySet(p.ignore),
+               groupBy = p.groupBy }
     return p
 end
 
@@ -150,6 +172,7 @@ function Model.Commit(mgr, p, rename)
         end
     end
     if p.prioOK and p.prio ~= o.prio then mgr:SetCategoryPriority(key, p.prio) end
+    if p.gbOK and p.groupBy ~= o.groupBy then mgr:SetCategoryGroupBy(key, p.groupBy) end
     return key
 end
 
@@ -915,6 +938,13 @@ local function BuildPriority(popup)
         function(v) if E.p then E.p.prio = v end end)
 end
 
+local function BuildGroupBy(popup)
+    local values, order = Model.GroupByChoices()
+    return BuildDD(popup, values, order,
+        function() return Model.GroupByKey(E.p and E.p.groupBy) end,
+        function(v) if E.p then E.p.groupBy = Model.GroupByFromKey(v) end end)
+end
+
 local SUG_W, SUG_ROW_H = 240, 20
 
 local function SuggestShown()
@@ -1168,8 +1198,12 @@ local function Build()
     E.prioDD:SetPoint("RIGHT", popup, "TOPRIGHT", -PAD, -65)
     E.prioLbl = Label(popup, EllesmereUI.L("Priority"))
     E.prioLbl:SetPoint("RIGHT", E.prioDD, "LEFT", -8, 0)
+    E.groupByDD = BuildGroupBy(popup)
+    E.groupByDD:SetPoint("RIGHT", popup, "TOPRIGHT", -PAD, -104)
+    E.groupByLbl = Label(popup, EllesmereUI.L("Group by"))
+    E.groupByLbl:SetPoint("RIGHT", E.groupByDD, "LEFT", -8, 0)
 
-    E.builtinNote = Label(popup, EllesmereUI.L("Built-in categories match items by fixed rules: only their name, icon and priority change here."), 12, 0.5)
+    E.builtinNote = Label(popup, EllesmereUI.L("Built-in categories match items by fixed rules: only their name, icon, priority and grouping change here."), 12, 0.5)
     E.builtinNote:SetPoint("TOPLEFT", popup, "TOPLEFT", PAD, -134)
     E.builtinNote:SetWidth(W - PAD * 2)
     E.builtinNote:SetJustifyH("LEFT")
@@ -1295,6 +1329,9 @@ function ns.OpenRuleEditor(catKey, opts)
     E.prioLbl:SetShown(p.prioOK)
     E.prioDD:SetShown(p.prioOK)
     if E.prioDD._refreshLabel then E.prioDD._refreshLabel() end
+    E.groupByLbl:SetShown(p.gbOK)
+    E.groupByDD:SetShown(p.gbOK)
+    if E.groupByDD._refreshLabel then E.groupByDD._refreshLabel() end
     E.ruleArea:SetShown(p.user)
     E.builtinNote:SetShown(not p.user)
     E.mode, E.builderBad = "text", false
@@ -1310,6 +1347,28 @@ function ns.OpenRuleEditor(catKey, opts)
         E.countLbl:SetText("")
         SchedulePreview(true)
         if catKey then E.ruleBox:SetFocus() else E.nameBox:SetFocus() end
+    end
+end
+
+-- catKey: a category's group-by; else groupName: a merged group's.
+function ns.AddGroupByMenu(root, catKey, groupName)
+    local sub = root:CreateButton(EllesmereUI.L("Group by"))
+    local values, order = Model.GroupByChoices()
+    for _, k in ipairs(order) do
+        local mode = Model.GroupByFromKey(k)
+        sub:CreateRadio(values[k], function()
+            local mgr = Mgr()
+            if not mgr then return false end
+            if catKey then
+                local i = mgr:IndexOf(catKey)
+                return i ~= nil and Model.GroupByKey(mgr:GetCategories()[i].groupBy) == k
+            end
+            return Model.GroupByKey(mgr:GetGroupBy(groupName)) == k
+        end, function()
+            local mgr = Mgr()
+            if not mgr then return end
+            if catKey then mgr:SetCategoryGroupBy(catKey, mode) else mgr:SetGroupGroupBy(groupName, mode) end
+        end)
     end
 end
 
@@ -1330,4 +1389,5 @@ function ns.AddRuleMenuEntries(root, cat)
             end)
         end
     end
+    if ns.RuleCats.CanSetGroupBy(cat) then ns.AddGroupByMenu(root, key) end
 end

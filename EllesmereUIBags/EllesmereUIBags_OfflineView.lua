@@ -598,7 +598,7 @@ local function Classified(list, bags, src, owner)
                 name = name or ""
                 local _, _, _, _, instIcon, classID = GetItemInfoInstant(id or str)
                 items[#items + 1] = {
-                    str = str, id = id, name = name, lower = name:lower(), q = q or 1,
+                    str = str, itemLink = str, id = id, name = name, lower = name:lower(), q = q or 1,
                     bag = pos, slot = slot, icon = icon or instIcon, cat = idx, reagent = reagentShortcut,
                     n = (t.counts and t.counts[slot]) or 1,
                     gear = classID == ITEM_CLASS_WEAPON or classID == ITEM_CLASS_ARMOR,
@@ -659,7 +659,13 @@ local function Filter(v)
     end
 end
 
--- groups in the bags' own category order
+local function ItemBefore(a, b)
+    if a.q ~= b.q then return a.q > b.q end
+    if a.name ~= b.name then return a.name < b.name end
+    return a.str < b.str
+end
+
+-- a group-by category is an empty header followed by one sub group per bucket
 local function Group(items, categoryIndex)
     local cats = _G.EUI_CategoryManager and _G.EUI_CategoryManager:GetCategories() or {}
     local by = {}
@@ -672,14 +678,23 @@ local function Group(items, categoryIndex)
     local groups = {}
     for _, g in pairs(by) do groups[#groups + 1] = g end
     table.sort(groups, function(a, b) return a.idx < b.idx end)
+    local CM = _G.EUI_CategoryManager
+    local _, selGroup = ns.GetSelection()
+    local out = {}
     for _, g in ipairs(groups) do
-        table.sort(g.items, function(a, b)
-            if a.q ~= b.q then return a.q > b.q end
-            if a.name ~= b.name then return a.name < b.name end
-            return a.str < b.str
-        end)
+        table.sort(g.items, ItemBefore)
+        local mode = CM and cats[g.idx] and CM:GroupByFor(g.idx, selGroup)
+        local buckets = mode and mode ~= "none" and ns.RuleCats.BuildGroupBuckets(mode, g.items)
+        if buckets and #buckets >= 2 then
+            out[#out + 1] = { idx = g.idx, name = g.name, items = {}, count = #g.items }
+            for _, b in ipairs(buckets) do
+                out[#out + 1] = { name = b.label, items = b.items, sub = true }
+            end
+        else
+            out[#out + 1] = g
+        end
     end
-    return groups
+    return out
 end
 
 -- The offline bank's view in the bags window ("all" | "onebag" | "multibag"):
@@ -888,9 +903,9 @@ Paint = function(v, force)
             if g.name then
                 nh = nh + 1
                 header = Head(v, nh)
-                SetFont(header._label, titleSize)
+                SetFont(header._label, g.sub and math.max(8, titleSize - 2) or titleSize)
                 -- a container's section counts as the live MultiBag's: (used / size)
-                label = g.name .. " (" .. (g.used or #g.items) .. (g.size and (" / " .. g.size) or "") .. ")"
+                label = g.name .. " (" .. (g.used or g.count or #g.items) .. (g.size and (" / " .. g.size) or "") .. ")"
             end
             y = ns.RenderBagSection(v.child, header, label, g.items, cols, PAD + 5, y, PaintSavedSlot)
         end

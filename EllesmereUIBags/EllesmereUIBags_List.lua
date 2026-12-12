@@ -1027,7 +1027,13 @@ function ns.RenderListView(items, opts)
                 if junkOn and cat and cat.isJunk or (not junkOn and d._lvQuality == 0) then
                     Add("junk", "", d)
                 else
-                    Add(opts.reagentView, d._lvSub, d)
+                    local gb = EUI_CategoryManager:GetGroupBy(opts.reagentView)
+                    if gb then
+                        local sub, order = ns.RuleCats.ListSub(gb, d)
+                        Add(opts.reagentView, sub, d, order)
+                    else
+                        Add(opts.reagentView, d._lvSub, d)
+                    end
                 end
             elseif slotView then
                 Add(BagKey(d.bag), "", d)
@@ -1047,8 +1053,12 @@ function ns.RenderListView(items, opts)
             elseif cat and not (opts.allItems and d._pinnedOnly)
                 and not hidden[cat._defaultName] and not (cat.groupName and hidden[cat.groupName]) then
                 local key = (junkOn and cat.isJunk or (not junkOn and d._lvQuality == 0)) and "junk" or ci
+                local gb = key ~= "junk" and EUI_CategoryManager:GroupByFor(ci, opts.group)
                 if key == "junk" then
                     Add(key, "", d)
+                elseif gb then
+                    local sub, order = ns.RuleCats.ListSub(gb, d)
+                    Add(key, sub, d, order)
                 elseif gearSlots and ns.IsArmoryGearCategory(cat) then
                     local sk, label = ns.GetArmorySlotBucket(d)
                     Add(key, label, d, sk)

@@ -136,3 +136,159 @@ function RuleCats.KeyedVisualOrder(p, cats)
     p.bagVisualOrderKeyed = true
     return p.bagVisualOrder, true
 end
+
+do
+    local MODES = { "none", "armortype", "slot", "expansion", "quality", "track", "itemtype" }
+    local MODE_SET, RETAIL_ONLY = {}, { expansion = true, track = true }
+    for _, m in ipairs(MODES) do MODE_SET[m] = true end
+    local OTHER = 1000000
+    local TRACK_ORDER = { Myth = 1, Hero = 2, Champion = 3, Veteran = 4, Adventurer = 5, Explorer = 6 }
+    local BANK_MODE = { slot = "slot", expansion = "expansion", itemtype = "type",
+                        armortype = "armortype", quality = "quality", track = "track" }
+    RuleCats.OTHER = OTHER
+
+    local function Forever() return EllesmereUI and EllesmereUI.IS_FOREVER end
+
+    function RuleCats.CanSetGroupBy(cat)
+        return cat ~= nil and not (cat.isEquipSet or cat.isVirtual or cat.isPinned or cat.isRecent)
+    end
+
+    function RuleCats.IsGroupMode(mode)
+        return MODE_SET[mode] == true
+    end
+
+    -- nil (inherit the global nest options) for unknown modes and retail-only ones on WoW Forever
+    function RuleCats.ValidGroupBy(mode)
+        if not MODE_SET[mode] then return nil end
+        if RETAIL_ONLY[mode] and Forever() then return nil end
+        return mode
+    end
+
+    function RuleCats.VisibleGroupModes()
+        local out = {}
+        for _, m in ipairs(MODES) do
+            if RuleCats.ValidGroupBy(m) then out[#out + 1] = m end
+        end
+        return out
+    end
+
+    local labels
+    function RuleCats.GroupByLabel(mode)
+        if not labels then
+            labels = {
+                none = EllesmereUI.L("None"), armortype = EllesmereUI.L("Armor Type"), slot = EllesmereUI.L("Slot"),
+                expansion = EllesmereUI.L("Expansion"), quality = EllesmereUI.L("Quality"),
+                track = EllesmereUI.L("Upgrade Track"), itemtype = EllesmereUI.L("Item Type"),
+            }
+        end
+        if mode == nil then return EllesmereUI.L("Default") end
+        return labels[mode] or tostring(mode)
+    end
+
+    local otherLabel
+    local function Other()
+        otherLabel = otherLabel or EllesmereUI.L("Other")
+        return OTHER, otherLabel
+    end
+
+    -- sortKey (ascending, unique per bucket), label; nil for "none" or an unknown mode
+    function RuleCats.SubBucketKey(mode, link, data)
+        if not link or not MODE_SET[mode] or mode == "none" then return nil end
+        if mode == "slot" then return ns.GetArmorySlotBucket(data or { itemLink = link }) end
+        if mode == "expansion" then
+            local id, label, unknown = ns.ExpansionBucket(link)
+            if unknown then return OTHER, label end
+            return -id, label
+        end
+        if mode == "quality" then
+            local q = data and data.info and data.info.quality
+            if q == nil then
+                local _
+                _, _, q = C_Item.GetItemInfo(link)
+            end
+            if q == nil then return OTHER, UNKNOWN or EllesmereUI.L("Unknown") end
+            return 10 - q, _G["ITEM_QUALITY" .. q .. "_DESC"] or tostring(q)
+        end
+        if mode == "track" then
+            local key = EllesmereUI.GetUpgradeTrackKey and EllesmereUI.GetUpgradeTrackKey(link)
+            local rank = key and TRACK_ORDER[key]
+            if not rank then return OTHER, EllesmereUI.L("No Track") end
+            local info = C_Item.GetItemUpgradeInfo and C_Item.GetItemUpgradeInfo(link)
+            return rank, info and info.trackString or key
+        end
+        local _, _, subType, _, _, classID, subclassID = C_Item.GetItemInfoInstant(link)
+        if classID == nil then return Other() end
+        if mode == "armortype" then
+            if classID ~= Enum.ItemClass.Armor then return Other() end
+            local name = C_Item.GetItemSubClassInfo and C_Item.GetItemSubClassInfo(classID, subclassID or 0)
+            if not name or name == "" then name = subType end
+            if not name or name == "" then return Other() end
+            local sub = subclassID or 0
+            if sub >= 1 and sub <= 4 then return sub, name end
+            return sub == 0 and OTHER - 1 or 100 + sub, name
+        end
+        if not subType or subType == "" then return Other() end
+        return classID * 100 + (subclassID or 0), subType
+    end
+    ns.SubBucketKey = RuleCats.SubBucketKey
+
+    local function ItemTypeBefore(a, b)
+        if (a.sortKey == OTHER) ~= (b.sortKey == OTHER) then return b.sortKey == OTHER end
+        if a.label ~= b.label then return a.label < b.label end
+        return a.sortKey < b.sortKey
+    end
+    local function SortKeyBefore(a, b) return a.sortKey < b.sortKey end
+
+    -- { sortKey, label, items } in sortKey order; items keep their order
+    function RuleCats.BuildGroupBuckets(mode, items)
+        local byKey, out = {}, {}
+        for _, d in ipairs(items) do
+            local sk, label = RuleCats.SubBucketKey(mode, d.itemLink, d)
+            if sk == nil then sk, label = Other() end
+            local b = byKey[sk]
+            if not b then
+                b = { sortKey = sk, label = label, items = {} }
+                byKey[sk] = b
+                out[#out + 1] = b
+            end
+            b.items[#b.items + 1] = d
+        end
+        table.sort(out, mode == "itemtype" and ItemTypeBefore or SortKeyBefore)
+        return out
+    end
+
+    -- kind: "slot" | "exp" | a group-by mode
+    function RuleCats.NestBuckets(kind, items)
+        if kind == "slot" then return ns.BuildSlotBuckets(items) end
+        if kind == "exp" then return ns.BuildExpansionBuckets(items) end
+        return RuleCats.BuildGroupBuckets(kind, items)
+    end
+
+    -- nil: no setting; false: "none"; else the nest kind
+    function RuleCats.NestKind(mode)
+        if mode == nil then return nil end
+        if mode == "none" then return false end
+        if mode == "expansion" then return "exp" end
+        return mode
+    end
+
+    -- grid section: useSlotNest, useExpNest (a nest kind or false); nil mode keeps the global nest options
+    function RuleCats.SectionNest(mode, slot, exp, eligible)
+        if mode == nil then return slot, exp and "exp" or false end
+        local kind = eligible and RuleCats.NestKind(mode)
+        if not kind then return false, false end
+        if kind == "slot" then return true, false end
+        return false, kind
+    end
+
+    function RuleCats.BankDetailMode(mode) return BANK_MODE[mode] end
+
+    -- list sub-section: label ("" for none), order (nil sorts by label)
+    function RuleCats.ListSub(mode, d)
+        if mode == "none" then return "", nil end
+        local sk, label = RuleCats.SubBucketKey(mode, d.itemLink, d)
+        if sk == nil then return "", nil end
+        if mode == "itemtype" then return label, nil end
+        return label, sk
+    end
+end
