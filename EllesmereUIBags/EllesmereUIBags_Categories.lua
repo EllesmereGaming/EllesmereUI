@@ -763,7 +763,7 @@ do
     -- bag/slot are needed for C_Container.GetContainerItemQuestInfo; quality is
     -- optional (resolved from the link when nil); owner: the roster key whose
     -- item assignments apply (nil: this character)
-    function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, separateReagentBag, owner, info)
+    function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, separateReagentBag, owner, skipAssign, info)
         if not itemLink then return nil end
 
         local cats = self:GetCategories()
@@ -782,7 +782,7 @@ do
 
         -- User item assignments: itemID -> category _defaultName.
         -- Checked before type matching so users can override auto-classification.
-        if itemID then
+        if itemID and not skipAssign then
             local assignedKey = self:GetAssignment(itemID, owner)
             -- A protected item is never sold: its Junk mark files it as if unmarked.
             if assignedKey == self.JUNK_KEY and ns.IsItemProtected(itemID) then assignedKey = nil end
@@ -857,6 +857,14 @@ do
     end
 
     -- Category the rules pick, hand assignment ignored
+    function CategoryManager:AutoCategoryKey(itemID, link, bag, slot)
+        if not link then return nil end
+        self:BuildWalk()
+        local idx = self:ClassifyItem(link, itemID, bag, slot, nil, nil, nil, true)
+        local cat = idx and self:GetCategories()[idx]
+        return cat and cat._defaultName or nil
+    end
+
     -- Sets each item's .categoryIndex; returns counts per category and the total
     local _claCounts = {}
     local _claDisabledIdxSet = {}
@@ -920,7 +928,7 @@ do
         for _, data in ipairs(items) do
             if data.info and data.itemLink then
                 local idx = self:ClassifyItem(data.itemLink, data.info.itemID,
-                    data.bag, data.slot, data.info.quality, separateReagentBag, nil, data.info)
+                    data.bag, data.slot, data.info.quality, separateReagentBag, nil, nil, data.info)
                 if stampNames then
                     local sid = _setGearLookup[data.bag * 1000 + data.slot]
                     data._setName = sid and _setNames[sid] or nil
@@ -1641,9 +1649,10 @@ function CategoryManager:UnassignItem(itemID)
     if wasJunk then self:OnJunkChanged() end
 end
 
--- In the bags, a hand-filled custom category stays as a drop target while empty; a rule one hides like a built-in.
+-- An empty custom category shows only while an item is carried, as a drop target.
 function CategoryManager:KeepsEmpty(cat)
-    return cat ~= nil and cat.isUserCreated == true and cat.rule == nil
+    return cat ~= nil and cat.isUserCreated == true
+        and (self._carrying == true or BP().bagHideEmptyCategories == false)
 end
 
 -- Check if a category can accept item assignments (drag targets).

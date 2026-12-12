@@ -1108,6 +1108,7 @@ function ns.RenderListView(items, opts)
     ns.UpdateListHeaderBar(EUI_Bags, cols, opts.leftX, opts.topY, opts.startX, slotView ~= nil)
 
     for _, s in ipairs(_sections) do s:Hide() end
+    if ns.ClearDropTargets then ns.ClearDropTargets("bags") end
     _sectionsUsed, _rowsUsed = 0, 0
     local x, y = opts.startX, -4
     local showValue = BP().bagListSectionValue == true
@@ -1136,6 +1137,15 @@ function ns.RenderListView(items, opts)
         count = count or ("(" .. b.n .. ")")
         if showValue and b.sell > 0 then count = count .. "  " .. C_CurrencyInfo.GetCoinTextureString(b.sell) end
         local h, collapsed = PlaceSection(secKey, label, count, x, y, rowW, false)
+        if not slotView and not view and not opts.recentOnly then
+            local dropKey
+            if b.key == "pinned" then dropKey = "pin"
+            elseif b.key == "junk" then dropKey = junkOn and not opts.reagentView and EUI_CategoryManager.JUNK_KEY or nil
+            elseif type(b.key) == "number" and EUI_CategoryManager:CanAssignToCategory(b.key) then
+                dropKey = cats[b.key]._defaultName
+            end
+            if dropKey and ns.RegisterDropTarget then ns.RegisterDropTarget("bags", _sections[_sectionsUsed], dropKey) end
+        end
         if secKey == "recent" and BP().bagShowRecentClear == true then
             local s = _sections[_sectionsUsed]
             s._line:SetPoint("RIGHT", ns.ShowRecentClearButton(s), "LEFT", -6, 0)
@@ -1174,5 +1184,6 @@ function ns.RenderListView(items, opts)
         y = y - 6
     end
     for i = _rowsUsed + 1, #_rows do _rows[i]:GetParent():Hide() end
+    if ns.DropTargetsSync then ns.DropTargetsSync() end
     return math.abs(y) + 10, COLHDR_H
 end

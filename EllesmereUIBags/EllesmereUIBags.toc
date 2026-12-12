@@ -26,6 +26,7 @@ EUI_Bags_Keywords.lua
 EUI_Bags_RuleCats.lua
 EUI_Bags_Slots.lua
 EUI_Bags_Select.lua
+EUI_Bags_DropTargets.lua
 EUI_Bags_Sidebar.lua
 EUI_Bags_RuleEditor.lua
 EUI_Bags_RuleBuilder.lua

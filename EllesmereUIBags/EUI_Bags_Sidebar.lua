@@ -1738,14 +1738,8 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                             target = EUI_CategoryManager:FirstOnMember(self._groupName, BP().bagDisabledCategories)
                         end
                         if target and EUI_CategoryManager:CanAssignToCategory(target) then
-                            local cats = EUI_CategoryManager:GetCategories()
-                            local cat = cats[target]
-                            if cat then
-                                EUI_CategoryManager:AssignItem(cursorItemID, cat._defaultName)
-                                ClearCursor()
-                                EUI_Bags:RefreshInventory()
-                                return
-                            end
+                            local cat = EUI_CategoryManager:GetCategories()[target]
+                            if cat and ns.AssignCursorItem(cat._defaultName) then return end
                         end
                     end
                 end
