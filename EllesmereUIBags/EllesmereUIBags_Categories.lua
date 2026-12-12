@@ -42,7 +42,7 @@ local DEFAULT_CATEGORIES = {
     { name = "Recent Items",       types = {}, isRecent = true, noGroup = true, noMove = true, icon = "auctionhouse-icon-clock", isAtlas = true },
     { name = "Reagent Bag",        types = {}, isReagentBag = true, noGroup = true, icon = 3622222 },
     { name = "Item Set Gear",      types = { IC_ARMOR, IC_WEAPON }, isSetGear = true, icon = 4871338 },
-    { name = "Quest Items",        types = { IC_QUEST },                     icon = "Crosshair_Quest_64", isAtlas = true },
+    { name = "Quest Items",        types = { IC_QUEST }, isQuest = true,     icon = "Crosshair_Quest_64", isAtlas = true },
     { name = "Weapons / Trinkets", types = { IC_WEAPON }, equipSlots = { "INVTYPE_TRINKET" }, icon = 3751725 },
     { name = "Armor",              types = { IC_ARMOR }, excludeEquipSlots = { "INVTYPE_TRINKET" }, icon = 4382688 },
     { name = "Consumables",        types = { IC_CONSUMABLE },                icon = 7548911 },
@@ -302,6 +302,7 @@ function CategoryManager:InitCategories()
                 excludeEquipSlots = def.excludeEquipSlots,
                 isCatchAll        = def.isCatchAll,
                 isSetGear         = def.isSetGear,
+                isQuest           = def.isQuest,
                 isReagentBag      = def.isReagentBag,
                 isSpecialBag      = def.isSpecialBag,
                 isJunk            = def.isJunk,
@@ -389,17 +390,12 @@ function CategoryManager:InitCategories()
 
     self._categories = cats
 
-    -- setID -> category index, for split-mode classification. The same pass
-    -- notes whether any category carries a fixed item list, so ClassifyItem
-    -- skips that scan entirely when none does (every retail category).
+    -- setID -> category index, for split-mode classification
     local setCatIdx = {}
-    local hasItemIDs = false
     for i, cat in ipairs(cats) do
         if cat.equipSetID then setCatIdx[cat.equipSetID] = i end
-        if cat.itemIDs then hasItemIDs = true end
     end
     self._setCatIdxBySetID = setCatIdx
-    self._hasItemIDCats = hasItemIDs
 
     -- Clean up legacy DB keys
     EllesmereUIDB.bagCategoryDefs = nil
@@ -617,45 +613,61 @@ end
 -- or ask for a repaint from inside its own classify call
 local _asking = false
 
--- Classify a single item. Returns category index (1-based) or nil for empty slots.
--- bag/slot are needed for C_Container.GetContainerItemQuestInfo; quality is
--- optional (resolved from the link when nil); owner: the roster key whose
--- item assignments apply (nil: this character)
-function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, separateReagentBag, owner)
-    if not itemLink then return nil end
-
-    local cats = self:GetCategories()
-
-    if bag == 5 and (separateReagentBag or BP().bagCategorizeReagents ~= true) then
+do
+    local function FirstWithType(cats, classID)
         for i, cat in ipairs(cats) do
-            if cat.isReagentBag then return i end
-        end
-    end
-    -- A WoW Forever special bag's items always go to Special Bags
-    if _classifySpecial and _classifySpecial[bag] then
-        for i, cat in ipairs(cats) do
-            if cat.isSpecialBag then return i end
-        end
-    end
-
-    -- User item assignments: itemID -> category _defaultName.
-    -- Checked before type matching so users can override auto-classification.
-    if itemID then
-        local assignedKey = self:GetAssignment(itemID, owner)
-        -- A protected item is never sold: its Junk mark files it as if unmarked.
-        if assignedKey == self.JUNK_KEY and ns.IsItemProtected(itemID) then assignedKey = nil end
-        if assignedKey then
-            for i, cat in ipairs(cats) do
-                if cat._defaultName == assignedKey then return i end
+            if cat.types then
+                for _, t in ipairs(cat.types) do
+                    if t == classID then return i end
+                end
             end
         end
     end
 
-    -- Virtual categories: the providers answer before the built-in rules (their
-    -- cats are the tail of the list). A provider error is reported, never stops
-    -- the pass, and counts as "no". Junk is not offered: what Sell Junk sells
-    -- stays in the Junk category.
-    if _virtual and not self:IsJunk(itemID, quality, owner) then
+    local function TypeMatch(cat, classID, equipSlot)
+        if not (cat.types and #cat.types > 0) or cat.isSetGear then return false end
+        local typeMatch = false
+        for _, t in ipairs(cat.types) do
+            if t == classID then typeMatch = true; break end
+        end
+
+        -- equipSlots: match items of OTHER types that have these equip slots
+        -- (e.g. trinkets are classID Armor but equipSlot "INVTYPE_TRINKET")
+        if not typeMatch and cat.equipSlots and equipSlot then
+            for _, es in ipairs(cat.equipSlots) do
+                if es == equipSlot then typeMatch = true; break end
+            end
+        end
+
+        -- excludeEquipSlots: reject items that match the classID but have excluded equip slots
+        if typeMatch and cat.excludeEquipSlots and equipSlot then
+            for _, es in ipairs(cat.excludeEquipSlots) do
+                if es == equipSlot then typeMatch = false; break end
+            end
+        end
+        return typeMatch
+    end
+
+    -- Equipment set gear check: if item is Armor/Weapon AND in an equipment set,
+    -- route to its own set's category (split mode; first set wins for items in
+    -- several) or the merged "Item Set Gear" category, before normal type matching
+    local function SetGearTarget(mgr, cats, bag, slot, classID)
+        if not (bag and slot and (classID == IC_ARMOR or classID == IC_WEAPON)) then return nil end
+        local setID = _setGearLookup[bag * 1000 + slot]
+        if not setID then return nil end
+        local byID = mgr._setCatIdxBySetID
+        local idx = byID and byID[setID]
+        if idx then return idx end
+        if _splitPass then QueueSetCategoryRebuild(mgr) end
+        for i, cat in ipairs(cats) do
+            -- Anchor explicitly: children are isSetGear too, and cats order
+            -- can put them first after the anchor is drag-reordered
+            if cat.isSetGear and not cat.isEquipSet then return i end
+        end
+    end
+
+    local function AskProviders(cats, itemLink, itemID, bag, slot, quality)
+        -- A provider error is reported, never stops the pass, and counts as "no".
         local base = #cats - #_virtual
         local claimed
         _asking = true
@@ -665,192 +677,181 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
             if _virtualClaim then claimed = base + i; break end
         end
         _asking = false
-        if claimed then return claimed end
+        return claimed
     end
 
-    -- Fixed item lists (Forever camp items) win over item-class matching; the
-    -- scan runs only while some category carries one (see InitCategories).
-    if itemID and self._hasItemIDCats then
-        for i, cat in ipairs(cats) do
-            if cat.itemIDs and cat.itemIDs[itemID] then return i end
-        end
+    function CategoryManager:BuildWalk()
+        local cats = self:GetCategories()
+        self._walk = ns.RuleCats.WalkOrder(cats, nil, BP().bagDisabledCategories)
+        self._walkFor = cats
+        return self._walk
     end
 
-    -- Check manual overrides first
-    if itemID and ITEM_TYPE_OVERRIDES[itemID] then
-        local overrideClassID = ITEM_TYPE_OVERRIDES[itemID]
-        for i, cat in ipairs(cats) do
-            if cat.types then
-                for _, t in ipairs(cat.types) do
-                    if t == overrideClassID then return i end
-                end
-            end
-        end
-    end
+    -- Classify a single item. Returns category index (1-based) or nil for empty slots.
+    -- bag/slot are needed for C_Container.GetContainerItemQuestInfo; quality is
+    -- optional (resolved from the link when nil); owner: the roster key whose
+    -- item assignments apply (nil: this character)
+    function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, separateReagentBag, owner)
+        if not itemLink then return nil end
 
-    -- Check quest status via dedicated API (catches "begins a quest" items too)
-    if bag and slot then
-        local questInfo = C_Container.GetContainerItemQuestInfo(bag, slot)
-        if questInfo and (questInfo.isQuestItem or questInfo.questID) then
+        local cats = self:GetCategories()
+
+        if bag == 5 and (separateReagentBag or BP().bagCategorizeReagents ~= true) then
             for i, cat in ipairs(cats) do
-                if cat.types then
-                    for _, t in ipairs(cat.types) do
-                        if t == IC_QUEST then return i end
-                    end
+                if cat.isReagentBag then return i end
+            end
+        end
+        -- A WoW Forever special bag's items always go to Special Bags
+        if _classifySpecial and _classifySpecial[bag] then
+            for i, cat in ipairs(cats) do
+                if cat.isSpecialBag then return i end
+            end
+        end
+
+        -- User item assignments: itemID -> category _defaultName.
+        -- Checked before type matching so users can override auto-classification.
+        if itemID then
+            local assignedKey = self:GetAssignment(itemID, owner)
+            -- A protected item is never sold: its Junk mark files it as if unmarked.
+            if assignedKey == self.JUNK_KEY and ns.IsItemProtected(itemID) then assignedKey = nil end
+            if assignedKey then
+                for i, cat in ipairs(cats) do
+                    if cat._defaultName == assignedKey then return i end
                 end
             end
         end
-    end
 
-    -- Grey items go to Junk (no index while the Junk Marker is off); explicit
-    -- assignments and quest items are resolved above.
-    if self._junkCatIdx then
-        if quality == nil then quality = select(3, C_Item.GetItemInfo(itemLink)) end
-        -- A protected grey is never sold, so it is not junk (EllesmereUIBags_Protect.lua).
-        if quality == 0 and not ns.IsItemProtected(itemID) then return self._junkCatIdx end
-    end
+        local order = self._walk
+        if not order or self._walkFor ~= cats then order = self:BuildWalk() end
 
-    -- Get classID + equip slot via GetItemInfoInstant (locale-safe numeric IDs)
-    local _, _, _, equipSlot, _, classID = GetItemInfoInstant(itemLink)
-    if not classID then
-        -- Item data not available; classify as catch-all for now
+        -- Get classID + equip slot via GetItemInfoInstant (locale-safe numeric IDs)
+        local _, _, _, equipSlot, _, classID = GetItemInfoInstant(itemLink)
+        -- Junk stays in Junk so Sell Junk sells what it shows.
+        local junk
+        for n = 1, #order do
+            local e = order[n]
+            local hit
+            if e == "virtual" then
+                if _virtual then
+                    if junk == nil then junk = self:IsJunk(itemID, quality, owner) end
+                    if not junk then hit = AskProviders(cats, itemLink, itemID, bag, slot, quality) end
+                end
+            elseif e == "override" then
+                local oc = itemID and ITEM_TYPE_OVERRIDES[itemID]
+                if oc then hit = FirstWithType(cats, oc) end
+            elseif e < 0 then
+                if TypeMatch(cats[-e], classID, equipSlot) then hit = -e end
+            else
+                local cat = cats[e]
+                if cat.itemIDs then
+                    if itemID and cat.itemIDs[itemID] then hit = e end
+                elseif cat.isQuest then
+                    -- quest status via dedicated API (catches "begins a quest" items too)
+                    if bag and slot then
+                        local questInfo = C_Container.GetContainerItemQuestInfo(bag, slot)
+                        if questInfo and (questInfo.isQuestItem or questInfo.questID) then
+                            hit = FirstWithType(cats, IC_QUEST)
+                        end
+                    end
+                elseif cat.isJunk then
+                    local q = quality
+                    if q == nil then q = select(3, C_Item.GetItemInfo(itemLink)) end
+                    -- A protected grey is never sold, so it is not junk (EllesmereUIBags_Protect.lua).
+                    if q == 0 and not ns.IsItemProtected(itemID) then hit = e end
+                elseif cat.isSetGear then
+                    if not cat.isEquipSet then hit = SetGearTarget(self, cats, bag, slot, classID) end
+                elseif TypeMatch(cat, classID, equipSlot) then
+                    hit = e
+                end
+            end
+            if hit then return hit end
+        end
+
+        -- No match: use catch-all category
         for i, cat in ipairs(cats) do
             if cat.isCatchAll then return i end
         end
         return #cats
     end
 
-    -- Equipment set gear check: if item is Armor/Weapon AND in an equipment set,
-    -- route to its own set's category (split mode; first set wins for items in
-    -- several) or the merged "Item Set Gear" category, before normal type matching
-    if bag and slot and (classID == IC_ARMOR or classID == IC_WEAPON) then
-        local setID = _setGearLookup[bag * 1000 + slot]
-        if setID then
-            local byID = self._setCatIdxBySetID
-            local idx = byID and byID[setID]
-            if idx then return idx end
-            if _splitPass then QueueSetCategoryRebuild(self) end
+    -- Sets each item's .categoryIndex; returns counts per category and the total
+    local _claCounts = {}
+    local _claDisabledIdxSet = {}
+
+    function CategoryManager:ClassifyAll(items, separateReagentBag)
+        BuildSetGearLookup()
+        _classifySpecial = ns.SpecialBags()
+        local cats = self:GetCategories()
+        -- Rebuild setID -> index every pass: drag-reorder and custom-category
+        -- add/remove mutate cats in place without InitCategories, shifting indices.
+        -- Refill gated on split mode (no children exist when it's off).
+        local setCatIdx = self._setCatIdxBySetID or {}
+        wipe(setCatIdx)
+        _splitPass = BP().bagSplitSetGearBySet and true or false
+        if _splitPass then
             for i, cat in ipairs(cats) do
-                -- Anchor explicitly: children are isSetGear too, and cats order
-                -- can put them first after the anchor is drag-reordered
-                if cat.isSetGear and not cat.isEquipSet then return i end
+                if cat.equipSetID then setCatIdx[cat.equipSetID] = i end
             end
         end
-    end
+        self._setCatIdxBySetID = setCatIdx
+        -- Junk's index too, for the same reason (nil while the Junk Marker is off).
+        local junkIdx
+        wipe(_claCounts)
+        for i = 1, #cats do
+            _claCounts[i] = 0
+            if cats[i].isJunk then junkIdx = i end
+        end
+        self._junkCatIdx = junkIdx
+        local counts = _claCounts
+        local total = 0
+        self:BuildWalk()
 
-    -- Walk categories and check if item classID + equip slot matches
-    for i, cat in ipairs(cats) do
-        if cat.types and #cat.types > 0 and not cat.isSetGear then
-            local typeMatch = false
-            for _, t in ipairs(cat.types) do
-                if t == classID then typeMatch = true; break end
-            end
-
-            -- equipSlots: match items of OTHER types that have these equip slots
-            -- (e.g. trinkets are classID Armor but equipSlot "INVTYPE_TRINKET")
-            if not typeMatch and cat.equipSlots and equipSlot then
-                for _, es in ipairs(cat.equipSlots) do
-                    if es == equipSlot then typeMatch = true; break end
+        -- Disabled categories: items route to catch-all instead (keyed by _defaultName)
+        local disabledCats = BP().bagDisabledCategories
+        local catchAllIdx
+        wipe(_claDisabledIdxSet)
+        local disabledIdxSet
+        if disabledCats then
+            disabledIdxSet = _claDisabledIdxSet
+            for i, cat in ipairs(cats) do
+                if cat.isCatchAll then catchAllIdx = i end
+                if cat._defaultName and disabledCats[cat._defaultName] then
+                    disabledIdxSet[i] = true
+                end
+                -- Disabling the "Item Set Gear" anchor disables its set children too,
+                -- or split mode would silently bypass the user's choice.
+                if cat.isEquipSet and disabledCats["Item Set Gear"] then
+                    disabledIdxSet[i] = true
                 end
             end
+        end
 
-            -- excludeEquipSlots: reject items that match the classID but have excluded equip slots
-            if typeMatch and cat.excludeEquipSlots and equipSlot then
-                for _, es in ipairs(cat.excludeEquipSlots) do
-                    if es == equipSlot then typeMatch = false; break end
+        -- On-item label stamping gated on its toggle (recycled tables are wiped on
+        -- acquire, so no stale _setName survives while it's off)
+        local stampNames = BP().bagShowSetGearName == true
+        for _, data in ipairs(items) do
+            if data.info and data.itemLink then
+                local idx = self:ClassifyItem(data.itemLink, data.info.itemID,
+                    data.bag, data.slot, data.info.quality, separateReagentBag)
+                if stampNames then
+                    local sid = _setGearLookup[data.bag * 1000 + data.slot]
+                    data._setName = sid and _setNames[sid] or nil
                 end
-            end
-
-            if typeMatch then return i end
-        end
-    end
-
-    -- No match: use catch-all category
-    for i, cat in ipairs(cats) do
-        if cat.isCatchAll then return i end
-    end
-    return #cats
-end
-
--- Classify all items and return counts per category + total.
--- Each item in the array gets a .categoryIndex field set.
--- Physical sorting can keep the reagent bag in its own category.
--- Reusable tables for ClassifyAll (wiped each call, avoids per-refresh allocation)
-local _claCounts = {}
-local _claDisabledIdxSet = {}
-
-function CategoryManager:ClassifyAll(items, separateReagentBag)
-    BuildSetGearLookup()
-    _classifySpecial = ns.SpecialBags()
-    local cats = self:GetCategories()
-    -- Rebuild setID -> index every pass: drag-reorder and custom-category
-    -- add/remove mutate cats in place without InitCategories, shifting indices.
-    -- Refill gated on split mode (no children exist when it's off).
-    local setCatIdx = self._setCatIdxBySetID or {}
-    wipe(setCatIdx)
-    _splitPass = BP().bagSplitSetGearBySet and true or false
-    if _splitPass then
-        for i, cat in ipairs(cats) do
-            if cat.equipSetID then setCatIdx[cat.equipSetID] = i end
-        end
-    end
-    self._setCatIdxBySetID = setCatIdx
-    -- Junk's index too, for the same reason (nil while the Junk Marker is off).
-    local junkIdx
-    wipe(_claCounts)
-    for i = 1, #cats do
-        _claCounts[i] = 0
-        if cats[i].isJunk then junkIdx = i end
-    end
-    self._junkCatIdx = junkIdx
-    local counts = _claCounts
-    local total = 0
-
-    -- Disabled categories: items route to catch-all instead (keyed by _defaultName)
-    local disabledCats = BP().bagDisabledCategories
-    local catchAllIdx
-    wipe(_claDisabledIdxSet)
-    local disabledIdxSet
-    if disabledCats then
-        disabledIdxSet = _claDisabledIdxSet
-        for i, cat in ipairs(cats) do
-            if cat.isCatchAll then catchAllIdx = i end
-            if cat._defaultName and disabledCats[cat._defaultName] then
-                disabledIdxSet[i] = true
-            end
-            -- Disabling the "Item Set Gear" anchor disables its set children too,
-            -- or split mode would silently bypass the user's choice.
-            if cat.isEquipSet and disabledCats["Item Set Gear"] then
-                disabledIdxSet[i] = true
+                -- Reroute disabled categories to catch-all
+                if disabledIdxSet and idx and disabledIdxSet[idx] and catchAllIdx then
+                    idx = catchAllIdx
+                end
+                data.categoryIndex = idx
+                if idx then
+                    counts[idx] = (counts[idx] or 0) + 1
+                end
+                total = total + 1
             end
         end
-    end
 
-    -- On-item label stamping gated on its toggle (recycled tables are wiped on
-    -- acquire, so no stale _setName survives while it's off)
-    local stampNames = BP().bagShowSetGearName == true
-    for _, data in ipairs(items) do
-        if data.info and data.itemLink then
-            local idx = self:ClassifyItem(data.itemLink, data.info.itemID,
-                data.bag, data.slot, data.info.quality, separateReagentBag)
-            if stampNames then
-                local sid = _setGearLookup[data.bag * 1000 + data.slot]
-                data._setName = sid and _setNames[sid] or nil
-            end
-            -- Reroute disabled categories to catch-all
-            if disabledIdxSet and idx and disabledIdxSet[idx] and catchAllIdx then
-                idx = catchAllIdx
-            end
-            data.categoryIndex = idx
-            if idx then
-                counts[idx] = (counts[idx] or 0) + 1
-            end
-            total = total + 1
-        end
+        _splitPass = false  -- the pass is over: a ClassifyItem call outside one queues no rebuild
+        return counts, total
     end
-
-    _splitPass = false  -- the pass is over: a ClassifyItem call outside one queues no rebuild
-    return counts, total
 end
 
 -------------------------------------------------------------------------------
