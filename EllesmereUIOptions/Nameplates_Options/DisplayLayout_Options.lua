@@ -1024,6 +1024,9 @@ local function BuildDisplayLayout(parent, y, ctx)
     -----------------------------------------------------------------------
     local coreHeader
     coreHeader, h = W:SectionHeader(parent, "CORE POSITIONS", y);  y = y - h
+    if ns.NPO_BuildAuraPositionControls then
+        y = ns.NPO_BuildAuraPositionControls(parent, y, W, DB, UpdatePreview)
+    end
 
     -- Subtitle hint next to the section header's title (the header's own label:
     -- a page built again keeps its earlier dresses' font strings, idle, among
@@ -1156,6 +1159,12 @@ local function BuildDisplayLayout(parent, y, ctx)
 
     local function CoreSet(pos, k, v)
         local db = DB()
+        local independent = db.independentAuraPositions == true and db.auraPositionSchema == 2
+        if independent and (k == "rare" or k == "quest" or k == "faction")
+            and DBVal("classificationIncludeFaction") == true then
+            db.factionSlot = DBVal("classificationSlot")
+            db.classificationIncludeFaction = false
+        end
         -- The Elite/Rare and Quest Indicators and Quest Objective Text are the
         -- view's inputs: the view settles into its own keys before any of them
         -- changes, so what the slots show stays as it was.
@@ -1164,7 +1173,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             if v then
                 local old = DBVal("debuffSlot")
                 local merged = DBVal("debuffIncludeCC") == true
-                if DBVal("ccSlot") == pos then
+                if DBVal("ccSlot") == pos and (db.independentAuraPositions ~= true or db.auraPositionSchema ~= 2) then
                     -- CC already here on its own: the two become Debuffs + CC.
                     db.ccSlot = "none"
                     merged = true
@@ -1185,7 +1194,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             end
         elseif k == "ccs" then
             if v then
-                if DBVal("debuffSlot") == pos then
+                if DBVal("debuffSlot") == pos and (db.independentAuraPositions ~= true or db.auraPositionSchema ~= 2) then
                     db.debuffIncludeCC = true
                     db.ccSlot = "none"
                 else
@@ -1216,8 +1225,8 @@ local function BuildDisplayLayout(parent, y, ctx)
                     -- Brought back from None: only the half that was checked.
                     if old == "none" then db[otherKey] = true end
                     db.classificationSlot = pos
-                    -- Faction already here on its own joins them.
-                    if DBVal("factionSlot") == pos then
+                    -- Faction already here on its own joins them in Slot Based.
+                    if not independent and DBVal("factionSlot") == pos then
                         db.classificationIncludeFaction = true
                         db.factionSlot = "none"
                     end
@@ -1238,7 +1247,7 @@ local function BuildDisplayLayout(parent, y, ctx)
             end
         elseif k == "faction" then
             if v then
-                if DBVal("classificationSlot") == pos then
+                if not independent and DBVal("classificationSlot") == pos then
                     db.classificationIncludeFaction = true
                     db.factionSlot = "none"
                 else
@@ -1989,7 +1998,12 @@ local function BuildDisplayLayout(parent, y, ctx)
         local db = DB()
         for k in pairs(CoreCog.AURA) do
             if CoreHas(pos, k) then
-                if field == "size" then db[ns.NP_CORE_SIZE_KEY[k]] = v else ns.NPO_AuraWrite(db, k, field, v) end
+                if field == "size" then
+                    if ns.NPO_SetAuraElementSize then ns.NPO_SetAuraElementSize(db, k, v)
+                    else db[ns.NP_CORE_SIZE_KEY[k]] = v end
+                else
+                    ns.NPO_AuraWrite(db, k, field, v)
+                end
             end
         end
     end

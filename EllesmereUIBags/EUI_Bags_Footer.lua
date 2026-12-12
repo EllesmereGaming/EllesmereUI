@@ -219,7 +219,7 @@ local function ShowGoldTooltip(anchor)
 
     local totalGold = 0
     local charList = {}
-    for charID, data in pairs(GoldLedger.Chars()) do
+    for charID, data in pairs(GoldLedger.FactionChars(GoldLedger.Chars())) do
         charList[#charList + 1] = { id = charID, data = data }
         totalGold = totalGold + data.money
     end

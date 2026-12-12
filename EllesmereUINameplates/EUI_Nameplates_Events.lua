@@ -120,6 +120,7 @@ local function AttachEnemyPlate(unit, nameplate)
         Mixin(plate, NameplateFrame)
         plate._mixedIn = true
     end
+    if ns.NP_ReassignElementPositions then ns.NP_ReassignElementPositions(plate) end
     ns.plates[unit] = plate
     plateKeyByBase[nameplate] = unit
     plate:SetUnit(unit, nameplate)

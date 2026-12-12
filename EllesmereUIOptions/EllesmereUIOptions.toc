@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: EllesmereUI settings panel. Loads on demand when you open EllesmereUI options.
 ## Author: Ellesmere
-## Version: 10.1.1
+## Version: 10.1.3
 ## Dependencies: EllesmereUI
 ## LoadOnDemand: 1
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -94,6 +94,9 @@ Nameplates_Options\DisplayLayout_Options.lua
 Nameplates_Options\FriendlyPage_Options.lua
 Nameplates_Options\FriendlyPreview_Options.lua
 Nameplates_Options\GeneralPage_Options.lua
+Nameplates_Options\ElementPositions_Options.lua
+Nameplates_Options\IndependentMigration_Options.lua
+Nameplates_Options\AuraPositionEditor_Options.lua
 Nameplates_Options\NameplatePreview_Options.lua
 Nameplates_Options\TargetFocusHoverPage_Options.lua
 EUI_Nameplates_Options.lua

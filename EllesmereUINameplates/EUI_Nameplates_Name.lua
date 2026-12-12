@@ -118,7 +118,7 @@ end
 -- at Bottom.
 -- The Core Positions chain (ns.NP_CoreChain) places the first shown element of a shared
 -- slot with it too.
-local function PlaceSlotIcon(plate, f, pos, xOff, yOff, lift, sz)
+local function PlaceNativeSlotIcon(plate, f, pos, xOff, yOff, lift, sz)
     local cpPush = GetClassPowerTopPush(plate)
     f:ClearAllPoints()
     if pos == "top" then
@@ -140,7 +140,25 @@ local function PlaceSlotIcon(plate, f, pos, xOff, yOff, lift, sz)
         PP.Point(f, "TOP", plate.cast, "BOTTOM", xOff, -2 + yOff)
     end
 end
-ns.NP_PlaceSlotIcon = PlaceSlotIcon
+local function PlaceIndependentSlotIcon(plate, f, pos, xOff, yOff, lift, sz)
+    if not plate._npIndependentPositions then
+        return PlaceNativeSlotIcon(plate, f, pos, xOff, yOff, lift, sz)
+    end
+    local kind = f == plate.raidFrame and "raidMarker" or f == plate.classFrame and "rareIndicator"
+        or f == plate.questFrame and "questIndicator" or f == plate.questTextFrame and "questText"
+        or f == plate.factionFrame and "factionIndicator" or nil
+    local E, db = ns.NP_ElementPositions, ns.NP_GetProfile()
+    if not E.Anchors.PlaceRegion(plate, f, kind, db) then
+        E.PlaceCoreIndicator(plate.health, f, E.ActiveCoreSlot(db, kind) or pos, kind, db, lift)
+    end
+end
+
+local PlaceSlotIcon = PlaceNativeSlotIcon
+ns.NP_PlaceSlotIcon = PlaceNativeSlotIcon
+function ns.NP_SetIndependentSlotIcons(active)
+    PlaceSlotIcon = active and PlaceIndependentSlotIcon or PlaceNativeSlotIcon
+    ns.NP_PlaceSlotIcon = PlaceSlotIcon
+end
 -- Whether the player is in a dungeon, raid, battleground or arena: there each Core Positions
 -- quest and rare element shows only while its own Show In Instances allows it.
 local function InInstance()
@@ -527,7 +545,9 @@ function NameplateFrame:UpdateFaction(artOnly)
     -- icon's current size (the indicators are a frame level above, so they draw on
     -- top); up, or down in the Bottom slot so it clears the cast bar.
     local ride = p and p.classificationIncludeFaction and ns.NP_RideFrame(self)
-    if ride then
+    if self._npIndependentPositions then
+        PlaceSlotIcon(self, self.factionFrame, slot, fxOff, fyOff, 2, sz)
+    elseif ride then
         local step = math.floor((ride._npSz or GetRareEliteIconSize()) * 0.6 + 0.5)
         if slot == "bottom" then step = -step end
         if ns.NP_CoreChained and ns.NP_CoreChained(slot) then
@@ -683,7 +703,12 @@ function NameplateFrame:RefreshNamePosition(localOnly)
             self._nameRaidMarkerShown = nil
             self.nameRaidFrame:Hide()
         else
-            SetRaidTargetIconTexture(self.nameRaid, idx)
+            -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+            if EllesmereUI.IS_122 == true then
+                EllesmereUI.SetRaidMarkerTexture(self.nameRaid, idx, nameMarkerSize)
+            else
+                SetRaidTargetIconTexture(self.nameRaid, idx)
+            end
             PP.Size(self.nameRaidFrame, nameMarkerSize, nameMarkerSize)
             self._nameRaidMarkerShown = true
             self.nameRaidFrame:Show()
@@ -791,7 +816,12 @@ function NameplateFrame:UpdateRaidIcon()
         if ns.NP_CoreChain then ns.NP_CoreChain(self, pos) end
         return
     end
-    SetRaidTargetIconTexture(self.raid, idx)
+    -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
+    if EllesmereUI.IS_122 == true then
+        EllesmereUI.SetRaidMarkerTexture(self.raid, idx, GetRaidMarkerSize())
+    else
+        SetRaidTargetIconTexture(self.raid, idx)
+    end
     local sz = GetRaidMarkerSize()
     self.raidFrame._npSz = sz
     PP.Size(self.raidFrame, sz, sz)

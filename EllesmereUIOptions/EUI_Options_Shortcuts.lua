@@ -93,6 +93,7 @@ end
 -- the color picker) passes keys on; the window under it must not act on them.
 local function ModalOpen()
     if EllesmereUI.PopupShowing() then return true end
+    if EllesmereUI._npPositionEditorActive then return true end
     local cp = EllesmereUI._colorPickerPopup
     return cp and cp:IsShown() or false
 end
@@ -114,7 +115,9 @@ end
 
 local zHeld = false   -- a held Ctrl+Z undoes once, not through the history
 function ApplyShortcuts()
-    if keys then keys:SetShown(EllesmereUI.OptionsShortcutsOn()) end
+    if keys then
+        keys:SetShown(EllesmereUI.OptionsShortcutsOn() and not EllesmereUI._npPositionEditorActive)
+    end
 end
 EllesmereUI._ApplyOptionsShortcuts = ApplyShortcuts
 
@@ -133,10 +136,23 @@ local function Setup()
     EllesmereUI.PopupTakeKeys(keys, keys)
     keys:SetScript("OnKeyDown", function(self, key)
         if InCombatLockdown() then return end
-        if ((key == "F" and ShortcutOn("search")) or (key == "Z" and ShortcutOn("undo")))
+        local upperKey = type(key) == "string" and key:upper() or key
+        if EllesmereUI._npPositionEditorActive then
+            local handler = EllesmereUI._npPositionEditorShortcut
+            local shift = IsShiftKeyDown() and true or false
+            if ((upperKey == "Z") or (upperKey == "Y" and not shift)) and ShortcutOn("undo")
+               and IsControlKeyDown() and not IsAltKeyDown() and handler then
+                local consumed = handler(upperKey, shift)
+                self:SetPropagateKeyboardInput(not consumed)
+                return
+            end
+            self:SetPropagateKeyboardInput(true)
+            return
+        end
+        if ((upperKey == "F" and ShortcutOn("search")) or (upperKey == "Z" and ShortcutOn("undo")))
            and IsControlKeyDown() and not IsAltKeyDown() and not IsShiftKeyDown() and not ModalOpen() then
             self:SetPropagateKeyboardInput(false)
-            if key == "F" then
+            if upperKey == "F" then
                 FocusSearch()
             elseif not zHeld then
                 zHeld = true
@@ -148,7 +164,15 @@ local function Setup()
         self:SetPropagateKeyboardInput(true)
     end)
     keys:SetScript("OnKeyUp", function(self, key)
-        if key == "Z" then zHeld = false end
+        local upperKey = type(key) == "string" and key:upper() or key
+        if upperKey == "Z" or upperKey == "LCTRL" or upperKey == "RCTRL" then
+            zHeld = false
+            if EllesmereUI._npPositionEditorKeyUp then
+                EllesmereUI._npPositionEditorKeyUp(upperKey)
+            end
+        elseif upperKey == "Y" and EllesmereUI._npPositionEditorKeyUp then
+            EllesmereUI._npPositionEditorKeyUp(upperKey)
+        end
         if not InCombatLockdown() then self:SetPropagateKeyboardInput(true) end
     end)
     keys:HookScript("OnHide", function() zHeld = false end)

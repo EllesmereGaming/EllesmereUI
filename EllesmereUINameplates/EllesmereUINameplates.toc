@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: Clean, lightweight nameplates with endless customization.
 ## Author: Ellesmere
-## Version: 10.1.1
+## Version: 10.1.3
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUINameplatesDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -25,6 +25,7 @@ EUI_Nameplates_Cast.lua
 EUI_Nameplates_Events.lua
 EUI_Nameplates_Init.lua
 EUI_Nameplates_AuraContainers.lua
+EUI_Nameplates_ElementPositions.lua
 EllesmereUINameplates_DebuffColors.lua
 EUI_Nameplates_AlliedColors.lua
 EllesmereUINameplatesFriendly.lua
