@@ -501,6 +501,119 @@ do
     end)
 end
 
+do
+    local hooksInstalled = false
+    local hideGeneration = 0
+    local hideTimer
+    local hidePending = false
+
+    local function Enabled()
+        return EllesmereUIDB
+            and EllesmereUIDB.customTooltips ~= false
+            and EllesmereUIDB.tooltipHideDelayEnabled == true
+    end
+
+    local function HideDelay()
+        local value = EllesmereUIDB and EllesmereUIDB.tooltipHideDelay
+        if type(value) ~= "number" or value ~= value then return 1 end
+        return math.max(0, math.min(5, math.floor(value * 10 + 0.5) / 10))
+    end
+
+    local function TooltipUsable(tooltip)
+        if tooltip:IsForbidden() or tooltip:IsProtected() then return false end
+        local ok, width = pcall(tooltip.GetWidth, tooltip)
+        if not ok then return false end
+        return not (issecretvalue and issecretvalue(width))
+    end
+
+    local function ResetPending()
+        if not hidePending then return end
+        hideGeneration = hideGeneration + 1
+        if hideTimer then
+            hideTimer:Cancel()
+            hideTimer = nil
+        end
+        hidePending = false
+    end
+
+    local function FinishHide(generation)
+        if generation ~= hideGeneration or not hidePending then return end
+        hideTimer = nil
+        if not TooltipUsable(GameTooltip) then
+            hidePending = false
+            pcall(GameTooltip.Hide, GameTooltip)
+            return
+        end
+        if not Enabled() then
+            hidePending = false
+            if GameTooltip:IsShown() then GameTooltip:Hide() end
+            return
+        end
+        if not GameTooltip:IsShown() then
+            hidePending = false
+            return
+        end
+        if EllesmereUI._tooltipSuppressedByMode
+            and EllesmereUI._tooltipSuppressedByMode(GameTooltip) then
+            hidePending = false
+            return
+        end
+
+        GameTooltip:Hide()
+    end
+
+    local function EnsureHooks()
+        if hooksInstalled then return end
+        hooksInstalled = true
+        GameTooltip:HookScript("OnShow", ResetPending)
+        GameTooltip:HookScript("OnHide", ResetPending)
+        hooksecurefunc(GameTooltip, "SetOwner", ResetPending)
+    end
+
+    local function HandleFadeOut(tooltip)
+        if tooltip ~= GameTooltip or not Enabled() then return false end
+        if not tooltip:IsShown() then return false end
+        if not TooltipUsable(tooltip) then return false end
+        if EllesmereUI._tooltipSuppressedByMode
+            and EllesmereUI._tooltipSuppressedByMode(tooltip) then return false end
+
+        ResetPending()
+        local ok = pcall(tooltip.Show, tooltip)
+        if not ok then return false end
+        hidePending = true
+        local generation = hideGeneration
+        local delay = HideDelay()
+        if delay <= 0 then
+            FinishHide(generation)
+        else
+            hideTimer = C_Timer.NewTimer(delay, function()
+                FinishHide(generation)
+            end)
+        end
+        return true
+    end
+
+    EllesmereUI._applyTooltipHideDelay = function()
+        if Enabled() then
+            EllesmereUI._handleTooltipHideDelay = HandleFadeOut
+            EnsureHooks()
+            if EllesmereUI._ensureTooltipFadeHook then
+                EllesmereUI._ensureTooltipFadeHook()
+            end
+        else
+            EllesmereUI._handleTooltipHideDelay = nil
+            if hidePending then
+                ResetPending()
+                if TooltipUsable(GameTooltip) and GameTooltip:IsShown() then
+                    GameTooltip:Hide()
+                end
+            end
+        end
+    end
+
+    EllesmereUI._applyTooltipHideDelay()
+end
+
 -------------------------------------------------------------------------------
 --  Hide Unit Health Strip. GameTooltipStatusBar is Blizzard's health bar at
 --  the bottom of unit tooltips; suppressed with a single SetAlpha(0) -- fully

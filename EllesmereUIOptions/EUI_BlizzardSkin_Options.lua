@@ -679,6 +679,7 @@ initFrame:SetScript("OnEvent", function(self)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
                   EllesmereUIDB.customTooltips = v
                   if EllesmereUI.SyncAuraTooltipSkin then EllesmereUI.SyncAuraTooltipSkin() end
+                  if EllesmereUI._applyTooltipHideDelay then EllesmereUI._applyTooltipHideDelay() end
                   EllesmereUI:RefreshPage()  -- gray/ungray the rest of the section now
                   EllesmereUI:ShowConfirmPopup({
                       title       = "Reload Required",
@@ -1197,10 +1198,25 @@ initFrame:SetScript("OnEvent", function(self)
             BorderOffsetRow("tooltip",ttReskinOff,TooltipBorderApply)
         end
 
+        local function hideDelayEnabled()
+            return EllesmereUIDB and EllesmereUIDB.tooltipHideDelayEnabled == true
+        end
+        local ttHideDelayCfg = { type="toggle", text="Hide Delay",
+            tooltip="Waits before a Blizzard world tooltip disappears after you leave its target.",
+            disabled=ttReskinOff,
+            getValue=hideDelayEnabled,
+            setValue=function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.tooltipHideDelayEnabled = v and true or nil
+                if EllesmereUI._applyTooltipHideDelay then EllesmereUI._applyTooltipHideDelay() end
+                EllesmereUI:RefreshPage()
+            end }
+        local tooltipHideDelayRegion
+
         -- Text Size Scale (tooltipFontScale): the game tooltip's title and body sizes
         -- (_ttFontSpec in EUI_BlizzardSkin_TooltipSkin.lua) and our own tooltips'
         -- (EllesmereUI.TooltipFontScale), both read only under the reskin. Mirrored
-        -- on the Fonts page as Tooltip Font Size Scale. The section's last slot.
+        -- on the Fonts page as Tooltip Font Size Scale.
         local ttTextScaleCfg = { type="slider", text="Text Size Scale",
             min=0.7, max=1.5, step=0.05, format="%.0f%%",
             displayMul=100,
@@ -1217,11 +1233,13 @@ initFrame:SetScript("OnEvent", function(self)
         -- Show Item Level for Items, WoW Forever only: its weapon and armor tooltips
         -- carry no item level line (retail's do). Independent of the reskin, like
         -- Show Max Stack for Items; the hook (EllesmereUI.lua, ItemLevelTooltipHook) is
-        -- registered on first enable. The section's last row, beside Text Size Scale.
+        -- registered on first enable.
         -- Not the Tooltip Extras "Item Level", which is a hovered player's average
         -- item level, drawn by the reskin.
         if not EllesmereUI.IS_FOREVER then
-            _, h = W:DualRow(parent, y, ttTextScaleCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            local row
+            row, h = W:DualRow(parent, y, ttTextScaleCfg, ttHideDelayCfg);  y = y - h
+            tooltipHideDelayRegion = row._rightRegion
         else
             local ilvlRow
             ilvlRow, h = W:DualRow(parent, y,
@@ -1273,7 +1291,30 @@ initFrame:SetScript("OnEvent", function(self)
                       set=function(v) ilvlSet("tooltipItemLevelItemsBags", v) end },
                 },
             })
+            local row
+            row, h = W:DualRow(parent, y, ttHideDelayCfg, EllesmereUI.BlankRowCfg());  y = y - h
+            tooltipHideDelayRegion = row._leftRegion
         end
+
+        EllesmereUI.BuildInlineCog(tooltipHideDelayRegion, {
+            gap = 9,
+            disabled = function() return ttReskinOff() or not hideDelayEnabled() end,
+            disabledTooltip = function()
+                return ttReskinOff() and "Reskin Tooltip" or "Hide Delay"
+            end,
+            title = "Hide Delay",
+            rows = {
+                { type="slider", label="Delay", min=0, max=5, step=0.1,
+                  get=function()
+                      return math.max(0, math.min(5, EllesmereUIDB and EllesmereUIDB.tooltipHideDelay or 1))
+                  end,
+                  set=function(v)
+                      if not EllesmereUIDB then EllesmereUIDB = {} end
+                      v = math.max(0, math.min(5, math.floor(v * 10 + 0.5) / 10))
+                      EllesmereUIDB.tooltipHideDelay = (v ~= 1) and v or nil
+                  end },
+            },
+        })
 
         -----------------------------------------------------------------------
         --  Blizzard Bars, Popups & Buttons: on-screen elements that are not
@@ -5636,6 +5677,9 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.tooltipHideHealthStrip = nil
                 EllesmereUIDB.tooltipHealthStripTexture = nil
                 EllesmereUIDB.tooltipHealthStripHeight = nil
+                EllesmereUIDB.tooltipHideDelayEnabled = nil
+                EllesmereUIDB.tooltipHideDelay = nil
+                if EllesmereUI._applyTooltipHideDelay then EllesmereUI._applyTooltipHideDelay() end
                 EllesmereUIDB.showItemMaxStacks = nil
                 EllesmereUIDB.itemStackModifier = nil
                 EllesmereUIDB.tooltipShowGuildRank = nil
