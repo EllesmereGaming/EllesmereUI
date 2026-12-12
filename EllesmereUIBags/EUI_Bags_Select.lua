@@ -6,6 +6,14 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Reads the earlier Bags files through ns and ns._bagsInternals.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
+
+-- Above the load guard: callers without one still get the bags repaint
+function ns.RefreshBagWindows(bagsOnly)
+    local bags = _G.EUI_Bags
+    if bags and bags.RefreshInventory then bags:RefreshInventory() end
+    if not bagsOnly and ns.RefreshOpenBank then ns.RefreshOpenBank() end
+end
+
 local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
@@ -88,7 +96,7 @@ function ns.AssignCursorItem(catKey)
     if cursorType ~= "item" or not itemID or not catKey then return false end
     EUI_CategoryManager:AssignItem(itemID, catKey)
     ClearCursor()
-    EUI_Bags:RefreshInventory()
+    ns.RefreshBagWindows()
     return true
 end
 
