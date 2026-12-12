@@ -386,6 +386,21 @@ do
             end
         end })
 
+    Define({ id = "junk", kind = "flag", tier = 1, pure = false,
+        compile = function()
+            return function(ctx)
+                local cm = _G.EUI_CategoryManager
+                if not cm then return false end
+                local q = ctx.quality
+                if q == nil then
+                    local f = ItemFacts(ctx)
+                    if not f then return nil end
+                    q = f.q
+                end
+                return cm:IsJunk(ItemID(ctx), q, ctx.owner) and true or false
+            end
+        end })
+
     Define({ id = "quest", kind = "flag", tier = 2, offline = "partial",
         compile = function()
             return function(ctx)
@@ -514,6 +529,6 @@ do
     CollectedFlag("uncollected", false)
 end
 
-Define({ id = "is", kind = "enum", members = { "usable", "quest", "set", "pinned", "new", "collected", "uncollected" },
+Define({ id = "is", kind = "enum", members = { "usable", "quest", "set", "pinned", "new", "collected", "uncollected", "junk" },
     group = EllesmereUI.L("Item"), example = "is:uncollected binding:boe",
-    help = EllesmereUI.L("usable (by this character), quest, set (equipment set), pinned, new (Recent Items), collected or uncollected (toys, mounts, pets and appearances).") })
+    help = EllesmereUI.L("usable (by this character), quest, set (equipment set), pinned, new (Recent Items), collected or uncollected (toys, mounts, pets and appearances), junk (search box only: junk items never reach category rules).") })

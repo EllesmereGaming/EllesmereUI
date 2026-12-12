@@ -2610,7 +2610,7 @@ totem bar
 two or more of those classes
 unexpected \
 unknown word: %1$s
-usable (by this character), quest, set (equipment set), pinned, new (Recent Items), collected or uncollected (toys, mounts, pets and appearances).
+usable (by this character), quest, set (equipment set), pinned, new (Recent Items), collected or uncollected (toys, mounts, pets and appearances), junk (search box only: junk items never reach category rules).
 uses Blizzard's bars
 window skins are off for this profile
 windows

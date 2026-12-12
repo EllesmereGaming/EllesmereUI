@@ -692,6 +692,12 @@ do
         Rules.Bump("rule")
     end
 
+    -- An item a search rule matches shows even when the game's name search filtered it
+    function Rules.SearchFiltered(rule, ctx, filtered)
+        if not rule or not filtered then return filtered end
+        return Rules.Match(rule, ctx) ~= true
+    end
+
     local function MemoGen(rule)
         local g = counters.rule
         for d in pairs(rule.deps) do g = g + (counters[d] or 0) end
