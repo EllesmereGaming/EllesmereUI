@@ -840,14 +840,22 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         FI.Apply()
     end
 
+    -- A Fishing Key set before Fishing Mode existed still casts on its own; it keeps its own controls.
+    local legacy = FI.Legacy()
+
     _, h = W:Spacer(parent, y, 20);  y = y - h
     hdr, h = W:SectionHeader(parent, "FISHING", y);  y = y - h
-    -- The Bobber Indicator's mover needs both keys bound and the indicator on; the button names what's missing.
+    -- The Bobber Indicator's mover exists while the indicator can show; the button names what's missing.
     EllesmereUI.BuildSectionUnlockJump(hdr, { key = "EUI_FishingBobber",
-        disabled = function() return FI.Get("key") == nil or FI.Get("fishingKey") == nil or not FI.Get("indicator") end,
+        disabled = function() return not FI.IndicatorOn() end,
         disabledTooltip = function()
-            if FI.Get("key") == nil then return "Toggle Fishing Mode" end
-            if FI.Get("fishingKey") == nil then return "Fishing Keybind" end
+            if FI.Legacy() then
+                if not FI.Get("reel") then return "Reel In With the Key" end
+            elseif FI.Get("key") == nil then
+                return "Toggle Fishing Mode"
+            elseif FI.Get("fishingKey") == nil then
+                return "Fishing Keybind"
+            end
             return "Bobber Indicator"
         end })
 
@@ -856,9 +864,18 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             get = function() return FI.Get(key) end,
             set = function(v) SetFish(key, v) end }
     end
+    -- Leaving or entering the old single key changes the labels: rebuild then.
+    local function SetKey(key, v)
+        if key == "fishingKey" or not legacy then FI.Cfg().modeConfigured = true end
+        SetFish(key, v)
+        EllesmereUI:RefreshPage(FI.Legacy() ~= legacy)
+    end
+
     local modeRow
     modeRow, h = W:DualRow(parent, y,
-        { type = "label", text = "Toggle Fishing Mode",
+        legacy and { type = "label", text = "Fishing Key",
+          tooltip = "Casts your line, equipping your best pole first." }
+        or { type = "label", text = "Toggle Fishing Mode",
           tooltip = "Equip fishing gear or restore your previous gear." },
         { type = "toggle", text = "Fishing Sounds",
           tooltip = "Boosts sound and lowers music while you fish, even in the background.",
@@ -873,11 +890,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         kbBtn, refresh = EllesmereUI.BuildKeybindButton(rgn, {
             w = 140, h = 30, font = 13, wheel = true, mouse = true,
             get = function() return FI.Get("key") end,
-            set = function(v)
-                FI.Cfg().modeConfigured = true
-                SetFish("key", v)
-                EllesmereUI:RefreshPage()  -- the cog's disabled state
-            end,
+            set = function(v) SetKey("key", v) end,
             tooltip = "Left-click, then press a key or scroll.\nRight-click to unbind.",
         })
         EllesmereUI.PanelPP.Point(kbBtn, "RIGHT", rgn, "RIGHT", -20, 0)
@@ -886,10 +899,21 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
 
         -- A label half has no control: the cog sits left of the keybind
         -- button, which also bounds the label.
-        EllesmereUI.BuildInlineCog(rgn, {
+        local indicatorRow = fishRow("Bobber Indicator", "Shows if the key will reel in. Move it in Unlock Mode.", "indicator")
+        EllesmereUI.BuildInlineCog(rgn, legacy and {
+            title = "Fishing Key",
+            rows = {
+                fishRow("Reel In With the Key", nil, "reel"),
+                indicatorRow,
+                fishRow("Equip Pole", "Equips your best pole first when none is in hand. Off: the key only casts.", "equip"),
+            },
+            anchorTo = kbBtn,
+            disabled = function() return FI.Get("key") == nil end,
+            disabledTooltip = "Fishing Key",
+        } or {
             title = "Toggle Fishing Mode",
             rows = {
-                fishRow("Bobber Indicator", "Shows if the key will reel in. Move it in Unlock Mode.", "indicator"),
+                indicatorRow,
                 fishRow("Swap Weapons in Combat", "Puts your weapons on when combat starts and the fishing pole back on after it.", "combatWeapons"),
             },
             anchorTo = kbBtn,
@@ -907,7 +931,9 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
 
     local keyRow
     keyRow, h = W:DualRow(parent, y,
-        { type = "label", text = "Fishing Keybind" },
+        legacy and { type = "label", text = "Fishing Keybind",
+          tooltip = "Setting it turns on Fishing Mode: the Fishing Key above becomes the mode's toggle." }
+        or { type = "label", text = "Fishing Keybind" },
         { type = "toggle", text = "Double-Click to Cast",
           tooltip = "Double right-click the world to cast.",
           disabled = function() return EllesmereUI.PadGamepadUI() end,
@@ -922,47 +948,88 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         local button, refresh = EllesmereUI.BuildKeybindButton(keyRow._leftRegion, {
             w = 140, h = 30, font = 13, wheel = true, mouse = true,
             get = function() return FI.Get("fishingKey") end,
-            set = function(v) FI.Cfg().modeConfigured = true; SetFish("fishingKey", v) end,
+            set = function(v) SetKey("fishingKey", v) end,
             tooltip = "Left-click, then press a key or scroll.\nRight-click to unbind.",
         })
         EllesmereUI.PanelPP.Point(button, "RIGHT", keyRow._leftRegion, "RIGHT", -20, 0)
         EllesmereUI.RegisterWidgetRefresh(refresh)
     end
 
-    local lureValues, lureOrder = { best = "Best in Bags", none = "None" }, { "best", "none" }
-    for _, entry in ipairs(FI.Supplies.lures) do
-        local item = entry[1]
-        lureValues[item] = C_Item.GetItemNameByID(item) or ("item:" .. item)
-        lureOrder[#lureOrder + 1] = item
+    -- Item and set names come from the game: filled again once names load or the sets change.
+    local pickers = {}
+    local function Picker(fill)
+        local values, order = { _noLoc = true }, {}
+        local picker = { values = values, order = order }
+        function picker.Update()
+            local sig = fill(values, order)
+            if sig == picker.sig then return end
+            picker.sig = sig
+            if picker.btn and picker.btn._invalidateMenu then picker.btn._invalidateMenu() end
+        end
+        picker.Update()
+        pickers[#pickers + 1] = picker
+        return picker
     end
-    local foodValues, foodOrder = { best = "Best in Bags", none = "None" }, { "none", "best" }
-    for _, entry in ipairs(FI.Supplies.foods) do
-        local item = entry[1]
-        foodValues[item] = C_Item.GetItemNameByID(item) or ("item:" .. item)
-        foodOrder[#foodOrder + 1] = item
+    local SPECIAL = { best = EllesmereUI.L("Best in Bags"), none = EllesmereUI.L("None") }
+    local function Reset(values, order, head)
+        wipe(values); wipe(order)
+        values._noLoc = true
+        for i, key in ipairs(head) do
+            values[key] = SPECIAL[key]
+            order[i] = key
+        end
     end
-    _, h = W:DualRow(parent, y,
+    local function ItemFill(list, head)
+        return function(values, order)
+            Reset(values, order, head)
+            local sig = {}
+            for _, entry in ipairs(list) do
+                local item = entry[1]
+                local name = C_Item.GetItemNameByID(item)
+                if not name then C_Item.RequestLoadItemDataByID(item) end
+                values[item] = name or ("item:" .. item)
+                order[#order + 1] = item
+                sig[#sig + 1] = values[item]
+            end
+            return table.concat(sig, "\0")
+        end
+    end
+    local lure = Picker(ItemFill(FI.Supplies.lures, { "best", "none" }))
+    local food = Picker(ItemFill(FI.Supplies.foods, { "none", "best" }))
+    local sets = Picker(function(values, order)
+        Reset(values, order, { "none" })
+        local sig = {}
+        for _, id in ipairs(C_EquipmentSet.GetEquipmentSetIDs()) do
+            local name = C_EquipmentSet.GetEquipmentSetInfo(id)
+            if name then
+                values[id] = name
+                order[#order + 1] = id
+                sig[#sig + 1] = id .. "=" .. name
+            end
+        end
+        local saved = (FI.GearState() or {}).fishingSet
+        if saved and not values[saved] then
+            values[saved] = EllesmereUI.L("Deleted set")
+            sig[#sig + 1] = "deleted"
+        end
+        return table.concat(sig, "\0")
+    end)
+
+    local supplyRow, setRow
+    supplyRow, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Fishing Lure",
-          values = lureValues, order = lureOrder,
+          values = lure.values, order = lure.order,
           getValue = function() return FI.Get("lureChoice") or "best" end,
           setValue = function(v) SetFish("lureChoice", v) end },
         { type = "dropdown", text = "Fishing Food",
-          values = foodValues, order = foodOrder,
+          values = food.values, order = food.order,
           getValue = function() return FI.Get("foodChoice") or "none" end,
           setValue = function(v) SetFish("foodChoice", v) end }
     ); y = y - h
 
-    local setValues, setOrder = { none = "None" }, { "none" }
-    for _, id in ipairs(C_EquipmentSet.GetEquipmentSetIDs()) do
-        local name = C_EquipmentSet.GetEquipmentSetInfo(id)
-        if name then
-            setValues[id] = name
-            setOrder[#setOrder + 1] = id
-        end
-    end
-    _, h = W:DualRow(parent, y,
+    setRow, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Fishing Equipment Set",
-          values = setValues, order = setOrder,
+          values = sets.values, order = sets.order,
           getValue = function() return (FI.GearState() or {}).fishingSet or "none" end,
           setValue = function(v)
               local state = FI.GearState(true)
@@ -972,6 +1039,19 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
           end },
         BLANK()
     ); y = y - h
+
+    if not EllesmereUI._prebuilding then
+        lure.btn, food.btn = supplyRow._leftRegion._control, supplyRow._rightRegion._control
+        sets.btn = setRow._leftRegion._control
+        local function RefreshPickers()
+            for _, picker in ipairs(pickers) do
+                picker.Update()
+                if picker.btn and picker.btn._refreshLabel then picker.btn._refreshLabel() end
+            end
+        end
+        EllesmereUI.RegisterWidgetRefresh(RefreshPickers)
+        FI.WatchNames(RefreshPickers)
+    end
 
     return math.abs(y)
 end

@@ -704,10 +704,31 @@ local function Apply()
     BindCast()
 end
 
+-- fn runs when a supply item's name loads or the equipment sets change (the options' dropdowns).
+local namesWatch, namesFn
+local function WatchNames(fn)
+    namesFn = fn
+    if namesWatch then return end
+    local wanted = {}
+    for _, list in pairs({ supplies.lures, supplies.foods }) do
+        for _, entry in ipairs(list) do wanted[entry[1]] = true end
+    end
+    namesWatch = CreateFrame("Frame")
+    namesWatch:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    namesWatch:RegisterEvent("EQUIPMENT_SETS_CHANGED")
+    namesWatch:SetScript("OnEvent", function(_, event, itemID)
+        if event == "GET_ITEM_INFO_RECEIVED" and not wanted[itemID] then return end
+        namesFn()
+    end)
+end
+
 -- Options-page entry points.
 EllesmereUI._Fishing = {
     Get = F.Get,
     Cfg = F.Cfg,
+    Legacy = function() return LegacyKey() == true end,
+    IndicatorOn = IndicatorOn,
+    WatchNames = WatchNames,
     GearState = GearState,
     Supplies = supplies,
     Apply = Apply,
