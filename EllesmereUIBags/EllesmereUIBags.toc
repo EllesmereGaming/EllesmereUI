@@ -21,6 +21,8 @@ EUI_Bags_Hold.lua
 EUI_Bags_Header.lua
 EUI_Bags_Footer.lua
 EUI_Bags_Shared.lua
+EUI_Bags_Rules.lua
+EUI_Bags_Keywords.lua
 EUI_Bags_RuleCats.lua
 EUI_Bags_Slots.lua
 EUI_Bags_Select.lua
