@@ -797,6 +797,52 @@ local function Gold(v)
     return c and c.money
 end
 
+-- The bags window follows the bags' Compact display; the bank window, the bank's.
+local function CompactOn(v)
+    if v == bagsView then return EUI_Bags.IsCompactMode() == true end
+    return ns.BankDisplayMode(BP()) == "compact"
+end
+
+-- The groups as the Compact display (EllesmereUIBags_Compact.lua): each a
+-- block in bands, its label above its first column. Returns the bottom y.
+local cSize, cLabelW, cText, cLi = {}, {}, {}, {}
+local function PaintCompact(v, groups, cols, x, y, paint)
+    v.compactOut = v.compactOut or ns.CompactNewOut()
+    v.compactLabels = v.compactLabels or {}
+    local out, pool = v.compactOut, v.compactLabels
+    local titleSize = BP().bagCatTitleSize or 11
+    local n, k = #groups, 0
+    for g = 1, n do
+        local grp = groups[g]
+        cSize[g] = #grp.items
+        if grp.name then
+            k = k + 1
+            local text = grp.name .. " (" .. (grp.used or #grp.items) .. (grp.size and (" / " .. grp.size) or "") .. ")"
+            cText[g], cLi[g] = text, k
+            cLabelW[g] = ns.CompactMeasureLabel(ns.CompactLabel(pool, k, v.child), text, titleSize)
+        else
+            cText[g], cLi[g], cLabelW[g] = false, false, 0
+        end
+    end
+    ns.CompactHideLabels(pool, k + 1)
+    if n == 0 then return y end
+    local bandH = ns.CompactBandHeight(titleSize)
+    local _, _, bottomY = ns.CompactPack(cSize, cLabelW, n, cols, bandH, y, out)
+    local ci = 0
+    for g = 1, n do
+        local li = cLi[g]
+        if li then
+            ns.CompactShowLabel(pool[li], v.child, x + out.groupX[g], out.groupY[g], out.labelRoom[g], bandH,
+                cText[g], cLabelW[g], nil, 0, out.groupW[g])
+        end
+        for _, item in ipairs(groups[g].items) do
+            ci = ci + 1
+            paint(item, 0, 0, x + out.cellX[ci], out.cellY[ci])
+        end
+    end
+    return bottomY
+end
+
 -- everything the grid draws from; the same signature twice means nothing moved.
 -- gold is painted on its own, outside it
 local function Signature(v, list, src, query)
@@ -813,7 +859,8 @@ local function Signature(v, list, src, query)
         tostring(p.showItemlevelInBags), tostring(p.bagQualityBorder), tostring(p.bagCatTitleSize),
         tostring(p.bankSidebarCollapsed), tostring(p.bankHideTabsInSidebar), tostring(p.bankCategorySidebar),
         tostring(p.bagOfflineBankShowEmpty), BankLayout(),
-        tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b)
+        tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b,
+        tostring(CompactOn(v)))
 end
 
 -- the panel's bottom edge sits on the window's footer
@@ -891,6 +938,13 @@ Paint = function(v, force)
             ns.PlaceGridSlot(button, col, row, x, top)
             PaintSlot(button, item)
         end
+        local compact = CompactOn(v)
+        if compact then
+            y = PaintCompact(v, groups, cols, PAD + 5, y, PaintSavedSlot)
+            groups = _emptyP
+        elseif v.compactLabels then
+            ns.CompactHideLabels(v.compactLabels, 1)
+        end
         for _, g in ipairs(groups) do
             local header, label
             if g.name then
@@ -903,6 +957,7 @@ Paint = function(v, force)
             y = ns.RenderBagSection(v.child, header, label, g.items, cols, PAD + 5, y, PaintSavedSlot)
         end
     end
+    if not list and v.compactLabels then ns.CompactHideLabels(v.compactLabels, 1) end
     for i = shown + 1, #v.slots do v.slots[i]:Hide() end
     for i = nh + 1, #v.heads do v.heads[i]:Hide() end
     v.child:SetHeight(math.max(-y, 1))
