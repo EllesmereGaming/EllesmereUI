@@ -2469,11 +2469,11 @@ function EUI_Bank:RefreshBank()
 
     -- Header depth: 0 = expansion (or the outermost level in use), 1 = category,
     -- 2 = the detail split inside a category. key: the group's hold key; count: items, never pads.
-    local function EmitHeader(label, count, depth, key)
+    local function EmitHeader(label, count, depth, key, catKey)
         headerIdx = headerIdx + 1
         local indent = depth * 12
         _layout[#_layout + 1] = {
-            isHeader = true, depth = depth, headerIdx = headerIdx,
+            isHeader = true, depth = depth, headerIdx = headerIdx, catKey = catKey,
             label = label .. " (" .. count .. ")", name = label,
             x = startX + indent, y = curY, w = gridW - indent,
         }
@@ -2501,7 +2501,7 @@ function EUI_Bank:RefreshBank()
     -- nothing, and at three levels deep that noise adds up fast.
     -- key: the category's group key while held; a held split keeps its buckets
     local function LayoutCategoryBucket(cb, depth, key)
-        EmitHeader(cb.label, #cb.slots, depth, key)
+        EmitHeader(cb.label, #cb.slots, depth, key, ns.BankDropKey(cb.cat))
         local head = _layout[#_layout]
         local group = _catSel and _catSel.group
         local mode = DetailModeForCategory(cb.cat, group)
@@ -3037,6 +3037,7 @@ function EUI_Bank:RefreshBank()
                 if forever then ns.SetForeverBagSectionColors(hdr._label, hdr._line, d) end
                 hdr._label:SetText(entry.label)
                 hdr:Show()
+                if entry.catKey and ns.RegisterDropTarget then ns.RegisterDropTarget("bank", hdr, entry.catKey) end
                 end -- compact label vs grid header
             elseif entry.isRow then
                 local btn = GetOrCreateBankRow(rowIdx + 1)
@@ -3064,6 +3065,7 @@ function EUI_Bank:RefreshBank()
             end
         end
         rendered = batchEnd
+        if ns.DropTargetsSync then ns.DropTargetsSync() end
     end
 
     -- Hide pooled slots and rows this refresh did not use
@@ -3076,6 +3078,7 @@ function EUI_Bank:RefreshBank()
 
     -- Render first batch immediately (same frame) so item moves don't blink.
     -- Remaining batches deferred via OnUpdate for large refreshes (tab open).
+    if ns.ClearDropTargets then ns.ClearDropTargets("bank") end
     RenderBatch()
     if not EUI_Bank._batchFrame then
         EUI_Bank._batchFrame = CreateFrame("Frame")
@@ -4027,6 +4030,23 @@ EUI_Bank:SetScript("OnHide", function()
         _G.EUI_Bags:RefreshInventory()
     end
 end)
+
+do
+    function ns.BankDropKey(cat)
+        local CM = _G.EUI_CategoryManager
+        local key = cat and cat._defaultName
+        if not key or not CM then return nil end
+        local i = CM:IndexOf(key)
+        return i and CM:CanAssignToCategory(i) and key or nil
+    end
+
+    ns.WatchDropCursor(EUI_Bank, function()
+        if ns.DropTargetsSync then ns.DropTargetsSync() end
+    end)
+    EUI_Bank:HookScript("OnHide", function()
+        if ns.ClearDropTargets then ns.ClearDropTargets("bank"); ns.DropTargetsSync() end
+    end)
+end
 
 -------------------------------------------------------------------------------
 --  Loader (deferred init)

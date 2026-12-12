@@ -317,7 +317,7 @@ function Model.Classify(mgr, items, disabled)
     local catchAll
     for i = 1, #items do
         local it = items[i]
-        local idx = mgr:ClassifyItem(it.link, it.itemID, it.bag, it.slot, it.quality, nil, nil, it.info)
+        local idx = mgr:ClassifyItem(it.link, it.itemID, it.bag, it.slot, it.quality, nil, nil, nil, it.info)
         if idx and disabled and mgr:IsCategoryOff(cats[idx], disabled) then
             if catchAll == nil then catchAll = select(2, mgr:GetCatchAll()) or false end
             idx = catchAll or idx

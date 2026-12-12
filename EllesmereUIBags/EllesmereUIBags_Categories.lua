@@ -846,7 +846,7 @@ do
     -- bag/slot are needed for C_Container.GetContainerItemQuestInfo; quality is
     -- optional (resolved from the link when nil); owner: the roster key whose
     -- item assignments apply (nil: this character)
-    function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, separateReagentBag, owner, info)
+    function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, separateReagentBag, owner, skipAssign, info)
         if not itemLink then return nil end
 
         local cats = self:GetCategories()
@@ -865,7 +865,7 @@ do
 
         -- User item assignments: itemID -> category _defaultName.
         -- Checked before type matching so users can override auto-classification.
-        if itemID then
+        if itemID and not skipAssign then
             local assignedKey = self:GetAssignment(itemID, owner)
             -- A protected item is never sold: its Junk mark files it as if unmarked.
             if assignedKey == self.JUNK_KEY and ns.IsItemProtected(itemID) then assignedKey = nil end
@@ -896,6 +896,15 @@ do
             if cat.isCatchAll then return i end
         end
         return #cats
+    end
+
+    -- Category the rules pick, hand assignment ignored
+    function CategoryManager:AutoCategoryKey(itemID, link, bag, slot)
+        if not link then return nil end
+        self:BuildWalk()
+        local idx = self:ClassifyItem(link, itemID, bag, slot, nil, nil, nil, true)
+        local cat = idx and self:GetCategories()[idx]
+        return cat and cat._defaultName or nil
     end
 
     local _matching = {}
@@ -1015,7 +1024,7 @@ do
         for _, data in ipairs(items) do
             if data.info and data.itemLink then
                 local idx = self:ClassifyItem(data.itemLink, data.info.itemID,
-                    data.bag, data.slot, data.info.quality, separateReagentBag, nil, data.info)
+                    data.bag, data.slot, data.info.quality, separateReagentBag, nil, nil, data.info)
                 if stampNames then
                     local sid = _setGearLookup[data.bag * 1000 + data.slot]
                     data._setName = sid and _setNames[sid] or nil

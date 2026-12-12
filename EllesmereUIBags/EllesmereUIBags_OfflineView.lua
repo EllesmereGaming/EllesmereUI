@@ -1057,6 +1057,7 @@ end
 Place = function(v, mode, left, top, bottom)
     v.mode = mode
     Cover(v, mode ~= nil)
+    if ns.DropTargetsSync then ns.DropTargetsSync() end
     if v.side then v.side:SetShown(mode ~= nil) end
     if not mode then
         if v.panel then v.panel:Hide() end

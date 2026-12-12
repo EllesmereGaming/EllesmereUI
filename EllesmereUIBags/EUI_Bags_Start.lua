@@ -310,25 +310,16 @@ local function StartAddon()
     EUI_Bags._syncDropTarget = SyncDropBorder
     EUI_Bags:HookScript("OnEnter", function() hoverFrame = true; SyncDropBorder() end)
     EUI_Bags:HookScript("OnLeave", function() hoverFrame = false; SyncDropBorder() end)
-    local cursorWatch = CreateFrame("Frame")
-    cursorWatch:SetScript("OnEvent", function(_, event)
-        extDirty = true
-        -- A lock change only matters with an item on the cursor (the pickup's
-        -- source slot locks); sorts lock and unlock slots constantly.
-        if event == "CURSOR_CHANGED" or GetCursorInfo() == "item" then
-            SyncDropBorder()
-            -- The Compact display's drop zones (EllesmereUIBags_Compact.lua)
-            ns.CompactZonesSync()
-        end
-    end)
+    ns.WatchDropCursor(EUI_Bags, function()
+        SyncDropBorder()
+        -- The Compact display's drop zones (EllesmereUIBags_Compact.lua)
+        ns.CompactZonesSync()
+        ns.DropTargetsSync()
+    end, function() extDirty = true end)
     EUI_Bags:HookScript("OnShow", function()
-        cursorWatch:RegisterEvent("CURSOR_CHANGED")
-        cursorWatch:RegisterEvent("ITEM_LOCK_CHANGED")
         extDirty = true
     end)
     EUI_Bags:HookScript("OnHide", function()
-        cursorWatch:UnregisterEvent("CURSOR_CHANGED")
-        cursorWatch:UnregisterEvent("ITEM_LOCK_CHANGED")
         hoverFrame = false
         extDirty = true
         SyncDropBorder()
