@@ -158,6 +158,30 @@ local function PoleInBags()
     return best
 end
 
+local function IsFishingItem(slot, id)
+    if IsPole(id) then return true end
+    local state = GearState()
+    local items = state and state.fishingSet and gear.SetItems(state.fishingSet)
+    return items ~= nil and items[slot] == id
+end
+
+local TRACK_DELAY = 0.5
+local trackQueued = false
+local function TrackGear()
+    trackQueued = false
+    if not F.Get("key") or LegacyKey() then return end
+    if not gear.Track(GearState(true), IsFishingItem) then
+        trackQueued = true
+        C_Timer.After(TRACK_DELAY, TrackGear)
+    end
+end
+-- Waits for a swap to settle, so a set going on is judged once, not slot by slot.
+local function TrackSoon()
+    if trackQueued then return end
+    trackQueued = true
+    C_Timer.After(TRACK_DELAY, TrackGear)
+end
+
 local function BestLure()
     return supplies.Resolve(F.Get("lureChoice") or "best", supplies.lures)
 end
@@ -403,10 +427,10 @@ end
 
 -- Swap Weapons in Combat: real weapons on while still unlocked, the fishing ones back after.
 local function PauseForCombat(state)
-    if not (F.Get("combatWeapons") and modeActive and state and state.worn) then return end
+    if not (F.Get("combatWeapons") and modeActive and state and state.normal) then return end
     if not state.paused then
         state.paused = gear.Weapons()
-        gear.SwapWeapons(state.worn, ReportRestore)
+        gear.SwapWeapons(state.normal, ReportRestore)
     end
     paused = true
     BindCast()
@@ -436,7 +460,7 @@ local function BuildButton()
                 toggling = false
                 local state = GearState(true)
                 state.paused, paused = nil, false
-                gear.Restore(state, IsPole, ReportRestore)
+                gear.Restore(state, IsFishingItem, ReportRestore)
             end
             return
         end
@@ -449,7 +473,9 @@ local function BuildButton()
         local state = GearState(true)
         if modeActive then
             state.paused, paused = nil, false
-            gear.Restore(state, IsPole, ReportRestore)
+            if not gear.Restore(state, IsFishingItem, ReportRestore) then
+                FishError(EllesmereUI.L("No gear saved to put back."))
+            end
             toggling = false
         else
             if not gear.KeysValid(F.Get("key"), F.Get("fishingKey")) then
@@ -464,11 +490,8 @@ local function BuildButton()
                 return
             end
             local pole = not setID and not PoleInHand() and PoleInBags()
-            if setName and equipped and not state.worn then
-                FishError(EllesmereUI.L("Fishing set already on: leaving fishing mode won't change your gear."))
-            end
+            gear.Track(state, IsFishingItem)
             if (setName and not equipped) or pole then
-                gear.Capture(state, setName and gear.SetItems(setID) or { [INVSLOT_MAINHAND] = pole })
                 if setName then
                     self:SetAttribute("type", "equipmentset")
                     self:SetAttribute("equipmentset", setName)
@@ -543,7 +566,9 @@ end
 --  Events
 -------------------------------------------------------------------------------
 ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
-    if event == "PLAYER_SOFT_INTERACT_CHANGED" then
+    if event == "PLAYER_EQUIPMENT_CHANGED" then
+        TrackSoon()
+    elseif event == "PLAYER_SOFT_INTERACT_CHANGED" then
         UpdateReel(arg2)
     elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
         -- arg3: the spell ID
@@ -610,11 +635,7 @@ local function Apply()
         MigrateLure()
         local state = GearState()
         if state then
-            if state.active == nil then
-                modeActive = state.worn ~= nil
-            else
-                modeActive = state.active
-            end
+            modeActive = state.active == true
             -- A reload or logout in the middle of a restore: finish it once the bags have loaded.
             if state.paused then
                 if modeActive then
@@ -624,9 +645,9 @@ local function Apply()
                     state.paused = nil
                 end
             end
-            if state.worn and not modeActive then
+            if state.restorePending and not modeActive then
                 C_Timer.After(2, function()
-                    if not modeActive then gear.Restore(state, IsPole, ReportRestore) end
+                    if not modeActive then gear.Restore(state, IsFishingItem, ReportRestore) end
                 end)
             end
         end
@@ -650,6 +671,8 @@ local function Apply()
     if toggleKey and not LegacyKey() then
         restoreButton:SetAttribute("useOnKeyDown", IsWheelKey(toggleKey))
         SetOverrideBindingClick(restoreButton, true, toggleKey, "EllesmereUIFishingRestoreButton")
+        ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+        TrackSoon()
     end
     ResolveFishing()
     if IndicatorOn() then BuildIndicator() end  -- placed in Unlock Mode before the first cast

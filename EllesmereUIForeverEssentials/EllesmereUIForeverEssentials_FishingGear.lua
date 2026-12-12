@@ -5,6 +5,7 @@ local G = {}
 local FIRST_SLOT, LAST_SLOT = 1, 19
 local RETRY_DELAY, DEAD_DELAY, MAX_PASSES = 0.5, 2, 10
 local restoring = false
+local jobs = 0  -- restores and weapon swaps running
 
 function G.KeysValid(fishKey, restoreKey)
     return restoreKey ~= nil and restoreKey ~= fishKey
@@ -29,14 +30,27 @@ function G.SetItems(setID)
     return put
 end
 
--- worn[slot]: the link worn before (false: empty); put[slot]: the item ID the mode equips.
-function G.Capture(state, put)
-    if state.worn then return end
-    local worn = {}
+-- normal[slot]: the last non-fishing item worn there (false: empty); false return: items moving, retry.
+function G.Track(state, isFishingItem)
+    if jobs > 0 then return false end
+    local fishingOn = false
     for slot = FIRST_SLOT, LAST_SLOT do
-        worn[slot] = GetInventoryItemLink("player", slot) or false
+        if IsInventoryItemLocked(slot) then return false end
+        local id = GetInventoryItemID("player", slot)
+        if id and isFishingItem(slot, id) then fishingOn = true end
     end
-    state.worn, state.put = worn, put or {}
+    local normal = state.normal or {}
+    for slot = FIRST_SLOT, LAST_SLOT do
+        local id = GetInventoryItemID("player", slot)
+        if id then
+            if not isFishingItem(slot, id) then normal[slot] = GetInventoryItemLink("player", slot) end
+        elseif not fishingOn then
+            -- Fishing gear can empty a slot (a two-hand pole takes the off-hand's); that isn't the normal gear.
+            normal[slot] = false
+        end
+    end
+    state.normal = normal
+    return true
 end
 
 function G.Restoring() return restoring end
@@ -93,7 +107,7 @@ local function FreeBagSlot(used)
 end
 
 -- One slot's move; true while it waits for an item to land.
-local function Step(worn, put, slot, isFishingItem, used, report)
+local function Step(worn, slot, isFishingItem, used, report)
     local want = worn[slot]
     local wantID = want and LinkID(want) or nil
     local cur = GetInventoryItemID("player", slot)
@@ -102,7 +116,7 @@ local function Step(worn, put, slot, isFishingItem, used, report)
         return false
     end
     if IsInventoryItemLocked(slot) then return true end
-    if cur and put[slot] ~= cur and not isFishingItem(cur) and not WantedElsewhere(worn, cur, slot) then
+    if cur and not isFishingItem(slot, cur) and not WantedElsewhere(worn, cur, slot) then
         report.kept[#report.kept + 1] = GetInventoryItemLink("player", slot)
         worn[slot] = nil
         return false
@@ -158,7 +172,7 @@ local function Pass(job, pass)
     local used, waiting = {}, false
     ClearCursor()
     for slot = FIRST_SLOT, LAST_SLOT do
-        if worn[slot] ~= nil and Step(worn, job.put, slot, job.isFishingItem, used, report) then waiting = true end
+        if worn[slot] ~= nil and Step(worn, slot, job.isFishingItem, used, report) then waiting = true end
         ClearCursor()
     end
     if waiting and pass < MAX_PASSES then
@@ -172,7 +186,13 @@ local function Pass(job, pass)
             report.noSpace[#report.noSpace + 1] = GetInventoryItemLink("player", slot)
         end
     end
+    jobs = jobs - 1
     job.done(report)
+end
+
+local function Run(job)
+    jobs = jobs + 1
+    Pass(job, 1)
 end
 
 local function NewReport() return { missing = {}, noSpace = {}, kept = {} } end
@@ -182,7 +202,7 @@ local COMBAT_SLOTS = { INVSLOT_MAINHAND, INVSLOT_OFFHAND, INVSLOT_RANGED }
 
 -- A secure macro that puts the saved weapons back; set it before combat locks the button.
 function G.CombatMacro(state)
-    local worn = state and state.worn
+    local worn = state and state.normal
     if not worn then return nil end
     local lines, used = {}, {}
     for _, slot in ipairs(COMBAT_SLOTS) do
@@ -200,18 +220,25 @@ function G.CombatMacro(state)
     return table.concat(lines, "\n")
 end
 
--- done(report): links in report.missing, report.noSpace and report.kept (changed while fishing).
+local function Copy(t)
+    local c = {}
+    for k, v in pairs(t) do c[k] = v end
+    return c
+end
+
+-- done(report): links in report.missing, report.noSpace and report.kept; restorePending outlives a reload.
 function G.Restore(state, isFishingItem, done)
-    if restoring or not state.worn then return false end
-    restoring = true
-    Pass({ worn = state.worn, put = state.put or {}, isFishingItem = isFishingItem, report = NewReport(),
+    if restoring or not state.normal then return false end
+    restoring, state.restorePending = true, true
+    Run({ worn = Copy(state.normal), isFishingItem = isFishingItem, report = NewReport(),
         done = function(report)
-            state.worn, state.put = nil, nil
-            restoring = false
+            restoring, state.restorePending = false, nil
             done(report)
-        end }, 1)
+        end })
     return true
 end
+
+function G.Busy() return jobs > 0 end
 
 local function Always() return true end
 
@@ -228,7 +255,7 @@ end
 function G.SwapWeapons(target, done)
     local worn = {}
     for _, slot in ipairs(COMBAT_SLOTS) do worn[slot] = target[slot] end
-    Pass({ worn = worn, put = {}, isFishingItem = Always, weaponsOnly = true, report = NewReport(), done = done }, 1)
+    Run({ worn = worn, isFishingItem = Always, weaponsOnly = true, report = NewReport(), done = done })
 end
 
 ns.FishingGear = G

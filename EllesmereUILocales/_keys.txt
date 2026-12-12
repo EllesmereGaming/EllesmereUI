@@ -946,7 +946,6 @@ First name
 First word
 Fishing and toggle keys must be different and set.
 Fishing equipment set not found.
-Fishing set already on: leaving fishing mode won't change your gear.
 Flask
 Flight Point: %s
 Flight time: %s
@@ -1412,6 +1411,7 @@ No filters set
 No food your pet will eat
 No free macro slot
 No friends online
+No gear saved to put back.
 No gems in bags.
 No groups found
 No houses found.
