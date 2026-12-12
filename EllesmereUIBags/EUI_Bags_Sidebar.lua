@@ -2139,15 +2139,21 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                         return b
                     end
 
-                    local createBtn = PopupButton(130, 0.15, 12, 0.9, EllesmereUI.L("Create"))
+                    local createBtn = PopupButton(72, 0.15, 12, 0.9, EllesmereUI.L("Create"))
                     createBtn:SetPoint("BOTTOMLEFT", popup, "BOTTOMLEFT", 10, 10)
-                    local advBtn = PopupButton(84, 0.12, 11, 0.7, EllesmereUI.L("Advanced..."))
+                    local advBtn = PopupButton(80, 0.12, 11, 0.7, EllesmereUI.L("Advanced..."))
                     advBtn:SetPoint("LEFT", createBtn, "RIGHT", 6, 0)
                     advBtn:SetScript("OnClick", function()
                         if ns.CategoryEditBlocked() then return end
                         local seed = { name = strtrim(popup._nameEB:GetText() or ""), icon = popup._selectedIcon }
                         popup:Hide()
                         if ns.OpenRuleEditor then ns.OpenRuleEditor(nil, seed) end
+                    end)
+                    local importBtn = PopupButton(56, 0.12, 11, 0.7, EllesmereUI.L("Import..."))
+                    importBtn:SetPoint("LEFT", advBtn, "RIGHT", 6, 0)
+                    importBtn:SetScript("OnClick", function()
+                        popup:Hide()
+                        ns.ShowRuleCatImport()
                     end)
                     -- Red flash validation for empty fields
                     local function MakeFlashBorder(parent)

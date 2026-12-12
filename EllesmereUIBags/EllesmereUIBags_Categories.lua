@@ -1953,6 +1953,17 @@ do
         return true
     end
 
+    -- Kept for the editor to fix; it compiles to nothing, so it never matches.
+    function CategoryManager:SetInertRule(key, text, gv)
+        local _, cat = self:IndexOf(key)
+        if not cat or not cat.isUserCreated or type(text) ~= "string" then return false end
+        cat.rule, cat.gv, cat._rule = text, tonumber(gv) or ns.Rules.GRAMMAR, nil
+        self._walk = nil
+        self:Changed()
+        self:SaveState()
+        return true
+    end
+
     function CategoryManager:GetPriority(idx)
         local cat = self:GetCategories()[idx]
         if not cat then return nil end
