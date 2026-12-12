@@ -1243,12 +1243,11 @@ function ns.AskCategoryIcon(key)
     })
 end
 
--- Delete takes the categories the Enabled Categories list offers
--- (CanDisableCategory): one the user made is removed, a default one is
+-- Delete (CanDeleteCategory): one the user made is removed, a default one is
 -- turned off and comes back under Enabled Categories.
 local function DeletableIndex(key)
     local i, cats = CategoryIndex(key)
-    if i and EUI_CategoryManager:CanDisableCategory(cats[i]) then return i, cats end
+    if i and EUI_CategoryManager:CanDeleteCategory(cats[i]) then return i, cats end
 end
 
 local function RemoveUserCategory(key)
@@ -1457,7 +1456,7 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
 
         -- Delete: one the user made is removed, a default one turned off (never
         -- from a group's header row, which stands for the whole group)
-        if not isGroupHeader and EUI_CategoryManager:CanDisableCategory(cat) then
+        if not isGroupHeader and EUI_CategoryManager:CanDeleteCategory(cat) then
             rootDescription:CreateButton(EllesmereUI.L("Delete"), function()
                 ns.AskDeleteCategory(cat._defaultName)
             end)

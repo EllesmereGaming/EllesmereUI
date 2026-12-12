@@ -646,7 +646,7 @@ function ns.BuildCategoryLinks(parent, level)
 end
 
 -- Which links show, right to left: Delete while the category can go
--- (CanDisableCategory), Change Icon, Rename. Laid out again only when that changes.
+-- (CanDeleteCategory), Change Icon, Rename. Laid out again only when that changes.
 function ns.LayoutCategoryLinks(ef, canDelete)
     canDelete = canDelete and true or false
     if ef._canDelete == canDelete then return end
@@ -1932,7 +1932,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 -- Position the links above the header, then the header below
                 if selCat and not selCat.isEquipSet and not selCat.isVirtual then
                     local ef = hdr._catLinksFrame
-                    ns.LayoutCategoryLinks(ef, EUI_CategoryManager:CanDisableCategory(selCat))
+                    ns.LayoutCategoryLinks(ef, EUI_CategoryManager:CanDeleteCategory(selCat))
                     ef:SetParent(child)
                     ef:ClearAllPoints()
                     ef:SetPoint("TOPRIGHT", child, "TOPLEFT", startX + gridW, curY)

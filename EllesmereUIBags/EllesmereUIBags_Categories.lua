@@ -631,10 +631,13 @@ function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, sepa
             if cat.isReagentBag then return i end
         end
     end
-    -- A WoW Forever special bag's items always go to Special Bags
+    -- A WoW Forever special bag's items go to Special Bags while it is on
     if _classifySpecial and _classifySpecial[bag] then
         for i, cat in ipairs(cats) do
-            if cat.isSpecialBag then return i end
+            if cat.isSpecialBag then
+                if not self:IsCategoryOff(cat, BP().bagDisabledCategories) then return i end
+                break
+            end
         end
     end
 
@@ -1154,15 +1157,20 @@ end
 -------------------------------------------------------------------------------
 --  Turning off, and icons
 -------------------------------------------------------------------------------
--- The categories the Enabled Categories list offers and Delete may turn off
--- or remove: every one but the catch-all, Pinned Items, Recent Items, the
--- Reagent Bag, Special Bags, the set children (the split toggle governs those)
--- and other addons' categories (their addon owns them). Delete removes a
--- user-created category and turns a default one off (bagDisabledCategories).
+-- The categories the Enabled Categories list offers: every one but the
+-- catch-all, Pinned Items, Recent Items, the set children (the split toggle
+-- governs those) and other addons' categories (their addon owns them).
 function CategoryManager:CanDisableCategory(cat)
     if not cat then return false end
-    return not (cat.isCatchAll or cat.isPinned or cat.isRecent or cat.isReagentBag
-        or cat.isSpecialBag or cat.isEquipSet or cat.isVirtual)
+    -- Reagent Bag can go only while its items are filed under their own categories
+    if cat.isReagentBag then return BP().bagCategorizeReagents == true end
+    return not (cat.isCatchAll or cat.isPinned or cat.isRecent or cat.isEquipSet or cat.isVirtual)
+end
+
+-- Delete removes a user-created category and turns a default one off
+-- (bagDisabledCategories); the bag categories go only through Enabled Categories.
+function CategoryManager:CanDeleteCategory(cat)
+    return self:CanDisableCategory(cat) and not (cat.isReagentBag or cat.isSpecialBag)
 end
 
 -- A category that is turned off (dc: bagDisabledCategories, nil = none) shows
