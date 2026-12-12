@@ -7,6 +7,12 @@ ns.RuleCats = RuleCats
 local PRIO = { LOWEST = 1, LOW = 2, NORMAL = 3, HIGH = 4, HIGHEST = 5 }
 RuleCats.PRIO = PRIO
 
+function ns.CategoryEditBlocked()
+    if not InCombatLockdown() then return false end
+    EllesmereUI.PrintError(EllesmereUI.L("Cannot edit categories during combat."))
+    return true
+end
+
 function RuleCats.Stage(cat)
     if cat.itemIDs then return 1 end
     if cat.isQuest then return 2 end
