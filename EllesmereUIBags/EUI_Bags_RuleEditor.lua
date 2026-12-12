@@ -255,6 +255,23 @@ function Model.Escape(s)
     return type(s) == "string" and (s:gsub("|", "||")) or ""
 end
 
+-- nil when the editor may switch from mode cur to mode k, else the reason it may not
+function Model.ModeBlock(cur, k, rule, builderBad)
+    if k == cur then return nil end
+    if k == "text" then
+        if builderBad then return EllesmereUI.L("Complete or remove the unfinished condition.") end
+        return nil
+    end
+    if Trim(rule) == "" then return nil end
+    local Rules, BM = ns.Rules, ns.RuleBuilderModel
+    local ok, ast = pcall(Rules.Parse, rule)
+    if not ok or not ast then return EllesmereUI.L("Fix the rule text first.") end
+    if not (BM and BM.FromAST(ast)) or #Rules.ToText(ast) > Rules.MAX_LEN then
+        return EllesmereUI.L("This rule is too complex for the visual builder: edit as text.")
+    end
+    return nil
+end
+
 -- Sets item.catIdx (where the bags file it now) and item.junk on each item.
 function Model.Classify(mgr, items, disabled)
     mgr:GetSetGearLookup()
@@ -482,9 +499,10 @@ local I = ns._bagsInternals
 if not I or I.broken then return end
 
 local EUI = EllesmereUI
-local W, H, H_BUILTIN = 640, 488, 236
-local PAD, CELL, COLS, PREVIEW_TOP, PREVIEW_ROWS = 20, 34, 17, 220, 10
+local W, H, H_BUILTIN = 640, 530, 236
+local PAD, CELL, COLS, PREVIEW_TOP, PREVIEW_ROWS, VISUAL_ROWS = 20, 34, 17, 262, 10, 5
 local MAX_IGNORED = 10
+local BUILDER_TOP, BUILDER_H, VISUAL_EXTRA = 40, 270, 241
 local BAG_KEYS = { "Backpack", "Bag_1", "Bag_2", "Bag_3", "Bag_4", "ReagentBag" }
 local E = { items = {}, ctx = {}, cells = {}, ignCells = {} }
 
@@ -531,6 +549,7 @@ local function Close()
     E.dimmer:Hide()
     E.nameBox:ClearFocus()
     E.ruleBox:ClearFocus()
+    if E.builder then E.builder:ClearFocus() end
     GameTooltip:Hide()
     if E.pickHandle then EUI.CloseIconPicker(E.pickHandle) end
     E.p, E.opts, E.pickHandle = nil, nil, nil
@@ -601,6 +620,10 @@ local function Validate()
     if not p then return end
     local ruleErr, rule = Model.RuleError(p)
     E.rule = rule
+    if not ruleErr and E.builderBad and E.mode == "visual" then
+        ruleErr = EllesmereUI.L("Complete or remove the unfinished condition.")
+    end
+    if E.modeRefresh then E.modeRefresh() end
     if ruleErr then
         E.errLine:SetText(Model.ErrorText(ruleErr, p.rule))
         E.errLine:SetTextColor(1, 0.35, 0.35, 1)
@@ -614,6 +637,8 @@ local function Validate()
         elseif (tonumber(p.gv) or 0) > ns.Rules.GRAMMAR then
             E.errLine:SetText(EllesmereUI.L("Imported for a newer version; Save to activate it here."))
             E.errLine:SetTextColor(1, 1, 1, 0.4)
+        elseif E.mode == "visual" then
+            E.errLine:SetText("")
         else
             E.errLine:SetText(EllesmereUI.L("Example: binding:boe ilvl>=600 not is:set"))
             E.errLine:SetTextColor(1, 1, 1, 0.4)
@@ -1030,11 +1055,75 @@ local function BuildSuggest(box, dimmer, popup)
     dimmer:HookScript("OnHide", Disarm)
 end
 
--- The preview grows with its rows up to PREVIEW_ROWS, then scrolls
+-- The preview grows with its rows up to a cap, then scrolls
 local function ApplySize()
     local p = E.p
-    local rows = math.min(E.rows or 1, PREVIEW_ROWS)
-    EUI.PanelPP.Size(E.popup, W, p and p.user and PREVIEW_TOP + rows * CELL + 64 or H_BUILTIN)
+    local visual = E.mode == "visual"
+    local rows = math.min(E.rows or 1, visual and VISUAL_ROWS or PREVIEW_ROWS)
+    local top = PREVIEW_TOP + (visual and VISUAL_EXTRA or 0)
+    EUI.PanelPP.Size(E.popup, W, p and p.user and top + rows * CELL + 64 or H_BUILTIN)
+end
+
+local function ModeBlock(k)
+    local p = E.p
+    if not p then return nil end
+    return Model.ModeBlock(E.mode or "text", k, p.rule, E.builderBad)
+end
+
+local function ApplyMode()
+    local p = E.p
+    local visual = E.mode == "visual"
+    local dy = visual and VISUAL_EXTRA or 0
+    E.ruleLbl:SetShown(not visual)
+    E.ruleBox:SetShown(not visual)
+    if E.builder then E.builder.frame:SetShown(visual) end
+    E.errLine:SetPoint("TOPLEFT", visual and E.builder.frame or E.ruleBox, "BOTTOMLEFT", 0, -6)
+    E.ignLbl:SetPoint("TOPLEFT", E.ruleArea, "TOPLEFT", PAD, -116 - dy)
+    E.countLbl:SetPoint("TOPLEFT", E.popup, "TOPLEFT", PAD, -(PREVIEW_TOP - 22) - dy)
+    E.sf:SetPoint("TOPLEFT", E.popup, "TOPLEFT", PAD, -PREVIEW_TOP - dy)
+    ApplySize()
+    if E.modeRefresh then E.modeRefresh() end
+    Validate()
+end
+
+local function OnBuilderChange(ast, ok)
+    local p = E.p
+    if not p or E.mode ~= "visual" then return end
+    E.builderBad = not ok
+    if ok then p.rule = ast and ns.Rules.ToText(ast) or "" end
+    Validate()
+    SchedulePreview()
+end
+
+local function EnsureBuilder()
+    if not E.builder and ns.RuleBuilder then
+        local B = ns.RuleBuilder.Attach(E.ruleArea, OnBuilderChange, E.popup, W - PAD * 2, BUILDER_H)
+        B.frame:SetPoint("TOPLEFT", E.ruleArea, "TOPLEFT", PAD, -BUILDER_TOP)
+        E.builder = B
+    end
+    return E.builder
+end
+
+local function SetMode(k)
+    local p = E.p
+    if not p or k == E.mode or ModeBlock(k) then return end
+    if k == "visual" then
+        local ast = Trim(p.rule) ~= "" and ns.Rules.Parse(p.rule) or nil
+        local B = EnsureBuilder()
+        if not B or not B:SetAST(ast) then return end
+        HideSuggest()
+        E.ruleBox:ClearFocus()
+        E.mode = "visual"
+        p.rule = ast and ns.Rules.ToText(ast) or ""
+    else
+        E.builder:ClearFocus()
+        E.mode = "text"
+        E.ruleBox:SetText(Model.Escape(p.rule))
+    end
+    E.builderBad = false
+    ApplyMode()
+    Validate()
+    SchedulePreview()
 end
 E.applySize = function() ApplySize() end
 
@@ -1067,6 +1156,7 @@ local function Build()
     nameLbl:SetPoint("LEFT", iconBtn, "RIGHT", 12, 0)
     E.nameBox = ns.MakeRuleBox(popup, 200, 28, 30)
     E.nameBox:SetPoint("LEFT", nameLbl, "RIGHT", 8, 0)
+    E.nameBox:SetPoint("RIGHT", popup, "TOPRIGHT", -(PAD + 130 + 8 + 60 + 16), -65)
     E.nameBox:SetScript("OnTextChanged", function(self)
         if E.p then
             E.p.name = self:GetText()
@@ -1074,10 +1164,10 @@ local function Build()
         end
     end)
 
-    E.prioLbl = Label(popup, EllesmereUI.L("Priority"))
-    E.prioLbl:SetPoint("LEFT", E.nameBox, "RIGHT", 16, 0)
     E.prioDD = BuildPriority(popup)
-    E.prioDD:SetPoint("LEFT", E.prioLbl, "RIGHT", 8, 0)
+    E.prioDD:SetPoint("RIGHT", popup, "TOPRIGHT", -PAD, -65)
+    E.prioLbl = Label(popup, EllesmereUI.L("Priority"))
+    E.prioLbl:SetPoint("RIGHT", E.prioDD, "LEFT", -8, 0)
 
     E.builtinNote = Label(popup, EllesmereUI.L("Built-in categories match items by fixed rules: only their name, icon and priority change here."), 12, 0.5)
     E.builtinNote:SetPoint("TOPLEFT", popup, "TOPLEFT", PAD, -134)
@@ -1089,8 +1179,22 @@ local function Build()
     ruleArea:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT", 0, 60)
     E.ruleArea = ruleArea
 
+    local modeLabels = { text = EllesmereUI.L("Text"), visual = EllesmereUI.L("Visual") }
+    local mode, _, modeRefresh = EUI.BuildSegmentedControl({
+        parent = ruleArea, keys = { "text", "visual" }, labels = modeLabels, autoWidth = true, height = 28,
+        square = true, undo = false,
+        getChecked = function(k) return (E.mode or "text") == k end,
+        onToggle = function(k) SetMode(k) end,
+        isDisabled = function(k) return ModeBlock(k) ~= nil end,
+        disabledTip = function(k) return ModeBlock(k) end,
+    })
+    mode:SetPoint("TOPLEFT", ruleArea, "TOPLEFT", PAD + 50, -2)
+    mode:SetFrameLevel(ruleArea:GetFrameLevel() + 5)
+    Label(ruleArea, EllesmereUI.L("Editor")):SetPoint("LEFT", mode, "LEFT", -50, 0)
+    E.modeRefresh = modeRefresh
+
     local ruleLbl = Label(ruleArea, EllesmereUI.L("Rule"))
-    ruleLbl:SetPoint("TOPLEFT", ruleArea, "TOPLEFT", PAD, -6)
+    ruleLbl:SetPoint("TOPLEFT", ruleArea, "TOPLEFT", PAD, -48)
     E.ruleLbl = ruleLbl
     E.ruleBox = ns.MakeRuleBox(ruleArea, W - PAD * 2 - 50, 28, ns.Rules.MAX_LEN)
     E.ruleBox:SetPoint("LEFT", ruleLbl, "LEFT", 50, 0)
@@ -1117,7 +1221,7 @@ local function Build()
     E.errLine:SetWordWrap(false)
 
     E.ignLbl = Label(ruleArea, EllesmereUI.L("Ignored items:"))
-    E.ignLbl:SetPoint("TOPLEFT", ruleArea, "TOPLEFT", PAD, -74)
+    E.ignLbl:SetPoint("TOPLEFT", ruleArea, "TOPLEFT", PAD, -116)
     E.ignMore = Label(ruleArea, "", 12)
     local drop = CreateFrame("Button", nil, ruleArea)
     drop:SetSize(150, 24)
@@ -1173,10 +1277,10 @@ function ns.OpenRuleEditor(catKey, opts)
     if ns.CategoryEditBlocked() then return end
     local mgr = Mgr()
     if not mgr or not ns.Rules then return end
-    if not EUI.BuildDropdownControl then
+    if not (EUI.BuildDropdownControl and EUI.BuildVisOptsCBDropdown and EUI.BuildSegmentedControl) then
         if not EUI.EnsureOptionsLoaded() then return end
         EUI:EnsureLoaded()
-        if not EUI.BuildDropdownControl then return end
+        if not (EUI.BuildDropdownControl and EUI.BuildVisOptsCBDropdown and EUI.BuildSegmentedControl) then return end
     end
     local p = Model.Pending(mgr, catKey, opts)
     if not p then return end
@@ -1193,7 +1297,8 @@ function ns.OpenRuleEditor(catKey, opts)
     if E.prioDD._refreshLabel then E.prioDD._refreshLabel() end
     E.ruleArea:SetShown(p.user)
     E.builtinNote:SetShown(not p.user)
-    ApplySize()
+    E.mode, E.builderBad = "text", false
+    ApplyMode()
     E.save._resetAnim()
     E.cancel._resetAnim()
     E.ruleBox:SetText(Model.Escape(p.rule))

@@ -239,8 +239,8 @@ local function BuildSegmentedControl(cfg)
     -------------------------------------------------------------------
     local segments = {}
     local btnByKey = {}
-    local BASE_LEVEL = pillBody:GetFrameLevel() + 3
-    local CHECKED_LEVEL = BASE_LEVEL + 1  -- checked segments draw on top
+    -- Relative to the pill at each refresh: a parent raised after the build carries the pill along
+    local function BaseLevel() return pillBody:GetFrameLevel() + 3 end
 
     for i, key in ipairs(cfg.keys) do
         local thisW = segWidths[key]
@@ -262,7 +262,7 @@ local function BuildSegmentedControl(cfg)
                 PP.Point(btn, "TOPLEFT", segments[i-1].btn, "TOPRIGHT", -1, 0)
             end
         end
-        btn:SetFrameLevel(BASE_LEVEL)
+        btn:SetFrameLevel(BaseLevel())
 
         -- Per-segment hover background overlay
         local segBg = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
@@ -393,9 +393,9 @@ local function BuildSegmentedControl(cfg)
 
             -- Checked segments get higher frame level so their border draws on top of the adjacent unchecked segment's border.
             if checked and not disabled then
-                seg.btn:SetFrameLevel(CHECKED_LEVEL)
+                seg.btn:SetFrameLevel(BaseLevel() + 1)
             else
-                seg.btn:SetFrameLevel(BASE_LEVEL)
+                seg.btn:SetFrameLevel(BaseLevel())
             end
 
             -- Border color: checked = accent, unchecked = inactive gray, disabled = 25% opacity

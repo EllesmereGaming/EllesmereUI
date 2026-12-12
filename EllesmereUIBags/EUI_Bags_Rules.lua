@@ -340,6 +340,77 @@ function Rules.Parse(text)
 end
 
 do
+    local RESERVED = { ["and"] = true, ["or"] = true, ["not"] = true }
+
+    local function Int(n) return ("%.0f"):format(n) end
+
+    function Rules.MoneyText(n)
+        n = math.floor(tonumber(n) or 0)
+        if n <= 0 then return "0" end
+        local g, s, c = math.floor(n / 10000), math.floor(n / 100) % 100, n % 100
+        return (g > 0 and Int(g) .. "g" or "") .. (s > 0 and s .. "s" or "") .. (c > 0 and c .. "c" or "")
+    end
+
+    local function Quote(v)
+        if v:find('"', 1, true) and not v:find("'", 1, true) then return "'" .. v .. "'" end
+        return '"' .. v .. '"'
+    end
+
+    -- An unquoted value must come back from the tokenizer as the same single word
+    local function Bare(v)
+        return v:find("^[%a_\128-\255][%w_\128-\255]*$") ~= nil and not RESERVED[v]
+    end
+
+    local function Num(e, n)
+        if e.kind == "money" then return Rules.MoneyText(n) end
+        return Int(n)
+    end
+
+    function Rules.ArgText(e, arg)
+        if not arg then return "" end
+        e = e or {}
+        if arg.lo then return ":" .. Num(e, arg.lo) .. "-" .. Num(e, arg.hi) end
+        if arg.op == "=" then return ":" .. Num(e, arg.n) end
+        if arg.op then return arg.op .. Num(e, arg.n) end
+        local list, out = arg.values or { arg.text }, {}
+        for i, v in ipairs(list) do
+            if e.kind == "id" then
+                out[i] = Int(v)
+            elseif e.kind == "enum" and Bare(tostring(v)) then
+                out[i] = tostring(v)
+            else
+                out[i] = Quote(tostring(v))
+            end
+        end
+        return ":" .. table.concat(out, ",")
+    end
+
+    local function Text(node)
+        local k = node.k
+        if k == "term" then return node.id .. Rules.ArgText(entries[node.id], node.arg) end
+        if k == "not" then
+            local inner = node[1]
+            local s = Text(inner)
+            if inner.k == "and" or inner.k == "or" then s = "(" .. s .. ")" end
+            return "not " .. s
+        end
+        local parts = {}
+        for i = 1, #node do
+            local c = node[i]
+            local s = Text(c)
+            if c.k == "and" or c.k == "or" then s = "(" .. s .. ")" end
+            parts[i] = s
+        end
+        return table.concat(parts, " " .. k .. " ")
+    end
+
+    function Rules.ToText(ast)
+        if type(ast) ~= "table" then return "" end
+        return Text(ast)
+    end
+end
+
+do
     local GetItemInfo, GetItemInfoInstant = C_Item.GetItemInfo, C_Item.GetItemInfoInstant
     local WEAPON, ARMOR = Enum.ItemClass.Weapon, Enum.ItemClass.Armor
     local FACTS_CAP = 4000
