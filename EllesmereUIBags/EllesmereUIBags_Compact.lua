@@ -54,8 +54,6 @@ local GetCatTitleSize = ns.GetCatTitleSize
 local GetOrCreateSlot = ns.GetOrCreateSlot
 local RenderButton = ns.RenderButton
 local ShowRecentClearButton = ns.ShowRecentClearButton
-local BuildSlotBuckets = ns.BuildSlotBuckets
-local BuildExpansionBuckets = ns.BuildExpansionBuckets
 local PlaceEmptyPad = ns.PlaceEmptyPad
 
 -- Height of a label band for a label font size (default: the bags' Category Title Size)
@@ -489,13 +487,24 @@ do
         return s
     end
 
-    function ns.CompactSegmentLayout(layout, size, labelText, labelEntry)
+    -- brk (optional): per group, starts a new band. A header marked split ends
+    -- its chain as a label-only group on its own band; its sub headers follow on new bands.
+    function ns.CompactSegmentLayout(layout, size, labelText, labelEntry, brk)
         local n, w, total = 0, 0, #layout
         local chainLast, freshMin, curDepth, maxDepth = nil, nil, 0, -1
+        local splitDepth, pendBrk = nil, false
         for i = 1, total do
             local e = layout[i]
             if e.isHeader then
                 local d = e.depth or 0
+                if splitDepth and d <= splitDepth then splitDepth, pendBrk = nil, true end
+                if chainLast and chainLast.split and d > curDepth then
+                    n = n + 1
+                    size[n], labelText[n], labelEntry[n] = 0, ChainLabel(freshMin, curDepth, chainLast), chainLast
+                    if brk then brk[n] = true end
+                    w = w + 1; layout[w] = chainLast
+                    splitDepth, pendBrk, chainLast, freshMin = curDepth, true, nil, nil
+                end
                 path[d] = e.name or e.label
                 for k = d + 1, maxDepth do path[k] = nil end
                 if d > maxDepth then maxDepth = d end
@@ -505,11 +514,14 @@ do
                 if chainLast then
                     n = n + 1
                     size[n], labelText[n], labelEntry[n] = 0, ChainLabel(freshMin, curDepth, chainLast), chainLast
+                    if brk then brk[n] = pendBrk end
+                    pendBrk = false
                     w = w + 1; layout[w] = chainLast
                     chainLast, freshMin = nil, nil
                 elseif n == 0 then
                     n = 1
                     size[1], labelText[1], labelEntry[1] = 0, false, false
+                    if brk then brk[1] = false end
                 end
                 size[n] = size[n] + 1
                 w = w + 1; layout[w] = e
@@ -518,6 +530,7 @@ do
         if chainLast and n == 0 then
             n = 1
             size[1], labelText[1], labelEntry[1] = 0, ChainLabel(freshMin, curDepth, chainLast), chainLast
+            if brk then brk[1] = false end
             w = 1; layout[1] = chainLast
         end
         for i = w + 1, total do layout[i] = nil end
@@ -647,7 +660,9 @@ local ZONE_PIN, ZONE_ASSIGN = 1, 2
 -- One pass's groups and cells, reused across passes (entries past the counts are stale)
 local gN, cN = 0, 0
 local gLabel, gHint, gInter, gClear, gSize, gW, gLi = {}, {}, {}, {}, {}, {}, {}
-local gZone, gKey, gPlanW, gReag = {}, {}, {}, {}
+local gZone, gKey, gPlanW, gReag, gBrk = {}, {}, {}, {}, {}
+-- The next group starts a new band (a group-by split's header and buckets)
+local breakNext = false
 local cData = {}
 -- The layout hold is active this pass; per group its hold key (false: none)
 -- and cells with pads, and a section's held buckets (made on first use)
@@ -678,6 +693,8 @@ local function AddGroup(label, hint, interactive, clear, zone, key, reagent, hol
     gZone[gN] = zone or false
     gKey[gN] = key or false
     gReag[gN] = reagent and true or false
+    gBrk[gN] = breakNext
+    breakNext = false
     if holdOn then gHKey[gN] = holdKey or false end
     gSize[gN] = 0
 end
@@ -691,6 +708,7 @@ end
 -- Starts a pass: called by ns.RenderGridView right after its per-pass reset
 function ns.CompactBagsBegin(hold)
     gN, cN = 0, 0
+    breakNext = false
     zonesOn = ns.GetSelection() >= 0
     holdOn = hold
     if hold and not gCells then gHKey, gCells, holdList = {}, {}, {} end
@@ -706,34 +724,44 @@ end
 -- "<section>: <bucket>", the others by their bucket. Labels end in their
 -- item count.
 -- holdKey: the section's hold key (default ns.Hold.LABEL .. name); an emptied held one stays.
-function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, reagent, holdKey)
+-- grouped: a group-by split, drawn as the section's own header row with its buckets on rows below.
+function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, reagent, holdKey, grouped)
     local count = #items
     local pin = kind == "pinned"
     local zone = false
     if zonesOn then
         if pin then zone = ZONE_PIN elseif assignKey then zone = ZONE_ASSIGN end
     end
-    local nested = (kind == "slot" or kind == "exp") and count > 0
+    local nested = (kind == "slot" or kind == "exp" or ns.RuleCats.IsGroupMode(kind)) and count > 0
     local hk = holdOn and (holdKey or ns.Hold.LABEL .. name)
     if nested or (hk and count == 0) then
         local buckets = items  -- no items: no buckets, only held ones
         if nested then
-            buckets = (kind == "slot") and BuildSlotBuckets(items) or BuildExpansionBuckets(items)
+            buckets = ns.RuleCats.NestBuckets(kind, items)
         end
         local keys
         if hk then buckets, keys = ns.Hold.Buckets("bags", hk, buckets, holdList, "items") end
+        grouped = grouped and nested
+        if grouped then
+            breakNext = true
+            if name ~= "" then
+                AddGroup(CountLabel(gN + 1, false, name, count), false, false, false, false, assignKey, reagent, false)
+                breakNext = true
+            end
+        end
         local first = true
         for b = 1, #buckets do
             local bucket = buckets[b]
             local bItems = bucket.items
             local bn = #bItems
             if bn > 0 or (keys and bItems == ns.Hold.NONE) then
-                AddGroup(CountLabel(gN + 1, first and name, bucket.label, bn), false, false, false, zone, assignKey, reagent, keys and keys[b])
+                AddGroup(CountLabel(gN + 1, not grouped and first and name, bucket.label, bn), false, false, false, zone, assignKey, reagent, keys and keys[b])
                 for j = 1, bn do AddCell(bItems[j]) end
                 first = false
             end
         end
-        if not first then return end
+        if grouped then breakNext = true end
+        if not first or grouped then return end
     end
     local clear = false
     hint = hint or false
@@ -876,6 +904,11 @@ local function PlaceZones(child, startX, out, n)
             z:ClearAllPoints()
             z:SetPoint("TOPLEFT", child, "TOPLEFT", startX + out.groupX[g], out.groupY[g])
             z:SetSize(out.groupW[g], h)
+            -- The "+" centers on the icons, never on the label; a label-only block shows just the tint
+            local room = h - out.labelBand
+            z.plus:ClearAllPoints()
+            z.plus:SetPoint("CENTER", z, "TOP", 0, -(out.labelBand + room / 2))
+            z.plus:SetShown(room >= 16)
             local pin = kind == ZONE_PIN
             z._pin, z._key = pin, gKey[g]
             z._plusTip = pin and ns.PIN_PLUS_TIP or ns.ASSIGN_PLUS_TIP
@@ -960,7 +993,7 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
     if not bagOut then bagOut = ns.CompactNewOut() end
     local out = bagOut
     local bandH = size + BAND_PAD
-    local _, _, bottomY = ns.CompactPack(sizes, gPlanW, n, columns, bandH, startY, out)
+    local _, _, bottomY = ns.CompactPack(sizes, gPlanW, n, columns, bandH, startY, out, gBrk)
     local groupX, groupY, groupW = out.groupX, out.groupY, out.groupW
 
     for g = 1, n do

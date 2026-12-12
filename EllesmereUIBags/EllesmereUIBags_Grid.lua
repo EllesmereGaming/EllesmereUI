@@ -69,7 +69,6 @@ local junkOn = false
 local badgeStyle, badgeSize
 -- Compact display state, read once per RenderGridView pass
 local compactOn = false
-local BuildExpansionBuckets = ns.BuildExpansionBuckets
 local BuildSlotBuckets = ns.BuildSlotBuckets
 -- Collect a physical bag section in container/slot order for live and saved views.
 -- The sort and the filter pass are file-level, so a call builds only its list.
@@ -977,9 +976,9 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
     end
 
     local RenderSlotBuckets
-    if armorySlotGrouping and not compactOn then
-        RenderSlotBuckets = function(buckets, subHeaderIdx, assignCatKey)
-            if RenderCompactSlotBuckets then
+    if not compactOn then
+        RenderSlotBuckets = function(buckets, subHeaderIdx, assignCatKey, plain)
+            if RenderCompactSlotBuckets and not plain then
                 return RenderCompactSlotBuckets(buckets, subHeaderIdx, assignCatKey)
             end
 
@@ -1285,7 +1284,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         local headerIdx = 0
         local expSubIdx = 0
 
-        local function RenderSection(sectionName, sectionItems, isUserCreated, showPinAdd, alwaysShow, assignCatIdx, nestByExpansion, reagentSection)
+        local function RenderSection(sectionName, sectionItems, isUserCreated, showPinAdd, alwaysShow, assignCatIdx, nestByExpansion, reagentSection, groupBy)
             local itemCount = #sectionItems
             local drop = itemCount == 0 and not isUserCreated and not showPinAdd and not alwaysShow
             if drop and not holdOn then return end
@@ -1302,6 +1301,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 and itemCount > 0
                 and not showPinAdd
                 and not alwaysShow
+            useSlotNest, useExpNest = ns.RuleCats.SectionNest(groupBy, useSlotNest, useExpNest,
+                itemCount > 0 and not showPinAdd and not alwaysShow)
 
             -- sectionName is the group's key; this is what the label shows
             local label = EUI_CategoryManager:GroupDisplayName(sectionName)
@@ -1318,9 +1319,10 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     holdKey = cat._defaultName
                 end
                 -- whether it shows (false: dropped) and how it nests, as at the hold's start
-                local mode = ns.Hold.Mode("bags", holdKey, not drop and (useSlotNest and "slot" or useExpNest and "exp" or "flat"), itemCount)
+                local mode = ns.Hold.Mode("bags", holdKey, not drop and (useSlotNest and "slot" or useExpNest or "flat"), itemCount)
                 if not mode then return end
-                useSlotNest, useExpNest = mode == "slot" and armorySlotGrouping, mode == "exp"
+                useSlotNest = mode == "slot" and (groupBy ~= nil or armorySlotGrouping)
+                useExpNest = mode ~= "slot" and mode ~= "flat" and mode
             end
 
             -- Compact: the collector draws this section (EllesmereUIBags_Compact.lua)
@@ -1331,8 +1333,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     assignKey = aCat and aCat._defaultName
                 end
                 local kind = (showPinAdd and "pinned") or (alwaysShow and "recent")
-                    or (useSlotNest and "slot") or (useExpNest and "exp") or "flat"
-                ns.CompactBagsSection(label, sectionItems, kind, assignKey, nil, nil, reagentSection, holdKey)
+                    or (useSlotNest and "slot") or useExpNest or "flat"
+                ns.CompactBagsSection(label, sectionItems, kind, assignKey, nil, nil, reagentSection, holdKey, groupBy ~= nil)
                 return
             end
 
@@ -1387,7 +1389,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             end
 
             if useExpNest then
-                local buckets = BuildExpansionBuckets(sectionItems)
+                local buckets = ns.RuleCats.NestBuckets(useExpNest, sectionItems)
                 if holdOn then HoldBuckets(buckets, holdKey) end
                 if #buckets > 0 then
                     local showAssign = assignCatIdx and EUI_CategoryManager
@@ -1597,7 +1599,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         -- whose members are all off has no section
                         local firstOn = EUI_CategoryManager:FirstOnMember(cat.groupName, dc)
                         if firstOn then
-                            RenderSection(cat.groupName, merged, false, nil, nil, firstOn, true)
+                            RenderSection(cat.groupName, merged, false, nil, nil, firstOn, true, nil,
+                                EUI_CategoryManager:GetGroupBy(cat.groupName))
                             for _, mi in ipairs(members) do
                                 local mc = cats[mi]
                                 if mc and mc.isSetGear and not mc.isEquipSet then
@@ -1628,8 +1631,8 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         end
                         catItems = folded or catItems
                     end
-                    local isUserCreated = cat.isUserCreated
-                    RenderSection(cat.name, catItems, isUserCreated, cat.isPinned, cat.isRecent, ci, true, cat.isReagentBag)
+                    RenderSection(cat.name, catItems, cat.isUserCreated, cat.isPinned, cat.isRecent, ci, true, cat.isReagentBag,
+                        EUI_CategoryManager:GetGroupBy(ci))
                     if cat.isSetGear then RenderSetSections() end
                 end
             end
@@ -1770,6 +1773,10 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             local headerIdx = 0
             local expSubIdx = 0
             local useSlotNest = armorySlotGrouping and IsGearOnlyGroup(selectedGroupName)
+            local paneBy = EUI_CategoryManager:GetGroupBy(selectedGroupName)
+            local nestKind = ns.RuleCats.NestKind(paneBy ~= "category" and paneBy or nil)
+            local groupedBy = nestKind ~= nil
+            if nestKind ~= nil then useSlotNest = nestKind and true or false else nestKind = "slot" end
 
             -- Separated set children are members of their own, after the anchor
             if BP().bagSplitSetGearBySet and not EUI_CategoryManager:FoldSetChildren() then
@@ -1833,7 +1840,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 if compactOn then
                     local aKey = EUI_CategoryManager:CanAssignToCategory(mi) and memberCat and memberCat._defaultName or nil
                     ns.CompactBagsSection(memberCat and memberCat.name or "?", memberItems,
-                        memberNest and "slot" or "flat", aKey, nil, nil, nil, holdKey)
+                        memberNest and nestKind or "flat", aKey, nil, nil, nil, holdKey, groupedBy)
                 else
                 headerIdx = headerIdx + 1
                 local hdr = GetOrCreateCatHeader(headerIdx)
@@ -1846,11 +1853,11 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 curY = curY - 22
 
                 if memberNest then
-                    local buckets = BuildSlotBuckets(memberItems)
+                    local buckets = ns.RuleCats.NestBuckets(nestKind, memberItems)
                     if holdOn then HoldBuckets(buckets, holdKey) end
                     local showAssign = EUI_CategoryManager and EUI_CategoryManager:CanAssignToCategory(mi)
                     expSubIdx = RenderSlotBuckets(buckets, expSubIdx,
-                        showAssign and memberCat and memberCat._defaultName)
+                        showAssign and memberCat and memberCat._defaultName, nestKind ~= "slot")
                 else
                 for j, data in ipairs(memberItems) do
                     slotIdx = slotIdx + 1
@@ -1965,12 +1972,20 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             local useSlotNest = armorySlotGrouping
                 and selCat and IsArmoryGearCategory(selCat)
                 and itemCount > 0
+            local nestKind = ns.RuleCats.NestKind(selectedCategoryIndex > 0 and EUI_CategoryManager:GetGroupBy(selectedCategoryIndex) or nil)
+            local canNest = armorySlotGrouping
+            if nestKind ~= nil then
+                canNest = nestKind ~= false
+                useSlotNest = canNest and itemCount > 0
+            else
+                nestKind = "slot"
+            end
             -- held: nesting as at the hold's start (empty then: as now)
             local holdKey
             if holdOn then
                 holdKey = selCat and selCat._defaultName or ns.Hold.LABEL
                 useSlotNest = ns.Hold.Mode("bags", holdKey, itemCount > 0 and (useSlotNest and "slot" or "flat"), itemCount) == "slot"
-                    and armorySlotGrouping
+                    and canNest
             end
 
             if compactOn then
@@ -1986,16 +2001,17 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 elseif selCat and selCat.isRecent then
                     hint = EllesmereUI.L("Extra quickview display, your items are also in their category")
                 end
-                ns.CompactBagsSection(headerName or "", displayItems, useSlotNest and "slot" or "flat", aKey, true, hint, selCat and selCat.isReagentBag, holdKey)
+                ns.CompactBagsSection(headerName or "", displayItems, useSlotNest and nestKind or "flat", aKey, true, hint, selCat and selCat.isReagentBag, holdKey,
+                    selectedCategoryIndex > 0 and EUI_CategoryManager:GetGroupBy(selectedCategoryIndex) ~= nil)
             elseif useSlotNest then
                 local expSubIdx = 0
-                local buckets = BuildSlotBuckets(displayItems)
+                local buckets = ns.RuleCats.NestBuckets(nestKind, displayItems)
                 if holdOn then HoldBuckets(buckets, holdKey) end
                 local showAssign = selectedCategoryIndex > 0
                     and EUI_CategoryManager
                     and EUI_CategoryManager:CanAssignToCategory(selectedCategoryIndex)
                 expSubIdx = RenderSlotBuckets(buckets, expSubIdx,
-                    showAssign and selCat and selCat._defaultName)
+                    showAssign and selCat and selCat._defaultName, nestKind ~= "slot")
             else
             for i, data in ipairs(displayItems) do
                 slotIdx = slotIdx + 1

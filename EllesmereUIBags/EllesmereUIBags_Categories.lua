@@ -300,6 +300,7 @@ function CategoryManager:InitCategories()
                 groupNameCustom   = state and state.groupNameCustom,
                 defaultGroupName  = def.defaultGroupName,
                 prio              = state and self.SavedPrio(state.prio),
+                groupBy           = state and state.groupBy,
             }
             -- Split mode: append one child category per equipment set right after
             -- the "Item Set Gear" anchor. Runtime-only -- SaveState skips them, so
@@ -402,6 +403,7 @@ function CategoryManager:BuildUserCat(uc, state)
         gv              = tonumber(uc.gv),
         prio            = self.SavedPrio(uc.prio),
         ignore          = type(uc.ignore) == "table" and uc.ignore or nil,
+        groupBy         = uc.groupBy,
     }
 end
 
@@ -464,6 +466,10 @@ function CategoryManager:SaveState()
                     entry.prio = cat.prio
                     hasState = true
                 end
+                if cat.groupBy ~= nil then
+                    entry.groupBy = cat.groupBy
+                    hasState = true
+                end
             end
             if hasState then
                 userState[cat._defaultName] = entry
@@ -486,7 +492,7 @@ function CategoryManager:SaveState()
             ucList[#ucList + 1] = {
                 key = cat._defaultName, name = cat.name, icon = cat.icon,
                 rule = cat.rule, gv = cat.gv, prio = cat.prio,
-                ignore = ignore and next(ignore) and ignore or nil,
+                ignore = ignore and next(ignore) and ignore or nil, groupBy = cat.groupBy,
             }
         end
     end
@@ -1095,12 +1101,14 @@ function CategoryManager:GroupCategories(indices, groupName)
             groupName = "Group"
         end
     end
+    if #self:GetGroupMembers(groupName) == 0 then self:MoveGroupState(groupName, nil) end
     for _, idx in ipairs(indices) do
         if cats[idx] then
             cats[idx].groupName = groupName
             cats[idx].groupNameCustom = nil
         end
     end
+    self:PruneGroupState()
     self:SaveState()
 end
 
@@ -1129,6 +1137,7 @@ function CategoryManager:UngroupCategory(catIndex)
     for i, cat in ipairs(cats) do
         if cat.groupName == oldGroup then remaining[#remaining + 1] = i end
     end
+    if #remaining <= 1 then self:MoveGroupState(oldGroup, nil) end
     if #remaining == 0 then
         -- No members left, nothing to do
     elseif #remaining == 1 then
@@ -1146,6 +1155,7 @@ function CategoryManager:DisbandGroup(groupName)
     for _, cat in ipairs(cats) do
         if cat.groupName == groupName then cat.groupName = nil end
     end
+    self:MoveGroupState(groupName, nil)
     self:SaveState()
 end
 
@@ -1153,10 +1163,32 @@ end
 function CategoryManager:RenameGroup(oldName, newName)
     if not newName or newName == "" then return end
     local cats = self:GetCategories()
+    local merging = oldName ~= newName and #self:GetGroupMembers(newName) > 0
     for _, cat in ipairs(cats) do
         if cat.groupName == oldName then cat.groupName = newName end
     end
+    self:MoveGroupState(oldName, not merging and newName or nil)
     self:SaveState()
+end
+
+-- A group's own settings (bagGroupState) follow its name; newName nil drops them.
+function CategoryManager:MoveGroupState(oldName, newName)
+    local p = BP()
+    local st = p.bagGroupState
+    if type(st) ~= "table" or st[oldName] == nil or oldName == newName then return end
+    local e = st[oldName]
+    st[oldName] = nil
+    if newName ~= nil and st[newName] == nil then st[newName] = e end
+    if not next(st) then p.bagGroupState = nil end
+end
+
+function CategoryManager:PruneGroupState()
+    local st = BP().bagGroupState
+    if type(st) ~= "table" then return end
+    for name in pairs(st) do
+        if #self:GetGroupMembers(name) < 2 then st[name] = nil end
+    end
+    if not next(st) then BP().bagGroupState = nil end
 end
 
 -- Built-in group names stay English in saved data (they are group keys);
@@ -1335,6 +1367,7 @@ function CategoryManager:RemoveCustomCategory(catIndex)
         end
     end
 
+    self:PruneGroupState()
     self:SaveState()
     return true
 end
@@ -1958,6 +1991,57 @@ do
         end
         self:Changed()
         self:SaveState()
+        QueueRepaint()
+        return true
+    end
+
+    function CategoryManager:GetGroupBy(x)
+        local RC = ns.RuleCats
+        local raw
+        if type(x) == "string" then
+            local st = BP().bagGroupState
+            local e = st and st[x]
+            raw = type(e) == "table" and e.groupBy or nil
+        elseif type(x) == "table" then
+            raw = x.groupBy
+        elseif x then
+            local cat = self:GetCategories()[x]
+            raw = cat and cat.groupBy
+        end
+        return RC.ValidGroupBy(raw)
+    end
+
+    -- Inside a merged group view only the group's setting counts.
+    function CategoryManager:GroupByFor(idx, groupName)
+        if groupName then
+            local gb = self:GetGroupBy(groupName)
+            if gb ~= "category" then return gb end
+        end
+        return self:GetGroupBy(idx)
+    end
+
+    function CategoryManager:SetCategoryGroupBy(key, mode)
+        local RC = ns.RuleCats
+        if mode ~= nil and (not RC.IsGroupMode(mode) or mode == "category") then return false end
+        local _, cat = self:IndexOf(key)
+        if not cat or not RC.CanSetGroupBy(cat) then return false end
+        cat.groupBy = mode
+        self:Changed()
+        self:SaveState()
+        QueueRepaint()
+        return true
+    end
+
+    function CategoryManager:SetGroupGroupBy(groupName, mode)
+        if type(groupName) ~= "string" or (mode ~= nil and not ns.RuleCats.IsGroupMode(mode)) then return false end
+        if #self:GetGroupMembers(groupName) == 0 then return false end
+        local p = BP()
+        local st = p.bagGroupState or {}
+        local e = type(st[groupName]) == "table" and st[groupName] or {}
+        e.groupBy = mode
+        st[groupName] = next(e) and e or nil
+        p.bagGroupState = next(st) and st or nil
+        self:Changed()
         QueueRepaint()
         return true
     end

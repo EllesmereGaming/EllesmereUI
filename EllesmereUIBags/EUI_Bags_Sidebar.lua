@@ -1398,6 +1398,7 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
                 hiddenSet[myGroup] = not groupHidden or nil
                 EUI_Bags:RefreshInventory()
             end)
+            if ns.AddGroupByMenu then ns.AddGroupByMenu(rootDescription, nil, myGroup) end
         elseif isGroupMember and myGroup then
             rootDescription:CreateButton(EllesmereUI.L("Rename"), function()
                 ns.AskRenameCategory(cat._defaultName)

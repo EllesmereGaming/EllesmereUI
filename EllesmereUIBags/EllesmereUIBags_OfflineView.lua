@@ -598,8 +598,8 @@ local function Classified(list, bags, src, owner)
                 name = name or ""
                 local _, _, _, _, instIcon, classID = GetItemInfoInstant(id or str)
                 items[#items + 1] = {
-                    str = str, id = id, name = name, lower = name:lower(), q = q or 1,
-                    bag = pos, slot = slot, icon = icon or instIcon, cat = idx, reagent = reagentShortcut,
+                    str = str, itemLink = str, id = id, name = name, lower = name:lower(), q = q or 1,
+                    bag = pos, slot = slot, icon = icon or instIcon, cat = idx, categoryIndex = idx, reagent = reagentShortcut,
                     n = (t.counts and t.counts[slot]) or 1,
                     gear = classID == ITEM_CLASS_WEAPON or classID == ITEM_CLASS_ARMOR,
                 }
@@ -659,27 +659,85 @@ local function Filter(v)
     end
 end
 
--- groups in the bags' own category order
-local function Group(items, categoryIndex)
-    local cats = _G.EUI_CategoryManager and _G.EUI_CategoryManager:GetCategories() or {}
-    local by = {}
+local function ItemBefore(a, b)
+    if a.q ~= b.q then return a.q > b.q end
+    if a.name ~= b.name then return a.name < b.name end
+    return a.str < b.str
+end
+
+-- Sections as the bags' All Items builds them; a nested one is an empty header, then its buckets
+local function Group(items, categoryIndex, filter)
+    local CM = _G.EUI_CategoryManager
+    local cats = CM and CM:GetCategories() or {}
+    local byCat = {}
     for _, it in ipairs(items) do
         local idx = categoryIndex or it.cat
-        local g = by[idx]
-        if not g then g = { idx = idx, name = cats[idx] and cats[idx].name or EllesmereUI.L("Items"), items = {} }; by[idx] = g end
-        g.items[#g.items + 1] = it
+        local t = byCat[idx]
+        if not t then t = {}; byCat[idx] = t end
+        t[#t + 1] = it
     end
-    local groups = {}
-    for _, g in pairs(by) do groups[#groups + 1] = g end
-    table.sort(groups, function(a, b) return a.idx < b.idx end)
-    for _, g in ipairs(groups) do
-        table.sort(g.items, function(a, b)
-            if a.q ~= b.q then return a.q > b.q end
-            if a.name ~= b.name then return a.name < b.name end
-            return a.str < b.str
-        end)
+    local sections = {}
+    local function Add(name, key, list, groupBy)
+        if list and #list > 0 then sections[#sections + 1] = { name = name, key = key, items = list, groupBy = groupBy } end
     end
-    return groups
+    if categoryIndex or not CM then
+        for idx, list in pairs(byCat) do
+            Add(cats[idx] and cats[idx].name or EllesmereUI.L("Items"), nil, list, CM and cats[idx] and CM:GetGroupBy(idx))
+        end
+    else
+        local _, selGroup = ns.GetSelection()
+        if not filter then selGroup = nil end
+        local hidden = filter and _emptyP or BP().bagHiddenInAllItems or _emptyP
+        local fold = CM:FoldSetChildren()
+        local function WithSets(list, cat)
+            if not (fold and cat and cat.isSetGear and not cat.isEquipSet) then return list end
+            local out = {}
+            for _, it in ipairs(list or _emptyP) do out[#out + 1] = it end
+            for i, c in ipairs(cats) do
+                if c.isEquipSet and byCat[i] then
+                    for _, it in ipairs(byCat[i]) do out[#out + 1] = it end
+                end
+            end
+            return out
+        end
+        local done = {}
+        for ci, cat in ipairs(cats) do
+            local group = not selGroup and cat.groupName
+            if group then
+                if not done[group] and not hidden[group] then
+                    done[group] = true
+                    local merged = {}
+                    for _, mi in ipairs(CM:GetGroupMembers(group) or _emptyP) do
+                        for _, it in ipairs(WithSets(byCat[mi], cats[mi]) or _emptyP) do merged[#merged + 1] = it end
+                    end
+                    Add(CM:GroupDisplayName(group), group, merged, CM:GetGroupBy(group))
+                end
+            elseif not (cat.isEquipSet and fold) and not hidden[cat._defaultName] then
+                Add(cat.name, cat.name, WithSets(byCat[ci], cat), CM:GroupByFor(ci, selGroup))
+            end
+        end
+    end
+    local armory = ns.ArmorySlotGroupingEnabled and ns.ArmorySlotGroupingEnabled()
+    local byExp = BP().bagNestByExpansion
+    local out = {}
+    for _, sec in ipairs(sections) do
+        local list = sec.items
+        table.sort(list, ItemBefore)
+        local slot = armory and sec.key and ns.IsGearOnlyGroup(sec.key) or false
+        local exp
+        slot, exp = ns.RuleCats.SectionNest(sec.groupBy, slot, byExp and not slot, true)
+        local kind = slot and "slot" or exp
+        local buckets = kind and ns.RuleCats.NestBuckets(kind, list)
+        if buckets and #buckets > 0 then
+            out[#out + 1] = { name = sec.name, items = {}, count = #list, grouped = sec.groupBy ~= nil }
+            for _, b in ipairs(buckets) do
+                out[#out + 1] = { name = b.label, items = b.items, sub = true }
+            end
+        else
+            out[#out + 1] = { name = sec.name, items = list }
+        end
+    end
+    return out
 end
 
 -- The offline bank's view in the bags window ("all" | "onebag" | "multibag"):
@@ -796,6 +854,9 @@ local function Signature(v, list, src, query)
     local sel, group = ns.GetSelection()
     local r, g, b = EUI.GetAccentColor()
     local dis = DisabledKey()
+    for k, on in pairs(p.bagHiddenInAllItems or _emptyP) do
+        if on then dis = dis .. "h" .. k .. "," end
+    end
     local color = p.itemlevelUseCustomColor and p.itemlevelCustomColor or _emptyP
     return strjoin("|", tostring(v.mode), tostring(list), list and list[1] and tostring(list[1]) or "",
         Offline.ListRev(src), query, v.viewTab, tostring(sel),
@@ -805,7 +866,8 @@ local function Signature(v, list, src, query)
         tostring(p.showItemlevelInBags), tostring(p.bagQualityBorder), tostring(p.bagCatTitleSize),
         tostring(p.bankSidebarCollapsed), tostring(p.bankHideTabsInSidebar), tostring(p.bankCategorySidebar),
         tostring(p.bagOfflineBankShowEmpty), BankLayout(),
-        tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b)
+        tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b,
+        tostring(p.bagNestByExpansion), tostring(ns.ArmorySlotGroupingEnabled and ns.ArmorySlotGroupingEnabled()))
 end
 
 -- the panel's bottom edge sits on the window's footer
@@ -868,7 +930,7 @@ Paint = function(v, force)
         if layout == "multibag" or layout == "onebag" then
             groups = BankSlotGroups(list, items, layout, BP().bagOfflineBankShowEmpty and query == "")
         else
-            groups = Group(items, reagent)
+            groups = Group(items, reagent, filter)
         end
         if v == bankView and v.mode == "bank" and select(3, TabKind(v)) then
             local all = {}
@@ -888,9 +950,9 @@ Paint = function(v, force)
             if g.name then
                 nh = nh + 1
                 header = Head(v, nh)
-                SetFont(header._label, titleSize)
+                SetFont(header._label, g.sub and math.max(8, titleSize - 2) or titleSize)
                 -- a container's section counts as the live MultiBag's: (used / size)
-                label = g.name .. " (" .. (g.used or #g.items) .. (g.size and (" / " .. g.size) or "") .. ")"
+                label = g.name .. " (" .. (g.used or g.count or #g.items) .. (g.size and (" / " .. g.size) or "") .. ")"
             end
             y = ns.RenderBagSection(v.child, header, label, g.items, cols, PAD + 5, y, PaintSavedSlot)
         end
