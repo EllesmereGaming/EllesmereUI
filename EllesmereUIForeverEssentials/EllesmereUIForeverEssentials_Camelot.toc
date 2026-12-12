@@ -68,4 +68,6 @@ EllesmereUIForeverEssentials_LootFeed.lua
 EllesmereUIForeverEssentials_MacroManager.lua
 
 # Fishing (key, double-click, bobber indicator, sounds)
+EllesmereUIForeverEssentials_FishingSupplies.lua
+EllesmereUIForeverEssentials_FishingGear.lua
 EllesmereUIForeverEssentials_Fishing.lua
