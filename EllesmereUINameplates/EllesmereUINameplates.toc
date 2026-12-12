@@ -25,6 +25,7 @@ EUI_Nameplates_Cast.lua
 EUI_Nameplates_Events.lua
 EUI_Nameplates_Init.lua
 EUI_Nameplates_AuraContainers.lua
+EUI_Nameplates_ElementPositions.lua
 EllesmereUINameplates_DebuffColors.lua
 EUI_Nameplates_AlliedColors.lua
 EllesmereUINameplatesFriendly.lua
