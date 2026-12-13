@@ -2642,6 +2642,34 @@ initFrame:SetScript("OnEvent", function(self)
         return y
     end
 
+    local function BuildProfessionsContent(parent, y)
+        local W = EllesmereUI.Widgets
+        local _, h
+        _, h = WSCardSection(parent, "PROFESSION CRAFTING OPTIONS", y);  y = y - h
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Profession Tabs", undoReload=true,
+              tooltip="An icon and quality color on each recipe, the selected recipe's skill-up chance, and profession side tabs on retail.",
+              disabled=function() return EllesmereUI.PadGamepadUI() end,
+              disabledTooltip="This option does not work with the Gamepad interface style.",
+              getValue=function()
+                  return EllesmereUIDB and EllesmereUIDB.professionTabs == true or false
+              end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.professionTabs = v
+                  EllesmereUI:ShowConfirmPopup({
+                      title       = "Reload Required",
+                      message     = "Profession Tabs requires a UI reload to apply.",
+                      confirmText = "Reload Now",
+                      cancelText  = "Later",
+                      reload      = true,
+                  })
+              end },
+            EllesmereUI.BlankRowCfg()
+        ); y = y - h
+        return y
+    end
+
     local function BuildMerchantContent(parent, y)
         local W = EllesmereUI.Widgets
         local _, h
@@ -3360,6 +3388,7 @@ initFrame:SetScript("OnEvent", function(self)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
                 EllesmereUIDB.reskinProfessions = v
             end,
+            buildContent = BuildProfessionsContent,
         },
         {
             key   = "worldmap",
@@ -5825,7 +5854,7 @@ initFrame:SetScript("OnEvent", function(self)
                     "charSheetEnchantSize", "charSheetForeverTabs", "inspectShowEnchants", "inspectShowItemLevel",
                     "inspectShowUpgradeTrack", "merchantShowAsList", "merchantListRowHeight", "merchantListSort",
                     "merchantShowItemLevel", "merchantBulkBuy", "merchantExpand", "merchantCols", "merchantRows",
-                    "merchantMarkOwned", "merchantHideKnown",
+                    "merchantMarkOwned", "merchantHideKnown", "professionTabs",
                     "tooltipItemLevel", "tooltipItemLevelItems", "tooltipItemLevelItemsModifier",
                     "tooltipItemLevelItemsColor", "tooltipItemLevelItemsCompare",
                     "tooltipItemLevelItemsBags", "tooltipItemLevelItemsPosition", "tooltipShowMode",
