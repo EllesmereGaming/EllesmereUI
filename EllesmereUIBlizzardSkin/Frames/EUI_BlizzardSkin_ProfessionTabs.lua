@@ -756,15 +756,11 @@ end
 
 local function ChipEnter(chip)
     local label = GetFD(chip).label
-    if label:IsTruncated() then
-        GameTooltip:SetOwner(chip, "ANCHOR_TOP")
-        GameTooltip:SetText(label:GetText())
-        GameTooltip:Show()
-    end
+    if label:IsTruncated() then EllesmereUI.ShowWidgetTooltip(chip, label:GetText()) end
 end
 
 local function ChipLeave()
-    GameTooltip:Hide()
+    EllesmereUI.HideWidgetTooltip()
 end
 
 -- On: the accent underline, as on the house tabs, and the label at full
@@ -1554,6 +1550,10 @@ local function UnlearnedEnter(row)
     GameTooltip:Show()
 end
 
+local function UnlearnedLeave()
+    GameTooltip:Hide()
+end
+
 local function UnlearnedClick(row)
     local e = GetFD(row).entry
     if not (e and IsModifiedClick()) then return end
@@ -1583,7 +1583,7 @@ local function InitUnlearnedRow(row, e)
         d.name:SetJustifyH("LEFT")
         d.name:SetWordWrap(false)
         row:SetScript("OnEnter", UnlearnedEnter)
-        row:SetScript("OnLeave", ChipLeave)
+        row:SetScript("OnLeave", UnlearnedLeave)
         row:SetScript("OnClick", UnlearnedClick)
     end
     d.entry = e
