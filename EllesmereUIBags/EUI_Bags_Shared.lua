@@ -178,7 +178,7 @@ end
 local CORNER_KEY = { bagsPosition = "bagCornerPoint", bankPosition = "bankCornerPoint" }
 
 function ns.WindowCornerOn()
-    return BP().bagAnchorCorner ~= false
+    return W:Cfg("bagAnchorCorner") ~= false
 end
 
 -- The corner mark a spot saved now for key's window carries (nil with the
@@ -256,24 +256,29 @@ end
 -- The switch was flipped or another corner named: an open window takes the new
 -- form on the next frame, a closed one at its next open.
 function ns.WindowCornerChanged()
-    local bank = _G.EUI_BankFrame
-    if EUI_Bags:IsShown() then ns.SettleWindowPos(EUI_Bags, W.spec.stateKeys.position) end
-    if bank and bank:IsShown() then ns.SettleWindowPos(bank, "bankPosition") end
+    for _, win in pairs(ns.Windows) do
+        local f = win.frame
+        if f and f:IsShown() then ns.InWindow(win, ns.SettleWindowPos, f, win.spec.stateKeys.position) end
+    end
 end
 
 -- background color/opacity for bags and bank: the texture fades with the
 -- opacity, the tint on top takes the color, or its Gradient (bagBgGradientEnabled
 -- / Dir / Color, off by default) from that color to the Gradient color
-function ns.ApplyWindowBackground(bg, overlay)
+function ns.ApplyWindowBackground(bg, overlay, win)
     if not (bg and overlay) then return end
-    local p = BP()
-    local o = (p.bagBgOpacity or 100) / 100
-    local c = p.bagBgColor
+    win = win or W
+    local function Get(key)
+        if win then return win:Cfg(key) end
+        return BP()[key]
+    end
+    local o = (Get("bagBgOpacity") or 100) / 100
+    local c = Get("bagBgColor")
     bg:SetAlpha(o)
     local r, g, b, a = c and c.r or 0, c and c.g or 0, c and c.b or 0, c and c.a or 0.25
-    if p.bagBgGradientEnabled then
-        local gc = p.bagBgGradientColor
-        EUI.Gradient.Solid(overlay, p.bagBgGradientDir or "HORIZONTAL", r, g, b, a,
+    if Get("bagBgGradientEnabled") then
+        local gc = Get("bagBgGradientColor")
+        EUI.Gradient.Solid(overlay, Get("bagBgGradientDir") or "HORIZONTAL", r, g, b, a,
             gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80, gc and gc.a or a)
     else
         EUI.Gradient.Solid(overlay, nil, r, g, b, a)
@@ -316,7 +321,7 @@ local slotBgs = setmetatable({}, { __mode = "k" })
 function ns.PaintSlotBackground(tex, alpha)
     tex._slotBgAlpha = alpha
     slotBgs[tex] = true
-    local c = BP().bagSlotBgColor
+    local c = W:Cfg("bagSlotBgColor")
     if c then
         tex:SetVertexColor(c.r, c.g, c.b)
         tex:SetAlpha(alpha * (c.a or 1))
@@ -363,26 +368,11 @@ function ns.UnmaskItemButton(btn)
     DropMask(btn:GetPushedTexture(), m)
 end
 
--- An item-level label's color by the Bags settings: the custom color, else the
--- upgrade track's, else the crafted track's, else the quality's. The bank's
--- slots and the offline bags and banks paint through it.
-function ns.ItemLevelColor(link, quality)
-    local p = BP()
-    local color = p.itemlevelUseCustomColor and p.itemlevelCustomColor
-    if not color and link and EUI.GetUpgradeTrack then
-        local rank, trackColor = EUI.GetUpgradeTrack(link)
-        color = rank and rank ~= "" and trackColor or EUI.GetCraftedTrackColor(link)
-    end
-    if color then return color.r, color.g, color.b end
-    local r, g, b = C_Item.GetItemQualityColor(quality)
-    return r, g, b
-end
-
 -- An item's icon on a slot. WoW Forever's SetItemButtonTexture resets the
 -- icon's crop on every call (retail's keeps it), so the zoom goes back on.
 function ns.SetSlotIcon(btn, texture)
     btn:SetItemButtonTexture(texture)
-    local z = BP().bagItemIconZoom or 0.08
+    local z = W:Cfg("bagItemIconZoom") or 0.08
     btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
 end
 
@@ -410,7 +400,7 @@ function ns.SkinItemButton(btn)
 
     ns.SizeSlot(btn)
     if btn.icon then
-        local z = BP().bagItemIconZoom or 0.08
+        local z = W:Cfg("bagItemIconZoom") or 0.08
         btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
         btn.icon:ClearAllPoints()
         btn.icon:SetAllPoints(btn)
@@ -458,7 +448,7 @@ function ns.SkinItemButton(btn)
     local countFS = btn.Count
     if countFS then
         countFS:SetParent(textOverlay)
-        EllesmereUI.ApplyIconTextFont(countFS, fontPath, BP().bagCountFontSize or 11, "bags")
+        EllesmereUI.ApplyIconTextFont(countFS, fontPath, W:Cfg("bagCountFontSize") or 11, "bags")
         countFS:ClearAllPoints()
         countFS:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
     end
@@ -469,7 +459,7 @@ function ns.SkinItemButton(btn)
         btn.ItemLevelText:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
         btn.ItemLevelText:SetTextColor(1, 1, 1, 1)
     end
-    btn.ItemLevelText:SetFont(fontPath, BP().itemlevelFontSize or 12, outline)
+    btn.ItemLevelText:SetFont(fontPath, W:Cfg("itemlevelFontSize") or 12, outline)
     btn.ItemLevelText:SetText("")
 
     -- Bind Type text (bottom-left)
@@ -478,7 +468,7 @@ function ns.SkinItemButton(btn)
         btn.BindTypeText:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 1, 2)
         btn.BindTypeText:SetTextColor(1, 1, 1, 1)
     end
-    btn.BindTypeText:SetFont(fontPath, BP().bagBindTypeFontSize or 11, outline)
+    btn.BindTypeText:SetFont(fontPath, W:Cfg("bagBindTypeFontSize") or 11, outline)
     btn.BindTypeText:SetText("")
     return textOverlay
 end

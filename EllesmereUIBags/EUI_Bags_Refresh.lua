@@ -645,7 +645,7 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
         EUI_Bags:SetItemCount(W.spec.itemCount(W))
     elseif EUI_Bags.Header and EUI_Bags.Header.itemCount then
         -- Optional capacity formats count physical slots, not filtered items.
-        local format = BP().bagSlotCountFormat
+        local format = W:Cfg("bagSlotCountFormat")
         -- Retail: Separate Reagent Slots, the reagent bag on a second line.
         -- WoW Forever: Separate 5th Bag Slot Counter, the fifth bag on the same
         -- line (its header keeps one).
@@ -678,7 +678,7 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
     end
 
     if W.spec.afterRefresh then W.spec.afterRefresh(W) else UpdateBagMoneyDisplay() end
-    ns.ApplyWindowBackground(EUI_Bags.bg, EUI_Bags.bgOverlay)
+    ns.ApplyWindowBackground(EUI_Bags.bg, EUI_Bags.bgOverlay, W)
     -- View may have changed under a held item (catch layer on / off)
     if EUI_Bags._syncDropTarget and GetCursorInfo() == "item" then EUI_Bags._syncDropTarget() end
     if not W.gripCfg then NewGripCfgs(W) end
@@ -818,7 +818,7 @@ function EUI_Bags:RefreshInventory()
                     -- Track rank + cooldown: only for types that need them
                     d._isGear = isGear
                     -- The List view's iLvl column always needs the real level
-                    d._giIlvl = isGear and (BP().showItemlevelInBags ~= false or EUI_Bags.IsListMode())
+                    d._giIlvl = isGear and (W:Cfg("showItemlevelInBags") ~= false or EUI_Bags.IsListMode())
                         and GetItemLevelAtLocation(loc, itemLink) or nil
                     -- Upgrade tracks: the grid's item level color and rank; the
                     -- List view only while its Track column shows or sorts.
@@ -836,7 +836,7 @@ function EUI_Bags:RefreshInventory()
                         if rankText and rankText ~= "" then
                             d._giTrackRank = rankText
                             d._giTrackColor = trackColor
-                        elseif d._giIlvl and not (BP().itemlevelUseCustomColor and BP().itemlevelCustomColor) then
+                        elseif d._giIlvl and not (W:Cfg("itemlevelUseCustomColor") and W:Cfg("itemlevelCustomColor")) then
                             d._giTrackColor = EUI.GetCraftedTrackColor(itemLink)
                         end
                     end
@@ -845,7 +845,7 @@ function EUI_Bags:RefreshInventory()
                         if C_Bank and C_Bank.IsItemAllowedInBankType then
                             d._isWarbound = C_Bank.IsItemAllowedInBankType(Enum.BankType.Account, loc)
                         end
-                        if isGear and not info.isBound and BP().bagDisplayBindType then
+                        if isGear and not info.isBound and W:Cfg("bagDisplayBindType") then
                             d._isWuE = C_Item.IsBoundToAccountUntilEquip(loc)
                         end
                     end
@@ -908,7 +908,7 @@ function EUI_Bags:RefreshInventory()
     end
 
     -- 2. Classify all items and get counts
-    local categoryCounts, totalCount = EUI_CategoryManager:ClassifyAll(tempItems, nil, src)
+    local categoryCounts, totalCount = EUI_CategoryManager:ClassifyAll(tempItems, nil, src, W)
 
     -- 2a. Snapshot slot->category mapping for partial refresh
     local categorizeReagents = BP().bagCategorizeReagents == true
@@ -931,14 +931,14 @@ function EUI_Bags:RefreshInventory()
             if categorizeReagents and cat.isReagentBag then reagentCatIdx = i end
         end
     end
-    local showPinned = BP().bagShowPinnedItems ~= false
+    local showPinned = W:Cfg("bagShowPinnedItems") ~= false
     local pinnedSet = PinnedItems()
-    local hidePinned = BP().bagHidePinnedInCategories == true
+    local hidePinned = W:Cfg("bagHidePinnedInCategories") == true
     -- Dim Items in OneBag/MultiBag: in those views (-1 / -2), while the Pinned
     -- Items quickview shows there, a pinned item is drawn dimmed in its bag
     -- section (the slot and row painters skip the quickview's own copy).
     local dimPinned = (W.sel == -1 or W.sel == -2)
-        and BP().bagPinnedInOneBag ~= false and BP().bagDimPinnedInOneBag == true
+        and W:Cfg("bagPinnedInOneBag") ~= false and W:Cfg("bagDimPinnedInOneBag") == true
     if pinnedCatIdx and pinnedSet and showPinned then
         local pinnedCount = 0
         for _, data in ipairs(tempItems) do
@@ -988,7 +988,7 @@ function EUI_Bags:RefreshInventory()
         -- The "Item Set Gear" anchor view (and any group holding it) folds in the
         -- split-mode set children; a group keeps them when they are separated too.
         local function AddSetChildren(anchorIdx, inGroup)
-            if not BP().bagSplitSetGearBySet then return end
+            if not W:Cfg("bagSplitSetGearBySet") then return end
             if not inGroup and not EUI_CategoryManager:FoldSetChildren(W) then return end
             if not (cats[anchorIdx] and cats[anchorIdx].isSetGear and not cats[anchorIdx].isEquipSet) then return end
             for i, c in ipairs(cats) do
@@ -1228,8 +1228,8 @@ function EUI_Bags:RefreshInventory()
     if EUI_Bags.IsListMode() and sf then
         local listH, colHdrH = ns.RenderListView(displayItems, {
             -- Left / Right Gap: space between the list area edges and the rows
-            rowW = math.max(100, gridW + gridPadX * 2 + scrollbarPad - (BP().bagListGapL or 15) - (BP().bagListGapR or 23)),
-            startX = BP().bagListGapL or 15,
+            rowW = math.max(100, gridW + gridPadX * 2 + scrollbarPad - (W:Cfg("bagListGapL") or 15) - (W:Cfg("bagListGapR") or 23)),
+            startX = W:Cfg("bagListGapL") or 15,
             leftX = sidebarW, topY = -(headerH + 1),
             allItems = isAllItems,
             slotView = (W.sel == -1 and "one") or (W.sel == -2 and "multi") or nil,
@@ -1247,7 +1247,7 @@ function EUI_Bags:RefreshInventory()
             emptySlots = (#displayItems == #liveItems) and liveEmpty or nil,
             -- Same rule as the grid's Pinned Items section
             pinned = (showPinned and (view and view.keepPinned
-                or not view and (isAllItems or (W.sel < 0 and BP().bagPinnedInOneBag ~= false))))
+                or not view and (isAllItems or (W.sel < 0 and W:Cfg("bagPinnedInOneBag") ~= false))))
                 and pinnedSet or nil,
         })
         sf:SetPoint("TOPLEFT", EUI_Bags, "TOPLEFT", sidebarW, -(headerH + 1 + colHdrH))
@@ -1331,19 +1331,19 @@ function EUI_BagsReagent:RefreshInventory()
             if btn._textOverlay then btn._textOverlay:SetAlpha(filtered and 0.2 or 1) end
 
             if btn.ItemLevelText and data.info.itemID then
-                local showItemlevel = BP().showItemlevelInBags ~= false
+                local showItemlevel = W:Cfg("showItemlevelInBags") ~= false
                 if showItemlevel then
                     if itemLink then
                         local _, _, quality = GetItemInfo(itemLink)
                         if IsGearItem(itemLink) then
                             local loc = ItemLocation:CreateFromBagAndSlot(data.bag, data.slot)
                             local level = GetItemLevelAtLocation(loc, itemLink)
-                            local fs = BP().itemlevelFontSize or 12
+                            local fs = W:Cfg("itemlevelFontSize") or 12
                             btn.ItemLevelText:SetFont(STANDARD_TEXT_FONT, fs, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
                             btn.ItemLevelText:SetText(level or "")
                             local r, g, b
-                            if BP().itemlevelUseCustomColor and BP().itemlevelCustomColor then
-                                r, g, b = BP().itemlevelCustomColor.r, BP().itemlevelCustomColor.g, BP().itemlevelCustomColor.b
+                            if W:Cfg("itemlevelUseCustomColor") and W:Cfg("itemlevelCustomColor") then
+                                r, g, b = W:Cfg("itemlevelCustomColor").r, W:Cfg("itemlevelCustomColor").g, W:Cfg("itemlevelCustomColor").b
                             else
                                 r, g, b = GetItemQualityColor(quality or 1)
                             end

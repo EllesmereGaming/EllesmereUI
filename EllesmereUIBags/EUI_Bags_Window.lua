@@ -24,6 +24,18 @@ function Window:Cfg(key)
     return BP()[key]
 end
 
+function Window:SetCfg(key, v)
+    local set = self.spec.setCfg
+    if set then set(key, v) else BP()[key] = v end
+end
+
+function ns.AnyWindowCfg(key)
+    for _, win in pairs(Windows) do
+        local v = win:Cfg(key)
+        if v then return v end
+    end
+end
+
 local function NewPool(t, k)
     local v = {}
     rawset(t, k, v)

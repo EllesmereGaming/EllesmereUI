@@ -15,7 +15,7 @@ I.OnSetWindow(function(v) W = v; EUI_Bags = v.frame end)
 
 local EUI = EllesmereUI
 
-local BP, GetFont, SetBagFont, HEADER_H = I.BP, I.GetFont, I.SetBagFont, I.HEADER_H
+local GetFont, SetBagFont, HEADER_H = I.GetFont, I.SetBagFont, I.HEADER_H
 local PreCacheSortFields, SaveCategoryOrder = I.PreCacheSortFields, I.SaveCategoryOrder
 local VisualSortCompare, GetItemMergeKey = I.VisualSortCompare, I.GetItemMergeKey
 
@@ -748,7 +748,7 @@ local function CreateHeader()
             wipe(swaps)
             wipe(blocked)
             oursBlocked = false
-            local bottom = BP().bagSortToBottom
+            local bottom = W:Cfg("bagSortToBottom")
             local bucket = 0
             for r = 1, 2 do
                 local ri = rangeItems[r]
@@ -1006,7 +1006,7 @@ local function CreateHeader()
             if fifthFamily and fifthFamily ~= 0 then targets[#targets + 1] = 5 end
             table.sort(targets)
             local moved = false
-            local toBottom = BP().bagSortToBottom and true or false
+            local toBottom = W:Cfg("bagSortToBottom") and true or false
             for _, tb in ipairs(targets) do
                 local bagFamily = tb == 5 and fifthFamily or special[tb]
                 local free = {}
@@ -1226,7 +1226,7 @@ local function CreateHeader()
         LockSort()
         local hold = ns.Hold.On("bags")
         if hold and ns.Hold.BeginSort("bags") then EUI_Bags:RefreshInventory() end
-        if BP().bagSortToBottom and C_Container.SetSortBagsRightToLeft then
+        if W:Cfg("bagSortToBottom") and C_Container.SetSortBagsRightToLeft then
             C_Container.SetSortBagsRightToLeft(false)
         end
         C_Container.SortBags()

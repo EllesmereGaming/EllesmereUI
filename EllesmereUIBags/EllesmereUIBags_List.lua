@@ -21,7 +21,7 @@ local _emptyP = {}
 local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 
 local ROW_H, ICON_SIZE, COL_GAP = 24, 20, 6
-local function RowH() return BP().bagListRowHeight or ROW_H end
+local function RowH() return W:Cfg("bagListRowHeight") or ROW_H end
 local function IconSize() return math.min(ICON_SIZE, RowH() - 4) end
 local COLHDR_H = 20
 local SECTION_H, SUBSECTION_H = 22, 18
@@ -61,7 +61,7 @@ end
 local _lfPath, _lfSize, _lfFlag
 local function ResolveListFont()
     _lfPath = EUI.GetFontPath("bags")
-    _lfSize = BP().bagListFontSize or 11
+    _lfSize = W:Cfg("bagListFontSize") or 11
     _lfFlag = EUI.GetFontOutlineFlag("bags")
 end
 local function SetListFont(fs, size)
@@ -143,7 +143,7 @@ local function StampItem(d)
         d._lvBind = bindType and BIND_ABBR[bindType] and L(BIND_ABBR[bindType]) or ""
     end
     local key = classID and SPLIT_KEY[classID]
-    d._lvSub = (key and BP()[key] and subType) or ""
+    d._lvSub = (key and W:Cfg(key) and subType) or ""
 end
 
 -- Static comparator (no per-refresh closures); _sk/_sa set before each sort.
@@ -254,7 +254,7 @@ local function GetOrCreateRow(idx)
     btn:HookScript("PreClick", ns.WinScript(ns.BankRoutePreClick))
     btn:HookScript("OnClick", ns.WinScript(ns.BankRouteOnClick))
     btn:HookScript("PostClick", ns.WinScript(function(self)
-        EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
+        EUI_Bags.ShowStackSplitter(self, ns.WinSplitTargets(self:GetParent():GetID()), EUI_Bags)
     end))
     _rows[idx] = btn
     return btn
@@ -462,8 +462,8 @@ local function ShowColumnMenu(owner, id)
             root:CreateButton(L("Move Right"), ns.WinLater(function() MoveColumn(id, at + 1) end))
         end
         root:CreateCheckbox(L("Round Icons"),
-            ns.WinLater(function() return BP().bagListRoundIcons == true end),
-            ns.WinLater(function() BP().bagListRoundIcons = not BP().bagListRoundIcons; Refresh() end))
+            ns.WinLater(function() return W:Cfg("bagListRoundIcons") == true end),
+            ns.WinLater(function() W:SetCfg("bagListRoundIcons", not W:Cfg("bagListRoundIcons")); Refresh() end))
         root:CreateButton(L("Reset Columns"), ns.WinLater(function()
             BP().bagListColumns = nil
             BP().bagListSortKey = nil
@@ -742,7 +742,7 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
     parent:Show()
     btn:Show()
     btn:SetAlpha(dim and 0.2 or 1)
-    btn._stripe:SetShown(stripe and BP().bagListHideStripes ~= true)
+    btn._stripe:SetShown(stripe and W:Cfg("bagListHideStripes") ~= true)
 
     local info = data.info
     local q = info.quality or 1
@@ -757,13 +757,13 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
             icon:ClearAllPoints()
             icon:SetPoint("LEFT", btn, "LEFT", cx, 0)
             icon:SetTexture(info.iconFileID)
-            local round = BP().bagListRoundIcons == true
+            local round = W:Cfg("bagListRoundIcons") == true
             SetRoundIcon(btn, round)
             -- Round: fixed crop past the icon's baked-in border so the circle edge stays clean
-            local z = round and ROUND_ZOOM or (BP().bagItemIconZoom or 0.08)
+            local z = round and ROUND_ZOOM or (W:Cfg("bagItemIconZoom") or 0.08)
             icon:SetTexCoord(z, 1 - z, z, 1 - z)
             -- Junk Item Visuals' Desaturate greys grey items and Junk Marker junk
-            icon:SetDesaturated(info.isLocked or (BP().bagDesaturateJunkItems == true
+            icon:SetDesaturated(info.isLocked or (W:Cfg("bagDesaturateJunkItems") == true
                 and (q == 0 or EUI_CategoryManager:IsJunk(info.itemID, q))) or false)
             -- Mark mode shows the Junk Marker's coin on the row's icon
             if EUI_Bags._junkMode or btn._junkCoin then
@@ -780,7 +780,7 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
             icon:Show()
             -- Quality Item Border: square icons only
             local ov = btn._textOverlay
-            if not round and (BP().bagQualityBorder ~= false or ns.BagsForever()) then
+            if not round and (W:Cfg("bagQualityBorder") ~= false or ns.BagsForever()) then
                 if not (ov._brdT or ov._fvSlotBorder) then ns.CreateInsetBorder(ov, true, icon) end
                 local r, g, b = ns.QualityBorderColor(q)
                 ns.SetInsetBorderColor(ov, r, g, b, 1)
@@ -875,7 +875,7 @@ local function RenderEmptyRow(btn, cols, d, rowW, x, y, stripe)
     parent:Show()
     btn:Show()
     btn:SetAlpha(1)
-    btn._stripe:SetShown(stripe and BP().bagListHideStripes ~= true)
+    btn._stripe:SetShown(stripe and W:Cfg("bagListHideStripes") ~= true)
     btn._lvIcon:Hide()
     for _, fs in pairs(btn._cells) do fs:Hide() end
     if btn.Cooldown then btn.Cooldown:Clear() end
@@ -1105,7 +1105,7 @@ function ns.RenderListView(items, opts)
     for _, s in ipairs(_sections) do s:Hide() end
     W.sectionsUsed, W.rowsUsed = 0, 0
     local x, y = opts.startX, -4
-    local showValue = BP().bagListSectionValue == true
+    local showValue = W:Cfg("bagListSectionValue") == true
     local rowH = RowH()
 
     for _, b in ipairs(order) do

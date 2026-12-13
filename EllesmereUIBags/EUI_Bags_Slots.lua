@@ -153,6 +153,11 @@ function ns.BankRouteOnClick(self, button)
         ClearCursor()
     end
 end
+function ns.WinSplitTargets(bag)
+    local f = W.spec.splitTargets
+    if f then return f(bag) end
+    return ns.SplitTargetBags(bag)
+end
 
 local function DisplayLink(btn)
     return W.source:Link(btn:GetParent():GetID(), btn:GetID())
@@ -219,7 +224,7 @@ local function GetOrCreateReagentSlot(idx)
 
     ns.SizeSlot(btn)
     if btn.icon then
-        local z = BP().bagItemIconZoom or 0.08
+        local z = W:Cfg("bagItemIconZoom") or 0.08
         btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
         btn.icon:ClearAllPoints()
         btn.icon:SetAllPoints(btn)
@@ -267,7 +272,7 @@ local function GetOrCreateReagentSlot(idx)
     local countFS = btn.Count
     if countFS then
         countFS:SetParent(textOverlay)
-        EllesmereUI.ApplyIconTextFont(countFS, GetFont(), BP().bagCountFontSize or 11, "bags")
+        EllesmereUI.ApplyIconTextFont(countFS, GetFont(), W:Cfg("bagCountFontSize") or 11, "bags")
         countFS:ClearAllPoints()
         countFS:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
     end
@@ -277,7 +282,7 @@ local function GetOrCreateReagentSlot(idx)
         btn.ItemLevelText:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
         btn.ItemLevelText:SetTextColor(1, 1, 1, 1)
     end
-    local fontSize = BP().itemlevelFontSize or 12
+    local fontSize = W:Cfg("itemlevelFontSize") or 12
     btn.ItemLevelText:SetFont(STANDARD_TEXT_FONT, fontSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
     btn.ItemLevelText:SetText("")
 
@@ -356,11 +361,11 @@ local function GetOrCreateBagSlot(idx)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     btn:RegisterForDrag("LeftButton")
     btn.icon = btn:CreateTexture(nil, "ARTWORK")
-    local z = BP().bagItemIconZoom or 0.08
+    local z = W:Cfg("bagItemIconZoom") or 0.08
     btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
     btn.icon:SetAllPoints(btn)
     btn.Count = btn:CreateFontString(nil, "OVERLAY")
-    EllesmereUI.ApplyIconTextFont(btn.Count, GetFont(), BP().bagCountFontSize or 11, "bags")
+    EllesmereUI.ApplyIconTextFont(btn.Count, GetFont(), W:Cfg("bagCountFontSize") or 11, "bags")
     btn.Count:SetPoint("BOTTOMRIGHT", -2, 2)
     btn.Count:SetTextColor(1, 1, 1)
     CreateInsetBorder(btn, true)
@@ -416,16 +421,16 @@ end
 -------------------------------------------------------------------------------
 local function RefreshTextSizes()
     local fontPath = GetFont()
-    local countSize = BP().bagCountFontSize or 11
-    local ilvlSize = BP().itemlevelFontSize or 12
-    local bindTypeSize = BP().bagBindTypeFontSize or 11
+    local countSize = W:Cfg("bagCountFontSize") or 11
+    local ilvlSize = W:Cfg("itemlevelFontSize") or 12
+    local bindTypeSize = W:Cfg("bagBindTypeFontSize") or 11
     for _, btn in pairs(itemSlots) do
         if btn.Count then EllesmereUI.ApplyIconTextFont(btn.Count, fontPath, countSize, "bags") end
         if btn.ItemLevelText then btn.ItemLevelText:SetFont(fontPath, ilvlSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
         if btn.KeystoneText then btn.KeystoneText:SetFont(fontPath, countSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
         if btn.KeystoneDungeonText then btn.KeystoneDungeonText:SetFont(fontPath, math.max(countSize - 2, 7), (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
         if btn.BindTypeText then btn.BindTypeText:SetFont(fontPath, bindTypeSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
-        if btn.SetNameText then btn.SetNameText:SetFont(fontPath, BP().bagSetNameFontSize or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
+        if btn.SetNameText then btn.SetNameText:SetFont(fontPath, W:Cfg("bagSetNameFontSize") or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG") end
     end
     for _, btn in pairs(reagentSlots) do
         if btn.Count then EllesmereUI.ApplyIconTextFont(btn.Count, fontPath, countSize, "bags") end
@@ -438,7 +443,7 @@ EUI_Bags.RefreshTextSizes = RefreshTextSizes
 --  Fast icon-zoom update (options zoom cog): no full RefreshInventory
 -------------------------------------------------------------------------------
 local function RefreshIconZoom()
-    local z = BP().bagItemIconZoom or 0.08
+    local z = W:Cfg("bagItemIconZoom") or 0.08
     for _, btn in pairs(itemSlots) do
         if btn.icon then btn.icon:SetTexCoord(z, 1 - z, z, 1 - z) end
     end
@@ -769,7 +774,7 @@ end
 -- display), else the neutral grey an unknown quality gets.
 function ns.QualityBorderColor(quality)
     local c
-    if BP().bagQualityBorder ~= false then
+    if W:Cfg("bagQualityBorder") ~= false then
         if ns.BagsForever() and ColorManager and ColorManager.GetColorDataForBagItemQuality then
             c = ColorManager.GetColorDataForBagItemQuality(quality)
         else

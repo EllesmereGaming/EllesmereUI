@@ -179,7 +179,7 @@ local function Sync()
 end
 
 -------------------------------------------------------------------------------
---  the options page's Low Reagent Warning row and its cog (EUI_Bags_Options.lua,
+--  the options page's Low Reagent Warning row and its cog (EUI_Bags_OptionsSections.lua,
 --  CLASS TOOLS)
 -------------------------------------------------------------------------------
 Reagents.KEEPS, Reagents.AMMO_KEEPS, Reagents.WARNS = KEEPS, AMMO_KEEPS, WARNS

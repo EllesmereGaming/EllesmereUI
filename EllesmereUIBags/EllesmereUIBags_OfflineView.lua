@@ -164,7 +164,7 @@ local function SyncTitle(win, title, count)
     local p = win.pick
     if p then p.btn:SetShown(on) end
     local hdr = title:GetParent()
-    local cog = win.key == "bags" and ns.CustomizeButton and ns.CustomizeButton(hdr)
+    local cog = ns.CustomizeButton and ns.CustomizeButton(hdr, win)
     local lead = win.lead
     if not lead then lead = {}; win.lead = lead end
     lead[1], lead[2] = nil, nil

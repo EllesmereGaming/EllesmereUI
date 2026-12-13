@@ -6,7 +6,6 @@ if not I or I.broken then return end
 I.broken = true
 
 local EUI = EllesmereUI
-local BP = I.BP
 local Tabs = ns.BankTabs
 local InCombatLockdown, InWindow = InCombatLockdown, ns.InWindow
 
@@ -18,23 +17,6 @@ do
     bank:SetFrameLevel(strata == "HIGH" and 50 or 1)
 end
 bank:Hide()
-
--- Older profiles keep the bank's own copy of these switches: while one is saved, it rules the bank window.
-local LEGACY_BANK_KEYS = {
-    bagNestByExpansion = "bankNestByExpansion",
-    bagHoldLayout = "bankHoldLayout",
-    bagSetSectionsSeparate = "bankSetSectionsSeparate",
-}
-local function LegacyBankCfg(key)
-    local p = BP()
-    if key == "bagAutoSize" then return p.bankAutoSize == true end
-    if key == "bagDisplayMode" and (p.bankListView ~= nil or p.bankCompactView ~= nil) then
-        return ns.BankDisplayMode(p)
-    end
-    local twin = LEGACY_BANK_KEYS[key]
-    if twin and p[twin] ~= nil then return p[twin] end
-    return p[key]
-end
 
 local sources = { char = ns.BankSource("char"), warband = ns.BankSource("warband") }
 local win
@@ -84,7 +66,8 @@ win = ns.NewWindow({
         listWidth = "bankListWidth", sidebarCollapsed = "bankSidebarCollapsed",
         locked = "bankWindowLocked",
     },
-    cfg = LegacyBankCfg,
+    cfg = ns.BankGet, setCfg = ns.BankSet,
+    splitTargets = function(bag) return bank:GetSplitTargetBags(bag) end,
     defaultColumns = 14, fixedHeight = 500,
     -- A bank holds years of gear: its expansion ID wins over the bags' ilvl-180 Midnight rule.
     midnightByIlvl = false,
@@ -289,7 +272,7 @@ end
 local function ShowWindow()
     win:ApplySpot()
     ClearSearch()
-    bank:SetScale(BP().bagScale or 1)
+    bank:SetScale(win:Cfg("bagScale") or 1)
     bank:Show()
     bank:Raise()
     bank:RepinIconLevels()
@@ -308,6 +291,10 @@ function ns.ShowOfflineBank(charKey)
     win:SetSource(ns.OfflineSource(charKey or ns.Offline.CurrentKey(), "bank"))
     if not bank:IsShown() then ShowWindow() end
     bank:RefreshBank()
+end
+
+function ns.OfflineBankViewChanged()
+    if win and bank:IsShown() and not win.source:Live() then ns.ShowOfflineBank(win.source.charKey) end
 end
 
 function ns.BankIconAvailable()
@@ -381,6 +368,22 @@ function ns.ToggleBankWindow()
     elseif not win.atBanker and ns.BankIconAvailable() then
         ns.ShowOfflineBank()
     end
+end
+
+-- The bank window again after its sync changed: oldScale rescales it, else it keeps its spot
+function ns.ApplyBankWindow(oldScale)
+    if oldScale then ns.RescaleBank(oldScale) else ns.ReapplyBankSpot() end
+    ns.ApplyWindowBackground(bank.bg, bank.bgOverlay, win)
+    if bank.SyncHeaderIcons then bank:SyncHeaderIcons() end
+    ns.WindowCornerChanged()
+    ns.RefreshOpenBank()
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
+end
+
+function ns.SetBankSectionSynced(section, on)
+    local oldScale = ns.BankScale()
+    ns.SetBankSynced(section, on)
+    ns.ApplyBankWindow(oldScale)
 end
 
 local function CloseBank()

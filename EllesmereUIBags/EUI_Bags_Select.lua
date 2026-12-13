@@ -282,7 +282,7 @@ end
 local function MarkJunkPool(pool, optCoin)
     if not pool then return end
     local marking = EUI_Bags._junkMode
-    local keep = marking or (optCoin and BP().bagShowJunkCoin == true)
+    local keep = marking or (optCoin and W:Cfg("bagShowJunkCoin") == true)
     for _, btn in pairs(pool) do
         if (marking or btn._junkCoin) and btn:IsShown() and btn:GetParent():IsShown() then
             local id = keep and C_Container.GetContainerItemID(btn:GetParent():GetID(), btn:GetID())
@@ -619,13 +619,12 @@ end
 function EUI_Bags:SyncHeaderIcons()
     local bags = self._bagsBtn
     if not bags then return end
-    local p = BP()
     local prev, gap = self._searchBox, 13
-    local sortOn = p.bagShowSortIcon ~= false
+    local sortOn = W:Cfg("bagShowSortIcon") ~= false
     self._sortBtn:SetShown(sortOn)
     local forever = ns.BagsForever()
     if sortOn or forever then prev, gap = self._sortBtn, 6 end
-    local bagsOn = p.bagShowBagsIcon ~= false and (W.key == "bags" or (W.source:Live() and W.spec.bagsWindow() ~= nil))
+    local bagsOn = W:Cfg("bagShowBagsIcon") ~= false and (W.key == "bags" or (W.source:Live() and W.spec.bagsWindow() ~= nil))
     bags:ClearAllPoints()
     bags:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
     bags:SetShown(bagsOn)
@@ -653,7 +652,7 @@ function EUI_Bags:SyncHeaderIcons()
         edge = self._sellJunkBtn:IsShown() and self._sellJunkBtn or self._junkBtn
     end
     -- Keyring (WoW Forever only), on by default
-    local keyOn = EUI.IS_FOREVER == true and p.bagShowKeyringIcon ~= false
+    local keyOn = EUI.IS_FOREVER == true and W:Cfg("bagShowKeyringIcon") ~= false
     if keyOn and not self._keyringBtn then BuildKeyringButton() end
     if self._keyringBtn then
         self._keyringBtn:ClearAllPoints()
@@ -664,7 +663,7 @@ function EUI_Bags:SyncHeaderIcons()
     if not keyOn and self._keyringWin then self._keyringWin:Hide() end
     local bankBtn = self._bankBtn
     if bankBtn then
-        local bankOn = p.bagShowBankIcon ~= false and ns.BankIconAvailable and ns.BankIconAvailable() == true
+        local bankOn = W:Cfg("bagShowBankIcon") ~= false and ns.BankIconAvailable and ns.BankIconAvailable() == true
         bankBtn:ClearAllPoints()
         bankBtn:SetPoint("RIGHT", edge, "LEFT", -6, 0)
         bankBtn:SetShown(bankOn)

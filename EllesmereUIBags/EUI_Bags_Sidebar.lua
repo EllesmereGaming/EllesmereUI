@@ -48,7 +48,7 @@ end
 
 local function GetSidebarWidth()
     if not W:State("sidebarCollapsed") then return SIDEBAR_W_EXPANDED end
-    return BP().bagHideSidebarIconsCollapsed == true and 0 or SIDEBAR_W_COLLAPSED
+    return W:Cfg("bagHideSidebarIconsCollapsed") == true and 0 or SIDEBAR_W_COLLAPSED
 end
 
 -- The item grid starts after the full width, including the window rim.
@@ -1004,11 +1004,10 @@ local function ToggleViewBox(key)
     EUI_Bags:RefreshInventory()
 end
 
-local function ShowSwitchOn(switch) return BP()[switch.key] ~= false end
+local function ShowSwitchOn(switch) return W:Cfg(switch.key) ~= false end
 local function ToggleShowSwitch(switch)
-    local p = BP()
-    local on = p[switch.key] == false
-    p[switch.key] = on
+    local on = W:Cfg(switch.key) == false
+    W:SetCfg(switch.key, on)
     if not on and not W.group then
         local open = EUI_CategoryManager:GetCategories()[W.sel]
         if open and open[switch.flag] then LeaveOpenRow() end
@@ -1207,8 +1206,7 @@ function ns.RenameCategory(key, newName)
     if group and W.group == group and list[i].groupName ~= group then
         W.group = list[i].groupName
     end
-    EUI_Bags:RefreshInventory()
-    ns.RefreshOpenBank()
+    ns.EachWindowFrame("RefreshInventory")
 end
 
 function ns.AskRenameCategory(key)
@@ -1301,8 +1299,7 @@ function ns.AskCategoryIcon(key)
                 icon = "Interface\\Icons\\" .. icon
             end
             if EUI_CategoryManager:SetCategoryIcon(i, icon) then
-                EUI_Bags:RefreshInventory()
-                ns.RefreshOpenBank()
+                ns.EachWindowFrame("RefreshInventory")
             end
         end),
     })
@@ -1352,8 +1349,7 @@ local function RemoveUserCategory(key)
             end
         end
     end
-    EUI_Bags:RefreshInventory()
-    ns.RefreshOpenBank()
+    ns.EachWindowFrame("RefreshInventory")
 end
 
 -- Its saved group and order stay, so turning it back on puts it where it was.
@@ -1369,8 +1365,7 @@ local function TurnOffCategory(key)
         p.bagDisabledCategories = dc
     end
     dc[key] = true
-    EUI_Bags:RefreshInventory()
-    ns.RefreshOpenBank()
+    ns.EachWindowFrame("RefreshInventory")
     EllesmereUI:RefreshPage()
 end
 
@@ -1414,7 +1409,7 @@ function ns.SetCategorySort(key, mode)
     if next(p.bagCategorySort) == nil then p.bagCategorySort = nil end
     local i, cats = CategoryIndex(key)
     if i then ResortAfterGroupChange({ i }, cats[i].groupName) end
-    EUI_Bags:RefreshInventory()
+    ns.EachWindowFrame("RefreshInventory")
 end
 
 -- a category's own rule for when it holds nothing: "show" or "hide", saved by
@@ -1430,13 +1425,13 @@ function ns.SetCategoryEmptyRule(key, rule)
     if type(p.bagEmptyRule) ~= "table" then p.bagEmptyRule = {} end
     p.bagEmptyRule[key] = rule
     if next(p.bagEmptyRule) == nil then p.bagEmptyRule = nil end
-    EUI_Bags:RefreshInventory()
+    ns.EachWindowFrame("RefreshInventory")
 end
 
 -- whether an empty category leaves the sidebar without a rule of its own:
 -- not pinned / recent, nor user-made
 function ns.HidesWhenEmpty(cat)
-    if not cat or BP().bagHideEmptyCategories == false then return false end
+    if not cat or W:Cfg("bagHideEmptyCategories") == false then return false end
     return (not cat.noMove or cat.isVirtual) and not cat.isUserCreated
 end
 
@@ -1466,8 +1461,7 @@ function ns.SetCategoryColor(key, r, g, b)
     colorQueued = true
     C_Timer.After(0, function()
         colorQueued = nil
-        EUI_Bags:RefreshInventory()
-        ns.RefreshOpenBank()
+        ns.EachWindowFrame("RefreshInventory")
         if ns.RepaintVisibility then ns.RepaintVisibility() end
     end)
 end
@@ -1491,7 +1485,7 @@ function ns.RenameGroup(group, newName)
         colors["group:" .. newName], colors["group:" .. group] = colors["group:" .. group], nil
     end
     if W.group == group then W.group = newName end
-    EUI_Bags:RefreshInventory()
+    ns.EachWindowFrame("RefreshInventory")
 end
 
 -- a category's or group's menu entries, for the visibility menu's cogs (catIdx:
@@ -1524,12 +1518,12 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 ClearGroupOrder(myGroup)
                 EUI_CategoryManager:DisbandGroup(myGroup)
                 if W.group == myGroup then W.group = nil; LeaveOpenRow() end
-                EUI_Bags:RefreshInventory()
+                ns.EachWindowFrame("RefreshInventory")
             end))
             local groupHidden = hiddenSet[myGroup]
             rootDescription:CreateButton(groupHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), ns.WinLater(function()
                 hiddenSet[myGroup] = not groupHidden or nil
-                EUI_Bags:RefreshInventory()
+                ns.EachWindowFrame("RefreshInventory")
             end))
         elseif isGroupMember and myGroup then
             if withRename then
@@ -1543,7 +1537,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
             rootDescription:CreateButton(EllesmereUI.Lf("Ungroup %1$s", cat.name), ns.WinLater(function()
                 ClearGroupOrder(myGroup)
                 EUI_CategoryManager:UngroupCategory(catIdx)
-                EUI_Bags:RefreshInventory()
+                ns.EachWindowFrame("RefreshInventory")
             end))
         else
             if withRename then
@@ -1566,7 +1560,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                         groupSub = groupSub or rootDescription:CreateButton(EllesmereUI.L("Create Group With"))
                         groupSub:CreateButton(other.name, ns.WinLater(function()
                             EUI_CategoryManager:GroupCategories({ catIdx, ci })
-                            EUI_Bags:RefreshInventory()
+                            ns.EachWindowFrame("RefreshInventory")
                         end))
                     end
                 end
@@ -1577,7 +1571,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                         addSub = addSub or rootDescription:CreateButton(EllesmereUI.L("Add to Group"))
                         addSub:CreateButton(EUI_CategoryManager:GroupDisplayName(gn), ns.WinLater(function()
                             EUI_CategoryManager:AddToGroup(catIdx, gn)
-                            EUI_Bags:RefreshInventory()
+                            ns.EachWindowFrame("RefreshInventory")
                         end))
                     end
                 end
@@ -1591,7 +1585,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 local catHidden = hiddenSet[catKey]
                 rootDescription:CreateButton(catHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), ns.WinLater(function()
                     hiddenSet[catKey] = not catHidden or nil
-                    EUI_Bags:RefreshInventory()
+                    ns.EachWindowFrame("RefreshInventory")
                 end))
             end
         end
@@ -1603,8 +1597,7 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
             local perChar = EUI_CategoryManager:IsCategoryPerCharacter(catKey)
             rootDescription:CreateButton(perChar and EllesmereUI.L("Share Gear Across Characters") or EllesmereUI.L("Keep Gear per Character"), ns.WinLater(function()
                 EUI_CategoryManager:SetCategoryPerCharacter(catKey, not perChar)
-                EUI_Bags:RefreshInventory()
-                ns.RefreshOpenBank()
+                ns.EachWindowFrame("RefreshInventory")
             end))
         end
 
@@ -1739,8 +1732,8 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     -- Scan gated on split mode: zero extra work while it's off.
     local setChildren, setChildTotal = nil, 0
     -- Separated: the set rows sit at the anchor's own level, like categories
-    local setsApart = BP().bagSplitSetGearBySet and not EUI_CategoryManager:FoldSetChildren(W)
-    if BP().bagSplitSetGearBySet then
+    local setsApart = W:Cfg("bagSplitSetGearBySet") and not EUI_CategoryManager:FoldSetChildren(W)
+    if W:Cfg("bagSplitSetGearBySet") then
         for i, c in ipairs(cats) do
             if c.isEquipSet then
                 setChildren = setChildren or {}
@@ -1837,7 +1830,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     -- Hide empty categories (sidebar-only visual, does not affect grouping):
     -- Hide Empty, or a category's own rule (its cog's
     -- Show / Hide When Empty). An empty group goes once all its members do.
-    local hideEmpty = BP().bagHideEmptyCategories ~= false
+    local hideEmpty = W:Cfg("bagHideEmptyCategories") ~= false
     if hideEmpty or BP().bagEmptyRule then
         local function Drops(entry)
             if entry.count ~= 0 or entry.catIdx < 1 then return false end
@@ -2110,7 +2103,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     if W.spec.sidebarPainted then W.spec.sidebarPainted(W, _sidebarBtns, #displayList) end
 
     -- "+Add Category" button at the bottom of the sidebar
-    local hideAddCat = BP().bagHideAddCategory
+    local hideAddCat = W:Cfg("bagHideAddCategory")
     if catRows and not collapsed and not hideAddCat then
         if not sidebar._addCatBtn then
             local btn = ns.CreateFrame("Button", nil, sidebarChild or sidebar)

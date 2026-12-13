@@ -53,7 +53,7 @@ end
 local function Nav(section, row, page)
     return { module = FOLDER, page = page or "Bags", section = section, highlight = row }
 end
-local BAGS_NAV = Nav("LAYOUT", "Bag Style")
+local BAGS_NAV = Nav("LAYOUT", "Bag Display")
 -- What the customization panel holds: its row on the page
 local ICONS_NAV = Nav("EXTRAS", "Open Customization")
 local SLOT_NAV = Nav("LAYOUT", "Slot Size")
@@ -446,7 +446,7 @@ CTE.Register(FOLDER, {
         { id = "bags.keyring", label = "Keyring", frames = Window("EUI_BagsKeyringFrame"),
           nav = ICONS_NAV, open = Panel("topbar", "Keyring Icon") },
         { id = "bags.bank", label = "Bank", frames = Window("EUI_BankFrame"),
-          nav = { module = FOLDER, page = "Bank", section = "DISPLAY", highlight = "Bank Display" } },
+          nav = { module = FOLDER, page = "Bank", section = "LAYOUT", highlight = "Bank Display" } },
     },
     parts = {
         -- The top bar's icons

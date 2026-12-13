@@ -533,16 +533,11 @@ local _setNames = {}
 -- WoW Forever: itemID -> setID of the sets' items, refilled each pass
 local _foreverSetItems = {}
 
--- When the lookup was last built (frame time) and whether it took the names:
--- the bank's label pass reuses a build its own refresh made this frame.
-local _setGearBuiltAt, _setGearBuiltNames = nil, false
-
 local function BuildSetGearLookup()
     wipe(_setGearLookup)
     wipe(_setNames)
     -- Names only feed the on-item label; skip the API calls when it's off
-    local wantNames = BP().bagShowSetGearName == true
-    _setGearBuiltAt, _setGearBuiltNames = GetTime(), wantNames
+    local wantNames = ns.AnyWindowCfg("bagShowSetGearName") == true
     local setIDs = C_EquipmentSet.GetEquipmentSetIDs()
     if not setIDs then return end
     -- WoW Forever crashes the client inside GetItemLocations for some sets:
@@ -589,20 +584,6 @@ end
 function CategoryManager:GetSetGearLookup()
     BuildSetGearLookup()
     return _setGearLookup
-end
-
--- Bank buttons' set name label: none while off; else the lookup, reusing one
--- built this frame with the names (the bank's own classifying pass builds it
--- right before, once per category run), else built once for this refresh.
-function CategoryManager:PrepareSetNames()
-    if BP().bagShowSetGearName ~= true then return false end
-    if not (_setGearBuiltNames and _setGearBuiltAt == GetTime()) then BuildSetGearLookup() end
-    return true
-end
-
-function CategoryManager:GetSetNameAt(bag, slot)
-    local sid = _setGearLookup[bag * 1000 + slot]
-    return sid and _setNames[sid] or nil
 end
 
 -- Manual overrides: itemID -> classID
@@ -853,7 +834,7 @@ local _claCounts = {}
 local _claDisabledIdxSet = {}
 
 -- src: the window's source; an offline one files by its owner's assignments and reads no live slot.
-function CategoryManager:ClassifyAll(items, separateReagentBag, src)
+function CategoryManager:ClassifyAll(items, separateReagentBag, src, win)
     local offline = src and not src:Live()
     local owner = offline and src:Owner() or nil
     BuildSetGearLookup()
@@ -908,7 +889,8 @@ function CategoryManager:ClassifyAll(items, separateReagentBag, src)
 
     -- On-item label stamping gated on its toggle (recycled tables are wiped on
     -- acquire, so no stale _setName survives while it's off)
-    local stampNames = BP().bagShowSetGearName == true
+    local stampNames
+    if win then stampNames = win:Cfg("bagShowSetGearName") == true else stampNames = BP().bagShowSetGearName == true end
     for _, data in ipairs(items) do
         if data.info and data.itemLink then
             local bag, slot = data.bag, data.slot

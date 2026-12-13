@@ -267,16 +267,12 @@ do
             wipe(_canUseCache)
             StopWatch()
         end
-        for _, win in pairs(ns.Windows) do
-            if win.frame._tintRetry then win.frame._tintRetry() end
-        end
+        ns.EachWindowFrame("_tintRetry")
     end)
     -- Hide Unusable Item Tint turned on or off for this character: the answers
     -- above stay good (the switch is asked before them), only the paint changes.
     EllesmereUI._RegisterUnusableTintChanged(function()
-        for _, win in pairs(ns.Windows) do
-            if win.frame._tintRetry then win.frame._tintRetry() end
-        end
+        ns.EachWindowFrame("_tintRetry")
     end)
 end
 -- WoW Forever: the player's bags (1-4) that hold one kind of item only --
@@ -555,7 +551,7 @@ end
 -- wins over the normal-size floor.
 function EUI_Bags.AutoSizeMaxH(screenOnly)
     local sc = EUI_Bags:GetScale(); if not sc or sc <= 0 then sc = 1 end
-    local pct = not screenOnly and BP().bagAutoSizeMaxPct or nil
+    local pct = not screenOnly and W:Cfg("bagAutoSizeMaxPct") or nil
     return (UIParent:GetHeight() / sc) * (pct or 95) / 100, pct ~= nil
 end
 -- Auto-Size's Shrink (its cog): the window follows the active tab down as well
@@ -563,12 +559,12 @@ end
 -- Takes the new size and the running max (nil before the first refresh). WoW
 -- Forever's content fit without Auto-Size stays grow-only.
 function EUI_Bags.AutoSizeNext(size, runningMax)
-    if not runningMax or (BP().bagAutoSizeShrink == true and EUI_Bags.AutoSizeOn()) then return size end
+    if not runningMax or (W:Cfg("bagAutoSizeShrink") == true and EUI_Bags.AutoSizeOn()) then return size end
     return math.max(runningMax, size)
 end
 
 local function ApplyBagScale()
-    local s = BP().bagScale or 1
+    local s = ns.Windows.bags:Cfg("bagScale") or 1
     local EUI_Bags = _G.EUI_Bags
     if EUI_Bags then EUI_Bags:SetScale(s) end
     if EUI_BagsReagent then EUI_BagsReagent:SetScale(s) end
@@ -581,33 +577,52 @@ end
 -- Window Scale moved: point offsets are in the window's own scale, so the bag
 -- and bank windows' live and saved offsets are rescaled to keep them where
 -- they stand (as Blizzard's EditModeSystemMixin:SetScaleOverride).
-function ns.SetBagScale(s)
-    local p = BP()
-    -- A saved spot is in the scale it was saved at (the setting's); a window's
-    -- live points are in its own scale, which a closed bank may not have taken.
-    local savedR = (p.bagScale or 1) / s
-    p.bagScale = s
-    local function Rescale(key, f)
-        local pos = p[key]
-        if pos then pos.x, pos.y = pos.x * savedR, pos.y * savedR end
-        if not f then return end
-        local r = f:GetScale() / s
-        for i = 1, f:GetNumPoints() do
-            local point, rel, relPoint, x, y = f:GetPoint(i)
-            f:SetPoint(point, rel, relPoint, x * r, y * r)
-        end
-        -- The default spot was never saved: save it, shown or not, or a reload
-        -- puts it back at the new scale. In the form the corner switch asks for,
-        -- so the next show keeps its corner instead of picking one again.
-        if not pos and f:GetNumPoints() > 0 then
-            local point, _, relPoint, x, y = f:GetPoint(1)
-            p[key] = { point = point, relativePoint = relPoint, x = x, y = y, corner = ns.WindowCornerOn() or nil }
-        end
-        f:SetScale(s)
+-- A saved spot keeps the scale it was saved at; live points use the window's own, which a closed bank may lack
+local function RescaleWindow(win, s, savedR)
+    local f, pos = win.frame, win:State("position")
+    if pos then pos.x, pos.y = pos.x * savedR, pos.y * savedR end
+    local r = f:GetScale() / s
+    for i = 1, f:GetNumPoints() do
+        local point, rel, relPoint, x, y = f:GetPoint(i)
+        f:SetPoint(point, rel, relPoint, x * r, y * r)
     end
-    Rescale("bagsPosition", _G.EUI_Bags)
-    Rescale("bankPosition", _G.EUI_BankFrame)
-    ApplyBagScale()
+    -- An unsaved default spot is saved now with its corner, or a reload puts it back at the new scale
+    if not pos and f:GetNumPoints() > 0 then
+        local point, _, relPoint, x, y = f:GetPoint(1)
+        win:SetState("position", { point = point, relativePoint = relPoint, x = x, y = y, corner = win:Cfg("bagAnchorCorner") ~= false or nil })
+    end
+    f:SetScale(s)
+end
+
+local function WindowScale(key)
+    return ns.Windows[key]:Cfg("bagScale") or 1
+end
+
+-- winKey "bank" sets the bank's own scale (its Layout section unsynced); otherwise the bags' and a synced bank's.
+function ns.SetBagScale(s, winKey)
+    local bagsR, bankR = WindowScale("bags") / s, WindowScale("bank") / s
+    local synced = ns.IsBankSynced("layout")
+    if winKey == "bank" then ns.BankSet("bagScale", s) else BP().bagScale = s end
+    if winKey ~= "bank" or synced then
+        RescaleWindow(ns.Windows.bags, s, bagsR)
+        ApplyBagScale()
+    end
+    if winKey == "bank" or synced then RescaleWindow(ns.Windows.bank, s, bankR) end
+end
+
+-- The bank's scale changed with its Layout sync: rescale its spot from the scale it had.
+function ns.RescaleBank(old)
+    local s = WindowScale("bank")
+    if s ~= old then RescaleWindow(ns.Windows.bank, s, old / s) end
+end
+
+function ns.BankScale() return WindowScale("bank") end
+
+-- Puts the live bank where its saved spot says, at its scale (after the profile was restored).
+function ns.ReapplyBankSpot()
+    local win = ns.Windows.bank
+    win.frame:SetScale(WindowScale("bank"))
+    if win:State("position") then win:ApplySpot() end
 end
 
 -- Locale-safe gear detection: GetItemInfo type strings are localized ("Armor" only on enUS), so use GetItemInfoInstant's numeric classID.
@@ -689,7 +704,7 @@ local function GetColumns()
     return W:State("columns") or W.defaultColumns
 end
 local function GetCatTitleSize()
-    return BP().bagCatTitleSize or 11
+    return W:Cfg("bagCatTitleSize") or 11
 end
 
 -- Abbreviate a dungeon name to initials (skipping connector words); Cyrillic entries cover clients where GetMapUIInfo returns translated names.

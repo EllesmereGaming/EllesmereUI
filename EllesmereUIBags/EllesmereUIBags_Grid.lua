@@ -44,7 +44,7 @@ local function PaintSetName(btn, name)
         btn.SetNameText:SetJustifyH("CENTER")
         btn.SetNameText:SetWordWrap(false)
         btn.SetNameText:SetMaxLines(1)
-        btn.SetNameText:SetFont(GetFont(), BP().bagSetNameFontSize or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
+        btn.SetNameText:SetFont(GetFont(), W:Cfg("bagSetNameFontSize") or 9, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
     end
     btn.SetNameText:SetText(name)
 end
@@ -145,12 +145,12 @@ local function GetOrCreateSlot(idx)
 
         -- Shift-click on a stack: the split dialog in views with no empty slots; Stack Splitter adds the rest
         btn:HookScript("PostClick", ns.WinScript(function(self)
-            EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
+            EUI_Bags.ShowStackSplitter(self, ns.WinSplitTargets(self:GetParent():GetID()), EUI_Bags)
         end))
     end
 
     local textOverlay = ns.SkinItemButton(btn)
-    local countSize = BP().bagCountFontSize or 11
+    local countSize = W:Cfg("bagCountFontSize") or 11
     local fontPath = GetFont()
 
     -- Keystone level text (top-left, same as item level)
@@ -209,11 +209,10 @@ end
 ns.PaintJunkCoin = PaintJunkCoin
 
 local function PaintJunkState(btn, info, markerJunk)
-    local p = BP()
     local quality = info.quality or 1
     SetItemButtonDesaturated(btn, info.isLocked
-        or (p.bagDesaturateJunkItems == true and (quality == 0 or markerJunk)) or false)
-    PaintJunkCoin(btn, markerJunk and (p.bagShowJunkCoin == true or EUI_Bags._junkMode) or false)
+        or (W:Cfg("bagDesaturateJunkItems") == true and (quality == 0 or markerJunk)) or false)
+    PaintJunkCoin(btn, markerJunk and (W:Cfg("bagShowJunkCoin") == true or EUI_Bags._junkMode) or false)
 end
 
 -- Reads the Reagent Bag Icon settings for a render pass; true while an icon is chosen.
@@ -390,15 +389,15 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
         -- Item Level + Upgrade Rank (gear only)
         if btn.ItemLevelText then
             if data._isGear then
-                local showIlvl = BP().showItemlevelInBags ~= false
+                local showIlvl = W:Cfg("showItemlevelInBags") ~= false
                 if showIlvl then
                     btn.ItemLevelText:SetText(data._giIlvl or "")
                     -- Track color + rank (pre-cached on data table)
                     local r, g, b
                     local rankText = data._giTrackRank or ""
                     local trackColor = data._giTrackColor
-                    if BP().itemlevelUseCustomColor and BP().itemlevelCustomColor then
-                        r, g, b = BP().itemlevelCustomColor.r, BP().itemlevelCustomColor.g, BP().itemlevelCustomColor.b
+                    if W:Cfg("itemlevelUseCustomColor") and W:Cfg("itemlevelCustomColor") then
+                        r, g, b = W:Cfg("itemlevelCustomColor").r, W:Cfg("itemlevelCustomColor").g, W:Cfg("itemlevelCustomColor").b
                     elseif trackColor then
                         r, g, b = trackColor.r, trackColor.g, trackColor.b
                     else
@@ -406,7 +405,7 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
                     end
                     btn.ItemLevelText:SetTextColor(r, g, b, 1)
                     local countFS = btn.Count
-                    if countFS and BP().bagShowTrackRank and rankText ~= "" then
+                    if countFS and W:Cfg("bagShowTrackRank") and rankText ~= "" then
                         countFS:SetText(rankText:match("^(%d+)/") or rankText)
                         countFS:SetTextColor(r, g, b, 1)
                         countFS:Show()
@@ -437,7 +436,7 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
         -- BoE/WuE bottom-left (gear only); skipped for quest starters, which use that corner for the quest marker.
         if btn.BindTypeText then
             if data._isGear and not data.info.isBound and not data._isQuestStarter
-               and BP().bagDisplayBindType then
+               and W:Cfg("bagDisplayBindType") then
                 EUI_Bags.SetBindTypeText(btn.BindTypeText, data._isWuE, data._giBindType, quality)
             else
                 btn.BindTypeText:SetText("")
@@ -451,8 +450,8 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
         if data._setName or btn.SetNameText then
             -- Yields when the upgrade-track rank occupies Count in the same row
             -- (mirrors the rank-display condition in the ItemLevelText block above)
-            local rankShown = data._setName and data._isGear and BP().bagShowTrackRank
-                and BP().showItemlevelInBags ~= false
+            local rankShown = data._setName and data._isGear and W:Cfg("bagShowTrackRank")
+                and W:Cfg("showItemlevelInBags") ~= false
                 and (data._giTrackRank or "") ~= ""
             PaintSetName(btn, not rankShown and data._setName or nil)
         end
@@ -600,7 +599,7 @@ local function GetHeaderHideButton(hdr)
         EUI.HideWidgetTooltip()
     end))
     hb:SetScript("OnClick", ns.WinScript(function(self)
-        BP()[self._dbKey] = false
+        W:SetCfg(self._dbKey, false)
         EUI_Bags:RefreshInventory()
     end))
     hdr._hideBtn = hb
@@ -830,7 +829,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
     -- and assignment pools; only the coordinates differ from the full-row path.
     local armorySlotGrouping = ArmorySlotGroupingEnabled()
     local RenderCompactSlotBuckets
-    if not compactOn and BP().bagCompactArmorySlotGroups and armorySlotGrouping then
+    if not compactOn and W:Cfg("bagCompactArmorySlotGroups") and armorySlotGrouping then
         RenderCompactSlotBuckets = function(buckets, subHeaderIdx, assignCatKey)
             local stride = W.slotSize + W.spacing
             local usableWidth = columns * stride - W.spacing
@@ -1033,7 +1032,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         local isMulti = (selectedCategoryIndex == -2)
 
         -- Pinned Items quickview (display-only duplicates)
-        local showPinnedOneBag = (BP().bagPinnedInOneBag ~= false) and showPinned
+        local showPinnedOneBag = (W:Cfg("bagPinnedInOneBag") ~= false) and showPinned
         if showPinnedOneBag then
             local pinItems = {}
             if pinnedSet then
@@ -1776,7 +1775,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             local useSlotNest = armorySlotGrouping and IsGearOnlyGroup(selectedGroupName)
 
             -- Separated set children are members of their own, after the anchor
-            if BP().bagSplitSetGearBySet and not EUI_CategoryManager:FoldSetChildren(W) then
+            if W:Cfg("bagSplitSetGearBySet") and not EUI_CategoryManager:FoldSetChildren(W) then
                 local withSets = {}
                 for _, mi in ipairs(members) do
                     withSets[#withSets + 1] = mi
@@ -1810,7 +1809,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 end
             end
 
-            local hideEmpty = BP().bagHideEmptyCategories ~= false
+            local hideEmpty = W:Cfg("bagHideEmptyCategories") ~= false
             -- A turned-off member shows no section
             local dc = BP().bagDisabledCategories
             for _, mi in ipairs(members) do
