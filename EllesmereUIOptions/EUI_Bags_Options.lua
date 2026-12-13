@@ -1252,6 +1252,7 @@ initFrame:SetScript("OnEvent", function(self)
                 if not EllesmereUI._prebuilding then
                     local TOP_BAR_ICONS = {
                         { key = "bagShowBagsIcon", label = "Bags" },
+                        { key = "bagShowBankIcon", label = "Bank" },
                         { key = "bagShowJunkIcon", label = "Junk" },
                         { key = "bagShowQuickIcon", label = "Quick Actions" },
                         { key = "bagShowSortIcon", label = "Sort" },

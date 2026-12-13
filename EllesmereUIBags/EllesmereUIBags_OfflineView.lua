@@ -234,4 +234,6 @@ function Offline.SyncButton()
             f:RefreshInventory()
         end
     end
+    local bags = Windows.bags.frame
+    if bags._bankBtn then bags:SyncHeaderIcons() end
 end

@@ -119,8 +119,10 @@ win = ns.NewWindow({
         if not w.source:Live() then
             w.source:Discover()
             Tabs.UpdateBaseTabPrompt(w, false)
+            Tabs.UpdateEmptyState(w, not w.source:Has())
             return false
         end
+        Tabs.UpdateEmptyState(w, false)
         if #w.source:Discover() > 0 then
             Tabs.UpdateBaseTabPrompt(w, false)
             return false
@@ -140,6 +142,7 @@ win = ns.NewWindow({
     end,
     onSlotMetrics = function() Tabs.RefreshBankBags() end,
     setSource = function(w, src)
+        if not src:Live() then Tabs.HideBankBags() end
         if src:Live() then
             w.sources = sources
         else
@@ -312,10 +315,24 @@ end
 
 -- Shows the bank window on a character's saved bank, away from a banker too.
 function ns.ShowOfflineBank(charKey)
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("bankOfflineShow", function() ns.ShowOfflineBank(charKey) end)
+        return
+    end
     Build()
     win:SetSource(ns.OfflineSource(charKey or ns.Offline.CurrentKey(), "bank"))
     if not bank:IsShown() then ShowWindow() end
     bank:RefreshBank()
+end
+
+function ns.BankIconAvailable()
+    local offline = ns.Offline
+    return win.atBanker == true or (offline.Enabled() and offline.CurrentKey() ~= nil)
+end
+
+local function SyncBankIcon()
+    local bags = ns.Windows.bags.frame
+    if bags._bankBtn then bags:SyncHeaderIcons() end
 end
 
 local OpenBank
@@ -368,6 +385,14 @@ end
 
 function ns.ShowLiveBank() OpenBank() end
 
+function ns.ToggleBankWindow()
+    if bank:IsShown() then
+        bank:Hide()
+    elseif not win.atBanker and ns.BankIconAvailable() then
+        ns.ShowOfflineBank()
+    end
+end
+
 local function CloseBank()
     win.openPending = false
     win.warbandOnly = false
@@ -413,10 +438,12 @@ events:SetScript("OnEvent", function(_, event, arg1)
         if ns.PadUIStandDown() then return end
         win.atBanker = true
         OpenBank()
+        SyncBankIcon()
     elseif event == "BANKFRAME_CLOSED" then
         if ns.PadUIStandDown() then return end
         win.atBanker = false
         CloseBank()
+        SyncBankIcon()
     elseif not bank:IsVisible() then
         return
     elseif event == "BANK_TABS_CHANGED" or event == "BANK_TAB_SETTINGS_UPDATED" then
