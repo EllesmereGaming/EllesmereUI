@@ -1085,6 +1085,10 @@ local function ContentBottom(form)
     if form.reagentSlotPool and form.reagentSlotPool.EnumerateActive then
         for slot in form.reagentSlotPool:EnumerateActive() do Take(slot) end
     end
+    -- Retail's crafting details (the quality bar) drop to the foot of the
+    -- minimized window, and its best-quality checkbox sits under the reagents.
+    if form.Details then Take(form.Details) end
+    if form.AllocateBestQualityCheckbox then Take(form.AllocateBestQualityCheckbox) end
     if WSkin.IsForeignFrame then
         local kids = { form:GetChildren() }
         for i = 1, #kids do
