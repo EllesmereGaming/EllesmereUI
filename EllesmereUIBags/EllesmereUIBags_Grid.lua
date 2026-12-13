@@ -1811,7 +1811,11 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             for _, mi in ipairs(members) do
                 local memberCat = cats[mi]
                 local memberItems = itemsByMember[mi] or {}
-                local drop = hideEmpty and #memberItems == 0
+                local drop = #memberItems == 0
+                if drop then
+                    local rule = memberCat and ns.CategoryEmptyRule and ns.CategoryEmptyRule(memberCat._defaultName)
+                    if rule then drop = rule == "hide" else drop = hideEmpty end
+                end
                 local memberNest = useSlotNest and #memberItems > 0
                 -- held: showing and nesting as at the hold's start
                 local holdKey

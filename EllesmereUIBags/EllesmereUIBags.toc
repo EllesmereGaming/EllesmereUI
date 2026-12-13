@@ -32,6 +32,9 @@ EllesmereUIBags_Compact.lua
 EllesmereUIBags_Bank.lua
 EllesmereUIBags_QuickActions.lua
 EUI_Bags_Keyring.lua
+EUI_Bags_Shards.lua
+EUI_Bags_Reagents.lua
+EUI_Bags_ClassTools.lua
 EllesmereUIBags_Offline.lua
 EllesmereUIBags_OfflineView.lua
 EllesmereUIBags_Visibility.lua

@@ -490,9 +490,14 @@ local function UpdateCurrencyDisplays(footerWidth, live)
         hb:SetFrameLevel(footer:GetFrameLevel() + 5)
         hb:EnableMouse(true)
         hb:SetScript("OnEnter", function(self)
-            if self._currencyID and GameTooltip.SetCurrencyByID then
+            local id = self._currencyID
+            if id and id < 0 then
+                -- a custom currency: an item
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetCurrencyByID(self._currencyID)
+                GameTooltip:SetItemByID(-id)
+            elseif id and GameTooltip.SetCurrencyByID then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetCurrencyByID(id)
             end
         end)
         hb:SetScript("OnLeave", function()
@@ -560,7 +565,11 @@ local function UpdateCurrencyDisplays(footerWidth, live)
 
     for i, info in ipairs(tracked) do
         local display = pool.displays[i]
-        local fullInfo = C_CurrencyInfo.GetCurrencyInfo(info.currencyTypesID)
+        local cID = info.currencyTypesID
+        -- a negative id is a custom currency: an item, counted in the bags and bank
+        local fullInfo = cID < 0 and { iconFileID = C_Item.GetItemIconByID(-cID),
+            quantity = C_Item.GetItemCount(-cID, true), discovered = true }
+            or C_CurrencyInfo.GetCurrencyInfo(cID)
         local icon = fullInfo and fullInfo.iconFileID or info.iconFileID
         local quantity = fullInfo and fullInfo.quantity or 0
         local discovered = fullInfo and fullInfo.discovered

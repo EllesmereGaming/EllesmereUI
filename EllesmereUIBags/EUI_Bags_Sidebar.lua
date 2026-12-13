@@ -1312,7 +1312,7 @@ end
 
 -- Delete takes the categories the Enabled Categories list offers
 -- (CanDisableCategory): one the user made is removed, a default one is
--- turned off and comes back under Enabled Categories.
+-- turned off and comes back from the customization panel's Categories section.
 local function DeletableIndex(key)
     local i, cats = CategoryIndex(key)
     if i and EUI_CategoryManager:CanDisableCategory(cats[i]) then return i, cats end
@@ -1393,7 +1393,7 @@ function ns.AskDeleteCategory(key)
     local catchAll = EUI_CategoryManager:GetCatchAll()
     EUI:ShowConfirmPopup({
         title = "Delete Category",
-        message = EllesmereUI.Lf("Are you sure you want to delete \"%1$s\"? Its items move to \"%2$s\". You can turn it back on under Enabled Categories in the Bags options.",
+        message = EllesmereUI.Lf("Are you sure you want to delete \"%1$s\"? Its items move to \"%2$s\". You can turn it back on in the Categories section of the bags' customization panel.",
             cat.name, catchAll and catchAll.name or EllesmereUI.L("Miscellaneous")),
         confirmText = "Delete",
         cancelText = "Cancel",
@@ -1417,6 +1417,40 @@ function ns.SetCategorySort(key, mode)
     local i, cats = CategoryIndex(key)
     if i then ResortAfterGroupChange({ i }, cats[i].groupName) end
     EUI_Bags:RefreshInventory()
+end
+
+-- a category's own rule for when it holds nothing: "show" or "hide", saved by
+-- its key (bagEmptyRule). nil follows Hide Categories with 0 Items, which keeps
+-- user-made categories anyway
+function ns.CategoryEmptyRule(key)
+    local m = BP().bagEmptyRule
+    return m and m[key] or nil
+end
+
+function ns.SetCategoryEmptyRule(key, rule)
+    local p = BP()
+    if type(p.bagEmptyRule) ~= "table" then p.bagEmptyRule = {} end
+    p.bagEmptyRule[key] = rule
+    if next(p.bagEmptyRule) == nil then p.bagEmptyRule = nil end
+    EUI_Bags:RefreshInventory()
+end
+
+-- whether an empty category leaves the sidebar without a rule of its own:
+-- not pinned / recent, nor user-made (a group member: made by the user; on
+-- its own: no item types of its own)
+function ns.HidesWhenEmpty(cat)
+    if not cat or BP().bagHideEmptyCategories == false then return false end
+    local userMade
+    if cat.groupName then userMade = cat.isUserCreated
+    else userMade = not cat.isCatchAll and (not cat.types or #cat.types == 0) end
+    return (not cat.noMove or cat.isVirtual) and not userMade
+end
+
+-- the same, with its rule
+function ns.DropsWhenEmpty(cat)
+    local rule = cat and ns.CategoryEmptyRule(cat._defaultName)
+    if rule then return rule == "hide" end
+    return ns.HidesWhenEmpty(cat)
 end
 
 -- a category's color, saved by its key (bagCategoryColor; a group's key is
@@ -1772,27 +1806,26 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         end
     end
 
-    -- Hide empty categories (sidebar-only visual, does not affect grouping)
+    -- Hide empty categories (sidebar-only visual, does not affect grouping):
+    -- Hide Categories with 0 Items, or a category's own rule (its cog's
+    -- Show / Hide When Empty). An empty group goes once all its members do.
     local hideEmpty = BP().bagHideEmptyCategories ~= false
-    if hideEmpty then
+    if hideEmpty or BP().bagEmptyRule then
+        local function Drops(entry)
+            if entry.count ~= 0 or entry.catIdx < 1 then return false end
+            if entry.isGroupHeader then
+                for _, mi in ipairs(EUI_CategoryManager:GetGroupMembers(entry.groupName)) do
+                    if not ns.DropsWhenEmpty(cats[mi]) then return false end
+                end
+                return true
+            end
+            -- set children follow the global switch
+            if entry.isEquipSet then return hideEmpty end
+            return ns.DropsWhenEmpty(cats[entry.catIdx])
+        end
         local filtered = {}
         for _, entry in ipairs(displayList) do
-            local keep = true
-            if entry.count == 0 then
-                -- Always keep: All Items, OneBag, noMove (Pinned/Recent), user-created
-                -- (virtual categories are noMove too, but hide when empty)
-                if entry.catIdx >= 1 and (not entry.noMove or entry.isVirtual) and not entry.isUserCreated then
-                    if entry.isGroupHeader then
-                        -- Hide group header if all members are 0
-                        keep = false
-                    elseif entry.isGroupMember then
-                        keep = false
-                    else
-                        keep = false
-                    end
-                end
-            end
-            if keep then filtered[#filtered + 1] = entry end
+            if not Drops(entry) then filtered[#filtered + 1] = entry end
         end
         displayList = filtered
     end

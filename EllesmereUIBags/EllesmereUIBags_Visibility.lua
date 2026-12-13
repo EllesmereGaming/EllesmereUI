@@ -29,7 +29,15 @@ local CURRENCIES = {
     1900, 1901,  -- arena points, honor points (forever)
 }
 
+-- a negative id is a custom currency: an item, counted in the bags and bank
 local function Info(id)
+    if id < 0 then
+        local item = -id
+        local name = C_Item.GetItemNameByID(item)
+        if not name then C_Item.RequestLoadItemDataByID(item) end
+        return { name = name or ("item:" .. item), iconFileID = C_Item.GetItemIconByID(item) or 134400,
+                 quantity = C_Item.GetItemCount(item, true) }
+    end
     local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(id)
     if info and info.name and info.name ~= "" then return info end
 end
@@ -487,6 +495,13 @@ end
 
 local function ToggleCategory(key)
     local p = BP()
+    -- hidden on this character only: the box brings it back here
+    local CM = _G.EUI_CategoryManager
+    if CM and CM:IsHiddenOnCharacter(key) then
+        CM:SetHiddenOnCharacter(key, false)
+        if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
+        return
+    end
     -- the keyring's own switch: off by default, so it isn't a bagDisabledCategories entry
     if key == "Keyring" then
         p.bagShowKeyring = not p.bagShowKeyring
@@ -537,6 +552,8 @@ local function AddColorEntries(root, key, anchor)
     if ns.CategoryColor(key) then
         root:CreateButton(EllesmereUI.L("Reset Color"), function() ns.SetCategoryColor(key, nil) end)
     end
+    -- every menu starts with these, so a line keeps them apart from its own settings
+    root:CreateDivider()
 end
 
 -- the menu entries, recorded rather than shown: the same calls a context menu
@@ -561,6 +578,47 @@ function Rec:CreateRadio(text, isSel, set, data)
     return e
 end
 Rec.CreateCheckbox = Rec.CreateRadio
+function Rec:CreateDivider()
+    local e = NewRec()
+    e.divider = true
+    self.list[#self.list + 1] = e
+    return e
+end
+
+-- the open menu's divider lines. reached through the entries' methods: the
+-- panel paint is at lua's upvalue limit
+local MenuLines = { n = 0, H = 9 }
+-- the entries, dividers only between them: none first, last or twice in a row
+function Rec:Tidy()
+    local out = {}
+    for _, e in ipairs(self.list) do
+        if not e.divider or (#out > 0 and not out[#out].divider) then out[#out + 1] = e end
+    end
+    if #out > 0 and out[#out].divider then out[#out] = nil end
+    return out
+end
+-- a line at my, indented like the entries at depth; gives the next row's y
+function Rec:PutLine(parent, depth, my)
+    local n = MenuLines.n + 1
+    MenuLines.n = n
+    local d = MenuLines[n]
+    if not d then
+        d = parent:CreateTexture(nil, "ARTWORK")
+        d:SetHeight(1)
+        d:SetColorTexture(1, 1, 1, 0.08)
+        MenuLines[n] = d
+    end
+    d:ClearAllPoints()
+    d:SetPoint("TOPLEFT", parent, "TOPLEFT", 34 + depth * 12, my - MenuLines.H / 2)
+    d:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -13, my - MenuLines.H / 2)
+    d:Show()
+    return my - MenuLines.H
+end
+-- before and after a menu's lines are placed
+function Rec:StartLines() MenuLines.n = 0 end
+function Rec:EndLines()
+    for i = MenuLines.n + 1, #MenuLines do MenuLines[i]:Hide() end
+end
 
 -- whitelist: the items assigned to a category (as a drag onto it does);
 -- blacklist: the profile's bagCategoryBlock, the items that skip it
@@ -907,6 +965,12 @@ end
 local BADGE_SIZES = { 8, 10, 12, 14, 16, 18, 20, 22, 24 }
 local function AddReagentOptions(root)
     local p = BP()
+    if not EllesmereUI.IS_FOREVER then
+        Switch(root, EllesmereUI.L("Separate Reagent Slots"),
+            function() return p.bagSeparateReagentSlots == true end,
+            function(v) p.bagSeparateReagentSlots = v end,
+            EllesmereUI.L("Shows the reagent bag's slots in their own section."))
+    end
     Switch(root, EllesmereUI.L("Categorize Reagent Bag Items"),
         function() return p.bagCategorizeReagents == true end,
         function(v) p.bagCategorizeReagents = v end,
@@ -961,6 +1025,25 @@ local function FillMenu(root, row)
     local key, name, group = row.menuKey, row.menuName, row.menuGroup
     local CM = _G.EUI_CategoryManager
     -- the all items view: a view, not a category, so only its own switch
+    if key == "shards" then
+        ns.Shards.AddMenu(root)
+        return
+    end
+    -- the sort icon's options, gold tracking's coins
+    if key == "topbar:sort" or key == "money:goldtrack" then
+        ns.PanelRowMenu(root, key)
+        return
+    end
+    -- a custom currency: only its remove
+    local cur = tonumber(key:match("^currency:(%-%d+)$"))
+    if cur then
+        root:CreateButton(EllesmereUI.L("Remove"), function() ns.RemoveCustomCurrency(-cur) end)
+        return
+    end
+    if key:match("^reagent:") then
+        ns.Reagents.AddMenu(root, key)
+        return
+    end
     if key == "view:all" then
         local p = BP()
         Switch(root, EllesmereUI.L("Nest by Expansion"), function() return p.bagNestByExpansion == true end,
@@ -978,6 +1061,18 @@ local function FillMenu(root, row)
         root:CreateButton(EllesmereUI.L("Change Icon"), function()
             if ns.AskCategoryIcon then ns.AskCategoryIcon(key) end
         end)
+        if key:match("^Custom_%d+$") then
+            local dup = root:CreateButton(EllesmereUI.L("Duplicate"), function()
+                for i, c in ipairs(CM:GetCategories()) do
+                    if c._defaultName == key then
+                        CM:DuplicateCustomCategory(i)
+                        Refresh()
+                        break
+                    end
+                end
+            end)
+            dup.tip = EllesmereUI.L("A copy with the same icon, color, sort, rules and blacklist. Its items stay here.")
+        end
         AddColorEntries(root, key, row)
         for i, c in ipairs(CM:GetCategories()) do
             if c._defaultName == key then
@@ -985,6 +1080,27 @@ local function FillMenu(root, row)
                 if c.isRecent then AddRecentOptions(root) end
                 if c.isSetGear and not c.isEquipSet then AddSetGearOptions(root) end
                 if c.isReagentBag then AddReagentOptions(root) end
+                -- the opposite of what it does by default when empty
+                if ns.SetCategoryEmptyRule and not (c.isPinned or c.isRecent) then
+                    local hides = ns.HidesWhenEmpty(c)
+                    local want = hides and "show" or "hide"
+                    local function On() return ns.CategoryEmptyRule(key) == want end
+                    -- the setter refreshes the bags itself
+                    local e = root:CreateCheckbox(hides and EllesmereUI.L("Show When Empty") or EllesmereUI.L("Hide When Empty"),
+                        On, function() ns.SetCategoryEmptyRule(key, not On() and want or nil) end)
+                    e.tip = hides and EllesmereUI.L("Keeps this category in the sidebar while it holds nothing.")
+                        or EllesmereUI.L("Takes this category out of the sidebar while it holds nothing.")
+                end
+                -- off on this character only (its own list): show a category on some characters
+                if CM:CanDisableCategory(c) then
+                    local function Hidden() return CM:IsHiddenOnCharacter(key) end
+                    local h = root:CreateCheckbox(EllesmereUI.L("Hide on This Character"), Hidden, function()
+                        CM:SetHiddenOnCharacter(key, not Hidden())
+                        if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
+                        Refresh()
+                    end)
+                    h.tip = EllesmereUI.L("Turns this category off on this character only. Your other characters keep it.")
+                end
                 -- sort by: normal categories only
                 if ns.SetCategorySort and not (c.isPinned or c.isRecent or c.isVirtual) then
                     local sub = root:CreateButton(EllesmereUI.L("Sort By"))
@@ -997,10 +1113,14 @@ local function FillMenu(root, row)
                     sub:CreateRadio(Tint("ilvl", EllesmereUI.L("Item Level")), Is, Set, "ilvl")
                     sub:CreateRadio(Tint("count", EllesmereUI.L("Stack Size")), Is, Set, "count")
                 end
+                -- item lists and rules: their own block
+                root:CreateDivider()
                 -- item lists: categories items can be filed in (not the catch-all's blacklist)
                 if CM:CanAssignToCategory(i) then
                     AddList(root, key, true)
                     if not c.isCatchAll then AddList(root, key, false) end
+                    -- the lists end their block
+                    root:CreateDivider()
                 end
                 if key:match("^Custom_%d+$") then AddRules(root, key) end
                 if ns.AddCategoryMenu then ns.AddCategoryMenu(root, i, false) end
@@ -1255,7 +1375,7 @@ local function Row(i)
     b:SetScript("OnEnter", function(self)
         if Dragging() then return end
         self.hl:SetColorTexture(1, 1, 1, 0.06)
-        -- a locked row says why it stays on
+        -- a locked row says why it stays on; some rows say what they do
         if self.lockTip and EUI.ShowWidgetTooltip then EUI.ShowWidgetTooltip(self, self.lockTip) end
     end)
     b:SetScript("OnLeave", function(self)
@@ -1266,7 +1386,14 @@ local function Row(i)
     -- member that's on), as on the bag sidebar
     local function TakeDrop(self)
         local kind, id = GetCursorInfo()
-        if kind ~= "item" or not id or not self.menuKey then return end
+        if kind ~= "item" or not id then return end
+        -- add currency: the dropped item becomes one
+        if self.addDrop then
+            ns.AddCustomCurrency({ id })
+            ClearCursor()
+            return true
+        end
+        if not self.menuKey then return end
         local CM = _G.EUI_CategoryManager
         local target
         if self.menuGroup then
@@ -1286,10 +1413,17 @@ local function Row(i)
     b:SetScript("OnReceiveDrag", TakeDrop)
     b:SetScript("OnClick", function(self)
         if dragEndAt == GetTime() or TakeDrop(self) then return end
+        -- a row with settings: its box toggles, the rest of it opens them
+        if self.menuKey and not (self.box:IsShown() and self.box:IsMouseOver(4, -4, -4, 4)) then
+            RowMenu(self)
+            return
+        end
         self.toggle()
     end)
     b:RegisterForDrag("LeftButton")
     b:SetScript("OnDragStart", function(self)
+        -- a filtered list has gaps, so nothing moves while searching
+        if panel.query then return end
         if menuOpen and (self.dragKey or self.catRow or self.curID) then CloseMenu(true); Paint() end
         if self.dragKey then StartDrag(self.dragKey)
         elseif self.catRow then StartCatDrag(self.catRow)
@@ -1321,9 +1455,24 @@ local function Head(i)
     h.arrow:SetPoint("RIGHT", -10, 0)
     h.arrow:SetTexture(ARROW)
     h.arrow:SetAlpha(0.4)
-    h:SetScript("OnEnter", function(self) self.hl:SetColorTexture(1, 1, 1, 0.04); self.arrow:SetAlpha(0.8) end)
-    h:SetScript("OnLeave", function(self) self.hl:SetColorTexture(1, 1, 1, 0); self.arrow:SetAlpha(0.4) end)
-    h:SetScript("OnClick", function(self)
+    h:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    h:SetScript("OnEnter", function(self)
+        self.hl:SetColorTexture(1, 1, 1, 0.04)
+        self.arrow:SetAlpha(0.8)
+        if ns.CanResetSection(self.key) then
+            EUI.ShowWidgetTooltip(self, EllesmereUI.L("Right-click to reset this section to default."))
+        end
+    end)
+    h:SetScript("OnLeave", function(self)
+        self.hl:SetColorTexture(1, 1, 1, 0)
+        self.arrow:SetAlpha(0.4)
+        EUI.HideWidgetTooltip()
+    end)
+    h:SetScript("OnClick", function(self, button)
+        if button == "RightButton" then
+            if ns.CanResetSection(self.key) then ns.AskResetSection(self.key, self.label:GetText()) end
+            return
+        end
         local p = BP()
         if type(p.bagVisOpen) ~= "table" then p.bagVisOpen = {} end
         p.bagVisOpen[self.key] = not self.open
@@ -1339,7 +1488,7 @@ end
 --  first, then every macro icon, as the macro window lists them) and Create
 -------------------------------------------------------------------------------
 local NC_COLS, NC_ROWS, NC_SIZE = 7, 4, 28
-local NC_H = 230
+local NC_H = 225
 local form, ncIcons
 local Changed  -- below
 
@@ -1506,6 +1655,7 @@ local function Form()
     local create = EllesmereUI.MakePopupButton(f, "TOP", f, "TOP", 0, 0,
         1, 1, 1, 0.75, 1, 1, 1, 1, 1, 1, 1, 0.25, 1, 1, 1, 0.5)
     create:ClearAllPoints()
+    create:SetHeight(22)
     create:SetPoint("TOP", f, "TOP", 0, -(66 + NC_ROWS * NC_SIZE + 10))
     -- its own label in the bags font at the name's and icon's size (the popup
     -- button's label keeps the suite's)
@@ -1555,6 +1705,197 @@ function Changed()
     if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
 end
 
+-------------------------------------------------------------------------------
+--  reset to default: a section header's right-click, after a confirm
+-------------------------------------------------------------------------------
+local RESETS = {}
+
+-- the bag views: order and which show
+function RESETS.bags(p)
+    p.bagSidebarOrder, p.bagHiddenViews = nil, nil
+end
+
+-- categories: order, groups and on / off (names, icons, colors, rules and
+-- custom categories stay). item orders are kept by index, so they move along
+function RESETS.cats(p)
+    local CM = _G.EUI_CategoryManager
+    if not CM then return end
+    local before = {}
+    for i, c in ipairs(CM:GetCategories()) do before[i] = c._defaultName end
+    p.bagCategoryOrder = nil
+    for _, st in pairs(type(p.bagCategoryState) == "table" and p.bagCategoryState or {}) do
+        if type(st) == "table" then st.groupName, st.groupNameCustom = nil, nil end
+    end
+    for _, uc in ipairs(type(p.bagUserCategories) == "table" and p.bagUserCategories or {}) do
+        if type(uc) == "table" then uc.groupName, uc.groupNameCustom = nil, nil end
+    end
+    p.bagDisabledCategories = { ["Housing"] = true, ["Quest Items"] = true }
+    local hidden = EllesmereUI.CharData("bagCatHidden")
+    if hidden then wipe(hidden) end
+    CM._categories = nil
+    local now = {}
+    for i, c in ipairs(CM:GetCategories()) do now[c._defaultName] = i end
+    local vo = p.bagVisualOrder
+    if type(vo) == "table" then
+        local moved = {}
+        for k, v in pairs(vo) do
+            local name = type(k) == "number" and before[k]
+            if name then
+                if now[name] then moved[now[name]] = v end
+            else
+                moved[k] = v
+            end
+        end
+        p.bagVisualOrder = moved
+    end
+    if CM.SaveState then CM:SaveState() end
+end
+
+function RESETS.money(p) p.bagHideCoins = nil; ns.ApplyCoins(MONEY) end
+function RESETS.free(p) p.bagFreeSlots = nil end
+
+-- currencies: back to the ones the game tracks, in its order (custom ones stay listed, off)
+function RESETS.currencies(p)
+    local co = CurrencyOrder()
+    if not co then return end
+    wipe(co)
+    for i = 1, 20 do
+        local info = C_CurrencyInfo.GetBackpackCurrencyInfo and C_CurrencyInfo.GetBackpackCurrencyInfo(i)
+        if not info then break end
+        co[info.currencyTypesID] = i
+    end
+    p.bagCurrencyMenuOrder = nil
+end
+
+function RESETS.reagents(p)
+    p.bagRestock, p.bagReagentKeep, p.bagReagentWarn, p.bagReagentWarnPct = nil, nil, nil, nil
+    p.bagShardTrim, p.bagShardKeep, p.bagShardOnOpen = nil, nil, nil
+    if EUI_Bags.SyncHeaderIcons then EUI_Bags:SyncHeaderIcons() end
+end
+
+function RESETS.classtools()
+    if ns.ClassTools then ns.ClassTools.Reset() end
+end
+
+function ns.CanResetSection(key) return RESETS[key] ~= nil end
+
+function ns.AskResetSection(key, name)
+    EllesmereUI:ShowConfirmPopup({
+        title = EllesmereUI.L("Reset to Default"),
+        message = EllesmereUI.Lf("Reset the %1$s section to its default settings?", name or key),
+        confirmText = "Reset",
+        cancelText = "Cancel",
+        onConfirm = function()
+            RESETS[key](BP())
+            Changed()
+            Paint()
+        end,
+    })
+end
+
+-------------------------------------------------------------------------------
+--  top bar icons and gold tracking: moved here from the bags options page
+-------------------------------------------------------------------------------
+-- Bag Top Bar Icons: on unless set false
+local function SetTopIcon(key, v)
+    local p = BP()
+    p[key] = v and true or false
+    if not EUI_Bags.SyncHeaderIcons then return end
+    if key == "bagShowJunkIcon" then
+        -- the junk category exists only while the junk marker is on
+        EUI_Bags.InvalidateSetCategories()
+        EUI_Bags:SyncHeaderIcons()
+        EUI_Bags:RefreshInventory()
+        local bank = _G.EUI_BankFrame
+        if bank then bank:RefreshBank() end
+        _G.EUI_CategoryManager:OnJunkChanged()
+    else
+        EUI_Bags:SyncHeaderIcons()
+    end
+    if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
+end
+
+function ns.TopBarRows()
+    local p = BP()
+    local list = {
+        { "bagShowBagsIcon", EllesmereUI.L("Bags Icon"), "bag-main", true,
+          EllesmereUI.L("Opens the window of your equipped bags.") },
+        { "bagShowJunkIcon", EllesmereUI.L("Junk Icon"), "Interface\\AddOns\\EllesmereUIBags\\Media\\gold.png", false,
+          EllesmereUI.L("The Junk Marker: a coin to mark junk, a Junk category, and Sell Junk at merchants.") },
+        { "bagShowQuickIcon", EllesmereUI.L("Quick Actions Icon"), "cursor_cast_64", true,
+          EllesmereUI.L("Dims every item but the ones a spell you know works on. A click casts it.") },
+        { "bagShowSortIcon", EllesmereUI.L("Sort Icon"), "Interface\\AddOns\\EllesmereUIBags\\Media\\clean-up.png", false,
+          EllesmereUI.L("Sorts your bags.") },
+    }
+    if EllesmereUI.IS_FOREVER then
+        list[#list + 1] = { "bagShowKeyringIcon", EllesmereUI.L("Keyring Icon"), "Interface\\Icons\\INV_Misc_Key_14", false,
+            EllesmereUI.L("Opens your keyring above the icon.") }
+    end
+    local rows = {}
+    for _, e in ipairs(list) do
+        local key = e[1]
+        -- quick actions and the keyring are off unless set; the rest on unless set off
+        local on
+        if key == "bagShowQuickIcon" or key == "bagShowKeyringIcon" then on = p[key] == true else on = p[key] ~= false end
+        -- the media icons are drawn whole, not cropped like item icons
+        rows[#rows + 1] = { label = e[2], icon = e[3], atlas = e[4], on = on, tip = e[5], whole = e[3]:find("Media") ~= nil,
+            key = key == "bagShowSortIcon" and "topbar:sort" or nil,
+            toggle = function() SetTopIcon(key, not on) end }
+    end
+    return rows
+end
+
+-- Hide Categories with 0 Items (on unless set false)
+function ns.ToggleHideEmpty()
+    local p = BP()
+    p.bagHideEmptyCategories = p.bagHideEmptyCategories == false
+    Refresh()
+end
+
+function ns.GoldTrackingRow()
+    local L = EllesmereUI.GetGoldLedger()
+    local ok = L.Available()
+    return { label = EllesmereUI.L("Gold Tracking and History"), icon = 133784, on = ok and L.IsTracking(),
+        key = "money:goldtrack", locked = not ok, lockTip = EllesmereUI.L("Requires the Syndicator addon."),
+        tip = EllesmereUI.L("Shows the gold of all your characters on hover, from Syndicator."),
+        toggle = function() if ok then L.SetTracking(not L.IsTracking()) end end }
+end
+
+-- Sort to Bottom: MultiBag and the bank sort through Blizzard, whose fill
+-- direction is a real game setting shared with their Clean Up button; the
+-- player's own value is kept on the way in and put back on the way out
+local function SetSortToBottom(v)
+    local p = BP()
+    if v == (p.bagSortToBottom == true) then return end
+    if C_Container.SetSortBagsRightToLeft and C_Container.GetSortBagsRightToLeft then
+        if v then
+            p.bagSortBlizzRTLWas = C_Container.GetSortBagsRightToLeft() and true or false
+            C_Container.SetSortBagsRightToLeft(false)
+        elseif p.bagSortBlizzRTLWas ~= nil then
+            C_Container.SetSortBagsRightToLeft(p.bagSortBlizzRTLWas)
+            p.bagSortBlizzRTLWas = nil
+        end
+    end
+    p.bagSortToBottom = v
+end
+
+function ns.PanelRowMenu(root, key)
+    local p = BP()
+    if key == "topbar:sort" then
+        local e = root:CreateCheckbox(EllesmereUI.L("Sort to Bottom"), function() return p.bagSortToBottom == true end,
+            function() SetSortToBottom(p.bagSortToBottom ~= true) end)
+        e.tip = EllesmereUI.L("Packs items into the last slots, leaving empty ones on top. Not for category views.")
+    elseif key == "money:goldtrack" then
+        local sub = root:CreateButton(EllesmereUI.L("Show Coins"))
+        sub.off = not EllesmereUI.GetGoldLedger().IsTracking()
+        local function Is(v) return p.bagGoldCoins == v end
+        local function Set(v) p.bagGoldCoins = v end
+        sub:CreateRadio(EllesmereUI.L("Only Gold"), Is, Set, "gold")
+        sub:CreateRadio(EllesmereUI.L("Gold and Silver"), Is, Set, "silver")
+        sub:CreateRadio(EllesmereUI.L("Gold, Silver and Copper"), Is, Set, "copper")
+    end
+end
+
 local function ToggleCoin(k)
     local p = BP()
     if type(p.bagHideCoins) ~= "table" then p.bagHideCoins = {} end
@@ -1588,6 +1929,43 @@ local function ToggleCurrency(id)
     Changed()
 end
 
+-- custom currencies: items (bagCustomCurrencies, item ids), kept in the
+-- order table as negative ids
+function ns.AskCustomCurrency()
+    EllesmereUI:ShowInputPopup({
+        title = EllesmereUI.L("Add Currency"),
+        message = EllesmereUI.L("Item IDs or item links, separated by spaces or commas:"),
+        placeholder = "12345, 67890",
+        confirmText = "Add",
+        maxLetters = 500,
+        validate = function(text)
+            if not ParseIDs(text)[1] then return EllesmereUI.L("No valid item IDs") end
+        end,
+        onConfirm = function(text) ns.AddCustomCurrency(ParseIDs(text)) end,
+    })
+end
+
+-- adds items as custom currencies, shown in the footer
+function ns.AddCustomCurrency(items)
+    local p = BP()
+    p.bagCustomCurrencies = type(p.bagCustomCurrencies) == "table" and p.bagCustomCurrencies or {}
+    local list = p.bagCustomCurrencies
+    local co = CurrencyOrder()
+    for _, item in ipairs(items) do
+        if not tContains(list, item) then list[#list + 1] = item end
+        if co and not co[-item] then ToggleCurrency(-item) end
+    end
+    Changed()
+end
+
+function ns.RemoveCustomCurrency(item)
+    local list = BP().bagCustomCurrencies
+    if type(list) == "table" then tDeleteItem(list, item) end
+    local co = CurrencyOrder()
+    if co then co[-item] = nil end
+    Changed()
+end
+
 local COIN_ICONS = { gold = "Interface\\MoneyFrame\\UI-GoldIcon", silver = "Interface\\MoneyFrame\\UI-SilverIcon",
     copper = "Interface\\MoneyFrame\\UI-CopperIcon" }
 
@@ -1603,11 +1981,17 @@ local function CurrencyList()
         if not info then return end
         seen[id] = true
         local t = tabAt[id]
-        list[#list + 1] = { id = id, info = info, head = t and t.head or EllesmereUI.L("Other"),
+        local head = id < 0 and EllesmereUI.L("Custom") or (t and t.head) or EllesmereUI.L("Other")
+        list[#list + 1] = { id = id, info = info, head = head,
             hpos = t and tabOrder[t.head] or math.huge, pos = t and t.pos or id,
             rank = vo[id] or math.huge }
     end
     for _, id in ipairs(CURRENCIES) do Add(id) end
+    -- custom ones stay listed while off, until removed
+    local custom = BP().bagCustomCurrencies
+    if type(custom) == "table" then
+        for _, item in ipairs(custom) do Add(-item) end
+    end
     for id, o in pairs(co) do
         if type(id) == "number" and type(o) == "number" then Add(id) end
     end
@@ -1733,39 +2117,45 @@ Paint = function()
         local root = NewRec()
         FillMenu(root, row)
         local my = 0
-        local function Add(list, depth)
-            for _, e in ipairs(list) do
-                nOpt = nOpt + 1
-                local o = OptRow(nOpt)
-                o.entry = e
-                o:ClearAllPoints()
-                o:SetPoint("TOPLEFT", menuClip, "TOPLEFT", 0, my)
-                o:SetPoint("TOPRIGHT", menuClip, "TOPRIGHT", 0, my)
-                o.label:SetPoint("LEFT", 34 + depth * 12, 0)
-                o.label:SetText(e.text)
-                local del = e.text == EllesmereUI.L("Delete")
-                o.label:SetTextColor(del and 1 or 0.85, del and 0.35 or 0.85, del and 0.35 or 0.85, e.off and 0.35 or 1)
-                local nested = e.list[1] ~= nil
-                o.arrow:SetShown(nested)
-                o.arrow:SetAlpha(e.off and 0.15 or 0.4)
-                o.x:SetShown(e.remove ~= nil)
-                o.x:SetPoint("RIGHT", nested and -28 or -13, 0)
-                local open = nested and not e.off and subOpen[e.openKey or e.text]
-                o.arrow:SetRotation(open and math.pi / 2 or math.pi)
-                if e.set then
-                    local on = e.isSel and e.isSel(e.data)
-                    if on then o.mark:SetColorTexture(r, g, b, 1) else o.mark:SetColorTexture(1, 1, 1, 0.15) end
-                    o.mark:Show()
+        local function Add(parent, depth)
+            for _, e in ipairs(parent:Tidy()) do
+                if e.divider then
+                    my = e:PutLine(menuClip, depth, my)
                 else
-                    o.mark:Hide()
+                    nOpt = nOpt + 1
+                    local o = OptRow(nOpt)
+                    o.entry = e
+                    o:ClearAllPoints()
+                    o:SetPoint("TOPLEFT", menuClip, "TOPLEFT", 0, my)
+                    o:SetPoint("TOPRIGHT", menuClip, "TOPRIGHT", 0, my)
+                    o.label:SetPoint("LEFT", 34 + depth * 12, 0)
+                    o.label:SetText(e.text)
+                    local del = e.text == EllesmereUI.L("Delete")
+                    o.label:SetTextColor(del and 1 or 0.85, del and 0.35 or 0.85, del and 0.35 or 0.85, e.off and 0.35 or 1)
+                    local nested = e.list[1] ~= nil
+                    o.arrow:SetShown(nested)
+                    o.arrow:SetAlpha(e.off and 0.15 or 0.4)
+                    o.x:SetShown(e.remove ~= nil)
+                    o.x:SetPoint("RIGHT", nested and -28 or -13, 0)
+                    local open = nested and not e.off and subOpen[e.openKey or e.text]
+                    o.arrow:SetRotation(open and math.pi / 2 or math.pi)
+                    if e.set then
+                        local on = e.isSel and e.isSel(e.data)
+                        if on then o.mark:SetColorTexture(r, g, b, 1) else o.mark:SetColorTexture(1, 1, 1, 0.15) end
+                        o.mark:Show()
+                    else
+                        o.mark:Hide()
+                    end
+                    o.hl:SetColorTexture(1, 1, 1, o:IsMouseOver() and not e.off and 0.06 or 0)
+                    o:Show()
+                    my = my - OPT_H
+                    if open then Add(e, depth + 1) end
                 end
-                o.hl:SetColorTexture(1, 1, 1, o:IsMouseOver() and not e.off and 0.06 or 0)
-                o:Show()
-                my = my - OPT_H
-                if open then Add(e.list, depth + 1) end
             end
         end
-        Add(root.list, 0)
+        root:StartLines()
+        Add(root, 0)
+        root:EndLines()
         menuFull = -my + 4
         local h = MenuHeight()
         At(menuClip, y + 2)
@@ -1777,13 +2167,15 @@ Paint = function()
     end
     local function Put(text, icon, on, amount, toggle, coin, atlas, locked, dragKey, opt)
         opt = opt or NO_OPT
+        if panel.query and not opt.keep and not panel.match(text) then return end
         nRow = nRow + 1
         local row = Row(nRow)
         row.icon:SetPoint("LEFT", 12 + (opt.indent or 0), 0)
         row.box:SetShown(not opt.nobox)
         row.catRow = opt.catRow
         row.menuKey, row.menuName, row.menuGroup = opt.menuKey, opt.menuName, opt.menuGroup
-        row.lockTip = locked and opt.lockTip or nil
+        row.lockTip = (locked and opt.lockTip) or opt.tip
+        row.addDrop = opt.addDrop
         local menu = opt.menuKey ~= nil
         row.dots:SetShown(menu)
         row.amount:SetPoint("RIGHT", menu and row.dots or row.box, "LEFT", menu and -2 or -8, 0)
@@ -1805,6 +2197,9 @@ Paint = function()
         row.dragKey = dragKey
         row.curID, row.curHead = opt.curID, opt.curHead
         row:SetAlpha(opt.fade and 0.3 or 1)
+        -- a setting this character can't use: still changeable, its box dimmed
+        row.box:SetAlpha(opt.dim and 0.35 or 1)
+        row.icon:SetDesaturated(opt.dim == true)
         -- rows move under a still cursor, so the hover is set here too
         row.hl:SetColorTexture(1, 1, 1, (not Dragging() and row:IsMouseOver()) and 0.06 or 0)
         row:Show()
@@ -1813,8 +2208,34 @@ Paint = function()
         row.cog:SetAlpha((mine or (row.dots:IsMouseOver() and not Dragging())) and 0.8 or 0.3)
         if mine then PutMenu(row) end
     end
-    -- a section header; true while it's open
+    -- while searching: a section that showed no rows is taken back
+    local mark
+    -- a line under the last row, icon to box, unless the search hid it (was: nRow before the Put)
+    local function LineUnder(was)
+        if nRow <= was then return end
+        nDiv = nDiv + 1
+        local d, row = Div(nDiv), rows[nRow]
+        d:SetHeight(px)
+        d:ClearAllPoints()
+        d:SetPoint("TOPLEFT", row, "BOTTOMLEFT", 12, -3)
+        d:SetPoint("TOPRIGHT", row, "BOTTOMRIGHT", -10, -3)
+        d:Show()
+        y = y - 5
+    end
+
+    local function Unwind()
+        if mark and nRow == mark.nRow then
+            y, nHead, nDiv, nSub = mark.y, mark.nHead, mark.nDiv, mark.nSub
+        end
+        mark = nil
+    end
+    -- a section header; true while it's open (always, while searching)
     local function Section(key, text, sub, bright)
+        if panel.query then
+            Unwind()
+            if key == "newcat" then return false end
+            mark = { y = y, nHead = nHead, nDiv = nDiv, nSub = nSub, nRow = nRow }
+        end
         if nHead > 0 then
             nDiv = nDiv + 1
             local d = Div(nDiv)
@@ -1832,6 +2253,7 @@ Paint = function()
         h.sub:SetText(sub or "")
         local open = opened[key]
         if open == nil then open = key == "money" end
+        if panel.query then open = true end
         h.open = open
         -- down while open, right while closed
         h.arrow:SetRotation(open and math.pi / 2 or math.pi)
@@ -1894,6 +2316,16 @@ Paint = function()
         HideDragMarks()
     end
 
+    -- the header's icons (Bag Top Bar Icons); sort's menu has sort to bottom
+    if ns.TopBarRows and Section("topbar", EllesmereUI.L("Top Bar Icons")) then
+        for _, t in ipairs(ns.TopBarRows()) do
+            Put(t.label, t.icon, t.on, nil, function()
+                t.toggle()
+                Paint()
+            end, t.whole, t.atlas, false, nil, { menuKey = t.key, menuName = t.label, tip = t.tip })
+        end
+    end
+
     -- the offline bank's row in the bags sidebar
     if ns.BankRowShown and ns.Offline and ns.Offline.Enabled() and Section("bank", EllesmereUI.L("Bank")) then
         Put(EllesmereUI.L("Bank"), 133784, ns.BankRowShown(), nil, function()
@@ -1910,26 +2342,53 @@ Paint = function()
         local src = cdrag and cdrag.src
         local function noop() end
         catSlots = {}
-        for _, row in ipairs(CategoryRows()) do
-            local start = y
-            local c = row.cat
-            -- the dragged row fades, and a dragged group's members with it
-            local fade = src and (SameRow(src, row) or (src.header and row.group == src.group))
-            if row.header then
-                local gname = CM:GroupDisplayName(row.group)
-                Put(gname, c.icon or 134400, true, nil, noop, nil, c.isAtlas, false, nil,
-                    { nobox = true, fade = fade, catRow = row, menuKey = "group:" .. row.group,
-                      menuName = gname, menuGroup = row.group })
-            else
-                local can = CM:CanDisableCategory(c) or c.isKeyring
-                local key = c._defaultName
-                local indent = row.member and INDENT or 0
-                Put(c.name, c.icon or 134400, not CM:IsCategoryOff(c, dc), nil,
-                    can and function() ToggleCategory(key) end or noop, nil, c.isAtlas, not can,
-                    nil, { indent = indent, fade = fade, catRow = row, menuKey = key, menuName = c.name,
-                           lockTip = not can and LockReason(c) or nil })
+        -- the switch every category's show / hide when empty overrides
+        local was = nRow
+        Put(EllesmereUI.L("Hide Categories with 0 Items"), 133633, BP().bagHideEmptyCategories ~= false, nil,
+            ns.ToggleHideEmpty, nil, nil, false, nil,
+            { tip = EllesmereUI.L("Takes empty categories out of the sidebar. A category's own Show When Empty or Hide When Empty wins.") })
+        LineUnder(was)
+        local list = CategoryRows()
+        -- searching: a group shows with any member that matches, all its members when its name does
+        local show
+        if panel.query then
+            show = {}
+            local hit = {}
+            for _, row in ipairs(list) do
+                if row.header and panel.match(CM:GroupDisplayName(row.group)) then hit[row.group] = true end
             end
-            catSlots[#catSlots + 1] = { r = row, top = -start, h = start - y, frame = rows[nRow] }
+            for i, row in ipairs(list) do
+                if not row.header and (panel.match(row.cat.name) or (row.group and hit[row.group])) then
+                    show[i] = true
+                    if row.group then hit[row.group] = true end
+                end
+            end
+            for i, row in ipairs(list) do
+                if row.header and hit[row.group] then show[i] = true end
+            end
+        end
+        for i, row in ipairs(list) do
+            if not show or show[i] then
+                local start = y
+                local c = row.cat
+                -- the dragged row fades, and a dragged group's members with it
+                local fade = src and (SameRow(src, row) or (src.header and row.group == src.group))
+                if row.header then
+                    local gname = CM:GroupDisplayName(row.group)
+                    Put(gname, c.icon or 134400, true, nil, noop, nil, c.isAtlas, false, nil,
+                        { keep = true, nobox = true, fade = fade, catRow = row, menuKey = "group:" .. row.group,
+                          menuName = gname, menuGroup = row.group })
+                else
+                    local can = CM:CanDisableCategory(c) or c.isKeyring
+                    local key = c._defaultName
+                    local indent = row.member and INDENT or 0
+                    Put(c.name, c.icon or 134400, not CM:IsCategoryOff(c, dc), nil,
+                        can and function() ToggleCategory(key) end or noop, nil, c.isAtlas, not can,
+                        nil, { keep = true, indent = indent, fade = fade, catRow = row, menuKey = key, menuName = c.name,
+                               lockTip = not can and LockReason(c) or nil })
+                end
+                catSlots[#catSlots + 1] = { r = row, top = -start, h = start - y, frame = rows[nRow] }
+            end
         end
         -- the line in the gap it would move to, or the highlight on the row it would group with
         if d and d.mode == "group" then
@@ -1961,6 +2420,13 @@ Paint = function()
         Put(EllesmereUI.L("Gold"), COIN_ICONS.gold, not hide.gold, nil, function() ToggleCoin("gold") end, true)
         Put(EllesmereUI.L("Silver"), COIN_ICONS.silver, not hide.silver, nil, function() ToggleCoin("silver") end, true)
         Put(EllesmereUI.L("Copper"), COIN_ICONS.copper, not hide.copper, nil, function() ToggleCoin("copper") end, true)
+        if ns.GoldTrackingRow then
+            local t = ns.GoldTrackingRow()
+            Put(t.label, t.icon, t.on, nil, function()
+                t.toggle()
+                Paint()
+            end, nil, nil, t.locked, nil, { menuKey = t.key, menuName = t.label, tip = t.tip, lockTip = t.lockTip })
+        end
     end
 
     -- the bag types equipped now, each with its free / total slots
@@ -1971,30 +2437,55 @@ Paint = function()
         end
     end
 
+    -- wow forever: restock, low warning, extra shards; other classes' rows dim (EUI_Bags_Reagents.lua)
+    if ns.Reagents and Section("reagents", EllesmereUI.L("Reagents")) then
+        for _, t in ipairs(ns.Reagents.Rows()) do
+            local was = nRow
+            Put(t.label, t.icon, t.on, nil, function()
+                t.toggle()
+                Paint()
+            end, nil, nil, false, nil, { menuKey = t.key, menuName = t.label, dim = t.dim, tip = t.tip })
+            if t.line then LineUnder(was) end
+        end
+    end
+
+    -- wow forever: pet food, lockboxes, old conjured items (EUI_Bags_ClassTools.lua)
+    if ns.ClassTools and Section("classtools", EllesmereUI.L("Class Tools")) then
+        for _, t in ipairs(ns.ClassTools.Rows()) do
+            Put(t.label, t.icon, t.on, nil, function()
+                t.toggle()
+                Paint()
+            end, nil, nil, false, nil, { dim = t.dim, tip = t.tip })
+        end
+    end
+
     curSlots = nil
     if Section("currencies", EllesmereUI.L("Currencies"), EllesmereUI.L("Drag to Move")) then
         local last
         curSlots = {}
         for _, c in ipairs(CurrencyList()) do
-            if c.head ~= last then
-                last = c.head
-                nSub = nSub + 1
-                local f = Sub(nSub)
-                f.line:SetHeight(px)
-                At(f, y - 2)
-                f.label:SetText(c.head)
-                f:Show()
-                y = y - 22
-                curSlots[c.head] = { top = -y, h = {}, at = {} }
+            if not panel.query or panel.match(c.info.name) then
+                if c.head ~= last then
+                    last = c.head
+                    nSub = nSub + 1
+                    local f = Sub(nSub)
+                    f.line:SetHeight(px)
+                    At(f, y - 2)
+                    f.label:SetText(c.head)
+                    f:Show()
+                    y = y - 22
+                    curSlots[c.head] = { top = -y, h = {}, at = {} }
+                end
+                local amount
+                if altQty then amount = altQty[c.id] or "?" else amount = c.info.quantity end
+                if type(amount) == "number" then amount = BreakUpLargeNumbers(amount) end
+                local id = c.id
+                local s, start = curSlots[c.head], y
+                Put(c.info.name, c.info.iconFileID, co[id] ~= nil, amount, function() ToggleCurrency(id) end,
+                    nil, nil, false, nil, { fade = udrag and udrag.key == id, curID = id, curHead = c.head,
+                        menuKey = id < 0 and ("currency:" .. id) or nil, menuName = c.info.name })
+                s.h[id], s.at[id], s.last = start - y, -start, id
             end
-            local amount
-            if altQty then amount = altQty[c.id] or "?" else amount = c.info.quantity end
-            if type(amount) == "number" then amount = BreakUpLargeNumbers(amount) end
-            local id = c.id
-            local s, start = curSlots[c.head], y
-            Put(c.info.name, c.info.iconFileID, co[id] ~= nil, amount, function() ToggleCurrency(id) end,
-                nil, nil, false, nil, { fade = udrag and udrag.key == id, curID = id, curHead = c.head })
-            s.h[id], s.at[id], s.last = start - y, -start, id
         end
         -- the line in the gap it would land in (none where it is now)
         local s = udrag and curSlots[udrag.head]
@@ -2011,12 +2502,20 @@ Paint = function()
             line:SetPoint("TOPRIGHT", panel.body, "TOPRIGHT", -4, -at + 1)
             line:Show()
         end
+        -- items as currencies, counted in the bags and bank
+        if not panel.query then
+            Put(EllesmereUI.L("Add Currency"), "Interface\\PaperDollInfoFrame\\Character-Plus", false, nil,
+                ns.AskCustomCurrency, true, nil, false, nil, { nobox = true, addDrop = true,
+                    tip = EllesmereUI.L("Adds an item to the footer as a currency, such as a token or a mark. You can also drop an item here.") })
+        end
     elseif udrag then
         udrag = nil
         panel:SetScript("OnUpdate", nil)
         HideDragMarks()
     end
 
+    Unwind()
+    panel.none:SetShown(panel.query ~= nil and nRow == 0)
     for i = nRow + 1, #rows do rows[i]:Hide() end
     for i = nOpt + 1, #opts do opts[i]:Hide() end
     for i = nHead + 1, #heads do heads[i]:Hide() end
@@ -2108,6 +2607,47 @@ local function Build()
     sep:SetPoint("BOTTOMRIGHT")
     sep:SetColorTexture(0.15, 0.15, 0.15, 1)
     panel.header, panel.sep = header, sep
+    -- search: filters the rows by name while it holds text (panel.query)
+    local search = CreateFrame("EditBox", nil, header)
+    search:SetSize(110, 20)
+    search:SetPoint("RIGHT", header, "RIGHT", -8, 0)
+    search:SetFont(EUI.GetFontPath("bags"), 11, EUI.GetFontOutlineFlag("bags"))
+    search:SetAutoFocus(false)
+    search:SetTextInsets(5, 5, 0, 0)
+    search.bg = search:CreateTexture(nil, "BACKGROUND")
+    search.bg:SetAllPoints()
+    search.bg:SetColorTexture(0.02, 0.02, 0.02, 1)
+    if not forever and EUI.PanelPP then EUI.PanelPP.CreateBorder(search, 0.25, 0.25, 0.25, 1, 1, "OVERLAY", 7) end
+    local hint = search:CreateFontString(nil, "OVERLAY")
+    SetFont(hint, 10)
+    hint:SetPoint("LEFT", 5, 0)
+    hint:SetText(EllesmereUI.L("Search..."))
+    hint:SetTextColor(0.4, 0.4, 0.4)
+    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnTextChanged", function(self)
+        local q = strtrim(self:GetText() or ""):lower()
+        hint:SetShown(q == "")
+        q = q ~= "" and q or nil
+        if q == panel.query then return end
+        panel.query = q
+        panel.scroll:SetVerticalScroll(0)
+        Paint()
+    end)
+    panel.search = search
+    -- a row's text against the search: markup stripped, plain lower-case find
+    function panel.match(text)
+        local t = tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+            :gsub("|A.-|a", ""):gsub("|T.-|t", ""):lower()
+        return t:find(panel.query, 1, true) ~= nil
+    end
+    -- said when nothing matches
+    panel.none = panel:CreateFontString(nil, "OVERLAY")
+    SetFont(panel.none, 10)
+    panel.none:SetPoint("TOP", header, "BOTTOM", 0, -16)
+    panel.none:SetTextColor(0.5, 0.5, 0.5)
+    panel.none:SetText(EllesmereUI.L("No Matches"))
+    panel.none:Hide()
     -- the footer bar: the bags footer's tint and top line, nothing in it
     local footer = CreateFrame("Frame", nil, panel)
     footer:SetPoint("BOTTOMLEFT", 0, 0)
@@ -2149,6 +2689,8 @@ local function Build()
         tabAt, tabOrder = TabHeaders()
         Paint()
     end)
+    -- a closed panel opens unfiltered
+    panel:SetScript("OnHide", function() search:SetText(""); search:ClearFocus() end)
     EllesmereUI.RegisterEscapeClose(panel)
 end
 

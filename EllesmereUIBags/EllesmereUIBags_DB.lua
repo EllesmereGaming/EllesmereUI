@@ -57,6 +57,15 @@ local BAGS_DEFAULTS = {
         bagShowSortIcon       = true,
         bagShowKeyringIcon    = false,   -- WoW Forever only: opens the keyring above the icon
         bagShowKeyring        = false,   -- WoW Forever only: the Keyring category in the bags
+        bagShardTrim          = false,   -- WoW Forever warlocks: Delete Extra Soul Shards (EUI_Bags_Shards.lua)
+        bagShardKeep          = nil,     -- shards it keeps; nil = as many as the soul bags hold
+        bagShardOnOpen        = false,   -- also delete one extra each time the bags open
+        -- WoW Forever Reagents (EUI_Bags_Reagents.lua): bagRestock[CLASS] = true, bagReagentKeep[itemID or "ammo"] = n
+        bagReagentWarn        = false,   -- Low Reagent Warning header icon
+        -- WoW Forever Class Tools (EUI_Bags_ClassTools.lua)
+        bagPetFoodMarks       = false,   -- hunters: mark the food the pet eats
+        bagLockboxMarks       = false,   -- rogues: mark locked boxes by whether lockpicking opens them
+        bagConjuredCleanup    = false,   -- mages: mark old conjured food / water, header icon deletes them
         bagSortToBottom       = false,
         -- Show Coins: the coins the gold summary shows, "gold" | "silver" (gold and silver) |
         -- "copper" (all three); Gold and Silver on WoW Forever

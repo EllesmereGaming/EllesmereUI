@@ -867,19 +867,23 @@ function CategoryManager:ClassifyAll(items, separateReagentBag)
 
     -- Disabled categories: items route to catch-all instead (keyed by _defaultName)
     local disabledCats = BP().bagDisabledCategories
+    -- Hide on This Character: this character's own off list
+    local charHidden = EllesmereUI.CharData("bagCatHidden")
     local catchAllIdx
     wipe(_claDisabledIdxSet)
     local disabledIdxSet
-    if disabledCats then
+    if disabledCats or charHidden then
         disabledIdxSet = _claDisabledIdxSet
         for i, cat in ipairs(cats) do
             if cat.isCatchAll then catchAllIdx = i end
-            if cat._defaultName and disabledCats[cat._defaultName] then
+            local key = cat._defaultName
+            if key and ((disabledCats and disabledCats[key])
+                or (charHidden and charHidden[key] and self:CanDisableCategory(cat))) then
                 disabledIdxSet[i] = true
             end
             -- Disabling the "Item Set Gear" anchor disables its set children too,
             -- or split mode would silently bypass the user's choice.
-            if cat.isEquipSet and disabledCats["Item Set Gear"] then
+            if cat.isEquipSet and disabledCats and disabledCats["Item Set Gear"] then
                 disabledIdxSet[i] = true
             end
         end
@@ -1162,6 +1166,29 @@ function CategoryManager:AddCustomCategory(name)
     return catchIdx
 end
 
+-- Copy a user-created category: its icon, color, sort, empty rule, rules and
+-- blacklist (not its items: an item is assigned to one category). Returns the
+-- new category index.
+function CategoryManager:DuplicateCustomCategory(catIndex)
+    local cat = self:GetCategories()[catIndex]
+    if not (cat and cat.isUserCreated) then return nil end
+    local idx = self:AddCustomCategory(EllesmereUI.Lf("%1$s (Copy)", cat.name))
+    if not idx then return nil end
+    local new = self:GetCategories()[idx]
+    new.icon, new.isAtlas = cat.icon, cat.isAtlas
+    local from, to = cat._defaultName, new._defaultName
+    local p = BP()
+    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule", "bagCategoryRules", "bagCategoryBlock" }) do
+        local m = p[field]
+        local v = type(m) == "table" and m[from]
+        if v ~= nil then
+            m[to] = type(v) == "table" and CopyTable(v) or v
+        end
+    end
+    self:SaveState()
+    return idx
+end
+
 -- Remove a user-created category. Unassigns all items in it.
 function CategoryManager:RemoveCustomCategory(catIndex)
     local cats = self:GetCategories()
@@ -1192,6 +1219,14 @@ function CategoryManager:RemoveCustomCategory(catIndex)
         p.bagCategoryRules[key] = nil
         if next(p.bagCategoryRules) == nil then p.bagCategoryRules = nil end
     end
+    -- its key comes back on the next new category: that one starts plain
+    for _, field in ipairs({ "bagCategoryColor", "bagCategorySort", "bagEmptyRule" }) do
+        local m = p[field]
+        if type(m) == "table" then
+            m[key] = nil
+            if next(m) == nil then p[field] = nil end
+        end
+    end
 
     -- Remove from runtime list. The saved item orders are keyed by category
     -- index: every later category's order moves down with it.
@@ -1211,6 +1246,8 @@ function CategoryManager:RemoveCustomCategory(catIndex)
     if BP().bagHiddenInAllItems then
         BP().bagHiddenInAllItems[key] = nil
     end
+    -- this character's Hide on This Character
+    self:SetHiddenOnCharacter(key, false)
     local collapsed = BP().bagListCollapsed
     if collapsed then
         collapsed[key] = nil
@@ -1243,9 +1280,23 @@ end
 -- off with the Item Set Gear anchor.
 function CategoryManager:IsCategoryOff(cat, dc)
     if cat and cat.isKeyring then return BP().bagShowKeyring ~= true end
-    if not dc or not cat then return false end
-    if cat.isEquipSet then return dc["Item Set Gear"] and true or false end
-    return (dc[cat._defaultName] and self:CanDisableCategory(cat)) and true or false
+    if not cat then return false end
+    if cat.isEquipSet then return dc and dc["Item Set Gear"] and true or false end
+    if not self:CanDisableCategory(cat) then return false end
+    if dc and dc[cat._defaultName] then return true end
+    return self:IsHiddenOnCharacter(cat._defaultName)
+end
+
+-- Hide on This Character (the category's cog): off on this character only,
+-- in its own per-character list (EllesmereUI.CharData "bagCatHidden")
+function CategoryManager:IsHiddenOnCharacter(key)
+    local t = EllesmereUI.CharData("bagCatHidden")
+    return t ~= nil and key ~= nil and t[key] == true
+end
+
+function CategoryManager:SetHiddenOnCharacter(key, hidden)
+    local t = EllesmereUI.CharData("bagCatHidden", hidden)
+    if t then t[key] = hidden or nil end
 end
 
 -- The first member of a group that is on (its index and category); nil when
