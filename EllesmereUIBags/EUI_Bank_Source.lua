@@ -137,6 +137,7 @@ end
 function ns.BankSource(kind)
     return setmetatable({ bankKind = kind or "char" }, BankSource)
 end
+ns.BankSourceProto = BankSource
 
 local LAYOUTS = { one = "onebag", tabs = "multibag", all = "all" }
 function ns.BankViewLayout(view)
@@ -152,13 +153,16 @@ function ns.BankViewTab(view)
 end
 
 local VIEW_LABELS = {
-    tabs = "All Bank Tabs", one = "OneBank", ["w:tabs"] = "All Warbank Tabs", ["w:one"] = "OneWarbank",
+    tabs = function() return EllesmereUI.L("All Bank Tabs") end,
+    one = function() return EllesmereUI.L("OneBank") end,
+    ["w:tabs"] = function() return EllesmereUI.L("All Warbank Tabs") end,
+    ["w:one"] = function() return EllesmereUI.L("OneWarbank") end,
 }
 local VIEW_ICONS = { tabs = 413587, one = 1542860, ["w:tabs"] = 1542854, ["w:one"] = 1542854 }
 function ns.BankViews()
     local oneFirst = ns.BankDefaultsToOne()
     local out = {}
-    local function Add(id) out[#out + 1] = { id = id, label = VIEW_LABELS[id], icon = VIEW_ICONS[id] } end
+    local function Add(id) out[#out + 1] = { id = id, label = VIEW_LABELS[id](), icon = VIEW_ICONS[id] } end
     for _, prefix in ipairs(EUI.IS_FOREVER and { "" } or { "", "w:" }) do
         if oneFirst then Add(prefix .. "one"); Add(prefix .. "tabs")
         else Add(prefix .. "tabs"); Add(prefix .. "one") end

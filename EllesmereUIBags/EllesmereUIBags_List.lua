@@ -202,14 +202,17 @@ end
 -- nil in combat (a secure button born in lockdown is tainted); callers skip
 -- the row and fill it after combat.
 local _hostRows = {}  -- host -> rows created under it (live column reflow)
-local function CreateListRow(host)
-    if InCombatLockdown() then return nil end
+local function CreateListRow(host, display)
+    if not display and InCombatLockdown() then return nil end
     local slotParent = ns.CreateFrame("Frame", nil, host)
-    local btn = ns.CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
+    local btn = display and ns.NewDisplayButton(slotParent)
+        or ns.CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
     ns.PinItemButton(btn, host)
     btn:SetAllPoints(slotParent)
-    btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    btn:RegisterForDrag("LeftButton")
+    if not display then
+        btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        btn:RegisterForDrag("LeftButton")
+    end
     SkinRow(btn)
 
     btn._stripe = btn:CreateTexture(nil, "BACKGROUND")
@@ -241,6 +244,10 @@ end
 -- and PLAYER_REGEN_ENABLED replays it, which fills the gap.
 local function GetOrCreateRow(idx)
     if _rows[idx] then return _rows[idx] end
+    if not W.source:Live() then
+        _rows[idx] = CreateListRow(EUI_Bags, true)
+        return _rows[idx]
+    end
     if InCombatLockdown() then EUI_Bags._poolShort = true; return nil end
     local btn = CreateListRow(EUI_Bags)
     btn:HookScript("OnMouseUp", ns.WinScript(ns.SlotMiddleClick))
@@ -636,9 +643,6 @@ local function GetOrCreateHeaderBtn(bar, id)
     return b
 end
 
--- the column bar for a window, nil before its first list refresh
-function ns.ListHeaderBar(host) return _hdrBars[host] end
-
 -- One column header bar per host frame (bags, bank). Returns its height.
 function UpdateListHeaderBar(host, cols, leftX, topY, startX, noSort)
     local bar = _hdrBars[host]
@@ -765,7 +769,7 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
             if EUI_Bags._junkMode or btn._junkCoin then
                 ns.PaintJunkCoin(btn, EUI_Bags._junkMode and EUI_CategoryManager:IsJunk(info.itemID, q) or false)
             end
-            if EUI._BagsItemUnusable(data.bag, data.slot, data.itemLink, info.itemID) then
+            if EUI._BagsItemUnusable(W.source:Live() and data.bag or nil, W.source:Live() and data.slot or nil, data.itemLink, info.itemID) then
                 icon:SetVertexColor(1, 0.1, 0.1)
             elseif EUI._IsItemKnown(info.itemID, data.itemLink) then
                 local kc = EUI._KNOWN_ITEM_COLOR
@@ -973,7 +977,7 @@ function ns.RenderListView(items, opts)
     end
     -- OneBag: a WoW Forever special bag (ns.SpecialBags) keeps a section of
     -- its own, as the reagent bag does, after Main Bags.
-    local special = slotView == "one" and ns.SpecialBags() or nil
+    local special = slotView == "one" and W.source:Live() and ns.SpecialBags() or nil
     local function BagKey(bag)
         if slotView == "one" and bag ~= 5 and not (special and special[bag]) then return "main" end
         return bag
@@ -1116,14 +1120,14 @@ function ns.RenderListView(items, opts)
         elseif b.key == "main" then
             local total = 0
             for _, bag in ipairs(W.source:MultiContainers()) do
-                if not (special and special[bag]) then total = total + C_Container.GetContainerNumSlots(bag) end
+                if not (special and special[bag]) then total = total + W.source:NumSlots(bag) end
             end
             label, secKey = W.source:OneName(), "bagmain"
             count = "(" .. b.n .. " / " .. total .. ")"
         elseif slotView then
             label, secKey = W.source:SectionName(b.key), "bag" .. b.key
             if W.source.kind == "bags" then
-                count = "(" .. b.n .. " / " .. C_Container.GetContainerNumSlots(b.key) .. ")"
+                count = "(" .. b.n .. " / " .. W.source:NumSlots(b.key) .. ")"
             end
         else label, secKey = ns.TintText(cats[b.key].name, cats[b.key]._defaultName), cats[b.key]._defaultName end
         count = count or ("(" .. b.n .. ")")

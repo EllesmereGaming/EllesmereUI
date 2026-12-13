@@ -6,7 +6,8 @@ if not I or I.broken then return end
 I.broken = true
 
 local BP, SetWindow = I.BP, I.SetWindow
-local CreateFrame, pcall, error, type = CreateFrame, pcall, error, type
+local CreateFrame, pcall, error, type, pairs = CreateFrame, pcall, error, type, pairs
+local InCombatLockdown = InCombatLockdown
 
 local W
 I.OnSetWindow(function(v) W = v end)
@@ -124,6 +125,46 @@ function ns.WinLater(fn)
     if not fn then return nil end
     local win = W
     return function(...) return InWindow(win, fn, ...) end
+end
+
+local function HidePool(pool)
+    for _, b in pairs(pool) do b:GetParent():Hide() end
+end
+
+-- An offline source lays out plain display buttons: pools.slots and pools.rows switch to the display set.
+local function UsePools(win, live)
+    local pools = win.pools
+    local secure, display = pools.secure, pools.display
+    if not secure.slots then secure.slots, secure.rows = pools.slots, pools.rows end
+    if not display.slots then display.slots, display.rows = {}, {} end
+    HidePool(pools.slots)
+    HidePool(pools.rows)
+    local set = live and secure or display
+    pools.slots, pools.rows = set.slots, set.rows
+    if win.frame then win.frame._slotPinLevel = nil end
+    if win == W then SetWindow(win) end
+end
+
+function Window:SetSource(source)
+    if source:Live() and not self.source:Live() and InCombatLockdown() then
+        self.pendingSource = source
+        ns.CombatQueue.Defer("bags_" .. self.key .. "_live", function()
+            local s = self.pendingSource
+            if s then self:SetSource(s) end
+        end)
+        return
+    end
+    self.pendingSource = nil
+    local wasLive = self.source:Live()
+    if self.spec.setSource then self.spec.setSource(self, source) else self.source = source end
+    local live = self.source:Live()
+    if live ~= wasLive then UsePools(self, live) end
+    if ns.Hold then ns.Hold.Release(self.key) end
+    local f = self.frame
+    if f and f:IsVisible() then
+        if f._scrollFrame then f._scrollFrame:SetVerticalScroll(0) end
+        f:RefreshInventory()
+    end
 end
 
 -- Every function field the bags frame holds now becomes a method of both frames, each run in its own window.

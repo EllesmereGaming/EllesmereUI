@@ -852,9 +852,12 @@ end
 local _claCounts = {}
 local _claDisabledIdxSet = {}
 
-function CategoryManager:ClassifyAll(items, separateReagentBag)
+-- src: the window's source; an offline one files by its owner's assignments and reads no live slot.
+function CategoryManager:ClassifyAll(items, separateReagentBag, src)
+    local offline = src and not src:Live()
+    local owner = offline and src:Owner() or nil
     BuildSetGearLookup()
-    _classifySpecial = ns.SpecialBags()
+    _classifySpecial = not offline and ns.SpecialBags() or nil
     local cats = self:GetCategories()
     -- Rebuild setID -> index every pass: drag-reorder and custom-category
     -- add/remove mutate cats in place without InitCategories, shifting indices.
@@ -908,9 +911,11 @@ function CategoryManager:ClassifyAll(items, separateReagentBag)
     local stampNames = BP().bagShowSetGearName == true
     for _, data in ipairs(items) do
         if data.info and data.itemLink then
+            local bag, slot = data.bag, data.slot
+            if offline then bag, slot = bag == 5 and 5 or nil, nil end
             local idx = self:ClassifyItem(data.itemLink, data.info.itemID,
-                data.bag, data.slot, data.info.quality, separateReagentBag)
-            if stampNames then
+                bag, slot, data.info.quality, separateReagentBag, owner)
+            if stampNames and not offline then
                 local sid = _setGearLookup[data.bag * 1000 + data.slot]
                 data._setName = sid and _setNames[sid] or nil
             end
@@ -1885,13 +1890,8 @@ end
 -- A provider's answers changed (its data loaded, its rules changed): classify again.
 function CategoryManager:RefreshVirtualCategories()
     if not _virtual or _asking then return end
-    self:OnVirtualAnswersChanged()
     QueueRepaint()
 end
-
--- What RefreshVirtualCategories reports through: the offline views watch this
--- one, so a provider's kept reference to the function above still reaches them.
-function CategoryManager:OnVirtualAnswersChanged() end
 
 -------------------------------------------------------------------------------
 --  Virtual views (public API for other addons)

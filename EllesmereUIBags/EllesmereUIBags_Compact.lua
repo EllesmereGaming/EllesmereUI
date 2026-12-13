@@ -70,7 +70,7 @@ end
 -- Output tables for CompactPack; the caller keeps one and reuses it. It also
 -- holds that caller's plan memo, so the bag window and the bank never
 -- replan for each other.
-function ns.CompactNewOut()
+local function CompactNewOut()
     return {
         cellX = {}, cellY = {},                 -- per cell, in group order
         groupX = {}, groupY = {}, groupW = {},  -- per group: its block
@@ -365,7 +365,7 @@ end
 -- CompactNewOut; out.contentW: the px width the window gives the grid, see
 -- below) and returns cells, bands, bottomY (6 px below the last band, like a
 -- grid section end).
-function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
+local function CompactPack(size, labelW, n, columns, bandH, startY, out)
     if n < 1 then
         out.contentW = nil
         return 0, 0, startY
@@ -472,7 +472,7 @@ end
 -- in EUI_Bags_Refresh.lua.
 local PassClicks = ns.PassClicks
 
-function ns.CompactLabel(pool, idx, owner)
+local function CompactLabel(pool, idx, owner)
     local lf = pool[idx]
     if lf then return lf end
     lf = ns.CreateFrame("Frame", nil, owner)
@@ -503,7 +503,7 @@ function ns.CompactLabel(pool, idx, owner)
 end
 
 -- Sets the label's font and text and returns the text's full width in px.
-function ns.CompactMeasureLabel(lf, text, size)
+local function CompactMeasureLabel(lf, text, size)
     local fs = lf._label
     SetBagFont(fs, size)
     fs:SetText(text)
@@ -516,7 +516,7 @@ end
 -- lineW: the block's width in px; a divider runs from the text end to there,
 -- stopping before the reserved space, when at least LINE_MIN px remain
 -- (nil: no divider).
-function ns.CompactShowLabel(lf, parent, x, y, room, bandH, text, textW, hint, reserveRight, lineW)
+local function CompactShowLabel(lf, parent, x, y, room, bandH, text, textW, hint, reserveRight, lineW)
     -- CompactMeasureLabel set the text this pass; only a caller showing other text re-sets it
     if lf._text ~= text then lf._label:SetText(text); lf._text = text end
     if room < 1 then room = 1 end
@@ -553,7 +553,7 @@ function ns.CompactShowLabel(lf, parent, x, y, room, bandH, text, textW, hint, r
     lf:Show()
 end
 
-function ns.CompactHideLabels(pool, from)
+local function CompactHideLabels(pool, from)
     for i = from, #pool do pool[i]:Hide() end
 end
 
@@ -846,7 +846,7 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
         local text = gLabel[g]
         if text then
             k = k + 1
-            local w = ns.CompactMeasureLabel(ns.CompactLabel(bagLabels, k, EUI_Bags), text, size)
+            local w = CompactMeasureLabel(CompactLabel(bagLabels, k, EUI_Bags), text, size)
             gW[g], gLi[g] = w, k
             -- Recent Items' Clear link is planned into its block's width
             gPlanW[g] = gClear[g] and (w + CLEAR_RESERVE) or w
@@ -868,17 +868,17 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
             gCells[g] = cells
         end
     end
-    ns.CompactHideLabels(bagLabels, k + 1)
+    CompactHideLabels(bagLabels, k + 1)
     if n == 0 then
         if W.compactOut then W.compactOut.contentW = nil end
         if W.key == "bags" then PlaceZones(child, startX, nil, 0) end
         return slotIdx, startY
     end
 
-    if not W.compactOut then W.compactOut = ns.CompactNewOut() end
+    if not W.compactOut then W.compactOut = CompactNewOut() end
     local out = W.compactOut
     local bandH = size + BAND_PAD
-    local _, _, bottomY = ns.CompactPack(sizes, gPlanW, n, columns, bandH, startY, out)
+    local _, _, bottomY = CompactPack(sizes, gPlanW, n, columns, bandH, startY, out)
     local groupX, groupY, groupW = out.groupX, out.groupY, out.groupW
 
     for g = 1, n do
@@ -887,7 +887,7 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
             local lf = bagLabels[li]
             local room = out.labelRoom[g]
             local clear = gClear[g] and room >= CLEAR_MIN_ROOM
-            ns.CompactShowLabel(lf, child, startX + groupX[g], groupY[g], room, bandH,
+            CompactShowLabel(lf, child, startX + groupX[g], groupY[g], room, bandH,
                 gLabel[g], gW[g], gHint[g] or nil, clear and CLEAR_RESERVE or 0, groupW[g])
             if clear then
                 ShowRecentClearButton(lf, nil)

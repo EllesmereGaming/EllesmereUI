@@ -122,11 +122,17 @@ function ns.BuildBankFooter(bank, footer)
     end)
 
     function bank:UpdateFooterGold()
+        local src = bank._win and bank._win.source
+        if src and not src:Live() then
+            playerGold:SetText(FormatGold(src:Money() or 0))
+            warbandGold:SetText(FormatGold(src:WarbandMoney() or 0))
+            return
+        end
         local GL = EUI.GetGoldLedger()
         playerGold:SetText(FormatGold(GL.Money() or 0))
         warbandGold:SetText(FormatGold(GL.WarbandMoney() or 0))
     end
-    function bank:UpdateDepositButton(isWarband, noTab)
+    function bank:UpdateDepositButton(isWarband, noTab, offline)
         if isWarband then
             itemsLabel:SetText(EllesmereUI.L("Deposit Warbound Items"))
             items._bankType = acct
@@ -136,16 +142,21 @@ function ns.BuildBankFooter(bank, footer)
         end
         itemsLabel:SetTextColor(GetAccentRGB())
         items:SetWidth(itemsLabel:GetStringWidth() + 16)
-        items:SetShown(not noTab and C_Bank.DoesBankTypeSupportAutoDeposit(items._bankType))
-        local moneyOk = (C_Bank.CanViewBank(acct) and C_Bank.DoesBankTypeSupportMoneyTransfer(acct)) and true or false
-        if moneyOk == footer._moneyOk then return end
-        footer._moneyOk = moneyOk
-        withdraw:SetShown(moneyOk)
-        deposit:SetShown(moneyOk)
-        warbandGold:SetShown(moneyOk)
-        warbandHit:SetShown(moneyOk)
+        items:SetShown(not offline and not noTab and C_Bank.DoesBankTypeSupportAutoDeposit(items._bankType))
+        local warbandOk = acct ~= nil and ns.Offline.HasWarband()
+        local showGold = warbandOk
+        if not offline then
+            showGold = (C_Bank.CanViewBank(acct) and C_Bank.DoesBankTypeSupportMoneyTransfer(acct)) and true or false
+        end
+        local transfer = showGold and not offline
+        if showGold == footer._moneyOk and transfer == footer._transfer then return end
+        footer._moneyOk, footer._transfer = showGold, transfer
+        withdraw:SetShown(transfer)
+        deposit:SetShown(transfer)
+        warbandGold:SetShown(showGold)
+        warbandHit:SetShown(showGold)
         items:ClearAllPoints()
-        if moneyOk then items:SetPoint("RIGHT", withdraw, "LEFT", -8, 0)
+        if transfer then items:SetPoint("RIGHT", withdraw, "LEFT", -8, 0)
         else items:SetPoint("RIGHT", warbandGold, "RIGHT", 0, 0) end
     end
 end

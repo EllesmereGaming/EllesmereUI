@@ -545,11 +545,8 @@ end
 
 -- Item-grid scrollbar: a 4px thumb in a 16px hit strip; the caller anchors the
 -- returned track. Scrolls instantly, not smoothed (so not AttachSmoothScrollbar).
--- clamp: pull the scroll back into range on every update (content may have
--- shrunk). rawWheel: the wheel reads sf's scroll range directly rather than the
--- thumb metrics, which give up when the track is too short for a thumb.
 local SCROLLBAR_HIT_W = 16  -- invisible hit area width
-function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
+function ns.AttachGridScrollbar(host, sf)
     local SCROLLBAR_W = 4   -- thumb width
     local SCROLL_STEP = 40  -- pixels per mouse wheel tick
     local THUMB_MIN_H = 20  -- minimum thumb height
@@ -587,11 +584,9 @@ function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
     end
 
     local function UpdateThumb()
-        if clamp then
-            local range = sf:GetVerticalScrollRange() or 0
-            local cur = sf:GetVerticalScroll()
-            if cur > range then sf:SetVerticalScroll(range) end
-        end
+        local range = sf:GetVerticalScrollRange() or 0
+        local cur = sf:GetVerticalScroll()
+        if cur > range then sf:SetVerticalScroll(range) end
         local pct, thumbH, maxTravel = GetScrollMetrics()
         if not pct then
             thumb:Hide()
@@ -607,13 +602,7 @@ function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
 
     -- On the scroll frame and on host (items might not cover the full area)
     local function OnWheel(_, delta)
-        local scrollRange
-        if rawWheel then
-            scrollRange = sf:GetVerticalScrollRange()
-            if scrollRange and scrollRange <= 0 then scrollRange = nil end
-        else
-            scrollRange = select(4, GetScrollMetrics())
-        end
+        local scrollRange = select(4, GetScrollMetrics())
         if not scrollRange then return end
         local cur = sf:GetVerticalScroll()
         local newVal = math.max(0, math.min(scrollRange, cur - delta * SCROLL_STEP))

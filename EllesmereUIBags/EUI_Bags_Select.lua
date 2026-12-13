@@ -248,14 +248,14 @@ end
 -- withBank (mark mode): the open bank's slots and rows count too, under its
 -- own scroll frame; the bags win where the two windows overlap.
 function ns.SelectSlotUnderCursor(withBank)
-    if ns.OfflineUp and ns.OfflineUp() then return nil end  -- an alt's items aren't real slots
+    if not W.source:Live() then return nil end
     local sf = EUI_Bags._scrollFrame
     local pool, rows = itemSlots, W.pools.rows
     if not (sf and sf:IsMouseOver()) then
         local bank = withBank and _G.EUI_BankFrame
         local bsf = bank and bank:IsShown() and bank._scrollFrame
         if not (bsf and bsf:IsMouseOver()) then return nil end
-        if ns.BankOfflineUp and ns.BankOfflineUp() then return nil end
+        if not bank._win.source:Live() then return nil end
         pool, rows = bank._win.pools.slots, bank._win.pools.rows
     end
     local rawCx, rawCy = GetCursorPosition()
@@ -291,10 +291,12 @@ local function MarkJunkPool(pool, optCoin)
     end
 end
 function ns.PaintJunkModeMarks()
-    MarkJunkPool(itemSlots, true)
-    MarkJunkPool(W.pools.rows)
+    if W.source:Live() then
+        MarkJunkPool(itemSlots, true)
+        MarkJunkPool(W.pools.rows)
+    end
     local bank = _G.EUI_BankFrame
-    if bank and bank:IsShown() and not (ns.BankOfflineUp and ns.BankOfflineUp()) then
+    if bank and bank:IsShown() and bank._win.source:Live() then
         MarkJunkPool(bank._win.pools.slots)
         MarkJunkPool(bank._win.pools.rows)
     end
@@ -303,7 +305,7 @@ end
 -- junk: Junk Marker mode -- clicks toggle marks, the mode stays open, and only
 -- the bag window dims (the "+" assign dims the whole screen).
 EnterAssignSelectMode = function(catKey, junk)
-    if ns.OfflineUp and ns.OfflineUp() then return end  -- nothing live to pick while an alt or bank is up
+    if not W.source:Live() then return end
     EUI_Bags._assignSelectMode = true
     EUI_Bags._junkMode = junk or nil
     _assignSelectCatKey = catKey
@@ -854,7 +856,7 @@ end
 end -- Junk Marker
 
 EnterPinSelectMode = function()
-    if ns.OfflineUp and ns.OfflineUp() then return end
+    if not W.source:Live() then return end
     EUI_Bags._pinSelectMode = true
 
     -- Dark overlay covers the entire screen including bags

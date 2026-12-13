@@ -128,15 +128,9 @@ function ns.AnchorBagSidebarIcon(icon, collapsed, left)
     end
 end
 
-function ns.SetForeverBagSectionColors(label, line, depth)
-    local shade, alpha = 1, 0.5
-    if depth == 1 then
-        shade, alpha = 0.8, 0.25
-    elseif depth and depth >= 2 then
-        shade, alpha = 0.65, 0.15
-    end
-    label:SetTextColor(0.88 * shade, 0.77 * shade, 0.58 * shade)
-    line:SetColorTexture(0.56, 0.41, 0.26, alpha)
+function ns.SetForeverBagSectionColors(label, line)
+    label:SetTextColor(0.88, 0.77, 0.58)
+    line:SetColorTexture(0.56, 0.41, 0.26, 0.5)
 end
 
 function ns.AddForeverBagPortrait(header, texturePath)

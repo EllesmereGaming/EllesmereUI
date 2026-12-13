@@ -199,7 +199,7 @@ local function CreateBagScrollFrame()
     sf:SetScrollChild(child)
 
     -- Track (always visible)
-    local track, _, UpdateThumb = ns.AttachGridScrollbar(EUI_Bags, sf, true, false)
+    local track, _, UpdateThumb = ns.AttachGridScrollbar(EUI_Bags, sf)
     track:SetPoint("TOPRIGHT", EUI_Bags, "TOPRIGHT", rightInset, -(headerH + 1))
     track:SetPoint("BOTTOMRIGHT", EUI_Bags.Footer, "TOPRIGHT", rightInset, 0)
 
@@ -606,15 +606,9 @@ local function FitWindowHeight(contentH, headerH, footerH, sidebarW)
     return true
 end
 
--- The offline panel's items took another height between refreshes (item data that landed, a change of the
--- character it shows): the window follows.
-function ns.FitBagsToOffline(offlineH)
-    FitWindowHeight(offlineH, EUI_Bags.Header:GetHeight(), EUI_Bags._footerH or FOOTER_H, GetSidebarWidth())
-end
-
 local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularTotal, reagentUsed, reagentTotal, totalCount)
-    -- In combat the sort button's lock depends on the view just painted.
-    if InCombatLockdown() and EUI_Bags._applySortEnabled then EUI_Bags._applySortEnabled() end
+    -- The sort button's lock depends on the view and source just painted.
+    if EUI_Bags._applySortEnabled then EUI_Bags._applySortEnabled() end
     local sf, child = EUI_Bags._scrollFrame, EUI_Bags._scrollChild
     local headerH = EUI_Bags.Header:GetHeight()
     local contentH = math.abs(curY) + 10
@@ -689,10 +683,7 @@ local function FinishRefresh(curY, gridContentW, sidebarW, regularUsed, regularT
     if EUI_Bags._syncDropTarget and GetCursorInfo() == "item" then EUI_Bags._syncDropTarget() end
     if not W.gripCfg then NewGripCfgs(W) end
     ns.UpdateResizeGrip(EUI_Bags, EUI_Bags.IsListMode() and W.listGripCfg or W.gripCfg)
-    -- the offline bank panel goes over the items (bank picked, or an alt); its
-    -- items, not the grid it covers, are then what a content fit sizes to
-    local offlineH = W.key == "bags" and ns.OfflinePanel and ns.OfflinePanel(sidebarW)
-    if offlineH then FitWindowHeight(offlineH, headerH, currencyFooterH, sidebarW) end
+    if ns.SyncOfflineHeader then ns.SyncOfflineHeader(W) end
     -- Relaxed Animations: the window just showed, so its slots wave in
     if ns._motion and EUI_Bags._waveAt == GetTime() then WaveSlots(EUI_Bags) end
 end
@@ -736,6 +727,9 @@ function EUI_Bags:RefreshInventory()
     if W.spec.beforeRefresh then W.spec.beforeRefresh(W) end
     LeaveTurnedOff()
     local bagsWin = W.key == "bags"
+    local src = W.source
+    local live = src:Live()
+    local liveBags = bagsWin and live
 
     -- A select mode's hover box sits on a button this refresh may refill: put
     -- that button's border back now and re-test the hover after
@@ -753,7 +747,7 @@ function EUI_Bags:RefreshInventory()
     -- come and go); rebuilt below on first IsGearCategory call, so never stale.
     W.gearCatSet = nil
 
-    if bagsWin then C_NewItems.ClearAll() end
+    if liveBags then C_NewItems.ClearAll() end
 
     -- 1. Gather items from all bags (0-4 + reagent bag 5)
     ReleaseAllSlotTables()
@@ -761,16 +755,17 @@ function EUI_Bags:RefreshInventory()
     local emptySlots = {}
     local regularUsed, regularTotal = 0, 0
     local reagentUsed, reagentTotal = 0, 0
-    local special = bagsWin and ns.SpecialBags()
+    local special = liveBags and ns.SpecialBags()
     -- Separate 5th Bag Slot Counter: the fifth bag counts apart whatever it holds.
     local fifthApart = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
     -- the option read first: an off pass makes no Hold call
-    local holdOn = W:Cfg("bagHoldLayout") == true and ns.Hold.On(W.key)
+    local holdOn = live and W:Cfg("bagHoldLayout") == true and ns.Hold.On(W.key)
+    if not live then src:SetQuery(EUI_Bags._appliedSearch) end
 
-    for _, bag in ipairs(W.source.ScanContainers and W.source:ScanContainers() or W.source:Containers()) do
-        local numSlots = C_Container.GetContainerNumSlots(bag)
+    for _, bag in ipairs(src.ScanContainers and src:ScanContainers() or src:Containers()) do
+        local numSlots = src:NumSlots(bag)
         local restricted = (special and special[bag]) or bag == KEYRING
-        if bag == 5 and EllesmereUI.IS_FOREVER and not fifthApart then
+        if live and bag == 5 and EllesmereUI.IS_FOREVER and not fifthApart then
             -- The fifth slot is the reagent bag slot, so a bag that takes
             -- materials counts there: a reagent bag (family 0) and a profession
             -- bag alike. Only one that holds nothing but arrows (1), bullets (2)
@@ -784,17 +779,17 @@ function EUI_Bags:RefreshInventory()
             regularTotal = regularTotal + numSlots
         end
         for slot = 1, numSlots do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
+            local info = src:Info(bag, slot)
             if info then
                 if bag == 5 and not restricted then
                     reagentUsed = reagentUsed + 1
                 elseif not restricted then
                     regularUsed = regularUsed + 1
                 end
-                local itemLink = C_Container.GetContainerItemLink(bag, slot)
+                local itemLink = src:Link(bag, slot)
                 local d = AcquireSlotTable()
                 d.bag = bag; d.slot = slot; d.info = info; d.itemLink = itemLink
-                EUI_Bags.ApplyBindKeyword(info, bag, slot)
+                if live then EUI_Bags.ApplyBindKeyword(info, bag, slot) end
                 -- Pre-cache per-item data for RenderButton (zero API calls at render time)
                 if itemLink then
                     local facts = _linkFacts[itemLink]
@@ -812,8 +807,8 @@ function EUI_Bags:RefreshInventory()
                             _linkFactsN = _linkFactsN + 1
                         end
                     end
-                    _slotLoc:SetBagAndSlot(bag, slot)
-                    local loc = _slotLoc
+                    local loc
+                    if live then _slotLoc:SetBagAndSlot(bag, slot); loc = _slotLoc end
                     -- Slot-grouping fields (_equipSlot/_classID/_subclassID) are NOT
                     -- pre-cached here: GetArmorySlotBucket fetches them lazily, only
                     -- for gear items and only while Group Gear by Slot is on, so the
@@ -867,13 +862,15 @@ function EUI_Bags:RefreshInventory()
                         end
                     end
                     -- Cooldown (any item can have a cooldown: trinkets, consumables, toys, etc.)
-                    local cdStart, cdDur, cdEnable = C_Container.GetContainerItemCooldown(bag, slot)
-                    if cdEnable and cdEnable ~= 0 and cdStart > 0 and cdDur > 0 then
-                        d._cdStart = cdStart; d._cdDuration = cdDur
+                    if live then
+                        local cdStart, cdDur, cdEnable = C_Container.GetContainerItemCooldown(bag, slot)
+                        if cdEnable and cdEnable ~= 0 and cdStart > 0 and cdDur > 0 then
+                            d._cdStart = cdStart; d._cdDuration = cdDur
+                        end
+                        -- _isQuest (any quest item, incl. active objectives + starters) drives the gold
+                        -- border; _isQuestStarter (questID set but inactive) is Blizzard's "!" and drives the corner marker.
+                        d._isQuest, d._isQuestStarter = ns.GetSlotQuestFlags(bag, slot)
                     end
-                    -- _isQuest (any quest item, incl. active objectives + starters) drives the gold
-                    -- border; _isQuestStarter (questID set but inactive) is Blizzard's "!" and drives the corner marker.
-                    d._isQuest, d._isQuestStarter = ns.GetSlotQuestFlags(bag, slot)
                 end
                 tempItems[#tempItems + 1] = d
             elseif bag ~= KEYRING then
@@ -886,8 +883,8 @@ function EUI_Bags:RefreshInventory()
 
     -- 1b. Detect manual item swaps and update saved visual order
     local isAllItems = W.sel == 0 and not W.group
-    local swapDetected = bagsWin and DetectAndApplySwaps(tempItems, isAllItems)
-    if bagsWin then TakeBagSnapshot(tempItems) end
+    local swapDetected = liveBags and DetectAndApplySwaps(tempItems, isAllItems)
+    if liveBags then TakeBagSnapshot(tempItems) end
 
     -- Only an item-event pass with no put-in holds
     local held = false
@@ -911,7 +908,7 @@ function EUI_Bags:RefreshInventory()
     end
 
     -- 2. Classify all items and get counts
-    local categoryCounts, totalCount = EUI_CategoryManager:ClassifyAll(tempItems)
+    local categoryCounts, totalCount = EUI_CategoryManager:ClassifyAll(tempItems, nil, src)
 
     -- 2a. Snapshot slot->category mapping for partial refresh
     local categorizeReagents = BP().bagCategorizeReagents == true
@@ -962,7 +959,7 @@ function EUI_Bags:RefreshInventory()
         categoryCounts[pinnedCatIdx] = pinnedCount
     end
     local recentCount = 0
-    local showRecent = bagsWin and BP().bagShowRecentItems ~= false
+    local showRecent = liveBags and BP().bagShowRecentItems ~= false
     if recentCatIdx and EUI_Bags._recentItems and showRecent then
         for _, data in ipairs(tempItems) do
             if not data._pinnedOnly and EUI_Bags.IsRecentEntry(data) then
@@ -973,12 +970,6 @@ function EUI_Bags:RefreshInventory()
     end
     -- The Reagent Bag shortcut counts physical slots alongside their item categories.
     if reagentCatIdx then categoryCounts[reagentCatIdx] = reagentCount end
-
-    -- 2c. viewing an alt: the sidebar counts their bags instead
-    local altView = bagsWin and ns.OfflineAlt and ns.OfflineAlt()
-    if altView then categoryCounts, totalCount = ns.OfflineCounts() end
-    -- an alt or the offline bank view: its panel takes the item area
-    local offlineUp = altView or (bagsWin and ns.Offline and ns.Offline.Enabled() and W.sel == ns.OFFLINE_BANK_VIEW)
 
     -- 3. Update sidebar
     BuildSidebarButtons(categoryCounts, totalCount)
@@ -1020,9 +1011,7 @@ function EUI_Bags:RefreshInventory()
     local displayItems = {}
     for _, data in ipairs(tempItems) do
         local show = true
-        if offlineUp then
-            show = false  -- the offline panel covers these
-        elseif isRecentView then
+        if isRecentView then
             show = EUI_Bags._recentItems and EUI_Bags.IsRecentEntry(data)
         elseif isPinnedView then
             show = data.info and data.info.itemID and pinnedSet and IsItemPinned(pinnedSet, data.itemLink, data.info.itemID)
@@ -1062,7 +1051,7 @@ function EUI_Bags:RefreshInventory()
                 local junk = EUI_CategoryManager:IsJunk(itemID, quality) or nil
                 data._vgJunk = junkSection and junk or nil
                 data._vg = junk and 0
-                    or EUI_CategoryManager:ClassifyView(view, link, itemID, data.bag, data.slot, quality)
+                    or EUI_CategoryManager:ClassifyView(view, link, itemID, live and data.bag or nil, live and data.slot or nil, quality)
                 data._vgPin = keepPin and itemID and IsItemPinned(keepPin, link, itemID) or nil
                 data._vgOnly = data._vgPin and data._pinnedOnly or nil
                 data._vgRec = keepRec and not data._pinnedOnly and EUI_Bags.IsRecentEntry(data) or nil
@@ -1074,7 +1063,7 @@ function EUI_Bags:RefreshInventory()
 
     -- 4b. Pending resort: sort + save order for categories invalidated by group changes (reuses already-scanned tempItems, no bag re-scan).
     local _pendingResortCats, _pendingResortGroups = W.pools.resortCats, W.pools.resortGroups
-    if next(_pendingResortCats) or next(_pendingResortGroups) then
+    if live and (next(_pendingResortCats) or next(_pendingResortGroups)) then
         local cats = EUI_CategoryManager:GetCategories()
         local itemsByCat = {}
         for _, data in ipairs(tempItems) do
@@ -1165,7 +1154,7 @@ function EUI_Bags:RefreshInventory()
             -- MultiBag: one section per bag that has slots (+ reagent)
             n = #tempItems + #emptySlots
             S = 0
-            for _, bag in ipairs(W.source:Containers()) do if C_Container.GetContainerNumSlots(bag) > 0 then S = S + 1 end end
+            for _, bag in ipairs(src:Containers()) do if src:NumSlots(bag) > 0 then S = S + 1 end end
             if S < 1 then S = 1 end
         else
             -- OneBag / group view: a few sections (pinned/recent/main/reagent,
@@ -1233,7 +1222,6 @@ function EUI_Bags:RefreshInventory()
 
     -- no live items laid out under the offline panel (select modes would hit them)
     local liveItems, liveEmpty = tempItems, emptySlots
-    if offlineUp then liveItems, liveEmpty = {}, {} end
 
     -- List display (latched per session): rows replace the grid; the column
     -- header bar takes the top of the scroll area

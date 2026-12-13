@@ -40,13 +40,15 @@ local sources = { char = ns.BankSource("char"), warband = ns.BankSource("warband
 local win
 
 local function DefaultView()
-    local view = ns.BankDefaultsToOne() and "one" or "tabs"
+    local one
+    if win.sources.char:Live() then one = ns.BankDefaultsToOne() else one = ns.Offline.BankLayout() == "onebag" end
+    local view = one and "one" or "tabs"
     if win.warbandOnly then view = "w:" .. view end
     return view
 end
 
 local function SelectView(w, view)
-    local src = sources[ns.BankViewKind(view)]
+    local src = w.sources[ns.BankViewKind(view)]
     src.only = ns.BankViewTab(view)
     w.source, w.view = src, view
     w.sel, w.group = Tabs.ViewSel(w, view), nil
@@ -99,18 +101,24 @@ win = ns.NewWindow({
     sidebarExtras = Tabs.SidebarExtras,
     sidebarPainted = Tabs.SidebarPainted,
     selectView = SelectView,
-    tabMenu = not EUI.IS_FOREVER and function(w, bagID) Tabs.OpenSettings(w, bagID) end or nil,
+    tabMenu = not EUI.IS_FOREVER and function(w, bagID) if w.source:Live() then Tabs.OpenSettings(w, bagID) end end or nil,
     openView = function(w) SelectView(w, DefaultView()) end,
     itemCount = CountText,
     beforeRefresh = function(w)
         Tabs.ClearUsed(w)
         SyncTSM()
+        if not w.source:Live() then
+            w.source:Discover()
+            Tabs.UpdateBaseTabPrompt(w, false)
+            return
+        end
         local none = #w.source:Discover() == 0
         Tabs.UpdateBaseTabPrompt(w, none)
         if none then bank:UpdateDepositButton(false, true) end
     end,
     afterRefresh = function(w)
-        bank:UpdateDepositButton(w.source.bankKind == "warband", #w.source:Tabs() == 0)
+        local live = w.source:Live()
+        bank:UpdateDepositButton(w.source.bankKind == "warband", not live or #w.source:Tabs() == 0, not live)
         bank:UpdateFooterGold()
         if bank._poolShort or bank._refreshPendingCombat then
             bank._poolShort, bank._refreshPendingCombat = nil, nil
@@ -118,6 +126,16 @@ win = ns.NewWindow({
         end
     end,
     onSlotMetrics = function() Tabs.RefreshBankBags() end,
+    setSource = function(w, src)
+        if src:Live() then
+            w.sources = sources
+        else
+            w.sources = { char = src, warband = ns.OfflineSource(src.charKey, "warband") }
+            w.warbandOnly = false
+        end
+        for _, s in pairs(w.sources) do s:Discover() end
+        SelectView(w, DefaultView())
+    end,
 })
 win.sources = sources
 SelectView(win, "tabs")
@@ -190,7 +208,7 @@ local function ProcessTransfer(srcBag, srcSlot)
     local loc = ItemLocation:CreateFromBagAndSlot(srcBag, srcSlot)
     if not C_Item.DoesItemExist(loc) then return true end
     if C_Item.IsLocked(loc) then return false end
-    if not bank:IsVisible() then return true end
+    if not bank:IsVisible() or not win.source:Live() then return true end
     local info = C_Container.GetContainerItemInfo(srcBag, srcSlot)
     local targets = info and info.itemID and TransferTargets()
     if not targets then return true end
@@ -224,17 +242,10 @@ function bank:QueueTransfer(srcBag, srcSlot)
 end
 
 local built = false
-local builtHooks = {}
-function ns.OnBankBuilt(fn)
-    if built then fn() else builtHooks[#builtHooks + 1] = fn end
-end
 local function Build()
     if built then return end
     built = true
     InWindow(win, ns.BuildWindow)
-    local header = bank.Header
-    bank._headerTitle, bank._headerItemCount = header.title, header.itemCount
-    for _, fn in ipairs(builtHooks) do fn() end
 end
 
 -- While a sort runs, a window in which events kept landing re-arms (at most four times): about two paints a second
@@ -272,6 +283,30 @@ local function ClearSearch()
     ns.Windows.bags.frame.ClearSearch()
 end
 
+local function ShowWindow()
+    win:ApplySpot()
+    ClearSearch()
+    bank:SetScale(BP().bagScale or 1)
+    bank:Show()
+    bank:Raise()
+    bank:RepinIconLevels()
+    ns.SettleWindowPos(bank, win.spec.stateKeys.position)
+    if bank._padBuilt or EUI.PadInUse() then
+        local on = EUI.PadInUse()
+        bank._padBuilt = true
+        if bank._scrollTrack then bank._scrollTrack.PadSync(on) end
+        ns.PadSidebarSync(bank._sidebarHdr, bank._sidebarSF, bank._sidebarChild, win.spec.stateKeys.sidebarCollapsed, on)
+    end
+end
+
+-- Shows the bank window on a character's saved bank, away from a banker too.
+function ns.ShowOfflineBank(charKey)
+    Build()
+    win:SetSource(ns.OfflineSource(charKey or ns.Offline.CurrentKey(), "bank"))
+    if not bank:IsShown() then ShowWindow() end
+    bank:RefreshBank()
+end
+
 -- Bank contents can arrive a frame after BANKFRAME_OPENED: discover and paint again then.
 local function AfterOpen(self)
     self:SetScript("OnUpdate", nil)
@@ -291,11 +326,16 @@ function OpenBank()
     -- In combat only a switch from saved data waits: SetSource cannot go live there
     if InCombatLockdown() and not win.source:Live() then
         win.openPending = true
-        ns.CombatQueue.Defer("bankOpen", DeferredOpen)
+        local key = (bank:IsShown() and not win.source:Live()) and "bags_bank_live" or "bankOpen"
+        ns.CombatQueue.Defer(key, DeferredOpen)
         return
     end
     win.openPending = false
     Build()
+    if not win.source:Live() then
+        win:SetSource(sources.char)
+        win.opened = false
+    end
     win.warbandOnly = C_PlayerInteractionManager
         and C_PlayerInteractionManager.IsInteractingWithNpcOfType(Enum.PlayerInteractionType.AccountBanker) or false
     for _, src in pairs(sources) do src:Discover() end
@@ -303,19 +343,7 @@ function OpenBank()
         win.opened = true
         SelectView(win, DefaultView())
     end
-    win:ApplySpot()
-    ClearSearch()
-    bank:SetScale(BP().bagScale or 1)
-    bank:Show()
-    bank:Raise()
-    bank:RepinIconLevels()
-    ns.SettleWindowPos(bank, win.spec.stateKeys.position)
-    if bank._padBuilt or EUI.PadInUse() then
-        local on = EUI.PadInUse()
-        bank._padBuilt = true
-        if bank._scrollTrack then bank._scrollTrack.PadSync(on) end
-        ns.PadSidebarSync(bank._sidebarHdr, bank._sidebarSF, bank._sidebarChild, win.spec.stateKeys.sidebarCollapsed, on)
-    end
+    ShowWindow()
     local bags = ns.Windows.bags.frame
     if not bags:IsVisible() and ns.BagAutoWindowOn("bagAutoOpenWindows", "bank") then
         I.ApplyBagScale()
@@ -331,6 +359,8 @@ function OpenBank()
     if not win.openPoller then win.openPoller = CreateFrame("Frame") end
     win.openPoller:SetScript("OnUpdate", AfterOpen)
 end
+
+function ns.ShowLiveBank() OpenBank() end
 
 local function CloseBank()
     win.openPending = false
@@ -381,9 +411,11 @@ if EUI.IS_FOREVER then events:RegisterEvent("BAG_CONTAINER_UPDATE") end
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "BANKFRAME_OPENED" then
         if ns.PadUIStandDown() then return end
+        win.atBanker = true
         OpenBank()
     elseif event == "BANKFRAME_CLOSED" then
         if ns.PadUIStandDown() then return end
+        win.atBanker = false
         CloseBank()
     elseif not bank:IsVisible() then
         return
@@ -419,7 +451,12 @@ bank:SetScript("OnHide", function()
     ns.Hold.Release("bank")
     local dlg = _G.EUI_BankFrame_TabSettingsMenu
     if dlg then dlg:Hide() end
-    if C_Bank then C_Bank.CloseBankFrame() end
+    if C_Bank and win.atBanker then C_Bank.CloseBankFrame() end
+    -- Back on live data while hidden: a live open in combat could not switch from saved data
+    if not bank:IsShown() and not win.source:Live() then
+        win:SetSource(sources.char)
+        win.opened = false
+    end
     local bags = ns.Windows.bags.frame
     if bags:IsVisible() then bags:RefreshInventory() end
 end)

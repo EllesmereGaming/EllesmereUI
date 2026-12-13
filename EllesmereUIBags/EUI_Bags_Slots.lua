@@ -36,7 +36,7 @@ _itemDragFrame:SetScript("OnUpdate", ns.WinScript(function(self)
     -- Cursor into each button's OWN coordinate space: GetRect() is in effective-scale
     -- units, so divide by btn:GetEffectiveScale() (not UIParent's -- matches only at scale 1.0).
     local rawCx, rawCy = GetCursorPosition()
-    for _, btn in pairs(itemSlots) do
+    for _, btn in pairs(W.source:Live() and itemSlots or {}) do
         if btn:IsShown() and btn:GetParent():IsShown() then
             local es = btn:GetEffectiveScale()
             local cx, cy = rawCx / es, rawCy / es
@@ -52,7 +52,7 @@ _itemDragFrame:SetScript("OnUpdate", ns.WinScript(function(self)
         end
     end
     local bankFrame = _G.EUI_BankFrame
-    local bankSlots = bankFrame and bankFrame._win.pools.slots
+    local bankSlots = bankFrame and bankFrame._win.source:Live() and bankFrame._win.pools.slots
     if bankSlots and bankFrame:IsVisible() then
         for _, btn in pairs(bankSlots) do
             if btn:IsShown() and btn:GetParent():IsShown() then
@@ -134,9 +134,9 @@ ns.SlotMiddleClick = SlotMiddleClick
 -- clicks don't collide). State lives in an EXTERNAL weak table, never on the frame: PreClick
 -- custom keys taint the secure chain -> ADDON_ACTION_FORBIDDEN. Shared by grid slots and list rows.
 function ns.BankRoutePreClick(self, button)
-    if button ~= "RightButton" then return end
+    if button ~= "RightButton" or W.key ~= "bags" then return end
     local bank = _G.EUI_BankFrame
-    if not bank or not bank:IsVisible() then return end
+    if not bank or not bank:IsVisible() or not bank._win.source:Live() then return end
     local targetBag = bank:GetSelectedTabBagID()
     if not targetBag then return end
     local srcBag = self:GetParent():GetID()
@@ -152,6 +152,50 @@ function ns.BankRouteOnClick(self, button)
         _bankRouted[self] = nil
         ClearCursor()
     end
+end
+
+local function DisplayLink(btn)
+    return W.source:Link(btn:GetParent():GetID(), btn:GetID())
+end
+local function DisplayOnEnter(self)
+    local link = DisplayLink(self)
+    if not link then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetHyperlink(link)
+    GameTooltip:Show()
+end
+local function DisplayOnClick(self)
+    local link = DisplayLink(self)
+    if link then HandleModifiedItemClick(link) end
+end
+local DISPLAY_METHODS = {
+    SetItemButtonTexture = function(self, tex) self.icon:SetTexture(tex) end,
+    SetItemButtonCount = function(self, n)
+        local c = self.Count
+        if n and n > 1 then c:SetText(n); c:Show() else c:SetText(""); c:Hide() end
+    end,
+    SetItemButtonDesaturated = function(self, v) self.icon:SetDesaturated(v) end,
+    SetItemButtonQuality = function() end,
+}
+-- A plain item button for a source that is not live: tooltip and modified clicks, no container actions.
+function ns.NewDisplayButton(parent)
+    local btn = ns.CreateFrame("Button", nil, parent)
+    btn._display = true
+    btn.icon = btn:CreateTexture(nil, "BORDER")
+    btn.icon:SetAllPoints()
+    btn.Count = btn:CreateFontString(nil, "ARTWORK")
+    I.SetBagFont(btn.Count, 11)
+    btn.Count:Hide()
+    local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.08)
+    for k, fn in pairs(DISPLAY_METHODS) do btn[k] = fn end
+    btn.UpdateTooltip = ns.WinScript(DisplayOnEnter)
+    btn:RegisterForClicks("LeftButtonUp")
+    btn:SetScript("OnEnter", btn.UpdateTooltip)
+    btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    btn:SetScript("OnClick", ns.WinScript(DisplayOnClick))
+    return btn
 end
 
 local function GetOrCreateReagentSlot(idx)
@@ -252,6 +296,7 @@ end
 -- Returns true when both pools are complete. Callers: the loading-screen pass on a
 -- /reload in combat, StartAddon, and PLAYER_REGEN_ENABLED.
 function EUI_Bags:WarmSlotPool(msBudget)
+    if not W.source:Live() then return true end
     local t0 = msBudget and debugprofilestop()
     local total = 0
     for _, bag in ipairs(W.source:Containers()) do
@@ -757,6 +802,8 @@ function EUI_Bags.UnregisterItemOverlayIcon(name)
 end
 
 function EUI_Bags.RunItemOverlays(btn, data)
+    -- painters may act on data.bag/slot, which on a display button are another character's
+    if btn._display then return end
     local fns = _G.EUI_Bags.itemOverlayIcons
     if next(fns) == nil then return end
     for _, fn in pairs(fns) do

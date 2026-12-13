@@ -38,6 +38,7 @@ end
 function ns.BagsSource()
     return setmetatable({}, BagsSource)
 end
+ns.BagsSourceProto = BagsSource
 
 I.SetWindow(ns.NewWindow({
     key = "bags", frameName = "EUI_Bags", source = ns.BagsSource(),

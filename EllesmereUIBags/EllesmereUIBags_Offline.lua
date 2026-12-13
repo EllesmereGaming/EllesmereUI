@@ -62,17 +62,7 @@ local function ItemID(s)
 end
 Offline.ItemID = ItemID
 
--------------------------------------------------------------------------------
---  revisions: a view repaints only when its list changed
--------------------------------------------------------------------------------
 local listeners = {}
-local listRev = setmetatable({}, { __mode = "k" })
-local listGen = 0
-local function Bump(list)
-    listGen = listGen + 1
-    listRev[list] = listGen
-end
-function Offline.ListRev(list) return list and listRev[list] or 0 end
 
 -- key: the character that changed, "warband", or nil for everyone
 local function Changed(what, key)
@@ -129,16 +119,13 @@ local function Same(x, y)
         and SameMap(x.items, y.items) and SameMap(x.counts, y.counts)
 end
 
--- fill list from new containers in place, so its revision only moves when
--- something in it did
+-- fill list from new containers in place, keeping the ones that did not change
 local function Fill(list, new, n)
-    local changed = false
     for i = 1, math.max(n, #list) do
         local v = new[i]
         if i > n then v = nil end
-        if not Same(list[i], v) then list[i] = v; changed = true end
+        if not Same(list[i], v) then list[i] = v end
     end
-    if changed then Bump(list) end
 end
 
 local BAG_COUNT = 6  -- backpack, bags 1-4, reagent bag
@@ -188,7 +175,7 @@ local stale = {}        -- key -> { bags, bank }: parts to rebuild on the next r
 local warband = { tabs = {} }
 local warbandStale = true
 
-local function Source(key)
+local function SyndicatorChar(key)
     local api = API()
     if not (api and key and Ready()) then return nil end
     local ok, src = pcall(api.GetByCharacterFullName, key)
@@ -196,7 +183,7 @@ local function Source(key)
 end
 
 function Offline.Char(key)
-    local src = Source(key)
+    local src = SyndicatorChar(key)
     if not src then return nil end
     local c, s = chars[key], stale[key]
     if c and c.src == src and not s then return c end
@@ -246,7 +233,7 @@ function Offline.Characters()
     local list, api, me = {}, API(), Offline.CurrentKey()
     if not (api and api.GetAllCharacters and Ready()) then return list end
     for _, key in ipairs(api.GetAllCharacters() or _emptyP) do
-        local src = Source(key)
+        local src = SyndicatorChar(key)
         local d = src and type(src.details) == "table" and src.details
         local hidden = d and type(d.show) == "table" and d.show.inventory == false
         if d and (key == me or not hidden) then
@@ -334,6 +321,183 @@ function Offline.Set(key, on)
     _G.EllesmereUIDB[key] = on and true or nil
     Offline.Sync()
     Offline.SyncButton()
+end
+
+-- The saved bank's view: "onebag" (OneBank) or "all" (All Bank Tabs); unset, the bags' default
+function Offline.BankLayout()
+    local p = EUI._bagsDB and EUI._bagsDB.profile
+    local v = p and p.bagOfflineBankType
+    if v ~= "all" and v ~= "onebag" and v ~= "multibag" then
+        v = EUI._GetBagDefaultType and EUI._GetBagDefaultType(ns.Windows.bags)
+    end
+    return v == "onebag" and "onebag" or "all"
+end
+
+-- An alt's roster GUID for a "Name-Realm" key; an unmatched or ambiguous name returns the key, which no entry matches.
+function Offline.RosterKey(key)
+    if not key or key == Offline.CurrentKey() then return nil end
+    local name, realm = key:match("^([^-]+)%-(.+)$")
+    local roster = name and EUI.Chars()
+    if not roster then return key end
+    local forever, found = EUI.IS_FOREVER == true, nil
+    for guid, e in pairs(roster) do
+        if type(e) == "table" and type(e.name) == "string"
+           and (e.name == name or (forever and e.name:match("^(%S+)") == name))
+           and (forever or e.realmKey == realm) then
+            if found then return key end
+            found = guid
+        end
+    end
+    return found or key
+end
+
+local GetItemInfo = C_Item.GetItemInfo
+local pending, failed = {}, {}
+local itemWatch = CreateFrame("Frame")
+itemWatch:SetScript("OnEvent", function(self, _, id, ok)
+    if not pending[id] then return end
+    pending[id] = nil
+    if not ok then failed[id] = true end
+    if not next(pending) then self:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end
+    Changed("iteminfo")
+end)
+
+-- name, quality, icon for a saved string (pets and keystones are full links)
+local function ItemData(s, id)
+    local name, _, q, _, _, _, _, _, _, icon
+    if s:sub(1, 5) == "item:" then
+        name, _, q, _, _, _, _, _, _, icon = GetItemInfo(s)
+    else
+        name = s:match("%[(.-)%]")
+        _, _, q, _, _, _, _, _, _, icon = GetItemInfo(id)
+        local species, _, breed = s:match("|Hbattlepet:(%d+):(%d+):(%d+)")
+        if species and C_PetJournal then
+            local _, petIcon = C_PetJournal.GetPetInfoBySpeciesID(tonumber(species))
+            icon, q = petIcon or icon, tonumber(breed) or q
+        end
+    end
+    if q == nil and id and not failed[id] and not pending[id] then
+        pending[id] = true
+        itemWatch:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+        C_Item.RequestLoadItemDataByID(id)
+    end
+    if not icon and id then icon = select(5, C_Item.GetItemInfoInstant(id)) end
+    if not name and id and C_Item.GetItemNameByID then name = C_Item.GetItemNameByID(id) end
+    return name, q, icon
+end
+
+-- bank tabs get ids no live container has, so nothing reads a real slot through them
+local TAB_BASE = { bank = 100, warband = 200 }
+
+-- What saved data does differently; the rest comes from the live bags or bank source
+local Source = {}
+
+function Source:List()
+    if self.kind == "warband" then
+        return Offline.HasWarband() and Offline.Warband().tabs or nil
+    end
+    local c = Offline.Char(self.charKey)
+    return c and (self.kind == "bags" and c.bags or c.bank) or nil
+end
+function Source:Container(bag)
+    local list = self:List()
+    local base = TAB_BASE[self.kind]
+    local t = list and list[base and (bag - base) or (bag + 1)]
+    return type(t) == "table" and t or nil
+end
+function Source:Discover()
+    local tabs, ids = {}, {}
+    local base, warband = TAB_BASE[self.kind], self.kind == "warband"
+    local list = base and self:List() or _emptyP
+    for i = 1, #list do
+        local t = list[i]
+        if type(t) == "table" then
+            local bagID = base + i
+            local name = (t.name and t.name ~= "") and t.name
+                or (warband and EllesmereUI.Lf("Tab %1$d", i) or EllesmereUI.Lf("Bank Tab %1$d", i))
+            tabs[#tabs + 1] = {
+                bagID = bagID, numSlots = t.size, icon = ns.BankTabIcon(bagID, t.icon),
+                name = warband and (EllesmereUI.L("Warbank") .. " " .. name) or name,
+                shortName = warband and name or nil, depositFlags = 0, isWarband = warband,
+            }
+            ids[#ids + 1] = bagID
+        end
+    end
+    self.tabs, self.ids = tabs, ids
+    return tabs
+end
+function Source:Tabs() return self.tabs or self:Discover() end
+function Source:Tab(bagID)
+    for _, t in ipairs(self:Tabs()) do if t.bagID == bagID then return t end end
+end
+function Source:NumSlots(bag)
+    local c = self:Container(bag)
+    return c and c.size or 0
+end
+function Source:SetQuery(text) self.query = (text or ""):lower() end
+function Source:Info(bag, slot)
+    local c = self:Container(bag)
+    local s = c and c.items[slot]
+    if not s then return nil end
+    local id = ItemID(s)
+    local name, q, icon = ItemData(s, id)
+    local query = self.query
+    return {
+        itemName = name, iconFileID = icon, stackCount = (c.counts and c.counts[slot]) or 1, quality = q, itemID = id,
+        hyperlink = s, isLocked = false, isBound = true, hasNoValue = false,
+        isFiltered = query ~= nil and query ~= "" and not (name or ""):lower():find(query, 1, true) or false,
+    }
+end
+function Source:Link(bag, slot)
+    local c = self:Container(bag)
+    local s = c and c.items[slot]
+    if not s then return nil end
+    if s:find("|H", 1, true) then return s end
+    return select(2, GetItemInfo(s)) or s
+end
+function Source:Money()
+    local c = Offline.Char(self.charKey)
+    return c and c.money
+end
+function Source:WarbandMoney() return Offline.Warband().money end
+function Source:Live() return false end
+function Source:Sort() return nil end
+function Source:BankType() return nil end
+function Source:Owner()
+    if self.kind == "warband" then return nil end
+    return Offline.RosterKey(self.charKey)
+end
+function Source:Has()
+    local list = self:List()
+    return list ~= nil and #list > 0
+end
+local OfflineBags, OfflineBank = {}, {}
+function OfflineBags:SectionName(bag)
+    if bag == 0 then return EllesmereUI.L("Backpack") end
+    if bag == 5 then return EllesmereUI.L("Reagent Bag") end
+    local c = self:Container(bag)
+    return (c and c.bag) or EllesmereUI.Lf("Bag %d", bag)
+end
+function OfflineBags:SectionLabel(bag, filled, total)
+    return self:SectionName(bag) .. " (" .. filled .. " / " .. total .. ")"
+end
+OfflineBags.ScanContainers = ns.BagsSourceProto.Containers
+function OfflineBank:SectionName(bag)
+    local t = self:Tab(bag)
+    return t and t.name or EllesmereUI.Lf("Bank Tab %1$d", bag - TAB_BASE[self.kind])
+end
+for _, pair in ipairs({ { OfflineBags, ns.BagsSourceProto }, { OfflineBank, ns.BankSourceProto } }) do
+    local own, live = pair[1], pair[2]
+    for k, v in pairs(Source) do if own[k] == nil then own[k] = v end end
+    for k, v in pairs(live) do if own[k] == nil and type(v) == "function" then own[k] = v end end
+    own.__index = own
+end
+
+-- what: "bags" | "bank" | "warband"
+function ns.OfflineSource(charKey, what)
+    return setmetatable({
+        charKey = charKey, kind = what, bankKind = what == "warband" and "warband" or "char",
+    }, what == "bags" and OfflineBags or OfflineBank)
 end
 
 -------------------------------------------------------------------------------

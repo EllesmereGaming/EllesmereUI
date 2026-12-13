@@ -92,7 +92,6 @@ local function BagSectionSlots(items, empties, bag, includeBag)
     table.sort(slots, BySlot)
     return slots, used
 end
-ns.BagSectionSlots = BagSectionSlots
 
 -- Section label for a bag ID (MultiBag grid and list)
 function ns.BagDisplayName(bag)
@@ -122,31 +121,33 @@ local function GetOrCreateSlot(idx)
     -- born in combat is tainted (UseContainerItem() -> ADDON_ACTION_FORBIDDEN in M+/Delves).
     -- Pre-warmed pool covers normal counts; past it, callers skip the slot until PLAYER_REGEN_ENABLED
     -- builds it (_poolShort).
-    if InCombatLockdown() then EUI_Bags._poolShort = true; return nil end
+    local display = not W.source:Live()
+    if not display and InCombatLockdown() then EUI_Bags._poolShort = true; return nil end
 
     local slotParent = ns.CreateFrame("Frame", nil, EUI_Bags)
     ns.SizeSlot(slotParent)
-    local btn = ns.CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
+    local btn = display and ns.NewDisplayButton(slotParent)
+        or ns.CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
     ns.PinItemButton(btn, EUI_Bags)
     btn:SetAllPoints(slotParent)
-    btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    btn:RegisterForDrag("LeftButton")
-    btn:HookScript("OnDragStart", ns.WinScript(function()
-        _itemDragFrame:Show()
-    end))
+    if not display then
+        btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        btn:RegisterForDrag("LeftButton")
+        btn:HookScript("OnDragStart", ns.WinScript(function()
+            _itemDragFrame:Show()
+        end))
 
-    -- Right-click deposit routing to the selected bank tab (see BankRoutePreClick)
-    btn:HookScript("PreClick", ns.WinScript(ns.BankRoutePreClick))
-    btn:HookScript("OnClick", ns.WinScript(ns.BankRouteOnClick))
+        -- Right-click deposit routing to the selected bank tab (see BankRoutePreClick)
+        btn:HookScript("PreClick", ns.WinScript(ns.BankRoutePreClick))
+        btn:HookScript("OnClick", ns.WinScript(ns.BankRouteOnClick))
 
-    btn:HookScript("OnMouseUp", ns.WinScript(SlotMiddleClick))
+        btn:HookScript("OnMouseUp", ns.WinScript(SlotMiddleClick))
 
-    -- Shift-click on a stack: the split dialog. Always on in the All Items and
-    -- category views (they draw no empty slots, so Blizzard's cursor split has
-    -- nowhere to land there); the Stack Splitter setting extends it to the rest.
-    btn:HookScript("PostClick", ns.WinScript(function(self)
-        EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
-    end))
+        -- Shift-click on a stack: the split dialog in views with no empty slots; Stack Splitter adds the rest
+        btn:HookScript("PostClick", ns.WinScript(function(self)
+            EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
+        end))
+    end
 
     local textOverlay = ns.SkinItemButton(btn)
     local countSize = BP().bagCountFontSize or 11
@@ -287,7 +288,6 @@ local function PlaceGridSlot(frame, col, row, x, y)
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", x + col * pitch, y - row * pitch)
 end
-ns.PlaceGridSlot = PlaceGridSlot
 
 local function RenderBagSection(parent, header, label, slots, columns, x, y, paint)
     local pitch = W.slotSize + W.spacing
@@ -304,7 +304,6 @@ local function RenderBagSection(parent, header, label, slots, columns, x, y, pai
     end
     return y - math.ceil(#slots / columns) * pitch - 6
 end
-ns.RenderBagSection = RenderBagSection
 
 -- reagentSection: the button sits in a Reagent Bag section (no Reagent Bag Icon there)
 local function RenderButton(btn, data, _, col, row, startX, currentY, _, interactiveEmpties, reagentSection)
@@ -483,7 +482,8 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
             end
         end
         if btn.icon and data.info and data.info.itemID then
-            if BagsItemUnusable(data.bag, data.slot, data.itemLink, data.info.itemID) then
+            local live = W.source:Live()
+            if BagsItemUnusable(live and data.bag or nil, live and data.slot or nil, data.itemLink, data.info.itemID) then
                 btn.icon:SetVertexColor(1, 0.1, 0.1)
             elseif EUI._IsItemKnown(data.info.itemID, data.itemLink) then
                 local kc = EUI._KNOWN_ITEM_COLOR
@@ -546,8 +546,7 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
             btn._warbankDim = dimFrame
         end
         local bank = _G.EUI_BankFrame
-        local showDim = bank and bank:IsVisible()
-            and bank.IsWarbandView and bank:IsWarbandView()
+        local showDim = bank and bank:IsVisible() and bank:IsWarbandView() and bank._win.source:Live()
             and not data._isWarbound
         if showDim then
             btn._warbankDim:Show()
@@ -1211,7 +1210,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             -- OneBag: Main Bags (0-4) merged, in bag:slot order; a WoW Forever
             -- special bag (ns.SpecialBags) gets its own section after it. The
             -- keyring (bag -1, the Keyring category's items) is no bag of it.
-            local special = ns.SpecialBags()
+            local special = W.source:Live() and ns.SpecialBags()
             local mainSlots, mainFilled = BagSectionSlots(tempItems, emptySlots, nil, function(bag)
                 return bag >= 0 and bag ~= 5 and not (special and special[bag])
             end)

@@ -43,7 +43,7 @@ local function OfflineBankOn()
 end
 -- ...and one entry per virtual view another addon registered (none: no cost)
 local function FixedViewCount()
-    local n = OfflineBankOn() and 1 or 0
+    local n = 0
     for i = 1, #BAG_VIEWS do
         if BagViewShown(BAG_VIEWS[i]) then n = n + 1 end
     end
@@ -1048,7 +1048,6 @@ function ns.BankRowShown() return not BP().bagHideBankRow end
 function ns.ToggleBankRow()
     local p = BP()
     p.bagHideBankRow = not p.bagHideBankRow or nil
-    if p.bagHideBankRow and ns.GetSelection() == ns.OFFLINE_BANK_VIEW then LeaveOpenRow() end
     EUI_Bags:RefreshInventory()
 end
 
@@ -1085,9 +1084,9 @@ local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroup
         local pinned = PinnedItems()
         local seen
         for _, bag in ipairs(W.source:Containers()) do
-            for slot = 1, (pinned and C_Container.GetContainerNumSlots(bag) or 0) do
-                local info = C_Container.GetContainerItemInfo(bag, slot)
-                local link = info and info.itemID and C_Container.GetContainerItemLink(bag, slot)
+            for slot = 1, (pinned and W.source:NumSlots(bag) or 0) do
+                local info = W.source:Info(bag, slot)
+                local link = info and info.itemID and W.source:Link(bag, slot)
                 if info and info.itemID and IsItemPinned(pinned, link, info.itemID) then
                     local key = NormalizePinKey(link, info.itemID)
                     seen = seen or {}
@@ -1250,13 +1249,13 @@ local function AddItemIcons(lead, seen, idx, cat)
     local withSets = cat.isSetGear and not cat.isEquipSet
     local cats = EUI_CategoryManager:GetCategories()
     for _, bag in ipairs(W.source:Containers()) do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
+        for slot = 1, W.source:NumSlots(bag) or 0 do
+            local info = W.source:Info(bag, slot)
             local icon = info and info.iconFileID
             if icon and not seen[icon] then
                 local held
                 if cat.isPinned then
-                    held = pinned and IsItemPinned(pinned, C_Container.GetContainerItemLink(bag, slot), info.itemID)
+                    held = pinned and IsItemPinned(pinned, W.source:Link(bag, slot), info.itemID)
                 elseif cat.isRecent then
                     held = recent and EUI_Bags.IsRecentEntry({ bag = bag, slot = slot, info = info })
                 elseif cat.isReagentBag then
@@ -1933,7 +1932,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     elseif idx > 0 then
                         ShowCategoryContextMenu(self, idx, self._isGroupHeader, self._isGroupMember)
                     elseif idx >= -2 then
-                        -- All Items, OneBag, MultiBag (not the offline Bank or another addon's view)
+                        -- All Items, OneBag, MultiBag (not another addon's view)
                         MenuUtil.CreateContextMenu(self, ns.WinLater(ViewsMenu))
                     end
                     return
@@ -1964,6 +1963,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     end
                 end
                 if self._didDrag then self._didDrag = false; return end
+                if self._catIdx == -3 then ns.ShowOfflineBank(); return end
                 if self._view then
                     W.spec.selectView(W, self._view)
                 elseif self._isGroupHeader and self._groupName then
