@@ -404,7 +404,7 @@ initFrame:SetScript("OnEvent", function(self)
             local function ApplyBackgrounds()
                 local bags, bank = _G.EUI_Bags, _G.EUI_BankFrame
                 if bags then BagsNS.ApplyWindowBackground(bags.bg, bags.bgOverlay) end
-                if bank then BagsNS.ApplyWindowBackground(bank._bg, bank._bgOverlay) end
+                if bank then BagsNS.ApplyWindowBackground(bank.bg, bank.bgOverlay) end
             end
             -- The tint and its Gradient (the parent's gradient swatch): from the tint
             -- (its Start) to the Gradient color.

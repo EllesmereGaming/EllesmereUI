@@ -1765,13 +1765,11 @@ function CategoryManager:OnEquipmentSetsChanged()
     self._setCatsRetried = nil
 end
 
--- Split mode: do the set categories fold into Item Set Gear's section? The bags
--- fold them unless separated (off by default), the bank keeps them apart unless
--- that is turned off (on by default, today's bank).
-function CategoryManager:FoldSetChildren(bank)
+-- Split mode: do the set categories fold into Item Set Gear's section? Each window folds them unless separated.
+function CategoryManager:FoldSetChildren(win)
     local p = BP()
     if not p.bagSplitSetGearBySet then return false end
-    if bank then return p.bankSetSectionsSeparate == false end
+    if win then return win:Cfg("bagSetSectionsSeparate") ~= true end
     return p.bagSetSectionsSeparate ~= true
 end
 

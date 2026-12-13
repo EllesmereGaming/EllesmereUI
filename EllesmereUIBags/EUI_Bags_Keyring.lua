@@ -13,13 +13,15 @@ local EUI = EllesmereUI
 if not EUI.IS_FOREVER then return end
 local KEYRING = Enum.BagIndex and Enum.BagIndex.Keyring
 if not KEYRING then return end
-local W
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
+local W, EUI_Bags
+I.OnSetWindow(function(v) W = v; EUI_Bags = v.frame end)
 
 local SetInsetBorderColor = I.SetInsetBorderColor
 
 local COLUMNS = 4  -- the keyring grows four slots at a time
-local win
+local win, events
+-- Windows whose OnHide closes the popup they opened
+local hooked = {}
 local slots = {}
 
 -- The keyring reports all its slots; like Blizzard's keyring window, show the
@@ -47,7 +49,7 @@ local function GetOrCreateSlot(idx)
     btn:SetAllPoints(slotParent)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     btn:RegisterForDrag("LeftButton")
-    ns.SkinItemButton(btn, { anchorIcon = true, cooldownFont = true })
+    ns.SkinItemButton(btn)
     ns.GetBagSlotBackground(btn)
     slots[idx] = btn
     return btn
@@ -125,7 +127,7 @@ local function Build()
     end
     EllesmereUI.RegisterEscapeClose(win)
 
-    local events = ns.CreateFrame("Frame")
+    events = ns.CreateFrame("Frame")
     events:SetScript("OnEvent", ns.WinScript(function(_, _, bag)
         if bag == KEYRING then Refresh() end
     end))
@@ -142,17 +144,23 @@ local function Build()
         events:UnregisterAllEvents()
     end))
     EUI_BagsWindow:HookScript("OnShow", ns.WinScript(function() win:Hide() end))
-    -- Closes with the bags it hangs from (Alt-Z leaves IsShown true)
-    EUI_Bags:HookScript("OnHide", ns.WinScript(function(self)
-        if not self:IsShown() then win:Hide() end
-    end))
-    EUI_Bags._keyringWin = win
+    -- Window Scale and the icon switch reach it from either window
+    for _, w in pairs(ns.Windows) do w.frame._keyringWin = win end
 end
 
 -- The header icon's click: open or close the popup above anchor.
 function ns.ToggleKeyringWindow(anchor)
     if not win then Build() end
     if win:IsShown() then win:Hide(); return end
+    -- The popup and its watch run in the window that opened it
+    win._win, events._win = W, W
+    if not hooked[W.key] then
+        hooked[W.key] = true
+        -- Closes with the window it hangs from (Alt-Z leaves IsShown true)
+        EUI_Bags:HookScript("OnHide", ns.WinScript(function(self)
+            if win._win == W and not self:IsShown() then win:Hide() end
+        end))
+    end
     win:ClearAllPoints()
     win:SetPoint("BOTTOMRIGHT", anchor, "TOPLEFT", 0, 2)
     win:Show()

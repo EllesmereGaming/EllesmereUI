@@ -51,10 +51,12 @@ end
 
 local SLOT_SIZE, SPACING = 34, 4
 local W
+-- the current window's frame; the global EUI_Bags stays the bags frame
+local EUI_Bags = EUI_Bags
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local IsEquippableItem = C_Item.IsEquippableItem
 
--- Red-tint usability test (shared with the bank module via EUI). Tooltip must come from
+-- Red-tint usability test. Tooltip must come from
 -- the real item, never GetItemByID: scaling gear's bonus IDs lower its required level, but
 -- GetItemByID shows the unscaled base item's level (reads red). Prefer bag slot > link > ID; cache by link, cleared on a level-up or a skill change.
 local _canUseCache = {}
@@ -131,8 +133,7 @@ _tipWatch:SetScript("OnUpdate", InBags(function(self)
     wipe(_recheckList)
     if not next(_tipItem) then StopWatch() end
     if not changed then return end
-    if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-    if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+    ns.EachWindowFrame("_tintRetry")
 end))
 _tipWatch:SetScript("OnEvent", InBags(function(self, _, id)
     if id then
@@ -266,14 +267,16 @@ do
             wipe(_canUseCache)
             StopWatch()
         end
-        if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-        if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+        for _, win in pairs(ns.Windows) do
+            if win.frame._tintRetry then win.frame._tintRetry() end
+        end
     end)
     -- Hide Unusable Item Tint turned on or off for this character: the answers
     -- above stay good (the switch is asked before them), only the paint changes.
     EllesmereUI._RegisterUnusableTintChanged(function()
-        if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-        if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+        for _, win in pairs(ns.Windows) do
+            if win.frame._tintRetry then win.frame._tintRetry() end
+        end
     end)
 end
 -- WoW Forever: the player's bags (1-4) that hold one kind of item only --
@@ -400,8 +403,10 @@ function EUI_Bags:ApplyWindowLayering()
     if sf and not self._assignSelectMode and not self._pinSelectMode then
         sf:SetFrameStrata(strata)
     end
-    local bank = _G.EUI_BankFrame
-    if bank and bank.ApplyWindowLayering then bank:ApplyWindowLayering() end
+    if W == ns.Windows.bags then
+        local bank = ns.Windows.bank
+        if bank and bank.frame.ApplyWindowLayering then bank.frame:ApplyWindowLayering() end
+    end
     self:RepinIconLevels()
 end
 
@@ -410,8 +415,8 @@ end
 -- goes back above the window with them (one nil test while it was never built).
 function EUI_Bags:RepinIconLevels()
     local I = ns._bagsInternals
-    ns.PinItemPool(I.itemSlots, self, "_slotPinLevel")
-    ns.PinItemPool(I.reagentSlots, EUI_BagsReagent, "_slotPinLevel")
+    ns.PinItemPool(W.pools.slots, self, "_slotPinLevel")
+    if W == ns.Windows.bags then ns.PinItemPool(I.reagentSlots, EUI_BagsReagent, "_slotPinLevel") end
     ns.ResyncListRowLevels()
     if ns.RelevelCategoryTip then ns.RelevelCategoryTip() end
 end
@@ -507,7 +512,7 @@ end
 -- setting itself is never written here. Exposed on EUI so the bank file matches.
 local function GetDefaultBagType(win)
     local p = BP()
-    local v = (win or W):State("defaultView")
+    local v = (win or ns.Windows.bags):State("defaultView")
     if v ~= "all" and v ~= "onebag" and v ~= "multibag" then
         v = p.bagDefaultOneBag and "onebag" or "all"
     end
@@ -525,25 +530,24 @@ function ns.OpenBagViewIndex() return BAG_VIEW_INDEX[GetDefaultBagType()] end
 -- after the profile loads: switching needs a reload, so only one mode ever
 -- builds frames in a session. nil = profile not loaded yet (nothing latched).
 -- Any other saved value reads as "grid".
-local _listMode
 function EUI_Bags.IsListMode()
-    if _listMode == nil then
+    if W.listMode == nil then
         if not EUI.Lite.IsDBReady() then return nil end
-        local mode = BP().bagDisplayMode
-        _listMode = mode == "list"
-        EUI_Bags._compactMode = mode == "compact"
+        local mode = W:Cfg("bagDisplayMode")
+        W.listMode = mode == "list"
+        W.compactMode = mode == "compact"
     end
-    return _listMode
+    return W.listMode
 end
 -- Compact display (EllesmereUIBags_Compact.lua), on IsListMode's latch
 function EUI_Bags.IsCompactMode()
     if EUI_Bags.IsListMode() == nil then return nil end
-    return EUI_Bags._compactMode
+    return W.compactMode
 end
 -- Auto-Size to Fit: not offered with the List display (its rows take the
 -- grip-set width), so a value saved under another display stays off there
 function EUI_Bags.AutoSizeOn()
-    return BP().bagAutoSize == true and not EUI_Bags.IsListMode()
+    return W:Cfg("bagAutoSize") == true and not EUI_Bags.IsListMode()
 end
 -- Auto-Size's height cap in the bag window's own scale: the Max Height share of
 -- the screen (Auto-Size cog, bagAutoSizeMaxPct), 95% when unset or screenOnly.
@@ -565,6 +569,7 @@ end
 
 local function ApplyBagScale()
     local s = BP().bagScale or 1
+    local EUI_Bags = _G.EUI_Bags
     if EUI_Bags then EUI_Bags:SetScale(s) end
     if EUI_BagsReagent then EUI_BagsReagent:SetScale(s) end
     if EUI_BagsWindow then EUI_BagsWindow:SetScale(s) end
@@ -600,7 +605,7 @@ function ns.SetBagScale(s)
         end
         f:SetScale(s)
     end
-    Rescale("bagsPosition", EUI_Bags)
+    Rescale("bagsPosition", _G.EUI_Bags)
     Rescale("bankPosition", _G.EUI_BankFrame)
     ApplyBagScale()
 end
@@ -681,7 +686,7 @@ local function GetColumns()
     if EUI_Bags and EUI_Bags._asCols and EUI_Bags.AutoSizeOn() then
         return EUI_Bags._asCols
     end
-    return BP().bagColumns or 12
+    return W:State("columns") or W.defaultColumns
 end
 local function GetCatTitleSize()
     return BP().bagCatTitleSize or 11
@@ -732,7 +737,11 @@ EllesmereUI.NewInternals(ns, "_bagsInternals", {
 }, {
     SetSlotMetrics = "slotMetricSetters", SetWindow = "windowSetters",
 })
-ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v end
+function ns._bagsInternals.OnSetWindow(fn)
+    local list = ns._bagsInternals.windowSetters
+    list[#list + 1] = fn
+end
+ns._bagsInternals.OnSetWindow(function(v) W = v; EUI_Bags = v.frame end)
 
 -- frame -> the window whose slot size it follows
 local slotFrames = setmetatable({}, { __mode = "k" })
@@ -746,7 +755,6 @@ function ns.OnSlotMetrics(fn)
 end
 -- both refreshes call this first; a change made in combat waits for the next one
 function ns.ApplySlotMetrics(win)
-    win = win or ns.Windows.bags
     -- the sliders' ranges: a hand-edited or imported 0 would divide by zero
     local size = math.min(math.max(tonumber(win:Cfg("bagSlotSize")) or 34, 24), 56)
     local gap = math.min(math.max(tonumber(win:Cfg("bagSlotSpacing")) or 4, 0), 12)
@@ -755,8 +763,6 @@ function ns.ApplySlotMetrics(win)
     for f, owner in pairs(slotFrames) do
         if owner == win then f:SetSize(size, size) end
     end
-    if win == ns.Windows.bags then
-        ns.SLOT_SIZE, ns.SPACING = size, gap
-        ns._bagsInternals.SetSlotMetrics({ size, gap })
-    end
+    if ns.WindowSlotMetrics then ns.InWindow(win, ns.WindowSlotMetrics, size, gap) end
+    if win == ns.Windows.bags then ns._bagsInternals.SetSlotMetrics({ size, gap }) end
 end

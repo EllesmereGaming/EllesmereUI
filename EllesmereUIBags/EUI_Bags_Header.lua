@@ -10,8 +10,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
-local W
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
+local W, EUI_Bags
+I.OnSetWindow(function(v) W = v; EUI_Bags = v.frame end)
 
 local EUI = EllesmereUI
 
@@ -108,7 +108,7 @@ local function CreateHeader()
     header.title = header:CreateFontString(nil, "OVERLAY")
     SetBagFont(header.title, 13)
     header.title:SetPoint("LEFT", header, "LEFT", 8, 0)
-    header.title:SetText(EllesmereUI.L("Inventory"))
+    header.title:SetText(W.spec.title and W.spec.title() or EllesmereUI.L("Inventory"))
     header.title:SetTextColor(1, 1, 1)
 
     -- Item count (updated by RefreshInventory)
@@ -132,7 +132,7 @@ local function CreateHeader()
         header:HookScript("OnShow", ns.WinScript(Fit))
     end
 
-    local search = ns.CreateFrame("EditBox", "EUI_BagSearchBox", header)
+    local search = ns.CreateFrame("EditBox", W.spec.searchName or "EUI_BagSearchBox", header)
     search:SetSize(160, 22)
     search:SetPoint("RIGHT", -35, 0)
     search:SetFont(GetFont(), 12, EUI.GetFontOutlineFlag("bags"))
@@ -160,7 +160,7 @@ local function CreateHeader()
 
     if forever then
         header.bg:Hide()
-        ns.AddForeverBagPortrait(header, "Interface\\Icons\\Inv_misc_bag_08")
+        ns.AddForeverBagPortrait(header, W.spec.portrait or "Interface\\Icons\\Inv_misc_bag_08")
         ns.SkinForeverBagTitle(header.title, header.itemCount)
         sort:ClearAllPoints()
         sort:SetPoint("RIGHT", header, "TOPRIGHT", -9, header._foreverToolsY)
@@ -1200,7 +1200,7 @@ local function CreateHeader()
         C_Timer.After(3, ns.WinLater(hold and BlizzSortDone or BlizzSortDoneUnheld))
     end
 
-    I.BagsSort = function()
+    local function BagsSort()
         if sortLocked or (InCombatLockdown() and SortMovesItems()) then return end
         if W.sel == -1 then
             if EllesmereUIDB and EllesmereUIDB.bagSortWarningDismissed then
@@ -1252,6 +1252,7 @@ local function CreateHeader()
             DoPhysicalSort(true)
         end
     end
+    if W.key == "bags" then I.BagsSort = BagsSort end
     sort:SetScript("OnClick", ns.WinScript(function() W.source:Sort(W) end))
     EUI_Bags._doVisualSort = DoVisualSort
     EUI_Bags._sortBtn = sort
@@ -1266,8 +1267,12 @@ local function CreateHeader()
 
     bagsBtn:SetScript("OnEnter", ns.WinScript(function(self)
         self.icon:SetAlpha(1)
-        if not EUI_BagsWindow:IsVisible() and EUI.ShowWidgetTooltip then
-            EUI.ShowWidgetTooltip(self, "Show Bags")
+        local win = W.spec.bagsWindow and W.spec.bagsWindow() or EUI_BagsWindow
+        if not EUI.ShowWidgetTooltip then return end
+        if win:IsVisible() then
+            EUI.ShowWidgetTooltip(self, W.key == "bank" and EllesmereUI.L("Hide Bank Bags") or EllesmereUI.L("Hide Bags"))
+        else
+            EUI.ShowWidgetTooltip(self, W.key == "bank" and EllesmereUI.L("Show Bank Bags") or EllesmereUI.L("Show Bags"))
         end
     end))
     bagsBtn:SetScript("OnLeave", ns.WinScript(function(self)
@@ -1275,12 +1280,13 @@ local function CreateHeader()
         EUI.HideWidgetTooltip()
     end))
     bagsBtn:SetScript("OnClick", ns.WinScript(function()
-        if EUI_BagsWindow:IsVisible() then
-            EUI_BagsWindow:Hide()
+        local win = W.spec.bagsWindow and W.spec.bagsWindow() or EUI_BagsWindow
+        if win:IsVisible() then
+            win:Hide()
         else
             EUI.HideWidgetTooltip()
-            EUI_BagsWindow:Show()
-            EUI_BagsWindow:RefreshBags()
+            win:Show()
+            win:RefreshBags()
         end
     end))
     EUI_Bags._bagsBtn = bagsBtn
@@ -1327,6 +1333,7 @@ local function CreateHeader()
         ns.PositionForeverBagClose(close)
     end
     close:SetScript("OnClick", ns.WinScript(function()
+        if W.key ~= "bags" then EUI_Bags:Hide(); return end
         EUI_Bags:Hide()
         EUI_BagsReagent:Hide()
         if not EllesmereUIDB then EllesmereUIDB = {} end
@@ -1338,7 +1345,7 @@ local function CreateHeader()
     -- Controller cursor: Cancel finds each window's close control.
     if EUI.PadCP() then
         EUI_Bags.CloseButton = close
-        EUI_BagsWindow.CloseButton = bagsBtn
+        if W.key == "bags" then EUI_BagsWindow.CloseButton = bagsBtn end
     end
 
     -- Bottom-edge separator (1px physical pixel)

@@ -12,8 +12,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
-local W
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
+local W, EUI_Bags
+I.OnSetWindow(function(v) W = v; EUI_Bags = v.frame end)
 
 local GetItemInfo = C_Item.GetItemInfo
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
@@ -262,7 +262,7 @@ local function BuildExpansionBuckets(itemList)
     local byKey = {}
     for _, data in ipairs(itemList) do
         local sk, label
-        if data.itemLink then
+        if data.itemLink and W.spec.midnightByIlvl ~= false then
             local _, _, _, ilvl = GetItemInfo(data.itemLink)
             if ilvl and ilvl >= 180 then
                 sk, label = 11, ExpansionName(11)
@@ -500,11 +500,14 @@ local _seenReag = {}
 -- writes _mergedCount back onto a canonical slot table, both break.
 -- The result must not outlive the render pass that produced it: the copies come
 -- from the slot pool and are recycled by ReleaseAllSlotTables on the next refresh.
+-- The live bank is only open at the banker, where a merged button would hand over one stack.
+local function HandsOverSlots() return W.itemPanelOpen or (W.key == "bank" and W.source:Live()) end
+
 local function MergeDuplicates(items)
     -- Record what this paint was built with, so the bags OnShow can tell that
     -- the state changed while they were hidden and repaint (see OnShow).
     W.paintedPanelOpen = W.itemPanelOpen
-    if W.itemPanelOpen or BP().bagMergeDuplicates == false then return items end
+    if HandsOverSlots() or BP().bagMergeDuplicates == false then return items end
     -- Session-only unmerge marks (EUI_Bags._unmergedLinks, keyed by merge key,
     -- GetItemMergeKey above, not by link: set by the split dialog, wiped when
     -- the bags close, never persisted): a marked item keeps
@@ -561,7 +564,7 @@ local _gainedCarried, _gainedBest = {}, {} -- scratch, wiped per call
 local function RecentGainedItems(items)
     if BP().bagRecentShowGained ~= true then return items end
     W.paintedPanelOpen = W.itemPanelOpen
-    if W.itemPanelOpen then return items end
+    if HandsOverSlots() then return items end
     -- Split marks keep a link's real stacks apart, keyed as in MergeDuplicates.
     local unmerged = EUI_Bags._unmergedLinks
     EUI_Bags._paintedUnmerged = (unmerged ~= nil and next(unmerged) ~= nil) or nil
@@ -612,6 +615,12 @@ end
 -- Saved visual order per category/group in BP().bagVisualOrder, keyed by category index
 -- (number) or group name (string): an ordered list of "bag:slot" strings; missing items append to the end.
 local function GetVisualOrder()
+    -- Only the bags save an order; another window keeps a session one.
+    if W.key ~= "bags" then
+        local o = W.visualOrder
+        if not o then o = {}; W.visualOrder = o end
+        return o
+    end
     if not BP().bagVisualOrder then BP().bagVisualOrder = {} end
     return BP().bagVisualOrder
 end
@@ -737,27 +746,27 @@ local function DetectAndApplySwaps(tempItems, applySwap)
     return false
 end
 
--- Category indices + group names needing re-sort: filled by ResortAfterGroupChange, consumed by RefreshInventory.
-local _pendingResortCats = {}
-local _pendingResortGroups = {}
-
--- Invalidate saved order; RefreshInventory does the re-sort on already-scanned items.
-local function ResortAfterGroupChange(catIndices, groupName)
+-- Category indices + group names needing re-sort, per window (W.pools.resortCats / resortGroups): consumed by RefreshInventory.
+local function MarkResort(catIndices, groupName)
     local order = GetVisualOrder()
     for _, ci in ipairs(catIndices) do
         order[ci] = nil
-        _pendingResortCats[ci] = true
+        W.pools.resortCats[ci] = true
     end
     if groupName then
         order[groupName] = nil
-        _pendingResortGroups[groupName] = true
+        W.pools.resortGroups[groupName] = true
     end
+end
+
+-- Invalidate saved order; RefreshInventory does the re-sort on already-scanned items.
+local function ResortAfterGroupChange(catIndices, groupName)
+    for _, win in pairs(ns.Windows) do ns.InWindow(win, MarkResort, catIndices, groupName) end
 end
 
 -------------------------------------------------------------------------------
 --  Slot pools
 -------------------------------------------------------------------------------
-local itemSlots    = {}
 local reagentSlots = {}
 local bagSlots     = {}
 
@@ -831,14 +840,8 @@ local function RegisterPawnIntegration()
     })
 end
 
--------------------------------------------------------------------------------
---  Per-category state (for targeted sidebar updates on item count changes)
--------------------------------------------------------------------------------
-local _slotCategories = {}     -- bag*1000+slot -> categoryIndex from last full refresh
-
 I._openItemPanels = _openItemPanels
-I._pendingResortCats, I._pendingResortGroups = _pendingResortCats, _pendingResortGroups
-I._slotCategories, I.AcquireSlotTable = _slotCategories, AcquireSlotTable
+I.AcquireSlotTable = AcquireSlotTable
 I.ApplySavedOrder, I.ArmorySlotGroupingEnabled = ApplySavedOrder, ArmorySlotGroupingEnabled
 I.bagSlots, I.BuildExpansionBuckets = bagSlots, BuildExpansionBuckets
 I.BuildSlotBuckets, I.ClearGroupOrder = BuildSlotBuckets, ClearGroupOrder
@@ -846,7 +849,7 @@ I.DetectAndApplySwaps, I.FOOTER_H = DetectAndApplySwaps, FOOTER_H
 I.GetArmorySlotBucket, I.HEADER_H = GetArmorySlotBucket, HEADER_H
 I.GetItemMergeKey = GetItemMergeKey
 I.IsArmoryGearCategory, I.IsGearOnlyGroup = IsArmoryGearCategory, IsGearOnlyGroup
-I.itemSlots, I.MergeDuplicates = itemSlots, MergeDuplicates
+I.MergeDuplicates = MergeDuplicates
 I.PreCacheSortFields, I.reagentSlots = PreCacheSortFields, reagentSlots
 I.RecentGainedItems = RecentGainedItems
 I.RegisterPawnIntegration = RegisterPawnIntegration

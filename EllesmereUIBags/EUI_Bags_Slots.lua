@@ -11,15 +11,15 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
-local W
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
+local W, EUI_Bags, itemSlots
+I.OnSetWindow(function(v) W, EUI_Bags, itemSlots = v, v.frame, v.pools.slots end)
 
 local GetItemInfo = C_Item.GetItemInfo
 local EUI = EllesmereUI
 
 local _bankRouted, BP, GetFont, IsGearItem = I._bankRouted, I.BP, I.GetFont, I.IsGearItem
 local NormalizePinKey, PinnedItems, bagSlots = I.NormalizePinKey, I.PinnedItems, I.bagSlots
-local itemSlots, reagentSlots = I.itemSlots, I.reagentSlots
+local reagentSlots = I.reagentSlots
 local CreateInsetBorder, SetInsetBorderColor = I.CreateInsetBorder, I.SetInsetBorderColor
 
 -------------------------------------------------------------------------------
@@ -52,7 +52,7 @@ _itemDragFrame:SetScript("OnUpdate", ns.WinScript(function(self)
         end
     end
     local bankFrame = _G.EUI_BankFrame
-    local bankSlots = bankFrame and bankFrame._bankSlots
+    local bankSlots = bankFrame and bankFrame._win.pools.slots
     if bankSlots and bankFrame:IsVisible() then
         for _, btn in pairs(bankSlots) do
             if btn:IsShown() and btn:GetParent():IsShown() then
@@ -652,6 +652,8 @@ do
         EUI_Bags._appliedSearch = text
         if not searchWatch then
             searchWatch = ns.CreateFrame("Frame")
+            -- OnSearchUpdate repaints both windows from the bags' side, whichever window searched first
+            searchWatch._win = ns.Windows.bags
             searchWatch:SetScript("OnEvent", ns.WinScript(OnSearchUpdate))
         end
         searchWatch:RegisterEvent("INVENTORY_SEARCH_UPDATE")
@@ -755,7 +757,7 @@ function EUI_Bags.UnregisterItemOverlayIcon(name)
 end
 
 function EUI_Bags.RunItemOverlays(btn, data)
-    local fns = EUI_Bags.itemOverlayIcons
+    local fns = _G.EUI_Bags.itemOverlayIcons
     if next(fns) == nil then return end
     for _, fn in pairs(fns) do
         securecallfunction(fn, btn, data)

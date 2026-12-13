@@ -12,8 +12,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
-local W
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
+local W, EUI_Bags
+I.OnSetWindow(function(v) W = v; EUI_Bags = v.frame end)
 
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local EUI = EllesmereUI
@@ -119,7 +119,7 @@ local function SetInsetBorderThickness(btn, px)
 end
 
 -------------------------------------------------------------------------------
---  Shared with the bank (EllesmereUIBags_Bank.lua loads after this file) via ns
+--  Shared with the later Bags files via ns
 -------------------------------------------------------------------------------
 ns.CreateInsetBorder = CreateInsetBorder
 ns.SetBagFont = SetBagFont
@@ -257,7 +257,7 @@ end
 -- form on the next frame, a closed one at its next open.
 function ns.WindowCornerChanged()
     local bank = _G.EUI_BankFrame
-    if EUI_Bags:IsShown() then ns.SettleWindowPos(EUI_Bags, "bagsPosition") end
+    if EUI_Bags:IsShown() then ns.SettleWindowPos(EUI_Bags, W.spec.stateKeys.position) end
     if bank and bank:IsShown() then ns.SettleWindowPos(bank, "bankPosition") end
 end
 
@@ -401,10 +401,8 @@ end
 -- Flat look for a ContainerFrameItemButtonTemplate slot, plus the text overlay
 -- (above the cooldown swipe) with Count, ItemLevelText and BindTypeText.
 -- Methods only: writing properties onto Blizzard template sub-objects taints.
--- opts: anchorIcon (re-anchor icon to the button), cooldownFont (restyle the
--- cooldown text), flatHighlight (bank: 8% white highlight, with highlight and
--- pushed textures looked up by template field first). Returns the overlay.
-function ns.SkinItemButton(btn, opts)
+-- Returns the overlay.
+function ns.SkinItemButton(btn)
     if btn.NewItemTexture then btn.NewItemTexture:Hide(); btn.NewItemTexture:SetAlpha(0) end
     if btn.BattlepayItemTexture then btn.BattlepayItemTexture:Hide(); btn.BattlepayItemTexture:SetAlpha(0) end
     if btn.flash then btn.flash:Hide(); btn.flash:SetAlpha(0) end
@@ -414,21 +412,11 @@ function ns.SkinItemButton(btn, opts)
     if btn.icon then
         local z = BP().bagItemIconZoom or 0.08
         btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
-        if opts.anchorIcon then
-            btn.icon:ClearAllPoints()
-            btn.icon:SetAllPoints(btn)
-        end
+        btn.icon:ClearAllPoints()
+        btn.icon:SetAllPoints(btn)
     end
 
-    local ht, pt
-    if opts.flatHighlight then
-        ht = btn.HighlightTexture or btn:GetHighlightTexture()
-        if ht then ht:SetTexture(nil); ht:SetColorTexture(1, 1, 1, 0.08) end
-        pt = btn.PushedTexture or btn:GetPushedTexture()
-    else
-        ht = btn:GetHighlightTexture()
-        pt = btn:GetPushedTexture()
-    end
+    local ht, pt = btn:GetHighlightTexture(), btn:GetPushedTexture()
     if ht then ht:ClearAllPoints(); ht:SetAllPoints(btn) end
     if pt then
         pt:SetAtlas(nil)
@@ -450,7 +438,7 @@ function ns.SkinItemButton(btn, opts)
     end
     ns.UnmaskItemButton(btn)
 
-    if opts.cooldownFont and btn.Cooldown then
+    if btn.Cooldown then
         local cdText = btn.Cooldown:GetRegions()
         if cdText and cdText.SetFont then
             EllesmereUI.ApplyIconTextFont(cdText, GetFont(), 11, "bags")

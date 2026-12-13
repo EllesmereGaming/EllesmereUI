@@ -1389,14 +1389,14 @@ if EUI_Bank then
         if bankView.mode then Place(bankView, nil) end
     end)
     -- the live bank keeps resetting the slot count while an alt's showing
-    if EUI_Bank._headerItemCount then
+    ns.OnBankBuilt(function()
         hooksecurefunc(EUI_Bank._headerItemCount, "SetText", function(fs)
             if bankView.painting or bankView.mode ~= "bank" or not bankView.countText then return end
             bankView.painting = true
             fs:SetText(bankView.countText)
             bankView.painting = false
         end)
-    end
+    end)
 else
     SyncBank = function() end
 end

@@ -9,7 +9,7 @@ local BP, SetWindow = I.BP, I.SetWindow
 local CreateFrame, pcall, error, type = CreateFrame, pcall, error, type
 
 local W
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
+I.OnSetWindow(function(v) W = v end)
 
 local Windows = {}
 ns.Windows = Windows
@@ -18,8 +18,17 @@ local Window = {}
 Window.__index = Window
 
 function Window:Cfg(key)
+    local cfg = self.spec.cfg
+    if cfg then return cfg(key) end
     return BP()[key]
 end
+
+local function NewPool(t, k)
+    local v = {}
+    rawset(t, k, v)
+    return v
+end
+local POOLS_MT = { __index = NewPool }
 
 local function StateKey(win, name)
     local key = win.spec.stateKeys[name]
@@ -32,6 +41,13 @@ end
 function Window:SetState(name, v)
     BP()[StateKey(self, name)] = v
 end
+-- The frame at its saved spot, or the window's default spot
+function Window:ApplySpot()
+    local f, pos, d = self.frame, self:State("position"), self.spec.defaultPoint
+    f:ClearAllPoints()
+    if pos then f:SetPoint(pos.point, UIParent, pos.relativePoint, pos.x, pos.y)
+    else f:SetPoint(d[1], UIParent, d[2], d[3], d[4]) end
+end
 
 function ns.NewWindow(spec)
     local win = setmetatable({
@@ -40,7 +56,8 @@ function ns.NewWindow(spec)
         itemPanelOpen = false,
         paintedPanelOpen = false, -- the item-panel state the painted layout was built with
         slotSize = I.SLOT_SIZE, spacing = I.SPACING,
-        pools = { slots = {}, rows = {}, headers = {} },
+        defaultColumns = spec.defaultColumns or 12, fixedHeight = spec.fixedHeight or 650,
+        pools = setmetatable({}, POOLS_MT),
     }, Window)
     local frame = spec.frameName and _G[spec.frameName]
     if type(frame) == "table" then
@@ -71,6 +88,15 @@ function ns.InWindow(win, fn, ...)
 end
 local InWindow = ns.InWindow
 
+-- frame:method(...) on each window that has it, the bags first
+local ORDER = { "bags", "bank" }
+function ns.EachWindowFrame(method, ...)
+    for _, key in ipairs(ORDER) do
+        local f = Windows[key] and Windows[key].frame
+        if f and f[method] then f[method](f, ...) end
+    end
+end
+
 local function WinOf(obj)
     while type(obj) == "table" do
         local win = obj._win
@@ -98,6 +124,17 @@ function ns.WinLater(fn)
     if not fn then return nil end
     local win = W
     return function(...) return InWindow(win, fn, ...) end
+end
+
+-- Every function field the bags frame holds now becomes a method of both frames, each run in its own window.
+function ns.ShareWindowMethods(bags, other)
+    local bf, of = bags.frame, other.frame
+    for k, fn in pairs(bf) do
+        if type(fn) == "function" then
+            bf[k] = function(...) return InWindow(bags, fn, ...) end
+            of[k] = function(...) return InWindow(other, fn, ...) end
+        end
+    end
 end
 
 function ns.CreateFrame(...)

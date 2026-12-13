@@ -10,8 +10,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
-local W
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
+local W, EUI_Bags, _assignOverlays, itemSlots
+I.OnSetWindow(function(v) W, EUI_Bags, _assignOverlays, itemSlots = v, v.frame, v.pools.assignOverlays, v.pools.slots end)
 
 local GetItemInfo = C_Item.GetItemInfo
 local EUI = EllesmereUI
@@ -19,7 +19,7 @@ local EUI = EllesmereUI
 local BP, GetAccentRGB, GetFont, IsGearItem = I.BP, I.GetAccentRGB, I.GetFont, I.IsGearItem
 local IsItemPinned, NormalizePinKey = I.IsItemPinned, I.NormalizePinKey
 local SetBagFont, _openItemPanels, PinnedItems = I.SetBagFont, I._openItemPanels, I.PinnedItems
-local itemSlots, SetInsetBorderColor = I.itemSlots, I.SetInsetBorderColor
+local SetInsetBorderColor = I.SetInsetBorderColor
 local GetInsetBorderStyle, SetInsetBorderThickness = I.GetInsetBorderStyle, I.SetInsetBorderThickness
 
 -------------------------------------------------------------------------------
@@ -128,12 +128,10 @@ local function GetOrCreatePinOverlay()
 end
 
 -- Assign "+" overlay: click/drag an item to assign to a category; pooled so multiple sections can show one simultaneously.
-local _assignOverlays = {}
-local _assignOverlayIdx = 0
-
 local function GetOrCreateAssignOverlay()
-    _assignOverlayIdx = _assignOverlayIdx + 1
-    if _assignOverlays[_assignOverlayIdx] then return OverSlots(_assignOverlays[_assignOverlayIdx]) end
+    local idx = (_assignOverlays.used or 0) + 1
+    _assignOverlays.used = idx
+    if _assignOverlays[idx] then return OverSlots(_assignOverlays[idx]) end
     local ov = ns.CreatePlusButton(EUI_Bags, ns.ASSIGN_PLUS_TIP)
     ns.SizeSlot(ov)
     local function DoAssign(self)
@@ -155,15 +153,15 @@ local function GetOrCreateAssignOverlay()
     ov:SetScript("OnReceiveDrag", ns.WinScript(DoAssign))
     ov:SetScript("OnClick", ns.WinScript(DoAssign))
     ov:Hide()
-    _assignOverlays[_assignOverlayIdx] = ov
+    _assignOverlays[idx] = ov
     return OverSlots(ov)
 end
 
 local function ResetAssignOverlays()
-    for i = 1, _assignOverlayIdx do
+    for i = 1, _assignOverlays.used or 0 do
         _assignOverlays[i]:Hide()
     end
-    _assignOverlayIdx = 0
+    _assignOverlays.used = 0
 end
 
 ExitPinSelectMode = function()
@@ -252,13 +250,13 @@ end
 function ns.SelectSlotUnderCursor(withBank)
     if ns.OfflineUp and ns.OfflineUp() then return nil end  -- an alt's items aren't real slots
     local sf = EUI_Bags._scrollFrame
-    local pool, rows = itemSlots, ns.ListRows
+    local pool, rows = itemSlots, W.pools.rows
     if not (sf and sf:IsMouseOver()) then
         local bank = withBank and _G.EUI_BankFrame
         local bsf = bank and bank:IsShown() and bank._scrollFrame
         if not (bsf and bsf:IsMouseOver()) then return nil end
         if ns.BankOfflineUp and ns.BankOfflineUp() then return nil end
-        pool, rows = bank._bankSlots, bank._bankRows
+        pool, rows = bank._win.pools.slots, bank._win.pools.rows
     end
     local rawCx, rawCy = GetCursorPosition()
     for _ = 1, 2 do
@@ -294,11 +292,11 @@ local function MarkJunkPool(pool, optCoin)
 end
 function ns.PaintJunkModeMarks()
     MarkJunkPool(itemSlots, true)
-    MarkJunkPool(ns.ListRows)
+    MarkJunkPool(W.pools.rows)
     local bank = _G.EUI_BankFrame
     if bank and bank:IsShown() and not (ns.BankOfflineUp and ns.BankOfflineUp()) then
-        MarkJunkPool(bank._bankSlots)
-        MarkJunkPool(bank._bankRows)
+        MarkJunkPool(bank._win.pools.slots)
+        MarkJunkPool(bank._win.pools.rows)
     end
 end
 
@@ -649,13 +647,13 @@ function EUI_Bags:SyncHeaderIcons()
     self._sortBtn:SetShown(sortOn)
     local forever = ns.BagsForever()
     if sortOn or forever then prev, gap = self._sortBtn, 6 end
-    local bagsOn = p.bagShowBagsIcon ~= false
+    local bagsOn = p.bagShowBagsIcon ~= false and (W.key == "bags" or W.spec.bagsWindow() ~= nil)
     bags:ClearAllPoints()
     bags:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
     bags:SetShown(bagsOn)
     if bagsOn then
         prev, gap = bags, 6
-    else
+    elseif W.key == "bags" then
         EUI_BagsWindow:Hide()  -- opened only from Show Bags
     end
     -- Quick Actions (EllesmereUIBags_QuickActions.lua), off by default
@@ -686,15 +684,17 @@ function EUI_Bags:SyncHeaderIcons()
         if keyOn then edge = self._keyringBtn end
     end
     if not keyOn and self._keyringWin then self._keyringWin:Hide() end
-    -- Delete Extra Soul Shards (WoW Forever warlocks), off by default
-    local shard = ns.SyncShardIcon and ns.SyncShardIcon(edge)
-    if shard then edge = shard end
-    -- Low Reagent Warning (WoW Forever), off by default
-    local reagent = ns.SyncReagentIcon and ns.SyncReagentIcon(edge)
-    if reagent then edge = reagent end
-    -- Old Conjured Items (WoW Forever mages), off by default
-    local conj = ns.SyncConjuredIcon and ns.SyncConjuredIcon(edge)
-    if conj then edge = conj end
+    if W.key == "bags" then
+        -- Delete Extra Soul Shards (WoW Forever warlocks), off by default
+        local shard = ns.SyncShardIcon and ns.SyncShardIcon(edge)
+        if shard then edge = shard end
+        -- Low Reagent Warning (WoW Forever), off by default
+        local reagent = ns.SyncReagentIcon and ns.SyncReagentIcon(edge)
+        if reagent then edge = reagent end
+        -- Old Conjured Items (WoW Forever mages), off by default
+        local conj = ns.SyncConjuredIcon and ns.SyncConjuredIcon(edge)
+        if conj then edge = conj end
+    end
     -- The leftmost shown icon bounds the search on Forever and the title on EUI.
     if forever then
         local search, header = self._searchBox, bags:GetParent()
