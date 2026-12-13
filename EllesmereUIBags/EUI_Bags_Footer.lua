@@ -11,6 +11,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
+local W, EUI_Bags
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
 
 local EUI = EllesmereUI
 
@@ -351,11 +353,13 @@ local function CreateFooter()
     footer.bg:SetColorTexture(0, 0, 0, 0.35)
 
     -- Currency displays are created dynamically from Blizzard's tracked currencies
+    local money
+    if not W.spec.buildFooter then
     if not EUI_Bags._currencyPool then
         EUI_Bags._currencyPool = { displays = {}, hitboxes = {} }
     end
 
-    local money = ns.CreateFrame("Frame", "EUI_BagMoneyFrame", footer, "SmallMoneyFrameTemplate")
+    money = ns.CreateFrame("Frame", "EUI_BagMoneyFrame", footer, "SmallMoneyFrameTemplate")
     MoneyFrame_SetType(money, "PLAYER")
 
     for _, suffix in ipairs({"GoldButton", "SilverButton", "CopperButton"}) do
@@ -384,6 +388,7 @@ local function CreateFooter()
             ResetAllGoldData(); HideGoldTooltip(); return
         end
     end))
+    end
 
     -- Top-edge separator (1px physical pixel)
     local PP = EUI and EUI.PP
@@ -393,13 +398,14 @@ local function CreateFooter()
     ftrSep:SetPoint("TOPLEFT", footer, "TOPLEFT", 0, 0)
     ftrSep:SetPoint("TOPRIGHT", footer, "TOPRIGHT", 0, 0)
     ftrSep:SetColorTexture(0.15, 0.15, 0.15, 1)
+    footer.separator = ftrSep
     if ns.BagsForever() then
         ns.SkinForeverBagFooter(footer, footer.bg, ftrSep)
-        money:SetHeight(16)
+        if money then money:SetHeight(16) end
     end
 
     EUI_Bags.Footer, EUI_Bags.Money = footer, money
-    PositionBagMoney(0)
+    if W.spec.buildFooter then W.spec.buildFooter(EUI_Bags, footer) else PositionBagMoney(0) end
 end
 
 -- Relaxed Animations: a tracked currency's amount counts up or down when it
@@ -588,14 +594,14 @@ local function SyncBagFrameToFooter(live)
     if not EUI_Bags:IsVisible() then return end
     local delta = footerH - prev
     local autoSize = EUI_Bags.AutoSizeOn()
-    if autoSize or (EUI.IS_FOREVER and not BP().bagHeight) then
+    if autoSize or (EUI.IS_FOREVER and not W:State("height")) then
         local newH = EUI_Bags.AutoSizeNext(EUI_Bags:GetHeight() + delta, EUI_Bags._asMaxH or EUI_Bags:GetHeight())
         -- Auto-Size's Max Height holds here too (the content area absorbs the rest)
         local capH, userCap = EUI_Bags.AutoSizeMaxH(not autoSize)
         if userCap then newH = math.min(newH, capH) end
         EUI_Bags._asMaxH = newH
         EUI_Bags:SetHeight(newH)
-    elseif BP().bagHeight then
+    elseif W:State("height") then
         -- Grip-set height is the whole window; the content area absorbs it
         return
     else

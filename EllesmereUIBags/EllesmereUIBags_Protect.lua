@@ -29,6 +29,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
+local W, EUI_Bags
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
 
 local EUI = EllesmereUI
 local _emptyP = {}

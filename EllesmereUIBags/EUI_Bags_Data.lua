@@ -12,8 +12,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
-local W
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
+local W, EUI_Bags
+I.windowSetters[#I.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
 
 local GetItemInfo = C_Item.GetItemInfo
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
@@ -227,7 +227,7 @@ local function BuildExpansionBuckets(itemList)
     local byKey = {}
     for _, data in ipairs(itemList) do
         local sk, label
-        if data.itemLink then
+        if data.itemLink and W.spec.midnightByIlvl ~= false then
             local _, _, _, ilvl = GetItemInfo(data.itemLink)
             if ilvl and ilvl >= 180 then
                 sk, label = 11, ExpansionName(11)
@@ -577,6 +577,12 @@ end
 -- Saved visual order per category/group in BP().bagVisualOrder, keyed by category index
 -- (number) or group name (string): an ordered list of "bag:slot" strings; missing items append to the end.
 local function GetVisualOrder()
+    -- Only the bags save an order; another window keeps a session one.
+    if W.key ~= "bags" then
+        local o = W.visualOrder
+        if not o then o = {}; W.visualOrder = o end
+        return o
+    end
     if not BP().bagVisualOrder then BP().bagVisualOrder = {} end
     return BP().bagVisualOrder
 end
@@ -702,27 +708,27 @@ local function DetectAndApplySwaps(tempItems, applySwap)
     return false
 end
 
--- Category indices + group names needing re-sort: filled by ResortAfterGroupChange, consumed by RefreshInventory.
-local _pendingResortCats = {}
-local _pendingResortGroups = {}
-
--- Invalidate saved order; RefreshInventory does the re-sort on already-scanned items.
-local function ResortAfterGroupChange(catIndices, groupName)
+-- Category indices + group names needing re-sort, per window (W.pools.resortCats / resortGroups): consumed by RefreshInventory.
+local function MarkResort(catIndices, groupName)
     local order = GetVisualOrder()
     for _, ci in ipairs(catIndices) do
         order[ci] = nil
-        _pendingResortCats[ci] = true
+        W.pools.resortCats[ci] = true
     end
     if groupName then
         order[groupName] = nil
-        _pendingResortGroups[groupName] = true
+        W.pools.resortGroups[groupName] = true
     end
+end
+
+-- Invalidate saved order; RefreshInventory does the re-sort on already-scanned items.
+local function ResortAfterGroupChange(catIndices, groupName)
+    for _, win in pairs(ns.Windows) do ns.InWindow(win, MarkResort, catIndices, groupName) end
 end
 
 -------------------------------------------------------------------------------
 --  Slot pools
 -------------------------------------------------------------------------------
-local itemSlots    = {}
 local reagentSlots = {}
 local bagSlots     = {}
 
@@ -796,14 +802,8 @@ local function RegisterPawnIntegration()
     })
 end
 
--------------------------------------------------------------------------------
---  Per-category state (for targeted sidebar updates on item count changes)
--------------------------------------------------------------------------------
-local _slotCategories = {}     -- bag*1000+slot -> categoryIndex from last full refresh
-
 I._openItemPanels = _openItemPanels
-I._pendingResortCats, I._pendingResortGroups = _pendingResortCats, _pendingResortGroups
-I._slotCategories, I.AcquireSlotTable = _slotCategories, AcquireSlotTable
+I.AcquireSlotTable = AcquireSlotTable
 I.ApplySavedOrder, I.ArmorySlotGroupingEnabled = ApplySavedOrder, ArmorySlotGroupingEnabled
 I.bagSlots, I.BuildExpansionBuckets = bagSlots, BuildExpansionBuckets
 I.BuildSlotBuckets, I.ClearGroupOrder = BuildSlotBuckets, ClearGroupOrder
@@ -811,7 +811,7 @@ I.DetectAndApplySwaps, I.FOOTER_H = DetectAndApplySwaps, FOOTER_H
 I.GetArmorySlotBucket, I.HEADER_H = GetArmorySlotBucket, HEADER_H
 I.GetItemMergeKey = GetItemMergeKey
 I.IsArmoryGearCategory, I.IsGearOnlyGroup = IsArmoryGearCategory, IsGearOnlyGroup
-I.itemSlots, I.MergeDuplicates = itemSlots, MergeDuplicates
+I.MergeDuplicates = MergeDuplicates
 I.PreCacheSortFields, I.reagentSlots = PreCacheSortFields, reagentSlots
 I.RecentGainedItems = RecentGainedItems
 I.RegisterPawnIntegration = RegisterPawnIntegration

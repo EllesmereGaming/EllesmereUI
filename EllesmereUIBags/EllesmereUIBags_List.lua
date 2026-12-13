@@ -10,8 +10,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.SetBagFont) then return end
-local W
-ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v end
+local W, EUI_Bags
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
 
 local EUI = EllesmereUI
 local L = EllesmereUI.L
@@ -145,7 +145,6 @@ local function StampItem(d)
     local key = classID and SPLIT_KEY[classID]
     d._lvSub = (key and BP()[key] and subType) or ""
 end
-ns.StampListItem = StampItem
 
 -- Static comparator (no per-refresh closures); _sk/_sa set before each sort.
 local _sk, _sa = "_lvQuality", false
@@ -159,7 +158,6 @@ local function ListCompare(a, b)
     if a.bag ~= b.bag then return a.bag < b.bag end
     return a.slot < b.slot
 end
-ns.ListCompare = ListCompare
 
 -- OneBag / MultiBag: real bag/slot order
 local function SlotCompare(a, b)
@@ -182,8 +180,9 @@ end
 -------------------------------------------------------------------------------
 --  Frame pools
 -------------------------------------------------------------------------------
-local _rows, _sections, _hdrBars = {}, {}, {}
-local _rowsUsed, _sectionsUsed = 0, 0
+local _rows, _sections
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) _rows, _sections = v.pools.rows, v.pools.listSections end
+local _hdrBars = {}
 
 local function SkinRow(btn)
     -- Methods only on template sub-objects (property writes taint)
@@ -323,7 +322,7 @@ local function ToggleCollapsed(self)
     if not set then set = {}; p.bagListCollapsed = set end
     if IsShiftKeyDown() and not self._sub then
         local collapse = not IsCollapsed(self._key) or nil
-        for i = 1, _sectionsUsed do
+        for i = 1, W.sectionsUsed do
             local s = _sections[i]
             if not s._sub then SetCollapsed(set, s._key, collapse) end
         end
@@ -393,7 +392,6 @@ local function LayoutColumns(rowW)
     end
     return cols
 end
-ns.ListLayoutColumns = LayoutColumns
 
 -------------------------------------------------------------------------------
 --  Column header bar: click sorts, drag reorders, right-click edits columns
@@ -847,10 +845,8 @@ local function RenderRow(btn, data, cols, rowW, x, y, stripe, dim, reagentSectio
     -- Tooltip requery after the slot re-assignment (see RenderButton)
     if GameTooltip:IsOwned(btn) and btn.UpdateTooltip then btn:UpdateTooltip() end
 end
-ns.RenderListRow = RenderRow
 
 -- Mark mode: the row pool it hit-tests
-ns.ListRows = _rows
 
 -- Re-pins each host's rows (the bags and the bank) after its level moved (ns.PinItemPool)
 function ns.ResyncListRowLevels()
@@ -890,12 +886,11 @@ local function RenderEmptyRow(btn, cols, d, rowW, x, y, stripe)
     EUI_Bags.RunItemOverlays(btn, d)
     if GameTooltip:IsOwned(btn) and btn.UpdateTooltip then btn:UpdateTooltip() end
 end
-ns.ListRowH = RowH
 
 -- Returns the header height and whether the section is collapsed.
 local function PlaceSection(key, label, count, x, y, w, sub)
-    _sectionsUsed = _sectionsUsed + 1
-    local s = GetOrCreateSection(_sectionsUsed)
+    W.sectionsUsed = W.sectionsUsed + 1
+    local s = GetOrCreateSection(W.sectionsUsed)
     s:SetParent(EUI_Bags._scrollChild)
     s:ClearAllPoints()
     s:SetPoint("TOPLEFT", x + (sub and 12 or 0), y)
@@ -1100,7 +1095,7 @@ function ns.RenderListView(items, opts)
     ns.UpdateListHeaderBar(EUI_Bags, cols, opts.leftX, opts.topY, opts.startX, slotView ~= nil)
 
     for _, s in ipairs(_sections) do s:Hide() end
-    _sectionsUsed, _rowsUsed = 0, 0
+    W.sectionsUsed, W.rowsUsed = 0, 0
     local x, y = opts.startX, -4
     local showValue = BP().bagListSectionValue == true
     local rowH = RowH()
@@ -1119,17 +1114,19 @@ function ns.RenderListView(items, opts)
             for _, bag in ipairs(W.source:MultiContainers()) do
                 if not (special and special[bag]) then total = total + C_Container.GetContainerNumSlots(bag) end
             end
-            label, secKey = L("Main Bags"), "bagmain"
+            label, secKey = W.source:OneName(), "bagmain"
             count = "(" .. b.n .. " / " .. total .. ")"
         elseif slotView then
-            label, secKey = ns.BagDisplayName(b.key), "bag" .. b.key
-            count = "(" .. b.n .. " / " .. C_Container.GetContainerNumSlots(b.key) .. ")"
+            label, secKey = W.source:SectionName(b.key), "bag" .. b.key
+            if W.source.kind == "bags" then
+                count = "(" .. b.n .. " / " .. C_Container.GetContainerNumSlots(b.key) .. ")"
+            end
         else label, secKey = cats[b.key].name, cats[b.key]._defaultName end
         count = count or ("(" .. b.n .. ")")
         if showValue and b.sell > 0 then count = count .. "  " .. C_CurrencyInfo.GetCoinTextureString(b.sell) end
         local h, collapsed = PlaceSection(secKey, label, count, x, y, rowW, false)
         if secKey == "recent" and BP().bagShowRecentClear == true then
-            local s = _sections[_sectionsUsed]
+            local s = _sections[W.sectionsUsed]
             s._line:SetPoint("RIGHT", ns.ShowRecentClearButton(s), "LEFT", -6, 0)
         end
         y = y - h
@@ -1149,9 +1146,9 @@ function ns.RenderListView(items, opts)
             -- Recent Items: newest pickup first, whatever the column sort
             if not subCollapsed then table.sort(sl, b.key == "recent" and ns.RecentCompare or rowCompare) end
             for i, d in ipairs(subCollapsed and _emptyP or sl) do
-                local btn = GetOrCreateRow(_rowsUsed + 1)
+                local btn = GetOrCreateRow(W.rowsUsed + 1)
                 if btn then  -- nil in combat (see GetOrCreateRow)
-                    _rowsUsed = _rowsUsed + 1
+                    W.rowsUsed = W.rowsUsed + 1
                     btn:GetParent():SetParent(child)
                     if d.info then
                         RenderRow(btn, d, cols, rowW, x, y, i % 2 == 0,
@@ -1165,6 +1162,6 @@ function ns.RenderListView(items, opts)
         end
         y = y - 6
     end
-    for i = _rowsUsed + 1, #_rows do _rows[i]:GetParent():Hide() end
+    for i = W.rowsUsed + 1, #_rows do _rows[i]:GetParent():Hide() end
     return math.abs(y) + 10, COLHDR_H
 end

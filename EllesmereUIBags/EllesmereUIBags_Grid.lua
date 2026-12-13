@@ -10,8 +10,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
-local W
-ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v end
+local W, EUI_Bags
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
 
 local EUI = EllesmereUI
 local _emptyP = {}
@@ -19,10 +19,10 @@ local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 local GetItemInfo = C_Item.GetItemInfo
 local GetItemQualityColor = C_Item.GetItemQualityColor
 
-local itemSlots = ns.itemSlots
+local itemSlots
 local _itemDragFrame = ns.itemDragFrame
-local _catHeaders = ns.catHeaders
-local _expSubHeaders = ns.expSubHeaders
+local _catHeaders, _expSubHeaders
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) itemSlots, _catHeaders, _expSubHeaders = v.pools.slots, v.pools.headers, v.pools.expHeaders end
 local QUEST_BORDER_COLOR = ns.QUEST_BORDER_COLOR
 local QualityBorderColor = ns.QualityBorderColor
 local BagsItemUnusable = ns.BagsItemUnusable
@@ -148,7 +148,7 @@ local function GetOrCreateSlot(idx)
         EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
     end))
 
-    local textOverlay = ns.SkinItemButton(btn, { anchorIcon = true, cooldownFont = true })
+    local textOverlay = ns.SkinItemButton(btn)
     local countSize = BP().bagCountFontSize or 11
     local fontPath = GetFont()
 
@@ -1201,11 +1201,10 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
         -- One bag's items + empties as a section titled with the bag's name, in
         -- slot order (MultiBag's bags, OneBag's special bags).
-        local BagDisplayName = ns.BagDisplayName
         local function RenderOneBag(bag)
             local bagList, bagFilled = BagSectionSlots(tempItems, emptySlots, bag)
             if #bagList > 0 then
-                RenderBagGrid(BagDisplayName(bag) .. " (" .. bagFilled .. " / " .. #bagList .. ")", bagList)
+                RenderBagGrid(W.source:SectionLabel(bag, bagFilled, #bagList), bagList)
             end
         end
 
@@ -1216,7 +1215,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             local mainSlots, mainFilled = BagSectionSlots(tempItems, emptySlots, nil, function(bag)
                 return bag ~= 5 and not (special and special[bag])
             end)
-            RenderBagGrid(EllesmereUI.Lf("Main Bags (%d / %d)", mainFilled, #mainSlots), mainSlots)
+            RenderBagGrid(W.source:OneLabel(mainFilled, #mainSlots), mainSlots)
             if special then
                 for bag = 1, 4 do
                     if special[bag] then RenderOneBag(bag) end
@@ -1297,7 +1296,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 and not alwaysShow
 
             local useExpNest = nestByExpansion
-                and BP().bagNestByExpansion
+                and W:Cfg("bagNestByExpansion")
                 and not useSlotNest
                 and itemCount > 0
                 and not showPinAdd
@@ -1530,7 +1529,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         -- holding it: they move with it in the sidebar and hide with it (a set
         -- category's own index is fixed until the list is built again).
         local function RenderSetSections()
-            if EUI_CategoryManager:FoldSetChildren() then return end
+            if EUI_CategoryManager:FoldSetChildren(W) then return end
             for si, sc in ipairs(cats) do
                 if sc.isEquipSet and not EUI_CategoryManager:IsCategoryOff(sc, dc) then
                     RenderSection(sc.name, itemsByCat[si] or {}, false, nil, nil, si, true)
@@ -1580,7 +1579,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                                 end
                             end
                             -- The Item Set Gear anchor folds in its set children's items
-                            if EUI_CategoryManager:FoldSetChildren() and cats[mi] and cats[mi].isSetGear and not cats[mi].isEquipSet then
+                            if EUI_CategoryManager:FoldSetChildren(W) and cats[mi] and cats[mi].isSetGear and not cats[mi].isEquipSet then
                                 for i, c in ipairs(cats) do
                                     if c.isEquipSet and itemsByCat[i] then
                                         for _, data in ipairs(itemsByCat[i]) do
@@ -1615,7 +1614,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 if not hiddenSet[cat._defaultName] and not EUI_CategoryManager:IsCategoryOff(cat, dc) then
                     local catItems = itemsByCat[ci] or {}
                     -- The Item Set Gear anchor folds in its set children's items
-                    if cat.isSetGear and EUI_CategoryManager:FoldSetChildren() then
+                    if cat.isSetGear and EUI_CategoryManager:FoldSetChildren(W) then
                         local folded = nil
                         for i, c in ipairs(cats) do
                             if c.isEquipSet and itemsByCat[i] then
@@ -1772,7 +1771,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             local useSlotNest = armorySlotGrouping and IsGearOnlyGroup(selectedGroupName)
 
             -- Separated set children are members of their own, after the anchor
-            if BP().bagSplitSetGearBySet and not EUI_CategoryManager:FoldSetChildren() then
+            if BP().bagSplitSetGearBySet and not EUI_CategoryManager:FoldSetChildren(W) then
                 local withSets = {}
                 for _, mi in ipairs(members) do
                     withSets[#withSets + 1] = mi
@@ -1788,7 +1787,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             for _, mi in ipairs(members) do itemsByMember[mi] = {} end
             -- Split-mode set children fold into their anchor member's section
             local anchorMi, childSet
-            if EUI_CategoryManager:FoldSetChildren() then
+            if EUI_CategoryManager:FoldSetChildren(W) then
                 for _, mi in ipairs(members) do
                     if cats[mi] and cats[mi].isSetGear and not cats[mi].isEquipSet then anchorMi = mi; break end
                 end

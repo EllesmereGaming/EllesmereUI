@@ -18,8 +18,17 @@ local Window = {}
 Window.__index = Window
 
 function Window:Cfg(key)
+    local cfg = self.spec.cfg
+    if cfg then return cfg(key) end
     return BP()[key]
 end
+
+local function NewPool(t, k)
+    local v = {}
+    rawset(t, k, v)
+    return v
+end
+local POOLS_MT = { __index = NewPool }
 
 local function StateKey(win, name)
     local key = win.spec.stateKeys[name]
@@ -40,7 +49,8 @@ function ns.NewWindow(spec)
         itemPanelOpen = false,
         paintedPanelOpen = false, -- the item-panel state the painted layout was built with
         slotSize = I.SLOT_SIZE, spacing = I.SPACING,
-        pools = { slots = {}, rows = {}, headers = {} },
+        defaultColumns = spec.defaultColumns or 12, fixedHeight = spec.fixedHeight or 650,
+        pools = setmetatable({}, POOLS_MT),
     }, Window)
     local frame = spec.frameName and _G[spec.frameName]
     if type(frame) == "table" then
@@ -91,6 +101,17 @@ function ns.WinLater(fn)
     if not fn then return nil end
     local win = W
     return function(...) return InWindow(win, fn, ...) end
+end
+
+-- Every function field the bags frame holds now becomes a method of both frames, each run in its own window.
+function ns.ShareWindowMethods(bags, other)
+    local bf, of = bags.frame, other.frame
+    for k, fn in pairs(bf) do
+        if type(fn) == "function" then
+            bf[k] = function(...) return InWindow(bags, fn, ...) end
+            of[k] = function(...) return InWindow(other, fn, ...) end
+        end
+    end
 end
 
 function ns.CreateFrame(...)

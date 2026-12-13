@@ -10,8 +10,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
-local W
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
+local W, EUI_Bags
+I.windowSetters[#I.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
 
 local GetItemInfo = C_Item.GetItemInfo
 local EUI = EllesmereUI
@@ -19,7 +19,8 @@ local EUI = EllesmereUI
 local BP, GetAccentRGB, GetFont, IsGearItem = I.BP, I.GetAccentRGB, I.GetFont, I.IsGearItem
 local IsItemPinned, NormalizePinKey = I.IsItemPinned, I.NormalizePinKey
 local SetBagFont, _openItemPanels, PinnedItems = I.SetBagFont, I._openItemPanels, I.PinnedItems
-local itemSlots, SetInsetBorderColor = I.itemSlots, I.SetInsetBorderColor
+local itemSlots, SetInsetBorderColor = nil, I.SetInsetBorderColor
+I.windowSetters[#I.windowSetters + 1] = function(v) itemSlots = v.pools.slots end
 local GetInsetBorderStyle, SetInsetBorderThickness = I.GetInsetBorderStyle, I.SetInsetBorderThickness
 
 -------------------------------------------------------------------------------
@@ -252,13 +253,13 @@ end
 function ns.SelectSlotUnderCursor(withBank)
     if ns.OfflineUp and ns.OfflineUp() then return nil end  -- an alt's items aren't real slots
     local sf = EUI_Bags._scrollFrame
-    local pool, rows = itemSlots, ns.ListRows
+    local pool, rows = itemSlots, W.pools.rows
     if not (sf and sf:IsMouseOver()) then
         local bank = withBank and _G.EUI_BankFrame
         local bsf = bank and bank:IsShown() and bank._scrollFrame
         if not (bsf and bsf:IsMouseOver()) then return nil end
         if ns.BankOfflineUp and ns.BankOfflineUp() then return nil end
-        pool, rows = bank._bankSlots, bank._bankRows
+        pool, rows = bank._win.pools.slots, bank._win.pools.rows
     end
     local rawCx, rawCy = GetCursorPosition()
     for _ = 1, 2 do
@@ -294,11 +295,11 @@ local function MarkJunkPool(pool, optCoin)
 end
 function ns.PaintJunkModeMarks()
     MarkJunkPool(itemSlots, true)
-    MarkJunkPool(ns.ListRows)
+    MarkJunkPool(W.pools.rows)
     local bank = _G.EUI_BankFrame
     if bank and bank:IsShown() and not (ns.BankOfflineUp and ns.BankOfflineUp()) then
-        MarkJunkPool(bank._bankSlots)
-        MarkJunkPool(bank._bankRows)
+        MarkJunkPool(bank._win.pools.slots)
+        MarkJunkPool(bank._win.pools.rows)
     end
 end
 
@@ -649,13 +650,13 @@ function EUI_Bags:SyncHeaderIcons()
     self._sortBtn:SetShown(sortOn)
     local forever = ns.BagsForever()
     if sortOn or forever then prev, gap = self._sortBtn, 6 end
-    local bagsOn = p.bagShowBagsIcon ~= false
+    local bagsOn = p.bagShowBagsIcon ~= false and (W.key == "bags" or W.spec.bagsWindow() ~= nil)
     bags:ClearAllPoints()
     bags:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
     bags:SetShown(bagsOn)
     if bagsOn then
         prev, gap = bags, 6
-    else
+    elseif W.key == "bags" then
         EUI_BagsWindow:Hide()  -- opened only from Show Bags
     end
     -- Quick Actions (EllesmereUIBags_QuickActions.lua), off by default

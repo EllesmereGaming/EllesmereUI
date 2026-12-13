@@ -1,0 +1,334 @@
+if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
+-- EUI_Bank_Tabs.lua: the bank sidebar's view, tab and purchase rows, the Forever bank bag slots and base-tab prompt.
+local ns = select(2, ...)
+local I = ns._bagsInternals
+if not I or I.broken then return end
+I.broken = true
+
+local EUI = EllesmereUI
+local BP, GetFont = I.BP, I.GetFont
+local InCombatLockdown = InCombatLockdown
+
+local Tabs = {}
+ns.BankTabs = Tabs
+
+local VIEW_SEL = { all = 0, onebag = -1, multibag = -2, tab = -2 }
+function Tabs.ViewSel(win, view)
+    local layout = ns.BankViewLayout(view)
+    if layout == "onebag" and win:Cfg("bankGroupByCategory") == true then layout = "all" end
+    return VIEW_SEL[layout]
+end
+
+local function Used(src, ids)
+    local used = 0
+    for _, bag in ipairs(ids) do
+        for slot = 1, src:NumSlots(bag) do
+            if src:Info(bag, slot) then used = used + 1 end
+        end
+    end
+    return used
+end
+
+local function CanBuy(bankType)
+    return C_Bank and C_Bank.CanPurchaseBankTab and C_Bank.HasMaxBankTabs and bankType
+        and C_Bank.CanPurchaseBankTab(bankType) and not C_Bank.HasMaxBankTabs(bankType)
+end
+
+-- The view rows: each bank kind's rows while it has tabs (the warband set only on a warband banker)
+function Tabs.SidebarViews(win, list)
+    local counts = {}
+    for _, v in ipairs(ns.BankViews()) do
+        local kind = ns.BankViewKind(v.id)
+        local src = win.sources[kind]
+        local tabs = src:Tabs()
+        if #tabs > 0 and not (win.warbandOnly and kind == "char") then
+            if not counts[kind] then
+                local ids = {}
+                for i, t in ipairs(tabs) do ids[i] = t.bagID end
+                counts[kind] = Used(src, ids)
+            end
+            list[#list + 1] = {
+                catIdx = Tabs.ViewSel(win, v.id), view = v.id, name = EllesmereUI.L(v.label),
+                icon = v.icon, count = counts[kind],
+            }
+        end
+    end
+end
+
+function Tabs.SidebarExtras(win, list)
+    if win:Cfg("bankHideTabsInSidebar") == true and win:Cfg("bankCategorySidebar") == true then return end
+    for _, kind in ipairs({ "char", "warband" }) do
+        local src = win.sources[kind]
+        if not (win.warbandOnly and kind == "char") then
+            local prefix = kind == "warband" and "w:" or ""
+            for _, t in ipairs(src:Tabs()) do
+                list[#list + 1] = {
+                    catIdx = -2, view = prefix .. "tab:" .. t.bagID, tabBag = t.bagID, name = t.name,
+                    icon = t.icon or (kind == "warband" and 1542854 or 133652), count = Used(src, { t.bagID }),
+                }
+            end
+            local bankType = ns.BankTypeOf(kind)
+            if CanBuy(bankType) then
+                list[#list + 1] = {
+                    catIdx = -100, purchase = bankType, icon = 133784,
+                    name = EllesmereUI.L(kind == "warband" and "Buy Warbank Tab" or "Buy Bank Tab"),
+                }
+            end
+        end
+    end
+end
+
+local purchaseBtns = {}
+local function PurchaseButton(sidebar, bankType)
+    local b = purchaseBtns[bankType]
+    if b or InCombatLockdown() then return b end
+    b = CreateFrame("Button", nil, sidebar, "BankPanelPurchaseButtonScriptTemplate")
+    b:SetAttribute("overrideBankType", bankType)
+    b:EnableMouse(true)
+    b:SetAlpha(0)
+    b:Hide()
+    b:SetScript("OnEnter", function(self)
+        if self._visualBtn then self._visualBtn._bg:SetColorTexture(1, 1, 1, 0.06) end
+    end)
+    b:SetScript("OnLeave", function(self)
+        if self._visualBtn then self._visualBtn._bg:SetColorTexture(1, 1, 1, 0) end
+    end)
+    purchaseBtns[bankType] = b
+    return b
+end
+
+-- Secure purchase buttons sit over their rows (created and moved out of combat only)
+function Tabs.SidebarPainted(win, btns, n)
+    if InCombatLockdown() then
+        for i = 1, n do
+            if btns[i]._purchase then
+                ns.CombatQueue.Defer("bankPurchaseRows", function() win.frame:RefreshBank() end)
+                return
+            end
+        end
+        return
+    end
+    local placed = {}
+    for i = 1, n do
+        local btn = btns[i]
+        local bankType = btn._purchase
+        if bankType then
+            btn:SetAlpha(0.6)
+            btn._count:Hide()
+            local sec = PurchaseButton(btn:GetParent(), bankType)
+            sec._visualBtn = btn
+            sec:SetParent(btn:GetParent())
+            sec:ClearAllPoints()
+            sec:SetAllPoints(btn)
+            sec:SetFrameLevel(btn:GetFrameLevel() + 20)
+            sec:Show()
+            placed[bankType] = true
+        else
+            btn:SetAlpha(1)
+        end
+    end
+    for bankType, b in pairs(purchaseBtns) do
+        if not placed[bankType] then b:Hide() end
+    end
+end
+
+-- Forever: the base bank's free first tab, offered over the empty item area
+local prompt
+local function BaseTabFree(win)
+    if win.warbandOnly or not C_Bank.CanPurchaseBankTab(Enum.BankType.Character) then return false end
+    local data = C_Bank.FetchNextPurchasableBankTabData(Enum.BankType.Character)
+    return data ~= nil and data.tabCost == 0
+end
+function Tabs.UpdateBaseTabPrompt(win, show)
+    if not EUI.IS_FOREVER then return end
+    if not (show and BaseTabFree(win)) then
+        if prompt then prompt:Hide() end
+        return
+    end
+    if not prompt then
+        if InCombatLockdown() then return end
+        local sf = win.frame._scrollFrame
+        prompt = CreateFrame("Frame", nil, win.frame)
+        prompt:SetPoint("TOPLEFT", sf, "TOPLEFT", 0, 0)
+        prompt:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", 0, 0)
+        prompt:SetFrameLevel(sf:GetFrameLevel() + 10)
+        local msg = prompt:CreateFontString(nil, "OVERLAY")
+        msg:SetFont(GetFont(), 13, "")
+        msg:SetTextColor(1, 1, 1, 0.75)
+        msg:SetWidth(300)
+        msg:SetJustifyH("CENTER")
+        msg:SetPoint("BOTTOM", prompt, "CENTER", 0, 14)
+        msg:SetText(EllesmereUI.L("Your base bank slots come with a free bank tab. Open it once to start using your bank."))
+        local g = EUI.ELLESMERE_GREEN
+        local visual = EUI.MakeActionButton(prompt, GetFont(), EllesmereUI.L("Open Bank Slots"), g.r, g.g, g.b, { w = 200, square = true })
+        visual:SetPoint("TOP", prompt, "CENTER", 0, -6)
+        visual:EnableMouse(false)
+        local buy = CreateFrame("Button", nil, prompt, "BankPanelPurchaseButtonScriptTemplate")
+        buy:SetAttribute("overrideBankType", Enum.BankType.Character)
+        buy:SetAllPoints(visual)
+        buy:SetFrameLevel(visual:GetFrameLevel() + 5)
+        buy:SetScript("OnEnter", function() visual:GetScript("OnEnter")(visual) end)
+        buy:SetScript("OnLeave", function() visual:GetScript("OnLeave")(visual) end)
+    end
+    prompt:Show()
+end
+
+-- Forever: the bank bag slots window under Show Bags
+local bagsWin
+local function BuildBankBagsWindow(win)
+    local bank = win.frame
+    local BANK_BAG_SLOTS = Enum.BagIndex.Characterbanktab
+    local SetInsetBorderColor = ns.SetInsetBorderColor
+    bagsWin = CreateFrame("Frame", nil, bank)
+    bagsWin:Hide()
+    bagsWin:SetFrameLevel(bank:GetFrameLevel() + 20)
+    bagsWin:EnableMouse(true)
+    bagsWin:SetClampedToScreen(true)
+    local winBg = bagsWin:CreateTexture(nil, "BACKGROUND")
+    winBg:SetAllPoints()
+    winBg:SetColorTexture(0.02, 0.02, 0.02, 0.95)
+    EUI.PanelPP.CreateBorder(bagsWin, 0.1, 0.1, 0.1, 1, 1, "OVERLAY", 7)
+    bagsWin:SetPoint("BOTTOMRIGHT", bank._bagsBtn, "TOPRIGHT", 0, 2)
+
+    local function PickupBag(self)
+        if self.bought then C_Container.PickupContainerItem(BANK_BAG_SLOTS, self.bagSlot) end
+    end
+    local slots = {}
+    local function BagSlot(idx)
+        if slots[idx] then return slots[idx] end
+        local btn = CreateFrame("Button", nil, bagsWin)
+        ns.SizeSlot(btn)
+        btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        btn:RegisterForDrag("LeftButton")
+        btn.icon = btn:CreateTexture(nil, "ARTWORK")
+        btn.icon:SetAllPoints()
+        btn.Count = btn:CreateFontString(nil, "OVERLAY")
+        EUI.ApplyIconTextFont(btn.Count, GetFont(), BP().bagCountFontSize or 11, "bags")
+        btn.Count:SetPoint("BOTTOMRIGHT", -2, 2)
+        btn.Count:SetTextColor(1, 1, 1)
+        ns.CreateInsetBorder(btn, true)
+        btn:SetScript("OnClick", PickupBag)
+        btn:SetScript("OnDragStart", PickupBag)
+        btn:SetScript("OnReceiveDrag", PickupBag)
+        btn:SetScript("OnEnter", function(self)
+            SetInsetBorderColor(self, 1, 1, 1, 1)
+            if self.hasBag then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetBagItem(BANK_BAG_SLOTS, self.bagSlot)
+                GameTooltip:Show()
+            else
+                EUI.ShowWidgetTooltip(self, self.bought and BANK_BAG or BANK_BAG_PURCHASE)
+            end
+        end)
+        btn:SetScript("OnLeave", function(self)
+            SetInsetBorderColor(self, self._bdrR, self._bdrG, self._bdrB, 1)
+            GameTooltip:Hide()
+            EUI.HideWidgetTooltip()
+        end)
+        slots[idx] = btn
+        return btn
+    end
+
+    local buyBtn
+    local function NextSlotCost()
+        local data = C_Bank.CanPurchaseBankTab(Enum.BankType.Character)
+            and C_Bank.FetchNextPurchasableBankTabData(Enum.BankType.Character)
+        if not data then return nil end
+        return data.tabCost, data.canAfford
+    end
+    local function PlaceBuyButton(slot)
+        if not slot or not NextSlotCost() then
+            if buyBtn then buyBtn:Hide() end
+            return
+        end
+        if not buyBtn then
+            if InCombatLockdown() then return end
+            buyBtn = CreateFrame("Button", nil, bagsWin, "BankPanelPurchaseButtonScriptTemplate")
+            buyBtn:SetAttribute("overrideBankType", Enum.BankType.Character)
+            buyBtn:SetScript("OnEnter", function(self)
+                local s = self._slot
+                if not s then return end
+                SetInsetBorderColor(s, 1, 1, 1, 1)
+                local cost, canAfford = NextSlotCost()
+                local text = BANK_BAG_PURCHASE
+                if cost then
+                    local money = GetMoneyString(cost, true)
+                    if canAfford == false then money = EUI.COLOR_CODES.BAD .. money .. "|r" end
+                    text = text .. "\n" .. money
+                end
+                EUI.ShowWidgetTooltip(self, text)
+            end)
+            buyBtn:SetScript("OnLeave", function(self)
+                local s = self._slot
+                if s then SetInsetBorderColor(s, s._bdrR, s._bdrG, s._bdrB, 1) end
+                EUI.HideWidgetTooltip()
+            end)
+        end
+        if InCombatLockdown() then return end
+        buyBtn._slot = slot
+        buyBtn:ClearAllPoints()
+        buyBtn:SetAllPoints(slot)
+        buyBtn:SetFrameLevel(slot:GetFrameLevel() + 5)
+        buyBtn:Show()
+    end
+
+    function bagsWin:RefreshBags()
+        if not self:IsShown() then return end
+        local size, gap = win.slotSize, win.spacing
+        local maxBags = C_Bank.FetchMaxNumBankTabs(Enum.BankType.Character)
+        local bought = C_Bank.FetchPurchasedBankTabData(Enum.BankType.Character)
+        local nextSlot
+        local z = BP().bagItemIconZoom or 0.08
+        local n = 0
+        for bagSlot = 2, maxBags do
+            n = n + 1
+            local btn = BagSlot(n)
+            btn.bagSlot = bagSlot
+            btn.bought = bought[bagSlot] ~= nil
+            if not btn.bought and not nextSlot then nextSlot = btn end
+            local info = btn.bought and C_Container.GetContainerItemInfo(BANK_BAG_SLOTS, bagSlot)
+            btn.hasBag = info and true or false
+            btn.icon:SetTexCoord(z, 1 - z, z, 1 - z)
+            btn.icon:SetTexture(info and info.iconFileID or "Interface\\PaperDoll\\UI-PaperDoll-Slot-Bag")
+            btn.icon:SetDesaturated(not btn.bought)
+            btn.icon:SetAlpha(btn.bought and 1 or 0.35)
+            if info then
+                btn.Count:SetText(C_Container.GetContainerNumFreeSlots(Enum.BagIndex.CharacterBankTab_1 + bagSlot - 1))
+                btn.Count:Show()
+            else
+                btn.Count:Hide()
+            end
+            local q = info and info.quality
+            if q and q > 0 then
+                btn._bdrR, btn._bdrG, btn._bdrB = ns.QualityBorderColor(q)
+            else
+                btn._bdrR, btn._bdrG, btn._bdrB = 0.25, 0.25, 0.25
+            end
+            SetInsetBorderColor(btn, btn._bdrR, btn._bdrG, btn._bdrB, 1)
+            btn:ClearAllPoints()
+            btn:SetPoint("TOPLEFT", self, "TOPLEFT", 10 + (n - 1) * (size + gap), -10)
+            btn:Show()
+        end
+        for i = n + 1, #slots do slots[i]:Hide() end
+        PlaceBuyButton(nextSlot and nextSlot.bagSlot == #bought + 1 and nextSlot or nil)
+        self:SetSize(math.max(n, 1) * (size + gap) + 16, size + 20)
+    end
+    bagsWin:SetScript("OnShow", function(self)
+        if not self._foreverStyled and ns.SkinForeverBagWindow(self, winBg) then
+            self._foreverStyled = true
+            EUI.PanelPP.HideBorder(self)
+        end
+        self:RefreshBags()
+    end)
+end
+
+function Tabs.BagsWindow(win)
+    if not EUI.IS_FOREVER then return nil end
+    if not bagsWin then BuildBankBagsWindow(win) end
+    return bagsWin
+end
+function Tabs.RefreshBankBags()
+    if bagsWin then bagsWin:RefreshBags() end
+end
+
+I.broken = false

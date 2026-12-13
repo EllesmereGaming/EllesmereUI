@@ -11,8 +11,10 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
-local W
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
+local W, EUI_Bags, _slotCategories, _sidebarBtns
+I.windowSetters[#I.windowSetters + 1] = function(v)
+    W, EUI_Bags, _slotCategories, _sidebarBtns = v, v.frame, v.pools.slotCategories, v.pools.sidebar
+end
 
 local GetItemInfo = C_Item.GetItemInfo
 local EUI = EllesmereUI
@@ -25,14 +27,12 @@ local SIDEBAR_ICON_SIZE, SIDEBAR_INDENT = I.SIDEBAR_ICON_SIZE, I.SIDEBAR_INDENT
 local SIDEBAR_PAD, SIDEBAR_W_COLLAPSED = I.SIDEBAR_PAD, I.SIDEBAR_W_COLLAPSED
 local SIDEBAR_W_EXPANDED, PinnedItems = I.SIDEBAR_W_EXPANDED, I.PinnedItems
 local BAG_VIEWS, BAG_VIEW_INDEX, BagViewShown = I.BAG_VIEWS, I.BAG_VIEW_INDEX, I.BagViewShown
-local BagViewIndexShown, _slotCategories = I.BagViewIndexShown, I._slotCategories
+local BagViewIndexShown = I.BagViewIndexShown
 
 
 -------------------------------------------------------------------------------
 --  Sidebar
 -------------------------------------------------------------------------------
-local _sidebarBtns = {}  -- array of sidebar button frames
-
 -- 0 while collapsed under Hide Sidebar Icons When Collapsed (default off): the
 -- sidebar hides and its expand arrow sits left of the window title.
 -- fixed views up top: all items, onebag and multibag while their rows show
@@ -51,9 +51,8 @@ local function FixedViewCount()
 end
 
 local function GetSidebarWidth()
-    local p = BP()
-    if not p.bagSidebarCollapsed then return SIDEBAR_W_EXPANDED end
-    return p.bagHideSidebarIconsCollapsed == true and 0 or SIDEBAR_W_COLLAPSED
+    if not W:State("sidebarCollapsed") then return SIDEBAR_W_EXPANDED end
+    return BP().bagHideSidebarIconsCollapsed == true and 0 or SIDEBAR_W_COLLAPSED
 end
 
 -- The item grid starts after the full width, including the window rim.
@@ -260,7 +259,7 @@ end
 
 local StartSidebarDrag  -- forward declaration (defined below)
 
--- Shared drag-detect frame for sidebar buttons (hidden when not dragging)
+-- Shared drag-detect frame for sidebar buttons (hidden when not dragging); _win: the dragging window
 local _sidebarDragDetect = ns.CreateFrame("Frame")
 _sidebarDragDetect:Hide()
 _sidebarDragDetect._btn = nil
@@ -436,7 +435,7 @@ StartSidebarDrag = function(btnSelf, catIdx, catName, catIcon, catIsAtlas)
         ghost.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     end
     ghost.label:SetText(catName or "?")
-    local collapsed = BP().bagSidebarCollapsed
+    local collapsed = W:State("sidebarCollapsed")
     ns.AnchorBagSidebarIcon(ghost.icon, collapsed and ns.BagsForever(), 8)
     if collapsed then ghost.label:Hide() else ghost.label:Show() end
     ghost:Show()
@@ -445,6 +444,7 @@ StartSidebarDrag = function(btnSelf, catIdx, catName, catIcon, catIsAtlas)
     btnSelf:SetAlpha(0.3)
 
     EnsureInsertLine()
+    _dragUpdateFrame._win = W
     _dragUpdateFrame:Show()
 end
 
@@ -722,7 +722,7 @@ local function CreateSidebar()
     sidebar.sep:SetColorTexture(0.15, 0.15, 0.15, 1)
 
     -- Sidebar header: "Categories" label + collapse arrow
-    local sidebarHdr, collapseBtn, UpdateCollapseArrow = ns.CreateSidebarHeader(sidebar, EllesmereUI.L("Categories"), "bagSidebarCollapsed")
+    local sidebarHdr, collapseBtn, UpdateCollapseArrow = ns.CreateSidebarHeader(sidebar, W.spec.sidebarTitle(), W.spec.stateKeys.sidebarCollapsed)
 
     -- The expand arrow left of the window title, shown while a collapsed
     -- sidebar hides (Hide Sidebar Icons When Collapsed; BuildSidebarButtons)
@@ -750,7 +750,7 @@ local function CreateSidebar()
             end
         end
 
-        BP().bagSidebarCollapsed = not BP().bagSidebarCollapsed
+        W:SetState("sidebarCollapsed", not W:State("sidebarCollapsed"))
         UpdateCollapseArrow()
         sidebar:SetWidth(GetSidebarContentWidth(sidebar))
         EUI_Bags:RefreshInventory()
@@ -759,7 +759,7 @@ local function CreateSidebar()
             local left = oldRight - EUI_Bags:GetWidth()
             EUI_Bags:ClearAllPoints()
             EUI_Bags:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, oldTop)
-            BP().bagsPosition = { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = left, y = oldTop }
+            W:SetState("position", { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = left, y = oldTop })
         end
     end
     collapseBtn:SetScript("OnClick", ns.WinScript(ToggleSidebar))
@@ -1464,10 +1464,17 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
     end))
 end
 
+local function RowSelected(btn)
+    if btn._isGroupHeader then return btn._groupName == W.group end
+    if W.group then return false end
+    if btn._view then return W.sel <= 0 and btn._view == W.view end
+    return btn._catIdx == W.sel
+end
+
 local function BuildSidebarButtons(categoryCounts, totalCount)
     local sidebar = EUI_Bags._sidebar
     if not sidebar then return end
-    local collapsed = BP().bagSidebarCollapsed
+    local collapsed = W:State("sidebarCollapsed")
     local sidebarW = GetSidebarContentWidth(sidebar)
     sidebar:SetWidth(sidebarW)
     -- A collapsed sidebar with no icon strip hides; its expand arrow sits left
@@ -1498,24 +1505,29 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     local displayList = {}
     -- The three views whose rows show (the views menu hides a row): the one
     -- the bags open on first, then the others in their order.
-    local openView = GetDefaultBagType()
-    displayList[1] = ViewEntry(openView, totalCount)
-    local anyHidden = BP().bagHiddenViews ~= nil
-    for i = 1, #BAG_VIEWS do
-        local key = BAG_VIEWS[i]
-        if key ~= openView and (not anyHidden or BagViewShown(key)) then
-            displayList[#displayList + 1] = ViewEntry(key, totalCount)
+    local bagsWin = W.key == "bags"
+    if W.spec.sidebarViews then
+        W.spec.sidebarViews(W, displayList)
+    else
+        local openView = GetDefaultBagType()
+        displayList[1] = ViewEntry(openView, totalCount)
+        local anyHidden = BP().bagHiddenViews ~= nil
+        for i = 1, #BAG_VIEWS do
+            local key = BAG_VIEWS[i]
+            if key ~= openView and (not anyHidden or BagViewShown(key)) then
+                displayList[#displayList + 1] = ViewEntry(key, totalCount)
+            end
         end
     end
     -- virtual views (EUI_CategoryManager:RegisterVirtualView), after the three
-    local views = EUI_CategoryManager:GetViews()
+    local views = bagsWin and EUI_CategoryManager:GetViews()
     if views then
         for _, v in ipairs(views) do
             displayList[#displayList + 1] = { catIdx = v.idx, name = v.name, icon = v.icon, isAtlas = v.isAtlas, count = totalCount }
         end
     end
     -- bank: the offline bank view
-    if OfflineBankOn() then
+    if bagsWin and OfflineBankOn() then
         displayList[#displayList + 1] = { catIdx = -3, name = EllesmereUI.L("Bank"), icon = 133784 }
     end
 
@@ -1524,7 +1536,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     -- Scan gated on split mode: zero extra work while it's off.
     local setChildren, setChildTotal = nil, 0
     -- Separated: the set rows sit at the anchor's own level, like categories
-    local setsApart = BP().bagSplitSetGearBySet and not EUI_CategoryManager:FoldSetChildren()
+    local setsApart = BP().bagSplitSetGearBySet and not EUI_CategoryManager:FoldSetChildren(W)
     if BP().bagSplitSetGearBySet then
         for i, c in ipairs(cats) do
             if c.isEquipSet then
@@ -1610,7 +1622,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             -- Skip Pinned/Recent Items if disabled
             if cat.isPinned and BP().bagShowPinnedItems == false then
                 -- skip
-            elseif cat.isRecent and BP().bagShowRecentItems == false then
+            elseif cat.isRecent and (BP().bagShowRecentItems == false or not bagsWin) then
                 -- skip
             else
                 displayList[#displayList + 1] = { catIdx = ci, name = cat.name, icon = cat.icon or 134400, isAtlas = cat.isAtlas, count = count, noMove = cat.noMove, isPinned = cat.isPinned, isRecent = cat.isRecent, isUserCreated = cat.isUserCreated, isVirtual = cat.isVirtual }
@@ -1643,6 +1655,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         end
         displayList = filtered
     end
+    if W.spec.sidebarExtras then W.spec.sidebarExtras(W, displayList) end
 
     for i = 1, #displayList do
         if not _sidebarBtns[i] then
@@ -1674,24 +1687,25 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
 
             btn:SetScript("OnEnter", ns.WinScript(function(self)
                 if _dragFromCatIdx then return end
-                local isSel = (self._isGroupHeader and self._groupName == W.group)
-                    or (not self._isGroupHeader and self._catIdx == W.sel and not W.group)
+                local isSel = RowSelected(self)
                 if not isSel then self._bg:SetColorTexture(1, 1, 1, 0.06) end
-                if (BP().bagSidebarCollapsed) and EUI.ShowWidgetTooltip then
+                if W:State("sidebarCollapsed") and EUI.ShowWidgetTooltip then
                     EUI.ShowWidgetTooltip(self, (self._catName or "?") .. (self._catCount and (" (" .. self._catCount .. ")") or ""))
                 end
             end))
             btn:SetScript("OnLeave", ns.WinScript(function(self)
-                local isSel = (self._isGroupHeader and self._groupName == W.group)
-                    or (not self._isGroupHeader and self._catIdx == W.sel and not W.group)
+                local isSel = RowSelected(self)
                 if not isSel then self._bg:SetColorTexture(1, 1, 1, 0) end
                 EUI.HideWidgetTooltip()
             end))
             btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             btn:SetScript("OnClick", ns.WinScript(function(self, button)
+                if self._purchase then return end
                 if button == "RightButton" then
                     local idx = self._catIdx
-                    if idx > 0 then
+                    if self._view then
+                        if self._tabBag and W.spec.tabMenu then W.spec.tabMenu(W, self._tabBag) end
+                    elseif idx > 0 then
                         ShowCategoryContextMenu(self, idx, self._isGroupHeader, self._isGroupMember)
                     elseif idx >= -2 then
                         -- All Items, OneBag, MultiBag (not the offline Bank or another addon's view)
@@ -1725,7 +1739,9 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     end
                 end
                 if self._didDrag then self._didDrag = false; return end
-                if self._isGroupHeader and self._groupName then
+                if self._view then
+                    W.spec.selectView(W, self._view)
+                elseif self._isGroupHeader and self._groupName then
                     W.group = self._groupName
                     W.sel = 0
                 elseif self._isGroupMember and self._groupName then
@@ -1748,7 +1764,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                 local _, startY = GetCursorPosition()
                 self._dragStartY = startY
                 self._dragPending = true
-                _sidebarDragDetect._btn = self
+                _sidebarDragDetect._btn, _sidebarDragDetect._win = self, W
                 _sidebarDragDetect:Show()
             end))
             btn:SetScript("OnMouseUp", ns.WinScript(function(self, button)
@@ -1788,10 +1804,13 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         local isSelected
         if entry.isGroupHeader then
             isSelected = (entry.groupName == W.group)
+        elseif entry.view then
+            isSelected = not W.group and W.sel <= 0 and entry.view == W.view
         else
             isSelected = (not W.group and entry.catIdx == W.sel)
         end
 
+        btn._view, btn._tabBag, btn._purchase = entry.view, entry.tabBag, entry.purchase
         btn._catIdx = entry.catIdx
         btn._catName = entry.name
         btn._catIcon = entry.icon
@@ -1870,6 +1889,8 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             y = y - (div:GetHeight() or 1) - 4  -- spacing below line
         end
     end
+
+    if W.spec.sidebarPainted then W.spec.sidebarPainted(W, _sidebarBtns, #displayList) end
 
     -- "+Add Category" button at the bottom of the sidebar
     local hideAddCat = BP().bagHideAddCategory

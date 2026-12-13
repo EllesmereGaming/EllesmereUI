@@ -8,18 +8,17 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  column) plus its tallest block's rows. CompactPack picks the bands and the
 --  block widths: the least height, then the least awkward block shapes
 --  within a grid row of that, then blocks widen into the band's spare width.
---  Shared by the bag window (the grid pass feeds its groups to the collector
---  below, then CompactBagsPlace draws them, with drop zones that assign or
---  pin a carried item) and the bank (RefreshBank re-places its layout entries
---  with CompactSegmentLayout + CompactPack).
+--  Shared by the bag and bank windows: the grid pass feeds its groups to the
+--  collector below, then CompactBagsPlace draws them, with drop zones that
+--  assign or pin a carried item.
 --  At load this file only defines functions, constants and empty work tables:
 --  frames and the pack output are made on the first compact pass, so the Grid
 --  and List displays never build anything here.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
-local W
-ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v end
+local W, EUI_Bags
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
 
 local EUI = EllesmereUI
 local _emptyP = {}
@@ -445,75 +444,6 @@ function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
         labelRoom[g] = max(edge - groupX[g], groupW[g] + BLOCK_GAP - LABEL_PAD)
     end
     return ci, nb, y - 6
-end
-
--------------------------------------------------------------------------------
---  Bank layout segmentation (pure)
--------------------------------------------------------------------------------
--- Splits a bank layout (header and slot entries as RefreshBank's view builders
--- emit them) into compact groups and compacts it in place: each group keeps
--- one header entry, its label, followed by its slot entries. A group's label
--- joins the names (entry.name, else entry.label) of the headers that open it,
--- outermost first, the innermost by its counted label, entry.label ("Midnight:
--- Armor (8)"). A header with no slots under it is
--- dropped, unless the layout has no slot at all (it then stays as a label-only
--- group); slots before the first header form a group with no label.
--- Fills size[g], labelText[g] (string or false), labelEntry[g] (the kept
--- header entry or false) and returns the group count.
-do
-    local path = {}
-    local function Join(lo, hi)
-        local s
-        for d = lo, hi do
-            local p = path[d]
-            if p then s = s and (s .. ": " .. p) or p end
-        end
-        return s or false
-    end
-    -- The chain's label, its innermost header by that header's counted label
-    local function ChainLabel(lo, hi, last)
-        local inner = path[hi]
-        path[hi] = last.label or inner
-        local s = Join(lo, hi)
-        path[hi] = inner
-        return s
-    end
-
-    function ns.CompactSegmentLayout(layout, size, labelText, labelEntry)
-        local n, w, total = 0, 0, #layout
-        local chainLast, freshMin, curDepth, maxDepth = nil, nil, 0, -1
-        for i = 1, total do
-            local e = layout[i]
-            if e.isHeader then
-                local d = e.depth or 0
-                path[d] = e.name or e.label
-                for k = d + 1, maxDepth do path[k] = nil end
-                if d > maxDepth then maxDepth = d end
-                if not freshMin or d < freshMin then freshMin = d end
-                curDepth, chainLast = d, e
-            else
-                if chainLast then
-                    n = n + 1
-                    size[n], labelText[n], labelEntry[n] = 0, ChainLabel(freshMin, curDepth, chainLast), chainLast
-                    w = w + 1; layout[w] = chainLast
-                    chainLast, freshMin = nil, nil
-                elseif n == 0 then
-                    n = 1
-                    size[1], labelText[1], labelEntry[1] = 0, false, false
-                end
-                size[n] = size[n] + 1
-                w = w + 1; layout[w] = e
-            end
-        end
-        if chainLast and n == 0 then
-            n = 1
-            size[1], labelText[1], labelEntry[1] = 0, ChainLabel(freshMin, curDepth, chainLast), chainLast
-            w = 1; layout[1] = chainLast
-        end
-        for i = w + 1, total do layout[i] = nil end
-        for d = 0, maxDepth do path[d] = nil end
-        return n
-    end
 end
 
 -------------------------------------------------------------------------------
