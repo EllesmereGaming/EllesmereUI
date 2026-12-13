@@ -2315,6 +2315,9 @@ function ns.NP_PlaceFriendlyRaidMarker(marker, anchor, pos)
         marker:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", xOff, yOff)
     elseif pos == "topright" then
         marker:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", xOff, yOff)
+    elseif pos == "bottom" then
+        -- Below the bar, centered (a friendly plate has no cast bar to hang under).
+        marker:SetPoint("TOP", anchor, "BOTTOM", xOff, -2 + yOff)
     end
 end
 
