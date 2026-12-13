@@ -47,14 +47,8 @@ I.anyItemPanelOpenSetters[#I.anyItemPanelOpenSetters + 1] = function(v) _anyItem
 local _lastCatCounts = {}      -- category counts from last full refresh
 local _lastTotalCount = 0      -- total item count from last full refresh
 
--- RefreshInventory's per-item reads. One location is reused for every slot
--- (CreateFromBagAndSlot builds a new mixin table per call). An item link names
--- one exact item, bonus IDs included, so its quality, bind type, gear flag and
--- upgrade track never change: they are kept per link, and only answers given
--- once the item's data is loaded (a quality came back), never an empty track,
--- so a later read can still fill them in. Bounded like the crafted-track memo.
+-- One location reused for every slot (CreateFromBagAndSlot allocates per call)
 local _slotLoc = ItemLocation:CreateEmpty()
-local _linkFacts, _linkFactsN = {}, 0
 
 -------------------------------------------------------------------------------
 --  Category header pool (for "All Items" view)
@@ -710,7 +704,7 @@ end
 -- show the view they open on. Costs one category lookup per refresh (a walk of
 -- the list while a group is open), nothing while no category is off.
 local function LeaveTurnedOff()
-    local dc = BP().bagDisabledCategories
+    local dc = EUI_CategoryManager:DisabledFor("bags")
     if not dc then return end
     local mgr = EUI_CategoryManager
     if selectedGroupName then
@@ -804,20 +798,12 @@ function EUI_Bags:RefreshInventory()
                 EUI_Bags.ApplyBindKeyword(info, bag, slot)
                 -- Pre-cache per-item data for RenderButton (zero API calls at render time)
                 if itemLink then
-                    local facts = _linkFacts[itemLink]
+                    local facts = ns.Rules.Facts(itemLink)
                     local q, bindType, isGear
                     if facts then
                         q, bindType, isGear = facts.q, facts.bindType, facts.isGear
                     else
-                        local _
-                        _, _, q, _, _, _, _, _, _, _, _, _, _, bindType = GetItemInfo(itemLink)
                         isGear = IsGearItem(itemLink)
-                        if q ~= nil then
-                            if _linkFactsN >= 4000 then wipe(_linkFacts); _linkFactsN = 0 end
-                            facts = { q = q, bindType = bindType, isGear = isGear }
-                            _linkFacts[itemLink] = facts
-                            _linkFactsN = _linkFactsN + 1
-                        end
                     end
                     _slotLoc:SetBagAndSlot(bag, slot)
                     local loc = _slotLoc
@@ -1059,7 +1045,7 @@ function EUI_Bags:RefreshInventory()
         local keepPin = view.keepPinned and showPinned and pinnedSet or nil
         local keepRec = view.keepRecent and showRecent and EUI_Bags._recentItems ~= nil
         local junkCat = EUI_CategoryManager:GetCategories()[EUI_CategoryManager._junkCatIdx or 0]
-        local junkSection = not (junkCat and EUI_CategoryManager:IsCategoryOff(junkCat, BP().bagDisabledCategories))
+        local junkSection = not (junkCat and EUI_CategoryManager:IsCategoryOff(junkCat, EUI_CategoryManager:DisabledFor("bags")))
         for _, data in ipairs(displayItems) do
             local info = data.info
             local itemID = info and info.itemID
@@ -1261,6 +1247,7 @@ function EUI_Bags:RefreshInventory()
             -- The Recent Items tab: its items in one newest-first section
             recentOnly = isRecentView or nil,
             reagentView = reagentView,
+            group = selectedGroupName,
             -- Empty rows only when nothing is search-filtered out
             emptySlots = (#displayItems == #liveItems) and liveEmpty or nil,
             -- Same rule as the grid's Pinned Items section

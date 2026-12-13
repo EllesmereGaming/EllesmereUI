@@ -1124,14 +1124,9 @@ end
 --  category view's links. A category is known by its key and found again when
 --  the popup answers, since indexes move while it is open.
 -------------------------------------------------------------------------------
--- A category the user made or a default one, by its key (never a set child
--- or another addon's category)
 local function CategoryIndex(key)
-    local cats = EUI_CategoryManager:GetCategories()
-    for i = 1, #cats do
-        local c = cats[i]
-        if c._defaultName == key and not (c.isEquipSet or c.isVirtual) then return i, cats end
-    end
+    local i = EUI_CategoryManager:IndexOf(key)
+    if i then return i, EUI_CategoryManager:GetCategories() end
 end
 
 function ns.AskRenameCategory(key)
@@ -1145,19 +1140,25 @@ function ns.AskRenameCategory(key)
         confirmText = "Rename",
         cancelText = "Cancel",
         onConfirm = function(newName)
-            newName = newName and strtrim(newName) or ""
-            local i, list = CategoryIndex(key)
-            if not i or newName == "" or newName == list[i].name then return end
-            -- A group named after its members takes the new name: an open one follows it
-            local group = list[i].groupName
-            EUI_CategoryManager:RenameCategory(i, newName)
-            if group and selectedGroupName == group and list[i].groupName ~= group then
-                SetSelectedGroupName(list[i].groupName)
+            if ns.RenameCategoryByKey(key, newName) then
+                EUI_Bags:RefreshInventory()
+                ns.RefreshOpenBank()
             end
-            EUI_Bags:RefreshInventory()
-            ns.RefreshOpenBank()
         end,
     })
+end
+
+function ns.RenameCategoryByKey(key, newName)
+    newName = newName and strtrim(newName) or ""
+    local i, list = CategoryIndex(key)
+    if not i or newName == "" or newName == list[i].name then return false end
+    -- A group named after its members takes the new name: an open one follows it
+    local group = list[i].groupName
+    EUI_CategoryManager:RenameCategory(i, newName)
+    if group and selectedGroupName == group and list[i].groupName ~= group then
+        SetSelectedGroupName(list[i].groupName)
+    end
+    return true
 end
 
 -- The icons of the items a category holds now, each once, added to lead
@@ -1197,11 +1198,10 @@ local function AddItemIcons(lead, seen, idx, cat)
     end
 end
 
--- The picker lists a default category's own icon first (picking it goes back
--- to it), then the icons of the category's items.
-function ns.AskCategoryIcon(key)
+-- Returns lead (default icon first, then item icons), atlas, cat.
+function ns.CategoryIconLead(key)
     local idx, cats = CategoryIndex(key)
-    if not idx then return end
+    if not idx then return nil end
     local cat = cats[idx]
     local lead, seen, atlas = {}, {}, nil
     local builtin = cat.builtinIcon
@@ -1215,6 +1215,21 @@ function ns.AskCategoryIcon(key)
         seen[lead[1]] = true
     end
     AddItemIcons(lead, seen, idx, cat)
+    return lead, atlas, cat
+end
+
+-- A bare texture name from the game's list is a file under Interface\Icons
+function ns.NormalizePickedIcon(icon, atlas)
+    if type(icon) == "string" and not (atlas and atlas[icon]) and not icon:find("\\", 1, true) then
+        return "Interface\\Icons\\" .. icon
+    end
+    return icon
+end
+
+function ns.AskCategoryIcon(key)
+    local lead, atlas, cat = ns.CategoryIconLead(key)
+    if not lead then return end
+    local builtin = cat.builtinIcon
     local subtitle
     if builtin ~= nil then
         subtitle = EllesmereUI.Lf("Choose an icon for \"%1$s\". Its own icon comes first, then the icons of its items.", cat.name)
@@ -1231,11 +1246,7 @@ function ns.AskCategoryIcon(key)
         onPick = function(icon)
             local i = CategoryIndex(key)
             if not i then return end
-            -- A bare texture name from the game's list is a file under Interface\Icons
-            if type(icon) == "string" and not (atlas and atlas[icon]) and not icon:find("\\", 1, true) then
-                icon = "Interface\\Icons\\" .. icon
-            end
-            if EUI_CategoryManager:SetCategoryIcon(i, icon) then
+            if EUI_CategoryManager:SetCategoryIcon(i, ns.NormalizePickedIcon(icon, atlas)) then
                 EUI_Bags:RefreshInventory()
                 ns.RefreshOpenBank()
             end
@@ -1309,7 +1320,8 @@ local function TurnOffCategory(key)
     EllesmereUI:RefreshPage()
 end
 
-function ns.AskDeleteCategory(key)
+-- wrap(fn), optional: runs the removal (the options page makes it an undo step).
+function ns.AskDeleteCategory(key, wrap)
     local idx, cats = DeletableIndex(key)
     if not idx then return end
     local cat = cats[idx]
@@ -1319,7 +1331,11 @@ function ns.AskDeleteCategory(key)
             message = EllesmereUI.Lf("Are you sure you want to delete \"%1$s\"? All item assignments will be removed.", cat.name),
             confirmText = "Delete",
             cancelText = "Cancel",
-            onConfirm = function() RemoveUserCategory(key) end,
+            undoOwnStep = wrap ~= nil,
+            onConfirm = function()
+                local function remove() RemoveUserCategory(key) end
+                if wrap then wrap(remove) else remove() end
+            end,
         })
         return
     end
@@ -1382,6 +1398,7 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
                 hiddenSet[myGroup] = not groupHidden or nil
                 EUI_Bags:RefreshInventory()
             end)
+            if ns.AddGroupByMenu then ns.AddGroupByMenu(rootDescription, nil, myGroup) end
         elseif isGroupMember and myGroup then
             rootDescription:CreateButton(EllesmereUI.L("Rename"), function()
                 ns.AskRenameCategory(cat._defaultName)
@@ -1405,7 +1422,7 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
             if not cat.noGroup then
                 -- A turned-off category shows nowhere, a group whose members are
                 -- all off neither; each list shows only when it has an entry
-                local dc = BP().bagDisabledCategories
+                local dc = EUI_CategoryManager:DisabledFor("bags")
                 local groupSub
                 for ci, other in ipairs(cats) do
                     if ci ~= catIdx and not other.groupName and not other.noGroup
@@ -1442,6 +1459,8 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
                 end)
             end
         end
+
+        if not isGroupHeader and ns.AddRuleMenuEntries then ns.AddRuleMenuEntries(rootDescription, cat) end
 
         -- Gear per character: the category's gear differs per character
         if not isGroupHeader and EUI_CategoryManager:CanAssignToCategory(catIdx)
@@ -1556,7 +1575,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
 
     -- A turned-off category (Enabled Categories, or Delete on a default one)
     -- shows no row, and a group whose members are all off no header
-    local dc = BP().bagDisabledCategories
+    local dc = EUI_CategoryManager:DisabledFor("bags")
     local renderedGroups = {}
     for ci, cat in ipairs(cats) do
         if cat.groupName then
@@ -1716,17 +1735,11 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     if cursorType == "item" and cursorItemID then
                         local target = self._catIdx
                         if self._isGroupHeader and self._groupName then
-                            target = EUI_CategoryManager:FirstOnMember(self._groupName, BP().bagDisabledCategories)
+                            target = EUI_CategoryManager:FirstOnMember(self._groupName, EUI_CategoryManager:DisabledFor("bags"))
                         end
                         if target and EUI_CategoryManager:CanAssignToCategory(target) then
-                            local cats = EUI_CategoryManager:GetCategories()
-                            local cat = cats[target]
-                            if cat then
-                                EUI_CategoryManager:AssignItem(cursorItemID, cat._defaultName)
-                                ClearCursor()
-                                EUI_Bags:RefreshInventory()
-                                return
-                            end
+                            local cat = EUI_CategoryManager:GetCategories()[target]
+                            if cat and ns.AssignCursorItem(cat._defaultName) then return end
                         end
                     end
                 end
@@ -2103,20 +2116,39 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     end)
                     popup._customEB = customEB
 
-                    local createBtn = CreateFrame("Button", nil, popup)
-                    createBtn:SetSize(220, 26)
+                    local function PopupButton(w, shade, fontSize, alpha, text)
+                        local b = CreateFrame("Button", nil, popup)
+                        b:SetSize(w, 26)
+                        local bg = b:CreateTexture(nil, "BACKGROUND")
+                        bg:SetAllPoints()
+                        bg:SetColorTexture(shade, shade, shade, 1)
+                        if PP and PP.CreateBorder then PP.CreateBorder(b, 0.25, 0.25, 0.25, 1) end
+                        local lbl = b:CreateFontString(nil, "OVERLAY")
+                        SetBagFont(lbl, fontSize)
+                        lbl:SetPoint("CENTER")
+                        lbl:SetTextColor(1, 1, 1, alpha)
+                        lbl:SetText(text)
+                        b:SetScript("OnEnter", function() bg:SetColorTexture(0.2, 0.2, 0.2, 1) end)
+                        b:SetScript("OnLeave", function() bg:SetColorTexture(shade, shade, shade, 1) end)
+                        return b
+                    end
+
+                    local createBtn = PopupButton(72, 0.15, 12, 0.9, EllesmereUI.L("Create"))
                     createBtn:SetPoint("BOTTOMLEFT", popup, "BOTTOMLEFT", 10, 10)
-                    local cBtnBg = createBtn:CreateTexture(nil, "BACKGROUND")
-                    cBtnBg:SetAllPoints()
-                    cBtnBg:SetColorTexture(0.15, 0.15, 0.15, 1)
-                    if PP and PP.CreateBorder then PP.CreateBorder(createBtn, 0.25, 0.25, 0.25, 1) end
-                    local cBtnLbl = createBtn:CreateFontString(nil, "OVERLAY")
-                    SetBagFont(cBtnLbl, 12)
-                    cBtnLbl:SetPoint("CENTER")
-                    cBtnLbl:SetTextColor(1, 1, 1, 0.9)
-                    cBtnLbl:SetText(EllesmereUI.L("Create"))
-                    createBtn:SetScript("OnEnter", function() cBtnBg:SetColorTexture(0.2, 0.2, 0.2, 1) end)
-                    createBtn:SetScript("OnLeave", function() cBtnBg:SetColorTexture(0.15, 0.15, 0.15, 1) end)
+                    local advBtn = PopupButton(80, 0.12, 11, 0.7, EllesmereUI.L("Advanced..."))
+                    advBtn:SetPoint("LEFT", createBtn, "RIGHT", 6, 0)
+                    advBtn:SetScript("OnClick", function()
+                        if ns.CategoryEditBlocked() then return end
+                        local seed = { name = strtrim(popup._nameEB:GetText() or ""), icon = popup._selectedIcon }
+                        popup:Hide()
+                        if ns.OpenRuleEditor then ns.OpenRuleEditor(nil, seed) end
+                    end)
+                    local importBtn = PopupButton(56, 0.12, 11, 0.7, EllesmereUI.L("Import..."))
+                    importBtn:SetPoint("LEFT", advBtn, "RIGHT", 6, 0)
+                    importBtn:SetScript("OnClick", function()
+                        popup:Hide()
+                        ns.ShowRuleCatImport()
+                    end)
                     -- Red flash validation for empty fields
                     local function MakeFlashBorder(parent)
                         local fb = CreateFrame("Frame", nil, parent)

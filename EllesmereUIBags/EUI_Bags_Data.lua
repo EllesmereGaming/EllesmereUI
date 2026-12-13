@@ -189,63 +189,33 @@ end
 -------------------------------------------------------------------------------
 --  Expansion nesting (All Items view): C_Item.GetItemInfo expansionID + labels
 -------------------------------------------------------------------------------
-local EXPANSION_ID_OVERRIDES = {
-    [180653] = 11,
-}
-
-local function GetItemExpansionIDFromLink(itemLink)
-    if not itemLink then return nil end
-    local itemID = tonumber(itemLink:match("item:(%d+)")) or tonumber(itemLink:match("keystone:(%d+)"))
-    if itemID and EXPANSION_ID_OVERRIDES[itemID] then
-        return EXPANSION_ID_OVERRIDES[itemID]
-    end
-    if C_Item and C_Item.GetItemInfo then
-        local _, _, _, _, _, _, _, _, _, _, _, _, _, _, expID = C_Item.GetItemInfo(itemLink)
-        return expID
-    end
-    return select(15, GetItemInfo(itemLink))
-end
-
 -- The game's own name for an expansion ID, in the client's language; the
 -- fallbacks cover an ID this client has no name for.
+local expansionNames = {}
 local function ExpansionName(id)
-    local name = _G["EXPANSION_NAME" .. id]
-    if name and name ~= "" then return name end
-    if id == 11 then return "Midnight" end
-    return EllesmereUI.Lf("Expansion %1$d", id)
+    local name = expansionNames[id]
+    if name then return name end
+    name = _G["EXPANSION_NAME" .. id]
+    if not name or name == "" then
+        name = id == 11 and "Midnight" or EllesmereUI.Lf("Expansion %1$d", id)
+    end
+    expansionNames[id] = name
+    return name
 end
 
--- sortKey: higher = newer expansion, shown first. Unknown / uncached last.
-local function GetExpansionBucketKeyAndLabel(itemLink)
-    local expID = GetItemExpansionIDFromLink(itemLink)
-    if expID == nil then
-        return -999, (UNKNOWN or EllesmereUI.L("Unknown"))
-    end
-    local id = tonumber(expID)
-    if id == nil then
-        return -999, (UNKNOWN or EllesmereUI.L("Unknown"))
-    end
-    -- Classic-era sentinel from some clients / items
-    if id == 254 or id == 255 then
-        local name = _G["EXPANSION_NAME0"] or EllesmereUI.L("Classic")
-        return 0, name
-    end
-    return id, ExpansionName(id)
+-- sortKey (higher = newer expansion, shown first; unknown / uncached -999), label, unknown
+local function ExpansionBucket(link)
+    local sk, classicSentinel = ns.Rules.ExpansionOf(link)
+    if sk == nil then return -999, (UNKNOWN or EllesmereUI.L("Unknown")), true end
+    if classicSentinel then return sk, _G["EXPANSION_NAME0"] or EllesmereUI.L("Classic") end
+    return sk, ExpansionName(sk)
 end
+ns.ExpansionBucket = ExpansionBucket
 
 local function BuildExpansionBuckets(itemList)
     local byKey = {}
     for _, data in ipairs(itemList) do
-        local sk, label
-        if data.itemLink then
-            local _, _, _, ilvl = GetItemInfo(data.itemLink)
-            if ilvl and ilvl >= 180 then
-                sk, label = 11, ExpansionName(11)
-            end
-        end
-        if not sk then
-            sk, label = GetExpansionBucketKeyAndLabel(data.itemLink)
-        end
+        local sk, label = ExpansionBucket(data.itemLink)
         local b = byKey[sk]
         if not b then
             b = { sortKey = sk, label = label, items = {} }
@@ -584,11 +554,26 @@ local function RecentGainedItems(items)
     return out
 end
 
--- Saved visual order per category/group in BP().bagVisualOrder, keyed by category index
--- (number) or group name (string): an ordered list of "bag:slot" strings; missing items append to the end.
+-- BP().bagVisualOrder["c:"..catKey | "g:"..group] = ordered item IDs; index-keyed until migrated
+local _unreadyOrder = {}
 local function GetVisualOrder()
-    if not BP().bagVisualOrder then BP().bagVisualOrder = {} end
-    return BP().bagVisualOrder
+    local order, keyed = ns.RuleCats.KeyedVisualOrder(BP(), EUI_CategoryManager:GetCategories())
+    if not order then return _unreadyOrder, true end
+    return order, keyed
+end
+
+-- Category index (number) or group name (string) -> its saved order key
+local function VisualOrderKey(key, keyed)
+    if not keyed then return key end
+    if type(key) == "string" then return "g:" .. key end
+    local cat = EUI_CategoryManager:GetCategories()[key]
+    if not cat then return nil end
+    local k = cat._orderKey
+    if not k then
+        k = "c:" .. cat._defaultName
+        cat._orderKey = k
+    end
+    return k
 end
 
 -- A virtual category's order is kept for the session under its own key: its
@@ -598,11 +583,13 @@ local function OrderFor(key)
     if EUI_CategoryManager:IsVirtual(key) then
         return _virtualOrder, EUI_CategoryManager:GetCategories()[key]._defaultName
     end
-    return GetVisualOrder(), key
+    local order, keyed = GetVisualOrder()
+    return order, VisualOrderKey(key, keyed)
 end
 
 local function SaveCategoryOrder(key, items)
     local order, k = OrderFor(key)
+    if not k then return end
     local list = {}
     for i, data in ipairs(items) do
         list[i] = data.info and data.info.itemID or 0
@@ -612,7 +599,7 @@ end
 
 local function ApplySavedOrder(key, items)
     local order, k = OrderFor(key)
-    local saved = order[k]
+    local saved = k and order[k]
     if not saved or #saved == 0 then return end
 
     -- Build position queues per itemID: each ID maps to its saved positions
@@ -649,8 +636,8 @@ end
 -- Clear saved visual order for a group (called when ungrouping)
 local function ClearGroupOrder(groupName)
     if not groupName then return end
-    local order = GetVisualOrder()
-    order[groupName] = nil
+    local order, keyed = GetVisualOrder()
+    order[VisualOrderKey(groupName, keyed)] = nil
 end
 
 -- Bag snapshot: tracks bag:slot -> itemID between refreshes for swap detection
@@ -718,13 +705,14 @@ local _pendingResortGroups = {}
 
 -- Invalidate saved order; RefreshInventory does the re-sort on already-scanned items.
 local function ResortAfterGroupChange(catIndices, groupName)
-    local order = GetVisualOrder()
+    local order, keyed = GetVisualOrder()
     for _, ci in ipairs(catIndices) do
-        order[ci] = nil
+        local k = VisualOrderKey(ci, keyed)
+        if k then order[k] = nil end
         _pendingResortCats[ci] = true
     end
     if groupName then
-        order[groupName] = nil
+        order[VisualOrderKey(groupName, keyed)] = nil
         _pendingResortGroups[groupName] = true
     end
 end

@@ -503,20 +503,10 @@ local function Containers(v)
     return list, list
 end
 
--- category edits bump this, so the memo and a paint know the grouping moved.
--- the hooks go in with the first classify (nothing to keep up before that)
-local catGen = 0
-local catHooked = false
-local function BumpCat() catGen = catGen + 1 end
-local function WatchCategories()
-    catHooked = true
+-- category edits bump this, so the memo and a paint know the grouping moved
+local function CatGen()
     local CM = _G.EUI_CategoryManager
-    for _, m in ipairs({ "InitCategories", "SaveState", "RenameCategory", "ReorderCategory", "GroupCategories",
-        "AddToGroup", "UngroupCategory", "DisbandGroup", "RenameGroup", "AddCustomCategory", "RemoveCustomCategory",
-        "AssignItem", "UnassignItem", "ToggleJunk", "OnJunkChanged", "OnEquipmentSetsChanged", "SetCategoryPerCharacter",
-        "OnVirtualAnswersChanged" }) do
-        if CM and type(CM[m]) == "function" then hooksecurefunc(CM, m, BumpCat) end
-    end
+    return CM and CM:Gen() or 0
 end
 
 -- the settings classifying reads (disabled categories, split set gear) as one
@@ -525,6 +515,7 @@ local function DisabledKey()
     local p = BP()
     local dis = p.bagSplitSetGearBySet and "split|" or ""
     for k in pairs(p.bagDisabledCategories or _emptyP) do dis = dis .. k .. "," end
+    for k, s in pairs(p.bagCategoryScope or _emptyP) do dis = dis .. s .. ":" .. k .. "," end
     return dis
 end
 
@@ -557,28 +548,31 @@ end
 -- owner: the roster key whose item assignments apply
 local passes = setmetatable({}, { __mode = "k" })
 local function Classified(list, bags, src, owner)
-    if not catHooked then WatchCategories() end
     local rev, dis = Offline.ListRev(src or list), DisabledKey()
+    local CM = _G.EUI_CategoryManager
+    local rgen = CM and CM._hasRuleCats and ns.Rules and ns.Rules.Gen() or 0
     local separateReagentBag = bags and BP().bagCategorizeReagents ~= true
     -- a one-tab view reuses its wrapper for every tab, so it's keyed on the tab itself
     local key = list
     if src and src ~= list then key = list[1] end
     local pass = key and passes[key]
-    if pass and pass.rev == rev and pass.cat == catGen and pass.dis == dis
+    if pass and pass.rev == rev and pass.cat == CatGen() and pass.dis == dis and pass.rgen == rgen
         and pass.bags == bags and pass.separateReagentBag == separateReagentBag and pass.owner == owner
         and not pass.waiting then
         return pass.items, pass.used, pass.total
     end
     local items, used, total, wait = {}, 0, 0, false
-    local mgr = _G.EUI_CategoryManager
+    local mgr = CM
     local cats = mgr and mgr:GetCategories()
+    if mgr and mgr.BuildWalk then mgr:BuildWalk() end
     -- the catch-all and reagent bag once, not per item; disabled categories land in the catch-all
     local catchAll, reagent
     for i, cat in ipairs(cats or {}) do
         if cat.isCatchAll then catchAll = i end
         if bags and cat.isReagentBag then reagent = i end
     end
-    local disabled = BP().bagDisabledCategories or _emptyP
+    local where = bags and "bags" or "bank"
+    local disabled = (mgr and mgr:DisabledFor(where)) or _emptyP
     for pos, t in ipairs(type(list) == "table" and list or {}) do
         if type(t) == "table" then
             total = total + (t.size or 0)
@@ -599,15 +593,15 @@ local function Classified(list, bags, src, owner)
                 if separateReagentBag and inReagent then
                     idx = inReagent
                 elseif cats then
-                    idx = mgr:ClassifyItem(str, id, nil, nil, q or 1, nil, owner) or catchAll or #cats
+                    idx = mgr:ClassifyItem(str, id, nil, nil, q, nil, owner, nil, nil, where) or catchAll or #cats
                 end
                 local cat = cats and cats[idx]
                 if catchAll and cat and cat._defaultName and disabled[cat._defaultName] then idx = catchAll end
                 name = name or ""
                 local _, _, _, _, instIcon, classID = GetItemInfoInstant(id or str)
                 items[#items + 1] = {
-                    str = str, id = id, name = name, lower = name:lower(), q = q or 1,
-                    bag = pos, slot = slot, icon = icon or instIcon, cat = idx, reagent = reagentShortcut,
+                    str = str, itemLink = str, id = id, name = name, lower = name:lower(), q = q or 1, rawQ = q,
+                    bag = pos, slot = slot, icon = icon or instIcon, cat = idx, categoryIndex = idx, reagent = reagentShortcut,
                     n = (t.counts and t.counts[slot]) or 1,
                     gear = classID == ITEM_CLASS_WEAPON or classID == ITEM_CLASS_ARMOR,
                 }
@@ -615,21 +609,29 @@ local function Classified(list, bags, src, owner)
         end
     end
     if key then
-        passes[key] = { rev = rev, cat = catGen, dis = dis, bags = bags, owner = owner,
+        passes[key] = { rev = rev, cat = CatGen(), dis = dis, rgen = rgen, bags = bags, owner = owner,
             separateReagentBag = separateReagentBag, waiting = wait,
             items = items, used = used, total = total }
     end
     return items, used, total
 end
 
+local searchCtx, searchInfo = {}, {}
+
 -- the classified items, cut down to the search and the filter's categories
 local function Collect(list, bags, query, filter, reagent, src, owner)
     local all, used, total = Classified(list, bags, src, owner)
     if query == "" and not (filter or reagent) then return all, used, total end
     local items = {}
+    local rule = query ~= "" and EUI_Bags.GetSearchRule() or nil
     for _, it in ipairs(all) do
-        if (query == "" or it.lower:find(query, 1, true)) and (not filter or filter[it.cat])
-            and (not reagent or it.reagent == reagent) then
+        local hit = query == "" or it.lower:find(query, 1, true) ~= nil
+        if not hit and rule then
+            searchInfo.stackCount = it.n
+            ns.Rules.Context(searchCtx, it.str, it.id, nil, nil, it.rawQ, owner, searchInfo)
+            hit = ns.Rules.Match(rule, searchCtx) == true
+        end
+        if hit and (not filter or filter[it.cat]) and (not reagent or it.reagent == reagent) then
             items[#items + 1] = it
         end
     end
@@ -667,27 +669,85 @@ local function Filter(v)
     end
 end
 
--- groups in the bags' own category order
-local function Group(items, categoryIndex)
-    local cats = _G.EUI_CategoryManager and _G.EUI_CategoryManager:GetCategories() or {}
-    local by = {}
+local function ItemBefore(a, b)
+    if a.q ~= b.q then return a.q > b.q end
+    if a.name ~= b.name then return a.name < b.name end
+    return a.str < b.str
+end
+
+-- Sections as the bags' All Items builds them; a nested one is an empty header, then its buckets
+local function Group(items, categoryIndex, filter)
+    local CM = _G.EUI_CategoryManager
+    local cats = CM and CM:GetCategories() or {}
+    local byCat = {}
     for _, it in ipairs(items) do
         local idx = categoryIndex or it.cat
-        local g = by[idx]
-        if not g then g = { idx = idx, name = cats[idx] and cats[idx].name or EllesmereUI.L("Items"), items = {} }; by[idx] = g end
-        g.items[#g.items + 1] = it
+        local t = byCat[idx]
+        if not t then t = {}; byCat[idx] = t end
+        t[#t + 1] = it
     end
-    local groups = {}
-    for _, g in pairs(by) do groups[#groups + 1] = g end
-    table.sort(groups, function(a, b) return a.idx < b.idx end)
-    for _, g in ipairs(groups) do
-        table.sort(g.items, function(a, b)
-            if a.q ~= b.q then return a.q > b.q end
-            if a.name ~= b.name then return a.name < b.name end
-            return a.str < b.str
-        end)
+    local sections = {}
+    local function Add(name, key, list, groupBy)
+        if list and #list > 0 then sections[#sections + 1] = { name = name, key = key, items = list, groupBy = groupBy } end
     end
-    return groups
+    if categoryIndex or not CM then
+        for idx, list in pairs(byCat) do
+            Add(cats[idx] and cats[idx].name or EllesmereUI.L("Items"), nil, list, CM and cats[idx] and CM:GetGroupBy(idx))
+        end
+    else
+        local _, selGroup = ns.GetSelection()
+        if not filter then selGroup = nil end
+        local hidden = filter and _emptyP or BP().bagHiddenInAllItems or _emptyP
+        local fold = CM:FoldSetChildren()
+        local function WithSets(list, cat)
+            if not (fold and cat and cat.isSetGear and not cat.isEquipSet) then return list end
+            local out = {}
+            for _, it in ipairs(list or _emptyP) do out[#out + 1] = it end
+            for i, c in ipairs(cats) do
+                if c.isEquipSet and byCat[i] then
+                    for _, it in ipairs(byCat[i]) do out[#out + 1] = it end
+                end
+            end
+            return out
+        end
+        local done = {}
+        for ci, cat in ipairs(cats) do
+            local group = not selGroup and cat.groupName
+            if group then
+                if not done[group] and not hidden[group] then
+                    done[group] = true
+                    local merged = {}
+                    for _, mi in ipairs(CM:GetGroupMembers(group) or _emptyP) do
+                        for _, it in ipairs(WithSets(byCat[mi], cats[mi]) or _emptyP) do merged[#merged + 1] = it end
+                    end
+                    Add(CM:GroupDisplayName(group), group, merged, CM:GetGroupBy(group))
+                end
+            elseif not (cat.isEquipSet and fold) and not hidden[cat._defaultName] then
+                Add(cat.name, cat.name, WithSets(byCat[ci], cat), CM:GroupByFor(ci, selGroup))
+            end
+        end
+    end
+    local armory = ns.ArmorySlotGroupingEnabled and ns.ArmorySlotGroupingEnabled()
+    local byExp = BP().bagNestByExpansion
+    local out = {}
+    for _, sec in ipairs(sections) do
+        local list = sec.items
+        table.sort(list, ItemBefore)
+        local slot = armory and sec.key and ns.IsGearOnlyGroup(sec.key) or false
+        local exp
+        slot, exp = ns.RuleCats.SectionNest(sec.groupBy, slot, byExp and not slot, true)
+        local kind = slot and "slot" or exp
+        local buckets = kind and ns.RuleCats.NestBuckets(kind, list)
+        if buckets and #buckets > 0 then
+            out[#out + 1] = { name = sec.name, items = {}, count = #list, grouped = sec.groupBy ~= nil }
+            for _, b in ipairs(buckets) do
+                out[#out + 1] = { name = b.label, items = b.items, sub = true }
+            end
+        else
+            out[#out + 1] = { name = sec.name, items = list }
+        end
+    end
+    return out
 end
 
 -- The offline bank's view in the bags window ("all" | "onebag" | "multibag"):
@@ -804,16 +864,20 @@ local function Signature(v, list, src, query)
     local sel, group = ns.GetSelection()
     local r, g, b = EUI.GetAccentColor()
     local dis = DisabledKey()
+    for k, on in pairs(p.bagHiddenInAllItems or _emptyP) do
+        if on then dis = dis .. "h" .. k .. "," end
+    end
     local color = p.itemlevelUseCustomColor and p.itemlevelCustomColor or _emptyP
     return strjoin("|", tostring(v.mode), tostring(list), list and list[1] and tostring(list[1]) or "",
         Offline.ListRev(src), query, v.viewTab, tostring(sel),
-        tostring(group), math.floor(v.panel:GetWidth() + 0.5), SLOT_SIZE, SPACING, catGen, GetFont(),
+        tostring(group), math.floor(v.panel:GetWidth() + 0.5), SLOT_SIZE, SPACING, CatGen(), GetFont(),
         tostring(p.bagItemIconZoom), tostring(p.bagCountFontSize), tostring(p.itemlevelFontSize),
         tostring(color.r), tostring(color.g), tostring(color.b),
         tostring(p.showItemlevelInBags), tostring(p.bagQualityBorder), tostring(p.bagCatTitleSize),
         tostring(p.bankSidebarCollapsed), tostring(p.bankHideTabsInSidebar), tostring(p.bankCategorySidebar),
         tostring(p.bagOfflineBankShowEmpty), BankLayout(),
-        tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b)
+        tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b,
+        tostring(p.bagNestByExpansion), tostring(ns.ArmorySlotGroupingEnabled and ns.ArmorySlotGroupingEnabled()))
 end
 
 -- the panel's bottom edge sits on the window's footer
@@ -876,7 +940,7 @@ Paint = function(v, force)
         if layout == "multibag" or layout == "onebag" then
             groups = BankSlotGroups(list, items, layout, BP().bagOfflineBankShowEmpty and query == "")
         else
-            groups = Group(items, reagent)
+            groups = Group(items, reagent, filter)
         end
         if v == bankView and v.mode == "bank" and select(3, TabKind(v)) then
             local all = {}
@@ -896,9 +960,9 @@ Paint = function(v, force)
             if g.name then
                 nh = nh + 1
                 header = Head(v, nh)
-                SetFont(header._label, titleSize)
+                SetFont(header._label, g.sub and math.max(8, titleSize - 2) or titleSize)
                 -- a container's section counts as the live MultiBag's: (used / size)
-                label = g.name .. " (" .. (g.used or #g.items) .. (g.size and (" / " .. g.size) or "") .. ")"
+                label = g.name .. " (" .. (g.used or g.count or #g.items) .. (g.size and (" / " .. g.size) or "") .. ")"
             end
             y = ns.RenderBagSection(v.child, header, label, g.items, cols, PAD + 5, y, PaintSavedSlot)
         end
@@ -969,6 +1033,11 @@ ev:SetScript("OnEvent", function(_, _, id, ok)
     if not ok then failed[id] = true end
     for _, v in ipairs(views) do if v.panel and v.panel:IsVisible() then Soon(v, true) end end
 end)
+ns.Rules.OnChanged(function()
+    local CM = _G.EUI_CategoryManager
+    if Query() == "" and not (CM and CM._hasRuleCats) then return end
+    for _, v in ipairs(views) do if v.panel and v.panel:IsVisible() then Soon(v, true) end end
+end)
 local function SyncEvents()
     for _, v in ipairs(views) do
         if v.panel and v.panel:IsVisible() then ev:RegisterEvent("GET_ITEM_INFO_RECEIVED"); return end
@@ -998,6 +1067,7 @@ end
 Place = function(v, mode, left, top, bottom)
     v.mode = mode
     Cover(v, mode ~= nil)
+    if ns.DropTargetsSync then ns.DropTargetsSync() end
     if v.side then v.side:SetShown(mode ~= nil) end
     if not mode then
         if v.panel then v.panel:Hide() end

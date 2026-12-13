@@ -4,7 +4,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Frame data store, third-party skin registry, Edit Mode-safe anchoring and
 --  frame placers, Blizzard cast bar ownership and suppression, and small
 --  shared helpers (Swiftmend, level colors, faction art, split-module guard
---  tables). Loads right after EllesmereUI_VisibilityRules.lua.
+--  tables, auction prices). Loads right after EllesmereUI_VisibilityRules.lua.
 -------------------------------------------------------------------------------
 local EllesmereUI = _G.EllesmereUI
 local _, EUI_NS = ...
@@ -2023,4 +2023,52 @@ do
         end
         return not sawUnknown
     end
+end
+
+-------------------------------------------------------------------------------
+--  Auction prices from Auctionator or BootyBayBroker (Bags, Forever Essentials)
+-------------------------------------------------------------------------------
+-- Auctionator's API, while that addon is loaded.
+function EllesmereUI.AuctionatorAPI()
+    local api = _G.Auctionator and _G.Auctionator.API and _G.Auctionator.API.v1
+    return api and api.GetAuctionPriceByItemLink and api or nil
+end
+
+-- BootyBayBroker, while that addon is loaded.
+function EllesmereUI.PriceBroker()
+    local ace = LibStub and LibStub("AceAddon-3.0", true)
+    local bbb = ace and ace:GetAddon("BootyBayBroker", true)
+    return bbb and type(bbb.ItemUnitValue) == "function" and bbb or nil
+end
+
+EllesmereUI.PRICE_SOURCES = { AUCTIONATOR = "Auctionator", BBB = "BootyBayBroker" }
+EllesmereUI.PRICE_SOURCE_ORDER = { "AUCTIONATOR", "BBB" }
+
+function EllesmereUI.PriceSourceLoaded(source)
+    if source == "BBB" then return EllesmereUI.PriceBroker() ~= nil end
+    return EllesmereUI.AuctionatorAPI() ~= nil
+end
+
+-- The price addon in use: the chosen one while it is loaded, else whichever
+-- is loaded (Auctionator first).
+function EllesmereUI.PriceSource(choice)
+    if (choice == "BBB" or not EllesmereUI.AuctionatorAPI()) and EllesmereUI.PriceBroker() then return "BBB" end
+    return "AUCTIONATOR"
+end
+
+-- What the price addon values one of the item at, when it has a price:
+-- Auctionator's last seen listing, or BootyBayBroker's unit value. The same
+-- choice as EllesmereUI.PriceSource, with each addon looked up once.
+function EllesmereUI.AuctionPrice(link, choice)
+    local api = EllesmereUI.AuctionatorAPI()
+    local bbb = (choice == "BBB" or not api) and EllesmereUI.PriceBroker() or nil
+    local ok, price
+    if bbb then
+        local itemID = C_Item.GetItemInfoInstant(link)
+        if not itemID then return end
+        ok, price = pcall(bbb.ItemUnitValue, bbb, itemID)
+    elseif api then
+        ok, price = pcall(api.GetAuctionPriceByItemLink, "EllesmereUI", link)
+    end
+    if ok and type(price) == "number" and price > 0 then return price end
 end

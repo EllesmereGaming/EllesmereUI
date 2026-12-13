@@ -6,6 +6,14 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Reads the earlier Bags files through ns and ns._bagsInternals.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
+
+-- Above the load guard: callers without one still get the bags repaint
+function ns.RefreshBagWindows(bagsOnly)
+    local bags = _G.EUI_Bags
+    if bags and bags.RefreshInventory then bags:RefreshInventory() end
+    if not bagsOnly and ns.RefreshOpenBank then ns.RefreshOpenBank() end
+end
+
 local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
@@ -81,14 +89,44 @@ function ns.PinCursorItem()
     return true
 end
 
+-- catKey is its group's first enabled member and auto is in the same group
+local function SameGroupAsFirst(CM, catKey, auto)
+    local cats = CM:GetCategories()
+    local group
+    for _, cat in ipairs(cats) do
+        if cat._defaultName == catKey then group = cat.groupName; break end
+    end
+    if not group then return false end
+    local first = CM:FirstOnMember(group, BP().bagDisabledCategories)
+    local firstCat = first and cats[first]
+    if not (firstCat and firstCat._defaultName == catKey) then return false end
+    for _, cat in ipairs(cats) do
+        if cat._defaultName == auto and cat.groupName == group then return true end
+    end
+    return false
+end
+
 -- Assigns the item on the cursor to the category catKey (the assign "+"
 -- overlay, a Compact drop zone) and refreshes; returns true when it did.
 function ns.AssignCursorItem(catKey)
-    local cursorType, itemID = GetCursorInfo()
+    local cursorType, itemID, link = GetCursorInfo()
     if cursorType ~= "item" or not itemID or not catKey then return false end
-    EUI_CategoryManager:AssignItem(itemID, catKey)
+    local CM = EUI_CategoryManager
+    local junkKey = CM.JUNK_KEY
+    local assignments = EllesmereUIDB and EllesmereUIDB.bagItemAssignments
+    if catKey == junkKey and assignments and assignments[itemID] == junkKey then
+        ClearCursor()
+        return true
+    end
+    local bag, slot
+    local loc = C_Cursor.GetCursorItem()
+    if loc and loc:IsBagAndSlot() then bag, slot = loc:GetBagAndSlot() end
+    local auto = CM:AutoCategoryKey(itemID, link, bag, slot)
+    local isAuto = auto == catKey or (auto and SameGroupAsFirst(CM, catKey, auto))
+    CM:AssignItem(itemID, catKey)
+    if isAuto then CM:UnassignItem(itemID) end
     ClearCursor()
-    EUI_Bags:RefreshInventory()
+    ns.RefreshBagWindows()
     return true
 end
 

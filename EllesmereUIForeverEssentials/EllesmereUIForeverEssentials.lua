@@ -162,47 +162,10 @@ end
 -------------------------------------------------------------------------------
 --  Auction prices (Loot Feed, Junk Items)
 -------------------------------------------------------------------------------
--- Auctionator's API, while that addon is loaded.
-function ns.AuctionAPI()
-    local api = Auctionator and Auctionator.API and Auctionator.API.v1
-    return api and api.GetAuctionPriceByItemLink and api or nil
-end
-
--- BootyBayBroker, while that addon is loaded.
-function ns.Broker()
-    local ace = LibStub and LibStub("AceAddon-3.0", true)
-    local bbb = ace and ace:GetAddon("BootyBayBroker", true)
-    return bbb and type(bbb.ItemUnitValue) == "function" and bbb or nil
-end
-
-ns.PRICE_SOURCES = { AUCTIONATOR = "Auctionator", BBB = "BootyBayBroker" }
-ns.PRICE_SOURCE_ORDER = { "AUCTIONATOR", "BBB" }
-
-function ns.PriceSourceLoaded(source)
-    if source == "BBB" then return ns.Broker() ~= nil end
-    return ns.AuctionAPI() ~= nil
-end
-
--- The price addon in use: the chosen one while it is loaded, else whichever
--- is loaded (Auctionator first).
-function ns.PriceSource(choice)
-    if (choice == "BBB" or not ns.AuctionAPI()) and ns.Broker() then return "BBB" end
-    return "AUCTIONATOR"
-end
-
--- What the price addon values one of the item at, when it has a price:
--- Auctionator's last seen listing, or BootyBayBroker's unit value. The same
--- choice as ns.PriceSource, with each addon looked up once.
-function ns.AuctionPrice(link, choice)
-    local api = ns.AuctionAPI()
-    local bbb = (choice == "BBB" or not api) and ns.Broker() or nil
-    local ok, price
-    if bbb then
-        local itemID = C_Item.GetItemInfoInstant(link)
-        if not itemID then return end
-        ok, price = pcall(bbb.ItemUnitValue, bbb, itemID)
-    elseif api then
-        ok, price = pcall(api.GetAuctionPriceByItemLink, "EllesmereUI", link)
-    end
-    if ok and type(price) == "number" and price > 0 then return price end
-end
+ns.AuctionAPI = EllesmereUI.AuctionatorAPI
+ns.Broker = EllesmereUI.PriceBroker
+ns.PRICE_SOURCES = EllesmereUI.PRICE_SOURCES
+ns.PRICE_SOURCE_ORDER = EllesmereUI.PRICE_SOURCE_ORDER
+ns.PriceSourceLoaded = EllesmereUI.PriceSourceLoaded
+ns.PriceSource = EllesmereUI.PriceSource
+ns.AuctionPrice = EllesmereUI.AuctionPrice
