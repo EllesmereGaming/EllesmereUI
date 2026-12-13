@@ -79,6 +79,7 @@ local QT_DEFAULTS = {
             titleR               = 1.000, titleG = 0.910, titleB = 0.471,  -- FFE878
             completedR           = 0.251, completedG = 1.000, completedB = 0.349,  -- 40FF59
             focusR               = 0.871, focusG = 0.251, focusB = 1.000,  -- DE40FF
+            hideFocusColor       = false,   -- Disable Focused Color
 
             -- QoL
             autoAccept           = false,

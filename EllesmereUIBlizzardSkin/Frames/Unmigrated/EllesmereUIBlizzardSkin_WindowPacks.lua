@@ -6891,7 +6891,7 @@ end
 -- The tracker's title color: focused, ready to turn in, its difficulty (with
 -- Title Difficulty Colors on), else its Title Color.
 local function LogTitleRGB(eqt, questID)
-    if questID == C_SuperTrack.GetSuperTrackedQuestID() then return eqt.GetFocusRGB() end
+    if eqt.FocusColorOn() and questID == C_SuperTrack.GetSuperTrackedQuestID() then return eqt.GetFocusRGB() end
     if C_QuestLog.IsComplete(questID) then return eqt.GetCompletedRGB() end
     if eqt.TitleDifficultyOn() then
         local r, g, b = eqt.QuestDifficultyRGB(questID)
