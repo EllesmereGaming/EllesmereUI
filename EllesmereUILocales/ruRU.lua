@@ -4922,7 +4922,6 @@ L["Hide Sidebar Icons When Collapsed"] = "Скрывать иконки свер
 L["Expand the collapsed sidebar from the Inventory title."] = "Разверните свернутую боковую панель у заголовка «Инвентарь»."
 L["DISPLAY (GRID / COMPACT)"] = "ВИД (СЕТКА / КОМПАКТНЫЙ)"
 L["Default Colors"] = "Обычные цвета"
-L["Window scale, icon zoom and item level settings are shared with the Bags page."] = "Масштаб окна, увеличение иконок и уровень предметов общие со страницей «Сумки»."
 L["This option requires Show Item Level to be set to Custom Colored"] = "Для этого параметра «Показывать уровень предметов» должно быть «Свой цвет»"
 L["Show BoE / Warbound Text"] = "Показывать «BoE / WuE»"
 L["Bank Display"] = "Вид банка"

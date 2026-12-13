@@ -9156,7 +9156,6 @@ L["Split Stack"] = "묶음 분할"
 --UI 모양 변경 -가방 - 툴팁
 L["Turn on Category Sidebar first, or the sidebar would have nothing left to navigate with."] = "'카테고리 사이드바' 설정을 먼저 켜야 합니다. 그렇지 않으면 사이드바에 표시할 탐색 메뉴가 없습니다."
 L["Right-click a tab in the bank sidebar to rename it or set its deposit filters."] = "은행 사이드바의 탭을 우클릭하여 이름을 변경하거나 보관 필터를 설정할 수 있습니다."
-L["Window scale, icon zoom and item level settings are shared with the Bags page."] = "창 크기 비율, 아이콘 확대 및 아이템 레벨 설정은 가방 설정과 공유됩니다."
 L["Only applies to the OneBank and OneWarbank views."] = "통합 은행과 통합 전투부대 은행 보기에만 적용됩니다."
 L["Lists categories like the bags sidebar, covering your bank and warband together."] = "가방 사이드바처럼 카테고리를 표시하며, 은행과 전투부대 은행을 함께 다룹니다."
 L["Turn on Nest by Expansion or Group by Category first; the flat view has nowhere to move empty slots to."] = "'확장팩별 분류' 또는 '카테고리별 그룹화'를 먼저 켜야 합니다. 기본 목록 보기에서는 빈 슬롯을 정리할 공간이 없습니다."

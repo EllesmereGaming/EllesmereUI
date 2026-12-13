@@ -11,6 +11,7 @@
 
 # Module database (options page lives in EllesmereUIOptions)
 EllesmereUIBags_DB.lua
+EUI_Bags_Sync.lua
 
 # Core
 EllesmereUIBags_Categories.lua

@@ -19,23 +19,6 @@ do
 end
 bank:Hide()
 
--- Older profiles keep the bank's own copy of these switches: while one is saved, it rules the bank window.
-local LEGACY_BANK_KEYS = {
-    bagNestByExpansion = "bankNestByExpansion",
-    bagHoldLayout = "bankHoldLayout",
-    bagSetSectionsSeparate = "bankSetSectionsSeparate",
-}
-local function LegacyBankCfg(key)
-    local p = BP()
-    if key == "bagAutoSize" then return p.bankAutoSize == true end
-    if key == "bagDisplayMode" and (p.bankListView ~= nil or p.bankCompactView ~= nil) then
-        return ns.BankDisplayMode(p)
-    end
-    local twin = LEGACY_BANK_KEYS[key]
-    if twin and p[twin] ~= nil then return p[twin] end
-    return p[key]
-end
-
 local sources = { char = ns.BankSource("char"), warband = ns.BankSource("warband") }
 local win
 
@@ -85,9 +68,10 @@ win = ns.NewWindow({
     stateKeys = {
         position = "bankPosition", columns = "bankColumns", height = "bankHeight",
         listWidth = "bankListWidth", sidebarCollapsed = "bankSidebarCollapsed",
-        locked = "bankWindowLocked", defaultView = "bagDefaultBagType",
+        locked = "bankWindowLocked", defaultView = "bankDefaultView",
     },
-    cfg = LegacyBankCfg,
+    cfg = ns.BankGet, setCfg = ns.BankSet,
+    splitTargets = function(bag) return bank:GetSplitTargetBags(bag) end,
     defaultColumns = 14, fixedHeight = 500,
     -- A bank holds years of gear: its expansion ID wins over the bags' ilvl-180 Midnight rule.
     midnightByIlvl = false,
@@ -300,7 +284,7 @@ local function ShowWindow()
     if pos then bank:SetPoint(pos.point, UIParent, pos.relativePoint, pos.x, pos.y)
     else bank:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 15, -100) end
     ClearSearch()
-    bank:SetScale(BP().bagScale or 1)
+    bank:SetScale(win:Cfg("bagScale") or 1)
     bank:Show()
     bank:Raise()
     bank:RepinIconLevels()

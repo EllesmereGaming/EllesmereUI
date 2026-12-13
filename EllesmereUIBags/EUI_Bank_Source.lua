@@ -10,6 +10,8 @@ local ipairs, setmetatable, tonumber = ipairs, setmetatable, tonumber
 local GetNumSlots = C_Container.GetContainerNumSlots
 
 function ns.BankDefaultsToOne()
+    local one = ns.BankDefaultViewOne()
+    if one ~= nil then return one end
     if not EUI._GetBagDefaultType then return false end
     return EUI._GetBagDefaultType(ns.Windows.bags) ~= "all"
 end

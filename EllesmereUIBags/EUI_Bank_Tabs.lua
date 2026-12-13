@@ -6,7 +6,7 @@ if not I or I.broken then return end
 I.broken = true
 
 local EUI = EllesmereUI
-local BP, GetFont = I.BP, I.GetFont
+local GetFont = I.GetFont
 local InCombatLockdown = InCombatLockdown
 
 local Tabs = {}
@@ -225,7 +225,7 @@ local function BuildBankBagsWindow(win)
         btn.icon = btn:CreateTexture(nil, "ARTWORK")
         btn.icon:SetAllPoints()
         btn.Count = btn:CreateFontString(nil, "OVERLAY")
-        EUI.ApplyIconTextFont(btn.Count, GetFont(), BP().bagCountFontSize or 11, "bags")
+        EUI.ApplyIconTextFont(btn.Count, GetFont(), win:Cfg("bagCountFontSize") or 11, "bags")
         btn.Count:SetPoint("BOTTOMRIGHT", -2, 2)
         btn.Count:SetTextColor(1, 1, 1)
         ns.CreateInsetBorder(btn, true)
@@ -300,7 +300,7 @@ local function BuildBankBagsWindow(win)
         local maxBags = C_Bank.FetchMaxNumBankTabs(Enum.BankType.Character)
         local bought = C_Bank.FetchPurchasedBankTabData(Enum.BankType.Character)
         local nextSlot
-        local z = BP().bagItemIconZoom or 0.08
+        local z = win:Cfg("bagItemIconZoom") or 0.08
         local n = 0
         for bagSlot = 2, maxBags do
             n = n + 1

@@ -97,8 +97,7 @@ local function SetItemPanelOpen(key, open)
     local any = next(_openItemPanels) ~= nil
     if any == W.itemPanelOpen then return refresh end
     W.itemPanelOpen = any
-    local bp = BP()
-    local merges = bp.bagMergeDuplicates ~= false or bp.bagRecentShowGained == true
+    local merges = W:Cfg("bagMergeDuplicates") ~= false or BP().bagRecentShowGained == true
     if not merges then W.paintedPanelOpen = any end
     return merges or refresh
 end
@@ -387,7 +386,7 @@ local function BuildSlotBuckets(itemList)
 end
 
 local function ArmorySlotGroupingEnabled()
-    if not BP().bagArmoryGroupBySlot then return false end
+    if not W:Cfg("bagArmoryGroupBySlot") then return false end
     local dc = BP().bagDisabledCategories
     return not (dc and dc["Armor"])
 end
@@ -469,7 +468,7 @@ local function MergeDuplicates(items)
     -- Record what this paint was built with, so the bags OnShow can tell that
     -- the state changed while they were hidden and repaint (see OnShow).
     W.paintedPanelOpen = W.itemPanelOpen
-    if W.itemPanelOpen or BP().bagMergeDuplicates == false then return items end
+    if W.itemPanelOpen or W:Cfg("bagMergeDuplicates") == false then return items end
     -- Session-only unmerge marks (EUI_Bags._unmergedLinks, keyed by merge key,
     -- GetItemMergeKey above, not by link: set by the split dialog, wiped when
     -- the bags close, never persisted): a marked item keeps

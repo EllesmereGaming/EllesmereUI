@@ -8044,7 +8044,6 @@ L["Only applies to the OneBank and OneWarbank views."] = "仅适用于 OneBank �
 L["Show Clear Button"] = "显示清除按钮"
 L["New Items Only"] = "仅新物品"
 L["Skips items you already carried, except gear, mail and trades."] = "跳过你之前已携带的物品，装备、邮件和交易除外。"
-L["Window scale, icon zoom and item level settings are shared with the Bags page."] = "窗口缩放、图标缩放和物品等级设置与“背包”页面共享。"
 
 -- 冷却管理器 (Cooldown Manager)
 L["Show Glows Only in Combat (global)"] = "仅在战斗中显示发光（全局）"

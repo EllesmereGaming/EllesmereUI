@@ -337,7 +337,7 @@ end
 
 function EUI_Bags:SetItemCount(text)
     local header, footer = self.Header, self.Footer
-    if BP().bagSlotCountInFooter == true then
+    if self._win:Cfg("bagSlotCountInFooter") == true then
         if not footer.itemCount then
             local count = footer:CreateFontString(nil, "OVERLAY")
             SetBagFont(count, 11)

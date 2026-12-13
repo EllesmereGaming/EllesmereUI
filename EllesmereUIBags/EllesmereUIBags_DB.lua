@@ -106,6 +106,8 @@ local BAGS_DEFAULTS = {
         bagListRowHeight      = 24,
         bagListHideStripes    = false,
         bagListSectionValue   = false,
+        bankSyncSections      = {},      -- { [section] = false }: that section is unsynced for the bank; nil = follows the bags
+        bankOverrides         = {},      -- the bank's own values, keyed by bag key, for its unsynced sections
     },
 }
 local db = EllesmereUI.Lite.NewDB("EllesmereUIBagsDB", BAGS_DEFAULTS)

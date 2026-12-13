@@ -53,7 +53,7 @@ CTE.Register(FOLDER, {
         { id = "bags.keyring", label = "Keyring", frames = Window("EUI_BagsKeyringFrame"),
           nav = ICONS_NAV },
         { id = "bags.bank", label = "Bank", frames = Window("EUI_BankFrame"),
-          nav = { module = FOLDER, page = "Bank", section = "DISPLAY", highlight = "Bank Display" } },
+          nav = { module = FOLDER, page = "Bank", section = "LAYOUT", highlight = "Bank Display" } },
     },
     parts = {
         { id = "bags.sortIcon", label = "Sort Icon", element = "bags.main",

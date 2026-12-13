@@ -11,11 +11,9 @@ local I = ns._bagsInternals
 if not I or I.broken then return end
 I.broken = true
 
-local BP = I.BP
 local wipe, pairs, ipairs = wipe, pairs, ipairs
 local tinsert, ceil = table.insert, math.ceil
 
-local OPTION_KEY = { bags = "bagHoldLayout", bank = "bankHoldLayout" }
 
 -- A child's key is Key(parent, child). EUI's own key parts start with a byte below 32 (no name
 -- has one): JUNK, OTHER (Other, or no group key), NAME, LABEL, GAP, EMPTY (bank Empty Slots)
@@ -32,9 +30,8 @@ local events = { bags = false, bank = false }   -- win -> the next pass comes fr
 local active = { bags = false }  -- this bags pass records or holds (ns.Hold.active; the bank reads BankHold.on)
 -- The List display never holds; it is latched until a reload
 local function On(win)
-    local key = OPTION_KEY[win]
-    local p = BP()
-    if p[key] ~= true then return false end
+    local w = ns.Windows[win]
+    if not w or w:Cfg("bagHoldLayout") ~= true then return false end
     if win == "bags" then return not EUI_Bags.IsListMode() end
     local bank = _G.EUI_BankFrame
     return not (bank and bank.IsListMode())

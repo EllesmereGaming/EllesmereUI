@@ -334,7 +334,7 @@ local function StartAddon()
         local b = EUI_Bags._padPlaceBtn
         local was = b:IsShown()
         b:SetShown(CursorItemIsExternal())
-        if b:IsShown() ~= was and BP().bagSlotCountInFooter == true then SyncBagFrameToFooter() end
+        if b:IsShown() ~= was and W:Cfg("bagSlotCountInFooter") == true then SyncBagFrameToFooter() end
     end
     local function PadPlaceButton()
         local footer = EUI_Bags.Footer
@@ -379,7 +379,7 @@ local function StartAddon()
             local b = EUI_Bags._padPlaceBtn
             local was = b:IsShown()
             b:Hide()
-            if was and BP().bagSlotCountInFooter == true then SyncBagFrameToFooter() end
+            if was and W:Cfg("bagSlotCountInFooter") == true then SyncBagFrameToFooter() end
         end
     end
 
@@ -1108,7 +1108,7 @@ local function StartAddon()
     -- (merged-mode routing stays correct without it -- the lookup rebuilds per
     -- classify pass; the event only serves the split children and name labels).
     function EUI_Bags.UpdateSetEventRegistration()
-        if BP().bagSplitSetGearBySet or BP().bagShowSetGearName == true then
+        if BP().bagSplitSetGearBySet or ns.AnyWindowCfg("bagShowSetGearName") == true then
             EUI_Bags:RegisterEvent("EQUIPMENT_SETS_CHANGED")
         else
             EUI_Bags:UnregisterEvent("EQUIPMENT_SETS_CHANGED")

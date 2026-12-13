@@ -48,7 +48,7 @@ end
 
 local function GetSidebarWidth()
     if not W:State("sidebarCollapsed") then return SIDEBAR_W_EXPANDED end
-    return BP().bagHideSidebarIconsCollapsed == true and 0 or SIDEBAR_W_COLLAPSED
+    return W:Cfg("bagHideSidebarIconsCollapsed") == true and 0 or SIDEBAR_W_COLLAPSED
 end
 
 -- The item grid starts after the full width, including the window rim.
@@ -953,11 +953,10 @@ local function ToggleViewBox(key)
     EUI_Bags:RefreshInventory()
 end
 
-local function ShowSwitchOn(switch) return BP()[switch.key] ~= false end
+local function ShowSwitchOn(switch) return W:Cfg(switch.key) ~= false end
 local function ToggleShowSwitch(switch)
-    local p = BP()
-    local on = p[switch.key] == false
-    p[switch.key] = on
+    local on = W:Cfg(switch.key) == false
+    W:SetCfg(switch.key, on)
     if not on and not W.group then
         local open = EUI_CategoryManager:GetCategories()[W.sel]
         if open and open[switch.flag] then LeaveOpenRow() end
@@ -1528,8 +1527,8 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     -- Scan gated on split mode: zero extra work while it's off.
     local setChildren, setChildTotal = nil, 0
     -- Separated: the set rows sit at the anchor's own level, like categories
-    local setsApart = BP().bagSplitSetGearBySet and not EUI_CategoryManager:FoldSetChildren(W)
-    if BP().bagSplitSetGearBySet then
+    local setsApart = W:Cfg("bagSplitSetGearBySet") and not EUI_CategoryManager:FoldSetChildren(W)
+    if W:Cfg("bagSplitSetGearBySet") then
         for i, c in ipairs(cats) do
             if c.isEquipSet then
                 setChildren = setChildren or {}
@@ -1612,7 +1611,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             local count = (categoryCounts and categoryCounts[ci] or 0) + (anchor and not setsApart and setChildTotal or 0)
             local isUserCreated = not cat.isCatchAll and (not cat.types or #cat.types == 0)
             -- Skip Pinned/Recent Items if disabled
-            if cat.isPinned and BP().bagShowPinnedItems == false then
+            if cat.isPinned and W:Cfg("bagShowPinnedItems") == false then
                 -- skip
             elseif cat.isRecent and (BP().bagShowRecentItems == false or not bagsWin) then
                 -- skip
@@ -1624,7 +1623,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     end
 
     -- Hide empty categories (sidebar-only visual, does not affect grouping)
-    local hideEmpty = BP().bagHideEmptyCategories ~= false
+    local hideEmpty = W:Cfg("bagHideEmptyCategories") ~= false
     if hideEmpty then
         local filtered = {}
         for _, entry in ipairs(displayList) do
@@ -1885,7 +1884,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
     if W.spec.sidebarPainted then W.spec.sidebarPainted(W, _sidebarBtns, #displayList) end
 
     -- "+Add Category" button at the bottom of the sidebar
-    local hideAddCat = BP().bagHideAddCategory
+    local hideAddCat = W:Cfg("bagHideAddCategory")
     if not collapsed and not hideAddCat then
         if not sidebar._addCatBtn then
             local btn = ns.CreateFrame("Button", nil, sidebarChild or sidebar)
