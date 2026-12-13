@@ -1824,6 +1824,52 @@ function _G._EUI_BuildFontsPage(pageName, parent, yOffset, beforeModuleFonts)
               end });  y = y - h
     end
 
+    -- UI Font Scale | UI Minimum Font Size: scales text sizes across EllesmereUI
+    -- modules (unit/raid frames, nameplates, bags, window skins, tooltips, etc.)
+    -- without altering Blizzard's native game font objects or the /eui panel.
+    -- 100% / 0 store nil (off, zero cost). Drag-aware reload prompt, matching
+    -- Game Text Scale above.
+    do
+        local ufsPending, ufmPending
+        _, h = W:DualRow(parent, y,
+            { type="slider", text="UI Font Scale", undoReload=true, min=75, max=160, step=5,
+              tooltip="Scales text size across EllesmereUI modules without changing Blizzard's own game text or the /eui panel. Requires a UI reload.",
+              getValue=function() return EllesmereUI.GetFontsDB().uiFontScale or 100 end,
+              setValue=function(v)
+                  local f = EllesmereUI.GetFontsDB()
+                  local changed = (f.uiFontScale or 100) ~= v
+                  if changed then
+                      f.uiFontScale = v ~= 100 and v or nil
+                  end
+                  if EllesmereUI._sliderDragging then
+                      if changed then ufsPending = true end
+                      return
+                  end
+                  if changed or ufsPending then
+                      ufsPending = nil
+                      FontReload()
+                  end
+              end },
+            { type="slider", text="UI Minimum Font Size", undoReload=true, min=0, max=16, step=1,
+              tooltip="Raises small EllesmereUI text to at least this size (0 = no minimum). Leaves Blizzard game text and the /eui panel unchanged. Requires a UI reload.",
+              getValue=function() return EllesmereUI.GetFontsDB().uiFontMinSize or 0 end,
+              setValue=function(v)
+                  local f = EllesmereUI.GetFontsDB()
+                  local changed = (f.uiFontMinSize or 0) ~= v
+                  if changed then
+                      f.uiFontMinSize = v > 0 and v or nil
+                  end
+                  if EllesmereUI._sliderDragging then
+                      if changed then ufmPending = true end
+                      return
+                  end
+                  if changed or ufmPending then
+                      ufmPending = nil
+                      FontReload()
+                  end
+              end });  y = y - h
+    end
+
     -- Combat Text Font | Combat Text Size (owner 2026-11-30): Blizzard's
     -- floating combat text, the dropdown Global Settings > General > COMBAT
     -- shows and the scale its Combat Text cog sets.

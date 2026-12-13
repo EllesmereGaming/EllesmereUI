@@ -660,6 +660,7 @@ local function GetItemLevelAtLocation(loc, itemLink)
 end
 local function GetFont() return EUI.GetFontPath("bags") end
 local function SetBagFont(fs, size)
+    if EUI.ScaleUIFontSize then size = EUI.ScaleUIFontSize(size, fs) end
     EllesmereUI.PrimeFontShadow(fs, true)
     fs:SetFont(GetFont(), size, EUI.GetFontOutlineFlag("bags"))
 end
