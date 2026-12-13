@@ -199,6 +199,28 @@ function Tabs.UpdateBaseTabPrompt(win, show)
     prompt:Show()
 end
 
+local emptyLine
+function Tabs.UpdateEmptyState(win, show)
+    if not show then
+        if emptyLine then emptyLine:Hide() end
+        return
+    end
+    if not emptyLine then
+        local sf = win.frame._scrollFrame
+        emptyLine = CreateFrame("Frame", nil, win.frame)
+        emptyLine:SetAllPoints(sf)
+        emptyLine:SetFrameLevel(sf:GetFrameLevel() + 10)
+        local msg = emptyLine:CreateFontString(nil, "OVERLAY")
+        msg:SetFont(GetFont(), 13, "")
+        msg:SetTextColor(1, 1, 1, 0.75)
+        msg:SetWidth(300)
+        msg:SetJustifyH("CENTER")
+        msg:SetPoint("CENTER", emptyLine, "CENTER", 0, 0)
+        msg:SetText(EllesmereUI.L("No bank data saved yet. Visit a banker on that character once."))
+    end
+    emptyLine:Show()
+end
+
 -- Forever: the bank bag slots window under Show Bags
 local bagsWin
 local function BuildBankBagsWindow(win)
@@ -217,7 +239,7 @@ local function BuildBankBagsWindow(win)
     bagsWin:SetPoint("BOTTOMRIGHT", bank._bagsBtn, "TOPRIGHT", 0, 2)
 
     local function PickupBag(self)
-        if self.bought then C_Container.PickupContainerItem(BANK_BAG_SLOTS, self.bagSlot) end
+        if self.bought and win.source:Live() then C_Container.PickupContainerItem(BANK_BAG_SLOTS, self.bagSlot) end
     end
     local slots = {}
     local function BagSlot(idx)
@@ -263,7 +285,7 @@ local function BuildBankBagsWindow(win)
         return data.tabCost, data.canAfford
     end
     local function PlaceBuyButton(slot)
-        if not slot or not NextSlotCost() then
+        if not slot or not win.source:Live() or not NextSlotCost() then
             if buyBtn then buyBtn:Hide() end
             return
         end
@@ -352,6 +374,9 @@ function Tabs.BagsWindow(win)
     if not EUI.IS_FOREVER then return nil end
     if not bagsWin then BuildBankBagsWindow(win) end
     return bagsWin
+end
+function Tabs.HideBankBags()
+    if bagsWin then bagsWin:Hide() end
 end
 function Tabs.RefreshBankBags()
     if bagsWin then bagsWin:RefreshBags() end

@@ -1835,6 +1835,8 @@ function ns.TopBarRows()
     local list = {
         { "bagShowBagsIcon", EllesmereUI.L("Bags Icon"), "bag-main", true,
           EllesmereUI.L("Opens the window of your equipped bags.") },
+        { "bagShowBankIcon", EllesmereUI.L("Bank Icon"), "Banker", true,
+          EllesmereUI.L("Away from a banker, opens the bank you saved on this character.") },
         { "bagShowJunkIcon", EllesmereUI.L("Junk Icon"), "Interface\\AddOns\\EllesmereUIBags\\Media\\gold.png", false,
           EllesmereUI.L("The Junk Marker: a coin to mark junk, a Junk category, and Sell Junk at merchants.") },
         { "bagShowProtectIcon", EllesmereUI.L("Protected Items"), (ns.ProtectLock()), true,
@@ -2415,14 +2417,6 @@ Paint = function()
                 Paint()
             end, t.whole, t.atlas, false, nil, { menuKey = t.key, menuName = t.label, tip = t.tip })
         end
-    end
-
-    -- the offline bank's row in the bags sidebar
-    if ns.BankRowShown and ns.Offline and ns.Offline.Enabled() and Section("bank", EllesmereUI.L("Bank")) then
-        Put(EllesmereUI.L("Bank"), 133784, ns.BankRowShown(), nil, function()
-            ns.ToggleBankRow()
-            Paint()
-        end)
     end
 
     catSlots = nil

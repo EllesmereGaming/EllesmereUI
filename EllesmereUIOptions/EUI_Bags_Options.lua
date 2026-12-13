@@ -486,8 +486,8 @@ initFrame:SetScript("OnEvent", function(self)
             if Offline then
                 layoutSlots[#layoutSlots + 1] = { type="toggle", text="Offline (Alt) Bags & Bank",
                   tooltip=EllesmereUI.IS_FOREVER
-                      and "Shows your other characters' bags, bank and gold from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and Bank in the bags sidebar for their bank, from anywhere. Applies to all characters."
-                      or "Shows your other characters' bags, bank and gold, and the warband bank, from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and Bank in the bags sidebar for their bank or the warband bank, from anywhere. Applies to all characters.",
+                      and "Shows your other characters' bags, bank and gold from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and the Bank icon in the bags header for their bank, from anywhere. Applies to all characters."
+                      or "Shows your other characters' bags, bank and gold, and the warband bank, from Syndicator. Use the person button by the bags or bank title to see another character's bags or bank, and the Bank icon in the bags header for their bank or the warband bank, from anywhere. Applies to all characters.",
                   disabled=function() return not Offline.Available() end,
                   disabledTooltip="This option requires the addon \"Syndicator\" to track all your character's bags. Please install it to enable this setting.",
                   rawTooltip=true,

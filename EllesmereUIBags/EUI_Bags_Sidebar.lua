@@ -36,12 +36,7 @@ local BagViewIndexShown = I.BagViewIndexShown
 -- 0 while collapsed under Hide Sidebar Icons When Collapsed (default off): the
 -- sidebar hides and its expand arrow sits left of the window title.
 -- fixed views up top: all items, onebag and multibag while their rows show
--- (the views menu hides them), plus bank when offline bank is on and its row
--- isn't hidden (bagHideBankRow)
-local function OfflineBankOn()
-    return (ns.Offline and ns.Offline.Enabled() and not BP().bagHideBankRow) and true or false
-end
--- ...and one entry per virtual view another addon registered (none: no cost)
+-- (the views menu hides them), and one entry per virtual view another addon registered (none: no cost)
 local function FixedViewCount()
     local n = 0
     for i = 1, #BAG_VIEWS do
@@ -1043,14 +1038,6 @@ local function AddViewBoxes(root)
 end
 local function ViewsMenu(_, root) AddViewBoxes(root) end
 
--- the bank row for the customization menu: shown, and a switch for it
-function ns.BankRowShown() return not BP().bagHideBankRow end
-function ns.ToggleBankRow()
-    local p = BP()
-    p.bagHideBankRow = not p.bagHideBankRow or nil
-    EUI_Bags:RefreshInventory()
-end
-
 -- the same five switches for the visibility menu: label, icon, atlas, on,
 -- enabled (false for the last view that shows), toggle, and catKey for
 -- pinned and recent (their rename and change icon)
@@ -1746,10 +1733,6 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             displayList[#displayList + 1] = { catIdx = v.idx, name = v.name, icon = v.icon, isAtlas = v.isAtlas, count = totalCount, top = true }
         end
     end
-    -- bank: the offline bank view
-    if bagsWin and OfflineBankOn() then
-        displayList[#displayList + 1] = { catIdx = -3, name = EllesmereUI.L("Bank"), icon = 133784, top = true }
-    end
 
     -- Split-mode set children: rendered nested under the "Item Set Gear" anchor
     -- wherever it sits (plain or inside a group), skipped by the main loop.
@@ -1963,7 +1946,6 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     end
                 end
                 if self._didDrag then self._didDrag = false; return end
-                if self._catIdx == -3 then ns.ShowOfflineBank(); return end
                 if self._view then
                     W.spec.selectView(W, self._view)
                 elseif self._isGroupHeader and self._groupName then

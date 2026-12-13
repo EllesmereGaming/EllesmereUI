@@ -588,19 +588,10 @@ end
 -- (EUI_Bags_Keyring.lua), for players who hide the bag bar. Built on the
 -- first enable, wearing the bag bar keyring button's own glyph.
 local function BuildKeyringButton()
-    local b = ns.CreateFrame("Button", nil, EUI_Bags._bagsBtn:GetParent())
-    b:SetSize(24, 24)
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetSize(19, 19)
-    b.icon:SetPoint("CENTER")
-    b.icon:SetAlpha(0.9)
-    -- The gold rim of the bag slot buttons, matching Show Bags' bag-main art
-    if C_Texture.GetAtlasInfo("bag-border") then
-        b.rim = b:CreateTexture(nil, "OVERLAY")
-        b.rim:SetAllPoints()
-        b.rim:SetAtlas("bag-border")
-        b.rim:SetAlpha(0.9)
-    end
+    -- The client's own word for it, in the client's language
+    local b = ns.HeaderRimIcon(EUI_Bags._bagsBtn:GetParent(), function() return _G.KEYRING or "Keyring" end, function(self)
+        if ns.ToggleKeyringWindow then ns.ToggleKeyringWindow(self) end
+    end)
     local kb = _G.KeyRingButton
     local src = _G.KeyRingButtonIconTexture
     if not (src and src.GetTexture and src:GetTexture()) then
@@ -616,26 +607,11 @@ local function BuildKeyringButton()
         b.icon:SetTexture("Interface\\Buttons\\UI-Button-KeyRing")
         b.icon:SetTexCoord(0, 0.5625, 0, 0.609375)
     end
-    b:SetScript("OnEnter", ns.WinScript(function(self)
-        self.icon:SetAlpha(1)
-        if self.rim then self.rim:SetAlpha(1) end
-        -- The client's own word for it, in the client's language
-        EUI.ShowWidgetTooltip(self, _G.KEYRING or "Keyring")
-    end))
-    b:SetScript("OnLeave", ns.WinScript(function(self)
-        self.icon:SetAlpha(0.9)
-        if self.rim then self.rim:SetAlpha(0.9) end
-        EUI.HideWidgetTooltip()
-    end))
-    b:SetScript("OnClick", ns.WinScript(function(self)
-        EUI.HideWidgetTooltip()
-        if ns.ToggleKeyringWindow then ns.ToggleKeyringWindow(self) end
-    end))
     EUI_Bags._keyringBtn = b
 end
 
 -- The header's icons (Top Bar Icons), right to left from the search box:
--- Sort, Show Bags, Quick Actions, the Junk Marker's coin and WoW Forever's Keyring, each
+-- Sort, Show Bags, Quick Actions, the Junk Marker's coin, WoW Forever's Keyring and Show Bank, each
 -- shown one left of the next shown one; Sell Junk sits left of the coin while a merchant is open, and
 -- mark mode ends when the Junk Marker goes off. Hidden icons keep a point (the
 -- bags overview window hangs from Show Bags). Run at header build, by the
@@ -649,7 +625,7 @@ function EUI_Bags:SyncHeaderIcons()
     self._sortBtn:SetShown(sortOn)
     local forever = ns.BagsForever()
     if sortOn or forever then prev, gap = self._sortBtn, 6 end
-    local bagsOn = p.bagShowBagsIcon ~= false and (W.key == "bags" or W.spec.bagsWindow() ~= nil)
+    local bagsOn = p.bagShowBagsIcon ~= false and (W.key == "bags" or (W.source:Live() and W.spec.bagsWindow() ~= nil))
     bags:ClearAllPoints()
     bags:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
     bags:SetShown(bagsOn)
@@ -686,6 +662,14 @@ function EUI_Bags:SyncHeaderIcons()
         if keyOn then edge = self._keyringBtn end
     end
     if not keyOn and self._keyringWin then self._keyringWin:Hide() end
+    local bankBtn = self._bankBtn
+    if bankBtn then
+        local bankOn = p.bagShowBankIcon ~= false and ns.BankIconAvailable and ns.BankIconAvailable() == true
+        bankBtn:ClearAllPoints()
+        bankBtn:SetPoint("RIGHT", edge, "LEFT", -6, 0)
+        bankBtn:SetShown(bankOn)
+        if bankOn then edge = bankBtn end
+    end
     if W.key == "bags" then
         -- Delete Extra Soul Shards (WoW Forever warlocks), off by default
         local shard = ns.SyncShardIcon and ns.SyncShardIcon(edge)

@@ -90,6 +90,41 @@ function EUI_Bags:FitHeaderText()
     count:SetAlpha(countRoom >= 16 and 1 or 0)
 end
 
+-- A header icon in the bag slot style (Keyring, Show Bank): a 19 px glyph in the gold bag rim
+local function RimOnEnter(self)
+    self.icon:SetAlpha(1)
+    if self.rim then self.rim:SetAlpha(1) end
+    EUI.ShowWidgetTooltip(self, self._tip())
+end
+local function RimOnLeave(self)
+    self.icon:SetAlpha(0.9)
+    if self.rim then self.rim:SetAlpha(0.9) end
+    EUI.HideWidgetTooltip()
+end
+local function RimOnClick(self)
+    EUI.HideWidgetTooltip()
+    self._onClick(self)
+end
+function ns.HeaderRimIcon(parent, tip, onClick)
+    local b = ns.CreateFrame("Button", nil, parent)
+    b:SetSize(24, 24)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(19, 19)
+    b.icon:SetPoint("CENTER")
+    b.icon:SetAlpha(0.9)
+    if C_Texture.GetAtlasInfo("bag-border") then
+        b.rim = b:CreateTexture(nil, "OVERLAY")
+        b.rim:SetAllPoints()
+        b.rim:SetAtlas("bag-border")
+        b.rim:SetAlpha(0.9)
+    end
+    b._tip, b._onClick = tip, onClick
+    b:SetScript("OnEnter", ns.WinScript(RimOnEnter))
+    b:SetScript("OnLeave", ns.WinScript(RimOnLeave))
+    b:SetScript("OnClick", ns.WinScript(RimOnClick))
+    return b
+end
+
 local function CreateHeader()
     if EUI_Bags.Header then return end
     local forever = ns.BagsForever()
@@ -1290,6 +1325,18 @@ local function CreateHeader()
         end
     end))
     EUI_Bags._bagsBtn = bagsBtn
+
+    if W.key == "bags" then
+        local bankBtn = ns.HeaderRimIcon(header, function() return EllesmereUI.L("Show Bank") end, function()
+            ns.ToggleBankWindow()
+        end)
+        if C_Texture.GetAtlasInfo("Banker") then
+            bankBtn.icon:SetAtlas("Banker")
+        else
+            bankBtn.icon:SetTexture("Interface\\Icons\\INV_Misc_Bag_10_Blue")
+        end
+        EUI_Bags._bankBtn = bankBtn
+    end
     EUI_Bags:SyncHeaderIcons()  -- places Sort / Show Bags / the coin (built only while on)
 
     local clear = ns.CreateFrame("Button", nil, search)

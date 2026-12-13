@@ -161,6 +161,7 @@ function Window:SetSource(source)
     if live ~= wasLive then UsePools(self, live) end
     if ns.Hold then ns.Hold.Release(self.key) end
     local f = self.frame
+    if f and f._bagsBtn then f:SyncHeaderIcons() end
     if f and f:IsVisible() then
         if f._scrollFrame then f._scrollFrame:SetVerticalScroll(0) end
         f:RefreshInventory()

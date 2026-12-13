@@ -110,8 +110,10 @@ win = ns.NewWindow({
         if not w.source:Live() then
             w.source:Discover()
             Tabs.UpdateBaseTabPrompt(w, false)
+            Tabs.UpdateEmptyState(w, not w.source:Has())
             return
         end
+        Tabs.UpdateEmptyState(w, false)
         local none = #w.source:Discover() == 0
         Tabs.UpdateBaseTabPrompt(w, none)
         if none then bank:UpdateDepositButton(false, true) end
@@ -127,6 +129,7 @@ win = ns.NewWindow({
     end,
     onSlotMetrics = function() Tabs.RefreshBankBags() end,
     setSource = function(w, src)
+        if not src:Live() then Tabs.HideBankBags() end
         if src:Live() then
             w.sources = sources
         else
@@ -307,6 +310,16 @@ function ns.ShowOfflineBank(charKey)
     bank:RefreshBank()
 end
 
+function ns.BankIconAvailable()
+    local offline = ns.Offline
+    return win.atBanker == true or (offline.Enabled() and offline.CurrentKey() ~= nil)
+end
+
+local function SyncBankIcon()
+    local bags = ns.Windows.bags.frame
+    if bags._bankBtn then bags:SyncHeaderIcons() end
+end
+
 -- Bank contents can arrive a frame after BANKFRAME_OPENED: discover and paint again then.
 local function AfterOpen(self)
     self:SetScript("OnUpdate", nil)
@@ -362,6 +375,14 @@ end
 
 function ns.ShowLiveBank() OpenBank() end
 
+function ns.ToggleBankWindow()
+    if bank:IsShown() then
+        bank:Hide()
+    elseif not win.atBanker and ns.BankIconAvailable() then
+        ns.ShowOfflineBank()
+    end
+end
+
 local function CloseBank()
     win.openPending = false
     win.warbandOnly = false
@@ -413,10 +434,12 @@ events:SetScript("OnEvent", function(_, event, arg1)
         if ns.PadUIStandDown() then return end
         win.atBanker = true
         OpenBank()
+        SyncBankIcon()
     elseif event == "BANKFRAME_CLOSED" then
         if ns.PadUIStandDown() then return end
         win.atBanker = false
         CloseBank()
+        SyncBankIcon()
     elseif not bank:IsVisible() then
         return
     elseif event == "BANK_TABS_CHANGED" or event == "BANK_TAB_SETTINGS_UPDATED" then
