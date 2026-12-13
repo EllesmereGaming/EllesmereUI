@@ -1807,6 +1807,31 @@ initFrame:SetScript("OnEvent", function(self)
                 requireState = "disabled",
             })
         end
+        -- Cog on Whisper Sound: the on-screen alert, a sight for a sound.
+        -- Turning it on shows a sample alert with the player's own name.
+        EllesmereUI.BuildInlineCog(extrasBorderRow._rightRegion, {
+            title = "Whisper Alert",
+            rows = {
+                { type="toggle", label="Show Alert on Screen",
+                  tooltip="Shows New Whisper, the sender and the message on screen, for whispers and Battle.net messages. Move it in Unlock Mode.",
+                  get=function() return Cfg("whisperAlert") == true end,
+                  set=function(v)
+                      Set("whisperAlert", v)
+                      if v and ECHAT.ShowWhisperAlert then
+                          ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"), "This is how a whisper looks.", UnitGUID("player"))
+                      end
+                  end },
+                { type="toggle", label="Show Message",
+                  tooltip="Shows the message under the sender's name, up to two lines.",
+                  get=function() return Cfg("whisperAlertMessage") ~= false end,
+                  set=function(v)
+                      Set("whisperAlertMessage", v)
+                      if Cfg("whisperAlert") and ECHAT.ShowWhisperAlert then
+                          ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"), "This is how a whisper looks.", UnitGUID("player"))
+                      end
+                  end },
+            },
+        })
         y = y - h
 
         -- Row 3: Timestamp All Messages | Timestamps
