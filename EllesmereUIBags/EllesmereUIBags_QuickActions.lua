@@ -119,8 +119,8 @@ end
 local function SyncEvents()
     if not events then
         if not (active or hovered) then return end
-        events = CreateFrame("Frame")
-        events:SetScript("OnEvent", OnEvent)
+        events = ns.CreateFrame("Frame")
+        events:SetScript("OnEvent", ns.WinScript(OnEvent))
     end
     if active or hovered then
         events:RegisterEvent("PLAYER_REGEN_DISABLED")
@@ -156,7 +156,7 @@ local function CastOnLeave()
 end
 
 local function BuildCast()
-    castBtn = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    castBtn = ns.CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
     castBtn:RegisterForClicks("LeftButtonUp", "LeftButtonDown", "RightButtonUp", "RightButtonDown")
     castBtn:SetAttribute("type", "spell")
     -- Above the bag window: at the slot's own strata the slot keeps the mouse.
@@ -164,8 +164,8 @@ local function BuildCast()
     local hl = castBtn:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(1, 1, 1, 0.15)
-    castBtn:SetScript("OnEnter", CastOnEnter)
-    castBtn:SetScript("OnLeave", CastOnLeave)
+    castBtn:SetScript("OnEnter", ns.WinScript(CastOnEnter))
+    castBtn:SetScript("OnLeave", ns.WinScript(CastOnLeave))
     castBtn:Hide()
 end
 
@@ -246,8 +246,8 @@ local function Paint(btn, data)
         slots[btn] = s
         if not hooked[btn] then
             hooked[btn] = true
-            btn:HookScript("OnEnter", OnSlotEnter)
-            btn:HookScript("OnLeave", OnSlotLeave)
+            btn:HookScript("OnEnter", ns.WinScript(OnSlotEnter))
+            btn:HookScript("OnLeave", ns.WinScript(OnSlotLeave))
         end
     else
         slots[btn] = nil
@@ -300,7 +300,7 @@ function SetActive(on)
 end
 
 local function BuildIcon()
-    local b = CreateFrame("Button", nil, EUI_Bags._bagsBtn:GetParent())
+    local b = ns.CreateFrame("Button", nil, EUI_Bags._bagsBtn:GetParent())
     b:SetSize(22, 22)
     b.icon = b:CreateTexture(nil, "OVERLAY")
     b.icon:SetAtlas(ICON_ATLAS)
@@ -314,18 +314,18 @@ local function BuildIcon()
         names[#names + 1] = C_Spell.GetSpellName(id)
     end
     local tip = EllesmereUI.Lf("Highlights the items your spells can work on (%s). Click a matching item while this mode is on, or Alt-click it. Out of combat only.", table.concat(names, ", "))
-    b:SetScript("OnEnter", function(self)
+    b:SetScript("OnEnter", ns.WinScript(function(self)
         self.icon:SetAlpha(1)
         EUI.ShowWidgetTooltip(self, active and EllesmereUI.L("Leave Quick Actions.") or tip)
-    end)
-    b:SetScript("OnLeave", function(self)
+    end))
+    b:SetScript("OnLeave", ns.WinScript(function(self)
         self.icon:SetAlpha(0.9)
         EUI.HideWidgetTooltip()
-    end)
-    b:SetScript("OnClick", function()
+    end))
+    b:SetScript("OnClick", ns.WinScript(function()
         EUI.HideWidgetTooltip()
         SetActive(not active)
-    end)
+    end))
     EUI_Bags._quickBtn = b
 end
 
@@ -335,11 +335,11 @@ local function SyncEnabled(on)
     if on then
         if not hideHooked then
             hideHooked = true
-            EUI_Bags:HookScript("OnHide", function()
+            EUI_Bags:HookScript("OnHide", ns.WinScript(function()
                 SetActive(false)
                 HideCast()
                 StopHover()
-            end)
+            end))
         end
         EUI_Bags.RegisterItemOverlayIcon("EUI_QuickActions", Paint)
         if EUI_Bags:IsShown() then EUI_Bags:RefreshInventory() end

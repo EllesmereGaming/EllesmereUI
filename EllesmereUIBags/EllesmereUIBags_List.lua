@@ -10,6 +10,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.SetBagFont) then return end
+local W
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v end
 
 local EUI = EllesmereUI
 local L = EllesmereUI.L
@@ -205,8 +207,8 @@ end
 local _hostRows = {}  -- host -> rows created under it (live column reflow)
 function ns.CreateListRow(host)
     if InCombatLockdown() then return nil end
-    local slotParent = CreateFrame("Frame", nil, host)
-    local btn = CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
+    local slotParent = ns.CreateFrame("Frame", nil, host)
+    local btn = ns.CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
     ns.PinItemButton(btn, host)
     btn:SetAllPoints(slotParent)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -226,7 +228,7 @@ function ns.CreateListRow(host)
     end
     -- Third-party overlay painters (EUI_Bags.RunItemOverlays) parent to this,
     -- as on the grid slots: here it covers the row's icon.
-    local ov = CreateFrame("Frame", nil, btn)
+    local ov = ns.CreateFrame("Frame", nil, btn)
     ov:SetAllPoints(btn._lvIcon)
     ov:SetFrameLevel(btn:GetFrameLevel() + 3)
     btn._textOverlay = ov
@@ -244,12 +246,12 @@ local function GetOrCreateRow(idx)
     if _rows[idx] then return _rows[idx] end
     if InCombatLockdown() then EUI_Bags._poolShort = true; return nil end
     local btn = ns.CreateListRow(EUI_Bags)
-    btn:HookScript("OnMouseUp", ns.SlotMiddleClick)
-    btn:HookScript("PreClick", ns.BankRoutePreClick)
-    btn:HookScript("OnClick", ns.BankRouteOnClick)
-    btn:HookScript("PostClick", function(self)
+    btn:HookScript("OnMouseUp", ns.WinScript(ns.SlotMiddleClick))
+    btn:HookScript("PreClick", ns.WinScript(ns.BankRoutePreClick))
+    btn:HookScript("OnClick", ns.WinScript(ns.BankRouteOnClick))
+    btn:HookScript("PostClick", ns.WinScript(function(self)
         EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
-    end)
+    end))
     _rows[idx] = btn
     return btn
 end
@@ -333,7 +335,7 @@ end
 
 local function GetOrCreateSection(idx)
     if _sections[idx] then return _sections[idx] end
-    local f = CreateFrame("Button", nil, EUI_Bags)
+    local f = ns.CreateFrame("Button", nil, EUI_Bags)
     f._arrow = f:CreateTexture(nil, "OVERLAY")
     f._arrow:SetSize(8, 8)
     f._arrow:SetTexture(ARROW_TEX)
@@ -349,9 +351,9 @@ local function GetOrCreateSection(idx)
     f._line:SetPoint("LEFT", f._count, "RIGHT", 6, 0)
     f._line:SetPoint("RIGHT", f, "RIGHT", 0, 0)
     f._line:SetColorTexture(0.7, 0.7, 0.7, 0.2)
-    f:SetScript("OnClick", ToggleCollapsed)
-    f:SetScript("OnEnter", function(self) self._label:SetAlpha(1); self._arrow:SetAlpha(1) end)
-    f:SetScript("OnLeave", function(self) self._label:SetAlpha(0.8); self._arrow:SetAlpha(0.6) end)
+    f:SetScript("OnClick", ns.WinScript(ToggleCollapsed))
+    f:SetScript("OnEnter", ns.WinScript(function(self) self._label:SetAlpha(1); self._arrow:SetAlpha(1) end))
+    f:SetScript("OnLeave", ns.WinScript(function(self) self._label:SetAlpha(0.8); self._arrow:SetAlpha(0.6) end))
     f._label:SetAlpha(0.8)
     f._arrow:SetAlpha(0.6)
     _sections[idx] = f
@@ -436,7 +438,7 @@ function ns.ListUsesColumn(id)
 end
 
 local function ShowColumnMenu(owner, id)
-    MenuUtil.CreateContextMenu(owner, function(_, root)
+    MenuUtil.CreateContextMenu(owner, ns.WinLater(function(_, root)
         root:CreateTitle(L("Columns"))
         for _, cid in ipairs(COLUMN_ORDER) do
             -- WoW Forever has no upgrade tracks: Track is offered there only
@@ -444,28 +446,28 @@ local function ShowColumnMenu(owner, id)
             if cid ~= "track" or not EUI.IS_FOREVER or IndexOf(GetColumns(), cid) then
                 local def = COLUMNS[cid]
                 root:CreateCheckbox(L(def.menuLabel or def.label),
-                    function() return IndexOf(GetColumns(), cid) ~= nil end,
-                    function() ToggleColumn(cid) end)
+                    ns.WinLater(function() return IndexOf(GetColumns(), cid) ~= nil end),
+                    ns.WinLater(function() ToggleColumn(cid) end))
             end
         end
         root:CreateDivider()
         local at = IndexOf(GetColumns(), id)
         if at and at > 1 then
-            root:CreateButton(L("Move Left"), function() MoveColumn(id, at - 1) end)
+            root:CreateButton(L("Move Left"), ns.WinLater(function() MoveColumn(id, at - 1) end))
         end
         if at and at < #GetColumns() then
-            root:CreateButton(L("Move Right"), function() MoveColumn(id, at + 1) end)
+            root:CreateButton(L("Move Right"), ns.WinLater(function() MoveColumn(id, at + 1) end))
         end
         root:CreateCheckbox(L("Round Icons"),
-            function() return BP().bagListRoundIcons == true end,
-            function() BP().bagListRoundIcons = not BP().bagListRoundIcons; Refresh() end)
-        root:CreateButton(L("Reset Columns"), function()
+            ns.WinLater(function() return BP().bagListRoundIcons == true end),
+            ns.WinLater(function() BP().bagListRoundIcons = not BP().bagListRoundIcons; Refresh() end))
+        root:CreateButton(L("Reset Columns"), ns.WinLater(function()
             BP().bagListColumns = nil
             BP().bagListSortKey = nil
             BP().bagListColWidths = nil
             Refresh()
-        end)
-    end)
+        end))
+    end))
 end
 
 -- Live column drag: once past 6px, the column moves as the cursor crosses
@@ -495,7 +497,7 @@ local function OnHeaderMouseDown(self, button)
     if button ~= "LeftButton" then return end
     self._downX = GetCursorPosition()
     self._dragged = nil
-    self:SetScript("OnUpdate", OnHeaderDragUpdate)
+    self:SetScript("OnUpdate", ns.WinScript(OnHeaderDragUpdate))
 end
 
 local function OnHeaderMouseUp(self, button)
@@ -581,12 +583,12 @@ local function SizerOnMouseDown(self, button)
     self._lastW = self._startW
     self._maxW = self._startW + math.max(0, slack)
     self._startCX = GetCursorPosition() / hdr:GetEffectiveScale()
-    self:SetScript("OnUpdate", SizerOnUpdate)
+    self:SetScript("OnUpdate", ns.WinScript(SizerOnUpdate))
 end
 
 local function GetOrCreateHeaderBtn(bar, id)
     if bar._btns[id] then return bar._btns[id] end
-    local b = CreateFrame("Button", nil, bar)
+    local b = ns.CreateFrame("Button", nil, bar)
     b:SetHeight(COLHDR_H)
     b._colId = id
     b._label = b:CreateFontString(nil, "OVERLAY")
@@ -607,32 +609,32 @@ local function GetOrCreateHeaderBtn(bar, id)
         b._glyph:SetTexture(BAG_GLYPH_TEX)
         b._glyph:SetVertexColor(0.6, 0.6, 0.6)
     end
-    b:SetScript("OnMouseDown", OnHeaderMouseDown)
-    b:SetScript("OnMouseUp", OnHeaderMouseUp)
+    b:SetScript("OnMouseDown", ns.WinScript(OnHeaderMouseDown))
+    b:SetScript("OnMouseUp", ns.WinScript(OnHeaderMouseUp))
     if COLUMNS[id].width and id ~= "icon" then
-        local g = CreateFrame("Button", nil, b)
+        local g = ns.CreateFrame("Button", nil, b)
         g:SetSize(COL_GAP, COLHDR_H)
         local line = g:CreateTexture(nil, "HIGHLIGHT")
         line:SetWidth(EUI.PP.mult)
         line:SetPoint("TOP"); line:SetPoint("BOTTOM")
         line:SetColorTexture(1, 1, 1, 0.6)
-        g:SetScript("OnMouseDown", SizerOnMouseDown)
-        g:SetScript("OnMouseUp", SizerStop)
-        g:SetScript("OnHide", SizerStop)
+        g:SetScript("OnMouseDown", ns.WinScript(SizerOnMouseDown))
+        g:SetScript("OnMouseUp", ns.WinScript(SizerStop))
+        g:SetScript("OnHide", ns.WinScript(SizerStop))
         b._sizer = g
     end
-    b:SetScript("OnEnter", function(self)
+    b:SetScript("OnEnter", ns.WinScript(function(self)
         self._label:SetTextColor(1, 1, 1)
         if self._glyph then self._glyph:SetVertexColor(1, 1, 1) end
         EUI.ShowWidgetTooltip(self, COLUMNS[self._colId].field
             and L("Click to sort. Drag to reorder. Right-click to add or remove columns.")
             or L("Drag to reorder. Right-click to add or remove columns."))
-    end)
-    b:SetScript("OnLeave", function(self)
+    end))
+    b:SetScript("OnLeave", ns.WinScript(function(self)
         self._label:SetTextColor(0.6, 0.6, 0.6)
         if self._glyph then self._glyph:SetVertexColor(0.6, 0.6, 0.6) end
         EUI.HideWidgetTooltip()
-    end)
+    end))
     bar._btns[id] = b
     return b
 end
@@ -644,7 +646,7 @@ function ns.ListHeaderBar(host) return _hdrBars[host] end
 function ns.UpdateListHeaderBar(host, cols, leftX, topY, startX, noSort)
     local bar = _hdrBars[host]
     if not bar then
-        bar = CreateFrame("Frame", nil, host)
+        bar = ns.CreateFrame("Frame", nil, host)
         bar:SetHeight(COLHDR_H)
         bar._btns = {}
         local line = bar:CreateTexture(nil, "ARTWORK")
@@ -1114,7 +1116,7 @@ function ns.RenderListView(items, opts)
             label, secKey = g and g.name or view.otherName, g and g.key or view.otherKey
         elseif b.key == "main" then
             local total = 0
-            for bag = 0, 4 do
+            for _, bag in ipairs(W.source:MultiContainers()) do
                 if not (special and special[bag]) then total = total + C_Container.GetContainerNumSlots(bag) end
             end
             label, secKey = L("Main Bags"), "bagmain"

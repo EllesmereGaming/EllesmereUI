@@ -128,7 +128,7 @@ local _coinW = { 0, 0, 0 }
 
 local function GetGoldTooltip()
     if _goldTT then return _goldTT end
-    local f = CreateFrame("Frame", nil, UIParent)
+    local f = ns.CreateFrame("Frame", nil, UIParent)
     f:SetFrameStrata("TOOLTIP")
     f:Hide()
     -- The tooltip look (the game tooltip's while Blizzard Skins+ reskins it);
@@ -342,7 +342,7 @@ end
 
 local function CreateFooter()
     if EUI_Bags.Footer then return end
-    local footer = CreateFrame("Frame", nil, EUI_Bags)
+    local footer = ns.CreateFrame("Frame", nil, EUI_Bags)
     footer:SetPoint("BOTTOMLEFT", 0, 0)
     footer:SetPoint("BOTTOMRIGHT", 0, 0)
     footer:SetHeight(FOOTER_H)
@@ -355,7 +355,7 @@ local function CreateFooter()
         EUI_Bags._currencyPool = { displays = {}, hitboxes = {} }
     end
 
-    local money = CreateFrame("Frame", "EUI_BagMoneyFrame", footer, "SmallMoneyFrameTemplate")
+    local money = ns.CreateFrame("Frame", "EUI_BagMoneyFrame", footer, "SmallMoneyFrameTemplate")
     MoneyFrame_SetType(money, "PLAYER")
 
     for _, suffix in ipairs({"GoldButton", "SilverButton", "CopperButton"}) do
@@ -370,20 +370,20 @@ local function CreateFooter()
     for _, child in pairs({ money:GetChildren() }) do
         child:EnableMouse(false)
     end
-    local moneyHitbox = CreateFrame("Frame", nil, footer)
+    local moneyHitbox = ns.CreateFrame("Frame", nil, footer)
     moneyHitbox:SetPoint("BOTTOMRIGHT", money, "BOTTOMRIGHT", 5, -5)
     moneyHitbox:SetPoint("TOPLEFT", money, "TOPLEFT", -5, 5)
     moneyHitbox:SetFrameLevel(money:GetFrameLevel() + 10)
     moneyHitbox:EnableMouse(true)
 
-    moneyHitbox:SetScript("OnEnter", function(self) ShowGoldTooltip(self) end)
-    moneyHitbox:SetScript("OnLeave", function() HideGoldTooltip() end)
-    moneyHitbox:SetScript("OnMouseDown", function(self, button)
+    moneyHitbox:SetScript("OnEnter", ns.WinScript(function(self) ShowGoldTooltip(self) end))
+    moneyHitbox:SetScript("OnLeave", ns.WinScript(function() HideGoldTooltip() end))
+    moneyHitbox:SetScript("OnMouseDown", ns.WinScript(function(self, button)
         if not GoldLedger.IsTracking() then return end
         if button == "RightButton" and IsControlKeyDown() then
             ResetAllGoldData(); HideGoldTooltip(); return
         end
-    end)
+    end))
 
     -- Top-edge separator (1px physical pixel)
     local PP = EUI and EUI.PP
@@ -474,18 +474,18 @@ local function UpdateCurrencyDisplays(footerWidth, live)
         display:SetTextColor(1, 1, 1)
         pool.displays[i] = display
 
-        local hb = CreateFrame("Frame", nil, footer)
+        local hb = ns.CreateFrame("Frame", nil, footer)
         hb:SetFrameLevel(footer:GetFrameLevel() + 5)
         hb:EnableMouse(true)
-        hb:SetScript("OnEnter", function(self)
+        hb:SetScript("OnEnter", ns.WinScript(function(self)
             if self._currencyID and GameTooltip.SetCurrencyByID then
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetCurrencyByID(self._currencyID)
             end
-        end)
-        hb:SetScript("OnLeave", function()
+        end))
+        hb:SetScript("OnLeave", ns.WinScript(function()
             GameTooltip:Hide()
-        end)
+        end))
         pool.hitboxes[i] = hb
     end
 
@@ -608,7 +608,7 @@ end
 -------------------------------------------------------------------------------
 local function CreateReagentBagUI()
     if EUI_BagsReagent.Header then return end
-    local header = CreateFrame("Frame", nil, EUI_BagsReagent)
+    local header = ns.CreateFrame("Frame", nil, EUI_BagsReagent)
     header:SetPoint("TOPLEFT", 1, -1)
     header:SetPoint("TOPRIGHT", -1, -1)
     header:SetHeight(35)
@@ -620,16 +620,16 @@ local function CreateReagentBagUI()
     header.title:SetPoint("LEFT", 15, 0)
     header.title:SetText(EllesmereUI.L("REAGENTS"))
     header.title:SetTextColor(1, 1, 1)
-    local close = CreateFrame("Button", nil, header)
+    local close = ns.CreateFrame("Button", nil, header)
     close:SetSize(20, 20)
     close:SetPoint("RIGHT", -5, 0)
     close.icon = close:CreateTexture(nil, "OVERLAY")
     close.icon:SetAllPoints()
     close.icon:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
     close.icon:SetAlpha(0.7)
-    close:SetScript("OnEnter", function() close.icon:SetAlpha(0.9) end)
-    close:SetScript("OnLeave", function() close.icon:SetAlpha(0.7) end)
-    close:SetScript("OnClick", function() EUI_BagsReagent:Hide() end)
+    close:SetScript("OnEnter", ns.WinScript(function() close.icon:SetAlpha(0.9) end))
+    close:SetScript("OnLeave", ns.WinScript(function() close.icon:SetAlpha(0.7) end))
+    close:SetScript("OnClick", ns.WinScript(function() EUI_BagsReagent:Hide() end))
     if ns.BagsForever() then
         ns.LayoutForeverBagHeader(header, 35)
         header.bg:Hide()
@@ -640,7 +640,7 @@ local function CreateReagentBagUI()
     -- Controller cursor: Cancel finds the close button.
     if EUI.PadCP() then EUI_BagsReagent.CloseButton = close end
     EUI_BagsReagent.Header = header
-    local footer = CreateFrame("Frame", nil, EUI_BagsReagent)
+    local footer = ns.CreateFrame("Frame", nil, EUI_BagsReagent)
     footer:SetPoint("BOTTOMLEFT", 1, 1)
     footer:SetPoint("BOTTOMRIGHT", -1, 1)
     footer:SetHeight(FOOTER_H)

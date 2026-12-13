@@ -40,7 +40,7 @@ function ns.SkinForeverBagWindow(owner, bg, overlay, hasTitle, hasPortrait)
     local cornerInfo = corner and corner.atlas and C_Texture.GetAtlasInfo(corner.atlas)
     local heavyOK = EUI.ForeverHeavyOK()
     if cornerInfo and heavyOK then
-        local border = CreateFrame("Frame", nil, owner)
+        local border = ns.CreateFrame("Frame", nil, owner)
         border:SetUsingParentLevel(true)
         border:SetScale(BAG_FRAME_SCALE)
         border.layoutType = "HeldBagLayout"
@@ -58,16 +58,16 @@ function ns.SkinForeverBagWindow(owner, bg, overlay, hasTitle, hasPortrait)
         end
         if nineSlice.UpdateCornerCropping then
             local panel = { NineSlice = border }
-            border:SetScript("OnSizeChanged", function(_, _, height)
+            border:SetScript("OnSizeChanged", ns.WinScript(function(_, _, height)
                 nineSlice.UpdateCornerCropping(panel, height)
-            end)
+            end))
         end
         -- Align the visible rim with the window; the native slices include a shadow.
         border:SetPoint("TOPLEFT", owner, "TOPLEFT", 1, -3)
         border:SetPoint("BOTTOMRIGHT", owner, "BOTTOMRIGHT", -1, -4.5)
         owner._foreverBagPortraitFrame = border
     elseif heavyOK then
-        local border = CreateFrame("Frame", nil, owner)
+        local border = ns.CreateFrame("Frame", nil, owner)
         border:SetUsingParentLevel(true)
         border:SetScale(BAG_FRAME_SCALE)
         border:SetAllPoints(owner)

@@ -13,10 +13,10 @@ local EUI = EllesmereUI
 if not EUI.IS_FOREVER then return end
 local KEYRING = Enum.BagIndex and Enum.BagIndex.Keyring
 if not KEYRING then return end
+local W
+I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
 
 local SetInsetBorderColor = I.SetInsetBorderColor
-local SLOT_SIZE, SPACING = I.SLOT_SIZE, I.SPACING
-ns.OnSlotMetrics(function(m) SLOT_SIZE, SPACING = m[1], m[2] end)
 
 local COLUMNS = 4  -- the keyring grows four slots at a time
 local win
@@ -39,10 +39,10 @@ local function GetOrCreateSlot(idx)
     if slots[idx] then return slots[idx] end
     -- Never create a secure button during combat (taint).
     if InCombatLockdown() then return nil end
-    local slotParent = CreateFrame("Frame", nil, win)
+    local slotParent = ns.CreateFrame("Frame", nil, win)
     ns.SizeSlot(slotParent)
     slotParent:SetID(KEYRING)
-    local btn = CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
+    local btn = ns.CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
     ns.PinItemButton(btn, win)
     btn:SetAllPoints(slotParent)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -102,18 +102,18 @@ function Refresh()
             local row = math.floor((slot - 1) / COLUMNS)
             parent:ClearAllPoints()
             parent:SetPoint("TOPLEFT", win, "TOPLEFT",
-                startX + col * (SLOT_SIZE + SPACING), startY - row * (SLOT_SIZE + SPACING))
+                startX + col * (W.slotSize + W.spacing), startY - row * (W.slotSize + W.spacing))
             parent:Show()
         end
     end
     if short then ns.CombatQueue.Defer("bagsKeyring", RefreshAfterCombat) end
     local cols = math.max(math.min(numSlots, COLUMNS), 1)
     local rows = math.max(math.ceil(numSlots / COLUMNS), 1)
-    win:SetSize(cols * (SLOT_SIZE + SPACING) + 15, rows * (SLOT_SIZE + SPACING) - SPACING + 20)
+    win:SetSize(cols * (W.slotSize + W.spacing) + 15, rows * (W.slotSize + W.spacing) - W.spacing + 20)
 end
 
 local function Build()
-    win = CreateFrame("Frame", "EUI_BagsKeyringFrame", UIParent)
+    win = ns.CreateFrame("Frame", "EUI_BagsKeyringFrame", UIParent)
     win:Hide()
     win:SetToplevel(true)
     win:EnableMouse(true)
@@ -125,11 +125,11 @@ local function Build()
     end
     EllesmereUI.RegisterEscapeClose(win)
 
-    local events = CreateFrame("Frame")
-    events:SetScript("OnEvent", function(_, _, bag)
+    local events = ns.CreateFrame("Frame")
+    events:SetScript("OnEvent", ns.WinScript(function(_, _, bag)
         if bag == KEYRING then Refresh() end
-    end)
-    win:SetScript("OnShow", function(self)
+    end))
+    win:SetScript("OnShow", ns.WinScript(function(self)
         EUI_BagsWindow:Hide()  -- one header popup at a time
         self:SetScale(EUI_Bags:GetScale())  -- Window Scale, as the bag window's other popups
         self:SetFrameStrata(EUI_Bags:GetFrameStrata())
@@ -137,15 +137,15 @@ local function Build()
         events:RegisterEvent("BAG_UPDATE")
         events:RegisterEvent("ITEM_LOCK_CHANGED")
         Refresh()
-    end)
-    win:SetScript("OnHide", function()
+    end))
+    win:SetScript("OnHide", ns.WinScript(function()
         events:UnregisterAllEvents()
-    end)
-    EUI_BagsWindow:HookScript("OnShow", function() win:Hide() end)
+    end))
+    EUI_BagsWindow:HookScript("OnShow", ns.WinScript(function() win:Hide() end))
     -- Closes with the bags it hangs from (Alt-Z leaves IsShown true)
-    EUI_Bags:HookScript("OnHide", function(self)
+    EUI_Bags:HookScript("OnHide", ns.WinScript(function(self)
         if not self:IsShown() then win:Hide() end
-    end)
+    end))
     EUI_Bags._keyringWin = win
 end
 

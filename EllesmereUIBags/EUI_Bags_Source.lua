@@ -1,0 +1,41 @@
+if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
+-- EUI_Bags_Source.lua: the item source a window lays out (containers, items, sort), and the bags window.
+local ns = select(2, ...)
+local I = ns._bagsInternals
+if not I or I.broken then return end
+I.broken = true
+
+local BAG_CONTAINERS = { 0, 1, 2, 3, 4, 5 }
+local BAG_MULTI_CONTAINERS = { 0, 1, 2, 3, 4 }
+
+local BagsSource = { kind = "bags" }
+BagsSource.__index = BagsSource
+
+function BagsSource:Containers() return BAG_CONTAINERS end
+function BagsSource:MultiContainers() return BAG_MULTI_CONTAINERS end
+function BagsSource:NumSlots(bag) return C_Container.GetContainerNumSlots(bag) end
+function BagsSource:Info(bag, slot) return C_Container.GetContainerItemInfo(bag, slot) end
+function BagsSource:Link(bag, slot) return C_Container.GetContainerItemLink(bag, slot) end
+function BagsSource:Live() return true end
+function BagsSource:Sort(win)
+    return ns.InWindow(win, I.BagsSort)
+end
+
+function ns.BagsSource()
+    return setmetatable({}, BagsSource)
+end
+
+local BAG_VIEW_LABELS = { all = "All Items", onebag = "OneBag", multibag = "MultiBag" }
+local views = {}
+for i, id in ipairs(I.BAG_VIEWS) do views[i] = { id = id, label = BAG_VIEW_LABELS[id] } end
+
+I.SetWindow(ns.NewWindow({
+    key = "bags", frameName = "EUI_Bags", source = ns.BagsSource(), views = views,
+    stateKeys = {
+        position = "bagsPosition", columns = "bagColumns", height = "bagHeight",
+        listWidth = "bagListWidth", sidebarCollapsed = "bagSidebarCollapsed",
+        locked = "bagWindowLocked", defaultView = "bagDefaultBagType",
+    },
+}))
+
+I.broken = false
