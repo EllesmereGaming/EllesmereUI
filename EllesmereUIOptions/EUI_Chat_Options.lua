@@ -1818,7 +1818,7 @@ initFrame:SetScript("OnEvent", function(self)
                   set=function(v)
                       Set("whisperAlert", v)
                       if v and ECHAT.ShowWhisperAlert then
-                          ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"), "This is how a whisper looks.")
+                          ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"), "This is how a whisper looks.", UnitGUID("player"))
                       end
                   end },
                 { type="toggle", label="Show Message",
@@ -1827,7 +1827,7 @@ initFrame:SetScript("OnEvent", function(self)
                   set=function(v)
                       Set("whisperAlertMessage", v)
                       if Cfg("whisperAlert") and ECHAT.ShowWhisperAlert then
-                          ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"), "This is how a whisper looks.")
+                          ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"), "This is how a whisper looks.", UnitGUID("player"))
                       end
                   end },
             },

@@ -709,25 +709,46 @@ initFrame:SetScript("OnEvent", function(self)
                 return alertFrame
             end
 
-            local function ShowWhisperAlert(event, sender, text)
+            -- Sender name color: the class color for a character whisper
+            -- (from its GUID), Blizzard's Battle.net friend blue for a
+            -- Battle.net one, white when neither is known.
+            local function AlertNameColor(isBN, guid)
+                if isBN then
+                    local c = FRIENDS_BNET_NAME_COLOR
+                    if c then return c.r, c.g, c.b end
+                    return 0.51, 0.773, 1
+                end
+                if guid and GetPlayerInfoByGUID and not (issecretvalue and issecretvalue(guid)) then
+                    local _, classFile = GetPlayerInfoByGUID(guid)
+                    if classFile and not (issecretvalue and issecretvalue(classFile)) then
+                        local c = EUI.GetClassColor and EUI.GetClassColor(classFile)
+                        if c then return c.r, c.g, c.b end
+                    end
+                end
+                return 1, 1, 1
+            end
+
+            local function ShowWhisperAlert(event, sender, text, guid)
                 -- Re-placed each time: a profile swap may have moved it.
                 if BuildAlert() and not EUI._unlockActive then ApplyAlertPosition() end
                 local font, flag = GetFont(), GetOutlineFlag()
-                alertTitle:SetFont(font, 24, flag)
-                alertName:SetFont(font, 20, flag)
+                -- The sender leads; the whisper kind is a small tag above it.
+                alertTitle:SetFont(font, 13, flag)
+                alertName:SetFont(font, 22, flag)
                 alertMsg:SetFont(font, 16, flag)
                 local isBN = event == "CHAT_MSG_BN_WHISPER"
                 local info = ChatTypeInfo and ChatTypeInfo[isBN and "BN_WHISPER" or "WHISPER"]
                 local r, g, b = info and info.r or 1, info and info.g or 0.5, info and info.b or 1
-                alertTitle:SetTextColor(r, g, b)
-                alertTitle:SetText(isBN and "New Battle.net Whisper" or "New Whisper")
-                alertName:SetTextColor(1, 1, 1)
+                alertTitle:SetTextColor(r, g, b, 0.85)
+                alertTitle:SetText(isBN and "BATTLE.NET WHISPER" or "WHISPER")
+                alertName:SetTextColor(AlertNameColor(isBN, guid))
                 alertName:SetText(sender)
                 local cfg = ECHAT.DB()
                 if cfg and cfg.whisperAlertMessage == false then
                     alertMsg:SetText("")
                 else
-                    alertMsg:SetTextColor(r, g, b)
+                    -- Whisper color eased toward white, to read over the world.
+                    alertMsg:SetTextColor(r + (1 - r) * 0.4, g + (1 - g) * 0.4, b + (1 - b) * 0.4)
                     alertMsg:SetText(text)
                 end
                 alertAnim:Stop()
@@ -779,10 +800,11 @@ initFrame:SetScript("OnEvent", function(self)
             local whisperFrame = CreateFrame("Frame")
             whisperFrame:RegisterEvent("CHAT_MSG_WHISPER")
             whisperFrame:RegisterEvent("CHAT_MSG_BN_WHISPER")
-            whisperFrame:SetScript("OnEvent", function(_, event, text, sender)
+            whisperFrame:SetScript("OnEvent", function(_, event, text, sender, ...)
                 OnActiveMessage()
                 local cfg = ECHAT.DB()
-                if cfg and cfg.whisperAlert then ShowWhisperAlert(event, sender, text) end
+                -- Payload arg 12 is the sender's GUID: the 10th after sender.
+                if cfg and cfg.whisperAlert then ShowWhisperAlert(event, sender, text, (select(10, ...))) end
                 local key = cfg and cfg.whisperSoundKey
                 if not key or key == "none" or key == "mute" then return end
                 local now = GetTime()
