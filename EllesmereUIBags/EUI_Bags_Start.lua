@@ -994,6 +994,7 @@ local function StartAddon()
     -- Whether a view entry (one bag slot) belongs under Recent Items: its item is
     -- listed and, if only some copies are, the slot holds one of them.
     function EUI_Bags.IsRecentEntry(data)
+        if not W.source:Live() then return false end
         local itemID = data.info and data.info.itemID
         if not (itemID and EUI_Bags._recentItems[itemID]) then return false end
         local set = EUI_Bags._recentCopies[itemID]

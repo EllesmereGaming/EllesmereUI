@@ -48,7 +48,7 @@ function Tabs.SidebarViews(win, list)
                 counts[kind] = Used(src, ids)
             end
             list[#list + 1] = {
-                catIdx = Tabs.ViewSel(win, v.id), view = v.id, name = EllesmereUI.L(v.label),
+                catIdx = Tabs.ViewSel(win, v.id), view = v.id, name = v.label,
                 icon = v.icon, count = counts[kind],
             }
         end
@@ -68,7 +68,7 @@ function Tabs.SidebarExtras(win, list)
                 }
             end
             local bankType = ns.BankTypeOf(kind)
-            if CanBuy(bankType) then
+            if src:Live() and CanBuy(bankType) then
                 list[#list + 1] = {
                     catIdx = -100, purchase = bankType, icon = 133784,
                     name = EllesmereUI.L(kind == "warband" and "Buy Warbank Tab" or "Buy Bank Tab"),

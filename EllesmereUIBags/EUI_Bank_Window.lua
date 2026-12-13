@@ -46,7 +46,7 @@ local function DefaultView()
 end
 
 local function SelectView(w, view)
-    local src = sources[ns.BankViewKind(view)]
+    local src = w.sources[ns.BankViewKind(view)]
     src.only = ns.BankViewTab(view)
     w.source, w.view = src, view
     w.sel, w.group = Tabs.ViewSel(w, view), nil
@@ -54,7 +54,7 @@ end
 
 local function CountText(w)
     local used, total = 0, 0
-    for kind, src in pairs(sources) do
+    for kind, src in pairs(w.sources) do
         if not (w.warbandOnly and kind == "char") then
             for _, t in ipairs(src:Tabs()) do
                 total = total + t.numSlots
@@ -111,11 +111,16 @@ win = ns.NewWindow({
     sidebarExtras = Tabs.SidebarExtras,
     sidebarPainted = Tabs.SidebarPainted,
     selectView = SelectView,
-    tabMenu = function(w, bagID) Tabs.OpenSettings(w, bagID) end,
+    tabMenu = function(w, bagID) if w.source:Live() then Tabs.OpenSettings(w, bagID) end end,
     openView = function(w) SelectView(w, DefaultView()) end,
     itemCount = CountText,
     beforeRefresh = function(w)
         SyncTSM()
+        if not w.source:Live() then
+            w.source:Discover()
+            Tabs.UpdateBaseTabPrompt(w, false)
+            return false
+        end
         if #w.source:Discover() > 0 then
             Tabs.UpdateBaseTabPrompt(w, false)
             return false
@@ -125,7 +130,8 @@ win = ns.NewWindow({
         return false
     end,
     afterRefresh = function(w)
-        bank:UpdateDepositButton(w.source.bankKind == "warband", #w.source:Tabs() == 0)
+        local live = w.source:Live()
+        bank:UpdateDepositButton(w.source.bankKind == "warband", not live or #w.source:Tabs() == 0, not live)
         bank:UpdateFooterGold()
         if bank._poolShort or bank._refreshPendingCombat then
             bank._poolShort, bank._refreshPendingCombat = nil, nil
@@ -133,6 +139,16 @@ win = ns.NewWindow({
         end
     end,
     onSlotMetrics = function() Tabs.RefreshBankBags() end,
+    setSource = function(w, src)
+        if src:Live() then
+            w.sources = sources
+        else
+            w.sources = { char = src, warband = ns.OfflineSource(src.charKey, "warband") }
+            w.warbandOnly = false
+        end
+        for _, s in pairs(w.sources) do s:Discover() end
+        SelectView(w, DefaultView())
+    end,
 })
 win.sources = sources
 SelectView(win, "tabs")
@@ -204,7 +220,7 @@ local function ProcessTransfer(srcBag, srcSlot)
     local loc = ItemLocation:CreateFromBagAndSlot(srcBag, srcSlot)
     if not C_Item.DoesItemExist(loc) then return true end
     if C_Item.IsLocked(loc) then return false end
-    if not bank:IsVisible() then return true end
+    if not bank:IsVisible() or not win.source:Live() then return true end
     local info = C_Container.GetContainerItemInfo(srcBag, srcSlot)
     local targets = info and info.itemID and TransferTargets()
     if not targets then return true end
@@ -246,8 +262,6 @@ local function Build()
     if built then return end
     built = true
     InWindow(win, ns.BuildWindow)
-    local header = bank.Header
-    bank._headerTitle, bank._headerItemCount = header.title, header.itemCount
     for _, fn in ipairs(builtHooks) do fn() end
 end
 
@@ -277,25 +291,7 @@ local function ClearSearch()
     ns.Windows.bags.frame.ClearSearch()
 end
 
-local OpenBank
-local function DeferredOpen()
-    if win.openPending then OpenBank() end
-end
-function OpenBank()
-    if InCombatLockdown() then
-        win.openPending = true
-        ns.CombatQueue.Defer("bankOpen", DeferredOpen)
-        return
-    end
-    win.openPending = false
-    Build()
-    win.warbandOnly = C_PlayerInteractionManager
-        and C_PlayerInteractionManager.IsInteractingWithNpcOfType(Enum.PlayerInteractionType.AccountBanker) or false
-    for _, src in pairs(sources) do src:Discover() end
-    if win.warbandOnly or not win.opened then
-        win.opened = true
-        SelectView(win, DefaultView())
-    end
+local function ShowWindow()
     bank:ClearAllPoints()
     local pos = BP().bankPosition
     if pos then bank:SetPoint(pos.point, UIParent, pos.relativePoint, pos.x, pos.y)
@@ -312,6 +308,41 @@ function OpenBank()
         if bank._scrollTrack then bank._scrollTrack.PadSync(on) end
         ns.PadSidebarSync(bank._sidebarHdr, bank._sidebarSF, bank._sidebarChild, win.spec.stateKeys.sidebarCollapsed, on)
     end
+end
+
+-- Shows the bank window on a character's saved bank, away from a banker too.
+function ns.ShowOfflineBank(charKey)
+    Build()
+    win:SetSource(ns.OfflineSource(charKey or ns.Offline.CurrentKey(), "bank"))
+    if not bank:IsShown() then ShowWindow() end
+    bank:RefreshBank()
+end
+
+local OpenBank
+local function DeferredOpen()
+    if win.openPending then OpenBank() end
+end
+function OpenBank()
+    if InCombatLockdown() then
+        win.openPending = true
+        local key = (bank:IsShown() and not win.source:Live()) and "bags_bank_live" or "bankOpen"
+        ns.CombatQueue.Defer(key, DeferredOpen)
+        return
+    end
+    win.openPending = false
+    Build()
+    if not win.source:Live() then
+        win:SetSource(sources.char)
+        win.opened = false
+    end
+    win.warbandOnly = C_PlayerInteractionManager
+        and C_PlayerInteractionManager.IsInteractingWithNpcOfType(Enum.PlayerInteractionType.AccountBanker) or false
+    for _, src in pairs(sources) do src:Discover() end
+    if win.warbandOnly or not win.opened then
+        win.opened = true
+        SelectView(win, DefaultView())
+    end
+    ShowWindow()
     local bags = ns.Windows.bags.frame
     if not bags:IsVisible() and ns.BagAutoWindowOn("bagAutoOpenWindows", "bank") then
         bags:Show()
@@ -334,6 +365,8 @@ function OpenBank()
         EUI.GetGoldLedger().RecordWarband()
     end)
 end
+
+function ns.ShowLiveBank() OpenBank() end
 
 local function CloseBank()
     win.openPending = false
@@ -378,9 +411,11 @@ if EUI.IS_FOREVER then events:RegisterEvent("BAG_CONTAINER_UPDATE") end
 events:SetScript("OnEvent", function(_, event, arg1)
     if event == "BANKFRAME_OPENED" then
         if ns.PadUIStandDown() then return end
+        win.atBanker = true
         OpenBank()
     elseif event == "BANKFRAME_CLOSED" then
         if ns.PadUIStandDown() then return end
+        win.atBanker = false
         CloseBank()
     elseif not bank:IsVisible() then
         return

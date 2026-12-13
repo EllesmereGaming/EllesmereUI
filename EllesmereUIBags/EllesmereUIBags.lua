@@ -696,10 +696,9 @@ EllesmereUI.NewInternals(ns, "_bagsInternals", {
     GetItemLevelAtLocation = GetItemLevelAtLocation, IsGearItem = IsGearItem,
     IsItemPinned = IsItemPinned, NormalizePinKey = NormalizePinKey, PinnedItems = PinnedItems,
     SetBagFont = SetBagFont, SLOT_SIZE = SLOT_SIZE, SPACING = SPACING,
-    SetSelectedCategoryIndex = function(v) W.sel = v end,
-    slotMetricSetters = {}, windowSetters = {},
+    windowSetters = {},
 }, {
-    SetSlotMetrics = "slotMetricSetters", SetWindow = "windowSetters",
+    SetWindow = "windowSetters",
 })
 ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
 
@@ -708,10 +707,6 @@ local slotFrames = setmetatable({}, { __mode = "k" })
 function ns.SizeSlot(f)
     slotFrames[f] = W
     f:SetSize(W.slotSize, W.slotSize)
-end
-function ns.OnSlotMetrics(fn)
-    local list = ns._bagsInternals.slotMetricSetters
-    list[#list + 1] = fn
 end
 -- both refreshes call this first; a change made in combat waits for the next one
 function ns.ApplySlotMetrics(win)
@@ -724,5 +719,4 @@ function ns.ApplySlotMetrics(win)
         if owner == win then f:SetSize(size, size) end
     end
     if ns.WindowSlotMetrics then ns.InWindow(win, ns.WindowSlotMetrics, size, gap) end
-    if win == ns.Windows.bags then ns._bagsInternals.SetSlotMetrics({ size, gap }) end
 end

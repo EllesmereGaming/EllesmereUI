@@ -577,10 +577,11 @@ end
 -- Saved visual order per category/group in BP().bagVisualOrder, keyed by category index
 -- (number) or group name (string): an ordered list of "bag:slot" strings; missing items append to the end.
 local function GetVisualOrder()
-    -- Only the bags save an order; another window keeps a session one.
-    if W.key ~= "bags" then
-        local o = W.visualOrder
-        if not o then o = {}; W.visualOrder = o end
+    -- Only the live bags save an order; another window or source keeps a session one.
+    if W.key ~= "bags" or not W.source:Live() then
+        local holder = W.source:Live() and W or W.source
+        local o = holder.visualOrder
+        if not o then o = {}; holder.visualOrder = o end
         return o
     end
     if not BP().bagVisualOrder then BP().bagVisualOrder = {} end

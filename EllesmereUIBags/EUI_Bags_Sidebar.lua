@@ -36,13 +36,9 @@ local BagViewIndexShown = I.BagViewIndexShown
 -- 0 while collapsed under Hide Sidebar Icons When Collapsed (default off): the
 -- sidebar hides and its expand arrow sits left of the window title.
 -- fixed views up top: all items, onebag and multibag while their rows show
--- (the views menu hides them), plus bank when offline bank is on
-local function OfflineBankOn()
-    return (ns.Offline and ns.Offline.Enabled()) and true or false
-end
--- ...and one entry per virtual view another addon registered (none: no cost)
+-- (the views menu hides them), and one entry per virtual view another addon registered
 local function FixedViewCount()
-    local n = OfflineBankOn() and 1 or 0
+    local n = 0
     for i = 1, #BAG_VIEWS do
         if BagViewShown(BAG_VIEWS[i]) then n = n + 1 end
     end
@@ -1003,9 +999,9 @@ local function PadCategoryEntries(root, btn, cat, catIdx, isGroupHeader, isGroup
         local pinned = PinnedItems()
         local seen
         for _, bag in ipairs(W.source:Containers()) do
-            for slot = 1, (pinned and C_Container.GetContainerNumSlots(bag) or 0) do
-                local info = C_Container.GetContainerItemInfo(bag, slot)
-                local link = info and info.itemID and C_Container.GetContainerItemLink(bag, slot)
+            for slot = 1, (pinned and W.source:NumSlots(bag) or 0) do
+                local info = W.source:Info(bag, slot)
+                local link = info and info.itemID and W.source:Link(bag, slot)
                 if info and info.itemID and IsItemPinned(pinned, link, info.itemID) then
                     local key = NormalizePinKey(link, info.itemID)
                     seen = seen or {}
@@ -1165,13 +1161,13 @@ local function AddItemIcons(lead, seen, idx, cat)
     local withSets = cat.isSetGear and not cat.isEquipSet
     local cats = EUI_CategoryManager:GetCategories()
     for _, bag in ipairs(W.source:Containers()) do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
+        for slot = 1, W.source:NumSlots(bag) or 0 do
+            local info = W.source:Info(bag, slot)
             local icon = info and info.iconFileID
             if icon and not seen[icon] then
                 local held
                 if cat.isPinned then
-                    held = pinned and IsItemPinned(pinned, C_Container.GetContainerItemLink(bag, slot), info.itemID)
+                    held = pinned and IsItemPinned(pinned, W.source:Link(bag, slot), info.itemID)
                 elseif cat.isRecent then
                     held = recent and EUI_Bags.IsRecentEntry({ bag = bag, slot = slot, info = info })
                 elseif cat.isReagentBag then
@@ -1526,10 +1522,6 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
             displayList[#displayList + 1] = { catIdx = v.idx, name = v.name, icon = v.icon, isAtlas = v.isAtlas, count = totalCount }
         end
     end
-    -- bank: the offline bank view
-    if bagsWin and OfflineBankOn() then
-        displayList[#displayList + 1] = { catIdx = -3, name = EllesmereUI.L("Bank"), icon = 133784 }
-    end
 
     -- Split-mode set children: rendered nested under the "Item Set Gear" anchor
     -- wherever it sits (plain or inside a group), skipped by the main loop.
@@ -1708,7 +1700,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     elseif idx > 0 then
                         ShowCategoryContextMenu(self, idx, self._isGroupHeader, self._isGroupMember)
                     elseif idx >= -2 then
-                        -- All Items, OneBag, MultiBag (not the offline Bank or another addon's view)
+                        -- All Items, OneBag, MultiBag (not another addon's view)
                         MenuUtil.CreateContextMenu(self, ns.WinLater(ViewsMenu))
                     end
                     return

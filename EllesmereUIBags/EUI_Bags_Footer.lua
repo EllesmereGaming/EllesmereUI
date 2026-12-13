@@ -78,17 +78,30 @@ end
 
 -- event: the ledger's event when a money change repaints (nil for a refresh)
 local function UpdateBagMoneyDisplay(event)
-    if not EUI_Bags.Money then return end
-    MoneyFrame_UpdateMoney(EUI_Bags.Money)
+    local money = EUI_Bags.Money
+    if not money then return end
+    local offline = not W.source:Live()
+    if offline ~= (money._offline or false) then
+        money._offline = offline
+        MoneyFrame_SetType(money, offline and "STATIC" or "PLAYER")
+    end
+    local copper
+    if offline then
+        copper = W.source:Money() or 0
+        MoneyFrame_Update(money, copper)
+    else
+        copper = GoldLedger.Money() or 0
+        MoneyFrame_UpdateMoney(money)
+    end
     local goldBtn = _G["EUI_BagMoneyFrameGoldButton"]
     if goldBtn then
         local txt = goldBtn:GetFontString()
         if txt then
             local M = ns._motion
             if M then
-                PaintGold(M, txt, math.floor((GoldLedger.Money() or 0) / 10000), event == "PLAYER_MONEY")
+                PaintGold(M, txt, math.floor(copper / 10000), not offline and event == "PLAYER_MONEY")
             else
-                txt:SetText(FormatNumberWithCommas(math.floor((GoldLedger.Money() or 0) / 10000)))
+                txt:SetText(FormatNumberWithCommas(math.floor(copper / 10000)))
             end
         end
     end
@@ -465,7 +478,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     -- Build tracked list from internal order table (decoupled from Blizzard)
     local tracked = {}
     local orderDB = CurrencyOrder()
-    if orderDB and C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo then
+    if orderDB and C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and W.source:Live() then
         for cID, order in pairs(orderDB) do
             if type(order) == "number" then
                 tracked[#tracked + 1] = { currencyTypesID = cID, order = order }
