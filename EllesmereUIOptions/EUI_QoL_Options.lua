@@ -916,13 +916,43 @@ initFrame:SetScript("OnEvent", function(self)
                           if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
                       end },
                     { type="toggle", label="Confirm Popups",
-                      tooltip="Lets the Dialog Key press Yes on Abandon Quest.",
+                      tooltip="Lets the Dialog Key press Yes on safe player-triggered confirmations (Abandon Quest, bind-on-pickup/equip, enchant replace).",
                       get=function()
                           return EllesmereUIDB and EllesmereUIDB.dialogKeysPopups == true
                       end,
                       set=function(v)
                           if not EllesmereUIDB then EllesmereUIDB = {} end
                           EllesmereUIDB.dialogKeysPopups = v
+                          if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+                      end },
+                    { type="toggle", label="Death & Resurrect Popups",
+                      tooltip="Lets the Dialog Key accept Release Spirit, Resurrect, and Recover Corpse popups (prefers Soulstone or Reincarnation when available).",
+                      get=function()
+                          return EllesmereUIDB and EllesmereUIDB.dialogKeysDeathPopups == true
+                      end,
+                      set=function(v)
+                          if not EllesmereUIDB then EllesmereUIDB = {} end
+                          EllesmereUIDB.dialogKeysDeathPopups = v
+                          if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+                      end },
+                    { type="toggle", label="Invites, Summons & Votes",
+                      tooltip="Lets the Dialog Key accept party invites, summons, instance locks, and group votes. Jumping while one appears will accept it.",
+                      get=function()
+                          return EllesmereUIDB and EllesmereUIDB.dialogKeysGroupPopups == true
+                      end,
+                      set=function(v)
+                          if not EllesmereUIDB then EllesmereUIDB = {} end
+                          EllesmereUIDB.dialogKeysGroupPopups = v
+                          if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+                      end },
+                    { type="toggle", label="Profession Crafting",
+                      tooltip="Lets the Dialog Key press the Craft or Enchant button while a profession window is open.",
+                      get=function()
+                          return EllesmereUIDB and EllesmereUIDB.dialogKeysCraft == true
+                      end,
+                      set=function(v)
+                          if not EllesmereUIDB then EllesmereUIDB = {} end
+                          EllesmereUIDB.dialogKeysCraft = v
                           if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
                       end },
                 },
@@ -2649,6 +2679,9 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.dialogKeysKey = nil
                 EllesmereUIDB.dialogKeysNumbers = nil
                 EllesmereUIDB.dialogKeysPopups = nil
+                EllesmereUIDB.dialogKeysDeathPopups = nil
+                EllesmereUIDB.dialogKeysGroupPopups = nil
+                EllesmereUIDB.dialogKeysCraft = nil
                 EllesmereUIDB.skipCinematics = false
                 EllesmereUIDB.skipCinematicsAuto = false
                 EllesmereUIDB.autoFillDelete = false
