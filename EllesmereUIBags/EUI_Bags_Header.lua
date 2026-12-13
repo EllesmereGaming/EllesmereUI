@@ -713,13 +713,16 @@ local function CreateHeader()
             end
             StopWaiting(consolidateFrame)
             StopWaiting(routeFrame)
+            ns.Mover.Cancel("sort_bags")
             FinishSort(true)
         end))
         sortCombatStop:RegisterEvent("PLAYER_REGEN_DISABLED")
         sortCombatStop:RegisterEvent("CVAR_UPDATE")
         -- Special and reagent bags still fill; the display sort saves its order and FinishSort refreshes
         ConsolidateStacks(function()
-            RouteSpecial(function() RouteReagents(function() DoVisualSort(true); FinishSort() end) end)
+            RouteSpecial(function() RouteReagents(function()
+                ns.FillSpecialAfterSort(function() DoVisualSort(true); FinishSort() end)
+            end) end)
         end)
     end
 
@@ -794,11 +797,13 @@ local function CreateHeader()
     -- Hold on: a held window repaints without gaps; each click's timer ends its sort (clicks overlap).
     -- The sort's moves skip the new-item pass until its end (EUI_Bags.HoldNewItemPass).
     local function BlizzSortDone()
+        ns.FillSpecialAfterSort()
         UnlockSort()
         ns.Hold.EndSort(W.key)
         EUI_Bags.HoldNewItemPass(false)
     end
     local function BlizzSortDoneUnheld()
+        ns.FillSpecialAfterSort()
         UnlockSort()
         EUI_Bags.HoldNewItemPass(false)
     end

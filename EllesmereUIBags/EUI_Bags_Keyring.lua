@@ -125,7 +125,7 @@ local function Build()
     if not ns.SkinForeverBagWindow(win, win.bg) and EUI.PanelPP then
         EUI.PanelPP.CreateBorder(win, 0.1, 0.1, 0.1, 1, 1, "OVERLAY", 7)
     end
-    EllesmereUI.RegisterEscapeClose(win)
+    EllesmereUI.RegisterEscapeClose(win, { cursorFirst = true })
 
     events = ns.CreateFrame("Frame")
     events:SetScript("OnEvent", ns.WinScript(function(_, _, bag)

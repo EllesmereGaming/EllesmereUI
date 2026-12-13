@@ -631,15 +631,16 @@ function ns.CompactBagsBegin(hold)
     plusOn = ns.GetSelection() >= 0
     plusID, plusPinned, plusOwn, plusN = nil, false, nil, 0
     local cursorType, id, link = GetCursorInfo()
-    local loc = plusOn and W.dragReveal and cursorType == "item" and id and C_Cursor.GetCursorItem()
+    local held = plusOn and W.dragReveal and cursorType == "item" and id
+    local loc = held and C_Cursor.GetCursorItem()
     local bag, slot
     if loc and loc:IsBagAndSlot() then bag, slot = loc:GetBagAndSlot() end
     local fromBags = bag and bag >= 0 and bag <= 5
-    -- the bags offer cells for their own items, the bank for its own and the bags'
-    if fromBags or bag and W.key == "bank" then
+    -- the bags offer cells for their own items, the bank for its own and the bags', both for a bag that can move into them
+    if fromBags or bag and W.key == "bank" or held and W.bagDropTargets and W.bagDropTargets() and ns.CursorBagContext() then
         plusID = id
         plusPinned = ns.IsItemPinned(ns.PinnedItems(), link, id) and true or false
-        local ci = (fromBags and ns.Windows.bags or W).pools.slotCategories[bag * 1000 + slot]
+        local ci = bag and (fromBags and ns.Windows.bags or W).pools.slotCategories[bag * 1000 + slot]
         local own = ci and EUI_CategoryManager:GetCategories()[ci]
         plusOwn = own and own._defaultName
     end

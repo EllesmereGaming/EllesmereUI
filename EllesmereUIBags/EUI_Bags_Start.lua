@@ -202,11 +202,15 @@ local function StartAddon()
     end
     -- External item: place in first empty bag slot (same as looting), never in
     -- a WoW Forever special bag.
+    local bagsWin = W
+    bagsWin.bagDropTargets = function() return bagsWin.source:Live() and bagsWin.source:MultiContainers() or nil end
     local function PlaceExternalCursorItem()
         if not CursorItemIsExternal() then return end
+        if W.source:Live() and ns.DropCursorBag(W.source:MultiContainers()) then return end
         local special = ns.SpecialBags()
+        local from = ns.CursorBagContainer and ns.CursorBagContainer()
         for _, bag in ipairs(W.source:MultiContainers()) do
-            local numSlots = (special and special[bag]) and 0 or C_Container.GetContainerNumSlots(bag)
+            local numSlots = ((special and special[bag]) or bag == from) and 0 or C_Container.GetContainerNumSlots(bag)
             for slot = 1, numSlots do
                 if not C_Container.GetContainerItemInfo(bag, slot) then
                     C_Container.PickupContainerItem(bag, slot)
@@ -295,7 +299,10 @@ local function StartAddon()
         if event == "CURSOR_CHANGED" or GetCursorInfo() == "item" then
             SyncDropBorder()
         end
-        if event == "CURSOR_CHANGED" then ns.SyncDragReveal() end
+        if event == "CURSOR_CHANGED" then
+            ns.SyncDragReveal()
+            for _, win in pairs(ns.Windows) do ns.SyncBagDropLayer(win) end
+        end
     end))
     -- Registered while the bags or the bank show
     local watching = {}
@@ -308,6 +315,14 @@ local function StartAddon()
         else
             cursorWatch:UnregisterEvent("CURSOR_CHANGED")
             cursorWatch:UnregisterEvent("ITEM_LOCK_CHANGED")
+        end
+        -- the cursor can change while the window is closed, with no event to tell it
+        local win = ns.Windows[key]
+        if not win then return end
+        if on then
+            ns.SyncBagDropLayer(win)
+        elseif win.frame and win.frame._bagDropLayer then
+            win.frame._bagDropLayer:Hide()
         end
     end
     EUI_Bags:HookScript("OnShow", ns.WinScript(function()
@@ -415,7 +430,7 @@ local function StartAddon()
     -- arrive: Relaxed Animations fades the window in as it opens (no code
     -- writes the alpha of the bag windows); closeAtOnce: every close hides it
     -- at once, Escape too
-    EllesmereUI.RegisterEscapeClose(EUI_BagsWindow, { arrive = true, closeAtOnce = true })
+    EllesmereUI.RegisterEscapeClose(EUI_BagsWindow, { arrive = true, closeAtOnce = true, cursorFirst = true })
 
     local function CloseBags()
         EUI_Bags:Hide()
@@ -1374,7 +1389,7 @@ local function StartAddon()
         end
     end))
 
-    EllesmereUI.RegisterEscapeClose(EUI_Bags, { arrive = true, closeAtOnce = true })
+    EllesmereUI.RegisterEscapeClose(EUI_Bags, { arrive = true, closeAtOnce = true, cursorFirst = true })
 end
 
 -------------------------------------------------------------------------------

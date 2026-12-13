@@ -717,7 +717,8 @@ loader:RegisterEvent("PLAYER_LOGIN")
 loader:SetScript("OnEvent", function(self)
     self:UnregisterAllEvents()
     if EUI.IS_FOREVER and BankFrame and ns.PadUIStandDown() then BankFrame:SetParent(UIParent) end
-    if EUI.RegisterEscapeClose then EUI.RegisterEscapeClose(bank, { arrive = true, closeAtOnce = true }) end
+    if EUI.RegisterEscapeClose then EUI.RegisterEscapeClose(bank, { arrive = true, closeAtOnce = true, cursorFirst = true }) end
+    Tabs.BagDrop(win)
     -- Of the bags and bank, Escape closes the one opened or clicked last first
     if EUI.RaiseEscapeClose then
         local bagsF = ns.Windows.bags.frame

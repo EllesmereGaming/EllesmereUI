@@ -123,6 +123,9 @@ function BankSource:Sort(win)
     C_Timer.After(3, function()
         sortLocked = false
         ns.Hold.EndSort("bank")
+        if EllesmereUI.IS_FOREVER and self.bankKind == "char" and win.atBanker then
+            ns.Mover.FillSpecial("sort_bank", self:AllContainers())
+        end
     end)
 end
 

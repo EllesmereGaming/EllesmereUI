@@ -60,6 +60,16 @@ do
     end
 end
 
+-- A bag that can move lands in this window's free slot; anything else goes back where it came from. False: a held bag stayed put.
+local function ReleaseCursor()
+    local targets = W.bagDropTargets and W.bagDropTargets()
+    local handled, moved
+    if targets then handled, moved = ns.DropCursorBag(targets) end
+    if handled then return moved end
+    ClearCursor()
+    return true
+end
+
 -- Pins the item on the cursor (the pin "+" overlay) and refreshes; returns true when the cursor held an item.
 function ns.PinCursorItem()
     -- The third return is the item link: pins are keyed by it (NormalizePinKey)
@@ -67,10 +77,9 @@ function ns.PinCursorItem()
     if cursorType ~= "item" or not itemID then return false end
     local pinned = PinnedItems(true)
     if not pinned then ClearCursor(); return true end
-    if not IsItemPinned(pinned, cursorLink, itemID) then
+    if ReleaseCursor() and not IsItemPinned(pinned, cursorLink, itemID) then
         pinned[NormalizePinKey(cursorLink, itemID)] = IsGearItem(cursorLink) and 1 or 999
     end
-    ClearCursor()
     EUI_Bags:RefreshInventory()
     return true
 end
@@ -80,8 +89,7 @@ end
 function ns.AssignCursorItem(catKey)
     local cursorType, itemID = GetCursorInfo()
     if cursorType ~= "item" or not itemID or not catKey then return false end
-    EUI_CategoryManager:AssignItem(itemID, catKey)
-    ClearCursor()
+    if ReleaseCursor() then EUI_CategoryManager:AssignItem(itemID, catKey) end
     ns.EachWindowFrame("RefreshInventory")
     return true
 end

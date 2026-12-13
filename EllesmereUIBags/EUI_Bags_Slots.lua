@@ -246,6 +246,137 @@ function EUI_Bags:WarmSlotPool(msBudget)
     return true
 end
 
+local function CursorItem()
+    local cursorType, itemID = GetCursorInfo()
+    if cursorType == "item" then return itemID end
+end
+
+-- The grey click hints under an equipped bag's slot tooltip
+function ns.BagSlotHints()
+    return "\n|cff999999" .. EllesmereUI.L("Right-click: Empty Bag or Unequip") .. "\n" .. EllesmereUI.L("Left-click or drag: pick up the bag") .. "|r"
+end
+
+function ns.CursorHoldsBag()
+    local itemID = CursorItem()
+    local equipLoc = itemID and select(4, C_Item.GetItemInfoInstant(itemID))
+    return equipLoc == "INVTYPE_BAG" or equipLoc == "INVTYPE_QUIVER"
+end
+
+-- The container of the bag on the cursor (an equipped bag or a WoW Forever bank bag), else nil
+function ns.CursorBagContainer()
+    if not ns.CursorHoldsBag() then return nil end
+    local loc = C_Cursor.GetCursorItem()
+    if not loc then
+        -- no cursor location: the equipped bag whose slot the pickup locked
+        local id = CursorItem()
+        for bag = 1, 5 do
+            local inv = C_Container.ContainerIDToInventoryID(bag)
+            if IsInventoryItemLocked(inv) and GetInventoryItemID("player", inv) == id then return bag end
+        end
+        return nil
+    end
+    if loc.IsEquipmentSlot and loc:IsEquipmentSlot() then
+        local inv = loc:GetEquipmentSlot()
+        for bag = 1, 5 do
+            if C_Container.ContainerIDToInventoryID(bag) == inv then return bag end
+        end
+    elseif loc:IsBagAndSlot() then
+        local b, s = loc:GetBagAndSlot()
+        local tabs = Enum.BagIndex.Characterbanktab
+        if tabs and b == tabs then return Enum.BagIndex.CharacterBankTab_1 + s - 1 end
+    end
+end
+
+local BAG_TARGETS, BAG_UNEQUIP_TARGETS = { 0, 1, 2, 3, 4, 5 }, { 0, 1, 2, 3, 4 }
+local function BagMenuContext(bagID)
+    return {
+        key = "bags", bag = bagID, targets = BAG_TARGETS, unequipTargets = BAG_UNEQUIP_TARGETS,
+        pickupBag = function() PickupBagFromSlot(C_Container.ContainerIDToInventoryID(bagID)) end,
+    }
+end
+for bag = 1, 5 do ns.Mover.SetBagContext(bag, function() return BagMenuContext(bag) end) end
+
+-- The empty live slot under the cursor in win: bag, slot
+local function UnderCursor(f)
+    local rawCx, rawCy = GetCursorPosition()
+    local es = f:GetEffectiveScale()
+    local cx, cy = rawCx / es, rawCy / es
+    local l, b, w, h = f:GetRect()
+    return l and b and cx >= l and cx <= l + w and cy >= b and cy <= b + h
+end
+
+local function EmptySlotUnderCursor(win)
+    for _, pool in ipairs({ win.pools.slots, win.pools.rows or {} }) do
+        for _, btn in pairs(pool) do
+            if not btn._display and btn:IsVisible() and UnderCursor(btn) then
+                local bag, slot = btn:GetParent():GetID(), btn:GetID()
+                if slot > 0 and not C_Container.GetContainerItemInfo(bag, slot) then return bag, slot end
+                return nil
+            end
+        end
+    end
+end
+
+-- the category of the assign "+" cell under the cursor in win, else nil
+local function AssignCellUnderCursor(win)
+    local pool = win.pools.assignOverlays
+    for i = 1, pool and pool.used or 0 do
+        local ov = pool[i]
+        if ov and ov._assignCatKey and ov:IsVisible() and UnderCursor(ov) then return ov._assignCatKey end
+    end
+end
+
+-- While a bag that can move is on the cursor, a layer over win's items takes the drop: on an empty slot, else the first free one
+function ns.SyncBagDropLayer(win)
+    local f = win.frame
+    local sf = f and f._scrollFrame
+    local on = sf and win.bagDropTargets and f:IsVisible() and win.source:Live() and ns.CursorBagContext() ~= nil
+    local layer = f and f._bagDropLayer
+    if not on then
+        if layer then layer:Hide() end
+        return
+    end
+    if not layer then
+        layer = ns.CreateFrame("Frame", nil, f)
+        layer:EnableMouse(true)
+        layer:EnableMouseWheel(true)
+        layer:SetScript("OnMouseWheel", function(_, delta)
+            local wheel = sf:GetScript("OnMouseWheel")
+            if wheel then wheel(sf, delta) end
+        end)
+        local function Drop()
+            local targets = win.bagDropTargets()
+            if not targets then return end
+            local pin = f._pinOverlayBtn
+            if pin and pin:IsVisible() and UnderCursor(pin) then ns.InWindow(win, ns.PinCursorItem); return end
+            local catKey = AssignCellUnderCursor(win)
+            if catKey then ns.InWindow(win, ns.AssignCursorItem, catKey); return end
+            ns.DropCursorBag(targets, EmptySlotUnderCursor(win))
+        end
+        layer:SetScript("OnReceiveDrag", Drop)
+        layer:SetScript("OnMouseUp", function(_, button) if button == "LeftButton" then Drop() end end)
+        f._bagDropLayer = layer
+    end
+    layer:SetFrameLevel(f:GetFrameLevel() + 50)
+    layer:ClearAllPoints()
+    layer:SetAllPoints(sf)
+    layer:Show()
+end
+
+-- The cursor item into bagID's first free slot; false when the cursor holds no item.
+function ns.PutCursorItemInBag(bagID)
+    if not CursorItem() then return false end
+    local n = C_Container.GetContainerNumSlots(bagID)
+    for slot = 1, n do
+        if not C_Container.GetContainerItemInfo(bagID, slot) then
+            C_Container.PickupContainerItem(bagID, slot)
+            return true
+        end
+    end
+    if n > 0 and UIErrorsFrame and ERR_BAG_FULL then UIErrorsFrame:AddMessage(ERR_BAG_FULL, 1, 0.1, 0.1) end
+    return n > 0
+end
+
 local function GetOrCreateBagSlot(idx)
     if bagSlots[idx] then return bagSlots[idx] end
     local slotParent = ns.CreateFrame("Frame", nil, EUI_BagsWindow)
@@ -265,16 +396,32 @@ local function GetOrCreateBagSlot(idx)
     CreateInsetBorder(btn, true)
     SetInsetBorderColor(btn, 0.25, 0.25, 0.25, 1)
 
-    -- Drag-and-drop: equip a bag into this slot, or swap it with the
-    -- equipped bag on the cursor
-    local function TrySwapBag(self)
-        if InCombatLockdown() then return end
-        if not CursorHasItem() then return end
+    local function TrySwapBag(self, button)
+        if not W.source:Live() then return end
         local bagID = self:GetID()
-        if bagID == 0 then return end  -- can't replace backpack
-        PutItemInBag(C_Container.ContainerIDToInventoryID(bagID))
+        local equipped = bagID ~= 0 and C_Container.GetContainerNumSlots(bagID) > 0
+        if button and equipped and not GetCursorInfo() then
+            if button == "RightButton" then
+                ns.OpenBagSlotMenu(self, BagMenuContext(bagID))
+            elseif InCombatLockdown() then
+                if UIErrorsFrame and ERR_NOT_IN_COMBAT then UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1, 0.1, 0.1) end
+            else
+                PickupBagFromSlot(C_Container.ContainerIDToInventoryID(bagID))
+            end
+            return
+        end
+        -- An empty bag slot leaves the item to the game, which says it does not go there
+        if bagID ~= 0 and (ns.CursorHoldsBag() or (CursorItem() and C_Container.GetContainerNumSlots(bagID) == 0)) then
+            if not InCombatLockdown() then
+                PutItemInBag(C_Container.ContainerIDToInventoryID(bagID))
+            elseif UIErrorsFrame and ERR_NOT_IN_COMBAT then
+                UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1, 0.1, 0.1)
+            end
+            return
+        end
+        ns.PutCursorItemInBag(bagID)
     end
-    btn:SetScript("OnReceiveDrag", ns.WinScript(TrySwapBag))
+    btn:SetScript("OnReceiveDrag", ns.WinScript(function(self) TrySwapBag(self) end))
     btn:HookScript("OnClick", ns.WinScript(TrySwapBag))
     -- Drag an equipped bag out of its slot (drop it on another slot to swap)
     btn:SetScript("OnDragStart", ns.WinScript(function(self)
@@ -290,7 +437,7 @@ local function GetOrCreateBagSlot(idx)
         local bagIdx = self:GetID()
         local bName
         if bagIdx == 0 then
-            bName = "Backpack"
+            bName = EllesmereUI.L("Backpack")
         else
             local bLink = GetInventoryItemLink("player", C_Container.ContainerIDToInventoryID(bagIdx))
             bName = bLink and GetItemInfo(bLink) or EUI.Lf("Bag %1$d", bagIdx)
@@ -299,6 +446,7 @@ local function GetOrCreateBagSlot(idx)
         local bFree = C_Container.GetContainerNumFreeSlots(bagIdx)
         local tip = bName
         if bTotal > 0 then tip = tip .. "  (" .. (bTotal - bFree) .. "/" .. bTotal .. ")" end
+        if bagIdx ~= 0 and bTotal > 0 and W.source:Live() then tip = tip .. ns.BagSlotHints() end
         EUI.ShowWidgetTooltip(self, tip)
     end))
     btn:SetScript("OnLeave", ns.WinScript(function(self)

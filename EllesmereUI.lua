@@ -4424,6 +4424,7 @@ initFrame:SetScript("OnEvent", function(self, event)
     --              shown again in one frame, it never left the screen: no fade
     --    closeAtOnce  with arrive: only the opening fades; Escape hides it at
     --              once (the bag windows: their closes all hide at once)
+    --    cursorFirst  with an item on the cursor, Escape/Back drops it instead of closing
     --  Controller Back while the gamepad pointer is in control closes every open
     --  window in one pass: Blizzard turns the pointer off after that press.
     ---------------------------------------------------------------------------
@@ -4517,6 +4518,13 @@ initFrame:SetScript("OnEvent", function(self, event)
             end
         end
 
+        -- An item held over a cursorFirst window goes back first: ClearCursor returns it to its slot
+        local function DropCursorFor(f)
+            if not (escOpts[f].cursorFirst and GetCursorInfo() == "item") then return false end
+            ClearCursor()
+            return true
+        end
+
         -- Controller close-all pass over the snapshot in closeList.
         local function CloseListed(n)
             for i = 1, n do
@@ -4540,6 +4548,19 @@ initFrame:SetScript("OnEvent", function(self, event)
                     local f = escFrames[i]
                     if f:IsShown() and not IsModal(f) and not (M and M.Departing(f)) then n = n + 1; closeList[n] = f end
                 end
+                -- A held item goes back; the cursorFirst windows stay for the next press, the rest close
+                for i = 1, n do
+                    if DropCursorFor(closeList[i]) then
+                        local m = 0
+                        for j = 1, n do
+                            local f = closeList[j]
+                            if not escOpts[f].cursorFirst then m = m + 1; closeList[m] = f end
+                        end
+                        for j = m + 1, n do closeList[j] = nil end
+                        n = m
+                        break
+                    end
+                end
                 -- A failing onEscape must not leave the proxy stuck in `closing`.
                 closing = true
                 local ok, err = pcall(CloseListed, n)
@@ -4562,6 +4583,7 @@ initFrame:SetScript("OnEvent", function(self, event)
             for i = #escFrames, 1, -1 do
                 local f = escFrames[i]
                 if f:IsShown() and not IsModal(f) and not (M and M.Departing(f)) then
+                    if DropCursorFor(f) then self:Show(); return end
                     CloseOne(f)
                     if AnyOpen() then self:Show() end
                     return

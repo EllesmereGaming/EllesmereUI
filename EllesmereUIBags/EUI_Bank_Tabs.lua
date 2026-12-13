@@ -220,6 +220,23 @@ function Tabs.UpdateEmptyState(win, show)
     emptyLine:Show()
 end
 
+local function AtBanker(win) return win.atBanker and win.sources.char:Live() end
+
+-- Forever: a bag on the cursor dropped on the live bank goes to an empty bank slot under it, else the first free one
+function Tabs.BagDrop(win)
+    if not EUI.IS_FOREVER then return end
+    win.bagDropTargets = function()
+        if AtBanker(win) then return win.sources.char:AllContainers() end
+    end
+    local function DropBag()
+        local targets = win.bagDropTargets()
+        if targets then ns.DropCursorBag(targets) end
+    end
+    win.dropBag = DropBag
+    win.frame:HookScript("OnMouseUp", function(_, button) if button == "LeftButton" then DropBag() end end)
+    win.frame:HookScript("OnReceiveDrag", DropBag)
+end
+
 -- Forever: the bank bag slots window under Show Bank Bags, read only on a saved bank
 local bagsWin
 local function BuildBankBagsWindow(win)
@@ -238,8 +255,40 @@ local function BuildBankBagsWindow(win)
     bagsWin:SetPoint("BOTTOMRIGHT", bank._bagsBtn, "TOPRIGHT", 0, 2)
 
     local function PickupBag(self)
-        if self.bought and win.sources.char:Live() then C_Container.PickupContainerItem(BANK_BAG_SLOTS, self.bagSlot) end
+        if not (self.bought and win.sources.char:Live()) then return end
+        local cursorType = GetCursorInfo()
+        if cursorType and cursorType ~= "item" then return end
+        local bag = Enum.BagIndex.CharacterBankTab_1 + self.bagSlot - 1
+        if ns.CursorHoldsBag() or not ns.PutCursorItemInBag(bag) then
+            if InCombatLockdown() then return end
+            C_Container.PickupContainerItem(BANK_BAG_SLOTS, self.bagSlot)
+        end
     end
+    local function Live() return AtBanker(win) end
+    local function BankBags()
+        local out = {}
+        for _, b in ipairs(win.sources.char:AllContainers()) do out[#out + 1] = b end
+        return out
+    end
+    local function MenuContext(self)
+        local bank = BankBags()
+        local unequip = BankBags()
+        for b = 0, 4 do unequip[#unequip + 1] = b end
+        return {
+            key = "bank", bag = Enum.BagIndex.CharacterBankTab_1 + self.bagSlot - 1, targets = bank, unequipTargets = unequip,
+            pickupBag = function() C_Container.PickupContainerItem(BANK_BAG_SLOTS, self.bagSlot) end,
+        }
+    end
+    local function OnClick(self, button)
+        if button == "RightButton" and self.hasBag and self.bought and Live() and not GetCursorInfo() then
+            ns.OpenBagSlotMenu(self, MenuContext(self))
+            return
+        end
+        PickupBag(self)
+    end
+    local DropBag = win.dropBag or function() end
+    bagsWin:SetScript("OnMouseUp", function(_, button) if button == "LeftButton" then DropBag() end end)
+    bagsWin:SetScript("OnReceiveDrag", DropBag)
     local slots = {}
     local function BagSlot(idx)
         if slots[idx] then return slots[idx] end
@@ -254,19 +303,25 @@ local function BuildBankBagsWindow(win)
         btn.Count:SetPoint("BOTTOMRIGHT", -2, 2)
         btn.Count:SetTextColor(1, 1, 1)
         ns.CreateInsetBorder(btn, true)
-        btn:SetScript("OnClick", PickupBag)
+        btn:SetScript("OnClick", OnClick)
         btn:SetScript("OnDragStart", PickupBag)
         btn:SetScript("OnReceiveDrag", PickupBag)
+        ns.Mover.SetBagContext(Enum.BagIndex.CharacterBankTab_1 + idx, function()
+            if Live() then return MenuContext({ bagSlot = idx + 1 }) end
+        end)
         btn:SetScript("OnEnter", function(self)
             SetInsetBorderColor(self, 1, 1, 1, 1)
-            if self.hasBag then
+            if self.hasBag and self.savedLink then
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                if self.savedLink then
-                    GameTooltip:SetHyperlink(self.savedLink)
-                else
-                    GameTooltip:SetBagItem(BANK_BAG_SLOTS, self.bagSlot)
-                end
+                GameTooltip:SetHyperlink(self.savedLink)
                 GameTooltip:Show()
+            elseif self.hasBag then
+                local bag = Enum.BagIndex.CharacterBankTab_1 + self.bagSlot - 1
+                local link = C_Container.GetContainerItemLink(BANK_BAG_SLOTS, self.bagSlot)
+                local total, free = C_Container.GetContainerNumSlots(bag), C_Container.GetContainerNumFreeSlots(bag)
+                local tip = (link and C_Item.GetItemInfo(link) or BANK_BAG) .. "  (" .. (total - free) .. "/" .. total .. ")"
+                if self.bought and Live() then tip = tip .. ns.BagSlotHints() end
+                EUI.ShowWidgetTooltip(self, tip)
             elseif self.bought or win.sources.char:Live() then
                 EUI.ShowWidgetTooltip(self, self.bought and BANK_BAG or BANK_BAG_PURCHASE)
             end

@@ -21,6 +21,7 @@ EUI_Bags_Source.lua
 EUI_Bags_Style.lua
 EUI_Bags_Data.lua
 EUI_Bags_Hold.lua
+EUI_Bags_Mover.lua
 EUI_Bags_Header.lua
 EUI_Bags_Footer.lua
 EUI_Bags_Shared.lua
