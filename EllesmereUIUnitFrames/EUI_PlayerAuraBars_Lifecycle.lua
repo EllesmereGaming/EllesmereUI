@@ -86,6 +86,8 @@ function ns.PAB_SetEnabled(v)
     -- an open unlock session drops every PAB mover immediately.
     RegisterPABUnlock()
     RegisterPABCustomUnlock()
+    if ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
+    if ns.PAB_SyncDurationWatcher then ns.PAB_SyncDurationWatcher() end
 end
 
 -- Stock styles (Global Settings > Style) for the aura bars: "eui",
@@ -427,6 +429,119 @@ function ns.PAB_ArmRecovery()
     -- Editing-spec buckets: bucket bars follow the player's spec (handler
     -- early-returns for profiles without buckets).
     initFrame:RegisterUnitEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
+end
+
+-- Duration learner watcher: inert frame until at least one active bar uses
+-- permanent-only or a min-duration lower bound. Unregisters all events when none do.
+local durFrame = CreateFrame("Frame")
+local durWatcherOn = false
+local durRestrictionHooked = false
+local durPendingRefresh = false
+
+local function BarNeedsDurationLearner(cfg)
+    if type(cfg) ~= "table" then return false end
+    if cfg.durMode == "permanent" then return true end
+    if cfg.durMode == "range" and (tonumber(cfg.durMinSec) or 0) > 0 then return true end
+    return false
+end
+
+local function AnyBarNeedsDurationLearner(s)
+    if not (s and s.enabled == true) then return false end
+    if s.useBlizzardBuffs ~= true then
+        local db = DefaultBuffsCfg(s)
+        if db and db.enabled ~= false and BarNeedsDurationLearner(db) then return true end
+        local dd = DefaultDebuffsCfg(s)
+        if dd and dd.enabled ~= false and BarNeedsDurationLearner(dd) then return true end
+    end
+    local function CheckList(list, bucketKey)
+        if type(list) ~= "table" then return false end
+        for i = 1, #list do
+            local b = list[i]
+            if b and (not ns.PAB_BarActive or ns.PAB_BarActive(b, bucketKey)) and BarNeedsDurationLearner(b) then
+                return true
+            end
+        end
+        return false
+    end
+    if CheckList(s.customBuffBars, nil) or CheckList(s.customDebuffBars, nil) then return true end
+    if type(s.pabSpecBars) == "table" then
+        for bk, bucket in pairs(s.pabSpecBars) do
+            if type(bucket) == "table" then
+                if CheckList(bucket.buffBars, bk) or CheckList(bucket.debuffBars, bk) then return true end
+            end
+        end
+    end
+    return false
+end
+
+local function RefreshDurationBars()
+    local s = PAB()
+    if not (s and s.enabled == true) then return end
+    local ak = EllesmereUI and EllesmereUI.AuraKit
+    if ak and ak.AurasRestricted and ak.AurasRestricted() then
+        durPendingRefresh = true
+        return
+    end
+    durPendingRefresh = false
+    if s.useBlizzardBuffs ~= true then
+        local db = DefaultBuffsCfg(s)
+        if db and db.enabled ~= false and BarNeedsDurationLearner(db) then ApplyLiveConfig(true) end
+        local dd = DefaultDebuffsCfg(s)
+        if dd and dd.enabled ~= false and BarNeedsDurationLearner(dd) then ApplyLiveConfig(false) end
+    end
+    local function RefreshList(list, isBuff, bucketKey)
+        if type(list) ~= "table" then return end
+        for i = 1, #list do
+            local b = list[i]
+            if b and b.id and (not ns.PAB_BarActive or ns.PAB_BarActive(b, bucketKey)) and BarNeedsDurationLearner(b) then
+                if isBuff then ns.PAB_ReloadCustomBuffBar(b.id) else ns.PAB_ReloadCustomDebuffBar(b.id) end
+            end
+        end
+    end
+    RefreshList(s.customBuffBars, true, nil)
+    RefreshList(s.customDebuffBars, false, nil)
+    if type(s.pabSpecBars) == "table" then
+        for bk, bucket in pairs(s.pabSpecBars) do
+            if type(bucket) == "table" then
+                RefreshList(bucket.buffBars, true, bk)
+                RefreshList(bucket.debuffBars, false, bk)
+            end
+        end
+    end
+end
+
+durFrame:SetScript("OnEvent", function(_, event)
+    if not durWatcherOn then return end
+    if ns.PAB_ScanPlayerAuras and ns.PAB_ScanPlayerAuras() then
+        RefreshDurationBars()
+    elseif event == "PLAYER_ENTERING_WORLD" and durPendingRefresh then
+        RefreshDurationBars()
+    end
+end)
+
+function ns.PAB_SyncDurationWatcher()
+    local want = AnyBarNeedsDurationLearner(PAB())
+    if want and not durWatcherOn then
+        durWatcherOn = true
+        durFrame:RegisterUnitEvent("UNIT_AURA", "player")
+        durFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+        local ak = EllesmereUI and EllesmereUI.AuraKit
+        if not durRestrictionHooked and ak and ak.OnRestrictionLift then
+            durRestrictionHooked = true
+            ak.OnRestrictionLift(function()
+                if durWatcherOn and durPendingRefresh then
+                    RefreshDurationBars()
+                end
+            end)
+        end
+        if ns.PAB_ScanPlayerAuras and ns.PAB_ScanPlayerAuras() then
+            RefreshDurationBars()
+        end
+    elseif not want and durWatcherOn then
+        durWatcherOn = false
+        durPendingRefresh = false
+        durFrame:UnregisterAllEvents()
+    end
 end
 
 -- Read only, by Click to Edit Anything (EllesmereUIOptions/ClickToEdit_Parts/

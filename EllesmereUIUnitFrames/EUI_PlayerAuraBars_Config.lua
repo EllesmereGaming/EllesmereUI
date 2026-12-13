@@ -157,7 +157,7 @@ ns.PAB_DefaultDebuffsCfg = DefaultDebuffsCfg
 -- Enchants" Filters row only existed while they had to be drawn by hand --
 -- and custom buff bars never carry them.
 function ns.PAB_EnchantsOn(cfg)
-    if not cfg or (cfg.showAllBuffs == false and cfg.hasDuration ~= true) then return false end
+    if not cfg or cfg.durMode == "permanent" or (cfg.showAllBuffs == false and cfg.hasDuration ~= true) then return false end
     local s = PAB()
     return s ~= nil and s.defaultBuffs == cfg
 end

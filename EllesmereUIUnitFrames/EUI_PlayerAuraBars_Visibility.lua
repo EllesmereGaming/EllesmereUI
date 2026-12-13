@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_PlayerAuraBars_Visibility.lua
 --
---  Visibility for the default Buffs and Debuffs bars, from the shared
+--  Visibility for default and custom Player Aura Bars, from the shared
 --  Visibility row's verdict. Hidden Opacity above 0 dims the bar by alpha.
 --  At 0 the parent is really hidden, because a transparent bar still takes
 --  the mouse (tooltips, right-click cancel). Show/Hide on the parent is
@@ -26,7 +26,7 @@ if not I or I.broken then return end
 I.broken = true
 
 local PAB, DefaultBuffsCfg, DefaultDebuffsCfg = I.PAB, I.DefaultBuffsCfg, I.DefaultDebuffsCfg
-local SetParentDim, SetParentGate = I.SetParentDim, I.SetParentGate
+local SetParentDim, SetParentGate, SetParentShownSafe = I.SetParentDim, I.SetParentGate, I.SetParentShownSafe
 
 local buffsParent, debuffsParent
 I.buffsParentSetters[#I.buffsParentSetters + 1] = function(v) buffsParent = v end
@@ -36,7 +36,7 @@ local BARS = {
     { key = "buffs", isBuff = true },
     { key = "debuffs", isBuff = false },
 }
-local hovered, hoverArmed, proxies, drivers = {}, {}, {}, {}
+local hovered, hoverArmed, proxies, drivers, driverParents = {}, {}, {}, {}, {}
 -- Shows the parent in combat and does nothing out of it: the state driver acts
 -- only on "show" and "hide", and this string parses to neither out of combat.
 local COMBAT_ESCAPE = "[combat] show"
@@ -44,20 +44,41 @@ local updaterOn = false
 local SyncVisibility
 
 local function ParentOf(bar)
+    if bar.barId then
+        local parents = bar.isBuff and I.customBuffParents or I.customDebuffParents
+        return parents and parents[bar.barId] or nil
+    end
     if bar.isBuff then return buffsParent end
     return debuffsParent
 end
 
--- The bar's config, or nil while the bar is switched off (same check as
--- ApplyDefaultBarShown).
+-- The bar's config, or nil while the bar is switched off.
 local function CfgOf(bar)
     local s = PAB()
-    if not s then return nil end
+    if not s or s.enabled ~= true then return nil end
+    if bar.barId then
+        local b = bar.cfg
+        if b and (not ns.PAB_BarActive or ns.PAB_BarActive(b, bar.bucketKey)) then
+            return b
+        end
+        return nil
+    end
     local cfg
     if bar.isBuff then cfg = DefaultBuffsCfg(s) else cfg = DefaultDebuffsCfg(s) end
-    if s.enabled == true and cfg.enabled ~= false and s.useBlizzardBuffs ~= true then
+    if cfg.enabled ~= false and s.useBlizzardBuffs ~= true then
         return cfg
     end
+end
+
+local function ApplyBarShown(bar, parent)
+    if bar.barId then
+        local active = ns.PAB_Enabled()
+            and (not ns.PAB_BarActive or ns.PAB_BarActive(bar.cfg, bar.bucketKey))
+        local safeKey = (bar.isBuff and "custom-buff-" or "custom-debuff-") .. bar.barId
+        SetParentShownSafe(safeKey, parent, active, SyncVisibility)
+        return
+    end
+    I.ApplyDefaultBarShown(bar.isBuff)
 end
 
 local function Configured(cfg)
@@ -89,13 +110,15 @@ local function SetGate(bar, parent, gate, str)
         end
         if str then
             RegisterStateDriver(parent, "visibility", str)
+            driverParents[key] = parent
         else
             UnregisterStateDriver(parent, "visibility")
+            driverParents[key] = nil
         end
         drivers[key] = str
     end
     -- The gate decides the parent's shown state; replay it through the shared path.
-    if SetParentGate(parent, gate) then I.ApplyDefaultBarShown(bar.isBuff) end
+    if SetParentGate(parent, gate) then ApplyBarShown(bar, parent) end
 end
 
 -- Hands the bar back: no dim, gate, driver or mouseover target.
@@ -106,8 +129,18 @@ local function Release(bar, parent)
         EllesmereUI.UnregisterMouseoverTarget(proxies[key])
         proxies[key] = nil
     end
-    SetParentDim(parent, nil)
-    SetGate(bar, parent, nil, nil)
+    if parent then
+        SetParentDim(parent, nil)
+        SetGate(bar, parent, nil, nil)
+    elseif drivers[key] then
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer("PAB:vis", SyncVisibility)
+        else
+            local dp = driverParents[key]
+            if dp then UnregisterStateDriver(dp, "visibility") end
+            drivers[key], driverParents[key] = nil, nil
+        end
+    end
 end
 
 -- Applies one bar's verdict. Returns true while the bar is enabled and has a
@@ -173,20 +206,67 @@ local function ApplyBar(bar)
     -- (That pass ends in SyncVisibility, which finds the parent hidden.)
     if gate and not InCombatLockdown() then
         local up = parent:IsShown()
-        if not issecretvalue(up) and up then I.ApplyDefaultBarShown(bar.isBuff) end
+        if not issecretvalue(up) and up then ApplyBarShown(bar, parent) end
     end
     return true
 end
 
+local function CollectCustomBars(s)
+    local out = {}
+    if not s then return out end
+    local seen = {}
+    local function AddList(list, isBuff, bucketKey)
+        if type(list) ~= "table" then return end
+        for i = 1, #list do
+            local b = list[i]
+            if type(b) == "table" and b.id and not seen[b.id] then
+                seen[b.id] = true
+                out[#out + 1] = {
+                    key = (isBuff and "cb_" or "cd_") .. b.id,
+                    barId = b.id,
+                    isBuff = isBuff,
+                    bucketKey = bucketKey,
+                    cfg = b,
+                }
+            end
+        end
+    end
+    AddList(s.customBuffBars, true, nil)
+    AddList(s.customDebuffBars, false, nil)
+    if type(s.pabSpecBars) == "table" then
+        for bk, bucket in pairs(s.pabSpecBars) do
+            if type(bucket) == "table" then
+                AddList(bucket.buffBars, true, bk)
+                AddList(bucket.debuffBars, false, bk)
+            end
+        end
+    end
+    return out
+end
+
 local function UpdateAll()
-    for i = 1, #BARS do ApplyBar(BARS[i]) end
+    SyncVisibility()
 end
 
 -- Registers the shared dispatcher's updater only while a bar needs it.
 function SyncVisibility()
     local any = false
+    local activeKeys = {}
     for i = 1, #BARS do
+        activeKeys[BARS[i].key] = true
         if ApplyBar(BARS[i]) then any = true end
+    end
+    local custom = CollectCustomBars(PAB())
+    for i = 1, #custom do
+        activeKeys[custom[i].key] = true
+        if ApplyBar(custom[i]) then any = true end
+    end
+    -- Clean up state for deleted custom bars or bars dropped by a profile swap.
+    for key in pairs(proxies) do
+        if not activeKeys[key] then Release({ key = key }, nil) end
+    end
+    for key in pairs(drivers) do
+        if not activeKeys[key] then Release({ key = key }, nil) end
     end
     if any and not updaterOn then
         updaterOn = true

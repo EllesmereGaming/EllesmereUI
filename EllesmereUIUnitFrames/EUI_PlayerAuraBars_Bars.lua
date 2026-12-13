@@ -20,6 +20,7 @@ local DebuffCandidateExtras = I.DebuffCandidateExtras
 local ResolveSortDirection, ResolveSortMethod = I.ResolveSortDirection, I.ResolveSortMethod
 local STYLE_BUFFS, STYLE_DEBUFFS = I.STYLE_BUFFS, I.STYLE_DEBUFFS
 local ApplyGroupConfig, BuildGroupLayout = I.ApplyGroupConfig, I.BuildGroupLayout
+local ApplyDurationFilter, CandFP, EMPTY_CAND = I.ApplyDurationFilter, I.CandFP, I.EMPTY_CAND
 local DebuffChainFor, MergeCandidateFilters = I.DebuffChainFor, I.MergeCandidateFilters
 local RetireContainer, ComputeGrid = I.RetireContainer, I.ComputeGrid
 local DefaultBuffsCfg, DefaultDebuffsCfg = I.DefaultBuffsCfg, I.DefaultDebuffsCfg
@@ -609,6 +610,12 @@ local function ApplyEnchants(container, cfg, pad, grid)
     end
 end
 
+local function BuildSpellsCand(cfg, spells)
+    local includeMap = {}
+    for i = 1, #spells do includeMap[spells[i]] = true end
+    return ApplyDurationFilter(true, cfg, MergeCandidateFilters({ includeSpellIDs = includeMap }, BuffCandidateExtras(cfg)))
+end
+
 -- Buffs content signature: the resolved spell set PLUS the number of declared
 -- weapon-enchant slots. A group's candidateFilters are fixed at declaration
 -- and an item enchantment cannot be undeclared at all, so a change in either
@@ -616,7 +623,12 @@ end
 -- below three cells, which declares fewer slots than before.
 local function BuffsContentSig(cfg, spells, enchSlots)
     enchSlots = ns.PAB_EnchantsOn(cfg) and (enchSlots or 0) or 0
-    return table.concat(spells, ",") .. (enchSlots > 0 and ("|e" .. enchSlots) or "")
+    local sig = table.concat(spells, ",") .. (enchSlots > 0 and ("|e" .. enchSlots) or "")
+    if #spells > 0 and cfg and (cfg.durMode == "permanent" or cfg.durMode == "range") then
+        local cand = BuildSpellsCand(cfg, spells)
+        sig = sig .. "|d:" .. (cand == EMPTY_CAND and "empty" or CandFP(cand))
+    end
+    return sig
 end
 
 local function CreateBars()
@@ -759,19 +771,20 @@ local function CreateBars()
         declared.buffs = {}
         ApplyGroupConfig(container, buffAllChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(buffGrid), buffPad, buffGrid.rowGap, buffCfg, BuffCandidateExtras(buffCfg), BuffLead())
         if #buffSpells > 0 then
-            local includeMap = {}
-            for i = 1, #buffSpells do includeMap[buffSpells[i]] = true end
-            AK.AddGroupToContainer(container, {
-                key = "spells",
-                filter = { "HELPFUL" },
-                style = STYLE_BUFFS,
-                maxFrameCount = BuffAuraMax(buffGrid),
-                candidateFilters = MergeCandidateFilters({ includeSpellIDs = includeMap }, BuffCandidateExtras(buffCfg)),
-                sortMethod = ResolveSortMethod(buffCfg),
-                sortDirection = ResolveSortDirection(buffCfg),
-                layout = BuildGroupLayout(buffCfg, buffPad, buffGrid.rowGap, nil, BuffLead()),
-            })
-            declared.buffs.spells = true
+            local spellsCand = BuildSpellsCand(buffCfg, buffSpells)
+            if spellsCand ~= EMPTY_CAND then
+                AK.AddGroupToContainer(container, {
+                    key = "spells",
+                    filter = { "HELPFUL" },
+                    style = STYLE_BUFFS,
+                    maxFrameCount = BuffAuraMax(buffGrid),
+                    candidateFilters = spellsCand,
+                    sortMethod = ResolveSortMethod(buffCfg),
+                    sortDirection = ResolveSortDirection(buffCfg),
+                    layout = BuildGroupLayout(buffCfg, buffPad, buffGrid.rowGap, nil, BuffLead()),
+                })
+                declared.buffs.spells = true
+            end
         end
     end)
     AK.RequestContainer(debuffsParent, "player", debuffSpec, function(container)
@@ -783,6 +796,7 @@ local function CreateBars()
     RegisterPABUnlock()
     ReloadAllCustomBars()
     SyncCancelCVar()
+    if ns.PAB_SyncDurationWatcher then ns.PAB_SyncDurationWatcher() end
 end
 
 -- Unlock mode's cog menu only offers "Element Options" for keys in
@@ -1142,19 +1156,20 @@ local function ApplyLiveConfig(isBuff)
                 declared.buffs = {}
                 ApplyGroupConfig(newContainer, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg), BuffLead())
                 if #spells > 0 then
-                    local includeMap = {}
-                    for i = 1, #spells do includeMap[spells[i]] = true end
-                    AK.AddGroupToContainer(newContainer, {
-                        key = "spells",
-                        filter = { "HELPFUL" },
-                        style = STYLE_BUFFS,
-                        maxFrameCount = BuffAuraMax(grid),
-                        candidateFilters = MergeCandidateFilters({ includeSpellIDs = includeMap }, BuffCandidateExtras(cfg)),
-                        sortMethod = ResolveSortMethod(cfg),
-                        sortDirection = ResolveSortDirection(cfg),
-                        layout = BuildGroupLayout(cfg, pad, grid.rowGap, nil, BuffLead()),
-                    })
-                    declared.buffs.spells = true
+                    local spellsCand = BuildSpellsCand(cfg, spells)
+                    if spellsCand ~= EMPTY_CAND then
+                        AK.AddGroupToContainer(newContainer, {
+                            key = "spells",
+                            filter = { "HELPFUL" },
+                            style = STYLE_BUFFS,
+                            maxFrameCount = BuffAuraMax(grid),
+                            candidateFilters = spellsCand,
+                            sortMethod = ResolveSortMethod(cfg),
+                            sortDirection = ResolveSortDirection(cfg),
+                            layout = BuildGroupLayout(cfg, pad, grid.rowGap, nil, BuffLead()),
+                        })
+                        declared.buffs.spells = true
+                    end
                 end
             end)
             SetBuffsSlotSig(sig)
@@ -1171,15 +1186,17 @@ local function ApplyLiveConfig(isBuff)
             ApplyEnchants(container, cfg, pad, grid)
             ApplyGroupConfig(container, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg), BuffLead())
             if declared.buffs.spells then
-                EllesmereUI.AuraKit.SetGroupCap(container, "spells", BuffAuraMax(grid))
-                container:SetAuraGroupLayout("spells", BuildGroupLayout(cfg, pad, grid.rowGap, nil, BuffLead()))
-                local liveIncludeMap = {}
-                for i = 1, #spells do liveIncludeMap[spells[i]] = true end
-                container:SetAuraGroupCandidateFilters("spells",
-                    MergeCandidateFilters({ includeSpellIDs = liveIncludeMap }, BuffCandidateExtras(cfg)))
-                local sortMethod, sortDirection = ResolveSortMethod(cfg), ResolveSortDirection(cfg)
-                if sortMethod ~= nil and sortDirection ~= nil then
-                    container:SetAuraGroupSortMethod("spells", sortMethod, sortDirection)
+                local spellsCand = BuildSpellsCand(cfg, spells)
+                if spellsCand == EMPTY_CAND then
+                    EllesmereUI.AuraKit.SetGroupCap(container, "spells", 0)
+                else
+                    EllesmereUI.AuraKit.SetGroupCap(container, "spells", BuffAuraMax(grid))
+                    container:SetAuraGroupLayout("spells", BuildGroupLayout(cfg, pad, grid.rowGap, nil, BuffLead()))
+                    container:SetAuraGroupCandidateFilters("spells", spellsCand)
+                    local sortMethod, sortDirection = ResolveSortMethod(cfg), ResolveSortDirection(cfg)
+                    if sortMethod ~= nil and sortDirection ~= nil then
+                        container:SetAuraGroupSortMethod("spells", sortMethod, sortDirection)
+                    end
                 end
             end
         end
@@ -1188,6 +1205,7 @@ local function ApplyLiveConfig(isBuff)
         ApplyGroupConfig(container, chain, declared.debuffs, STYLE_DEBUFFS, grid.effectiveMax, pad, grid.rowGap, cfg, DebuffCandidateExtras(cfg))
     end
 
+    if ns.PAB_SyncDurationWatcher then ns.PAB_SyncDurationWatcher() end
     if PAB_MaybeRefreshPreview then PAB_MaybeRefreshPreview(isBuff and "buff" or "debuff", "default") end
 end
 ns.PAB_ApplyLiveConfig = ApplyLiveConfig
