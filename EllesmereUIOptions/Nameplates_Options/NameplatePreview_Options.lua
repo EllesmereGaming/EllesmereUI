@@ -556,6 +556,9 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
         local bot = Mk({GM,1-GM,1-GM,1}); PP.Height(bot,GC); bot:SetPoint("BOTTOMLEFT",bl,"BOTTOMRIGHT"); bot:SetPoint("BOTTOMRIGHT",br,"BOTTOMLEFT")
         local lft = Mk({0,GM,GM,1-GM}); PP.Width(lft,GC); lft:SetPoint("TOPLEFT",tl,"BOTTOMLEFT"); lft:SetPoint("BOTTOMLEFT",bl,"TOPLEFT")
         local rgt = Mk({1-GM,1,GM,1-GM}); PP.Width(rgt,GC); rgt:SetPoint("TOPRIGHT",tr,"BOTTOMRIGHT"); rgt:SetPoint("BOTTOMRIGHT",br,"TOPRIGHT")
+        -- Same field names as the live plates, for ns.NP_FitGlow.
+        previewGlow.glowTL, previewGlow.glowTR, previewGlow.glowBL, previewGlow.glowBR = tl, tr, bl, br
+        previewGlow.glowTop, previewGlow.glowBottom, previewGlow.glowLeft, previewGlow.glowRight = top, bot, lft, rgt
         gf:Hide()
     end
 
@@ -1427,6 +1430,7 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                 pgf:ClearAllPoints()
                 PP.Point(pgf, "TOPLEFT", healthWrapper, "TOPLEFT", -ge, ge)
                 PP.Point(pgf, "BOTTOMRIGHT", healthWrapper, "BOTTOMRIGHT", ge, -ge)
+                ns.NP_FitGlow(previewGlow, ns.GetHealthBarHeight())
                 local gc, ga = ns["Get" .. P .. "GlowColor"](), ns["Get" .. P .. "GlowAlpha"]()
                 for _, t in ipairs(previewGlow.texs) do t:SetVertexColor(gc.r, gc.g, gc.b, ga) end
                 pgf:Show()

@@ -2521,6 +2521,7 @@ end
 function FriendlyFrame:ApplyTarget()
     if not self.unit then return end
     local isTarget = UnitIsUnit(self.unit, "target")
+    if isTarget then ns.NP_FitGlow(self, GetFriendlyHealthBarHeight()) end
     self.glow:SetShown(isTarget)
     local fp = FP()
     local showArrows = isTarget and fp and fp.showTargetArrows
