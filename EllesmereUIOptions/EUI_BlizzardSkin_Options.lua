@@ -2646,9 +2646,26 @@ initFrame:SetScript("OnEvent", function(self)
         local W = EllesmereUI.Widgets
         local _, h
         _, h = WSCardSection(parent, "PROFESSION CRAFTING OPTIONS", y);  y = y - h
+        -- Unlearned Sort: the order of the Unlearned list, which only WoW
+        -- Forever has (retail's own recipe list shows unlearned recipes).
+        local unlearnedSort = EllesmereUI.BlankRowCfg()
+        if EllesmereUI.IS_FOREVER == true then
+            unlearnedSort = { type="dropdown", text="Unlearned Sort",
+              tooltip="The order of the Unlearned list beside the profession window.",
+              disabled=function() return not (EllesmereUIDB and EllesmereUIDB.professionTabs == true) end,
+              disabledTooltip="Profession Tabs",
+              values={ level="Skill Level", name="Name", category="Category" },
+              order={ "level", "name", "category" },
+              getValue=function() return (EllesmereUIDB and EllesmereUIDB.professionUnlearnedSort) or "level" end,
+              setValue=function(v)
+                  if not EllesmereUIDB then EllesmereUIDB = {} end
+                  EllesmereUIDB.professionUnlearnedSort = v
+                  if EllesmereUI._refreshProfessionUnlearned then EllesmereUI._refreshProfessionUnlearned() end
+              end }
+        end
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Profession Tabs", undoReload=true,
-              tooltip="An icon and quality color on each recipe, the selected recipe's skill-up chance, and profession side tabs on retail.",
+              tooltip="Restyles the profession window: profession tabs in the title row, recipe icons with quality colors and skill-up chance, filters, a skill-up and profit panel, and a dock for other addons' panels.",
               disabled=function() return EllesmereUI.PadGamepadUI() end,
               disabledTooltip="This option does not work with the Gamepad interface style.",
               getValue=function()
@@ -2657,6 +2674,7 @@ initFrame:SetScript("OnEvent", function(self)
               setValue=function(v)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
                   EllesmereUIDB.professionTabs = v
+                  EllesmereUI:RefreshPage()  -- Unlearned Sort's disabled state
                   EllesmereUI:ShowConfirmPopup({
                       title       = "Reload Required",
                       message     = "Profession Tabs requires a UI reload to apply.",
@@ -2665,7 +2683,7 @@ initFrame:SetScript("OnEvent", function(self)
                       reload      = true,
                   })
               end },
-            EllesmereUI.BlankRowCfg()
+            unlearnedSort
         ); y = y - h
         return y
     end
@@ -5854,7 +5872,7 @@ initFrame:SetScript("OnEvent", function(self)
                     "charSheetEnchantSize", "charSheetForeverTabs", "inspectShowEnchants", "inspectShowItemLevel",
                     "inspectShowUpgradeTrack", "merchantShowAsList", "merchantListRowHeight", "merchantListSort",
                     "merchantShowItemLevel", "merchantBulkBuy", "merchantExpand", "merchantCols", "merchantRows",
-                    "merchantMarkOwned", "merchantHideKnown", "professionTabs",
+                    "merchantMarkOwned", "merchantHideKnown", "professionTabs", "professionUnlearnedSort",
                     "tooltipItemLevel", "tooltipItemLevelItems", "tooltipItemLevelItemsModifier",
                     "tooltipItemLevelItemsColor", "tooltipItemLevelItemsCompare",
                     "tooltipItemLevelItemsBags", "tooltipItemLevelItemsPosition", "tooltipShowMode",
