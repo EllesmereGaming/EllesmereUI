@@ -50,6 +50,7 @@ EllesmereUI.DEFAULT_CLASS_RESOURCE_COLORS = {
     HolyPower       = { r = 0.949,  g = 0.902,  b = 0.6    },
     ArcaneCharges   = { r = 0.7176, g = 0.4902, b = 0.8118 },
     Icicles         = { r = 0.7098, g = 1.0,    b = 0.9216 },
+    FireBlast       = { r = 1.0,    g = 0.4784, b = 0.1020 },
     Chi             = { r = 0.0,    g = 1.0,    b = 0.6    },
     Essence         = { r = 0.2,    g = 0.58,   b = 0.502  },
     SoulFragments   = { r = 0.6,    g = 0.8,    b = 0.2    },

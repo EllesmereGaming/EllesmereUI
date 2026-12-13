@@ -50,7 +50,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
         local sel = EllesmereUI._buildingSelector
         EllesmereUI._RegisterSearchEntry(label, labelLoc ~= label and labelLoc or nil,
             table.concat(text, " "), EllesmereUI._buildingModule, EllesmereUI._buildingPage,
-            parent._currentSection and parent._currentSection._sectionName,
+            EllesmereUI._SearchSection(parent),
             sel and sel.setter, sel and sel.key)
     end
 
@@ -255,7 +255,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                     end
                 end, nil, nil, nil, nil, nil,
                 -- Spec Overrides see each click as it happens (the slot's capture).
-                { notifyWrites = true, dimLocked = true })
+                { undo = true, notifyWrites = true, dimLocked = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
             rgn._lastInline = nil
@@ -455,7 +455,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                 EAB:RefreshCustomFadeForBar(key, true)
                 EllesmereUI:RefreshPage()
             end, nil, nil, nil, nil, nil,
-            { disabled = _visBlizzDis, disabledTooltip = _visBlizzDis and _VIS_BLIZZ_TIP or nil, rawTooltip = true })
+            { undo = true, disabled = _visBlizzDis, disabledTooltip = _visBlizzDis and _VIS_BLIZZ_TIP or nil, rawTooltip = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil

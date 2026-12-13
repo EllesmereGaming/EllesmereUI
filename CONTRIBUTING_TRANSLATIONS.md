@@ -37,7 +37,7 @@ without breaking anything.
    other locales, tagged with your code and English, so only clients in your
    language (and English clients that pick it in EUI Options Language) read it:
    ```
-   frFR.lua [AllowLoadTextLocale frFR, enUS, enGB]
+   frFR.lua [AllowLoadTextLocale frFR, enUS]
    ```
 
 4. **Translate the right-hand side only.** Keep the English key exactly as it is:
@@ -56,7 +56,7 @@ strings. Copy `ptBR_SLC.lua`'s header (it keeps the
 `EllesmereUI.LocaleModuleLoads` line), and add its line to the TOC under the
 other `_SLC` files with the same tag as your language's main file:
 ```
-frFR_SLC.lua [AllowLoadTextLocale frFR, enUS, enGB]
+frFR_SLC.lua [AllowLoadTextLocale frFR, enUS]
 ```
 The module's keys are listed in `EllesmereUISimpleLootCouncil/LocaleKeys.txt`.
 A word the rest of EllesmereUI also uses stays in your main file.

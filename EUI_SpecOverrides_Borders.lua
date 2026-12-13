@@ -604,11 +604,12 @@ local function SlotTipFor(sink)
         end
         local ce = Cond.EntryOwning(fkey)
         if ce and ce.values then
-            -- A spec override on the same fkey evicts the conditional at runtime
-            -- (Cond.WriteValues skips spec-owned fkeys outside a session); say so
-            -- with the same "held by" wording the Overrides list row uses.
+            -- A spec override of the current spec on the same fkey wins it at
+            -- runtime (Cond.SpecWins); say so with the same "held by" wording the
+            -- Overrides list row uses. On a spec outside that group the
+            -- conditional's value applies, so nothing is said.
             local heldBy
-            if e and e.group then
+            if e and e.group and Cond.SpecHoldsNow(fkey) then
                 local og = GroupById(e.group)
                 heldBy = og and og.name
             end
@@ -644,12 +645,16 @@ local function GoldWalk(frame, forceOff, condGid, condName)
         local sink = TraceSlot(cfg)
         for fkey in pairs(sink) do
             -- Applied-conditional context (no session): a slot whose fkey the
-            -- LIVE conditional banks a value for shows that override's value
-            -- right now -- labeled overlay instead of plain gold.
+            -- LIVE conditional banks a value for, and the current spec's own
+            -- override does not hold (Cond.SpecWins), takes that override's
+            -- value with the panel closed -- labeled overlay instead of plain
+            -- gold. A spec-held one stays gold, its tooltip naming the holder.
             if condGid and not condActive then
                 local ce = Cond.EntryOwning(fkey)
                 local m = ce and ce.values and ce.values[condGid]
-                if m and m[fkey] ~= nil then condActive = true end
+                if m and m[fkey] ~= nil and not Cond.SpecHoldsNow(fkey) then
+                    condActive = true
+                end
             end
             if not entry then
                 entry = EntryOwning(fkey) or Cond.EntryOwning(fkey)

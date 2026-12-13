@@ -534,6 +534,7 @@ CTE.Register(FOLDER, {
         -- The sidebar buttons.
         IconPart("showFriends", "friendsBtn"),
         IconPart("showGuild", "guildBtn"),
+        IconPart("showCommunities", "communitiesBtn"),
         IconPart("showDurability", "durabilityBtn"),
         IconPart("showCopy", "copyBtn"),
         IconPart("showPortals", "portalBtn"),

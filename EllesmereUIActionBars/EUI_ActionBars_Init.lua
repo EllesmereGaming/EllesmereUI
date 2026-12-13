@@ -34,6 +34,9 @@ function EAB:OnInitialize()
         or (rawDB.profiles and not next(rawDB.profiles))
 
     self.db = EllesmereUI.Lite.NewDB("EllesmereUIActionBarsDB", defaults, true)
+    -- WoW Forever's Retail Bag Skin sizes the bag slots before Blizzard lays
+    -- the bag bar out (nil on retail, where its file returns).
+    if ns.AB_RetailBagsInit then ns.AB_RetailBagsInit() end
     self:RefreshCustomFadeGate()
     -- Expose for ApplyAnchorPosition's growth-direction edge read.
     EllesmereUI._abBarPositions = self.db.profile.barPositions

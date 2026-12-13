@@ -277,7 +277,7 @@ function ns.NP_UpdateClassicLevel(plate)
     if not fs then return end
     local unit = plate.unit
     if not unit or not UnitExists(unit) then fs:Hide(); sk:Hide(); return end
-    local lvl = UnitEffectiveLevel(unit)
+    local lvl = EllesmereUI.UnitShownLevel(unit)
     local secret = issecretvalue and issecretvalue(lvl)
     if not secret and type(lvl) == "number" and lvl < 0 then
         fs:Hide(); sk:Show()
@@ -745,7 +745,7 @@ function ns.NP_UpdateForeverLevel(plate)
     if issecretvalue and issecretvalue(off) then off = false end
     if off then box:Hide(); return end
     local fs, sk = box._fs, box._skull
-    local lvl = UnitEffectiveLevel(unit)
+    local lvl = EllesmereUI.UnitShownLevel(unit)
     local secret = issecretvalue and issecretvalue(lvl)
     if not secret and (type(lvl) ~= "number" or lvl <= 0) then
         fs:Hide()

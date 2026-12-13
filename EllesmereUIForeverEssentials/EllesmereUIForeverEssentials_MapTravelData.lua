@@ -78,15 +78,16 @@ return {
         [1449] = { {79.5,49.5,1446}, {29.0,22.5,1451} },
         [1450] = { {29.7,98.0,1448} },
         [1451] = { {82.0,18.0,1449} },
-        [1452] = { {28.0,34.0,1448} },
+        [1452] = { {28.0,34.0,1448}, {51.0,83.8,2482} },
+        [2482] = { {84.7,73.3,1452} },
     },
     -- uiMapID = { { x, y, instance mapID, isRaid, entrance }, ... }: the instances in the
-    -- client's own dungeon list (LFGDungeons) that have an entrance point,
-    -- dungeons only: no raid is open at WoW Forever's launch (isRaid stays for
-    -- when they are). Secondary entrances and wing names are placed by hand
-    -- (the game gives one point per instance), as are Forever's new dungeons
-    -- (no entrance point in the client; Dalaran's sewer way in, inside the
-    -- city, is left out).
+    -- client's own dungeon list (LFGDungeons) that have an entrance point, and
+    -- only the raids open on WoW Forever. Secondary entrances and wing names are
+    -- placed by hand (the game gives one point per instance), as are Forever's new
+    -- dungeons and raids (no entrance point in the client; ways in that sit inside
+    -- a city or an instance, Dalaran's sewer and Blackmaw Hold's Barrow Deeps
+    -- portal, are left out).
     instances = {
         [1413] = { {47.7,35.0,43}, {42.3,89.9,47}, {50.9,92.9,129} },  -- The Barrens
         [1418] = { {35.2,10.3,70,nil,"Main Entrance"}, {65.4,43.6,70,nil,"Back Entrance"} },  -- Badlands
@@ -105,10 +106,12 @@ return {
         [1440] = { {16.5,11.0,48} },                                  -- Ashenvale
         [1443] = { {29.1,62.9,349} },                                 -- Desolace
         [1444] = { {62.5,24.9,429,nil,"North"}, {65.0,29.8,429,nil,"East"}, {60.3,30.3,429,nil,"West"} },  -- Feralas
-        [1445] = { {75.5,13.7,2994} },                                -- Dustwallow Marsh
+        [1445] = { {75.5,13.7,2994}, {52.9,77.7,249,true} },          -- Dustwallow Marsh
         [1446] = { {38.7,19.9,209} },                                 -- Tanaris
         [1447] = { {38.7,33.4,2974} },                                -- Azshara
         [1449] = { {48.1,6.1,3001} },                                 -- Un'Goro Crater
+        [1452] = { {49.8,47.2,3052,true} },                           -- Winterspring
+        [2482] = { {89.8,32.7,2981,true}, {68.9,62.5,3052,true} },    -- Mount Hyjal
         [1453] = { {50.4,66.2,34} },                                  -- Stormwind City
         [1455] = { {28.0,48.0,3065} },                              -- Ironforge
         [1454] = { {53.0,48.9,389} },                                 -- Orgrimmar

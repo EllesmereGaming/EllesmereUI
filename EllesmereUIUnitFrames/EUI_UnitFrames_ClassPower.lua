@@ -11,6 +11,10 @@ local _, ns = ...
 
 local math_floor = math.floor
 local issecretvalue = issecretvalue
+-- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: a bar takes a secret only when it
+-- is a tagged quantity: a power count is, the Vengeance soul fragment cast count
+-- is not. The one site below is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 local PP = EllesmereUI.PP
 local MakeBorder = EllesmereUI.MakeBorder
 -- The writer of a secret-value pip overlay's color (a status bar fill) for
@@ -579,7 +583,13 @@ local function CreateCustomClassPower(playerFrame, style)
                         if pips[i]._cpRound then EllesmereUI.RoundCorners(pips[i], cpRadius) end
                     end
                     pips[i]._secretBar:SetMinMaxValues(i - 1, i)
-                    pips[i]._secretBar:SetValue(cur)
+                    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: soul fragment
+                    -- pips stay empty. Once tagged, drop this branch.
+                    if IS_122 and isSecretResource then
+                        pips[i]._secretBar:SetValue(i - 1)
+                    else
+                        pips[i]._secretBar:SetValue(cur)
+                    end
                     if gradOn then
                         SecretPipColor(pips[i])
                     else

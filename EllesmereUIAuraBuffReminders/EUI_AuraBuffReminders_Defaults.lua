@@ -211,6 +211,7 @@ if EABR.FOREVER then
         healthRegenConsumableByClass = {},
         healingDoneConsumableByClass = {},
         attackPowerConsumableByClass = {},
+        criticalStrikeConsumableByClass = {},
         shadowPowerConsumableByClass = {},
         firePowerConsumableByClass = {},
         frostPowerConsumableByClass = {},
@@ -220,10 +221,12 @@ if EABR.FOREVER then
         statConsumableShowBelow = 0,
         statConsumableSeparateReminders = false,
         statConsumableShowUpgrades = false,
+        statConsumableShowWithoutItem = false,
         elixirConsumableLowRank = false,
         elixirConsumableShowBelow = 0,
         elixirConsumableSeparateReminders = false,
         elixirConsumableShowUpgrades = false,
+        elixirConsumableShowWithoutItem = false,
         gather = false,     -- gathering tracking reminder; opt-in, it shows while no tracker is up
         gatherClassTrack = true,  -- an active class tracking also hides it
         hunterTracking = false, -- Hunter: match creature tracking to the current hostile target in combat
@@ -231,6 +234,7 @@ if EABR.FOREVER then
         treasure = false,   -- Find Treasure reminder (Dwarf); opt-in, it shows while it is off
         wellFed = false,    -- Well Fed reminder; opt-in, matched by aura name (every food has its own spell ID)
         wellFedShowBelow = 0, -- minutes before the food buff runs out at which it also shows; 0 = off
+        wellFedHideNoItem = false, -- Hide Well Fed when you carry no usable food
         mageArmor = false,  -- Mage armor reminder (Mage); opt-in, it shows while no Frost/Ice/Mage Armor rank is up
         demonicSacrifice = false,  -- Demonic Sacrifice reminder (Warlock talent); opt-in, demon in sacrificeDemon (nil = Auto)
         weapon = false,
@@ -242,6 +246,7 @@ if EABR.FOREVER then
         -- with more than one spell picks the spell its click casts, and the
         -- wheel over a spell picks its rank; opt-in.
         pickerEnabled = false,
+        pickerSpellRanks = true,
         classBuffActions = {},  -- class buff key -> { castSpellID, castRanks = { spell ID -> pinned rank } }
         classBuffPicks = {},  -- class buff key -> ticked (unset: the buff's own default)
         whereToShow = {},   -- Consumables' "Where to Show" (an absent bucket = shown)
@@ -250,6 +255,12 @@ if EABR.FOREVER then
         customIDs = {},     -- spell IDs the user tracks, in the order added
         customClasses = {}, -- spell ID -> { CLASS = false }: the classes a custom ID does not remind (unset: every class)
         customGroups = {},  -- { name = string, ids = { spell IDs } }: one reminder while none of ids is active
+        customConditions = {}, -- spell ID -> { solo/party/raid = false?, instance = "instance"|"dungeon"|"raid"? }
+        -- wellFedCondition, statConsumableCondition, elixirConsumableCondition and
+        -- weaponCondition stay unset (nil) until configured, sharing the same
+        -- { solo/party/raid = false?, instance = ... } shape.
+        customConsumables = {}, -- array of { itemID, buffSpellID?, showWithoutItem?, showBelow?, solo/party/raid?, instance? }
+        customConsumableClasses = {}, -- item ID -> { CLASS = false }: the classes a custom consumable does not remind (unset: every class)
     }
 end
 

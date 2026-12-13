@@ -300,6 +300,7 @@ do
     -- External weak-keyed set: NEVER write custom keys onto Blizzard's secure widget
     -- tables (taints them -> "secret value" errors).
     local _pixelSnapDisabled = setmetatable({}, { __mode = "k" })
+    local IS_122 = EllesmereUI.IS_122 == true
 
     function PP.DisablePixelSnap(obj)
         if not obj then return end
@@ -307,6 +308,10 @@ do
         if issecrettable and issecrettable(obj) then return end
         if _pixelSnapDisabled[obj] then return end
         if obj.IsForbidden and obj:IsForbidden() then return end
+        -- 12.2 ACCESS [CooldownViewer items]: an object that refuses our calls right now (the Cooldown
+        -- Manager's item icons while cooldowns are secret) is skipped and not
+        -- cached, so its first image set after the restriction lifts unsnaps it.
+        if IS_122 and not EllesmereUI.CanAccessObject(obj) then return end
 
         -- Textures and FontStrings expose SetSnapToPixelGrid directly
         local target = obj
@@ -430,10 +435,19 @@ do
         if not container.GetEffectiveScale then return end
         local ok, es = pcall(container.GetEffectiveScale, container)
         if not ok or not es then return end
+        -- Near-zero scale, every border (a shown frame hidden via SetScale(0.001)): 1px would
+        -- size ~1000x. Skip and arm the one-shot re-snap for the next show; a window restored
+        -- in place (no show) re-snaps through a hook of its owner's (the auction house's
+        -- SetScale hook in the window packs). Past this line es >= 0.1.
+        if es < 0.1 then
+            container._snapEdge = nil
+            PP.ArmPendingSnap(container, frame)
+            return
+        end
         -- Degenerate PARENT-scale guard, OPT-IN via container._scaleGuard (nameplates, see
         -- PP.CreateBorder): those containers are scale-DECOUPLED so their own es pins to 1
         -- and onePixel cannot explode, but the plate they anchor to hits near-zero scale during
-        -- recycle/hide/PEW (SetScale(0.001)) -- snapping against that rect is churn, skip it (the skipped state is re-asserted via ArmPendingSnap below -- do NOT assume some later pass comes on its own, pooled plates get none); UIParent-based borders leave the flag unset.
+        -- recycle/hide/PEW (SetScale(0.001)) -- snapping against that rect is churn, skip it (the skipped state is re-asserted via ArmPendingSnap below -- do NOT assume some later pass comes on its own, pooled plates get none). Other borders leave the flag unset: they are not decoupled, so their own scale collapses with the frame and the skip above covers them.
         if container._scaleGuard then
             local pok, pes = pcall(frame.GetEffectiveScale, frame)
             if pok and pes and pes < 0.1 then
@@ -452,7 +466,7 @@ do
                 return
             end
         end
-        local onePixel = es > 0 and (PP.perfect / es) or PP.mult
+        local onePixel = PP.perfect / es
         local bs = borderSize or 1
         local edgeSize = bs > 0 and math.max(onePixel, math.floor(bs + 0.5) * onePixel) or 0
 
@@ -540,11 +554,12 @@ do
         end
     end
 
-    --  Deferred re-snap for a guarded container whose snap was swallowed at degenerate parent
-    --  scale (rationale at the guard in SnapBorderTextures). OnShow is the trigger because it is
-    --  exactly the moment the plate un-collapses, costs nothing while idle, and needs no ticker.
-    --  Nothing else scripts OnShow on a border container, so SetScript is safe here; the handler
-    --  is shared, NOT a per-container closure (these arm on pooled nameplate borders).
+    --  Deferred re-snap for a container whose snap was swallowed at near-zero scale: its own
+    --  (any border) or, for a guarded nameplate border, its parent's (rationale at the two skips
+    --  in SnapBorderTextures). OnShow is the trigger because it is exactly the moment the frame
+    --  un-collapses, costs nothing while idle, and needs no ticker. Nothing else scripts OnShow
+    --  on a border container, so SetScript is safe here; the handler is shared, NOT a
+    --  per-container closure (pooled nameplate borders arm it often).
     --  Two further nets catch a container whose OnShow never fires: the cleared _snapEdge means
     --  no later snap can skip it as unchanged, and PP.ResnapAllBorders re-snaps it wholesale.
     function PP._pendingSnapOnShow(container)
@@ -663,7 +678,8 @@ do
     --     no pixel center at many sub-pixel positions -- border sides VANISH as the plate slides
     --     with the camera (DisablePixelSnap cannot fix this: it removes snap-to-0, not exact-geometry raster).
     --  2. SnapBorderTextures skips work while the PARENT's effective scale is degenerate (< 0.1,
-    --     the SetScale(0.001) hide path). Every other caller leaves scaleGuard nil, unaffected.
+    --     the SetScale(0.001) hide path). Every other caller leaves scaleGuard nil; its border
+    --     is covered by the skip on its own near-zero effective scale instead.
     local function DecoupleBorderScale(container)
         if container._scaleDecoupled then return end
         if not container.SetIgnoreParentScale then return end
@@ -871,7 +887,12 @@ do
 
     function PP.SetBorderGradient(frame, r, g, b, endR, endG, endB, alpha, direction)
         local c = PP.GetBorders(frame)
-        if not (c and c:IsShown()) then return end
+        if not c then return end
+        -- Under an aura container's button the game owns Shown, so the strip
+        -- container's IsShown reads secret there even out of combat: never test
+        -- it, paint (the strips are ours, so the writes are legal).
+        local shown = c:IsShown()
+        if not (issecretvalue and issecretvalue(shown)) and not shown then return end
         direction = direction or "HORIZONTAL"
         local gradient = c._borderGradientColors
         if c._borderGradient then
@@ -1359,6 +1380,13 @@ do
           sepSize = 16,
           ring = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\pixels_ring_textured.tga",
           ringShadow = "Interface\\AddOns\\EllesmereUI\\media\\portraits\\pixels_ring_textured_shadow.tga" },
+        -- The two Pixels styles with square corners (the same edges, the corners
+        -- joined square; owner 2026-12-01, Blizzard Skins+' Rounded Buttons off).
+        -- hidden: never listed or picked; reached only through SquareBorderStyle.
+        { key = "pixels-square", name = "Pixels Square", hidden = true, path = "Interface\\AddOns\\EllesmereUI\\media\\borders\\pixels-square",
+          defaultOffset = 0, defaultOffsetY = 0, scaleOffset = true, defaultThickness = "normal", defaultSize = 2 },
+        { key = "pixels-textured-square", name = "Pixels Textured Square", hidden = true, path = "Interface\\AddOns\\EllesmereUI\\media\\borders\\pixels-textured-square",
+          defaultOffset = 0, defaultOffsetY = 0, scaleOffset = true, defaultThickness = "normal", defaultSize = 2 },
     }
 
     --- A border style's companion art, or nil for a style without it (every style
@@ -1402,8 +1430,10 @@ do
         local list = {}
         local seen = {}
         for _, entry in ipairs(EllesmereUI._builtinBorderTextures) do
-            list[#list + 1] = { key = entry.key, name = BuiltinBorderLabel(entry) }
-            seen[entry.name] = true
+            if not entry.hidden then
+                list[#list + 1] = { key = entry.key, name = BuiltinBorderLabel(entry) }
+                seen[entry.name] = true
+            end
         end
         local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
         if LSM then
@@ -1625,7 +1655,15 @@ do
     end
 
     -- The Pixels styles: their solid line sits just past their frame's edge (texels 13-16).
-    EllesmereUI._pixelArtBorders = { pixels = true, ["pixels-textured"] = true }
+    EllesmereUI._pixelArtBorders = { pixels = true, ["pixels-textured"] = true,
+        ["pixels-square"] = true, ["pixels-textured-square"] = true }
+
+    -- A Pixels style's square-cornered art (the hidden entries above); any other
+    -- style as given.
+    local SQUARE_BORDER_STYLES = { pixels = "pixels-square", ["pixels-textured"] = "pixels-textured-square" }
+    function EllesmereUI.SquareBorderStyle(style)
+        return SQUARE_BORDER_STYLES[style] or style
+    end
 
     --- A scaleOffset texture's base offset (half its edge). For the Pixels styles a tie
     --- rounds toward the frame, or an odd size leaves their line short of the frame.
@@ -1847,6 +1885,7 @@ do
     local gradientBackdrops = {
         glow = true, shadow = true, blizz = true, lightspark = true,
         pixels = true, ["pixels-textured"] = true,
+        ["pixels-square"] = true, ["pixels-textured-square"] = true,
     }
 
     function EllesmereUI.GetBorderGradientPainter(style)
@@ -1893,10 +1932,13 @@ do
                 else
                     PP.CreateBorder(borderFrame, r, g, b, a, sz, "OVERLAY", 7)
                 end
-                borderFrame:Show()
+                -- A protected host (an action button) is never shown or hidden
+                -- from here in combat: blocked, and its own secure code owns its
+                -- visibility (website bug #586: the button art under lockdown).
+                if not (InCombatLockdown() and borderFrame:IsProtected()) then borderFrame:Show() end
             else
                 if PP.GetBorders(borderFrame) then PP.HideBorder(borderFrame) end
-                borderFrame:Hide()
+                if not (InCombatLockdown() and borderFrame:IsProtected()) then borderFrame:Hide() end
             end
         else
             -- Textured border via BackdropTemplate
@@ -1910,7 +1952,7 @@ do
                 -- A hidden border must not come back from the UI-scale re-apply.
                 if bdFrame and bdFrame._pxEdge then bdFrame._pxEdge = nil; _px.borders[borderFrame] = nil end
                 if PP.GetBorders(borderFrame) then PP.HideBorder(borderFrame) end
-                if size <= 0 then borderFrame:Hide() end
+                if size <= 0 and not (InCombatLockdown() and borderFrame:IsProtected()) then borderFrame:Hide() end
                 return
             end
             -- Hide PP borders and zero their alpha so they can't flash
@@ -2117,7 +2159,7 @@ do
             end
             if not preserveGradient then bdFrame:SetBackdropBorderColor(r, g, b, a) end
             bdFrame:Show()
-            borderFrame:Show()
+            if not (InCombatLockdown() and borderFrame:IsProtected()) then borderFrame:Show() end
             if fill then EllesmereUI.SyncBorderEdgeFill(borderFrame) end
             -- An exact edge is pixels at UIParent scale, so a UI scale change must re-apply
             -- it (the legacy edge is UI units and needs nothing): keep the call's arguments
@@ -2149,6 +2191,8 @@ do
         lightspark = { 0.071, 0.071, 0.071, 0.071 },
         pixels     = { 0.357, 0.357, 0.357, 0.357 },
         ["pixels-textured"] = { 0.321, 0.321, 0.321, 0.321 },
+        ["pixels-square"] = { 0.357, 0.357, 0.357, 0.357 },
+        ["pixels-textured-square"] = { 0.321, 0.321, 0.321, 0.321 },
     }
 
     --- Where a textured border's backdrop sits around its frame, from ApplyBorderStyle's

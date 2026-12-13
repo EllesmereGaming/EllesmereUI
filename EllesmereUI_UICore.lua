@@ -315,6 +315,9 @@ end
 -- every time, so a settings change shows on the next tooltip. The skin keeps
 -- its layers on the frame until a reload, as it does on the game tooltip.
 function EllesmereUI.PaintTooltipLook(f)
+    -- A panel that keeps a look of its own (no MakeTooltipLook: the Damage
+    -- Meters breakdown under WoW Forever's bronze rim) takes the fade alone.
+    if not f._tipBg then return end
     local skin = GameTooltipSkin()
     if skin then
         if not f._tipSkinned then
@@ -328,6 +331,23 @@ function EllesmereUI.PaintTooltipLook(f)
     if f._tipSkinned then return end
     f._tipBg:SetColorTexture(EllesmereUI.GetTooltipBg())
     f._tipBrd:Fit()
+end
+
+-- EllesmereUI.TooltipLookRadius(frame): the corner radius its look draws now,
+-- in the frame's units (0: square), read after PaintTooltipLook: the game
+-- tooltip skin's rounded outline (its Corner Radius, Solid style only) or the
+-- EUI look's. For a panel whose own content runs to its edges and rounds with
+-- the look (the Damage Meters breakdown: header bar, rows and icons).
+function EllesmereUI.TooltipLookRadius(f)
+    local o
+    if f._tipSkinned then
+        local get = EllesmereUI._tooltipRoundOutline
+        o = get and get(f)
+    else
+        o = f._tipBrd
+    end
+    if not o or o.off then return 0 end
+    return o.br or o.radius or 0
 end
 
 -- EllesmereUI.TooltipFontScale(): the game tooltip's Font Size Scale while
@@ -382,6 +402,7 @@ local tooltipOwner = setmetatable({}, { __mode = "v" })
 function EllesmereUI._WidgetTooltipOwner() return tooltipOwner[1] end
 
 local TIP_FONT_SIZE = 10
+local TIP_FOOT_SIZE = 8   -- the footer line (opts.footer), smaller
 
 local function GetTooltipFrame()
     if not tooltipFrame then
@@ -400,13 +421,24 @@ local function GetTooltipFrame()
         tooltipFrame.text:SetPoint("TOPRIGHT", -8, -8)
         tooltipFrame.text:SetWordWrap(true)
         tooltipFrame.text:SetSpacing(3)
+        tooltipFrame.foot = tooltipFrame:CreateFontString(nil, "OVERLAY")
+        EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY, TIP_FOOT_SIZE, "", false)
+        tooltipFrame.foot:SetTextColor(1, 1, 1, 0.50)
+        tooltipFrame.foot:SetPoint("TOPLEFT", tooltipFrame.text, "BOTTOMLEFT", 0, -4)
+        tooltipFrame.foot:SetPoint("TOPRIGHT", tooltipFrame.text, "BOTTOMRIGHT", 0, -4)
+        tooltipFrame.foot:SetWordWrap(true)
+        tooltipFrame.foot:Hide()
         tooltipFrame:Hide()
     end
-    -- The game tooltip's Font Size Scale, written only when it changed.
-    local size = math.floor(TIP_FONT_SIZE * EllesmereUI.TooltipFontScale() + 0.5)
+    -- The game tooltip's Font Size Scale (the text and the footer), written
+    -- only when it changed.
+    local scale = EllesmereUI.TooltipFontScale()
+    local size = math.floor(TIP_FONT_SIZE * scale + 0.5)
     if tooltipFrame._fontSize ~= size then
         tooltipFrame._fontSize = size
         EllesmereUI.SetFontFamily(tooltipFrame.text, EllesmereUI.EXPRESSWAY, size, "", false)
+        EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY,
+            math.floor(TIP_FOOT_SIZE * scale + 0.5), "", false)
     end
     return tooltipFrame
 end
@@ -428,7 +460,8 @@ local function IsPanelFamilyAnchor(region)
     return false
 end
 
--- opts (optional): { color = {r,g,b}, width = number } overrides text color / forces width
+-- opts (optional): { color = {r,g,b}, width = number } overrides text color / forces width;
+-- footer = string or function: a smaller, dimmer line under the text
 local function ShowWidgetTooltip(label, text, opts)
     -- Suppress in M+/raid/PvP combat: frame APIs return secret values in tainted execution; opts.force bypasses.
     if not (opts and opts.force) then
@@ -461,6 +494,12 @@ local function ShowWidgetTooltip(label, text, opts)
         tt.text:SetJustifyH("CENTER")
     end
     tt.text:SetText(EllesmereUI.L(text))
+    local footer = opts and opts.footer
+    if type(footer) == "function" then footer = footer() end
+    local hasFoot = type(footer) == "string" and footer ~= ""
+    tt.foot:SetText(hasFoot and footer or "")
+    tt.foot:SetJustifyH(tt.text:GetJustifyH())
+    tt.foot:SetShown(hasFoot)
     -- Scale must be set before anchoring: the cursor branch divides by the tooltip's effective scale (reset to 1 in HideWidgetTooltip).
     local ttScaleMult = opts and opts.scale
     if not ttScaleMult then
@@ -500,6 +539,10 @@ local function ShowWidgetTooltip(label, text, opts)
     -- Auto-size: natural text width + padding, capped at MAX_W
     if not (opts and opts.width) then
         local sw = tt.text:GetStringWidth()
+        if hasFoot and not (issecretvalue and issecretvalue(sw)) then
+            local fw = tt.foot:GetStringWidth()
+            if (issecretvalue and issecretvalue(fw)) or fw > sw then sw = fw end
+        end
         if issecretvalue and issecretvalue(sw) then
             tt:SetWidth(MAX_W)
         else
@@ -509,6 +552,10 @@ local function ShowWidgetTooltip(label, text, opts)
     end
     tt:SetHeight(10)
     local textH = tt.text:GetStringHeight()
+    if hasFoot and not (issecretvalue and issecretvalue(textH)) then
+        local fh = tt.foot:GetStringHeight()
+        textH = (issecretvalue and issecretvalue(fh)) and textH + 15 or textH + fh + 4
+    end
     if issecretvalue and issecretvalue(textH) then
         tt:SetHeight(26)
     else
@@ -786,6 +833,13 @@ end
 --    icon = texture      a cropped 16px icon before the label
 --    noLoc = true        the label as given (no L())
 --    desc = "..."        a small grey line under the label (as given, no L())
+--    clickButton = btn   the row's click goes to that (Blizzard) button through
+--                        Blizzard's own secure click action, as the confirm
+--                        popup's confirmClick: for a click whose handler reaches
+--                        code that addon code would taint. Out of combat only
+--                        (the action needs it): give such an item
+--                        isDisabled = InCombatLockdown. onClick, if given, runs
+--                        after the click.
 --  opts (optional): below = true hangs the menu off `anchor`'s bottom-left edge
 --  instead of the cursor (the dropdown placement of the options widgets);
 --  minWidth widens the menu to the anchor's width so it reads as a dropdown.
@@ -940,6 +994,33 @@ local function CtxRowClick(row)
     end
     CtxRoot(row._panel):Hide()
     if item.onClick then item.onClick() end
+end
+
+-- clickButton rows: a button of ours over the row whose click Blizzard's own
+-- secure click action hands to the item's button (InsecureActionButtonTemplate:
+-- it acts only out of combat). Made on a row's first need; hover goes to the row.
+local function CtxSecurePostClick(self)
+    local row = self:GetParent()
+    local item = row._item
+    CtxRoot(row._panel):Hide()
+    if item and item.onClick then item.onClick() end
+end
+
+local function CtxSecure(row)
+    local s = row._secure
+    if s then return s end
+    s = CreateFrame("Button", nil, row, "InsecureActionButtonTemplate")
+    s:SetAllPoints(row)
+    -- Mouse-up clicks only, and the attribute says so (left unset, the secure
+    -- click handler follows the key-down CVar and acts on the press).
+    s:RegisterForClicks("LeftButtonUp")
+    s:SetAttribute("useOnKeyDown", false)
+    s:SetAttribute("type1", "click")
+    s:SetScript("OnEnter", function(self) CtxRowEnter(self:GetParent()) end)
+    s:SetScript("OnLeave", function(self) CtxRowLeave(self:GetParent()) end)
+    s:SetScript("PostClick", CtxSecurePostClick)
+    row._secure = s
+    return s
 end
 
 -- pickOnDown menus act on the press: a focused edit box drops its focus on
@@ -1288,6 +1369,7 @@ local function CtxLayout(panel, items, minW, fontKey)
         if row._checkbox then row._checkbox:Hide() end
         if row._rm then row._rm:Hide() end
         if row._desc then row._desc:Hide() end
+        if row._secure then row._secure:Hide() end
         local desc = type(item) == "table" and item.desc
         local checkbox = type(item) == "table" and item.checked ~= nil
         local hasIcon = checkbox or (type(item) == "table" and item.icon)
@@ -1348,6 +1430,11 @@ local function CtxLayout(panel, items, minW, fontKey)
                     CtxPaint(row, item.isActive)
                 end
                 if item.onRemove and not disabled then CtxRemove(row):Show() end
+                if item.clickButton and not disabled and not InCombatLockdown() then
+                    local s = CtxSecure(row)
+                    s:SetAttribute("clickbutton1", item.clickButton)
+                    s:Show()
+                end
             end
         end
         row:SetSize(width - pad * 2, h)
@@ -1637,7 +1724,8 @@ do
         function EllesmereUI.NameFormatMenu(get, set, opts)
             local onSaved = opts and opts.onSaved
             local warn = opts and opts.enemies and not EllesmereUI.IS_FOREVER
-            local function Edit()
+            -- btn: the dropdown button the menu hangs off (undo slot)
+            local function Edit(btn)
                 local cur = get()
                 EllesmereUI:ShowInputPopup({
                     title = EllesmereUI.L("Character Count"),
@@ -1655,7 +1743,10 @@ do
                     onConfirm = function(text)
                         local n = ParseCount(text)
                         if not n then return end
+                        local UB = btn and EllesmereUI._UndoBegin
+                        local u = UB and UB(btn, function() return get() or "full" end, set, "dropdown")
                         set(n)
+                        if u then EllesmereUI._UndoEnd(u) end
                         if onSaved then onSaved() end
                         EllesmereUI:RefreshPage()
                     end,

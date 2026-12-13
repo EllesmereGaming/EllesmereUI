@@ -748,6 +748,7 @@ local function RefreshNow()
     local dockList = GENERAL_CHAT_DOCK and GENERAL_CHAT_DOCK.DOCKED_CHAT_FRAMES
     local count = 0
     local seenScrolling = false
+    local pinnedTab -- first pinned tab: the row's vertical reference
     local tabGap = (cfg.tabSpacing or 1) * ((EUI.PP and EUI.PP.mult) or 1)
     -- Blizzard Style shows Blizzard's real docked tabs: no docked ghosts (the
     -- sweep below hides any left from the pool).
@@ -782,6 +783,7 @@ local function RefreshNow()
                 -- on our visual only; never re-anchor Blizzard's click targets.
                 local nativeGap = isScrolling and not seenScrolling and 0 or 1
                 if isScrolling then seenScrolling = true end
+                if not isScrolling and not pinnedTab then pinnedTab = tab end
                 local leftInset = count == 1 and leftExtend or 0
                 -- Classic and WoW Forever ghosts span their tab exactly (their
                 -- art carries its own margins), so no spacing compensation there.
@@ -814,8 +816,19 @@ local function RefreshNow()
                     end
                 else
                     -- Island tabs: bottom-aligned to the tab, our height.
-                    g:SetPoint("BOTTOMLEFT", tab, "BOTTOMLEFT", leftInset, 0)
-                    g:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", 0, 0)
+                    -- FCFDock_UpdateTabs puts pinned tabs on the dock's
+                    -- bottom edge but centers scrolling tabs on the scroll
+                    -- child, which lands them a pixel higher. Their ghosts
+                    -- take only the horizontal from their tab and the
+                    -- bottom from the first pinned tab, so the row is level.
+                    if isScrolling and pinnedTab then
+                        g:SetPoint("LEFT", tab, "LEFT", leftInset, 0)
+                        g:SetPoint("RIGHT", tab, "RIGHT", 0, 0)
+                        g:SetPoint("BOTTOM", pinnedTab, "BOTTOM", 0, 0)
+                    else
+                        g:SetPoint("BOTTOMLEFT", tab, "BOTTOMLEFT", leftInset, 0)
+                        g:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", 0, 0)
+                    end
                     g:SetHeight(height)
                     if g._rcKey then RoundGhost(g, nil) end
                 end

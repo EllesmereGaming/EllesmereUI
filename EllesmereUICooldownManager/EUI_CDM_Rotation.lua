@@ -15,6 +15,13 @@ local ECME, FC, SnapForScale, _ecmeFC = I.ECME, I.FC, I.SnapForScale, I._ecmeFC
 local _getFD, StartNativeGlow, StopNativeGlow = I._getFD, I.StartNativeGlow, I.StopNativeGlow
 local cdmBarIcons = I.cdmBarIcons
 
+-- 12.2 ACCESS [CooldownViewer items]: 12.2's Cooldown Manager items, their icon
+-- textures and the frames we hang on them refuse our calls while cooldowns are
+-- secret (ns.CdmSkip, the main file). Such an icon matches no spell, keeps the
+-- rotation highlight it had until the items answer again, and keeps the range
+-- tint Blizzard paints. Every gate in this file tests this flag.
+local IS_122 = EllesmereUI.IS_122 == true
+
 -- Shown CDM bar icons for spellID, filled into out (wiped first). A CDM icon
 -- and a suggested spell can each hold EITHER the base or an override spell id
 -- (e.g. Maul <-> Raze), and which side is which varies by spec, so base ids
@@ -30,7 +37,8 @@ local function CDMIconsForSpell(spellID, out)
             local ifc = _ecmeFC[icon]
             local sid = ifc and ifc.spellID
             if type(sid) ~= "number" or (issecretvalue and issecretvalue(sid)) then sid = nil end
-            if sid and icon:IsShown() then
+            -- 12.2 ACCESS [CooldownViewer items]: the IS_122 note above.
+            if sid and (not IS_122 or not ns.CdmSkip(icon)) and icon:IsShown() then
                 -- Direct/base match first (cheap); only resolve the icon's own base if those
                 -- miss, to keep the common path light. sid > 0: item/trinket icons store -itemID/-13/-14, which must not be fed to GetBaseSpell.
                 local match = (sid == spellID) or (sid == spellBase)
@@ -158,7 +166,10 @@ local function _rotResolveColor(cfg)
     return nil
 end
 
+-- 12.2 ACCESS [CooldownViewer items]: returns false, hiding nothing, while the
+-- icon refuses our calls: its caller keeps it listed so a later pass hides it.
 local function _rotHide(icon)
+    if IS_122 and icon and ns.CdmSkip(icon) then return false end
     local rfc = icon and _ecmeFC[icon]
     local hf = rfc and rfc.rotationHighlight
     if hf then
@@ -171,6 +182,7 @@ local function _rotHide(icon)
         _rotHideSolid(custom)
         custom._rotCfgKey = nil
     end
+    return true
 end
 
 local function _rotShow(icon)
@@ -266,8 +278,9 @@ end
 local function UpdateRotationHighlightsNow()
     if not _rotCVarOn() then
         for icon in pairs(ns._rotationGlowedIcons) do
-            _rotHide(icon)
-            ns._rotationGlowedIcons[icon] = nil
+            if _rotHide(icon) ~= false then
+                ns._rotationGlowedIcons[icon] = nil
+            end
         end
         return
     end
@@ -287,7 +300,8 @@ local function UpdateRotationHighlightsNow()
 
     local oldSet = ns._rotationGlowedIcons
     for icon in pairs(oldSet) do
-        if not newSet[icon] then _rotHide(icon) end
+        -- An icon that refused the hide stays listed (12.2).
+        if not newSet[icon] and _rotHide(icon) == false then newSet[icon] = true end
     end
     _rotSpareSet = oldSet
     ns._rotationGlowedIcons = newSet
@@ -315,7 +329,8 @@ local function _rotSyncCombat()
     for icon in pairs(ns._rotationGlowedIcons) do
         local rfc2 = icon and _ecmeFC[icon]
         local hf = rfc2 and rfc2.rotationHighlight
-        if hf and hf:IsShown() and hf.Flipbook and hf.Flipbook.Anim then
+        -- 12.2 ACCESS [CooldownViewer items]: the highlight hangs on the item.
+        if hf and (not IS_122 or not ns.CdmSkip(icon)) and hf:IsShown() and hf.Flipbook and hf.Flipbook.Anim then
             if ns._rotationInCombat then
                 if not hf.Flipbook.Anim:IsPlaying() then hf.Flipbook.Anim:Play() end
             else
@@ -351,6 +366,22 @@ function ns.InstallRotationHook()
     -- Re-run after bar rebuilds so the shine follows icon recycling.
     if ns.CollectAndReanchor then
         hooksecurefunc(ns, "CollectAndReanchor", QueueRotationHighlightUpdate)
+    end
+
+    -- 12.2 ACCESS [CooldownViewer items]: a highlight still up when the items
+    -- start refusing would sit on a stale suggestion for the whole restriction,
+    -- so every highlight goes as a restriction activates (ns.CdmOnLockStart:
+    -- our calls still reach the items during that dispatch); the queued pass
+    -- shows it again on icons that still answer.
+    if IS_122 then
+        ns.CdmOnLockStart[#ns.CdmOnLockStart + 1] = function()
+            local set = ns._rotationGlowedIcons
+            if next(set) == nil then return end
+            for icon in pairs(set) do
+                if _rotHide(icon) ~= false then set[icon] = nil end
+            end
+            QueueRotationHighlightUpdate()
+        end
     end
 
     QueueRotationHighlightUpdate()
@@ -436,12 +467,22 @@ function ns.ApplyOverrideRangeTint(icon, overrideSpellID)
     fd._oorSpellID = overrideSpellID
     -- The cooldown the override was set for (see DropStaleOverride).
     fd._oorCdID = overrideSpellID and icon.cooldownID or nil
+    -- 12.2 ACCESS [CooldownViewer items]: the item's icon texture refuses our
+    -- calls (the IS_122 note at the top). No cooldown id is kept, so the lift's
+    -- reanchor (ns.ReapplyOverrideRanges) finds the pair unmatched and hooks
+    -- and paints it then; the hook below asks the same.
+    if IS_122 and ns.CdmSkip(tex) then
+        fd._oorCdID = nil
+        return
+    end
     if not fd._oorHooked then
         fd._oorHooked = true
         local guard = false
         hooksecurefunc(tex, "SetVertexColor", function()
             local sid = fd._oorSpellID
             if guard or not sid or DropStaleOverride(icon, fd) then return end
+            -- 12.2 ACCESS [CooldownViewer items]: as above.
+            if IS_122 and ns.CdmSkip(tex) then return end
             local r = C_Spell.IsSpellInRange(sid)
             if issecretvalue and issecretvalue(r) then return end
             if r ~= false then return end

@@ -228,7 +228,7 @@ function EllesmereUI.BuildKeybindButton(parent, opts)
     local function Commit(chord)
         Stop()
         local gen = PoolGen(btn)
-        opts.set(chord)
+        EllesmereUI._UndoWrite(btn, opts.get, opts.set, "keybind", FormatKey, opts.set, chord)
         -- A setter that rebuilt the page dressed this button again (page
         -- reuse): that dress painted itself, so this one paints nothing more.
         if PoolGen(btn) ~= gen then return end
@@ -357,6 +357,7 @@ end
 -- Dropdown:    { type="dropdown", text, values, getValue, setValue, order }
 -- Toggle:      { type="toggle", text, getValue, setValue }
 -- ColorPicker: { type="colorpicker", text, getValue, setValue, hasAlpha }
+-- ReorderCheck: { type="reorderCheck", text, items, getValue(key), setValue(key, on), setOrder, openOrder, hint, grip }
 function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
     local ROW_H = 50
     local SIDE_PAD = 20  -- padding inside each half
@@ -396,6 +397,9 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
         if cfg.noCapture then
             region._captureCfg = nil
             region._noCapture = true
+        elseif t == "reorderCheck" then
+            -- getValue/setValue take an item key: not one setting, so nothing to capture
+            region._captureCfg = nil
         elseif cfg.getValue and cfg.setValue then
             region._captureCfg = cfg
         elseif t == "multiSwatch" and cfg.swatches then
@@ -516,7 +520,9 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                 ddDisabledFn = function(v)
                     if cfg.itemDisabled(v) then
                         if cfg.itemDisabledTooltip then
-                            local tip = cfg.itemDisabledTooltip(v)
+                            -- a string or a function of the item's key
+                            local tip = cfg.itemDisabledTooltip
+                            if type(tip) == "function" then tip = tip(v) end
                             -- cfg.itemRequireState: "disabled" flips the wrapper's verb
                             -- for a bare requirement noun (nil = "enabled", as before).
                             if tip then return DisabledTooltip(tip, cfg.itemRequireState) end
@@ -584,6 +590,35 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                 end)
                 ApplyDisabledState()
             end
+
+        elseif t == "reorderCheck" then
+            -- A checkbox dropdown whose rows drag to reorder (BuildReorderCBDropdown),
+            -- as the cog popup's 'reordercheck' row. Each click is an undo step of
+            -- its key unless cfg.undo / cfg.undoDeep say otherwise.
+            local items = cfg.items
+            if type(items) == "function" then items = items() end
+            local undo = cfg.undo
+            if undo == nil and not cfg.undoDeep then undo = true end
+            local ddBtn, ddRefresh = EllesmereUI.BuildReorderCBDropdown(region, cfg.dropdownWidth or 210,
+                frame:GetFrameLevel() + 2, items or {}, cfg.getValue, cfg.setValue, {
+                    setOrder = cfg.setOrder, openOrder = cfg.openOrder, onClose = cfg.onClose,
+                    hint = cfg.hint, hint2 = cfg.hint2, grip = cfg.grip, canReorder = cfg.canReorder,
+                    summaryLabel = cfg.summaryLabel,
+                    head = cfg.head, onHead = cfg.onHead,
+                    tail = cfg.tail, onTail = cfg.onTail, tailSelected = cfg.tailSelected,
+                    undo = undo, undoDeep = cfg.undoDeep, undoAfter = cfg.undoAfter,
+                })
+            PP.Point(ddBtn, "RIGHT", region, "RIGHT", -SIDE_PAD, 0)
+            -- The row's tooltip on the button too, as the dropdown type's (ShowDropdownTip reads it).
+            if cfg.tooltip then
+                ddBtn._ttText = cfg.tooltip
+                ddBtn._ttOpts = cfg.tooltipOpts
+            end
+            controlFrame = ddBtn
+            controlAnchor = ddBtn
+            AddControlDisabledTooltip(ddBtn, cfg)
+            RegisterWidgetRefresh(function() ddRefresh(); ApplyDisabledState() end)
+            ApplyDisabledState()
 
         elseif t == "toggle" then
             local toggle, _, tgSnap = BuildToggleControl(region, frame:GetFrameLevel() + 2, cfg.getValue, cfg.setValue)
@@ -668,7 +703,12 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                     swatch:SetScript("OnClick", sc.onClick)
                 end
                 local refreshAlpha = sc.refreshAlpha
-                if gsc and sc ~= gsc then refreshAlpha = EllesmereUI.GradientSibling(region, swatch, sc, gsc) end
+                local sibling = gsc and sc ~= gsc
+                if sibling then refreshAlpha = EllesmereUI.GradientSibling(region, swatch, sc, gsc) end
+                -- One undo step over the whole click, the gradient it turns off included.
+                if sc.onClick or sibling then
+                    swatch:SetScript("OnClick", EllesmereUI._UndoSwatchClick(region, swatches, i, swatch:GetScript("OnClick")))
+                end
                 -- Effective disabled = row-level cfg.disabled OR per-swatch sc.disabled
                 local function SwatchEffectiveDisabled()
                     if cfg.disabled and cfg.disabled() then return true end
@@ -777,6 +817,12 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                 box:SetText((cfg.getValue and cfg.getValue()) or "")
             end
             local committing = false
+            -- Undo: the page the typing started on. A commit the page or
+            -- module switch forces (the box hides with focus) is no step:
+            -- it would carry the page it lands on (a barrier instead).
+            box:SetScript("OnEditFocusGained", function()
+                EllesmereUI._UndoStamp(box)
+            end)
             -- A setter that rebuilds the page can dress this box again for
             -- another row (page reuse): that dress painted itself, so the
             -- commit's own repaint is skipped (here and after Escape, whose
@@ -786,7 +832,9 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                 committing = true
                 local gen = PoolGen(box)
                 box:ClearFocus()
+                local u = EllesmereUI._UndoInputBegin(box, box, cfg.getValue, cfg.setValue, "text")
                 if cfg.setValue then cfg.setValue(box:GetText()) end
+                if u then EllesmereUI._UndoInputEnd(u) end
                 if PoolGen(box) == gen then RefreshInput() end
                 committing = false
             end
@@ -987,7 +1035,9 @@ function WidgetFactory:TripleRow(parent, yOffset, leftCfg, midCfg, rightCfg, spl
                 ddDisabledFn = function(v)
                     if cfg.itemDisabled(v) then
                         if cfg.itemDisabledTooltip then
-                            local tip = cfg.itemDisabledTooltip(v)
+                            -- a string or a function of the item's key
+                            local tip = cfg.itemDisabledTooltip
+                            if type(tip) == "function" then tip = tip(v) end
                             -- cfg.itemRequireState: "disabled" flips the wrapper's verb
                             -- for a bare requirement noun (nil = "enabled", as before).
                             if tip then return DisabledTooltip(tip, cfg.itemRequireState) end
@@ -1116,7 +1166,9 @@ function WidgetFactory:TripleRow(parent, yOffset, leftCfg, midCfg, rightCfg, spl
             btn:SetScript("OnClick", function()
                 local gen = PoolGen(btn)
                 local v = not cfg.getValue()
+                local u = EllesmereUI._UndoBegin(btn, cfg.getValue, cfg.setValue, "toggle")
                 cfg.setValue(v)
+                if u then EllesmereUI._UndoEnd(u) end
                 EllesmereUI._settingsChanged = true
                 -- A setter that rebuilt the page dressed this checkbox again
                 -- (page reuse): that dress painted itself.

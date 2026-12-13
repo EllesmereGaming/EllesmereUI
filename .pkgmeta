@@ -50,6 +50,7 @@ externals:
 enable-nolib-creation: no
 
 ignore:
+  - EllesmereUIWispAndRuin
   - .github
   - .gitignore
   - .gitattributes
@@ -58,6 +59,7 @@ ignore:
   - _tools
   - CONTRIBUTING_TRANSLATIONS.md
   - EllesmereUILocales/_keys.txt
+  - EllesmereUIBlizzardSkin/ARCHITECTURE.md
   - README.md
   - CHANGELOG.md
   - AGENTS.md

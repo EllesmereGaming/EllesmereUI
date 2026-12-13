@@ -153,9 +153,11 @@ local function BuildToggleControl(parent, frameLevel, getValue, setValue, opts)
     do
         local _s = setValue
         setValue = function(...)
+            local u = EllesmereUI._UndoBegin(parent, getValue, _s, "toggle")
             local snap = EllesmereUI._SOAttribution(parent)
             _s(...)
             EllesmereUI._NotifySettingWrite(parent, snap)
+            if u then EllesmereUI._UndoEnd(u) end
         end
     end
     do local _r = setValue; setValue = function(...) _r(...); EllesmereUI._settingsChanged = true end end
@@ -502,6 +504,7 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
     do
         local _r = setValue
         setValue = function(...)
+            local u = EllesmereUI._UndoBegin(ddBtn, getValue, _r, "dropdown", values)
             -- Spec Overrides auto-capture (see BuildToggleControl): dropdown button sits inside the host slot's region.
             local snap = EllesmereUI._SOAttribution(ddBtn)
             -- The slot's Apply to link stays a few seconds after the pick (read before
@@ -510,6 +513,7 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
             _r(...)
             EllesmereUI._settingsChanged = true
             EllesmereUI._NotifySettingWrite(ddBtn, snap)
+            if u then EllesmereUI._UndoEnd(u) end
         end
     end
     local isWide = (style == "wide")
@@ -1033,7 +1037,7 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
                 if disabledValuesFn and disabledValuesFn(key) then return end
                 if dnAction then
                     menu:Hide()
-                    dnAction()
+                    dnAction(ddBtn)
                     return
                 end
                 -- The label write stands down when the setter rebuilt the page and the label was
@@ -1811,9 +1815,11 @@ local function BuildSliderCore(parent, trackW, trackH, thumbSz, inputW, inputH, 
     do
         local _s = setValue
         setValue = function(...)
+            local u = EllesmereUI._UndoBegin(parent, getValue, _s, "slider", step)
             local snap = EllesmereUI._SOAttribution(parent)
             _s(...)
             EllesmereUI._NotifySettingWrite(parent, snap)
+            if u then EllesmereUI._UndoEnd(u) end
         end
     end
     do local _r = setValue; setValue = function(...) _r(...); EllesmereUI._settingsChanged = true end end
@@ -2773,7 +2779,9 @@ function WidgetFactory:Checkbox(parent, text, yOffset, getValue, setValue, toolt
         local v = not getValue()
         -- Stands down when the setter rebuilt the page and dressed this row again (the rebuild painted it).
         local g = PoolGen(btn)
+        local u = EllesmereUI._UndoBegin(frame, getValue, setValue, "toggle")
         setValue(v)
+        if u then EllesmereUI._UndoEnd(u) end
         if PoolGen(btn) ~= g then return end
         ApplyVisual()
         -- Relaxed Animations: the fill pops in when this click turned it on, on a

@@ -8,6 +8,7 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --    Ctrl + Left Click  : delete the stack (above Delete Without Confirming: a
 --                         second Ctrl + Left Click confirms; Rare and better type DELETE first)
 --    Middle Click       : never show this item again (account-wide)
+--  Bags' Protected Items never list and are never deleted.
 --  Each icon shows its stack's value underneath (vendor, or the price addon's
 --  with Use Auction Prices on), cut to whole silver (1g 15s 12c -> 1g 15s).
 --  Copper only appears while the value is under 1g.
@@ -275,6 +276,8 @@ local function Select(limit)
     local maxQuality = Get("maxQuality")
     local cm = _G.EUI_CategoryManager
     local ex = EllesmereUIDB.junkListExcluded
+    local bags = _G.EUI_Bags
+    local prot = bags and bags.IsItemProtected
     wipe(pending)
     local n = 0
     for bag = 0, NUM_BAG_SLOTS do
@@ -284,7 +287,7 @@ local function Select(limit)
             local id, q = r.id, r.quality
             if r.pending then
                 if not failed[id] then pending[id] = true end
-            elseif q and not (ex and ex[id]) and Listable(q, id, maxQuality, cm) then
+            elseif q and not (ex and ex[id]) and not (prot and prot(id)) and Listable(q, id, maxQuality, cm) then
                 if r.quest == nil then r.quest = IsQuestSlot(bag, slot) end
                 if not r.quest then
                     if r.inSet == nil then r.inSet = InEquipmentSet(bag, slot) end
@@ -362,6 +365,8 @@ local function StillJunk(bag, slot, id, count, maxQuality)
     if not info or info.itemID ~= id or info.isLocked or (info.stackCount or 1) ~= count then
         return false
     end
+    local bags = _G.EUI_Bags
+    if bags and bags.IsItemProtected and bags.IsItemProtected(id) then return false end
     local q = Classify(info)
     if not q or q > maxQuality then return false end
     return not IsQuestSlot(bag, slot) and not InEquipmentSet(bag, slot)

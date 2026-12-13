@@ -14,7 +14,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  shared with Cursor/BattleRes/Bloodlust: each NewDB merges its own defaults
 --  into the SAME profile table, repointed by the profile system on swap.
 -------------------------------------------------------------------------------
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI.RAID_PREP_IDS and EllesmereUI.SetFontFamily and EllesmereUI.CharData and EllesmereUI.IsZeroValue and EllesmereUI.PlainString and EllesmereUI.IsSecret and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.CropHeight and EllesmereUI.CropTexCoords and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedStyleOK and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.CloseWindow) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the Raid Tools tip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the Upgrade Calculator's close fades it out through CloseWindow, and its toggle and opens ask Motion whether it is fading out):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Shifter's loot windows use the parent's frame placer; Raid Buff Check reads the parent's buff lists; the group death alert, /keys and Raid Buff Check names take the parent's font families; its per-character data is in the parent's roster: CharData; Self Combat Text's power gains read the parent's secret helpers: IsZeroValue, PlainString, IsSecret; the loot roll timer bar's fill and the Battle Res and Bloodlust shape outlines paint their Gradients through the parent's Gradient painter, their edge borders through its GetBorderGradientPainter, their End modes through its GradientEndColor; the Battle Res and Bloodlust icons take their Adjust Crop from its CropHeight and CropTexCoords and their Corner Radius from its RoundAuraCorners and TrackRoundedBorderColor; the loot roll bars round through its RoundCorners and RoundedStyleOK)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI.RAID_PREP_IDS and EllesmereUI.SetFontFamily and EllesmereUI.CharData and EllesmereUI.IsZeroValue and EllesmereUI.PlainString and EllesmereUI.IsSecret and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.CropHeight and EllesmereUI.CropTexCoords and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedStyleOK and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.Motion.Toast and EllesmereUI.CloseWindow) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the Raid Tools tip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the Upgrade Calculator's close fades it out through CloseWindow, and its toggle and opens ask Motion whether it is fading out; the level-up toast animates through Motion.Toast):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Shifter's loot windows use the parent's frame placer; Raid Buff Check reads the parent's buff lists; the group death alert, /keys and Raid Buff Check names take the parent's font families; its per-character data is in the parent's roster: CharData; Self Combat Text's power gains read the parent's secret helpers: IsZeroValue, PlainString, IsSecret; the loot roll timer bar's fill and the Battle Res and Bloodlust shape outlines paint their Gradients through the parent's Gradient painter, their edge borders through its GetBorderGradientPainter, their End modes through its GradientEndColor; the Battle Res and Bloodlust icons take their Adjust Crop from its CropHeight and CropTexCoords and their Corner Radius from its RoundAuraCorners and TrackRoundedBorderColor; the loot roll bars round through its RoundCorners and RoundedStyleOK)
 local ns = select(2, ...)
 EllesmereUI._ModuleNS["EllesmereUIQoL"] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
@@ -23,10 +23,16 @@ ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v) ns._motion = v end
 
 -- Ends the event toast in the top banner slot (TopBannerMgr's current banner),
--- as its own right-click dismiss would, when it is one that hides by itself;
--- eventType limits it to that Enum.EventToastEventType (nil = any). True when
--- it ended one. Shared by Hide Top Screen Banners and the Level Up Toast
+-- as its own fade-out would, when it is one that hides by itself; eventType
+-- limits it to that Enum.EventToastEventType (nil = any). True when it ends
+-- one. Shared by Hide Top Screen Banners and the Level Up Toast
 -- (EllesmereUIQoL_LevelUp.lua); called only from their post-hooks.
+-- No Blizzard code runs from here: the toast's own hide animation starts at its
+-- last hundredth of a second (widget calls only), so on the next frame the
+-- engine runs that animation's XML OnFinished, Blizzard's OnAnimatedOut, which
+-- finishes the banner and moves the toast queue on untainted. Calling Reset and
+-- OnAnimatedOut here ran Blizzard's banner queue inside our hook and left
+-- TopBannerMgr's state written by us (the 10.0 audit, owner 2026-12-01).
 function ns.EndEventToast(eventType)
     local current = TopBannerMgr and TopBannerMgr.currentBanner
     local f = current and current.frame
@@ -38,10 +44,12 @@ function ns.EndEventToast(eventType)
         local info = f.toastInfo
         if not (info and info.eventType == eventType) then return false end
     end
-    f.showAnim:Stop()
-    f.hideAnim:Stop()
-    EventToastManagerFrame:Reset()
-    f:OnAnimatedOut()
+    local hide, show = f.hideAnim, f.showAnim
+    if not hide then return false end
+    if hide:IsPlaying() then return true end   -- already on its way out
+    if show then show:Stop() end
+    local dur = hide:GetDuration() or 0
+    hide:Play(false, dur > 0.02 and (dur - 0.01) or 0)
     return true
 end
 
@@ -506,6 +514,8 @@ qolFrame:SetScript("OnEvent", function(self)
             -- opened just because its bind type was not known yet.
             if not bindType then return true end
             if WARBOUND_BIND_TYPES[bindType] == true then return true end
+            -- Some warbound containers report OnAcquire and carry an account-bind flag instead.
+            if C_Item.IsItemBindToAccount and C_Item.IsItemBindToAccount(info.hyperlink or info.itemID) then return true end
             -- Warbound Until Equipped containers report bindType == OnEquip, same as
             -- an ordinary BoE item (no dedicated GetItemInfo enum value -- see
             -- EUI_Bags.SetBindTypeText's "WuE items report bindType == OnEquip"), so
@@ -690,7 +700,10 @@ qolFrame:SetScript("OnEvent", function(self)
                         if _openableCache[info.itemID] == nil then
                             IsOpenableByID(info.itemID, bag, slot)
                         end
-                        if _openableCache[info.itemID] and not _failedItems[info.itemID] then
+                        -- An excluded warbound container stays off the list, so one kept in the
+                        -- bags starts no cycle on every bag update (step() still re-checks).
+                        if _openableCache[info.itemID] and not _failedItems[info.itemID]
+                            and not IsWarboundExcluded(bag, slot) then
                             toOpen[#toOpen + 1] = { bag = bag, slot = slot }
                         end
                     end
@@ -1208,6 +1221,11 @@ qolFrame:SetScript("OnEvent", function(self)
             local bags, cats = _G.EUI_Bags, _G.EUI_CategoryManager
             if bags and bags.SellJunk and cats and cats:IsJunkMarkerEnabled() then
                 return bags:SellJunk(merchantOpen)
+            end
+            -- Bags' Protected Items: Blizzard's sweep would sell a protected
+            -- grey, so Bags sells the other greys one by one.
+            if bags and bags.HasProtectedJunk and bags:HasProtectedJunk() then
+                return bags:SellJunk(merchantOpen, true)
             end
             if not (C_MerchantFrame and C_MerchantFrame.SellAllJunkItems) then return end
             StopJunkSweep()
@@ -2148,25 +2166,41 @@ end)
 -------------------------------------------------------------------------------
 --  Guild Chat Privacy
 --  Streamer feature: overlay on CommunitiesFrame guild chat, click to reveal.
+--  While covered the chat text itself is hidden (the message frame's own
+--  alpha at 0) and the cover hangs from the chat panel, so a window fade
+--  (Relaxed Animations) never shows the chat through the half-faded cover.
 -------------------------------------------------------------------------------
 do
     local overlay
+    local hiddenMF, hiddenAlpha
+    local function Reveal()
+        if overlay then overlay:Hide() end
+        if hiddenMF then
+            hiddenMF:SetAlpha(hiddenAlpha)
+            hiddenMF, hiddenAlpha = nil, nil
+        end
+    end
+
     local function ShowOverlay()
         if not overlay then return end
         if not (EllesmereUIDB and EllesmereUIDB.guildChatPrivacy) then return end
         local cf = CommunitiesFrame
         if not cf or not cf.Chat or not cf.Chat.MessageFrame then return end
         local mf = cf.Chat.MessageFrame
-        overlay:SetParent(mf)
+        overlay:SetParent(cf.Chat)
         overlay:SetAllPoints(mf)
         overlay:SetFrameLevel(mf:GetFrameLevel() + 20)
         overlay:Show()
+        if hiddenMF ~= mf then
+            hiddenMF, hiddenAlpha = mf, mf:GetAlpha()
+            mf:SetAlpha(0)
+        end
     end
 
     local function ApplyGuildChatPrivacy()
         local enabled = EllesmereUIDB and EllesmereUIDB.guildChatPrivacy
         if not enabled then
-            if overlay then overlay:Hide() end
+            Reveal()
             return
         end
 
@@ -2181,9 +2215,7 @@ do
             txt:SetPoint("CENTER")
             txt:SetText("Click to Show")
             txt:SetTextColor(0.7, 0.7, 0.7, 1)
-            overlay:SetScript("OnClick", function(self)
-                self:Hide()
-            end)
+            overlay:SetScript("OnClick", Reveal)
         end
 
         if CommunitiesFrame then

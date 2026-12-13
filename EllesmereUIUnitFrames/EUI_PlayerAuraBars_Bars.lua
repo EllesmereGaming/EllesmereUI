@@ -451,17 +451,20 @@ local function PabOwnsNativeAuras()
     return (s and s.enabled == true and s.useBlizzardBuffs ~= true) and true or false
 end
 
+-- Hides on every call; only the hooks are once per session. Use Blizzard
+-- Buffs turned back off (CreateBars) comes here after the natives were
+-- handed back, and an early return on the latch left them showing.
 local function HideBlizzardPlayerAuras()
+    if BuffFrame then BuffFrame:Hide() end
+    if DebuffFrame then DebuffFrame:Hide() end
     if blizzardAurasHidden then return end
     blizzardAurasHidden = true
     if BuffFrame then
-        BuffFrame:Hide()
         hooksecurefunc(BuffFrame, "Show", function()
             if PabOwnsNativeAuras() then BuffFrame:Hide() end
         end)
     end
     if DebuffFrame then
-        DebuffFrame:Hide()
         hooksecurefunc(DebuffFrame, "Show", function()
             if PabOwnsNativeAuras() then DebuffFrame:Hide() end
         end)
@@ -481,16 +484,10 @@ end
 
 -- Re-asserts native visibility for the CURRENT profile/mode (profile swaps
 -- cross enable/useBlizzard modes in both directions): hide when PAB owns
--- the display -- the first hide installs the hooks, later ones re-assert
--- past the latch -- show when it does not.
+-- the display, show when it does not.
 local function SyncNativeAuras()
     if PabOwnsNativeAuras() then
-        if blizzardAurasHidden then
-            if BuffFrame then BuffFrame:Hide() end
-            if DebuffFrame then DebuffFrame:Hide() end
-        else
-            HideBlizzardPlayerAuras()
-        end
+        HideBlizzardPlayerAuras()
     else
         ShowBlizzardPlayerAuras()
     end
@@ -590,6 +587,11 @@ do
         -- WoW Forever: its imbue cells follow the row on and off (nil elsewhere).
         if ns.PAB_FvImbueSync then ns.PAB_FvImbueSync(want) end
     end
+end
+
+-- WoW Forever: the hole the buff groups leave for its imbue cells (0 elsewhere).
+local function BuffLead()
+    return ns.PAB_FvImbueGap and ns.PAB_FvImbueGap() or 0
 end
 
 local function ApplyEnchants(container, cfg, pad, grid)
@@ -755,7 +757,7 @@ local function CreateBars()
         ApplyContainerAnchorAndGrowth(container, buffsParent, buffCfg, buffGrid)
         ApplyEnchants(container, buffCfg, buffPad, buffGrid)
         declared.buffs = {}
-        ApplyGroupConfig(container, buffAllChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(buffGrid), buffPad, buffGrid.rowGap, buffCfg, BuffCandidateExtras(buffCfg))
+        ApplyGroupConfig(container, buffAllChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(buffGrid), buffPad, buffGrid.rowGap, buffCfg, BuffCandidateExtras(buffCfg), BuffLead())
         if #buffSpells > 0 then
             local includeMap = {}
             for i = 1, #buffSpells do includeMap[buffSpells[i]] = true end
@@ -767,7 +769,7 @@ local function CreateBars()
                 candidateFilters = MergeCandidateFilters({ includeSpellIDs = includeMap }, BuffCandidateExtras(buffCfg)),
                 sortMethod = ResolveSortMethod(buffCfg),
                 sortDirection = ResolveSortDirection(buffCfg),
-                layout = BuildGroupLayout(buffCfg, buffPad, buffGrid.rowGap),
+                layout = BuildGroupLayout(buffCfg, buffPad, buffGrid.rowGap, nil, BuffLead()),
             })
             declared.buffs.spells = true
         end
@@ -1138,7 +1140,7 @@ local function ApplyLiveConfig(isBuff)
                 ApplyContainerAnchorAndGrowth(newContainer, parent, cfg, grid)
                 ApplyEnchants(newContainer, cfg, pad, grid)
                 declared.buffs = {}
-                ApplyGroupConfig(newContainer, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg))
+                ApplyGroupConfig(newContainer, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg), BuffLead())
                 if #spells > 0 then
                     local includeMap = {}
                     for i = 1, #spells do includeMap[spells[i]] = true end
@@ -1150,7 +1152,7 @@ local function ApplyLiveConfig(isBuff)
                         candidateFilters = MergeCandidateFilters({ includeSpellIDs = includeMap }, BuffCandidateExtras(cfg)),
                         sortMethod = ResolveSortMethod(cfg),
                         sortDirection = ResolveSortDirection(cfg),
-                        layout = BuildGroupLayout(cfg, pad, grid.rowGap),
+                        layout = BuildGroupLayout(cfg, pad, grid.rowGap, nil, BuffLead()),
                     })
                     declared.buffs.spells = true
                 end
@@ -1167,10 +1169,10 @@ local function ApplyLiveConfig(isBuff)
             -- rebuild path the container here is the one about to be retired,
             -- and declaring three engine frames on it would leak them.
             ApplyEnchants(container, cfg, pad, grid)
-            ApplyGroupConfig(container, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg))
+            ApplyGroupConfig(container, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg), BuffLead())
             if declared.buffs.spells then
                 EllesmereUI.AuraKit.SetGroupCap(container, "spells", BuffAuraMax(grid))
-                container:SetAuraGroupLayout("spells", BuildGroupLayout(cfg, pad, grid.rowGap))
+                container:SetAuraGroupLayout("spells", BuildGroupLayout(cfg, pad, grid.rowGap, nil, BuffLead()))
                 local liveIncludeMap = {}
                 for i = 1, #spells do liveIncludeMap[spells[i]] = true end
                 container:SetAuraGroupCandidateFilters("spells",

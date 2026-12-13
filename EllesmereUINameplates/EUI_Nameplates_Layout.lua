@@ -715,7 +715,7 @@ do
     end
     -- The unit's level difficulty color, r, g, b; nil while its level cannot be read.
     function ns.NP_UnitLevelColor(unit)
-        local lvl = UnitEffectiveLevel(unit)
+        local lvl = EllesmereUI.UnitShownLevel(unit)
         if type(lvl) ~= "number" or (issecretvalue and issecretvalue(lvl)) then return nil end
         return LevelRGB(unit, lvl)
     end
@@ -725,7 +725,7 @@ do
     -- "??"); "diffAll" does too and ranks friendly units as well (the friendly player
     -- plates' Color Level by Difficulty); any other value returns it plain.
     function ns.GetUnitLevelText(unit, color)
-        local lvl = UnitEffectiveLevel(unit)
+        local lvl = EllesmereUI.UnitShownLevel(unit)
         if type(lvl) ~= "number" or (issecretvalue and issecretvalue(lvl)) then
             return "??"
         end
@@ -735,17 +735,142 @@ do
         end
         return txt
     end
+    -- Whether a name in this slot has a width box (Top, Left, Right, Center): a name on a
+    -- corner of the bar is auto-sized and never cut.
+    function ns.NP_NameHasBox(slotKey)
+        return slotKey == "textSlotTop" or slotKey == "textSlotLeft"
+            or slotKey == "textSlotRight" or slotKey == "textSlotCenter"
+    end
+    -- Name | Level: the divider and the level always show in full, only the name is cut
+    -- (owner 2026-12-01). A font string cuts the END of its text, which here is the level
+    -- (Level | Name already ends in the name). So while the whole text on one line is
+    -- wider than the name's box (capW, the width UpdateNameWidth gave it), the name is
+    -- shortened to the longest prefix that fits with "..." before the divider. Measured on
+    -- a probe font string of ours outside the plate tree (plate regions are never
+    -- measured), in the name's font family at the slot's size. A secret name is never
+    -- measured or cut (the font string's own cut stays), nor is a name that may wrap to
+    -- two lines. Results are kept per format, box, level text and name, dropped when the
+    -- probe's font changes and after 512 names.
+    do
+        local FIT_MARGIN = 2   -- the plate's pixel-snapped box against the probe's rounding
+        local probe, pFace, pSize, pFlags
+        local memo, memoN = {}, 0
+        local floor = math.floor
+        local function Width(fmt, name, lvl)
+            probe:SetFormattedText(fmt, name, lvl)
+            return probe:GetUnboundedStringWidth()
+        end
+        -- The probe in the plate texts' face and outline at a size (built on first use).
+        local function ProbeAt(size)
+            if not probe then
+                local host = CreateFrame("Frame", nil, UIParent)
+                host:SetSize(1, 1)
+                host:SetPoint("TOPLEFT")
+                host:SetAlpha(0)
+                host:EnableMouse(false)
+                probe = host:CreateFontString(nil, "OVERLAY")
+                probe:SetPoint("TOPLEFT")
+                probe:SetWordWrap(false)
+            end
+            local face, flags = ns.GetFont(), ns.GetNPOutline()
+            if face ~= pFace or size ~= pSize or flags ~= pFlags then
+                pFace, pSize, pFlags = face, size, flags
+                ns.SetFSFont(probe, size, flags)
+                wipe(memo); memoN = 0
+            end
+        end
+        function ns.NP_FitNameBeforeLevel(fmt, name, lvl, slotKey, capW)
+            if not capW or capW <= 0 or (issecretvalue and issecretvalue(name))
+                or type(name) ~= "string" or name == "" or (p and p.enemyNameWrap) then
+                return name
+            end
+            ProbeAt(ns.GetTextSlotSize(slotKey))
+            if memoN >= 512 then wipe(memo); memoN = 0 end
+            local cap = floor(capW + 0.5)
+            local m = memo[fmt]
+            if not m then m = {}; memo[fmt] = m end
+            local mc = m[cap]
+            if not mc then mc = {}; m[cap] = mc end
+            local ml = mc[lvl]
+            if not ml then ml = {}; mc[lvl] = ml end
+            local fit = ml[name]
+            if fit then return fit end
+            fit = name
+            local room = cap - FIT_MARGIN
+            local w = Width(fmt, name, lvl)
+            if not (issecretvalue and issecretvalue(w)) and w > room then
+                -- The widest prefix (whole characters, no trailing space) that fits.
+                local chars = 0
+                for _ in name:gmatch("[^\128-\191]") do chars = chars + 1 end
+                local lo, hi = 0, chars - 1
+                fit = "..."
+                while lo <= hi do
+                    local mid = floor((lo + hi) / 2)
+                    local cand = EllesmereUI.Utf8Prefix(name, mid):match("^(.-)%s*$") .. "..."
+                    if Width(fmt, cand, lvl) <= room then
+                        fit, lo = cand, mid + 1
+                    else
+                        hi = mid - 1
+                    end
+                end
+            end
+            ml[name] = fit
+            memoN = memoN + 1
+            return fit
+        end
+        -- The Distance to Target Text's room left of the Right text (EUI_Nameplates_Init.lua
+        -- and the options preview): the widest that text gets, so the range text keeps its spot
+        -- while the digits change (they are not all one width). A percent text is measured on
+        -- the probe at its widest ("100%"); numbers and combined texts take the worst-case
+        -- estimate, a custom text its template's, both scaled from 10 pt. nil = keep the range
+        -- text against the text's left edge: a name, level or target text, and a boxed text
+        -- (Width % below 100, or a custom text naming the unit), whose left edge stays put.
+        -- db: a profile to read instead of the live one. The measure is kept until the
+        -- element, decimal choice, size or the probe's font changes.
+        local WIDEST = { healthPercent = { "100%", "100.0%" }, healthPercentNoSign = { "100", "100.0" } }
+        local rEl, rDec, rSize, rFace, rFlags, rW
+        function ns.NP_RangeTextRoom(db)
+            db = db or p
+            local key = "textSlotRight"
+            local el = (db and db[key]) or defaults[key]
+            if not el or el == "none" or el == "level" or el == "targetOfTarget" or ns.IsNameElement(el) then
+                return nil
+            end
+            if ((db and db.textSlotRightWidthPct) or 100) < 100 then return nil end
+            local size = (db and db.textSlotRightSize) or defaults.textSlotRightSize or 10
+            if el == "custom" then
+                local parsed = ns.NP_CustomParse(key, db)
+                if parsed and parsed.has.name then return nil end
+                return ns.NP_CustomWidth(key, db) * size / 10
+            end
+            local widest = WIDEST[el]
+            if widest then
+                local dec = (db and db.textSlotRightPctDecimal) and true or false
+                if el ~= rEl or dec ~= rDec or size ~= rSize or ns.GetFont() ~= rFace or ns.GetNPOutline() ~= rFlags then
+                    ProbeAt(size)
+                    probe:SetText(widest[dec and 2 or 1])
+                    local w = probe:GetUnboundedStringWidth()
+                    if issecretvalue and issecretvalue(w) then w = nil end
+                    rEl, rDec, rSize, rFace, rFlags, rW = el, dec, size, pFace, pFlags, w
+                end
+                if rW then return rW end
+            end
+            return ns.EstimateHealthTextWidth(el) * size / 10
+        end
+    end
     -- Write a name-family element's text into a FontString (shared by runtime update and
     -- options preview). name may be SECRET: only ever passed as a %s display arg, never inspected.
     -- slotKey (nil = FindNameSlot's) picks the combo's materialized part colors; the rest
-    -- of the text keeps the font string's color.
-    function ns.SetNameElementText(fs, element, name, unit, slotKey)
+    -- of the text keeps the font string's color. capW: the name's box width, for Name | Level
+    -- (nil: no box, the text as it is).
+    function ns.SetNameElementText(fs, element, name, unit, slotKey, capW)
         if element == "levelName" or element == "nameLevel" then
             local f = PARTS[slotKey or ns.FindNameSlot()] or PLAIN
             local lvl = ns.GetUnitLevelText(unit, f.diff and "diff")
             if element == "levelName" then
                 fs:SetFormattedText(f.ln, lvl, name)
             else
+                if capW then name = ns.NP_FitNameBeforeLevel(f.nl, name, lvl, slotKey or ns.FindNameSlot(), capW) end
                 fs:SetFormattedText(f.nl, name, lvl)
             end
         elseif element == "level" then
@@ -841,19 +966,19 @@ do
     local P = {
         ["hp"] = function(u)
             if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
-            return sf("%d", UnitHealth(u) or 0)
+            return EllesmereUI.FormatFullValue(UnitHealth(u) or 0)
         end,
         ["hp:abr"] = function(u)
             if UnitIsDeadOrGhost(u) then return EllesmereUI.L("DEAD") end
             return ns.AbbreviateValue(UnitHealth(u) or 0, "health")
         end,
-        ["hp:max"] = function(u) return sf("%d", UnitHealthMax(u) or 0) end,
+        ["hp:max"] = function(u) return EllesmereUI.FormatFullValue(UnitHealthMax(u) or 0) end,
         ["hp:max:abr"] = function(u) return ns.AbbreviateValue(UnitHealthMax(u) or 0, "maxHealth") end,
         ["hp:pct"] = function(u)
             if UnitIsDeadOrGhost(u) then return "0" end
             return sf("%d", UnitHealthPercent(u, true, CurveConstants.ScaleTo100) or 0)
         end,
-        ["absorb"] = function(u) return C_StringUtil.TruncateWhenZero(UnitGetTotalAbsorbs(u) or 0) end,
+        ["absorb"] = function(u) return EllesmereUI.FormatFullAmount(UnitGetTotalAbsorbs(u) or 0) end,
         ["absorb:abr"] = function(u)
             local v = UnitGetTotalAbsorbs(u) or 0
             if IsZeroValue(v) then return "" end
@@ -1317,6 +1442,7 @@ end
 ns.GetClassPowerYOffset = function()
     return (p and p.classPowerYOffset) or defaults.classPowerYOffset
 end
+I.GetNativeClassPowerYOffset = ns.GetClassPowerYOffset
 ns.GetClassPowerXOffset = function()
     return (p and p.classPowerXOffset) or defaults.classPowerXOffset
 end
@@ -1656,9 +1782,9 @@ function ns.ApplyCastIconBorder(plate)
 end
 local function GetBorderColor()
     -- Classic WoW UI: the plate's edge is always black.
-    if ns.NP_Classic() then return 0, 0, 0 end
+    if ns.NP_Classic() then return 0, 0, 0, 1 end
     local c = (p and p.borderColor) or defaults.borderColor
-    return c.r, c.g, c.b
+    return c.r, c.g, c.b, c.a or 1
 end
 ns.GetBorderColor = GetBorderColor
 -- The base border color of a plate (custom: the Custom border's, else the
@@ -1678,7 +1804,11 @@ function ns.NP_BaseBorderColor(plate, custom)
         local _, tok = UnitClass(unit)
         if not issecretvalue(tok) and tok then
             local c = EllesmereUI.GetClassColor(tok)
-            if c then return c.r, c.g, c.b end
+            if c then
+                -- The Basic border's alpha carries over (the Custom one's callers read their own).
+                local _, _, _, a = GetBorderColor()
+                return c.r, c.g, c.b, a
+            end
         end
     end
     if custom then
@@ -1695,9 +1825,9 @@ function ns.NP_BorderSize()
 end
 -- Cast bar border color: black under Classic WoW UI, else the profile's.
 function ns.NP_CastBorderColor()
-    if ns.NP_Classic() then return 0, 0, 0 end
+    if ns.NP_Classic() then return 0, 0, 0, 1 end
     local c = (p and p.castBorderColor) or defaults.castBorderColor
-    return c.r, c.g, c.b
+    return c.r, c.g, c.b, c.a or 1
 end
 -- "Wrap Border Around Castbar". The cast-visibility hook reads this on every
 -- cast show/hide, so it must stay a trivial table lookup.
@@ -2031,6 +2161,33 @@ local function PlaceArrow(plate, arrow, side, extent, aw, ah)
         end
     end
     PP.Width(arrow, aw)
+end
+
+local ArrowPositions = { off = PlaceArrow }
+function ns.NP_PrepareArrowPosition(enabled, dx, dy)
+    dx, dy = dx or 0, dy or 0
+    if enabled and (not ArrowPositions.on or ArrowPositions.x ~= dx or ArrowPositions.y ~= dy) then
+        ArrowPositions.x, ArrowPositions.y = dx, dy
+        ArrowPositions.on = (function()
+            local offsetY = dy
+            return function(plate, arrow, side, extent, aw, ah)
+                local barH = GetHealthBarHeight()
+                local x = 8 + aw / 2 + ns.NP_SideIconPush(plate, side, offsetY, ah)
+                local vdy = (ah - barH) / 2
+                local edge = side == "left" and "LEFT" or "RIGHT"
+                if side == "left" then x = -x end
+                arrow:ClearAllPoints()
+                arrow:SetPoint("TOP", plate.health, "TOP" .. edge, PP.Scale(x) + dx, PP.Scale(vdy) + offsetY)
+                arrow:SetPoint("BOTTOM", plate.health, "BOTTOM" .. edge, PP.Scale(x) + dx, PP.Scale(-vdy) + offsetY)
+                PP.Width(arrow, aw)
+            end
+        end)()
+    end
+    return enabled and ArrowPositions.on or ArrowPositions.off
+end
+
+function ns.NP_PublishArrowPosition(ref)
+    PlaceArrow = ref
 end
 
 -- Position target arrows outside the side elements they meet: the cast icon, the side-slot

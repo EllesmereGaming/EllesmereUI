@@ -35,6 +35,7 @@ do
         [PT.ARCANE]      = "ArcaneCharges",
         [PT.ESSENCE]     = "Essence",
         ["ICICLES"]                  = "Icicles",
+        ["FIRE_BLAST"]               = "FireBlast",
         ["SOUL_FRAGMENTS_VENGEANCE"] = "SoulFragments",
         ["SOUL_FRAGMENTS_DEVOURER"]  = "SoulFragments",
         ["MAELSTROM_WEAPON"]         = "MaelstromWeapon",

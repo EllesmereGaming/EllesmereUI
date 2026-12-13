@@ -63,7 +63,8 @@ local function UpdateStacks(bar, blzChild, cfg)
             if not issecretvalue(apps) and apps < 1 then apps = 1 end
             bar._stackCount = apps
             if bar._stacksText then
-                if bar._stacksHidden then
+                -- A stack twin (EllesmereUICdmTbbDecimals.lua) draws the game's own count.
+                if bar._stacksHidden or bar._tbbStackTwin then
                     bar._stacksText:Hide()
                 else
                     bar._stacksText:SetText(apps)
@@ -87,6 +88,31 @@ local function UpdateStacks(bar, blzChild, cfg)
         if bar._stacksText then
             if apps and (issecretvalue(apps) or apps >= 2) and not bar._stacksHidden then
                 bar._stacksText:SetText(apps)
+                bar._stacksText:Show()
+            else
+                bar._stacksText:Hide()
+            end
+        end
+        return
+    end
+    -- 12.2 ACCESS [CooldownViewer Buff Bar items]: the item's texts refuse our
+    -- reads while auras are secret (ns.CdmSkip). The count comes from the aura
+    -- data then: a plain one shown from 2 as Blizzard's; a secret one blank at 0
+    -- (TruncateWhenZero) and otherwise shown, 1 included.
+    if EllesmereUI.IS_122 == true and blzChild and ns.CdmSkip(blzChild) then
+        local apps = ReadStackApplications(blzChild)
+        bar._stackCount = apps or 0
+        local txt
+        if apps and issecretvalue(apps) then
+            local SU = C_StringUtil
+            local ok, s = pcall(SU and SU.TruncateWhenZero, apps)
+            if ok then txt = s end
+        elseif apps and apps >= 2 then
+            txt = apps
+        end
+        if bar._stacksText then
+            if txt and not bar._stacksHidden then
+                bar._stacksText:SetText(txt)
                 bar._stacksText:Show()
             else
                 bar._stacksText:Hide()

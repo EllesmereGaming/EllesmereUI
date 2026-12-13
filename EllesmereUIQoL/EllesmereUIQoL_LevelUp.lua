@@ -18,9 +18,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  other level toasts (a new spell, a dungeon) still show where they always
 --  do, behind this one where the two meet.
 --
---  Relaxed Animations, the Toasts category: it fades in, its line draws out
---  from its centre and its numbers count up (with Counting Numbers), and after
---  its hold it fades out slowly. Off: the same layout shows and hides at once.
+--  Its motion is the feature's own (owner 2026-12-01), whatever the Relaxed
+--  Animations picks: it fades in, its line draws out from its centre and its
+--  numbers count up, and after its hold it fades out slowly, through the
+--  motion engine's toast path (EllesmereUI.Motion.Toast, taken at the first
+--  show).
 --
 --  Turned off: nothing exists but these functions. On: PLAYER_LEVEL_UP alone;
 --  the toast is built at its first show; the Blizzard toast hooks go in once
@@ -107,6 +109,7 @@ end
 
 local enabled = false
 local toast, label, number, line, holdGroup, trainer
+local T                           -- the motion engine's toast path, taken by Build
 local totals = { 0, 0, 0, 0, 0, 0, 0 }
 local trainerN = 0                -- spells opened at a trainer by the levels on the toast
 
@@ -278,6 +281,7 @@ end
 
 local function Build()
     if toast then return end
+    T = EllesmereUI.Motion.Toast()
     toast = CreateFrame("Frame", nil, UIParent)
     toast:SetSize(WIDTH, Height(1))
     toast:SetFrameStrata(STRATA)
@@ -319,25 +323,21 @@ local function HideToast(f)
 end
 
 Leave = function()
-    local M = ns._motion
-    if not (M and M.Depart(toast, "toast", HideToast)) then toast:Hide() end
+    if not T.Depart(toast, "toast", HideToast) then toast:Hide() end
 end
 
--- The count from zero under the Toasts and Counting Numbers categories (lead:
--- a level-up's burst never refuses it, and it runs the engine's 1 s, past the
--- toast's fade); refused, the totals at once.
-local function StartCount(M)
-    if M and M.On("toasts") and M.On("counts") then
-        WriteGains(toast, 0)
-        if M.Count(toast, 0, 1, WriteGains, true) then return end
-    end
+-- The count from zero (lead: the toast's own, played whatever the picks, never
+-- refused by a level-up's burst, and it runs the engine's 1 s, past the
+-- toast's fade); refused (a loading screen, Unlock Mode), the totals at once.
+local function StartCount()
+    WriteGains(toast, 0)
+    if T.Count(toast, 0, 1, WriteGains, true) then return end
     WriteGains(toast, 1)
 end
 
 -- Shows the toast for level with the totals. fresh: the totals start over
 -- (else they were added to the ones on screen, which keep their count).
 local function Present(level, fresh)
-    local M = ns._motion
     local PP = EllesmereUI.PP
     local accent = EllesmereUI.ELLESMERE_GREEN
     label:SetTextColor(accent.r, accent.g, accent.b)
@@ -355,16 +355,14 @@ local function Present(level, fresh)
     if toast:IsShown() then
         -- Up already (another level within the hold, or one that came while
         -- it faded out): it stays where it is and its hold starts over.
-        if M then M.Stay(toast) end
-        if fresh then StartCount(M) else WriteGains(toast, progress) end
+        T.Stay(toast)
+        if fresh then StartCount() else WriteGains(toast, progress) end
     else
         toast:SetAlpha(1)
         toast:Show()
-        if M and M.On("toasts") then
-            M.Arrive(toast, "toast")
-            M.Draw(line)
-        end
-        StartCount(M)
+        T.Arrive(toast, "toast")
+        T.Draw(line)
+        StartCount()
     end
     holdGroup:Play()
 end
@@ -383,8 +381,7 @@ local function OnLevelUp(_, _, level, health, power, _, _, str, agi, sta, int, s
     level = Gain(level)
     if level <= 0 then return end
     Build()
-    local M = ns._motion
-    local fresh = not toast:IsShown() or (M ~= nil and M.Departing(toast))
+    local fresh = not toast:IsShown() or T.Departing(toast)
     if fresh then
         for i = 1, KIND_N do totals[i] = 0 end
         trainerN = 0
@@ -466,11 +463,8 @@ local function Apply()
     if eventFrame then eventFrame:UnregisterEvent("PLAYER_LEVEL_UP") end
     if toast and toast:IsShown() then
         holdGroup:Stop()
-        local M = ns._motion
-        if M then
-            M.Settle(toast)
-            M.Settle(line)
-        end
+        T.Settle(toast)
+        T.Settle(line)
         toast:Hide()
     end
 end

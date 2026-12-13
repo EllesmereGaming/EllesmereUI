@@ -2307,6 +2307,9 @@ local function FxCreateVisuals(button, dd, kind, hostBtn, health, owner)
         dd.dmFxHcFrame = f
         dd.dmFxHc = tex
         ns.RF_RegisterBarTint(health, tex, f, owner)
+        -- The frame's Corner Radius cuts the tint as it cuts the bar: it joins
+        -- the unit button's rounded body.
+        EllesmereUI.RoundedAttach(hostBtn, tex)
     elseif kind == "square" then
         local f = CreateFrame("Frame", nil, button)
         f:SetPoint("CENTER", health, "CENTER")

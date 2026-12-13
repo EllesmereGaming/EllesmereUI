@@ -651,6 +651,22 @@ do
         end
         return nil
     end
+
+    -- 12.2 ACCESS [CooldownViewer items]: an own-drawn icon's game-drawn timer
+    -- writes its countdown through the same formatter (EUI_CDM_OwnDrawn.lua).
+    -- Returns the formatter, whether it shows tenths, and a signature of the
+    -- config; nil when the block arms nothing.
+    if EllesmereUI.IS_122 == true then
+        function ns.ThresholdFormatterFor(ss)
+            local f = FormatterFor(ss)
+            if not f then return nil end
+            return f, ss.thresholdDecimals == true,
+                string.format("%s|%s|%s|%s,%s,%s", tostring(ss.thresholdSeconds),
+                    tostring(ss.thresholdDecimals), tostring(ss.thresholdColorEnabled),
+                    tostring(ss.thresholdColorR), tostring(ss.thresholdColorG),
+                    tostring(ss.thresholdColorB))
+        end
+    end
 end
 
 -- Styles the custom-spell count text (created lazily by the preset cooldown drain) to
@@ -723,6 +739,9 @@ local function RefreshCDMIconAppearance(barKey)
     if ns.RefreshAuraCustomStyle then ns.RefreshAuraCustomStyle(barKey) end
     -- Our aura icons' slots wear the same look (EUI_CDM_AuraIcons.lua).
     if ns.CDM_AuraIconsRestyle then ns.CDM_AuraIconsRestyle(barKey) end
+    -- 12.2 ACCESS [CooldownViewer items]: so do the aura timers of the bar's
+    -- own-drawn cooldown icons (EUI_CDM_OwnDrawn.lua).
+    if EllesmereUI.IS_122 == true then ns.OdAuraRestyle(barKey) end
     local icons = cdmBarIcons[barKey]
     if not icons then return end
 
@@ -742,7 +761,9 @@ local function RefreshCDMIconAppearance(barKey)
         -- so a bar's Glow (CD Ready) or other "apply to bar" effect can never
         -- attach to it (its bogus marker id never carries a real cooldown, so
         -- it would otherwise resolve as permanently ready and glow forever).
-        if not icon._isEmptySlotFrame then
+        -- 12.2 ACCESS [CooldownViewer items]: an item refusing our calls keeps its
+        -- look until the lift's refresh restyles the bar (ns.CdmSkip).
+        if not icon._isEmptySlotFrame and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(icon)) then
         local fd = _getFD(icon)
         local tex = fd and fd.tex or icon._tex
         local cd = fd and fd.cooldown or icon._cooldown
@@ -1383,6 +1404,8 @@ ns.RefreshCDMIconAppearance = RefreshCDMIconAppearance
 -- Per-icon menu setters: a buff's settings also style its "Replace with Buff" icons on cd/util bars.
 function ns.RefreshCDMIconSettings(barKey)
     RefreshCDMIconAppearance(barKey)
+    -- WoW Forever Mages: a lit Frigid Power Glow takes a new mode, style or color.
+    if ns.CDM_FrigidPowerSync then ns.CDM_FrigidPowerSync() end
     -- Desaturate Inactive (fd._desatOverride, stashed above) is drawn by the
     -- dirty-gated buff ticker.
     ns._btDirty = true

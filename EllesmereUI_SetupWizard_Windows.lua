@@ -97,7 +97,7 @@ local ROWS = {
     { icon = "INV_Shield_06", r = 0.12, g = 1.00, b = 0.00, name = 142, sub = 60, val = 22 },
 }
 local ILVL_R, ILVL_G, ILVL_B = 0.70, 0.50, 1.00
--- The window engine's tab block (EllesmereUIBlizzardSkin_WindowEngine.lua).
+-- The window engine's tab block (EUI_BlizzardSkin_WindowEngine.lua).
 local TAB_BG_R, TAB_BG_G, TAB_BG_B = 0.068, 0.056, 0.052
 local GOLD_R, GOLD_G, GOLD_B = 1, 0.82, 0
 local STOCK_EDGE_R, STOCK_EDGE_G, STOCK_EDGE_B = 0x6b / 255, 0x55 / 255, 0x30 / 255
@@ -488,16 +488,13 @@ W.Register({
         local function Repaint()
             if not handles then return end
             for key, h in pairs(handles) do
-                local on = (state.windows == key)
-                -- Nothing is in use before Finish: the pick reads Selected, as
-                -- on the other card steps.
-                h:SetState(on, true, on and "Selected" or nil)
+                h:SetState(state.windows == key, true)
             end
         end
         handles = EllesmereUI.BuildStyleCards(host, -CARDS_TOP, {
             defs = {
                 { key = "eui", r = teal.r, g = teal.g, b = teal.b,
-                  title = "EllesmereUI Windows", tag = "FLAT & MODERN",
+                  title = "EllesmereUI Windows", tag = "MODERN DARK THEME",
                   caption = "Every Blizzard window, from your character sheet to the vendor, in EllesmereUI's dark, flat look.",
                   draw = function(stage) DrawWindowArt(stage, "eui", stageW, stageH, teal, font) end },
                 { key = "blizzard", r = GOLD_R, g = GOLD_G, b = GOLD_B,
@@ -510,12 +507,16 @@ W.Register({
             -- Motion and Theme steps' cards).
             stateColors = true,
             cardW = cardW, cardH = stageH + CARD_EXTRA_H, stageH = stageH,
-            badgeSize = 13, badgeText = "SELECTED",
+            -- DEFAULT over the side the Style step suggests; a click picks
+            -- (and moves on, unless this is the last step).
+            badgeSize = 13, badgeText = "DEFAULT",
+            badgeKey = function() return NaturalSide(state.style) end,
             onPick = function(key)
                 picked = true
                 state.windows = key
                 Repaint()
                 if ctx and ctx.Changed then ctx.Changed() end
+                if ctx and ctx.Advance then ctx.Advance() end
             end,
         })
         if not handles then return nil end

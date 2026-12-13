@@ -206,28 +206,28 @@ local function BuildPreviewRoles()
         end
         previewRoles._threatIndex = tanks[math.random(#tanks)] or 1
 
-        -- Pick random players for raid markers: 1 in group 1, 1 in group 4
-        previewRoles._markerSlot1 = math.random(5)          -- slot 1-5 (group 1)
-        previewRoles._markerSlot2 = 15 + math.random(5)     -- slot 16-20 (group 4)
-
-        -- Ready check: 3 not ready, 11 ready, 6 pending (randomized)
-        local rcStatuses = {}
-        for i = 1, 3 do rcStatuses[#rcStatuses + 1] = "notready" end
-        for i = 1, 8 do rcStatuses[#rcStatuses + 1] = "ready" end
-        for i = 1, 6 do rcStatuses[#rcStatuses + 1] = "pending" end
-        rcStatuses[#rcStatuses + 1] = "summon_pending"
-        rcStatuses[#rcStatuses + 1] = "summon_accepted"
-        rcStatuses[#rcStatuses + 1] = "summon_declined"
+        -- Indicators (randomized)
+        local indicators = {}
+        for i = 1, 2 do indicators[#indicators + 1] = "rc_notready" end
+        for i = 1, 5 do indicators[#indicators + 1] = "rc_ready" end
+        for i = 1, 2 do indicators[#indicators + 1] = "rc_pending" end
+        indicators[#indicators + 1] = "summon_pending"
+        indicators[#indicators + 1] = "summon_accepted"
+        indicators[#indicators + 1] = "summon_declined"
+        indicators[#indicators + 1] = "other_phase"
+        indicators[#indicators + 1] = "other_party"
+        indicators[#indicators + 1] = "dead" -- plain corpse
+        indicators[#indicators + 1] = "rez" -- corpse with incoming rez icon
+        indicators[#indicators + 1] = "offline"
+        indicators[#indicators + 1] = "afk"
+        indicators[#indicators + 1] = "marker1"
+        indicators[#indicators + 1] = "marker2"
         -- Shuffle
-        for i = #rcStatuses, 2, -1 do
+        for i = #indicators, 2, -1 do
             local j = math.random(i)
-            rcStatuses[i], rcStatuses[j] = rcStatuses[j], rcStatuses[i]
+            indicators[i], indicators[j] = indicators[j], indicators[i]
         end
-        -- Clear readycheck/summon on marker slots so they don't overlap
-        local ms1, ms2 = previewRoles._markerSlot1, previewRoles._markerSlot2
-        if ms1 then rcStatuses[ms1] = nil end
-        if ms2 then rcStatuses[ms2] = nil end
-        previewRoles._readyCheck = rcStatuses
+        previewRoles._indicators = indicators
 
         -- Dispel types: one of each in group 1 (slots 1-5)
         local dispelTypes = { "Magic", "Curse", "Disease", "Poison", "" }
@@ -236,30 +236,6 @@ local function BuildPreviewRoles()
             dispelMap[i] = dt
         end
         previewRoles._dispelMap = dispelMap
-
-        -- Dead/offline/rez: one of each, random non-player slots. Two of them are
-        -- corpses -- a plain dead body and a separate one that's being resurrected --
-        -- so the showcase shows both states side by side.
-        local statePool = {}
-        for i = 2, 20 do statePool[#statePool + 1] = i end
-        for i = #statePool, 2, -1 do
-            local j = math.random(i)
-            statePool[i], statePool[j] = statePool[j], statePool[i]
-        end
-        previewRoles._deadSlot    = statePool[1]  -- plain corpse
-        previewRoles._offlineSlot = statePool[2]
-        previewRoles._rezSlot     = statePool[3]  -- corpse with an incoming-rez icon
-        -- Plain dead + offline bodies carry no readycheck/summon icon (looks wrong there).
-        if rcStatuses[statePool[1]] then rcStatuses[statePool[1]] = nil end
-        if rcStatuses[statePool[2]] then rcStatuses[statePool[2]] = nil end
-        -- The rez corpse gets the incoming-rez icon. But markers win the shared icon
-        -- slot (same as the readycheck de-confliction above): if the rez slot landed
-        -- on a marker slot, skip the icon (the frame is still shown as a dead body).
-        if statePool[3] ~= ms1 and statePool[3] ~= ms2 then
-            rcStatuses[statePool[3]] = "rez"
-        else
-            rcStatuses[statePool[3]] = nil
-        end
     end
 end
 

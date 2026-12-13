@@ -39,7 +39,11 @@ do
         -- profile, and _C() color lookups would read the old spec's stale data.
         SetProfile(ENP.db.profile)
         RefreshThreatCache()
-        if ns.RefreshAllSettings then ns.RefreshAllSettings() end
+        if ns.RefreshAllSettings then
+            ns.RefreshAllSettings()
+        elseif ns.NP_ConfigureAuraProfile then
+            ns.NP_ConfigureAuraProfile()
+        end
     end)
 
     _G._ENP_RefreshAllSettings = function() if ns.RefreshAllSettings then ns.RefreshAllSettings() end end
@@ -49,6 +53,7 @@ local npAddon = ENP
 function npAddon:OnInitialize()
     ENP.db = EllesmereUI.Lite.NewDB("EllesmereUINameplatesDB", { profile = defaults })
     SetProfile(ENP.db.profile)
+    if ns.NP_ConfigureAuraProfile then ns.NP_ConfigureAuraProfile() end
     ns.db = ENP.db
     -- Non-Target Opacity: derive the cached value at login (no plates exist yet,
     -- so the apply loop no-ops; SetUnit fades new plates as they spawn).
@@ -66,6 +71,7 @@ end
 function npAddon:OnEnable()
     -- Re-read profile: PreSeedSpecProfile may have re-pointed db.profile between OnInitialize and OnEnable.
     SetProfile(ENP.db.profile)
+    if ns.NP_ConfigureAuraProfile then ns.NP_ConfigureAuraProfile() end
     -- A profile already on a stock style gets its one-time bar texture seed
     -- before the first plate builds (the Style page seeds on the switch);
     -- its own textures go to the EllesmereUI slot first, so a switch back
@@ -132,8 +138,10 @@ end
 --  Distance text is a range BUCKET on the target's nameplate -- "15+" =
 --  beyond the 15yd rung, inside the next longer one. The API exposes no exact enemy distance;
 --  the lower bound comes from the shared range engine's spell ladder (EllesmereUI_Range.lua),
---  active only while either feature is enabled. Distance-text anchoring: 5px left of whatever
---  text occupies the Right Text core slot, else just outside the health bar's right edge. Zero
+--  and inside its shortest rung from its item ladder (5yd and up), active only while either
+--  feature is enabled. Distance-text anchoring: 5px left of whatever text occupies the Right
+--  Text core slot (a text whose width follows its digits: 5px left of the widest it gets,
+--  ns.NP_RangeTextRoom), else just outside the health bar's right edge. Zero
 --  cost while both are disabled; enabled, one OnUpdate driver ticks 5x/s. Secret range results
 --  are skipped -- fail-open to no text or fade, never an error.
 -------------------------------------------------------------------------------
@@ -168,7 +176,14 @@ do
             end
         end
         if anchorTo and anchorTo.IsShown and anchorTo:IsShown() then
-            RT.fs:SetPoint("RIGHT", anchorTo, "LEFT", -5 + offX, offY)
+            -- A text whose width follows its digits: off its fixed right edge by the widest
+            -- it gets, so the range text keeps its spot.
+            local room = ns.NP_RangeTextRoom()
+            if room then
+                RT.fs:SetPoint("RIGHT", anchorTo, "RIGHT", -room - 5 + offX, offY)
+            else
+                RT.fs:SetPoint("RIGHT", anchorTo, "LEFT", -5 + offX, offY)
+            end
         else
             -- WoW Forever: past the level box right of the bar.
             RT.fs:SetPoint("LEFT", plate.health or plate, "RIGHT", 5 + offX + ns.NP_ForeverSide(), offY)
@@ -211,10 +226,16 @@ do
             RT.Anchor(plate)
             RT.carrier:Show()
         end
-        -- "0+" (basically melee) shows nothing: the indicator only matters at distance. Queried
-        -- as "target" rather than plate.unit -- this is the target's plate by definition, and
+        -- Melee range shows nothing: the indicator only matters at distance. Queried as
+        -- "target" rather than plate.unit -- this is the target's plate by definition, and
         -- the token lets the shared engine serve the QoL text from one cached walk.
         local lower = EllesmereUI.Range_LowerBound("target")
+        -- Inside the shortest spell rung (melee and minimum-range spells are off the ladder)
+        -- the item ladder answers, from 5 yd up: its 2-4 yd rungs would read inside melee range.
+        if not lower or lower == 0 then
+            local itemLower = EllesmereUI.Range_ItemBracket("target")
+            if itemLower and itemLower >= 5 then lower = itemLower end
+        end
         if lower and lower > 0 then
             RT.fs:SetText(lower .. "+")
             RT.fs:Show()
@@ -318,7 +339,12 @@ do
             EllesmereUI.Range_SetActive("npRange", false)
             if RT.drv then RT.drv:Hide() end
         end
-        if not textEnabled then RT.Detach() end
+        if not textEnabled then
+            RT.Detach()
+        elseif RT.plate and RT.fs then
+            -- A settings pass may change the Right text (element, size, font): re-seat now.
+            ns.RangeText_Refresh()
+        end
         if not fadeEnabled then RT.ResetFade() end
     end
 

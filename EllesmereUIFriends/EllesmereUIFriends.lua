@@ -99,7 +99,7 @@ local function StripTextures(f)
     local regions = { f:GetRegions() }
     for i = 1, #regions do
         local region = regions[i]
-        if region:IsObjectType("Texture") then
+        if region:GetObjectType() == "Texture" then
             region:SetAlpha(0)
         end
     end
@@ -123,7 +123,7 @@ local function SkinRaidTabButton(btn)
     local regions = { btn:GetRegions() }
     for i = 1, #regions do
         local region = regions[i]
-        if region and region:IsObjectType("Texture") then
+        if region and region:GetObjectType() == "Texture" then
             region:SetTexture("")
             region:SetAlpha(0)
         end
@@ -197,7 +197,7 @@ local function SkinCheckbox(checkbox)
     local regions = { checkbox:GetRegions() }
     for i = 1, #regions do
         local region = regions[i]
-        if region and region:IsObjectType("Texture") then
+        if region and region:GetObjectType() == "Texture" then
             region:SetTexture("")
         end
     end
@@ -217,7 +217,7 @@ local function SkinRaidGroup(group)
     local regions = { group:GetRegions() }
     for i = 1, #regions do
         local region = regions[i]
-        if region and region:IsObjectType("Texture") then
+        if region and region:GetObjectType() == "Texture" then
             region:SetTexture("")
         end
     end
@@ -258,7 +258,7 @@ local function SkinRaidSlot(slot)
     local regions = { slot:GetRegions() }
     for i = 1, #regions do
         local region = regions[i]
-        if region and region:IsObjectType("Texture") then
+        if region and region:GetObjectType() == "Texture" then
             region:SetTexture("")
         end
     end
@@ -294,7 +294,7 @@ local function SkinRaidGroupButton(btn)
     local regions = { btn:GetRegions() }
     for i = 1, #regions do
         local region = regions[i]
-        if region and region:IsObjectType("Texture") then
+        if region and region:GetObjectType() == "Texture" then
             region:SetTexture("")
         end
     end
@@ -373,7 +373,7 @@ local function SkinRaidTab()
                 local regions = { child:GetRegions() }
                 for j = 1, #regions do
                     local region = regions[j]
-                    if region and region:IsObjectType("Texture") then
+                    if region and region:GetObjectType() == "Texture" then
                         local tex = region:GetTexture()
                         if tex and type(tex) == "string" then
                             local texLower = tex:lower()
@@ -836,7 +836,7 @@ local function PostUpdateFriendButton(button)
     local statusIcon = button.statusIcon or button.StatusIcon
     if statusIcon then statusIcon:SetAlpha(0) end
     local statusTex = button.status
-    if statusTex and statusTex.IsObjectType and statusTex:IsObjectType("Texture") then
+    if statusTex and statusTex.IsObjectType and statusTex:GetObjectType() == "Texture" then
         statusTex:SetAlpha(0)
     end
     local gameIcon = button.gameIcon
@@ -1564,7 +1564,7 @@ local function SkinFriendsFrame()
             local regions = { tab:GetRegions() }
             for j = 1, #regions do
                 local region = regions[j]
-                if region and region:IsObjectType("Texture") then
+                if region and region:GetObjectType() == "Texture" then
                     region:SetTexture("")
                     if region.SetAtlas then region:SetAtlas("") end
                 end
@@ -2141,29 +2141,34 @@ local function SkinFriendsFrame()
 
             GetFFD(frame).statusOrb = orbBtn
 
-            local bcBtn = CreateFrame("Button", nil, frame)
-            bcBtn:SetSize(20, 20)
-            bcBtn:SetFrameLevel(orbBtn:GetFrameLevel())
-            bcBtn:SetPoint("RIGHT", orbBtn, "LEFT", -2, 0)
-            local bcIcon = bcBtn:CreateTexture(nil, "ARTWORK")
-            bcIcon:SetAllPoints()
-            bcIcon:SetAtlas("voicechat-icon-textchat-silenced")
-            bcIcon:SetDesaturated(true)
-            bcIcon:SetVertexColor(1, 1, 1)
-            bcBtn:SetAlpha(0.6)
-            bcBtn:SetScript("OnEnter", function(self)
-                EllesmereUI.ShowWidgetTooltip(self, "Set Status Message")
-            end)
-            bcBtn:SetScript("OnLeave", function()
-                EllesmereUI.HideWidgetTooltip()
-            end)
-            bcBtn:SetScript("OnClick", function()
-                if InCombatLockdown() then return end
-                local bf = FriendsFrameBattlenetFrame and FriendsFrameBattlenetFrame.BroadcastFrame
-                if not bf then return end
-                if bf:IsShown() then bf:Hide() else bf:Show() end
-            end)
-            GetFFD(frame).broadcastBtn = bcBtn
+            -- 12.2 CHANGE [Battle.net broadcasts removed]:
+            -- Status message button. 12.2 removed Battle.net broadcasts (and the
+            -- Battlenet frame's BroadcastFrame), so it is not built there.
+            if EllesmereUI.IS_122 ~= true then
+                local bcBtn = CreateFrame("Button", nil, frame)
+                bcBtn:SetSize(20, 20)
+                bcBtn:SetFrameLevel(orbBtn:GetFrameLevel())
+                bcBtn:SetPoint("RIGHT", orbBtn, "LEFT", -2, 0)
+                local bcIcon = bcBtn:CreateTexture(nil, "ARTWORK")
+                bcIcon:SetAllPoints()
+                bcIcon:SetAtlas("voicechat-icon-textchat-silenced")
+                bcIcon:SetDesaturated(true)
+                bcIcon:SetVertexColor(1, 1, 1)
+                bcBtn:SetAlpha(0.6)
+                bcBtn:SetScript("OnEnter", function(self)
+                    EllesmereUI.ShowWidgetTooltip(self, "Set Status Message")
+                end)
+                bcBtn:SetScript("OnLeave", function()
+                    EllesmereUI.HideWidgetTooltip()
+                end)
+                bcBtn:SetScript("OnClick", function()
+                    if InCombatLockdown() then return end
+                    local bf = FriendsFrameBattlenetFrame and FriendsFrameBattlenetFrame.BroadcastFrame
+                    if not bf then return end
+                    if bf:IsShown() then bf:Hide() else bf:Show() end
+                end)
+                GetFFD(frame).broadcastBtn = bcBtn
+            end
         end
 
         if customSubTabs[1] then

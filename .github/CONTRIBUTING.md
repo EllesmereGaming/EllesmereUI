@@ -78,6 +78,16 @@ will make changes to it myself.
 - **Match the surrounding code.** Before building any options widget (row,
   slider, swatch, cog popup), find the nearest existing example in the same
   file and copy its shape. The codebase is consistent on purpose.
+- **Every options write is undoable.** Factory rows record their changes
+  on their own. A control you build by hand (a swatch, a cog row, a popup,
+  a module action, a confirm prompt whose Enable writes) goes through the
+  undo helpers listed at the top of `EllesmereUIOptions/EUI_Options_Undo.lua`.
+  A hand-built write that cannot be undone still calls
+  `EllesmereUI._NotifySettingWrite` after it, so Undo says "The last change
+  can't be undone." instead of silently skipping it; `noUndo` marks it as
+  deliberate. While dev mode is on (`/euidev`), the chat names writes that
+  notify without an undo step, and clicks that change saved settings
+  without reaching undo at all (silent writes).
 - **House UI systems, not Blizzard defaults:** plain-text tooltips use
   `EllesmereUI.ShowWidgetTooltip` / `HideWidgetTooltip` (item/spell tooltips
   via `GameTooltip:SetHyperlink` and friends are fine); confirmations use

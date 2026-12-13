@@ -475,7 +475,10 @@ BuildCDMBar = function(barIndex)
                 local icons = cdmBarIcons[key]
                 if icons then
                     for ii = 1, #icons do
-                        if icons[ii] and icons[ii]:GetFrameStrata() == "TOOLTIP" then
+                        -- 12.2 ACCESS [CooldownViewer items]: a refusing item is
+                        -- left for the lift's refresh (ns.CdmSkip).
+                        if icons[ii] and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(icons[ii]))
+                           and icons[ii]:GetFrameStrata() == "TOOLTIP" then
                             icons[ii]:SetFrameStrata(barData.barStrata or "MEDIUM")
                             icons[ii]:SetFrameLevel(5 + ii)
                         end
@@ -488,7 +491,8 @@ BuildCDMBar = function(barIndex)
                 local icons = cdmBarIcons[key]
                 if icons then
                     for ii = 1, #icons do
-                        if icons[ii] then
+                        -- 12.2 ACCESS [CooldownViewer items] (ns.CdmSkip)
+                        if icons[ii] and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(icons[ii])) then
                             icons[ii]:SetFrameStrata("TOOLTIP")
                             icons[ii]:SetFrameLevel(9980 + ii)
                         end
@@ -522,7 +526,8 @@ BuildCDMBar = function(barIndex)
             if icons then
                 for ii = 1, #icons do
                     local ic = icons[ii]
-                    if ic then
+                    -- 12.2 ACCESS [CooldownViewer items] (ns.CdmSkip)
+                    if ic and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(ic)) then
                         if ic:IsMouseEnabled() then ic:EnableMouse(false) end
                         if ic.IsMouseMotionEnabled and ic:IsMouseMotionEnabled() then
                             ic:EnableMouseMotion(false)
@@ -914,6 +919,17 @@ LayoutCDMBar = function(barKey)
         frame:ClearAllPoints()
         frame:SetPoint(frame._mousePoint or "LEFT", UIParent, "BOTTOMLEFT", -10000, -10000)
         return
+    end
+
+    -- 12.2 ACCESS [CooldownViewer items]: a bar holding an item that refuses our
+    -- calls keeps its layout as it stands (laying out the rest would slide our
+    -- own frames into the locked items' slots); ns.CdmSkip owes the lift's
+    -- refresh, which lays every bar out again.
+    if EllesmereUI.IS_122 == true then
+        for i = 1, #icons do
+            local ic = icons[i]
+            if ic and ns.CdmSkip(ic) then return end
+        end
     end
 
     -- Shift-Icons cd-state modes: shift-hidden icons are dropped from the layout entirely, so
@@ -1701,7 +1717,10 @@ local function ApplyCDMTooltipState(barKey)
         if icons then
             for i = 1, #icons do
                 local ic = icons[i]
-                if ic and ic.EnableMouseMotion then
+                -- 12.2 ACCESS [CooldownViewer items]: a refusing item keeps its
+                -- mouse state until the lift's refresh (ns.CdmSkip).
+                if ic and ic.EnableMouseMotion
+                   and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(ic)) then
                     -- Invisible placeholders, Empty Slots and Show When Missing
                     -- icons hidden while active are excluded even with tooltips
                     -- on: a slot with no art has nothing to hover, so capturing

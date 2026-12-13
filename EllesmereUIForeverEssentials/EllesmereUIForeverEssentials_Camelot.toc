@@ -5,7 +5,7 @@
 ## Group: EllesmereUI
 ## Notes: Essential tools for WoW Forever.
 ## Author: Ellesmere
-## Version: 10.0
+## Version: 10.1.3
 ## Dependencies: EllesmereUI
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
 
@@ -32,6 +32,7 @@ EllesmereUIForeverEssentials_ClassicSpellbook.lua
 EllesmereUIForeverEssentials_ClassicTalents.lua
 EllesmereUIForeverEssentials_LFGLanguages.lua
 EllesmereUIForeverEssentials_LFGZones.lua
+EllesmereUIForeverEssentials_LootSparkles.lua
 EllesmereUIForeverEssentials_JunkItems.lua
 EllesmereUIForeverEssentials_SimplifiedStats.lua
 EllesmereUIForeverEssentials_GatherSkill.lua
@@ -67,4 +68,6 @@ EllesmereUIForeverEssentials_LootFeed.lua
 EllesmereUIForeverEssentials_MacroManager.lua
 
 # Fishing (key, double-click, bobber indicator, sounds)
+EllesmereUIForeverEssentials_FishingSupplies.lua
+EllesmereUIForeverEssentials_FishingGear.lua
 EllesmereUIForeverEssentials_Fishing.lua

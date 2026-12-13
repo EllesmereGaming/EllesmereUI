@@ -16,6 +16,100 @@ EllesmereUI.Lite = EUILite
 -- that vanilla lacks gates on this, never on WOW_PROJECT_ID (the gate reads
 -- the toc number, the one signal every Forever build reports the same way).
 EllesmereUI.IS_FOREVER = (EUI_CLIENT_FOREVER == true)
+-- The 12.2 PTR (toc 120200 and up). Every change made for 12.2 gates on
+-- `EllesmereUI.IS_122 == true`, so live 12.1 and WoW Forever run exactly the
+-- code they ran before. At 12.2's live launch the flag and its gates go.
+-- Every gate carries one of three tags naming what it waits on (grep the tag;
+-- the index is .tools/patch-audit/122/FINDINGS.md, "12.2 guard index"):
+--   -- 12.2 UNTAGGED [value]: a stopgap while that value is an untagged secret.
+--      When a PTR build tags it Quantity, drop the 12.2 branch (live path stays).
+--   -- 12.2 ACCESS [object]: that Blizzard object refuses our calls while its
+--      data is secret. Keep while the restriction stands.
+--   -- 12.2 CHANGE [what]: a real 12.2 change; at launch the 12.2 side stays.
+do
+    local toc = select(4, GetBuildInfo())
+    EllesmereUI.IS_122 = type(toc) == "number" and toc >= 120200 and not EllesmereUI.IS_FOREVER
+end
+-- 12.2 ACCESS [CooldownViewer items, ActionButtonSpellAlertTemplate]:
+-- true while our code may call obj's methods. 12.2 puts access
+-- restrictions on the Cooldown Manager's items and the spell alerts on action
+-- buttons: they refuse every call from addon code while the cooldowns or auras
+-- they show are secret. Defined and called only behind the IS_122 gate, so no
+-- stale-parent guard lists it (an older parent has no IS_122 either).
+if EllesmereUI.IS_122 == true then
+    function EllesmereUI.CanAccessObject(obj)
+        local ok = obj:CanBeAccessedInContext()
+        if issecretvalue(ok) then return false end
+        return ok == true
+    end
+
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once both
+    -- are tagged, drop these two helpers and their callers' 12.2 branches.
+    -- A kick marker's values (the cast's total and elapsed time, the
+    -- interrupt's remaining cooldown) as a bar takes them, or nil when the tick
+    -- must hide. A bar takes a secret only when it is a tagged quantity (unit
+    -- health and power), and cast and cooldown times are not: a secret remaining
+    -- time reads 0 while the interrupt is ready (its plain cooldown flags), and
+    -- the tick hides while it cools down or while the cast's times are secret.
+    -- Read by the Unit Frames, Nameplates and Mythic+ Tools cast bars, each
+    -- behind the same gate.
+    function EllesmereUI.KickRemaining(interruptCD, kickSpellID)
+        local remain = interruptCD:GetRemainingDuration()
+        if not issecretvalue(remain) then return remain end
+        local ci = C_Spell.GetSpellCooldown(kickSpellID)
+        if ci and ci.isActive and not ci.isOnGCD then return nil end
+        return 0
+    end
+
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times] (see above)
+    function EllesmereUI.KickMarkerValues(castDuration, interruptCD, kickSpellID)
+        local total, elapsed = castDuration:GetTotalDuration(), castDuration:GetElapsedDuration()
+        if issecretvalue(total) or issecretvalue(elapsed) then return nil end
+        local remain = EllesmereUI.KickRemaining(interruptCD, kickSpellID)
+        if remain == nil then return nil end
+        return total, elapsed, remain
+    end
+
+    -- 12.2 UNTAGGED [GetRaidTargetIndex]: once the raid target index is tagged,
+    -- drop this helper and its callers' 12.2 branches (Blizzard's
+    -- SetRaidTargetIconTexture works again). Paints a raid marker for a raid
+    -- target index, which addon code always gets secret. On 12.2 no texture
+    -- setter takes it: SetSpriteSheetCell (Blizzard's helper) and SetTexCoord
+    -- take only tagged secrets from addon code, and SetTexture refuses a secret
+    -- path. So the marker is drawn as an inline texture in a font string of ours
+    -- (SetFormattedText formats the secret on the C side), centered on the
+    -- marker texture, at a font size of the marker's size. The texture stays the
+    -- box: its anchors, size and Show / Hide (mirrored onto the glyph) are the
+    -- caller's as before; its own art is held at alpha 0. size: the marker's
+    -- size, passed by every nameplate caller (a plate region is never measured);
+    -- elsewhere nil reads the texture's own height. Called by the Unit Frames,
+    -- Nameplates, Raid & Party Frames and Mythic+ Tools markers, each behind the
+    -- same gate.
+    local MARKER_GLYPH = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_%d:0|t"
+    local markerGlyph = setmetatable({}, { __mode = "k" })
+    function EllesmereUI.SetRaidMarkerTexture(tex, index, size)
+        local fs = markerGlyph[tex]
+        if not fs then
+            fs = tex:GetParent():CreateFontString(nil, "OVERLAY", nil, 7)
+            fs:SetPoint("CENTER", tex, "CENTER", 0, 0)
+            fs:SetShown(tex:IsShown())
+            hooksecurefunc(tex, "Show", function() fs:Show() end)
+            hooksecurefunc(tex, "Hide", function() fs:Hide() end)
+            hooksecurefunc(tex, "SetShown", function(_, shown) fs:SetShown(shown) end)
+            tex:SetAlpha(0)
+            markerGlyph[tex] = fs
+        end
+        if not size then
+            size = tex:GetHeight()
+            if issecretvalue(size) or size <= 0 then size = 16 end
+        end
+        if fs._euiSize ~= size then
+            fs._euiSize = size
+            fs:SetFont(STANDARD_TEXT_FONT, size, "")
+        end
+        fs:SetFormattedText(MARKER_GLYPH, index)
+    end
+end
 -- Global cooldown reference spell: Forever reports nothing on 61304 and uses
 -- Classic's 29515.
 EllesmereUI.GCD_SPELL = EllesmereUI.IS_FOREVER and 29515 or 61304

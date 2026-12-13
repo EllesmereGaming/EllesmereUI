@@ -13,6 +13,10 @@ local _, ns = ...
 local POOL = EllesmereUI._Pool
 
 local issecretvalue = issecretvalue
+-- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: the kick marker
+-- takes its values from EllesmereUI.KickMarkerValues. The sites in
+-- UpdateUnitFrameKickTick and RefreshUnitFrameKickTick are tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 local PP = EllesmereUI.PP
 
 local I = ns._internals
@@ -71,6 +75,7 @@ function ns.UF_CastIconOnPortrait(unit, s)
     if s[key] ~= true or ns.UF_Blizz() or not CastIconShown(unit, s) then return false end
     local p = db.profile
     if (s.portraitStyle or p.portraitStyle or "attached") == "none" or s.showPortrait == false then return false end
+    if ns.UF_IsPortraitBarOverlay(s, unit) then return false end
     return (s.portraitMode or p.portraitMode or "2d") ~= "none"
 end
 
@@ -553,6 +558,10 @@ function ns.UF_RoundCastBar(castbar, s, unit, stock, icon, preview)
         io.corners = joined and near or 15
         io.textures[1] = icon._bg
         io.textures[2] = castbar.Icon or icon._iconTex
+        -- The spell icon is game icon art: a sliced mask blanks it, so the
+        -- icon's own body gives it caps on the corners it rounds (one whole
+        -- mask when all four do), never that mask.
+        EllesmereUI.RoundedIcon(io.textures[2])
         if iconBorder == icon then CastRndDropSides(icon) end
         EllesmereUI.RoundCorners(icon, radius, io)
         rnd.icon = icon
@@ -732,7 +741,8 @@ function ns.UF_GetPlayerCastPortrait()
     if not p or ns.GetUnitFrameSource("player") ~= "eui" or ns.UF_Blizz() then return nil end
     local s = GetSettingsForUnit("player")
     if s.showPortrait == false or (s.portraitStyle or p.portraitStyle or "attached") == "none"
-        or (s.portraitMode or p.portraitMode or "2d") == "none" then return nil end
+        or (s.portraitMode or p.portraitMode or "2d") == "none"
+        or ns.UF_IsPortraitBarOverlay(s, "player") then return nil end
     if s.showPlayerCastbar and ns.UF_CastIconOnPortrait("player", s) then return nil, nil, "uf" end
     local pt = frames.player and frames.player.Portrait
     return pt and pt.backdrop, s
@@ -969,12 +979,27 @@ local function UpdateUnitFrameKickTick(castbar)
         -- Transient zero-width during resize: skip, do not hide.
         return
     end
-    castbar.kickPositioner:SetSize(barW, barH)
-    castbar.kickPositioner:SetMinMaxValues(0, totalDur)
-    castbar.kickMarker:SetMinMaxValues(0, totalDur)
-    castbar.kickMarker:SetSize(barW, barH)
-    castbar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
-    castbar.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once tagged, drop this branch.
+    if IS_122 then
+        local total, elapsed, remain = EllesmereUI.KickMarkerValues(castDuration, interruptCD, GetActiveKickSpell())
+        if not total then
+            HideUnitFrameKickTick(castbar)
+            return
+        end
+        castbar.kickPositioner:SetSize(barW, barH)
+        castbar.kickPositioner:SetMinMaxValues(0, total)
+        castbar.kickMarker:SetMinMaxValues(0, total)
+        castbar.kickMarker:SetSize(barW, barH)
+        castbar.kickPositioner:SetValue(elapsed)
+        castbar.kickMarker:SetValue(remain)
+    else
+        castbar.kickPositioner:SetSize(barW, barH)
+        castbar.kickPositioner:SetMinMaxValues(0, totalDur)
+        castbar.kickMarker:SetMinMaxValues(0, totalDur)
+        castbar.kickMarker:SetSize(barW, barH)
+        castbar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+        castbar.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+    end
     castbar.kickTick:SetColorTexture(1, 1, 1, 1)
     -- Time runs right to left for a draining channel; Reverse Fill mirrors the
     -- bar, so there a cast runs right to left and a channel left to right.
@@ -1102,8 +1127,19 @@ local function RefreshUnitFrameKickTick(castbar)
         -- Transient read miss (see above): skip, do not hide.
         return
     end
-    castbar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
-    castbar.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once tagged, drop this branch.
+    if IS_122 then
+        local total, elapsed, remain = EllesmereUI.KickMarkerValues(castDuration, interruptCD, GetActiveKickSpell())
+        if not total then
+            HideUnitFrameKickTick(castbar)
+            return
+        end
+        castbar.kickPositioner:SetValue(elapsed)
+        castbar.kickMarker:SetValue(remain)
+    else
+        castbar.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+        castbar.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+    end
     if interruptCD.IsZero and C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean then
         local interruptible = C_CurveUtil.EvaluateColorValueFromBoolean(castbar._kickProtected, 0, 1)
         local alpha = C_CurveUtil.EvaluateColorValueFromBoolean(interruptCD:IsZero(), 0, interruptible)

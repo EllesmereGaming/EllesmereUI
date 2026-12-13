@@ -147,6 +147,18 @@ end
 -------------------------------------------------------------------------------
 --  Overlay System
 -------------------------------------------------------------------------------
+-- 12.2 UNTAGGED [AuraData.applications]: a bar takes a secret only when it is a
+-- tagged quantity (unit health and power), and an aura's stack count is not.
+-- The one site below is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
+-- 12.2 ACCESS [CooldownViewer items]: a "cdm_" glow's overlay hangs on its
+-- Cooldown Manager item and refuses our calls with it while that item's data
+-- is secret (ns.CdmSkip). Such an overlay keeps what it shows (its glow starts
+-- and stops queue in StartNativeGlow / StopNativeGlow); a bind that had to pass
+-- one by runs again at the lift (bindOwed, ns.CdmOnLift). Action bar buttons
+-- never refuse. Every site below that asks ns.CdmSkip is tagged the same.
+local bindOwed = false
+local NO_ENTRIES = {}  -- the glow list a refusing item binds (never written)
 local overlayFrames = {}  -- [key] = overlay frame
 local lastStates = {}     -- [key] = bool (last glow state for change detection)
 local _cachedBG = nil     -- cached barGlows reference (refreshed on SetupOverlays)
@@ -170,6 +182,13 @@ local stackGates = {}  -- [key] = { gate,mask,fill, gate2,mask2,fill2, pad, thre
 local healthGates = {}   -- [key] = gate record, as stackGates
 local healthBound = {}   -- [key] = overlay whose entry has a health rule (last BindOverlays)
 local healthPassed = {}  -- [key] = the rule's last readable result
+-- Where a count can hide, the game counts instead (EUI_CDM_BarGlowStackGate.lua):
+-- the bound At Stacks entries go over at every bind, and a glow takes the mask of
+-- its spell's gate (maskWith4). The mask can go on or come off textures only while
+-- auras are not restricted, so it is bound ahead, glow lit or not (ns.ArmNativeGlow).
+local stackWants = {}    -- the At Stacks entries of the last BindOverlays
+local gameMasks = {}     -- [key] = the game gate's mask that overlay's textures may carry
+local armedStyle = {}    -- [key] = the glow style whose textures all carry it
 
 local function StackGateSize(overlay)
     local w, h = overlay:GetWidth(), overlay:GetHeight()
@@ -252,6 +271,85 @@ local function ConfigureStackGate(overlay, key, threshold, operator, store)
         st.closeValue2 = equality and threshold + 1 or 0
     end
     return st
+end
+
+-- A gate of ours a glow carries, held open while the game's gate bounds it.
+local function OpenStackGate(st)
+    st.gate:SetValue(st.openValue or 0)
+    if st.gate2 then
+        if st.operator == "eq" then
+            st.gate2:SetValue(st.threshold)
+        else
+            st.gate2:SetValue(1)
+        end
+    end
+end
+
+-- The game gate's mask off a glow's textures: a released gate's mask stays shut,
+-- and the textures are pooled. Runs only when a glow's gate changes, while auras
+-- are not restricted.
+local function StripGameMask(overlay, mask)
+    for _, r in ipairs({ overlay:GetRegions() }) do
+        if r._euiTGMask4 == mask and pcall(r.RemoveMaskTexture, r, mask) then
+            r._euiTGMask4 = nil
+        end
+    end
+end
+
+-- The style an entry's glow draws: its own, or the Custom Shape Glow on a
+-- custom-shaped icon.
+local function GlowStyleOf(overlay, entry)
+    local glowParent = overlay:GetParent()
+    local gpfc = glowParent and ns._ecmeFC and ns._ecmeFC[glowParent]
+    local shapeName = gpfc and gpfc.shapeName
+    if shapeName and shapeName ~= "square" and shapeName ~= "csquare" and shapeName ~= "none" then
+        return 2
+    end
+    return entry.glowStyle or 1
+end
+
+-- Starts an overlay's glow in its entry's look, bounded by the gate masks
+-- given; arm: only draws its textures and binds the masks (ns.ArmNativeGlow).
+-- Returns as StartNativeGlow.
+local function LightGlow(overlay, entry, style, gateSt, healthGate, gameMask, arm)
+    local glowParent = overlay:GetParent()
+    local gpfc = glowParent and ns._ecmeFC and ns._ecmeFC[glowParent]
+    local cr, cg, cb
+    if entry.colorMode == "class" then
+        local cc = EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+        cr, cg, cb = cc.r, cc.g, cc.b
+    elseif entry.colorMode == "custom" and entry.glowColor then
+        cr = entry.glowColor.r or 1
+        cg = entry.glowColor.g or 0.788
+        cb = entry.glowColor.b or 0.137
+    end
+    -- Blackout on a CDM icon sits BELOW its cooldown swipe/countdown,
+    -- at the per-icon Blackout's level (+12): under the border (+13)
+    -- and the cooldown widget (+14). An action button's cooldown
+    -- shares the button's own level, so no level lies between its
+    -- icon and its swipe: there the fill takes the normal level like
+    -- every other style and covers the whole button, swipe included.
+    local styleEntry = ns.GLOW_STYLES and ns.GLOW_STYLES[style]
+    local isFill = styleEntry and styleEntry.solidFill
+    overlay:SetFrameLevel(glowParent:GetFrameLevel() + ((isFill and gpfc) and 12 or 15))
+    local start = arm and ns.ArmNativeGlow or StartNativeGlow
+    -- The fill opacity rides opts only for Blackout (fresh table per
+    -- start: the combat-gate record keeps opts by reference).
+    if gateSt or healthGate or gameMask then
+        -- The gate masks travel as data (mask2 is nil unless the
+        -- operator needs the upper gate): the Show Glows Only in
+        -- Combat replay restarts from the recorded opts, so a mask
+        -- bound out here would be missing on every texture that
+        -- replay creates fresh. The health mask has a slot of its
+        -- own: At Stacks set to Exactly fills the other two; the
+        -- game's gate a fourth.
+        return start(overlay, style, cr, cg, cb, {
+            maskWith = gateSt and gateSt.mask, maskWith2 = gateSt and gateSt.mask2,
+            maskWith3 = healthGate and healthGate.mask,
+            maskWith4 = gameMask,
+            alpha = isFill and entry.glowAlpha or nil })
+    end
+    return start(overlay, style, cr, cg, cb, isFill and { alpha = entry.glowAlpha } or nil)
 end
 
 -- Whether a Cooldown Manager entry names one of the glow spells (its spell,
@@ -398,7 +496,9 @@ end
 local function RefreshUsableCooldowns()
     wipe(usableOnCD)
     for _, overlay in pairs(overlayFrames) do
-        if overlay:IsShown() and overlay._assignEntry and overlay._assignEntry.mode == "USABLE" then
+        -- 12.2 ACCESS [CooldownViewer items]: the overlay system's 12.2 note.
+        if not (IS_122 and ns.CdmSkip(overlay)) and overlay:IsShown()
+           and overlay._assignEntry and overlay._assignEntry.mode == "USABLE" then
             local sid = UsableSpellOf(overlay)
             if sid and usableOnCD[sid] == nil then usableOnCD[sid] = ReadRealCooldown(sid) end
         end
@@ -463,11 +563,14 @@ local function SyncPowerEvents(on)
                 self:Hide()
                 local changed
                 for key, overlay in pairs(powerBound) do
-                    local sid = UsableSpellOf(overlay)
-                    local usable = sid ~= nil and not ns.CdmSpellNotUsable(sid, true)
-                    if usable ~= powerUsable[key] then
-                        powerUsable[key] = usable
-                        changed = true
+                    -- 12.2 ACCESS [CooldownViewer items]: the overlay system's 12.2 note.
+                    if not (IS_122 and ns.CdmSkip(overlay)) then
+                        local sid = UsableSpellOf(overlay)
+                        local usable = sid ~= nil and not ns.CdmSpellNotUsable(sid, true)
+                        if usable ~= powerUsable[key] then
+                            powerUsable[key] = usable
+                            changed = true
+                        end
                     end
                 end
                 if changed then UpdateOverlayVisuals(powerBound) end
@@ -503,7 +606,9 @@ local function SyncHealthEvents(on)
                 for key, overlay in pairs(healthBound) do
                     local entry = overlay._assignEntry
                     local st = lastStates[key] and healthGates[key]
-                    if st then
+                    -- 12.2 ACCESS [CooldownViewer items]: the gate hangs on the
+                    -- overlay (the overlay system's 12.2 note).
+                    if st and not (IS_122 and ns.CdmSkip(overlay)) then
                         local native, value = ns.BarGlowHealthNative(entry)
                         if native then st.gate:SetValue(value) end
                     end
@@ -606,6 +711,7 @@ local function BindOverlays(bg)
     wipe(healthPassed)
     wipe(powerBound)
     wipe(powerUsable)
+    wipe(stackWants)
 
     local activeKeys = {}
     for assignKey, buffList in pairs(bg.assignments) do
@@ -638,7 +744,19 @@ local function BindOverlays(bg)
             if targets then
                 for _, target in ipairs(targets) do
                     local btn = target.btn
-                    for i, entry in ipairs(buffList) do
+                    -- 12.2 ACCESS [CooldownViewer items]: a refusing item binds
+                    -- nothing now; its overlays stay as they are (kept active)
+                    -- and the bind runs again at the lift.
+                    local list = buffList
+                    if IS_122 and ns.CdmSkip(btn) then
+                        bindOwed = true
+                        for i = 1, #buffList do
+                            local key = assignKey .. "_" .. i .. (target.tag and ("_" .. target.tag) or "")
+                            if overlayFrames[key] then activeKeys[key] = true end
+                        end
+                        list = NO_ENTRIES
+                    end
+                    for i, entry in ipairs(list) do
                         local key = assignKey .. "_" .. i .. (target.tag and ("_" .. target.tag) or "")
                         local overlay = overlayFrames[key]
                         if not overlay then
@@ -688,6 +806,9 @@ local function BindOverlays(bg)
                         if sid and sid > 0 then
                             stackSids = stackSids or {}
                             stackSids[sid] = true
+                            -- At Stacks counts in the glow-while-active mode alone.
+                            local m = entry.mode
+                            if m == nil or m == "ACTIVE" then stackWants[#stackWants + 1] = entry end
                         end
                     end
                 end
@@ -699,7 +820,13 @@ local function BindOverlays(bg)
     for key, overlay in pairs(overlayFrames) do
         if not activeKeys[key] then
             StopNativeGlow(overlay)
-            overlay:Hide()
+            -- 12.2 ACCESS [CooldownViewer items]: a refusing overlay is hidden
+            -- by the lift's bind (the overlay system's 12.2 note).
+            if IS_122 and ns.CdmSkip(overlay) then
+                bindOwed = true
+            else
+                overlay:Hide()
+            end
             lastStates[key] = nil
         end
     end
@@ -795,10 +922,16 @@ local function SetupOverlays()
     if not bg or not bg.enabled then
         for key, overlay in pairs(overlayFrames) do
             StopNativeGlow(overlay)
-            overlay:Hide()
+            -- 12.2 ACCESS [CooldownViewer items]: as in BindOverlays' hide pass.
+            if IS_122 and ns.CdmSkip(overlay) then
+                bindOwed = true
+            else
+                overlay:Hide()
+            end
         end
         ns._barGlowStackSids = nil
         ns._barGlowAnyHero = nil
+        if ns.BarGlowStackGate_Set then ns.BarGlowStackGate_Set(nil) end
         SyncUsableEvents(false)
         SyncPowerEvents(false)
         if ns.BarGlowSwingSync then ns.BarGlowSwingSync(nil) end
@@ -817,6 +950,9 @@ local function SetupOverlays()
     -- to one of these ids pay the applications read; no gated entry = no reads.
     local stackSids, glowSids, anyHero, anyUsable, anySpellKey, swingWindows, anyHealth = BindOverlays(bg)
     ns._barGlowStackSids = stackSids
+    -- Where a count can hide, the game's gates for these entries (built, kept
+    -- or released; UpdateOverlayVisuals below takes their masks).
+    if ns.BarGlowStackGate_Set then ns.BarGlowStackGate_Set(stackWants) end
     -- A gated spell whose buff is already up has no count until the buff
     -- tick's next full pass: ask for one (no data keeps an At Stacks glow off).
     if stackSids then ns._acGen = (ns._acGen or 0) + 1 end
@@ -846,9 +982,14 @@ end
 UpdateOverlayVisuals = function(only)
     local bg = _cachedBG
     if not bg or not bg.enabled then return end
+    -- Whether a game gate's mask may go on or come off textures now: asked once
+    -- per pass, and only when a glow has a gate.
+    local canBind
 
     for key, overlay in pairs(only or overlayFrames) do
-        if overlay:IsShown() and overlay._assignEntry then
+        -- 12.2 ACCESS [CooldownViewer items]: a refusing overlay keeps its state
+        -- until the lift (the overlay system's 12.2 note).
+        if not (IS_122 and ns.CdmSkip(overlay)) and overlay:IsShown() and overlay._assignEntry then
             local entry = overlay._assignEntry
             local spellID = entry.spellID
             local mode = entry.mode or "ACTIVE"
@@ -893,8 +1034,41 @@ UpdateOverlayVisuals = function(only)
             -- unknown count keeps the gate open while the game hides the
             -- aura's data (combat restrictions: the glow shows while the buff
             -- is up, as before); with no aura data at all the glow stays off.
-            local gateSt
-            if shouldGlow and mode ~= "MISSING" and mode ~= "USABLE" and entry.stackEnabled and spellID and spellID > 0 then
+            -- Where a count can hide, the game's own gate for the spell and
+            -- comparison bounds the glow instead (EUI_CDM_BarGlowStackGate.lua):
+            -- asked whether or not the glow is on, so its mask stays put across
+            -- the buff's ups and downs; no Lua compare, and a gate of ours the
+            -- glow's textures carry is held open. Its mask goes on and comes off
+            -- the textures only while auras are not restricted: until then a
+            -- glow whose textures do not carry it takes the plain read, and one
+            -- whose textures still carry a gone gate's mask stays dark.
+            local gateSt, gameMask, style
+            local atStacks = mode ~= "MISSING" and mode ~= "USABLE" and entry.stackEnabled and spellID and spellID > 0
+            local want = atStacks and ns.BarGlowStackGateMask
+                and ns.BarGlowStackGateMask(spellID, entry.stackOperator or "gte", tonumber(entry.stackThreshold) or 2)
+                or nil
+            local had = gameMasks[key]
+            if want or had then
+                if canBind == nil then canBind = ns.BarGlowStackGateCanBind() == true end
+                style = GlowStyleOf(overlay, entry)
+                if had and had ~= want and canBind then
+                    -- The gate went or changed: off the textures, and a lit glow
+                    -- restarts without it.
+                    StripGameMask(overlay, had)
+                    gameMasks[key], armedStyle[key], had = nil, nil, nil
+                    lastStates[key] = nil
+                end
+                if want and (had == nil or had == want) then
+                    local armed = had == want and armedStyle[key] == style
+                    if armed or canBind then
+                        gameMask = want
+                        -- A lit glow restarts to take it.
+                        if not armed then lastStates[key] = nil end
+                    end
+                end
+                if gameMask and shouldGlow and stackGates[key] then OpenStackGate(stackGates[key]) end
+            end
+            if shouldGlow and atStacks and not gameMask then
                 local threshold = tonumber(entry.stackThreshold) or 2
                 local operator = entry.stackOperator or "gte"
                 gateSt = ConfigureStackGate(overlay, key, threshold, operator)
@@ -907,7 +1081,11 @@ UpdateOverlayVisuals = function(only)
                 -- secret value hard-errors, not just `<`/`>=`.
                 local secret = issecretvalue and issecretvalue(stacks)
                 local feedValue
-                if secret then
+                -- 12.2 UNTAGGED [AuraData.applications]: once tagged, drop this branch.
+                if IS_122 and secret then
+                    -- 12.2: the gates cannot take it; fails open, as a hidden count does.
+                    feedValue = gateSt.openValue
+                elseif secret then
                     feedValue = stacks
                 elseif stacks == nil then
                     local hidden = ns._tickBlizzAuraStacksHidden
@@ -948,54 +1126,29 @@ UpdateOverlayVisuals = function(only)
             end
 
             -- Only update start/stop on state change (avoids restarting animations)
+            local lit
             if shouldGlow ~= lastStates[key] then
                 lastStates[key] = shouldGlow
                 if shouldGlow then
                     StopNativeGlow(overlay)
-                    local style = entry.glowStyle or 1
-                    -- Force Custom Shape Glow for custom-shaped icons
-                    local glowParent = overlay:GetParent()
-                    local gpfc = glowParent and ns._ecmeFC and ns._ecmeFC[glowParent]
-                    local shapeName = gpfc and gpfc.shapeName
-                    if shapeName and shapeName ~= "square" and shapeName ~= "csquare" and shapeName ~= "none" then
-                        style = 2
-                    end
-                    local cr, cg, cb
-                    if entry.colorMode == "class" then
-                        local cc = EllesmereUI.GetClassColor(EllesmereUI._playerClass)
-                        cr, cg, cb = cc.r, cc.g, cc.b
-                    elseif entry.colorMode == "custom" and entry.glowColor then
-                        cr = entry.glowColor.r or 1
-                        cg = entry.glowColor.g or 0.788
-                        cb = entry.glowColor.b or 0.137
-                    end
-                    -- Blackout on a CDM icon sits BELOW its cooldown swipe/countdown,
-                    -- at the per-icon Blackout's level (+12): under the border (+13)
-                    -- and the cooldown widget (+14). An action button's cooldown
-                    -- shares the button's own level, so no level lies between its
-                    -- icon and its swipe: there the fill takes the normal level like
-                    -- every other style and covers the whole button, swipe included.
-                    local styleEntry = ns.GLOW_STYLES and ns.GLOW_STYLES[style]
-                    local isFill = styleEntry and styleEntry.solidFill
-                    overlay:SetFrameLevel(glowParent:GetFrameLevel() + ((isFill and gpfc) and 12 or 15))
-                    -- The fill opacity rides opts only for Blackout (fresh table per
-                    -- start: the combat-gate record keeps opts by reference).
-                    if gateSt or healthGate then
-                        -- The gate masks travel as data (mask2 is nil unless the
-                        -- operator needs the upper gate): the Show Glows Only in
-                        -- Combat replay restarts from the recorded opts, so a mask
-                        -- bound out here would be missing on every texture that
-                        -- replay creates fresh. The health mask has a slot of its
-                        -- own: At Stacks set to Exactly fills the other two.
-                        StartNativeGlow(overlay, style, cr, cg, cb, {
-                            maskWith = gateSt and gateSt.mask, maskWith2 = gateSt and gateSt.mask2,
-                            maskWith3 = healthGate and healthGate.mask,
-                            alpha = isFill and entry.glowAlpha or nil })
-                    else
-                        StartNativeGlow(overlay, style, cr, cg, cb, isFill and { alpha = entry.glowAlpha } or nil)
+                    lit = LightGlow(overlay, entry, style or GlowStyleOf(overlay, entry), gateSt, healthGate, gameMask)
+                    if gameMask and lit ~= nil then
+                        -- false: a texture refused it (drawn while restricted);
+                        -- bound again once that lifts.
+                        gameMasks[key], armedStyle[key] = gameMask, lit and style or nil
                     end
                 else
                     StopNativeGlow(overlay)
+                end
+            end
+            -- The game's gate, bindable now, on textures that do not all carry it
+            -- and that no start above drew (the glow is off, or held back by Show
+            -- Glows Only in Combat): drawn unseen and bound now, so a start while
+            -- auras are restricted finds it in place.
+            if gameMask and lit == nil and armedStyle[key] ~= style then
+                local armed = LightGlow(overlay, entry, style, nil, nil, gameMask, true)
+                if armed ~= nil then
+                    gameMasks[key], armedStyle[key] = gameMask, armed and style or nil
                 end
             end
         end
@@ -1010,6 +1163,16 @@ function ns.RequestBarGlowUpdate()
 end
 -- Alias for backward compatibility with options code
 ns.RequestUpdate = ns.RequestBarGlowUpdate
+
+-- 12.2 ACCESS [CooldownViewer items]: the bind a refusing item put off
+-- (the overlay system's 12.2 note).
+if IS_122 then
+    ns.CdmOnLift[#ns.CdmOnLift + 1] = function()
+        if not bindOwed then return end
+        bindOwed = false
+        ns.RequestBarGlowUpdate()
+    end
+end
 
 -------------------------------------------------------------------------------
 --  Integration: called from main file's UpdateAllCDMBars tick

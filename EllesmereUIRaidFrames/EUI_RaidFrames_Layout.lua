@@ -230,7 +230,7 @@ function ns._UpdateGroupNumbers()
     local unitGrowth = s.unitGrowth or "DOWN"
     local activeOv = ns._activeTierOverride
     if activeOv and activeOv.unitGrowth then unitGrowth = activeOv.unitGrowth end
-    local vg = ns._VisibleGroups() or { true, true, true, true, true, true, false, false }
+    local vg = ns._VisibleGroups() or ns.RF_DefaultVisibleGroups()
     local size = s.groupNumberSize or 10
     local gc = s.groupNumberColor or {}
     local ox = s.groupNumberOffsetX or 0
@@ -327,7 +327,7 @@ ns._LayoutGroupsImpl = function()
     end
 
     -- Build visible groups filter string from settings
-    local vg = ns._VisibleGroups() or { true, true, true, true, true, true, false, false }
+    local vg = ns._VisibleGroups() or ns.RF_DefaultVisibleGroups()
     -- Whether this layout applied the Mythic cap (the zone and difficulty checks compare against it).
     ns._rfLaidMythic = vg == ns._mythicGroups
 

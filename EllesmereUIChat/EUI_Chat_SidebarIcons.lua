@@ -29,6 +29,7 @@ I.sidebarFadeAlphaSetters[#I.sidebarFadeAlphaSetters + 1] = function(v) _sidebar
 ECHAT.SIDEBAR_CHAIN_REFS = {
     showFriends    = { btn = "friendsBtn",    tail = "friendsCount" },
     showGuild      = { btn = "guildBtn",      tail = "guildCount" },
+    showCommunities = { btn = "communitiesBtn", tail = "communitiesCount" },
     showDurability = { btn = "durabilityBtn", tail = "durabilityPct" },
     showCopy       = { btn = "copyBtn" },
     showPortals    = { btn = "portalBtn" },
@@ -119,6 +120,7 @@ end
 local SIDEBAR_ICON_REFS = {
     showFriends    = "friendsBtn",
     showGuild      = "guildBtn",
+    showCommunities = "communitiesBtn",
     showDurability = "durabilityBtn",
     showCopy       = "copyBtn",
     showPortals    = "portalBtn",
@@ -134,9 +136,15 @@ local SIDEBAR_ICON_REFS = {
 -- still order Friends, Durability, then the middle group. Scroll is not part
 -- of the chain -- it stays pinned at the sidebar bottom.
 local SIDEBAR_CHAIN_KEYS = {
-    "showFriends", "showGuild", "showDurability", "showCopy", "showPortals", "showVoice", "showChatMenu",
-    "showSettings",
+    "showFriends", "showGuild", "showCommunities", "showDurability", "showCopy", "showPortals", "showVoice",
+    "showChatMenu", "showSettings",
 }
+-- No C_Club (communities) on this client: the Communities icon leaves the chain.
+if not EllesmereUI.Communities.Available() then
+    for i = #SIDEBAR_CHAIN_KEYS, 1, -1 do
+        if SIDEBAR_CHAIN_KEYS[i] == "showCommunities" then table.remove(SIDEBAR_CHAIN_KEYS, i) end
+    end
+end
 -- No keystones on Forever, so no season portals (the Minimap button is never
 -- built there either): the M+ Portals icon leaves the chain, which also drops
 -- it from creation and from the options icon list. Every button reader guards.
@@ -160,13 +168,13 @@ local function ChatMenuPadOff()
     return chatMenuPadOff
 end
 local SIDEBAR_FALLBACK_ORDER = {
-    showFriends = -20, showGuild = -15, showDurability = -10,
+    showFriends = -20, showGuild = -15, showCommunities = -12, showDurability = -10,
     showCopy = 1, showPortals = 2, showVoice = 3, showChatMenu = 4, showSettings = 4,
 }
 -- An icon with no saved place takes its neighbour's (a tie goes to list
--- position): Chat Menu sorts just above Settings in any saved order, and no
--- other icon moves.
-local SIDEBAR_FALLBACK_WITH = { showChatMenu = "showSettings" }
+-- position): Chat Menu sorts just above Settings and Communities just below
+-- Guild in any saved order, and no other icon moves.
+local SIDEBAR_FALLBACK_WITH = { showChatMenu = "showSettings", showCommunities = "showGuild" }
 
 -- Chain-icon keys sorted into the user's saved order. Used by the sidebar
 -- creation pass (reload-time source of truth), by ApplySidebarIcons when no

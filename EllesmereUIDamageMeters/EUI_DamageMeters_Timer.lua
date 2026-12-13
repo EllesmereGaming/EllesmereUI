@@ -372,7 +372,7 @@ end
 ns.ApplyDMToggleState = function(includeSpellHistory)
     -- The row tooltip is parented to UIParent, not to the window, so it would be
     -- left floating if the hotkey is pressed while hovering a row
-    if ns._toggleHidden and _ttFrame then _ttFrame:Hide() end
+    if ns._toggleHidden and _ttFrame then ns.DMHideTooltip(true) end
     for _, w in ipairs(_windows) do w.UpdateVisibility() end
     if _saTimer then UpdateSATimerText() end
     if includeSpellHistory == nil then includeSpellHistory = DB().toggleIncludeSpellHistory end

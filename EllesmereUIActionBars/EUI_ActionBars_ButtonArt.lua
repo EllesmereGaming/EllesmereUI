@@ -23,6 +23,11 @@ local SHAPE_MASKS, SHAPE_BORDERS, SHAPE_INSETS = ns.SHAPE_MASKS, ns.SHAPE_BORDER
 local SHAPE_ZOOM_DEFAULTS, SHAPE_ICON_EXPAND, SHAPE_ICON_EXPAND_OFFSETS = ns.SHAPE_ZOOM_DEFAULTS, ns.SHAPE_ICON_EXPAND, ns.SHAPE_ICON_EXPAND_OFFSETS
 local I = ns._internals
 local SHAPE_EDGE_SCALES, _quickKeybindState, HideSlotArt = I.SHAPE_EDGE_SCALES, I._quickKeybindState, I.HideSlotArt
+-- 12.2 ACCESS [ActionButtonSpellAlertTemplate]: Blizzard's proc alert
+-- (btn.SpellActivationAlert) refuses every call of ours while auras are secret;
+-- the four masking sites below (tagged the same) skip it then.
+local IS_122 = EllesmereUI.IS_122 == true
+local CanAccessObject = EllesmereUI.CanAccessObject
 
 -------------------------------------------------------------------------------
 --  Visual Customization Button Appearance
@@ -851,7 +856,9 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
             if btn.Border then pcall(btn.Border.RemoveMaskTexture, btn.Border, omask) end
             local nt = btn.NormalTexture or btn:GetNormalTexture()
             if nt then pcall(nt.RemoveMaskTexture, nt, omask) end
-            if btn.SpellActivationAlert then
+            -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
+            if btn.SpellActivationAlert
+               and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
                 UnmaskFrameTextures(btn.SpellActivationAlert, omask)
                 EFD(btn.SpellActivationAlert).shapeMasked = nil
             end
@@ -871,7 +878,9 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
             if btn.Border then pcall(btn.Border.RemoveMaskTexture, btn.Border, mask) end
             local nt = btn.NormalTexture or btn:GetNormalTexture()
             if nt then pcall(nt.RemoveMaskTexture, nt, mask) end
-            if btn.SpellActivationAlert then
+            -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
+            if btn.SpellActivationAlert
+               and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
                 UnmaskFrameTextures(btn.SpellActivationAlert, mask)
                 EFD(btn.SpellActivationAlert).shapeMasked = nil
             end
@@ -1008,7 +1017,9 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
         if btn.Border then pcall(btn.Border.RemoveMaskTexture, btn.Border, omask) end
         local nt2 = btn.NormalTexture or btn:GetNormalTexture()
         if nt2 then pcall(nt2.RemoveMaskTexture, nt2, omask) end
-        if btn.SpellActivationAlert then
+        -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
+        if btn.SpellActivationAlert
+           and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
             UnmaskFrameTextures(btn.SpellActivationAlert, omask)
             EFD(btn.SpellActivationAlert).shapeMasked = nil
         end
@@ -1143,7 +1154,9 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
     end
 
     -- Mask proc glow animation frames
-    if btn.SpellActivationAlert then
+    -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
+    if btn.SpellActivationAlert
+       and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
         MaskFrameTextures(btn.SpellActivationAlert, overlayMask)
         EFD(btn.SpellActivationAlert).shapeMasked = true
     end

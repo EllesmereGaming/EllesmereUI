@@ -170,7 +170,7 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
                 db.slotFilter[k] = v
                 LiveRefresh()
             end
-        )
+        , nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
         leftRgn._control = cbDD
         leftRgn._lastInline = nil
@@ -192,7 +192,7 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
                 db.crestFilter[k] = v
                 LiveRefresh()
             end
-        )
+        , nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
         rightRgn._control = cbDD
         rightRgn._lastInline = nil

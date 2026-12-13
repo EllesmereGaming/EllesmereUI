@@ -186,6 +186,23 @@ local function LootText(name)
         nav = TEXT_NAV,
     }
 end
+-- A money amount is drawn as coin columns (a frame of numbers and coins sized
+-- to them): the row's and the Icon Tray name row's, and the tracker's two lines
+-- (the text before each line's coins, then the coins).
+local function Shown(c) if c and c:IsShown() then return c end return nil end
+local function LootCoins(id, get)
+    return {
+        id = "fe.loot." .. id, label = "Text Size", element = "fe.lootRow",
+        find = function(frame) return Shown(get(frame)) end,
+        nav = TEXT_NAV,
+    }
+end
+local function LootLine(field, i)
+    return function(frame)
+        local t = rawget(frame, field)
+        return type(t) == "table" and t[i] or nil
+    end
+end
 
 -------------------------------------------------------------------------------
 --  Junk Items (EllesmereUI._JunkItems): the title, then each cell's icon and
@@ -215,6 +232,17 @@ end
 local JUNK_CELLS = 6
 
 -- Active Stance: the first row is named for the class.
+-- The Fishing row a player sees: a key set before Fishing Mode keeps its "Fishing
+-- Key" row; otherwise the toggle's row holds the Bobber Indicator and the
+-- Fishing Keybind row the key the indicator shows.
+local function FishingNav(modeRow)
+    return function()
+        local fi = EUI._Fishing
+        local row = (fi and fi.Legacy()) and "Fishing Key" or modeRow
+        return FOLDER, P_GENERAL, "FISHING", row
+    end
+end
+
 local function StanceLabel()
     local _, cls = UnitClass("player")
     if IsSecret(cls) then cls = nil end
@@ -334,6 +362,17 @@ local parts = {
       find = function(frame) return rawget(frame, "bar") end,
       nav = Nav(P_LOOT, "LOOT FEED", "Accent Bar Width") },
     LootText("name"), LootText("sub"), LootText("value"), LootText("badge"),
+    LootCoins("coins", function(frame) return rawget(frame, "coins") end),
+    LootCoins("calloutCoins", function(frame)
+        local fn = ns.LF_Parts
+        local feed = type(fn) == "function" and fn() or nil
+        local c = feed and feed.callout
+        if not (c and c:GetParent() == frame and c:IsShown()) then return nil end
+        return rawget(c, "coins")
+    end),
+    { id = "fe.loot.pre1", label = "Text Size", element = "fe.lootRow", find = LootLine("pre", 1), nav = TEXT_NAV },
+    { id = "fe.loot.pre2", label = "Text Size", element = "fe.lootRow", find = LootLine("pre", 2), nav = TEXT_NAV },
+    LootCoins("coins2a", LootLine("coins2", 1)), LootCoins("coins2b", LootLine("coins2", 2)),
     { id = "fe.lootCallout", label = "Style", element = "fe.lootRow",
       find = function(frame)
           local fn = ns.LF_Parts
@@ -355,10 +394,10 @@ local parts = {
       nav = Nav(P_GENERAL, STANCE_SECTION, "Icon Size") },
     { id = "fe.bobberIcon", label = "Bobber Indicator", element = "EUI_FishingBobber",
       find = function(frame) return rawget(frame, "icon") end,
-      nav = Nav(P_GENERAL, "FISHING", "Fishing Key") },
+      nav = FishingNav("Toggle Fishing Mode") },
     { id = "fe.bobberKey", label = "Fishing Key", element = "EUI_FishingBobber",
       find = function(frame) return rawget(frame, "key") end,
-      nav = Nav(P_GENERAL, "FISHING", "Fishing Key") },
+      nav = FishingNav("Fishing Keybind") },
 
     -- The world map: the zone level and fishing lines
     { id = "fe.zoneLevel", label = "Show Zone Levels", element = "fe.worldmap",
@@ -397,7 +436,7 @@ CTE.Register(FOLDER, {
         { key = "EUI_ActiveForm", nav = function()
             return FOLDER, P_GENERAL, STANCE_SECTION, StanceLabel()
         end },
-        { key = "EUI_FishingBobber", nav = Nav(P_GENERAL, "FISHING", "Fishing Key") },
+        { key = "EUI_FishingBobber", nav = FishingNav("Toggle Fishing Mode") },
     },
     elements = {
         -- The piece is the item: these two are holders.

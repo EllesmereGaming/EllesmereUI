@@ -1529,7 +1529,7 @@ function ns.BM_ApplyPreviewIndicators(f, index, s)
                                         ns.RFC_ApplyAuraBorder(fr._bdr, fr._bdr, border,
                                             (fr._cooldown or fr):GetFrameLevel())
                                         EllesmereUI.PreviewAuraCorners(fr, fr._tex, fr._cooldown, fr._bdr,
-                                            indType == "icon" and border and border.cornerRadius,
+                                            border and border.cornerRadius,
                                             border and border.texture, border and border.size)
                                     end
                                 end
@@ -2065,6 +2065,7 @@ function ns.BM_BuildPreviewStyleToggle(parent)
         autoWidth = true,
         square    = true,
         height    = 22,
+        undo      = false,
         getChecked = function(key)
             return (key == "party") == ns.BM_PreviewIsParty()
         end,
@@ -2096,8 +2097,14 @@ end
 --  Override list for the manager sidebars (Buff Manager here, Debuff Manager
 --  in EUI_RaidFrames_ManagerPages.lua): tile rows for the override groups that
 --  own a fork, under a PAB-style header. The live fork gets the accent strip
---  and a gold dot. Tile click = editing-as toggle, pencil = edit the group
---  (both card parity). kind = "bm" | "dm"; returns the new y cursor.
+--  and a gold dot. Tile click = editing-as toggle (card parity); a group whose
+--  manager cannot apply to the current spec is dimmed, says why on hover and
+--  ignores the click, and the group in effect never closes its session from
+--  here (SpecOverrides_OverrideTileBlock). No pencil: the group
+--  is edited from the Overrides cards. kind = "bm" | "dm"; viewH = the sidebar's visible
+--  height: the section sits at the bottom of the sidebar while the tiles
+--  above leave room, else right below them (the sidebar scrolls). Returns
+--  the new y cursor.
 -------------------------------------------------------------------------------
 -- Both manager pages list override groups: the overrides core rebuilds them
 -- after a group is renamed, re-specced or deleted. Merged into any existing entry.
@@ -2108,7 +2115,7 @@ do
     reg.EllesmereUIRaidFrames = pages
 end
 
-function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind)
+function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind, viewH)
     local specGids, condGids = EllesmereUI.SpecOverrides_ManagerForkOwners(kind)
     if #specGids + #condGids == 0 then return y end
     -- The fork live on this page (session-applied conditional first).
@@ -2133,6 +2140,14 @@ function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind)
     if #ovList == 0 then return y end
     local PP = EllesmereUI.PanelPP
 
+    -- Pinned to the sidebar's bottom edge: start where the last row ends
+    -- BOTTOM_PAD above it, unless the tiles above already reach lower.
+    local HDR_H, TILE_H, BOTTOM_PAD = 32, 58, 8
+    if viewH then
+        local top = -(viewH - (HDR_H + #ovList * TILE_H + BOTTOM_PAD))
+        if top < y then y = top end
+    end
+
     -- PAB section header: inset divider, centered caps label.
     local hdrLine = parent:CreateTexture(nil, "ARTWORK")
     PP.Height(hdrLine, 1)
@@ -2148,29 +2163,60 @@ function ns.BM_BuildOverrideList(parent, y, width, fontPath, kind)
     local hdrText = EllesmereUI.L("Overrides")
     if not hdrText:find("[\128-\255]") then hdrText = string.upper(hdrText) end
     hdr:SetText(hdrText)
-    y = y - 32
+    y = y - HDR_H
 
-    -- Rows are the shared manager tiles at the Player Aura Bars metrics (58px,
-    -- 14px pencil); the live fork is the selected tile with a gold dot.
-    -- Tile click = editing-as toggle, pencil = edit the group (card parity).
+    -- Rows are the shared manager tiles at the Player Aura Bars metrics (58px);
+    -- the live fork is the selected tile with a gold dot. Tile click =
+    -- editing-as toggle (card parity); a blocked group's tile is dimmed with
+    -- the reason as its tooltip, and the toggle refuses it too. The group in
+    -- effect keeps its look while its session is open, with the lock tooltip:
+    -- its click would close the session onto the base settings.
     local applyIcon = EllesmereUI.SpecOverrides_ApplyGroupIcon
+    local tileBlock = EllesmereUI.SpecOverrides_OverrideTileBlock
     local gold = EllesmereUI._SPECOV_GOLD
     for i = 1, #ovList do
         local ov = ovList[i]
+        local block, dim = tileBlock(kind, ov.kind, ov.gid)
         local tileH = EllesmereUI.BuildManagerTile(parent, y, {
-            width = width, fontPath = fontPath, height = 58, textRight = -28,
-            editSize = 14, editSnap = true,
+            width = width, fontPath = fontPath, height = TILE_H, textRight = -28,
             title = ov.name,
             subtitle = EllesmereUI.L(ov.kind == "spec" and "Spec" or "Conditional"),
             iconApply = function(tex) applyIcon(tex, ov.icon) end,
             selected = ov.active,
             statusDot = ov.active and gold or nil,
-            onSelect = function() EllesmereUI.SpecOverrides_ToggleOverrideEdit(ov.kind, ov.gid) end,
-            onEdit = function() EllesmereUI.SpecOverrides_EditOverrideGroup(ov.kind, ov.gid) end,
+            dimmed = dim,
+            tooltip = block,
+            onSelect = function() EllesmereUI.SpecOverrides_ToggleOverrideEdit(ov.kind, ov.gid, kind) end,
         })
         y = y - tileH
     end
-    return y - 8
+    return y - BOTTOM_PAD
+end
+
+-- Undo: a Buff Manager sidebar action (add, delete, copy, toggle, rename)
+-- is one step over the Raid Frames profile; undo and redo rebuild the lookup
+-- and the frames. The id counters stay out (ids are never reused).
+-- BmStep(label, tag, fn) returns fn wrapped in that step; the wrapper is
+-- made on first use (the options load after this file).
+local BmStep
+do
+    local step
+    BmStep = function(label, tag, fn)
+        return function(...)
+            if not step then
+                local A = EllesmereUI._UndoAction
+                if not A then return fn(...) end
+                step = A(function() return ns._bmRoot end,
+                    function() return ns.db and ns.db.profile end,
+                    function()
+                        RebuildLookup(ns.db)
+                        if ns.ReloadFrames then ns.ReloadFrames() end
+                    end,
+                    { nextId = true })
+            end
+            return step(label, tag, fn)(...)
+        end
+    end
 end
 
 function ns.BM_BuildPage(pageName, parent, yOffset)
@@ -2284,6 +2330,31 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             end
             if not found then selectedIndicator = specIndicators[1] or nil end
         end
+    end
+    -- Undo: the rows edit the selected indicator; a step keeps this selection
+    -- and undo selects it again (EllesmereUI._UndoView). The indicator is
+    -- looked up by id then: an undo puts back the tables a delete removed.
+    if EllesmereUI._UndoView then
+        local spec = selectedSpecKey
+        local inh = ns._bm2InhSel and { group = ns._bm2InhSel.group, id = ns._bm2InhSel.id }
+        local selId = selectedIndicator and selectedIndicator.id
+        local shown = inhSelInd or selectedIndicator
+        local name
+        if shown then
+            local ti = INDICATOR_TYPE_MAP[shown.type]
+            name = shown.name and EllesmereUI.L(shown.name) or EllesmereUI.L(ti and ti.name or shown.type or "")
+        end
+        local tok = inh and ("i:" .. tostring(inh.group) .. ":" .. tostring(inh.id)) or tostring(selId)
+        EllesmereUI._UndoView(tostring(spec) .. "|" .. tok, function()
+            selectedSpecKey = spec
+            ns._bm2InhSel = inh and { group = inh.group, id = inh.id }
+            selectedIndicator = nil
+            if selId and spec then
+                for _, ind in ipairs(GetSpecIndicators(ns.db, spec) or {}) do
+                    if ind.id == selId then selectedIndicator = ind break end
+                end
+            end
+        end, name)
     end
 
     -- Expose selected spec + indicator ID for preview logic. An inherited
@@ -2416,6 +2487,8 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         popup._srcValues, popup._srcOrder,
                         function() return chosen end,
                         function(v) chosen = v end)
+                    -- The popup's own choice, nothing saved: no undo step.
+                    srcDD._undoView = true
                     srcDD:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
                     popup._srcDD = srcDD
                     py = py - ROW_H - DD_GAP
@@ -2541,13 +2614,13 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         ns._bm2InhSel = { group = gkey, id = gind.id }
                         EllesmereUI:RefreshPage(true)
                     end,
-                    onToggle = function()
+                    onToggle = BmStep("Enabled", gind.name and EllesmereUI.L(gind.name) or EllesmereUI.L(gTypeName), function()
                         ns.BM2_SetInhDisabled(selectedSpecKey, gkey, gind.id,
                             not ns.BM2_InhDisabled(selectedSpecKey, gkey, gind.id))
                         RebuildLookup(db)
                         if ns.ReloadFrames then ns.ReloadFrames() end
                         EllesmereUI:RefreshPage(true)
-                    end,
+                    end),
                 })
             end
         end
@@ -2606,7 +2679,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     title = EllesmereUI.L("Add To"),
                     fontPath = fontPath,
                     items = EllesmereUI.SpecBucketMenuItems(selectedSpecKey, HealerRosterLead, ns.BM2_ForeverKey),
-                    onPick = function(key)
+                    onPick = BmStep("Add To", ind.name and EllesmereUI.L(ind.name) or EllesmereUI.L(typeName), function(key)
                         -- Target cap: silently blocked at the limit (house
                         -- silent-correction pattern; CountSpecIndicators
                         -- seeds only the picked bucket).
@@ -2616,15 +2689,15 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                             if ns.ReloadFrames then ns.ReloadFrames() end
                             EllesmereUI:RefreshPage(true)
                         end
-                    end,
+                    end),
                 })
             end,
-            onToggle = function()
+            onToggle = BmStep("Enabled", ind.name and EllesmereUI.L(ind.name) or EllesmereUI.L(typeName), function()
                 ind.enabled = not ind.enabled
                 RebuildLookup(db)
                 if ns.ReloadFrames then ns.ReloadFrames() end
                 EllesmereUI:RefreshPage(true)
-            end,
+            end),
             onDelete = function()
                 local spellName = ind.spells and #ind.spells > 0
                     and (SPELL_NAME_BY_ID[ind.spells[1]] or tostring(ind.spells[1]))
@@ -2634,7 +2707,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     message = "Are you sure you want to delete the indicator for " .. spellName .. "?",
                     confirmText = "Delete",
                     cancelText = "Cancel",
-                    onConfirm = function()
+                    onConfirm = BmStep("Delete Indicator", ind.name and EllesmereUI.L(ind.name) or EllesmereUI.L(typeName), function()
                         local list = GetSpecIndicators(db, selectedSpecKey)
                         for i = #list, 1, -1 do
                             if list[i].id == ind.id then tremove(list, i); break end
@@ -2652,7 +2725,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                         RebuildLookup(db)
                         if ns.ReloadFrames then ns.ReloadFrames() end
                         EllesmereUI:RefreshPage(true)
-                    end,
+                    end),
                 })
             end,
             -- Rename: the name is display-only, so a rename never touches
@@ -2666,12 +2739,12 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     placeholder = cur,
                     confirmText = EllesmereUI.L("Rename"),
                     cancelText = EllesmereUI.L("Cancel"),
-                    onConfirm = function(text)
+                    onConfirm = BmStep("Rename Indicator", ind.name and EllesmereUI.L(ind.name) or EllesmereUI.L(typeName), function(text)
                         text = text and text:gsub("^%s+", ""):gsub("%s+$", "") or ""
                         -- Empty reverts to the type-name default.
                         ind.name = (text ~= "") and text or nil
                         EllesmereUI:RefreshPage(true)
-                    end,
+                    end),
                 })
             end,
         })
@@ -2834,6 +2907,8 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     INDICATOR_TYPE_VALUES, INDICATOR_TYPE_ORDER,
                     function() return selectedType end,
                     function(v) selectedType = v end)
+                -- The popup's own choice, nothing saved: no undo step.
+                indDD._undoView = true
                 indDD:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
                 popup._indDD = indDD
                 py = py - ROW_H - DD_GAP
@@ -2897,7 +2972,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                                 if v then popup._v2NegFilters[k] = nil end
                             end
                         end,
-                        nil, 12)
+                        nil, 12, nil, nil, nil, { undo = false })
                     fltDD:SetSize(ddW, ROW_H)
                     fltDD:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, fltDDY)
                     popup._fltDD, popup._fltRefresh = fltDD, fltRefresh
@@ -2974,7 +3049,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                             popup._v2Extras[k] = v and true or nil
                             if not v then popup._v2Exact[k] = nil end
                         end,
-                        nil, 10, true)
+                        nil, 10, true, nil, nil, { undo = false })
                     exDD:SetSize(ddW, ROW_H)
                     exDD:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, exDDY)
                     popup._exDD, popup._exRefresh = exDD, exRefresh
@@ -2998,7 +3073,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 cTx:SetTextColor(1, 1, 1)
                 cBtn:SetScript("OnEnter", function() cBg:SetColorTexture(accentColor.r, accentColor.g, accentColor.b, 1) end)
                 cBtn:SetScript("OnLeave", function() cBg:SetColorTexture(accentColor.r, accentColor.g, accentColor.b, 0.8) end)
-                cBtn:SetScript("OnClick", function()
+                cBtn:SetScript("OnClick", BmStep("Add New", false, function()
                     if not selectedSpecKey then return end
                     if CountSpecIndicators(db, selectedSpecKey) >= MAX_PER_SPEC then return end
                     -- v2: create through the v2 store (correct id namespace, edited bucket),
@@ -3032,7 +3107,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                     if ns.ReloadFrames then ns.ReloadFrames() end
                     popup:Hide()
                     EllesmereUI:RefreshPage(true)
-                end)
+                end))
 
                 ns._addNewPopup = popup
             end
@@ -3049,7 +3124,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
     end
 
     -- Override list (shared with the Debuff Manager sidebar).
-    tileY = ns.BM_BuildOverrideList(sidebarFrame, tileY, sidebarW, fontPath, "bm")
+    tileY = ns.BM_BuildOverrideList(sidebarFrame, tileY, sidebarW, fontPath, "bm", visibleH)
 
     -------------------------------------------------------------------
     --  LEFT COLUMN (72%): Fixed top area + scrollable settings below
@@ -3183,6 +3258,8 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
                 ns._bm2InhSel = nil
                 EllesmereUI:RefreshPage(true)
             end)
+        -- Switches the view only: no undo step (a step keeps its own view).
+        specDD._undoView = true
         specDD:SetPoint("TOP", specLabel, "BOTTOM", 0, -7)
 
         -- Buff manager indicators on the preview

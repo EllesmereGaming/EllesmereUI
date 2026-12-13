@@ -385,8 +385,11 @@ local motion = {}   -- the session's host, its card handles and the dropdowns' r
 --   heading    false: no eyebrow, title or description (a caller that titles
 --              the cards itself); the cards then sit cardsTop below the top
 --   cardsTop   the cards' tops below the host's top (CARDS_TOP)
---   inUseText  the button's word on the side every kind is on ("In Use")
+--   inUseText  the button's word on the side every kind is on ("In Use");
+--              false keeps the button's own word there
 --   badgeText  the badge over that card (the card shell's "IN USE")
+--   badgeKey   the side that wears the badge in place of the side in use
+--              (the card shell's badgeKey)
 --   inUsePickable  true: that side's button stays lit (a pick there moves
 --              nothing); the tab dims it
 --   onPick(side)  after a card's button moved every kind (the tab refreshes
@@ -442,7 +445,7 @@ local function BuildMotionHero(host, opts)
         -- Theme tab's cards); the big cards show each side's motion.
         stateColors = true,
         cardW = MOTION_CARD_W, cardH = MOTION_CARD_H, stageH = MOTION_STAGE_H,
-        badgeSize = 13, badgeText = opts.badgeText,
+        badgeSize = 13, badgeText = opts.badgeText, badgeKey = opts.badgeKey,
         onPick = function(side)
             store.SetAll(side == "relaxed")
             if opts.onPick then opts.onPick(side) else EllesmereUI:RefreshPage() end
@@ -451,7 +454,8 @@ local function BuildMotionHero(host, opts)
     if not cards then return nil end
     local hero = { cards = cards, blockW = 2 * MOTION_CARD_W + SHELL_GAP,
         blockH = MOTION_CARD_H + DD_GAP + DD_ROW_H }
-    local inUseText = opts.inUseText or "In Use"
+    local inUseText = opts.inUseText
+    if inUseText == nil then inUseText = "In Use" end
     local inUsePickable = opts.inUsePickable == true
     -- A side is IN USE while every kind is on it; its button then has
     -- nothing to move.
@@ -491,7 +495,7 @@ local function BuildMotionHero(host, opts)
                 RefreshMotion(slot.refresh)
                 if opts.onChanged then opts.onChanged() end
             end,
-            nil, #items)
+            nil, #items, nil, nil, nil, { undo = true })
         PP.Point(dd, "TOP", handle.card, "BOTTOM", 0, -DD_GAP)
         slot.refresh = ddRefresh
         refreshers[side] = ddRefresh
@@ -548,6 +552,20 @@ local function BuildMotionPage(pageName, parent, yOffset)
     end
     y = y - 20 - (hasHero and (HERO_H + 20) or 0)
 
+    -- Animation Speed (owner 2026-11-30, the dev's feedback): one pace for
+    -- every relaxed motion (EllesmereUI.Motion.SetSpeed, live).
+    local W = EllesmereUI.Widgets
+    parent._showRowDivider = true
+    local _, h = W:DualRow(parent, y, {
+        type = "dropdown", text = "Animation Speed",
+        tooltip = "How long every relaxed fade, glide, unroll and count takes. Bar fills keep the game's own pace.",
+        values = { slower = "Slower", normal = "Normal", faster = "Faster" },
+        order = { "slower", "normal", "faster" },
+        getValue = function() return EllesmereUI.Motion.Speed() end,
+        setValue = function(v) EllesmereUI.Motion.SetSpeed(v) end,
+    }, EllesmereUI.BlankRowCfg())
+    y = y - h
+
     -- Framework contract: return the positive total content height.
     return math.abs(y)
 end
@@ -580,10 +598,13 @@ initFrame:SetScript("OnEvent", function(self)
         title       = "Appearance",
         description = "How every EllesmereUI module looks and moves: styles, motion, icons, glows, bars, windows, fonts and colors.",
         pages       = { PAGE_STYLE, PAGE_MOTION, PAGE_THEME, PAGE_ICONS, PAGE_GLOWS, PAGE_BARS, PAGE_WINDOWS, PAGE_TEXT, PAGE_COLORS },
+        -- Nine tabs: closer together than other modules' (the tab bar's
+        -- default room around a label is 30).
+        tabPad      = 18,
         -- The line under the title, per tab (the boards' wording). Text and
         -- Colors add that they reach every style while a module is on another.
         pageDescriptions = {
-            [PAGE_STYLE]   = "Pick each module's frame art first. The tabs after it shape the EllesmereUI Style look; fonts, colors, textures and glows reach every style.",
+            [PAGE_STYLE]   = "Pick each module's frame art first. The tabs after it shape the EllesmereUI Style look.",
             [PAGE_MOTION]  = "How the interface moves: instant, the way the game does, or relaxed, one kind of motion at a time.",
             [PAGE_THEME]   = "Pick a theme for the EllesmereUI Style look. Fine-tune icons, bars, windows, text and colors on their own tabs.",
             [PAGE_ICONS]   = "Every icon in the UI: action buttons, cooldowns, auras, reminders and trackers. Their glows have a tab of their own.",
@@ -663,8 +684,10 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI.ApplyColorsToOUF()
             -- Reset the active profile's Number Format to defaults
             EllesmereUI.ResetNumberFormat()
-            -- Relaxed Animations off again (live: every animation lands now)
+            -- Relaxed Animations off again (live: every animation lands now),
+            -- at the Normal speed
             EllesmereUI.Motion.SetEnabled(false)
+            EllesmereUI.Motion.SetSpeed(nil)
         end,
     })
 

@@ -65,8 +65,12 @@ local function ApplyAll()
         if not inCombat then
             LayoutBar(key)
         end
-        if not inCombat then EAB:ApplyBordersForBar(key) end
-        if not inCombat then EAB:ApplyShapesForBar(key) end
+        -- Button art, borders and the icon crop in combat too (a reload in
+        -- combat lands here under lockdown, website bug #586): our regions and
+        -- frames only; ApplyBorderStyle leaves a protected button's own
+        -- show / hide alone in combat, and the shape pass leaves the layout.
+        EAB:ApplyBordersForBar(key)
+        EAB:ApplyShapesForBar(key, inCombat)
         EAB:ApplyFontsForBar(key)
         EAB:ApplyBackgroundForBar(key)
         EAB:ApplyIconBackgroundForBar(key)

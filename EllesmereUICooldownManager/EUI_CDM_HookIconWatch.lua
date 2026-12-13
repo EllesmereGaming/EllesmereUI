@@ -19,15 +19,21 @@ local GetTime = GetTime
 local _isDruid, GetViewerFrame, hookFrameData = I._isDruid, I.GetViewerFrame, I.hookFrameData
 local IsCDMSettingsOpen, ResolveFrameSpellID = I.IsCDMSettingsOpen, I.ResolveFrameSpellID
 local ResolveSpellSettings, CdmChargeInfoFor = I.ResolveSpellSettings, I.CdmChargeInfoFor
+-- 12.2 ACCESS [CooldownViewer items]: every watcher and hook below that writes
+-- to a Blizzard item, its Cooldown, its charge text or its icon texture leaves
+-- an item that refuses our calls as Blizzard draws it (ns.CdmSkip, which owes
+-- the lift's refresh). The watch sets keep the item for after the lift.
+local IS_122 = EllesmereUI.IS_122 == true
 
 -------------------------------------------------------------------------------
 --  Audio Effect on CD Ready -- per-spell (CD/utility bars only)
 --  Plays a sound the moment a spell becomes ready. Edge-detected with an arm
 --  flag (armed only while NOT ready, played + disarmed on the ready edge), so it
 --  never fires on login (already ready -> never armed), on a GCD end, or per
---  render tick. The expiry edge comes from Blizzard's TriggerAvailableAlert (see
---  HookCdReadyAvailableAlert): the client sends NO event when a cooldown runs
---  out. Cooldown/charge events drive arming/readiness/resets via the
+--  render tick. The client sends NO event when a cooldown runs out, so the expiry
+--  edge comes from Blizzard's TriggerAvailableAlert where the item has a Blizzard
+--  alert (HookCdReadyAvailableAlert) and from a Cooldown widget of ours fed the
+--  spell's own duration (PushCdReadyExpiry). Cooldown/charge events drive arming/readiness/resets via the
 --  WatchCdReadySoundIfEnabled set -- NEVER the SetDesaturated visual hook, which
 --  fires at repaint moments unrelated to the real cooldown where GetSpellCooldown
 --  can report a transient isActive=true/isOnGCD=false race that false-armed
@@ -83,9 +89,10 @@ end
 -- / charge race). Costs the sound on real cooldowns under ~1.6s (rare in CDM).
 local CD_READY_MIN_ARM = 1.6
 
--- Both drivers (Blizzard's available alert and the event fallback) can land on
--- the same cooldown end a frame apart -- one shared throttle keeps that single.
-local CD_READY_SOUND_GAP = 0.5
+-- One play per cooldown per spell: several frames can show one spell, and the
+-- alert/event drivers can land a GCD apart. Cleared by a new cooldown (cap: safety).
+local CD_READY_SOUND_GAP = 5
+local _cdReadyPlayedAt = {}
 
 -- Is the spell READY now? Charge spells: only at MAX charges (recharge not
 -- running). Non-charge: not on a real (non-GCD) cooldown. liveSid = resolved
@@ -134,18 +141,48 @@ end
 local function PlayCdReadySound(fd, key, liveSid, sid, bk, src)
     fd._cdReadyArmed = false
     local now = GetTime()
-    local last = fd._cdReadySoundAt
+    local last = _cdReadyPlayedAt[sid]
     if last and (now - last) < CD_READY_SOUND_GAP then return end
-    fd._cdReadySoundAt = now
+    _cdReadyPlayedAt[sid] = now
     local path = ns.FOCUSKICK_SOUND_PATHS and ns.FOCUSKICK_SOUND_PATHS[key]
     if path then PlaySoundFile(path, "Master") end
+end
+
+-- Expiry edge of our own: Blizzard runs TriggerAvailableAlert only for items with a
+-- Blizzard alert set. A Cooldown widget of ours at alpha 0 (shown, so it ticks), set
+-- while armed; its done re-evaluates. Charge spells keep the SPELL_UPDATE_CHARGES edge.
+local EvalCdReadySound
+local function PushCdReadyExpiry(frame, fd, liveSid, isCharge)
+    if not C_Spell.GetSpellCooldownDuration or isCharge then return end
+    local w = fd._cdReadyExpiry
+    if not w then
+        w = CreateFrame("Cooldown", nil, UIParent)
+        w:SetSize(1, 1)
+        w:SetPoint("TOPLEFT")
+        w:SetAlpha(0)
+        w:EnableMouse(false)
+        w:SetDrawSwipe(false)
+        w:SetDrawEdge(false)
+        w:SetDrawBling(false)
+        w:SetHideCountdownNumbers(true)
+        w:SetScript("OnCooldownDone", function()
+            EvalCdReadySound(frame, fd)
+        end)
+        fd._cdReadyExpiry = w
+    end
+    -- The spell's own cooldown, GCD left out: a widget fed the GCD could end at a GCD's
+    -- end, where the cooldown read is not to be trusted outside SPELL_UPDATE_COOLDOWN (a
+    -- GCD tail reads active and not on GCD). A reset is heard at its own
+    -- SPELL_UPDATE_COOLDOWN (the ready branch), and a zero duration clears the widget.
+    local dur = C_Spell.GetSpellCooldownDuration(liveSid, true)
+    if dur then w:SetCooldownFromDurationObject(dur, true) end
 end
 
 -- Shared evaluator (SPELL_UPDATE_COOLDOWN + SPELL_UPDATE_CHARGES via the
 -- WatchCdReadySoundIfEnabled set). Arms while not ready, plays + disarms on the
 -- ready edge, deferred one frame and re-confirmed so a charge/GCD-tail race
 -- cannot false-fire. Zero-cost on the feature flag. primeOnly: arm state only.
-local function EvalCdReadySound(frame, fd, primeOnly)
+function EvalCdReadySound(frame, fd, primeOnly)
     if not ns._cdmAnyCdReadySound then return end
     if not fd then return end
     if fd._isProcessingOverride then return end
@@ -179,9 +216,19 @@ local function EvalCdReadySound(frame, fd, primeOnly)
     end
     if not CdReadyIsReady(liveSid) then
         -- On cooldown (or a charge spell below max): arm.
+        local same = fd._cdReadyArmed and fd._cdReadyArmedSid == sid2
         if not fd._cdReadyArmed then fd._cdReadyArmedAt = GetTime() end
         fd._cdReadyArmed = true
         fd._cdReadyArmedSid = sid2
+        -- A cooldown runs (the read above: active and not the GCD alone, or a charge
+        -- spell below max): the next ready edge may play. Cleared on every arm, never on
+        -- a second read of isOnGCD, which the docs allow to be nil.
+        _cdReadyPlayedAt[sid2] = nil
+        -- A prime (the appearance restyle, up to five a second in combat) pushes only an
+        -- icon it arms now; SPELL_UPDATE_COOLDOWN re-pushes a running one.
+        if not (primeOnly and same) then
+            PushCdReadyExpiry(frame, fd, liveSid, CdReadyIsChargeSpell(liveSid))
+        end
     elseif fd._cdReadyArmed and not primeOnly and CdReadyIsReady(liveSid, true) then
         if fd._cdReadyArmedSid ~= sid2 then
             -- Spell on this frame changed since arming (spec/talent swap); stale arm.
@@ -222,11 +269,12 @@ local function EvalCdReadySound(frame, fd, primeOnly)
     end
 end
 
--- PRIMARY driver for non-charge spells: Blizzard's "cooldown just became
--- available" edge. The client dispatches NO event on cooldown expiry;
--- TriggerAvailableAlert simulates the final SPELL_UPDATE_COOLDOWN from the
+-- Expiry driver for non-charge spells whose item has a Blizzard alert set: Blizzard's
+-- "cooldown just became available" edge. The client dispatches NO event on cooldown
+-- expiry; TriggerAvailableAlert simulates the final SPELL_UPDATE_COOLDOWN from the
 -- viewer's OnUpdate against the real endTime (riding SPELL_UPDATE_COOLDOWN alone
--- never sees the expiry). Post-hooking the alert is the same taint-safe idiom as
+-- never sees the expiry). Without a Blizzard alert the item never runs it, and our
+-- own widget (PushCdReadyExpiry) gives the edge. Post-hooking the alert is the same taint-safe idiom as
 -- EnsureBuffSoundHook on TriggerAuraAppliedAlert: no secret duration read, lands
 -- on the exact frame. Charge spells stay with the SPELL_UPDATE_CHARGES watcher:
 -- this alert fires on the FIRST charge, but CDM readiness means back at MAX.
@@ -267,7 +315,8 @@ end
 -- evaluated on SPELL_UPDATE_COOLDOWN + SPELL_UPDATE_CHARGES (refill to max),
 -- reading isActive/isOnGCD once state settles: covers arming, charge readiness
 -- and cooldown RESETS. The expiry edge belongs to the available-alert hook above
--- (this pass backs it up between GCDs); there is NO SetDesaturated driver.
+-- and the widget of PushCdReadyExpiry (this pass backs them up between GCDs);
+-- there is NO SetDesaturated driver.
 function ns.WatchCdReadySoundIfEnabled(frame)
     if not frame then return end
     local fd = hookFrameData[frame]
@@ -383,6 +432,8 @@ ns._chargeCdTextWatch = ns._chargeCdTextWatch or setmetatable({}, { __mode = "k"
 -- current charge state. Self-unwatches when the setting is off or the frame lost
 -- its spell, so the set drains itself (mirrors EvalMaxStacksFrame).
 local function EvalChargeCdTextFrame(frame, fd)
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fcw = _ecmeFC[frame]
     local sidw = fcw and fcw.spellID
     local bkw = fcw and fcw.barKey
@@ -499,6 +550,8 @@ local function ReagentCountHidden(sid, bd)
 end
 
 local function EvalZeroChargeTextFrame(frame, fd)
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fs = frame.ChargeCount and frame.ChargeCount.Current
     local fcz = _ecmeFC[frame]
     local sidz = fcz and fcz.spellID
@@ -560,6 +613,8 @@ end
 
 function ns.WatchZeroChargeTextIfEnabled(frame)
     if not frame then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     local fd = hookFrameData[frame]
     if not fd then return end
     local fcz = _ecmeFC[frame]
@@ -641,6 +696,8 @@ do
     local wrote = setmetatable({}, { __mode = "k" })
 
     local function WriteChargeCount(frame)
+        -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+        if IS_122 and ns.CdmSkip(frame) then return end
         local cc = frame.ChargeCount
         local fs = cc and cc.Current
         if not fs then return end
@@ -1200,6 +1257,8 @@ local function ArmCdStateEval(frame, fd, cse, cseShift, lowAlpha, hideUntilSpent
         fd._cdStatePending = pending
         pending:SetScript("OnUpdate", function(self)
             self:Hide()
+            -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+            if IS_122 and ns.CdmSkip(frame) then return end
             local fc3 = _ecmeFC[frame]
             local sid3 = fc3 and fc3.spellID
             local bk3 = fc3 and fc3.barKey
@@ -1620,6 +1679,8 @@ local function TryHookSwiftmend(frame, fd)
     hooksecurefunc(iconWidget, "SetVertexColor", function()
         if smGuard then return end
         if not SwiftmendEnabled() then return end
+        -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+        if IS_122 and ns.CdmSkip(frame) then return end
         smGuard = true
         iconWidget:SetVertexColor(1, 1, 1)
         smGuard = false
@@ -1671,6 +1732,8 @@ end
 
 local function ApplyResourceTint(frame, fd, fromBlizzard)
     if not ns._cdmAnyNoResourceTint then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local tex = fd and fd.tex
     if not tex or fd._isBuffViewerFrame then return end
@@ -1735,6 +1798,8 @@ ns.CdmApplyResourceTint = ApplyResourceTint
 -------------------------------------------------------------------------------
 local function ApplyCustomIcon(frame, fd)
     if not ns._cdmAnyCustomIcon then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local tex = fd and fd.tex
     if not tex then return end
@@ -1795,6 +1860,8 @@ ns.ApplyCustomIcon = ApplyCustomIcon
 -------------------------------------------------------------------------------
 local function ApplyOnlyNumbers(frame, fd, barData)
     if not barData then return end
+    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
+    if IS_122 and ns.CdmSkip(frame) then return end
     fd = fd or hookFrameData[frame]
     local osn = barData.onlyShowNumbers
     if osn or barData.chargesOnly then

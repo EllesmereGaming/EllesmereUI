@@ -256,6 +256,13 @@ function PaletteView:PointerPolar()
     local mx, my = GetCursorPosition()
     mx, my = mx / es, my / es
 
+    -- Back within a unit of where the menu opened: the release snippet's
+    -- unmoved box, which does not latch, so a release there fires the Default
+    -- Action wherever the ring's centre is (AdvanceArc draws it there). Live
+    -- menus with a default only.
+    local gx = self._defaultCell and self._gateX
+    self._atGate = gx and abs(mx - gx) < 1 and abs(my - self._gateY) < 1 or nil
+
     if not self._steered then
         if abs(mx - self._gateX) < 1 and abs(my - self._gateY) < 1 then return nil end
         self._steered = true
@@ -371,6 +378,13 @@ function PaletteView:AdvanceArc()
     local best = self:HitTest(theta, dist)
 
     local _, iconSize, deadZone = self:Geom()
+    -- Not pointing anywhere yet (unmoved, inside the dead zone, or back in
+    -- the unmoved box): the Default Action, the same cell the release
+    -- snippet falls back to.
+    if self._defaultCell
+       and (self._atGate or (not best and (not theta or dist < deadZone))) then
+        best = self._defaultCell
+    end
     local decay, aDecay = FalloffRatios(p)
     local minS   = p.fanMinScale or 0.30
     local minA   = p.fanMinAlpha or 0.12

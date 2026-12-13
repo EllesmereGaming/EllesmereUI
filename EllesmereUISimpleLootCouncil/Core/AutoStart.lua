@@ -200,7 +200,8 @@ end
 
 
 local function Consider(kill, drop)
-    local listID, link = drop.lootListID, drop.itemHyperlink
+
+    local listID, link = drop.lootListKey or drop.lootListID, drop.itemHyperlink
     if not listID or type(link) ~= "string" then return end
     local taken = kill.taken[listID]
     if taken then

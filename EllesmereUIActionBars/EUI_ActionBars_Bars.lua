@@ -258,9 +258,11 @@ function ns.RebuildBarPaging(barKey, onlyIfChanged)
                 RegisterStateDriver(frame, "page", conditions)
             end
         else
-            -- No paging configured: remove state driver, restore fixed page
+            -- No paging: restore the fixed page on frame, buttons and state-page,
+            -- so re-adding paging later is a state change the driver acts on.
             UnregisterStateDriver(frame, "page")
-            frame:Execute(("self:SetAttribute('actionpage', %d)"):format(defaultPage))
+            frame:Execute(("self:SetAttribute('state-page', '%d'); self:SetAttribute('actionpage', %d); self:ChildUpdate('eab-page', %d)")
+                :format(defaultPage, defaultPage, defaultPage))
         end
     end
 

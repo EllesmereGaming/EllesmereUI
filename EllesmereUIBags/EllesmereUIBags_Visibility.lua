@@ -1893,6 +1893,15 @@ function ns.PanelRowMenu(root, key)
         sub:CreateRadio(EllesmereUI.L("Only Gold"), Is, Set, "gold")
         sub:CreateRadio(EllesmereUI.L("Gold and Silver"), Is, Set, "silver")
         sub:CreateRadio(EllesmereUI.L("Gold, Silver and Copper"), Is, Set, "copper")
+        if EllesmereUI.IS_FOREVER then
+            local GL = EllesmereUI.GetGoldLedger()
+            local fac = root:CreateButton(EllesmereUI.L("Factions"))
+            fac.off = not GL.IsTracking()
+            local function IsF(v) return GL.FactionMode() == v end
+            local function SetF(v) GL.SetFactionMode(v) end
+            fac:CreateRadio(EllesmereUI.L("My Faction"), IsF, SetF, "faction")
+            fac:CreateRadio(EllesmereUI.L("All Factions"), IsF, SetF, "all")
+        end
     end
 end
 

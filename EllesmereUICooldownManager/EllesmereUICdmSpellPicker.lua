@@ -654,7 +654,10 @@ local function EnumerateCDMViewerSpells(includeBuffViewer)
         local viewer = _G[vName]
         if viewer and viewer.itemFramePool and viewer.itemFramePool.EnumerateActive then
             for frame in viewer.itemFramePool:EnumerateActive() do
-                if frame:IsShown() or frame.cooldownInfo then
+                -- 12.2 ACCESS [CooldownViewer items]: a refusing item counts by
+                -- its cooldownInfo alone (no IsShown read; ns.CdmSkip).
+                if ((EllesmereUI.IS_122 ~= true or not ns.CdmSkip(frame)) and frame:IsShown())
+                   or frame.cooldownInfo then
                     local sid = GetCanonicalSpellIDForFrame(frame)
                     -- Dedup identity: BUFF viewer can have two cooldownIDs share
                     -- one spellID (e.g. Diabolist: Demonic Art vs Diabolic
@@ -1983,6 +1986,9 @@ function ns.MarkCDMSpellCacheDirty()
     if DropRankFamilies then DropRankFamilies() end
     -- Tracking Bars: which bars are unlearned is decided again (EllesmereUICdmTbbDecimals.lua).
     if ns.TBBDecimals_SpellsChanged then ns.TBBDecimals_SpellsChanged() end
+    -- Glow at Stacks twins: each entry's aura ids are read again (EUI_CDM_StackGlowTwin.lua).
+    if ns.StackGlowTwin_SpellsChanged then ns.StackGlowTwin_SpellsChanged() end
+    if ns.BarGlowStackGate_SpellsChanged then ns.BarGlowStackGate_SpellsChanged() end
 end
 
 local function RebuildCDMSpellCaches()

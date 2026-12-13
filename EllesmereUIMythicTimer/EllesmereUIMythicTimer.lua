@@ -3,7 +3,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  EllesmereUIMythicTimer.lua  --  M+ Timer overlay for EllesmereUI
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.RegisterNumberFormatCallback and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.WidestDigit and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.RoundCorners and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.CloseWindow) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the death tooltip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the run summary's close button fades it out through CloseWindow):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the run summary redraws through the parent's RegisterNumberFormatCallback, and the texts naming players take font families through its ApplyModuleFontFamily / SetFontFamily; the timer and forces bar fills and the cast bars' background paint their Gradients through its Gradient, the forces fill's End mode through its GradientEndColor; the timer, forces and cast bars round their corners through its RoundCorners)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.RegisterNumberFormatCallback and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.WidestDigit and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.RoundCorners and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.CloseWindow and EllesmereUI.RoundedIcon) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the death tooltip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the run summary's close button fades it out through CloseWindow):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the run summary redraws through the parent's RegisterNumberFormatCallback, and the texts naming players take font families through its ApplyModuleFontFamily / SetFontFamily; the timer and forces bar fills and the cast bars' background paint their Gradients through its Gradient, the forces fill's End mode through its GradientEndColor; the timer, forces and cast bars round their corners through its RoundCorners, and a rounded cast icon is marked as game icon art through its RoundedIcon)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 local EMT = EllesmereUI.Lite.NewAddon(ADDON_NAME)
@@ -1036,6 +1036,11 @@ end
 -- children (avoids the invisible-click-catcher pattern).
 local function TrackerShouldBeHidden()
     if not (db and db.profile and db.profile.enabled) then return false end
+    -- The Quest Tracker's own tracker keeps Blizzard's muted by alpha and
+    -- must never see it hidden (it clicks Blizzard's blocks); it hides its
+    -- own list in a key through the suppression below.
+    local qt = EllesmereUI._ModuleNS.EllesmereUIQuestTracker
+    if qt and type(qt.UseCustomTracker) == "function" and qt.UseCustomTracker() == true then return false end
     -- Hide during active challenge AND after it completes but before the
     -- player has left the dungeon instance. Blizzard's end-of-run fanfare
     -- flips IsChallengeModeActive() back to false while the user is still
@@ -1328,7 +1333,9 @@ local unlockLayoutActive = false -- force preview layout while Unlock Mode is op
 --
 -- Border carrier is parented to the STANDALONE frame (not the host): the host
 -- uses SetClipsChildren to cut fill fringe, which would also clip an outward
--- textured border if the border lived inside the host. Frame level is raised
+-- textured border if the border lived inside the host. The carrier never clips
+-- either: a textured style draws outside it, so in Gaps mode neighbouring
+-- segments' borders may meet (Gap Size spaces them). Frame level is raised
 -- above the host's tick layer every apply so the continuous TICKS fill cannot
 -- paint over the border strips.
 local function ApplyBorderTo(parent, anchor, key, p, size, texKey, r, g, b, a, px)
@@ -1346,11 +1353,6 @@ local function ApplyBorderTo(parent, anchor, key, p, size, texKey, r, g, b, a, p
     if not bf then
         bf = CreateFrame("Frame", nil, parent)
         bf:EnableMouse(false)
-        -- Clip every border (including textured styles with an outward
-        -- offsetX/offsetY, e.g. Glow/Blizzard) strictly to the area of "bf"
-        -- (== the bar/segment). Without this, textured border styles spill past
-        -- the segment edges and overlap in the gaps between segments.
-        bf:SetClipsChildren(true)
         parent[key] = bf
         parent._emtBordersBuilt = true
     end
@@ -1665,6 +1667,10 @@ do
     local PLATE_UNITS = {}
     for i = 1, 40 do PLATE_UNITS[i] = "nameplate" .. i end
     local GROUP_UNITS = { "player", "party1", "party2", "party3", "party4" }
+    -- 12.2 UNTAGGED [C_ScenarioInfo.GetUnitCriteriaProgressValues]: SetValue
+    -- takes a secret only when it is tagged, and the forces values are not, so a
+    -- secret value places no segment there (UpdatePullSegments, tagged the same).
+    local IS_122 = EllesmereUI.IS_122 == true
 
     -- A secret never counts as true.
     local function IsPlainTrue(v)
@@ -1732,7 +1738,9 @@ do
                     -- only ever handed to SetValue, never read: the nil test
                     -- reads its type tag, never the (secret) value.
                     local value = C_ScenarioInfo.GetUnitCriteriaProgressValues(unit)
-                    if type(value) ~= "nil" then
+                    -- 12.2 UNTAGGED [C_ScenarioInfo.GetUnitCriteriaProgressValues]:
+                    -- once tagged, drop the IS_122 test.
+                    if type(value) ~= "nil" and not (IS_122 and issecretvalue(value)) then
                         n = n + 1
                         anchor = PlaceSegment(f, n, anchor, value)
                     end

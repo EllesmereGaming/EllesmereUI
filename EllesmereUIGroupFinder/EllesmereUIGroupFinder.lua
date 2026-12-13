@@ -77,11 +77,11 @@ function ns.OwnListBorderColor()
     local mode = ns.OwnListGet("borderColorMode")
     if mode == "accent" then
         local a = EllesmereUI.ELLESMERE_GREEN
-        return a.r, a.g, a.b
+        return a.r, a.g, a.b, 1
     elseif mode == "class" then
         local _, cls = UnitClass("player")
         local cc = cls and EllesmereUI.GetClassColor(cls)
-        if cc then return cc.r, cc.g, cc.b end
+        if cc then return cc.r, cc.g, cc.b, 1 end
     end
     return ns.OwnListBorderCustomColor()
 end

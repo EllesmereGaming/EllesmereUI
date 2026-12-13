@@ -43,3 +43,8 @@ __pycache__/
 !/.tools/tests/
 /.tools/tests/*
 !/.tools/tests/test_guardrails.py
+
+# Wisp & Ruin: the game's own addon folder stays on the maintainer's PC until it is
+# ready. Its resident file and options page are tracked; they stand down wherever the
+# client has no such addon (EllesmereUI.HELD_BACK_ADDONS in EllesmereUI.lua).
+/EllesmereUIWispAndRuin/

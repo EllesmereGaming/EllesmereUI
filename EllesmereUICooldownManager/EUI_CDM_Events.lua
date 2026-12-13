@@ -11,7 +11,7 @@ local I = ns._internals
 if not I or I.broken then return end
 I.broken = true
 
-local ECME, _bonusScanSeen, _cdmViewerNames = I.ECME, I._bonusScanSeen, I._cdmViewerNames
+local ECME, _cdmViewerNames = I.ECME, I._cdmViewerNames
 local _ecmeFC, _maxChargeCount = I._ecmeFC, I._maxChargeCount
 local _multiChargeSpells, CheckSpecChange = I._multiChargeSpells, I.CheckSpecChange
 local OnProcGlowEvent = I.OnProcGlowEvent
@@ -65,6 +65,7 @@ eventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
 eventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 eventFrame:RegisterEvent("UPDATE_BINDINGS")
 eventFrame:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
+eventFrame:RegisterEvent("UPDATE_MACROS")
 eventFrame:RegisterEvent("ACTIONBAR_PAGE_CHANGED")
 eventFrame:RegisterEvent("UPDATE_BONUS_ACTIONBAR")
 eventFrame:RegisterEvent("UPDATE_OVERRIDE_ACTIONBAR")
@@ -174,6 +175,9 @@ local function ScheduleTalentRebuild()
                 end
             end
         end
+        -- 12.2 ACCESS [CooldownViewer items]: the own-drawn twins are no
+        -- viewer children; same reset (EUI_CDM_OwnDrawn.lua).
+        if EllesmereUI.IS_122 == true then ns.OdResetIdentity() end
         ns._cdmUnresolvedRetries = 0  -- fresh window; see FullCDMRebuild
         -- Rebuild keybind cache (talent swap may change action slot contents)
         UpdateCDMKeybinds()
@@ -210,6 +214,12 @@ local BAR_REBIND_EVENTS = {
 eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
     if not ECME.db then return end
     if ns._barGlowRebindOn and BAR_REBIND_EVENTS[event] then ns.QueueBarGlowRebind(event, unit) end
+    if event == "UPDATE_MACROS" then
+        -- Macro created, renamed or deleted: rebuild the name map on next use
+        -- (EUI_CDM_Rebuild.lua, loaded before this file).
+        ns.InvalidateMacroNameMap()
+        return
+    end
     if event == "PLAYER_LOGOUT" then
         ns.SaveCachedBarSizes()
         return
@@ -237,33 +247,15 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
     if event == "UPDATE_BINDINGS" or event == "ACTIONBAR_SLOT_CHANGED"
        or event == "ACTIONBAR_PAGE_CHANGED" or event == "UPDATE_BONUS_ACTIONBAR"
        or event == "UPDATE_OVERRIDE_ACTIONBAR" or event == "UPDATE_VEHICLE_ACTIONBAR" then
-        -- A page/bonus/override/vehicle swap only changes which page is
-        -- active, not the contents of the slots the stable scan reads -- so it
-        -- cannot change the cache. Drop it, and with it the rebuild storm a
-        -- stealthing rogue or shapeshifting druid used to cause. Only
+        -- A page/bonus/override/vehicle swap changes which page the main bar
+        -- shows, and both scans rank that page first (Keep Keys on Bar Swap
+        -- keeps the other pages' keys behind it), so a swap rebuilds the keys
+        -- on the next frame (ns.CDMKeybindPageSwap), coalesced to one per
+        -- frame, never after the slot-storm debounce below. Only
         -- UPDATE_BINDINGS and ACTIONBAR_SLOT_CHANGED are real edits.
-        --
-        -- Exception, as insurance: let the first sighting of each bonus bar
-        -- through, in case that form's slots (73-132) are only populated when
-        -- the player first shifts into it rather than at login.
-        --
-        -- Without stable keys the keys follow the page the bars show, so a swap
-        -- rebuilds them on the next frame (ns.CDMKeybindPageSwap), never after
-        -- the slot-storm debounce below.
         if event ~= "UPDATE_BINDINGS" and event ~= "ACTIONBAR_SLOT_CHANGED" then
-            if not (ns.CDMStableKeybindsEnabled and ns.CDMStableKeybindsEnabled()) then
-                ns.CDMKeybindPageSwap()
-                return
-            end
-            local firstSighting = false
-            if event == "UPDATE_BONUS_ACTIONBAR" then
-                local offset = GetBonusBarOffset and GetBonusBarOffset() or 0
-                if offset > 0 and not _bonusScanSeen[offset] then
-                    _bonusScanSeen[offset] = true
-                    firstSighting = true
-                end
-            end
-            if not firstSighting then return end
+            ns.CDMKeybindPageSwap()
+            return
         end
         -- Debounce: one-button rotation addons fire ACTIONBAR_SLOT_CHANGED on every GCD. Rapid-fire events coalesce into a single update 0.5s after the last event.
         _keybindDue = GetTime() + 0.5

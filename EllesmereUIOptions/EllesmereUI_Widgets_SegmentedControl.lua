@@ -29,6 +29,10 @@ local HideWidgetTooltip = EllesmereUI.HideWidgetTooltip
 --      onToggle     = function(key),  -- called when a segment is clicked
 --      isDisabled   = function(key) -> bool  (optional, grays out segment)
 --      disabledTip  = function(key) -> string (optional, tooltip for disabled)
+--      undo         = bool (optional): a click is an undo step, the checked
+--                     key its value and onToggle its setter. Only for a
+--                     control that writes one value. false: a view switch
+--                     (writes nothing saved): no step and no barrier.
 --  }
 --  Returns: frame, height, refreshFn, buttons (key -> segment button)
 -------------------------------------------------------------------------------
@@ -149,6 +153,32 @@ local function BuildSegmentedControl(cfg)
     capRightAccent:SetVertexColor(ACCENT.r, ACCENT.g, ACCENT.b, 0.05)
     capRightAccent:Hide()
 
+    -- The checked key (the first one, for a control that checks several).
+    local function Checked()
+        for i = 1, numKeys do
+            local k = cfg.keys[i]
+            if cfg.getChecked and cfg.getChecked(k) then return k end
+        end
+    end
+    -- Every key's checked state as one string ("10"): a click that leaves it
+    -- as it was changed nothing the player can see, so it is no barrier.
+    local function CheckedSig()
+        local s = ""
+        if not cfg.getChecked then return s end
+        for i = 1, numKeys do s = s .. (cfg.getChecked(cfg.keys[i]) and "1" or "0") end
+        return s
+    end
+    local function Click(key)
+        local u = cfg.undo and cfg.onToggle and EllesmereUI._UndoBegin(frame, Checked, cfg.onToggle, "dropdown", cfg.labels)
+        local before = not u and cfg.undo ~= false and CheckedSig()
+        if cfg.onToggle then cfg.onToggle(key) end
+        if u then
+            EllesmereUI._UndoEnd(u)
+        elseif before and before ~= CheckedSig() then
+            EllesmereUI._UndoBarrier(frame)
+        end
+    end
+
     -- Cap click zones anchored to pillBody for now, re-anchored after segments
     local capLeftBtn = CreateFrame("Button", nil, frame)
     capLeftBtn:SetSize(capW, SEG_H)
@@ -157,7 +187,7 @@ local function BuildSegmentedControl(cfg)
     capLeftBtn:SetScript("OnClick", function()
         local key = cfg.keys[1]
         if cfg.isDisabled and cfg.isDisabled(key) then return end
-        if cfg.onToggle then cfg.onToggle(key) end
+        Click(key)
     end)
     capLeftBtn:SetScript("OnEnter", function()
         local key = cfg.keys[1]
@@ -184,7 +214,7 @@ local function BuildSegmentedControl(cfg)
     capRightBtn:SetScript("OnClick", function()
         local key = cfg.keys[numKeys]
         if cfg.isDisabled and cfg.isDisabled(key) then return end
-        if cfg.onToggle then cfg.onToggle(key) end
+        Click(key)
     end)
     capRightBtn:SetScript("OnEnter", function()
         local key = cfg.keys[numKeys]
@@ -294,7 +324,7 @@ local function BuildSegmentedControl(cfg)
 
         btn:SetScript("OnClick", function()
             if cfg.isDisabled and cfg.isDisabled(key) then return end
-            if cfg.onToggle then cfg.onToggle(key) end
+            Click(key)
         end)
 
         btn:SetScript("OnEnter", function()

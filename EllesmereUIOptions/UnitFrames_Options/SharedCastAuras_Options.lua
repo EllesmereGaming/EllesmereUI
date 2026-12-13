@@ -375,7 +375,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
             local fillSw, fillUpdate = AddCastColorSwatch("Fill Color", "castbarFillColor", { r = 1, g = 0.7, b = 0 })
             -- The player's Gradient is on: the fill color dims, and a click on it turns it off.
             if castGradient then
-                local fillAlpha = EllesmereUI.GradientSibling(leftRgn, fillSw, {}, castGradient)
+                local fillAlpha = EllesmereUI.GradientSibling(leftRgn, fillSw, {}, castGradient, true)
                 local function applyFillAlpha()
                     if fillUpdate then fillUpdate() end
                     fillSw:SetAlpha(fillAlpha())
@@ -619,11 +619,16 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
                       if EllesmereUI.BlizzStyle.Get("unitframes") or not GetShowIcon() then return true end
                       local s = UNIT_DB_MAP[optState.selectedUnit]()
                       return (s.portraitStyle or db.profile.portraitStyle or "attached") == "none"
+                          or ns.UF_IsPortraitBarOverlay(s, optState.selectedUnit)
                           or s.showPortrait == false
                           or (s.portraitMode or db.profile.portraitMode or "2d") == "none"
                   end,
                   disabledTooltip = function()
                       if EllesmereUI.BlizzStyle.Get("unitframes") then return EllesmereUI.BlizzStyle.Label("unitframes") end
+                      local s = UNIT_DB_MAP[optState.selectedUnit]()
+                      if ns.UF_IsPortraitBarOverlay(s, optState.selectedUnit) then
+                          return "This option requires a Portrait Mode other than Health Bar Overlay."
+                      end
                       return "This option requires a visible Portrait and Show Icon."
                   end,
                   rawTooltip = function() return not EllesmereUI.BlizzStyle.Get("unitframes") end,
@@ -754,7 +759,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
     local castTextPosValues = { none = "None", left = "Left", right = "Right", center = "Center" }
     local castTextPosOrder = { "none", "left", "right", "center" }
     castTextRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Spell Name", values=castTextPosValues, order=castTextPosOrder,
+        { type="dropdown", text="Spell Name", undoDeep=true, undoCogShallow=true, undoColorShallow=true, values=castTextPosValues, order=castTextPosOrder,
           getValue=function() return SValSupported("castSpellNameSide", "left") end,
           setValue=function(v)
             local s = UNIT_DB_MAP[optState.selectedUnit]()
@@ -969,7 +974,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
 
     -- Row 4: Spell Target (position dropdown + cog + swatch) | Reverse Fill
     castTargetRow, h = W:DualRow(parent, y,
-        { type="dropdown", text="Spell Target", values=castTextPosValues, order=castTextPosOrder,
+        { type="dropdown", text="Spell Target", undoDeep=true, undoCogShallow=true, undoColorShallow=true, values=castTextPosValues, order=castTextPosOrder,
           -- Combine Spell Name and Target appends the target to the spell
           -- name string; the separate target display greys out and no-ops
           -- while it is on.
@@ -1871,11 +1876,32 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                         if ps.buffSpells and #ps.buffSpells > 0 then return true end
                         return false
                     end
+                    -- The editor closed (Player Aura Bars parity). Filters added
+                    -- in it go into the Show lane and a broad mode (All Buffs /
+                    -- Has Duration) goes off so they show: one undo step. Adds,
+                    -- deletes and renames change the list, so it is read again.
+                    local function FiltersEditorClosed(ids)
+                        if #ids > 0 then
+                            EllesmereUI._UndoDo(rgn, nil, nil, true, function() ReloadAndUpdate() end, function()
+                                ps.buffFilters = ps.buffFilters or {}
+                                for i = 1, #ids do
+                                    ps.buffFilters[ids[i]] = true
+                                    if ps.buffNegFilters then ps.buffNegFilters[ids[i]] = nil end
+                                end
+                                if ps.buffNegFilters and not next(ps.buffNegFilters) then ps.buffNegFilters = nil end
+                                ps.buffShowAll = false
+                                ps.buffHasDuration = nil
+                            end)
+                            ReloadAndUpdate()
+                        end
+                        if cbRefresh then cbRefresh(true) end
+                        EllesmereUI:RefreshPage()
+                    end
                     local function FilterItems()
                         local items = {
                             { isTopAction = true, label = "Edit Filters", onClick = function()
                                 if ns.PABMP_ShowFilterEditor then
-                                    ns.PABMP_ShowFilterEditor()
+                                    ns.PABMP_ShowFilterEditor(FiltersEditorClosed)
                                     -- Filter edits change the resolved spell
                                     -- sets; refresh the frame when the modal
                                     -- closes (the editor is our own frame).
@@ -2004,7 +2030,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                             -- without closing this open dropdown.
                             EllesmereUI:RefreshPage()
                         end,
-                        nil, 12, nil, nil, function() if warnClosed then warnClosed() end end)
+                        nil, 12, nil, nil, function() if warnClosed then warnClosed() end end, { undoDeep = true, undoAfter = function() ReloadAndUpdate() end })
                     -- Empty-selection warning (Player Aura Bars parity): replaces the
                     -- old silent block. A Buff Display of None already dims the whole
                     -- control, so it is not warned about a second time.
@@ -2059,7 +2085,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                             end
                             SSetSupported(BUFF_FILTER_KEYS[k], v)
                         end,
-                        nil, nil, nil, nil, function() if warnClosed then warnClosed() end end)
+                        nil, nil, nil, nil, function() if warnClosed then warnClosed() end end, { undoDeep = true, undoAfter = function() ReloadAndUpdate() UpdatePreview() end })
                     if buffTrackUnit then
                         warnClosed = EllesmereUI.AttachEmptyFilterWarn(rgn, cbDD,
                             EllesmereUI.L("Only Tracked Auras has no buffs: none show on a friendly unit."),
@@ -2266,7 +2292,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                     end,
                     nil, 12, nil, nil, function() if warnClosed then warnClosed() end end,
                     -- Summary joins picks with " & " while Match All combines them.
-                    { separatorFn = function()
+                    { undoDeep = true, undoAfter = function() ReloadAndUpdate() end, separatorFn = function()
                         if ps.debuffFilterMatch == "all" and not AllOn() then return " & " end
                         return ", "
                     end })

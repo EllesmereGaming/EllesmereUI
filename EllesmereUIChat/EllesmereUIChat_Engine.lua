@@ -391,6 +391,56 @@ end
 -- the koKR report that produced CJKHeight. CreateFontFamilyMemberInfo has no
 -- spacing field, so it goes on the member object after creation.
 local CJK_SPACING = { korean = 3 }
+-- The user's extra gap between lines (Font Settings cog: Line Spacing), in
+-- PHYSICAL pixels, added to every alphabet on top of its own pad. It rides
+-- the family members: Blizzard's frame holds the window's family, our view a
+-- copy of it (EngineApplyFontTo's shadow writes make Blizzard's mixin copy
+-- it), so both layouts space alike and the invisible hyperlink hit-zones stay
+-- under the rendered lines only while every font pass fonts both.
+--
+-- Whole pixels, not UI units: the client already snaps a font's line height
+-- to whole pixels (size 12 at scale 0.64 on 1440p: 11.67 units = 14 px), but
+-- a spacing of 3 units there is 3.6 px. A message's wrapped lines sit inside
+-- one font string while separate messages are anchored `spacing` apart
+-- (ScrollingMessageFrameMixin:RefreshLayout), and the two round that 0.6
+-- differently: 4 px inside a wrapped message, 3 px between messages.
+-- The pixel size is read live, from the window's own effective scale: a
+-- chat frame's scale can differ from UIParent's, and PP.mult (UIParent's) is
+-- not refreshed by a UI scale change made in Blizzard's settings. The
+-- Blizzard frame and our view share that scale, which their hit-zone
+-- congruence already depends on.
+local function PixelSize(id)
+    local _, physH = GetPhysicalScreenSize()
+    local cf = _G["ChatFrame" .. id]
+    local scale = cf and cf.GetEffectiveScale and cf:GetEffectiveScale()
+    -- An effective scale reads secret while the frame's Scale aspect is: no
+    -- whole-pixel rounding then (LineSpacing falls back to UI units).
+    local isSecret = _G.issecretvalue
+    if isSecret and isSecret(scale) then return nil end
+    if not scale then scale = UIParent and UIParent:GetEffectiveScale() end
+    if isSecret and isSecret(scale) then return nil end
+    if not physH or physH <= 0 or not scale or scale <= 0 then return nil end
+    return 768 / physH / scale
+end
+-- Spacing in UI units for one window and alphabet. Off (the default), it is
+-- the alphabet's stock pad untouched. On, the pad is rounded to whole pixels
+-- too, or korean's 3 units would bring the fraction back.
+local function LineSpacing(id, pad)
+    pad = pad or 0
+    local cfg = ECHAT.DB and ECHAT.DB()
+    local px = cfg and tonumber(cfg.lineSpacing) or 0
+    if px <= 0 then return pad end
+    local unit = PixelSize(id)
+    if not unit then return pad + px end
+    return (math.floor(pad / unit + 0.5) + px) * unit
+end
+-- Per FRAME, ours and Blizzard's apart: a pass that fonts Blizzard's frame
+-- alone (SkinPass after Blizzard reset its font) must never mark our view
+-- current, or a pixel-size change landing in that pass would leave the two
+-- spaced differently and the hit-zones off under the lines.
+local appliedGap = {} -- frame -> LineSpacing as of its last font pass
+local appliedId = {}  -- frame -> its chat window id
+local LATIN_ALPHABETS = { "roman", "russian" }
 function ECHAT.EngineFontFamily(id, font, size, flags)
     flags = flags or ""
     local fam = FAMS[id]
@@ -417,17 +467,54 @@ function ECHAT.EngineFontFamily(id, font, size, flags)
         fam = created
     end
     local ok = pcall(function()
-        fam:GetFontObjectForAlphabet("roman"):SetFont(font, size, flags)
-        fam:GetFontObjectForAlphabet("russian"):SetFont(font, size, flags)
+        for _, alphabet in ipairs(LATIN_ALPHABETS) do
+            local member = fam:GetFontObjectForAlphabet(alphabet)
+            member:SetFont(font, size, flags)
+            member:SetSpacing(LineSpacing(id))
+        end
         for alphabet, file in pairs(CJK_FILES) do
             local memberFile = (alphabet == CJK_CLIENT_ALPHABET) and font or file
             local member = fam:GetFontObjectForAlphabet(alphabet)
             member:SetFont(memberFile, CJKHeight(alphabet, size), flags)
-            member:SetSpacing(CJK_SPACING[alphabet] or 0)
+            member:SetSpacing(LineSpacing(id, CJK_SPACING[alphabet]))
         end
     end)
     if not ok then return nil end
     return fam
+end
+
+-- The chat font on one frame, ours or Blizzard's: the window's family when
+-- the client has CreateFontFamily, else the raw file with the same line
+-- spacing the family would carry. Every caller that fonts a chat frame goes
+-- through here so the two layouts cannot drift apart.
+function ECHAT.EngineSetFrameFont(frame, id, font, size, flags)
+    flags = flags or ""
+    local gap = LineSpacing(id)
+    appliedGap[frame], appliedId[frame] = gap, id
+    local fam = ECHAT.EngineFontFamily(id, font, size, flags)
+    if fam then
+        frame:SetFontObject(fam)
+    else
+        frame:SetFont(font, size, flags)
+        if frame.SetSpacing then frame:SetSpacing(gap) end
+    end
+end
+
+-- A UI scale, resolution or chat frame scale change moves the pixel size, so
+-- the same pixel count is a different spacing in UI units. Re-font only when
+-- it moved.
+function ECHAT.EngineRefreshLineSpacing()
+    for frame, gap in pairs(appliedGap) do
+        if LineSpacing(appliedId[frame]) ~= gap then
+            -- ApplyFonts fonts both layers of every window and writes each
+            -- frame back; a frame it no longer fonts drops out instead of
+            -- asking again on every pass.
+            wipe(appliedGap)
+            wipe(appliedId)
+            if ECHAT.ApplyFonts then ECHAT.ApplyFonts() end
+            return
+        end
+    end
 end
 
 function ECHAT.EngineApplyFontTo(cf)
@@ -437,12 +524,7 @@ function ECHAT.EngineApplyFontTo(cf)
     local size = ECHAT.EngineFontSizeProvider and ECHAT.EngineFontSizeProvider(cf:GetID())
     local flags = ECHAT.EngineOutlineProvider and ECHAT.EngineOutlineProvider()
     if font and size then
-        local fam = ECHAT.EngineFontFamily(cf:GetID(), font, size, flags or "")
-        if fam then
-            win.smf:SetFontObject(fam)
-        else
-            win.smf:SetFont(font, size, flags or "")
-        end
+        ECHAT.EngineSetFrameFont(win.smf, cf:GetID(), font, size, flags)
         win.smf:SetShadowOffset(1, -1)
         win.smf:SetShadowColor(0, 0, 0, 0.8)
     end

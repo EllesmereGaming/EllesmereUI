@@ -453,6 +453,9 @@ end
 -- false only at max) -- never the secret currentCharges.
 local function ApplyMaxStacksGlow(frame, fd, ss2, atMax)
     if not fd then return end
+    -- 12.2 ACCESS [CooldownViewer items]: a refusing item keeps its glow state;
+    -- the lift's appearance pass re-evaluates it (ns.CdmSkip).
+    if EllesmereUI.IS_122 == true and frame and ns.CdmSkip(frame) then return end
     local has = ss2 and ss2.maxStacksGlow and ss2.maxStacksGlow > 0
     if has and atMax then
         local style = ss2.maxStacksGlow

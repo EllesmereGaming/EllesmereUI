@@ -137,8 +137,7 @@ local function RegisterUFUnlockElements()
                     local oldW = s.frameWidth
                     -- The pet, ToT and FoT frames always attach their portrait.
                     local miniUnit = unit == "pet" or unit == "targettarget" or unit == "focustarget"
-                    local wPStyle = s.portraitStyle or db.profile.portraitStyle or "attached"
-                    if miniUnit and wPStyle == "detached" then wPStyle = "attached" end
+                    local wPStyle = ns.UF_EffectivePortraitStyle(s, unit)
                     local showPortrait = wPStyle ~= "none" and s.showPortrait ~= false
                     local isAttached = wPStyle == "attached"
                     if showPortrait and isAttached then

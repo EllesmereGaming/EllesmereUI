@@ -22,3 +22,4 @@
 - [ ] Cheap while enabled: event-driven (no polling, no timer-based logic, no per-frame allocations)
 - [ ] No writes onto Blizzard-owned frames (weak-table pattern used); `HookScript`/`hooksecurefunc` only, never `SetScript` on Blizzard frames
 - [ ] Tested in-game on live; no version gates or pre-Midnight APIs added
+- [ ] Options changes are undoable: factory rows, or the undo helpers for hand-built controls (header of `EUI_Options_Undo.lua`); a hand-built write that cannot be undone calls `_NotifySettingWrite` after it (`noUndo` only where that is intended)

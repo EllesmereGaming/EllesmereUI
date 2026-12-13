@@ -14,6 +14,10 @@ I.broken = true
 
 local pcall = pcall
 local max = math.max
+-- 12.2 UNTAGGED [AuraData.applications]: a bar takes a secret only when it is a
+-- tagged quantity (unit health and power), and an aura's stack count is not.
+-- The one site below (FeedTBBThresholdOverlay) is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 
 local _classB, _classG, _classR, SetFont = I._classB, I._classG, I._classR, I.SetFont
 local SetTBBTextColor, TBB_TEXTURES = I.SetTBBTextColor, I.TBB_TEXTURES
@@ -108,6 +112,9 @@ local function CreateTrackedBuffBarFrame(parent, idx)
     local iconTex = icon:CreateTexture(nil, "ARTWORK")
     iconTex:SetAllPoints()
     iconTex:SetTexCoord(0.06, 0.94, 0.06, 0.94)
+    -- Game icon art: rounded only by its own whole end mask (FitEndIcon),
+    -- never a sliced one, and a new image never takes that mask off.
+    EllesmereUI.RoundedIcon(iconTex)
     icon._tex = iconTex
     wrapFrame._icon = icon
 
@@ -259,6 +266,11 @@ local function FeedTBBThresholdOverlay(bar)
     local pool = bar._threshOverlays
     if not pool then return end
     local v = bar._stackCount or 0
+    -- A stack twin draws the colors (EllesmereUICdmTbbDecimals.lua): ours stay closed.
+    if bar._tbbStackTwin then v = 0 end
+    -- 12.2 UNTAGGED [AuraData.applications]: a secret count cannot go to the
+    -- overlays: closed, as an unreadable one. Once tagged, drop this line.
+    if IS_122 and issecretvalue(v) then v = 0 end
     for i = 1, #pool do
         local overlay = pool[i]
         if overlay and overlay:IsShown() then overlay:SetValue(v) end
@@ -676,6 +688,8 @@ I.restoreNormalFillSetters[#I.restoreNormalFillSetters + 1] = function(v) _resto
 function ns.SetTBBIconTexture(icon, file)
     icon._tex:SetTexture(file)
     if icon._roundSide then icon._joinTex:SetTexture(file) end
+    -- A rounded bar's icon is masked: new art still loading waits unmasked.
+    EllesmereUI.RoundedArtChanged(icon._tex)
 end
 
 -- Both halves sample the same full icon. Only the outward half uses the
@@ -706,7 +720,8 @@ local function FitEndIcon(icon)
     end
     if icon._maskSide == side and icon._maskShape == shape and icon._maskInset == edge then return end
     if icon._maskSide then
-        icon._tex:RemoveMaskTexture(mask)
+        -- Guarded: an icon waiting for its art carries no mask (RoundedArtChanged).
+        pcall(icon._tex.RemoveMaskTexture, icon._tex, mask)
     else
         icon._tex:SetParent(icon._outerClip)
         icon._tex:SetAllPoints(icon)
@@ -729,6 +744,8 @@ local function FitEndIcon(icon)
     second:SetPoint("TOPLEFT", mask, horizontal and "TOP" or "LEFT")
     second:SetPoint("BOTTOMRIGHT", mask, "BOTTOMRIGHT")
     icon._tex:AddMaskTexture(mask)
+    -- The mask's shape art may still be loading: then the icon waits unmasked.
+    EllesmereUI.RoundedArtChanged(icon._tex)
     icon._maskSide, icon._maskShape, icon._maskInset = side, shape, edge
 end
 
@@ -1336,7 +1353,9 @@ local function ApplyTrackedBuffBarSettings(bar, cfg)
         FitEndIcon(icon)
     elseif icon and icon._roundSide then
         EllesmereUI.RegisterPxReapply(icon, nil)
-        icon._tex:RemoveMaskTexture(icon._endMask)
+        -- A wait for the icon's art never puts the mask back once it is off.
+        EllesmereUI.RoundedArtForget(icon._tex)
+        pcall(icon._tex.RemoveMaskTexture, icon._tex, icon._endMask)
         icon._tex:SetParent(icon)
         icon._tex:SetAllPoints(icon)
         icon._outerClip:Hide()

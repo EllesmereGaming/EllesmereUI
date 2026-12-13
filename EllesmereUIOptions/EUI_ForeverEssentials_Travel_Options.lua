@@ -296,10 +296,14 @@ _G._EUI_BuildFlightTimerPage = function(pageName, parent, yOffset)
     local offsetX, offsetY = BorderOffsets("exitBorder", function()
         return not FT.Get("exitBorder") or not FT.Get("exitBorderCustom") or FT.Get("borderSize") == 0 or SolidBorder()
     end)
-    EllesmereUI.BuildInlineCog(exitRow._rightRegion, { title = "Early Exit Border Options",
+    EllesmereUI.BuildInlineCog(exitRow._rightRegion, { title = "Early Exit Options",
         disabled = function() return off() or not FT.Get("earlyExit") end,
         disabledTooltip = "Early Exit Button",
         rows = {
+            { type = "toggle", label = "Hide Blizzard's Leave Button",
+              tooltip = "Hides Blizzard's leave button during a flight, as this button does the same.",
+              get = function() return FT.Get("hideLeave") end,
+              set = function(v) Set("hideLeave", v) end },
             { type = "toggle", label = "Enable Border",
               get = function() return FT.Get("exitBorder") end,
               set = function(v) Set("exitBorder", v) end },

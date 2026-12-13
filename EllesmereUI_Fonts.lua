@@ -241,18 +241,24 @@ function EllesmereUI._FontCacheReady()
 end
 
 -- Get the fonts DB table (lazy-init)
+-- A new fonts table as a fresh install starts with (a new table per call):
+-- the fonts DB's first seed, and a fresh profile's (EllesmereUI.SaveFreshProfile).
+function EllesmereUI.DefaultFontsDB()
+    return {
+        -- Cyrillic locales seed the system glyph font, not Expressway: the FONT_CYRILLIC
+        -- faces do render ruRU correctly, but they stay an explicit opt-in so a fresh
+        -- install looks exactly like every prior version. Existing installs are pinned
+        -- by the ru_cyrillic_font_optin_v1 migration.
+        global      = (EllesmereUI.LOCALE_SCRIPT == "cyrillic")
+                      and EllesmereUI.SYSTEM_FONT_KEY or "Expressway",
+        outlineMode = "shadow",
+    }
+end
+
 function EllesmereUI.GetFontsDB()
     if not EllesmereUIDB then EllesmereUIDB = {} end
     if not EllesmereUIDB.fonts then
-        EllesmereUIDB.fonts = {
-            -- Cyrillic locales seed the system glyph font, not Expressway: the FONT_CYRILLIC
-            -- faces do render ruRU correctly, but they stay an explicit opt-in so a fresh
-            -- install looks exactly like every prior version. Existing installs are pinned
-            -- by the ru_cyrillic_font_optin_v1 migration.
-            global      = (EllesmereUI.LOCALE_SCRIPT == "cyrillic")
-                          and EllesmereUI.SYSTEM_FONT_KEY or "Expressway",
-            outlineMode = "shadow",
-        }
+        EllesmereUIDB.fonts = EllesmereUI.DefaultFontsDB()
     end
     local f = EllesmereUIDB.fonts
     return f
@@ -627,9 +633,9 @@ function EllesmereUI._FontMemberTakesPath(alphabet, path)
 end
 
 -- Whether the client loads the font file at `path`: a hidden scratch string's
--- SetFont returns false for a file it cannot load. Tested once per path, except
--- that failures are retested until the loading screen after the first one ends
--- (see below).
+-- SetFont returns false for a file it cannot load. A success is kept; a failure
+-- never is, since a fresh game start can fail a file the client has not read yet:
+-- the path is retested (see below) and each new key tests it again.
 function EllesmereUI._FontPathLoads(path)
     local c = EllesmereUI._fontPathOK
     local hit = c[path]
@@ -643,44 +649,78 @@ function EllesmereUI._FontPathLoads(path)
     end
     local ok, loaded = pcall(probe.SetFont, probe, path, 12, "")
     hit = ok and loaded ~= false
-    -- On a fresh game start a file can fail before it is read: retested at login (see below).
-    if hit or EllesmereUI._fontRetryDone then c[path] = hit else EllesmereUI._FontRetryArm(path) end
+    if hit then c[path] = true else EllesmereUI._FontRetryArm(path) end
     return hit
 end
 
--- Paths that failed before login finished, and the families built without them.
+-- Paths that failed, and the families built without them. A pending path is
+-- retested at PLAYER_LOGIN and PLAYER_ENTERING_WORLD until the first loading
+-- screen ends, at every loading screen's end, and, from the first loading screen
+-- that ends with one still pending, once a second for _FONT_RETRY_WINDOW seconds
+-- (owner 2026-11-30: a partner's SharedMedia font, read by the client only after
+-- the first loading screen ended, kept every Unit Frames text on the standard font
+-- until a reload, when the retry stopped there for good). A path that loads goes
+-- into the families that fell back, member by member, so their texts update in
+-- place. Nothing exists until a path fails; the timed retests run on a hidden
+-- frame shown only for that window; a path that never loads (a missing file)
+-- costs one test per loading screen.
 EllesmereUI._fontPathPending = {}
 EllesmereUI._fontFamPending = {}
--- Retests each pending path at the login stages; a path that loads goes into the
--- families that fell back, member by member, so their texts update in place.
+EllesmereUI._FONT_RETRY_WINDOW = 30
+
+-- One retest of every pending path; true while one is still pending.
+function EllesmereUI._FontRetryPass()
+    local pending, c, probe = EllesmereUI._fontPathPending, EllesmereUI._fontPathOK, EllesmereUI._fontProbe
+    for p in pairs(pending) do
+        local ok, loaded = pcall(probe.SetFont, probe, p, 12, "")
+        if ok and loaded ~= false then
+            c[p], pending[p] = true, nil
+            EllesmereUI._FontFamiliesTakePath(p)
+        end
+    end
+    return next(pending) ~= nil
+end
+
+function EllesmereUI._FontRetryStop(f)
+    f:UnregisterAllEvents()
+    f:Hide()
+end
+
 function EllesmereUI._FontRetryArm(path)
     EllesmereUI._fontPathPending[path] = true
     local f = EllesmereUI._fontRetryFrame
-    if f then return end
+    if f then
+        f:RegisterEvent("LOADING_SCREEN_DISABLED")
+        return
+    end
     f = CreateFrame("Frame")
+    f:Hide()
     EllesmereUI._fontRetryFrame = f
-    f:RegisterEvent("PLAYER_LOGIN")
-    f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    if not EllesmereUI._fontRetryWindowUsed then
+        f:RegisterEvent("PLAYER_LOGIN")
+        f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    end
     f:RegisterEvent("LOADING_SCREEN_DISABLED")
     f:SetScript("OnEvent", function(self, event)
-        local pending, c = EllesmereUI._fontPathPending, EllesmereUI._fontPathOK
-        local final = event == "LOADING_SCREEN_DISABLED"
-        for p in pairs(pending) do
-            local ok, loaded = pcall(EllesmereUI._fontProbe.SetFont, EllesmereUI._fontProbe, p, 12, "")
-            if ok and loaded ~= false then
-                c[p], pending[p] = true, nil
-                EllesmereUI._FontFamiliesTakePath(p)
-            elseif final then
-                c[p], pending[p] = false, nil
+        local left = EllesmereUI._FontRetryPass()
+        if not left then return EllesmereUI._FontRetryStop(self) end
+        if event == "LOADING_SCREEN_DISABLED" then
+            self:UnregisterEvent("PLAYER_LOGIN")
+            self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+            if not EllesmereUI._fontRetryWindowUsed then
+                EllesmereUI._fontRetryWindowUsed = true
+                self._retryUntil = GetTime() + EllesmereUI._FONT_RETRY_WINDOW
+                self._retryNext = 0
+                self:Show()
             end
         end
-        if final or not next(pending) then
-            EllesmereUI._fontRetryDone = final or nil
-            if final then
-                self:UnregisterAllEvents()
-                wipe(EllesmereUI._fontFamPending)
-            end
-        end
+    end)
+    f:SetScript("OnUpdate", function(self)
+        local now = GetTime()
+        if now < self._retryNext then return end
+        self._retryNext = now + 1
+        if not EllesmereUI._FontRetryPass() then return EllesmereUI._FontRetryStop(self) end
+        if now >= self._retryUntil then self:Hide() end
     end)
 end
 

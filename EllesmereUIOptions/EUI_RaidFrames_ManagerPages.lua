@@ -73,6 +73,13 @@ local dmSpecSel = "allspecs"
 -- Inherited-tile selection ({ group, id }); wins over dmSel while set.
 local dmInhSel = nil
 
+-- Selects the Base Icons tile, for a link that opens the base debuffs' rows
+-- (Click to Edit Anything's debuff icons, RaidFrames_Parts.lua); the spec
+-- bucket stays as the player left it.
+function ns.RFO_DmSelectBase()
+    dmSel, dmInhSel = "base", nil
+end
+
 local function L(s) return EllesmereUI.L(s) or s end
 
 -- An aura border's Border Style pick, through the border's suffix writer
@@ -185,6 +192,13 @@ local function DmApply()
     -- the page's preview band immediately.
     if ns.DMP_RefreshPreview then ns.DMP_RefreshPreview() end
 end
+
+-- Undo: a Debuff Manager sidebar action (add, delete, copy, toggle, rename)
+-- is one step over the Raid Frames profile; undo and redo re-apply. The id
+-- counter stays out (ids are never reused). DmStep(label, tag, fn) returns
+-- fn wrapped in that step.
+local DmStep = EllesmereUI._UndoAction(function() return ns._dmRoot end,
+    function() return ns.db and ns.db.profile end, DmApply, { nextTileId = true })
 
 -- Frame Glow tile: the shared glow descriptor over the tile's own keys (always
 -- on, no None). The tile editor and the options preview (GO.Spec) share it.
@@ -321,7 +335,7 @@ local function BuildFilterCBDropdown(rgn, claim, dm)
             claim[k] = v and true or false
             DmApply()
         end,
-        nil, 12)
+        nil, 12, nil, nil, nil, { undoDeep = true, undoAfter = function() DmApply() end })
     EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
     rgn._control = cbDD
     rgn._lastInline = nil
@@ -515,7 +529,7 @@ local function BuildTileFiltersDD(rgn, t, dm)
             if warnClosed then warnClosed() end
         end,
         -- The summary joins picks the way they combine (Base Icons parity).
-        { separatorFn = function()
+        { undoDeep = true, undoAfter = function() DmApply() end, separatorFn = function()
             return ns.DM_TileMatchOn(t) and " & " or ", "
         end })
     EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
@@ -917,7 +931,7 @@ local function BuildBaseDetailDM(frame, fontPath)
             end,
             -- The summary joins picks the way they combine; Match Any (and
             -- the locked state under All Debuffs) keeps the plain list.
-            { separatorFn = function()
+            { undoDeep = true, undoAfter = function() DmApply() end, separatorFn = function()
                 return (dm.match == "all" and not AllOn()) and " & " or ", "
             end })
         EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
@@ -2179,6 +2193,27 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
         dmInhSel = { group = "allspecs", id = "base" }
         inhSelBase = true
     end
+    -- Undo: the detail rows edit the selected tile or the Base Icons grid; a
+    -- step keeps this selection and undo selects it again (EllesmereUI._UndoView).
+    do
+        local spec, sel = dmSpecSel, dmSel
+        local inh = dmInhSel and { group = dmInhSel.group, id = dmInhSel.id }
+        local tok, name
+        if inh then
+            tok = "i:" .. tostring(inh.group) .. ":" .. tostring(inh.id)
+            name = inhSelTile and TileName(inhSelTile) or L("Base Icons")
+        else
+            tok = tostring(sel)
+            name = L("Base Icons")
+            for i = 1, #tiles do
+                if tiles[i].id == sel then name = TileName(tiles[i]) break end
+            end
+        end
+        EllesmereUI._UndoView(tostring(spec) .. "|" .. tok, function()
+            dmSpecSel, dmSel = spec, sel
+            dmInhSel = inh and { group = inh.group, id = inh.id }
+        end, name)
+    end
 
     local p = DmProfile()
     if not p then EllesmereUI._EndRootRender("rf.dm"); return 0 end
@@ -2253,11 +2288,11 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                 dmInhSel = { group = "allspecs", id = "base" }
                 EllesmereUI:RefreshPage(true)
             end,
-            onToggle = function()
+            onToggle = DmStep("Enabled", L("Base Icons"), function()
                 ns.DM_SetBaseDisabled(dmSpecSel, not ns.DM_BaseDisabled(dmSpecSel))
                 DmApply()
                 EllesmereUI:RefreshPage(true)
-            end,
+            end),
         })
     end
 
@@ -2294,12 +2329,12 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                         dmInhSel = { group = gkey, id = t.id }
                         EllesmereUI:RefreshPage(true)
                     end,
-                    onToggle = function()
+                    onToggle = DmStep("Enabled", TileName(t), function()
                         ns.DM_SetInhDisabled(dmSpecSel, t.id,
                             not ns.DM_InhDisabled(dmSpecSel, t.id))
                         DmApply()
                         EllesmereUI:RefreshPage(true)
-                    end,
+                    end),
                 })
             end
         end
@@ -2339,19 +2374,19 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                     title = L("Add To"),
                     fontPath = fontPath,
                     items = EllesmereUI.SpecBucketMenuItems(dmSpecSel, nil, ns.DM_ForeverKey),
-                    onPick = function(key)
+                    onPick = DmStep("Add To", TileName(t), function(key)
                         if ns.DM_CopyTile and ns.DM_CopyTile(t, key) then
                             DmApply()
                             EllesmereUI:RefreshPage(true)
                         end
-                    end,
+                    end),
                 })
             end,
-            onToggle = function(v)
+            onToggle = DmStep("Enabled", TileName(t), function(v)
                 t.enabled = v and true or false
                 DmApply()
                 EllesmereUI:RefreshPage(true)
-            end,
+            end),
             editTooltip = L("Rename Indicator"),
             onEdit = function()
                 local cur = TileName(t)
@@ -2361,12 +2396,12 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                     placeholder = cur,
                     confirmText = L("Rename"),
                     cancelText = L("Cancel"),
-                    onConfirm = function(text)
+                    onConfirm = DmStep("Rename Indicator", cur, function(text)
                         text = text and text:gsub("^%s+", ""):gsub("%s+$", "") or ""
                         -- Empty reverts to the type-name default.
                         t.name = (text ~= "") and text or nil
                         EllesmereUI:RefreshPage(true)
-                    end,
+                    end),
                 })
             end,
             onDelete = function()
@@ -2375,12 +2410,12 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                     message = L("Delete this indicator? Its settings are removed from the profile."),
                     confirmText = L("Delete"),
                     cancelText = L("Cancel"),
-                    onConfirm = function()
+                    onConfirm = DmStep("Delete Indicator", TileName(t), function()
                         if ns.DM_DeleteTile then ns.DM_DeleteTile(t.id) end
                         if dmSel == t.id then dmSel = "base" end
                         DmApply()
                         EllesmereUI:RefreshPage(true)
-                    end,
+                    end),
                 })
             end,
         })
@@ -2523,7 +2558,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                             if v then pend["neg_" .. k] = nil end
                         end
                     end,
-                    nil, 12)
+                    nil, 12, nil, nil, nil, { undo = false })
                 fltDD:SetSize(ddW, ROW_H2)
                 fltDD:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
                 popup._fltDD = fltDD
@@ -2542,6 +2577,8 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                     TYPE_NAMES, TYPE_ORDER,
                     function() return dmSelType end,
                     function(v) dmSelType = v end)
+                -- The popup's own choice, nothing saved: no undo step.
+                indDD._undoView = true
                 indDD:SetPoint("TOPLEFT", popup, "TOPLEFT", POPUP_PAD, py)
                 popup._indDD = indDD
                 py = py - ROW_H2 - DD_GAP
@@ -2562,7 +2599,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                 cTx:SetTextColor(1, 1, 1)
                 cBtn:SetScript("OnEnter", function() cBg:SetColorTexture(accentColor.r, accentColor.g, accentColor.b, 1) end)
                 cBtn:SetScript("OnLeave", function() cBg:SetColorTexture(accentColor.r, accentColor.g, accentColor.b, 0.8) end)
-                cBtn:SetScript("OnClick", function()
+                cBtn:SetScript("OnClick", DmStep("Add New", false, function()
                     -- Snapshot picks BEFORE Hide (hide wipes the pending set)
                     local picked, negPicked = {}, nil
                     local caAll = popup._dmFilters[TILE_CA_ALL] and true or false
@@ -2604,7 +2641,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                         DmApply()
                         EllesmereUI:RefreshPage(true)
                     end
-                end)
+                end))
 
                 ns._dmAddPopup = popup
             end
@@ -2620,7 +2657,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
     end
 
     -- Override list (BM parity; builder lives in the Buff Manager file).
-    tileY = ns.BM_BuildOverrideList(sidebarChild, tileY, sidebarW, fontPath, "dm")
+    tileY = ns.BM_BuildOverrideList(sidebarChild, tileY, sidebarW, fontPath, "dm", visibleH)
 
     sidebarChild:SetHeight(max(10, math.abs(tileY)))
 
@@ -2720,6 +2757,8 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                 dmInhSel = nil
                 EllesmereUI:RefreshPage(true)
             end)
+        -- Switches the view only: no undo step (a step keeps its own view).
+        specDD._undoView = true
         specDD:SetPoint("TOP", specLabel, "BOTTOM", 0, -7)
     end
 
@@ -3341,7 +3380,7 @@ function ns.BMP_ShowFilterEditor(show, hide)
                 Rebuild()
             end
         end,
-        nil, 10, true)
+        nil, 10, true, nil, nil, { undoDeep = function() return ns.BM2_GetFilter and ns.BM2_GetFilter(sel.id) end, undoAfter = function() Apply() Rebuild() end })
     searchDD:ClearAllPoints()
     searchDD:SetPoint("TOPLEFT", left, "TOPLEFT", 2, -23)
     -- One-shot title: the checked-count summary a checkbox dropdown shows
@@ -3630,7 +3669,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                 end
                 EllesmereUI:RefreshPage()
             end,
-            nil, 12)
+            nil, 12, nil, nil, nil, { undoDeep = function() return ind end, undoAfter = function() if ns.BM2_Invalidate then ns.BM2_Invalidate() end if ns._bmReloadAndUpdate then ns._bmReloadAndUpdate() elseif ns.ReloadFrames then ns.ReloadFrames() end end })
         EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -3747,7 +3786,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
                 end
                 if ns.ReloadFrames then ns.ReloadFrames() end
             end,
-            nil, 10, true)
+            nil, 10, true, nil, nil, { undoDeep = function() return ind end, undoAfter = function() if ns.ReloadFrames then ns.ReloadFrames() end end })
         EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil

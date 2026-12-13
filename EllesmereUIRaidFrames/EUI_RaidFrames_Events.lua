@@ -26,6 +26,7 @@ local UpdateReadyCheck, LayoutGroups = I.UpdateReadyCheck, I.LayoutGroups
 local ReloadFrames, RangeUpdate = I.ReloadFrames, I.RangeUpdate
 local UpdateVisibility, SetInCombat = I.UpdateVisibility, I.SetInCombat
 local SetReadyCheckActive = I.SetReadyCheckActive
+local UpdateDistance = I.UpdateDistance
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
@@ -288,6 +289,19 @@ local function OnEvent(self, event, arg1, ...)
         elseif kitDirty and ns.ReloadPartyFrames then
             ns.ReloadPartyFrames()
         end
+        -- Status icon mouse scripts (In Other Phase / Party) a pass wanted switched in
+        -- combat: each button's toggle, a no-op where the state already matches.
+        if ns._rcMouseHandlersDirtyInCombat then
+            ns._rcMouseHandlersDirtyInCombat = nil
+            for _, btn in ipairs(allButtons) do
+                local t = GetFFD(btn).ToggleReadyCheckMouseHandlers
+                if t then t() end
+            end
+            for _, btn in ipairs(ns._partyAllButtons) do
+                local t = GetFFD(btn).ToggleReadyCheckMouseHandlers
+                if t then t() end
+            end
+        end
         -- Pet frames: the roster changes and applies deferred through combat, after the layout above.
         ns.PF_Flush()
     elseif event == "ENCOUNTER_START" then
@@ -501,9 +515,24 @@ local function OnEvent(self, event, arg1, ...)
                 if pt and pt._state == false then ns.RF_PtPaint(bd, arg1, "Probe") end
             end
         end
+    elseif event == "UNIT_DISTANCE_CHECK_UPDATE" then
+        -- Registered only while In Other Phase is on: repaint on a 250-yard flip.
+        local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
+        if btn and UpdateDistance(btn, arg1) then UpdateReadyCheck(btn, arg1) end
+    elseif event == "UNIT_OTHER_PARTY_CHANGED" then
+        -- Registered only while In Other Party is on.
+        local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
+        if btn then UpdateReadyCheck(btn, arg1) end
     elseif event == "UNIT_PHASE" then
         -- Phasing doesn't fire UNIT_IN_RANGE_UPDATE; re-evaluate all (rare).
         if ns._RangeSeedAll then ns._RangeSeedAll() end
+        -- In Other Phase: repaint the status icon only on a button that shows it.
+        local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
+        if btn then
+            local d = GetFFD(btn)
+            local s = d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile
+            if s.showInOtherPhase then UpdateReadyCheck(btn, arg1) end
+        end
     elseif event == "UNIT_POWER_UPDATE" then
         -- Healer Mana Display rides the same per-unit registration: one hash
         -- lookup when off/empty, one text repaint when this unit has a row.

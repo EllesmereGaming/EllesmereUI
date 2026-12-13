@@ -875,8 +875,8 @@ local FACTION_TEX_NEUTRAL  = MEDIA .. "neutral.png"
 
 local CLASS_ICON_SPRITE_BASE = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\\"
 local CLASS_ICON_SPRITE_TEX = {}
-for _, style in ipairs({ "modern", "dark", "light", "clean" }) do
-    CLASS_ICON_SPRITE_TEX[style] = CLASS_ICON_SPRITE_BASE .. style .. ".tga"
+for _, style in ipairs(Kit.ICON_STYLE_ORDER) do
+    if style ~= "blizzard" then CLASS_ICON_SPRITE_TEX[style] = CLASS_ICON_SPRITE_BASE .. style .. ".tga" end
 end
 local CLASS_SPRITE_COORDS = EllesmereUI.CLASS_ICON_SPRITE_COORDS
 
@@ -1072,6 +1072,13 @@ local function SuppressBlizzardArt(card)
     if hl then hl:SetAlpha(0); hl:SetVertexColor(0, 0, 0, 0) end
     for i = 1, #CARD_TEXT_KEYS do
         local fs = card[CARD_TEXT_KEYS[i]]
+        if fs then fs:Hide(); fs:SetAlpha(0) end
+    end
+    -- 12.2 CHANGE [friend card CharacterRuleSetOrServer]: the card's own line
+    -- for the friend's rule set or realm, which Blizzard shows at larger text
+    -- sizes. Our lines replace the card's text, so it goes with the others.
+    if EllesmereUI.IS_122 == true then
+        local fs = card.CharacterRuleSetOrServer
         if fs then fs:Hide(); fs:SetAlpha(0) end
     end
     if card.PresenceHolder then card.PresenceHolder:Hide(); card.PresenceHolder:SetAlpha(0) end
@@ -1848,11 +1855,15 @@ end
 local autoAcceptFrame, autoAcceptSettings
 local autoAcceptHidePopup = false
 
-local function AutoAcceptOnEvent(self, event, _, _, _, _, _, _, inviterGUID)
+local function AutoAcceptOnEvent(self, event, ...)
     if event == "PARTY_INVITE_REQUEST" then
         local fp = autoAcceptSettings and autoAcceptSettings()
         if not fp or fp.enabled == false or not fp.autoAcceptFriendInvites then return end
-        if not inviterGUID or inviterGUID == "" or IsInGroup() then return end
+        -- The inviter's GUID is the payload's 8th value (isCrossShard comes
+        -- before it); a payload without isCrossShard carries it 7th.
+        local inviterGUID = select(8, ...)
+        if type(inviterGUID) ~= "string" then inviterGUID = select(7, ...) end
+        if type(inviterGUID) ~= "string" or inviterGUID == "" or IsInGroup() then return end
         local isFriend = false
         if C_BattleNet and C_BattleNet.GetGameAccountInfoByGUID then
             isFriend = C_BattleNet.GetGameAccountInfoByGUID(inviterGUID) ~= nil

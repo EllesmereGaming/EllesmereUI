@@ -236,7 +236,8 @@ local function BuildFrame()
         if M then M.Arrive(EllesmereUI._panelBody, "window") end
         -- Panel borders are resnapped by the tab-switch ResnapBordersUnder (active page only, ~2ms);
         -- a global ResnapAllBorders here costs ~74ms and is unnecessary, since non-panel borders have their own scale and resnap triggers.
-        for _, fn in ipairs(_onShowCallbacks) do fn() end
+        -- Each callback guarded: one that raises (another addon's) is reported and the rest still run.
+        for _, fn in ipairs(_onShowCallbacks) do xpcall(fn, EUI_NS.ReportError) end
         -- Controller cursor: every open is one the player asked for (slash, button,
         -- binding, pause menu), so bring the gamepad pointer up.
         if EllesmereUI.PadNative() then EllesmereUI.RaiseGamePadCursor() end
@@ -253,7 +254,7 @@ local function BuildFrame()
         -- Close the sidebar sync popup so it never lingers after the window is dismissed.
         EllesmereUI.CloseSyncPopup()
         if _onHideCallbacks then
-            for _, fn in ipairs(_onHideCallbacks) do fn() end
+            for _, fn in ipairs(_onHideCallbacks) do xpcall(fn, EUI_NS.ReportError) end
         end
         -- Built pages stay cached for the session: frames can never be freed, so
         -- dropping them on close would only turn every revisit into a rebuild.
@@ -267,7 +268,12 @@ local function BuildFrame()
     -- Initialize PanelPP mult for the saved user scale
     if EllesmereUI.PanelPP then EllesmereUI.PanelPP.UpdateMult() end
 
-    EllesmereUI.RegisterEscapeClose(mainFrame, { onEscape = ClosePanel })
+    -- Escape closes an open dropdown or cog popup first (EUI_Options_Shortcuts.lua).
+    EllesmereUI.RegisterEscapeClose(mainFrame, { onEscape = function()
+        local step = EllesmereUI._PanelEscapeStep
+        if step and step() then return end
+        ClosePanel()
+    end })
 
     -- Panel body: every surface of the window hangs under it (parent panel-owned
     -- frames to EllesmereUI._panelBody, not to mainFrame), so collapsing hides the
@@ -3319,7 +3325,9 @@ local function TabHoverApply(btn, v)
     end
 end
 
-CreateTabButton = function(index, name)
+-- pad: the room around the label inside the tab (30 unless the module's
+-- config.tabPad asks for less).
+CreateTabButton = function(index, name, pad)
     local pool = tabBar._tabPool
     if not pool then pool = {}; tabBar._tabPool = pool end
     local btn = pool[index]
@@ -3373,7 +3381,7 @@ CreateTabButton = function(index, name)
     label:SetAlpha(1)
 
     local textW = label:GetStringWidth() or 60
-    btn:SetWidth(textW + 30)
+    btn:SetWidth(textW + (pad or 30))
     btn._underline:SetSize(textW + 14, 2)
     btn._underline:Hide()
     btn:ClearAllPoints()
@@ -3393,12 +3401,15 @@ BuildTabs = function(pageNames, disabledPages, disabledTooltips)
         for _, name in ipairs(disabledPages) do disabledSet[name] = true end
     end
     -- A suite module's config.tabDividerAfter = n draws a thin line after its
-    -- nth tab (Appearance: Style | Motion, ...). One texture, built once.
+    -- nth tab. One texture, built once. Its config.tabPad sets the room around
+    -- each label (Appearance: its tabs sit closer together).
     local cfg = activeModule and EUI_NS.IsSuiteKey(activeModule) and modules[activeModule]
     local divAfter = cfg and cfg.tabDividerAfter
+    local tabPad = cfg and cfg.tabPad
+    tabBar._tabPad = tabPad
     local xOff = CONTENT_PAD
     for i, name in ipairs(pageNames) do
-        local btn = CreateTabButton(i, name)
+        local btn = CreateTabButton(i, name, tabPad)
         btn:SetPoint("BOTTOMLEFT", tabBar, "BOTTOMLEFT", xOff, 0)
         xOff = xOff + btn:GetWidth() + 6
         tabBar._tabButtons[i] = btn
@@ -3479,6 +3490,8 @@ BuildTabs = function(pageNames, disabledPages, disabledTooltips)
         end)
         searchBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         tabBar._setSearchDisabled = function(off)
+            -- Read live by the options' Ctrl+F (EUI_Options_Shortcuts.lua).
+            tabBar._searchOff = off and true or false
             if off then editBox:ClearFocus() end
             searchFrame:SetAlpha(off and 0.3 or 1)
             searchBlock:SetShown(off)
@@ -3543,10 +3556,10 @@ BuildTabs = function(pageNames, disabledPages, disabledTooltips)
     -- Defer a relayout so GetStringWidth returns correct values after render
     tabBar:SetScript("OnUpdate", function(self)
         self:SetScript("OnUpdate", nil)
-        local x = CONTENT_PAD
+        local x, pad = CONTENT_PAD, self._tabPad or 30
         for _, b in ipairs(self._tabButtons) do
             local tw = b._label:GetStringWidth() or 60
-            b:SetWidth(tw + 30)
+            b:SetWidth(tw + pad)
             if b._underline then b._underline:SetWidth(tw + 14) end
             b:ClearAllPoints()
             b:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", x, 0)
@@ -3601,6 +3614,14 @@ local function GetSearchHighlight()
         hl._rgt:SetWidth(1)
         hl._rgt:SetPoint("TOPRIGHT", hl._top, "BOTTOMRIGHT")
         hl._rgt:SetPoint("BOTTOMRIGHT", hl._bot, "TOPRIGHT")
+        -- A search-marked cog on the highlighted setting shows its notification
+        -- dot only while this shows (EllesmereUI._SearchHighlightOn / Off,
+        -- EllesmereUI_Widgets_RowAddons.lua): a hide, by a recycle or with its
+        -- row, reports here.
+        hl._euiSearchHL = true
+        hl:SetScript("OnHide", function(self)
+            if EllesmereUI._SearchHighlightOff then EllesmereUI._SearchHighlightOff(self:GetParent()) end
+        end)
     end
     _searchHighlightsActive[#_searchHighlightsActive + 1] = hl
     return hl
@@ -3618,6 +3639,7 @@ local function RecycleAllSearchHighlights(detach)
         _searchHighlightPool[#_searchHighlightPool + 1] = hl
         _searchHighlightsActive[i] = nil
     end
+    if EllesmereUI._navHighlights then wipe(EllesmereUI._navHighlights) end
     -- An inline search run recycles without detaching, so a highlight it put
     -- back can still sit hidden on the row it pulsed on: a page pass takes
     -- those off too.
@@ -3645,6 +3667,7 @@ local function PlaySearchHighlight(hl, targetFrame)
         end
         self:SetAlpha(0.5 * (elapsed / 0.3))
     end)
+    if EllesmereUI._SearchHighlightOn then EllesmereUI._SearchHighlightOn(targetFrame) end
 end
 
 EllesmereUI.PlaySearchHighlight = PlaySearchHighlight
@@ -3719,6 +3742,18 @@ local function CollectAllChildren(wrapper)
         end
     end
     return sections, orphans
+end
+
+-- A row outside every section (a manager page's sidebar toggle) a deep link
+-- can highlight: the page names it by its English label as it builds it,
+-- under "<module>::<page>". Kept weakly; a frame a later render left hidden
+-- is never highlighted (the deep link checks IsVisible).
+function EllesmereUI._NavTarget(pageKey, text, frame)
+    local all = EllesmereUI._navTargets
+    if not all then all = {}; EllesmereUI._navTargets = all end
+    local t = all[pageKey]
+    if not t then t = setmetatable({}, { __mode = "v" }); all[pageKey] = t end
+    t[text] = frame
 end
 
 function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
@@ -3875,10 +3910,31 @@ function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName
                         local hl = GetSearchHighlight()
                         PlaySearchHighlight(hl, hlTarget)
                         EUI_NS.navHl, EUI_NS.navHlRow = hl, hlTarget
+                        -- Undo hides the jump highlights since the last page pass with its result card.
+                        local nh = EllesmereUI._navHighlights
+                        if not nh then nh = {}; EllesmereUI._navHighlights = nh end
+                        nh[#nh + 1] = hl
+                        hl._undoRow = hlTarget
                     end)
                 end
                 return
             end
+        end
+        -- No section by that name: a row the page named for deep links
+        -- (EllesmereUI._NavTarget), if it shows.
+        local byPage = highlightText and EllesmereUI._navTargets and EllesmereUI._navTargets[cacheKey]
+        local row = byPage and byPage[highlightText]
+        if row and row:IsVisible() then
+            C_Timer.After(0.15, function()
+                if EUI_NS.navSerial ~= serial or not row:IsVisible() then return end
+                local hl = GetSearchHighlight()
+                PlaySearchHighlight(hl, row)
+                EUI_NS.navHl, EUI_NS.navHlRow = hl, row
+                local nh = EllesmereUI._navHighlights
+                if not nh then nh = {}; EllesmereUI._navHighlights = nh end
+                nh[#nh + 1] = hl
+                hl._undoRow = row
+            end)
         end
     end)
 end
@@ -4501,6 +4557,7 @@ do
         EllesmereUIGroupFinder = true,
         EllesmereUIForeverEssentials = true,
         EllesmereUISimpleLootCouncil = true,
+        EllesmereUIWispAndRuin = true,
     }
 
     -- Shared tail of every accepted registration. Only reachable from the
@@ -5523,7 +5580,11 @@ local function ConfirmModuleReset(key, name)
         onConfirm     = function()
             EllesmereUI.RequestReload(title, EllesmereUI.L("Reload to finish the reset."), function()
                 local c = modules[key]
-                if c and c.onReset then c.onReset() end
+                if c and c.onReset then
+                    -- Automatic backup of what the reset clears (Profiles page).
+                    EllesmereUI.ProfileBackup_Take("reset", key, c.resetScope == "account" and "account" or "profile")
+                    c.onReset()
+                end
             end)
         end,
     })
@@ -6003,22 +6064,15 @@ function EllesmereUI:_SelectModulePage(folder, page)
 end
 
 -------------------------------------------------------------------------------
---  Click to Edit Anything from the panel (the sidebar row, a patch note's
---  Show on screen link; the mode is EllesmereUI_ClickToEdit.lua). Entering
---  closes the panel; a click on an element opens it again where the player
---  left it, and it stays usable while the mode is on.
+--  Click to Edit Anything from the panel (the sidebar row; the mode is
+--  EllesmereUI_ClickToEdit.lua). Entering closes the panel; a click on an
+--  element opens it again where the player left it, and it stays usable
+--  while the mode is on.
 -------------------------------------------------------------------------------
 
 -- The sidebar row: the mode on (the panel closes), or off when it is on.
 function EllesmereUI._ClickToEditFromSidebar()
     EllesmereUI.ToggleClickToEdit()
-end
-
--- A patch note's Show on screen link: closes the panel and pulses the element
--- its settings link (nav) points at; false (the element is not on screen now)
--- leaves the panel and the mode as they were.
-function EllesmereUI._ClickToEditShowFromPanel(nav)
-    return EllesmereUI.ClickToEditShow(nav) and true or false
 end
 
 --- Apply a user-defined panel scale on top of the pixel-perfect base scale.
@@ -6212,7 +6266,7 @@ end
 --  (a module can opt out of the latter with searchPrebuild = false).
 --  Developer guide: PLUGINS_API.md.
 -------------------------------------------------------------------------------
-EllesmereUI.PLUGIN_API_VERSION = 7
+EllesmereUI.PLUGIN_API_VERSION = 10
 
 do
     local PREFIX          = EUI_NS.PLUGIN_PREFIX

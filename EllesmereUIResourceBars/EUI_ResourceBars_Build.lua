@@ -706,7 +706,7 @@ local function BuildBars()
         primaryBar._text:ClearAllPoints()
         local _ppTA = pp.textAnchor or "CENTER"
         primaryBar._text:SetPoint(_ppTA, primaryBar, _ppTA, pp.textXOffset, pp.textYOffset)
-        SetRBFont(primaryBar._text, GetRBFont(), pp.textSize)
+        SetRBFont(primaryBar._text, GetRBFont(pp.textFont), pp.textSize)
         -- Text color: power-type color when textCustomColored == false, else custom (default custom)
         if pp.textCustomColored == false then
             local tpc = POWER_COLORS[cachedPrimary]
@@ -1457,6 +1457,9 @@ local function BuildBars()
         if ns.WC_Sync then
             ns.WC_Sync(secondaryFrame, sp, cachedSecondary and cachedSecondary.power, g)
         end
+        if ns.ERB_FireBlastSync then
+            ns.ERB_FireBlastSync(secondaryFrame, sp, cachedSecondary.power, maxPts)
+        end
 
         secondaryFrame:Show()
         if ns._erbArtOn then
@@ -1485,6 +1488,7 @@ local function BuildBars()
             end
         end
         EllesmereUI.SetElementVisibility(secondaryFrame, false)
+        if ns.ERB_FireBlastSync then ns.ERB_FireBlastSync(secondaryFrame, sp, nil) end
     end
 
     -- Bottom Separator on the power bar, placed after the class resource block

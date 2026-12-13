@@ -145,7 +145,7 @@ local function BuildTotemSection(parent, y, S)
         EllesmereUI.BuildInlineCog(timerRow._rightRegion, {
             title = "Timer Settings",
             disabled = timerOff,
-            disabledTooltip = function() return totemOff() and req or "Show Timer" end,
+            disabledTooltip = function() return totemOff() and ReqText() or "Show Timer" end,
             rawTooltip = function() return totemOff() and raw or false end,
             rows = rows,
         })
@@ -447,7 +447,7 @@ function ns.ERB_BuildTotemBarPage(pageName, parent, yOffset)
                     end
                     RefreshTotem()
                     EllesmereUI:RefreshPage()
-                end, nil, 8, false)
+                end, nil, 8, false, nil, nil, { undo = "list" })
             EllesmereUI.PanelPP.Point(cbDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
             leftRgn._control = cbDD
             leftRgn._lastInline = nil

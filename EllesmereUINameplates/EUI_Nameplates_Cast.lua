@@ -19,6 +19,10 @@ local UnitClassification = UnitClassification
 local UnitCastingInfo, UnitChannelInfo = UnitCastingInfo, UnitChannelInfo
 local GetTime = GetTime
 local Enum = Enum
+-- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: the kick marker
+-- takes its values from EllesmereUI.KickMarkerValues / KickRemaining. The sites
+-- in UpdateKickTick and RefreshKickTick are tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 local ComputeCastBarTint = ns.ComputeCastBarTint
 
 local defaults, GetCastBarHeight, GetCastScale = I.defaults, I.GetCastBarHeight, I.GetCastScale
@@ -227,6 +231,7 @@ end
 function CastArt.Reach(plate, art)
     local l, t, r, b = art.left, art.top, art.right, art.bottom
     if not ns.GetShowCastIcon() or ns.GetCastIconFullSize() or ns.NP_Classic() then return l, t, r, b end
+    if plate._npIndependentPositions and ns.NP_ElementPositions.CastIconDetached(p) then return l, t, r, b end
     local yOff = (p and p.castIconOffsetY) or defaults.castIconOffsetY
     if yOff < -CastArt.ICON_Y or yOff > CastArt.ICON_Y then return l, t, r, b end
     local scale = ns.GetCastIconScale() or 1
@@ -814,6 +819,18 @@ function NameplateFrame:UpdateKickTick(kickProtected, isChannel, isEmpowered)
         -- Size the StatusBars to match the cast bar (positioner uses SetPoint("CENTER"), not SetAllPoints)
         local castH = GetCastBarHeight()
         local barW = self.cast:GetWidth()
+        local kElapsed, kRemain
+        -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once
+        -- tagged, drop this block and the IS_122 branch below.
+        if IS_122 then
+            local total
+            total, kElapsed, kRemain = EllesmereUI.KickMarkerValues(castDuration, interruptCD, GetActiveKickSpell())
+            if not total then
+                self:HideKickTick()
+                return
+            end
+            totalDur = total
+        end
         self.kickPositioner:SetSize(barW, castH)
         self.kickPositioner:SetMinMaxValues(0, totalDur)
         self.kickMarker:SetMinMaxValues(0, totalDur)
@@ -823,8 +840,14 @@ function NameplateFrame:UpdateKickTick(kickProtected, isChannel, isEmpowered)
         -- both are sampled at the same instant. RefreshKickTick re-pins the pair on every
         -- cooldown event. NEVER update one without the other -- a marker-only refresh drifts
         -- the tick left.
-        self.kickPositioner:SetValue(castDuration:GetElapsedDuration())
-        self.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+        -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]
+        if IS_122 then
+            self.kickPositioner:SetValue(kElapsed)
+            self.kickMarker:SetValue(kRemain)
+        else
+            self.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+            self.kickMarker:SetValue(interruptCD:GetRemainingDuration())
+        end
         -- Apply color
         local kr, kg, kb = GetKickTickColor()
         self.kickTick:SetColorTexture(kr, kg, kb, 1)
@@ -972,9 +995,29 @@ function NameplateFrame:RefreshKickTick()
             -- Transient read miss (see above): skip, do not hide.
             return
         end
-        self.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+        -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once tagged, drop this branch.
+        if IS_122 then
+            local total, elapsed = EllesmereUI.KickMarkerValues(castDuration, icd, GetActiveKickSpell())
+            if not total then
+                self:HideKickTick()
+                return
+            end
+            self.kickPositioner:SetValue(elapsed)
+        else
+            self.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+        end
     end
-    self.kickMarker:SetValue(icd:GetRemainingDuration())
+    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once tagged, drop this branch.
+    if IS_122 then
+        local remain = EllesmereUI.KickRemaining(icd, GetActiveKickSpell())
+        if remain == nil then
+            self:HideKickTick()
+            return
+        end
+        self.kickMarker:SetValue(remain)
+    else
+        self.kickMarker:SetValue(icd:GetRemainingDuration())
+    end
     if icd.IsZero and C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean then
         local interruptible = C_CurveUtil.EvaluateColorValueFromBoolean(self._kickProtected, 0, 1)
         local alpha = C_CurveUtil.EvaluateColorValueFromBoolean(icd:IsZero(), 0, interruptible)

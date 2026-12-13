@@ -236,6 +236,18 @@ local REFRESH_FNS = {
     -- key can never hit the unmapped-folder fallback's full RefreshAllAddons.
     EllesmereUIDragonRiding      = { "_EDR_Rebuild" },
 }
+-- A module's full refresh (its entries above), for the options undo (Apply
+-- to All, Appearance's Dark Mode); the map itself stays private. False for a
+-- folder that is not listed.
+function EllesmereUI.RunModuleRefresh(folder)
+    local names = REFRESH_FNS[folder]
+    if not names then return false end
+    for i = 1, #names do
+        local fn = _G[names[i]]
+        if fn then fn() end
+    end
+    return true
+end
 
 -- Class glyph sprite (toolbar button) + modern class sprite (group icons)
 local GLYPH_SPRITE  = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\\glyph.tga"
@@ -463,6 +475,15 @@ local function EntryOwning(fkey)
     if not _fkeyIndex then RebuildFKeyIndex() end
     return _fkeyIndex[fkey]
 end
+-- True when the spec store holds a value of its own for fkey under specID: the
+-- value WriteSpecValues writes for that spec in place of the shared default.
+-- The conditional layer yields such an fkey to the spec (Cond.SpecWins).
+local function SpecHolds(fkey, specID)
+    if specID == nil then return false end
+    local e = EntryOwning(fkey)
+    local m = e and e.values[specID]
+    return m ~= nil and m[fkey] ~= nil
+end
 
 -------------------------------------------------------------------------------
 --  Live profile access by fkey
@@ -527,6 +548,17 @@ local SETTING_BLACKLIST = {
     EllesmereUINameplates = {
         nameplateSize = true, -- reload-gated Blizzard Nameplate Size (the game reads its CVar at load)
         showFriendlyPets = true, -- its pet and minion CVars are written by the toggle's click alone (ns.ApplyPetCVars)
+        -- Independent Nameplate Positioning atomic block: belongs exclusively to the
+        -- base profile (D-03 + Stage 4.C), never captured/written/pruned piecemeal by spec or conditional layers.
+        independentAuraPositions = true,
+        auraPositionSchema = true,
+        auraPositionOffsets = true,
+        elementPositionOffsets = true,
+        independentPositionArchive = true,
+        independentLastSlots = true,
+        elementStrataOverrides = true,
+        elementGrowthOverrides = true,
+        elementAnchors = true,
     },
 }
 
@@ -869,7 +901,7 @@ EUI_NS.NewInternals(EUI_NS, "_soInternals", {
     NumAllowedFKey = NumAllowedFKey, PROFILES_MODULE = PROFILES_MODULE, PS = PS, PxCo = PxCo,
     ReadLive = ReadLive, RebuildFKeyIndex = RebuildFKeyIndex, ROLE_ICONS = ROLE_ICONS,
     ROLE_ORDER = ROLE_ORDER, RunRefreshers = RunRefreshers, SegKey = SegKey,
-    SnapValue = SnapValue, SpecInAnyGroup = SpecInAnyGroup, SpecName = SpecName,
+    SnapValue = SnapValue, SpecHolds = SpecHolds, SpecInAnyGroup = SpecInAnyGroup, SpecName = SpecName,
     SpecStrandedOnEntry = SpecStrandedOnEntry, SplitFKey = SplitFKey, WriteLive = WriteLive,
     editGroupSetters = { function(v) _editGroup = v end },
     combatFoldersSetters = { function(v) _combatFolders = v end },

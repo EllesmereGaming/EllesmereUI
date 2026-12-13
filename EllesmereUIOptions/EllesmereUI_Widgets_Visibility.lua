@@ -34,6 +34,8 @@ local CreateFrame = EllesmereUI._Pool.CreateFrame
 --      applyScalarFn       = optional fn(store, mode) for scalar side effects
 --      getOption/setOption = optional fn(key)/fn(key, value) when option booleans live
 --                            outside getStore() (Resource Bars writes three stores)
+--      undoRoot            = optional fn() -> the table holding every store a click
+--                            writes (with setOption): the click's undo step covers it
 --      trueDefaultOpts     = optional set { [visOptKey] = true, ... } for opt-axis keys whose
 --                            shipped DEFAULTS value is true; unchecking such a key persists an
 --                            explicit false instead of nil, so DeepMergeDefaults on next login
@@ -488,6 +490,7 @@ function EllesmereUI.AttachVisibilityChecklist(region, opts)
         -- A caller that supplies only onChanged still gets that chain for option writes.
         if not optionFn and not modeFn and opts.onChanged then opts.onChanged() end
         pendingRefresh = true
+        EllesmereUI._UndoBarrier(region)
         if closeMenu and cbDD and cbDD._ddMenu then cbDD._ddMenu:Hide() end
     end
 
@@ -670,6 +673,14 @@ function EllesmereUI.AttachVisibilityChecklist(region, opts)
           -- Override sessions have to see each click as it happens: parts of this
           -- control are excluded from them and the session says so per write.
           notifyWrites = true,
+          -- One click can write the mode, the selection and option lanes: the
+          -- undo step covers every key of the store (opts.setOption writes
+          -- elsewhere: a step only over opts.undoRoot, else a barrier).
+          undoDeep = opts.undoRoot or ((not opts.setOption) and opts.getStore) or nil,
+          undoAfter = function()
+              if opts.onOptionChanged then opts.onOptionChanged() end
+              if opts.onChanged then opts.onChanged() end
+          end,
           -- Seals the excluded rows off as one block while a session is live, announced
           -- once instead of by every row.
           ovLockedFn = OvSessionActive,

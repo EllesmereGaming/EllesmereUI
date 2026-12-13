@@ -421,13 +421,7 @@ end
 if not _G["EllesmereUIDMResetBindBtn"] then
     local btn = CreateFrame("Button", "EllesmereUIDMResetBindBtn", UIParent)
     btn:Hide()
-    btn:SetScript("OnClick", function()
-        if C_DamageMeter and C_DamageMeter.ResetAllCombatSessions then
-            C_DamageMeter.ResetAllCombatSessions()
-            SetCombatEndTime(0); SetCurViewFrozenDur(0)
-            for _, w in ipairs(_windows) do w.Refresh() end
-        end
-    end)
+    btn:SetScript("OnClick", function() ns.DMResetAllData() end)
 end
 
 -- Show/hide all windows keybind button (hidden, receives override binding click)
@@ -505,7 +499,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- assign over the windows set up below
         _buildGen = _buildGen + 1
         -- Hide tooltip
-        if _ttFrame then _ttFrame:Hide() end
+        if _ttFrame then ns.DMHideTooltip(true) end
         SetActiveRow(nil); _hoverPollFrame:Hide()
         local c = DB()
         -- Clear the hotkey toggle so a profile swap never lands in a hidden state whose

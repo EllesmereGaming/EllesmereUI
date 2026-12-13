@@ -205,7 +205,7 @@ do
                         function(k, v)
                             EllesmereUI.PartySpinSet(k, v)
                             EllesmereUI.PartySpin_RefreshAll()
-                        end)
+                        end, nil, nil, nil, nil, nil, { undo = true })
                     PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
                     rgn._control = cbDD
                     rgn._lastInline = nil

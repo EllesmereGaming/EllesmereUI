@@ -2021,3 +2021,32 @@ end
 function EllesmereUI.TakeStackSplit()
     StackSplitFrame:Hide()
 end
+-- The 3D portrait performance warning, shown until confirmed once (account-
+-- wide, EllesmereUIDB.dismissed3DWarning). Returns true when it asked
+-- (onConfirm runs on Enable, Cancel refreshes the page), false when it was
+-- already dismissed and the caller applies the pick itself. The one copy:
+-- Unit Frames and Raid & Party Frames options both ask through it.
+-- undo (optional) { frame, after }: Enable records onConfirm as one options
+-- undo step over the profile on that row (the click itself wrote nothing).
+function EllesmereUI.Ask3DPortraits(onConfirm, undo)
+    if EllesmereUIDB and EllesmereUIDB.dismissed3DWarning then return false end
+    local undoDo = undo and EllesmereUI._UndoDo
+    EllesmereUI:ShowConfirmPopup({
+        title       = "3D Portraits",
+        message     = "3D portraits may cause a slight loss in performance efficiency. Do you want to enable them?",
+        confirmText = "Enable",
+        cancelText  = "Cancel",
+        undoOwnStep = undoDo and true or nil,
+        onConfirm   = function()
+            if not EllesmereUIDB then EllesmereUIDB = {} end
+            EllesmereUIDB.dismissed3DWarning = true
+            if undoDo then
+                undoDo(undo.frame, nil, nil, true, undo.after, onConfirm)
+            else
+                onConfirm()
+            end
+        end,
+        onCancel    = function() EllesmereUI:RefreshPage() end,
+    })
+    return true
+end

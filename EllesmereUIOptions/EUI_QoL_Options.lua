@@ -565,6 +565,9 @@ initFrame:SetScript("OnEvent", function(self)
                             confirmText = "Reload Now",
                             cancelText  = "Later",
                             reload      = true,
+                            -- The list's own step holds the one-key write; the
+                            -- prompt only offers the reload (no row flag here).
+                            undoOwnStep = true,
                         })
                     end
                 end }
@@ -620,7 +623,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local labelLoc = EllesmereUI.L(HBE_LABEL)
                 EllesmereUI._RegisterSearchEntry(HBE_LABEL, labelLoc ~= HBE_LABEL and labelLoc or nil,
                     table.concat(words, " "), EllesmereUI._buildingModule, EllesmereUI._buildingPage,
-                    parent._currentSection and parent._currentSection._sectionName)
+                    EllesmereUI._SearchSection(parent))
             end
 
             local row1
@@ -645,7 +648,7 @@ initFrame:SetScript("OnEvent", function(self)
                     local hbeDD, hbeDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         leftRgn, 210, leftRgn:GetFrameLevel() + 2, items,
                         function(key) return byKey[key].read() end,
-                        function(key, v) byKey[key].write(v) end)
+                        function(key, v) byKey[key].write(v) end, nil, nil, nil, nil, nil, { undo = true })
                     PP.Point(hbeDD, "RIGHT", leftRgn, "RIGHT", -20, 0)
                     leftRgn._control = hbeDD
                     leftRgn._lastInline = nil
@@ -948,28 +951,32 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
+        -- Level Up Toast PAUSED (owner 2026-12-01, coming back later): its file
+        -- is commented out of the QoL TOC. To bring it back, uncomment this
+        -- block, the Forever half and the retail row below, the reset lines in
+        -- onReset and the 10.0 What's New card.
         -- Level Up Toast (EllesmereUIQoL_LevelUp.lua): ticking it plays a
         -- preview. On WoW Forever it takes the /cd row's right half, which the
         -- AH filter leaves empty there; on retail it opens a row of its own.
-        local levelUpCfg = { type="toggle", text="Level Up Toast",
-            tooltip="Replaces Blizzard's level-up banner.",
-            -- On by default: unset reads on, only Off is saved (false).
-            getValue=function()
-                return not (EllesmereUIDB and EllesmereUIDB.levelUpToast == false)
-            end,
-            setValue=function(v)
-                if not EllesmereUIDB then EllesmereUIDB = {} end
-                if v then EllesmereUIDB.levelUpToast = nil else EllesmereUIDB.levelUpToast = false end
-                if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
-                if v and EllesmereUI._previewLevelUpToast then EllesmereUI._previewLevelUpToast() end
-            end }
+        -- local levelUpCfg = { type="toggle", text="Level Up Toast",
+        --     tooltip="Replaces Blizzard's level-up banner.",
+        --     -- On by default: unset reads on, only Off is saved (false).
+        --     getValue=function()
+        --         return not (EllesmereUIDB and EllesmereUIDB.levelUpToast == false)
+        --     end,
+        --     setValue=function(v)
+        --         if not EllesmereUIDB then EllesmereUIDB = {} end
+        --         if v then EllesmereUIDB.levelUpToast = nil else EllesmereUIDB.levelUpToast = false end
+        --         if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
+        --         if v and EllesmereUI._previewLevelUpToast then EllesmereUI._previewLevelUpToast() end
+        --     end }
 
         -- Type /cd to open Blizzard CDM | AH Current Expansion Only (retail) or
-        -- Level Up Toast (WoW Forever, where the AH filter's runtime block does
-        -- not exist).
+        -- a blank half (WoW Forever, where the AH filter's runtime block does
+        -- not exist; the Level Up Toast's place while it is paused).
         _, h = W:DualRow(parent, y,
             -- Cooldown Manager registers /cd at load from this key, so a change reloads
-            { type="toggle", text="Type /cd to open Blizzard CDM",
+            { type="toggle", text="Type /cd to open Blizzard CDM", undoReload=true,
               disabled=function() return not EllesmereUI._ModuleNS["EllesmereUICooldownManager"] end,
               disabledTooltip="Cooldown Manager",
               getValue=function()
@@ -986,7 +993,8 @@ initFrame:SetScript("OnEvent", function(self)
                       reload      = true,
                   })
               end },
-            EllesmereUI.IS_FOREVER and levelUpCfg or
+            -- Level Up Toast paused: EllesmereUI.IS_FOREVER and levelUpCfg or
+            EllesmereUI.IS_FOREVER and EllesmereUI.BlankRowCfg() or
             { type="toggle", text="AH Current Expansion Only",
               getValue=function()
                   return EllesmereUIDB and EllesmereUIDB.ahCurrentExpansion or false
@@ -997,9 +1005,10 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         );  y = y - h
 
-        if not EllesmereUI.IS_FOREVER then
-            _, h = W:DualRow(parent, y, levelUpCfg, EllesmereUI.BlankRowCfg());  y = y - h
-        end
+        -- Level Up Toast paused (retail's own row):
+        -- if not EllesmereUI.IS_FOREVER then
+        --     _, h = W:DualRow(parent, y, levelUpCfg, EllesmereUI.BlankRowCfg());  y = y - h
+        -- end
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -1043,11 +1052,10 @@ initFrame:SetScript("OnEvent", function(self)
                 -- which is white until a color is actually picked.
                 return EllesmereUI.QoLExtrasGet("fpsColorMode") or "custom"
             end
-            local fpsUpdateState   -- forward: swatches reference it from OnClick
             local function fpsSetMode(v)
                 EllesmereUI.QoLExtrasSet("fpsColorMode", v)
                 if EllesmereUI._applyFPSDisplay then EllesmereUI._applyFPSDisplay() end
-                if fpsUpdateState then fpsUpdateState() end
+                EllesmereUI:RefreshPage()
             end
 
             local fpsSwGet = function()
@@ -1059,7 +1067,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI.QoLExtrasSet("fpsColor", { r = r, g = g, b = b, a = a })
                 EllesmereUI.QoLExtrasSet("fpsColorMode", "custom")
                 if EllesmereUI._applyFPSDisplay then EllesmereUI._applyFPSDisplay() end
-                if fpsUpdateState then fpsUpdateState() end
             end
 
             EllesmereUI.BuildInlineCog(leftRgn, {
@@ -1132,70 +1139,27 @@ initFrame:SetScript("OnEvent", function(self)
                 gap = 9, disabled = fpsOff, disabledTooltip = "Show FPS Counter",
             })
 
-            if not EllesmereUI._prebuilding then
-                -- Custom swatch (nearest the cog): a click switches to custom
-                -- mode first; a second click opens the picker.
-                local fpsSwatch, fpsUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, fpsSwGet, fpsSwSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
-                do
-                    local openPicker = fpsSwatch:GetScript("OnClick")
-                    fpsSwatch:SetScript("OnClick", function(self)
-                        if fpsMode() ~= "custom" then fpsSetMode("custom") return end
-                        if openPicker then openPicker(self) end
-                    end)
-                end
-                PP.Point(fpsSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
-                leftRgn._lastInline = fpsSwatch
-
-                -- Class-color swatch: live player class color.
-                local fpsClassSw, fpsUpdClass = EllesmereUI.BuildColorSwatch(
-                    leftRgn, leftRgn:GetFrameLevel() + 5,
-                    function()
-                        local cc = EllesmereUI.GetClassColor(select(2, UnitClass("player")))
-                        if cc then return cc.r, cc.g, cc.b end
-                        return 1, 1, 1
-                    end,
-                    function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                fpsClassSw:SetScript("OnClick", function() fpsSetMode("class") end)
-                PP.Point(fpsClassSw, "RIGHT", leftRgn._lastInline, "LEFT", -8, 0)
-                leftRgn._lastInline = fpsClassSw
-
-                local fpsTips = { { fpsClassSw, "Class Color" }, { fpsSwatch, "Custom Color" } }
-                for _, e in ipairs(fpsTips) do
-                    e[1]:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(e[1], e[2]) end)
-                    e[1]:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                end
-
-                -- Blocking overlays while Show FPS Counter is off (shown from the
-                -- single refresh below, like the swatch alphas).
-                local fpsBlocks = {}
-                for _, e in ipairs(fpsTips) do
-                    local sw = e[1]
-                    local block = CreateFrame("Frame", nil, sw)
-                    block:SetAllPoints()
-                    block:SetFrameLevel(sw:GetFrameLevel() + 10)
-                    block:EnableMouse(true)
-                    block:SetScript("OnEnter", function()
-                        EllesmereUI.ShowWidgetTooltip(sw, EllesmereUI.DisabledTooltip("Show FPS Counter"))
-                    end)
-                    block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    fpsBlocks[#fpsBlocks + 1] = block
-                end
-
-                -- While the counter is off both swatches dim flat; while on, the
-                -- active mode is bright and the other dimmed. One refresh owns
-                -- both, plus the swatch fills (class color changes, custom picks).
-                fpsUpdateState = function()
-                    if fpsUpdateSwatch then fpsUpdateSwatch() end
-                    if fpsUpdClass then fpsUpdClass() end
-                    local off = fpsOff()
-                    for _, block in ipairs(fpsBlocks) do block:SetShown(off) end
-                    local m = not off and fpsMode() or nil
-                    fpsClassSw:SetAlpha(m == "class" and 1 or 0.3)
-                    fpsSwatch:SetAlpha(m == "custom" and 1 or 0.3)
-                end
-                EllesmereUI.RegisterWidgetRefresh(fpsUpdateState)
-                fpsUpdateState()
-            end
+            -- Custom swatch (nearest the cog): a click switches to custom mode
+            -- first; a second click opens the picker. Left of it the class
+            -- color. While the counter is off both dim flat and block clicks.
+            EllesmereUI.BuildInlineSwatches(leftRgn, {
+                { tooltip = "Class Color",
+                  getValue = function()
+                      local cc = EllesmereUI.GetClassColor(select(2, UnitClass("player")))
+                      if cc then return cc.r, cc.g, cc.b end
+                      return 1, 1, 1
+                  end,
+                  setValue = function() end,
+                  onClick = function() fpsSetMode("class") end,
+                  refreshAlpha = function() return fpsMode() == "class" and 1 or 0.3 end },
+                { tooltip = "Custom Color", hasAlpha = true,
+                  getValue = fpsSwGet, setValue = fpsSwSet,
+                  onClick = function(self)
+                      if fpsMode() ~= "custom" then fpsSetMode("custom") return end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function() return fpsMode() == "custom" and 1 or 0.3 end },
+            }, { disabled = fpsOff, disabledTooltip = "Show FPS Counter" })
         end
 
         -- FPS Toggle Keybind (built into right region of fpsRow)
@@ -1272,7 +1236,7 @@ initFrame:SetScript("OnEvent", function(self)
                         EllesmereUIDB.disableRightClickTargetAllyCombat = v
                     end
                     if EllesmereUI._applyRightClickTarget then EllesmereUI._applyRightClickTarget() end
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(rcCB, "RIGHT", rcRgn, "RIGHT", -20, 0)
             rcRgn._control = rcCB
             rcRgn._lastInline = nil
@@ -1604,6 +1568,12 @@ initFrame:SetScript("OnEvent", function(self)
                       end },
                     { type = "reordercheck", label = "Stats to Show",
                       items = StatItems,
+                      -- A click replaces the hidden set, a drop the order:
+                      -- one step over the profile.
+                      undoDeep = true,
+                      undoAfter = function()
+                          if EllesmereUI._applySecondaryStats then EllesmereUI._applySecondaryStats() end
+                      end,
                       hint = "Drag to Reorder",
                       get = function(key)
                           local hidden = EllesmereUI.QoLExtrasGet("secondaryStatsHidden")
@@ -1681,10 +1651,12 @@ initFrame:SetScript("OnEvent", function(self)
                 disabled = statsOff, disabledTooltip = "Secondary Stat Display",
             })
 
-            if not EllesmereUI._prebuilding then
-                -- Inline default + class + custom color swatches, following the
-                -- minimap border's swatch-row convention: the active mode renders
-                -- at full alpha, the others dimmed, each with a naming tooltip.
+            -- Inline default + class + custom color swatches, following the
+            -- minimap border's swatch-row convention: the active mode renders
+            -- at full alpha, the others dimmed, each with a naming tooltip.
+            -- While Secondary Stat Display is off every swatch dims flat and
+            -- blocks its click.
+            do
                 local function ssMode()
                     local m = EllesmereUI.QoLExtrasGet("secondaryStatsColorMode")
                     if m then return m end
@@ -1692,100 +1664,52 @@ initFrame:SetScript("OnEvent", function(self)
                     -- color -- the pre-mode default look.
                     return EllesmereUI.QoLExtrasGet("secondaryStatsColor") and "custom" or "class"
                 end
-                local ssUpdateState   -- forward: swatches reference it from OnClick
                 local function ssSetMode(v)
                     EllesmereUI.QoLExtrasSet("secondaryStatsColorMode", v)
                     if EllesmereUI._applySecondaryStats then EllesmereUI._applySecondaryStats() end
-                    if ssUpdateState then ssUpdateState() end
+                    EllesmereUI:RefreshPage()
                 end
-
-                -- Custom swatch (nearest the cog): stored custom color. A
-                -- click switches to custom mode first; a second click opens the
-                -- picker (same two-step as the minimap border swatches).
-                local ssCustom, ssUpdCustom = EllesmereUI.BuildColorSwatch(
-                    leftRgn, leftRgn:GetFrameLevel() + 5,
-                    function()
-                        local c = EllesmereUI.QoLExtrasGet("secondaryStatsColor")
-                        if c then return c.r, c.g, c.b end
-                        return 1, 1, 1
-                    end,
-                    function(r, g, b)
-                        EllesmereUI.QoLExtrasSet("secondaryStatsColor", { r = r, g = g, b = b })
-                        EllesmereUI.QoLExtrasSet("secondaryStatsColorMode", "custom")
-                        if EllesmereUI._applySecondaryStats then EllesmereUI._applySecondaryStats() end
-                        if ssUpdateState then ssUpdateState() end
-                    end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                do
-                    local openPicker = ssCustom:GetScript("OnClick")
-                    ssCustom:SetScript("OnClick", function(self)
-                        if ssMode() ~= "custom" then ssSetMode("custom") return end
-                        if openPicker then openPicker(self) end
-                    end)
+                local function ModeAlpha(mode)
+                    return function() return ssMode() == mode and 1 or 0.3 end
                 end
-                PP.Point(ssCustom, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
-                leftRgn._lastInline = ssCustom
-
-                -- Class-color swatch: live player class color.
-                local ssClass, ssUpdClass = EllesmereUI.BuildColorSwatch(
-                    leftRgn, leftRgn:GetFrameLevel() + 5,
-                    function()
-                        local cc = EllesmereUI.GetClassColor(select(2, UnitClass("player")))
-                        if cc then return cc.r, cc.g, cc.b end
-                        return 1, 1, 1
-                    end,
-                    function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                ssClass:SetScript("OnClick", function() ssSetMode("class") end)
-                PP.Point(ssClass, "RIGHT", leftRgn._lastInline, "LEFT", -8, 0)
-                leftRgn._lastInline = ssClass
-
-                -- Multicolored swatch (outermost): the per-stat palette, previewed
-                -- by its first hue (crit gold).
-                local ssMulti, ssUpdMulti = EllesmereUI.BuildColorSwatch(
-                    leftRgn, leftRgn:GetFrameLevel() + 5,
-                    function() return 1, 209 / 255, 0 end,
-                    function() end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
-                ssMulti:SetScript("OnClick", function() ssSetMode("palette") end)
-                PP.Point(ssMulti, "RIGHT", leftRgn._lastInline, "LEFT", -8, 0)
-                leftRgn._lastInline = ssMulti
-
-                local ssTips = { { ssMulti, "Multicolored" }, { ssClass, "Class Color" }, { ssCustom, "Custom Color" } }
-                for _, e in ipairs(ssTips) do
-                    e[1]:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(e[1], e[2]) end)
-                    e[1]:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                end
-
-                -- Blocking overlays while Secondary Stat Display is off (shown from
-                -- the single refresh below, like the swatch alphas).
-                local ssBlocks = {}
-                for _, e in ipairs(ssTips) do
-                    local sw = e[1]
-                    local block = CreateFrame("Frame", nil, sw)
-                    block:SetAllPoints()
-                    block:SetFrameLevel(sw:GetFrameLevel() + 10)
-                    block:EnableMouse(true)
-                    block:SetScript("OnEnter", function()
-                        EllesmereUI.ShowWidgetTooltip(sw, EllesmereUI.DisabledTooltip("Secondary Stat Display"))
-                    end)
-                    block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-                    ssBlocks[#ssBlocks + 1] = block
-                end
-
-                -- While the display is off every swatch dims flat; while on, the
-                -- active mode is bright and the others dimmed. One refresh owns
-                -- both, plus the swatch fills (class color changes, custom picks).
-                ssUpdateState = function()
-                    if ssUpdCustom then ssUpdCustom() end
-                    if ssUpdClass then ssUpdClass() end
-                    if ssUpdMulti then ssUpdMulti() end
-                    local off = statsOff()
-                    for _, block in ipairs(ssBlocks) do block:SetShown(off) end
-                    local m = not off and ssMode() or nil
-                    ssMulti:SetAlpha(m == "palette" and 1 or 0.3)
-                    ssClass:SetAlpha(m == "class" and 1 or 0.3)
-                    ssCustom:SetAlpha(m == "custom" and 1 or 0.3)
-                end
-                EllesmereUI.RegisterWidgetRefresh(ssUpdateState)
-                ssUpdateState()
+                EllesmereUI.BuildInlineSwatches(leftRgn, {
+                    -- Multicolored swatch (outermost): the per-stat palette, previewed
+                    -- by its first hue (crit gold).
+                    { tooltip = "Multicolored",
+                      getValue = function() return 1, 209 / 255, 0 end,
+                      setValue = function() end,
+                      onClick = function() ssSetMode("palette") end,
+                      refreshAlpha = ModeAlpha("palette") },
+                    -- Class-color swatch: live player class color.
+                    { tooltip = "Class Color",
+                      getValue = function()
+                          local cc = EllesmereUI.GetClassColor(select(2, UnitClass("player")))
+                          if cc then return cc.r, cc.g, cc.b end
+                          return 1, 1, 1
+                      end,
+                      setValue = function() end,
+                      onClick = function() ssSetMode("class") end,
+                      refreshAlpha = ModeAlpha("class") },
+                    -- Custom swatch (nearest the cog): stored custom color. A
+                    -- click switches to custom mode first; a second click opens the
+                    -- picker (same two-step as the minimap border swatches).
+                    { tooltip = "Custom Color",
+                      getValue = function()
+                          local c = EllesmereUI.QoLExtrasGet("secondaryStatsColor")
+                          if c then return c.r, c.g, c.b end
+                          return 1, 1, 1
+                      end,
+                      setValue = function(r, g, b)
+                          EllesmereUI.QoLExtrasSet("secondaryStatsColor", { r = r, g = g, b = b })
+                          EllesmereUI.QoLExtrasSet("secondaryStatsColorMode", "custom")
+                          if EllesmereUI._applySecondaryStats then EllesmereUI._applySecondaryStats() end
+                      end,
+                      onClick = function(self)
+                          if ssMode() ~= "custom" then ssSetMode("custom") return end
+                          if self._eabOrigClick then self._eabOrigClick(self) end
+                      end,
+                      refreshAlpha = ModeAlpha("custom") },
+                }, { disabled = statsOff, disabledTooltip = "Secondary Stat Display" })
             end
         end
 
@@ -2162,7 +2086,7 @@ initFrame:SetScript("OnEvent", function(self)
                     elseif instances then nv = "instances" end
                     cset("crosshairVisibility", nv)
                     if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
-                end)
+                end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(visCB, "RIGHT", visRgn, "RIGHT", -20, 0)
             visRgn._control = visCB
             visRgn._lastInline = nil
@@ -2771,8 +2695,9 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.hideAlertToastsLoot = nil
                 EllesmereUIDB.hideAlertToastsAchievements = nil
                 EllesmereUIDB.hideAlertToastsHousing = nil
-                EllesmereUIDB.levelUpToast = nil
-                if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
+                -- Level Up Toast paused (its saved pick is kept for its return):
+                -- EllesmereUIDB.levelUpToast = nil
+                -- if EllesmereUI._applyLevelUpToast then EllesmereUI._applyLevelUpToast() end
                 EllesmereUIDB.announceGroupDeaths = false
                 EllesmereUIDB.groupDeathTextSize = nil
                 EllesmereUIDB.groupDeathRoleIcon = nil

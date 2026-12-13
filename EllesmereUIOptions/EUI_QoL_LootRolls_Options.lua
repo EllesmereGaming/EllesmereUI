@@ -81,7 +81,7 @@ local TIP_GROW = { rightUp = "Right and Up", rightDown = "Right and Down",
 local TIP_GROW_ORDER = { "rightUp", "rightDown", "leftUp", "leftDown" }
 local WINNER_POS = { left = "Left", center = "Center", right = "Right" }
 local WINNER_POS_ORDER = { "left", "center", "right" }
-local HIDE_ROW = { rollEnd = "After the Roll Ends", pick = "On Any Pick", pass = "On Pass" }
+local HIDE_ROW = { rollEnd = "After the Roll Ends", pick = "On Any Pick", pass = "On Pass or After Roll" }
 local HIDE_ROW_ORDER = { "rollEnd", "pick", "pass" }
 -- Whole sentences per client, so each is one translation key (WoW Forever has no transmog
 -- roll, and its gamepad style has its own roll frame).
@@ -342,7 +342,7 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
 
     local enableRow
     enableRow, h = W:DualRow(parent, y,
-        { type = "toggle", text = "Enable Loot Roll Frame",
+        { type = "toggle", text = "Enable Loot Roll Frame", undoReload = true,
           tooltip = TIP_ENABLE,
           getValue = function() return not off() end,
           setValue = function(v)
@@ -364,6 +364,36 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
         Bind({ type = "dropdown", text = "Grow Direction", values = GROW, order = GROW_ORDER }, "grow", LR.ApplyStyle)
     );  y = y - h
     AddPreviewEye(enableRow._leftRegion, LR, off)
+
+    local autoRow
+    autoRow, h = W:DualRow(parent, y,
+        { type = "toggle", text = "Auto-Confirm Bind on Pickup Rolls", undoReload = true,
+          tooltip = "Skips the bind on pickup confirmation after you roll Need or Greed (pick which in its settings). Turning it off needs a reload.",
+          getValue = function() return LR.Get("autoConfirmBoP") end,
+          setValue = function(v)
+              local p = LR.Cfg()
+              if not p then return end
+              p.autoConfirmBoP = v
+              EllesmereUI:RefreshPage()
+              if v then
+                  LR.ApplyAutoConfirm()
+              elseif LR.AutoConfirmActive() then
+                  EllesmereUI:ShowConfirmPopup({
+                      title = "Reload Required",
+                      message = "The bind on pickup confirmation comes back after a reload. Until then, rolls keep confirming on their own.",
+                      confirmText = "Reload Now",
+                      cancelText = "Later",
+                      reload = true,
+                  })
+              end
+          end },
+        EllesmereUI.BlankRowCfg()
+    ); y = y - h
+    local function NoApply() end
+    EllesmereUI.BuildInlineCog(autoRow._leftRegion, CogOpts("Auto-Confirm Settings", {
+        CogRow({ type = "toggle", label = "Need" }, "autoConfirmNeed", NoApply),
+        CogRow({ type = "toggle", label = "Greed" }, "autoConfirmGreed", NoApply),
+    }, function() return not LR.Get("autoConfirmBoP") end, "Auto-Confirm Bind on Pickup Rolls"))
 
     _, h = W:Spacer(parent, y, 20);  y = y - h
 
@@ -521,7 +551,7 @@ _G._EUI_BuildLootPage = function(pageName, parent, yOffset)
         tooltip = "Hovering a finished roll keeps it up." }, "resultDelay"))
     _, h = W:DualRow(parent, y,
         Bind({ type = "dropdown", text = "Hide Row", values = HIDE_ROW, order = HIDE_ROW_ORDER,
-               tooltip = "When to hide a roll after you pick.\n\nAfter the Roll Ends: Hidden once everyone has picked and the Result Delay has passed.\nOn Any Pick: Hidden as soon as you pick.\nOn Pass: Hidden as soon as you pass. Need and Greed are hidden after the roll ends." },
+               tooltip = "When to hide a roll after you pick.\n\nAfter the Roll Ends: Hidden once everyone has picked and the Result Delay has passed.\nOn Any Pick: Hidden as soon as you pick.\nOn Pass or After Roll: Hidden as soon as you pass. Need and Greed are hidden after the roll ends." },
             "hideRow", Reapply),
         delay
     );  y = y - h

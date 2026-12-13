@@ -16,6 +16,10 @@ local barDataByKey = ns.barDataByKey
 local _ecmeFC = ns._ecmeFC
 
 local hookFrameData = I.hookFrameData
+-- 12.2 UNTAGGED [DurationObject:EvaluateRemainingDuration(curve)]: SetDesaturation
+-- takes a secret only when it is a tagged quantity (unit health and power), and
+-- a duration's curve evaluation is not. The one site below is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 
 -------------------------------------------------------------------------------
 --  Trinket Frames
@@ -671,7 +675,13 @@ local function ApplySpellDesaturation(f, durObj)
     if PresetKeepsColor(f) then f._tex:SetDesaturation(0); return end
     if durObj and _desatCurve and durObj.EvaluateRemainingDuration then
         local val = durObj:EvaluateRemainingDuration(_desatCurve, 0)
-        f._tex:SetDesaturation(val or 0)
+        -- 12.2 UNTAGGED [DurationObject:EvaluateRemainingDuration(curve)]: no
+        -- write for a secret result; the preset pass writes the same step from
+        -- its plain cooldown flags on its next run (memo cleared above). Once
+        -- tagged, drop the IS_122 test.
+        if not (IS_122 and issecretvalue(val)) then
+            f._tex:SetDesaturation(val or 0)
+        end
     else
         f._tex:SetDesaturation(0)
     end

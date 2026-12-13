@@ -549,17 +549,37 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
         return
     end
     if e == "ITEM_DATA_LOAD_RESULT" then
-        if not consumableItemPending or consumableItemPending[arg1] == nil then return end
-        consumableItemPending[arg1] = nil
-        if not next(consumableItemPending) then mainFrame:UnregisterEvent(e) end
-        local level = arg2 and select(5, C_Item.GetItemInfo(arg1))
-        if level then
-            consumableItemLevels[arg1] = level
-            RequestRefresh()
-        else
-            consumableItemFailed = consumableItemFailed or {}
-            consumableItemFailed[arg1] = true
+        local customPending = EABR._fvCustomItemPending
+        local inStat = consumableItemPending and consumableItemPending[arg1] ~= nil
+        local inCustom = customPending and customPending[arg1] ~= nil
+        if not inStat and not inCustom then return end
+        if inStat then consumableItemPending[arg1] = nil end
+        if inCustom then customPending[arg1] = nil end
+        if not (consumableItemPending and next(consumableItemPending))
+            and not (customPending and next(customPending)) then
+            mainFrame:UnregisterEvent(e)
         end
+        local wantRefresh = false
+        if inCustom then
+            if arg2 then
+                wantRefresh = true
+            else
+                local failed = EABR._fvCustomItemFailed
+                if not failed then failed = {}; EABR._fvCustomItemFailed = failed end
+                failed[arg1] = true
+            end
+        end
+        if inStat then
+            local level = arg2 and select(5, C_Item.GetItemInfo(arg1))
+            if level then
+                consumableItemLevels[arg1] = level
+                wantRefresh = true
+            else
+                consumableItemFailed = consumableItemFailed or {}
+                consumableItemFailed[arg1] = true
+            end
+        end
+        if wantRefresh then RequestRefresh() end
         return
     end
     if e == "PLAYER_LOGOUT" then
@@ -770,8 +790,20 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
     end
 
     -- Roster changes do not touch player buffs/consumables; only the receiver
-    -- view (class presence) and the own-cast group checks re-evaluate here.
+    -- view (class presence), the own-cast group checks, and Forever's custom
+    -- Solo/Party/Raid visibility conditions re-evaluate here.
     if e == "GROUP_ROSTER_UPDATE" then
+        if EABR.FOREVER then
+            -- The Solo / Party / Raid conditions read only the group's kind.
+            if EABR._fvCustomRosterEv then
+                local kind = EABR.FvGroupKind()
+                if kind ~= EABR._fvRosterKind then
+                    EABR._fvRosterKind = kind
+                    RequestRefresh()
+                end
+            end
+            return
+        end
         EABR.ReevaluateOwnOtherAuraTracking()
         local rbSW = db and db.profile.raidBuffs and db.profile.raidBuffs.showWhen
         if EABR._rosterRefresh or (rbSW and rbSW.iAmMissing == true) then RequestRefresh() end
@@ -1000,7 +1032,9 @@ if EABR.FOREVER then
                 if active and seen then consumableItemPending[id] = false
                 else consumableItemPending[id] = nil end
             end
-            if not next(consumableItemPending) then mainFrame:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
+            if not next(consumableItemPending) and not (EABR._fvCustomItemPending and next(EABR._fvCustomItemPending)) then
+                mainFrame:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
+            end
         end
         if not active then consumableItemFailed = nil end
         watchCooldown = watchCooldown == true
@@ -1056,6 +1090,54 @@ if EABR.FOREVER then
         if want == (EABR._fvCenserWatch or false) then return end
         EABR._fvCenserWatch = want
         SyncArrivalWatch()
+    end
+
+    -- 0 solo, 1 party, 2 raid: all the Solo / Party / Raid conditions read.
+    function EABR.FvGroupKind()
+        return IsInRaid() and 2 or IsInGroup() and 1 or 0
+    end
+
+    -- GROUP_ROSTER_UPDATE only while a reminder filters on Solo / Party / Raid;
+    -- the kind is noted at the register, by the pass that just read it.
+    function EABR.FvSyncCustomRosterEvent(want)
+        want = want == true
+        if want == (EABR._fvCustomRosterEv or false) then return end
+        EABR._fvCustomRosterEv = want
+        if want then
+            EABR._fvRosterKind = EABR.FvGroupKind()
+            mainFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
+        else
+            EABR._fvRosterKind = nil
+            mainFrame:UnregisterEvent("GROUP_ROSTER_UPDATE")
+        end
+    end
+
+    function EABR.FvRequestCustomItemData(itemID)
+        local failed = EABR._fvCustomItemFailed
+        if failed and failed[itemID] then return end
+        local pending = EABR._fvCustomItemPending
+        if not pending then pending = {}; EABR._fvCustomItemPending = pending end
+        if pending[itemID] ~= nil then return end
+        pending[itemID] = true
+        mainFrame:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+        C_Item.RequestLoadItemDataByID(itemID)
+    end
+
+    function EABR.FvClearCustomItemPending()
+        local pending = EABR._fvCustomItemPending
+        local failed = EABR._fvCustomItemFailed
+        local hadPending = pending and next(pending) ~= nil
+        local hadFailed = failed and next(failed) ~= nil
+        if not hadPending and not hadFailed then return end
+        if hadPending then
+            for k in pairs(pending) do pending[k] = nil end
+        end
+        if hadFailed then
+            for k in pairs(failed) do failed[k] = nil end
+        end
+        if hadPending and not (consumableItemPending and next(consumableItemPending)) then
+            mainFrame:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
+        end
     end
 else
 mainFrame:RegisterEvent("ENCOUNTER_START")

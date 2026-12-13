@@ -50,11 +50,15 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
     plate.hashLine:SetPoint("TOP", plate.health, "TOP", 0, 0)
     plate.hashLine:SetPoint("BOTTOM", plate.health, "BOTTOM", 0, 0)
     plate.hashLine:Hide()
-    -- Mask texture: constrains absorb rendering to exact health bar bounds at the GPU level,
-    -- preventing the 1px subpixel bleed absorb textures show at certain nameplate positions.
+    -- Bar-sized mask: holds the absorbs, cast tints, debuff tints and the target / focus /
+    -- hover patterns to the health bar's exact bounds (their clip frames alone let a pixel
+    -- row past the bar at some plate positions).
+    -- CLAMPTOBLACKADDITIVE is what makes it a bound: under the default wrap the white edge
+    -- texels extend past the mask's rect and nothing is held in. NEAREST keeps bilinear from
+    -- fading the outer 1/16 of each side of the stretched 8x8 texture into that black.
     local absorbMask = plate.health:CreateMaskTexture()
     absorbMask:SetAllPoints(plate.health)
-    absorbMask:SetTexture("Interface\\Buttons\\WHITE8X8")
+    absorbMask:SetTexture("Interface\\Buttons\\WHITE8X8", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
     plate._absorbMask = absorbMask
 
     ns.NP_BuildAbsorbBars(plate, plate.health, absorbMask)
@@ -78,11 +82,11 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
     -- Border: single pixel-perfect PP.CreateBorder (BackdropTemplate).
     -- Two settings: showBorder (bool) and borderSize (physical pixels).
     local PP = EllesmereUI and EllesmereUI.PP
-    local bc = { r = 0, g = 0, b = 0 }
-    bc.r, bc.g, bc.b = GetBorderColor()
+    local bc = { r = 0, g = 0, b = 0, a = 1 }
+    bc.r, bc.g, bc.b, bc.a = GetBorderColor()
     if PP and PP.CreateBorder then
         local sz = ns.NP_BorderSize()
-        PP.CreateBorder(plate.health, bc.r, bc.g, bc.b, 1, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
+        PP.CreateBorder(plate.health, bc.r, bc.g, bc.b, bc.a, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
         if not IsBorderEnabled() or ns.NP_Classic() then PP.HideBorder(plate.health) end
     end
 
@@ -152,8 +156,8 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
                 ns.ApplyCustomBorderColor(plate)
             else
                 -- The Basic border's color, or the unit's class color under Class Colored.
-                local cr, cg, cb = ns.NP_BaseBorderColor(plate)
-                ns.NP_BasicBorderColor(plate, cr, cg, cb, 1)
+                local cr, cg, cb, ca = ns.NP_BaseBorderColor(plate)
+                ns.NP_BasicBorderColor(plate, cr, cg, cb, ca)
             end
         end
         -- ...and border color edits and the target tint's restore (a tint only), on the
@@ -284,8 +288,8 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
                 PP.SetBorderSize(plate.cast, sz)
                 PP.ShowBorder(plate.cast)
             else
-                local cr, cg, cb = ns.NP_CastBorderColor()
-                PP.CreateBorder(plate.cast, cr, cg, cb, 1, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
+                local cr, cg, cb, ca = ns.NP_CastBorderColor()
+                PP.CreateBorder(plate.cast, cr, cg, cb, ca, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
             end
         elseif PP.GetBorders(plate.cast) then
             PP.HideBorder(plate.cast)
@@ -294,8 +298,8 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
     end
     function plate:ApplyCastBorderColor()
         if not PP or not PP.GetBorders or not PP.GetBorders(plate.cast) then return end
-        local cr, cg, cb = ns.NP_CastBorderColor()
-        PP.SetBorderColor(plate.cast, cr, cg, cb, 1)
+        local cr, cg, cb, ca = ns.NP_CastBorderColor()
+        PP.SetBorderColor(plate.cast, cr, cg, cb, ca)
     end
     -- "Wrap Border Around Castbar" (opt-in). While cast bar shown + feature on, health + cast
     -- get ONE continuous border from two pieces: the REAL health border (top+sides, untouched
@@ -969,6 +973,7 @@ function ns.RefreshAllSettings()
     -- Re-read the profile reference: RepointAllDBs may have swapped the profile table
     -- (spec-linked profiles). All color lookups via _C() read this local.
     SetProfile(ENP.db.profile)
+    if ns.NP_ConfigureAuraProfile then ns.NP_ConfigureAuraProfile() end
     -- Before any plate repaints: the Text Coloring slot flags the health pass reads
     -- and the name text's combo formats.
     ns.NP_RefreshSlotClassFlags()

@@ -250,11 +250,17 @@ do
         end
     end
 
+    local function ResetBossAlpha(f)
+        f:SetAlpha(1)
+        local model = f.Portrait and f.Portrait.backdrop and f.Portrait.backdrop._3d
+        if model then ns.UF_SetModelAlpha(model, 1) end
+    end
+
     local function TickOne(f, unit)
         if not db then return end
         local oor = (db.profile.boss and db.profile.boss.oorAlpha) or 0.4
         if oor >= 1 or not UnitExists(unit) then
-            f:SetAlpha(1)
+            ResetBossAlpha(f)
             return
         end
         local spell
@@ -272,11 +278,13 @@ do
             local inRange = C_Spell.IsSpellInRange(spell, unit)
             if issecretvalue(inRange) or inRange ~= nil then
                 f:SetAlphaFromBoolean(inRange, 1, oor)
+                local model = f.Portrait and f.Portrait.backdrop and f.Portrait.backdrop._3d
+                if model then ns.UF_SetModelAlphaSecret(model, inRange, 1, oor) end
             else
-                f:SetAlpha(1)
+                ResetBossAlpha(f)
             end
         else
-            f:SetAlpha(1)
+            ResetBossAlpha(f)
         end
     end
 
@@ -313,7 +321,7 @@ do
                 end)
                 f:HookScript("OnHide", function(self)
                     visCount = math.max(0, visCount - 1)
-                    self:SetAlpha(1)
+                    ResetBossAlpha(self)
                     UpdateTicker()
                 end)
             end

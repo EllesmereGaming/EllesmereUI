@@ -86,6 +86,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.spellUprank = nil
                 EllesmereUIDB.lfgLanguages = nil
                 EllesmereUIDB.lfgZones = nil
+                EllesmereUIDB.lootSparkles = nil
                 EllesmereUIDB.junkList = nil
                 EllesmereUIDB.junkListExcluded = nil
                 EllesmereUIDB.simplifiedStats = nil
@@ -134,6 +135,7 @@ initFrame:SetScript("OnEvent", function(self)
             end
             if EllesmereUI._SpellUprank then EllesmereUI._SpellUprank.Apply() end
             if EllesmereUI._LFGZones then EllesmereUI._LFGZones.Apply() end
+            if EllesmereUI._LootSparkles then EllesmereUI._LootSparkles.Apply() end
             if EllesmereUI._JunkItems then EllesmereUI._JunkItems.Apply() end
             if EllesmereUI._ActiveForm then EllesmereUI._ActiveForm.Apply() end
             if EllesmereUI._ClassicSpellbook then EllesmereUI._ClassicSpellbook.Apply() end

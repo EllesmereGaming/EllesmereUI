@@ -736,6 +736,10 @@ local function ApplyMinimap()
     if zoneBtn then zoneBtn:Hide() end
     if MinimapCluster and MinimapCluster.ZoneTextButton then
         MinimapCluster.ZoneTextButton:Hide()
+        -- Blizzard shows it again on every loading screen; in the hidden cluster
+        -- it would be an invisible click target (it opens the world map). This
+        -- one button only, never its children.
+        MinimapCluster.ZoneTextButton:EnableMouse(false)
     end
     if MinimapZoneText then MinimapZoneText:Hide() end
 

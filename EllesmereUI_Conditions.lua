@@ -185,19 +185,21 @@ local function RaidGroupGroup(groups)
     return nil
 end
 
---- The currently-ACTIVE conditional group per the ladder, or nil.
+--- The currently-ACTIVE conditional group per the ladder, or nil. Second
+--- return: the id of the condition that made it active (an EllesmereUI.CONDITIONS
+--- id: the Buff and Debuff Manager lock tooltip names what to leave).
 function EllesmereUI.Conditions_ActiveGroup()
     local groups = EllesmereUI.Conditions_GetGroups()
     if not groups or #groups == 0 then return nil end
     -- Tier 1: keybind toggles (explicit user action).
     for _, g in ipairs(groups) do
-        if g.conds and g.conds.keybind and g.keyOn then return g end
+        if g.conds and g.conds.keybind and g.keyOn then return g, "keybind" end
     end
     -- Tier 2: WoW Forever's Gamepad interface style (an explicit input-mode
     -- switch, so it outranks the ambient tiers; always false on retail).
     if EllesmereUI.PadGamepadUI() then
         for _, g in ipairs(groups) do
-            if g.conds and g.conds.gamepad then return g end
+            if g.conds and g.conds.gamepad then return g, "gamepad" end
         end
     end
     -- Tier 3: every per-module Dark Mode but the Class Resource Bar's (it is
@@ -205,13 +207,13 @@ function EllesmereUI.Conditions_ActiveGroup()
     -- Location-independent, so it is checked BEFORE the instance early-outs.
     if DarkModeMasterOn() then
         for _, g in ipairs(groups) do
-            if g.conds and g.conds.darkmode then return g end
+            if g.conds and g.conds.darkmode then return g, "darkmode" end
         end
     end
     -- Tier 3b: WoW Forever's secondary spec group (never on retail).
     if ActiveSpecGroup() == 2 then
         for _, g in ipairs(groups) do
-            if g.conds and g.conds.secondaryspec then return g end
+            if g.conds and g.conds.secondaryspec then return g, "secondaryspec" end
         end
     end
     -- Tier 4: instance type (client reports exactly one).
@@ -221,21 +223,27 @@ function EllesmereUI.Conditions_ActiveGroup()
         -- A raid group in a dungeon: Raid Group first.
         if cond == "dungeon" then
             local rg = RaidGroupGroup(groups)
-            if rg then return rg end
+            if rg then return rg, "raidgroup" end
         end
         for _, g in ipairs(groups) do
-            if g.conds and g.conds[cond] then return g end
+            if g.conds and g.conds[cond] then return g, cond end
         end
         -- In an instance: Party or Raid Group can still apply, solo never does.
-        return PartyGroup(groups) or RaidGroupGroup(groups)
+        local pg = PartyGroup(groups)
+        if pg then return pg, "party" end
+        local rg = RaidGroupGroup(groups)
+        if rg then return rg, "raidgroup" end
+        return nil
     end
     -- Tier 5: party or raid group.
-    local pg = PartyGroup(groups) or RaidGroupGroup(groups)
-    if pg then return pg end
+    local pg = PartyGroup(groups)
+    if pg then return pg, "party" end
+    local rg = RaidGroupGroup(groups)
+    if rg then return rg, "raidgroup" end
     -- Tier 6: solo.
     if not IsInGroup() then
         for _, g in ipairs(groups) do
-            if g.conds and g.conds.solo then return g end
+            if g.conds and g.conds.solo then return g, "solo" end
         end
     end
     return nil

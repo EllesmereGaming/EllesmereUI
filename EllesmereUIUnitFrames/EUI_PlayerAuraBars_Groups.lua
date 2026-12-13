@@ -398,7 +398,7 @@ local function EnsurePabSizedStyle(baseKey, size, shape)
     return variantKey
 end
 
-local function BuildGroupLayout(cfg, gap, rowGap, size)
+local function BuildGroupLayout(cfg, gap, rowGap, size, lead)
     rowGap = rowGap or gap
     local rawSize = size or cfg.iconSize or 32
     size = PabSnap(PabShapedSize(rawSize, cfg.iconShape))
@@ -415,13 +415,14 @@ local function BuildGroupLayout(cfg, gap, rowGap, size)
         -- included, so a group boundary already carries one `gap`. Adding
         -- groupSpacing on top doubled it -- visible as a wider seam between
         -- the weapon-enchant cells and the first buff, and between the
-        -- catch-all and spells groups.
-        groupSpacing = 0,
+        -- catch-all and spells groups. `lead` (Forever imbue cells) opens a
+        -- hole before the group for the hand-drawn cells to sit in.
+        groupSpacing = lead or 0,
         groupLineSpacing = rowGap,
     }
 end
 
-local function ApplyGroupConfig(container, chain, declaredSet, styleKey, effectiveMax, gap, rowGap, cfg, extraCand)
+local function ApplyGroupConfig(container, chain, declaredSet, styleKey, effectiveMax, gap, rowGap, cfg, extraCand, lead)
     local sortMethod = ResolveSortMethod(cfg)
     local sortDirection = ResolveSortDirection(cfg)
     -- elementSpacing = icon-to-icon gap in a row, and it also separates two
@@ -437,7 +438,7 @@ local function ApplyGroupConfig(container, chain, declaredSet, styleKey, effecti
         -- Size override, debuffs only: cfg.fxList is nil for buffs, so szOv is always
         -- nil there.
         local szOv = PAB_FxSizeFor(cfg.fxList, link.cats or link.key)
-        local layout = BuildGroupLayout(cfg, gap, rowGap, szOv)
+        local layout = BuildGroupLayout(cfg, gap, rowGap, szOv, lead)
         -- Token strings are declaration-fixed too, so the effective key embeds the
         -- link's token set: a changed negation shape (subtract flips, class-set edits)
         -- declares a fresh variant instead of leaving a stale filter on the old group.

@@ -20,7 +20,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --      Header Line.
 --    Blizzard Style / Classic WoW UI: the tracker -> its DISPLAY section, the
 --      master header and the item buttons as above.
---    EUI Quest Tracker (WoW Forever), on its own page: "Quests" and its
+--    EUI Quest Tracker, on its own page: "Quests" and its
 --      minimize mark -> Header Text, the count -> Objective Text Size, zone
 --      headers -> Group Quests by Zone, the titles and lines as above, focus
 --      buttons -> Quest Focus, item buttons -> Quest Item Buttons, the
@@ -39,8 +39,8 @@ local ns = EllesmereUI._ModuleNS[FOLDER]
 local IsSecret = EllesmereUI.IsSecret
 local type, rawget, select, pairs, pcall = type, rawget, select, pairs, pcall
 
--- The options' pages: Blizzard's tracker (retail's one page, WoW Forever's
--- Blizzard Quest Tracker tab) and WoW Forever's EUI Quest Tracker.
+-- The options' pages: Blizzard's tracker (the Blizzard Quest Tracker tab)
+-- and the EUI Quest Tracker.
 local PAGE = "Quest Tracker"
 local PAGE_EUI = "EUI Quest Tracker"
 local BLOCKS = 30     -- quest blocks of Blizzard's tracker offered
@@ -65,7 +65,7 @@ local NAV = {
     objSize  = Nav("QUEST TEXT", "Objective Text Size"),
     hotkey   = Nav("EXTRAS", "Quest Item Hotkey"),
 }
--- The EUI tracker's parts open its own page (WoW Forever).
+-- The EUI tracker's parts open its own page.
 local CNAV = {
     bg       = NavEUI("DISPLAY", "Background"),
     header   = NavEUI("DISPLAY", "Header Text"),
@@ -311,7 +311,7 @@ Add({ id = "eqt.topLine", label = "Header Line", element = "EQT_Tracker",
       nav = NAV.topLine, detached = true })
 
 -------------------------------------------------------------------------------
---  The Custom Quest Tracker (WoW Forever: EUI_CustomQuestTracker)
+--  The EUI Quest Tracker (EUI_CustomQuestTracker)
 -------------------------------------------------------------------------------
 -- A frame's bottom and top, nil while unread or secret.
 local function Edges(f) return f:GetBottom(), f:GetTop() end
@@ -334,21 +334,29 @@ end
 local function CustomTrack(frame) return TrackOf(frame:GetChildren()) end
 -- Line n of the list (the scroll child's rows, in pool order) when it is of
 -- the kind wanted (the row's own kind: zone, recipe, quest, or obj, a quest's
--- objective or turn-in line), shown and wholly inside the scroll frame.
+-- objective or turn-in line; a table: any kind it names), shown and wholly
+-- inside the scroll frame.
 local function CustomLine(frame, n, want)
     local scroll = FirstOfType("ScrollFrame", frame:GetChildren())
     local child = scroll and scroll:GetScrollChild()
     local l = child and (select(n, child:GetChildren()))
-    if not l or rawget(l, "kind") ~= want or not l:IsShown() then return nil end
+    if not l or not l:IsShown() then return nil end
+    local kind = rawget(l, "kind")
+    if type(want) == "table" then
+        if not want[kind] then return nil end
+    elseif kind ~= want then
+        return nil
+    end
     local b, t = Span(l)
     local vb, vt = Span(scroll)
     if not b or not vb or b < vb - 1 or t > vt + 1 then return nil end
     return l
 end
 
--- WoW Forever alone has the custom tracker: nothing of it is built elsewhere.
+-- The custom tracker's parts find nothing while Blizzard's tracker is the one
+-- in use.
 local function CustomPart(id, label, find, nav, detached)
-    if EllesmereUI.IS_FOREVER ~= true then return end
+    if EllesmereUI.IS_FOREVER ~= true and ns.TRACKER_DEV ~= true then return end   -- RETAIL TRACKER GATE
     Add({ id = id, label = label, element = "EQT_Tracker",
           find = function(frame)
               if not Custom() then return nil end
@@ -373,19 +381,23 @@ CustomPart("eqt.customTopLine", "Header Line", function(frame)
 end, CNAV.topLine)
 CustomPart("eqt.customScrollbar", "Scrollbar", CustomTrack, CNAV.scroll)
 
--- A quest's title in any state and its every line open their text sizes.
+-- A quest's title in any state and its every line open their text sizes; so
+-- do the titles of retail's other tracked kinds (an achievement, a world
+-- quest and the rest), which draw at the title size.
+local TITLE_KINDS = { quest = true, collect = true, ach = true, activity = true, endeavor = true, bonus = true, wq = true }
+-- kind (or kinds), label, row, then the part's id word where the kind is a table
 local LINE_PARTS = {
-    { "zone",   "Group Quests by Zone",  CNAV.zone },
-    { "quest",  "Title Text Size",       CNAV.titleSize },
-    { "recipe", "Title Color",           CNAV.title },
-    { "obj",    "Objective Text Size",   CNAV.objSize },
+    { "zone",      "Group Quests by Zone",  CNAV.zone },
+    { TITLE_KINDS, "Title Text Size",       CNAV.titleSize, "quest" },
+    { "recipe",    "Title Color",           CNAV.title },
+    { "obj",       "Objective Text Size",   CNAV.objSize },
 }
 for i = 1, CUSTOM_LINES do
     local n = i
     for j = 1, #LINE_PARTS do
         local e = LINE_PARTS[j]
         local want = e[1]
-        CustomPart("eqt.custom." .. want .. n, e[2], function(frame)
+        CustomPart("eqt.custom." .. (e[4] or want) .. n, e[2], function(frame)
             local l = CustomLine(frame, n, want)
             return l and rawget(l, "text")
         end, e[3])

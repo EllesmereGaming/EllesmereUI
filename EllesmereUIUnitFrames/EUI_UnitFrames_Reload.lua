@@ -370,11 +370,9 @@ ReloadFramesBody = function()
                 end
             end
             local settings = GetSettingsForUnit(unit)
-            local pStyle = settings.portraitStyle or db.profile.portraitStyle or "attached"
-            -- Mini frames never use detached portraits
-            local unitIsMini = unit == "pet" or unit == "targettarget" or unit == "focustarget" or unit:match("^boss%d$")
-            if unitIsMini and pStyle == "detached" then pStyle = "attached" end
+            local pStyle = ns.UF_EffectivePortraitStyle(settings, unit)
             local showPortrait = pStyle ~= "none" and settings.showPortrait ~= false
+            local isBarOverlayNow = showPortrait and pStyle == "barOverlay"
 
             -- Keep the cached portrait side in sync with user-edited settings. Downstream
             -- re-snap code (SnapLayout, health anchor math) reads this lookup, so without
@@ -387,9 +385,13 @@ ReloadFramesBody = function()
             if frame.Portrait and frame.Portrait.backdrop and settings.portraitSide then
                 local bd = frame.Portrait.backdrop
                 local pSide = settings.portraitSide
-                local isInsideNow = pSide == "insideleft" or pSide == "insideright" or pSide == "insidecenter"
+                local isInsideNow = (not isBarOverlayNow) and (pSide == "insideleft" or pSide == "insideright" or pSide == "insidecenter")
                 bd._isInside = isInsideNow
-                if isInsideNow then
+                bd._isBarOverlay = isBarOverlayNow
+                if isBarOverlayNow then
+                    if bd._bg then bd._bg:Hide() end
+                    bd:SetClipsChildren(false)
+                elseif isInsideNow then
                     if bd._bg then bd._bg:Hide() end
                     local healthAnchor = frame.Health or frame
                     local pXO = settings.portraitX or 0
@@ -504,7 +506,7 @@ ReloadFramesBody = function()
                 local pSizeAdj = settings.portraitSize or 0
                 local pXOff = settings.portraitX or 0
                 local pYOff = settings.portraitY or 0
-                if not isAttached then pSizeAdj = pSizeAdj + 10; pYOff = pYOff + 5 end
+                if not isAttached and not isBarOverlayNow then pSizeAdj = pSizeAdj + 10; pYOff = pYOff + 5 end
 
                 if unit == "player" then
                     local pSide = settings.portraitSide or "left"
@@ -533,7 +535,7 @@ ReloadFramesBody = function()
 
                     PP.Size(frame, totalWidth, playerTargetHeightWithCp + btbExtra)
 
-                    if frame.Portrait and frame.Portrait.backdrop and not frame.Portrait.backdrop._isInside then
+                    if frame.Portrait and frame.Portrait.backdrop and not frame.Portrait.backdrop._isInside and not frame.Portrait.backdrop._isBarOverlay then
                         PP.Size(frame.Portrait.backdrop, adjPortraitH, adjPortraitH)
                         -- Reposition portrait for attached/detached
                         frame.Portrait.backdrop:ClearAllPoints()
@@ -834,7 +836,7 @@ ReloadFramesBody = function()
 
                     PP.Size(frame, totalWidth, targetFrameHeight)
 
-                    if frame.Portrait and frame.Portrait.backdrop and not frame.Portrait.backdrop._isInside then
+                    if frame.Portrait and frame.Portrait.backdrop and not frame.Portrait.backdrop._isInside and not frame.Portrait.backdrop._isBarOverlay then
                         PP.Size(frame.Portrait.backdrop, adjPortraitH, adjPortraitH)
                         frame.Portrait.backdrop:ClearAllPoints()
                         local btbTopOff = (btbPos == "top" and settings.bottomTextBar) and (settings.bottomTextBarHeight or 16) or 0
@@ -1075,16 +1077,16 @@ ReloadFramesBody = function()
                 local fBtbIsAtt = (fBtbPos == "top" or fBtbPos == "bottom")
                 local fBtbExtra = (settings.bottomTextBar and fBtbIsAtt) and (settings.bottomTextBarHeight or 16) or 0
                 local totalWidth = 0
-                local focusPStyle = settings.portraitStyle or db.profile.portraitStyle or "attached"
+                local focusPStyle = pStyle
                 local isAttached = focusPStyle == "attached"
                 local pSide = settings.portraitSide or "right"
                 local effectiveSide = pSide
                 if isAttached and pSide == "top" then effectiveSide = "right" end
                 local pSizeAdj = settings.portraitSize or 0
-                if not isAttached then pSizeAdj = pSizeAdj + 10 end
+                if not isAttached and not isBarOverlayNow then pSizeAdj = pSizeAdj + 10 end
                 local pXOff = settings.portraitX or 0
                 local pYOff = settings.portraitY or 0
-                if not isAttached then pYOff = pYOff + 5 end
+                if not isAttached and not isBarOverlayNow then pYOff = pYOff + 5 end
                 local adjPortraitH = focusBarHeight + pSizeAdj
                 if adjPortraitH < 8 then adjPortraitH = 8 end
 
@@ -1098,7 +1100,7 @@ ReloadFramesBody = function()
 
                 PP.Size(frame, totalWidth, focusBarHeight + fBtbExtra)
 
-                if frame.Portrait and frame.Portrait.backdrop and not frame.Portrait.backdrop._isInside then
+                if frame.Portrait and frame.Portrait.backdrop and not frame.Portrait.backdrop._isInside and not frame.Portrait.backdrop._isBarOverlay then
                     PP.Size(frame.Portrait.backdrop, adjPortraitH, adjPortraitH)
                     -- Trim portrait to stay within frame bounds
                     if showPortrait and isAttached then
@@ -1326,9 +1328,10 @@ ReloadFramesBody = function()
                 local bPpIsAtt = (bPpPos == "below" or bPpPos == "above")
                 local powerHeight = bPpIsAtt and (settings.powerHeight or 6) or 0
                 local bossBarHeight = settings.healthHeight + powerHeight
+                local bossIsAttached = (pStyle == "attached")
                 local totalWidth = 0
 
-                if not showPortrait then
+                if not (showPortrait and bossIsAttached) then
                     totalWidth = settings.frameWidth
                 else
                     totalWidth = bossBarHeight + settings.frameWidth
@@ -1336,7 +1339,7 @@ ReloadFramesBody = function()
 
                 PP.Size(frame, totalWidth, bossBarHeight)
 
-                if frame.Portrait and frame.Portrait.backdrop then
+                if frame.Portrait and frame.Portrait.backdrop and not isBarOverlayNow then
                     PP.Size(frame.Portrait.backdrop, bossBarHeight, bossBarHeight)
                     local bossPSide = settings.portraitSide or "right"
                     frame.Portrait.backdrop:ClearAllPoints()
@@ -1351,7 +1354,7 @@ ReloadFramesBody = function()
                     frame.Health:ClearAllPoints()
                     -- Use portrait's actual snapped width for flush alignment
                     local bossPortW = 0
-                    if showPortrait then
+                    if showPortrait and bossIsAttached then
                         if frame.Portrait and frame.Portrait.backdrop then
                             bossPortW = frame.Portrait.backdrop:GetWidth()
                         else
@@ -1359,8 +1362,8 @@ ReloadFramesBody = function()
                         end
                     end
                     local bossPSide = settings.portraitSide or "right"
-                    local bossLeftOff  = (showPortrait and bossPSide == "left")  and bossPortW or 0
-                    local bossRightInset = (showPortrait and bossPSide == "right") and bossPortW or 0
+                    local bossLeftOff  = (showPortrait and bossIsAttached and bossPSide == "left")  and bossPortW or 0
+                    local bossRightInset = (showPortrait and bossIsAttached and bossPSide == "right") and bossPortW or 0
                     local bPowerAboveOff = (bPpPos == "above") and (settings.powerHeight or 6) or 0
                     PP.Point(frame.Health, "TOPLEFT", frame, "TOPLEFT", bossLeftOff, -bPowerAboveOff)
                     PP.Point(frame.Health, "RIGHT", frame, "RIGHT", -bossRightInset, 0)
@@ -1535,6 +1538,7 @@ ReloadFramesBody = function()
             ns.UF_HealPredApply(frame, unit, settings)
             ns.UF_MaxHpApply(frame, unit)
             ns.UF_AbsorbGlowApply(frame, unit)
+            ns.UF_ApplyPortraitBarOverlay(frame, unit, settings)
             -- Smooth bar interpolation (live toggle without /reload; Relaxed
             -- Animations' Bar Fill eases it too)
             if settings.smoothBars or (M and M.ease) then
@@ -1545,9 +1549,16 @@ ReloadFramesBody = function()
                     and Enum.StatusBarInterpolation.Immediate
             end
 
-            -- Apply power bar opacity
+            -- Apply power bar opacity and smoothing
             if frame.Power then
                 ApplyPowerBarAlpha(frame.Power, UnitToSettingsKey(unit))
+                if settings.smoothPowerBars then
+                    frame.Power.smoothing = Enum and Enum.StatusBarInterpolation
+                        and Enum.StatusBarInterpolation.ExponentialEaseOut
+                else
+                    frame.Power.smoothing = Enum and Enum.StatusBarInterpolation
+                        and Enum.StatusBarInterpolation.Immediate
+                end
 
                 -- Re-apply power bar fill color based on powerPercentPowerColor toggle.
                 -- Gradient (additive) layers on top of the resolved custom/power-type color.

@@ -174,10 +174,8 @@ initFrame:SetScript("OnEvent", function(self)
                     -- runs on UPDATE_(FLOATING_)CHAT_WINDOWS, so chat text grew
                     -- on every login, reload and tab switch.
                     local sz = GetFrameFontSize(cf:GetID())
-                    local fam = ECHAT.EngineFontFamily
-                        and ECHAT.EngineFontFamily(cf:GetID(), wantFont, sz, wantOutline)
-                    if fam then
-                        cf:SetFontObject(fam)
+                    if ECHAT.EngineSetFrameFont then
+                        ECHAT.EngineSetFrameFont(cf, cf:GetID(), wantFont, sz, wantOutline)
                     else
                         cf:SetFont(wantFont, sz, wantOutline)
                     end
@@ -236,6 +234,9 @@ initFrame:SetScript("OnEvent", function(self)
             if ECHAT.SyncChatFrameState then ECHAT.SyncChatFrameState() end
             if ECHAT.PositionChatPanelsNow then ECHAT.PositionChatPanelsNow() end
             if ECHAT.EngineUpdateCombatLogHost then ECHAT.EngineUpdateCombatLogHost() end
+            -- Edit Mode can rescale a chat window; Line Spacing is in its
+            -- pixels. Re-fonts only when the pixel size moved.
+            if ECHAT.EngineRefreshLineSpacing then ECHAT.EngineRefreshLineSpacing() end
         end)
     end
     ECHAT.QueueTabPass = QueueTabPass
@@ -249,6 +250,10 @@ initFrame:SetScript("OnEvent", function(self)
         C_Timer.After(0, function()
             _fullPassQueued = false
             SkinPass()
+            -- UI_SCALE_CHANGED / DISPLAY_SIZE_CHANGED: Line Spacing is in
+            -- physical pixels, so a new pixel size needs a new spacing. Runs
+            -- after SkinPass so a new window is fonted first.
+            if ECHAT.EngineRefreshLineSpacing then ECHAT.EngineRefreshLineSpacing() end
             -- New frames (temp whisper windows, user-created windows) join
             -- the engine here: visual children parked, bridge installed, our
             -- window built and backfilled. Idempotent for known frames.
@@ -874,6 +879,7 @@ initFrame:SetScript("OnEvent", function(self)
             local _sbd = CFD(_cf1)
             if _sbd.scrollBtn then _sbd.scrollBtn:SetShown(_cfg.showScroll ~= false) end
             if _sbd.friendsBtn then _sbd.friendsBtn:SetShown(_cfg.showFriends ~= false) end
+            if _sbd.communitiesBtn then _sbd.communitiesBtn:SetShown(_cfg.showCommunities == true) end
             if _sbd.durabilityBtn then _sbd.durabilityBtn:SetShown(_cfg.showDurability ~= false) end
             if _sbd.copyBtn then _sbd.copyBtn:SetShown(_cfg.showCopy ~= false) end
             if _sbd.portalBtn then _sbd.portalBtn:SetShown(_cfg.showPortals ~= false) end
@@ -907,6 +913,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local _sbd = CFD(_cf1)
                 if _sbd.scrollBtn then _sbd.scrollBtn:SetShown(_cfg.showScroll ~= false) end
                 if _sbd.friendsBtn then _sbd.friendsBtn:SetShown(_cfg.showFriends ~= false) end
+                if _sbd.communitiesBtn then _sbd.communitiesBtn:SetShown(_cfg.showCommunities == true) end
                 if _sbd.durabilityBtn then _sbd.durabilityBtn:SetShown(_cfg.showDurability ~= false) end
                 if _sbd.copyBtn then _sbd.copyBtn:SetShown(_cfg.showCopy ~= false) end
                 if _sbd.portalBtn then _sbd.portalBtn:SetShown(_cfg.showPortals ~= false) end

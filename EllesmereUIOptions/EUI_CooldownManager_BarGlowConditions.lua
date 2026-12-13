@@ -524,8 +524,9 @@ end
 -- "Duplicate" left of a glow's Remove button: inserts a full copy of the glow
 -- (buff, style, color, stacks, And condition, hero talent) right below it, so
 -- variants of the same buff (e.g. one per hero tree) start from the original.
--- Returns the button so the buff icon can sit to its left.
-function ns.BarGlowDuplicateButton(region, removeBtn, buffList, index, onDone)
+-- Returns the button so the buff icon can sit to its left. step (optional):
+-- wraps the copy for undo, step(fn) returns the recorded fn.
+function ns.BarGlowDuplicateButton(region, removeBtn, buffList, index, onDone, step)
     if EllesmereUI._prebuilding or not (region and removeBtn and buffList) then return nil end
     local PP = EllesmereUI.PanelPP or EllesmereUI.PP
     local b = CreateFrame("Button", nil, region)
@@ -535,9 +536,12 @@ function ns.BarGlowDuplicateButton(region, removeBtn, buffList, index, onDone)
     EllesmereUI.MakeStyledButton(b, EllesmereUI.L("Duplicate"), 13, EllesmereUI.RB_COLOURS, function()
         local src = buffList[index]
         if type(src) ~= "table" then return end
-        local copy = CopyTable(src)
-        copy.collapsed = nil   -- the copy opens expanded
-        table.insert(buffList, index + 1, copy)
+        local function Copy()
+            local copy = CopyTable(src)
+            copy.collapsed = nil   -- the copy opens expanded
+            table.insert(buffList, index + 1, copy)
+        end
+        if step then step(Copy)() else Copy() end
         if onDone then onDone() end
     end)
     return b

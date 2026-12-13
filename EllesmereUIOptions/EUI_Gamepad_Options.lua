@@ -146,7 +146,7 @@ function _G._EUI_BuildGamepadPage(pageName, parent, yOffset)
         if rgn._control then rgn._control:Hide() end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 210, rgn:GetFrameLevel() + 2,
-            BarItems(abNS), BarHidden, SetBarHidden)
+            BarItems(abNS), BarHidden, SetBarHidden, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil

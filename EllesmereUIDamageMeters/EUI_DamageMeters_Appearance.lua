@@ -71,7 +71,29 @@ function ns.DMRowCorners(bar, c, barH)
     bar._dmRound = true
 end
 
+-- The breakdown window's rows (W.spellPool) lay out again on every meter
+-- refresh while it is open; their rounding (a full RoundCorners pass: fit and
+-- walk) runs again only when an input moved: a settings pass (roundGen, bumped
+-- by ns.DMInvalidateAppearance and ns.DMRowCornersRedo), the row's height, or
+-- the fill's texture path (a new path can make a new fill texture). The stamps
+-- live on the bar, a frame of ours (the 10.0 audit, owner 2026-12-01).
+local roundGen = 0
+function ns.DMRowCornersIfMoved(bar, c, barH)
+    if not (c.barCornerRadius or bar._dmRound) then return end
+    local path = bar.fill and bar.fill._dmTexPath
+    if bar._rcGen == roundGen and bar._rcH == barH and bar._rcPath == path then return end
+    bar._rcGen, bar._rcH, bar._rcPath = roundGen, barH, path
+    ns.DMRowCorners(bar, c, barH)
+end
+
+-- A pass that changes what a row's rounding reads without a settings
+-- invalidation (the icon border pass builds or drops a row's icon border).
+function ns.DMRowCornersRedo()
+    roundGen = roundGen + 1
+end
+
 function ns.DMInvalidateAppearance()
+    roundGen = roundGen + 1
     if cached then cached, generation = nil, generation + 1 end
 end
 
