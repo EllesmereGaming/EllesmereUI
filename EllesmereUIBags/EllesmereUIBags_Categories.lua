@@ -1800,15 +1800,15 @@ end
 local _repaint
 local function QueueRepaint(bagsOnly)
     if not _repaint then
-        _repaint = CreateFrame("Frame")
-        _repaint:SetScript("OnUpdate", function(self)
+        _repaint = ns.CreateFrame("Frame")
+        _repaint:SetScript("OnUpdate", ns.WinScript(function(self)
             self:Hide()
             local bank = self._bank
             self._bank = nil
             local bags = _G.EUI_Bags
             if bags and bags.RefreshInventory then bags:RefreshInventory() end
             if bank and ns.RefreshOpenBank then ns.RefreshOpenBank() end
-        end)
+        end))
     end
     if not bagsOnly then _repaint._bank = true end
     _repaint:Show()
@@ -1833,12 +1833,12 @@ local _setCatsFix
 QueueSetCategoryRebuild = function(mgr)
     if mgr._setCatsRetried then return end
     if not _setCatsFix then
-        _setCatsFix = CreateFrame("Frame")
-        _setCatsFix:SetScript("OnUpdate", function(self)
+        _setCatsFix = ns.CreateFrame("Frame")
+        _setCatsFix:SetScript("OnUpdate", ns.WinScript(function(self)
             self:Hide()
             CategoryListChanged(mgr)
             mgr._setCatsRetried = true
-        end)
+        end))
     end
     _setCatsFix:Show()
 end

@@ -15,6 +15,8 @@ EllesmereUIBags_DB.lua
 # Core
 EllesmereUIBags_Categories.lua
 EllesmereUIBags.lua
+EUI_Bags_Window.lua
+EUI_Bags_Source.lua
 EUI_Bags_Style.lua
 EUI_Bags_Data.lua
 EUI_Bags_Hold.lua

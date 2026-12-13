@@ -10,6 +10,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
+local W
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v end
 
 local EUI = EllesmereUI
 local _emptyP = {}
@@ -17,8 +19,6 @@ local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 local GetItemInfo = C_Item.GetItemInfo
 local GetItemQualityColor = C_Item.GetItemQualityColor
 
-local SLOT_SIZE, SPACING = ns.SLOT_SIZE, ns.SPACING
-ns.OnSlotMetrics(function(m) SLOT_SIZE, SPACING = m[1], m[2] end)
 local itemSlots = ns.itemSlots
 local _itemDragFrame = ns.itemDragFrame
 local _catHeaders = ns.catHeaders
@@ -124,29 +124,29 @@ local function GetOrCreateSlot(idx)
     -- builds it (_poolShort).
     if InCombatLockdown() then EUI_Bags._poolShort = true; return nil end
 
-    local slotParent = CreateFrame("Frame", nil, EUI_Bags)
+    local slotParent = ns.CreateFrame("Frame", nil, EUI_Bags)
     ns.SizeSlot(slotParent)
-    local btn = CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
+    local btn = ns.CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
     ns.PinItemButton(btn, EUI_Bags)
     btn:SetAllPoints(slotParent)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     btn:RegisterForDrag("LeftButton")
-    btn:HookScript("OnDragStart", function()
+    btn:HookScript("OnDragStart", ns.WinScript(function()
         _itemDragFrame:Show()
-    end)
+    end))
 
     -- Right-click deposit routing to the selected bank tab (see BankRoutePreClick)
-    btn:HookScript("PreClick", ns.BankRoutePreClick)
-    btn:HookScript("OnClick", ns.BankRouteOnClick)
+    btn:HookScript("PreClick", ns.WinScript(ns.BankRoutePreClick))
+    btn:HookScript("OnClick", ns.WinScript(ns.BankRouteOnClick))
 
-    btn:HookScript("OnMouseUp", SlotMiddleClick)
+    btn:HookScript("OnMouseUp", ns.WinScript(SlotMiddleClick))
 
     -- Shift-click on a stack: the split dialog. Always on in the All Items and
     -- category views (they draw no empty slots, so Blizzard's cursor split has
     -- nowhere to land there); the Stack Splitter setting extends it to the rest.
-    btn:HookScript("PostClick", function(self)
+    btn:HookScript("PostClick", ns.WinScript(function(self)
         EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(self:GetParent():GetID()), EUI_Bags)
-    end)
+    end))
 
     local textOverlay = ns.SkinItemButton(btn, { anchorIcon = true, cooldownFont = true })
     local countSize = BP().bagCountFontSize or 11
@@ -283,14 +283,14 @@ end
 --  RenderButton
 -------------------------------------------------------------------------------
 local function PlaceGridSlot(frame, col, row, x, y)
-    local pitch = SLOT_SIZE + SPACING
+    local pitch = W.slotSize + W.spacing
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", x + col * pitch, y - row * pitch)
 end
 ns.PlaceGridSlot = PlaceGridSlot
 
 local function RenderBagSection(parent, header, label, slots, columns, x, y, paint)
-    local pitch = SLOT_SIZE + SPACING
+    local pitch = W.slotSize + W.spacing
     if header then
         header:ClearAllPoints()
         header:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
@@ -535,7 +535,7 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
 
         -- Warbank dim overlay: dim non-warbound items while a warband tab is open.
         if not btn._warbankDim then
-            local dimFrame = CreateFrame("Frame", nil, btn)
+            local dimFrame = ns.CreateFrame("Frame", nil, btn)
             dimFrame:SetAllPoints()
             -- Above the text overlay (+3); ns.PinItemButton moves it with the button
             dimFrame:SetFrameLevel(btn:GetFrameLevel() + 6)
@@ -585,25 +585,25 @@ ns.RenderButton = RenderButton  -- shared with EllesmereUIBags_Compact.lua
 local function GetHeaderHideButton(hdr)
     local hb = hdr._hideBtn
     if hb then return hb end
-    hb = CreateFrame("Button", nil, hdr)
+    hb = ns.CreateFrame("Button", nil, hdr)
     hb:SetSize(30, 16)
     hb._fs = hb:CreateFontString(nil, "OVERLAY")
     SetBagFont(hb._fs, 9)
     hb._fs:SetAllPoints()
     hb._fs:SetText(EllesmereUI.L("Hide"))
     hb._fs:SetTextColor(0.5, 0.5, 0.5, 0.7)
-    hb:SetScript("OnEnter", function(self)
+    hb:SetScript("OnEnter", ns.WinScript(function(self)
         self._fs:SetTextColor(1, 1, 1, 0.9)
         EUI.ShowWidgetTooltip(self, self._tooltip)
-    end)
-    hb:SetScript("OnLeave", function(self)
+    end))
+    hb:SetScript("OnLeave", ns.WinScript(function(self)
         self._fs:SetTextColor(0.5, 0.5, 0.5, 0.7)
         EUI.HideWidgetTooltip()
-    end)
-    hb:SetScript("OnClick", function(self)
+    end))
+    hb:SetScript("OnClick", ns.WinScript(function(self)
         BP()[self._dbKey] = false
         EUI_Bags:RefreshInventory()
-    end)
+    end))
     hdr._hideBtn = hb
     return hb
 end
@@ -612,7 +612,7 @@ end
 -- frame, kept on the first header). A click asks about the open category
 -- through the sidebar menu's own asks.
 function ns.BuildCategoryLinks(parent, level)
-    local ef = CreateFrame("Frame", nil, parent)
+    local ef = ns.CreateFrame("Frame", nil, parent)
     ef:SetHeight(16)
     ef:SetFrameLevel(level)
     local function Click(self)
@@ -621,7 +621,7 @@ function ns.BuildCategoryLinks(parent, level)
         if cat then self._ask(cat._defaultName) end
     end
     local function Link(text, ask, r, g, b)
-        local btn = CreateFrame("Button", nil, ef)
+        local btn = ns.CreateFrame("Button", nil, ef)
         btn._fs = btn:CreateFontString(nil, "OVERLAY")
         SetBagFont(btn._fs, 10)
         btn._fs:SetText(text)
@@ -629,9 +629,9 @@ function ns.BuildCategoryLinks(parent, level)
         -- the link is as wide as its text, which differs per language
         btn:SetAllPoints(btn._fs)
         btn._ask = ask
-        btn:SetScript("OnEnter", function(s) s._fs:SetTextColor(r, g, b, 1) end)
-        btn:SetScript("OnLeave", function(s) s._fs:SetTextColor(0.5, 0.5, 0.5, 0.7) end)
-        btn:SetScript("OnClick", Click)
+        btn:SetScript("OnEnter", ns.WinScript(function(s) s._fs:SetTextColor(r, g, b, 1) end))
+        btn:SetScript("OnLeave", ns.WinScript(function(s) s._fs:SetTextColor(0.5, 0.5, 0.5, 0.7) end))
+        btn:SetScript("OnClick", ns.WinScript(Click))
         return btn
     end
     local function Bar()
@@ -682,7 +682,7 @@ local _emptyPadIdx = 0
 
 local function GetOrCreateEmptyPad(idx)
     if _emptyPads[idx] then return _emptyPads[idx] end
-    local f = CreateFrame("Frame", nil, EUI_Bags)
+    local f = ns.CreateFrame("Frame", nil, EUI_Bags)
     ns.SizeSlot(f)
     f:EnableMouse(false)
     f._bg = f:CreateTexture(nil, "BACKGROUND", nil, 1)
@@ -757,7 +757,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         if hdr._clearBtn then hdr._clearBtn:Hide() end
         hdr._line:ClearAllPoints()
         hdr._line:SetPoint("LEFT", hdr._hint, "RIGHT", 6, 0)
-        hdr._line:SetPoint("RIGHT", hdr, "RIGHT", -SPACING, 0)
+        hdr._line:SetPoint("RIGHT", hdr, "RIGHT", -W.spacing, 0)
         SetBagFont(hdr._label, catTitleSize)
         SetBagFont(hdr._hint, catTitleSize - 1)
     end
@@ -790,7 +790,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             local totalIdx = itemCount + p
             local col = (totalIdx - 1) % columns
             local row = math.floor((totalIdx - 1) / columns)
-            pad:SetPoint("TOPLEFT", startX + (col * (SLOT_SIZE + SPACING)), curY - (row * (SLOT_SIZE + SPACING)))
+            pad:SetPoint("TOPLEFT", startX + (col * (W.slotSize + W.spacing)), curY - (row * (W.slotSize + W.spacing)))
             ns.PaintSlotBackground(pad._bg, 0.35)
             pad:Show()
         end
@@ -828,7 +828,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         end
         local totalInBlock = n + math.max(padCount, 0)
         local blockRows = math.ceil(totalInBlock / columns)
-        curY = curY - (blockRows * (SLOT_SIZE + SPACING))
+        curY = curY - (blockRows * (W.slotSize + W.spacing))
     end
 
     -- Compact Armory layout. Reuses the existing slot, sub-header, empty-pad,
@@ -837,11 +837,11 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
     local RenderCompactSlotBuckets
     if not compactOn and BP().bagCompactArmorySlotGroups and armorySlotGrouping then
         RenderCompactSlotBuckets = function(buckets, subHeaderIdx, assignCatKey)
-            local stride = SLOT_SIZE + SPACING
-            local usableWidth = columns * stride - SPACING
+            local stride = W.slotSize + W.spacing
+            local usableWidth = columns * stride - W.spacing
             local headerGap = 18
             local epsilon = 0.5
-            local categoryGap = math.max(8, SPACING * 3)
+            local categoryGap = math.max(8, W.spacing * 3)
             local assignBucket = assignCatKey and buckets[1] and 1 or nil
             local gapKey = holdOn and holdSection[buckets]
             if gapKey then gapKey = gapKey .. ns.Hold.GAP end
@@ -859,7 +859,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 local cells = holdOn and holdCells[bucket] or #bucket.items
                 local itemCount = cells + ((index == assignBucket) and 1 or 0)
                 local span = math.min(columns, itemCount)
-                local bucketWidth = span * stride - SPACING
+                local bucketWidth = span * stride - W.spacing
                 bucket._compactHeader = header
                 bucket._compactItemCount = itemCount
                 bucket._compactSpan = span
@@ -883,7 +883,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     pad:SetParent(child)
                     pad:ClearAllPoints()
                     pad:SetPoint("TOPLEFT", child, "TOPLEFT",
-                        startX + usedWidth + SPACING + (index - 1) * stride, itemTop)
+                        startX + usedWidth + W.spacing + (index - 1) * stride, itemTop)
                     ns.PaintSlotBackground(pad._bg, 0.35)
                     pad:Show()
                 end
@@ -959,7 +959,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 if itemRows > 1 then
                     local remainder = bucket._compactItemCount % columns
                     if remainder > 0 then
-                        local lastRowWidth = remainder * stride - SPACING
+                        local lastRowWidth = remainder * stride - W.spacing
                         RenderPadsAt(rowTop - headerGap - (itemRows - 1) * stride,
                             lastRowWidth)
                     end
@@ -1006,7 +1006,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                         assignShown = true
                         local remainder = cells % columns
                         if remainder ~= 0 then
-                            curY = curY + (SLOT_SIZE + SPACING)
+                            curY = curY + (W.slotSize + W.spacing)
                         end
                         slotIdx = slotIdx + 1
                         local assignSlot = GetOrCreateSlot(slotIdx)
@@ -1021,7 +1021,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                             overlay:SetAllPoints(assignSlot)
                             overlay:Show()
                         end
-                        curY = curY - (SLOT_SIZE + SPACING)
+                        curY = curY - (W.slotSize + W.spacing)
                     end
                 end
             end
@@ -1057,7 +1057,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             pinHdr:SetParent(child)
             pinHdr:ClearAllPoints()
             pinHdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-            pinHdr:SetWidth(columns * (SLOT_SIZE + SPACING))
+            pinHdr:SetWidth(columns * (W.slotSize + W.spacing))
             pinHdr._label:SetText(EllesmereUI.L("Pinned Items"))
             ns.SetHeaderHint(pinHdr, EllesmereUI.L("Middle Click to Add or Remove"))
             local pinHide = GetHeaderHideButton(pinHdr)
@@ -1110,7 +1110,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             end
             local pinTotal = pinItemCount + pinPadCount
             local pinRows = math.ceil(pinTotal / columns)
-            curY = curY - (pinRows * (SLOT_SIZE + SPACING)) - 6
+            curY = curY - (pinRows * (W.slotSize + W.spacing)) - 6
             end -- compact vs grid
         end
 
@@ -1139,7 +1139,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             recHdr:SetParent(child)
             recHdr:ClearAllPoints()
             recHdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-            recHdr:SetWidth(columns * (SLOT_SIZE + SPACING))
+            recHdr:SetWidth(columns * (W.slotSize + W.spacing))
             recHdr._label:SetText(EllesmereUI.L("Recent Items"))
             ns.SetHeaderHint(recHdr, EllesmereUI.L("Extra quickview display, your items are also in their category"))
             local recHide = GetHeaderHideButton(recHdr)
@@ -1179,7 +1179,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             end
             local recTotal = recItemCount + recPadCount
             local recRows = math.ceil(recTotal / columns)
-            curY = curY - (recRows * (SLOT_SIZE + SPACING)) - 6
+            curY = curY - (recRows * (W.slotSize + W.spacing)) - 6
             end -- compact vs grid
         end
 
@@ -1228,7 +1228,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             end
         else
             -- MultiBag: one section per equipped bag (0-4)
-            for bag = 0, 4 do RenderOneBag(bag) end
+            for _, bag in ipairs(W.source:MultiContainers()) do RenderOneBag(bag) end
         end
 
         -- Reagent Bag (5): items + empties from bag 5
@@ -1243,7 +1243,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             reagHdr:SetParent(child)
             reagHdr:ClearAllPoints()
             reagHdr:SetPoint("TOPLEFT", child, "TOPLEFT", startX, curY)
-            reagHdr:SetWidth(columns * (SLOT_SIZE + SPACING))
+            reagHdr:SetWidth(columns * (W.slotSize + W.spacing))
             reagHdr._label:SetText(reagLabel)
             reagHdr:Show()
             curY = curY - 22
@@ -1259,7 +1259,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 end
             end
             local reagRows = math.ceil(#reagentSlotList / columns)
-            curY = curY - (reagRows * (SLOT_SIZE + SPACING))
+            curY = curY - (reagRows * (W.slotSize + W.spacing))
             end -- compact vs grid
         end
 
@@ -1430,7 +1430,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                                         -- Last row filled exactly: curY already sits on the new row the button needs.
                                     else
                                         -- Back up to the row the items are on
-                                        curY = curY + (SLOT_SIZE + SPACING)
+                                        curY = curY + (W.slotSize + W.spacing)
                                     end
                                     slotIdx = slotIdx + 1
                                     local aSlot = GetOrCreateSlot(slotIdx)
@@ -1446,7 +1446,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                                     aOv:Show()
                                     end
                                     -- Re-advance curY for the row
-                                    curY = curY - (SLOT_SIZE + SPACING)
+                                    curY = curY - (W.slotSize + W.spacing)
                                 end
                             end
                         end
@@ -1529,7 +1529,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
             local totalInSection = itemCount + math.max(padCount, 0)
             local sectionRows = math.ceil(totalInSection / columns)
-            curY = curY - (sectionRows * (SLOT_SIZE + SPACING)) - 6
+            curY = curY - (sectionRows * (W.slotSize + W.spacing)) - 6
         end
 
         local hiddenSet = BP().bagHiddenInAllItems or {}
@@ -1750,7 +1750,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             local padCount = cells == 0 and columns or (remainder == 0 and 0 or columns - remainder)
             -- Cosmetic filler pads (see the group view)
             if padCount > 0 then RenderEmptyPad(cells, padCount) end
-            curY = curY - (math.ceil((cells + padCount) / columns) * (SLOT_SIZE + SPACING)) - 6
+            curY = curY - (math.ceil((cells + padCount) / columns) * (W.slotSize + W.spacing)) - 6
         end
         -- Same switches as All Items: Show Pinned Items / Show Recent Items
         if #byGroup[-1] > 0 or (view.keepPinned and showPinned and pinnedSet) then
@@ -1911,7 +1911,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
                 local totalInSection = memberItemCount + math.max(padCount, 0)
                 local sectionRows = math.ceil(totalInSection / columns)
-                curY = curY - (sectionRows * (SLOT_SIZE + SPACING)) - 6
+                curY = curY - (sectionRows * (W.slotSize + W.spacing)) - 6
 
                 end -- slot nest vs flat grid
 
@@ -2039,7 +2039,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
             local totalItems = itemCount + math.max(padCount, 0)
             local gridRows = math.ceil(totalItems / columns)
-            curY = curY - (gridRows * (SLOT_SIZE + SPACING))
+            curY = curY - (gridRows * (W.slotSize + W.spacing))
             end -- slot nest vs flat grid
         end
     end

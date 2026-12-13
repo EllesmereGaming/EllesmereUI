@@ -6,6 +6,8 @@ if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and E
 local ns = select(2, ...)
 EllesmereUI._ModuleNS["EllesmereUIBags"] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
+function ns.InBags(fn) return function(...) return ns.InWindow(ns.Windows.bags, fn, ...) end end
+local InBags = ns.InBags
 
 EUI_Bags = CreateFrame("Frame", "EUI_MainBagFrame", UIParent)
 EUI_Bags:SetToplevel(true)
@@ -21,13 +23,13 @@ function EUI_Bags:ResetLayoutWidths()
     -- The Compact display's grow-only width (RefreshInventory)
     self._compactCols, self._compactW = nil, nil
 end
-EUI_Bags:HookScript("OnHide", function(self)
+EUI_Bags:HookScript("OnHide", InBags(function(self)
     -- A close ends the layout hold; a hidden UI (Alt-Z) is not a close
     if ns.Hold and not self:IsShown() then ns.Hold.Release("bags") end
     -- WoW Forever and the Compact display size every open to its content: a hidden UI (Alt-Z) is not a close, keep the size.
     if (EllesmereUI.IS_FOREVER or EUI_Bags.IsCompactMode()) and self:IsShown() then return end
     self:ResetLayoutWidths()
-end)
+end))
 
 EUI_BagsReagent = CreateFrame("Frame", "EUI_ReagentBagFrame", UIParent)
 EUI_BagsReagent:Hide()
@@ -48,6 +50,7 @@ EllesmereUI.Motion.setters[#EllesmereUI.Motion.setters + 1] = function(v)
 end
 
 local SLOT_SIZE, SPACING = 34, 4
+local W
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local IsEquippableItem = C_Item.IsEquippableItem
 
@@ -79,7 +82,7 @@ local function StopWatch()
 end
 local function WatchExpire()
     local left = _watchEnd - GetTime()
-    if left > 0 then C_Timer.After(left, WatchExpire); return end
+    if left > 0 then C_Timer.After(left, InBags(WatchExpire)); return end
     _watchTimer = false
     StopWatch()
 end
@@ -109,7 +112,7 @@ end
 -- Updates only mark what to re-read (an update that names no tooltip marks every
 -- watched item); one pass a frame re-reads the marked items.
 local _recheckList = {}
-_tipWatch:SetScript("OnUpdate", function(self)
+_tipWatch:SetScript("OnUpdate", InBags(function(self)
     self:Hide()
     if GetTime() > _watchEnd then StopWatch(); return end
     if _recheckAll then
@@ -130,8 +133,8 @@ _tipWatch:SetScript("OnUpdate", function(self)
     if not changed then return end
     if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
     if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
-end)
-_tipWatch:SetScript("OnEvent", function(self, _, id)
+end))
+_tipWatch:SetScript("OnEvent", InBags(function(self, _, id)
     if id then
         if not _tipItem[id] then return end
         _recheckIDs[id] = true
@@ -139,7 +142,7 @@ _tipWatch:SetScript("OnEvent", function(self, _, id)
         _recheckAll = true
     end
     self:Show()
-end)
+end))
 local function WatchTip(tip, item, bagID, slot, itemLink, itemID)
     local id = tip.dataInstanceID
     if not id then return end
@@ -150,7 +153,7 @@ local function WatchTip(tip, item, bagID, slot, itemLink, itemID)
     _tipItem[id] = { item = item, bagID = bagID, slot = slot, link = itemLink, itemID = itemID, known = known }
     if not _watchTimer then
         _watchTimer = true
-        C_Timer.After(WATCH_SECONDS, WatchExpire)
+        C_Timer.After(WATCH_SECONDS, InBags(WatchExpire))
     end
 end
 function BagsItemUnusable(bagID, slot, itemLink, itemID)
@@ -246,7 +249,7 @@ do
     f:RegisterEvent("SKILL_LINES_CHANGED")
     -- A learned recipe turns its other copies (bank, alts' mail) into "Already known".
     f:RegisterEvent("NEW_RECIPE_LEARNED")
-    f:SetScript("OnEvent", function(_, event)
+    f:SetScript("OnEvent", InBags(function(_, event)
         if event == "SKILL_LINES_CHANGED" and InCombatLockdown() then
             -- A rank gained in a fight (weapon and defense skill, by the dozen while
             -- leveling) can only make an item usable: the unusable answers alone go.
@@ -257,7 +260,7 @@ do
         end
         wipe(_canUseCache)
         StopWatch()
-    end)
+    end))
     EllesmereUI._RegisterKnownItemsChanged(function(colorOnly)
         if not colorOnly then
             wipe(_canUseCache)
@@ -317,7 +320,7 @@ do
             return bag == 5 and { 5, 0, 1, 2, 3, 4 } or { 0, 1, 2, 3, 4 }
         end
         local t = (sp[bag] or bag == 5) and { bag } or {}
-        for b = 0, 4 do
+        for _, b in ipairs(W.source:MultiContainers()) do
             if not sp[b] then t[#t + 1] = b end
         end
         return t
@@ -412,7 +415,7 @@ function EUI_Bags:RepinIconLevels()
     ns.ResyncListRowLevels()
     if ns.RelevelCategoryTip then ns.RelevelCategoryTip() end
 end
-layerUpdateFrame:SetScript("OnEvent", function() EUI_Bags:ApplyWindowLayering() end)
+layerUpdateFrame:SetScript("OnEvent", InBags(function() EUI_Bags:ApplyWindowLayering() end))
 
 -- Tracked currencies are PER CHARACTER: their input feed (Blizzard's currency
 -- tab via the TokenFrame.OnTokenWatchChanged sync below) is per-character, so
@@ -502,9 +505,9 @@ end
 -- convert in ApplyProfileData before DeepMergeDefaults masks it) while its
 -- sidebar row shows, else the first view that shows, in the order above. The
 -- setting itself is never written here. Exposed on EUI so the bank file matches.
-local function GetDefaultBagType()
+local function GetDefaultBagType(win)
     local p = BP()
-    local v = p.bagDefaultBagType
+    local v = (win or W):State("defaultView")
     if v ~= "all" and v ~= "onebag" and v ~= "multibag" then
         v = p.bagDefaultOneBag and "onebag" or "all"
     end
@@ -713,14 +716,7 @@ local function AbbrevDungeon(mapID)
     return abbr
 end
 
--- Main-chunk locals of this file the EUI_Bags_*.lua files re-import by name;
--- each of them adds what the files behind it need.
--- categoryIndexSetters and the lists beside it: every file that reads one of
--- these values keeps its own copy and adds a setter here; each place that
--- assigns it writes through the Set<Name> function built below, which runs
--- them all.
--- broken: true while an EUI_Bags_*.lua file loads; a file that fails leaves
--- it set, and the files behind it return at their first lines.
+-- broken stays set when an EUI_Bags_*.lua file fails to load, so the files after it return early.
 EllesmereUI.NewInternals(ns, "_bagsInternals", {
     _bankRouted = _bankRouted, AbbrevDungeon = AbbrevDungeon, ApplyBagScale = ApplyBagScale,
     BAG_VIEW_INDEX = BAG_VIEW_INDEX, BAG_VIEWS = BAG_VIEWS, BagViewShown = BagViewShown,
@@ -731,37 +727,36 @@ EllesmereUI.NewInternals(ns, "_bagsInternals", {
     GetItemLevelAtLocation = GetItemLevelAtLocation, IsGearItem = IsGearItem,
     IsItemPinned = IsItemPinned, NormalizePinKey = NormalizePinKey, PinnedItems = PinnedItems,
     SetBagFont = SetBagFont, SLOT_SIZE = SLOT_SIZE, SPACING = SPACING,
-    categoryIndexSetters = {}, groupNameSetters = {}, gearCatSetSetters = {},
-    anyItemPanelOpenSetters = {}, paintedPanelOpenSetters = {}, slotMetricSetters = {},
+    SetSelectedCategoryIndex = function(v) W.sel = v end,
+    slotMetricSetters = {}, windowSetters = {},
 }, {
-    SetSelectedCategoryIndex = "categoryIndexSetters",
-    SetSelectedGroupName = "groupNameSetters", SetGearCatSet = "gearCatSetSetters",
-    SetAnyItemPanelOpen = "anyItemPanelOpenSetters",
-    SetPaintedPanelOpen = "paintedPanelOpenSetters",
-    SetSlotMetrics = "slotMetricSetters",
+    SetSlotMetrics = "slotMetricSetters", SetWindow = "windowSetters",
 })
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v end
 
--- slot size and spacing come from the profile. each file that lays out slots
--- keeps its own copy (OnSlotMetrics gets { size, spacing }), and frames made
--- through SizeSlot get resized on a change
+-- frame -> the window whose slot size it follows
 local slotFrames = setmetatable({}, { __mode = "k" })
 function ns.SizeSlot(f)
-    slotFrames[f] = true
-    f:SetSize(SLOT_SIZE, SLOT_SIZE)
+    slotFrames[f] = W
+    f:SetSize(W.slotSize, W.slotSize)
 end
 function ns.OnSlotMetrics(fn)
     local list = ns._bagsInternals.slotMetricSetters
     list[#list + 1] = fn
 end
 -- both refreshes call this first; a change made in combat waits for the next one
-function ns.ApplySlotMetrics()
-    local p = BP()
+function ns.ApplySlotMetrics(win)
+    win = win or ns.Windows.bags
     -- the sliders' ranges: a hand-edited or imported 0 would divide by zero
-    local size = math.min(math.max(tonumber(p.bagSlotSize) or 34, 24), 56)
-    local gap = math.min(math.max(tonumber(p.bagSlotSpacing) or 4, 0), 12)
-    if (size == SLOT_SIZE and gap == SPACING) or InCombatLockdown() then return end
-    SLOT_SIZE, SPACING = size, gap
-    ns.SLOT_SIZE, ns.SPACING = size, gap
-    for f in pairs(slotFrames) do f:SetSize(size, size) end
-    ns._bagsInternals.SetSlotMetrics({ size, gap })
+    local size = math.min(math.max(tonumber(win:Cfg("bagSlotSize")) or 34, 24), 56)
+    local gap = math.min(math.max(tonumber(win:Cfg("bagSlotSpacing")) or 4, 0), 12)
+    if (size == win.slotSize and gap == win.spacing) or InCombatLockdown() then return end
+    win.slotSize, win.spacing = size, gap
+    for f, owner in pairs(slotFrames) do
+        if owner == win then f:SetSize(size, size) end
+    end
+    if win == ns.Windows.bags then
+        ns.SLOT_SIZE, ns.SPACING = size, gap
+        ns._bagsInternals.SetSlotMetrics({ size, gap })
+    end
 end

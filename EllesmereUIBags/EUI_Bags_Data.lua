@@ -12,15 +12,15 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
+local W
+I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
 
 local GetItemInfo = C_Item.GetItemInfo
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local EUI = EllesmereUI
 local GetUpgradeTrack = EUI.GetUpgradeTrack
 
-local BP, SetSelectedCategoryIndex = I.BP, I.SetSelectedCategoryIndex
-local SetSelectedGroupName, SetAnyItemPanelOpen = I.SetSelectedGroupName, I.SetAnyItemPanelOpen
-local SetPaintedPanelOpen = I.SetPaintedPanelOpen
+local BP = I.BP
 
 -------------------------------------------------------------------------------
 --  Sidebar constants
@@ -34,12 +34,6 @@ local SIDEBAR_INDENT      = 16
 local HEADER_H            = 35
 local FOOTER_H            = 28
 
--- Runtime state (never persisted; always "All" on load)
-local selectedCategoryIndex = 0  -- 0 = All Items, -1 = OneBag, -2 = MultiBag, >0 = category index
-local selectedGroupName = nil    -- set when a group header is clicked (overrides selectedCategoryIndex)
-I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCategoryIndex = v end
-I.groupNameSetters[#I.groupNameSetters + 1] = function(v) selectedGroupName = v end
-
 -- Invalidate categories after the equipment-set list changes (event or the
 -- split-mode toggle). Re-resolves the selection by stable key: the rebuild
 -- shifts indices, and "EquipSet:"..setID survives renames; a vanished
@@ -48,8 +42,8 @@ function EUI_Bags.InvalidateSetCategories()
     local mgr = _G.EUI_CategoryManager
     if not mgr then return end
     local selKey
-    if selectedCategoryIndex > 0 then
-        local cat = mgr:GetCategories()[selectedCategoryIndex]
+    if W.sel > 0 then
+        local cat = mgr:GetCategories()[W.sel]
         selKey = cat and cat._defaultName
     end
     mgr:OnEquipmentSetsChanged()
@@ -58,44 +52,40 @@ function EUI_Bags.InvalidateSetCategories()
         for i, cat in ipairs(mgr:GetCategories()) do
             if cat._defaultName == selKey then found = i; break end
         end
-        SetSelectedCategoryIndex(found)
+        W.sel = found
     end
-    if selectedGroupName then
+    if W.group then
         local alive = false
         for _, cat in ipairs(mgr:GetCategories()) do
-            if cat.groupName == selectedGroupName then alive = true; break end
+            if cat.groupName == W.group then alive = true; break end
         end
-        if not alive then SetSelectedGroupName(nil); SetSelectedCategoryIndex(ns.OpenBagViewIndex()) end
+        if not alive then W.group = nil; W.sel = ns.OpenBagViewIndex() end
     end
 end
 
 -- Visual sort: quality desc > name > itemID > bag > slot; the bag+slot tiebreaker makes output deterministic (Lua 5.1 sort is unstable).
 local _trackRank = EUI._TRACK_RANK
 -- Gear category lookup: built lazily, maps catIdx -> true for gear categories
-local _gearCatSet
-I.gearCatSetSetters[#I.gearCatSetSetters + 1] = function(v) _gearCatSet = v end
 local function IsGearCategory(catIdx)
-    if not _gearCatSet then
-        _gearCatSet = {}
+    if not W.gearCatSet then
+        W.gearCatSet = {}
         local cats = EUI_CategoryManager and EUI_CategoryManager:GetCategories()
         if cats then
             for i, cat in ipairs(cats) do
                 if cat.isSetGear
                 or (cat.types and (cat._defaultName == "Armor"
                     or cat._defaultName == "Weapons / Trinkets")) then
-                    _gearCatSet[i] = true
+                    W.gearCatSet[i] = true
                 end
             end
         end
     end
-    return _gearCatSet[catIdx]
+    return W.gearCatSet[catIdx]
 end
 
 -- Item panels (mail/trade/AH/vendor/bank/guildbank) take one bag slot at a time; a merged button
 -- only hands over the slot behind it (3 merged mails would mail 1), so duplicates stay unmerged while any panel is open. bagMergeDuplicates disables merging outright.
 local _openItemPanels = {}
-local _anyItemPanelOpen = false
-I.anyItemPanelOpenSetters[#I.anyItemPanelOpenSetters + 1] = function(v) _anyItemPanelOpen = v end
 -- Returns true when the aggregate state flipped and the bags' view merges
 -- (Merge Duplicates, or Recent Items showing picked-up amounts), so the caller
 -- can refresh. A view that does not merge paints the same either way: its
@@ -105,11 +95,11 @@ local function SetItemPanelOpen(key, open)
     local refresh = ns.Hold and _openItemPanels[key] ~= (open or nil) and ns.Hold.ReleaseHeld("bags")
     _openItemPanels[key] = open or nil
     local any = next(_openItemPanels) ~= nil
-    if any == _anyItemPanelOpen then return refresh end
-    SetAnyItemPanelOpen(any)
+    if any == W.itemPanelOpen then return refresh end
+    W.itemPanelOpen = any
     local bp = BP()
     local merges = bp.bagMergeDuplicates ~= false or bp.bagRecentShowGained == true
-    if not merges then SetPaintedPanelOpen(any) end
+    if not merges then W.paintedPanelOpen = any end
     return merges or refresh
 end
 
@@ -513,14 +503,14 @@ local _seenReag = {}
 local function MergeDuplicates(items)
     -- Record what this paint was built with, so the bags OnShow can tell that
     -- the state changed while they were hidden and repaint (see OnShow).
-    SetPaintedPanelOpen(_anyItemPanelOpen)
-    if _anyItemPanelOpen or BP().bagMergeDuplicates == false then return items end
+    W.paintedPanelOpen = W.itemPanelOpen
+    if W.itemPanelOpen or BP().bagMergeDuplicates == false then return items end
     -- Session-only unmerge marks (EUI_Bags._unmergedLinks, keyed by merge key,
     -- GetItemMergeKey above, not by link: set by the split dialog, wiped when
     -- the bags close, never persisted): a marked item keeps
     -- its real stacks apart so a split's pieces are visible in these views.
     local unmerged = EUI_Bags._unmergedLinks
-    -- Painted-with-marks state, the same job _paintedPanelOpen does: the bags
+    -- Painted-with-marks state, the same job W.paintedPanelOpen does: the bags
     -- OnShow repaints when the marks were wiped by the close that hid them.
     EUI_Bags._paintedUnmerged = (unmerged ~= nil and next(unmerged) ~= nil) or nil
     local seen = {}
@@ -570,8 +560,8 @@ end
 local _gainedCarried, _gainedBest = {}, {} -- scratch, wiped per call
 local function RecentGainedItems(items)
     if BP().bagRecentShowGained ~= true then return items end
-    SetPaintedPanelOpen(_anyItemPanelOpen)
-    if _anyItemPanelOpen then return items end
+    W.paintedPanelOpen = W.itemPanelOpen
+    if W.itemPanelOpen then return items end
     -- Split marks keep a link's real stacks apart, keyed as in MergeDuplicates.
     local unmerged = EUI_Bags._unmergedLinks
     EUI_Bags._paintedUnmerged = (unmerged ~= nil and next(unmerged) ~= nil) or nil
@@ -814,7 +804,7 @@ UpdatePawnArrow = function(btn, itemLink)
         pawnPending[btn] = itemLink
         if not pawnRetryScheduled then
             pawnRetryScheduled = true
-            C_Timer.After(0, RetryPawnArrows)
+            C_Timer.After(0, ns.WinLater(RetryPawnArrows))
         end
     else
         pawnPending[btn] = nil
@@ -846,7 +836,7 @@ end
 -------------------------------------------------------------------------------
 local _slotCategories = {}     -- bag*1000+slot -> categoryIndex from last full refresh
 
-I._anyItemPanelOpen, I._openItemPanels = _anyItemPanelOpen, _openItemPanels
+I._openItemPanels = _openItemPanels
 I._pendingResortCats, I._pendingResortGroups = _pendingResortCats, _pendingResortGroups
 I._slotCategories, I.AcquireSlotTable = _slotCategories, AcquireSlotTable
 I.ApplySavedOrder, I.ArmorySlotGroupingEnabled = ApplySavedOrder, ArmorySlotGroupingEnabled
@@ -861,7 +851,7 @@ I.PreCacheSortFields, I.reagentSlots = PreCacheSortFields, reagentSlots
 I.RecentGainedItems = RecentGainedItems
 I.RegisterPawnIntegration = RegisterPawnIntegration
 I.ReleaseAllSlotTables, I.ResortAfterGroupChange = ReleaseAllSlotTables, ResortAfterGroupChange
-I.SaveCategoryOrder, I.selectedCategoryIndex = SaveCategoryOrder, selectedCategoryIndex
+I.SaveCategoryOrder = SaveCategoryOrder
 I.SetItemPanelOpen, I.SIDEBAR_BTN_H = SetItemPanelOpen, SIDEBAR_BTN_H
 I.SIDEBAR_ICON_SIZE, I.SIDEBAR_INDENT = SIDEBAR_ICON_SIZE, SIDEBAR_INDENT
 I.SIDEBAR_PAD, I.SIDEBAR_W_COLLAPSED = SIDEBAR_PAD, SIDEBAR_W_COLLAPSED

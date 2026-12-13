@@ -11,6 +11,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
+local W
+I.windowSetters[#I.windowSetters + 1] = function(v) W = v end
 
 local GetItemInfo = C_Item.GetItemInfo
 local EUI = EllesmereUI
@@ -23,9 +25,9 @@ local CreateInsetBorder, SetInsetBorderColor = I.CreateInsetBorder, I.SetInsetBo
 -------------------------------------------------------------------------------
 --  Drag-to-drop: template handles pickup, we handle drop on mouse release
 -------------------------------------------------------------------------------
-local _itemDragFrame = CreateFrame("Frame")
+local _itemDragFrame = ns.CreateFrame("Frame")
 _itemDragFrame:Hide()
-_itemDragFrame:SetScript("OnUpdate", function(self)
+_itemDragFrame:SetScript("OnUpdate", ns.WinScript(function(self)
     if IsMouseButtonDown("LeftButton") then return end
     self:Hide()
     -- Blizzard's OnReceiveDrag (bars/equipment) fires BEFORE OnUpdate in the same
@@ -69,7 +71,7 @@ _itemDragFrame:SetScript("OnUpdate", function(self)
         end
     end
     -- Not over a bag/bank slot: leave item on cursor (bars/equipment already handled by OnReceiveDrag).
-end)
+end))
 
 -------------------------------------------------------------------------------
 --  Slot Factory
@@ -157,9 +159,9 @@ local function GetOrCreateReagentSlot(idx)
     -- Never create a secure button during combat (taint). See GetOrCreateSlot.
     if InCombatLockdown() then EUI_Bags._poolShort = true; return nil end
 
-    local slotParent = CreateFrame("Frame", nil, EUI_BagsReagent)
+    local slotParent = ns.CreateFrame("Frame", nil, EUI_BagsReagent)
     ns.SizeSlot(slotParent)
-    local btn = CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
+    local btn = ns.CreateFrame("ItemButton", nil, slotParent, "ContainerFrameItemButtonTemplate")
     ns.PinItemButton(btn, EUI_BagsReagent)
     btn:SetAllPoints(slotParent)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -213,7 +215,7 @@ local function GetOrCreateReagentSlot(idx)
     SetInsetBorderColor(btn, 0.25, 0.25, 0.25, 1)
 
     -- Text overlay: above the cooldown swipe, so counts and item levels stay visible
-    local textOverlay = CreateFrame("Frame", nil, btn)
+    local textOverlay = ns.CreateFrame("Frame", nil, btn)
     textOverlay:SetAllPoints()
     textOverlay:SetFrameLevel(btn:GetFrameLevel() + 3)
     btn._textOverlay = textOverlay
@@ -235,9 +237,9 @@ local function GetOrCreateReagentSlot(idx)
     btn.ItemLevelText:SetFont(STANDARD_TEXT_FONT, fontSize, (EllesmereUI.SlugFlag("OUTLINE, SLUG")) or "OUTLINE, SLUG")
     btn.ItemLevelText:SetText("")
 
-    btn:HookScript("PostClick", function(self)
+    btn:HookScript("PostClick", ns.WinScript(function(self)
         EUI_Bags.ShowStackSplitter(self, ns.SplitTargetBags(5), EUI_BagsReagent)
-    end)
+    end))
 
     reagentSlots[idx] = btn
     return btn
@@ -252,7 +254,7 @@ end
 function EUI_Bags:WarmSlotPool(msBudget)
     local t0 = msBudget and debugprofilestop()
     local total = 0
-    for bag = 0, 5 do
+    for _, bag in ipairs(W.source:Containers()) do
         total = total + (C_Container.GetContainerNumSlots(bag) or 0)
     end
     -- the keyring's slots while its category is on (wow forever)
@@ -302,9 +304,9 @@ end
 
 local function GetOrCreateBagSlot(idx)
     if bagSlots[idx] then return bagSlots[idx] end
-    local slotParent = CreateFrame("Frame", nil, EUI_BagsWindow)
+    local slotParent = ns.CreateFrame("Frame", nil, EUI_BagsWindow)
     ns.SizeSlot(slotParent)
-    local btn = CreateFrame("Button", nil, slotParent)
+    local btn = ns.CreateFrame("Button", nil, slotParent)
     btn:SetAllPoints(slotParent)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     btn:RegisterForDrag("LeftButton")
@@ -328,18 +330,18 @@ local function GetOrCreateBagSlot(idx)
         if bagID == 0 then return end  -- can't replace backpack
         PutItemInBag(C_Container.ContainerIDToInventoryID(bagID))
     end
-    btn:SetScript("OnReceiveDrag", TrySwapBag)
-    btn:HookScript("OnClick", TrySwapBag)
+    btn:SetScript("OnReceiveDrag", ns.WinScript(TrySwapBag))
+    btn:HookScript("OnClick", ns.WinScript(TrySwapBag))
     -- Drag an equipped bag out of its slot (drop it on another slot to swap)
-    btn:SetScript("OnDragStart", function(self)
+    btn:SetScript("OnDragStart", ns.WinScript(function(self)
         if InCombatLockdown() then return end
         local bagID = self:GetID()
         if bagID == 0 then return end  -- the backpack can't be moved
         PickupBagFromSlot(C_Container.ContainerIDToInventoryID(bagID))
-    end)
+    end))
 
     -- Tooltip: bag name + used/total slots (computed live on hover)
-    btn:SetScript("OnEnter", function(self)
+    btn:SetScript("OnEnter", ns.WinScript(function(self)
         SetInsetBorderColor(self, 1, 1, 1, 1)
         local bagIdx = self:GetID()
         local bName
@@ -354,11 +356,11 @@ local function GetOrCreateBagSlot(idx)
         local tip = bName
         if bTotal > 0 then tip = tip .. "  (" .. (bTotal - bFree) .. "/" .. bTotal .. ")" end
         EUI.ShowWidgetTooltip(self, tip)
-    end)
-    btn:SetScript("OnLeave", function(self)
+    end))
+    btn:SetScript("OnLeave", ns.WinScript(function(self)
         SetInsetBorderColor(self, self._bdrR, self._bdrG, self._bdrB, 1)
         EUI.HideWidgetTooltip()
-    end)
+    end))
 
     bagSlots[idx] = btn
     return btn
@@ -649,8 +651,8 @@ do
         EUI_Bags._bindKeyword = ParseBindQuery(text)
         EUI_Bags._appliedSearch = text
         if not searchWatch then
-            searchWatch = CreateFrame("Frame")
-            searchWatch:SetScript("OnEvent", OnSearchUpdate)
+            searchWatch = ns.CreateFrame("Frame")
+            searchWatch:SetScript("OnEvent", ns.WinScript(OnSearchUpdate))
         end
         searchWatch:RegisterEvent("INVENTORY_SEARCH_UPDATE")
         C_Container.SetItemSearch(text)
@@ -669,7 +671,7 @@ do
         local function flush()
             local wait = lastKeyAt + SEARCH_DEBOUNCE - GetTime()
             if wait > 0 then
-                C_Timer.After(wait, flush)
+                C_Timer.After(wait, ns.WinLater(flush))
                 return
             end
             armed = false
@@ -681,7 +683,7 @@ do
                 lastKeyAt = GetTime()
                 if not armed then
                     armed = true
-                    C_Timer.After(SEARCH_DEBOUNCE, flush)
+                    C_Timer.After(SEARCH_DEBOUNCE, ns.WinLater(flush))
                 end
                 return
             end
