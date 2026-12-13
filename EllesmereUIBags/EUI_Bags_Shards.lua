@@ -1,11 +1,8 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EUI_Bags_Shards.lua
---  WoW Forever: Delete Extra Soul Shards (off by default; acts on warlocks only). Keeps a
---  set number of shards, or as many as the soul bags hold, and deletes the
---  rest, one per click on the header's shard icon (or bags open, if set). The game only
---  lets an addon delete one item per click or key press, so nothing happens
---  on loot. Its event is registered only while it is on.
+--  WoW Forever warlocks: Delete Extra Soul Shards (off by default). One extra per
+--  click on the header icon (or bags open): the game allows one delete per press.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
@@ -100,14 +97,13 @@ end
 
 local function Tip(self)
     local count, keep = Scan()
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:AddLine(EllesmereUI.L("Soul Shards"), 1, 1, 1)
-    GameTooltip:AddDoubleLine(EllesmereUI.L("Carried"), count, 0.8, 0.8, 0.8, 1, 1, 1)
-    GameTooltip:AddDoubleLine(EllesmereUI.L("Keep"), keep or EllesmereUI.L("All"), 0.8, 0.8, 0.8, 1, 1, 1)
+    local text = EllesmereUI.L("Soul Shards") .. "\n|cffb3b3b3" .. EllesmereUI.L("Carried") .. ": " .. count
+        .. "\n" .. EllesmereUI.L("Keep") .. ": " .. (keep or EllesmereUI.L("All")) .. "|r"
     if keep and count > keep then
-        GameTooltip:AddLine(EllesmereUI.Lf("Click to delete one. %1$s extra.", count - keep), 1, 0.25, 0.25)
+        text = text .. "\n|cffff4040" .. EllesmereUI.Lf("Click to delete one. %1$s extra.", count - keep) .. "|r"
     end
-    GameTooltip:Show()
+    self._tip = true
+    EUI.ShowWidgetTooltip(self, text)
 end
 
 local function Build()
@@ -140,11 +136,12 @@ local function Build()
     b:SetScript("OnLeave", function(self)
         self.icon:SetAlpha(0.9)
         if self.rim then self.rim:SetAlpha(0.9) end
-        GameTooltip:Hide()
+        self._tip = nil
+        EUI.HideWidgetTooltip()
     end)
     b:SetScript("OnClick", function(self)
         Shards.Trim()
-        if GameTooltip:IsOwned(self) then Tip(self) end
+        if self._tip then Tip(self) end
     end)
     b:SetScript("OnShow", Paint)
     btn = b
@@ -156,7 +153,7 @@ local function SyncEvents(on)
         events = CreateFrame("Frame")
         events:SetScript("OnEvent", function()
             Paint()
-            if btn and GameTooltip:IsOwned(btn) then Tip(btn) end
+            if btn and btn._tip then Tip(btn) end
         end)
     end
     if events then

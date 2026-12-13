@@ -868,7 +868,7 @@ function CategoryManager:ClassifyAll(items, separateReagentBag)
     -- Disabled categories: items route to catch-all instead (keyed by _defaultName)
     local disabledCats = BP().bagDisabledCategories
     -- Hide on This Character: this character's own off list
-    local charHidden = EllesmereUI.CharData("bagCatHidden")
+    local charHidden = self:CharHiddenList()
     local catchAllIdx
     wipe(_claDisabledIdxSet)
     local disabledIdxSet
@@ -1287,15 +1287,34 @@ function CategoryManager:IsCategoryOff(cat, dc)
     return self:IsHiddenOnCharacter(cat._defaultName)
 end
 
--- Hide on This Character (the category's cog): off on this character only,
--- in its own per-character list (EllesmereUI.CharData "bagCatHidden")
+-- Hide on This Character (the category's cog): off on this character only.
+-- kept in the profile by character GUID (bagCatHidden), as its Custom_N keys are
+function CategoryManager:CharHiddenList(create)
+    local guid = EllesmereUI.CharGUID()
+    if not guid then return nil end
+    local p = BP()
+    local all = p.bagCatHidden
+    if type(all) ~= "table" then
+        if not create then return nil end
+        all = {}
+        p.bagCatHidden = all
+    end
+    local t = all[guid]
+    if type(t) ~= "table" then
+        if not create then return nil end
+        t = {}
+        all[guid] = t
+    end
+    return t
+end
+
 function CategoryManager:IsHiddenOnCharacter(key)
-    local t = EllesmereUI.CharData("bagCatHidden")
+    local t = self:CharHiddenList()
     return t ~= nil and key ~= nil and t[key] == true
 end
 
 function CategoryManager:SetHiddenOnCharacter(key, hidden)
-    local t = EllesmereUI.CharData("bagCatHidden", hidden)
+    local t = self:CharHiddenList(hidden)
     if t then t[key] = hidden or nil end
 end
 

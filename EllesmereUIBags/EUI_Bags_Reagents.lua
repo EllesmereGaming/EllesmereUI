@@ -1,12 +1,8 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EUI_Bags_Reagents.lua
---  WoW Forever: the Reagents section of the bags panel, all off by default.
---  Restock: per class, a vendor tops each reagent up to its Keep amount, one
---  purchase at a time once the bags show the last. Low Reagent Warning: a
---  header icon with the lowest of your class's reagents, red below a share of
---  its Keep amount. Every class's settings can be changed on any character;
---  only your own class's act. Events are registered only while needed.
+--  WoW Forever: Restock (vendors top reagents up to their Keep amounts) and the
+--  Low Reagent Warning icon, per class and off by default; only your class's act.
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
@@ -62,7 +58,9 @@ local function WarnPct() return tonumber(BP().bagReagentWarnPct) or 50 end
 
 local function Name(key)
     if key == "ammo" then return EllesmereUI.L("Ammo") end
-    return C_Item.GetItemNameByID(key) or ("item:" .. key)
+    local name = C_Item.GetItemNameByID(key)
+    if not name then C_Item.RequestLoadItemDataByID(key) end
+    return name or ("item:" .. key)
 end
 local function Icon(key)
     local id = ItemOf(key)
@@ -175,18 +173,17 @@ local function PaintIcon()
 end
 
 local function Tip(self)
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:AddLine(EllesmereUI.L("Reagents"), 1, 1, 1)
+    local text = EllesmereUI.L("Reagents")
     for _, r in ipairs(REAGENTS[MY_CLASS] or {}) do
         local keep = Keep(r[1], r[2])
         if keep > 0 and ItemOf(r[1]) then
             local n = Count(r[1])
             local low = n * 100 / keep < WarnPct()
-            local gb = low and 0.25 or 1
-            GameTooltip:AddDoubleLine(Name(r[1]), n .. " / " .. keep, 0.8, 0.8, 0.8, 1, gb, gb)
+            text = text .. "\n" .. (low and "|cffff4040" or "|cffb3b3b3") .. Name(r[1]) .. ": " .. n .. " / " .. keep .. "|r"
         end
     end
-    GameTooltip:Show()
+    self._tip = true
+    EUI.ShowWidgetTooltip(self, text)
 end
 
 local function Build()
@@ -218,7 +215,8 @@ local function Build()
     b:SetScript("OnLeave", function(self)
         self.icon:SetAlpha(0.9)
         if self.rim then self.rim:SetAlpha(0.9) end
-        GameTooltip:Hide()
+        self._tip = nil
+        EUI.HideWidgetTooltip()
     end)
     b:SetScript("OnShow", PaintIcon)
     btn = b
@@ -232,19 +230,9 @@ events:SetScript("OnEvent", function(_, event)
     elseif event == "BAG_UPDATE_DELAYED" then
         if queue then Step() end
         PaintIcon()
-        if btn and GameTooltip:IsOwned(btn) then Tip(btn) end
-    elseif event == "PLAYER_ENTERING_WORLD" then
-        events:UnregisterEvent("PLAYER_ENTERING_WORLD")
-        -- item names for the menus and messages
-        for _, list in pairs(REAGENTS) do
-            for _, r in ipairs(list) do
-                if r[1] ~= "ammo" then C_Item.RequestLoadItemDataByID(r[1]) end
-            end
-        end
-        Reagents.SyncEvents()
+        if btn and btn._tip then Tip(btn) end
     end
 end)
-events:RegisterEvent("PLAYER_ENTERING_WORLD")
 
 local function IconShown() return WarnOn() and (Lowest()) ~= nil end
 
@@ -259,6 +247,7 @@ end
 
 -- the header's icon, left of prev (SyncHeaderIcons); nil while off or with
 -- nothing to watch
+-- run by SyncHeaderIcons, at login (header build) and on every change
 function ns.SyncReagentIcon(prev)
     local on = IconShown()
     Reagents.SyncEvents()

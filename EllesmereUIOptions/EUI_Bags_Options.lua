@@ -1034,7 +1034,6 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.dataBarsGold = nil
                 EllesmereUIDB.warbandGold = nil
                 EllesmereUI.ClearCharField("bagCurrency")
-                EllesmereUI.ClearCharField("bagCatHidden")  -- Hide on This Character
                 -- syndicator compatibility (bagTooltipCounts: the old tooltip item counts)
                 EllesmereUIDB.bagOfflineBank = nil
                 EllesmereUIDB.bagTooltipCounts = nil

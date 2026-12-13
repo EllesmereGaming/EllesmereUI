@@ -1,14 +1,8 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EUI_Bags_ClassTools.lua
---  WoW Forever: the Class Tools section of the bags panel, all off by default.
---  Pet Food (hunters): marks the food your pet eats. Lockboxes (rogues): marks
---  locked boxes, green when your lockpicking opens them, red when it can't yet.
---  Old Conjured Items (mages): marks conjured food and water below the best
---  rank you carry, and a header icon deletes one stack per click (the game
---  allows one delete per click). Every class's switch can be set on any
---  character; only your own class's act. The item painter and events are
---  registered only while one of them is on.
+--  WoW Forever, off by default, only your class's act: Pet Food and Lockbox marks,
+--  and Old Conjured Items (marks, plus a header icon that deletes one stack a click).
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
@@ -81,8 +75,11 @@ local function SkillRank(name)
     return UnitLevel("player") * 5
 end
 
--- nil: not a locked box; true / false: your skill opens it
-local function LockState(bag, slot)
+-- nil: not a locked box; true / false: your skill opens it. a box's need is
+-- read once per item (false: not a box); locked is read each time (unlocking clears it)
+local boxNeed = {}
+local function LockState(id, bag, slot)
+    if boxNeed[id] == false then return nil end
     local lines = Lines(bag, slot)
     if not lines then return nil end
     local locked, need, skill
@@ -92,6 +89,7 @@ local function LockState(bag, slot)
         local s, n = text and text:match(REQ)
         if s then skill, need = s, tonumber(n) end
     end
+    if boxNeed[id] == nil then boxNeed[id] = (locked or need) and { need = need, skill = skill } or false end
     if not locked then return nil end
     if not need then return true end
     return SkillRank(skill) >= need
@@ -192,7 +190,7 @@ local function Paint(btn, data)
     if Active("lock") then
         local _, _, _, _, _, classID = C_Item.GetItemInfoInstant(id)
         if classID == IC_MISC or info.hasLoot then
-            local ok = LockState(data.bag, data.slot)
+            local ok = LockState(id, data.bag, data.slot)
             if ok ~= nil then
                 if ok then return Mark(btn, SpellIcon(PICK_LOCK), 0.5, 1, 0.5) end
                 return Mark(btn, SpellIcon(PICK_LOCK), 1, 0.35, 0.35, true)
@@ -216,18 +214,17 @@ end
 
 local function Tip(self)
     local n = ScanConjured()
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:AddLine(EllesmereUI.L("Old Conjured Items"), 1, 1, 1)
+    local text = EllesmereUI.L("Old Conjured Items") .. "|cffb3b3b3"
     if n > 0 then
         for _, s in ipairs(stacks) do
-            local name = C_Item.GetItemNameByID(s.id) or ("item:" .. s.id)
-            GameTooltip:AddLine(name, 0.8, 0.8, 0.8)
+            text = text .. "\n" .. (C_Item.GetItemNameByID(s.id) or ("item:" .. s.id))
         end
-        GameTooltip:AddLine(EllesmereUI.L("Click to delete one stack."), 1, 0.25, 0.25)
+        text = text .. "|r\n|cffff4040" .. EllesmereUI.L("Click to delete one stack.") .. "|r"
     else
-        GameTooltip:AddLine(EllesmereUI.L("None carried."), 0.8, 0.8, 0.8)
+        text = text .. "\n" .. EllesmereUI.L("None carried.") .. "|r"
     end
-    GameTooltip:Show()
+    self._tip = true
+    EUI.ShowWidgetTooltip(self, text)
 end
 
 local function Build()
@@ -261,11 +258,12 @@ local function Build()
     b:SetScript("OnLeave", function(self)
         self.icon:SetAlpha(0.9)
         if self.rim then self.rim:SetAlpha(0.9) end
-        GameTooltip:Hide()
+        self._tip = nil
+        EUI.HideWidgetTooltip()
     end)
     b:SetScript("OnClick", function(self)
         DeleteOne()
-        if GameTooltip:IsOwned(self) then Tip(self) end
+        if self._tip then Tip(self) end
     end)
     b:SetScript("OnShow", PaintIcon)
     btn = b
@@ -285,17 +283,25 @@ events:SetScript("OnEvent", function(_, event, unit)
     elseif event == "BAG_UPDATE_DELAYED" then
         ScanConjured()
         PaintIcon()
-        if btn and GameTooltip:IsOwned(btn) then Tip(btn) end
+        if btn and btn._tip then Tip(btn) end
     end
 end)
 
+local hooked
 local function Sync()
     local pet, lock, conj = Active("pet"), Active("lock"), Active("conj")
     if pet then events:RegisterEvent("UNIT_PET") else events:UnregisterEvent("UNIT_PET") end
     if lock then events:RegisterEvent("SKILL_LINES_CHANGED") else events:UnregisterEvent("SKILL_LINES_CHANGED") end
     if conj then events:RegisterEvent("BAG_UPDATE_DELAYED") else events:UnregisterEvent("BAG_UPDATE_DELAYED") end
-    -- the conjured marks read the last scan: one before the bags paint
-    if conj then ScanConjured() end
+    -- the conjured marks read the last scan: one before the bags paint, and on
+    -- every open (the hook goes in on the first enable)
+    if conj then
+        ScanConjured()
+        if not hooked then
+            hooked = true
+            EUI_Bags:HookScript("OnShow", function() if Active("conj") then ScanConjured() end end)
+        end
+    end
     if pet or lock or conj then
         EUI_Bags.RegisterItemOverlayIcon("EUI_ClassTools", Paint)
     else
@@ -303,10 +309,6 @@ local function Sync()
     end
 end
 
--- keeps the old-conjured marks current between header syncs
-if MY_CLASS == "MAGE" then
-    EUI_Bags:HookScript("OnShow", function() if Active("conj") then ScanConjured() end end)
-end
 
 -- the header's icon, left of prev (SyncHeaderIcons); nil while off
 function ns.SyncConjuredIcon(prev)

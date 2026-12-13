@@ -1730,7 +1730,7 @@ function RESETS.cats(p)
         if type(uc) == "table" then uc.groupName, uc.groupNameCustom = nil, nil end
     end
     p.bagDisabledCategories = { ["Housing"] = true, ["Quest Items"] = true }
-    local hidden = EllesmereUI.CharData("bagCatHidden")
+    local hidden = CM:CharHiddenList()
     if hidden then wipe(hidden) end
     CM._categories = nil
     local now = {}
