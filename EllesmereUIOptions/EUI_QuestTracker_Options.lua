@@ -599,6 +599,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- live: formerly Completed Color and Focused Color)
             local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
             local function FocusColorOff() return Cfg("hideFocusColor") == true end
+            local function DoneColorOff() return Cfg("hideCompletedColor") == true end
             local colorRow
             colorRow, h = W:DualRow(parent, y,
                 { type="dropdown", text="Font", undoDeep=true,
@@ -619,6 +620,8 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="multiSwatch", text="Quest Status Colors",
                   swatches = {
                     { tooltip = "Completed", hasAlpha = false,
+                      disabled = DoneColorOff, disabledTooltip = "Disable Completed Color",
+                      requireState = "disabled",
                       getValue = ColorGetter(DONE_KEYS, DONE_DEFAULT), setValue = ColorSetter(DONE_KEYS) },
                     { tooltip = "Focused", hasAlpha = false,
                       disabled = FocusColorOff, disabledTooltip = "Disable Focused Color",
@@ -628,6 +631,11 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI.BuildInlineCog(colorRow._rightRegion, {
                 title = "Quest Status Colors",
                 rows = {
+                    { type="toggle", label="Disable Completed Color",
+                      get=DoneColorOff,
+                      set=function(v)
+                          Set("hideCompletedColor", v); RefreshAll(); EllesmereUI:RefreshPage()
+                      end },
                     { type="toggle", label="Disable Focused Color",
                       get=FocusColorOff,
                       set=function(v)

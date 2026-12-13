@@ -59,6 +59,10 @@ end
 function EQT.FocusColorOn()
     return EQT.DB().hideFocusColor ~= true
 end
+-- False under Disable Completed Color, likewise for a quest ready to turn in.
+function EQT.CompletedColorOn()
+    return EQT.DB().hideCompletedColor ~= true
+end
 local SUB_TRACKERS = {
     "ScenarioObjectiveTracker",
     "UIWidgetObjectiveTracker",
@@ -848,7 +852,7 @@ local function ApplyFocusHighlight(block)
     local r, g, b
     if isFocus then
         r, g, b = GetFocusRGB()
-    elseif isDone then
+    elseif isDone and EQT.CompletedColorOn() then
         r, g, b = GetCompletedRGB()
     else
         -- On: the quest's difficulty color, for a title Blizzard has not set
