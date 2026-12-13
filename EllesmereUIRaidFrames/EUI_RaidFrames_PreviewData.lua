@@ -38,15 +38,12 @@ ns.previewHealAbsorbValues = {}
 local function ApplyPreviewData(f, index, roles, classTokens)
     local previewRoles = roles or previewRoles
     local previewClassTokens = classTokens or previewClassTokens
-    -- The main raid preview is a base "20 Man" mockup: RefreshPreview lays out from the
-    -- base frameWidth and CreatePreviewFrame sizes from it too, so per-button sizing here
-    -- must also read the base profile. ns._scaledProfile would return the active raid-size
-    -- tier override for frameWidth, freezing buttons at override size while layout used
-    -- base width (the 20 Man Width slider would re-space without resizing whenever a
-    -- custom raid size was active). Party preview passes its own override via
-    -- _previewSettingsOverride. The real-preview effective overlay (when active) resolves
-    -- captured keys to panel-closed values and is NOT tier-scaled, so this holds.
-    local s = ns._previewSettingsOverride or ns._pvOverlayProxy or db.profile
+    -- The raid preview draws the Preview Size (20 Man by default) from the saved
+    -- settings, never ns._scaledProfile: that follows the current group's size tier and
+    -- would resize the buttons away from the layout. _pvTierSettings carries the picked
+    -- size's tier; the party preview passes its own via _previewSettingsOverride. The
+    -- real-preview effective overlay resolves captured keys and is not tier-scaled.
+    local s = ns._previewSettingsOverride or ns._pvTierSettings or ns._pvOverlayProxy or db.profile
     local compact = ns.RF_ButtonCompact(f, s)
     local classToken = previewClassTokens[index] or ns._PV_CLASS_TOKENS[((index - 1) % #ns._PV_CLASS_TOKENS) + 1]
     local playerSlot = previewRoles._playerSlot or 1
@@ -1412,14 +1409,16 @@ ns._previewInitialized = false
 local function InitPreviewHealthValues()
     if ns._previewInitialized then return end
     ns._previewInitialized = true
-    for i = 1, 20 do
+    local count = ns.PvRaidCount()
+    local extra = math.floor(count / 10) -- of each sparse effect: 2 in a 20-man
+    for i = 1, count do
         previewHealthValues[i] = 40 + math.random(60)
         previewPowerValues[i] = 50 + math.random(50)
         ns.previewAbsorbValues[i] = 0
         ns.previewHealAbsorbValues[i] = 0
     end
     -- Assign shields: at least 1 per group of 5, plus a few random extras
-    for g = 0, 3 do
+    for g = 0, count / 5 - 1 do
         -- Guaranteed 1 per group
         local slot = g * 5 + math.random(5)
         ns.previewAbsorbValues[slot] = 5 + math.random(25)
@@ -1433,39 +1432,38 @@ local function InitPreviewHealthValues()
     end
     -- Assign heal absorbs: 2 random slots
     local haPool = {}
-    for i = 2, 20 do haPool[#haPool + 1] = i end
+    for i = 2, count do haPool[#haPool + 1] = i end
     for i = #haPool, 2, -1 do
         local j = math.random(i)
         haPool[i], haPool[j] = haPool[j], haPool[i]
     end
-    ns.previewHealAbsorbValues[haPool[1]] = 20 + math.random(20)
-    ns.previewHealAbsorbValues[haPool[2]] = 20 + math.random(20)
+    for i = 1, extra do ns.previewHealAbsorbValues[haPool[i]] = 20 + math.random(20) end
 
     -- Assign heal prediction: 2 random slots (non-full-health frames)
     ns.previewHealPredValues = {}
-    for i = 1, 20 do ns.previewHealPredValues[i] = 0 end
+    for i = 1, count do ns.previewHealPredValues[i] = 0 end
     local hpPool = {}
-    for i = 1, 20 do
+    for i = 1, count do
         if previewHealthValues[i] < 95 then hpPool[#hpPool + 1] = i end
     end
     for i = #hpPool, 2, -1 do
         local j = math.random(i)
         hpPool[i], hpPool[j] = hpPool[j], hpPool[i]
     end
-    if hpPool[1] then ns.previewHealPredValues[hpPool[1]] = 10 + math.random(20) end
-    if hpPool[2] then ns.previewHealPredValues[hpPool[2]] = 10 + math.random(20) end
+    for i = 1, extra do
+        if hpPool[i] then ns.previewHealPredValues[hpPool[i]] = 10 + math.random(20) end
+    end
 
     -- Reduced max health: 2 random slots with 10-25% health loss
     ns.previewReducedMaxHealth = {}
-    for i = 1, 20 do ns.previewReducedMaxHealth[i] = 0 end
+    for i = 1, count do ns.previewReducedMaxHealth[i] = 0 end
     local rmhPool = {}
-    for i = 2, 20 do rmhPool[#rmhPool + 1] = i end
+    for i = 2, count do rmhPool[#rmhPool + 1] = i end
     for i = #rmhPool, 2, -1 do
         local j = math.random(i)
         rmhPool[i], rmhPool[j] = rmhPool[j], rmhPool[i]
     end
-    ns.previewReducedMaxHealth[rmhPool[1]] = 0.10 + math.random() * 0.15
-    ns.previewReducedMaxHealth[rmhPool[2]] = 0.10 + math.random() * 0.15
+    for i = 1, extra do ns.previewReducedMaxHealth[rmhPool[i]] = 0.10 + math.random() * 0.15 end
 end
 
 I.ApplyPreviewData, I.InitPreviewHealthValues = ApplyPreviewData, InitPreviewHealthValues

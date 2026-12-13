@@ -1055,6 +1055,24 @@ initFrame:SetScript("OnEvent", function(self)
             end)
         ddCtrl:SetPoint("TOP", modeLabel, "BOTTOM", 0, -9)
 
+        -- Preview Size (raid tab): the raid size the preview draws, beside the mode.
+        if pvCtx == "raid" and ns.PvSetRaidSize then
+            modeLabel:ClearAllPoints()
+            modeLabel:SetPoint("TOP", modeRow, "TOP", -100, 0)
+            local sizeLabel = modeRow:CreateFontString(nil, "OVERLAY")
+            EllesmereUI.ApplyModuleFont(sizeLabel, fontPath, 14, "raidFrames")
+            sizeLabel:SetPoint("TOP", modeRow, "TOP", 100, 0)
+            sizeLabel:SetText(EllesmereUI.L("Preview Size"))
+            sizeLabel:SetTextColor(1, 1, 1, 0.6)
+            local sizeCtrl = EllesmereUI.BuildDropdownControl(
+                modeRow, 180, modeRow:GetFrameLevel() + 2,
+                { [10] = "10 Man", [15] = "15 Man", [20] = "20 Man",
+                  [25] = "25 Man", [30] = "30 Man", [40] = "40 Man" },
+                { 10, 15, 20, 25, 30, 40 },
+                ns.PvRaidCount, ns.PvSetRaidSize)
+            sizeCtrl:SetPoint("TOP", sizeLabel, "BOTTOM", 0, -9)
+        end
+
         -- The search prebuild's row is a stand-in: it never takes a tab's place.
         if not EllesmereUI._prebuilding then
             local d = pvModeDropdowns[pvCtx]

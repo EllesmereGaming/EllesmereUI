@@ -51,6 +51,11 @@ ns._PV_DISPEL_DB_ICONS = {
 ns._PV_DEBUFF_ICONS = { 135813, 136139, 132090, 136197, 135849, 136188 }
 ns._pvActiveAuras = {}
 
+-- The raid preview's size (Preview Size, for the session): 20 unless picked.
+function ns.PvRaidCount()
+    return ns._previewRaidSize or 20
+end
+
 -- What the EUI_RaidFrames_Preview*.lua files share: each file adds the names
 -- later files re-import. previewActiveSetters and the list beside it: every file
 -- that reads one of these keeps its own copy and adds a setter here; each
@@ -62,7 +67,7 @@ EllesmereUI.NewInternals(ns, "_previewInternals", {
     -- Created here: files that load ahead of CreatePreviewFrame and
     -- BuildPreviewRoles read them too.
     previewFrames = {},
-    previewClassTokens = {}, -- [1..20] class token per slot
+    previewClassTokens = {}, -- [slot] = class token
     previewActiveSetters = {}, previewContainerSetters = {},
 }, {
     SetPreviewActive = "previewActiveSetters", SetPreviewContainer = "previewContainerSetters",

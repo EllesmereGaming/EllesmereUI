@@ -141,7 +141,7 @@ end
 ns.PvBuffTick = function()
     if not previewActive or not ns._testBuffsVisible then return end
     local now = GetTime()
-    local PREVIEW_COUNT2 = #previewFrames
+    local PREVIEW_COUNT2 = math.min(#previewFrames, ns.PvRaidCount())
 
     -- Loop cooldown swipes on player frame buffs (permanent, but swipe should cycle)
     local playerF = previewFrames[1]
@@ -191,7 +191,7 @@ ns.StartPvBuffTicker = function()
     if #spells == 0 then return end
 
     local now = GetTime()
-    local PREVIEW_COUNT2 = #previewFrames
+    local PREVIEW_COUNT2 = math.min(#previewFrames, ns.PvRaidCount())
     local playerSlot = 0
 
     -- Player frame (1): show all buffs, max 3 per position, chained
