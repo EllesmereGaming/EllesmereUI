@@ -818,6 +818,24 @@ local function ClassBuffOn(buff, picks)
 end
 EABR.FvClassBuffOn = ClassBuffOn
 
+-- The tree with the most points in the active spec group; nil with no points or a tie.
+function EABR.FvLeadTree()
+    local cached = EABR._fvLeadTree
+    if cached ~= nil then return cached or nil end
+    local ok, group = pcall(C_SpecializationInfo.GetActiveSpecGroup)
+    local build = ok and type(group) == "number" and EllesmereUI.ForeverSpecGroupTalents(group)
+    local lead = build and not build.tied and build.lead or nil
+    if build then EABR._fvLeadTree = lead or false end
+    return lead
+end
+
+function EABR.FvClassBuffTreeOk(buff, fo)
+    local skip = fo.classBuffTrees and fo.classBuffTrees[buff.key]
+    if not skip then return true end
+    local lead = EABR.FvLeadTree()
+    return not lead or skip[lead] ~= false
+end
+
 -- The spells the ticked class buffs track, by ID and by name (every rank, the
 -- Greater Blessings and the up-only extras included). A custom spell, or a
 -- spell group made only of them, stands down while Class Buffs covers it and
@@ -916,7 +934,7 @@ function EABR.CollectClassBuffs(missing, fo, auraLock, ids, class)
     local rec = EllesmereUI.CharData("classBuff")
     for i = 1, #list do
         local buff = list[i]
-        if ClassBuffOn(buff, picks) then
+        if ClassBuffOn(buff, picks) and EABR.FvClassBuffTreeOk(buff, fo) then
             local dk = buff.dismissKey
             if not dk then dk = "forever:class_" .. buff.key; buff.dismissKey = dk end
             local last = rec and rec[buff.key]
@@ -1993,6 +2011,7 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     if watchSpellbook ~= (EABR._fvSpellbookEvents or false) then
         EABR.FvSyncSpellbookEvents(watchSpellbook)
     end
+    EABR.FvSyncTalentEvents(selfShows and fo.classBuffTrees ~= nil and next(fo.classBuffTrees) ~= nil or false)
     local wellFedAllowed = itemShows and not inPvP and fo.wellFed
         and EABR.FvCustomConditionMet(wellFedCond, inInstance) or false
     local watchFood = wellFedAllowed
@@ -2448,6 +2467,7 @@ function EABR.FvStandDown(keepSleepProgress)
     -- in use, and every pass of the timer would count it again).
     if not keepSleepProgress then EABR._fvSleepBag = nil end
     if EABR._fvSpellbookEvents then EABR.FvSyncSpellbookEvents(false) end
+    EABR.FvSyncTalentEvents(false)
     if EABR.ValidateOpenPicker then EABR.ValidateOpenPicker() end
     if EABR._durationTimer then
         EABR._durationTimer:Cancel()
