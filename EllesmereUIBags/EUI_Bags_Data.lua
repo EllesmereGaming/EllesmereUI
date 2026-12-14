@@ -197,23 +197,6 @@ end
 -------------------------------------------------------------------------------
 --  Expansion nesting (All Items view): C_Item.GetItemInfo expansionID + labels
 -------------------------------------------------------------------------------
-local EXPANSION_ID_OVERRIDES = {
-    [180653] = 11,
-}
-
-local function GetItemExpansionIDFromLink(itemLink)
-    if not itemLink then return nil end
-    local itemID = tonumber(itemLink:match("item:(%d+)")) or tonumber(itemLink:match("keystone:(%d+)"))
-    if itemID and EXPANSION_ID_OVERRIDES[itemID] then
-        return EXPANSION_ID_OVERRIDES[itemID]
-    end
-    if C_Item and C_Item.GetItemInfo then
-        local _, _, _, _, _, _, _, _, _, _, _, _, _, _, expID = C_Item.GetItemInfo(itemLink)
-        return expID
-    end
-    return select(15, GetItemInfo(itemLink))
-end
-
 -- The game's own name for an expansion ID, in the client's language; the
 -- fallbacks cover an ID this client has no name for.
 local function ExpansionName(id)
@@ -224,29 +207,11 @@ local function ExpansionName(id)
 end
 
 -- sortKey: higher = newer expansion, shown first. Unknown / uncached last.
-local function GetExpansionBucketKeyAndLabel(itemLink)
-    local expID = GetItemExpansionIDFromLink(itemLink)
-    if expID == nil then
-        return -999, (UNKNOWN or EllesmereUI.L("Unknown"))
-    end
-    local id = tonumber(expID)
-    if id == nil then
-        return -999, (UNKNOWN or EllesmereUI.L("Unknown"))
-    end
-    -- Classic-era sentinel from some clients / items
-    if id == 254 or id == 255 then
-        local name = _G["EXPANSION_NAME0"] or EllesmereUI.L("Classic")
-        return 0, name
-    end
-    return id, ExpansionName(id)
-end
-
 local function ExpansionKey(data)
-    if data.itemLink and W.spec.midnightByIlvl ~= false then
-        local _, _, _, ilvl = GetItemInfo(data.itemLink)
-        if ilvl and ilvl >= 180 then return 11, ExpansionName(11) end
-    end
-    return GetExpansionBucketKeyAndLabel(data.itemLink)
+    local id, classic = ns.Rules.ExpansionOf(data.itemLink, W.spec.midnightByIlvl ~= false)
+    if id == nil then return -999, (UNKNOWN or EllesmereUI.L("Unknown")) end
+    if classic then return 0, _G["EXPANSION_NAME0"] or EllesmereUI.L("Classic") end
+    return id, ExpansionName(id)
 end
 
 local function BuildExpansionBuckets(itemList)
