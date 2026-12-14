@@ -116,9 +116,9 @@ _tipWatch:SetScript("OnUpdate", InBags(function(self)
     wipe(_recheckList)
     if not next(_tipItem) then StopWatch() end
     if not changed then return end
-    if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
+    if EUI_Bags._refreshSoon then EUI_Bags._refreshSoon() end
     local bankWin = ns.Windows and ns.Windows.bank
-    if bankWin and bankWin.frame._tintRetry then bankWin.frame._tintRetry() end
+    if bankWin and bankWin.frame._refreshSoon then bankWin.frame._refreshSoon() end
 end))
 _tipWatch:SetScript("OnEvent", InBags(function(self, _, id)
     if id then

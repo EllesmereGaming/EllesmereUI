@@ -995,8 +995,8 @@ local function StartAddon()
         refreshPending, refreshAgain, refreshDefers = true, false, 0
         C_Timer.After(0.1, ns.WinLater(FireRefresh))
     end
-    -- A watched tooltip finished loading and changed an item's red tint: repaint.
-    EUI_Bags._tintRetry = function()
+    -- Refresh soon, or after combat (tooltip tint and item-data watches)
+    EUI_Bags._refreshSoon = function()
         if InCombatLockdown() then EUI_Bags._refreshPendingCombat = true; return end
         if EUI_Bags:IsVisible() then ScheduleRefresh() end
     end
