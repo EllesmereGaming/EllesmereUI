@@ -171,6 +171,18 @@ end
 
 local NONE = {}  -- the items of a held bucket that emptied (read only)
 
+-- Whether a bucket draws: it has items, or it is a held bucket that emptied
+local function Shows(bucketItems) return #bucketItems > 0 or bucketItems == NONE end
+
+-- Whether buckets draw as a split: two or more of them show
+local function Splits(buckets)
+    local shown = 0
+    for b = 1, #buckets do
+        if Shows(buckets[b].items) then shown = shown + 1 end
+    end
+    return shown > 1
+end
+
 -- A section's buckets in held order, into out (may be buckets), and their keys (reused by the
 -- next call): Key(parentKey, b[keyField] or b[keyField][subField]), keyField default sortKey.
 -- An emptied held bucket comes back as its last bucket (fresh each pass) with NONE items.
@@ -237,7 +249,7 @@ ns.Hold = {
     active = active, events = events,
     Key = Key, NONE = NONE, JUNK = JUNK, OTHER = OTHER, NAME = NAME, LABEL = LABEL, GAP = GAP, EMPTY = EMPTY,
     On = On, BeginPass = BeginPass,
-    Cells = Cells, PlanW = PlanW, LabelW = LabelW, Mode = Mode, Buckets = Buckets,
+    Cells = Cells, PlanW = PlanW, LabelW = LabelW, Mode = Mode, Buckets = Buckets, Shows = Shows, Splits = Splits,
     Release = Release, ReleaseHeld = ReleaseHeld, ReleaseOutgrown = ReleaseOutgrown,
     BeginSort = BeginSort, EndSort = EndSort,
 }

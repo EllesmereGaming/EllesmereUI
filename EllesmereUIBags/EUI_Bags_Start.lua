@@ -11,8 +11,8 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
-local W, EUI_Bags
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
+local W, EUI_Bags, itemSlots
+I.windowSetters[#I.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame; itemSlots = v.pools.slots end
 
 local EUI = EllesmereUI
 
@@ -22,11 +22,8 @@ local GetCatTitleSize = I.GetCatTitleSize
 local BagViewIndexShown = I.BagViewIndexShown
 local GetFont, SetBagFont = I.GetFont, I.SetBagFont
 local ApplySavedOrder = I.ApplySavedOrder
-local ArmorySlotGroupingEnabled = I.ArmorySlotGroupingEnabled
 local BuildExpansionBuckets, BuildSlotBuckets = I.BuildExpansionBuckets, I.BuildSlotBuckets
-local GetArmorySlotBucket, IsArmoryGearCategory = I.GetArmorySlotBucket, I.IsArmoryGearCategory
-local IsGearOnlyGroup, itemSlots = I.IsGearOnlyGroup, nil
-I.windowSetters[#I.windowSetters + 1] = function(v) itemSlots = v.pools.slots end
+local GetArmorySlotBucket = I.GetArmorySlotBucket
 local MergeDuplicates, PreCacheSortFields = I.MergeDuplicates, I.PreCacheSortFields
 local RegisterPawnIntegration, SetItemPanelOpen = I.RegisterPawnIntegration, I.SetItemPanelOpen
 local _openItemPanels = I._openItemPanels
@@ -1469,9 +1466,6 @@ ns.ApplySavedOrder = ApplySavedOrder
 ns.BuildExpansionBuckets = BuildExpansionBuckets
 ns.BuildSlotBuckets = BuildSlotBuckets
 ns.GetArmorySlotBucket = GetArmorySlotBucket
-ns.ArmorySlotGroupingEnabled = ArmorySlotGroupingEnabled
-ns.IsArmoryGearCategory = IsArmoryGearCategory
-ns.IsGearOnlyGroup = IsGearOnlyGroup
 ns.GetOrCreateCatHeader = GetOrCreateCatHeader
 ns.GetOrCreateExpSubHeader = GetOrCreateExpSubHeader
 ns.ShowRecentClearButton = ShowRecentClearButton

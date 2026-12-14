@@ -7,6 +7,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  file-execution time: the suite-safe window (after the parent's SVs) and, in
 --  standalone builds, the pre-SV window the Lite re-root queue handles.
 -------------------------------------------------------------------------------
+local ns = select(2, ...)
 local BAGS_DEFAULTS = {
     profile = {
         bagScale              = 1,
@@ -27,7 +28,6 @@ local BAGS_DEFAULTS = {
         itemlevelUseCustomColor = false,
         bagHideEmptyCategories = true,
         bagHideEmptyInSidebar = false,
-        bagCategorizeReagents = false,
         bagSplitSetGearBySet  = false,
         bagSetSectionsSeparate = false,  -- each set its own section
         bagShowSetGearName    = false,
@@ -65,10 +65,8 @@ local BAGS_DEFAULTS = {
         bagDefaultBagType     = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
         -- "all" | "tabs"; All Items on WoW Forever
         bankDefaultView       = (EllesmereUI.IS_FOREVER == true) and "all" or "tabs",
-        bagNestByExpansion    = false,
         bankHideTabsInSidebar = false,
         bagHideBagsInSidebar  = true,
-        bagArmoryGroupBySlot  = false,
         bagCompactArmorySlotGroups = false,
         bagHideAddCategory    = false,
         bagBgOpacity          = 100,     -- background opacity for bags and bank (bagBgColor / bagSlotBgColor: nil = default)
@@ -87,9 +85,6 @@ local BAGS_DEFAULTS = {
         bagBindTypeFontSize   = 11,
         bagDisplayMode        = "grid",  -- "grid" | "list" | "compact" (reload to apply)
         bagListRoundIcons     = false,
-        bagListSplitArmor     = false,
-        bagListSplitWeapons   = false,
-        bagListSplitProfessions = false,
         bagListGapL           = 15,
         bagListGapR           = 23,
         bagListFontSize       = 11,
@@ -173,4 +168,5 @@ initFrame:SetScript("OnEvent", function(self)
         end
         p.bagDisabledCategories = nil
     end
+    if ns.CompleteBankSnapshots then ns.CompleteBankSnapshots(p) end
 end)

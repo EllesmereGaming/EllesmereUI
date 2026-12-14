@@ -443,7 +443,7 @@ end
 --  CATEGORIES
 -------------------------------------------------------------------------------
 -- Visible Categories: what a window can hide, ungrouped first, then each group's members under its name
-local function VisibleCategoryItems()
+local function VisibleCategoryItems(win)
     local items, groups, mgr = {}, {}, _G.EUI_CategoryManager
     if not mgr then return items end
     local cats, done = mgr:GetCategories(), {}
@@ -454,10 +454,10 @@ local function VisibleCategoryItems()
             local list = { { isHeader = true, label = mgr:GroupDisplayName(g) } }
             for _, mi in ipairs(mgr:GetGroupMembers(g)) do
                 local mc = cats[mi]
-                if mgr:CanDisableCategory(mc) then list[#list + 1] = { key = mc._defaultName, label = mc.name } end
+                if mgr:CanHideCategory(mc, win) then list[#list + 1] = { key = mc._defaultName, label = mc.name } end
             end
             if #list > 1 then groups[#groups + 1] = list end
-        elseif not g and mgr:CanDisableCategory(cat) then
+        elseif not g and mgr:CanHideCategory(cat, win) then
             items[#items + 1] = { key = cat._defaultName, label = cat.name }
         end
     end
@@ -485,7 +485,7 @@ function B.categories(parent, y, ctx, header)
             EllesmereUI:RefreshPage()
         end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-            rgn, 210, rgn:GetFrameLevel() + 2, VisibleCategoryItems,
+            rgn, 210, rgn:GetFrameLevel() + 2, function() return VisibleCategoryItems(ctx.win) end,
             function(key) return BagsNS.CategoryShownIn(key, ctx.win) end,
             function(key, v)
                 BagsNS.SetCategoryShownIn(key, ctx.win, v)
@@ -551,7 +551,7 @@ function B.categories(parent, y, ctx, header)
           ctx.refresh()
       end })
 
-    -- Categorize Reagent Bag Items | Reagent Bag Icon
+    -- Reagent Bag Icon
     local badges = BagsNS.BAG_REAGENT_BADGES
     local reagentBadgeValues, reagentBadgeOrder = { none = "None" }, badges.order
     for key, s in pairs(badges.styles) do reagentBadgeValues[key] = s.label end
@@ -561,13 +561,6 @@ function B.categories(parent, y, ctx, header)
             return s and s.atlas
         end,
     }
-    Add({ type="toggle", text="Categorize Reagent Bag Items",
-      tooltip="Files reagent bag items under their normal categories.",
-      getValue=function() return G("bagCategorizeReagents") == true end,
-      setValue=function(v)
-          S("bagCategorizeReagents", v)
-          ctx.refresh()
-      end }, "bags")
     Add({ type="dropdown", text="Reagent Bag Icon",
       tooltip="Also keeps reagent bag stacks from merging in Merge Duplicate Items.",
       values=reagentBadgeValues, order=reagentBadgeOrder,
@@ -599,8 +592,53 @@ function B.categories(parent, y, ctx, header)
         })
     end)
 
-    -- Nest by Expansion | Keep Layout While Taking Items Out (the List display
-    -- keeps no category places to hold)
+    -- Group Categories By: the default of the categories and groups that set none
+    local GROUP_BY_LABELS = { none="None", armortype="Armor Type", slot="Slot", expansion="Expansion",
+        quality="Quality", track="Upgrade Track", itemtype="Item Type" }
+    local groupByValues, groupByOrder = {}, BagsNS.GroupBy.Modes()
+    for _, m in ipairs(groupByOrder) do groupByValues[m] = GROUP_BY_LABELS[m] end
+    local function NoSlotCategory()
+        local cm = _G.EUI_CategoryManager
+        if not cm then return true end
+        for _, cat in ipairs(cm:GetCategories() or {}) do
+            if not cm:IsCategoryOff(cat, ctx.win) and cm:GroupByFor(ctx.win, cat) == "slot" then return false end
+        end
+        return true
+    end
+    Add({ type="dropdown", text="Group Categories By",
+      tooltip="Splits each category's items under sub-headers. A category or a group can set its own in its right-click menu.",
+      values=groupByValues, order=groupByOrder,
+      getValue=function()
+          local v = G("bagDefaultGroupBy")
+          return groupByValues[v] and v or "none"
+      end,
+      setValue=function(v)
+          S("bagDefaultGroupBy", v)
+          BagsNS.Hold.Release("bags")
+          BagsNS.Hold.Release("bank")
+          ctx.refresh()
+          BagsNS.RefreshOpenBank()
+          EllesmereUI:RefreshPage()
+      end }, nil, DisplayValue(ctx) == "grid" and function(rgn)
+        EllesmereUI.BuildInlineCog(rgn, {
+            anchorTo = rgn._control,
+            disabled = NoSlotCategory,
+            disabledTooltip = function() return EllesmereUI.L("This option needs a category grouped by Slot") end,
+            rawTooltip = true,
+            title = "Slot Group Options",
+            rows = {
+                { type="toggle", label="Compact Slot Groups",
+                  tooltip="Places smaller slot groups side by side.",
+                  get=function() return G("bagCompactArmorySlotGroups") == true end,
+                  set=function(v)
+                      S("bagCompactArmorySlotGroups", v and true or false)
+                      ResetLayout(ctx)
+                  end },
+            },
+        })
+    end or nil)
+
+    -- Keep Layout While Taking Items Out (the List display keeps no category places to hold)
     if DisplayValue(ctx) ~= "list" then
         -- Keep Layout holds All Items: greyed unless a window it drives opens there
         local function NoAllItems()
@@ -608,13 +646,6 @@ function B.categories(parent, y, ctx, header)
             if G("bagDefaultBagType") ~= "multibag" then return false end
             return not (BagsNS.IsBankSynced("categories") and BagsNS.BankDefaultViewGet() == "all")
         end
-        Add({ type="toggle", text="Nest by Expansion",
-          tooltip="Only in the All Items view.",
-          getValue=function() return G("bagNestByExpansion") == true end,
-          setValue=function(v)
-              S("bagNestByExpansion", v and true or false)
-              ctx.refresh()
-          end })
         Add({ type="toggle", text="Keep Layout While Taking Items Out",
           tooltip="Freed slots stay empty until you close the window, sort or change the view.",
           disabled=NoAllItems,
@@ -775,27 +806,6 @@ function B.list(parent, y, ctx, header)
               S("bagListSectionValue", v and true or false)
               ctx.refresh()
           end }),
-        -- Split by Type checkbox dropdown: a view over the three split toggles
-        Cell({ type="label", text="Split by Type",
-          tooltip="Groups checked kinds under sub-headers. Group Gear by Slot overrides it for gear." }, nil, function(splitRgn)
-            if EllesmereUI._prebuilding then return end
-            local SPLIT_TYPES = {
-                { key = "bagListSplitArmor",       label = "Armor" },
-                { key = "bagListSplitWeapons",     label = "Weapons" },
-                { key = "bagListSplitProfessions", label = "Professions" },
-            }
-            local splitDD, splitDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                splitRgn, 210, splitRgn:GetFrameLevel() + 2, SPLIT_TYPES,
-                function(key) return G(key) == true end,
-                function(key, v)
-                    S(key, v and true or false)
-                    ctx.refresh()
-                end, nil, 10, nil, nil, nil, { undo = true })
-            PP.Point(splitDD, "RIGHT", splitRgn, "RIGHT", -20, 0)
-            splitRgn._control = splitDD
-            splitRgn._lastInline = nil
-            EllesmereUI.RegisterWidgetRefresh(splitDDRefresh)
-        end),
         Cell({ type="toggle", text="Hide Row Stripes",
           getValue=function() return G("bagListHideStripes") == true end,
           setValue=function(v)
@@ -912,7 +922,7 @@ function B.extras(parent, y, ctx, header)
     local cells = {}
     local function Add(cfg, only, post) cells[#cells + 1] = Cell(cfg, only, post) end
 
-    -- Merge Duplicate Items | Group Gear by Slot (+ inline cog: Compact Slot Groups)
+    -- Merge Duplicate Items
     Add({ type="toggle", text="Merge Duplicate Items",
       tooltip="Shows copies of an item as one icon. Never merges gear, or slots in All Bags or All Bank Tabs.",
       getValue=function() return G("bagMergeDuplicates") ~= false end,
@@ -920,41 +930,6 @@ function B.extras(parent, y, ctx, header)
           S("bagMergeDuplicates", v and true or false)
           ctx.refresh()
       end })
-    -- The cog is Grid display only, so not built for any other Bag Style.
-    local function ArmorHidden() return not BagsNS.CategoryShownIn("Armor", ctx.win) end
-    local function SlotCogState()
-        if ArmorHidden() then return true, "Armor" end
-        if G("bagArmoryGroupBySlot") ~= true then
-            return true, "Group Gear by Slot"
-        end
-        return false
-    end
-    Add({ type="toggle", text="Group Gear by Slot",
-      tooltip="Adds equip-slot sub-headers to The Armory, Weapons / Trinkets, Armor and Item Set Gear.",
-      disabled=ArmorHidden,
-      disabledTooltip="Armor",
-      getValue=function() return G("bagArmoryGroupBySlot") == true end,
-      setValue=function(v)
-          S("bagArmoryGroupBySlot", v and true or false)
-          ResetLayout(ctx)
-          EllesmereUI:RefreshPage()
-      end }, nil, DisplayValue(ctx) == "grid" and function(gearRgn)
-        EllesmereUI.BuildInlineCog(gearRgn, {
-            anchorTo = gearRgn._control,
-            disabled = function() return (SlotCogState()) end,
-            disabledTooltip = function() local _, why = SlotCogState(); return why end,
-            title = "Armory Slot Group Options",
-            rows = {
-                { type="toggle", label="Compact Slot Groups",
-                  tooltip="Places smaller slot groups side by side.",
-                  get=function() return G("bagCompactArmorySlotGroups") == true end,
-                  set=function(v)
-                      S("bagCompactArmorySlotGroups", v and true or false)
-                      ResetLayout(ctx)
-                  end },
-            },
-        })
-    end or nil)
 
     -- Protect Items | Junk Items: each switches its whole feature, top bar icon included
     local function FeatureChanged()

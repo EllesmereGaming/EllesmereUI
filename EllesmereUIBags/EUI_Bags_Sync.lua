@@ -17,7 +17,8 @@ ns.SYNC_SECTIONS = {
     } },
     { key = "categories", label = "Categories and Grouping", keys = {
         "bagHideEmptyCategories", "bagHideEmptyInSidebar", "bagHideAddCategory", "bagSplitSetGearBySet",
-        "bagSetSectionsSeparate", "bagHideSidebarIconsCollapsed", "bagNestByExpansion", "bagHoldLayout",
+        "bagSetSectionsSeparate", "bagHideSidebarIconsCollapsed", "bagHoldLayout",
+        "bagDefaultGroupBy", "bagCategoryGroupBy", "bagGroupGroupBy",
     } },
     { key = "grid", label = "Display (Grid / Compact)", keys = {
         "showItemlevelInBags", "itemlevelUseCustomColor", "itemlevelCustomColor",
@@ -25,11 +26,10 @@ ns.SYNC_SECTIONS = {
     } },
     { key = "list", label = "Display (List)", keys = {
         "bagListGapL", "bagListGapR", "bagListRowHeight", "bagListRoundIcons",
-        "bagListSectionValue", "bagListHideStripes", "bagListSplitArmor", "bagListSplitWeapons",
-        "bagListSplitProfessions",
+        "bagListSectionValue", "bagListHideStripes",
     } },
     { key = "extras", label = "Extras", keys = {
-        "bagMergeDuplicates", "bagArmoryGroupBySlot", "bagCompactArmorySlotGroups", "bagQualityBorder",
+        "bagMergeDuplicates", "bagCompactArmorySlotGroups", "bagQualityBorder",
         "bagDesaturateJunkItems", "bagShowJunkCoin", "bagShowBagsIcon", "bagShowBankIcon",
         "bagShowSortIcon", "bagShowKeyringIcon", "bagItemIconZoom", "bagSlotCountFormat", "bagSlotCountInFooter",
     } },
@@ -49,7 +49,7 @@ end
 ns.BAGS_ONLY_KEYS = {}
 for _, key in ipairs({
     "bagShowRecentItems", "bagRecentInOneBag", "bagShowRecentClear", "bagRecentNewOnly", "bagRecentShowGained",
-    "bagCategorizeReagents", "bagReagentBadge", "bagReagentBadgeSize", "bagShowQuickIcon",
+    "bagReagentBadge", "bagReagentBadgeSize", "bagShowQuickIcon",
     "bagGoldCoins", "bagStackSplitter", "bagHideBagsInSidebar",
     "bagOpenWithCharacter", "bagAutoOpenWindows", "bagAutoCloseWindows",
 }) do ns.BAGS_ONLY_KEYS[key] = true end
@@ -59,6 +59,9 @@ function ns.IsBankSynced(section)
     return not ss or ss[section] ~= false
 end
 
+-- An unsynced key the bags had no value for; BankGet reads it as nil
+local UNSET = "<unset>"
+
 local function Override(p, key)
     local section = SYNC_KEY_SECTION[key]
     if section and p.bankSyncSections and p.bankSyncSections[section] == false then
@@ -66,9 +69,26 @@ local function Override(p, key)
     end
 end
 
+local function Copy(v)
+    if type(v) ~= "table" then return v end
+    local t = {}
+    for k, x in pairs(v) do t[k] = Copy(x) end
+    return t
+end
+
+-- What a cleared key holds in an unsynced section: its default, else unset
+local function ClearedValue(key)
+    local db = EllesmereUI._bagsDB
+    local d = db and db._profileDefaults
+    d = d and d[key]
+    if d == nil then return UNSET end
+    return Copy(d)
+end
+
 function ns.BankGet(key)
     local p = BP()
     local _, v = Override(p, key)
+    if v == UNSET then return nil end
     if v ~= nil then return v end
     return p[key]
 end
@@ -81,6 +101,7 @@ function ns.BankSet(key, v)
             o = {}
             p.bankOverrides = o
         end
+        if v == nil then v = ClearedValue(key) end
         o[key] = v
     else
         p[key] = v
@@ -99,11 +120,48 @@ function ns.BankDefaultViewSet(v)
     BP().bankDefaultView = v
 end
 
+-- An empty map reads the same as none
+local function Norm(v)
+    if type(v) == "table" and next(v) == nil then return nil end
+    return v
+end
+
+local function Same(a, b)
+    a, b = Norm(a), Norm(b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, v in pairs(a) do if not Same(v, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+local function SnapshotSection(p, section)
+    local o = type(p.bankOverrides) == "table" and p.bankOverrides or {}
+    p.bankOverrides = o
+    for _, key in ipairs(SECTION_KEYS[section] or {}) do
+        if o[key] == nil then
+            local v = p[key]
+            if v == nil then v = UNSET end
+            o[key] = Copy(v)
+        end
+    end
+    if not next(o) then p.bankOverrides = nil end
+end
+
+-- Fills what an unsynced section lacks; the migration runs before this file loads and cannot.
+function ns.CompleteBankSnapshots(p)
+    local ss = p.bankSyncSections
+    if type(ss) ~= "table" then return end
+    for section in pairs(SECTION_KEYS) do
+        if ss[section] == false then SnapshotSection(p, section) end
+    end
+end
+
 function ns.SetBankSynced(section, on)
     local p = BP()
     if not on then
         if not p.bankSyncSections then p.bankSyncSections = {} end
         p.bankSyncSections[section] = false
+        SnapshotSection(p, section)
         return
     end
     if p.bankSyncSections then p.bankSyncSections[section] = nil end
@@ -113,10 +171,12 @@ function ns.SetBankSynced(section, on)
 end
 
 function ns.BankOverridesInSection(section)
-    local o = BP().bankOverrides
+    local p = BP()
+    local o = p.bankOverrides
     if not o then return false end
     for key, v in pairs(o) do
-        if v ~= nil and SYNC_KEY_SECTION[key] == section then return true end
+        if v == UNSET then v = nil end
+        if SYNC_KEY_SECTION[key] == section and not Same(v, p[key]) then return true end
     end
     return false
 end
