@@ -249,6 +249,7 @@ if EABR.FOREVER then
         pickerSpellRanks = true,
         classBuffActions = {},  -- class buff key -> { castSpellID, castRanks = { spell ID -> pinned rank } }
         classBuffPicks = {},  -- class buff key -> ticked (unset: the buff's own default)
+        classBuffTrees = {},  -- class buff key -> { [tree index] = false }: trees it does not remind (unset: every tree)
         whereToShow = {},   -- Consumables' "Where to Show" (an absent bucket = shown)
         -- Self Buffs keep selfWhereToShow, selfSound and weaponImbue unset here (everywhere / no sound /
         -- off); abr_forever_self_buffs_split_v1 seeded them once from the shared values.

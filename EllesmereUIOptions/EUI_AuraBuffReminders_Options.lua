@@ -2531,8 +2531,14 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- Class Buffs: one checkbox per buff of the class (ticked: its own
             -- default until picked, EABR.FvClassBuffOn)
-            if classBuffs and not EllesmereUI._prebuilding then
-                local items, byKey = {}, {}
+            if classBuffs then
+                local items, byKey, treeRows = {}, {}, {}
+                local _, _, trees = EllesmereUI.ForeverTalentTrees(nil, true)
+                local treeItems = {}
+                for i, tree in ipairs(trees or {}) do
+                    treeItems[i] = { key = i, label = tree.name, fixed = true,
+                        tooltip = "Reminds only while the tree with the most points is ticked. No points spent or a tie: always reminds." }
+                end
                 for _, b in ipairs(classBuffs) do
                     local text, tip
                     if b.label then
@@ -2551,6 +2557,21 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                     items[#items + 1] = { key = b.key, label = text, tooltip = tip }
                     byKey[b.key] = b
+                    local key = b.key
+                    treeRows[#treeRows + 1] = { type="reordercheck", label=text, ddWidth=160, undo=true,
+                      items=treeItems,
+                      get=function(i)
+                          local f = FDB(); local t = f and f.classBuffTrees and f.classBuffTrees[key]
+                          return not (t and t[i] == false)
+                      end,
+                      set=function(i, v)
+                          local f = FDB(); if not f then return end
+                          f.classBuffTrees = f.classBuffTrees or {}
+                          local t = f.classBuffTrees[key] or {}
+                          if v then t[i] = nil else t[i] = false end
+                          f.classBuffTrees[key] = next(t) ~= nil and t or nil
+                          RefreshAll()
+                      end }
                 end
                 if class == "HUNTER" then
                     items[#items + 1] = { key = "hunterTracking", label = "Target Tracking",
@@ -2558,32 +2579,42 @@ initFrame:SetScript("OnEvent", function(self)
                     items[#items + 1] = { key = "huntersMark", label = _G._EABR_SpellName(1130, "Hunter's Mark"),
                         tooltip = "Only out of combat." }
                 end
-                local isOn = _G._EABR_FvClassBuffOn
                 local rgn = selfRegions[classIdx]
-                local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                    rgn, 170, rgn:GetFrameLevel() + 2, items,
-                    function(key)
-                        local f = FDB()
-                        if key == "hunterTracking" then return f and f.hunterTracking == true end
-                        if key == "huntersMark" then return f and f.huntersMark == true end
-                        return isOn(byKey[key], f and f.classBuffPicks)
-                    end,
-                    function(key, v)
-                        local f = FDB(); if not f then return end
-                        if key == "hunterTracking" then
-                            f.hunterTracking = v and true or false
-                        elseif key == "huntersMark" then
-                            f.huntersMark = v and true or false
-                        else
-                            f.classBuffPicks = f.classBuffPicks or {}
-                            f.classBuffPicks[key] = v and true or false
-                        end
-                        RefreshAll()
-                    end, nil, nil, nil, nil, nil, { undo = true })
-                EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
-                rgn._control = cbDD
-                rgn._lastInline = nil
-                EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+                if not EllesmereUI._prebuilding then
+                    local isOn = _G._EABR_FvClassBuffOn
+                    local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
+                        rgn, 170, rgn:GetFrameLevel() + 2, items,
+                        function(key)
+                            local f = FDB()
+                            if key == "hunterTracking" then return f and f.hunterTracking == true end
+                            if key == "huntersMark" then return f and f.huntersMark == true end
+                            return isOn(byKey[key], f and f.classBuffPicks)
+                        end,
+                        function(key, v)
+                            local f = FDB(); if not f then return end
+                            if key == "hunterTracking" then
+                                f.hunterTracking = v and true or false
+                            elseif key == "huntersMark" then
+                                f.huntersMark = v and true or false
+                            else
+                                f.classBuffPicks = f.classBuffPicks or {}
+                                f.classBuffPicks[key] = v and true or false
+                            end
+                            RefreshAll()
+                        end, nil, nil, nil, nil, nil, { undo = true })
+                    EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+                    rgn._control = cbDD
+                    rgn._lastInline = nil
+                    EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+                end
+
+                if treeItems[1] then
+                    EllesmereUI.BuildInlineCog(rgn, {
+                        title = "Class Buff Conditions",
+                        rows = treeRows,
+                        minWidth = 320,
+                    })
+                end
             end
 
             y = BuildForeverCustomRows(parent, y,
