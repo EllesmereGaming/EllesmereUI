@@ -23,7 +23,7 @@ local sources = { char = ns.BankSource("char"), warband = ns.BankSource("warband
 local win
 
 local function DefaultView()
-    local view = ns.BankDefaultsToOne() and "one" or "tabs"
+    local view = ns.BankDefaultsToAll() and "all" or "tabs"
     if win.warbandOnly then view = "w:" .. view end
     return view
 end
@@ -32,22 +32,35 @@ local function SelectView(w, view)
     local src = w.sources[ns.BankViewKind(view)]
     src.only = ns.BankViewTab(view)
     w.source, w.view = src, view
-    w.sel, w.group = Tabs.ViewSel(w, view), nil
+    w.sel, w.group = Tabs.ViewSel(view), nil
 end
 
+local BANK_ICON = "Interface\\Icons\\INV_Misc_Bag_10_Blue"
 local function CountText(w)
-    local used, total = 0, 0
-    for kind, src in pairs(w.sources) do
-        if not (w.warbandOnly and kind == "char") then
+    local list = {}
+    local family = EllesmereUI.IS_FOREVER and w.source:Live()
+    for _, kind in ipairs({ "char", "warband" }) do
+        local src = w.sources[kind]
+        if src and not (w.warbandOnly and kind == "char") then
             for _, t in ipairs(src:Tabs()) do
-                total = total + t.numSlots
+                local fam = family and select(2, C_Container.GetContainerNumFreeSlots(t.bagID))
+                local e
+                if fam and fam ~= 0 then
+                    local icon, name = ns.EquippedBagLook(t.bagID)
+                    e = ns.CapacityEntry(list, "family" .. fam, icon or ns.BAG_ICON, name or t.name)
+                elseif kind == "char" then
+                    e = ns.CapacityEntry(list, kind, BANK_ICON, EllesmereUI.L("Bank"))
+                else
+                    e = ns.CapacityEntry(list, kind, t.icon or BANK_ICON, EllesmereUI.L("Warband Bank"))
+                end
+                e.total = e.total + t.numSlots
                 for slot = 1, t.numSlots do
-                    if src:Info(t.bagID, slot) then used = used + 1 end
+                    if src:Info(t.bagID, slot) then e.used = e.used + 1 end
                 end
             end
         end
     end
-    return EllesmereUI.Lf("%d / %d Slots", used, total)
+    return list
 end
 
 local function RetryRefresh()
@@ -98,6 +111,7 @@ win = ns.NewWindow({
     tabMenu = function(w, bagID) if w.source:Live() then Tabs.OpenSettings(w, bagID) end end,
     openView = function(w) SelectView(w, DefaultView()) end,
     itemCount = CountText,
+    sizeSource = function(w) return w.sources[w.warbandOnly and "warband" or "char"] end,
     beforeRefresh = function(w)
         SyncTSM()
         if not w.source:Live() then

@@ -21,8 +21,6 @@ local BAGS_DEFAULTS = {
         bagCountFontSize      = 11,
         bagSlotCountFormat    = "used_total",
         bagSlotCountInFooter  = false,
-        bagSeparateReagentSlots = false,
-        bagSeparateFifthSlot  = false,
         itemlevelFontSize     = 12,
         showItemlevelInBags   = true,
         showUpgradeIndicator  = true,
@@ -47,7 +45,7 @@ local BAGS_DEFAULTS = {
         bagShowRecentItems    = EllesmereUI.IS_FOREVER ~= true,   -- off on WoW Forever
         bagPinnedInOneBag     = true,
         bagHidePinnedInCategories = true,
-        bagDimPinnedInOneBag  = false,   -- Dim Items in OneBag/MultiBag (the Pinned Items cog)
+        bagDimPinnedInOneBag  = false,   -- Dim Items in All Bags / All Bank Tabs (the Pinned Items cog)
         bagRecentInOneBag     = false,
         bagShowRecentClear    = false,
         bagRecentNewOnly      = false,   -- Recent Items: only items not carried before (gear, mail, trade always)
@@ -64,12 +62,10 @@ local BAGS_DEFAULTS = {
         -- Show Coins: the coins the gold summary shows, "gold" | "silver" (gold and silver) |
         -- "copper" (all three); Gold and Silver on WoW Forever
         bagGoldCoins          = (EllesmereUI.IS_FOREVER == true) and "silver" or "gold",
-        -- "all" | "onebag" | "multibag"; MultiBag on WoW Forever
+        -- "all" | "multibag"; All Bags on WoW Forever
         bagDefaultBagType     = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
-        bagDefaultOneBag      = false,   -- legacy; migrated to bagDefaultBagType
         bagNestByExpansion    = false,
         bankNestByExpansion   = false,
-        bankGroupByCategory   = false,
         bankCategorySidebar   = false,
         bankHideTabsInSidebar = false,
         bankHideEmptyWhenNested = false,
@@ -110,6 +106,14 @@ local BAGS_DEFAULTS = {
         bankOverrides         = {},      -- the bank's own values, keyed by bag key, for its unsynced sections
     },
 }
+-- No bag settings saved in the active profile yet (unknown before SavedVariables load)
+local function ProfileUnsaved()
+    local root = EllesmereUIDB
+    local prof = root and root.profiles and root.profiles[root.activeProfile or "Default"]
+    local t = prof and prof.addons and prof.addons.EllesmereUIBags
+    return t == nil or next(t) == nil
+end
+local freshProfile = EllesmereUI.Lite.IsDBReady() and ProfileUnsaved()
 local db = EllesmereUI.Lite.NewDB("EllesmereUIBagsDB", BAGS_DEFAULTS)
 EllesmereUI._bagsDB = db
 
@@ -124,13 +128,14 @@ initFrame:SetScript("OnEvent", function(self)
     -- The bank grouping dropdowns were replaced by two toggles. Convert the
     -- short-lived string keys once, then drop them.
     if p.bankGroupBy ~= nil then
-        if p.bankGroupBy == "category" then
-            p.bankGroupByCategory = true
-        elseif p.bankGroupBy == "expansion" then
-            p.bankNestByExpansion = true
-        end
+        if p.bankGroupBy == "expansion" then p.bankNestByExpansion = true end
         p.bankGroupBy = nil
         p.bankSubGroupBy = nil
+    end
+
+    -- legacy until migration: Hide in Sidebar starts off on a fresh install only; unset, it follows Hide Empty Categories
+    if freshProfile and EllesmereUIDB.bagDefaultGroupsSeeded == nil and p.bagHideEmptyInSidebar == nil then
+        p.bagHideEmptyInSidebar = false
     end
 
     -- Housing and Quest Items start hidden; seeded after the groups, which only seed an empty state

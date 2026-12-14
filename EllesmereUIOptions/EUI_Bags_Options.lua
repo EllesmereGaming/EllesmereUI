@@ -259,16 +259,8 @@ local function BuildBankPage(parent, yOffset)
     _, h = W:DualRow(parent, y,
         { type="toggle", text="Hide Empty Slots When Grouped",
           tooltip="Turn off to keep free slots visible for depositing.",
-          disabled = function()
-              return BagsNS.BankGet("bagDisplayMode") == "list"
-                  or not (BagsNS.BankGet("bagNestByExpansion") or db.profile.bankGroupByCategory)
-          end,
-          disabledTooltip = function()
-              if BagsNS.BankGet("bagDisplayMode") == "list" then
-                  return "The List View never shows empty slots."
-              end
-              return "Turn on Nest by Expansion or Group by Category first; the flat view has nowhere to move empty slots to."
-          end,
+          disabled = function() return BagsNS.BankGet("bagDisplayMode") == "list" end,
+          disabledTooltip = "The List View never shows empty slots.",
           rawTooltip = true,
           getValue=function() return db.profile.bankHideEmptyWhenNested == true end,
           setValue=function(v)
@@ -282,22 +274,15 @@ local function BuildBankPage(parent, yOffset)
 
     _, h = W:DualRow(parent, y,
         { type="dropdown", text="Default Bank View",
-          values = { all="All Items", one="OneBank", tabs="All Bank Tabs" },
-          order  = { "all", "one", "tabs" },
+          values = { all="All Items", tabs="All Bank Tabs" },
+          order  = { "all", "tabs" },
           getValue=function() return BagsNS.BankDefaultViewGet() end,
           setValue=function(v)
               BagsNS.BankDefaultViewSet(v)
               RefreshBank()
               EllesmereUI:RefreshPage()
           end },
-        { type="toggle", text="Group by Category",
-          tooltip="Uses the same categories, order and renames as the All Items bag view.",
-          getValue=function() return db.profile.bankGroupByCategory == true end,
-          setValue=function(v)
-              db.profile.bankGroupByCategory = v and true or false
-              RefreshBank()
-              EllesmereUI:RefreshPage()
-          end }
+        EllesmereUI.BlankRowCfg()
     ); y = y - h
 
     -- Account-wide, so a shared profile never moves anyone's gold; no warband bank on WoW Forever
@@ -341,41 +326,6 @@ local function BuildBankPage(parent, yOffset)
         end
     end
 
-    local Offline = BagsNS and BagsNS.Offline
-    if Offline then
-        _, h = W:SectionHeader(parent, "OFFLINE BANK", y); y = y - h
-        -- The view the bags window's offline Bank shows; unset, it follows the
-        -- bags' Default Selected Bag (Offline.BankLayout reads both).
-        _, h = W:DualRow(parent, y,
-            { type="dropdown", text="Offline Bank View",
-              values = { all="All Items", onebag="OneBag", multibag="MultiBag" },
-              order = { "all", "onebag", "multibag" },
-              disabled=function() return not Offline.Enabled() end,
-              disabledTooltip="Turn on Offline (Alt) Bags & Bank on the Bags page first.",
-              rawTooltip=true,
-              getValue=function() return Offline.BankLayout() end,
-              setValue=function(v)
-                  db.profile.bagOfflineBankType = v
-                  Offline.SyncButton()
-                  EllesmereUI:RefreshPage()
-              end },
-            { type="toggle", text="Show Empty Slots",
-              tooltip="Show empty slots in their saved positions in OneBag and MultiBag.",
-              disabled=function() return not Offline.Enabled() or Offline.BankLayout() == "all" end,
-              disabledTooltip=function()
-                  if not Offline.Enabled() then
-                      return "Turn on Offline (Alt) Bags & Bank on the Bags page first."
-                  end
-                  return "Pick OneBag or MultiBag in Offline Bank View first."
-              end,
-              rawTooltip=true,
-              getValue=function() return db.profile.bagOfflineBankShowEmpty == true end,
-              setValue=function(v)
-                  db.profile.bagOfflineBankShowEmpty = v
-                  Offline.SyncButton()
-              end }
-        ); y = y - h
-    end
 
     _, h = W:Spacer(parent, y, 20); y = y - h
     return math.abs(y)

@@ -19,7 +19,7 @@ end
 local GetItemInfo = C_Item.GetItemInfo
 local EUI = EllesmereUI
 
-local BP, GetAccentRGB, GetDefaultBagType = I.BP, I.GetAccentRGB, I.GetDefaultBagType
+local BP, GetAccentRGB = I.BP, I.GetAccentRGB
 local GetFont, IsItemPinned, NormalizePinKey = I.GetFont, I.IsItemPinned, I.NormalizePinKey
 local SetBagFont, ClearGroupOrder = I.SetBagFont, I.ClearGroupOrder
 local ResortAfterGroupChange, SIDEBAR_BTN_H = I.ResortAfterGroupChange, I.SIDEBAR_BTN_H
@@ -35,7 +35,7 @@ local BagViewIndexShown = I.BagViewIndexShown
 -------------------------------------------------------------------------------
 -- 0 while collapsed under Hide Sidebar Icons When Collapsed (default off): the
 -- sidebar hides and its expand arrow sits left of the window title.
--- fixed views up top: all items, onebag and multibag while their rows show
+-- fixed views up top: All Items and All Bags while their rows show
 -- (the views menu hides them), and one entry per virtual view another addon registered
 local function FixedViewCount()
     local n = 0
@@ -878,16 +878,8 @@ function ns.ShowCategoryTip()
     end
 end
 
--------------------------------------------------------------------------------
---  The views menu: a right click on the All Items, OneBag, MultiBag, Pinned
---  Items or Recent Items row lists those five, each ticked while its row
---  shows. Pinned Items and Recent Items are their Show switches
---  (bagShowPinnedItems / bagShowRecentItems, as in the options); the three
---  views hide from the sidebar alone (bagHiddenViews), and the last of them
---  that shows cannot be unticked. On the Pinned Items and Recent Items rows
---  the category's own entries follow (ShowCategoryContextMenu).
--------------------------------------------------------------------------------
-local VIEW_ICONS = { all = 133633, onebag = 133634, multibag = 133635 }
+-- The views menu: the last shown of All Items and All Bags cannot be unticked.
+local VIEW_ICONS = { all = 133633, multibag = 133635 }
 -- The two categories' Show switches, each with the flag its category carries
 local SHOW_SWITCHES = {
     { key = "bagShowPinnedItems", flag = "isPinned", label = "Pinned Items" },
@@ -896,8 +888,7 @@ local SHOW_SWITCHES = {
 
 -- A view's name, translated where it is drawn
 local function ViewLabel(key)
-    if key == "onebag" then return EllesmereUI.L("OneBag") end
-    if key == "multibag" then return EllesmereUI.L("MultiBag") end
+    if key == "multibag" then return EllesmereUI.L("All Bags") end
     return EllesmereUI.L("All Items")
 end
 
@@ -906,7 +897,7 @@ local function ViewEntry(key, count)
     return { catIdx = BAG_VIEW_INDEX[key], name = ViewLabel(key), icon = VIEW_ICONS[key], count = count }
 end
 
--- A view's box can change while it is hidden or another of the three shows
+-- A view's box can change while it is hidden or the other view shows
 local function ViewBoxEnabled(key)
     if not BagViewShown(key) then return true end
     for i = 1, #BAG_VIEWS do
@@ -938,7 +929,7 @@ local function ToggleViewBox(key)
         if next(hidden) == nil then p.bagHiddenViews = nil end
     end
     -- the open view lost its row (All Items too, when it showed only because
-    -- all three were marked and another view is shown now)
+    -- both were marked and the other view is shown now)
     if not W.group and not BagViewIndexShown(W.sel) then LeaveOpenRow() end
     EUI_Bags:RefreshInventory()
 end
@@ -956,7 +947,7 @@ local function ToggleShowSwitch(switch)
     EllesmereUI:RefreshPage()
 end
 
--- The five boxes, into a menu (a click keeps the menu open and re-reads them)
+-- The four boxes, into a menu (a click keeps the menu open and re-reads them)
 local function AddViewBoxes(root)
     for i = 1, #BAG_VIEWS do
         local key = BAG_VIEWS[i]
@@ -1124,13 +1115,10 @@ function ns.AskRenameCategory(key)
             local i, list = CategoryIndex(key)
             if not i or newName == "" or newName == list[i].name then return end
             -- A group named after its members takes the new name: an open one follows it
-            local group = list[i].groupName
+            local keys = ns.SelectionKeys()
             EUI_CategoryManager:RenameCategory(i, newName)
-            if group and W.group == group and list[i].groupName ~= group then
-                W.group = list[i].groupName
-            end
-            EUI_Bags:RefreshInventory()
-            ns.RefreshOpenBank()
+            ns.RestoreSelections(keys)
+            ns.RefreshWindows()
         end),
     })
 end
@@ -1211,8 +1199,7 @@ function ns.AskCategoryIcon(key)
                 icon = "Interface\\Icons\\" .. icon
             end
             if EUI_CategoryManager:SetCategoryIcon(i, icon) then
-                EUI_Bags:RefreshInventory()
-                ns.RefreshOpenBank()
+                ns.RefreshWindows()
             end
         end),
     })
@@ -1227,41 +1214,16 @@ end
 local function RemoveUserCategory(key)
     local idx, cats = DeletableIndex(key)
     if not idx or not cats[idx].isUserCreated then return end
-    -- What is open now, by reference: the indexes shift with the removal
-    local selected = W.sel > 0 and cats[W.sel] or nil
-    local groupMate
-    if W.group then
-        for i = 1, #cats do
-            if i ~= idx and cats[i].groupName == W.group then groupMate = cats[i]; break end
-        end
-    end
+    local keys = ns.SelectionKeys()
     -- Out of its group first: a group left with one member disbands
-    local gone, group = cats[idx], cats[idx].groupName
+    local group = cats[idx].groupName
     if group then
         ClearGroupOrder(group)
         EUI_CategoryManager:UngroupCategory(idx)
     end
     if not EUI_CategoryManager:RemoveCustomCategory(idx) then return end
-    if W.group then
-        -- The open group under the name it has now; once it is gone, the view
-        -- the bags open on
-        local name = groupMate and groupMate.groupName or nil
-        if name ~= W.group then
-            W.group = name
-            if not name then LeaveOpenRow() end
-        end
-    elseif selected == gone then
-        LeaveOpenRow()
-    elseif selected then
-        for i = 1, #cats do
-            if cats[i] == selected then
-                if i ~= W.sel then W.sel = i end
-                break
-            end
-        end
-    end
-    EUI_Bags:RefreshInventory()
-    ns.RefreshOpenBank()
+    ns.RestoreSelections(keys)
+    ns.RefreshWindows()
 end
 
 -- Its saved group and order stay, so showing it again puts it where it was.
@@ -1269,8 +1231,7 @@ local function SetShow(key, value)
     local idx, cats = DeletableIndex(key)
     if not idx then return end
     ns.SetCategoryShow(cats[idx], value)
-    ns.Windows.bags.frame:RefreshInventory()
-    ns.RefreshOpenBank()
+    ns.RefreshWindows()
 end
 
 function ns.AskDeleteCategory(key)
@@ -1327,18 +1288,20 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
                     onConfirm = ns.WinLater(function(newName)
                         newName = newName and strtrim(newName) or ""
                         if newName == "" or newName == myGroup then return end
+                        local keys = ns.SelectionKeys()
                         EUI_CategoryManager:RenameGroup(myGroup, newName)
                         EUI_CategoryManager:SetGroupNameCustom(newName, true)
-                        if W.group == myGroup then W.group = newName end
-                        EUI_Bags:RefreshInventory()
+                        ns.RestoreSelections(keys)
+                        ns.RefreshWindows()
                     end),
                 })
             end))
             rootDescription:CreateButton(EllesmereUI.L("Disband Group"), ns.WinLater(function()
+                local keys = ns.SelectionKeys()
                 ClearGroupOrder(myGroup)
                 EUI_CategoryManager:DisbandGroup(myGroup)
-                if W.group == myGroup then W.group = nil; LeaveOpenRow() end
-                EUI_Bags:RefreshInventory()
+                ns.RestoreSelections(keys)
+                ns.RefreshWindows()
             end))
             local groupHidden = hiddenSet[myGroup]
             rootDescription:CreateButton(groupHidden and EllesmereUI.L("Show in All Items") or EllesmereUI.L("Hide in All Items"), ns.WinLater(function()
@@ -1412,15 +1375,15 @@ local function ShowCategoryContextMenu(btn, catIdx, isGroupHeader, isGroupMember
             local perChar = EUI_CategoryManager:IsCategoryPerCharacter(catKey)
             rootDescription:CreateButton(perChar and EllesmereUI.L("Share Gear Across Characters") or EllesmereUI.L("Keep Gear per Character"), ns.WinLater(function()
                 EUI_CategoryManager:SetCategoryPerCharacter(catKey, not perChar)
-                EUI_Bags:RefreshInventory()
-                ns.RefreshOpenBank()
+                ns.RefreshWindows()
             end))
         end
 
         -- Never from a group's header row, which stands for the whole group
         if not isGroupHeader and EUI_CategoryManager:CanDisableCategory(cat) then
             rootDescription:CreateButton(EllesmereUI.L("Hide in This Window"), ns.WinLater(function()
-                SetShow(cat._defaultName, ns.CategoryShowWith(cat, W.key, false))
+                ns.SetCategoryShownIn(cat, W.key, false)
+                ns.RefreshWindows()
             end))
             rootDescription:CreateButton(EllesmereUI.L("Delete"), ns.WinLater(function()
                 ns.AskDeleteCategory(cat._defaultName)
@@ -1473,23 +1436,17 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
 
     -- Build display list: { catIdx, name, icon, count, isGroupHeader, groupName, indent }
     local displayList = {}
-    -- The three views whose rows show (the views menu hides a row): the one
-    -- the bags open on first, then the others in their order.
+    -- The views whose rows show (the views menu hides a row), in their order
     local bagsWin = W.key == "bags"
     if W.spec.sidebarViews then
         W.spec.sidebarViews(W, displayList)
     else
-        local openView = GetDefaultBagType()
-        displayList[1] = ViewEntry(openView, totalCount)
-        local anyHidden = BP().bagHiddenViews ~= nil
         for i = 1, #BAG_VIEWS do
             local key = BAG_VIEWS[i]
-            if key ~= openView and (not anyHidden or BagViewShown(key)) then
-                displayList[#displayList + 1] = ViewEntry(key, totalCount)
-            end
+            if BagViewShown(key) then displayList[#displayList + 1] = ViewEntry(key, totalCount) end
         end
     end
-    -- virtual views (EUI_CategoryManager:RegisterVirtualView), after the three
+    -- virtual views (EUI_CategoryManager:RegisterVirtualView), after the fixed ones
     local views = bagsWin and EUI_CategoryManager:GetViews()
     if views then
         for _, v in ipairs(views) do
@@ -1570,14 +1527,14 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
         end
     end
 
-    -- Hide empty categories (sidebar-only visual, does not affect grouping)
-    local hideEmpty = W:Cfg("bagHideEmptyCategories") ~= false
+    -- Hide Empty Categories' Hide in Sidebar (visual only, does not affect grouping)
+    local hideEmpty = ns.HideEmptyInSidebar(W)
     if hideEmpty then
         local filtered = {}
         for _, entry in ipairs(displayList) do
             local keep = true
             if entry.count == 0 then
-                -- Always keep: All Items, OneBag, noMove (Pinned/Recent), user-created
+                -- Always keep: All Items, All Bags, noMove (Pinned/Recent), user-created
                 -- (virtual categories are noMove too, but hide when empty)
                 if entry.catIdx >= 1 and (not entry.noMove or entry.isVirtual) and not entry.isUserCreated then
                     if entry.isGroupHeader then
@@ -1647,7 +1604,7 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
                     elseif idx > 0 then
                         ShowCategoryContextMenu(self, idx, self._isGroupHeader, self._isGroupMember)
                     elseif idx >= -2 then
-                        -- All Items, OneBag, MultiBag (not another addon's view)
+                        -- All Items, All Bags (not another addon's view)
                         MenuUtil.CreateContextMenu(self, ns.WinLater(ViewsMenu))
                     end
                     return
@@ -1722,7 +1679,6 @@ local function BuildSidebarButtons(categoryCounts, totalCount)
 
     local sidebarChild = EUI_Bags._sidebarChild
 
-    -- Separator line between All Items/OneBag and categories
     if not sidebar._catDivider then
         local PP = EUI and EUI.PP
         local px = (PP and PP.mult) or 1

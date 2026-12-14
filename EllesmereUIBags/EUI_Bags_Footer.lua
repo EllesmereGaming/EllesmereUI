@@ -335,24 +335,92 @@ local function PositionBagMoney(inset)
     end
 end
 
-function EUI_Bags:SetItemCount(text)
+local CAP_ENTRY, CAP_GAP = "|T%s:14:14:0:0:64:64:5:59:5:59|t %s", "   "
+function ns.CapacityCount(used, total, format)
+    if format == "free" then return tostring(total - used) end
+    if format == "free_total" then return (total - used) .. " / " .. total end
+    return used .. " / " .. total
+end
+
+local function CapOnEnter(hb)
+    local e = hb._entry
+    if not e or hb._fs:GetAlpha() == 0 then return end
+    EllesmereUI.ShowWidgetTooltip(hb, e.name .. "\n" .. EllesmereUI.Lf("%d / %d Slots", e.used, e.total)
+        .. "\n" .. EllesmereUI.Lf("%d Slots free", e.total - e.used))
+end
+local function CapOnLeave() EllesmereUI.HideWidgetTooltip() end
+
+-- one hover box over each entry's icon and count in fs
+local function SyncCapacityHits(self, fs, entries)
+    local hits = self._capHits
+    if not hits then hits = {}; self._capHits = hits end
+    local n = entries and #entries or 0
+    if n > 0 then
+        local m = self._capMeasure
+        if not m then m = self.Header:CreateFontString(nil, "OVERLAY"); m:Hide(); self._capMeasure = m end
+        local font, size, flags = fs:GetFont()
+        if font then m:SetFont(font, size, flags) end
+        local prefix = ""
+        for i = 1, n do
+            local e = entries[i]
+            local hb = hits[i]
+            if not hb then
+                hb = ns.CreateFrame("Frame", nil, fs:GetParent())
+                hb:EnableMouse(true)
+                hb:SetMouseClickEnabled(false)
+                hb:SetScript("OnEnter", CapOnEnter)
+                hb:SetScript("OnLeave", CapOnLeave)
+                hits[i] = hb
+            end
+            local lead = i > 1 and prefix .. CAP_GAP or ""
+            m:SetText(lead)
+            local x = i > 1 and m:GetUnboundedStringWidth() or 0
+            prefix = lead .. e.label
+            m:SetText(prefix)
+            hb._entry, hb._fs = e, fs
+            hb:SetParent(fs:GetParent())
+            hb:ClearAllPoints()
+            hb:SetPoint("LEFT", fs, "LEFT", x, 0)
+            hb:SetSize(math.max(1, m:GetUnboundedStringWidth() - x), 16)
+            hb:Show()
+        end
+    end
+    for i = n + 1, #hits do hits[i]:Hide(); hits[i]._entry = nil end
+end
+
+-- content: a text, or the capacity entries { icon, name, used, total }, one per kind of slot
+function EUI_Bags:SetItemCount(content)
     local header, footer = self.Header, self.Footer
+    local text, entries = content, nil
+    if type(content) == "table" then
+        entries = content
+        local format, parts = self._win:Cfg("bagSlotCountFormat"), {}
+        for i, e in ipairs(entries) do
+            e.label = CAP_ENTRY:format(tostring(e.icon), ns.CapacityCount(e.used, e.total, format))
+            parts[i] = e.label
+        end
+        text = table.concat(parts, CAP_GAP)
+    end
+    local fs
     if self._win:Cfg("bagSlotCountInFooter") == true then
         if not footer.itemCount then
             local count = footer:CreateFontString(nil, "OVERLAY")
             SetBagFont(count, 11)
             count:SetTextColor(header.itemCount:GetTextColor())
             count:SetJustifyH("LEFT")
-            count:SetWordWrap(true)
+            count:SetWordWrap(false)
             footer.itemCount = count
         end
         footer.itemCount:SetText(text)
         footer.itemCount:Show()
         header.itemCount:SetText("")
+        fs = footer.itemCount
     else
         if footer.itemCount then footer.itemCount:Hide() end
         header.itemCount:SetText(text)
+        fs = header.itemCount
     end
+    SyncCapacityHits(self, fs, entries)
 end
 
 local function CreateFooter()

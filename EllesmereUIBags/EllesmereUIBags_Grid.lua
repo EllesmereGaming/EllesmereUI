@@ -10,8 +10,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local ns = select(2, ...)
 if not (ns and ns.GetSelection) then return end
-local W, EUI_Bags
-ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
+local W, EUI_Bags, itemSlots, _catHeaders, _expSubHeaders, _emptyPads
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v)
+    W, EUI_Bags = v, v.frame
+    itemSlots, _catHeaders, _expSubHeaders, _emptyPads = v.pools.slots, v.pools.headers, v.pools.expHeaders, v.pools.emptyPads
+end
 
 local EUI = EllesmereUI
 local _emptyP = {}
@@ -19,10 +22,7 @@ local function BP() return (EUI._bagsDB and EUI._bagsDB.profile) or _emptyP end
 local GetItemInfo = C_Item.GetItemInfo
 local GetItemQualityColor = C_Item.GetItemQualityColor
 
-local itemSlots
 local _itemDragFrame = ns.itemDragFrame
-local _catHeaders, _expSubHeaders
-ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) itemSlots, _catHeaders, _expSubHeaders = v.pools.slots, v.pools.headers, v.pools.expHeaders end
 local QUEST_BORDER_COLOR = ns.QUEST_BORDER_COLOR
 local QualityBorderColor = ns.QualityBorderColor
 local BagsItemUnusable = ns.BagsItemUnusable
@@ -77,24 +77,21 @@ local function BySlot(a, b)
     if a.bag ~= b.bag then return a.bag < b.bag end
     return a.slot < b.slot
 end
-local function AppendSection(slots, source, bag, includeBag)
+local function AppendSection(slots, source, bag)
     for _, item in ipairs(source) do
-        if (bag == nil or item.bag == bag) and (not includeBag or includeBag(item.bag)) then
-            slots[#slots + 1] = item
-        end
+        if item.bag == bag then slots[#slots + 1] = item end
     end
 end
-local function BagSectionSlots(items, empties, bag, includeBag)
+local function BagSectionSlots(items, empties, bag)
     local slots = {}
-    AppendSection(slots, items, bag, includeBag)
+    AppendSection(slots, items, bag)
     local used = #slots
-    AppendSection(slots, empties, bag, includeBag)
+    AppendSection(slots, empties, bag)
     table.sort(slots, BySlot)
     return slots, used
 end
-ns.BagSectionSlots = BagSectionSlots
 
--- Section label for a bag ID (MultiBag grid and list)
+-- Section label for a bag ID (All Bags grid and list)
 function ns.BagDisplayName(bag)
     if bag == 0 then return EllesmereUI.L("Backpack") end
     if bag == 5 then return EllesmereUI.L("Reagent Bag") end
@@ -372,15 +369,13 @@ local function RenderButton(btn, data, _, col, row, startX, currentY, _, interac
         local quality = data.info.quality or 1
         PaintJunkState(btn, data.info, junkOn and EUI_CategoryManager:IsJunk(data.info.itemID, quality))
         if badgeStyle or btn._reagentBadge then
-            -- The OneBag / MultiBag bag sections (interactiveEmpties) hold bag 5 only in their Reagent Bag section.
+            -- The All Bags bag sections (interactiveEmpties) hold bag 5 only in their Reagent Bag section.
             -- A Recent Items picked-up entry (_recentGained) stands for every stack of its item, in any bag: no badge.
             PaintReagentBadge(btn, badgeStyle and data.bag == 5 and not data._recentGained
                 and not (reagentSection or interactiveEmpties))
         end
 
-        -- Search misses, and a pinned item in a OneBag / MultiBag bag section
-        -- (the interactive slot sections) while Dim Items in OneBag/MultiBag
-        -- is on: its bright copy sits in the Pinned Items section.
+        -- Search misses, and a pinned item dimmed in an All Bags / All Bank Tabs section (its bright copy is in Pinned Items)
         local filtered = data.info.isFiltered or (interactiveEmpties and data._pinDim) or false
         btn:SetAlpha(filtered and 0.2 or 1)
         if btn._textOverlay then btn._textOverlay:SetAlpha(filtered and 0.2 or 1) end
@@ -672,8 +667,6 @@ function ns.LayoutCategoryLinks(ef, canDelete)
 end
 
 -- Lightweight empty pad pool (no ItemButton template, just bg + border)
-if not EUI_Bags._emptyPads then EUI_Bags._emptyPads = {} end
-local _emptyPads = EUI_Bags._emptyPads
 -- Pads placed this pass (the grid pass resets it; Compact places its pads after the grid's)
 local _emptyPadIdx = 0
 
@@ -710,14 +703,14 @@ local holdCells, holdSection
 -- Puts a section's held buckets that emptied back in place (as Compact)
 local function HoldBuckets(buckets, sectionKey)
     local Hold = ns.Hold
-    local _, keys = Hold.Buckets("bags", sectionKey, buckets, buckets, "items")
-    for i, b in ipairs(buckets) do holdCells[b] = Hold.Cells("bags", keys[i], #b.items) end
+    local _, keys = Hold.Buckets(W.key, sectionKey, buckets, buckets, "items")
+    for i, b in ipairs(buckets) do holdCells[b] = Hold.Cells(W.key, keys[i], #b.items) end
     holdSection[buckets] = sectionKey
 end
 
 -- A held block of n items keeps its cells: padFn(n, count) pads the rest; returns the cells
 local function HoldPads(padFn, key, n)
-    local cells = ns.Hold.Cells("bags", key, n)
+    local cells = ns.Hold.Cells(W.key, key, n)
     if cells > n then padFn(n, cells - n) end
     return cells
 end
@@ -733,8 +726,9 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
     junkOn = EUI_CategoryManager:IsJunkMarkerEnabled()
     compactOn = EUI_Bags.IsCompactMode() == true
     -- Held groups keep their cells, freed cells stay as pads
-    local holdOn = ns.Hold.active.bags
+    local holdOn = ns.Hold.active[W.key]
     if holdOn and not holdCells then holdCells, holdSection = {}, {} end
+    local hideEmpty = W:Cfg("bagHideEmptyCategories") ~= false
     ReadReagentBadge()
 
     -- 5. Render grid into scroll child
@@ -743,9 +737,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         if btn.IconOverlay then btn.IconOverlay:SetAlpha(0); btn.IconOverlay:Hide() end
         if btn.IconOverlay2 then btn.IconOverlay2:SetAlpha(0); btn.IconOverlay2:Hide() end
     end
-    if EUI_Bags._emptyPads then
-        for _, pad in pairs(EUI_Bags._emptyPads) do pad:Hide() end
-    end
+    for _, pad in pairs(_emptyPads) do pad:Hide() end
     local catTitleSize = GetCatTitleSize()
     for _, hdr in pairs(_catHeaders) do
         hdr:Hide(); hdr._hint:SetText("")
@@ -870,7 +862,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 end
             end
             -- held: the gap the hold started with
-            if gapKey then categoryGap = ns.Hold.PlanW("bags", gapKey, categoryGap) end
+            if gapKey then categoryGap = ns.Hold.PlanW(W.key, gapKey, categoryGap) end
 
             local function RenderPadsAt(itemTop, usedWidth)
                 local padCount = math.floor((usableWidth - usedWidth + epsilon) / stride)
@@ -1028,23 +1020,21 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
     end
 
 
-    if selectedCategoryIndex == -1 or selectedCategoryIndex == -2 then
-        -- OneBag/MultiBag: Pinned Items (display-only) + bag section(s) + Reagent Bag. OneBag
-        -- merges bags 0-4 into one "Main Bags" section, MultiBag renders one per bag; reuses tempItems + emptySlots instead of re-querying bags.
+    if selectedCategoryIndex == -2 then
+        -- All Bags reuses tempItems and emptySlots instead of re-querying the bags.
         local headerIdx = 0
-        local isMulti = (selectedCategoryIndex == -2)
 
         -- Pinned Items quickview (display-only duplicates)
         local showPinnedOneBag = (W:Cfg("bagPinnedInOneBag") ~= false) and showPinned
-        if showPinnedOneBag then
-            local pinItems = {}
-            if pinnedSet then
-                for _, d in ipairs(tempItems) do
-                    if d.info and d.info.itemID and IsItemPinned(pinnedSet, d.itemLink, d.info.itemID) then
-                        pinItems[#pinItems + 1] = d
-                    end
+        local pinItems = {}
+        if showPinnedOneBag and pinnedSet then
+            for _, d in ipairs(tempItems) do
+                if d.info and d.info.itemID and IsItemPinned(pinnedSet, d.itemLink, d.info.itemID) then
+                    pinItems[#pinItems + 1] = d
                 end
             end
+        end
+        if showPinnedOneBag and not (hideEmpty and #pinItems == 0) then
             if #pinItems > 0 then pinItems = MergeDuplicates(pinItems) end
             if compactOn then
                 ns.CompactBagsSection(EllesmereUI.L("Pinned Items"), pinItems, "pinned")
@@ -1114,15 +1104,15 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         -- Recent Items quickview (display-only duplicates)
         local showRecentOneBag = BP().bagRecentInOneBag == true
         local showRecent = BP().bagShowRecentItems ~= false
-        if showRecentOneBag and showRecent then
-            local recentItems = {}
-            if EUI_Bags._recentItems then
-                for _, d in ipairs(tempItems) do
-                    if not d._pinnedOnly and EUI_Bags.IsRecentEntry(d) then
-                        recentItems[#recentItems + 1] = d
-                    end
+        local recentItems = {}
+        if showRecentOneBag and showRecent and EUI_Bags._recentItems then
+            for _, d in ipairs(tempItems) do
+                if not d._pinnedOnly and EUI_Bags.IsRecentEntry(d) then
+                    recentItems[#recentItems + 1] = d
                 end
             end
+        end
+        if showRecentOneBag and showRecent and not (hideEmpty and #recentItems == 0) then
             if #recentItems > 0 then
                 recentItems = RecentGainedItems(recentItems)
                 recentItems = MergeDuplicates(recentItems)
@@ -1181,7 +1171,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
         end
 
         -- One section header + item grid for a slot list, advancing the shared
-        -- curY/slotIdx/headerIdx upvalues (used by OneBag's "Main Bags" and MultiBag's per-bag sections).
+        -- curY/slotIdx/headerIdx upvalues (used by All Bags' per-bag sections).
         local function PaintBagSlot(data, col, row, x, y)
             slotIdx = slotIdx + 1
             local btn = GetOrCreateSlot(slotIdx)
@@ -1199,31 +1189,12 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             curY = RenderBagSection(child, hdr, label, slotList, columns, startX, curY, PaintBagSlot)
         end
 
-        -- One bag's items + empties as a section titled with the bag's name, in
-        -- slot order (MultiBag's bags, OneBag's special bags).
-        local function RenderOneBag(bag)
+        -- One section per equipped bag (0-4), items + empties in slot order
+        for _, bag in ipairs(W.source:MultiContainers()) do
             local bagList, bagFilled = BagSectionSlots(tempItems, emptySlots, bag)
             if #bagList > 0 then
                 RenderBagGrid(W.source:SectionLabel(bag, bagFilled, #bagList), bagList)
             end
-        end
-
-        if not isMulti then
-            -- OneBag: Main Bags (0-4) merged, in bag:slot order; a WoW Forever
-            -- special bag (ns.SpecialBags) gets its own section after it.
-            local special = W.source:Live() and ns.SpecialBags()
-            local mainSlots, mainFilled = BagSectionSlots(tempItems, emptySlots, nil, function(bag)
-                return bag ~= 5 and not (special and special[bag])
-            end)
-            RenderBagGrid(W.source:OneLabel(mainFilled, #mainSlots), mainSlots)
-            if special then
-                for bag = 1, 4 do
-                    if special[bag] then RenderOneBag(bag) end
-                end
-            end
-        else
-            -- MultiBag: one section per equipped bag (0-4)
-            for _, bag in ipairs(W.source:MultiContainers()) do RenderOneBag(bag) end
         end
 
         -- Reagent Bag (5): items + empties from bag 5
@@ -1286,7 +1257,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
 
         local function RenderSection(sectionName, sectionItems, isUserCreated, showPinAdd, alwaysShow, assignCatIdx, nestByExpansion, reagentSection)
             local itemCount = #sectionItems
-            local drop = itemCount == 0 and not isUserCreated and not showPinAdd and not alwaysShow
+            local drop = itemCount == 0 and (hideEmpty or not isUserCreated and not showPinAdd and not alwaysShow)
             if drop and not holdOn then return end
 
             local useSlotNest = armorySlotGrouping
@@ -1317,7 +1288,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     holdKey = cat._defaultName
                 end
                 -- whether it shows (false: dropped) and how it nests, as at the hold's start
-                local mode = ns.Hold.Mode("bags", holdKey, not drop and (useSlotNest and "slot" or useExpNest and "exp" or "flat"), itemCount)
+                local mode = ns.Hold.Mode(W.key, holdKey, not drop and (useSlotNest and "slot" or useExpNest and "exp" or "flat"), itemCount)
                 if not mode then return end
                 useSlotNest, useExpNest = mode == "slot" and armorySlotGrouping, mode == "exp"
             end
@@ -1673,7 +1644,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                     table.sort(sItems, VisualSortCompare)
                     sItems = MergeDuplicates(sItems)
                 end
-            elseif not kind and not (holdKey and ns.Hold.Cells("bags", holdKey, 0) > 0) then
+            elseif (not kind or hideEmpty) and not (holdKey and ns.Hold.Cells(W.key, holdKey, 0) > 0) then
                 return
             end
             local n = #sItems
@@ -1805,7 +1776,6 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 end
             end
 
-            local hideEmpty = W:Cfg("bagHideEmptyCategories") ~= false
             -- A member not shown in this window has no section
             local winKey = W.key
             for _, mi in ipairs(members) do
@@ -1818,7 +1788,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
                 if holdOn then
                     -- a member without a category: its member index
                     holdKey = memberCat and memberCat._defaultName or ns.Hold.LABEL .. "?" .. mi
-                    local mode = ns.Hold.Mode("bags", holdKey, not drop and (memberNest and "slot" or "flat"), #memberItems)
+                    local mode = ns.Hold.Mode(W.key, holdKey, not drop and (memberNest and "slot" or "flat"), #memberItems)
                     drop, memberNest = not mode, mode == "slot" and useSlotNest
                 end
                 if not drop and not EUI_CategoryManager:IsCategoryOff(memberCat, winKey) then
@@ -1968,7 +1938,7 @@ function ns.RenderGridView(tempItems, displayItems, emptySlots, child, columns, 
             local holdKey
             if holdOn then
                 holdKey = selCat and selCat._defaultName or ns.Hold.LABEL
-                useSlotNest = ns.Hold.Mode("bags", holdKey, itemCount > 0 and (useSlotNest and "slot" or "flat"), itemCount) == "slot"
+                useSlotNest = ns.Hold.Mode(W.key, holdKey, itemCount > 0 and (useSlotNest and "slot" or "flat"), itemCount) == "slot"
                     and armorySlotGrouping
             end
 

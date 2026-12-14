@@ -121,12 +121,10 @@ function B.layout(parent, y, ctx)
               })
           end }),
         Cell({ type="dropdown", text="Default Selected Bag",
-          values = { all="All Items", onebag="OneBag", multibag="MultiBag" },
-          order  = { "all", "onebag", "multibag" },
+          values = { all="All Items", multibag="All Bags" },
+          order  = { "all", "multibag" },
           getValue=function()
-              local t = G("bagDefaultBagType")
-              if t == "all" or t == "onebag" or t == "multibag" then return t end
-              return G("bagDefaultOneBag") and "onebag" or "all"
+              return G("bagDefaultBagType") == "multibag" and "multibag" or "all" -- legacy until migration: "onebag" reads as All Items
           end,
           setValue=function(v)
               S("bagDefaultBagType", v)
@@ -373,9 +371,9 @@ function B.categories(parent, y, ctx)
     local cells = {}
     local function Add(cfg, only, post) cells[#cells + 1] = Cell(cfg, only, post) end
 
-    -- Show Pinned Items | Show Recent Items (each with inline cog for OneBag)
+    -- Show Pinned Items | Show Recent Items (each with inline cog for All Bags)
     local pinRows = {
-        { type="toggle", label="Show in OneBag/MultiBag",
+        { type="toggle", label="Show in All Bags",
           get=function() return G("bagPinnedInOneBag") ~= false end,
           set=function(v)
               S("bagPinnedInOneBag", v)
@@ -388,9 +386,9 @@ function B.categories(parent, y, ctx)
               S("bagHidePinnedInCategories", v)
               ctx.refresh()
           end },
-        { type="toggle", label="Dim Items in OneBag/MultiBag",
+        { type="toggle", label="Dim Items in All Bags",
           disabled=function() return G("bagPinnedInOneBag") == false end,
-          disabledTooltip="Show in OneBag/MultiBag",
+          disabledTooltip="Show in All Bags",
           get=function() return G("bagDimPinnedInOneBag") == true end,
           set=function(v)
               S("bagDimPinnedInOneBag", v)
@@ -440,7 +438,7 @@ function B.categories(parent, y, ctx)
             disabledTooltip = "Show Recent Items",
             title = "Recent Items Options",
             rows = {
-                { type="toggle", label="Show in OneBag/MultiBag",
+                { type="toggle", label="Show in All Bags",
                   get=function() return G("bagRecentInOneBag") == true end,
                   set=function(v)
                       S("bagRecentInOneBag", v)
@@ -474,13 +472,33 @@ function B.categories(parent, y, ctx)
         })
     end)
 
-    -- Hide Categories with 0 Items
-    Add({ type="toggle", text="Hide Categories with 0 Items",
+    -- Hide Empty Categories (+ inline cog: Hide in Sidebar)
+    Add({ type="toggle", text="Hide Empty Categories",
+      tooltip="Hides category sections with no items in the item grid.",
       getValue=function() return G("bagHideEmptyCategories") ~= false end,
       setValue=function(v)
           S("bagHideEmptyCategories", v)
           ctx.refresh()
-      end })
+      end }, nil, function(rgn)
+        EllesmereUI.BuildInlineCog(rgn, {
+            title = "Empty Categories",
+            rows = {
+                { type="toggle", label="Hide in Sidebar",
+                  tooltip="Also hides empty categories in the sidebar.",
+                  disabled=function() return G("bagHideEmptyCategories") == false end,
+                  disabledTooltip="Hide Empty Categories",
+                  get=function()
+                      local v = G("bagHideEmptyInSidebar")
+                      if v == nil then return G("bagHideEmptyCategories") ~= false end -- legacy until migration
+                      return v == true
+                  end,
+                  set=function(v)
+                      S("bagHideEmptyInSidebar", v and true or false)
+                      ctx.refresh()
+                  end },
+            },
+        })
+    end)
     cells[#cells + 1] = BLANK
 
     -- Hide 'Add Category' Tab | Split Set Gear by Set (+ inline cog: set sections)
@@ -605,7 +623,7 @@ function B.categories(parent, y, ctx)
     -- keeps no category places to hold)
     if DisplayValue(ctx) ~= "list" then
         Add({ type="toggle", text="Nest by Expansion",
-          tooltip=bank and "Only applies to the OneBank and OneWarbank views." or "Only in the All Items bag view.",
+          tooltip=bank and "Only in the All Items bank views." or "Only in the All Items bag view.",
           getValue=function() return G("bagNestByExpansion") == true end,
           setValue=function(v)
               S("bagNestByExpansion", v and true or false)
@@ -616,10 +634,6 @@ function B.categories(parent, y, ctx)
         Add({ type="toggle", text="Keep Layout While Taking Items Out",
           tooltip=bank and "Freed slots stay empty until you close the bank, sort or change the view."
               or "Freed slots stay empty until you close the bags, sort or change the view.",
-          disabled=bank and function()
-              return not (G("bagNestByExpansion") or G("bankGroupByCategory"))
-          end or nil,
-          disabledTooltip=bank and "Turn on Nest by Expansion or Group by Category first." or nil,
           getValue=function() return G("bagHoldLayout") == true end,
           setValue=function(v)
               S("bagHoldLayout", v and true or false)
@@ -725,8 +739,7 @@ function B.grid(parent, y, ctx)
           getValue=function() return G("bagDisplayBindType") end,
           setValue=function(v)
               S("bagDisplayBindType", v)
-              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-              BagsNS.RefreshOpenBank()
+              BagsNS.RefreshWindows()
               EllesmereUI:RefreshPage()  -- refresh the cog's disabled state
           end }, nil, function(rgn)
             EllesmereUI.BuildInlineCog(rgn, {
@@ -763,8 +776,7 @@ function B.grid(parent, y, ctx)
           setValue=function(v)
               S("bagShowSetGearName", v)
               if _G.EUI_Bags and _G.EUI_Bags.UpdateSetEventRegistration then _G.EUI_Bags.UpdateSetEventRegistration() end
-              if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-              BagsNS.RefreshOpenBank()
+              BagsNS.RefreshWindows()
               EllesmereUI:RefreshPage()  -- refresh the cog's disabled state
           end }, nil, function(rgn)
             EllesmereUI.BuildInlineCog(rgn, {
@@ -985,7 +997,7 @@ function B.extras(parent, y, ctx)
 
     -- Merge Duplicate Items | Group Gear by Slot (+ inline cog: Compact Slot Groups)
     Add({ type="toggle", text="Merge Duplicate Items",
-      tooltip="Shows copies of an item as one icon. Never merges gear or OneBag and MultiBag slots.",
+      tooltip="Shows copies of an item as one icon. Never merges gear or All Bags slots.",
       getValue=function() return G("bagMergeDuplicates") ~= false end,
       setValue=function(v)
           S("bagMergeDuplicates", v and true or false)
@@ -1042,8 +1054,7 @@ function B.extras(parent, y, ctx)
             function(key) return G(key) == true end,
             function(key, v)
                 S(key, v and true or false)
-                if _G.EUI_Bags and _G.EUI_Bags.RefreshInventory then _G.EUI_Bags:RefreshInventory() end
-                BagsNS.RefreshOpenBank()
+                BagsNS.RefreshWindows()
             end, nil, 10, nil, nil, nil, { undo = true })
         PP.Point(junkDD, "RIGHT", junkRgn, "RIGHT", -20, 0)
         junkRgn._control = junkDD
@@ -1231,7 +1242,7 @@ function B.extras(parent, y, ctx)
 
     -- Stack Splitter | Open Bags with Character Window
     Add({ type="toggle", text="Stack Splitter",
-      tooltip="Replaces Blizzard's split popup in OneBag, MultiBag, the reagent bag, bank and guild bank.",
+      tooltip="Replaces Blizzard's split popup in All Bags, the reagent bag, bank and guild bank.",
       getValue=function() return G("bagStackSplitter") == true end,
       setValue=function(v) S("bagStackSplitter", v and true or false) end }, "bags")
     Add({ type="toggle", text="Open Bags with Character Window",
@@ -1262,8 +1273,7 @@ function B.extras(parent, y, ctx)
     Add({ type="label", text="Auto Open Bags" }, "bags", AutoWindowsDropdown("bagAutoOpenWindows"))
     Add({ type="label", text="Auto Close Bags" }, "bags", AutoWindowsDropdown("bagAutoCloseWindows"))
 
-    -- Slot Count Format (+ inline cog: the count in the footer instead of the
-    -- header) | Separate Reagent Slots (WoW Forever: Separate 5th Bag Slot Counter)
+    -- Slot Count Format (+ inline cog: the count in the footer instead of the header)
     Add({ type="dropdown", text="Slot Count Format",
       values={ used_total="Used / Total", free_total="Free / Total", free="Free" },
       order={ "used_total", "free_total", "free" },
@@ -1279,7 +1289,7 @@ function B.extras(parent, y, ctx)
             title = "Slot Count Options",
             rows = {
                 { type="toggle", label="Show in Footer",
-                  tooltip="Moves the slot count to the bottom-left of the gold bar, including separate reagent or fifth bag counts.",
+                  tooltip="Moves the slot counts to the bottom-left of the gold bar.",
                   get=function() return G("bagSlotCountInFooter") == true end,
                   set=function(v)
                       S("bagSlotCountInFooter", v and true or false)
@@ -1288,22 +1298,6 @@ function B.extras(parent, y, ctx)
             },
         })
     end)
-    if EllesmereUI.IS_FOREVER then
-        Add({ type="toggle", text="Separate 5th Bag Slot Counter",
-          tooltip="Counts the fifth bag apart from your other bags.",
-          getValue=function() return G("bagSeparateFifthSlot") == true end,
-          setValue=function(v)
-              S("bagSeparateFifthSlot", v)
-              ctx.refresh()
-          end }, "bags")
-    else
-        Add({ type="toggle", text="Separate Reagent Slots",
-          getValue=function() return G("bagSeparateReagentSlots") == true end,
-          setValue=function(v)
-              S("bagSeparateReagentSlots", v)
-              ctx.refresh()
-          end }, "bags")
-    end
     return Flow(parent, y, ctx, cells), top
 end
 

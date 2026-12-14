@@ -576,9 +576,10 @@ local gHKey, gCells, holdList
 -- A counted label per group index and what it was made from, so an
 -- unchanged label makes no string
 local lblA, lblB, lblN, lblText = {}, {}, {}, {}
-local bagLabels = {}
+local bagLabels
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) bagLabels = v.pools.compactLabels end
 local bagOut
--- Drop zones are never shown in OneBag / MultiBag (read once per pass)
+-- Drop zones are never shown in All Bags / All Bank Tabs (read once per pass)
 local zonesOn = false
 
 -- Group g's label: "<a>: <b> (<n>)", or "<b> (<n>)" when a is false
@@ -641,7 +642,7 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
             buckets = (kind == "slot") and BuildSlotBuckets(items) or BuildExpansionBuckets(items)
         end
         local keys
-        if hk then buckets, keys = ns.Hold.Buckets("bags", hk, buckets, holdList, "items") end
+        if hk then buckets, keys = ns.Hold.Buckets(W.key, hk, buckets, holdList, "items") end
         local first = true
         for b = 1, #buckets do
             local bucket = buckets[b]
@@ -666,12 +667,12 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
     -- An empty section is dropped, but the Pinned block and an assignable
     -- category stay as a label-only block (a drop target), as does a held one
     if count == 0 and not pin and not assignKey and not keepEmpty
-        and not (hk and ns.Hold.Cells("bags", hk, 0) > 0) then return end
+        and not (hk and ns.Hold.Cells(W.key, hk, 0) > 0) then return end
     AddGroup(name ~= "" and CountLabel(gN + 1, false, name, count) or false, hint, false, clear, zone, assignKey, reagent, hk)
     for j = 1, count do AddCell(items[j]) end
 end
 
--- One OneBag / MultiBag / Reagent Bag section: slots in bag order, empty
+-- One All Bags / All Bank Tabs / Reagent Bag section: slots in bag order, empty
 -- slots included and mouse-enabled (drop targets)
 function ns.CompactBagsSlots(label, slots)
     local count = #slots
@@ -694,20 +695,20 @@ end
 -- The zones register no events: the bag window's cursor watch (StartAddon,
 -- registered only while the window shows) calls ns.CompactZonesSync on every
 -- cursor change and on every lock change under a held item.
-local zones = {}
-local zoneN = 0                         -- zones placed by the last pass
-local zoneItem, zoneItemKey = {}, {}    -- item IDs in the last pass's assign blocks, and their category
-local zoneItemN = 0
-local zoneHeld = {}                     -- categories whose blocks hold the cursor item
-local zoneHooks = false                 -- the window's show / hide hooks, installed with the first zone
-local zoneDirty = true                  -- zones placed, or the window shown, since the last sync
--- The cursor item the zones were last synced to, its link, and whether it
--- came from outside the bags
-local syncedID, syncedLink, syncedExt
+-- Per window: the zone frames, the last pass's placement and the synced cursor item
+local Z
+local function ZoneState(pools)
+    local z = pools.compactZones
+    if not z.frames then
+        z.frames, z.n, z.item, z.itemKey, z.itemN, z.held, z.dirty = {}, 0, {}, {}, 0, {}, true
+    end
+    return z
+end
+ns._bagsInternals.windowSetters[#ns._bagsInternals.windowSetters + 1] = function(v) Z = ZoneState(v.pools) end
 
--- Shows each placed zone that takes the cursor item, hides the others
-local function SyncZones()
-    if zoneN == 0 then return end
+-- Shows each placed zone of z that takes the cursor item, hides the others
+local function SyncZones(z)
+    if z.n == 0 then return end
     local cursorType, itemID, link = GetCursorInfo()
     if cursorType ~= "item" or not itemID then itemID, link = nil, nil end
     -- An item from outside the bags (bank, mail) still lands where it is
@@ -717,64 +718,74 @@ local function SyncZones()
     -- Memo inputs: the cursor item, its link and ext, and zoneDirty for the
     -- zones and their blocks (pins and assignments refresh, which places the
     -- zones again)
-    if not zoneDirty and itemID == syncedID and link == syncedLink and ext == syncedExt then return end
-    zoneDirty, syncedID, syncedLink, syncedExt = false, itemID, link, ext
+    if not z.dirty and itemID == z.syncedID and link == z.syncedLink and ext == z.syncedExt then return end
+    z.dirty, z.syncedID, z.syncedLink, z.syncedExt = false, itemID, link, ext
     if ext then itemID = nil end
     local pinned = false
+    local held = z.held
     if itemID then
-        wipe(zoneHeld)
-        for i = 1, zoneItemN do
-            if zoneItem[i] == itemID then zoneHeld[zoneItemKey[i]] = true end
+        wipe(held)
+        local item, itemKey = z.item, z.itemKey
+        for i = 1, z.itemN do
+            if item[i] == itemID then held[itemKey[i]] = true end
         end
         pinned = ns.IsItemPinned(ns.PinnedItems(), link, itemID) and true or false
     end
-    for i = 1, zoneN do
-        local z = zones[i]
+    local frames = z.frames
+    for i = 1, z.n do
+        local f = frames[i]
         local show = false
         if itemID then
-            if z._pin then show = not pinned else show = not zoneHeld[z._key] end
+            if f._pin then show = not pinned else show = not held[f._key] end
         end
-        if not show then ns.EndPlusHover(z) end
-        z:SetShown(show)
+        if not show then ns.EndPlusHover(f) end
+        f:SetShown(show)
     end
 end
 -- Called by the bag window's cursor watch (StartAddon)
-ns.CompactZonesSync = SyncZones
+function ns.CompactZonesSync()
+    for _, win in pairs(ns.Windows) do
+        local z = rawget(win.pools, "compactZones")
+        if z and z.frames then SyncZones(z) end
+    end
+end
 
 local function ZoneDrop(self)
     if self._pin then ns.PinCursorItem() else ns.AssignCursorItem(self._key) end
 end
 
 local function ZonesWindowShown()
-    zoneDirty = true
-    SyncZones()
+    Z.dirty = true
+    SyncZones(Z)
 end
 
 local function ZonesWindowHidden()
-    for i = 1, zoneN do
-        local z = zones[i]
-        ns.EndPlusHover(z)
-        z:Hide()
+    local frames = Z.frames
+    for i = 1, Z.n do
+        local f = frames[i]
+        ns.EndPlusHover(f)
+        f:Hide()
     end
-    zoneDirty = true
+    Z.dirty = true
 end
 
 local function GetZone(i)
-    local z = zones[i]
-    if z then return z end
-    z = ns.CreatePlusButton(EUI_Bags, nil)
-    z:SetScript("OnReceiveDrag", ns.WinScript(ZoneDrop))
-    z:SetScript("OnClick", ns.WinScript(ZoneDrop))
-    z:Hide()
-    zones[i] = z
-    if not zoneHooks then
+    local frames = Z.frames
+    local f = frames[i]
+    if f then return f end
+    f = ns.CreatePlusButton(EUI_Bags, nil)
+    f:SetScript("OnReceiveDrag", ns.WinScript(ZoneDrop))
+    f:SetScript("OnClick", ns.WinScript(ZoneDrop))
+    f:Hide()
+    frames[i] = f
+    if not Z.hooks then
         -- Installed after StartAddon's hooks, whose show hook marks the
         -- drop target's cache stale before ZonesWindowShown reads it
-        zoneHooks = true
+        Z.hooks = true
         EUI_Bags:HookScript("OnShow", ns.WinScript(ZonesWindowShown))
         EUI_Bags:HookScript("OnHide", ns.WinScript(ZonesWindowHidden))
     end
-    return z
+    return f
 end
 
 -- Places the pass's zones over their blocks (label band and icons), hides
@@ -812,21 +823,22 @@ local function PlaceZones(child, startX, out, n)
                 end
                 if key then
                     zin = zin + 1
-                    zoneItem[zin], zoneItemKey[zin] = info and info.itemID or false, key
+                    Z.item[zin], Z.itemKey[zin] = info and info.itemID or false, key
                 end
             end
         end
         ci = ci + s
     end
-    for i = zn + 1, #zones do
-        local z = zones[i]
-        if z:IsShown() then
-            ns.EndPlusHover(z)
-            z:Hide()
+    local frames = Z.frames
+    for i = zn + 1, #frames do
+        local f = frames[i]
+        if f:IsShown() then
+            ns.EndPlusHover(f)
+            f:Hide()
         end
     end
-    zoneN, zoneItemN, zoneDirty = zn, zin, true
-    SyncZones()
+    Z.n, Z.itemN, Z.dirty = zn, zin, true
+    SyncZones(Z)
 end
 
 -------------------------------------------------------------------------------
@@ -864,8 +876,8 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
         for g = 1, n do
             local key, cells = gHKey[g], gSize[g]
             if key then
-                gPlanW[g] = Hold.PlanW("bags", key, gPlanW[g], gLabel[g], size)
-                cells = Hold.Cells("bags", key, cells)
+                gPlanW[g] = Hold.PlanW(W.key, key, gPlanW[g], gLabel[g], size)
+                cells = Hold.Cells(W.key, key, cells)
             end
             gCells[g] = cells
         end

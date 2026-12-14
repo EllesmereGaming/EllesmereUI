@@ -245,15 +245,12 @@ do
 end
 -- WoW Forever: the player's bags (1-4) that hold one kind of item only --
 -- quivers, ammo pouches, soul, herb and enchanting bags, by their non-zero bag
--- family. Like the reagent bag they get their own category and sections and
--- stay out of Main Bags, the header count, OneBag's sort, Auto Split and drop
--- placement. nil on retail or with none equipped; the next call reuses the
--- set, so read it right away. Each bag's value is its bag family (a number:
--- every reader but the sort's special bag routing tests it for truth only).
--- A bag in the fifth slot (bag 5) is not in the
--- set: it keeps the reagent bag's section, sort and split paths, and the
--- header count leaves out only a quiver, ammo pouch or soul bag there
--- (families 1, 2, 4; EUI_Bags:RefreshInventory).
+-- family. Like the reagent bag they get their own category, sections and
+-- capacity entry, and stay out of Auto Split and drop placement. nil on retail
+-- or with none equipped; the next call reuses the set, so read it right away.
+-- Each bag's value is its bag family (a number: every reader but the sort's
+-- special bag routing tests it for truth only). A bag in the fifth slot (bag 5)
+-- is not in the set: it keeps the reagent bag's section, sort and split paths.
 do
     local special = {}
     function ns.SpecialBags()
@@ -267,11 +264,7 @@ do
         return any and special or nil
     end
 
-    -- WoW Forever: the bag family of the fifth slot's bag, the one read the
-    -- header count and OneBag's sort share; each applies its own rule (the
-    -- count keeps families 1, 2, 4 out; the reagent routing skips any
-    -- non-zero family, which the special bag routing fills instead). nil on
-    -- retail.
+    -- WoW Forever: the fifth slot's bag family (capacity entries, the sort's reagent routing); nil on retail
     function ns.FifthSlotFamily()
         if not EllesmereUI.IS_FOREVER then return nil end
         local _, family = C_Container.GetContainerNumFreeSlots(5)
@@ -446,19 +439,16 @@ local function PinnedItems(create)
 end
 ns.PinnedItems = PinnedItems
 
--- The three bag views at the top of the sidebar, in their order, and the
+-- The bag views at the top of the sidebar, in their order, and the
 -- selection index of each (selectedCategoryIndex while no group is open).
-local BAG_VIEWS = { "all", "onebag", "multibag" }
-local BAG_VIEW_INDEX = { all = 0, onebag = -1, multibag = -2 }
+local BAG_VIEWS = { "all", "multibag" }
+local BAG_VIEW_INDEX = { all = 0, multibag = -2 }
 
--- A view's sidebar row shows unless the sidebar's views menu hid it
--- (bagHiddenViews: { all = true, onebag = true, multibag = true }, sparse, a
--- shown view absent; in no defaults table). One of the three always shows: a
--- profile that marks all three shows All Items.
+-- A view's sidebar row shows unless the views menu hid it (bagHiddenViews); hiding both shows All Items
 local function BagViewShown(key)
     local hidden = BP().bagHiddenViews
     if type(hidden) ~= "table" or hidden[key] ~= true then return true end
-    return key == "all" and hidden.onebag == true and hidden.multibag == true
+    return key == "all" and hidden.multibag == true
 end
 -- The same by selection index: false only for a view whose row is hidden
 local function BagViewIndexShown(idx)
@@ -469,17 +459,12 @@ local function BagViewIndexShown(idx)
     return true
 end
 
--- The view the bags open on ("all"|"onebag"|"multibag"): the Default Selected
--- Bag (bagDefaultBagType, else the legacy bagDefaultOneBag bool, which imports
--- convert in ApplyProfileData before DeepMergeDefaults masks it) while its
--- sidebar row shows, else the first view that shows, in the order above. The
--- setting itself is never written here. Exposed on EUI so the bank file matches.
+-- The view the bags open on: the Default Selected Bag while its row shows, else the first view that shows
+-- Exposed on EUI so the bank file matches.
 local function GetDefaultBagType(win)
     local p = BP()
     local v = (win or W):State("defaultView")
-    if v ~= "all" and v ~= "onebag" and v ~= "multibag" then
-        v = p.bagDefaultOneBag and "onebag" or "all"
-    end
+    if v ~= "multibag" then v = "all" end -- legacy until migration: "onebag" opens All Items
     if p.bagHiddenViews == nil or BagViewShown(v) then return v end
     for i = 1, #BAG_VIEWS do
         if BagViewShown(BAG_VIEWS[i]) then return BAG_VIEWS[i] end
@@ -723,7 +708,7 @@ EllesmereUI.NewInternals(ns, "_bagsInternals", {
     BagViewIndexShown = BagViewIndexShown,
     BagsItemUnusable = BagsItemUnusable, BP = BP, CurrencyOrder = CurrencyOrder,
     GetAccentRGB = GetAccentRGB, GetCatTitleSize = GetCatTitleSize, GetColumns = GetColumns,
-    GetDefaultBagType = GetDefaultBagType, GetFont = GetFont,
+    GetFont = GetFont,
     GetItemLevelAtLocation = GetItemLevelAtLocation, IsGearItem = IsGearItem,
     IsItemPinned = IsItemPinned, NormalizePinKey = NormalizePinKey, PinnedItems = PinnedItems,
     SetBagFont = SetBagFont, SLOT_SIZE = SLOT_SIZE, SPACING = SPACING,

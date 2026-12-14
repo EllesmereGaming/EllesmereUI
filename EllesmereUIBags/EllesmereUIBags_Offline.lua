@@ -322,14 +322,6 @@ function Offline.Set(key, on)
     Offline.SyncButton()
 end
 
-function Offline.BankLayout()
-    local p = EUI._bagsDB and EUI._bagsDB.profile
-    local v = p and p.bagOfflineBankType
-    if v == "all" or v == "onebag" or v == "multibag" then return v end
-    local bags = ns.Windows and ns.Windows.bags
-    return bags and EUI._GetBagDefaultType and EUI._GetBagDefaultType(bags) or "all"
-end
-
 -- An alt's roster GUID for a "Name-Realm" key; an unmatched or ambiguous name returns the key, which no entry matches.
 function Offline.RosterKey(key)
     if not key or key == Offline.CurrentKey() then return nil end
@@ -434,6 +426,11 @@ function Source:Containers()
     if not self.ids then self:Discover() end
     return self.ids
 end
+function Source:AllContainers()
+    if self.kind == "bags" then return BAG_IDS end
+    if not self.ids then self:Discover() end
+    return self.ids
+end
 function Source:MultiContainers()
     if self.kind == "bags" then return BAG_MULTI_IDS end
     return self:Containers()
@@ -492,15 +489,6 @@ end
 function Source:SectionLabel(bag, filled, total)
     if self.kind == "bags" then return self:SectionName(bag) .. " (" .. filled .. " / " .. total .. ")" end
     return self:SectionName(bag) .. " (" .. filled .. ")"
-end
-function Source:OneName()
-    if self.kind == "bags" then return EllesmereUI.L("Main Bags") end
-    return self.kind == "warband" and EllesmereUI.L("Warband Bank") or EllesmereUI.L("Bank")
-end
-function Source:OneLabel(filled, total)
-    if self.kind == "bags" then return EllesmereUI.Lf("Main Bags (%d / %d)", filled, total) end
-    if self.kind == "warband" then return EllesmereUI.Lf("Warband Bank (%1$d / %2$d)", filled, total) end
-    return EllesmereUI.Lf("Bank (%1$d / %2$d)", filled, total)
 end
 
 -- what: "bags" | "bank" | "warband"

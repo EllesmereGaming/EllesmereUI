@@ -1245,7 +1245,7 @@ local function StartAddon()
     local _detectQueued = false
     local function _DetectFlush() _detectQueued = false; DetectNewItems() end
 
-    -- A Blizzard bag sort (MultiBag's Sort) only moves items, never changes
+    -- A Blizzard bag sort (All Bags' Sort) only moves items, never changes
     -- what is carried, and its moves fire bag updates over a second or two:
     -- while one runs (on, until the sort's own end turns it off; sorts can
     -- overlap) those updates run no new-item pass, and one pass runs at its

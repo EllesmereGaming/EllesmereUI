@@ -704,7 +704,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 forever = true,
                 title   = "Separate 5th Bag Slot Counter",
                 desc    = "Count the fifth bag apart from your other bags in the header, with its own free slots and bag type",
-                nav     = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Separate 5th Bag Slot Counter" } or nil,
             },
             {
                 -- The Border row of APPEARANCE on the Chat Bubbles page; Corner Radius is the cog beside it (both clients).

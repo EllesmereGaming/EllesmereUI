@@ -10,8 +10,10 @@ local I = ns._bagsInternals
 -- EllesmereUIBags.lua or an earlier EUI_Bags_*.lua file failed to load.
 if not I or I.broken then return end
 I.broken = true
-local W, EUI_Bags
-I.windowSetters[#I.windowSetters + 1] = function(v) W = v; EUI_Bags = v.frame end
+local W, EUI_Bags, itemSlots, _assignOverlays
+I.windowSetters[#I.windowSetters + 1] = function(v)
+    W, EUI_Bags, itemSlots, _assignOverlays = v, v.frame, v.pools.slots, v.pools.assignOverlays
+end
 
 local GetItemInfo = C_Item.GetItemInfo
 local EUI = EllesmereUI
@@ -19,8 +21,7 @@ local EUI = EllesmereUI
 local BP, GetAccentRGB, GetFont, IsGearItem = I.BP, I.GetAccentRGB, I.GetFont, I.IsGearItem
 local IsItemPinned, NormalizePinKey = I.IsItemPinned, I.NormalizePinKey
 local SetBagFont, _openItemPanels, PinnedItems = I.SetBagFont, I._openItemPanels, I.PinnedItems
-local itemSlots, SetInsetBorderColor = nil, I.SetInsetBorderColor
-I.windowSetters[#I.windowSetters + 1] = function(v) itemSlots = v.pools.slots end
+local SetInsetBorderColor = I.SetInsetBorderColor
 local GetInsetBorderStyle, SetInsetBorderThickness = I.GetInsetBorderStyle, I.SetInsetBorderThickness
 
 -------------------------------------------------------------------------------
@@ -129,12 +130,10 @@ local function GetOrCreatePinOverlay()
 end
 
 -- Assign "+" overlay: click/drag an item to assign to a category; pooled so multiple sections can show one simultaneously.
-local _assignOverlays = {}
-local _assignOverlayIdx = 0
-
 local function GetOrCreateAssignOverlay()
-    _assignOverlayIdx = _assignOverlayIdx + 1
-    if _assignOverlays[_assignOverlayIdx] then return OverSlots(_assignOverlays[_assignOverlayIdx]) end
+    local idx = (_assignOverlays.used or 0) + 1
+    _assignOverlays.used = idx
+    if _assignOverlays[idx] then return OverSlots(_assignOverlays[idx]) end
     local ov = ns.CreatePlusButton(EUI_Bags, ns.ASSIGN_PLUS_TIP)
     ns.SizeSlot(ov)
     local function DoAssign(self)
@@ -156,15 +155,15 @@ local function GetOrCreateAssignOverlay()
     ov:SetScript("OnReceiveDrag", ns.WinScript(DoAssign))
     ov:SetScript("OnClick", ns.WinScript(DoAssign))
     ov:Hide()
-    _assignOverlays[_assignOverlayIdx] = ov
+    _assignOverlays[idx] = ov
     return OverSlots(ov)
 end
 
 local function ResetAssignOverlays()
-    for i = 1, _assignOverlayIdx do
+    for i = 1, _assignOverlays.used or 0 do
         _assignOverlays[i]:Hide()
     end
-    _assignOverlayIdx = 0
+    _assignOverlays.used = 0
 end
 
 ExitPinSelectMode = function()
@@ -194,6 +193,57 @@ end
 function ns.RefreshOpenBank()
     local bank = _G.EUI_BankFrame
     if bank then bank:RefreshBank() end
+end
+
+-- Every window's open category, or its open group's members, by key: a change to
+-- the category list renumbers them (ns.RestoreSelections puts each window back)
+function ns.SelectionKeys()
+    local cats, keys = EUI_CategoryManager:GetCategories(), {}
+    for _, win in pairs(ns.Windows) do
+        local k = {}
+        if win.group then
+            k.members = {}
+            for _, c in ipairs(cats) do
+                if c.groupName == win.group then k.members[#k.members + 1] = c._defaultName end
+            end
+        elseif (win.sel or 0) > 0 and cats[win.sel] then
+            k.cat = cats[win.sel]._defaultName
+        end
+        keys[win] = k
+    end
+    return keys
+end
+local function OpenDefault(win)
+    win.group = nil
+    ns.InWindow(win, function()
+        if win.spec.openView then win.spec.openView(win) else win.sel = ns.OpenBagViewIndex() end
+    end)
+    local sf = win.frame and win.frame._scrollFrame
+    if sf then sf:SetVerticalScroll(0) end
+end
+-- A window whose category or group is gone opens its default view.
+function ns.RestoreSelections(keys)
+    local cats = EUI_CategoryManager:GetCategories()
+    local at = {}
+    for i, c in ipairs(cats) do if c._defaultName then at[c._defaultName] = i end end
+    for win, k in pairs(keys) do
+        if k.members then
+            local name
+            for _, key in ipairs(k.members) do
+                local i = at[key]
+                if i and cats[i].groupName then name = cats[i].groupName; break end
+            end
+            if name then win.group = name else OpenDefault(win) end
+        elseif k.cat then
+            if at[k.cat] then win.sel = at[k.cat] else OpenDefault(win) end
+        end
+    end
+end
+
+-- Repaints the bag window and an open bank, each in its own window
+function ns.RefreshWindows()
+    ns.Windows.bags.frame:RefreshInventory()
+    ns.RefreshOpenBank()
 end
 
 -------------------------------------------------------------------------------
@@ -455,8 +505,7 @@ EnterAssignSelectMode = function(catKey, junk)
                             -- is tested again for what now lies under the cursor
                             ClearHover()
                             EUI_CategoryManager:ToggleJunk(info.itemID)
-                            EUI_Bags:RefreshInventory()
-                            ns.RefreshOpenBank()
+                            ns.RefreshWindows()
                             self._hoverDirty = true
                         else
                             ClearHover()
@@ -543,8 +592,7 @@ local function BuildButtons()
         if cursorType == "item" and itemID then
             EUI_CategoryManager:ToggleJunk(itemID)
             ClearCursor()
-            EUI_Bags:RefreshInventory()
-            ns.RefreshOpenBank()
+            ns.RefreshWindows()
             return
         end
         -- Controller cursor on screen: mark mode hit-tests the hidden

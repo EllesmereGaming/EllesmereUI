@@ -22,7 +22,7 @@ local SECTION_KEYS = {
     },
     categories = {
         "bagShowPinnedItems", "bagPinnedInOneBag", "bagHidePinnedInCategories", "bagDimPinnedInOneBag",
-        "bagHideEmptyCategories", "bagHideAddCategory", "bagSetSectionsSeparate",
+        "bagHideEmptyCategories", "bagHideEmptyInSidebar", "bagHideAddCategory", "bagSetSectionsSeparate",
         "bagCatTitleSize", "bagHideSidebarIconsCollapsed", "bagNestByExpansion", "bagHoldLayout",
     },
     grid = {
@@ -47,6 +47,15 @@ for section, keys in pairs(SECTION_KEYS) do
     for _, key in ipairs(keys) do SYNC_KEY_SECTION[key] = section end
 end
 
+-- Hide Empty Categories' Hide in Sidebar as it applies to win (win nil: the bags' profile)
+function ns.HideEmptyInSidebar(win)
+    local function Get(k) if win then return win:Cfg(k) end return BP()[k] end
+    if Get("bagHideEmptyCategories") == false then return false end
+    local v = Get("bagHideEmptyInSidebar")
+    if v == nil then return true end -- legacy until migration: unset follows the row, as before
+    return v == true
+end
+
 local function KeySet(keys)
     local set = {}
     for _, key in ipairs(keys) do set[key] = true end
@@ -56,13 +65,13 @@ end
 ns.BAGS_ONLY_KEYS = KeySet({
     "bagShowRecentItems", "bagRecentInOneBag", "bagShowRecentClear", "bagRecentNewOnly", "bagRecentShowGained",
     "bagCategorizeReagents", "bagReagentBadge", "bagReagentBadgeSize", "bagShowQuickIcon",
-    "bagSeparateReagentSlots", "bagSeparateFifthSlot", "bagGoldCoins", "bagStackSplitter",
+    "bagGoldCoins", "bagStackSplitter",
     "bagOpenWithCharacter", "bagAutoOpenWindows", "bagAutoCloseWindows",
 })
 ns.SHARED_KEYS = KeySet({ "bagShowJunkIcon", "bagSplitSetGearBySet", "bagShowProtectIcon", "bagSortToBottom" })
 ns.BANK_ONLY_KEYS = KeySet({
-    "bankGroupByCategory", "bankCategorySidebar", "bankHideTabsInSidebar", "bankHideEmptyWhenNested",
-    "bagOfflineBank", "bagOfflineBankType", "bagOfflineBankShowEmpty",
+    "bankCategorySidebar", "bankHideTabsInSidebar", "bankHideEmptyWhenNested",
+    "bagOfflineBank",
 })
 
 -- Older profiles keep the bank's own copy of these: while one is saved it rules the bank until the migration drops it.
@@ -131,22 +140,18 @@ function ns.BankPageSet(key, v)
     ns.BankSet(key, v)
 end
 
--- Default Bank View: All Items is One Bank with the legacy bankGroupByCategory on, until the migration.
-function ns.BankDefaultViewOne()
+function ns.BankDefaultViewAll()
     local v = BP().bankDefaultView
-    if v == "all" or v == "one" then return true end
+    if v == "all" or v == "one" then return true end -- legacy until migration: "one" opens All Items
     if v == "tabs" then return false end
 end
 
 function ns.BankDefaultViewGet()
-    if not ns.BankDefaultsToOne() then return "tabs" end
-    return BP().bankGroupByCategory == true and "all" or "one"
+    return ns.BankDefaultsToAll() and "all" or "tabs"
 end
 
 function ns.BankDefaultViewSet(v)
-    local p = BP()
-    p.bankDefaultView = v
-    if v == "all" then p.bankGroupByCategory = true elseif v == "one" then p.bankGroupByCategory = false end
+    BP().bankDefaultView = v
 end
 
 function ns.SetBankSynced(section, on)
@@ -226,7 +231,7 @@ function ns.SetCategoryShow(cat, value)
 end
 
 -- Visible Categories: cat's value with it ticked or unticked in one window; the other window keeps its own
-function ns.CategoryShowWith(cat, winKey, on)
+local function CategoryShowWith(cat, winKey, on)
     local s = SHOW_IN[ns.CategoryShow(cat)]
     local bags, bank = s.bags == true, s.bank == true
     if winKey == "bank" then bank = on and true or false else bags = on and true or false end
@@ -234,5 +239,5 @@ function ns.CategoryShowWith(cat, winKey, on)
 end
 
 function ns.SetCategoryShownIn(cat, winKey, on)
-    ns.SetCategoryShow(cat, ns.CategoryShowWith(cat, winKey, on))
+    ns.SetCategoryShow(cat, CategoryShowWith(cat, winKey, on))
 end
