@@ -689,34 +689,9 @@ local function BuildCogPopup(opts)
                 lbl:SetText(EllesmereUI.L(row.label))
                 lbl:SetPoint('LEFT', ca, 'TOPLEFT', SIDE_PAD, curY - DROPDOWN_ROW_H / 2 - 1)
 
-                local function WrapItems(list)
-                    if type(list) ~= "table" then return {} end
-                    local out = {}
-                    for idx = 1, #list do
-                        local it = list[idx]
-                        if it and it.isTopAction and it.onClick then
-                            local copy = {}
-                            for k, v in pairs(it) do copy[k] = v end
-                            local origClick = it.onClick
-                            copy.onClick = function(...)
-                                origClick(...)
-                                if pf._refresh then pf._refresh() end
-                            end
-                            out[idx] = copy
-                        else
-                            out[idx] = it
-                        end
-                    end
-                    return out
-                end
-                local rawItems = row.items
-                local cbItems = (type(rawItems) == "function")
-                    and function() return WrapItems(rawItems()) end
-                    or WrapItems(rawItems)
-
                 local ddBtn, refresh = EllesmereUI.BuildVisOptsCBDropdown(
                     pf, row.ddWidth or COG_DD_W, pf:GetFrameLevel() + 2,
-                    cbItems,
+                    row.items,
                     row.get,
                     function(k, v)
                         row.set(k, v)
@@ -740,16 +715,7 @@ local function BuildCogPopup(opts)
                 ddBtn:SetScale(DD_SCALE)
                 ddBtn:ClearAllPoints()
                 ddBtn:SetPoint('RIGHT', ca, 'TOPRIGHT', -SIDE_PAD / DD_SCALE, (curY - DROPDOWN_ROW_H / 2) / DD_SCALE)
-                if row.tooltip then
-                    ddBtn:HookScript('OnEnter', function(self)
-                        if not (self._ddMenu and self._ddMenu:IsShown()) and EllesmereUI.ShowWidgetTooltip then
-                            EllesmereUI.ShowWidgetTooltip(self, row.tooltip, row.tooltipOpts)
-                        end
-                    end)
-                    ddBtn:HookScript('OnLeave', function()
-                        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
-                    end)
-                end
+                if row.tooltip then ddBtn._ttText = row.tooltip; ddBtn._ttOpts = row.tooltipOpts end
                 ddBtn:HookScript('OnClick', function(self)
                     if self._ddMenu then
                         self._ddMenu:SetFrameStrata(pf:GetFrameStrata())

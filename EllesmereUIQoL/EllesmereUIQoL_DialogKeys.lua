@@ -12,7 +12,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Confirm Popups (all entries off by default) lets the dialog key press Yes
 --  on selected player-triggered confirmations (POPUP_CATEGORY). Optional
 --  toggles (off by default) extend it to Death & Resurrect popups (never
---  releasing spirit; DEATH only binds button2 when a self-resurrect option is
+--  releasing spirit; DEATH only binds Button2 when a self-resurrect option is
 --  usable) and the Craft / Enchant button of ProfessionsFrame.
 --  Retail and WoW Forever alike: Forever runs the same gossip, quest, popup
 --  and ProfessionsFrame windows. There the quest text can fade in first, with
@@ -28,7 +28,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  to click reaches the proxy as an attribute, which carries no taint.
 --  Blizzard's own confirmations (a PvP quest, a turn-in that costs gold, a
 --  gossip choice that asks) come up as they do for a click, and no popup is
---  ever answered except the POPUPS confirmations, through the same click.
+--  ever answered except the enabled Confirm Popups and Death & Resurrect
+--  popups, through the same click.
 --
 --  Combat: none. Binding writes and secure attributes are combat-restricted,
 --  so keys are laid down only while a supported window is open out of combat
@@ -104,7 +105,7 @@ local ready = {}        -- Sync scratch: [Blizzard button] = true on a quest rea
 local labels = setmetatable({}, { __mode = "k" })  -- [Blizzard button] = our number FontString on it (weak keys: nothing is written onto the button)
 local shown = {}        -- [Blizzard button] = true while its number shows
 local pickable = {}     -- [gossip row type] = "active" | "available" | "option"
-local popups = {}       -- StaticPopup1-4, hooked once Confirm Popups is first on
+local popups = {}       -- StaticPopup1-4, hooked once a popup option is first on
 local lockUntil = 0
 local syncQueued, expiry
 local Sync              -- forward
@@ -250,9 +251,9 @@ end
 local function PopupButton(d)
     if not d then return nil end
     local which = d.which
-    local b1 = d.button1 or (d.GetButton1 and d:GetButton1())
-    local b2 = d.button2 or (d.GetButton2 and d:GetButton2())
-    -- Never bind Release Spirit on DEATH: only aim at button2 when a usable
+    local b1 = d.GetButton1 and d:GetButton1()
+    local b2 = d.GetButton2 and d:GetButton2()
+    -- Never bind Release Spirit on DEATH: only aim at Button2 when a usable
     -- self-resurrect option (Soulstone, Reincarnation, etc.) is available.
     if which == "DEATH" then
         if HasUsableSelfRes() and b2 and b2:IsShown() then
@@ -260,7 +261,7 @@ local function PopupButton(d)
         end
         return nil
     end
-    -- AREA_SPIRIT_HEAL can hide button1; do not take the key when hidden.
+    -- AREA_SPIRIT_HEAL can hide Button1; do not take the key when hidden.
     if which == "AREA_SPIRIT_HEAL" then
         if b1 and b1:IsShown() then return b1 end
         return nil
@@ -276,7 +277,7 @@ local function PopupAllowed(d)
         or (DeathPopupsOn() and DEATH_POPUPS[which])
     if not allowed then return false end
     -- Never bind popups carrying an active or configured text input box.
-    local eb = d.editBox or d.EditBox or (d.GetEditBox and d:GetEditBox())
+    local eb = d.EditBox or (d.GetEditBox and d:GetEditBox())
     if eb and eb:IsVisible() then return false end
     local info = StaticPopupDialogs and StaticPopupDialogs[which]
     if info and (info.hasEditBox or info.hasConfirmationEditBox) then return false end
