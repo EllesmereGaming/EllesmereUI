@@ -2675,7 +2675,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Profession Tabs", undoReload=true,
-              tooltip="Restyles the profession window: profession tabs, recipe icons with quality colors and skill-up chance, a skill-up panel under the recipe, and extra lists in the Filter menu.",
+              tooltip="Restyles the profession window: profession tabs, recipe icons with quality colors and skill-up chance, a skill-up panel under the recipe, and Most profitable and Unlearned lists.",
               disabled=function() return tabsUnavailable() ~= nil end,
               disabledTooltip=tabsUnavailable,
               getValue=function()
