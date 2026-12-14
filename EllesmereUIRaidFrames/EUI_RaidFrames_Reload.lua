@@ -488,7 +488,7 @@ ns._RFGroupFlow = function(groupGrowth, groupW, groupH, gs, count, out, gridN)
     local stepX, stepY = 0, 0
     if grid then
         -- Both grids step right and down; they differ in which axis wraps.
-        stepX, stepY = (groupW + gs), -(groupH + gs)
+        stepX, stepY = (groupW + gs), -(groupH + gs + ns.RF_GroupRowSpacing(db.profile))
     elseif groupGrowth == "DOWN" then   stepY = -(groupH + gs)
     elseif groupGrowth == "UP" then     stepY =  (groupH + gs)
     elseif groupGrowth == "RIGHT" then  stepX =  (groupW + gs)
@@ -547,7 +547,7 @@ ns._RFFootprint = function(bw, bh, unitGrowth, groupGrowth, cs, gs, gridN)
         if groupGrowth == "DOWNRIGHT" then rows, cols = per, lines
         else                               cols, rows = per, lines end
         return PixelSnap(cols * groupW + (cols - 1) * gs),
-               PixelSnap(rows * groupH + (rows - 1) * gs)
+               PixelSnap(rows * groupH + (rows - 1) * (gs + ns.RF_GroupRowSpacing(db.profile)))
     end
     if groupGrowth == "DOWN" or groupGrowth == "UP" then
         return PixelSnap(groupW), PixelSnap(MOVER_GROUPS * groupH + (MOVER_GROUPS - 1) * gs)
